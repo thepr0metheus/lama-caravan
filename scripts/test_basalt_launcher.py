@@ -96,6 +96,134 @@ class BasaltLauncherTest(unittest.TestCase):
                                 with self.assertRaisesRegex(ValueError, "kv"):
                                     launcher.slot_words(arch)
 
+    #: The line a start of each release says, as the launcher said it before #713 (taken from it on 2026-12-17, the commit of 2.2.0): the
+    #: head every one shares, then each release's own words. The releases known by name keep theirs word for word, and so do a release of
+    #: before them (0.3.2) and the home of before (releases/), whose folder names no version.
+    HEAD = ("basalt-server --engine-bin <release>/bin/basalt --model <model> --host 127.0.0.1 --port 22045 --gpu 0 --max-context 4096 ")
+    RESERVES = "--min-free-vram-mib 256 --vram-reserve-mib 256 --ram-reserve-mib 2048"
+    BEFORE = {
+        ("0.5.5", "qwen4exp", 2, "int8"): f"--parallel 2 {RESERVES} --resident-experts --kv int8",
+        ("0.5.5", "deepseek41", 1, "auto"): f"--parallel 1 {RESERVES}",
+        ("0.6.0", "qwen4exp", 2, "fp16"): f"--parallel 2 {RESERVES} --resident-experts --kv fp16",
+        ("0.6.0", "deepseek41", 2, "fp8"): f"--parallel 2 {RESERVES} --kv fp8",
+        ("0.7.3", "qwen4exp", 2, "q4_0"): f"--max-running 2 {RESERVES} --resident-experts --kv q4_0",
+        ("0.7.3", "glm5next", 1, "auto"): RESERVES,
+        ("0.7.3", "ernie55", 1, "auto"): RESERVES,
+        ("0.7.3-peer-aaec0942c", "qwen4exp", 1, "int8"): f"--max-running 1 {RESERVES} --resident-experts --kv int8",
+        ("0.3.2", "qwen4exp", 2, "auto"): f"--parallel 2 {RESERVES} --resident-experts",
+        ("releases", "qwen4exp", 2, "auto"): f"--parallel 2 {RESERVES} --resident-experts",
+    }
+
+    def line(self, folder, arch, slots, kv, release_name=None):
+        """The words a start of the release in `folder` says for a pack of `arch`, on one card, with the paths named <release> and <model>;
+        and whether the pack's architecture was read for them."""
+        release = self.root / folder / (release_name or f"basalt-v{folder.removeprefix('v')}-linux-x64")
+        self.args.release, self.args.parallel, self.args.kv = str(release), slots, kv
+        with patch.object(MODULE.importlib, "import_module") as module:
+            module.return_value.ModelFile.return_value.read.return_value = json.dumps({"gguf_kv": {"general.architecture": arch}})
+            words = MODULE.BasaltLaunch(self.args, {"CUDA_VISIBLE_DEVICES": "1"}).words()
+        said = " ".join(words).replace(str(release.resolve()), "<release>").replace(str(Path(self.args.model).resolve()), "<model>")
+        return said, module.called
+
+    def test_the_lines_of_the_releases_of_before_are_word_for_word_those_of_before(self):
+        """#713 keeps every start that worked: the releases this launcher knew by name, the peer build, a release of before them and the home
+        of before say what they said."""
+        for (folder, arch, slots, kv), own in self.BEFORE.items():
+            with self.subTest(folder=folder, arch=arch):
+                said, _ = self.line(folder, arch, slots, kv, "basalt-v0.3.2-linux-x64" if folder == "releases" else None)
+                self.assertEqual(said, self.HEAD + own)
+
+    def test_the_number_of_the_folder_names_the_release_not_its_spelling(self):
+        """#713: the version is the folder's number, with or without its v, and with a word of an own build after it: v0.7.3 speaks 0.7.3's
+        words. Only the peer build is known by its whole name: its Ampere card needs that very build."""
+        for folder in ("v0.7.3", "0.7.3-own"):
+            with self.subTest(folder=folder):
+                said, read = self.line(folder, "qwen4exp", 2, "q4_0")
+                self.assertEqual(said, self.HEAD + self.BEFORE[("0.7.3", "qwen4exp", 2, "q4_0")])
+                self.assertTrue(read, "the pack's architecture is read for a release known by its number")
+        self.assertEqual(self.line("v0.5.5", "qwen4exp", 2, "int8")[0], self.HEAD + self.BEFORE[("0.5.5", "qwen4exp", 2, "int8")])
+        with self.assertRaisesRegex(ValueError, "kv"):
+            self.line("0.7.3-peer-aaec0942c", "qwen4exp", 2, "q4_0")
+        self.assertEqual(self.line("0.7.3-peer-own", "qwen4exp", 2, "q4_0")[0], self.HEAD + self.BEFORE[("0.7.3", "qwen4exp", 2, "q4_0")],
+                         "negative: another build of 0.7.3 is 0.7.3, not the peer build")
+        for folder in ("0.6.5", "0.7.0", "v0.7.2"):
+            with self.subTest(folder=folder):
+                said, read = self.line(folder, "qwen4exp", 2, "auto")
+                self.assertEqual(said, self.HEAD + self.BEFORE[("0.3.2", "qwen4exp", 2, "auto")],
+                                 "boundary: a release between the known ones is none of them: the line of before, no release's rules in it")
+                self.assertFalse(read)
+
+    @staticmethod
+    def flags_080():
+        """What Basalt 0.8.0's own table (data/flags.toml) declares, recorded from its release archive: tests/golden/basalt/flags-0.8.0.json
+        says how and from what."""
+        return json.loads((ROOT / "tests/golden/basalt/flags-0.8.0.json").read_text(encoding="utf-8"))
+
+    @staticmethod
+    def takes(table, word, arch):
+        """Does Basalt 0.8.0 take `word` for a pack of `arch`? basalt-server reads its own options and hands the engine every other word as
+        typed (serve/config.py of 0.8.0), and the engine takes a flag for the models its row names: `models` only these, `except` all but
+        these, neither every model. A word both read takes the engine's row: the server hands it on (--max-running)."""
+        name = word.removeprefix("--")
+        row = table["engine"].get(name)
+        if row is None:
+            return name in table["server"]
+        return arch in row["models"] if "models" in row else arch not in row.get("except", [])
+
+    def test_0_8_0_and_newer_speak_only_words_basalt_0_8_0_takes_for_the_model(self):
+        """#713: a release installed in a folder of its own that is 0.8.0 or newer by its number speaks the words of 0.8.0 — the requests at
+        once as --max-running (0.7.0 dropped --parallel, and 0.8.0 refuses a word it does not know with exit 78), --resident-experts for
+        qwen4exp alone, the architecture read from the pack — and each of its words is one the table of 0.8.0 names for the pack's model.
+        Flash-Next and Qwen4-35B-A3B both carry qwen4exp (docs/models/qwen4-35b-a3b.md of 0.8.0)."""
+        table = self.flags_080()
+        packs = (("qwen4exp", "Qwen3.8-Flash-Next-NVFP4.basalt", 2, "int8"), ("qwen4exp", "Qwen4-35B-A3B-NVFP4.basalt", 2, "int8"),
+                 ("deepseek41", "DeepSeek-V4.1-Flash.basalt", 2, "fp8"), ("glm5next", "GLM-5.3-Flash.basalt", 1, "auto"),
+                 ("ernie55", "ERNIE-5.5-Flash.basalt", 1, "fp8"))
+        self.args.resident_budget_gib, self.args.conversation_cache_mib, self.args.vision = "30", "4096", "dynamic"
+        for folder in ("0.8.0", "v0.8.0", "0.8.0-own", "0.8.1", "0.9.0", "1.0.0"):
+            for arch, pack, slots, kv in packs:
+                with self.subTest(folder=folder, pack=pack):
+                    self.args.model = str(self.root / pack)
+                    said, read = self.line(folder, arch, slots, kv)
+                    words = said.split()
+                    self.assertTrue(read, "the pack's architecture is read: its words depend on it")
+                    self.assertNotIn("--parallel", words, "0.7.0 dropped it, and 0.8.0 exits 78 on a word it does not know")
+                    self.assertEqual(words[words.index("--max-running") + 1] if "--max-running" in words else None,
+                                     None if arch in ("glm5next", "ernie55") else str(slots), "one slot of GLM and ERNIE says none")
+                    self.assertEqual("--resident-experts" in words, arch == "qwen4exp")
+                    refused = [word for word in words[1:] if word.startswith("--") and not self.takes(table, word, arch)]
+                    self.assertEqual(refused, [], f"words Basalt 0.8.0 does not take for {arch}")
+        with self.assertRaisesRegex(ValueError, "one slot"):
+            self.line("0.8.0", "glm5next", 2, "auto")
+        self.assertFalse(self.takes(table, "--parallel", "qwen4exp"), "negative: the table holds what 0.8.0 refuses")
+        self.assertFalse(self.takes(table, "--resident-experts", "deepseek41"))
+        self.assertFalse(self.takes(table, "--max-running", "glm5next"))
+
+    def test_0_8_0_hands_the_engine_the_kv_of_the_alias_as_it_is(self):
+        """#713, the owner's word of 17.12.2026: the caravan hands Basalt the commands of the aliases as they are, and the engine names a value
+        it refuses (q4_0 of Flash-Next and Qwen4-35B-A3B, gone in 0.8.0). Only GLM, whose row in 0.8.0's table takes no --kv, is refused
+        here, as 0.7.3's line refuses it."""
+        for kv in ("int8", "fp16", "q4_0", "k8v4"):
+            said, _ = self.line("0.8.0", "qwen4exp", 2, kv)
+            self.assertTrue(said.endswith(f"--kv {kv}"), said)
+        for arch, kv in (("qwen4exp", "fp8"), ("deepseek41", "int8")):
+            with self.subTest(arch=arch, kv=kv):
+                self.assertTrue(self.line("0.8.0", arch, 1, kv)[0].endswith(f"--kv {kv}"),
+                                "0.8.0 hands on a value 0.7.3's table refuses: the release says itself what it takes")
+                with self.assertRaisesRegex(ValueError, f"{arch} does not support --kv {kv}"):
+                    self.line("0.7.3", arch, 1, kv)
+        with self.assertRaisesRegex(ValueError, "glm5next does not support --kv fp16"):
+            self.line("0.8.0", "glm5next", 1, "fp16")
+        self.assertNotIn("--kv", self.line("0.8.0", "glm5next", 1, "auto")[0])
+
+    def test_two_cards_on_0_8_0_are_refused_as_unconfirmed(self):
+        """#713: the controller has no confirmed pair of cards for 0.8.0 (rust/crates/admin/src/fleet/ram_plan/train/pack.rs, PackPair) and
+        refuses one first; the launcher refuses it too, as it did a release it did not know."""
+        self.args.release = str(self.root / "0.8.0/basalt-v0.8.0-linux-x64")
+        self.args.gpu, self.args.gpu_mode, self.args.gpu_share = "0,1", "peer", None
+        with self.assertRaisesRegex(ValueError, "this release needs a supported GPU mode"):
+            MODULE.BasaltLaunch(self.args, {"CUDA_VISIBLE_DEVICES": "1,0"}).physical()
+
     def test_the_physical_blackwell_card_and_automatic_pack_cache_type(self):
         launcher = MODULE.BasaltLaunch(self.args, {"CUDA_VISIBLE_DEVICES": "1"})
         result = subprocess.CompletedProcess([], 0, "0, 8.6\n1, 12.0\n")

@@ -39,6 +39,15 @@ pack tool cannot prepare yet.)
   the one asked), which weighs one request, and a state of 0.105 GiB for each request it holds at once over the first
   (#580). A draft layer, a VRAM reserve and a window over 524288 tokens are refused for a build, in words that say which
   field to clear.
+- **A Qwen4-35B-A3B build on Strata v0.2.32 or newer** (#713) runs on Strata's main engine `strata`, as that Strata's own rule
+  says (`uses_main_converter`); v0.2.26 to v0.2.31 run it on `strata-q4-lite`, as before #713. v0.2.30 and v0.2.31 have that
+  rule already, an older one by the card's size, but no `tier_engine_ready`: the launcher does not ask it. The main engine
+  reads the build's dense half from a GGUF that Strata converts once (`qwen4_main_prepare`), with the engine pack and the
+  experts' profile, into the cell's scratch folder, `main/<build>/`: 3.7 GB for Compact and Balanced, 5.8 GB for Ultra.
+  Strata's own disk rule asks for that and 5 GB more before it writes anything. The next start of the build on the same Strata
+  finds the files made and writes nothing. A cell that caches its models keeps the folder; a cell that does not gets a new
+  one, and converts at every start. The cell's log names the conversion: the folder, the most Strata writes, what it wrote and
+  the seconds it took.
 - **The Qwen4 window** (#673) depends on the selected engine ID. If the alias holding the `context` role has a command
   on that ID, the standard command passes `--context N`. For an empty window or zero the caravan explicitly passes the table's
   `window.default`. If no alias holds the role or the holder has no command on that ID, the line omits `--context`.

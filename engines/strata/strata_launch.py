@@ -12,8 +12,11 @@ Strata's Terminal, the folder of its setup.py: a checkout's terminal/ since
 0.2.16, the checkout itself before (run_strata.sh tells them apart). Settled
 against the Strata named once by `KNOWS` below for Qwen, against the one
 the package strata-ds pins for DeepSeek (v0.2.13.1, the last that runs it),
-and against v0.2.28 for the .strata builds of Qwen4-35B-A3B (Qwen4Launch, on
-the program strata-q4-lite, which came with v0.2.26);
+against v0.2.28 for the .strata builds of Qwen4-35B-A3B (Qwen4Launch, on
+the program strata-q4-lite, which came with v0.2.26), and against v0.2.33 for
+the same builds on Strata's main engine `strata`, where Strata v0.2.32 and newer
+run them (Qwen4MainRoute: Strata converts a build's dense half once, into the
+cell's scratch folder);
 the rules a Strata of before lacks are asked with getattr, so an older Strata
 put back keeps starting. The parts of its setup this does
 not do it refuses by name: the low-RAM mode and several cards. Unsloth's ~4-bit
@@ -33,12 +36,13 @@ the draft layer's runtime as long from its file.
     python strata_launch.py --strata-home <version>/terminal 22009 \\
         <build's folder>/Qwen4-35B-A3B-Compact.strata --family qwen4 [--loop on] ...
 """
-# Third-party code: Strata (https://github.com/Niko1221/Strata), releases v0.2.19, v0.2.13.1 and v0.2.28. The engine's arguments and
-# the config this launcher writes follow Strata's setup.py: its step 7 for the Qwen packs, v0.2.19 (strata_control/setup_config.py
+# Third-party code: Strata (https://github.com/Niko1221/Strata), releases v0.2.19, v0.2.13.1, v0.2.28 and v0.2.33. The engine's arguments
+# and the config this launcher writes follow Strata's setup.py: its step 7 for the Qwen packs, v0.2.19 (strata_control/setup_config.py
 # config_for; StrataLaunch.engine_args and .config), its install_dsv41 for DeepSeek-V4.1-Flash, v0.2.13.1 (setup_config.py
-# dsv41_config_for; DeepSeekLaunch.ds_pack and .config), and its install_qwen4's step 7 for a .strata build of Qwen4-35B-A3B, v0.2.28
-# (setup.py; Qwen4Launch.config). Strata's own tables and functions are called at run time, not copied; the steps of setup a cell does
-# not take are named in DeepSeekLaunch and Qwen4Launch. Those parts come under Strata's licence:
+# dsv41_config_for; DeepSeekLaunch.ds_pack and .config), its install_qwen4's step 7 for a .strata build of Qwen4-35B-A3B, v0.2.28
+# (setup.py; Qwen4Launch.config, Qwen4Route), and its qwen4_main_prepare_if_needed for the same build on the main engine, v0.2.33
+# (setup.py; Qwen4MainRoute). Strata's own tables and functions are called at run time, not copied; the steps of setup a cell does
+# not take are named in DeepSeekLaunch, Qwen4Launch and Qwen4MainRoute. Those parts come under Strata's licence:
 #
 #   MIT License
 #
@@ -71,6 +75,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -737,12 +742,13 @@ class DeepSeekLaunch(StrataLaunch):
 
 
 class Qwen4Launch(StrataLaunch):
-    """One start of a .strata build of Qwen4-35B-A3B (Compact, Balanced, Ultra: Strata's own quantization) on strata-q4-lite, Strata's
-    program of Qwen4 (epic #527): the program the package strata installed beside its version (#544), the files the library keeps in
-    the build's own folder (#529: the PLE table, the Loop file and tokenizer/ beside the .strata), the config Strata's setup.py writes
-    for a .strata build on an NVIDIA card (install_qwen4, step 7), and Strata's same server started in this process's place, told
-    where the program is. Strata's own tables and functions name the program, its arguments and the build's key (its qwen4_family):
-    the launcher keeps no table of flags of its own. Nothing is downloaded and nothing but the tokenizer is made; a file the build's
+    """One start of a .strata build of Qwen4-35B-A3B (Compact, Balanced, Ultra: Strata's own quantization) on the program Strata runs it
+    on (epic #527): strata-q4-lite up to Strata v0.2.31 (Qwen4Route), its main engine `strata` from v0.2.32 (Qwen4MainRoute, #713) —
+    the program the package strata installed beside its version (#544), the files the library keeps in the build's own folder (#529:
+    the PLE table, the Loop file and tokenizer/ beside the .strata), the config Strata's setup.py writes for a .strata build on an
+    NVIDIA card, and Strata's same server started in this process's place, told where the program is. Strata's own tables and
+    functions name the program, its arguments and the build's key (its qwen4_family): the launcher keeps no table of flags of its own.
+    Nothing is downloaded; what is made is what Strata's route needs (the tokenizer, or the main engine's files); a file the build's
     folder lacks is refused by name.
 
     The config's model_name is the build's key: Strata's server reads the build from it, and under another name it drops the Loop
@@ -768,12 +774,18 @@ class Qwen4Launch(StrataLaunch):
     #: by Strata's own rule over the card Strata reads. The config says it as Strata's `parallel`, which its server takes over its own
     #: choice (serve/qwen4_kind.py, _requested_parallel, at v0.2.28). Unset, Strata chooses at its start, as before.
     PARALLEL_ENV = "CARAVAN_STRATA_PARALLEL"
+    #: The card a caravan Strata cell runs on, as Strata's rules name it: NVIDIA's (the scout gives the cell one, gpu()). Strata is asked
+    #: by it which program runs a build and what that program needs.
+    BACKEND = "cuda"
 
-    def __init__(self, args: argparse.Namespace, env: dict | None = None, meminfo: Path = StrataLaunch.MEMINFO):
+    def __init__(self, args: argparse.Namespace, env: dict | None = None, meminfo: Path = StrataLaunch.MEMINFO,
+                 clock=time.monotonic):
         super().__init__(args, env, meminfo)
         self.qwen4_family = None
         self.shape_engine = None
         self.engine_component = None
+        #: The seconds the log says Strata's conversion took are read from it: a parameter, so a test says what they were.
+        self.clock = clock
 
     def default_window(self) -> int | None:
         """None: Strata's default window for Qwen4 is read from Strata itself, in window()."""
@@ -824,21 +836,33 @@ class Qwen4Launch(StrataLaunch):
             raise self.Refusal(f"{self.PARALLEL_ENV}={said} is no count of requests: the controller tells 1 or more")
         return int(said)
 
-    def components(self) -> Path:
-        """The version's folder of components, beside its Terminal: the package strata's last step installs strata-q4-lite there (#544).
-        Checked by Strata's own reading of what is installed, the packages' manifests: the newest holds the program, at
-        QWEN4_STRATA_ENGINE_MIN or newer — once the program is there, the version is all Strata's rule has left to judge. The server
-        checks every file's SHA-256 and the signature at its start."""
+    def route(self, build: str) -> Qwen4Route:
+        """How this Strata runs the build on an NVIDIA card, by its own rule (Qwen4MainRoute.takes): on its main engine where its
+        uses_main_converter says so — for every .strata build on such a card from v0.2.32 (ONE ENGINE, Strata's owner, 2026-12-14: that
+        package holds no strata-q4-lite any more) —, on strata-q4-lite otherwise: v0.2.26 to v0.2.29, which have no such rule, and
+        v0.2.30 and v0.2.31, whose rule is an older one, by the card's size, and which have no tier_engine_ready. Those get the line of
+        before #713, word for word."""
+        if Qwen4MainRoute.takes(self.qwen4(), build, self.BACKEND):
+            return Qwen4MainRoute(self, build)
+        return Qwen4Route(self, build)
+
+    def components(self, route: Qwen4Route) -> Path:
+        """The version's folder of components, beside its Terminal: the package strata's last step installs the route's program there
+        (#544). Checked by Strata's own reading of what is installed, the packages' manifests: the newest holds the program, at
+        QWEN4_STRATA_ENGINE_MIN or newer, and is what the route needs of it besides (route.ready). The server checks every file's SHA-256
+        and the signature at its start."""
         family = self.qwen4()
         components = self.home.parent / "components"
         have = self.shape_engine.installed(family.SHAPE, components)
         newest = have[-1] if have else None
-        if newest is None or not self.engine_component.program_path(newest.exe, family.STRATA_PROGRAM).is_file():
-            raise self.Refusal(f"this Strata has no {family.STRATA_PROGRAM}, the program of Qwen4-35B-A3B, in {components}: install Strata "
-                               f"{self.FIRST} or newer on /engines (a version installed without it: remove it there and install it again)")
-        if family.engine_has_program(components, family.STRATA_PROGRAM) is not True:
-            raise self.Refusal(f"{family.STRATA_PROGRAM} {newest.version} in {components} is older than {family.QWEN4_STRATA_ENGINE_MIN}, "
-                               f"the first that runs Qwen4-35B-A3B's .strata builds: install Strata {self.FIRST} or newer on /engines")
+        program = route.program()
+        if newest is None or not self.engine_component.program_path(newest.exe, program).is_file():
+            raise self.Refusal(f"this Strata has no {program}, the program of Qwen4-35B-A3B, in {components}: install Strata "
+                               f"{route.FIRST} or newer on /engines (a version installed without it: remove it there and install it again)")
+        if family.engine_has_program(components, program) is not True:
+            raise self.Refusal(f"{program} {newest.version} in {components} is older than {family.QWEN4_STRATA_ENGINE_MIN}, "
+                               f"the first that runs Qwen4-35B-A3B's .strata builds: install Strata {route.FIRST} or newer on /engines")
+        route.ready(components, f"{program} {newest.version}")
         return components
 
     def build(self) -> tuple[Path, str]:
@@ -889,30 +913,37 @@ class Qwen4Launch(StrataLaunch):
         except Exception as exc:  # noqa: BLE001 — any failure of Strata's step is "cannot make it", in one line
             raise self.Refusal(f"Strata cannot make the tokenizer of {model.name}: {exc}")
         if made is None:
-            raise self.Refusal(f"Strata finds no tokenizer for {model.name} in {model.parent / family.TOKENIZER_DIR}: it needs "
-                               f"{', '.join(family.TOKENIZER_FILES)} there, at the sizes and SHA-256 Strata pins — download the build's "
-                               f"files on /hf")
+            raise self.tokenless(model)
         return Path(made)
 
+    def tokenless(self, model: Path) -> StrataLaunch.Refusal:
+        """The refusal of a build whose tokenizer files Strata does not find beside it, whichever route was to read them."""
+        family = self.qwen4()
+        return self.Refusal(f"Strata finds no tokenizer for {model.name} in {model.parent / family.TOKENIZER_DIR}: it needs "
+                            f"{', '.join(family.TOKENIZER_FILES)} there, at the sizes and SHA-256 Strata pins — download the build's "
+                            f"files on /hf")
+
     def config(self) -> Path:
-        """Everything above, written as Strata's server reads it: the config Strata's setup.py writes for a .strata build (install_qwen4,
-        step 7), with the cell's port, card, scratch folder and name, and the requests its start tells."""
+        """Everything above, written as Strata's server reads it: the config Strata's setup.py writes for a .strata build on the route's
+        program (Qwen4Route.parts, Qwen4MainRoute.parts), with the cell's port, card, scratch folder and name, and the requests its start
+        tells. The route's files are made last, once every check has passed."""
         self.unkept()
         requests = self.requests()
         family = self.qwen4()
-        components = self.components()
         model, build = self.build()
+        route = self.route(build)
+        components = self.components(route)
         ple = self.ple_table(model)
         loop = self.loop_file(model, build)
         gpu = self.gpu()
         self.work.mkdir(parents=True, exist_ok=True)
-        tokenizer = self.tokenizer(model)
+        parts = route.parts(model, ple, loop)
         effort = family.DEFAULT_EFFORT
         cfg = {
-            "exe": family.exe_reference(build),
-            "args": family.engine_args(model, ple=ple, loop=loop, ctx=self.window(), kv=self.args.kv),
+            "exe": parts.exe,
+            "args": parts.args,
             "cwd": str(self.home),
-            "tokenizer": str(tokenizer),
+            "tokenizer": str(parts.tokenizer),
             "model_name": family.model_key(build),
             "arch": family.ARCH,
             "log": str(self.work / "engine.log"),
@@ -926,6 +957,8 @@ class Qwen4Launch(StrataLaunch):
             # Setup's rule beside the effort it writes: thinking is off only with the effort off.
             "thinking": "off" if effort == "off" else "on",
         }
+        if parts.env is not None:
+            cfg["env"] = parts.env
         if loop is not None:
             cfg[family.LOOP_CONFIG_KEY] = str(loop)
             cfg[family.LOOP_DIRECT_CONFIG_KEY] = True
@@ -935,8 +968,189 @@ class Qwen4Launch(StrataLaunch):
             cfg["aliases"] = [self.args.name]
         self.env[self.engine_component.ENV_DIR] = str(components)
         path = self.write_config(cfg)
-        print(f"[strata] Qwen4-35B-A3B {build} on {family.STRATA_PROGRAM}, Loop {'on' if loop else 'off'}: {path}", flush=True)
+        print(f"[strata] Qwen4-35B-A3B {build} on {route.program()}, Loop {'on' if loop else 'off'}: {path}", flush=True)
         return path
+
+
+class RouteParts:
+    """What a config of a .strata build of Qwen4 says differently by the program that runs it: the program (`exe`, a reference the server
+    resolves in the version's components), its arguments, the tokenizer's folder, and the environment the server gives the program —
+    None where Strata's config for the route has no `env` at all (strata-q4-lite's), which is not an empty one."""
+
+    def __init__(self, exe: str, args: list[str], tokenizer: Path, env: dict | None = None):
+        self.exe, self.args, self.tokenizer, self.env = exe, args, tokenizer, env
+
+
+class Qwen4Route:
+    """A .strata build of Qwen4-35B-A3B on strata-q4-lite, the standalone program Strata v0.2.26 to v0.2.31 run it on with an NVIDIA
+    card (v0.2.30 and v0.2.31 too, whose older rule is not asked: Qwen4MainRoute.takes): straight from the .strata file, with the tokenizer setup's own step makes into the cell's scratch folder (install_qwen4, step
+    7, v0.2.28). Why a class beside Qwen4Launch: the program, what it needs of its package and the config's parts it decides are one
+    fact per route, and Qwen4MainRoute says them otherwise; the launcher asks the route instead of asking which route it is."""
+
+    #: The first Strata with this route: the version a refusal asks for.
+    FIRST = Qwen4Launch.FIRST
+
+    def __init__(self, launch: Qwen4Launch, build: str):
+        self.launch, self.build = launch, build
+        self.family = launch.qwen4()
+
+    def program(self) -> str:
+        """The program of the version's components that runs the build."""
+        return self.family.STRATA_PROGRAM
+
+    def ready(self, components: Path, engine: str) -> None:
+        """What the route needs of the newest package `engine` in `components` beyond its program at its version: nothing here."""
+
+    def parts(self, model: Path, ple: Path, loop: Path | None) -> RouteParts:
+        """The program's reference and arguments as Strata's setup writes them for strata-q4-lite (exe_reference, engine_args), and the
+        tokenizer made in the cell's scratch folder."""
+        family, launch = self.family, self.launch
+        return RouteParts(family.exe_reference(self.build),
+                          family.engine_args(model, ple=ple, loop=loop, ctx=launch.window(), kv=launch.args.kv),
+                          launch.tokenizer(model))
+
+
+class Qwen4MainRoute(Qwen4Route):
+    """A .strata build of Qwen4-35B-A3B on Strata's main engine `strata`, where Strata v0.2.32 and newer run it with an NVIDIA card (ONE
+    ENGINE: that package holds no strata-q4-lite). The engine reads the build's experts from the .strata file in place and its dense
+    half from a GGUF Strata converts once, with the engine pack and the experts' profile beside it: setup.py's qwen4_main_prepare
+    (v0.2.33) makes them in the cell's scratch folder, main/<build>/, and the config is the one its qwen4_main_prepare_if_needed writes.
+
+    Strata's own rules decide everything about those files: whether there is room (its main_disk_check, run before anything is written:
+    what it writes and 5 GB more), and whether what is there is current (the GGUF's stamp names the .strata's size and digest, the pack
+    has its mark) — so the next start of the build on the same Strata finds them made and writes nothing, as the pack of a Flash-Next
+    cell is kept. The scratch folder is the cell's own: kept with the cell's models when the cell caches them; a cell that does not gets
+    a new one, and converts at every start (docs/strata-models.md). The draft layer and pictures are not converted: the caravan hands Qwen4
+    neither (Qwen4Launch.unkept). Nothing is installed: setup's qwen4_ensure_zstd would install zstandard with pip, so its absence is
+    refused first."""
+
+    #: The first Strata whose NVIDIA package runs Qwen4 on its main engine: the version a refusal asks for.
+    FIRST = "v0.2.32"
+    #: Strata's rule that names a build's route, and the name that came with ONE ENGINE in FIRST. v0.2.30 and v0.2.31 have the rule
+    #: already, an older one by the card's size that sends a build the card cannot hold to their main route, but not the name: their
+    #: Qwen4 stays on strata-q4-lite, as before #713, and their rule is not asked (it reads the card, and a folder of components that is
+    #: not the version's: STRATA_COMPONENTS_DIR is named only at the start).
+    RULE, SINCE = "uses_main_converter", "tier_engine_ready"
+    #: What the route reads of Strata's qwen4_family beyond Qwen4Launch.NEED, and of its setup.py: a Strata without one is refused by
+    #: that name before a file is written.
+    NEED = ("program_for", "tier_engine_ready", "main_paths", "main_disk_need_bytes", "main_engine_args", "MAIN_ENV", "QWEN4_ON_MAIN_ENV")
+    SETUP_NEEDS = ("qwen4_tokenizer_raw", "qwen4_main_prepare")
+    #: The modules of Strata's Python its conversion reads the .strata with (v0.2.33's requirements.txt pins zstandard 0.25.0).
+    MODULES = ("zstandard",)
+
+    @classmethod
+    def takes(cls, family, build: str, backend: str) -> bool:
+        """Does this Strata run the build on its main engine, by its own rule, asked only of a Strata of ONE ENGINE (SINCE)? Either
+        name absent is that answer: no."""
+        if getattr(family, cls.SINCE, None) is None:
+            return False
+        rule = getattr(family, cls.RULE, None)
+        return rule is not None and bool(rule(build, backend))
+
+    def __init__(self, launch: Qwen4Launch, build: str):
+        super().__init__(launch, build)
+        self.setup = launch.strata()
+        missing = [f"qwen4_family.{name}" for name in self.NEED if not hasattr(self.family, name)]
+        missing += [f"setup.{name}" for name in self.SETUP_NEEDS if not hasattr(self.setup, name)]
+        if missing:
+            raise StrataLaunch.Refusal(f"this Strata has no {missing[0]}: Qwen4-35B-A3B on its main engine needs Strata {self.FIRST} or "
+                                       f"newer — install it on /engines")
+        self.paths = self.family.main_paths(launch.work, build)
+
+    def program(self) -> str:
+        return self.family.program_for(self.build, Qwen4Launch.BACKEND)
+
+    def ready(self, components: Path, engine: str) -> None:
+        """The engine declares the main route, by Strata's own reading of its manifest (tier_engine_ready): an engine of before would
+        not load the build."""
+        if self.family.tier_engine_ready(self.build, Qwen4Launch.BACKEND, components) is not True:
+            raise StrataLaunch.Refusal(f"{engine} in {components} is not ready for Qwen4-35B-A3B's .strata builds on Strata's main engine "
+                                       f"(its tier_engine_ready: the engine's manifest does not declare strata_on_main): install Strata "
+                                       f"{self.FIRST} or newer on /engines")
+
+    def parts(self, model: Path, ple: Path, loop: Path | None) -> RouteParts:
+        """The main engine's files made (prepare), then the config's parts as qwen4_main_prepare_if_needed writes them: the program's
+        reference with the main route asked for by name, its arguments over the converted files, the tokenizer of the engine pack, and
+        Strata's environment of the route."""
+        self.prepare(model, ple)
+        family, launch = self.family, self.launch
+        return RouteParts(family.exe_reference(self.build, Qwen4Launch.BACKEND, env={family.QWEN4_ON_MAIN_ENV: "1"}),
+                          family.main_engine_args(self.paths, ple, ctx=launch.window(), kv=launch.args.kv, loop=loop, build=self.build,
+                                                  backend=Qwen4Launch.BACKEND),
+                          self.paths["pack"] / "tokenizer",
+                          dict(family.MAIN_ENV))
+
+    def lacking(self) -> list[str]:
+        """The modules of MODULES Strata's Python cannot import."""
+        missing = []
+        for name in self.MODULES:
+            try:
+                importlib.import_module(name)
+            except ImportError:
+                missing.append(name)
+        return missing
+
+    def prepare(self, model: Path, ple: Path) -> None:
+        """Strata's preparation of the build for its main engine, said in the cell's log: where, what Strata counts it writes at most,
+        then what it wrote and how long it took — nothing, on a start that finds it made. Every way it stops is one refusal naming the
+        folder: no room (Strata's words: what it needs, what is free), a step that failed (its lines above), a file the config names
+        and Strata did not make."""
+        launch, folder, build = self.launch, self.paths["dir"], self.build
+        lacking = self.lacking()
+        if lacking:
+            raise StrataLaunch.Refusal(f"Strata's Python has no {lacking[0]}, which its conversion for the main engine reads the .strata "
+                                       f"file with: a start installs nothing — install Strata again on /engines")
+        try:
+            tok = self.setup.qwen4_tokenizer_raw(model, launch.work / self.family.TOKENIZER_DIR, own=True)
+        except Exception as exc:  # noqa: BLE001 — any failure of Strata's step is "cannot find it", in one line
+            raise StrataLaunch.Refusal(f"Strata cannot read the tokenizer of {model.name}: {exc}")
+        if tok is None:
+            raise launch.tokenless(model)
+        most = self.family.main_disk_need_bytes(build, mtp=False, vision=False)
+        print(f"[strata] preparing Qwen4-35B-A3B {build} for Strata's main engine in {folder}: up to {most / 1e9:.1f} GB, made once for "
+              f"this folder", flush=True)
+        before, began = MadeFiles(folder), launch.clock()
+        try:
+            done = self.setup.qwen4_main_prepare(self.paths, model, ple, tok, build=build)
+        except SystemExit as exc:
+            raise StrataLaunch.Refusal(f"Strata could not prepare Qwen4-35B-A3B {build} for its main engine in {folder}: it stopped with "
+                                       f"exit {exc.code}, its lines above say why")
+        except Exception as exc:  # noqa: BLE001 — a tool, the disk or Strata's own refusal to acquire: one line, not a traceback
+            raise StrataLaunch.Refusal(f"Strata could not prepare Qwen4-35B-A3B {build} for its main engine in {folder}: {exc}")
+        if not done.get("ok"):
+            if done.get("reason") == "disk":
+                raise StrataLaunch.Refusal(f"Strata has no room to prepare Qwen4-35B-A3B {build} for its main engine in {launch.work}: "
+                                           f"{done.get('message')}")
+            raise StrataLaunch.Refusal(f"Strata could not prepare Qwen4-35B-A3B {build} for its main engine in {folder}: "
+                                       f"{done.get('message') or done.get('reason')}")
+        for path in (self.paths["gguf"], self.paths["profile"], self.paths["pack"] / "native_experts.txt",
+                     self.paths["pack"] / "tokenizer" / "vocab.json"):
+            if not path.is_file():
+                raise StrataLaunch.Refusal(f"Strata's files for its main engine in {folder} are incomplete: no {path}")
+        count, size = MadeFiles(folder).written_since(before)
+        took = launch.clock() - began
+        if count:
+            print(f"[strata] prepared in {took:.0f} s: {count} files, {size / 1e9:.1f} GB written in {folder}", flush=True)
+        else:
+            print(f"[strata] prepared already: nothing written in {folder} ({took:.0f} s)", flush=True)
+
+
+class MadeFiles:
+    """The files under a folder, by their size and time: what a step wrote is what differs after it. Strata's qwen4_main_prepare says
+    whether it succeeded, not what it made again — its own rules decide that —, so the log's account is read from the folder."""
+
+    def __init__(self, folder: Path):
+        self.stamps = {}
+        if folder.is_dir():
+            for path in folder.rglob("*"):
+                if path.is_file():
+                    st = path.stat()
+                    self.stamps[path] = (st.st_size, st.st_mtime_ns)
+
+    def written_since(self, before: MadeFiles) -> tuple[int, int]:
+        """How many files are new or changed since `before`, and their bytes."""
+        changed = [path for path, stamp in self.stamps.items() if before.stamps.get(path) != stamp]
+        return len(changed), sum(self.stamps[path][0] for path in changed)
 
 
 class LaunchArguments:

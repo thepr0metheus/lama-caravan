@@ -1179,6 +1179,7 @@ def find_file(name: str, model, extra_dirs=()) -> Path | None:
 Q4_FIT = '''
 DEFAULT_CONTEXT = 131072
 CONTEXTS = [8192, 32768, 65536, 131072, 262144, 524288, 1048576]
+METAL_DENSE_BYTES = {"Compact": 3_600_000_000, "Balanced": 3_600_000_000, "Ultra": 5_700_000_000}
 MAX_CONTEXT_STRATA = CONTEXTS[-2]
 def clamp_context(build, ctx):
     return ctx if ctx is None else min(int(ctx), MAX_CONTEXT_STRATA)
@@ -1200,6 +1201,7 @@ PROGRAM_SEP = "/"
 class EngineComponent:
     def __init__(self, raw: dict, root: Path):
         self.id, self.version, self.entrypoint, self.root = raw["id"], raw["version"], raw["entrypoint"], root
+        self.raw = raw
 
     @property
     def exe(self) -> Path:
@@ -1328,7 +1330,7 @@ def extract_hf(raw, out, pre=None):
 
 
 def q4_home(name, version="0.1.74", programs=("strata", "strata-q4-lite"), setup=SETUP + Q4_SETUP, qwen4=Q4_FAMILY,
-            tool=STRATA_TOKENIZER):
+            tool=STRATA_TOKENIZER, features=None):
     """A Strata of v0.2.26 or newer as the package strata installs it (#544): its Terminal in <version>/terminal, and the package of
     strata-q4-lite, the program of Qwen4, in <version>/components/shapes/q4_lite/engine/ — none when `version` is None. `qwen4` None:
     its strata_control knows no Qwen4, as a Strata before 0.2.26."""
@@ -1341,8 +1343,10 @@ def q4_home(name, version="0.1.74", programs=("strata", "strata-q4-lite"), setup
                       "terminal/strata_control/engine_component.py": ENGINE_COMPONENT})
     if version is not None:
         package = f"components/shapes/q4_lite/engine/{version}-linux-x64-cuda"
-        files[f"{package}/engine-component.json"] = json.dumps({"id": "strata-q4-lite", "version": version, "entrypoint": "strata",
-                                                                "shape": "q4_lite"})
+        manifest = {"id": "strata-q4-lite", "version": version, "entrypoint": "strata", "shape": "q4_lite"}
+        if features is not None:
+            manifest["features"] = features
+        files[f"{package}/engine-component.json"] = json.dumps(manifest)
         files.update({f"{package}/{program}": "ELF" for program in programs})
     for rel, text in files.items():
         (folder / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1372,10 +1376,13 @@ def q4_afresh():
     sys.path[:] = [entry for entry in sys.path if not (entry.startswith(str(TMP)) and entry.endswith("tools"))]
 
 
-def q4_launch(home, model_path, *extra, env=None):
+def q4_launch(home, model_path, *extra, env=None, clock=None):
+    """`clock`: the moments the start reads, in order, where it measures how long Strata's conversion took."""
     q4_afresh()
     args = StrataLaunch.parser().parse_args(["--strata-home", str(home), "22009", str(model_path), "--family", "qwen4", *extra])
-    return strata_launch.Qwen4Launch(args, env={"PATH": os.environ.get("PATH", ""), **(env or {})}, meminfo=NO_MEMINFO)
+    moments = iter(clock or [])
+    return strata_launch.Qwen4Launch(args, env={"PATH": os.environ.get("PATH", ""), **(env or {})}, meminfo=NO_MEMINFO,
+                                     **({"clock": lambda: next(moments)} if clock else {}))
 
 
 def q4_main(words):
@@ -1431,15 +1438,27 @@ def section_qwen4():
     check(not (home / "runs.txt").exists(),
           "запуск ничего не качает: файл токенизатора, которого нет рядом со сборкой, Strata не ищет в своих источниках (own)")
     import inspect
-    body = inspect.getsource(strata_launch.Qwen4Launch)
-    read = {"qwen4_family": set(re.findall(r"\bfamily\.([A-Za-z_]\w*)", body)) | set(re.findall(r"self\.qwen4\(\)\.([A-Za-z_]\w*)", body)),
-            "shape_engine": set(re.findall(r"self\.shape_engine\.([A-Za-z_]\w*)", body)),
-            "engine_component": set(re.findall(r"self\.engine_component\.([A-Za-z_]\w*)", body))}
+
+    def reads(*classes):
+        body = "".join(inspect.getsource(kind) for kind in classes)
+        return ({"qwen4_family": set(re.findall(r"\bfamily\.([A-Za-z_]\w*)", body)) | set(re.findall(r"self\.qwen4\(\)\.([A-Za-z_]\w*)", body)),
+                 "shape_engine": set(re.findall(r"self\.shape_engine\.([A-Za-z_]\w*)", body)),
+                 "engine_component": set(re.findall(r"self\.engine_component\.([A-Za-z_]\w*)", body))},
+                set(re.findall(r"(?:self\.strata\(\)|self\.setup)\.(qwen4_\w+)", body)))
+
+    read, setup_read = reads(strata_launch.Qwen4Launch, strata_launch.Qwen4Route)
     needed = strata_launch.Qwen4Launch.NEED
     check(all(read[module] and read[module] <= set(needed[module]) for module in needed)
-          and set(re.findall(r"self\.strata\(\)\.(qwen4_\w+)", body)) == set(strata_launch.Qwen4Launch.SETUP_NEEDS),
+          and setup_read == set(strata_launch.Qwen4Launch.SETUP_NEEDS),
           "каждое имя Strata, которое читает запуск Qwen4, проверено заранее (NEED, SETUP_NEEDS): Strata без него получает отказ по имени, "
           f"а не AttributeError посреди запуска (читает {read})")
+    main = strata_launch.Qwen4MainRoute
+    main_read, main_setup = reads(main)
+    check(main_read["qwen4_family"] and main_read["qwen4_family"] <= set(needed["qwen4_family"]) | set(main.NEED)
+          and main_read["qwen4_family"] & set(main.NEED) == set(main.NEED)
+          and main_setup == set(main.SETUP_NEEDS) and not main_read["shape_engine"] and not main_read["engine_component"],
+          "и путь главного движка (v0.2.32 и новее): каждое имя, которое он читает сверх NEED, — в его NEED и SETUP_NEEDS, и ни одного "
+          f"лишнего (читает {main_read['qwen4_family']}, {main_setup})")
     package = (ROOT / "engines/strata/engine.toml").read_text(encoding="utf-8")
     check(f"it came with {strata_launch.Qwen4Launch.FIRST}" in package and 'pathlib.Path("../components")' in package,
           "версия, которую просит отказ, — та, с которой программа пришла, по словам шага пакета strata (#544), а папка компонентов — "
@@ -1578,6 +1597,419 @@ def section_qwen4():
     q4_afresh()
 
 
+#: Strata v0.2.33's Qwen4 family, as far as a start reads it (strata_control/qwen4_family.py): ONE ENGINE (release 0.2.32, owner of
+#: Strata 2026-12-14) — on an NVIDIA card every .strata build runs on the main `strata`, from its dense half converted once to a GGUF; the
+#: package of that card holds no strata-q4-lite. Appended to v0.2.28's: a later definition takes the place of the one before it, as the
+#: names v0.2.33 changed did.
+Q4_MAIN_FAMILY = Q4_FAMILY + r'''
+
+PROGRAM_BY_SOURCE_BACKEND[("strata", "cuda")] = GGUF_PROGRAM
+Q4LITE_BACKENDS = ("hip",)
+QWEN4_ON_MAIN_ENV = "STRATA_QWEN4_ON_MAIN"
+MAIN_BACKENDS = ("cuda", "hip", "sycl")
+MAIN_SUBDIR = "main"
+METAL_PROFILE_FILE = "profile.bin"
+MAIN_ENV = {"STRATA_PREFILL_CPU_SHARE": "auto"}
+MAIN_RUN_ARGS = ["--ple-io", "direct", "--expert-cache", "auto", "--kv-grow", "--prefill", "4096"]
+MAIN_SPEC_ARGS = ["--spec", "2"]
+MAIN_DISK_HEADROOM_BYTES = 5_000_000_000
+MAIN_PACK_OVERHEAD_BYTES = 100_000_000
+MAIN_MTP_RT_BYTES = 120_000_000
+MAIN_VISION_MMPROJ_BYTES = 902_822_144
+ENGINE_CAPABILITY_FLAGS = {"strata_on_main": "strata_on_main"}
+GGUF_BUILD = "UD-Q4_K_XL"
+
+
+def has_q4lite(backend=None) -> bool:
+    return str(backend or "cuda").strip().lower() in Q4LITE_BACKENDS
+
+
+def uses_main_converter(build=None, backend=None, *, env=None, components=None, parallel=1, **old_rule) -> bool:
+    if build not in BUILDS:
+        return False
+    be = str(backend or "cuda").strip().lower()
+    if be not in MAIN_BACKENDS:
+        return False
+    return not has_q4lite(be) or str((env or {}).get(QWEN4_ON_MAIN_ENV) or "") == "1"
+
+
+def program_for(build=None, backend=None, *, env=None, components=None, parallel=1, **old_rule) -> str:
+    if uses_main_converter(build, backend, env=env, components=components, parallel=parallel):
+        return GGUF_PROGRAM
+    src = "strata" if build in BUILDS else "gguf"
+    return PROGRAM_BY_SOURCE_BACKEND.get((src, str(backend or "cuda").lower()), GGUF_PROGRAM)
+
+
+def exe_reference(build=None, backend=None, *, env=None, components=None, parallel=1) -> str:
+    from strata_control import engine_component as ec
+    program = program_for(build, backend, env=env, components=components, parallel=parallel)
+    return ec.program_reference(COMPONENT, "" if program == GGUF_PROGRAM else program)
+
+
+def engine_declares(flag, components=None) -> bool:
+    from strata_control import shape_engine
+    have = shape_engine.installed(SHAPE, components)
+    return bool(have) and flag in [str(x) for x in have[-1].raw.get("features") or []]
+
+
+def tier_engine_ready(build=None, backend=None, components=None, *, env=None):
+    if build not in BUILDS:
+        return None
+    be = str(backend or "cuda").strip().lower()
+    if not uses_main_converter(build, be, env=env, components=components):
+        return engine_has_program(components)
+    from strata_control import shape_engine
+    if not shape_engine.installed(SHAPE, components):
+        return None
+    return engine_declares(ENGINE_CAPABILITY_FLAGS["strata_on_main"], components)
+
+
+def loop_ready(build, backend=None, *, env=None, components=None) -> bool:
+    if build not in ALL_BUILDS:
+        return False
+    be = str(backend or "cuda").lower()
+    if uses_main_converter(build, be, env=env, components=components):
+        return bool(LOOP_READY.get(("gguf", be), False))
+    return bool(LOOP_READY.get((loop_source(build), be), False))
+
+
+def loop_engine_args(path, build=None, backend=None, *, env=None, components=None) -> list[str]:
+    if not path:
+        return []
+    be = str(backend or "").strip().lower()
+    if loop_source(build) == "strata" and be != "metal" and not uses_main_converter(build, be or "cuda", env=env, components=components):
+        return [ENGINE_FILE_FLAGS["loop"], str(path), ENGINE_LOOP_STEPS_FLAG, str(LOOP_STEPS)]
+    return [ENGINE_FILE_FLAGS["loop"], str(path), ENGINE_LOOP_STEPS_FLAG, str(LOOP_STEPS), ENGINE_LOOP_CODA_FLAG, loop_coda(build)]
+
+
+def main_paths(models_folder, build: str) -> dict:
+    d = Path(models_folder) / MAIN_SUBDIR / build.lower()
+    return {"dir": d, "hf": d / "hf", "gguf": d / (build + ".gguf"), "pack": d / "pack", "profile": d / METAL_PROFILE_FILE,
+            "mtp_dir": d / "mtp", "mtp_rt": d / "mtp" / "rt", "vision_dir": d / "vision", "mmproj": d / "vision" / "mmproj.gguf"}
+
+
+def main_disk_need_bytes(build: str, *, mtp: bool = True, vision: bool = True) -> int:
+    dense = qwen4_fit.METAL_DENSE_BYTES.get(build, qwen4_fit.METAL_DENSE_BYTES[DEFAULT_BUILD])
+    return int(dense + MAIN_PACK_OVERHEAD_BYTES + (MAIN_MTP_RT_BYTES if mtp else 0) + (MAIN_VISION_MMPROJ_BYTES if vision else 0))
+
+
+def main_disk_check(models_folder, build, *, mtp=True, vision=True, free_bytes=None, backend=None):
+    need = main_disk_need_bytes(build, mtp=mtp, vision=vision)
+    required = need + MAIN_DISK_HEADROOM_BYTES
+    if free_bytes is None:
+        said = Path(__file__).resolve().parents[1] / "free_bytes.txt"     # the stand-in's disk: what the real one asks shutil.disk_usage
+        free_bytes = int(said.read_text()) if said.is_file() else 10 ** 13
+    if int(free_bytes) < required:
+        return False, (f"Not enough free disk space to prepare {build} for the main strata engine "
+                       f"(need {required / 1e9:.1f} GB including 5 GB headroom, {free_bytes / 1e9:.1f} GB free); "
+                       + (f"staying on {STRATA_PROGRAM}." if has_q4lite(backend) else "free some disk space and run it again."))
+    return True, None
+
+
+def main_engine_args(paths, ple, *, ctx=None, kv=None, vision=False, loop=None, build=None, backend=None, mtp_rt=None, spec_k=None):
+    be = str(backend or "cuda").strip().lower()
+    out = ["--pack", str(paths["pack"]), "--native", str(paths["gguf"]), "--native-dense-gguf", str(paths["gguf"]),
+           "--ple-gguf", str(ple), "--expert-profile", str(paths["profile"]), *MAIN_RUN_ARGS]
+    if kv_flag_wanted(be):
+        word = str(kv or "").strip().lower()
+        out += ["--kv", word if kv_ready(GGUF_BUILD, word) else kv_default(GGUF_BUILD)]
+    if loop:
+        out += loop_engine_args(loop, build, be, env={QWEN4_ON_MAIN_ENV: "1"})
+    if vision:
+        out += ["--vision"]
+    out += list(MAIN_SPEC_ARGS)
+    if ctx:
+        out += ["--max-context", str(int(ctx))]
+    return out
+'''
+#: setup.py's preparation of a .strata build for the main engine (qwen4_main_prepare, v0.2.33), stood in for: the free-disk check
+#: before anything is converted, then each step only when its output is not current (the real one: the GGUF's stamp names the .strata's
+#: size and digest, the pack has its mark). The GGUF is written sparse at Strata's own size, so the start's account of what it wrote
+#: reads gigabytes without writing them. Each conversion is noted in conversions.txt; a pip install of zstandard would be noted in
+#: runs.txt, as a download is.
+Q4_MAIN_SETUP = Q4_SETUP + '''
+from strata_control import qwen4_fit
+def qwen4_ensure_zstd():
+    try:
+        import zstandard  # noqa: F401
+    except ImportError:
+        _note("pip zstandard")
+def _made(word):
+    with open(_ROOT / "conversions.txt", "a") as made:
+        made.write(word + "\\n")
+def qwen4_main_prepare(paths, strata, ple, tok, mtp_strata=None, vision_strata=None, *, build=None, free_bytes=None):
+    tier = build or qwen4_family.build_of_file(strata) or qwen4_family.DEFAULT_BUILD
+    gguf, stamp = paths["gguf"], paths["gguf"].with_name(paths["gguf"].name + ".source")
+    def current():
+        return (gguf.is_file() and stamp.is_file() and stamp.read_text() == _Path(strata).read_text()
+                and gguf.stat().st_mtime >= _Path(ple).stat().st_mtime)
+    if not current():
+        ok, said = qwen4_family.main_disk_check(paths["dir"].parent.parent, tier, mtp=mtp_strata is not None,
+                                                vision=vision_strata is not None, free_bytes=free_bytes)
+        if not ok:
+            print("  [!]  " + said)
+            return {"ok": False, "reason": "disk", "message": said, "mtp_ok": False, "vision_ok": False}
+    paths["dir"].mkdir(parents=True, exist_ok=True)
+    qwen4_ensure_zstd()
+    paths["hf"].mkdir(parents=True, exist_ok=True)
+    for name, p in tok.items():
+        if not (paths["hf"] / name).is_file():
+            _shutil.copyfile(p, paths["hf"] / name)
+    if not current():
+        print("  Converting the model for the main engine (about 30 seconds, one time) ...")
+        _made("gguf " + tier)
+        if (_ROOT / "converter-fails.txt").is_file():
+            print("\\n  [X]  command failed (exit 1): python")
+            raise SystemExit(1)
+        with open(gguf, "wb") as dense:
+            dense.truncate(qwen4_fit.METAL_DENSE_BYTES[tier])
+        stamp.write_text(_Path(strata).read_text())
+    pack = paths["pack"]
+    if not ((pack / "native_experts.txt").is_file() and (pack / "tokenizer" / "vocab.json").is_file()):
+        _made("pack " + tier)
+        (pack / "tokenizer").mkdir(parents=True, exist_ok=True)
+        (pack / "native_experts.txt").write_text("q4s v6")
+        (pack / "tokenizer" / "vocab.json").write_text(_json.dumps({"from": sorted(tok)}))
+    if not paths["profile"].is_file():
+        paths["profile"].write_text("STRP")
+    return {"ok": True, "reason": None, "message": None, "mtp_ok": False, "vision_ok": False}
+'''
+
+
+#: Strata v0.2.30 and v0.2.31 as the launcher sees them (tags 68d642d and 53f5815): the Qwen4 of v0.2.28 (Q4_FAMILY) and the first names of
+#: the main route — its rule uses_main_converter, main_paths, main_engine_args, MAIN_ENV; qwen4_main_prepare in setup.py — but no
+#: tier_engine_ready, which came with the ONE ENGINE of v0.2.32. Their rule goes by the card's size: here it answers what it answers for a
+#: build the card cannot hold (Ultra on an RTX 5090), yes, and writes down that it was asked. Their main route is not the caravan's.
+Q4_V031_FAMILY = Q4_FAMILY + r'''
+
+QWEN4_ON_MAIN_ENV = "STRATA_QWEN4_ON_MAIN"
+MAIN_ENV = {"STRATA_PREFILL_CPU_SHARE": "auto"}
+
+
+def uses_main_converter(build=None, backend=None, *, env=None, components=None, parallel=1, **by_the_card) -> bool:
+    with open(Path(__file__).resolve().parents[1] / "asked.txt", "a") as asked:
+        asked.write(f"uses_main_converter {build} {backend}\n")
+    return True
+
+
+def main_paths(*args, **kwargs):
+    raise AssertionError("the main route of v0.2.31 is not the caravan's")
+
+
+main_disk_need_bytes = main_engine_args = main_paths
+'''
+
+
+def q4_main_home(name, programs=("strata", "strata-vision"), features=("strata_on_main", "strata_q4s_tier", "strata_spec_long_ctx"),
+                 qwen4=Q4_MAIN_FAMILY, setup=SETUP + Q4_MAIN_SETUP, free=None, fails=False):
+    """A Strata v0.2.33 as the package strata installs it: the engine 0.1.83 of its cuda package beside the Terminal, with `strata` and
+    `strata-vision` and no strata-q4-lite (as on the GPU machine, 2026-12-17), declaring the main engine's words. `free`: the bytes its disk rule
+    finds free; `fails`: its converter stops with exit 1. Its Python has zstandard (v0.2.33's requirements.txt pins 0.25.0)."""
+    home = q4_home(name, version="0.1.83", programs=programs, setup=setup, qwen4=qwen4,
+                   features=None if features is None else list(features))
+    (home / "zstandard.py").write_text("")
+    if free is not None:
+        (home / "free_bytes.txt").write_text(str(free))
+    if fails:
+        (home / "converter-fails.txt").write_text("")
+    return home
+
+
+def q4_started(home, model_path, *extra, env=None, clock=None):
+    """config() of a start, with the lines it wrote to the cell's log: the config's path and the launcher's own lines ([strata])."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        path = q4_launch(home, model_path, *extra, env=env, clock=clock).config()
+    return path, [line for line in out.getvalue().splitlines() if line.startswith("[strata]")]
+
+
+def q4_lines(home):
+    """What Strata converted, in order: the stand-in's conversions.txt."""
+    made = home / "conversions.txt"
+    return made.read_text().splitlines() if made.is_file() else []
+
+
+def section_qwen4_main():
+    print("Qwen4-35B-A3B на главном движке strata — Strata v0.2.32 и новее (#713):")
+    home = q4_main_home("q4m-v0.2.33")
+    components = home.parent / "components"
+    model = q4_build("q4m-library")
+    folder = model.parent
+    work = TMP / "q4m-work"
+    made = work / "main" / "compact"
+    path, log = q4_started(home, model, "--name", "qwen4-cell", "--work", str(work), clock=[100.0, 215.4])
+    cfg = json.loads(path.read_text())
+    check(cfg["exe"] == "component:strata-q4-lite",
+          "программа — strata, главный движок версии: ссылка без strata-q4-lite, как её пишет qwen4_family.exe_reference Strata v0.2.33 "
+          f"для сборки .strata на NVIDIA (получено {cfg['exe']!r})")
+    check(cfg["args"] == ["--pack", str(made / "pack"), "--native", str(made / "Compact.gguf"), "--native-dense-gguf",
+                          str(made / "Compact.gguf"), "--ple-gguf", str(folder / "Qwen4-35B-A3B-PLE-Q4.gguf"), "--expert-profile",
+                          str(made / "profile.bin"), "--ple-io", "direct", "--expert-cache", "auto", "--kv-grow", "--prefill", "4096",
+                          "--kv", "int8", "--spec", "2", "--max-context", "131072"],
+          "аргументы — qwen4_family.main_engine_args самой Strata: пакет, плотная половина в GGUF и профиль экспертов из папки ячейки "
+          f"main/compact, таблица PLE рядом со сборкой, окно Strata по умолчанию (получено {cfg['args']})")
+    check((cfg["tokenizer"], cfg["env"]) == (str(made / "pack/tokenizer"), {"STRATA_PREFILL_CPU_SHARE": "auto"}),
+          "токенизатор — из пакета главного движка, окружение — MAIN_ENV Strata: так конфиг пишет её qwen4_main_prepare_if_needed")
+    check((cfg["model_name"], cfg["arch"], cfg["cwd"], cfg["log"], cfg["port"], cfg["gpu"], cfg["lib_dirs"], cfg["drafting"],
+           cfg["effort"], cfg["thinking"], cfg.get("aliases"))
+          == ("qwen4-35b-a3b-compact", "qwen4exp_q4_lite", str(home), str(work / "engine.log"), 22009, 0, [], "off", "high", "on",
+              ["qwen4-cell"]),
+          "остальное — как у сборки .strata на strata-q4-lite: ключ сборки, вид, журнал в папке ячейки, черновика нет, усилие Strata, "
+          "имя ячейки псевдонимом")
+    check(q4_lines(home) == ["gguf Compact", "pack Compact"] and not (home / "runs.txt").exists(),
+          "первый старт: Strata делает свои файлы для главного движка в папке ячейки, и ничего не ставит и не качает "
+          f"(получено {q4_lines(home)})")
+    check(log == [f"[strata] preparing Qwen4-35B-A3B Compact for Strata's main engine in {made}: up to 3.7 GB, made once for this "
+                  f"folder",
+                  f"[strata] prepared in 115 s: 9 files, 3.6 GB written in {made}",
+                  f"[strata] Qwen4-35B-A3B Compact on strata, Loop off: {work / 'strata.json'}"],
+          f"журнал старта называет преобразование: где, сколько Strata считает нужным, сколько записано и за сколько секунд (получено {log})")
+    again, log = q4_started(home, model, "--name", "qwen4-cell", "--work", str(work), clock=[300.0, 300.2])
+    check(q4_lines(home) == ["gguf Compact", "pack Compact"] and again.read_text() == path.read_text()
+          and log[1:2] == [f"[strata] prepared already: nothing written in {made} (0 s)"],
+          "второй старт той же сборки на той же Strata берёт готовое: Strata ничего не преобразует, конфиг тот же, журнал говорит, что "
+          f"записано ничего (получено {q4_lines(home)}, {log[1:2]})")
+    q4_started(home, model, "--work", str(TMP / "q4m-uncached"))
+    check(q4_lines(home) == ["gguf Compact", "pack Compact", "gguf Compact", "pack Compact"],
+          "ячейка, что не хранит модели, получает новую папку на каждый старт — и преобразование на каждом старте (так и описано в docs)")
+    edge = q4_main_home("q4m-edge-of-room", free=8_700_000_000)
+    q4_started(edge, model, "--work", str(TMP / "q4m-edge"))
+    check(q4_lines(edge) == ["gguf Compact", "pack Compact"],
+          "boundary: свободно ровно столько, сколько Strata просит (3.6 + 0.1 + 5 ГБ запаса), — преобразование идёт: правило Strata «<»")
+
+    looped = q4_build("q4m-loop")
+    with contextlib.redirect_stdout(io.StringIO()):
+        cfg = json.loads(q4_launch(home, looped, "--loop", "on", "--context", "32768", "--kv", "q4_0", "--work", str(TMP / "q4m-loop"),
+                                   env={"CARAVAN_STRATA_PARALLEL": "4", "CUDA_VISIBLE_DEVICES": "1"}).config().read_text())
+    loop_made = TMP / "q4m-loop/main/compact"
+    check(cfg["args"][-12:] == ["--kv", "q4_0", "--loop-adapter", str(looped.parent / Q4_LOOP), "--loop-passes", "2", "--loop-coda",
+                                "compact", "--spec", "2", "--max-context", "32768"]
+          and cfg["args"][:2] == ["--pack", str(loop_made / "pack")]
+          and (cfg["qwen4_loop"], cfg["loop_direct_t1"], cfg["parallel"], cfg["gpu"]) == (str(looped.parent / Q4_LOOP), True, 4, 1),
+          "Loop на главном движке — флаги Strata для него (с --loop-coda), KV, окно, число запросов и карта ячейки — как прежде "
+          f"(получено {cfg['args']})")
+
+    seen = {}
+    keep, cwd = os.execve, os.getcwd()
+    os.execve = lambda path, argv, env: seen.update(path=path, argv=argv, env=env)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            q4_launch(home, model, "--work", str(work)).start()
+    finally:
+        os.execve = keep
+        os.chdir(cwd)
+    check(seen.get("env", {}).get("STRATA_COMPONENTS_DIR") == str(components),
+          "сервер ищет strata в компонентах версии (STRATA_COMPONENTS_DIR), как прежде strata-q4-lite")
+
+    old = q4_home("q4m-v0.2.28")
+    old_work = TMP / "q4m-old"
+    with contextlib.redirect_stdout(io.StringIO()):
+        cfg = json.loads(q4_launch(old, model, "--work", str(old_work)).config().read_text())
+    check(cfg["exe"] == "component:strata-q4-lite/strata-q4-lite" and not (old_work / "main").exists() and "env" not in cfg,
+          "negative: Strata v0.2.28 (правила главного движка у неё нет) — прежний путь: strata-q4-lite, без преобразования и без env")
+
+    between = q4_home("q4m-v0.2.31", version="0.1.78", qwen4=Q4_V031_FAMILY, setup=SETUP + Q4_MAIN_SETUP, features=["strata_on_main"])
+    between_work = TMP / "q4m-between"
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = refused(lambda: q4_launch(between, model, "--work", str(between_work)).config())
+    lines = [line for line in out.getvalue().splitlines() if line.startswith("[strata]")]
+    took = json.loads((between_work / "strata.json").read_text()) if said is None else {}
+
+    def plain(cfg, *folders):
+        text = json.dumps(cfg, sort_keys=True)
+        for folder, word in folders:
+            text = text.replace(str(folder), word)
+        return text
+
+    check(said is None and plain(took, (between, "HOME"), (between_work, "WORK")) == plain(cfg, (old, "HOME"), (old_work, "WORK"))
+          and lines == [f"[strata] Qwen4-35B-A3B Compact on strata-q4-lite, Loop off: {between_work / 'strata.json'}"]
+          and q4_lines(between) == [] and not (between_work / "main").exists() and not (between / "asked.txt").exists(),
+          "negative: Strata v0.2.30 и v0.2.31 — правило uses_main_converter у них есть, но старое, по размеру карты, а tier_engine_ready "
+          "нет (он пришёл с одним движком v0.2.32): прежний путь strata-q4-lite, конфиг тот же, что у v0.2.28, ничего не преобразовано, "
+          f"и старое правило запускатель не спрашивает (отказ: {said!r}, журнал: {lines})")
+    kept = q4_main_home("q4m-rule-says-no", programs=("strata", "strata-q4-lite"),
+                        qwen4=Q4_MAIN_FAMILY.replace("    return not has_q4lite(be) or ", "    return False and "))
+    kept_work = TMP / "q4m-rule-says-no-work"
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = refused(lambda: q4_launch(kept, model, "--work", str(kept_work)).config())
+    lines = [line for line in out.getvalue().splitlines() if line.startswith("[strata]")]
+    took = json.loads((kept_work / "strata.json").read_text()) if said is None else {}
+    check(said is None and took.get("args", [])[:2] == ["--model", str(model)] and "env" not in took
+          and lines == [f"[strata] Qwen4-35B-A3B Compact on strata-q4-lite, Loop off: {kept_work / 'strata.json'}"]
+          and q4_lines(kept) == [] and not (kept_work / "main").exists(),
+          f"negative: Strata одного движка, чьё правило оставляет сборку на strata-q4-lite, — её слово: прежний путь, без "
+          f"преобразования (отказ: {said!r}, журнал: {lines})")
+
+    print("  отказы главного движка — до сервера, одной строкой:")
+    no_room = q4_main_home("q4m-no-room", free=2_000_000_000)
+    with contextlib.redirect_stdout(io.StringIO()):
+        said = refused(lambda: q4_launch(no_room, model, "--work", str(TMP / "q4m-r1")).config())
+    check(said == f"Strata has no room to prepare Qwen4-35B-A3B Compact for its main engine in {TMP / 'q4m-r1'}: Not enough free disk "
+                  f"space to prepare Compact for the main strata engine (need 8.7 GB including 5 GB headroom, 2.0 GB free); free some disk "
+                  f"space and run it again."
+          and q4_lines(no_room) == [] and not (TMP / "q4m-r1/strata.json").exists(),
+          f"места на диске нет — правило Strata отказывает до преобразования: папка, сколько нужно, сколько свободно (получено {said!r})")
+    with contextlib.redirect_stdout(io.StringIO()):
+        code, lines = q4_main(["--strata-home", str(no_room), "22009", str(model), "--family", "qwen4", "--work", str(TMP / "q4m-r1b")])
+    check(code == 1 and lines == [f"strata: {said.replace(str(TMP / 'q4m-r1'), str(TMP / 'q4m-r1b'))}"],
+          f"этот отказ — одна строка в журнале ячейки и код 1, сервер не запущен (получено {code}, {lines})")
+    q4lite_only = q4_main_home("q4m-no-strata", programs=("strata-q4-lite",))
+    check(refused(lambda: q4_launch(q4lite_only, model, "--work", str(TMP / "q4m-r2")).config())
+          == f"this Strata has no strata, the program of Qwen4-35B-A3B, in {q4lite_only.parent / 'components'}: install Strata v0.2.32 or "
+             f"newer on /engines (a version installed without it: remove it there and install it again)",
+          "negative: Strata v0.2.33 без программы strata в пакете — отказ с её именем: strata-q4-lite здесь не нужна и не спасает")
+    undeclared = q4_main_home("q4m-engine-before-main", features=None)
+    check(refused(lambda: q4_launch(undeclared, model, "--work", str(TMP / "q4m-r3")).config())
+          == f"strata 0.1.83 in {undeclared.parent / 'components'} is not ready for Qwen4-35B-A3B's .strata builds on Strata's main "
+             f"engine (its tier_engine_ready: the engine's manifest does not declare strata_on_main): install Strata v0.2.32 or newer on "
+             f"/engines",
+          "negative: движок не объявляет главный путь — отказ по правилу самой Strata, а не сервер, что не поднимет сборку")
+    for gone, kept, what in (("def main_engine_args(", "def main_engine_args_was(", "main_engine_args"),
+                             ("def main_paths(", "def main_paths_was(", "main_paths"), ("\nMAIN_ENV = ", "\nMAIN_ENV_was = ", "MAIN_ENV")):
+        lacking = q4_main_home(f"q4m-no-{what.lower()}", qwen4=Q4_MAIN_FAMILY.replace(gone, kept))
+        what = f"qwen4_family.{what}"
+        check(refused(lambda: q4_launch(lacking, model, "--work", str(TMP / "q4m-r4")).config())
+              == f"this Strata has no {what}: Qwen4-35B-A3B on its main engine needs Strata v0.2.32 or newer — install it on /engines",
+              f"negative: у Strata главного движка нет {what} — отказ с его именем, а не трассировка посреди старта")
+    for gone in ("qwen4_main_prepare", "qwen4_tokenizer_raw"):
+        lacking = q4_main_home(f"q4m-no-{gone}", setup=SETUP + Q4_MAIN_SETUP.replace(f"def {gone}(", f"def {gone}_was("))
+        check(refused(lambda: q4_launch(lacking, model, "--work", str(TMP / "q4m-r5")).config())
+              == f"this Strata has no setup.{gone}: Qwen4-35B-A3B on its main engine needs Strata v0.2.32 or newer — install it on /engines",
+              f"negative: в setup.py нет {gone} — отказ с его именем")
+    sys.modules["zstandard"] = None          # Python's own way to say a module cannot be imported
+    try:
+        said = refused(lambda: q4_launch(home, model, "--work", str(TMP / "q4m-r6")).config())
+    finally:
+        del sys.modules["zstandard"]
+    check(said == "Strata's Python has no zstandard, which its conversion for the main engine reads the .strata file with: a start "
+                  "installs nothing — install Strata again on /engines"
+          and not (home / "runs.txt").exists() and not (TMP / "q4m-r6/main").exists(),
+          f"negative: в Python Strata нет zstandard — отказ до преобразования: setup Strata поставил бы его pip-ом посреди старта (получено {said!r})")
+    failing = q4_main_home("q4m-converter-fails", fails=True)
+    fail_made = TMP / "q4m-r7/main/compact"
+    with contextlib.redirect_stdout(io.StringIO()):
+        said = refused(lambda: q4_launch(failing, model, "--work", str(TMP / "q4m-r7")).config())
+    check(said == f"Strata could not prepare Qwen4-35B-A3B Compact for its main engine in {fail_made}: it stopped with exit 1, its lines "
+                  f"above say why" and not (TMP / "q4m-r7/strata.json").exists(),
+          f"negative: преобразователь Strata упал — отказ одной строкой с папкой, а не трассировка SystemExit (получено {said!r})")
+    unfinished = q4_main_home("q4m-no-profile", setup=SETUP + Q4_MAIN_SETUP.replace('paths["profile"].write_text("STRP")', "pass"))
+    part_made = TMP / "q4m-r8/main/compact"
+    with contextlib.redirect_stdout(io.StringIO()):
+        said = refused(lambda: q4_launch(unfinished, model, "--work", str(TMP / "q4m-r8")).config())
+    check(said == f"Strata's files for its main engine in {part_made} are incomplete: no {part_made / 'profile.bin'}",
+          f"negative: Strata сказала «готово», а файла, который называет конфиг, нет — отказ с его путём (получено {said!r})")
+    tokenless = q4_build("q4m-no-tokenizer")
+    (tokenless.parent / "tokenizer/tokenizer.json").unlink()
+    check(refused(lambda: q4_launch(home, tokenless, "--work", str(TMP / "q4m-r9")).config())
+          == f"Strata finds no tokenizer for Qwen4-35B-A3B-Compact.strata in {tokenless.parent / 'tokenizer'}: it needs tokenizer.json, "
+             f"tokenizer_config.json, chat_template.jinja, generation_config.json there, at the sizes and SHA-256 Strata pins — download the "
+             f"build's files on /hf"
+          and not (home / "runs.txt").exists(),
+          "negative: рядом со сборкой нет tokenizer.json — тот же отказ, что у strata-q4-lite, и Strata в сеть не идёт")
+    q4_afresh()
+
 def main():
     section_the_config()
     section_budget_packs()
@@ -1591,6 +2023,7 @@ def main():
     section_becomes_the_server()
     section_deepseek()
     section_qwen4()
+    section_qwen4_main()
     if _fail:
         print(f"\nFAILED ({len(_fail)}):")
         for msg in _fail:

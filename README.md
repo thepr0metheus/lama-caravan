@@ -99,6 +99,8 @@ What that gives you in practice:
     from their headers. It shows when no draft is selected. Which packs there are
     (the original, the Coder, Swift 1.5, Unsloth's) and what each asks of the
     machine: [docs/strata-models.md](docs/strata-models.md).
+    From Strata v0.2.32, a Qwen4-35B-A3B `.strata` build runs on Strata's main engine `strata`. Strata converts it
+    at the start into the cell's scratch folder, once for a cell that caches its models.
     For **Strata · DeepSeek**, choose the GPUs under Compute target in the assembly form.
     The default is to use all supported GPUs on the machine.
   - 🦾 **GR00T** — a robot policy (NVIDIA GR00T N1.7): camera frames, the
@@ -375,6 +377,8 @@ then runs on that folder, and a machine that installed the release before the pa
 — the launcher installs nothing. Each assembly serves one pack and owns its log/conversation cache; its model
 uses the chosen fast-disk folder. The context, parallel slots (1–8), and KV type are common launch settings.
 For two cards, see [Basalt versions, GPU order and build confirmation](docs/basalt.md#две-карты). The package pin stays at 0.5.5.
+A release installed in a folder of its own, `~/engines/basalt/<version>`, takes its rules by the number of the folder: 0.8.0 and
+newer speak only the words of 0.8.0's flag table for the build's model ([own folder](docs/basalt.md#версия-в-своей-папке-713)).
 Leave KV at `auto` to retain the pack's engine-specific default, since Qwen and DeepSeek differ; from 0.5.5 a Qwen3.8-Flash-Next pack
 with more than one slot needs KV `int8`, and the engine refuses any other type at the start, naming it.
 In Assembly Settings, **Image input** offers `dynamic` for packs with a built-in vision projector. The default is `off`.

@@ -8,7 +8,10 @@ handler.make_handler with _json and _cors, server.main and its flags, the /healt
 in this process to keep two cells' logs and conversations apart; installed source
 and the operator's existing ~/.cache/basalt are never modified. The release and its
 Python are its package's: the scout installs them, with Pillow 13.0.0 in place of the
-release's 12.3.0, and this runs on them.
+release's 12.3.0, and this runs on them. A release installed in a folder of its own
+(~/engines/basalt/<version>, #713) runs the same way; the same hooks were read again
+in 0.8.0 (serve/engine/modelfile.py, serve/handler.py, serve/server.py, and its
+/metrics answers JSON to the scout's Accept, serve/prometheus.py wants_prometheus).
 """
 import argparse
 import hashlib
@@ -17,6 +20,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -136,9 +140,38 @@ class BasaltLaunch:
 
     PEER = "0.7.3-peer-aaec0942c"
     SOURCE = "aaec0942c50a7c5877833cab6fc7a8b99df29564"
+    #: The releases whose words this launcher was checked against, each by its number: their lines differ, and a release speaks its own.
+    KNOWN = ("0.5.5", "0.6.0", "0.7.3")
+    #: The newest of them, 0.8.0 (its data/flags.toml, #713): a release of this number or newer speaks its words, as one installed in a
+    #: folder of its own does. A newer release that drops a word again needs this launcher changed.
+    NEWEST = "0.8.0"
+    #: The releases whose server takes the requests at once as --max-running: 0.7.0 dropped --parallel.
+    LATE = ("0.7.3", PEER, NEWEST)
+    #: A version folder's name: the release's number, with or without its v, and maybe a word of an own build after it.
+    NUMBER = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-[\w.-]+)?")
 
     def version(self):
         return Path(self.args.release).parent.name if self.args.release else None
+
+    @classmethod
+    def number(cls, name):
+        """(major, minor, patch) of a version folder's name; None for a name that is no version (releases/, the home of before)."""
+        found = cls.NUMBER.fullmatch(name or "")
+        return tuple(map(int, found.groups())) if found else None
+
+    def release(self):
+        """The release whose words this start speaks, decided by the folder's number: the peer build by its whole name (its Ampere card
+        needs that very build), a known release by its number, NEWEST for that number or newer. None for any other — older than the
+        known ones, between them (0.6.1 to 0.7.2), or no number at all: their line stays the one of before, no rule of a release in it."""
+        version = self.version()
+        if version == self.PEER:
+            return self.PEER
+        number = self.number(version)
+        if number is None:
+            return None
+        if number >= self.number(self.NEWEST):
+            return self.NEWEST
+        return next((known for known in self.KNOWN if self.number(known) == number), None)
 
     def physical(self):
         gpu = getattr(self.args, "gpu", "0")
@@ -149,10 +182,11 @@ class BasaltLaunch:
         visible = self.env.get("CUDA_VISIBLE_DEVICES", "").split(",")
         if gpu != "0,1" or len(visible) != 2 or not all(n.isascii() and n.isdigit() for n in visible) or len(set(map(int, visible))) != 2:
             raise ValueError("Basalt needs two distinct physical cards and --gpu 0,1")
-        if self.version() == "0.5.5":
+        # A pair on NEWEST is not confirmed: the controller refuses it first (pack.rs, PackPair), and so does this.
+        if self.release() == "0.5.5":
             if mode or share:
                 raise ValueError("Basalt 0.5.5 chooses its own split")
-        elif self.version() not in ("0.6.0", "0.7.3", self.PEER) or mode not in ("peer", "split"):
+        elif self.release() not in ("0.6.0", "0.7.3", self.PEER) or mode not in ("peer", "split"):
             raise ValueError("this release needs a supported GPU mode")
         if share is not None:
             parts = [float(n) for n in share.split(",")]
@@ -200,12 +234,15 @@ class BasaltLaunch:
         return root
 
     def accepts_kv(self, arch, version, slots):
-        """Only the package formats supported by this adapter. Old releases retain their own parser."""
+        """Only the package formats supported by this adapter. Old releases retain their own parser. NEWEST takes the alias's value as it
+        is (the owner, 17.12.2026, #713): Basalt names a value it refuses; its table gives GLM no --kv at all."""
         kv = self.args.kv
-        if kv == "auto" or version not in ("0.5.5", "0.6.0", "0.7.3", self.PEER):
+        if kv == "auto" or version is None:
             return True
-        if arch in ("glm5next", "glm5-next") and version in ("0.7.3", self.PEER):
+        if arch in ("glm5next", "glm5-next") and version in self.LATE:
             return False
+        if version == self.NEWEST:
+            return True
         if arch in ("deepseek41", "ernie55", "hy4flash", "hy_v4_flash", "gemma4"):
             return kv in ("fp8", "fp16")
         if arch == "inkling2":
@@ -219,8 +256,8 @@ class BasaltLaunch:
         return True
 
     def slot_words(self, arch):
-        version = self.version()
-        late = version in ("0.7.3", self.PEER)
+        version = self.release()
+        late = version in self.LATE
         glm = arch in ("glm5next", "glm5-next")
         slots = self.args.parallel
         if slots is None:
@@ -228,7 +265,7 @@ class BasaltLaunch:
         if not 1 <= slots <= 8:
             raise ValueError("expected 1..8 slots")
         if not self.accepts_kv(arch, version, slots):
-            raise ValueError(f"{arch} does not support --kv {self.args.kv} with {slots} slots on {version}")
+            raise ValueError(f"{arch} does not support --kv {self.args.kv} with {slots} slots on {self.version()}")
         if late and (glm or arch == "ernie55"):
             if slots != 1:
                 raise ValueError(f"{arch} supports one slot only")
@@ -243,7 +280,8 @@ class BasaltLaunch:
         selected = self.physical()
         context = args.context
         arch = None
-        if context == 0 or self.version() in ("0.5.5", "0.6.0", "0.7.3", self.PEER):
+        release = self.release()
+        if context == 0 or release is not None:
             modelfile = importlib.import_module("serve.engine.modelfile")
             meta = json.loads(modelfile.ModelFile(args.model).read("meta")).get("gguf_kv")
             if not isinstance(meta, dict) or not meta.get("general.architecture"):
@@ -258,7 +296,7 @@ class BasaltLaunch:
                  "--gpu", "0,1" if len(selected) == 2 else "0", "--max-context", str(context), *self.slot_words(arch),
                  "--min-free-vram-mib", "256", "--vram-reserve-mib", "256", "--ram-reserve-mib", "2048"]
         # Preserve the legacy single-card entry point on releases predating the packaged adapters.
-        if arch == "qwen4exp" or self.version() not in ("0.5.5", "0.6.0", "0.7.3", self.PEER):
+        if arch == "qwen4exp" or release is None:
             words.append("--resident-experts")
         if getattr(args, "gpu_mode", None):
             words += ["--gpu-mode", args.gpu_mode]
