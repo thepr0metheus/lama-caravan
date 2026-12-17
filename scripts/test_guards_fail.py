@@ -986,6 +986,10 @@ BREAKAGES = {
         ([], "static/js/engine-ids.js",
          '  static PATH = "/api/engine-ids";',
          '  static PATH = "/api/engine-ids";\n  static KEY = "weightEndings";'),
+        # The page reads the key off an answer, though the API calls the same list `endings`.
+        ([], "static/js/engine-ids.js",
+         '  static PATH = "/api/engine-ids";',
+         '  static PATH = "/api/engine-ids";\n  static words(answer) { return answer.weightEndings || []; }'),
         # The collector stops reading the operator's words: the guard is then looking at nothing.
         ([], "rust/crates/admin/src/domain/runner/mod.rs",
          '        let (linked, spoken) = (self.linked.last(), self.spoken.last());',

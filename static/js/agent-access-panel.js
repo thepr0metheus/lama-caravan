@@ -56,6 +56,8 @@ export class AgentAccessPanel {
     "drafts.prepare": "agentActDraft", "assemblies.start": "agentActStart", "assemblies.startAssigned": "agentActStartAssigned",
     "assemblies.stop": "agentActStop", "assemblies.restart": "agentActRestart",
     "engines.install": "agentActInstall", "models.download": "agentActDownload",
+    // The operator's list of weight endings (#722): one list for the whole caravan, so the right names no resource.
+    "weightEndings.write": "agentActWeightEndings",
     "create": "agentAdd", "issue": "agentIssue", "rotate": "agentRotate", "revoke": "agentRevoke", "set-grants": "agentGrantsChanged",
   };
   static #fields = {

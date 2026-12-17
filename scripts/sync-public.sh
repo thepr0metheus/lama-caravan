@@ -72,11 +72,14 @@ case "${1:-}" in ""|--dry-run|--scan|--public-checks) ;; *) printf 'ОТКАЗ: 
 # docs/basalt-security-2026-11-11.md, docs/voice-acceptance.md, docs/model-defaults-audit.md
 # and docs/superpowers/ are working plans of the same kind; the owner asked for them
 # to stay private on 2026-12-06 (epic #533, issue #534).
-# docs/mockups/ and the frames of docs/screenshots/ whose names start with 499-, 504-
-# or on-demand- are mock-ups in Russian; three of the frames photograph the live board,
-# a machine of this fleet and its address on it. They stay private by the owner's word
-# of the same day. The screenshots README.md shows go out as before:
-# scripts/test_public_mirror_files.py holds both sides, file by file.
+# docs/mockups/ and the frames of docs/screenshots/ whose names start with 499-, 504-,
+# on-demand- or 722- are mock-ups and acceptance frames in Russian; three of the 504-
+# frames photograph the live board, a machine of this fleet and its address on it. They
+# stay private by the owner's word of 2026-12-06. The 722- frames (#722, 2026-12-18) draw
+# a block of /engines in a browser from written-out answers: no machine of the fleet is on
+# them, but no public file shows them either, and a picture no file of the copy shows stays
+# out (scripts/check_public_pictures.py, issue #539). The screenshots README.md shows go out
+# as before: scripts/test_public_mirror_files.py holds both sides, file by file.
 # favicon.png is the project's icon in the owner's Orca sidebar (2026-11-29): Orca reads it by
 # its place in the root, and no file of the copy shows it, a changelog line alone names it. A
 # picture that no file of the copy shows stays out (scripts/check_public_pictures.py, issue #539);
@@ -86,7 +89,7 @@ case "${1:-}" in ""|--dry-run|--scan|--public-checks) ;; *) printf 'ОТКАЗ: 
 # docs/progress/ holds the course of an issue's work, in Russian (docs/progress/params-page-649.md, #649): it stays in
 # the private tree and out of the copy, the folder whole (issue #658).
 # scripts/private-words.txt is PRIVATE_LIST below: the words the copy must not carry cannot go out in it.
-EXCLUDE_RE='^(AGENTS\.md|docs/related-projects\.md|docs/oop-rewrite\.md|docs/clients-page\.md|docs/scout-split\.md|docs/foreign-engines\.md|docs/cell-keys\.md|docs/business-requirements-caravan-scout\.md|docs/rust-rewrite\.md|docs/tests-that-left\.md|docs/launch-settings\.md|docs/cell-workspace-plan\.md|docs/engine-catalog-plan\.md|docs/next-fixes-2026-11-11\.md|docs/basalt-security-2026-11-11\.md|docs/voice-acceptance\.md|docs/model-defaults-audit\.md|docs/superpowers/|docs/mockups/|docs/progress/|docs/screenshots/(499|504|on-demand)-|favicon\.png|scripts/refactor/|tests/golden/|deploy/nas/|scripts/private-words\.txt|(.*/)?PROGRESS-[^/]*\.md$)'
+EXCLUDE_RE='^(AGENTS\.md|docs/related-projects\.md|docs/oop-rewrite\.md|docs/clients-page\.md|docs/scout-split\.md|docs/foreign-engines\.md|docs/cell-keys\.md|docs/business-requirements-caravan-scout\.md|docs/rust-rewrite\.md|docs/tests-that-left\.md|docs/launch-settings\.md|docs/cell-workspace-plan\.md|docs/engine-catalog-plan\.md|docs/next-fixes-2026-11-11\.md|docs/basalt-security-2026-11-11\.md|docs/voice-acceptance\.md|docs/model-defaults-audit\.md|docs/superpowers/|docs/mockups/|docs/progress/|docs/screenshots/(499|504|on-demand|722)-|favicon\.png|scripts/refactor/|tests/golden/|deploy/nas/|scripts/private-words\.txt|(.*/)?PROGRESS-[^/]*\.md$)'
 
 # Anything matching this in the public tree stops the sync. Machine names and
 # addresses are the operator's, not the project's; "Revoice" is a private

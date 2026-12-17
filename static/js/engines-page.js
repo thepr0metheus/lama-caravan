@@ -3,7 +3,8 @@
 // order) and the card of the chosen engine at the right (engine-card.js EngineCard: the passport, the band, the tabs «Machines and
 // versions», «Parameters», «Comments · N», «Description»). Above them stand the caravan's incidents, moved here from the machine page on
 // 2026-11-17 (engines-incidents.js EnginesIncidents); their list opens in the board's own modal, whose ways out bindIncidentsModal binds on
-// this page as on the board.
+// this page as on the board. Over them stand the engine IDs (#649), and under them the endings of one weight file the operator adds
+// (#722): weight-endings.js WeightEndings reads and writes that list, weight-endings-view.js WeightEndingsView draws it in its own hook.
 //
 // The page loads what the list and the card stand on — the catalog, who is looking, and the controller's state, whose runners tell the
 // groups apart — and gives each part its home. It reads no dictionary (#651 step 5.4c): the card counts the commands of the aliases on
@@ -60,35 +61,12 @@ import { cellRunnerId } from "./model-jobs.js";
 // usage-stats ↔ provider-glances) settle in the order the page has always loaded them — incidents first entered the graph
 // through a different edge and caught provider-glances' singleton before its READING_LANDED was initialized.
 import { EnginesIncidents } from "./engines-incidents.js";
+import { PageFocus } from "./page-focus.js";
+import { WeightEndings } from "./weight-endings.js";
+import { WeightEndingsView } from "./weight-endings-view.js";
 import { setState, state, topology, ui } from "./state.js";
 import { bindIncidentsModal, CellName } from "./topology-nodes.js";
 import { $, api, escapeHtml, markPageState, fillVersionChipFromHealth, toast } from "./utils.js";
-
-/** The control the keyboard was on, found again after a drawing writes it anew — a row, an arrow, a tab, a pill, the search — by the key
- *  it carries (`data-engines-focus`). A control drawn disabled for now (a write on its way) is owed to the next drawing. */
-class PageFocus {
-  constructor(doc) {
-    this.doc = doc; this.owed = "";
-  }
-
-  lost() {
-    const at = this.doc.activeElement;
-    return !at || at === this.doc.body;
-  }
-
-  /** Before a drawing: the key of the control that holds the focus, or the one still owed. */
-  take() {
-    const key = this.doc.activeElement?.closest?.("[data-engines-focus]")?.getAttribute?.("data-engines-focus") || "";
-    return key || (this.lost() ? this.owed : "");
-  }
-
-  /** After it: the control again, where the drawing took the focus away. */
-  give(key) {
-    if (!key || !this.lost()) { this.owed = ""; return; }
-    this.doc.querySelector?.(`[data-engines-focus="${CSS.escape(key)}"]`)?.focus?.();
-    this.owed = this.lost() ? key : "";
-  }
-}
 
 export class EnginesPage {
   constructor(doc, get = api) {
@@ -161,6 +139,10 @@ export class EnginesPage {
     const incidentsRoot = doc.getElementById?.("enginesIncidents");
     this.incidents = incidentsRoot ? new EnginesIncidents({ doc, root: incidentsRoot }) : null;
     this.focus = new PageFocus(doc);
+    // The endings of one weight file the operator adds (#722): over the list and the card, under the engine IDs. The block reads and writes
+    // its own list, its view draws it in its hook and lends it the page's keyboard.
+    this.endings = new WeightEndings({ get, admin: () => this.role === "admin", paint: () => this.endingsView.paint() });
+    this.endingsView = new WeightEndingsView(this.endings, { doc, focus: this.focus });
     this.drawn = { rows: "", band: "", fleet: "", held: "" };
   }
 
@@ -180,6 +162,7 @@ export class EnginesPage {
       // and the catalog stands without it. The copies on the NAS the same: a reading that fails is said in the card's block.
       await Promise.all([this.installed.load(), this.copies.load(), this.ids.load()]);
       this.trust.load();
+      this.endings.load();
       setState(controller);
       this.engines = catalog.engines;
       this.role = !me.enabled ? "admin" : me.authenticated ? me.role : ""; this.state = "read";
@@ -215,6 +198,7 @@ export class EnginesPage {
     this.drawn = { rows: this.list.rowsKey(), band: this.bandNow(), fleet: this.fleetKey(), held: this.heldKey() };
     this.focus.give(key);
     this.paintIds();
+    this.endingsView.paint();
     this.followInstalls();
   }
 
@@ -619,6 +603,7 @@ export class EnginesPage {
       if (this.addClicked(target)) return;
       if (this.trustClicked(target)) return;
       if (this.idsClicked(target)) return;
+      if (this.endingsView.clicked(target)) return;
       if (this.journalClicked(target)) return;
       if (this.updateClicked(target)) return;
       if (this.versionClicked(target)) return;
@@ -648,12 +633,14 @@ export class EnginesPage {
     });
     // A comment's form is sent by its button or by Enter in its line, never by the page reloading.
     this.doc.addEventListener("submit", (event) => {
+      if (this.endingsView.submitted(event.target)) { event.preventDefault(); return; }
       if (!event.target?.matches?.("[data-comment-form]")) return;
       event.preventDefault();
       this.comments.submitted(event.target);
     });
     this.doc.addEventListener("input", (event) => {
       if (this.trustInput(event.target)) return;
+      if (this.endingsView.input(event.target)) return;
       if (this.addInput(event.target)) return;
       if (this.comments.input(event.target)) return;
       if (!event.target?.matches?.("[data-engines-search]")) return;

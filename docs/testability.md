@@ -1948,6 +1948,24 @@ themselves.
 - `tokens-window`
 - `tokens-window-sect`
 
+**weight**
+- `weight-endings`
+- `weight-endings-add`
+- `weight-endings-counts`
+- `weight-endings-fold`
+- `weight-endings-form`
+- `weight-endings-hint`
+- `weight-endings-note`
+- `weight-endings-refused`
+- `weight-endings-remove`
+- `weight-endings-saved`
+- `weight-endings-send`
+- `weight-endings-state`
+- `weight-endings-warn`
+- `weight-endings-warns`
+- `weight-endings-word`
+- `weight-endings-words`
+
 Repeated elements carry `data-t-id`: `cell-card` and the cell lifecycle buttons
 use the cell's id (`cellId`: `c<port>` for a cell made before 2026-11-08, `c` and eight hex digits for a new one; `host:port`
 until then), `routing-node` uses

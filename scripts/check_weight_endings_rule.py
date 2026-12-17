@@ -16,7 +16,9 @@ What it counts, so that the number has one meaning (tests are outside them, as `
   * `"weightEndings"`, the key of the document's section, only in `domain/weight_endings.rs`: who reads the field is one question;
   * `.spoken(` — the telling of the registry — only in `domain/weight_endings.rs`: the words reach the rule through one door, so a saved
     list cannot be half-told;
-  * the browser is never given the document's key: no `weightEndings` in `static/js`, where the API's own words are read;
+  * the browser is never given the document's key: `weightEndings` as a FIELD — `.weightEndings`, `"weightEndings"`, `weightEndings:` — has
+    no business in `static/js`, where the API's own words (`endings`, `warnings`, `formats`) are read. Named for the same list and allowed
+    are the refusal key `weightEndingsWord` the controller answers with and the agent's right `weightEndings.write` the rights table names;
   * and the collector still collects: `weight_formats` reads the spoken words, or this guard is looking at nothing.
 
 Fails on any of them. Negative self-test: scripts/test_guards_fail.py (--only check_weight_endings_rule).
@@ -60,6 +62,11 @@ class WeightEndingsRule:
                 continue
             yield path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8").split("\n")
 
+    #: The document's key is not a word of the API: the page reads `endings`, never `weightEndings`. The key AS A FIELD — read off an answer,
+    #: quoted as a key, written into a body — is the second home of the rule. The controller's refusal key `weightEndingsWord` and the
+    #: agent's right `weightEndings.write` are named for the same thing by the controller and by the rights table; neither is a field.
+    PAGE_KEY = re.compile(r"""\.weightEndings\b|['"]weightEndings['"]|\bweightEndings\b\s*[:=](?!=)""")
+
     def check(self):
         files = list(RustSource.files(*self.TREES))
         self.one_home(files, r"WeightFormats::of\(", self.GATHERERS, "the formats are gathered by `RunnerRegistry::weight_formats` alone")
@@ -67,7 +74,7 @@ class WeightEndingsRule:
         self.one_home(files, r"\.spoken\(", [self.OWNER], "the operator's words are told to the registry by domain::WeightEndings alone")
         for rel, lines in self.static_pages():
             for number, line in enumerate(lines, 1):
-                if "weightEndings" in line:
+                if self.PAGE_KEY.search(line):
                     self.errors.append(f"{rel}:{number}: the page reads the API's words, not the controller's document key")
         registry = dict(files)["rust/crates/admin/src/domain/runner/mod.rs"]
         if not self.COLLECTOR.search("\n".join(registry)):

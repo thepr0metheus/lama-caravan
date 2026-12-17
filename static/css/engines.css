@@ -445,6 +445,32 @@
 .eid-number { font-variant-numeric: tabular-nums; }
 .eid-name { color: var(--ui-text-dim); }
 
+/* ── the endings of one weight file, a block under the engine IDs (#722, step 3) ── */
+.weight-ends-home { max-width: 1600px; margin: var(--ui-s4) auto 0; padding: 0 var(--ui-s4); }
+.weight-ends { border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-surface); color: var(--ui-text); }
+.weight-ends-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); padding: var(--ui-s2) var(--ui-s3); }
+.weight-ends-head h2 { margin: 0; font: 650 var(--ui-fs-section)/1.3 var(--ui-font); }
+.weight-ends-head small { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.weight-ends-grow { flex: 1 1 auto; }
+.weight-ends-body { display: grid; gap: var(--ui-s2); padding: 0 var(--ui-s3) var(--ui-s3); }
+.weight-ends-state { margin: 0; padding: var(--ui-s2) 0; color: var(--ui-muted); }
+.weight-ends-note { margin: 0; color: var(--ui-muted); }
+.weight-ends-hint { margin: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.weight-ends-words { display: flex; flex-wrap: wrap; gap: var(--ui-s2); }
+.weight-ends-word { display: inline-flex; align-items: center; gap: 2px; padding: 0 var(--ui-s1) 0 var(--ui-s2); border: 1px solid var(--ui-line-strong);
+  border-radius: var(--ui-r2); background: var(--ui-well); font-variant-numeric: tabular-nums; }
+.weight-ends-word.is-warned { border-color: var(--ui-busy); }
+.weight-ends-word .ui-btn { min-height: 0; height: 20px; width: 20px; padding: 0; }
+.weight-ends-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
+.weight-ends-field { flex: 1 1 12rem; max-width: 22rem; }
+.weight-ends-warn { display: grid; gap: var(--ui-s1); padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-busy); border-radius: var(--ui-r2);
+  background: color-mix(in srgb, var(--ui-busy) 12%, var(--ui-surface)); color: var(--ui-text); }
+.weight-ends-warn ul { margin: 0; padding-inline-start: var(--ui-s4); }
+.weight-ends-warn-undo { margin: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.weight-ends-refused { margin: 0; padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-bad); border-radius: var(--ui-r2); color: var(--ui-bad); }
+.weight-ends-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ui-s2) var(--ui-s4); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.weight-ends.is-folded .weight-ends-head { border-bottom: 0; }
+
 /* ── the card's versions: who takes a version, and the hint under the table ── */
 .engines-version-takes { margin-top: var(--ui-s1); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
 .engines-version-takes.is-taken { color: var(--ui-text); }

@@ -5505,3 +5505,30 @@ writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other ro
 
 The card's versions and the update window read who takes a version from `EngineIds` (`EngineCard.takesHtml`, `EngineUpdateView.afterHtml`).
 Pinned by `scripts/test_js_engine_ids.py` and `scripts/test_js_engine_versions.py`.
+
+## weight-endings.js / weight-endings-view.js — the block «Weight endings» on /engines (#722, step 3)
+
+The block under the engine IDs and over the list and the card of /engines (`<div id="enginesEndings">`, `#weight-endings`): the endings the
+operator adds to what the caravan counts as the weights of one file. GGUF and the formats the engine packages declare the caravan knows by
+itself (#722 gathered all three sources into `RunnerRegistry::weight_formats`); this block holds only the operator's words, one list for the
+whole caravan. The data is `GET /api/weight-endings` and `POST /api/weight-endings/save`; the page makes no other route of its own and copies
+none of the controller's rule — it sends the field as the person left it and keeps the answer.
+
+- `WeightEndings` — the list as read: `state` (`asking` / `read` / `failed`: a list not read is never an empty list), `words`, `warning(word)`
+  (the controller's warning of a saved word, `{word, code, says}`, or `null` — the block never guesses what an ending means), `formats` (the
+  endings the rule counts by now, the controller's own first), `changedBy` (who saved the list last, in the one shape the caravan says who did
+  a thing), and `add()` / `remove(word)`, each of which writes the WHOLE list and keeps what the answer says, not what was typed. One write at
+  a time (`busy`); a refusal is kept in `refused` for the block to say, and the draft stays in the field; `load()` numbers its readings, so an
+  older answer never overwrites a newer. A viewer (`admin()` false) writes nothing.
+- `WeightEndingsView` — the block: head with the arrow, the counter and «Add», one phrase of what the list is for, each word a tag with its dot
+  and its own «×», the field with its button (the button is the form's own, so Enter in the field is the same press) and the hint of a word's
+  shape. Reading, failed and empty are three pictures; a viewer has no «×», no field, no «Add». A warned word is marked and its reason is said
+  under the list, in a warning and NOT in the red of a refusal — the write went through, and red would say it did not; a code of a warning the
+  page has no words for is said by the general line, not by silence. The foot says what the rule counts by now and who saved the list last, and
+  names no author where none saved.
+- `PageFocus` (`static/js/page-focus.js`) — the keyboard of a block drawn anew: which control held it, and putting it back. It moved out of
+  `engines-page.js`, which stood at its ceiling of lines (#677); the block's «Add» uses it to put the keyboard in the field when the head opens
+  a folded block.
+
+Pinned by `scripts/test_js_weight_endings.py`. What is NOT here: the hint beside the grey list of /hf — `static/js/hf-text.js` holds at its
+ceiling, so the phrase waits in #722 with the work that shortens that dictionary.
