@@ -8,8 +8,10 @@
 use super::machine_models::MachineOutputs;
 use super::scout::ScoutAuth;
 use crate::app::App;
-use rules::{CellDoor, Coerce};
+use rules::{AppError, CellDoor, Coerce};
 use serde_json::Value;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::Duration;
 
 /// One cell as this controller reaches it.
 #[derive(Debug, Clone)]
@@ -61,6 +63,20 @@ impl CellDoorway {
     /// Where the words to the operator say the cell is.
     pub fn named(&self) -> String {
         format!("cell {} behind {}", self.cell, self.address())
+    }
+
+    /// A connection of its own to the scout, for what is passed on byte by byte (a WebSocket, a cell's page): refused in words, 502,
+    /// when the scout does not take it within `patience`.
+    pub fn dial(&self, patience: Duration) -> Result<TcpStream, AppError> {
+        let named = self.named();
+        let silent = |error: String| AppError::with_status(format!("the {named} did not answer: {error}"), 502);
+        let place = self
+            .address()
+            .to_socket_addrs()
+            .map_err(|error| silent(error.to_string()))?
+            .next()
+            .ok_or_else(|| silent("no such address".to_string()))?;
+        TcpStream::connect_timeout(&place, patience).map_err(|error| silent(error.to_string()))
     }
 }
 

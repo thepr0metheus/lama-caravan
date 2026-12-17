@@ -214,7 +214,7 @@ Dragging the stop past the switch takes the switch along; the switch rests on th
 
 ## When a model is open: its schedule
 
-Each model in Routing's right column has a ⏱ beside its name (the owner, 2026-10-12, visumap
+Each model in Routing's right column has a ⏱ beside its name (the owner, 2026-10-12, Papyrus
 scheme caravan-model-schedule): a click opens a window with a switch, a week of hours painted with
 the pointer, as the schedule node of the old router canvas had them, and the same hours as windows with exact
 times. A window is days of the week and a time from–to; one that runs past midnight belongs to the

@@ -129,6 +129,7 @@ impl Rig {
             finished_at: 0,
             cancel: false,
             then: json!({}),
+            followed: json!({}),
         }
     }
 
@@ -280,12 +281,44 @@ impl Rig {
         self.saves.lock().unwrap().iter().map(|save| save.status.clone()).collect()
     }
 
-    /// A cell on a machine with no report names this model: it may be reading it.
+    /// A cell on a machine with no report names this model: it may be reading it. Kept as the controller keeps every slot since
+    /// 2026-11-07: under its own id, with no port (`SlotsByCell`).
     pub fn a_cell_names(&self, rel: &str) {
         self.app.admin.saving(|doc| {
             doc.insert(
                 "topology".to_string(),
-                json!({"serverSlots": {"box:22001": {"hostId": "box", "port": 22001, "config": {"MODEL_FILE": rel}}}, "hosts": {}}),
+                json!({"serverSlots": {"c22001": {"id": "c22001", "hostId": "box", "config": {"MODEL_FILE": rel}}}, "hosts": {}}),
+            );
+        });
+    }
+
+    /// The id of the cell of today in the tests: `c` and eight hex digits, a name its port has no part in.
+    pub const CELL: &'static str = "c3f9a02b1";
+
+    /// A cell of today reads this model: kept under its own id with no port, and reported running by that id on a machine heard just
+    /// now, with the port its scout leased for this run (issue #237). The clock stands from here on, so that the report stays fresh.
+    pub fn a_running_cell_reads(&self, rel: &str) {
+        self.a_running_cell_with(json!({"MODEL_FILE": rel}));
+    }
+
+    /// A running cell that names its model through its runner's fields.
+    pub fn a_running_cell_with(&self, config: Value) {
+        self.a_reported_cell(config, &json!({"id": Self::CELL, "port": 22007, "running": true, "phase": "running"}));
+    }
+
+    /// The same cell stopped: its machine reports it, and no port is leased for it.
+    pub fn a_stopped_cell_names(&self, rel: &str) {
+        self.a_reported_cell(json!({"MODEL_FILE": rel}), &json!({"id": Self::CELL, "running": false, "phase": "stopped"}));
+    }
+
+    fn a_reported_cell(&self, config: Value, node: &Value) {
+        self.clock.each_look_takes(0);
+        let now = self.app.now_whole();
+        self.app.admin.saving(|doc| {
+            doc.insert(
+                "topology".to_string(),
+                json!({"serverSlots": {Self::CELL: {"id": Self::CELL, "hostId": "box", "config": config}},
+                       "hosts": {"box": {"id": "box", "lastSeen": now, "llamaNodes": [node]}}}),
             );
         });
     }

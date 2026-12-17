@@ -19,6 +19,7 @@ regex.workspace = true
 rules.workspace = true
 serde_core.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 wire.workspace = true
 
 [lints]

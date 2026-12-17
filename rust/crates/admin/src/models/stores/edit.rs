@@ -110,7 +110,7 @@ impl<'app> StoreRegistry<'app> {
         let mut others = vec![self.local()];
         others.extend(rows.iter().filter(|row| Coerce::str_of(row.get("id")) != sid).map(|row| Coerce::text(row.get("path"))));
         let root = self.check_new_root(raw, &others)?;
-        let answer = self.memory().probe.look(&root, false);
+        let answer = self.memory().probe.look(&root, None);
         if !Coerce::truthy(answer.get("ok")) {
             let words = if Coerce::truthy(answer.get("error")) {
                 Coerce::text(answer.get("error"))

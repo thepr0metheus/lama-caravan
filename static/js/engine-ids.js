@@ -1,0 +1,85 @@
+// The engine IDs of the caravan as /engines holds them (#649, step 2): the list GET /api/engine-ids gives, and the writes of #648 — the
+// order, a name, a new ID, an ID reassigned, an ID deleted. An engine ID is a number the caravan gives (E1, E2…) with an optional name,
+// an engine and a rule of version («by package»: it follows the package's version; «exact»: it stays on one). The class holds what was
+// read and what a write answered, and says who takes which version of an engine (`takers`), which the card of the engine reads. It draws
+// nothing: EngineIdsView draws the block, EngineIdWindows the windows. A list that was not read says so (`state`); an empty list is a
+// list read, so the two are never the same thing.
+import { errorWords } from "./i18n.js";
+
+export class EngineIds {
+  static PATH = "/api/engine-ids";
+
+  /** `call`: the page's api (path, {method, body}); `admin`: whether the person may write; `paint`: the block drawn anew; `changed`: called
+   *  after every read, so what depends on the list (the card's versions, the update window) is drawn anew. */
+  constructor({ call, admin = () => false, paint = () => {}, changed = () => {} } = {}) {
+    Object.assign(this, { call, admin, paint, changed });
+    this.reads = 0;
+    this.state = "asking"; this.rows = []; this.error = ""; this.refused = null; this.busy = ""; this.folded = false;
+  }
+
+  /** Whether the list was read: only then can it say that nobody takes a version. */
+  get known() { return this.state === "read"; }
+
+  /** The list read. Two readings may be on their way at once (a write's, the page's): only the last one asked is kept, so an older answer
+   *  never overwrites a newer. */
+  async load() {
+    const mine = ++this.reads;
+    try {
+      const answer = await this.call(EngineIds.PATH);
+      if (!Array.isArray(answer?.engineIds)) throw new Error("engine ids: the answer has no list");
+      if (mine !== this.reads) return;
+      this.rows = answer.engineIds; this.state = "read"; this.error = "";
+    } catch (error) {
+      if (mine !== this.reads) return;
+      this.state = "failed"; this.error = errorWords(error);
+    }
+    this.paint(); this.changed();
+  }
+
+  row(number) { return this.rows.find((row) => row.number === number) || null; }
+
+  /** The IDs of engine `engine` that stand on `version`, as the controller resolves it (a «by package» ID stands on the package's pin). */
+  takers(engine, version) {
+    return this.rows.filter((row) => row.engine === engine && row.resolvedVersion === version);
+  }
+
+  /** The IDs of engine `engine`. */
+  of(engine) { return this.rows.filter((row) => row.engine === engine); }
+
+  toggleFold() { this.folded = !this.folded; this.paint(); }
+
+  /** What a write would move, written nowhere (POST /api/engine-ids/preview); the answer, or a refusal thrown. */
+  preview(body) { return this.call(`${EngineIds.PATH}/preview`, { method: "POST", body }); }
+
+  /** A write: the list read again after it. Returns `{done, error}`: the refusal as it came (AliasRefusal says it), never thrown. With
+   *  `show` the block keeps it (`refused`) and says it itself, for a write no window asked (the order); a window says its own. */
+  async write(path, body, { show = false } = {}) {
+    if (this.busy) return { done: false, error: null };
+    this.busy = path; this.refused = null; this.paint();
+    try {
+      await this.call(`${EngineIds.PATH}/${path}`, { method: "POST", body });
+      this.busy = "";
+      await this.load();
+      return { done: true, error: null };
+    } catch (error) {
+      this.busy = ""; this.refused = show ? error : null; this.paint();
+      // An order refused because the list changed meanwhile: the list as it is now stands under the refusal.
+      if (show) await this.load();
+      return { done: false, error };
+    }
+  }
+
+  /** The numbers of the rows with `number` moved before `before` (null: to the end). */
+  order(number, before) {
+    const rest = this.rows.map((row) => row.number).filter((one) => one !== number);
+    const at = before === null ? rest.length : rest.indexOf(before);
+    rest.splice(at < 0 ? rest.length : at, 0, number);
+    return rest;
+  }
+
+  /** Row `number` dragged before row `before` (null: to the end). The order is the controller's: the list is read again from it. */
+  move(number, before) {
+    if (!this.admin() || number === before) return false;
+    return this.write("order", { order: this.order(number, before) }, { show: true });
+  }
+}

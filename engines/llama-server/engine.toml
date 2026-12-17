@@ -1,0 +1,176 @@
+# llama.cpp (ggml-org/llama.cpp, MIT): its own server over one GGUF model, the caravan's main engine and the one a cell runs when its
+# config names no runner. The format: docs/engine-packages.md. Its arguments are still the program's (`LlamaArgs`, config/args.rs, from
+# the cell's fields), and so is what it keeps in memory (`LlamaRam`, llama.rs): the format reads no start line yet (#229) and no memory
+# rule but its word (#223). A start runs a version of this package on its machine — the one chosen for it, else the one this package
+# pins — where the machine has it installed whole (the start's `engineHome`, the scout's `LlamaServers`); without one the start is
+# refused in words, and the build of before (`llamaServerBin`, ~/llama.cpp) is never a start's place (#424). The update job and the
+# archive of builds act on the build of before alone, and refuse on a machine that holds a version of this package
+# (docs/engine-packages.md, «llama.cpp: пакет и сборка прежней установки»).
+format = 1
+
+[engine]
+id = "llama-server"
+jobs = ["llm"]
+icon = "\U0001F999"  # llama
+# Where it is made: a link to this repository is this package's (#224).
+repository = "https://github.com/ggml-org/llama.cpp"
+
+[words]
+label_key = "runnerLlama"
+benefits_key = "runnerLlamaBenefits"
+minus_key = "runnerLlamaMinus"
+needs_key = "runnerNeedsLlmGguf"
+
+[models]
+artifacts = ["llm-gguf"]
+formats = ["gguf"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+# The files its arguments read (`LlamaArgs`: the model, the picture reader, the draft): said here so the clean-up keeps them by the
+# runner's word, the one place that rule lives (issue #215). PrismML's fork reads the same three and takes this row (llama.rs).
+model_files = ["MODEL_FILE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE"]
+# How the start hands it its model (#228): one GGUF file of the library (and its picture reader and draft, each a file).
+give = "file"
+
+[server]
+health = "/health"
+api = "openai"
+token_context = true
+
+[cell]
+# Its own launch: the arguments are built from the cell's fields (`LlamaArgs`), not by the common command machinery.
+command_path = false
+llama_config = true
+
+[talk]
+# A model that hears takes a recording in its chat and answers in words: which cells hear is the running server's to say. Any of its
+# chat models is asked in text from the cell window's Talk tab.
+modes = ["heard-chat", "text-chat"]
+
+# The settings it carries by meaning (/params), in the order the launch builder draws them. The flags stay with the program's builder
+# (`LlamaArgs`); a meaning only names its fields here.
+# The speculation family: llama.cpp only speaks the draft-file flags when a draft stands in the config — the dictionary says which
+# context a probe needs (`commandProbeContext`). The draft's KV cache types are the exception (issue #202): the builder passes
+# --cache-type-k-draft / --cache-type-v-draft from their values alone (PAIRS), like the model's own pair, so that meaning needs no
+# commandProbeContext; its help says the flash-attention condition.
+# One meaning for the pair, as kv-cache above: the draft's K and V are one setting of the draft's cache, and a set carries one type for
+# both (issue #202).
+# The reasoning family and the resting knobs (issue #197 track A, portion 2): unlike the draft flags, each of these speaks its flag from
+# its own value alone (`--reasoning …`, `--keep …`, `--sleep-idle-seconds …` go out straight from the value pairs;
+# `--reasoning-preserve` from the switch), so no meaning here needs a commandProbeContext.
+# The cache and slots family (issue #197 track A, portion 3): the builder passed every one of these flags before a meaning existed; the
+# meaning names the Russian hint (borrowed from the field help, one fact in one place) and the bounds, and the guard in
+# param_dictionary_tests.rs asks the real builder for the flag of each row. Like the reasoning family, each speaks its flag from its own
+# value alone, no commandProbeContext.
+# The RoPE/YaRN family (issue #197 track A, portion 4): how positions scale when a window is stretched past the model's training. Every
+# flag speaks from its own value alone (the builder's PAIRS), so no commandProbeContext here; the YaRN flags only mean anything beside
+# `--rope-scaling yarn`, and their help says so instead of silence. The builder's auto-YaRN (a CTX_SIZE above the native window) stands
+# down when these fields speak: an explicit value wins over the derived one. The closed vocabulary of rope-scaling is the engine's own
+# {none,linear,yarn}.
+# The chat-template and tools family (issue #197 track A, portion 5): how messages become a prompt, and what the engine offers its
+# callers beside words. Every flag speaks from its own value alone (the builder's PAIRS, chat_kwargs and the switch tables), so no
+# commandProbeContext here; the conditions — the kwargs and the parsing only beside a Jinja template, a built-in template name while the builder
+# says --jinja after --chat-template — live in the help, not in silence. The builder enables every built-in tool at once (--tools all);
+# the engine's subset choice, the --agent composite, the WebUI's MCP CORS proxy and the host-local tools runtime stay in the full editor,
+# each with its reason in the historical package.
+# The embeddings family (issue #197 track A, portion 6): the server answers with vectors instead of chat, and how those vectors are
+# pooled and normalised. Every flag speaks from its own value alone (PAIRS passes --pooling and --embd-normalize, the switch table passes
+# --embeddings), so no commandProbeContext here; the conditions — pooling and normalisation only in embedding mode, a dedicated embedding model,
+# and the builder forcing --no-jinja and no draft in that mode — live in the help, not in silence. The pooling vocabulary is the engine's
+# own closed five words. The rerank endpoint switch (ENABLE_RERANK) stays in the full editor: a server mode the caravan's job vocabulary
+# cannot name, with its reason in the historical package.
+# The vision family (issue #197 track A, portion 7): how many tokens an image takes and how many the projector encodes at once. Every
+# flag speaks from its own value alone (the builder's PAIRS), so no commandProbeContext here; the conditions — the token limits only for
+# dynamic-resolution vision models, all three only beside a projector (MMPROJ_FILE, the full editor's model identity) — live in the help,
+# not in silence. The projector's own switches stay in the full editor: MMPROJ_AUTO only gates the HF auto-download the builder never
+# asks for, OFFLOAD_MMPROJ is the placement's GPU-or-CPU decision, each with its reason in the historical package.
+# The CPU / memory / warmup family (issue #197 track A, portion 8): how the model file is loaded, whether host tensor ops run on the
+# device, whether weights are repacked for the CPU backend, the empty warmup pass, and the load-time tensor check. Every flag speaks from
+# its own value alone (load-mode from the word LOAD_MODE says, the rest from the builder's switch tables), so no commandProbeContext here. The
+# load-mode vocabulary is the engine's own six words; its help names the two conditions the builder keeps — a model read over the
+# network is never mapped, and the deprecated MMAP / ENABLE_MLOCK toggles fold into this one flag and stand down when it speaks. Those two
+# toggles stay in the full editor (a second spelling of one fact the engine no longer hears), and the host's CPU affinity and scheduling
+# — CPU_RANGE, CPU_STRICT, NUMA, PRIO — stay the placement's, each with its reason in the historical package. op-offload is kin to
+# kv-offload: a device-or-host compute switch, not a card choice.
+# The dictionary selects one of these fields and turns off fitting for a manual tensor override (#485).
+# Where the parts of a model lie (#503): each flag speaks from its own value alone (the builder's PAIRS), in this version's own words
+# (contract/llama-server-help.txt). --lazy-mode reads the rows of the table of n-grams from the disk instead of keeping them in memory,
+# its three words closed; the rule of memory reads the same word (`LazyTable`). --moe-cache-mib is the MiB of the cards that cache the
+# experts kept in the CPU, and --moe-cache-cpu-share the share of that cache's misses the CPU computes: two units, two meanings.
+# PrismML's pinned release knows none of the three (engines/prism keeps its row without them).
+# How a model is split over the cards the cell is given: the mode of the split, its proportions, and the card that keeps the rest.
+# v1.1.0 of 2026-11-26, the release GitHub marks the latest: the build the GPU machine runs since 2026-11-29, when its owner updated it
+# through /engines (its clone, read on 2026-11-30: `git describe` v1.1.0, HEAD 171527522610, no tracked file changed; its server says
+# "version: 1.1.0-dev (build 3558, commit 171527522)", the build number a count of that clone). The same commit carries the build tag
+# b12774, whose release holds the binaries and the web UI of it. The release's tag names the folder, ~/engines/llama-server/v1.1.0.
+# contract/llama-server-help.txt is this commit's --help, and scripts/check_llama_flags.py holds the two to one commit. The scout fetches
+# the tag alone and checks it out only at this commit.
+[source.git]
+url = "https://github.com/ggml-org/llama.cpp.git"
+tag = "v1.1.0"
+commit = "171527522610996f5f0acf12334e185156ca8f44"
+
+# The web UI the server embeds, served on the cell's port by a cell that turns it on (ENABLE_WEBUI, off unless said), as the release b12774
+# built it from this commit's ui/. The build takes a UI from ui/apps/chat/dist before anything else (scripts/ui-assets.cmake), so it
+# reaches for no network; left alone, a clone of the tag alone downloads one from llama.cpp's Hugging Face bucket by the newest version
+# it holds — a clone of v1.1.0 knows no build tag to ask for. The file is named after the version that names the folder: the first step
+# finds the UI of its own version by that name, and a tag installed beside this one (#306) finds none and takes llama.cpp's own, by its
+# build number. Its SHA-256 is GitHub's digest of the release asset, and the archive downloaded on 2026-11-30 hashed to it; its
+# build.json says b12774.
+[[fetch]]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-ui.tar.gz"
+sha256 = "34086970c7d2b914cba714add3ed323916097e3376d3147d8e9b5c984ccf377a"
+name = "llama-ui-v1.1.0.tar.gz"
+say = "the release's web UI, which the server embeds for a cell that turns it on"
+
+[license]
+spdx = "MIT"
+models = """\
+  a GGUF carries its own model's licence, as its card on Hugging Face says it: llama.cpp's MIT covers the engine alone"""
+
+# What the update job of before built in ~/llama.cpp (rust/crates/scout/scripts/update-llama.sh), in the folder of this version: the same
+# CMake options the machine's build was configured with (its CMakeCache.txt, read on 2026-11-30: CUDA for the architectures of its cards,
+# 120a;86, a Release build, no tests and no examples, the prebuilt UI, everything else at the defaults — CPU native, flash attention, CUDA
+# graphs, shared libraries), and the server alone of the targets. Nothing of it asks for root: a toolkit, a compiler or CMake the machine
+# lacks stops the install, named. The smpbo patch that script applies when its probe reads garbage is not applied on the machine (its
+# clone has no tracked change), and is not here: the version builds the pristine tag. Every step serves a tag installed beside the pin as
+# well (#306): none names a release.
+[[install]]
+run = '''ui="llama-ui-$(basename "$PWD").tar.gz"; if [ -f "$ui" ]; then mkdir -p ui/apps/chat/dist && tar -xzf "$ui" -C ui/apps/chat/dist --strip-components=1 && test -f ui/apps/chat/dist/index.html && test -f ui/apps/chat/dist/build.json; else echo "no web UI of $(basename "$PWD") among the package's files: the build takes llama.cpp's own, from its Hugging Face bucket by this tag's build number, else its newest"; fi'''
+say = "the release's web UI, where the build embeds it from"
+
+# The architectures are the cards' own, read from nvidia-smi, sm_120 as 120a — what the update job's detection gave the machine (120a;86).
+# The build number is the release's, as upstream's own build of the tag says it: the build tag a version folder is named by (b12854), else
+# the one its web UI names (build.json, b12774 for v1.1.0). A clone of the tag alone counts one commit, and the server would say "build 1";
+# a tag that names neither keeps that count, said in the step's line.
+[[install]]
+run = '''ARCHS="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d '. ' | sort -u | sed 's/^120$/120a/' | paste -sd ';' -)" && test -n "$ARCHS" && BUILD="$(basename "$PWD" | sed -n 's/^b\([0-9][0-9]*\)$/\1/p')" && if [ -z "$BUILD" ] && [ -f ui/apps/chat/dist/build.json ]; then BUILD="$(sed -n 's/.*"version" *: *"b\([0-9][0-9]*\)".*/\1/p' ui/apps/chat/dist/build.json)"; fi && echo "CUDA architectures of this machine's cards: $ARCHS; build number: ${BUILD:-none named, the clone's own count}" && cmake -S . -B build -DGGML_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=$ARCHS" -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_USE_PREBUILT_UI=ON ${BUILD:+"-DLLAMA_BUILD_NUMBER=$BUILD"} -Wno-dev'''
+say = "the build configured as the machine's was: CUDA for its cards, a Release build, the release's build number"
+
+# A compiler job for every 2 GiB of the memory the step is held to (`CARAVAN_MEMORY_MAX_MIB`, #321), never more than a core each: a job per
+# core beside Basalt would outgrow what the machine has free, and the kernel kills the build inside its scope.
+[[install]]
+run = '''JOBS="$(nproc)"; PER=$(( ${CARAVAN_MEMORY_MAX_MIB:-0} / 2048 )); if [ "$PER" -ge 1 ] && [ "$PER" -lt "$JOBS" ]; then JOBS="$PER"; fi; echo "compiling with $JOBS jobs, ${CARAVAN_MEMORY_MAX_MIB:-no} MiB held for the step"; cmake --build build --config Release --target llama-server -j "$JOBS"'''
+say = "llama-server compiled for the machine's cards: 10 to 20 minutes, a job for every 2 GiB of memory the step is held to"
+
+[[install]]
+run = "build/bin/llama-server --version"
+say = "the server runs on this machine and says its build"
+
+[needs]
+tools = ["nvcc", "cmake", "make", "cc", "g++", "nvidia-smi"]
+cuda = "12.8"
+notes = """\
+  Linux with NVIDIA cards and the CUDA toolkit first on the scout's PATH (it puts /usr/local/cuda/bin first): 12.8 or newer for an RTX \
+  50 card (sm_120), the machine's build was compiled with 13.2; CMake 3.18 or newer, make, a C and a C++ compiler. OpenSSL's and NCCL's \
+  development files are taken when the machine has them (the machine's build had neither: no HTTPS downloads in the server, no NCCL \
+  between its two cards). The server is compiled for the cards the machine has at the install: a card added later needs the version \
+  installed again. The compile takes every core and its memory for its minutes: install while the machine has room"""
+
+# The newest build on 2026-11-30, not installed by the caravan: GitHub marks every build tag a pre-release, and the newest release is
+# v1.1.0, the pin. «Update…» on /engines lists the repository's tags for a machine and installs one beside the pin (#306); a move of the
+# pin is a step of its own, checked with the owner (docs/engine-packages.md, «[[newer]]»).
+[[newer]]
+version = "b12854"
+date = 2026-11-30
+notes = "the newest build of the main line, 80 commits past v1.1.0 (b12774); no release came after v1.1.0"

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>Qwen Cabinet Bridge</h1>
+  <p class="hint">Hands your signed-in QwenCloud session to the Caravan controller, so the board reads the Token Plan's credits.</p>
+
+  <label for="controller">Controller</label>
+  <input id="controller" type="url" placeholder="https://caravan.example.com" spellcheck="false">
+
+  <label for="code">Pairing code <span class="hint">— the board: account → Sign in to the cabinet</span></label>
+  <input id="code" type="text" placeholder="the code the board shows" spellcheck="false" autocomplete="off">
+
+  <div class="row">
+    <button id="pair" class="primary" type="button">Pair</button>
+    <button id="open" type="button">Open QwenCloud</button>
+  </div>
+  <div class="row">
+    <button id="send" type="button">Send now</button>
+    <button id="forget" class="ghost" type="button">Forget</button>
+  </div>
+
+  <p id="signin" class="status"></p>
+  <p id="paired" class="status"></p>
+  <p id="error" class="status"></p>
+
+  <p class="hint privacy">Only the QwenCloud cookies leave this browser, and only to the controller above. Forget drops the pairing.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Pools on the board (the operator, 2026-10-10). A pool is what an agent's cable goes to: an
 // ordered chain of steps, each one account at a provider with ONE model and — on a ChatGPT
 // subscription — its own switch levels on the 5H and WEEKLY windows. The proxy takes the first
@@ -13,9 +14,12 @@
 // switch. A step's account is connected and chosen in "+ Add step" (pool-step-dialog.js);
 // ⚙ on a step opens the account's window. The order changes by carrying a step by its grip — the
 // way the home start page carries its cards (step-carry.js) — or by ↑ ↓ under its head.
+import { drawBoard, openCloudAccountModal } from "./cloud.js";
 import { CloudRefWords } from "./cloud-ref-words.js";
 import { appConfirm, appConfirmChoice } from "./dialogs.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { POOL_STEPS } from "./pool-step-dialog.js";
 import { api, escapeHtml, toast } from "./utils.js";
 
 export class PoolCards {
@@ -43,6 +47,8 @@ export class PoolCards {
     // is passed by for that request.
     busy: ["poolBusy", "ready"],
     unavailable: ["poolCellOff", "off-cell"],
+    // A fresh-dead output's probe turn has come: one request re-checks it instead of being refused (issue #209).
+    probe: ["poolProbe", "ready"],
     // The board knows the cell stands still (1.3.645): the proxy passes it by without asking it.
     stopped: ["poolCellOff", "off-cell"],
     output_missing: ["poolOutputMissing", "missing"],
@@ -87,6 +93,8 @@ export class PoolCards {
     this.spend = () => "";
     this.issues = () => "";
     this.price = () => "";
+    // The proxy's measured speed of a step's model, as a quiet line under its name (usage-stats.js, issue #30).
+    this.speed = () => "";
     // Steps the operator opened, "<pool>/<step>": a render must not shut them again.
     this.open = new Set();
     // The parts under a pool the operator opened, "<pool>:settings" and "<pool>:history".
@@ -153,7 +161,7 @@ export class PoolCards {
     const cards = this.pools.length ? this.pools.map((pool) => this.card(pool)).join("")
       : `<article class="topology-card pool-none" data-t="pool-none" style="order:${PoolCards.LAST}">
           <p class="topology-muted">${escapeHtml(t("poolNone"))}</p>
-          <button class="primary-mini-action" type="button" data-pool-new data-t="pool-new-first">＋ ${escapeHtml(t("poolNew"))}</button>
+          <button class="primary-mini-action" type="button" data-pool-new data-t="pool-new-first">${CaravanIcon.html("add")} ${escapeHtml(t("poolNew"))}</button>
         </article>`;
     return cards + this.looseHtml();
   }
@@ -178,7 +186,7 @@ export class PoolCards {
     return `<header class="pool-top">
         ${this.lead(pool)}
         <div class="pool-ident">
-          <label class="pool-name" title="${escapeHtml(t("poolName"))}"><input class="pool-name-input" data-pool-field="name" data-t="pool-name" value="${escapeHtml(name)}" size="${Math.max(8, [...name].length + 1)}" aria-label="${escapeHtml(t("poolName"))}"><span class="pool-name-pen" aria-hidden="true">✎</span></label>
+          <label class="pool-name" title="${escapeHtml(t("poolName"))}"><input class="pool-name-input" data-pool-field="name" data-t="pool-name" value="${escapeHtml(name)}" size="${Math.max(8, [...name].length + 1)}" aria-label="${escapeHtml(t("poolName"))}"><span class="pool-name-pen" aria-hidden="true">${CaravanIcon.html("edit")}</span></label>
           ${empty ? "" : `<div class="pool-last">${this.lastHtml(pool, state)}</div>`}
         </div>
       </header>`;
@@ -192,7 +200,7 @@ export class PoolCards {
     const label = escapeHtml(t("poolLast"));
     if (!this.runtime.available) return `${label}: <strong>${escapeHtml(t("poolProxySilent"))}</strong>`;
     const at = Number(state?.decidedAt) || 0;
-    const when = at ? ` · ${escapeHtml(new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}` : "";
+    const when = at ? ` · ${escapeHtml(Dating.of(lang).time(at))}` : "";
     const step = (pool.steps || []).find((s) => s.id === state?.selectedStepId);
     if (step) return `${label}: <strong>${escapeHtml(this.stepName(step))}</strong>${when}`;
     if (state && at) return `${label}: <strong class="pool-last-refused">${escapeHtml(t("poolLastRefused"))}</strong>${when}`;
@@ -205,7 +213,7 @@ export class PoolCards {
     return `<div class="pool-empty" data-t="pool-empty">
       <p class="pool-empty-note">${escapeHtml(t("poolEmpty"))}</p>
       <div class="pool-empty-actions">
-        <button class="primary-mini-action" type="button" data-pool-add-step="${escapeHtml(pool.id)}" data-t="pool-add-step">＋ ${escapeHtml(t("poolAddFirstStep"))}</button>
+        <button class="primary-mini-action" type="button" data-pool-add-step="${escapeHtml(pool.id)}" data-t="pool-add-step">${CaravanIcon.html("add")} ${escapeHtml(t("poolAddFirstStep"))}</button>
         <button class="ghost-action danger" type="button" data-pool-delete="${escapeHtml(pool.id)}" data-t="pool-delete">${escapeHtml(t("poolDelete"))}</button>
       </div>
     </div>`;
@@ -235,15 +243,15 @@ export class PoolCards {
   // are spent. A count that could not be read says "?" rather than vanish.
   meta(s, owner = "") {
     const parts = [];
-    if (s.pending) parts.push(`<span class="pool-warn" title="${escapeHtml(t("resetPending"))}">⚠</span>`);
+    if (s.pending) parts.push(`<span class="pool-warn" title="${escapeHtml(t("resetPending"))}">${CaravanIcon.html("warn")}</span>`);
     if (s.resets != null) {
       const title = escapeHtml(t(s.resets > 0 ? "resetChoose" : "resetAvailable", { count: String(s.resets) }));
       const count = escapeHtml(t("resetCount", { count: String(s.resets) }));
       parts.push(s.resets > 0
-        ? `<button class="pool-resets" type="button" data-pool-resets="${escapeHtml(owner)}" title="${title}" aria-label="${title}">↺ ${count}</button>`
-        : `<span class="pool-resets none" title="${title}">↺ ${count}</span>`);
+        ? `<button class="pool-resets" type="button" data-pool-resets="${escapeHtml(owner)}" title="${title}" aria-label="${title}">${CaravanIcon.html("undo")} ${count}</button>`
+        : `<span class="pool-resets none" title="${title}">${CaravanIcon.html("undo")} ${count}</span>`);
     } else if (s.resetsFailed) {
-      parts.push(`<span class="pool-resets none" title="${escapeHtml(t("resetUnavailable"))}">↺ ?</span>`);
+      parts.push(`<span class="pool-resets none" title="${escapeHtml(t("resetUnavailable"))}">${CaravanIcon.html("undo")} ?</span>`);
     }
     if (s.cost) parts.push(`<span title="${escapeHtml(s.costTitle || "")}">≈ ${escapeHtml(s.cost)}</span>`);
     return parts.join("");
@@ -252,10 +260,10 @@ export class PoolCards {
   rung(pool, step, index, state) {
     const account = this.account(step.accountId);
     const last = index === pool.steps.length - 1;
-    const link = last ? "" : `<div class="pool-link"><span aria-hidden="true">↓</span>${escapeHtml(t("poolFallsThrough"))}</div>`;
+    const link = last ? "" : `<div class="pool-link"><span aria-hidden="true">${CaravanIcon.html("fallback")}</span>${escapeHtml(t("poolFallsThrough"))}</div>`;
     const rank = `<span class="pool-rank" aria-hidden="true">${index + 1}</span>`;
     const sid = escapeHtml(step.id);
-    const remove = `<button class="icon-action compact" type="button" data-pool-step-remove data-t="pool-step-remove" title="${escapeHtml(t("poolStepRemove"))}" aria-label="${escapeHtml(t("poolStepRemove"))}">✕</button>`;
+    const remove = `<button class="icon-action compact" type="button" data-pool-step-remove data-t="pool-step-remove" title="${escapeHtml(t("poolStepRemove"))}" aria-label="${escapeHtml(t("poolStepRemove"))}">${CaravanIcon.html("delete")}</button>`;
     if (!account) {
       return `<li class="pool-rung"><div class="pool-step missing" data-pool-step="${sid}" data-t="pool-step" data-t-id="${sid}">${rank}<span class="pool-step-gone">${escapeHtml(this.stepName(step))} · ${escapeHtml(t("poolAccountGone"))}</span>${remove}</div>${link}</li>`;
     }
@@ -268,11 +276,12 @@ export class PoolCards {
     const key = `${pool.id}/${step.id}`;
     const open = this.open.has(key);
     const price = this.price(step.model);
-    const unlisted = step.unlisted ? `<span class="pool-step-unlisted" title="${escapeHtml(t("cloudModelUnlisted"))}">⚠</span>` : "";
+    const speed = this.speed(step.model);
+    const unlisted = step.unlisted ? `<span class="pool-step-unlisted" title="${escapeHtml(t("cloudModelUnlisted"))}">${CaravanIcon.html("warn")}</span>` : "";
     return `<li class="pool-rung"><div class="pool-step${status.look === "serving" ? " serving" : ""}${step.enabled === false ? " off" : ""}${open ? " open" : ""}" data-pool-step="${sid}" data-t="pool-step" data-t-id="${sid}" data-t-state="${escapeHtml(status.look)}">
       <div class="pool-step-head">
         ${rank}
-        <span class="pool-grip" data-pool-grip tabindex="0" role="button" title="${escapeHtml(t("poolOrder"))}" aria-label="${escapeHtml(t("poolOrder"))}">⠿</span>
+        <span class="pool-grip" data-pool-grip tabindex="0" role="button" title="${escapeHtml(t("poolOrder"))}" aria-label="${escapeHtml(t("poolOrder"))}">${CaravanIcon.html("grip")}</span>
         <div class="pool-step-id">
           <div class="pool-step-title">
             ${this.icon(account)}
@@ -280,6 +289,7 @@ export class PoolCards {
             <span class="pool-status ${status.look}" title="${escapeHtml(status.title)}">${escapeHtml(status.text)}</span>
           </div>
           <div class="pool-step-model"><code title="${escapeHtml(step.model)}">${escapeHtml(step.model)}</code>${unlisted}${price ? `<span class="pool-step-price" title="${escapeHtml(t("cloudPriceLegend"))}">${escapeHtml(price)}</span>` : ""}${account.oauthEmail ? `<span class="pool-step-mail" title="${escapeHtml(account.oauthEmail)}">${escapeHtml(account.oauthEmail)}</span>` : ""}</div>
+          ${speed ? `<div class="pool-step-speed">${speed}</div>` : ""}
         </div>
         <div class="pool-step-tools">
           <span class="pool-step-meta">${this.meta(sum, owner)}</span>
@@ -291,9 +301,9 @@ export class PoolCards {
       <div class="pool-step-more">
         <div class="pool-actions">
           <label class="pool-check"><input type="checkbox" data-step-field="enabled"${step.enabled !== false ? " checked" : ""}>${escapeHtml(t("poolEnabled"))}</label>
-          <button class="icon-action compact" type="button" data-pool-move="-1" title="${escapeHtml(t("poolOrder"))}"${index === 0 ? " disabled" : ""}>↑</button>
-          <button class="icon-action compact" type="button" data-pool-move="1" title="${escapeHtml(t("poolOrder"))}"${last ? " disabled" : ""}>↓</button>
-          <button class="icon-action compact" type="button" data-pool-edit-account="${escapeHtml(account.testAliasOf || account.id)}" title="${escapeHtml(t("clTitleEditAccount"))}">⚙</button>
+          <button class="icon-action compact" type="button" data-pool-move="-1" title="${escapeHtml(t("poolOrder"))}"${index === 0 ? " disabled" : ""}>${CaravanIcon.html("move-up")}</button>
+          <button class="icon-action compact" type="button" data-pool-move="1" title="${escapeHtml(t("poolOrder"))}"${last ? " disabled" : ""}>${CaravanIcon.html("fallback")}</button>
+          <button class="icon-action compact" type="button" data-pool-edit-account="${escapeHtml(account.testAliasOf || account.id)}" title="${escapeHtml(t("clTitleEditAccount"))}">${CaravanIcon.html("settings")}</button>
           ${remove}
         </div>
         ${account.testAliasOf ? `<div class="muted">${escapeHtml(t("poolAliasHint"))}</div>` : ""}
@@ -309,7 +319,7 @@ export class PoolCards {
     const id = escapeHtml(pool.id);
     const parts = this.partHead(pool, "settings", "poolSettings") + (this.events(pool).length ? this.partHead(pool, "history", "poolHistory") : "");
     return `<div class="pool-foot">
-      ${empty ? "" : `<button class="ghost-action pool-add-step" type="button" data-pool-add-step="${id}" data-t="pool-add-step">＋ ${escapeHtml(t("poolAddStep"))}</button>`}
+      ${empty ? "" : `<button class="ghost-action pool-add-step" type="button" data-pool-add-step="${id}" data-t="pool-add-step">${CaravanIcon.html("add")} ${escapeHtml(t("poolAddStep"))}</button>`}
       <div class="pool-bar">
         <div class="pool-parts">${parts}</div>
       </div>
@@ -349,7 +359,7 @@ export class PoolCards {
       const step = (pool.steps || []).find((s) => s.id === id);
       return step ? this.stepName(step) : (id || "—");
     };
-    const rows = events.map((e) => `<div class="pool-event"><time>${escapeHtml(new Date(e.at * 1000).toLocaleTimeString())}</time> ${escapeHtml(name(e.from))} → ${escapeHtml(name(e.to))}`
+    const rows = events.map((e) => `<div class="pool-event"><time>${escapeHtml(Dating.of(lang).clock(e.at))}</time> ${escapeHtml(name(e.from))} → ${escapeHtml(name(e.to))}`
       + `<small>${escapeHtml((e.reasons || []).map((r) => `${name(r.stepId)}: ${r.reason}`).join("; "))}</small></div>`).join("");
     return `<div class="pool-panel pool-history">${rows}</div>`;
   }
@@ -362,10 +372,10 @@ export class PoolCards {
     if (!loose.length) return "";
     return `<article class="topology-card pool-loose" data-t="pool-loose" style="order:${PoolCards.LAST + 1}">
       <div class="pool-loose-title">${escapeHtml(t("poolLooseTitle"))}</div>
-      <p class="pool-loose-hint">${escapeHtml(t("poolLooseHint"))}</p>
+      <p class="pool-loose-hint">${t("poolLooseHint", {}, true)}</p>
       ${loose.map((a) => `<div class="pool-loose-row" data-t="pool-loose-account" data-t-id="${escapeHtml(a.id)}">${this.icon(a)}<span class="pool-loose-name">${escapeHtml(a.name || a.id)}</span>`
         + `<span class="pool-status ${a.hasCredential ? "ready" : "login"}">${escapeHtml(a.hasCredential ? t("cloudConnected") : t(PoolCards.subscription(a) ? "poolLoginNeeded" : "cloudNoKeyYet"))}</span>`
-        + `<button class="icon-action compact" type="button" data-pool-edit-account="${escapeHtml(a.id)}" title="${escapeHtml(t("clTitleEditAccount"))}">⚙</button></div>`).join("")}
+        + `<button class="icon-action compact" type="button" data-pool-edit-account="${escapeHtml(a.id)}" title="${escapeHtml(t("clTitleEditAccount"))}">${CaravanIcon.html("settings")}</button></div>`).join("")}
     </article>`;
   }
 
@@ -530,3 +540,14 @@ export class PoolCards {
     return true;
   }
 }
+
+// The pools' cards, built HERE where the class lives (issue #208). cloud.js used to build this
+// singleton while cloud.js itself evaluated, reading this module's class binding before this
+// module had run — the same defect as the board's outage of 2026-11-20. The hooks are closures:
+// they read cloud.js and pool-step-dialog.js when CALLED, not while this module evaluates, so the
+// cycle stays harmless. cloud.js re-exports POOL_CARDS under the same name for the page.
+export const POOL_CARDS = new PoolCards({
+  apply: (top) => drawBoard(top),
+  addStep: (poolId) => POOL_STEPS.open(poolId),
+  editAccount: (accountId) => openCloudAccountModal(accountId),
+});

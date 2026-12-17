@@ -106,9 +106,9 @@ impl Cells {
         let line = self.processes.command_line(listener);
         let record = self.records.get(id);
         let marker = Coerce::text(record.get("marker"));
-        let binary = self.config.text("llamaServerBin");
         let by_marker = Coerce::truthy(record.get("marker")) && HostProcesses::marker_matches(&marker, &line);
-        by_marker || (!binary.is_empty() && line.contains(&binary))
+        // The build of before and the versions of the package alike (`LlamaServers::runs`, #229).
+        by_marker || self.llama.runs(&line)
     }
 
     fn with_descendants(&self, roots: &[i64]) -> Vec<i64> {

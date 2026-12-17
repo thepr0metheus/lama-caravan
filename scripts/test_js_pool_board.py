@@ -33,6 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 from _contract import Contract  # noqa: E402
 
 #: The order the Pools column is read in, from contract/media_reader_board.json (`column`) — the same table
@@ -49,6 +50,8 @@ STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 globalThis.CSS = { escape: (s) => String(s) };
 globalThis.__usage = new Map();
@@ -78,15 +81,21 @@ globalThis.__stubReturns = {
   // The account's small meters (the card's limits, 1.3.541) with the stop levels the card gives them — the red ticks on its bars.
   "usage-stats.subscriptionMetersHtml": (owner, { stops } = {}) => `[meters ${owner} stops=${JSON.stringify(stops)}]`,
   // The ⟳ the account's head had until 2026-10-12, drawn as itself: a card that draws it again shows it.
-  "usage-stats.subscriptionRefreshHtml": (owner) => `<button data-usage-refresh="${owner}">⟳</button>`,
+  "usage-stats.subscriptionRefreshHtml": (owner) => `<button data-usage-refresh="${owner}">⟦pending⟧</button>`,
   "usage-stats.upstreamErrorsHtml": (id) => (globalThis.__errs && globalThis.__errs[id]) || "",
   "usage-stats.proxySpendHtml": (id) => `[spend ${id}]`,
   "usage-stats.openRouterLimitsHtml": (id) => `[limits ${id}]`,
   "usage-stats.apiCostsHtml": (id) => `[costs ${id}]`,
+  // The proxy's measured speed of a model (issue #30): the pin gives the reading, the card draws the line.
+  "usage-stats.modelSpeedHtml": (model) => (globalThis.__speeds && globalThis.__speeds[model]) || "",
+  "usage-stats.fetchModelSpeeds": () => { globalThis.__speedFetches = (globalThis.__speedFetches || 0) + 1; },
   "cloud.cloudApiIssuesHtml": (a) => (globalThis.__issues && globalThis.__issues[a.id]) || "",
 };
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/pool-board.js").href);
+// The controller's clock as the page counts it (board-clock.js): the schedules say no moment of their own since issue #85, and a pin
+// that draws one at its own moment sets the clock; each pin starts on the page's own clock.
+const { BOARD_CLOCK } = await import(pathToFileURL(process.env.JS_ROOT + "/board-clock.js").href);
 const { PoolCards } = await import(pathToFileURL(process.env.JS_ROOT + "/pools.js").href);
 // The reader block is read as the module reads it: the key, the hooks and the body are said there and nowhere else, so a pin
 // that wrote them again would be the fact held a second time.
@@ -189,6 +198,7 @@ const board = (over = {}) => {
     doc: { elementFromPoint: (x, y) => (over.at ? over.at(x, y) : null) },
     agents: over.agents || (() => undefined),   // the monitor's rows of requests, by client id
     slots: over.slots || (() => undefined),     // the slots the proxy counted, by upstream group
+    onDemand: over.onDemand || (() => undefined),   // the on-demand groups the monitor last read: why a local model's requests wait
     now: over.now || (() => 1000000),           // 1000 s: a request that finished at 998 finished 2 s ago
   });
   b.catalogues.set("sub", CATALOGUE);
@@ -226,7 +236,7 @@ const QA = (now = 1000000) => { const s = now / 1000; return {
     upstream: "10.0.0.5:8092/Coder", queue: { since: s - 65, leaveAt: s + 25, leaveTo: "refuse", position: 0 } }] },
   "client-bot": { routeId: "client-bot", active: [{ id: "x1", route: "Bot", phase: "streaming", routedOutputId: "mm:coder", upstream: "10.0.0.5:8092/Coder", slotAt: s - 130 }] } }; };
 const keys = (h, prefix) => (h.match(new RegExp(`data-pb-key="${prefix}([^"]+)"`, "g")) || []).map((x) => x.slice(`data-pb-key="${prefix}`.length, -1));
-const reset = () => { st.setTopology(TOPO()); globalThis.__usage.clear(); globalThis.__seen.clear(); globalThis.__drag.active = false; globalThis.__drag.deferred = false; };
+const reset = () => { BOARD_CLOCK.offset = 0; st.setTopology(TOPO()); globalThis.__usage.clear(); globalThis.__seen.clear(); globalThis.__drag.active = false; globalThis.__drag.deferred = false; globalThis.__speeds = {}; globalThis.__speedFetches = 0; };
 reset();
 
 // A board drawn on the screen, for following a path: the box, the three column bodies, the strip over their foot and the cards, each
@@ -313,7 +323,7 @@ PINS = [
      '(() => { const cells = { name: (o) => String(o.label || "") }; const eng = (port) => ({ upstreamType: "engine", label: "qwen3:8b · Ollama", upstreamPort: port });'
      ' const outs = [MM("mm:coder", "Coder", [22008]), eng(11434), eng(0), eng(null), { upstreamType: "llama", label: "x", upstreamPort: 22001 }];'
      ' return [outs.map((o) => m.PoolBoard.enginePort(o)), outs.map((o) => m.PoolBoard.outLabel(o, cells)), outs.map((o) => m.PoolBoard.where(o, { name: "Box" }))]; })()',
-     '[[null,11434,null,null,null],["Coder","qwen3:8b · Ollama :11434","qwen3:8b · Ollama","qwen3:8b · Ollama","x"],["🖥 Box","🖥 Box :11434","🖥 Box","🖥 Box","🖥 Box"]]',
+     '[[null,11434,null,null,null],["Coder","qwen3:8b · Ollama :11434","qwen3:8b · Ollama","qwen3:8b · Ollama","x"],["Box","Box :11434","Box","Box","Box"]]',
      "порт на строке — только движка (Ollama 11434): у модели входа машины своего порта нет, а ячейка держит порт, только пока работает "
      "(2026-11-07), — ни в имени, ни в месте; negative: движок без порта — без «:0» и «:null»; выход старого вида (ячейка по порту) — без порта"),
     ("curve",
@@ -326,9 +336,9 @@ PINS = [
      '',
      r"""(() => { const [b] = board(); const h = b.clientsHtml(); const her = part(h, 'data-pb-client="client-hermes"'), bot = part(h, 'data-pb-client="client-bot"');
        const chips = (x) => [...x.matchAll(/data-t="pb-deny-chip" data-t-id="([^"]+)"/g)].map((c) => c[1]);
-       return [her.includes('data-t-state="open"'), her.includes("🔑 …a1b2"), her.includes('<span class="pb-dot out anchor" data-pb-anchor aria-hidden="true"></span>'),
+       return [her.includes('data-t-state="open"'), her.includes("⟦key⟧ …a1b2"), her.includes('<span class="pb-dot out anchor" data-pb-anchor aria-hidden="true"></span>'),
          her.includes("data-pb-out"), her.includes(">" + fill(en.pbClientSeesAll, { all: "5" }) + "<"), chips(her), her.includes("data-pb-deny-open"),
-         bot.includes('data-t-state="closed"'), bot.includes(">" + fill(en.pbClientSeesSome, { n: "4", all: "5" }) + "<"), chips(bot), bot.includes(">⊘ Econom<"),
+         bot.includes('data-t-state="closed"'), bot.includes(">" + fill(en.pbClientSeesSome, { n: "4", all: "5" }) + "<"), chips(bot), bot.includes(">⟦blocked⟧ Econom<"),
          h.includes("pb-client paused"), h.includes("old agent"), h.indexOf(">Bot<") < h.indexOf(">Hermes<")]; })()""",
      '[true,true,true,false,true,[],true,true,true,["pool:eco"],true,true,false,true]',
      "клиент, которому ничего не запрещено (1.3.675: наборов нет), — «видит все 5», точка у края — только метка, откуда идут его канаты (тянуть из клиента нечего: "
@@ -336,7 +346,7 @@ PINS = [
      "negative: запись старого вида (не клиент входа) — не клиент"),
     ("clients_none",
      'st.setTopology({ ...TOPO(), proxies: [] });',
-     '(() => { const [b] = board(); const h = b.clientsHtml(); return [h.includes(en.pbNoClients), h.includes("data-pb-add-client"),'
+     '(() => { const [b] = board(); const h = b.clientsHtml(); return [h.includes(en.pbNoClients.replace("[[add|+]]", "⟦add⟧")), h.includes("data-pb-add-client"),'
      ' b.modelsHtml().includes("data-pb-add-account"), b.poolsHtml().includes("data-pb-add-pool")]; })()',
      '[true,false,false,true]',
      "negative: клиентов нет — сказано словами и где их создают; ＋ клиента и ＋ подписки в Маршрутизации нет — их добавляют на "
@@ -345,8 +355,8 @@ PINS = [
      '',
      '(() => { const [b] = board(); const h = b.poolsHtml(); const std = part(h, \'data-pb-pool="std"\'); const row = (id) => item(std, \'<li class="pool-rung">\', `data-pb-row="${id}"`);'
      ' const [a, c, o] = ["sub", "r1", "r2"].map(row);'
-     ' return [a.includes("<b>gpt-sol</b><small>☁ ChatGPT</small>"), a.includes(\'data-t-state="stop"\') && a.includes(">" + en.poolStopReached + "<"),'
-     ' c.includes("<b>Coder</b><small>🖥 Box</small>"), c.includes("pool-step pb-row serving") && c.includes(">" + en.poolServing + "<"),'
+     ' return [a.includes("<b>gpt-sol</b><small>⟦cloud⟧ ChatGPT</small>"), a.includes(\'data-t-state="stop"\') && a.includes(">" + en.poolStopReached + "<"),'
+     ' c.includes("<b>Coder</b><small>⟦machines⟧ Box</small>"), c.includes("pool-step pb-row serving") && c.includes(">" + en.poolServing + "<"),'
      ' o.includes(en.pbRowOpen) && o.includes("pb-row open") && o.includes(\'class="pb-dot out open"\') && !o.includes("pb-status"),'
      ' [a, c, o].map((r) => (r.match(/class="pb-rank">(\\d)</) || [])[1]),'
      ' !std.includes("pb-new-out") && !std.includes("data-pb-add-row"),'
@@ -368,7 +378,7 @@ PINS = [
      '(() => { const [b] = board(); const c = item(part(b.poolsHtml(), \'data-pb-pool="std"\'), \'<li class="pool-rung">\', \'data-pb-row="r1"\');'
      ' return [c.includes("pb-row serving"), c.includes(\'data-t-state="off-cell"\') && c.includes(en.poolCellOff)]; })()',
      '[false,true]',
-     "negative: строка, которую прокси выбрал последней, но о которой сказал «ячейка выключена», — не «служит»: слово прокси главнее"),
+     "negative: строка, которую прокси выбрал последней, но о которой сказал «сборка выключена», — не «служит»: слово прокси главнее"),
     ("pool_status_login_and_silent",
      'st.topology.cloudAccounts[0].hasCredential = false;',
      '(() => { const [b] = board(); const a = part(b.poolsHtml(), \'data-pb-row="sub"\', "</li>"); st.topology.poolsRuntime = { available: false, pools: {}, events: [] };'
@@ -402,6 +412,18 @@ PINS = [
      "свои уровни модели (у незаданной — по умолчанию у контроллера) — в её полосе; ✕ — только у модели вне пулов, и он говорит, что сделает; внизу «＋ модель»; "
      "негативы: каталог не высыпан (ни эмбеддинга, ни не добавленных), «ещё» нет, ⟳ в шапке нет, высоких шкал на карточке нет, у аккаунта по ключу лимитов нет; "
      "красные риски на шкалах карточки — пороги остановки её моделей (1.3.541): у gpt-sol 20, у остальных — 10 контроллера, каждый уровень один раз"),
+    ("model_speed_line",
+     'globalThis.__speeds = { "gpt-sol": \'<span class="cloud-model-speed">≈ 42.5 tok/s</span>\' };',
+     r"""(() => { const [b] = board(); const card = part(b.modelsHtml(), 'data-pb-account="sub"');
+       // A row is a div whose class is pb-model alone or with a state word: the speed line's own div (pb-model-speed) is not a row.
+       const row = (m2) => { const starts = [...card.matchAll(/<div class="pb-model[ "]/g)].map((x) => x.index); const keyAt = card.indexOf(`data-pb-key="acc:sub/${m2}"`);
+         const start = starts.filter((x) => x < keyAt).pop(); const end = starts.find((x) => x > keyAt); return card.slice(start, end ?? card.length); };
+       const sol = row("gpt-sol"), astra = row("gpt-astra");
+       return [sol.includes('class="pb-model with-speed"'), sol.includes('<div class="pb-model-speed"><span class="cloud-model-speed">≈ 42.5 tok/s</span></div>'),
+         sol.indexOf("pb-model-head") < sol.indexOf("pb-model-speed"), astra.includes("pb-model-speed"), astra.includes("with-speed"), globalThis.__speedFetches > 0]; })()""",
+     '[true,true,true,false,false,true]',
+     "замер скорости прокси (issue #30): тихая строка под именем модели, у строки с замером класс with-speed (она выше остальных); "
+     "негативы: у незамеренной модели ни строки, ни класса — ноль не рисуется как скорость; чтение замера зовётся на облачной карточке"),
     # ── the Models column as the mockup draws it (1.3.541; the owner, 2026-10-14) ──
     ("account_card_layout",
      '',
@@ -410,7 +432,7 @@ PINS = [
        return [head.includes('<b title="ChatGPT">ChatGPT</b>'), head.includes('data-pb-add-model="sub"'), head.includes('data-t="pb-account-state" data-t-state="connected"'),
          head.includes('<i class="pb-led" aria-hidden="true"></i>' + en.cloudConnected), at("data-pb-add-model") < at('data-t="pb-account-state"'),
          at("[meters sub") > at("pb-src-head"), at("[meters sub") < at('class="pb-model"'), at('data-pb-key="acc:sub/gpt-sol"') < at('data-pb-key="acc:sub/gpt-luna"'),
-         card.includes("<i>sub</i>"), card.includes("cloud-account-icon"), /resets|⟳|data-usage-refresh/.test(card),
+         card.includes("<i>sub</i>"), card.includes("cloud-account-icon"), /resets|⟦pending⟧|data-usage-refresh/.test(card),
          b.modelsHtml().includes('<article class="pb-card pb-src" data-pb-account="sub"'), b.modelsHtml().includes('<article class="pb-card pb-src empty" data-pb-account="or"'),
          (card.match(/data-pb-add-model/g) || []).length]; })()""",
      r'''[true,true,true,true,true,true,true,true,false,false,false,true,true,1]''',
@@ -470,7 +492,7 @@ PINS = [
      r"""(() => { const [b] = board(); const html = b.modelsHtml(); const box = part(html, 'data-pb-machine="box"'), lone = part(html, 'data-pb-machine="10.0.0.9"');
        const wide = (h) => h.includes('class="pb-card pb-src wide-marks"'); const open = () => { b.expanded.add("m:box"); return part(b.modelsHtml(), 'data-pb-machine="box"'); };
        return [html.includes('class="pb-card pb-src wide-marks" data-pb-machine="box"'), html.includes('class="pb-card pb-src" data-pb-machine="10.0.0.9"'),
-         box.includes('<b title="10.0.0.5">Box</b>'), lone.includes("<b>10.0.0.9</b>") && !lone.includes("<b title="), box.includes("🎧🌐")]; })()""",
+         box.includes('<b title="10.0.0.5">Box</b>'), lone.includes("<b>10.0.0.9</b>") && !lone.includes("<b title="), box.includes("⟦speech-translate⟧")]; })()""",
      r'''[true,true,true,true,true]''',
      "карточка машины со знаком из двух («🎧🌐» — слышит и переводит) даёт всем своим строкам место пошире, чтобы имена стояли в одну линию; negative: без такого знака место обычное; "
      "адрес в подсказке имени — только когда он не то же, что имя (имя машины неизвестно — адрес и есть имя, подсказка не повторяет его)"),
@@ -479,7 +501,7 @@ PINS = [
      r"""(() => { const [b] = board(); const card = part(b.modelsHtml(), 'data-pb-machine="box"'); const head = part(card, '<div class="pb-src-head">', "</div>");
        const row = (h, id) => item(h, '<div class="pb-model', `data-pb-key="out:${id}"`);
        b.expanded.add("m:box"); const open = part(b.modelsHtml(), 'data-pb-machine="box"'); const stopped = row(open, "mm:gemma");
-       return [head.includes('<span class="pb-src-icon" aria-hidden="true"><svg') && !head.includes("🖥"), head.includes('<b title="10.0.0.5">Box</b>'),
+       return [head.includes('<span class="pb-src-icon" aria-hidden="true"><svg') && head.includes('data-icon="machines"'), head.includes('<b title="10.0.0.5">Box</b>'),
          head.indexOf("<b") < head.indexOf("pb-src-note"), row(card, "mm:coder").includes('class="pb-led"') && row(card, "mm:coder").includes('title="running"'),
          stopped.includes('class="pb-led off"') && stopped.includes('title="stopped"') && !stopped.includes("pb-cell-state"),
          row(card, "mm:small").includes('<span class="pb-cell-state">failed</span>') && row(card, "mm:small").includes('class="pb-led bad"')
@@ -497,7 +519,7 @@ PINS = [
      '',
      '''(() => { const [b, log] = board(); b.catalogues.delete("or"); const card = () => part(b.modelsHtml(), 'data-pb-account="or"'); const none = card();
        st.topology.addedModels.or = ["b/two"]; const one = card();
-       return [(none.match(/data-pb-key=/g) || []).length, none.includes('data-t="pb-models-none"') && none.includes(esc(en.pbModelsNone)),
+       return [(none.match(/data-pb-key=/g) || []).length, none.includes('data-t="pb-models-none"') && none.includes(esc(en.pbModelsNone.replace("[[add|+]]", "⟦add⟧"))),
          none.includes('data-pb-add-model="or"'), keys(one, "acc:or/"), ["pb-models-none", "[bars", "data-pb-more"].filter((x) => one.includes(x)),
          b.catalogues.has("or"), log.calls.length]; })()''',
      '[0,true,true,["b/two"],[],false,0]',
@@ -548,7 +570,7 @@ PINS = [
        const note = (h) => { const i = h.indexOf('data-t="pb-pick-note"'); return i < 0 ? "" : h.slice(h.indexOf(">", i) + 1, h.indexOf("</div>", i)); };
        const many = { models: Array.from({ length: 63 }, (_, i) => ({ id: `m/${i}`, chat: true })), fetchedAt: 1 };
        const failed = said("or", { error: "boom" }); const nothing = said("or", OR_CATALOGUE, "zzz");
-       return [note(said("or", { loading: true })) === esc(en.pbCatalogueReading), note(failed) === esc("⚠ " + en.pbCatalogueFailed) && failed.includes('title="boom"'),
+       return [note(said("or", { loading: true })) === esc(en.pbCatalogueReading), note(failed) === esc("⟦warn⟧ " + en.pbCatalogueFailed) && failed.includes('title="boom"'),
          note(said("or", { models: [], fetchedAt: null })) === esc(en.pbCatalogueNotYet),
          note(said("or", { models: [{ id: "e", chat: false }], fetchedAt: 1 })) === esc(en.pbCatalogueEmpty),
          note(said("sub", CATALOGUE)) === esc(en.pbModelsAllAdded), (said("or", many).match(/data-t="pb-pick-model"/g) || []).length,
@@ -758,9 +780,9 @@ PINS = [
      ' const row = st.topology.pools[1].steps[2]; const target = b.targetHtml(row);'
      ' const hint = b.targets().find((x) => x.key === "out:mm:a1");'
      ' return [keys(card, "out:")[0], mm.includes(\'<span class="pb-model-name" title="gemma">gemma</span><span class="pb-copies"\'), mm.includes("×2"), /:(8092|22020)/.test(mm),'
-     ' mm.includes(\'data-t-state="starting"\'), b.rowName(row), target.includes("<small>🖥 Box</small>"), [hint.label, hint.hint],'
-     ' mm.includes(\'<span class="pb-model-mark" aria-hidden="true" title="\' + en.jobLlm + ", " + en.jobAsr + \'">💬</span>\')]; })()',
-     '["mm:a1",true,true,false,true,"gemma",true,["gemma","🖥 Box"],true]',
+     ' mm.includes(\'data-t-state="starting"\'), b.rowName(row), target.includes("<small>⟦machines⟧ Box</small>"), [hint.label, hint.hint],'
+     ' mm.includes(\'<span class="pb-model-mark" aria-hidden="true" title="\' + en.jobLlm + ", " + en.jobAsr + \'">⟦text⟧</span>\')]; })()',
+     '["mm:a1",true,true,false,true,"gemma",true,["gemma","Box"],true]',
      "модель входа машины на карточке машины — первой, по имени, без порта (порт входа у всех моделей машины один), с числом "
      "копий — работающих и стоящих, со знаком работы (из того, что она сама говорит на выходе) и словом скаута о ней; в строке пула, в её цели и в списке "
      "мест — имя модели и машина; negative: порта нет нигде — ни входа машины, ни работающей копии"),
@@ -775,7 +797,7 @@ PINS = [
          b.targets().filter((x) => x.key.startsWith("out:")).map((x) => [x.key, x.hint]), b.output("mm:big")?.out?.id || null,
          box.includes('data-t="pb-machine-cells">1 running · 2 stopped · 1 failed</span>')]; })()''',
      '[["mm:coder","mm:small"],true,false,["mm:coder","mm:gemma","mm:big","mm:small"],["eng:lone"],true,true,'
-     '[["out:mm:coder","🖥 Box"],["out:mm:gemma","🖥 Box"],["out:mm:big","🖥 Box"],["out:mm:small","🖥 Box"],["out:eng:lone","🖥 10.0.0.9 :11434"]],"mm:big",true]',
+     '[["out:mm:coder","Box"],["out:mm:gemma","Box"],["out:mm:big","Box"],["out:mm:small","Box"],["out:eng:lone","10.0.0.9 :11434"]],"mm:big",true]',
      "машина стоит в колонке моделями своего входа, по именам, в порядке контроллера; две остановленные модели, которых не зовёт ни один пул, "
      "сложены под «+ 2 stopped models»; машина без моделей входа стоит моделями своего движка — у них порт движка (11434 — порт движка, не "
      "ячейки); в выборе для строки — те же модели и где они стоят; сложенную модель строка и история находят по выходу; negative: «ячеек» "
@@ -785,7 +807,7 @@ PINS = [
      'globalThis.__issues = { or: "<div class=\\"cloud-api-issues\\">tripped</div>" };',
      '''(() => { const [b, log] = board(); const card = (id) => part(b.modelsHtml(), `data-pb-account="${id}"`);
        const sub = card("sub"), or = card("or");
-       return [["data-pb-details", "data-pb-account-edit", "data-pool-resets", "pb-src-tools", "[spend", "[limits", "[costs", "⚙", "⋯"].filter((x) => sub.includes(x) || or.includes(x)),
+       return [["data-pb-details", "data-pb-account-edit", "data-pool-resets", "pb-src-tools", "[spend", "[limits", "[costs", "⟦settings⟧", "⟦more⟧"].filter((x) => sub.includes(x) || or.includes(x)),
          or.includes("tripped") && !sub.includes("tripped"), sub.includes(en.cloudConnected), log.calls.length]; })()''',
      '[[],true,true,0]',
      "карточка аккаунта в Маршрутизации его не настраивает (2026-10-12): ни ⚙, ни «↺ сбросы», ни ⋯ с расходом — это на главной доске; "
@@ -800,6 +822,34 @@ PINS = [
      '[[null,null,null,null,null,null],[],[["/api/cloud-api-health/retry",{"key":"or:chat"}]]]',
      "«Retry» сбоя снимает его у контроллера; negative: ни ↺, ни ⟳, ни ⚙, ни ⋯ в Маршрутизации ничего не делают — подписку "
      "настраивают на главной доске (2026-10-12)"),
+    ("upstream_fold_click",
+     '''const realUs = await import(pathToFileURL(process.env.JS_ROOT + "/usage-stats.js").href);
+       globalThis.__stubReturns["usage-stats.toggleUpstreamErrors"] = realUs.toggleUpstreamErrors; st.ui.upstreamErrorsOpen.clear();''',
+     '''await (async () => { const [b, log] = board(); const click = (attrs) => b.click({ target: node(attrs), stopPropagation() {} });
+       const before = st.ui.upstreamErrorsOpen.has("or");
+       await click({ "data-upstream-fold": "or" });
+       const opened = st.ui.upstreamErrorsOpen.has("or");
+       await click({ "data-upstream-fold": "or" });
+       const closed = st.ui.upstreamErrorsOpen.has("or");
+       return [before, opened, closed, log.calls.length]; })()''',
+     '[false,true,false,0]',
+     "щелчок по строке ошибок облака за 24ч разворачивает список и складывает обратно (issue #9): щелчок доходит до НАСТОЯЩЕГО "
+     "toggleUpstreamErrors (не заглушки), складка живёт в ui.upstreamErrorsOpen и перерисовку переживает; "
+     "negative: контроллер при этом ничего не спрашивается — это складка, а не чтение"),
+    ("sub_banner_fold_click",
+     '''const realUs = await import(pathToFileURL(process.env.JS_ROOT + "/usage-stats.js").href);
+       globalThis.__stubReturns["usage-stats.toggleSubBanner"] = realUs.toggleSubBanner; st.ui.subBannerOpen.clear();''',
+     '''await (async () => { const [b, log] = board(); const click = (attrs) => b.click({ target: node(attrs), stopPropagation() {} });
+       const before = st.ui.subBannerOpen.has("or");
+       await click({ "data-sub-banner-fold": "or" });
+       const opened = st.ui.subBannerOpen.has("or");
+       await click({ "data-sub-banner-fold": "or" });
+       const closed = st.ui.subBannerOpen.has("or");
+       return [before, opened, closed, log.calls.length]; })()''',
+     '[false,true,false,0]',
+     "щелчок по красному баннеру подписки разворачивает детали и складывает обратно (issue #24): щелчок доходит до НАСТОЯЩЕГО "
+     "toggleSubBanner (не заглушки), складка живёт в ui.subBannerOpen и перерисовку переживает; "
+     "negative: контроллер при этом ничего не спрашивается — это складка, а не чтение"),
     # ── the cables ──
     ("draw_cables",
      '',
@@ -1007,9 +1057,9 @@ PINS = [
      ' st.topology.pools.push({ id: "ears", name: "Ears", steps: [], kind: { jobs: ["asr"], languages: ["ru"] } },'
      ' { id: "quiet", name: "Quiet", steps: [], kind: null });',
      '(() => { const [b] = board(); const pools = b.poolsHtml(); const head = (id) => part(pools, `data-pb-pool="${id}"`, "</header>");'
-     ' return [head("std").includes(`<span class="pb-kind" data-t="pb-kind" data-t-state="known" title="${esc(en.jobLlm + " · " + en.pbKindPictures)}">💬🖼</span>`),'
-     ' head("eco").includes(`<span class="pb-kind mixed" data-t="pb-kind" data-t-state="mixed" title="${esc(en.pbKindMixed)}">⚠</span>`),'
-     ' head("ears").includes(`title="${esc(en.jobAsr + " · ru")}">🎧</span>`), head("quiet").includes("pb-kind"),'
+     ' return [head("std").includes(`<span class="pb-kind" data-t="pb-kind" data-t-state="known" title="${esc(en.jobLlm + " · " + en.pbKindPictures)}">⟦text⟧⟦image⟧</span>`),'
+     ' head("eco").includes(`<span class="pb-kind mixed" data-t="pb-kind" data-t-state="mixed" title="${esc(en.pbKindMixed)}">⟦warn⟧</span>`),'
+     ' head("ears").includes(`title="${esc(en.jobAsr + " · ru")}">⟦asr⟧</span>`), head("quiet").includes("pb-kind"),'
      ' m.PoolBoard.kindHtml(undefined), m.PoolBoard.kindHtml({ jobs: ["nonsense"] })]; })()',
      '[true,true,true,false,"",""]',
      "у пула — что делает модель (1.3.502): значки работ и 🖼 у чата с картинками, работа, картинки и "
@@ -1120,8 +1170,8 @@ PINS = [
          buttons.map((x) => x.replace(/ title="[^"]*"/, "")), buttons[0].includes(`title="${esc(en.pbProbeTitle)}"`), buttons[1].includes(`title="${esc(en.pbProbePaidTitle)}"`),
          bot.includes("pb-probe-btn"), again.includes("pb-probe-btn"), none.includes("pb-tests-head") || none.includes("pb-client-probes"),
          cardOnly.includes("pb-tests-head"), log.calls.length]; })()''',
-     r'''[true,false,true,["<button class=\"pb-probe-btn\" type=\"button\" data-pb-probe=\"/v1/chat/completions\" data-t=\"pb-client-probe\" data-t-id=\"/v1/chat/completions\">chat/completions ▶</button>",
-       "<button class=\"pb-probe-btn\" type=\"button\" data-pb-probe=\"/v1/images/generations\" data-t=\"pb-client-probe\" data-t-id=\"/v1/images/generations\">images/generations ▶</button>"],true,true,false,false,false,false,0]''',
+     r'''[true,false,true,["<button class=\"pb-probe-btn\" type=\"button\" data-pb-probe=\"/v1/chat/completions\" data-t=\"pb-client-probe\" data-t-id=\"/v1/chat/completions\">chat/completions ⟦active⟧</button>",
+       "<button class=\"pb-probe-btn\" type=\"button\" data-pb-probe=\"/v1/images/generations\" data-t=\"pb-client-probe\" data-t-id=\"/v1/images/generations\">images/generations ⟦active⟧</button>"],true,true,false,false,false,false,0]''',
      "в полосе под доской — проверки POST «как клиент» из таблицы контроллера (topology.clientProbes), свёрнутые под одной строкой «Test as the client», "
      "пока её не откроют: щелчок открывает их у этого клиента, второй — сворачивает, доска перерисована своя, контроллеру ничего не послано; "
      "подсказка говорит, что тратится лимит, а у картинки — что она может стоить денег; negative: у другого клиента они свёрнуты; контроллер не дал таблицу — "
@@ -1165,13 +1215,13 @@ PINS = [
      r'''(() => { const [b] = board(); const dock = (key) => { b.trace = { key, pinned: true }; return b.dockHtml(); }; const h = b.clientsHtml();
        const hermes = dock("client:client-hermes"), bot = dock("client:client-bot");
        const badge = (id) => (part(h, `data-pb-client="${id}"`).match(/<span class="pb-miss-badge"[^>]*>([^<]*)<\/span>/) || [])[1] || null;
-       return [hermes.includes(`<span class="pb-misses-head">⚠ ${esc(en.pbClientMisses)}</span>`),
+       return [hermes.includes(`<span class="pb-misses-head">⟦warn⟧ ${esc(en.pbClientMisses)}</span>`),
          (hermes.match(/<li class="pb-miss"[^>]*>.*?<\/li>/g) || []).map((x) => x.replace(/<[^>]+>/g, "")),
          hermes.includes(`title="${esc(fill(en.pbClientMissTitle, { reason: "entry:invalid-url" }))}"`),
          hermes.includes(`<li class="pb-miss-more">${esc(fill(en.pbClientMissesMore, { n: "2" }))}</li>`), bot.includes("pb-client-misses"),
          [m.PoolBoard.size(900), m.PoolBoard.size(5000), m.PoolBoard.took(830), m.PoolBoard.took(2340), m.PoolBoard.when(0), m.PoolBoard.pretty("[1]", "text/plain")],
          part(h, 'data-pb-client="client-hermes"').includes('class="pb-client-misses"'), [badge("client-hermes"), badge("client-bot")]]; })()''',
-     r'''[true,["POST /api/show 404 ×5 · Oct 12, 10:13 AM","/v1/models 401 ×1 · Oct 11, 06:26 AM"],true,true,false,["900 B","4.9 KB","830 ms","2.3 s","—","[1]"],false,["⚠ 6+",null]]''',
+     r'''[true,["POST /api/show 404 ×5 · Oct 12, 10:13 AM","/v1/models 401 ×1 · Oct 11, 06:26 AM"],true,true,false,["900 B","4.9 KB","830 ms","2.3 s","—","[1]"],false,["⟦warn⟧ 6+",null]]''',
      "в полосе под доской — ошибки клиента за 30 дней: метод и путь, код, сколько раз и когда последний, причина — в подсказке, остальные — числом; "
      "запись без метода — только путь; на карточке клиента остаётся значок «⚠ N» с числом раз (6+ — не меньше: часть строк обрезана); "
      "negative: ошибок нет — списка нет и значка нет; списка на самой карточке нет (1.3.532)"),
@@ -1181,17 +1231,17 @@ PINS = [
      r'''(() => { const [b] = board(); const h = b.clientsHtml(); const card = (id) => item(h, '<article class="pb-card pb-client', `data-pb-client="${id}"`);
        const text = (x) => x.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(); const cards = h.slice(h.indexOf("<article"));
        return [text(card("client-hermes")), text(card("client-bot")), ["pb-client-links", "pb-ask", "pb-tests-head", 'class="pb-client-misses"', "pb-probe-btn", "pb-client-url"].filter((c) => cards.includes(c))]; })()''',
-     r'''["⠿ Hermes 🔑 …a1b2 Sees all 5 ⚠ 5 ＋ Block","⠿ Bot 🔑 …c3d4 Sees 4 of 5 ⊘ Econom ＋ Block",[]]''',
+     r'''["⟦grip⟧ Hermes ⟦key⟧ …a1b2 Sees all 5 ⟦warn⟧ 5 ⟦add⟧ Block","⟦grip⟧ Bot ⟦key⟧ …c3d4 Sees 4 of 5 ⟦blocked⟧ Econom ⟦add⟧ Block",[]]''',
      "карточка клиента — имя, хвост ключа, сколько моделей он видит, значок ошибок с числом раз и что ему запрещено, с «＋ Запретить»: ни адреса, ни ссылок, ни проверок, "
      "ни списка ошибок (1.3.532); negative: у клиента без ошибок значка нет, у клиента, которому ничего не запрещено, чипов нет"),
     ("dock_empty_and_aims",
      '',
      r'''(() => { const [b] = board(); const empty = b.dockHtml(); b.trace = { key: "client:99999", pinned: true }; const gone = b.dockHtml(); const aim = (k) => b.dock.constructor.aim(k);
-       return [empty.includes('data-t-state="empty"'), / inert[ >]/.test(empty), empty.replace(/<aside[^>]*>/, "").replace("</aside>", "") === "", gone === empty,
+       return [empty.includes('data-t-state="empty"'), / inert[ >]/.test(empty), empty.includes('data-t="pb-dock-empty"') && empty.includes(esc(en.pbDockEmpty)), gone === empty,
          ["client:client-hermes", "direct:live:mm:coder", "pool:std", "row:std/sub", "model:acc:sub/gpt-sol", "set:std-set", "setpool:std-set/std", "nonsense", "", "client:"].map(aim)]; })()''',
      r'''[true,true,true,true,[{"kind":"client","id":"client-hermes"},{"kind":"direct","id":"live:mm:coder"},{"kind":"pool","id":"std"},{"kind":"pool","id":"std"},{"kind":"model","id":"acc:sub/gpt-sol"},null,null,null,null,null]]''',
-     "полоса под доской, когда ничего не выбрано и ни на что не наведено, пуста: ни подсказки, ни слов (владелец, 2026-10-14: «не отображай нижнюю полосу, когда ни на что не наведено или не выбрано»), "
-     "и она inert; на карточке, которой уже нет на доске (клиент 99999), — то же самое, не догадка; "
+     "полоса под доской всегда видна (issue #8, владелец 2026-11-12: «давай этот блок внизу всегда отображать»): когда ничего не выбрано и ни на что не наведено, "
+     "она показывает подсказку pbDockEmpty («наведите на карточку или щёлкните»), и она inert; на карточке, которой уже нет на доске (клиент 99999), — то же самое, не догадка; "
      "ключ пути → о чём полоса: клиент — клиент, строка «Напрямую» — её модель по пулу из одной строки, строка пула — пул, модель — модель; "
      "negative: ключи набора (наборов нет с 1.3.675), непонятный или пустой ключ — ничего"),
     ("dock_client_strip",
@@ -1202,7 +1252,7 @@ PINS = [
        const route = (h) => (h.match(/<div><dt[^>]*>[^<]*<\/dt><dd[^>]*>[^<]*<\/dd><\/div>/g) || []).map((x) => words(text(x)));
        return [text(part(pinned, '<b class="pb-dock-name"', "</b>")), text(part(pinned, '<span class="pb-dock-sub"', "</span></span>")), route(pinned),
          pointed.includes(esc(en.pbDockPin)), pointed.includes(esc(en.pbDockPinned)), pinned.includes(esc(en.pbDockPinned)), pinned.includes('data-t-state="client"')]; })()''',
-     r'''["Hermes","🔑 …a1b2",["{clients} Hermes","{pools} Standart","{models} Coder, gpt-sol"],true,false,true,true]''',
+     r'''["Hermes","⟦key⟧ …a1b2",["{clients} Hermes","{pools} Standart","{models} Coder, gpt-sol"],true,false,true,true]''',
      "полоса клиента: его имя, хвост ключа и путь по колонкам — клиенты, пулы, модели: то, что он звал за три дня (пул Standart и его модели, Coder и напрямую), "
      "а не всё, что ему открыто; под курсором внизу «щёлкните, чтобы закрепить», закреплённая — «закреплено, ещё раз или Esc отпускают»"),
     ("dock_route_says_none",
@@ -1217,7 +1267,7 @@ PINS = [
      'st.topology.pools.push({ id: "twin", name: "Twin", steps: [{ id: "a", kind: "account", accountId: "sub", model: "x", enabled: true },'
      ' { id: "b", kind: "account", accountId: "or", model: "x", enabled: true }, { id: "c", kind: "account", accountId: "sub", model: "y", enabled: true }] });',
      r'''(() => { const [b] = board(); const names = (key) => b.routeOf(key).map((l) => l.names); return [names("pool:twin"), names("pool:eco"), names("client:client-bot")]; })()''',
-     r'''[[[],["Twin"],["x · ☁ ChatGPT","x · ☁ OpenRouter","y"]],[[],["Econom"],["gpt-luna","mm:lost"]],[["Bot"],[],[]]]''',
+     r'''[[[],["Twin"],["x · ChatGPT","x · OpenRouter","y"]],[[],["Econom"],["gpt-luna","mm:lost"]],[["Bot"],[],[]]]''',
      "путь в именах по колонкам: модель, которую дают два аккаунта, названа с аккаунтом (иначе «x, x»), прочие — просто именем; пул, который никто не звал, — "
      "пустой уровень клиентов; клиент, который ничего не звал, — только он сам, остальные уровни пусты (не выдумка); модель, которой нет на доске (mm:lost), названа тем, что в строке"),
     ("dock_painting",
@@ -1231,7 +1281,7 @@ PINS = [
        b.trace = null; b.paintDock(); return [idle, lit, same, pinned, seen()]; })()''',
      r'''[[0,"empty",true],[1,"pool",true],1,[2,"pool",false],[2,"empty",true]]''',
      "полоса рисуется заново на месте, когда путь сменился, и её состояние идёт за путём: пустая и inert, наведённая — inert, закреплённая — нет; "
-     "когда путь погас, она только прячется и хранит, что говорила (пока указатель переходит с карточки на карточку, она не мигает пустой); "
+     "когда путь погас, она остаётся видимой и хранит, что говорила (пока указатель переходит с карточки на карточку, она не мигает пустой); "
      "negative: та же полоса второй раз не переписывается (поле в ней не теряет фокус, карточка не мигает), а полоса, нарисованная доской, на которую не навели, — тоже"),
     ("dock_follows_the_pointer",
      '',
@@ -1246,7 +1296,7 @@ PINS = [
        b.trace = null; b.lightPath(); return [onClient, onPool, pinned, stillPinned, el.attrs["data-t-state"], el.innerHTML.includes("Econom")]; })()''',
      '[[1,"client",true],[2,"pool",true],[3,true,true],3,"empty",true]',
      "полоса идёт за указателем: навели на клиента — его полоса, на пул — полоса пула, щелчок закрепил — полоса пула «закреплено»; negative: пока закреплено, "
-     "наведение на другого клиента полосу не меняет; путь погас — полоса спрятана («empty») и ничего нового не рисовала"),
+     "наведение на другого клиента полосу не меняет; путь погас — полоса пуста («empty»), остаётся видимой и ничего нового не рисовала"),
     ("dock_takes_the_pointer_only_when_pinned",
      '',
      r'''(() => { const [b] = board(); const aside = (h) => h.match(/<aside[^>]*>/)[0]; const inert = (h) => / inert[ >]/.test(aside(h));
@@ -1256,7 +1306,7 @@ PINS = [
        return [inert(idle), inert(pointed), inert(pinned), inert(after), after.includes("Standart"), aside(after).includes('data-t-state="empty"'), onStrip, b.trace]; })()''',
      '[true,true,false,true,true,true,null,null]',
      "полоса принимает указатель, только когда карточка закреплена: пока на неё лишь навели или ничего нет — она inert, указатель идёт сквозь неё, "
-     "и карточка под ней по-прежнему наводится и закрепляется; пустая полоса хранит то, что говорила (чтобы не мигать), но спрятана и inert; "
+     "и карточка под ней по-прежнему наводится и закрепляется; пустая полоса хранит то, что говорила (чтобы не мигать), остаётся видимой и inert; "
      "negative: наведение на пустое место путь гасит, как раньше, и у полосы в этом голоса нет — событие, пришедшее с неё, пути не держит"),
     ("pin_lets_go_on_an_empty_place",
      '',
@@ -1381,17 +1431,17 @@ PINS = [
      "строка в вопросах и в истории — модель с аккаунтом, модель машины по имени (без порта), «без каната»; пропавший выход — его id"),
     # ── when a model is open (1.3.498): its ⏱ beside its name, a pool's row of a model closed now ──
     ("schedule_chip_on_each_model",
-     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, now: NOW, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
+     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
      '(() => { const [b] = board(); const h = b.html(st.topology);'
      ' const row = (key) => item(h, \'<div class="pb-model\', `data-pb-key="${key}"`);'
      ' const state = (key) => (row(key).match(/data-t="pb-model-schedule" data-t-id="[^"]*" data-t-state="([^"]*)"/) || [])[1];'
      ' return [state("acc:sub/gpt-sol"), state("out:mm:coder"), state("acc:sub/gpt-astra"),'
-     ' /<span class="pb-model-head"><span class="pb-model-grab"[^>]*>⠿<\\/span><span class="pb-model-name"[^>]*><code>gpt-sol<\\/code><\\/span><span class="pb-chips"><span class="pb-chip"[^>]*>[^<]*<\\/span><button class="pb-sched open"/.test(row("acc:sub/gpt-sol"))]; })()',
+     ' /<span class="pb-model-head"><span class="pb-model-grab"[^>]*>⟦grip⟧<\\/span><span class="pb-model-name"[^>]*><code>gpt-sol<\\/code><\\/span><span class="pb-chips"><span class="pb-chip"[^>]*>[^<]*<\\/span><button class="pb-sched open"/.test(row("acc:sub/gpt-sol"))]; })()',
      '["open","closed","none",true]',
      "⏱ у каждой модели правой колонки, среди меток справа от имени, после метки «switch…»: у модели аккаунта и у ячейки машины; без расписания — тихий ⏱; "
      "перед именем — ручка модели (1.3.503)"),
     ("row_of_a_closed_model_says_so",
-     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, now: NOW, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
+     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
      '(() => { const [b] = board(); const h = b.html(st.topology);'
      ' const r1 = item(h, \'<li class="pool-rung">\', \'data-t-id="std/r1"\'); const sub = item(h, \'<li class="pool-rung">\', \'data-t-id="std/sub"\');'
      ' return [r1.includes(\'data-t-state="closed"\'), r1.includes(">" + fill(en.pbSchedClosedUntil, { time: "19:00" }) + "<"),'
@@ -1400,7 +1450,7 @@ PINS = [
      "строка ячейки, закрытой расписанием, говорит «закрыта до 19:00» — слово контроллера сейчас важнее последнего слова прокси «отвечает»; "
      "negative: строка модели, которая открыта, говорит своё, как раньше"),
     ("chip_opens_the_window_escape_closes",
-     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, now: NOW, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
+     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
      'await (async () => { const [b] = board(); await b.click({ target: node({ "data-ms-open": "acc:sub/gpt-sol", "data-ms-title": "gpt-sol" }), stopPropagation() {} });'
      ' const h = b.inner(); await b.click({ target: node({ "data-ms-add": "" }, node({ "data-ms": "" })), stopPropagation() {} });'
      ' const windows = b.schedule.form.windows.length; b.key({ key: "Escape", preventDefault() {}, target: node({}) });'
@@ -1408,7 +1458,7 @@ PINS = [
      '[true,1,null]',
      "щелчок по ⏱ открывает окно этой модели поверх Маршрутизации, кнопки окна ведёт само окно, Escape закрывает его"),
     ("painting_holds_the_board",
-     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, now: NOW, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
+     'const NOW = Date.UTC(2026, 9, 12, 8, 0) / 1000; BOARD_CLOCK.hear(NOW); st.setTopology({ ...st.topology, modelSchedules: { zone: { name: "UTC", known: true, offsetMinutes: 0 }, models: { "acc:sub/gpt-sol": { enabled: true, windows: [], open: true, until: NOW + 3600, opensAt: null }, "out:mm:coder": { enabled: true, windows: [], open: false, until: null, opensAt: NOW + 11 * 3600 } } } });',
      '(() => { const [b] = board(); const el = { innerHTML: "old" }; b.root = { querySelector: (s) => (s === "[data-pb-root]" ? el : null) };'
      ' b.schedule.open("acc:sub/gpt-sol", "gpt-sol"); el.innerHTML = "old"; b.pending = false;'
      ' b.schedule.painting = { open: true, mask: new Uint8Array(10080) }; b.redraw(); const held = [el.innerHTML, b.busy, b.pending];'
@@ -1433,9 +1483,9 @@ PINS = [
        const state = { selectedStepId: serving ? "r" : null, steps: serving ? [{ stepId: "r", reason: "ready" }] : [] };
        const said = b.status(pool, pool.steps[0], state); return [said.look, said.text]; };
        return [S("mm:gemma"), S("mm:gemma", true), S("mm:small"), S("mm:coder", true), S("mm:coder"), S("mm:lost")]; })()''',
-     '[["off-cell","cell off"],["off-cell","cell off"],["missing","failed"],["serving","Serving now"],["unknown","No request yet"],["unknown","No request yet"]]',
-     "строка пула, чья ячейка не работает, говорит это словом контроллера сейчас (1.3.504; владелец: «не видно, что канат ведёт к "
-     "выключенной ячейке»): остановлена — «cell off», даже если прокси последним словом сказал «отвечает»; упала — красным; "
+     '[["off-cell","assembly off"],["off-cell","assembly off"],["missing","failed"],["serving","Serving now"],["unknown","No request yet"],["unknown","No request yet"]]',
+     "строка пула, чья сборка не работает, говорит это словом контроллера сейчас (1.3.504; владелец: «не видно, что канат ведёт к "
+     "выключенной ячейке»): остановлена — «assembly off», даже если прокси последним словом сказал «отвечает»; упала — красным; "
      "negative: у работающей ячейки и у ячейки, которой нет, — слово прокси, как раньше"),
     ("carry_swallows_its_click",
      '',
@@ -1478,6 +1528,18 @@ PINS = [
      "колонка пулов — новый пул; одна дверь на канат и на выбор из списка: строка → модель (с именем модели), модель → пул или новый пул; "
      "negative: выход без карточки модели, не выход и выход клиента (1.3.675: клиент каната не тянет) — ничего; набор и клиент — не места; место не того рода "
      "и канаты наборов — ничего не спрашивается"),
+    ("cable_insert_beside_row",
+     '',
+     """(() => { const P = m.PoolBoard.placeOf, A = m.PoolBoard.ask;
+       const pool = node({ "data-pb-pool": "p" });
+       const row = node({ "data-pb-row": "r2" }, pool, { getBoundingClientRect: () => ({ top: 100, height: 40 }) });
+       const above = P(row, 110), below = P(row, 130), whole = P(pool);
+       const from = { target: { accountId: "sub", model: "gpt-sol" }, name: "gpt-sol" };
+       return [above, below, whole, A("model", from, above), A("model", from, whole)]; })()""",
+     '[{"pool":"p","row":"r2","before":true},{"pool":"p","row":"r2","before":false},{"pool":"p"},'
+     '["/api/pools/add-row",{"poolId":"p","target":{"accountId":"sub","model":"gpt-sol"},"nameAfter":"gpt-sol","at":{"row":"r2","before":true}}],'
+     '["/api/pools/add-row",{"poolId":"p","target":{"accountId":"sub","model":"gpt-sol"},"nameAfter":"gpt-sol"}]]',
+     "issue #43: a model cable let go beside a row inserts the new row on the pointer's side of it (before/after); let go on the pool as a whole, at the end as before"),
     ("edge_lean",
      '',
      '[300, 56, 28, 0, -50, 572, 650].map((y) => m.PoolBoard.edgeLean(y, 0, 600)).concat([m.PoolBoard.edgeLean(150, 100, 700), m.PoolBoard.edgeLean(10, 0, 100)])',
@@ -1618,11 +1680,11 @@ PINS = [
          c("row", { poolId: "std", rowId: "sub" }).filter((x) => x[3] || /^out:mm:(coder|gemma)$/.test(x[0])), c("row", { poolId: "std", rowId: "sub" }).map((x) => x[0]),
          c("new-row", { poolId: "std", rowId: "" }).filter((x) => x[3]).length, c("model", { target: { accountId: "sub", model: "gpt-sol" }, name: "gpt-sol" }), c("nope", {})]; })()''',
      '[[],[],'
-     '[["acc:sub/gpt-sol","gpt-sol","☁ ChatGPT",true,{"target":{"accountId":"sub","model":"gpt-sol"},"name":"gpt-sol"}],'
-     '["out:mm:coder","Coder","🖥 Box",true,{"target":{"output":"mm:coder"},"name":"Coder"}],'
-     '["out:mm:gemma","Gemma","🖥 Box",false,{"target":{"output":"mm:gemma"},"name":"Gemma"}]],'
+     '[["acc:sub/gpt-sol","gpt-sol","ChatGPT",true,{"target":{"accountId":"sub","model":"gpt-sol"},"name":"gpt-sol"}],'
+     '["out:mm:coder","Coder","Box",true,{"target":{"output":"mm:coder"},"name":"Coder"}],'
+     '["out:mm:gemma","Gemma","Box",false,{"target":{"output":"mm:gemma"},"name":"Gemma"}]],'
      '["acc:sub/gpt-sol","acc:sub/gpt-astra","acc:sub/gpt-luna","out:mm:coder","out:mm:gemma","out:mm:big","out:mm:small"],2,'
-     '[["pool:new","＋ New pool “gpt-sol”","",false,{"newPool":true}],["pool:std","Standart","gpt-sol, Coder",true,{"pool":"std"}],'
+     '[["pool:new","New pool “gpt-sol”","",false,{"newPool":true}],["pool:std","Standart","gpt-sol, Coder",true,{"pool":"std"}],'
      '["pool:eco","Econom","gpt-luna, mm:lost",false,{"pool":"eco"}]],[]]',
      "список мест по щелчку: строке и новой строке — модели карточек аккаунтов и модели всех машин (модели этого пула отмечены: дважды в одном пуле модель "
      "пробовалась бы дважды), модели — сначала свой новый пул, потом пулы (где она уже есть — отмечены); в строке — что внутри: модели пула, аккаунт или "
@@ -1761,7 +1823,7 @@ PINS = [
          [d1.includes('data-pb-out="new-row"'), d1.includes("data-pb-settings"), notes(d1), steps(d1)],
          [d3.includes('data-pb-out="new-row"'), notes(d3), steps(d3)],
          [d0.includes("pb-new-out"), d0.includes("data-pb-settings"), d0.includes("pb-dock-steps")]]; })()""",
-     r'''[[true,false,false,false,false,false,false,false,false,[]],[true,true,3,false,[]],[true,true,false,false],[true,true,[],1],[true,["↓ next when 30% (5h) is left","↓ next when the cell is busy or silent"],3],[false,true,false]]''',
+     r'''[[true,false,false,false,false,false,false,false,false,[]],[true,true,3,false,[]],[true,true,false,false],[true,true,[],1],[true,["⟦turns⟧ next when 30% (5h) is left","⟦turns⟧ next when the assembly is busy or silent"],3],[false,true,false]]''',
      "пул из одной строки — одна строка под именем, без «=», без номера и ручки (1.3.543; до неё стоял знак «=»), а пул из нескольких — лесенка, «3 по очереди» в шапке; ни ＋, ни ⚙, ни 🕘, "
      "ни настроек, ни слов «когда пул идёт дальше» на карточке нет — они в полосе пула (1.3.533), и там: у пула из одной строки «＋ строка» и настройки, без слов между строками; "
      "у пула из трёх — по строке на каждую и два слова между ними, после последней слова нет; negative: пустой пул — обычная карточка с «＋ строка», а полоса его — "
@@ -1774,7 +1836,7 @@ PINS = [
        return [text(part(h, '<b class="pb-dock-name"', "</b>")), steps.map((x) => [(x.match(/data-t-id="([^"]*)"/) || [])[1], (x.match(/data-t-state="([^"]*)"/) || [])[1], text(x)]),
          h.includes('<div class="pb-dock-pool" data-pb-pool="std" data-pool-id="std" data-t="pb-dock-pool">'), h.includes('data-pb-out="new-row"'), h.includes('data-t="pb-settings"'),
          viaRow.includes('data-pb-pool="std"'), gone.includes('data-t-state="empty"'), b.dockDetailsHtml({ kind: "pool", id: "nope" })]; })()""",
-     r'''["Standart",[["std/sub","stop","1 gpt-sol ☁ ChatGPT Stop level reached ↓ next when 30% (5h) is left"],["std/r1","serving","2 Coder 🖥 Box Serving now ↓ next when the cell is busy or silent"],["std/r2","open","3 not connected — drag from the dot to a model"]],true,true,true,true,true,""]''',
+     r'''["Standart",[["std/sub","stop","1 gpt-sol ⟦cloud⟧ ChatGPT Stop level reached ⟦turns⟧ next when 30% (5h) is left"],["std/r1","serving","2 Coder ⟦machines⟧ Box Serving now ⟦turns⟧ next when the assembly is busy or silent"],["std/r2","open","3 not connected — drag from the dot to a model"]],true,true,true,true,true,""]''',
      "полоса пула: его имя, по строке на каждую — номер, модель с местом, слово прокси целиком (у строки без каната слова нет), под строкой — когда пул идёт дальше; "
      "«＋ строка» с точкой каната и «Pool settings»; пул, на котором стоит строка под курсором, показан тем же; negative: пула, которого нет, полоса не показывает — она пуста («empty»)"),
     ("row_state_dot_when_no_news",
@@ -1811,7 +1873,7 @@ PINS = [
        const [b0] = board(); const before = [tag(b0, "gpt-sol"), tag(b0, "gpt-luna"), tag(b0, "gpt-astra")]; const level = { resetAt: 1700000000, windowSeconds: 18000, remainingPct: 5, reservePct: 10 };
        st.topology.pools[0].steps[0].switchReached = level; st.topology.pools[1].steps[0].switchReached = level; st.topology.pools[1].steps[0].stopReached = { ...level, reservePct: 2 };
        const [b1] = board(); return [before, [tag(b1, "gpt-sol"), tag(b1, "gpt-luna"), tag(b1, "gpt-astra")]]; })()""",
-     r'''[["","",""],["<span class=\"pb-status reserve\" data-t=\"pb-model-level\" data-t-state=\"reserve\" title=\"Switch level reached\">↓ yielding</span>","<span class=\"pb-status stop\" data-t=\"pb-model-level\" data-t-state=\"stop\" title=\"Stop level reached\">■ stopped</span>",""]]''',
+     r'''[["","",""],["<span class=\"pb-status reserve\" data-t=\"pb-model-level\" data-t-state=\"reserve\" title=\"Switch level reached\">⟦threshold-switch⟧ yielding</span>","<span class=\"pb-status stop\" data-t=\"pb-model-level\" data-t-state=\"stop\" title=\"Stop level reached\">⟦stop⟧ stopped</span>",""]]''',
      "модель, которую пул отодвинул (порог переключения) или остановил (порог остановки), говорит это на карточке одним словом метки — «↓ yielding», «■ stopped»; "
      "полные слова плашки строки — в её подсказке; остановка важнее переключения; "
      "negative: признак без времени сброса (как в старом снимке) и модель вне пулов не говорят ничего"),
@@ -1834,7 +1896,7 @@ PINS = [
        const chip = (key) => (card(key).match(/data-t="pb-model-work" data-t-state="([^"]*)" title="([^"]*)">([^<]*)<\/span>/) || []).slice(1);
        const word = (job) => en[JOB_LABELS[job]];
        return [chip("acc:or/b/two")[0], chip("acc:or/b/two").join("|") === ["said", esc(word("asr")), JOB_MARKS.asr].join("|"),
-         chip("acc:or/a/one")[0], chip("acc:or/a/one").join("|") === ["unsaid", esc(en.pbWorkUnsaidHint), "?"].join("|"),
+         chip("acc:or/a/one")[0], chip("acc:or/a/one").join("|") === ["unsaid", esc(en.pbWorkUnsaidHint), "⟦unknown⟧"].join("|"),
          chip("acc:or/c/three").join("|") === ["said", esc(`${word("asr")}, ${word("tts")}`), JOB_MARKS.asr + JOB_MARKS.tts].join("|"),
          card("acc:sub/gpt-sol") !== "" && !card("acc:sub/gpt-sol").includes("pb-model-work")]; })()""",
      '["said",true,"unsaid",true,true,true]',
@@ -1846,7 +1908,7 @@ PINS = [
        const [b] = board(); const strip = (key) => b.modelDetailsHtml(key); const field = (key) => part(strip(key), '<label class="pb-dock-work"', "</label>");
        const opts = (key) => field(key).match(/<option[^>]*>[^<]*<\/option>/g) || [];
        const chosen = (key) => opts(key).filter((o) => o.includes(" selected")).map((o) => o.replace(/<[^>]+>/g, ""));
-       const said = (job) => `${JOB_MARKS[job]} ${en[JOB_LABELS[job]]}`;
+       const said = (job) => en[JOB_LABELS[job]];
        return [opts("acc:or/b/two").map((o) => (o.match(/value="([^"]*)"/) || [])[1]), chosen("acc:or/b/two").join() === said("asr"),
          chosen("acc:or/a/one").join() === en.pbWorkUnsaid, (field("acc:or/a/one").match(/data-t-state="([^"]*)"/) || [])[1],
          chosen("acc:or/c/three").join() === esc(`${said("asr")}, ${said("tts")}`), opts("acc:or/c/three").filter((o) => o.includes(" disabled")).length,
@@ -1890,7 +1952,7 @@ PINS = [
        return [T({ kind: "account", accountId: "sub", model: "gpt-sol" }), T({ kind: "account", accountId: "sub", model: "gpt-luna" }),
          T({ kind: "account", accountId: "or", model: "a/one" }), T({ kind: "account", accountId: "gone", model: "x" }), T({ kind: "output", output: "mm:x" }),
          T({ kind: "open" }), T(null), L({ "604800": 20, "18000": 30 }), L({}), L({ "18000": 0, x: 5 }), L(null), L({ "86400": 15 })]; })()''',
-     '["next when 30% (5h) is left","next when 10% (5h) is left","next when it refuses","next when it refuses","next when the cell is busy or silent","","",'
+     '["next when 30% (5h) is left","next when 10% (5h) is left","next when it refuses","next when it refuses","next when the assembly is busy or silent","","",'
      '"30% (5h) · 20% (7d)","","","","15% (24h)"]',
      "когда пул идёт дальше: модель подписки — когда в окне останется её порог переключения (свой или общий по умолчанию), по каждому окну, "
      "короткое первым; ячейка — когда занята или молчит; другое — когда откажет; negative: без порога и у пропавшего аккаунта — «когда "
@@ -2088,6 +2150,50 @@ PINS = [
      "полоса ячейки: её очередь (слот «идёт 2:10», ждущий с «→ 503» и «следующий в слот»), рядом — настройки словами и «Изменить»; "
      "ждущий назван клиентом и именем пула (Standart), а не его id; "
      "negative: у пустой — «никто не ждёт», у модели подписки очереди нет, id пула (std) в полосе не стоит; пул, которого доска не знает, — его id"),
+    ("queue_says_why_its_requests_wait",
+     '',
+     r"""(() => { const said = { ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1], sliceMinutes: 5, waitSeconds: 10, createdAt: 900,
+           cells: [{ cellId: "c1", output: "mm:coder", name: "Hermes", lastRun: { state: "measured", healthSeconds: 3 }, mark: "open", queue: null, waits: null },
+                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: { state: "unmeasured" }, mark: "held",
+                     queue: { waiting: 2, waitingSince: 990, running: 0, lastDoneAt: null }, waits: { reason: "no-room", card: 1 } }],
+           switch: { state: "steady", holders: [{ cellId: "c1", since: 900 }], next: null, since: null, history: [] } }] };
+       const [b] = board({ onDemand: () => ({ answer: said, at: 1000000 }) });
+       const [bare] = board();
+       const none = board({ onDemand: () => ({ answer: { ok: true, groups: [] }, at: 1000000 }) })[0];
+       const why = fill(en.onDemandWhyNoRoom || "waits: no room left on GPU {card}", { card: 1 });
+       return [b.queueWhy("out:mm:gemma"), b.queueWhy("out:mm:coder"), b.queueWhy("out:mm:none"), none.queueWhy("out:mm:gemma"),
+         b.modelDetailsHtml("out:mm:gemma").includes('<div class="pb-queue-why" data-t="pb-queue-why">' + esc(why) + "</div>"),
+         bare.modelDetailsHtml("out:mm:gemma").includes("pb-queue-why")]; })()""",
+     '["waits: no room left on GPU 1","","","",true,false]',
+     "модель, которая сборка группы по запросу, говорит под своими ждущими, почему они ждут (причина от контроллера, соединённая тем же id "
+     "выхода, которым доска ключит модель); negative: сборке, которой нечего ждать (она сама держит карты), чужой модели и доске, которой ещё "
+     "не читали групп, — строки нет"),
+    ("pool_row_says_why_its_on_demand_assembly_failed",
+     '',
+     r"""(() => { const cell = { cellId: "c2", output: "mm:gemma", mark: "held", waits: { reason: "failed", error: "model file <missing>" } };
+       const group = { id: "g1", on: true, cells: [cell] };
+       const [b] = board({ onDemand: () => ({ answer: { groups: [group] } }) });
+       const row = { id: "r1", kind: "output", output: cell.output };
+       const pool = { id: "test", steps: [row] };
+       const say = () => b.status(pool, row, null);
+       const failed = say();
+       const escaped = b.rowHtml(pool, row, 0, null).includes("model file &lt;missing&gt;");
+       const line = { dataset: {}, classList: { toggle() {} } };
+       const pill = { dataset: { pbRowStatus: "test/r1" }, closest: () => line };
+       b.top = { ...b.top, pools: [pool] };
+       b.root = { querySelectorAll: (sel) => sel === "[data-pb-row-status]" ? [pill] : [] };
+       b.paintQueue();
+       const updated = [line.dataset.tState, pill.innerHTML.includes("model file &lt;missing&gt;")];
+       cell.mark = "open";
+       const ready = say();
+       b.paintQueue();
+       const cleared = !pill.innerHTML.includes("model file");
+       cell.mark = "held";
+       group.on = false;
+       const off = say();
+       return [failed.look, failed.text, escaped, updated, ready.text.includes("model file"), cleared, off.text.includes("model file")]; })()""",
+     '["missing","will not start: model file <missing>",true,["missing",true],false,true,false]',
+     "пул показывает причину отказа даже после того, как запросы могут ждать снова; слова отказа экранированы и исчезают при старте или выключении"),
     ("queue_names_the_builtin_clients_model",
      'WITH_OWUI();',
      r"""(() => { const agents = () => ({ "client-owui": { routeId: "client-owui", active: [{ id: "o1", route: "Open WebUI", phase: "queued", cloudPoolId: "live:mm:coder",
@@ -2219,7 +2325,7 @@ PINS = [
      'st.topology.proxies[1].deny = ["model:mm:coder", "account:sub", "host:box"];',
      r"""(() => { const [b] = board(); const html = b.modelsHtml(); const sub = part(html, 'data-pb-account="sub"'), box = part(html, 'data-pb-machine="box"');
        const row = (h, key) => item(h, '<div class="pb-model', `data-pb-key="${key}"`);
-       const closed = (x) => (x.match(/data-t="pb-model-closed"[^>]*>⊘ ([^<]*)</) || [])[1] || null;
+       const closed = (x) => (x.match(/data-t="pb-model-closed"[^>]*>⟦blocked⟧ ([^<]*)</) || [])[1] || null;
        const head = (x) => part(x, '<div class="pb-src-head"', "</div>");
        st.setTopology(TOPO()); const [c] = board(); const plain = c.modelsHtml();
        return [closed(row(box, "out:mm:coder")), closed(row(box, "out:mm:gemma")), closed(head(sub)), closed(head(box)), closed(row(sub, "acc:sub/gpt-sol")),
@@ -2234,8 +2340,8 @@ PINS = [
      r"""(() => { const [b] = board(); const h = b.clientsHtml(); const ow = part(h, 'data-pb-client="client-owui"'), oc = part(h, 'data-pb-client="client-ocode"'); const at = (x) => h.indexOf(x);
        const subHead = part(part(b.modelsHtml(), 'data-pb-account="sub"'), '<div class="pb-src-head"', "</div>");
        return [at('data-pb-client="client-owui"') < at('data-pb-client="client-ocode"') && at('data-pb-client="client-ocode"') < at('data-pb-client="client-bot"'),
-         oc.includes(">⊘ ChatGPT<"), oc.includes(`title="${esc(fill(en.pbDenySource, { name: "ChatGPT" }))}"`), oc.includes(">" + fill(en.pbClientSeesSome, { n: "3", all: "5" }) + "<"),
-         ow.includes("data-pb-anchor") && oc.includes("data-pb-anchor"), [...m.PoolBoard.path(st.topology, "client:client-ocode").nodes], subHead.includes(">⊘ opencode<")]; })()""",
+         oc.includes(">⟦blocked⟧ ChatGPT<"), oc.includes(`title="${esc(fill(en.pbDenySource, { name: "ChatGPT" }))}"`), oc.includes(">" + fill(en.pbClientSeesSome, { n: "3", all: "5" }) + "<"),
+         ow.includes("data-pb-anchor") && oc.includes("data-pb-anchor"), [...m.PoolBoard.path(st.topology, "client:client-ocode").nodes], subHead.includes(">⟦blocked⟧ opencode<")]; })()""",
      '[true,true,true,true,true,["client:client-ocode"],true]',
      "два встроенных — первыми, в порядке видов, потом остальные; opencode запрещён аккаунт целиком — на его карточке чип с именем аккаунта, «видит 3 из 5», а голова "
      "аккаунта говорит, кому он запрещён; оба — с точкой своих канатов; путь opencode, который ничего не звал, — он один"),
@@ -2264,7 +2370,7 @@ PINS = [
        const who = (h) => (h.match(/class="pb-direct-who" title="[^"]*">([^<]*)</) || [])[1];
        return [rest, restHtml.includes('data-t="pb-direct" data-t-state="quiet"') && restHtml.includes(">" + en.pbDirectNone + "<"), live,
          liveHtml.includes('data-pb-node="direct:live:mm:coder"') && liveHtml.includes('<span class="pb-led" aria-hidden="true">'),
-         liveHtml.includes('<small class="pb-direct-where">🖥 Box</small>'), liveHtml.includes(">" + fill(en.pbDirectPaths, { n: "1" }) + "<"), who(liveHtml),
+         liveHtml.includes('<small class="pb-direct-where">⟦machines⟧ Box</small>'), liveHtml.includes(">" + fill(en.pbDirectPaths, { n: "1" }) + "<"), who(liveHtml),
          ended[0].state, who(endedHtml), pinned, pinnedHtml.includes(">" + en.pbDirectPicked + "<"), who(pinnedHtml), model, row, hovered, unknown, gone]; })()""",
      json.dumps([[], True,
                  [{"pool": "live:mm:coder", "name": "Coder", "key": "out:mm:coder", "clients": ["client-hermes"], "state": "live", "count": 0}],
@@ -2342,11 +2448,12 @@ PINS = [
     # board, 2026-11-06, the cable sent the field without the pool around it, and the door answered `unknown pool: None`.
     ("the_reader_body_is_the_name_under_reader",
      '',
-     '(() => { const cases = %s; return cases.map((c) => { const body = c.through ? ReaderBlock.body(c.build.reader) : c.build;'
+     '(() => { const cases = %s; return cases.map((c) => { const body = c.through ? ReaderBlock.body(c.build.reader, c.build.bypass) : c.build;'
      ' return [body, body.reader ?? null]; }); })()' % json.dumps(SAVE),
      json.dumps([[c["body"], c["read"]] for c in SAVE]),
      "корпус двери читателя — имя под ключом `reader`, сказанный один раз в `ReaderBlock.body`, и тот же ключ читает дверь "
-     "(`EntryModels::READER_FIELD`), поэтому страница и дверь не могут назвать его по-разному; negative: третья строка — корпус, "
+     "(`EntryModels::READER_FIELD`), поэтому страница и дверь не могут назвать его по-разному; тумблер (issue #283) едет "
+     "рядом с именем только когда он boolean — срез каната не сбрасывает его; negative: третья строка — корпус, "
      "собранный без модуля: страница его построить не может, и дверь читает из него ничего, поэтому он назван отсутствием"),
     # What a client is closed to (1.3.675, option А): chips on its card and the window "＋ Close" opens.
     ("deny_labels",
@@ -2416,7 +2523,7 @@ PINS = [
        const button = { textContent: "", disabled: false }; b.root = { querySelector: (s) => (s === "[data-pb-move-delete]" ? button : null) };
        await b.change({ target: node({ "data-pb-move-twin": "coder" }, null, { checked: false }) }); const one = [button.textContent, button.disabled, [...b.moveKept]];
        await b.answerMove(true);
-       return [h.includes(">" + esc(en.pbMoveTitle) + "<"), h.includes(esc(fill(en.pbMoveLead, { n: "5" }))), rows, h.includes(esc(fill(en.pbMoveSets, { sets: "Standart set (Standart); Empty" }))),
+       return [h.includes(">" + esc(en.pbMoveTitle) + "<"), h.includes(esc(fill(en.pbMoveLead.replace("[[add|+]]", "⟦add⟧"), { n: "5" }))), rows, h.includes(esc(fill(en.pbMoveSets, { sets: "Standart set (Standart); Empty" }))),
          twins, where, h.includes(">" + esc(fill(en.pbMoveDelete, { n: "2" })) + "<"), one, log.calls, log.notes]; })()""",
      json.dumps([True, True, ["Hermes Standart set Sees all 5", "Bot nothing Sees all 5"], True, [["gpt-sol", True], ["coder", True]], "Coder Box", True,
                  ["Delete ticked (1)", False, ["coder"]], [["/api/pools/delete", {"id": "gpt-sol"}], ["/api/entry-move/seen", {}]], ["Deleted: gpt-sol"]]),
@@ -2459,7 +2566,7 @@ def main():
 
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_pool_board.tmp.mjs"
     path.write_text(probe)

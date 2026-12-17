@@ -8,6 +8,56 @@ models need.
 The one requirement behind everything here: code that is easy to keep up. A rule that can be broken
 by accident is held by the compiler or by a guard, not by an agreement.
 
+## One full pipeline per merge request (#691)
+
+The project uses [semi-linear merge commits](https://docs.gitlab.com/user/project/merge_requests/methods/).
+The reviewed head must contain the latest protected `main`. The merge adds a commit with that same
+tree, so the workflow runs only for `merge_request_event`. No branch push, schedule or web pipeline
+substitutes for the MR. The optional manual scout recording is separate from the six required jobs.
+
+1. Before relying on this workflow, read the project and protected branch via the GitLab API.
+   Require `merge_method=rebase_merge`, `automatic_rebase_enabled=false`,
+   `only_allow_merge_if_pipeline_succeeds=true`, no exception for skipped pipelines, no direct push
+   (including deploy keys or overlapping rules), no force push and the repository's own CI file.
+   [GitLab blocks missing and skipped pipelines by default with this merge check](https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge).
+2. Run `git fetch origin main` and `git merge origin/main` in the feature branch. If it moved, run
+   the checks again, push normally and review the new head. Never rebase or force push. Keep
+   auto-merge off. The designated maintainer merges only after independent review of this exact SHA.
+3. [MR pipelines use the source branch](https://docs.gitlab.com/ci/pipelines/merge_request_pipelines/).
+   A green pipeline alone cannot guarantee its contents. Review the diff against protected main,
+   especially the CI file, scripts, Cargo configuration, toolchain and images. A branch can remove
+   its own guard. Verify the actual jobs independently from a trusted checkout of updated main,
+   without running the branch's code. For the initial rollout, use the independently reviewed guard.
+   Read the MR again immediately before merge. Require the same project, target main, reviewed SHA,
+   successful head pipeline and no squash. Use the project ID, MR IID, reviewed SHA and head pipeline ID below.
+
+   ```sh
+   git merge-base --is-ancestor origin/main "$sha" &&
+   glab api "projects/$project/pipelines/$pipeline/jobs?per_page=100" |
+     python3 scripts/check_ci_merge.py --jobs "$project" "$mr" "$sha" "$pipeline"
+   ```
+
+   Stop on any error. The jobs API omits retried attempts by default. All six latest results must
+   be mandatory successes in that MR pipeline. Check the job traces if the commands changed.
+   Supply the reviewed SHA as the merge API's `sha` condition. If either branch moves, check again.
+4. After merge, fetch main. Verify the merge commit's two parents are the previous main and the
+   reviewed head, in that order. Compare `git rev-parse "$merge^{tree}" "$sha^{tree}"`. Require
+   identical IDs and no push pipeline for the merge SHA on main. Stop further merges on a mismatch.
+
+Only the job's `cargo test --locked --workspace` sets `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+It retains source lines for backtraces, default debug assertions and the full test selection.
+Local builds, Clippy and the release profile (including fat LTO) keep their settings. Cache keys
+use `rust-line-tables` with the same lock and toolchain files. The first build in each runner slot
+is cold so the archive does not carry both sets of test artifacts. The existing `rust-` cleanup
+still covers old keys. Compare warm runs separately. Cargo's test-profile time covers all
+compiling targets, not just admin. The container peak at its limit cannot measure memory demand.
+
+For rollback, first restore the default-branch workflow rule alongside the MR rule in a reviewed
+MR. Update the guard and its negative tests in that MR. Keep every MR check. Verify a successful
+push pipeline on main after merge. Only then may an authorized maintainer restore the old merge
+method. To revert only the test profile, remove the inline setting and restore the previous cache
+prefix and matching tests without weakening merge protection.
+
 ## Layers: a dependency goes only downwards
 
 ```text
@@ -52,6 +102,7 @@ hierarchy". A runner is a row or a class in `rust/crates/admin/src/domain/runner
 | A function lives in an `impl`; one outside needs a written reason | objects by default | guard |
 | A file up to 400 lines, a function up to 60, tests aside | a 1170-line function nobody could check in parts | guard |
 | No mutable state at module level | a "request running" marker that outlived its request | guard |
+| One lock to a read: a guard is not asked twice in one statement, and a `let` of a guard does not outlive what it reads | a llama start that asked the cell's facts twice waited on the lock it held: its process ran, its record was never written, and every reading of the cell queued behind it (#189) | guard |
 | The clock is a parameter; `rules` has no input or output | a test that was green only before three in the morning | guard |
 | `unwrap_or_default`, `unwrap_or(0)` and their kin need `// absent-ok: why` | a card nobody measured, drawn as 0 % | guard |
 | `unwrap`, `expect`, `panic!`, an unchecked index | a panic in place of a refusal | clippy |
@@ -63,6 +114,7 @@ hierarchy". A runner is a row or a class in `rust/crates/admin/src/domain/runner
 | One compiler: `rust/rust-toolchain.toml` | what CI checked is what runs | guard |
 | A test binary runs under a time limit and ends with the run that started it | two hung tests of an abandoned `cargo test` spun a Mac for three days | runner, guard |
 | A test that asks a reader again after a wait stops asking: `Patience` in `wire` | a test source that waited for ever met a loop with no end | test |
+| A field of a cell's config is read by the name of a string only where it was on 2026-12-15 (`scripts/check_field_names.py`, server and page, #678) | A config was a `Map<String, Value>`: a typing error in a name is no error of the compiler, and no search by type finds who reads a field. The server now reads by `BuildFields` and `Field::NAME` (`domain/build_fields.rs`); its record is empty | guard |
 
 ## Little foreign code
 
@@ -76,12 +128,23 @@ left is about twenty packages, half of them for TLS, each with its reason in the
 | `httparse` | HTTP headers | parsing is where attacks land |
 | `libc` | a thread's processor time, local time, a file lock | the standard library does not have them |
 | `rustls` with `ring` | TLS to providers, where a key goes; SHA-256 | nobody writes their own cryptography |
+| `rustls-native-certs`, on macOS alone | the roots a Mac trusts, read once from its keychains' trust settings (user, admin, system) | that trust sits behind Apple's C framework; the rustls project reads it, and no `unsafe` comes into the caravan |
 | `regex` | reading a cell's log, `modinfo`, package names | those rules read as expressions anyway |
 | `miniz_oxide` | the controller's answers in gzip | deflate written by nobody here, in memory-safe code, with no C to build |
+| `toml` | the engines' packages, `engines/<id>/engine.toml` ([engine-packages.md](engine-packages.md)) | a format a person writes, with traps of its own; read into a table, never into derived structs |
 
 `serde` with `derive` is not taken. Settings are read as `Value` and coerced by hand: the coercion
 is part of the contract (a port is taken as a number and as a string), and a field nobody knows is
-not lost.
+not lost. An engine package is read the same way, into a `toml::Table`, and there a field nobody
+knows is refused by name: a package that says more than the caravan understands must not look understood.
+
+A build script is code too: the controller's (`crates/admin/build.rs`) finds the engines' catalog it
+compiles in, and the guard reads it with the rest.
+
+Their licences, and the licence texts the packages carry, stand in `THIRD-PARTY-NOTICES.md` at the
+repository's root, which the image and every release carry beside the programs. After a change of
+`rust/Cargo.lock`, `python3 scripts/third_party_notices.py` writes it again from cargo;
+`scripts/check_third_party_notices.py` is red until it does ([licenses.md](licenses.md)).
 
 ## One table, and answers kept in a file
 
@@ -97,6 +160,9 @@ written again with `--write`, and the file's diff in the merge request says what
 
 `scripts/test_rust_alone.py` and `scripts/test_rust_whole.py` run the real programs together: a
 machine paired from the board, a model, a cell, a client's request through the entry, a new release.
+Each run gives its controller an entry port of its own and a range of cell ports of its own, held
+against other processes (`PortBlock` in `scripts/_ports.py`), so two sessions on one Mac may run
+them at once.
 
 A comparison sees only what it was asked. So a rule that can lose data has a permanent test beside
 its code, and every such test has been seen to go red on a broken copy of the rule.

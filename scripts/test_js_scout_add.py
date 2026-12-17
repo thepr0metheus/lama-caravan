@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _contract import Contract  # noqa: E402
 from _js_pins import run  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,7 +49,8 @@ const settled = async () => { for (let step = 0; step < 50; step += 1) await Pro
 // The command for a new machine, where the page has it (ScoutInstallLine), and what it shows.
 const withInstall = () => {
   const line = part();
-  line.parts = { "[data-scout-install-command]": part(), "[data-scout-install-copy]": part(), "[data-scout-install-note]": part() };
+  line.parts = { "[data-scout-install-command]": part(), "[data-scout-install-copy]": part(), "[data-scout-install-note]": part(),
+                 "[data-scout-install-platforms]": part() };
   line.querySelector = (sel) => line.parts[sel] || null;
   root.parts["[data-scout-install]"] = line;
   return line;
@@ -56,6 +58,7 @@ const withInstall = () => {
 const lineView = (line) => ({ state: line.dataset.tState, command: line.parts["[data-scout-install-command]"].textContent,
                               shown: !line.parts["[data-scout-install-command]"].hidden, copy: !line.parts["[data-scout-install-copy]"].hidden,
                               note: line.parts["[data-scout-install-note]"].textContent });
+const platformsView = (line) => ({ text: line.parts["[data-scout-install-platforms]"].textContent, shown: !line.parts["[data-scout-install-platforms]"].hidden });
 // The 🔍 panel, where the page has it (ScoutFinder): added to the block on demand, closed.
 const withFinder = () => {
   for (const sel of ["[data-scout-find]", "[data-scout-add-find]", "[data-scout-find-networks]", "[data-scout-find-run]", "[data-scout-find-list]"]) root.parts[sel] = part();
@@ -87,7 +90,7 @@ NOT_PRIVATE = "8.8.8.0/24 is not a private network: the scan looks only in the h
 
 DONE = {"ok": True, "hostId": "box-a", "name": "Box A", "scoutVersion": "2.1.0",
         "scoutUrl": "http://10.0.0.5:8092", "controllerUrl": "http://10.0.0.1:7990"}
-REFUSED = "no scout answers at http://10.0.0.5:8092: Connection refused — is ./install.sh done there, and is the port open?"
+REFUSED = "no scout answers at http://10.0.0.5:8092: Connection refused — has the command of ＋ Add scout run there, and is the port open?"
 
 # A form on the board's page, with its opener: what it asked to run later waits in `waiting`, and runs when a pin says.
 CLOSING = (
@@ -294,6 +297,28 @@ INSTALL_PINS = [
      "globalThis.__fetchReply['/api/fleet/scout-release'] = {'ok': true, 'release': null, 'running': null, 'installCommand': null};",
      *line_shows(None, "none", "", en("scoutInstallNone")),
      "negative: у контроллера нет скаута — команды, которая упала бы, нет, и сказано почему"),
+    ("install_line_names_the_kinds_of_machine_it_works_on",
+     f"globalThis.__fetchReply['/api/fleet/scout-release'] = {json.dumps({'ok': True, 'installCommand': COMMAND, 'platforms': ['linux-x86_64', 'darwin-arm64']})};",
+     "await (async () => { const line = withInstall(); await new sa.ScoutInstallLine(line).load(); return platformsView(line); })()",
+     json.dumps({"text": en("scoutInstallPlatforms", platforms="Linux x86_64, macOS · Apple Silicon"), "shown": True}, ensure_ascii=False),
+     "под командой сказано, на каких машинах она работает: Linux и Мак, их именами"),
+    ("every_kind_of_machine_of_the_program_s_table_has_a_name",
+     "",
+     "await (async () => { const sp = await import(pathToFileURL(process.env.JS_ROOT + '/scout-platforms.js').href);"
+     f" return {json.dumps([row['platform'] for row in Contract.table('scout_platforms')['platforms']])}.map((word) => sp.ScoutPlatformNames.of(word) !== word); }})()",
+     json.dumps([True] * len(Contract.table("scout_platforms")["platforms"])),
+     "каждая машина из таблицы программы (contract/scout_platforms.json) названа на доске: новая без имени краснит пин"),
+    ("install_line_says_no_kind_a_controller_does_not_say",
+     "",
+     "await (async () => { const shown = [];"
+     " for (const reply of [{ installCommand: 'c' }, { installCommand: 'c', platforms: [] }, { installCommand: null, platforms: ['linux-x86_64'] }]) {"
+     "   const line = withInstall(); await new sa.ScoutInstallLine(line, { call: async () => reply }).load(); shown.push(platformsView(line)); }"
+     " const odd = withInstall(); await new sa.ScoutInstallLine(odd, { call: async () => ({ installCommand: 'c', platforms: ['linux-riscv64'] }) }).load();"
+     " shown.push(platformsView(odd)); return shown; })()",
+     json.dumps([{"text": "", "shown": False}, {"text": "", "shown": False}, {"text": "", "shown": False},
+                 {"text": en("scoutInstallPlatforms", platforms="linux-riscv64"), "shown": True}], ensure_ascii=False),
+     "negative: контроллер не назвал машины, назвал пустой список или не дал команды — строки нет; "
+     "машина, которой у доски нет имени, названа словом контроллера, а не чужим именем"),
     ("install_line_when_the_controller_refuses",
      "globalThis.__fetchReply['/api/fleet/scout-release'] = { __status: 500, error: 'the disk is gone' };",
      *line_shows(None, "error", "", "the disk is gone"),

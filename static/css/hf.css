@@ -14,31 +14,6 @@
   --danger: #e05555;
 }
 
-/* ── Topology edit modal: OK button (cell config, no restart) ─────────────── */
-.topo-ok-btn {
-  background: none;
-  border: 1px solid color-mix(in srgb, var(--ok,#3fb950) 50%, transparent);
-  border-radius: 5px;
-  color: var(--ok,#3fb950);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 5px 18px;
-  transition: background .15s, border-color .15s;
-}
-.topo-ok-btn:hover { background: color-mix(in srgb, var(--ok,#3fb950) 12%, transparent); border-color: var(--ok,#3fb950); }
-.topo-cancel-btn {
-  background: none;
-  border: 1px solid color-mix(in srgb, var(--line,#444) 80%, transparent);
-  border-radius: 5px;
-  color: var(--muted,#888);
-  cursor: pointer;
-  font-size: 13px;
-  padding: 5px 14px;
-  transition: background .15s, color .15s;
-}
-.topo-cancel-btn:hover { background: color-mix(in srgb, var(--line,#444) 20%, transparent); color: var(--fg,#eee); }
-
 /* ── Generic command cell: Llama/Command toggle in the cell config forms ── */
 .cell-kind-toggle .cell-kind-btn {
   background: color-mix(in srgb, var(--accent) 6%, transparent);

@@ -6,13 +6,20 @@
 # run by itself. scripts/check_ci_coverage.py still guards the list in the workflow. Two scripts the
 # glob does not match run by name below, with their flags.
 #
-# A pipeline starts for a merge request, and for main after a merge. A branch with no merge request
-# makes none: it would only repeat the run of its merge request.
+# Only an MR starts a pipeline. Protected main requires a successful pipeline and semi-linear
+# history without automatic rebase: its merge commit has the tested tree. Verify the six jobs
+# independently before merging. For the order of rollback see docs/rust-code.md (#691).
+#
+# The jobs `rust` and `checks` run in images of their own, with their tools already in (issue #532): ci/<job>.Dockerfile, built
+# on the runner's machine and taken from its disk. A job that downloaded its tools failed on servers it does not control: from
+# 2026-11-05 to 2026-12-06, 21 jobs in 18 pipelines. The tag is the start of the image file's sha256 (scripts/check_ci_image.py),
+# so a changed file is a new image, built on that machine before the pipeline of its merge request runs; without it the job fails
+# before its first command, and its log names the image. The runner pulls no image it already has (pull_policy if-not-present),
+# and `localhost/` names no registry another image of that name could come from.
 
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 default:
   # The group runner with the Docker executor.
@@ -20,23 +27,77 @@ default:
   # A new push to a merge request cancels the run that is still going.
   interruptible: true
   timeout: 30m
-
-variables:
-  # The python image has no Node, and the JS checks need it. Pinned, with the checksum from
-  # https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
-  NODE_VERSION: "24.21.0"
-  NODE_SHA256: "6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff"
-
-checks:
-  image: python:3.12
+  # Every job ends its script by saying the most memory its container held (issue #531): how many jobs the runner takes at once,
+  # and how much memory each one gets, is decided by these lines. The line is a trap on EXIT of the script's own shell, set before
+  # the job's first command, so it fires when the script ends, passed or failed. after_script cannot say it: the Docker executor
+  # starts the job's container again for after_script, and a container started again counts its peak from nothing — on 2026-12-06
+  # the line there said 5 MiB after a five-minute Rust build. A job with a before_script of its own starts it with *memory-peak,
+  # and a job's own trap on EXIT calls memory_peak too: scripts/check_ci_memory_peak.py.
   before_script:
-    # A download that stalls is dropped and tried again: on 2026-10-21 one stood for the whole 30 minutes of the job on a
-    # connection that had stopped (the same file came in a fraction of a second from the host), and the job died of its
-    # timeout with no check run. Below 10 KB/s for 30 s, or over 5 minutes, an attempt is given up; four more follow.
-    - curl -fsSL --connect-timeout 20 --speed-limit 10000 --speed-time 30 --max-time 300 --retry 4 --retry-all-errors --retry-delay 5
-      "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" -o /tmp/node.tgz
-    - echo "${NODE_SHA256}  /tmp/node.tgz" | sha256sum -c -
-    - tar -xzf /tmp/node.tgz -C /usr/local --strip-components=1
+    - &memory-peak |
+      memory_peak() {
+        local peak ceiling
+        peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || true)
+        case "$peak" in
+          ''|*[!0-9]*) echo "memory.peak: нет данных (/sys/fs/cgroup/memory.peak не прочитан)"; return 0 ;;
+        esac
+        # The ceiling the runner lends this container. A peak that reached it says only that: what the job needs is unknown,
+        # and a number of the ceiling's size would be read as one (issue #550).
+        ceiling=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || true)
+        case "$ceiling" in
+          ''|*[!0-9]*) echo "memory.peak: $peak байт, $((peak / 1048576)) МиБ"; return 0 ;;
+        esac
+        if [ "$peak" -lt "$ceiling" ]; then
+          echo "memory.peak: $peak байт, $((peak / 1048576)) МиБ"
+        else
+          echo "memory.peak: дошёл до потолка контейнера (/sys/fs/cgroup/memory.max), сколько нужно заданию — неизвестно"
+        fi
+      }
+      trap memory_peak EXIT
+
+mr-report:
+  image: python:3.12
+  needs: []
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - |
+      set -eu
+      work=$(mktemp -d)
+      trap 'rm -rf "$work"; memory_peak' EXIT
+      if [ -n "${CI_SERVER_TLS_CA_FILE:-}" ]; then
+        export CURL_CA_BUNDLE="$CI_SERVER_TLS_CA_FILE"
+      fi
+      notes_url="$CI_API_V4_URL/projects/$CI_MERGE_REQUEST_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes"
+      page=1
+      page_size=100
+      set --
+      while :; do
+        notes="$work/notes-$page.json"
+        curl -fsS --connect-timeout 10 --max-time 30 --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+          --output "$notes" "$notes_url?per_page=$page_size&page=$page"
+        set -- "$@" --notes-file "$notes"
+        count=$(python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' < "$notes")
+        [ "$count" -eq "$page_size" ] || break
+        page=$((page + 1))
+      done
+      # Use the source head for merged-results pipelines and the MR's diff base in both modes.
+      head="${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}"
+      git diff --name-only --no-renames --diff-filter=AM "$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
+        "$head" -- changelog.d/ > "$work/changed-paths.txt"
+      # A release MR's entry is its new section of CHANGELOG.md: the release removes every file of changelog.d/ (issue #658).
+      git show "$CI_MERGE_REQUEST_DIFF_BASE_SHA:CHANGELOG.md" > "$work/changelog-base.md"
+      git show "$head:CHANGELOG.md" > "$work/changelog-head.md"
+      python3 scripts/check_mr_report.py "$@" --changed-paths-file "$work/changed-paths.txt" \
+        --changelog-base "$work/changelog-base.md" --changelog-head "$work/changelog-head.md"
+
+# Python 3.12 with Node, which the JS checks need: ci/checks.Dockerfile.
+checks:
+  image: localhost/caravan-ci/checks:baf90d31d3c9
+  before_script:
+    - *memory-peak
     - python3 --version
     - node --version
   script:
@@ -49,42 +110,75 @@ checks:
         cp "$f" /tmp/check.mjs
         node --check /tmp/check.mjs || { echo "FAIL $f"; exit 1; }
       done
-    # All the guards and tests. A passing script prints one line, a failing one prints its output,
-    # and the job fails at the end, so one run shows every red script and not only the first.
+    # All the guards and tests. A passing script prints one line — its name and its own last line, so the log says what it
+    # measured and not only that it passed (a guard that could not measure says so there, #363) — a failing one prints its
+    # output, and the job fails at the end, so one run shows every red script and not only the first.
+    #
+    # The scripts that start the Rust programs are left out here (#370): this image has none, and they would pass with nothing
+    # checked — «boot smoke: SKIPPED» read «ok» in every green pipeline. They run in the jobs below that have the programs, with
+    # CARAVAN_RUST_REQUIRED="1"; scripts/check_ci_program_scripts.py finds them and holds them to those jobs.
     - |
       fail=0
+      elsewhere=$(python3 scripts/check_ci_program_scripts.py --list) || { echo "FAIL scripts/check_ci_program_scripts.py --list"; exit 1; }
+      echo "mr-report: scripts/check_mr_report.py reads MR inputs there; scripts/test_mr_report_check.py exercises it here"
       for f in scripts/check_*.py scripts/test_*.py; do
+        if [ "$f" = scripts/check_mr_report.py ]; then continue; fi
+        case " $elsewhere " in *" $f "*) continue ;; esac
         if out=$(python3 "$f" 2>&1); then
-          echo "ok   $f"
+          echo "ok   $f: $(printf '%s\n' "$out" | tail -n 1)"
         else
           echo "FAIL $f"
           echo "$out"
           fail=1
         fi
       done
+      echo "not here: $(set -- $elsewhere; echo $#) scripts need the Rust programs and run in the rust-* jobs: $elsewhere"
       exit $fail
 
-# The caravan's Rust (docs/rust-code.md): the compiler's own checks, the tests, the program. Pinned to the version of
-# rust/rust-toolchain.toml (scripts/check_rust_contract.py holds the two equal). The image is on Debian's older release: a program built
-# on it runs on the newer one under the Python image, and not the other way round.
+# The caravan's Rust (docs/rust-code.md): the compiler's own checks, the tests, the program. The image is ci/rust.Dockerfile: the Rust
+# of rust/rust-toolchain.toml (scripts/check_rust_contract.py holds the two equal) with clippy, rustfmt, the musl target, and the
+# Debian packages the steps below use.
 rust:
-  image: rust:1.99.1-slim-bookworm
+  image: localhost/caravan-ci/rust:8c352a62c5b7
   variables:
     CARGO_TERM_COLOR: never
-  before_script:
-    # The image's toolchain has the compiler alone; these two are the checks below.
-    - rustup component add clippy rustfmt
-    # The scout links statically: it runs on any Linux machine, whatever C library it has. python3: cargo starts every test binary
-    # through scripts/rust_test_runner.py (the root .cargo/config.toml), which gives it a time limit; the slim image has none.
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends musl-tools python3
-    - rustup target add x86_64-unknown-linux-musl
+    # The build is kept between pipelines (issue #531): `cache:` below holds rust/target/ and the crates cargo downloads, which live
+    # under CARGO_HOME, so CARGO_HOME is in the project folder. Cargo meets the restored build only through scripts/ci_rust_cache.py:
+    # `prepare` dates every source by its content against the record the build carries, `record` writes the record for the next
+    # job, and a cache that cannot be trusted is removed, so the job builds cold. Held by scripts/check_ci_rust_cache.py.
+    CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
+    # No incremental sessions in the debug builds: they would be the largest part of the cache, and the cache reuses a crate only
+    # whole, by the content record, never a part of one by rustc's own bookkeeping.
+    CARGO_INCREMENTAL: "0"
+    # The archive: zstd file by file, made and unpacked on every core, the fastest form the runner has for a large cache.
+    CACHE_COMPRESSION_FORMAT: zipzstd
+    CACHE_COMPRESSION_LEVEL: fastest
+  cache:
+    key:
+      # A new lock or a new compiler starts a new cache: the old build is not restored into one it does not fit.
+      # Start clean once: otherwise each archive keeps both sets of test artifacts indefinitely.
+      prefix: rust-line-tables
+      files:
+        - rust/Cargo.lock
+        - rust/rust-toolchain.toml
+    paths:
+      - rust/target/
+      - .cargo-home/registry/index/
+      - .cargo-home/registry/cache/
   script:
+    - python3 scripts/ci_rust_cache.py prepare
     - cd rust
     - cargo fmt --all -- --check
     - cargo clippy --locked --workspace --all-targets -- -D warnings
-    - cargo test --locked --workspace
+    # Only this command changes profile settings. Keep assertions, test selection and release intact.
+    - CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace
     - cargo build --locked --release -p proxy -p admin
     - cargo build --locked --release --target x86_64-unknown-linux-musl -p scout
+    # THIRD-PARTY-NOTICES.md whole, licence texts included, as cargo says it now (issue #233): the checks job, with no cargo, holds
+    # it to the lock alone. The build fetched the crates of Linux; the notices read the Mac scout's too, so every crate comes first.
+    - cargo fetch --locked
+    - python3 ../scripts/third_party_notices.py --check
+    - python3 ../scripts/ci_rust_cache.py record
   artifacts:
     paths:
       - rust/target/release/caravan-proxy
@@ -92,8 +186,8 @@ rust:
       - rust/target/release/caravan-admin
     expire_in: 1 day
 
-# The proxy against what the proxy promised, tests/frozen (scripts/test_rust_conformance.py). In the job above it has no Python to run
-# the comparison in; in `checks` it has no program, and says it skipped. Here it has both, and a skip is a failure.
+# The proxy against what the proxy promised, tests/frozen (scripts/test_rust_conformance.py). The checks image has no proxy.
+# In this job the release artifact is required and a skip is a failure.
 rust-conformance:
   image: python:3.12
   needs: [rust]
@@ -104,7 +198,8 @@ rust-conformance:
     - python3 scripts/test_rust_conformance.py --slow
 
 # The controller against what it promised, on every path of the API with a fake world around it (scripts/test_rust_admin_conformance.py), the
-# two programs together (scripts/test_rust_alone.py), and the three programs from a machine's pairing to a client's request (scripts/test_rust_whole.py).
+# two programs together (scripts/test_rust_alone.py), the three programs from a machine's pairing to a client's request (scripts/test_rust_whole.py),
+# and the stand on them, an assembly of llama.cpp and one of vLLM started from its bench (scripts/test_stand_whole.py, #571, #585).
 rust-admin-conformance:
   image: python:3.12
   needs: [rust]
@@ -115,9 +210,15 @@ rust-admin-conformance:
     CARAVAN_RUST_SCOUT_BIN: rust/target/x86_64-unknown-linux-musl/release/caravan-scout
   script:
     - python3 scripts/test_rust_admin_conformance.py
+    - python3 scripts/test_rust_engine_catalog.py
+    - python3 scripts/test_rust_param_agent.py
     - python3 scripts/test_rust_alone.py
     - python3 scripts/test_rust_whole.py
     - python3 scripts/check_boot_smoke.py
+    # The boot smoke's own breakages, seen failing where the controller is (#370): the `checks` job names it as run here.
+    - python3 scripts/test_guards_fail.py --only check_boot_smoke
+    # Last: a stand that does not come up hides no other check's word.
+    - python3 scripts/test_stand_whole.py
 
 # The scout against what it promised, from outside (scripts/test_rust_scout_conformance.py).
 rust-scout-conformance:
@@ -128,3 +229,25 @@ rust-scout-conformance:
     CARAVAN_RUST_SCOUT_BIN: rust/target/x86_64-unknown-linux-musl/release/caravan-scout
   script:
     - python3 scripts/test_rust_scout_conformance.py
+
+# Re-recording the scout's frozen answers (issue #191): the comparison above with --write, on the same image and the same scout
+# binary — it extends the comparison, so the program the recording is made of and the program the comparison reads are one fact.
+# The recording must be a Linux one: on a Mac part of the machine's readings is absent, and other forms would go into the file.
+# Manual and allow_failure on purpose: re-recording is an event somebody decides on, not the background of every pipeline — an
+# automatic write would replace the promise with whatever this run said, and a difference would never go red. After #189 the file
+# had only its version edited by hand, and the promise stopped being a recording; this job is the sanctioned way to record it again.
+# The written file is printed base64 between markers so it can be taken from the job's trace whole; the artifact is the spare way.
+# The job's contract is guarded by scripts/check_scout_rerecord.py.
+rust-scout-rerecord:
+  extends: rust-scout-conformance
+  when: manual
+  allow_failure: true
+  script:
+    - python3 scripts/test_rust_scout_conformance.py --write
+    - echo '===BEGIN scout.jsonl base64==='
+    - base64 -w 76 tests/frozen/scout.jsonl
+    - echo '===END==='
+  artifacts:
+    paths:
+      - tests/frozen/scout.jsonl
+    expire_in: 1 week

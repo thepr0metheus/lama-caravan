@@ -14,6 +14,7 @@ use crate::coerce::Coerce;
 use crate::entry_refusal::EntryRefusal;
 use crate::model_kind::{ModelKind, RowKind};
 use crate::model_schedules::ModelSchedules;
+use crate::on_demand::OnDemandMark;
 use crate::router_outputs::{MachineOutput, RouterOutput, RouterOutputs};
 use crate::usage_limits::ModelLevels;
 use serde_json::{Value, json};
@@ -78,6 +79,9 @@ pub struct EntryModels {
     /// said as an absence — not a reader with an empty name. This is a fact of the board, not of a pool: the parts come from
     /// a request, and the request's pool only says which row was asked to read.
     reader: Option<String>,
+    /// Whether the board sends a picture to the reader for a row that cannot read it (issue #283). `false` keeps the name but
+    /// stops the reading; absent reads as `true`, the bypass the board has always done. A fact of the board, like the name.
+    reader_bypass: bool,
     /// Something in the reading this cannot answer for: nothing is sure then, and the client hears that.
     unsure: bool,
 }
@@ -110,6 +114,7 @@ impl EntryModels {
             levels: ModelLevels::read(file.get("levels")),
             schedules: ModelSchedules::read(file.get("schedules")),
             reader: (!named.is_empty()).then_some(named),
+            reader_bypass: file.get(Self::READER_BYPASS_FIELD).and_then(Value::as_bool).unwrap_or(true),
         };
         read.unsure = read.unsure || read.pools.iter().any(|pool| Self::key(&pool.name).is_none());
         read
@@ -134,7 +139,9 @@ impl EntryModels {
             rows.push(KnownModel {
                 name,
                 place_word: if host.is_empty() { Self::NO_HOST.to_string() } else { host.clone() },
-                runs: Coerce::truthy(out.get("copyPorts")),
+                // An assembly of an on-demand group is a model a client calls whether it is on the card or not (issue #302): a request
+                // for it waits in its queue while the group gives it the card.
+                runs: Coerce::truthy(out.get("copyPorts")) || OnDemandMark::read(out).is_some(),
                 place: id.clone(),
                 account: String::new(),
                 host,
@@ -278,6 +285,12 @@ impl EntryModels {
     /// as an absence — not a reader named nothing.
     pub fn reader(&self) -> Option<&str> {
         self.reader.as_deref()
+    }
+
+    /// Whether the board's reader bypass is on (issue #283): the board sends a picture to the reader for a row that cannot read
+    /// it. `false` keeps the name but refuses such a request instead of captioning it. Absent reads as `true`.
+    pub fn reader_bypass(&self) -> bool {
+        self.reader_bypass
     }
 
     /// The model `wanted` names among everything the board knows, running or not. This is what a reader is checked against:

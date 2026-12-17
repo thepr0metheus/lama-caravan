@@ -10,7 +10,7 @@ use crate::record::RequestRecord;
 use crate::stop::{Ending, UpstreamEnd, Waited};
 use crate::watch::Watch;
 use net::{Dial, Stream};
-use rules::{ChatLevers, MachineOutput, RequestFields};
+use rules::{ChatLevers, LoadingModel, MachineOutput, RequestFields};
 use serde_json::json;
 use std::io::{self, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -138,6 +138,11 @@ impl<'a> UpstreamCall<'a> {
         }
     }
 
+    /// The controls after the cell's chat-template adaptation, as actually forwarded.
+    pub fn reasoning(&self) -> Option<serde_json::Value> {
+        rules::Reasoning::body(&self.body)
+    }
+
     fn kept_fields(headers: &Headers) -> Vec<(String, Vec<u8>)> {
         headers
             .iter()
@@ -224,9 +229,9 @@ impl<'a> UpstreamCall<'a> {
         }
     }
 
+    /// The cell says it loads its model: llama.cpp's 503 «Loading model», the rule the board reads a cell's health by too.
     fn still_loading(&self, answer: &Answer) -> bool {
-        const LOADING: &[u8] = b"Loading model";
-        answer.head.status == 503 && answer.error_raw.windows(LOADING.len()).any(|piece| piece == LOADING)
+        LoadingModel::said(answer.head.status, &answer.error_raw)
     }
 
     fn note_loading_retry(&mut self, deadline: f64) {

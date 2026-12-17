@@ -1,7 +1,8 @@
 // The parts' "⋯" menus come alive here (ui-parts.js, Menu), for every screen at once: one listener on the document, bound
 // once by the page's entry. A menu opens by its button, and closes by its button again, by Escape (the focus back on its
 // button), by a click anywhere outside it, and when one of its items is chosen — the item's own listener, the board's,
-// runs as well: the menu only steps out of the way. One menu is open at a time.
+// runs as well: the menu only steps out of the way. A choice that stays in the menu may ask for confirmation above it.
+// The confirmation takes its own clicks and Escape. One menu is open at a time.
 //
 // Escape that closes a menu is the menu's: no listener after this one sees it, and the cell window's own Escape stands
 // aside while a menu is open over it (card-fold.js, FoldPeek.LAYERS) — a menu over a window closes before the window does.
@@ -46,6 +47,7 @@ export class UiMenus {
 
   onClick(e) {
     const target = e.target;
+    if (target?.closest?.("#confirmOverlay")) return;
     const toggle = target?.closest?.(UiMenus.TOGGLE);
     if (toggle) {
       const list = toggle.closest(".ui-menu")?.querySelector(UiMenus.LIST);
@@ -54,15 +56,16 @@ export class UiMenus {
       if (list && !wasOpen) this.show(list, toggle);
       return;
     }
-    if (target?.closest?.(".ui-menu-item")) {
-      this.closeAll();
+    const item = target?.closest?.(".ui-menu-item");
+    if (item) {
+      if (!item.hasAttribute("data-ui-menu-keep-open")) this.closeAll();
       return;
     }
     if (!target?.closest?.(UiMenus.LIST)) this.closeAll();
   }
 
   onKey(e) {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || this.doc.querySelector?.("#confirmOverlay:not([hidden])")) return;
     if (this.closeAll(true)) e.stopImmediatePropagation?.();
   }
 }

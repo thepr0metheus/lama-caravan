@@ -1,25 +1,55 @@
 //! A failure the HTTP surface answers with its own status and words: `AppError`, the one kind of refusal both the scout and the controller say.
 
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fmt;
+
+/// A refusal a page may say in its own language (issue #167: the controller's refusal of a start reached the operator as an English toast):
+/// the key of the words the page has for it, and the params of those words. A page that does not know the key shows `error`, as before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    /// The key in the page's tables (static/js/i18n), named here so a refusal and its words are found by the same search.
+    pub key: &'static str,
+    /// The params of those words, in the order the caller names them.
+    pub params: BTreeMap<String, String>,
+}
 
 /// One failure a request is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppError {
-    /// The words of `{"error": ...}`.
+    /// The words of `{"error": ...}`. English always, whatever else the answer carries: the log, `curl` and a page without the key read these.
     pub message: String,
     /// The status it goes with.
     pub status: u16,
+    /// The key a page says this refusal by, and its params — none where nothing translates it.
+    pub said: Option<Said>,
 }
 
 impl AppError {
     /// A request's own fault: 400.
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), status: 400 }
+        Self { message: message.into(), status: 400, said: None }
     }
 
     /// A failure with a status of its own.
     pub fn with_status(message: impl Into<String>, status: u16) -> Self {
-        Self { message: message.into(), status }
+        Self { message: message.into(), status, said: None }
+    }
+
+    /// The same refusal, with the key a page says it by and the params of those words.
+    pub fn said(mut self, key: &'static str, params: impl IntoIterator<Item = (&'static str, impl Into<String>)>) -> Self {
+        self.said =
+            Some(Said { key, params: params.into_iter().map(|(name, value)| (name.to_string(), value.into())).collect() });
+        self
+    }
+
+    /// The answer's body: the words, and the key with its params when the refusal carries one. Only a keyed refusal grows the body, so every
+    /// answer that was `{"error": ...}` before stays what it was.
+    pub fn answer(&self) -> Value {
+        match &self.said {
+            None => json!({"error": self.message}),
+            Some(said) => json!({"error": self.message, "key": said.key, "params": said.params}),
+        }
     }
 }
 

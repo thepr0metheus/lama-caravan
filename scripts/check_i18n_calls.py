@@ -34,16 +34,36 @@ own table, and the rule hands the word over by name, so no t("…") or hfT("…"
 it. Each must exist in both tables, and /hf must say what the shared dictionary says, in
 every language: one wait must not read two ways on two screens.
 
+The models page's words that /hf says too are held to the same account. Their keys in the
+/hf table carry the models page's own names (`mdl…`: the owner's comment on a model, which
+/hf writes and /models shows, 2026-11-08): each must exist in the shared dictionary and read
+the same there, language by language — one comment must not be called two things. Words the
+shared pages say that /hf copies under the same key (COPIED_WORDS: the /quants link, issue
+#17) are held to the same account.
+
+The runner registry's names are held to it too (issue #23): the engine badges draw their
+names from the registry's label keys, and /hf words them from its own table. The keys are
+read off the registry itself, so a runner added tomorrow is held to the same account — its
+name must be in the /hf table and read what the shared dictionary says, language by language.
+
+So are the icons of the bar on /hf (issue #106): /hf words each icon of its bar by the keys
+the bar itself names (hf-page.js), and five of the eight had no hover there while the table
+named three. The keys are read off static/hf.html, the bar as scripts/gen_header.py made it:
+every page icon must name a hover, and every key its label and its hover name must be in the
+/hf table and read what the shared dictionary says, language by language.
+
 Dynamic keys (t(someVar), t(`x${y}`)) cannot be checked and are skipped: this
 looks only at plain string literals.
 """
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_messages_i18n import NON_LATIN, DroppedLetters, untranslated  # noqa: E402
+from _rust_source import RustSource  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 EN = ROOT / "static" / "js" / "i18n" / "en.js"
@@ -55,6 +75,10 @@ JS_DIRS = [ROOT / "static" / "js", ROOT / "static"]
 HF = ROOT / "static" / "js" / "hf-text.js"
 LANGS_SRC = ROOT / "static" / "js" / "i18n-data.js"
 PACE_RULE = ROOT / "static" / "js" / "pace-rule.js"
+HF_PAGE = ROOT / "static" / "hf.html"
+#: The bar's list of pages on /hf, and a page icon in it: its id, its attributes and what it holds.
+BAR_PAGES = re.compile(r'<nav id="headerPages".*?</nav>', re.S)
+BAR_ICON = re.compile(r'<(a|button) id="([\w-]+)" class="topbar-page"([^>]*)>(.*?)</\1>', re.S)
 
 # A literal key, and NOT the head of a built one: t("period_" + n) is dynamic
 # and unknowable from here, so the trailing `+` disqualifies the match.
@@ -62,11 +86,22 @@ CALL = re.compile(r'\bt\(\s*"([A-Za-z][\w.]*)"(?!\s*\+)')
 HF_CALL = re.compile(r'\bhfT\(\s*"([A-Za-z][\w.]*)"(?!\s*\+)')
 #: A phrase the rule of "time left" asks for by name: say("moveEtaMinutes", …).
 SAY_CALL = re.compile(r'\bsay\(\s*"([A-Za-z]\w*)"')
+#: The prefix of the models page's words: a key of the /hf table that carries it is the models page's word, copied.
+MODELS_WORD = "mdl"
+#: Other words of the shared pages that /hf copies under the same key: the link to /quants stands on
+#: /models, the machine page and /hf (issue #17) — one question must not read three ways on three screens.
+#: The engine badges' label (issue #23) stands on the same three screens.
+COPIED_WORDS = {"quantsHelpLink", "modelEnginesTitle", "modelDiskWorkLabel",
+                # the disk card /hf draws with the same rule as /models (issue #25)
+                "storeLocalName", "storeStateOk", "storeStateLowSpace", "storeStateReadOnly",
+                "storeStateForeign", "storeStateNotMounted", "storeStateMissing", "storeStateUnknown",
+                "mdlFreeOf", "mdlPercentFull"}
 PLACEHOLDER = re.compile(r"\{\w+\}")
 #: /hf words that are the same in every language by design: names, units.
 HF_SAME_EVERYWHERE = {
     "sortOlb",                 # "Open LLM" — the leaderboard's name
     "benchDescOpenLlmAvg",     # the leaderboard's name and its benchmark list
+    "runnerStrataDs",          # "Strata · DeepSeek" — two products' own names (issue #23)
 }
 # Keys defined in the en block — the canonical set; the other guard proves the
 # rest match it.
@@ -78,7 +113,10 @@ DEF = re.compile(r'^\s{4}([A-Za-z][\w]*)\s*:', re.M)
 # looked up in a different table, with the key itself as the intended fallback.
 I18N_ATTRS = ("data-i18n", "data-i18n-placeholder", "data-title-i18n",
               "data-i18n-tip", "data-i18n-aria")
-ATTR = re.compile(r'\b(' + "|".join(I18N_ATTRS) + r')="([A-Za-z][\w.]*)"')
+# A hover may name several keys, apart by a space (static/js/title-words.js, issue #76: a page's icon in the bar says its label,
+# then what the page is for): every one of them is looked up. Read as one word, such a value matched nothing, and its keys went
+# unchecked.
+ATTR = re.compile(r'\b(' + "|".join(I18N_ATTRS) + r')="([A-Za-z][\w.]*(?: [A-Za-z][\w.]*)*)"')
 
 
 def check_lang_wiring() -> list:
@@ -168,7 +206,9 @@ def check_hf_table(blocks) -> list:
 def shared_block(code) -> dict:
     """One language of the shared dictionary: key → text, for the lines that hold one string."""
     text = (ROOT / "static" / "js" / "i18n" / f"{code}.js").read_text(encoding="utf-8")
-    return {k: json_text(v) for k, v in re.findall(r'^\s{2}([A-Za-z]\w*):\s*("(?:[^"\\]|\\.)*"),?$', text, re.M)}
+    out = {k: json_text(v) for k, v in re.findall(r'^\s{2}([A-Za-z]\w*):\s*("(?:[^"\\]|\\.)*"),?$', text, re.M)}
+    out.update({k: json_text(v) for k, v in re.findall(r'^\s{2}"([A-Za-z][\w.-]*)":\s*("(?:[^"\\]|\\.)*"),?$', text, re.M)})
+    return out
 
 
 def check_pace_words(blocks) -> list:
@@ -194,6 +234,86 @@ def check_pace_words(blocks) -> list:
     return problems
 
 
+def check_models_words(blocks) -> list:
+    """The shared pages' words that /hf says too read the same on both screens.
+
+    /hf writes the owner's comment that /models shows (static/js/hf-comments.js), and names it and its box with the models
+    page's words, copied into its own table under the same keys (`mdl…`). A copy that drifts calls one comment two things
+    on two screens; a key the shared dictionary does not have is no copy of anything. Both are found here, language by
+    language; a language's own block missing the key is check_hf_table's to say. COPIED_WORDS holds the same account for
+    words that are not the models page's own (the /quants link, issue #17)."""
+    keys = sorted(key for key in blocks.get("en", {}) if key.startswith(MODELS_WORD) or key in COPIED_WORDS)
+    problems = []
+    for code in re.findall(r'code: "(\w+)"', LANGS_SRC.read_text(encoding="utf-8")):
+        shared, own = shared_block(code), blocks.get(code, {})
+        for key in keys:
+            if key not in shared:
+                problems.append(f"i18n/{code}.js: no `{key}`, which the /hf table copies from the shared dictionary")
+            elif key in own and shared[key] != own[key]:
+                problems.append(f"HFS.{code}.{key}: says {own[key]!r}, the shared dictionary says {shared[key]!r}")
+    return problems
+
+
+def check_engine_names(blocks) -> list:
+    """The runner registry's names read the same on /hf as on the shared pages (issue #23).
+
+    The engine badges draw their names from the registry's label keys, and /hf words them from its own table. The keys are read off the
+    registry itself, so a runner added tomorrow is held to the same account: its name must be in the /hf table, and read what the shared
+    dictionary says, language by language. A name missing shows the key itself on /hf; a name that differs calls one engine two things on
+    two screens. A registry the guard can no longer read is a failure, for then it has stopped looking at anything. A runner whose row
+    is its package's (engines/<id>/engine.toml, docs/engine-packages.md) names its key there, and is read there."""
+    keys = set()
+    for _, lines in RustSource.files("admin/src/domain/runner"):
+        keys.update(re.findall(r'label_key:\s*"([^"]+)"', "\n".join(lines)))
+    for package in sorted((ROOT / "engines").glob("*/engine.toml")):
+        label = tomllib.loads(package.read_text(encoding="utf-8")).get("words", {}).get("label_key")
+        if label:
+            keys.add(label)
+    if not keys:
+        return ["the runner registry no longer names a label key: this guard is looking at nothing"]
+    problems = []
+    for code in re.findall(r'code: "(\w+)"', LANGS_SRC.read_text(encoding="utf-8")):
+        shared, own = shared_block(code), blocks.get(code, {})
+        for key in sorted(keys):
+            if key not in shared:
+                problems.append(f"i18n/{code}.js: no `{key}`, which the runner registry names")
+            elif key not in own:
+                problems.append(f"HFS.{code}: no `{key}`, which the engine badges word from the registry")
+            elif shared[key] != own[key]:
+                problems.append(f"HFS.{code}.{key}: says {own[key]!r}, the shared dictionary says {shared[key]!r}")
+    return problems
+
+
+def check_bar_words(blocks) -> list:
+    """Every icon of the bar on /hf names its page in its hover, in the words the other pages say it (issue #106).
+
+    The bar is one template (scripts/gen_header.py); with the bar tight its icons are all that stands of it, the label in the hover
+    (issue #76). /hf does not load the shared dictionary and words each icon by the keys the bar names, from its own table (hf-page.js):
+    a key that table lacks shows the key itself, and an icon that names no hover shows none. The keys are read off static/hf.html, so a
+    page the bar gains tomorrow is held to the same account. A bar the guard can no longer read is a failure, for then it looks at nothing."""
+    bar = BAR_PAGES.search(HF_PAGE.read_text(encoding="utf-8"))
+    icons = BAR_ICON.findall(bar.group(0)) if bar else []
+    if not icons:
+        return ["static/hf.html: no page icon found in its bar (#headerPages): this guard is looking at nothing"]
+    problems = []
+    keys = []
+    for _, ident, attrs, inner in icons:
+        said = re.search(r'data-title-i18n="([^"]*)"', attrs)
+        hover = said.group(1).split() if said else []
+        if not hover:
+            problems.append(f"static/hf.html: the page icon #{ident} says nothing in its hover")
+        label = re.search(r'class="topbar-page-label" data-i18n="([A-Za-z]\w*)"', inner)
+        keys += hover + ([label.group(1)] if label else [])
+    for code in re.findall(r'code: "(\w+)"', LANGS_SRC.read_text(encoding="utf-8")):
+        shared, own = shared_block(code), blocks.get(code, {})
+        for key in dict.fromkeys(keys):
+            if key not in own:
+                problems.append(f"HFS.{code}: no `{key}`, which the bar of hf.html names: its icon there would show the key, or no hover")
+            elif key in shared and shared[key] != own[key]:
+                problems.append(f"HFS.{code}.{key}: says {own[key]!r}, the shared dictionary says {shared[key]!r}")
+    return problems
+
+
 def main() -> int:
     # English is its own module since the split — and it is still the canonical
     # set, because t() falls back to it for every key another language lacks.
@@ -202,6 +322,7 @@ def main() -> int:
         return 1
     src = EN.read_text(encoding="utf-8")
     known = set(re.findall(r'^\s{2}([A-Za-z][\w]*)\s*:', src, re.M))
+    known |= set(re.findall(r'^\s{2}"([A-Za-z][\w.-]*)"\s*:', src, re.M))
     # fieldHelp lives one level deeper and is looked up by its own helper.
     known |= set(re.findall(r'^\s{4}([A-Za-z][\w]*)\s*:', src, re.M))
     if TOURS.exists():
@@ -247,13 +368,14 @@ def main() -> int:
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(ROOT)
         for m in ATTR.finditer(text):
-            note(m.group(2),
-                 f"{rel}:{text.count(chr(10), 0, m.start()) + 1} ({m.group(1)})",
-                 known)
+            for key in m.group(2).split(" "):
+                note(key,
+                     f"{rel}:{text.count(chr(10), 0, m.start()) + 1} ({m.group(1)})",
+                     known)
 
     wiring = check_lang_wiring()
     table = check_hf_table(blocks)
-    pace = check_pace_words(blocks)
+    pace = check_pace_words(blocks) + check_models_words(blocks) + check_engine_names(blocks) + check_bar_words(blocks)
 
     if missing:
         print(f"i18n: {len(missing)} key(s) asked for but not defined:", file=sys.stderr)
@@ -269,7 +391,7 @@ def main() -> int:
         for problem in table[:40]:
             print(f"  - {problem}", file=sys.stderr)
     if pace:
-        print(f"i18n time-left words: {len(pace)} problem(s):", file=sys.stderr)
+        print(f"i18n words /hf copies (time left, the models page, the registry's names, the bar's icons): {len(pace)} problem(s):", file=sys.stderr)
         for problem in pace[:40]:
             print(f"  - {problem}", file=sys.stderr)
     if missing or wiring or table or pace:

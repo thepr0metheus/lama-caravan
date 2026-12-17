@@ -280,3 +280,32 @@ fn two_copies_of_one_name_are_two_files_and_the_update_writes_the_one_it_was_ask
     assert_eq!(std::fs::read(&update.live).unwrap(), NEW_BUILD);
     assert_eq!(std::fs::read(&other).unwrap(), b"the other quant");
 }
+
+/// Issue #278: an assembly that names the file, and a running one that reads it, do not stand in the way of its update. The owner saw the
+/// update button gone on files an assembly named; the update itself never asked who names the file (only the report's state, the room and
+/// the keep), and this pins that it stays so — a reference gate added to `start_update` would turn this red. The running cell keeps the
+/// weights it loaded: the new build lands under a new inode beside the one the process holds open (`an_update_keeps_the_old_build_before_the_new_one_lands`).
+#[test]
+fn an_assembly_that_names_or_reads_the_file_does_not_block_its_update() {
+    let update = Update::new("assembly", false);
+    // A saved assembly names this file, and its machine reports the cell running: the file is referenced AND read right now.
+    let id = rules::CellId::of_port(22001);
+    let now = update.app.now_whole();
+    update.app.admin.saving(|doc| {
+        doc.insert(
+            "topology".to_string(),
+            json!({
+                "serverSlots": { id.clone(): {"id": id, "hostId": "box", "config": {"MODEL_FILE": KEY}} },
+                "hosts": {"box": {"id": "box", "lastSeen": now, "llamaNodes": [{"id": id, "running": true}]}}
+            }),
+        );
+    });
+    let listing = crate::models::gc::ModelGc::of(&update.app).list_unused();
+    let row = listing["files"].as_array().unwrap().iter().find(|row| row["path"] == json!(KEY)).unwrap();
+    assert_eq!(row["referenced"], json!(true), "the assembly names the file");
+    assert_eq!(row["readBy"].as_array().unwrap().len(), 1, "and its running cell reads it");
+    // The update goes through anyway: nothing in it asks who names or reads the file.
+    let answer = update.run();
+    assert_eq!(answer["ok"], json!(true));
+    assert_eq!(std::fs::read(&update.live).unwrap(), NEW_BUILD);
+}

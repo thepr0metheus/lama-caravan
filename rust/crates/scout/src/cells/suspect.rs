@@ -59,9 +59,10 @@ impl CrashSuspect {
         BuildKey { commit, built_at, key }
     }
 
-    /// A cell died saying `words`: its reason and last lines.
+    /// A cell died saying `words`: its reason and last lines. On a machine its package holds (#229) the build of before runs no start a
+    /// version is in use for, and a fresh build of before is nobody's suspect: the rollback would put back what the cells do not run.
     pub fn crashed(&self, words: &str) {
-        if !Self::MARKERS.iter().any(|marker| words.contains(marker)) {
+        if !Self::MARKERS.iter().any(|marker| words.contains(marker)) || self.builds.packaged() {
             return;
         }
         let now = self.clock.epoch();

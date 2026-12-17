@@ -1,8 +1,9 @@
-//! What the headers of GGUF files said, kept from one start to the next: the first /api/state after every start used to read them all again, 51 s for 56 models. And what a header said of a file that lives in a library: reading it over NFS from this process is what `model_stores` forbids.
+//! What the headers of GGUF files said, kept from one start to the next: the first /api/state after every start used to read them all again, 51 s for 56 models. And what a header said of a file that lives in a library — read not here but in the store's own child with a deadline, for a share that hangs hangs whatever reads it (`models/store_probe.rs`, `models/library_headers.rs`).
 
+use super::gguf_header::GgufHeader;
 use files::AtomicFile;
 use plumbing::Log;
-use rules::{Coerce, PythonJson};
+use rules::{Coerce, PythonJson, StorePath};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -15,17 +16,20 @@ struct Held {
 
 /// The remembered headers of the models folder, oldest first.
 pub struct HeaderMemory {
+    pub(super) parts: super::part_index::PartCache,
     path: PathBuf,
     held: Mutex<Option<Held>>,
 }
 
 impl HeaderMemory {
-    const FORMAT: i64 = 5;
+    /// What a header says, in the number of the reader that said it (`GgufHeader::FACTS_FORMAT`): a memory of an older one is read again,
+    /// so no file of the models folder stays unchecked for want of a reading.
+    const FORMAT: i64 = GgufHeader::FACTS_FORMAT;
     const CAP: usize = 4000;
 
     /// The memory kept at `path`.
     pub fn new(path: PathBuf) -> Self {
-        Self { path, held: Mutex::new(None) }
+        Self { path, parts: super::part_index::PartCache::default(), held: Mutex::new(None) }
     }
 
     fn loaded(path: &Path) -> Held {
@@ -85,26 +89,49 @@ impl HeaderMemory {
     }
 }
 
-/// The remembered headers of files in a library, in one JSON file, read from the local copy before a move deleted it.
+/// One library file as its header was read: where it lies in its store, how big it was when the header was read, and what the header said.
+/// An empty `meta` is an answer too — the file was read and its header said nothing — and is kept as one, so the same file is not read again.
+pub struct LibraryFacts {
+    /// The store's id.
+    pub store: String,
+    /// The file's path from the store's root.
+    pub rel: String,
+    /// Its size as the listing that asked for the reading knew it.
+    pub size: i64,
+    /// What its header said; none when it said nothing.
+    pub meta: Map<String, Value>,
+}
+
+/// The remembered headers of files in a library, in one JSON file: what the mover read of the local copy before it carried it away, and what
+/// the library's own child read of the files that had lain there longer (`models/library_headers.rs`).
 pub struct LibraryMeta {
     path: PathBuf,
     doc: Mutex<Option<Map<String, Value>>>,
 }
 
 impl LibraryMeta {
+    /// The number of what a header says (`GgufHeader::FACTS_FORMAT`) — the same one the models folder's memory is kept under, for both hold a
+    /// reading of the same files and must go stale together. The flat file this one held before it said anything about tensors is no format,
+    /// so a library's files are read again once the header learned to tell a whole file from one cut short (issue #155, #173).
+    const FORMAT: i64 = GgufHeader::FACTS_FORMAT;
+
     /// The store kept at `path`.
     pub fn new(path: PathBuf) -> Self {
         Self { path, doc: Mutex::new(None) }
     }
 
     fn loaded(path: &Path) -> Map<String, Value> {
-        match std::fs::read(path).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok()) {
-            Some(Value::Object(doc)) => doc,
-            _ => Map::new(),
-        }
+        let files = std::fs::read(path)
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+            .filter(|doc| doc.get("format").and_then(Value::as_i64) == Some(Self::FORMAT))
+            .and_then(|doc| doc.get("files").and_then(Value::as_object).cloned());
+        // absent-ok: a file of another format, an older flat one, or none, remembers nothing yet.
+        files.unwrap_or_default()
     }
 
-    /// The facts for this file; none, too, when the size no longer matches: a file replaced under the same name is another file.
+    /// The facts for this file; none, too, when the size no longer matches: a file replaced under the same name is another file. An empty map
+    /// is an answer — the header was read and said nothing — and not the same as none.
     pub fn lookup(&self, store_id: &str, rel: &str, size: i64) -> Option<Map<String, Value>> {
         let mut doc = self.doc.lock().unwrap_or_else(PoisonError::into_inner);
         let doc = doc.get_or_insert_with(|| Self::loaded(&self.path));
@@ -115,15 +142,48 @@ impl LibraryMeta {
     }
 
     fn write(&self, doc: &Map<String, Value>) -> std::io::Result<()> {
-        AtomicFile::write(&self.path, PythonJson::spaced_letters(&Value::Object(doc.clone())).as_bytes())
+        let said = json!({"format": Self::FORMAT, "files": Value::Object(doc.clone())});
+        AtomicFile::write(&self.path, PythonJson::spaced_letters(&said).as_bytes())
     }
 
     /// Keeps the facts of a file.
     pub fn remember(&self, store_id: &str, rel: &str, size: i64, meta: &Map<String, Value>) -> std::io::Result<()> {
+        self.remember_many(&[LibraryFacts { store: store_id.to_string(), rel: rel.to_string(), size, meta: meta.clone() }])
+    }
+
+    /// Keeps the facts of many files, in one writing of the file: a pass that read a library's headers does not rewrite it a thousand times.
+    pub fn remember_many(&self, read: &[LibraryFacts]) -> std::io::Result<()> {
         let mut doc = self.doc.lock().unwrap_or_else(PoisonError::into_inner);
         let doc = doc.get_or_insert_with(|| Self::loaded(&self.path));
-        doc.insert(format!("{store_id}/{rel}"), json!({"size": size, "meta": meta}));
+        for one in read {
+            doc.insert(format!("{}/{}", one.store, one.rel), json!({"size": one.size, "meta": one.meta}));
+        }
         self.write(doc)
+    }
+
+    /// What was remembered of the files at `from` in this store, kept under the paths they have at `to` now (issue #216): a rename changes no
+    /// byte of a file, so its header says what it said, and a library's file is not read again over the network for a new name. How many.
+    pub fn follow(&self, store_id: &str, from: &str, to: &str) -> std::io::Result<usize> {
+        let mut doc = self.doc.lock().unwrap_or_else(PoisonError::into_inner);
+        let doc = doc.get_or_insert_with(|| Self::loaded(&self.path));
+        let store = format!("{store_id}/");
+        let moved: Vec<(String, String)> = doc
+            .keys()
+            .filter_map(|key| {
+                let rel = key.strip_prefix(&store)?;
+                StorePath::moved(rel, from, to).map(|rel| (key.clone(), format!("{store}{rel}")))
+            })
+            .collect();
+        if moved.is_empty() {
+            return Ok(0);
+        }
+        for (old, new) in &moved {
+            if let Some(facts) = doc.shift_remove(old) {
+                doc.insert(new.clone(), facts);
+            }
+        }
+        self.write(doc)?;
+        Ok(moved.len())
     }
 
     /// Drops what was remembered for this file; whether there was anything.
@@ -223,7 +283,10 @@ mod tests {
         memory.remember("/m/a.gguf", 100, 5, &meta);
         memory.remember("/m/e.gguf", 100, 5, &Map::new());
         assert!(memory.flush());
-        assert_eq!(written(&path), json!({"format": 5, "files": {"/m/a.gguf": {"mtime": 100, "size": 5, "meta": meta}}}));
+        assert_eq!(
+            written(&path),
+            json!({"format": GgufHeader::FACTS_FORMAT, "files": {"/m/a.gguf": {"mtime": 100, "size": 5, "meta": meta}}})
+        );
     }
 
     #[test]
@@ -279,15 +342,18 @@ mod tests {
             ("before the experts", in_format(json!(2))),
             ("before the experts' bytes", in_format(json!(3))),
             ("before the key count", in_format(json!(4))),
-            ("from the future", in_format(json!(6))),
-            ("a word for a format", in_format(json!("5"))),
+            ("before the tensors' fit", in_format(json!(5))),
+            ("before packed MTP", in_format(json!(6))),
+            ("before empty selections", in_format(json!(10))),
+            ("from the future", in_format(json!(GgufHeader::FACTS_FORMAT + 1))),
+            ("a word for a format", in_format(json!(GgufHeader::FACTS_FORMAT.to_string()))),
             ("no format", json!({"files": entry}).to_string()),
-            ("files is a list", json!({"format": 5, "files": []}).to_string()),
+            ("files is a list", json!({"format": GgufHeader::FACTS_FORMAT, "files": []}).to_string()),
         ] {
             std::fs::write(&path, text).unwrap();
             assert_eq!(HeaderMemory::new(path.clone()).recall("/m/a.gguf", 100, 5), None, "{why}");
         }
-        std::fs::write(&path, in_format(json!(5))).unwrap();
+        std::fs::write(&path, in_format(json!(GgufHeader::FACTS_FORMAT))).unwrap();
         assert_eq!(HeaderMemory::new(path).recall("/m/a.gguf", 100, 5), Some(a_header()), "and its own format reads");
     }
 
@@ -296,7 +362,7 @@ mod tests {
         let folder = TestFolder::new("memory-mixed");
         let path = folder.path.join("bad.json");
         let meta = a_header();
-        let doc = json!({"format": 5, "files": {
+        let doc = json!({"format": GgufHeader::FACTS_FORMAT, "files": {
             "/m/ok.gguf": {"mtime": 1, "size": 2, "meta": meta},
             "/m/str-mtime.gguf": {"mtime": "1", "size": 2, "meta": meta},
             "/m/no-size.gguf": {"mtime": 1, "meta": meta},
@@ -390,5 +456,102 @@ mod tests {
         assert!(!store.forget("s", "r").unwrap());
         assert!(LibraryMeta::new(path).lookup("s", "r", 5).is_none());
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_library_header_that_said_nothing_is_an_answer_and_is_not_asked_again() {
+        let folder = TestFolder::new("library-meta-silent");
+        let store = LibraryMeta::new(folder.path.join("m.json"));
+        let nothing = Map::new();
+        assert_eq!(store.lookup("s", "junk.gguf", 5), None, "never read: no answer");
+        store.remember("s", "junk.gguf", 5, &nothing).unwrap();
+        assert_eq!(store.lookup("s", "junk.gguf", 5), Some(nothing), "read, and it said nothing: that, too, is an answer");
+        assert!(
+            LibraryMeta::new(folder.path.join("m.json")).lookup("s", "junk.gguf", 5).is_some(),
+            "and the next start does not read it again"
+        );
+    }
+
+    #[test]
+    fn a_renamed_library_folder_keeps_what_its_files_said_under_their_new_paths_and_nothing_else_moves() {
+        let folder = TestFolder::new("library-meta-follow");
+        let store = LibraryMeta::new(folder.path.join("m.json"));
+        let said = a_header();
+        for (id, rel) in [
+            ("s", "M/a/Q/x-00001-of-00002.gguf"),
+            ("s", "M/a/Q/x-00002-of-00002.gguf"),
+            ("s", "M/a/Q-extra/y.gguf"),
+            ("t", "M/a/Q/x-00001-of-00002.gguf"),
+        ] {
+            store.remember(id, rel, 5, &said).unwrap();
+        }
+        assert_eq!(
+            store.follow("s", "M/a/Q", "M/a/Q2").unwrap(),
+            2,
+            "both parts, and not the folder whose name only starts the same"
+        );
+        assert_eq!(store.lookup("s", "M/a/Q2/x-00002-of-00002.gguf", 5), Some(said.clone()), "the header said what it said");
+        assert_eq!(store.lookup("s", "M/a/Q/x-00001-of-00002.gguf", 5), None, "nothing is left under the old path");
+        assert_eq!(store.lookup("s", "M/a/Q-extra/y.gguf", 5), Some(said.clone()));
+        assert_eq!(
+            store.lookup("t", "M/a/Q/x-00001-of-00002.gguf", 5),
+            Some(said.clone()),
+            "another library's file of the same path stays"
+        );
+        let next = LibraryMeta::new(folder.path.join("m.json"));
+        assert_eq!(next.lookup("s", "M/a/Q2/x-00001-of-00002.gguf", 5), Some(said), "and it is written down");
+        assert_eq!(store.follow("s", "N", "N2").unwrap(), 0, "nothing at the path: nothing written");
+    }
+
+    #[test]
+    fn a_library_memory_of_another_format_is_read_as_no_memory() {
+        // The old flat file is what a controller that is updating leaves behind: no format, no word about tensors.
+        let folder = TestFolder::new("library-meta-formats");
+        let path = folder.path.join("m.json");
+        let entry = json!({"s/r.gguf": {"size": 5, "meta": {"architecture": "qwen"}}});
+        let flat = entry.to_string();
+        let in_format = |format: Value| json!({"format": format, "files": entry}).to_string();
+        for (why, text) in [
+            ("the flat file of before", flat.clone()),
+            ("of another format", in_format(json!(5))),
+            ("before packed MTP", in_format(json!(6))),
+            ("before empty selections", in_format(json!(10))),
+            ("from the future", in_format(json!(GgufHeader::FACTS_FORMAT + 1))),
+            ("a word for a format", in_format(json!(GgufHeader::FACTS_FORMAT.to_string()))),
+            ("no format", json!({"files": entry}).to_string()),
+            ("garbage", "{not json".to_string()),
+        ] {
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(LibraryMeta::new(path.clone()).lookup("s", "r.gguf", 5), None, "{why}");
+        }
+        std::fs::write(&path, in_format(json!(GgufHeader::FACTS_FORMAT))).unwrap();
+        assert_eq!(
+            LibraryMeta::new(path).lookup("s", "r.gguf", 5),
+            Some(json!({"architecture": "qwen"}).as_object().unwrap().clone()),
+            "and its own format reads"
+        );
+    }
+
+    #[test]
+    fn a_pass_of_headers_is_one_writing_and_what_was_kept_before_stays() {
+        let folder = TestFolder::new("library-meta-many");
+        let path = folder.path.join("m.json");
+        let store = LibraryMeta::new(path.clone());
+        let fact = |word: &str| json!({"architecture": word}).as_object().unwrap().clone();
+        store.remember("s", "first.gguf", 1, &fact("first")).unwrap();
+        let batch = vec![
+            LibraryFacts { store: "s".into(), rel: "a.gguf".into(), size: 2, meta: fact("a") },
+            LibraryFacts { store: "s".into(), rel: "b.gguf".into(), size: 3, meta: Map::new() },
+            LibraryFacts { store: "other".into(), rel: "a.gguf".into(), size: 4, meta: fact("other") },
+        ];
+        store.remember_many(&batch).unwrap();
+        assert!(std::fs::read_dir(&folder.path).unwrap().flatten().all(|entry| entry.file_name() != "m.json.tmp"));
+        let read = LibraryMeta::new(path);
+        assert_eq!(
+            (&read.lookup("s", "first.gguf", 1), &read.lookup("s", "a.gguf", 2), &read.lookup("other", "a.gguf", 4)),
+            (&Some(fact("first")), &Some(fact("a")), &Some(fact("other"))),
+            "one writing carries all of them, and what was kept before stays"
+        );
+        assert_eq!(read.lookup("s", "b.gguf", 3), Some(Map::new()), "a header that said nothing rides the same writing");
     }
 }

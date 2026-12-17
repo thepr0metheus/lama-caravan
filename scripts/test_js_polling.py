@@ -3,9 +3,12 @@
 
 What's pinned by value. Formats (tok/s with thresholds, compact context
 tokens), the live-poll delay (1.5 s), the monitor interval (1..30s from the
-input/localStorage). refreshLiveState — the git chip from its own small
-address (/api/project-git, never the whole /api/state), then the board; an
-"in-flight" guard; a failure shows a toast. refreshMonitor — the URL by
+input/localStorage). refreshLiveState — the board's topology alone (until
+issue #84 it read the checkout chip's /api/project-git on every beat too); an
+"in-flight" guard; a failure shows a toast. CheckoutChip — the header's chip
+read again when the page comes back into view (the tab shown, the window
+focused), one reading at a time, a refusal said, nothing for a page without its
+own state. refreshMonitor — the URL by
 nvidia-smi's source (a remote host through client-monitor), html or text
 with a timestamp, on failure the previous snapshot is kept with a mark.
 Merging a monitor series: a full response replaces it, a partial one
@@ -32,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("charts,dialogs,form,llama-edit,remote-cells,system-panels,topology-activity,topology-dnd,topology-render,"
          "canvas,cables,cloud,history,favorites,config-locator,onboarding,onboarding-tours,usage-stats,dialog-llamas,"
@@ -70,6 +74,36 @@ const out = {};
 """
 
 PINS = [
+    ("group_write_does_not_settle_from_an_earlier_poll", '',
+     '''await (async () => {
+        const fetch = globalThis.fetch;
+        const standalone = window.ROUTER_STANDALONE;
+        const latest = st.ui.latestOnDemand;
+        const path = "/api/on-demand/groups";
+        let release;
+        const gate = new Promise((done) => { release = done; });
+        globalThis.fetch = (url, options) => {
+          const reply = fetch(url, options);
+          return calls().length === 1 ? gate.then(() => reply) : reply;
+        };
+        try {
+          window.ROUTER_STANDALONE = true;
+          globalThis.__fetchReply[path] = { groups: [{ id: "g1", on: false }] };
+          const old = m.refreshOnDemand(true);
+          const afterWrite = m.refreshOnDemand(true);
+          const before = calls().length;
+          globalThis.__fetchReply[path] = { groups: [{ id: "g1", on: true }] };
+          release();
+          await Promise.all([old, afterWrite]);
+          return [before, calls().map((call) => call.path), st.ui.latestOnDemand.answer.groups[0].on];
+        } finally {
+          globalThis.fetch = fetch;
+          window.ROUTER_STANDALONE = standalone;
+          st.ui.latestOnDemand = latest;
+        }
+     })()''',
+     '[1,["/api/on-demand/groups","/api/on-demand/groups"],true]',
+     "после записи нужен опрос, который начался после неё; запрос, начатый раньше, не блокирует обновление на весь интервал"),
     ("metric_number_and_tps", '', '[m.metricNumber("12.5"), m.metricNumber("x"), m.metricNumber(Infinity), m.formatTps(123.456), m.formatTps(12.345), m.formatTps(1.5), m.formatTps(2), m.formatTps("junk")]', '[12.5,0,0,"123.5","12.35","1.5","2","0"]',
      "число из метрики (мусор и бесконечность — 0); tok/s: ≥100 одна десятичная, ≥10 две, ниже — до трёх без хвостовых нулей"),
     ("format_tps_boundaries", '', '[m.formatTps(100), m.formatTps(99.999), m.formatTps(99.99), m.formatTps(10), m.formatTps(9.9999), m.formatTps(9.999), m.formatTps(0.0001), m.formatTps("abc")]',
@@ -82,11 +116,39 @@ PINS = [
      '[1000,30000,7000,1000,"llamacpp-monitor-interval-nvidia-smi"]', "интервал монитора: 1..30 с в миллисекундах; без инпута — 1 с"),
     ("monitor_interval_save_and_restore", '', '(() => { const inp = F().monitorIntervalNvidia; inp.value = "45"; m.saveMonitorInterval("nvidia-smi"); const a = [inp.value, localStorage.getItem("llamacpp-monitor-interval-nvidia-smi")]; inp.value = "1"; m.restoreMonitorInterval("nvidia-smi"); const b = inp.value; localStorage.setItem("llamacpp-monitor-interval-nvidia-smi", "0"); m.restoreMonitorInterval("nvidia-smi"); return [...a, b, inp.value]; })()',
      '["30","30","30","1"]', "сохранение нормализует и пишет в localStorage; восстановление зажимает снизу единицей"),
-    ("refresh_live_state_git_chip_only", 'globalThis.__fetchReply["/api/project-git"] = { branch: "main", head: "abc1234", dirtyCount: 0, ok: true }; globalThis.__fetchReply["/api/state"] = { config: { MODEL_FILE: "server.gguf" }, projectGit: { branch: "old" }, time: 42 };',
-     'await (async () => { await m.refreshLiveState(); return [calls().map((c) => c.path), st.state.projectGit.branch, st.state.config.MODEL_FILE, st.state.time, named(), m.liveRefreshInflight]; })()',
-     '[["/api/project-git"],"main","keep.gguf",null,["renderProjectGitBranch","refreshTopology"],false]',
-     "живой такт: один запрос — /api/project-git, ветка обновлена, на доске — refreshTopology; сторож снят; negative: целого /api/state такт больше не просит (конфиг формы не тронут, state.time никто не пишет)"),
-    ("refresh_live_state_failure_toasts", 'globalThis.__fetchReply["/api/project-git"] = { __status: 500, error: "down" };', 'await (async () => { await m.refreshLiveState(); return [F().toast.textContent, m.liveRefreshInflight, named().length]; })()', '["down",false,0]', "negative: отказ — тост, сторож снят, ничего не перерисовано"),
+    ("board_beat_reads_the_topology_alone", 'globalThis.__fetchReply["/api/project-git"] = { branch: "main", head: "abc1234", dirtyCount: 0, ok: true }; globalThis.__fetchReply["/api/state"] = { config: { MODEL_FILE: "server.gguf" }, projectGit: { branch: "old" }, time: 42 };',
+     'await (async () => { await m.refreshLiveState(); return [calls().map((c) => c.path), named(), st.state.projectGit ?? null, st.state.config.MODEL_FILE, m.liveRefreshInflight]; })()',
+     '[[],["refreshTopology"],null,"keep.gguf",false]',
+     "живой такт доски читает одну топологию; сторож снят; negative (issue #84): /api/project-git такт больше не спрашивает и чип не перерисовывает "
+     "(на живой доске было 17 запросов за 40 с, а git контроллера меняется только выкладкой), и целого /api/state не просит — конфиг формы не тронут"),
+    ("board_beat_refused_toasts", 'globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { throw new Error("down"); };',
+     'await (async () => { await m.refreshLiveState(); return [F().toast.textContent, m.liveRefreshInflight, calls().length]; })()', '["down",false,0]',
+     "negative: отказ чтения топологии — тост, сторож снят, git не спрошен"),
+    ("checkout_chip_heard_on_return", '',
+     '(() => { const ear = () => ({ hidden: true, on: {}, addEventListener(t, fn) { (this.on[t] ||= []).push(fn); } }); const doc = ear(), win = ear();'
+     ' const chip = new m.CheckoutChip(); let reads = 0; chip.read = () => { reads += 1; }; chip.bind(doc, win);'
+     ' const fire = (who, t) => (who.on[t] || []).forEach((fn) => fn()); const seen = [];'
+     ' fire(doc, "visibilitychange"); seen.push(reads); doc.hidden = false; fire(doc, "visibilitychange"); seen.push(reads); fire(win, "focus"); seen.push(reads);'
+     ' return [Object.keys(doc.on), Object.keys(win.on), seen]; })()',
+     '[["visibilitychange"],["focus"],[0,1,2]]',
+     "чип ветки читается при возврате на страницу: вкладку показали снова — чтение, окно получило фокус (вернулись из терминала после выкладки) — чтение; "
+     "negative: вкладку спрятали — чтения нет"),
+    ("checkout_chip_reads_the_chip", 'globalThis.__fetchReply["/api/project-git"] = { branch: "release", head: "abc1234", dirtyCount: 0, ok: true };',
+     'await (async () => { const chip = new m.CheckoutChip(); await chip.read(); return [calls().map((c) => c.path), st.state.projectGit.branch, named(), chip.reading]; })()',
+     '[["/api/project-git"],"release",["renderProjectGitBranch"],false]',
+     "чтение чипа — один маленький запрос /api/project-git: ветка в состоянии страницы, чип перерисован, сторож снят"),
+    ("checkout_chip_one_reading_at_a_time", 'globalThis.__fetchReply["/api/project-git"] = { branch: "release", ok: true };',
+     'await (async () => { const chip = new m.CheckoutChip(); await Promise.all([chip.read(), chip.read()]); const both = calls().length; await chip.read(); return [both, calls().length]; })()',
+     '[1,2]',
+     "показ вкладки и фокус окна приходят вместе — это одно чтение, пока оно в пути; negative: следующий возврат читает снова"),
+    ("checkout_chip_refused_says_so", 'globalThis.__fetchReply["/api/project-git"] = { __status: 500, error: "down" };',
+     'await (async () => { const chip = new m.CheckoutChip(); await chip.read(); return [F().toast.textContent, chip.reading, named(), st.state.projectGit ?? null]; })()',
+     '["down",false,[],null]',
+     "negative: отказ сказан тостом, сторож снят, чип не перерисован прежним значением как новым"),
+    ("checkout_chip_without_state_reads_nothing", 'globalThis.__fetchReply["/api/project-git"] = { branch: "release", ok: true }; st.setState(null);',
+     'await (async () => { const chip = new m.CheckoutChip(); await chip.read(); return [calls().length, named()]; })()',
+     '[0,[]]',
+     "negative: страница без своего состояния (/api/state не пришёл) чип не читает — его шапка говорит сборку из /health"),
     ("routing_beat_reads_the_topology_alone", 'globalThis.__topologyReads = 0; globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { globalThis.__topologyReads++; };',
      'await (async () => { await m.refreshRoutingState(); return [globalThis.__topologyReads, calls().map((c) => c.path)]; })()', '[1,[]]',
      "такт Маршрутизации читает топологию (1.3.691); negative: git-чипа у страницы нет, и /api/project-git он не спрашивает"),
@@ -172,7 +234,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_polling.tmp.mjs"
     path.write_text(probe)

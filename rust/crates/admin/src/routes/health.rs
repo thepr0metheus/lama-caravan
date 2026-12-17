@@ -24,7 +24,7 @@ impl HealthRoutes {
     }
 
     fn health(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&json!({"ok": true, "service": "lama-caravan", "version": crate::VERSION, "commit": app.running_commit(), "authRequired": true, "setupRequired": !app.auth.enabled()?, "time": app.now_whole()}));
+        h.ok(&json!({"ok": true, "service": "lama-caravan", "version": app.running_version(), "commit": app.running_commit(), "authRequired": true, "setupRequired": !app.auth.enabled()?, "time": app.now_whole()}));
         Ok(())
     }
 }

@@ -85,6 +85,10 @@ impl<'app> ProxyStats<'app> {
             if !filter.keeps(&row) {
                 continue;
             }
+            // A row written before issue #126 says its client's made-up 127.0.0.1:8080 where a provider's leg went: not shown.
+            if let Some(item) = row.get_mut("item") {
+                RecordPlace::forget_made_up(item);
+            }
             if most.is_none() {
                 LogFilter::slim(&mut row);
             }
@@ -235,5 +239,38 @@ impl<'app> ProxyStats<'app> {
             }
         }
         json!({"date": date, "routes": routes})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{TestApp, TestFolder};
+
+    #[test]
+    fn the_journal_shows_no_address_a_provider_s_leg_never_had() {
+        let folder = TestFolder::new("journal-made-up-address");
+        let app = TestApp::over(&folder.path, &[]);
+        let day = "2026-11-15";
+        let path = JournalDays::file(&app, day);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let older = json!({"time": 1, "event": "finished", "route": "hotel", "item": {"routeId": "client-hotel",
+            "upstream": "127.0.0.1:8080", "upstreamHost": "127.0.0.1", "upstreamPort": 8080, "upstreamType": "cloud", "status": 200}});
+        let machine = json!({"time": 2, "event": "finished", "route": "hotel", "item": {"routeId": "client-hotel",
+            "upstream": "10.0.0.5:8092/m", "upstreamHost": "10.0.0.5", "upstreamPort": 8092, "upstreamType": "machine", "status": 200}});
+        std::fs::write(&path, format!("{older}\n{machine}\n")).unwrap();
+        let answer = ProxyStats::of(&app).logs(&LogQuery { date: day.to_string(), ..LogQuery::default() }).unwrap();
+        let items: Vec<&Value> = answer["rows"].as_array().unwrap().iter().map(|row| &row["item"]).collect();
+        let place = |item: &Value| (item["upstream"].clone(), item["upstreamHost"].clone(), item["upstreamPort"].clone());
+        assert_eq!(
+            place(items[1]),
+            (Value::Null, Value::Null, Value::Null),
+            "issue #126: a provider's leg written before shows no address, not its client's 127.0.0.1:8080"
+        );
+        assert_eq!(
+            place(items[0]),
+            (json!("10.0.0.5:8092/m"), json!("10.0.0.5"), json!(8092)),
+            "negative: a machine's leg keeps its own"
+        );
     }
 }

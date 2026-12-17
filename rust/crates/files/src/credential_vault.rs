@@ -153,6 +153,32 @@ impl CredentialVault {
         self.put_field(account, "apiKey", json!(key))
     }
 
+    /// The cabinet session an account just took, under the account's lock: the entry's other fields — an API key — stay.
+    pub fn take_cabinet(&self, account: &str, cabinet: Map<String, Value>) -> io::Result<()> {
+        let _held = FileLock::exclusive(&Self::lock_path(&self.path, &format!(".{account}")))?;
+        self.put_field(account, "cabinet", Value::Object(cabinet))
+    }
+
+    /// The cabinet session removed, the rest of the entry kept: a plan account holds an API key beside it. An entry left
+    /// with nothing goes whole.
+    pub fn drop_cabinet(&self, account: &str) -> io::Result<()> {
+        let _renewal = FileLock::exclusive(&Self::lock_path(&self.path, &format!(".{account}")))?;
+        let _held = FileLock::exclusive(&Self::lock_path(&self.path, ".write"))?;
+        let Some(mut document) = self.document() else {
+            return Ok(());
+        };
+        let Some(entry) = document.get_mut(account).and_then(Value::as_object_mut) else {
+            return Ok(());
+        };
+        if entry.remove("cabinet").is_none() {
+            return Ok(());
+        }
+        if entry.is_empty() {
+            document.remove(account);
+        }
+        self.write_document(document)
+    }
+
     /// A whole document written (a settings restore) under the document lock.
     pub fn replace(&self, document: Map<String, Value>) -> io::Result<()> {
         let _held = FileLock::exclusive(&Self::lock_path(&self.path, ".write"))?;
@@ -376,6 +402,27 @@ mod tests {
             json!("old")
         );
         assert_eq!(asked.get(), 0, "nothing to renew by, or nowhere to ask");
+    }
+
+    #[test]
+    fn a_cabinet_session_is_kept_beside_the_key_and_dropped_alone() {
+        let place = Place::new("cabinet", &json!({"qwen": {"apiKey": "sk-sp-k"}, "other": {"apiKey": "o"}}));
+        place.vault.take_cabinet("qwen", Map::from_iter([("cookie".to_string(), json!("c=1"))])).unwrap();
+        assert_eq!(place.written()["qwen"]["apiKey"], json!("sk-sp-k"), "the key stays beside the session");
+        assert_eq!(place.written()["qwen"]["cabinet"]["cookie"], json!("c=1"));
+        place.vault.drop_cabinet("qwen").unwrap();
+        assert_eq!(place.written()["qwen"], json!({"apiKey": "sk-sp-k"}));
+        assert_eq!(place.written()["other"]["apiKey"], json!("o"));
+        place.vault.drop_cabinet("qwen").unwrap();
+        place.vault.drop_cabinet("nobody").unwrap();
+        assert_eq!(place.written()["qwen"], json!({"apiKey": "sk-sp-k"}), "dropping what is not there writes nothing");
+    }
+
+    #[test]
+    fn a_cabinet_entry_left_with_nothing_goes_whole() {
+        let place = Place::new("cabinet-only", &json!({"qwen": {"cabinet": {"cookie": "c"}}}));
+        place.vault.drop_cabinet("qwen").unwrap();
+        assert!(place.written().get("qwen").is_none());
     }
 
     #[test]

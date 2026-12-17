@@ -68,14 +68,14 @@ impl AuthStore {
         Ok(token)
     }
 
-    /// Who a token is; none for a token that is no live session. Its last sight is written once a minute at most.
+    /// Who a token is; none for a token that is no live session. Its last sight is kept in memory, where the sessions' list reads it: the
+    /// file takes it with the accounts' next write, or on the controller's way out (`save_seen`).
     pub fn validate_session(&self, token: &str, now: f64) -> Result<Option<SessionInfo>, AppError> {
         if token.is_empty() {
             return Ok(None);
         }
         let hash = Sha256::of(token.as_bytes());
-        let mut seen_now = false;
-        let found = self.with(|doc| {
+        self.with(|doc| {
             let session = Self::rows(doc, "sessions").find(|row| row.get("tokenHash").and_then(Value::as_str) == Some(&hash));
             let Some(session) = session else {
                 return Ok(None);
@@ -85,27 +85,38 @@ impl AuthStore {
                 return Ok(None);
             }
             let user_id = session.get("userId").and_then(Value::as_i64);
-            // absent-ok: a session nobody saw is seen now.
-            seen_now = now - session.get("lastSeen").and_then(Value::as_f64).unwrap_or(0.0) > Self::SEEN_EVERY;
             let user = Self::rows(doc, "users").find(|row| row.get("id").and_then(Value::as_i64) == user_id);
-            Ok(user.map(|user| SessionInfo {
+            let found = user.map(|user| SessionInfo {
                 user: Coerce::text(user.get("username")),
                 role: if Coerce::truthy(user.get("role")) { Coerce::text(user.get("role")) } else { "admin".to_string() },
-            }))
-        })?;
-        if found.is_some() && seen_now {
-            self.changing(|doc| {
-                if let Some(session) = Self::rows_mut(doc, "sessions")
-                    .into_iter()
-                    .flatten()
-                    .find(|row| row.get("tokenHash").and_then(Value::as_str) == Some(&hash))
-                {
-                    session["lastSeen"] = json!(now.trunc() as i64);
-                }
-                Ok(())
-            })?;
+            });
+            if found.is_some() {
+                self.seen(doc, &hash, now.trunc() as i64);
+            }
+            Ok(found)
+        })
+    }
+
+    /// A session's last sight, in memory: the file is not written for it.
+    fn seen(&self, doc: &mut Map<String, Value>, hash: &str, at: i64) {
+        let rows = Self::rows_mut(doc, "sessions").into_iter().flatten();
+        let Some(session) = rows.into_iter().find(|row| row.get("tokenHash").and_then(Value::as_str) == Some(hash)) else {
+            return;
+        };
+        if session.get("lastSeen").and_then(Value::as_i64) != Some(at) {
+            session["lastSeen"] = json!(at);
+            self.unsaved_seen.store(true, Ordering::SeqCst);
         }
-        Ok(found)
+    }
+
+    /// The sessions' last sights to the file, when one came since the file was last written; whether it wrote. What the controller does on
+    /// its way out (crate::leaving).
+    pub fn save_seen(&self) -> Result<bool, AppError> {
+        if !self.unsaved_seen.load(Ordering::SeqCst) {
+            return Ok(false);
+        }
+        self.changing(|_| Ok(()))?;
+        Ok(true)
     }
 
     /// Ends the session of a token.

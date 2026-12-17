@@ -1,0 +1,1128 @@
+{
+  "ok": true,
+  "system": "linux",
+  "takenAt": 1000.0,
+  "board": {
+    "maker": "ASUSTeK COMPUTER INC.",
+    "name": "ROG CROSSHAIR X870E HERO",
+    "version": "Rev 1.xx",
+    "firmware": {
+      "maker": "American Megatrends Inc.",
+      "version": "2202",
+      "date": "04/09/2026"
+    },
+    "system": {
+      "maker": "ASUS"
+    }
+  },
+  "processor": {
+    "model": "AMD Ryzen 7 9700X 8-Core Processor",
+    "sockets": 1,
+    "cores": 8,
+    "threads": 16,
+    "l3Groups": 1
+  },
+  "memory": {
+    "slots": 4,
+    "maxBytes": 274877906944,
+    "modules": [
+      {
+        "slot": "DIMM 1",
+        "bank": "P0 CHANNEL A",
+        "sizeBytes": 34359738368,
+        "kind": "DDR5",
+        "speedMts": 4800,
+        "configuredMts": 4800,
+        "maker": "Kingston",
+        "part": "KF560C36-32",
+        "ranks": 2,
+        "widthBits": 64
+      },
+      {
+        "slot": "DIMM 1",
+        "bank": "P0 CHANNEL B",
+        "sizeBytes": 34359738368,
+        "kind": "DDR5",
+        "speedMts": 4800,
+        "configuredMts": 4800,
+        "maker": "Kingston",
+        "part": "KF560C36-32",
+        "ranks": 2,
+        "widthBits": 64
+      }
+    ],
+    "empty": [
+      {
+        "slot": "DIMM 0",
+        "bank": "P0 CHANNEL A"
+      },
+      {
+        "slot": "DIMM 0",
+        "bank": "P0 CHANNEL B"
+      }
+    ]
+  },
+  "pci": [
+    {
+      "address": "0000:00:00.0",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14d8",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:00.2",
+      "classCode": "0x080600",
+      "vendorId": "0x1022",
+      "deviceId": "0x14d9",
+      "className": "IOMMU",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:01.0",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14da",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:01.1",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x14db",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 8,
+        "maxGts": 32.0,
+        "maxWidth": 8
+      }
+    },
+    {
+      "address": "0000:00:01.2",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x14db",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "pcieport",
+      "link": {
+        "gts": 8.0,
+        "width": 4,
+        "maxGts": 32.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:00:01.3",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x14db",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 8,
+        "maxGts": 32.0,
+        "maxWidth": 8
+      }
+    },
+    {
+      "address": "0000:00:02.0",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14da",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:02.1",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x14db",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "pcieport",
+      "link": {
+        "gts": 16.0,
+        "width": 4,
+        "maxGts": 32.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:00:02.2",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x14db",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "pcieport",
+      "link": {
+        "gts": 16.0,
+        "width": 4,
+        "maxGts": 32.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:00:03.0",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14da",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:04.0",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14da",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:08.0",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14da",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:08.1",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x14dd",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "pcieport",
+      "link": {
+        "gts": 16.0,
+        "width": 16,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:00:08.3",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x14dd",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "pcieport",
+      "link": {
+        "gts": 16.0,
+        "width": 16,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:00:14.0",
+      "classCode": "0x0c0500",
+      "vendorId": "0x1022",
+      "deviceId": "0x790b",
+      "className": "SMBus",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "FCH SMBus Controller",
+      "driver": "piix4_smbus"
+    },
+    {
+      "address": "0000:00:14.3",
+      "classCode": "0x060100",
+      "vendorId": "0x1022",
+      "deviceId": "0x790e",
+      "className": "ISA bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "FCH LPC Bridge"
+    },
+    {
+      "address": "0000:00:18.0",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14e0",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:18.1",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14e1",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:18.2",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14e2",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:18.3",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14e3",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "k10temp"
+    },
+    {
+      "address": "0000:00:18.4",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14e4",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:18.5",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14e5",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:18.6",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14e6",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:00:18.7",
+      "classCode": "0x060000",
+      "vendorId": "0x1022",
+      "deviceId": "0x14e7",
+      "className": "Host bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]"
+    },
+    {
+      "address": "0000:01:00.0",
+      "parent": "0000:00:01.1",
+      "classCode": "0x030000",
+      "vendorId": "0x10de",
+      "deviceId": "0x2204",
+      "className": "VGA compatible controller",
+      "vendor": "NVIDIA Corporation",
+      "device": "GA102 [GeForce RTX 3090]",
+      "driver": "nvidia",
+      "link": {
+        "gts": 2.5,
+        "width": 8,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:01:00.1",
+      "parent": "0000:00:01.1",
+      "classCode": "0x040300",
+      "vendorId": "0x10de",
+      "deviceId": "0x1aef",
+      "className": "Audio device",
+      "vendor": "NVIDIA Corporation",
+      "device": "GA102 High Definition Audio Controller",
+      "driver": "snd_hda_intel",
+      "link": {
+        "gts": 2.5,
+        "width": 8,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:02:00.0",
+      "parent": "0000:00:01.2",
+      "classCode": "0x010802",
+      "vendorId": "0x144d",
+      "deviceId": "0xa809",
+      "className": "Non-Volatile memory controller",
+      "vendor": "Samsung Electronics Co Ltd",
+      "device": "NVMe SSD Controller 980 (DRAM-less)",
+      "driver": "nvme",
+      "link": {
+        "gts": 8.0,
+        "width": 4,
+        "maxGts": 8.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:03:00.0",
+      "parent": "0000:00:01.3",
+      "classCode": "0x030000",
+      "vendorId": "0x10de",
+      "deviceId": "0x2b85",
+      "className": "VGA compatible controller",
+      "vendor": "NVIDIA Corporation",
+      "driver": "nvidia",
+      "link": {
+        "gts": 2.5,
+        "width": 8,
+        "maxGts": 32.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:03:00.1",
+      "parent": "0000:00:01.3",
+      "classCode": "0x040300",
+      "vendorId": "0x10de",
+      "deviceId": "0x22e8",
+      "className": "Audio device",
+      "vendor": "NVIDIA Corporation",
+      "driver": "snd_hda_intel",
+      "link": {
+        "gts": 2.5,
+        "width": 8,
+        "maxGts": 32.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:04:00.0",
+      "parent": "0000:00:02.1",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f4",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Upstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 16.0,
+        "width": 4,
+        "maxGts": 16.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:05:00.0",
+      "parent": "0000:04:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 16.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:05:08.0",
+      "parent": "0000:04:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 16.0,
+        "width": 4,
+        "maxGts": 16.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:05:0c.0",
+      "parent": "0000:04:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:05:0d.0",
+      "parent": "0000:04:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:07:00.0",
+      "parent": "0000:05:08.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f4",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Upstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 16.0,
+        "width": 4,
+        "maxGts": 16.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:08:00.0",
+      "parent": "0000:07:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 8.0,
+        "width": 4,
+        "maxGts": 16.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:08:04.0",
+      "parent": "0000:07:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 8.0,
+        "width": 1,
+        "maxGts": 8.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:08:05.0",
+      "parent": "0000:07:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 8.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:08:06.0",
+      "parent": "0000:07:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 5.0,
+        "width": 1,
+        "maxGts": 8.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:08:07.0",
+      "parent": "0000:07:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 8.0,
+        "width": 1,
+        "maxGts": 8.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:08:08.0",
+      "parent": "0000:07:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 16.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:08:0c.0",
+      "parent": "0000:07:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:08:0d.0",
+      "parent": "0000:07:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f5",
+      "className": "PCI bridge",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset PCIe Switch Downstream Port",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:09:00.0",
+      "parent": "0000:08:00.0",
+      "classCode": "0x010802",
+      "vendorId": "0x144d",
+      "deviceId": "0xa809",
+      "className": "Non-Volatile memory controller",
+      "vendor": "Samsung Electronics Co Ltd",
+      "device": "NVMe SSD Controller 980 (DRAM-less)",
+      "driver": "nvme",
+      "link": {
+        "gts": 8.0,
+        "width": 4,
+        "maxGts": 8.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:0a:00.0",
+      "parent": "0000:08:04.0",
+      "classCode": "0x028000",
+      "vendorId": "0x14c3",
+      "deviceId": "0x7927",
+      "className": "Network controller",
+      "vendor": "MEDIATEK Corp.",
+      "link": {
+        "gts": 8.0,
+        "width": 1,
+        "maxGts": 8.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:0c:00.0",
+      "parent": "0000:08:06.0",
+      "classCode": "0x020000",
+      "vendorId": "0x8086",
+      "deviceId": "0x125c",
+      "className": "Ethernet controller",
+      "vendor": "Intel Corporation",
+      "device": "Ethernet Controller I226-V",
+      "driver": "igc",
+      "link": {
+        "gts": 5.0,
+        "width": 1,
+        "maxGts": 5.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:0d:00.0",
+      "parent": "0000:08:07.0",
+      "classCode": "0x020000",
+      "vendorId": "0x10ec",
+      "deviceId": "0x8126",
+      "className": "Ethernet controller",
+      "vendor": "Realtek Semiconductor Co., Ltd.",
+      "driver": "r8169",
+      "link": {
+        "gts": 8.0,
+        "width": 1,
+        "maxGts": 8.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:0f:00.0",
+      "parent": "0000:08:0c.0",
+      "classCode": "0x0c0330",
+      "vendorId": "0x1022",
+      "deviceId": "0x43fd",
+      "className": "USB controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "xhci_hcd",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:10:00.0",
+      "parent": "0000:08:0d.0",
+      "classCode": "0x010601",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f6",
+      "className": "SATA controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset SATA Controller",
+      "driver": "ahci",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:11:00.0",
+      "parent": "0000:05:0c.0",
+      "classCode": "0x0c0330",
+      "vendorId": "0x1022",
+      "deviceId": "0x43fd",
+      "className": "USB controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "xhci_hcd",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:12:00.0",
+      "parent": "0000:05:0d.0",
+      "classCode": "0x010601",
+      "vendorId": "0x1022",
+      "deviceId": "0x43f6",
+      "className": "SATA controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "600 Series Chipset SATA Controller",
+      "driver": "ahci",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:13:00.0",
+      "parent": "0000:00:02.2",
+      "classCode": "0x060400",
+      "vendorId": "0x1b21",
+      "deviceId": "0x2421",
+      "className": "PCI bridge",
+      "vendor": "ASMedia Technology Inc.",
+      "driver": "pcieport",
+      "link": {
+        "gts": 16.0,
+        "width": 4,
+        "maxGts": 16.0,
+        "maxWidth": 4
+      }
+    },
+    {
+      "address": "0000:14:00.0",
+      "parent": "0000:13:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1b21",
+      "deviceId": "0x2423",
+      "className": "PCI bridge",
+      "vendor": "ASMedia Technology Inc.",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:14:01.0",
+      "parent": "0000:13:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1b21",
+      "deviceId": "0x2423",
+      "className": "PCI bridge",
+      "vendor": "ASMedia Technology Inc.",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:14:02.0",
+      "parent": "0000:13:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1b21",
+      "deviceId": "0x2423",
+      "className": "PCI bridge",
+      "vendor": "ASMedia Technology Inc.",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:14:03.0",
+      "parent": "0000:13:00.0",
+      "classCode": "0x060400",
+      "vendorId": "0x1b21",
+      "deviceId": "0x2423",
+      "className": "PCI bridge",
+      "vendor": "ASMedia Technology Inc.",
+      "driver": "pcieport",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:79:00.0",
+      "parent": "0000:14:02.0",
+      "classCode": "0x0c0330",
+      "vendorId": "0x1b21",
+      "deviceId": "0x2426",
+      "className": "USB controller",
+      "vendor": "ASMedia Technology Inc.",
+      "driver": "xhci_hcd",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:7a:00.0",
+      "parent": "0000:14:03.0",
+      "classCode": "0x0c0340",
+      "vendorId": "0x1b21",
+      "deviceId": "0x2425",
+      "className": "USB controller",
+      "vendor": "ASMedia Technology Inc.",
+      "driver": "thunderbolt",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "0000:7b:00.0",
+      "parent": "0000:00:08.1",
+      "classCode": "0x030000",
+      "vendorId": "0x1002",
+      "deviceId": "0x13c0",
+      "className": "VGA compatible controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD/ATI]",
+      "driver": "amdgpu",
+      "link": {
+        "gts": 16.0,
+        "width": 16,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:7b:00.1",
+      "parent": "0000:00:08.1",
+      "classCode": "0x040300",
+      "vendorId": "0x1002",
+      "deviceId": "0x1640",
+      "className": "Audio device",
+      "vendor": "Advanced Micro Devices, Inc. [AMD/ATI]",
+      "device": "Rembrandt Radeon High Definition Audio Controller",
+      "driver": "snd_hda_intel",
+      "link": {
+        "gts": 16.0,
+        "width": 16,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:7b:00.2",
+      "parent": "0000:00:08.1",
+      "classCode": "0x108000",
+      "vendorId": "0x1022",
+      "deviceId": "0x1649",
+      "className": "Encryption controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "device": "Family 19h PSP/CCP",
+      "driver": "ccp",
+      "link": {
+        "gts": 16.0,
+        "width": 16,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:7b:00.3",
+      "parent": "0000:00:08.1",
+      "classCode": "0x0c0330",
+      "vendorId": "0x1022",
+      "deviceId": "0x15b6",
+      "className": "USB controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "xhci_hcd",
+      "link": {
+        "gts": 16.0,
+        "width": 16,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:7b:00.4",
+      "parent": "0000:00:08.1",
+      "classCode": "0x0c0330",
+      "vendorId": "0x1022",
+      "deviceId": "0x15b7",
+      "className": "USB controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "xhci_hcd",
+      "link": {
+        "gts": 16.0,
+        "width": 16,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    },
+    {
+      "address": "0000:7c:00.0",
+      "parent": "0000:00:08.3",
+      "classCode": "0x0c0330",
+      "vendorId": "0x1022",
+      "deviceId": "0x15b8",
+      "className": "USB controller",
+      "vendor": "Advanced Micro Devices, Inc. [AMD]",
+      "driver": "xhci_hcd",
+      "link": {
+        "gts": 16.0,
+        "width": 16,
+        "maxGts": 16.0,
+        "maxWidth": 16
+      }
+    }
+  ],
+  "cards": {
+    "cards": [
+      {
+        "index": "0",
+        "name": "NVIDIA GeForce RTX 3090",
+        "address": "0000:01:00.0",
+        "genNow": 1,
+        "genMax": 4,
+        "widthNow": 8,
+        "widthMax": 16,
+        "genCardMax": 4,
+        "genSlotMax": 5
+      },
+      {
+        "index": "1",
+        "name": "NVIDIA GeForce RTX 5090",
+        "address": "0000:03:00.0",
+        "genNow": 1,
+        "genMax": 5,
+        "widthNow": 8,
+        "widthMax": 16,
+        "genCardMax": 5,
+        "genSlotMax": 5
+      }
+    ],
+    "peers": [
+      {
+        "cards": [
+          "0",
+          "1"
+        ],
+        "path": "PHB",
+        "p2pRead": "NS"
+      }
+    ]
+  },
+  "storage": {
+    "disks": [
+      {
+        "name": "nvme0n1",
+        "model": "Samsung SSD 980 500GB",
+        "bus": "nvme",
+        "controller": "0000:02:00.0",
+        "sizeBytes": 500107862016,
+        "rotational": false,
+        "partitions": [
+          "nvme0n1p1"
+        ]
+      },
+      {
+        "name": "nvme1n1",
+        "model": "Samsung SSD 980 500GB",
+        "bus": "nvme",
+        "controller": "0000:09:00.0",
+        "sizeBytes": 500107862016,
+        "rotational": false,
+        "partitions": [
+          "nvme1n1p1"
+        ]
+      },
+      {
+        "name": "sda",
+        "model": "Samsung SSD 870 EVO 1TB",
+        "bus": "sata",
+        "controller": "0000:12:00.0",
+        "sizeBytes": 1000204886016,
+        "rotational": false,
+        "sataGbps": 6.0,
+        "partitions": [
+          "sda1",
+          "sda2"
+        ]
+      },
+      {
+        "name": "sdb",
+        "model": "TOSHIBA MK7559GSXF",
+        "bus": "sata",
+        "controller": "0000:12:00.0",
+        "sizeBytes": 750156374016,
+        "rotational": true,
+        "sataGbps": 3.0,
+        "partitions": [
+          "sdb1"
+        ]
+      },
+      {
+        "name": "sdc",
+        "model": "WDC WD5000BPVT-75HXZT3",
+        "bus": "sata",
+        "controller": "0000:12:00.0",
+        "sizeBytes": 500107862016,
+        "rotational": true,
+        "sataGbps": 3.0,
+        "partitions": [
+          "sdc1"
+        ]
+      }
+    ],
+    "arrays": [
+      {
+        "name": "md127",
+        "kind": "md",
+        "level": "raid0",
+        "chunkBytes": 524288,
+        "sizeBytes": 999943045120,
+        "members": [
+          "nvme0n1p1",
+          "nvme1n1p1"
+        ],
+        "disks": [
+          "nvme0n1",
+          "nvme1n1"
+        ]
+      }
+    ],
+    "mounts": [
+      {
+        "device": "sda2",
+        "path": "/",
+        "fstype": "ext4"
+      },
+      {
+        "device": "md127",
+        "path": "/mnt/nvme",
+        "fstype": "ext4"
+      },
+      {
+        "device": "sdc1",
+        "path": "/mnt/wd500",
+        "fstype": "ext4"
+      },
+      {
+        "device": "sda1",
+        "path": "/boot/efi",
+        "fstype": "vfat"
+      }
+    ]
+  },
+  "network": [
+    {
+      "name": "eno1",
+      "controller": "0000:0c:00.0",
+      "speedMbps": 1000,
+      "mostMbps": 2500,
+      "state": "up",
+      "wireless": false
+    },
+    {
+      "name": "enp13s0",
+      "controller": "0000:0d:00.0",
+      "state": "down",
+      "wireless": false
+    }
+  ]
+}

@@ -1,0 +1,3499 @@
+{
+ "say": "The values a build's fields say by alias, and the fields the build form writes for them (#650 step 4). The controller's one translation (FieldsToValues) runs on the ready aliases with their dictionary IDs, over made-up builds of four engine IDs; `aliasFields` is what /api/aliases says of each ID, `values` and `refused` what the translation says of each build's fields, and `written` the fields the form writes for those values, which the translation reads back as the same values. `checks` are the controller's verdicts on values against templates (template.rs `check_value`). rust/crates/admin/tests/contract.rs writes the controller's half (`CARAVAN_CONTRACT_WRITE=1`); scripts/test_js_build_values.py holds the page's reading, writing and check to it. `roles` are the role words of builds on values (#651 step 5): each role whose holder has a command on the build's engine ID, in the holder's value (`AliasRoles::words_of`); scripts/test_js_alias_roles.py holds the page's twin (`AliasRoles.laidOf`) to them.",
+ "engineIds": [
+  {
+   "number": "E1",
+   "engine": "llama-server"
+  },
+  {
+   "number": "E2",
+   "engine": "vllm"
+  },
+  {
+   "number": "E3",
+   "engine": "basalt"
+  },
+  {
+   "number": "E4",
+   "engine": "strata"
+  }
+ ],
+ "groups": [
+  {
+   "id": "tabPerformance",
+   "label": "Performance"
+  },
+  {
+   "id": "tabSpeculation",
+   "label": "Speculation"
+  },
+  {
+   "id": "tabMemory",
+   "label": "Memory & KV"
+  },
+  {
+   "id": "tabPlacement",
+   "label": "Placement"
+  },
+  {
+   "id": "tabContext",
+   "label": "Context & RoPE"
+  },
+  {
+   "id": "tabChat",
+   "label": "Chat & reasoning"
+  },
+  {
+   "id": "tabVision",
+   "label": "Vision"
+  },
+  {
+   "id": "tabEmbeddings",
+   "label": "Embeddings"
+  },
+  {
+   "id": "tabAccess",
+   "label": "Access"
+  },
+  {
+   "id": "tabToolsService",
+   "label": "Tools & service"
+  },
+  {
+   "id": "paramsGroupMultiGpu",
+   "label": "Multiple GPUs"
+  },
+  {
+   "id": "paramsGroupModel",
+   "label": "Model"
+  }
+ ],
+ "aliases": [
+  {
+   "id": "context",
+   "name": "Context window",
+   "comment": "Empty uses the model’s trained window.",
+   "group": "tabContext",
+   "place": 1,
+   "role": "context",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--ctx-size",
+      "{v}"
+     ]
+    },
+    "E2": {
+     "words": [
+      "--max-model-len",
+      "{v}"
+     ]
+    },
+    "E3": {
+     "words": [
+      "--context",
+      "{v}"
+     ]
+    },
+    "E4": {
+     "words": [
+      "--context",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "parallel",
+   "name": "Parallel requests",
+   "comment": "Number of requests processed at once.",
+   "group": "tabPerformance",
+   "place": 1,
+   "role": "parallel",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--parallel",
+      "{v}"
+     ]
+    },
+    "E2": {
+     "words": [
+      "--max-num-seqs",
+      "{v}"
+     ]
+    },
+    "E3": {
+     "words": [
+      "--parallel",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "kv-cache",
+   "name": "KV cache type",
+   "comment": "Cache types differ by engine. A type unsupported here remains in the set.",
+   "group": "tabMemory",
+   "place": 1,
+   "role": "kv-cache",
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--cache-type-k",
+      "{v}",
+      "--cache-type-v",
+      "{v}"
+     ],
+     "choices": [
+      "f16",
+      "q8_0",
+      "q4_0"
+     ]
+    },
+    "E2": {
+     "words": [
+      "--kv-cache-dtype",
+      "{v}"
+     ],
+     "choices": [
+      "auto",
+      "fp8",
+      "fp8_e4m3",
+      "fp8_e5m2"
+     ]
+    },
+    "E3": {
+     "words": [
+      "--kv",
+      "{v}"
+     ],
+     "choices": [
+      "auto",
+      "fp16",
+      "int8",
+      "q4_0",
+      "k8v4",
+      "fp8"
+     ]
+    },
+    "E4": {
+     "words": [
+      "--kv",
+      "{v}"
+     ],
+     "choices": [
+      "int8",
+      "q4_0",
+      "k8v4"
+     ]
+    }
+   }
+  },
+  {
+   "id": "flash-attention",
+   "name": "Flash attention",
+   "comment": "Use the engine’s flash attention implementation.",
+   "group": "tabPerformance",
+   "place": 2,
+   "role": "flash-attention",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--flash-attn",
+      "on"
+     ],
+     "off": [
+      "--flash-attn",
+      "off"
+     ]
+    }
+   }
+  },
+  {
+   "id": "thinking",
+   "name": "Thinking mode",
+   "comment": "Default reasoning switch; it does not select a reasoning parser.",
+   "group": "tabChat",
+   "place": 1,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--chat-template-kwargs",
+      "{\"enable_thinking\":true}"
+     ],
+     "off": [
+      "--chat-template-kwargs",
+      "{\"enable_thinking\":false}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "temperature",
+   "name": "Temperature",
+   "comment": "Server default only. A client can override this value in each request.",
+   "group": "tabChat",
+   "place": 2,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 2
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--temp",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "top-p",
+   "name": "Top-p",
+   "comment": "Server default only. A client can override this value in each request.",
+   "group": "tabChat",
+   "place": 3,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 1
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--top-p",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "top-k",
+   "name": "Top-k",
+   "comment": "Server default only. A client can override this value in each request.",
+   "group": "tabChat",
+   "place": 4,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 100000
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--top-k",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "min-p",
+   "name": "Min-p",
+   "comment": "Server default only. A client can override this value in each request.",
+   "group": "tabChat",
+   "place": 5,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 1
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--min-p",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "response-length",
+   "name": "Response length",
+   "comment": "Maximum generated tokens. -1 means unlimited.",
+   "group": "tabContext",
+   "place": 2,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": -2,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--predict",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "prompt-cache",
+   "name": "Prompt cache",
+   "comment": "Enable prompt cache reuse.",
+   "group": "tabMemory",
+   "place": 2,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--cache-prompt"
+     ],
+     "off": [
+      "--no-cache-prompt"
+     ]
+    }
+   }
+  },
+  {
+   "id": "context-shift",
+   "name": "Shift context",
+   "comment": "Slide the context window on endless generation instead of stopping at the ctx limit (--context-shift). Empty = llama.cpp default (off); 1 = on, 0 = explicitly off.",
+   "group": "tabContext",
+   "place": 3,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--context-shift"
+     ],
+     "off": [
+      "--no-context-shift"
+     ]
+    }
+   }
+  },
+  {
+   "id": "batch",
+   "name": "Batch size",
+   "comment": "Logical prompt batch size. Higher values may improve prompt throughput but can use more memory.",
+   "group": "tabPerformance",
+   "place": 3,
+   "role": "batch",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--batch-size",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "ubatch",
+   "name": "Micro batch size",
+   "comment": "Physical micro-batch size. Higher values can be faster, lower values help avoid VRAM pressure.",
+   "group": "tabPerformance",
+   "place": 4,
+   "role": "ubatch",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--ubatch-size",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "threads",
+   "name": "CPU threads",
+   "comment": "CPU threads used by generation-side CPU work. Too high can add scheduling overhead.",
+   "group": "tabPerformance",
+   "place": 5,
+   "role": "threads",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 1024
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--threads",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "batch-threads",
+   "name": "Batch CPU threads",
+   "comment": "CPU threads used during prompt and batch processing. Can affect prompt ingestion speed.",
+   "group": "tabPerformance",
+   "place": 6,
+   "role": "batch-threads",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 1024
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--threads-batch",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "jinja",
+   "name": "Jinja templates",
+   "comment": "Enables model chat templates. Needed for correct chat and tool formatting, and enabled by default in llama.cpp — turning this off now states --no-jinja explicitly.",
+   "group": "tabChat",
+   "place": 6,
+   "role": "jinja",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--jinja"
+     ],
+     "off": [
+      "--no-jinja"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gpu-memory",
+   "name": "GPU memory fraction",
+   "comment": "Fraction of VRAM vLLM may claim (--gpu-memory-utilization), e.g. 0.90.",
+   "group": "tabMemory",
+   "place": 3,
+   "role": "gpu-memory",
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0.01,
+    "max": 1
+   },
+   "commands": {
+    "E2": {
+     "words": [
+      "--gpu-memory-utilization",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "weight-type",
+   "name": "Weight type",
+   "comment": "Activation dtype (--dtype): auto, bfloat16 or float16.",
+   "group": "tabMemory",
+   "place": 4,
+   "role": null,
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E2": {
+     "words": [
+      "--dtype",
+      "{v}"
+     ],
+     "choices": [
+      "auto",
+      "half",
+      "float16",
+      "bfloat16",
+      "float",
+      "float32"
+     ]
+    }
+   }
+  },
+  {
+   "id": "quantization",
+   "name": "Quantization",
+   "comment": "vLLM quantization backend (--quantization): auto detects; modelopt for NVFP4 checkpoints, awq/gptq for INT4.",
+   "group": "tabMemory",
+   "place": 5,
+   "role": null,
+   "template": {
+    "type": "text"
+   },
+   "commands": {
+    "E2": {
+     "words": [
+      "--quantization",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "trust-model-code",
+   "name": "Trust model code",
+   "comment": "Lets vLLM run the Python code that ships with the model (--trust-remote-code). Some models need it (MiniCPM-o, Nemotron Omni); turn it on only for authors you trust.",
+   "group": "tabAccess",
+   "place": 1,
+   "role": "trust-model-code",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E2": {
+     "on": [
+      "--trust-remote-code"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "reasoning-parser",
+   "name": "Reasoning parser",
+   "comment": "Splits a reasoning model's thinking from its answer (--reasoning-parser), for example qwen3 or deepseek_r1. Empty: no flag, and the thinking stays in the answer. The names are vLLM's; a model's recipe names the one it needs.",
+   "group": "tabChat",
+   "place": 7,
+   "role": null,
+   "template": {
+    "type": "text"
+   },
+   "commands": {
+    "E2": {
+     "words": [
+      "--reasoning-parser",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "cpu-offload",
+   "name": "Weights in RAM, GiB",
+   "comment": "How many GiB of the weights, per card, stay in RAM and come to the card for every pass (--cpu-offload-gb). The card still computes them, and each pass takes longer for the trips. Empty or 0: all the weights on the card.",
+   "group": "tabPlacement",
+   "place": 1,
+   "role": "cpu-offload",
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 9999
+   },
+   "commands": {
+    "E2": {
+     "words": [
+      "--cpu-offload-gb",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "experts-in-ram-gib",
+   "name": "Experts in RAM, GiB",
+   "comment": "Basalt keeps at most this many GiB of MoE experts in RAM (--resident-budget-gib). Empty: Caravan weighs what the machine can spare. The assembly’s memory need and its ceiling follow this figure. llama.cpp takes a count of layers instead.",
+   "group": "tabPlacement",
+   "place": 2,
+   "role": "experts-in-ram-gib",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 4096
+   },
+   "commands": {
+    "E3": {
+     "words": [
+      "--resident-budget-gib",
+      "{v}"
+     ],
+     "places": {
+      "card": [],
+      "ram": [
+       "--resident-budget-gib",
+       "{v}"
+      ],
+      "ssd": []
+     }
+    }
+   },
+   "part": {
+    "masks": [
+     "experts"
+    ],
+    "unit": "ГиБ"
+   }
+  },
+  {
+   "id": "expert-layers-in-ram",
+   "name": "Expert layers in RAM",
+   "comment": "llama.cpp keeps the MoE experts of the first N layers in RAM (--n-cpu-moe). A count of layers, not GiB: Basalt takes “Experts in RAM, GiB”. A set may name both, and each engine takes its own.",
+   "group": "tabPlacement",
+   "place": 3,
+   "role": "expert-layers-in-ram",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 999,
+    "unit": "слои"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--n-cpu-moe",
+      "{v}"
+     ],
+     "places": {
+      "card": [
+       "--n-cpu-moe",
+       "0"
+      ],
+      "ram": [
+       "--n-cpu-moe",
+       "{layers}"
+      ],
+      "ssd": []
+     }
+    }
+   },
+   "part": {
+    "masks": [
+     "blk.*.ffn_up_exps*",
+     "blk.*.ffn_up_chexps*",
+     "blk.*.ffn_down_exps*",
+     "blk.*.ffn_down_chexps*",
+     "blk.*.ffn_gate_up_exps*",
+     "blk.*.ffn_gate_up_chexps*",
+     "blk.*.ffn_gate_exps*",
+     "blk.*.ffn_gate_chexps*"
+    ]
+   }
+  },
+  {
+   "id": "all-experts-in-ram",
+   "name": "All experts in RAM",
+   "comment": "Keep ALL Mixture-of-Experts weights in CPU RAM (--cpu-moe). The all-or-nothing form of N_CPU_MOE — set one or the other, not both.",
+   "group": "tabPlacement",
+   "place": 4,
+   "role": "all-experts-in-ram",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--cpu-moe"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "lazy-mode",
+   "name": "N-gram table from disk",
+   "comment": "Where llama.cpp keeps a model’s table of n-grams, its per-layer embeddings (--lazy-mode): on reads the table’s rows from the disk as the model works, whatever its size; auto, the engine’s default, does so only for a table over 4 GiB; off keeps the table in RAM. Gain: the RAM the table would take. Price: the model reads the disk while it answers, so a slow disk slows the answer. It works only on a mapped model (load mode empty, auto or mmap): none, dio and mlock read the table whole. The assembly’s memory need follows this word.",
+   "group": "tabPlacement",
+   "place": 5,
+   "role": "lazy-mode",
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--lazy-mode",
+      "{v}"
+     ],
+     "places": {
+      "card": [],
+      "ram": [
+       "--lazy-mode",
+       "off"
+      ],
+      "ssd": [
+       "--lazy-mode",
+       "on"
+      ]
+     },
+     "choices": [
+      "on",
+      "auto",
+      "off"
+     ]
+    }
+   },
+   "part": {
+    "masks": [
+     "per_layer_token_embd.weight"
+    ]
+   }
+  },
+  {
+   "id": "moe-cache-mib",
+   "name": "Card cache of experts, MiB",
+   "comment": "How many MiB of each card llama.cpp gives to a cache of the MoE experts kept in RAM (--moe-cache-mib): an expert in the cache computes on the card, not on the processor. With several cards the cache is split among them like the layers. Empty or 0: no cache, the engine’s default. It matters only beside “Experts in RAM”. Gain: speed of a model whose experts do not fit the card. Price: card memory that the layers do not get. Caravan does not count this cache in the assembly’s memory.",
+   "group": "tabPlacement",
+   "place": 6,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 1048576
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--moe-cache-mib",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "moe-cache-cpu-share",
+   "name": "CPU share of cache misses",
+   "comment": "The share of the expert cache’s misses that the processor computes from the experts in RAM, instead of uploading them to the card once the cache is full (--moe-cache-cpu-share), from 0 to 1. Empty: the engine’s default, 0, and every miss is uploaded. It matters only beside “Card cache of experts, MiB”. Gain: fewer uploads over the bus. Price: the processor computes those experts more slowly than the card. A share, not MiB: the engine counts the two differently. It changes no memory.",
+   "group": "tabPlacement",
+   "place": 7,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 1
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--moe-cache-cpu-share",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "draft-language",
+   "name": "Draft vocabulary",
+   "comment": "Tokens the MTP draft layer can guess: cyrillic (English, code and the Cyrillic script — for Russian answers), cjk (Chinese, Japanese, Korean), en (English and code, the least VRAM) or fr (French).",
+   "group": "tabSpeculation",
+   "place": 1,
+   "role": "draft-language",
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E4": {
+     "words": [
+      "--draft-vocab",
+      "{v}"
+     ],
+     "choices": [
+      "cyrillic",
+      "cjk",
+      "en",
+      "fr"
+     ]
+    }
+   }
+  },
+  {
+   "id": "vram-reserve",
+   "name": "Reserved VRAM, MiB",
+   "comment": "VRAM Strata leaves free for other assemblies, in MiB (--vram-reserve-mib). Empty: none — Strata fills the card with cached experts at its start, and an assembly started after it finds no room.",
+   "group": "tabPlacement",
+   "place": 8,
+   "role": "vram-reserve",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 1048576
+   },
+   "commands": {
+    "E4": {
+     "words": [
+      "--vram-reserve-mib",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "robot-profile",
+   "name": "Robot profile",
+   "comment": "The robot the policy acts for, as an Isaac-GR00T embodiment tag. Empty: OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT, the base checkpoint's DROID arm. The assembly answers only that robot's schema; another robot needs fine-tuning first.",
+   "group": "tabPerformance",
+   "place": 7,
+   "role": null,
+   "template": {
+    "type": "text"
+   },
+   "commands": {}
+  },
+  {
+   "id": "action-steps",
+   "name": "Action steps",
+   "comment": "Denoising steps of the action head, 1 to 64. Empty: the checkpoint's own (4). More steps take longer per request.",
+   "group": "tabPerformance",
+   "place": 8,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 64
+   },
+   "commands": {}
+  },
+  {
+   "id": "target-language",
+   "name": "Target language",
+   "comment": "Default output language. Seamless uses ISO 639-3 (eng, rus); NLLB uses FLORES-200 language and script (eng_Latn, rus_Cyrl).",
+   "group": "tabPerformance",
+   "place": 9,
+   "role": "target-language",
+   "template": {
+    "type": "text"
+   },
+   "commands": {}
+  },
+  {
+   "id": "source-language",
+   "name": "Source language",
+   "comment": "Language of the text coming IN, as FLORES-200 (eng_Latn — language AND script). NLLB is told the source rather than detecting it. Short codes are resolved when unambiguous; a language written in several scripts must be spelled out. Per request: src_lang.",
+   "group": "tabPerformance",
+   "place": 10,
+   "role": null,
+   "template": {
+    "type": "text"
+   },
+   "commands": {}
+  },
+  {
+   "id": "draft-type",
+   "name": "Speculation type",
+   "comment": "Speculative decoding type (--spec-type). Types needing a draft file: draft-dflash, draft-dspark, draft-eagle3, draft-mtp, draft-simple. Types drafting from the prompt itself, with no file and no extra VRAM: ngram-simple, ngram-map-k, ngram-map-k4v, ngram-mod, ngram-cache. Left empty with a draft file set, the type is read from the file: from the first word of its name (mtp, dflash, dspark, eagle3), draft-mtp for a file in an mtp folder, else draft-simple. Empty or none disables it.",
+   "group": "tabSpeculation",
+   "place": 2,
+   "role": "draft-type",
+   "template": {
+    "type": "text"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--spec-type",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "draft-layers",
+   "name": "Drafter's GPU layers",
+   "comment": "Draft model GPU layers (--gpu-layers-draft).",
+   "group": "tabSpeculation",
+   "place": 3,
+   "role": "draft-layers",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 999
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--gpu-layers-draft",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "draft-tokens",
+   "name": "Draft tokens per step",
+   "comment": "Maximum draft tokens per step (--spec-draft-n-max, default 3). A DFlash sidecar denoises a whole block per pass, so raising this to its block size is worth roughly 3x throughput; values above the block size are ignored.",
+   "group": "tabSpeculation",
+   "place": 4,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 256
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--spec-draft-n-max",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "draft-tokens-min",
+   "name": "Minimum draft tokens",
+   "comment": "Minimum draft tokens per step (--spec-draft-n-min).",
+   "group": "tabSpeculation",
+   "place": 5,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 256
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--spec-draft-n-min",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "draft-probability-min",
+   "name": "Minimum draft probability",
+   "comment": "Minimum draft probability before a token is proposed (--spec-draft-p-min, default 0.00). Raising it trades draft depth for acceptance rate.",
+   "group": "tabSpeculation",
+   "place": 6,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 1
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--spec-draft-p-min",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "draft-branch-split",
+   "name": "Draft branch split",
+   "comment": "Probability at which a speculative draft branch is split (--spec-draft-p-split, default 0.10).",
+   "group": "tabSpeculation",
+   "place": 7,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 1
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--spec-draft-p-split",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "draft-experts-in-ram",
+   "name": "Drafter's experts in RAM",
+   "comment": "Keep all Mixture-of-Experts weights of the DRAFT model in CPU RAM (--spec-draft-cpu-moe). Frees VRAM for the main model when the drafter is itself a MoE.",
+   "group": "tabSpeculation",
+   "place": 8,
+   "role": "draft-experts-in-ram",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--spec-draft-cpu-moe"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "draft-kv-cache",
+   "name": "Draft KV cache type",
+   "comment": "The draft model's own KV cache, one type for K and V (--cache-type-k-draft / --cache-type-v-draft): f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0 or q5_1 — the engine's own words. Empty: the engine's default, f16. A quantized V type (q8_0, q4_0 …) needs flash attention on; with it stated off the start is refused. The target model's own cache is the kv-cache meaning.",
+   "group": "tabSpeculation",
+   "place": 9,
+   "role": "draft-kv-cache",
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--cache-type-k-draft",
+      "{v}",
+      "--cache-type-v-draft",
+      "{v}"
+     ],
+     "choices": [
+      "f16",
+      "q8_0",
+      "q4_0"
+     ]
+    }
+   }
+  },
+  {
+   "id": "reasoning-mode",
+   "name": "Reasoning mode",
+   "comment": "Reasoning mode: on, off, or auto.",
+   "group": "tabChat",
+   "place": 8,
+   "role": null,
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--reasoning",
+      "{v}"
+     ],
+     "choices": [
+      "on",
+      "off",
+      "auto"
+     ]
+    }
+   }
+  },
+  {
+   "id": "reasoning-format",
+   "name": "Reasoning format",
+   "comment": "Reasoning output format: none, deepseek, deepseek-legacy, or auto.",
+   "group": "tabChat",
+   "place": 9,
+   "role": null,
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--reasoning-format",
+      "{v}"
+     ],
+     "choices": [
+      "none",
+      "deepseek",
+      "deepseek-legacy",
+      "auto"
+     ]
+    }
+   }
+  },
+  {
+   "id": "reasoning-budget",
+   "name": "Thinking budget, tokens",
+   "comment": "Thinking token budget. -1 unrestricted, 0 disables thinking budget.",
+   "group": "tabChat",
+   "place": 10,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": -1,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--reasoning-budget",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "reasoning-preserve",
+   "name": "Keep reasoning in history",
+   "comment": "Keep the reasoning trace across the whole chat history, not only the last turn (--reasoning-preserve). Empty = template default; needs a template with supports_preserve_reasoning (Qwen3.6 suggests enabling).",
+   "group": "tabChat",
+   "place": 11,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--reasoning-preserve"
+     ],
+     "off": [
+      "--no-reasoning-preserve"
+     ]
+    }
+   }
+  },
+  {
+   "id": "prompt-keep",
+   "name": "Kept prompt tokens",
+   "comment": "Tokens to keep from the initial prompt when context shifts. -1 keeps all.",
+   "group": "tabContext",
+   "place": 4,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": -1,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--keep",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "request-timeout",
+   "name": "Request timeout, s",
+   "comment": "HTTP read/write timeout in seconds.",
+   "group": "tabPerformance",
+   "place": 11,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 86400
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--timeout",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "polling",
+   "name": "Work polling level",
+   "comment": "Polling level while waiting for work, 0-100.",
+   "group": "tabPerformance",
+   "place": 12,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 100
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--poll",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "idle-sleep",
+   "name": "Sleep after idle, s",
+   "comment": "Sleep the server after N idle seconds (--sleep-idle-seconds), freeing VRAM until woken. Empty/0 = never. Trades post-idle first-token latency for VRAM.",
+   "group": "tabPerformance",
+   "place": 13,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 86400
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--sleep-idle-seconds",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "swa-full",
+   "name": "Full-size sliding-window cache",
+   "comment": "Allocate the full-size sliding-window KV cache (--swa-full, default off). The windowed default saves VRAM but changes prompt-cache reuse on SWA models such as Gemma 4.",
+   "group": "tabMemory",
+   "place": 6,
+   "role": "swa-full",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--swa-full"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "unified-cache",
+   "name": "One KV cache for all slots",
+   "comment": "Single unified KV-cache buffer across slots (--kv-unified) instead of per-slot. Empty = llama.cpp default; can change VRAM use with --parallel.",
+   "group": "tabMemory",
+   "place": 7,
+   "role": "unified-cache",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--kv-unified"
+     ],
+     "off": [
+      "--no-kv-unified"
+     ]
+    }
+   }
+  },
+  {
+   "id": "kv-offload",
+   "name": "KV cache offload",
+   "comment": "Offload KV cache to GPU when possible.",
+   "group": "tabMemory",
+   "place": 8,
+   "role": "kv-offload",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--kv-offload"
+     ],
+     "off": [
+      "--no-kv-offload"
+     ]
+    }
+   }
+  },
+  {
+   "id": "cache-ram",
+   "name": "Cache memory limit, MiB",
+   "comment": "Conversation cache in RAM (MiB). Zero disables it. Only llama.cpp and PrismML accept -1 for unlimited memory.",
+   "group": "tabMemory",
+   "place": 9,
+   "role": "cache-ram",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": -1,
+    "max": 1048576
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--cache-ram",
+      "{v}"
+     ]
+    },
+    "E3": {
+     "words": [
+      "--conversation-cache-mib",
+      "{v}"
+     ]
+    },
+    "E4": {
+     "words": [
+      "--conversation-cache-mib",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "cache-reuse",
+   "name": "Minimum reusable chunk, tokens",
+   "comment": "Minimum chunk size for KV cache reuse.",
+   "group": "tabMemory",
+   "place": 10,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--cache-reuse",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "cache-idle-slots",
+   "name": "Cache for idle slots",
+   "comment": "Keep the prompt cache for idle slots (--cache-idle-slots) so a returning client skips re-processing. Empty = default; 0 disables to reclaim RAM.",
+   "group": "tabMemory",
+   "place": 11,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--cache-idle-slots"
+     ],
+     "off": [
+      "--no-cache-idle-slots"
+     ]
+    }
+   }
+  },
+  {
+   "id": "context-checkpoints",
+   "name": "Context checkpoints per slot",
+   "comment": "Context checkpoints kept per slot (--ctx-checkpoints, default 32). PARALLEL multiplies this, and the memory estimate above does not count it.",
+   "group": "tabMemory",
+   "place": 12,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 65536
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--ctx-checkpoints",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "checkpoint-step",
+   "name": "Checkpoint spacing, tokens",
+   "comment": "Minimum spacing between context checkpoints, in tokens (--checkpoint-min-step, default 8192, 0 = no minimum). With CTX_CHECKPOINTS it decides how much of a long prompt can be rewound instead of reprocessed, and how much memory the checkpoints cost.",
+   "group": "tabMemory",
+   "place": 13,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--checkpoint-min-step",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "slot-similarity",
+   "name": "Similarity to share a slot",
+   "comment": "How much of a request's prompt must match a slot's for that slot to be reused (--slot-prompt-similarity, default 0.10, 0.0 = disabled). Raising it stops a near-miss from evicting a warm cache; lowering it reuses more eagerly.",
+   "group": "tabMemory",
+   "place": 14,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 1
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--slot-prompt-similarity",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "continuous-batching",
+   "name": "Continuous batching",
+   "comment": "Keeps batching incoming work continuously. Useful for queues and multi-client traffic.",
+   "group": "tabPerformance",
+   "place": 14,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--cont-batching"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "rope-scaling",
+   "name": "RoPE scaling method",
+   "comment": "How RoPE positions scale to stretch the window: none, linear or yarn. Empty: the model's own choice, else linear. The YaRN meanings apply only with yarn.",
+   "group": "tabContext",
+   "place": 5,
+   "role": null,
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--rope-scaling",
+      "{v}"
+     ],
+     "choices": [
+      "none",
+      "linear",
+      "yarn"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rope-scale",
+   "name": "RoPE context factor",
+   "comment": "RoPE context scaling factor: the window grows N times (--rope-scale). Empty: the model's own.",
+   "group": "tabContext",
+   "place": 6,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0.01,
+    "max": 100
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--rope-scale",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rope-freq-base",
+   "name": "RoPE base frequency",
+   "comment": "RoPE base frequency, used by NTK-aware scaling (--rope-freq-base). Empty: the value loaded from the model.",
+   "group": "tabContext",
+   "place": 7,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 1000000000
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--rope-freq-base",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "rope-freq-scale",
+   "name": "RoPE frequency factor",
+   "comment": "RoPE frequency scaling factor: the window grows by 1/N (--rope-freq-scale), so 0.5 doubles it. Empty: the model's own.",
+   "group": "tabContext",
+   "place": 8,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0.01,
+    "max": 100
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--rope-freq-scale",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "yarn-orig-ctx",
+   "name": "YaRN original context, tokens",
+   "comment": "YaRN: the model's original training context in tokens (--yarn-orig-ctx); 0 reads it from the model. Applies only with --rope-scaling yarn.",
+   "group": "tabContext",
+   "place": 9,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--yarn-orig-ctx",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "yarn-ext-factor",
+   "name": "YaRN extrapolation mix",
+   "comment": "YaRN extrapolation mix factor (--yarn-ext-factor): 0.0 is full interpolation, -1 keeps the model's own. Applies only with --rope-scaling yarn.",
+   "group": "tabContext",
+   "place": 10,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": -1,
+    "max": 1
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--yarn-ext-factor",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "yarn-attn-factor",
+   "name": "YaRN attention scale",
+   "comment": "YaRN: scales sqrt(t), the attention magnitude (--yarn-attn-factor). -1 keeps the model's own. Applies only with --rope-scaling yarn.",
+   "group": "tabContext",
+   "place": 11,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": -1,
+    "max": 10
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--yarn-attn-factor",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "yarn-beta-fast",
+   "name": "YaRN beta (fast)",
+   "comment": "YaRN low correction dimension, beta (--yarn-beta-fast). -1 keeps the model's own. Applies only with --rope-scaling yarn.",
+   "group": "tabContext",
+   "place": 12,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": -1,
+    "max": 1024
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--yarn-beta-fast",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "yarn-beta-slow",
+   "name": "YaRN alpha (slow)",
+   "comment": "YaRN high correction dimension, alpha (--yarn-beta-slow). -1 keeps the model's own. Applies only with --rope-scaling yarn.",
+   "group": "tabContext",
+   "place": 13,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": -1,
+    "max": 1024
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--yarn-beta-slow",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "chat-template",
+   "name": "Chat template",
+   "comment": "A built-in template name (chatml, llama3, …) replaces the template from the model's metadata (--chat-template). Empty: the model's own. The engine accepts a custom Jinja template only with --jinja set before this flag; the caravan's builder says --jinja after it, so a built-in name is what this field promises.",
+   "group": "tabChat",
+   "place": 12,
+   "role": null,
+   "template": {
+    "type": "text"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--chat-template",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "chat-template-kwargs",
+   "name": "Chat template parameters (JSON)",
+   "comment": "Extra parameters for the Jinja template parser, a JSON object string (--chat-template-kwargs), e.g. {\"key\":\"value\"}. Applies only with the Jinja engine on. The caravan's Thinking mode writes enable_thinking into the same object, and that value wins over a key written here.",
+   "group": "tabChat",
+   "place": 13,
+   "role": null,
+   "template": {
+    "type": "text"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--chat-template-kwargs",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "skip-chat-parsing",
+   "name": "Skip chat parsing",
+   "comment": "Force a pure content parser even with a Jinja template (--skip-chat-parsing): reasoning and tool calls stay in message.content, and the client parses them. Changes nothing when Jinja parsing is already off. Default: off.",
+   "group": "tabChat",
+   "place": 14,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--skip-chat-parsing"
+     ],
+     "off": [
+      "--no-skip-chat-parsing"
+     ]
+    }
+   }
+  },
+  {
+   "id": "built-in-tools",
+   "name": "Built-in tools",
+   "comment": "The engine's built-in tools for AI agents (--tools): read_file, file_glob_search, grep_search, exec_shell_command, write_file, edit_file, get_info. The builder enables all of them at once (--tools all); a subset is EXTRA_ARGS' to say (--tools read_file,write_file). Experimental: do not enable in untrusted environments; the tools run as the server process, and the engine narrows CORS to localhost unless CORS_ORIGINS is set.",
+   "group": "tabToolsService",
+   "place": 1,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--tools",
+      "all"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "embedding-mode",
+   "name": "Embedding mode",
+   "comment": "The server answers with vectors instead of chat (--embeddings): the engine restricts the start to the embedding use case, served at /v1/embeddings. Use only with a dedicated embedding model — a chat model cannot serve both on one instance. In this mode the builder says --no-jinja and loads no draft, whatever the Jinja and speculation fields say. Default: off.",
+   "group": "tabEmbeddings",
+   "place": 1,
+   "role": "embedding-mode",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--embeddings"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "pooling",
+   "name": "Pooling",
+   "comment": "How token states become one vector (--pooling): none, mean, cls, last or rank — the engine's own five words. Empty: the model's default. Applies only in embedding mode (--embeddings); the rerank endpoint wants rank, and its switch stays in the full editor. The pooling must match the model (Qwen3-Embedding last, BERT/bge cls, e5/gte/nomic mean): a wrong pooling starts fine and returns garbage vectors.",
+   "group": "tabEmbeddings",
+   "place": 2,
+   "role": null,
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--pooling",
+      "{v}"
+     ],
+     "choices": [
+      "none",
+      "mean",
+      "cls",
+      "last",
+      "rank"
+     ]
+    }
+   }
+  },
+  {
+   "id": "embd-normalize",
+   "name": "Embedding normalization",
+   "comment": "Normalization of the embedding vectors (--embd-normalize): -1 none, 0 max absolute int16, 1 taxicab, 2 euclidean, >2 p-norm. Empty: the engine's default, 2 (euclidean). Applies only in embedding mode (--embeddings).",
+   "group": "tabEmbeddings",
+   "place": 3,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": -1,
+    "max": 1024
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--embd-normalize",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "image-input",
+   "name": "Image input",
+   "comment": "Off is the default. Dynamic uses the projector in the .basalt file and borrows memory on the main GPU while encoding an image.",
+   "group": "tabVision",
+   "place": 1,
+   "role": null,
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E3": {
+     "words": [
+      "--vision",
+      "{v}"
+     ],
+     "choices": [
+      "dynamic",
+      "off"
+     ]
+    }
+   }
+  },
+  {
+   "id": "image-min-tokens",
+   "name": "Minimum image tokens",
+   "comment": "The minimum number of tokens each image can take (--image-min-tokens), for vision models with dynamic resolution only — fixed-size models ignore it. Empty: read from the model. Only a positive number overrides the model's own limit; 0 or less keeps it. Works only beside a multimodal projector (MMPROJ_FILE): without one there is no image to size. Image tokens spend the context window and KV memory like text tokens.",
+   "group": "tabVision",
+   "place": 2,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": -1,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--image-min-tokens",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "image-max-tokens",
+   "name": "Maximum image tokens",
+   "comment": "The maximum number of tokens each image can take (--image-max-tokens), for vision models with dynamic resolution only — fixed-size models ignore it. Empty: read from the model. Only a positive number overrides the model's own limit; 0 or less keeps it. Works only beside a multimodal projector (MMPROJ_FILE): without one there is no image to size. A higher limit keeps more detail in large images and spends more of the context window and KV memory per image.",
+   "group": "tabVision",
+   "place": 3,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": -1,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--image-max-tokens",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mtmd-batch-max-tokens",
+   "name": "Image tokens per encoding batch",
+   "comment": "The maximum number of image tokens the projector encodes in one batch (--mtmd-batch-max-tokens). Empty: the engine's default, 1024. A larger batch encodes more images at once and needs more memory while encoding; an image larger than the limit is still encoded, alone. Works only beside a multimodal projector (MMPROJ_FILE): without one there is nothing to encode.",
+   "group": "tabVision",
+   "place": 4,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 10485760
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--mtmd-batch-max-tokens",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "load-mode",
+   "name": "Load mode",
+   "comment": "How the model file is loaded (--load-mode): auto, none, mmap, mlock, mmap+mlock or dio — the engine's own six words. Empty: the engine's default, auto (mmap unless a device does not support it). mmap memory-maps the file (faster load, pages the OS may reclaim); mlock keeps the model in RAM rather than swap or compress; mmap+mlock does both; none loads with no special mode; dio uses DirectIO where available. This field supersedes the deprecated MMAP and ENABLE_MLOCK toggles: when it speaks, the builder emits neither. A model read over the network is never mapped — the builder takes the mapping out (mmap becomes none, mmap+mlock becomes mlock).",
+   "group": "tabMemory",
+   "place": 15,
+   "role": "load-mode",
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--load-mode",
+      "{v}"
+     ],
+     "choices": [
+      "auto",
+      "none",
+      "mmap",
+      "mlock",
+      "mmap+mlock",
+      "dio"
+     ]
+    }
+   }
+  },
+  {
+   "id": "op-offload",
+   "name": "Offload host operations",
+   "comment": "Whether host tensor operations run on the device (--op-offload / --no-op-offload). Empty: the engine's default, on. Off keeps those operations on the CPU — the workaround for a backend that computes them wrong. Only matters when a device carries part of the model; with everything on the CPU there is nothing to offload. Like the KV-cache offload switch, it decides where work computes, not which card carries the model.",
+   "group": "tabPlacement",
+   "place": 9,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--op-offload"
+     ],
+     "off": [
+      "--no-op-offload"
+     ]
+    }
+   }
+  },
+  {
+   "id": "repack",
+   "name": "Repack weights",
+   "comment": "Whether to repack the weights for the CPU backend while loading (--repack / --no-repack). Empty: the engine's default, on. Repacking lays the weights out for faster CPU inference and keeps a repacked copy in RAM; off loads faster and runs CPU inference slower. It is the CPU backend's layout: a model that computes wholly on the cards does not read it.",
+   "group": "tabMemory",
+   "place": 16,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--repack"
+     ],
+     "off": [
+      "--no-repack"
+     ]
+    }
+   }
+  },
+  {
+   "id": "warmup",
+   "name": "Warmup",
+   "comment": "Whether to run one empty pass at startup to warm the caches (--warmup / --no-warmup). Empty: the engine's default, on. Off makes the assembly ready sooner, and the first real request pays for the cold caches instead. It changes when the work is done, not how the model answers.",
+   "group": "tabMemory",
+   "place": 17,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--warmup"
+     ],
+     "off": [
+      "--no-warmup"
+     ]
+    }
+   }
+  },
+  {
+   "id": "check-tensors",
+   "name": "Check tensors",
+   "comment": "Whether to validate the model's tensor data for invalid values while loading (--check-tensors). Empty: the engine's default, off. A slower start that names a corrupt download at load instead of crashing on it later. The builder says the flag for an on value alone; off says nothing. It checks the file, it does not change how the model answers.",
+   "group": "tabMemory",
+   "place": 18,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E1": {
+     "on": [
+      "--check-tensors"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "gpu-split-mode",
+   "name": "GPU split mode",
+   "comment": "none uses one GPU. layer splits layers. row splits weights by rows. tensor splits weights and KV cache and is experimental.",
+   "group": "paramsGroupMultiGpu",
+   "place": 1,
+   "role": "gpu-split-mode",
+   "template": {
+    "type": "list"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--split-mode",
+      "{v}"
+     ],
+     "choices": [
+      "none",
+      "layer",
+      "row",
+      "tensor"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gpu-split-proportions",
+   "name": "GPU proportions",
+   "comment": "Comma-separated proportions in device order, for example 3,1.",
+   "group": "paramsGroupMultiGpu",
+   "place": 2,
+   "role": "gpu-split-proportions",
+   "template": {
+    "type": "text"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--tensor-split",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "primary-gpu",
+   "name": "Main GPU",
+   "comment": "Zero-based index among visible GPUs. Used in none mode for the model and row mode for intermediate results and KV.",
+   "group": "paramsGroupMultiGpu",
+   "place": 3,
+   "role": "primary-gpu",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 255
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--main-gpu",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "tensor-parallel",
+   "name": "Tensor parallelism (TP), GPUs",
+   "comment": "Number of GPUs per tensor-parallel group. Use 1 on a single GPU. The model must support the chosen degree.",
+   "group": "paramsGroupMultiGpu",
+   "place": 4,
+   "role": "tensor-parallel",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 256
+   },
+   "commands": {
+    "E2": {
+     "words": [
+      "--tensor-parallel-size",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "pipeline-parallel",
+   "name": "Pipeline parallelism (PP), stages",
+   "comment": "The model must support pipeline parallelism. TP × PP GPUs are needed per replica. The current Caravan planner accounts for TP only.",
+   "group": "paramsGroupMultiGpu",
+   "place": 5,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 256
+   },
+   "commands": {}
+  },
+  {
+   "id": "data-parallel",
+   "name": "Data parallelism (DP), replicas",
+   "comment": "Number of model replicas. Each replica needs its own GPUs. The current Caravan planner accounts for TP only.",
+   "group": "paramsGroupMultiGpu",
+   "place": 6,
+   "role": null,
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 256
+   },
+   "commands": {}
+  },
+  {
+   "id": "expert-parallel",
+   "name": "Expert parallelism (EP)",
+   "comment": "Shards mixture-of-experts (MoE) layers over the parallel GPUs. Use with a supported MoE model.",
+   "group": "paramsGroupMultiGpu",
+   "place": 7,
+   "role": null,
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E2": {
+     "on": [
+      "--enable-expert-parallel"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "visible-gpus",
+   "name": "Visible GPUs",
+   "comment": "Caravan sets CUDA_VISIBLE_DEVICES from placement. Choose the GPUs when placing the assembly.",
+   "group": "paramsGroupMultiGpu",
+   "place": 8,
+   "role": null,
+   "template": {
+    "type": "text"
+   },
+   "commands": {}
+  },
+  {
+   "id": "lora-adapter",
+   "name": "LoRA adapter",
+   "comment": "Path accessible to the engine for an adapter compatible with the base model. vLLM serves it under the name adapter by default.",
+   "group": "paramsGroupModel",
+   "place": 1,
+   "role": null,
+   "template": {
+    "type": "file",
+    "extensions": [
+     ".gguf"
+    ]
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--lora",
+      "{v}"
+     ]
+    },
+    "E2": {
+     "words": [
+      "--enable-lora",
+      "--lora-modules",
+      "adapter={v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "lora-scaled",
+   "name": "LoRA adapter with scale",
+   "comment": "Use path:scale. Separate multiple adapters with commas. The engine must be able to read each path.",
+   "group": "paramsGroupModel",
+   "place": 2,
+   "role": null,
+   "template": {
+    "type": "text"
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--lora-scaled",
+      "{v}"
+     ]
+    }
+   }
+  },
+  {
+   "id": "loop",
+   "name": "Loop",
+   "comment": "Strata's Loop, off by default: Strata passes each token through the model's layers twice. Answers come a little closer to the original model, and output is slower. While Loop is on, Strata answers one request at a time and keeps the MTP draft layer off. Only Qwen4-35B-A3B has Loop, Qwen3.8-Flash-Next has none.",
+   "group": "paramsGroupModel",
+   "place": 3,
+   "role": "loop",
+   "template": {
+    "type": "boolean"
+   },
+   "commands": {
+    "E4": {
+     "on": [
+      "--loop",
+      "on"
+     ],
+     "off": []
+    }
+   }
+  },
+  {
+   "id": "draft-device",
+   "name": "Draft GPU",
+   "comment": "Physical GPU for the draft. The launcher translates the number to the visible GPU list.",
+   "group": "tabSpeculation",
+   "place": 10,
+   "role": "draft-device",
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 0,
+    "max": 255
+   },
+   "commands": {
+    "E1": {
+     "words": [
+      "--device-draft",
+      "CUDA{v}"
+     ]
+    }
+   }
+  }
+ ],
+ "aliasFields": {
+  "E1": {
+   "context": [
+    "CTX_SIZE"
+   ],
+   "parallel": [
+    "PARALLEL"
+   ],
+   "kv-cache": [
+    "CACHE_TYPE_K",
+    "CACHE_TYPE_V"
+   ],
+   "flash-attention": [
+    "ENABLE_FLASH_ATTN"
+   ],
+   "thinking": [
+    "ENABLE_THINKING"
+   ],
+   "temperature": [
+    "TEMPERATURE"
+   ],
+   "top-p": [
+    "TOP_P"
+   ],
+   "top-k": [
+    "TOP_K"
+   ],
+   "min-p": [
+    "MIN_P"
+   ],
+   "response-length": [
+    "N_PREDICT"
+   ],
+   "prompt-cache": [
+    "CACHE_PROMPT"
+   ],
+   "context-shift": [
+    "CONTEXT_SHIFT"
+   ],
+   "batch": [
+    "BATCH_SIZE"
+   ],
+   "ubatch": [
+    "UBATCH_SIZE"
+   ],
+   "threads": [
+    "THREADS"
+   ],
+   "batch-threads": [
+    "THREADS_BATCH"
+   ],
+   "jinja": [
+    "ENABLE_JINJA"
+   ],
+   "expert-layers-in-ram": [
+    "N_CPU_MOE"
+   ],
+   "all-experts-in-ram": [
+    "CPU_MOE"
+   ],
+   "lazy-mode": [
+    "LAZY_MODE"
+   ],
+   "moe-cache-mib": [
+    "MOE_CACHE_MIB"
+   ],
+   "moe-cache-cpu-share": [
+    "MOE_CACHE_CPU_SHARE"
+   ],
+   "draft-type": [
+    "SPEC_TYPE"
+   ],
+   "draft-layers": [
+    "SPEC_DRAFT_N_GPU_LAYERS"
+   ],
+   "draft-tokens": [
+    "SPEC_DRAFT_N_MAX"
+   ],
+   "draft-tokens-min": [
+    "SPEC_DRAFT_N_MIN"
+   ],
+   "draft-probability-min": [
+    "SPEC_DRAFT_P_MIN"
+   ],
+   "draft-branch-split": [
+    "SPEC_DRAFT_P_SPLIT"
+   ],
+   "draft-experts-in-ram": [
+    "CPU_MOE_DRAFT"
+   ],
+   "draft-kv-cache": [
+    "SPEC_DRAFT_CACHE_TYPE_K",
+    "SPEC_DRAFT_CACHE_TYPE_V"
+   ],
+   "reasoning-mode": [
+    "REASONING"
+   ],
+   "reasoning-format": [
+    "REASONING_FORMAT"
+   ],
+   "reasoning-budget": [
+    "REASONING_BUDGET"
+   ],
+   "reasoning-preserve": [
+    "REASONING_PRESERVE"
+   ],
+   "prompt-keep": [
+    "KEEP"
+   ],
+   "request-timeout": [
+    "TIMEOUT"
+   ],
+   "polling": [
+    "POLL"
+   ],
+   "idle-sleep": [
+    "SLEEP_IDLE_SECONDS"
+   ],
+   "swa-full": [
+    "SWA_FULL"
+   ],
+   "unified-cache": [
+    "KV_UNIFIED"
+   ],
+   "kv-offload": [
+    "KV_OFFLOAD"
+   ],
+   "cache-ram": [
+    "CACHE_RAM"
+   ],
+   "cache-reuse": [
+    "CACHE_REUSE"
+   ],
+   "cache-idle-slots": [
+    "CACHE_IDLE_SLOTS"
+   ],
+   "context-checkpoints": [
+    "CTX_CHECKPOINTS"
+   ],
+   "checkpoint-step": [
+    "CHECKPOINT_MIN_STEP"
+   ],
+   "slot-similarity": [
+    "SLOT_PROMPT_SIMILARITY"
+   ],
+   "continuous-batching": [
+    "ENABLE_CONT_BATCHING"
+   ],
+   "rope-scaling": [
+    "ROPE_SCALING"
+   ],
+   "rope-scale": [
+    "ROPE_SCALE"
+   ],
+   "rope-freq-base": [
+    "ROPE_FREQ_BASE"
+   ],
+   "rope-freq-scale": [
+    "ROPE_FREQ_SCALE"
+   ],
+   "yarn-orig-ctx": [
+    "YARN_ORIG_CTX"
+   ],
+   "yarn-ext-factor": [
+    "YARN_EXT_FACTOR"
+   ],
+   "yarn-attn-factor": [
+    "YARN_ATTN_FACTOR"
+   ],
+   "yarn-beta-fast": [
+    "YARN_BETA_FAST"
+   ],
+   "yarn-beta-slow": [
+    "YARN_BETA_SLOW"
+   ],
+   "chat-template": [
+    "CHAT_TEMPLATE"
+   ],
+   "chat-template-kwargs": [
+    "CHAT_TEMPLATE_KWARGS"
+   ],
+   "skip-chat-parsing": [
+    "SKIP_CHAT_PARSING"
+   ],
+   "built-in-tools": [
+    "ENABLE_TOOLS"
+   ],
+   "embedding-mode": [
+    "ENABLE_EMBEDDINGS"
+   ],
+   "pooling": [
+    "POOLING"
+   ],
+   "embd-normalize": [
+    "EMBD_NORMALIZE"
+   ],
+   "image-min-tokens": [
+    "IMAGE_MIN_TOKENS"
+   ],
+   "image-max-tokens": [
+    "IMAGE_MAX_TOKENS"
+   ],
+   "mtmd-batch-max-tokens": [
+    "MTMD_BATCH_MAX_TOKENS"
+   ],
+   "load-mode": [
+    "LOAD_MODE"
+   ],
+   "op-offload": [
+    "OP_OFFLOAD"
+   ],
+   "repack": [
+    "REPACK"
+   ],
+   "warmup": [
+    "WARMUP"
+   ],
+   "check-tensors": [
+    "CHECK_TENSORS"
+   ],
+   "gpu-split-mode": [
+    "SPLIT_MODE"
+   ],
+   "gpu-split-proportions": [
+    "TENSOR_SPLIT"
+   ],
+   "primary-gpu": [
+    "MAIN_GPU"
+   ]
+  },
+  "E2": {
+   "context": [
+    "MAX_MODEL_LEN"
+   ],
+   "parallel": [
+    "MAX_NUM_SEQS"
+   ],
+   "kv-cache": [
+    "KV_CACHE_DTYPE"
+   ],
+   "gpu-memory": [
+    "GPU_MEMORY_UTILIZATION"
+   ],
+   "weight-type": [
+    "DTYPE"
+   ],
+   "quantization": [
+    "QUANTIZATION"
+   ],
+   "trust-model-code": [
+    "TRUST_REMOTE_CODE"
+   ],
+   "reasoning-parser": [
+    "REASONING_PARSER"
+   ],
+   "cpu-offload": [
+    "CPU_OFFLOAD_GB"
+   ],
+   "tensor-parallel": [
+    "TENSOR_PARALLEL"
+   ]
+  },
+  "E3": {
+   "context": [
+    "CTX_SIZE"
+   ],
+   "parallel": [
+    "PARALLEL"
+   ],
+   "kv-cache": [
+    "KV_CACHE_DTYPE"
+   ],
+   "experts-in-ram-gib": [
+    "BASALT_RESIDENT_GIB"
+   ],
+   "cache-ram": [
+    "CACHE_RAM"
+   ],
+   "image-input": [
+    "BASALT_VISION"
+   ]
+  },
+  "E4": {
+   "context": [
+    "STRATA_CONTEXT"
+   ],
+   "kv-cache": [
+    "STRATA_KV"
+   ],
+   "draft-language": [
+    "STRATA_DRAFT_VOCAB"
+   ],
+   "vram-reserve": [
+    "STRATA_VRAM_RESERVE_MIB"
+   ],
+   "cache-ram": [
+    "CACHE_RAM"
+   ],
+   "loop": [
+    "STRATA_LOOP"
+   ]
+  }
+ },
+ "builds": [
+  {
+   "say": "a llama.cpp build: words kept as written less their edge spaces, a switch by its closed list of words, the expert pair split",
+   "engineId": "E1",
+   "fields": {
+    "RUNNER": "llama-server",
+    "MODEL_FILE": "Vendor/Model-GGUF/model-Q4_K_M.gguf",
+    "CTX_SIZE": " 32768 ",
+    "PARALLEL": "2",
+    "CACHE_TYPE_K": "q8_0",
+    "CACHE_TYPE_V": "q8_0",
+    "TEMPERATURE": "0.70",
+    "TOP_P": "0.8",
+    "TOP_K": "20",
+    "ENABLE_JINJA": "on",
+    "ENABLE_FLASH_ATTN": "1",
+    "CONTEXT_SHIFT": "false",
+    "WARMUP": "no",
+    "N_CPU_MOE": "12",
+    "CPU_MOE": "0",
+    "THREADS": "8",
+    "API_KEY": "kept as a field of the build",
+    "EXTRA_ARGS": "--no-mmap"
+   },
+   "values": {
+    "all-experts-in-ram": false,
+    "context": "32768",
+    "context-shift": false,
+    "expert-layers-in-ram": "12",
+    "flash-attention": true,
+    "jinja": true,
+    "kv-cache": "q8_0",
+    "parallel": "2",
+    "temperature": "0.70",
+    "threads": "8",
+    "top-k": "20",
+    "top-p": "0.8",
+    "warmup": false
+   },
+   "refused": [],
+   "written": {
+    "CPU_MOE": "0",
+    "CTX_SIZE": "32768",
+    "CONTEXT_SHIFT": "0",
+    "N_CPU_MOE": "12",
+    "ENABLE_FLASH_ATTN": "1",
+    "ENABLE_JINJA": "1",
+    "CACHE_TYPE_K": "q8_0",
+    "CACHE_TYPE_V": "q8_0",
+    "PARALLEL": "2",
+    "TEMPERATURE": "0.70",
+    "THREADS": "8",
+    "TOP_K": "20",
+    "TOP_P": "0.8",
+    "WARMUP": "0"
+   }
+  },
+  {
+   "say": "a llama.cpp build whose fields one value cannot say: the KV pair differs, the window is not a number, a choice is not on the list",
+   "engineId": "E1",
+   "fields": {
+    "RUNNER": "llama-server",
+    "CACHE_TYPE_K": "q8_0",
+    "CACHE_TYPE_V": "q4_0",
+    "CTX_SIZE": "big",
+    "REASONING_FORMAT": "nobody-knows",
+    "TOP_P": "0.9"
+   },
+   "values": {
+    "top-p": "0.9"
+   },
+   "refused": [
+    "Context window (context): CTX_SIZE = \"big\": \"big\" is not a number",
+    "KV cache type (kv-cache): CACHE_TYPE_K = \"q8_0\", CACHE_TYPE_V = \"q4_0\" differ, and one value cannot say them all",
+    "Reasoning format (reasoning-format): REASONING_FORMAT = \"nobody-knows\": \"nobody-knows\" is not among allowed choices [none, deepseek, deepseek-legacy, auto]"
+   ],
+   "written": {
+    "TOP_P": "0.9"
+   }
+  },
+  {
+   "say": "a llama.cpp build with every switch said off and a window of 0",
+   "engineId": "E1",
+   "fields": {
+    "RUNNER": "llama-server",
+    "CTX_SIZE": "0",
+    "ENABLE_JINJA": "0",
+    "ENABLE_FLASH_ATTN": "off",
+    "CACHE_PROMPT": "false",
+    "KV_OFFLOAD": "0",
+    "CPU_MOE": "1"
+   },
+   "values": {
+    "all-experts-in-ram": true,
+    "context": "0",
+    "flash-attention": false,
+    "jinja": false,
+    "kv-offload": false,
+    "prompt-cache": false
+   },
+   "refused": [],
+   "written": {
+    "CPU_MOE": "1",
+    "CTX_SIZE": "0",
+    "ENABLE_FLASH_ATTN": "0",
+    "ENABLE_JINJA": "0",
+    "KV_OFFLOAD": "0",
+    "CACHE_PROMPT": "0"
+   }
+  },
+  {
+   "say": "a llama.cpp build that says nothing",
+   "engineId": "E1",
+   "fields": {
+    "RUNNER": "llama-server"
+   },
+   "values": {},
+   "refused": [],
+   "written": {}
+  },
+  {
+   "say": "a vLLM build",
+   "engineId": "E2",
+   "fields": {
+    "RUNNER": "vllm",
+    "MAX_MODEL_LEN": "65536",
+    "MAX_NUM_SEQS": "4",
+    "GPU_MEMORY_UTILIZATION": "0.9",
+    "TENSOR_PARALLEL": "2",
+    "TRUST_REMOTE_CODE": "1",
+    "KV_CACHE_DTYPE": "fp8"
+   },
+   "values": {
+    "context": "65536",
+    "gpu-memory": "0.9",
+    "kv-cache": "fp8",
+    "parallel": "4",
+    "tensor-parallel": "2",
+    "trust-model-code": true
+   },
+   "refused": [],
+   "written": {
+    "MAX_MODEL_LEN": "65536",
+    "GPU_MEMORY_UTILIZATION": "0.9",
+    "KV_CACHE_DTYPE": "fp8",
+    "MAX_NUM_SEQS": "4",
+    "TENSOR_PARALLEL": "2",
+    "TRUST_REMOTE_CODE": "1"
+   }
+  },
+  {
+   "say": "a Basalt build",
+   "engineId": "E3",
+   "fields": {
+    "RUNNER": "basalt",
+    "CTX_SIZE": "131072",
+    "PARALLEL": "1",
+    "BASALT_RESIDENT_GIB": "30",
+    "CACHE_RAM": "8192"
+   },
+   "values": {
+    "cache-ram": "8192",
+    "context": "131072",
+    "experts-in-ram-gib": "30",
+    "parallel": "1"
+   },
+   "refused": [],
+   "written": {
+    "CACHE_RAM": "8192",
+    "CTX_SIZE": "131072",
+    "BASALT_RESIDENT_GIB": "30",
+    "PARALLEL": "1"
+   }
+  },
+  {
+   "say": "a Strata build",
+   "engineId": "E4",
+   "fields": {
+    "RUNNER": "strata",
+    "STRATA_CONTEXT": "65536",
+    "STRATA_KV": "q8_0",
+    "STRATA_VRAM_RESERVE_MIB": "1024",
+    "STRATA_LOOP": "1"
+   },
+   "values": {
+    "context": "65536",
+    "loop": true,
+    "vram-reserve": "1024"
+   },
+   "refused": [
+    "KV cache type (kv-cache): STRATA_KV = \"q8_0\": \"q8_0\" is not among allowed choices [int8, q4_0, k8v4]"
+   ],
+   "written": {
+    "STRATA_CONTEXT": "65536",
+    "STRATA_LOOP": "1",
+    "STRATA_VRAM_RESERVE_MIB": "1024"
+   }
+  }
+ ],
+ "checks": [
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": "8",
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": "0",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": "8.0",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": "1e3",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": "+5",
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": " 8",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": "abc",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": "1000000",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": true,
+    "min": 1,
+    "max": 999999
+   },
+   "value": "0x10",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 2
+   },
+   "value": "0.7",
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 2
+   },
+   "value": ".5",
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 2
+   },
+   "value": "2.5",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": false,
+    "min": 0,
+    "max": 2
+   },
+   "value": "inf",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "number",
+    "integer": false
+   },
+   "value": "-1",
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "boolean"
+   },
+   "value": true,
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "boolean"
+   },
+   "value": "1",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "list"
+   },
+   "value": "q8_0",
+   "choices": [
+    "f16",
+    "q8_0",
+    "q4_0"
+   ],
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "list"
+   },
+   "value": "q5_1",
+   "choices": [
+    "f16",
+    "q8_0",
+    "q4_0"
+   ],
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "list"
+   },
+   "value": "anything",
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "file",
+    "extensions": [
+     ".gguf"
+    ]
+   },
+   "value": "draft/Model-Q8_0.GGUF",
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "file",
+    "extensions": [
+     ".gguf"
+    ]
+   },
+   "value": "draft/model.bin",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "text"
+   },
+   "value": "chatml",
+   "ok": true
+  },
+  {
+   "template": {
+    "type": "text"
+   },
+   "value": "a\u0007b",
+   "ok": false
+  },
+  {
+   "template": {
+    "type": "text"
+   },
+   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "ok": false
+  }
+ ],
+ "advice": [
+  {
+   "say": "a model's and its family's advice on llama.cpp's ID: a number after its flag, the KV pair as one value, a switch on, -1 a value and not a flag; a flag no alias writes is named",
+   "engineId": "E1",
+   "advice": [
+    [
+     "--temp",
+     "0.7"
+    ],
+    [
+     "--top-p",
+     "0.8"
+    ],
+    [
+     "--top-k",
+     "20"
+    ],
+    [
+     "--min-p",
+     "0"
+    ],
+    [
+     "--flash-attn",
+     "on"
+    ],
+    [
+     "--jinja"
+    ],
+    [
+     "--cache-type-k",
+     "q8_0"
+    ],
+    [
+     "--cache-type-v",
+     "q8_0"
+    ],
+    [
+     "--spec-type",
+     "draft-mtp"
+    ],
+    [
+     "--spec-draft-n-max",
+     "2"
+    ],
+    [
+     "--predict",
+     "-1"
+    ],
+    [
+     "--made-up",
+     "1"
+    ]
+   ],
+   "placed": {
+    "kv-cache": "q8_0",
+    "flash-attention": true,
+    "temperature": "0.7",
+    "top-p": "0.8",
+    "top-k": "20",
+    "min-p": "0",
+    "response-length": "-1",
+    "jinja": true,
+    "draft-type": "draft-mtp",
+    "draft-tokens": "2"
+   },
+   "unplaced": [
+    {
+     "words": [
+      "--made-up",
+      "1"
+     ],
+     "why": "none",
+     "flag": "--made-up"
+    }
+   ]
+  },
+  {
+   "say": "an embedding model's advice: the switch whose off writes nothing, its pooling among the command's choices, its window",
+   "engineId": "E1",
+   "advice": [
+    [
+     "--embeddings"
+    ],
+    [
+     "--pooling",
+     "mean"
+    ],
+    [
+     "--ctx-size",
+     "512"
+    ]
+   ],
+   "placed": {
+    "context": "512",
+    "embedding-mode": true,
+    "pooling": "mean"
+   },
+   "unplaced": []
+  },
+  {
+   "say": "the YaRN of a window above the trained one, in three aliases that hold no role",
+   "engineId": "E1",
+   "advice": [
+    [
+     "--rope-scaling",
+     "yarn"
+    ],
+    [
+     "--rope-scale",
+     "4"
+    ],
+    [
+     "--yarn-orig-ctx",
+     "32768"
+    ]
+   ],
+   "placed": {
+    "rope-scaling": "yarn",
+    "rope-scale": "4",
+    "yarn-orig-ctx": "32768"
+   },
+   "unplaced": []
+  },
+  {
+   "say": "a switch's off words, and a word neither of its commands writes",
+   "engineId": "E1",
+   "advice": [
+    [
+     "--no-jinja"
+    ],
+    [
+     "--flash-attn",
+     "auto"
+    ]
+   ],
+   "placed": {
+    "jinja": false
+   },
+   "unplaced": [
+    {
+     "words": [
+      "--flash-attn",
+      "auto"
+     ],
+     "why": "none",
+     "flag": "--flash-attn"
+    }
+   ]
+  },
+  {
+   "say": "words a template does not take: a pooling outside the command's choices, a fraction for a whole number, a temperature above its bound",
+   "engineId": "E1",
+   "advice": [
+    [
+     "--pooling",
+     "avg"
+    ],
+    [
+     "--top-k",
+     "1.5"
+    ],
+    [
+     "--temp",
+     "7"
+    ]
+   ],
+   "placed": {},
+   "unplaced": [
+    {
+     "words": [
+      "--pooling",
+      "avg"
+     ],
+     "why": "template",
+     "aliases": [
+      "Pooling"
+     ]
+    },
+    {
+     "words": [
+      "--top-k",
+      "1.5"
+     ],
+     "why": "template",
+     "aliases": [
+      "Top-k"
+     ]
+    },
+    {
+     "words": [
+      "--temp",
+      "7"
+     ],
+     "why": "template",
+     "aliases": [
+      "Temperature"
+     ]
+    }
+   ]
+  },
+  {
+   "say": "a KV pair of two types: one value cannot say both, and both are named",
+   "engineId": "E1",
+   "advice": [
+    [
+     "--cache-type-k",
+     "q8_0"
+    ],
+    [
+     "--cache-type-v",
+     "f16"
+    ]
+   ],
+   "placed": {},
+   "unplaced": [
+    {
+     "words": [
+      "--cache-type-k",
+      "q8_0"
+     ],
+     "why": "none",
+     "flag": "--cache-type-k"
+    },
+    {
+     "words": [
+      "--cache-type-v",
+      "f16"
+     ],
+     "why": "none",
+     "flag": "--cache-type-v"
+    }
+   ]
+  },
+  {
+   "say": "two aliases write one flag: which one takes it would be a guess, so neither does",
+   "engineId": "E1",
+   "twice": "temperature",
+   "advice": [
+    [
+     "--temp",
+     "0.7"
+    ]
+   ],
+   "placed": {},
+   "unplaced": [
+    {
+     "words": [
+      "--temp",
+      "0.7"
+     ],
+     "why": "many",
+     "aliases": [
+      "Temperature",
+      "Temperature again"
+     ]
+    }
+   ]
+  },
+  {
+   "say": "another engine's ID: vLLM's commands write other flags, so llama.cpp's advice finds no alias there",
+   "engineId": "E2",
+   "advice": [
+    [
+     "--temp",
+     "0.7"
+    ],
+    [
+     "--ctx-size",
+     "512"
+    ]
+   ],
+   "placed": {},
+   "unplaced": [
+    {
+     "words": [
+      "--temp",
+      "0.7"
+     ],
+     "why": "none",
+     "flag": "--temp"
+    },
+    {
+     "words": [
+      "--ctx-size",
+      "512"
+     ],
+     "why": "none",
+     "flag": "--ctx-size"
+    }
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "say": "a llama.cpp build on values: a word without its edge spaces, a switch on and one off, a value of an alias that holds no role, and every other holder unset",
+   "engineId": "E1",
+   "values": {
+    "context": "8192",
+    "parallel": " 2 ",
+    "flash-attention": true,
+    "jinja": false,
+    "temperature": "0.7"
+   },
+   "laid": {
+    "context": "8192",
+    "parallel": "2",
+    "jinja": "false",
+    "kv-cache": null,
+    "expert-layers-in-ram": null,
+    "all-experts-in-ram": null,
+    "lazy-mode": null,
+    "cache-ram": null,
+    "batch": null,
+    "ubatch": null,
+    "swa-full": null,
+    "unified-cache": null,
+    "flash-attention": "true",
+    "load-mode": null,
+    "draft-type": null,
+    "draft-layers": null,
+    "draft-device": null,
+    "draft-experts-in-ram": null,
+    "draft-kv-cache": null,
+    "primary-gpu": null,
+    "gpu-split-mode": null,
+    "gpu-split-proportions": null,
+    "kv-offload": null,
+    "threads": null,
+    "batch-threads": null,
+    "embedding-mode": null
+   }
+  },
+  {
+   "say": "an empty word is no value, and a number is its figures",
+   "engineId": "E1",
+   "values": {
+    "context": "",
+    "parallel": 4
+   },
+   "laid": {
+    "context": null,
+    "parallel": "4",
+    "jinja": null,
+    "kv-cache": null,
+    "expert-layers-in-ram": null,
+    "all-experts-in-ram": null,
+    "lazy-mode": null,
+    "cache-ram": null,
+    "batch": null,
+    "ubatch": null,
+    "swa-full": null,
+    "unified-cache": null,
+    "flash-attention": null,
+    "load-mode": null,
+    "draft-type": null,
+    "draft-layers": null,
+    "draft-device": null,
+    "draft-experts-in-ram": null,
+    "draft-kv-cache": null,
+    "primary-gpu": null,
+    "gpu-split-mode": null,
+    "gpu-split-proportions": null,
+    "kv-offload": null,
+    "threads": null,
+    "batch-threads": null,
+    "embedding-mode": null
+   }
+  },
+  {
+   "say": "a vLLM build: a role whose holder has no command on the build's engine ID is no role of the build, whatever value it keeps",
+   "engineId": "E2",
+   "values": {
+    "context": "16384",
+    "gpu-memory": "0.9",
+    "flash-attention": true
+   },
+   "laid": {
+    "context": "16384",
+    "parallel": null,
+    "kv-cache": null,
+    "gpu-memory": "0.9",
+    "cpu-offload": null,
+    "tensor-parallel": null,
+    "trust-model-code": null
+   }
+  },
+  {
+   "say": "a role handed to another alias: the build's words follow the new holder, and the old one holds nothing",
+   "engineId": "E1",
+   "hand": {
+    "role": "context",
+    "to": "temperature"
+   },
+   "values": {
+    "context": "8192",
+    "temperature": "4096"
+   },
+   "laid": {
+    "context": "4096",
+    "parallel": null,
+    "jinja": null,
+    "kv-cache": null,
+    "expert-layers-in-ram": null,
+    "all-experts-in-ram": null,
+    "lazy-mode": null,
+    "cache-ram": null,
+    "batch": null,
+    "ubatch": null,
+    "swa-full": null,
+    "unified-cache": null,
+    "flash-attention": null,
+    "load-mode": null,
+    "draft-type": null,
+    "draft-layers": null,
+    "draft-device": null,
+    "draft-experts-in-ram": null,
+    "draft-kv-cache": null,
+    "primary-gpu": null,
+    "gpu-split-mode": null,
+    "gpu-split-proportions": null,
+    "kv-offload": null,
+    "threads": null,
+    "batch-threads": null,
+    "embedding-mode": null
+   }
+  },
+  {
+   "say": "an engine ID no alias has a command on: the build has no role",
+   "engineId": "E9",
+   "values": {
+    "context": "8192"
+   },
+   "laid": {}
+  }
+ ],
+ "reservedFlags": {
+  "E1": [
+   "--host",
+   "--port",
+   "--model",
+   "-m",
+   "--mmproj",
+   "--model-draft",
+   "--chat-template-file",
+   "--n-gpu-layers",
+   "-ngl",
+   "--fit",
+   "--fit-target",
+   "--fit-ctx",
+   "--device",
+   "--mmproj-offload",
+   "--no-mmproj-offload",
+   "--alias",
+   "--metrics"
+  ],
+  "E2": [
+   "--host",
+   "--port",
+   "--model",
+   "--served-model-name"
+  ],
+  "E3": [
+   "--host",
+   "--port",
+   "--model",
+   "--gpu",
+   "--gpu-mode",
+   "--gpu-share"
+  ],
+  "E4": [
+   "--host",
+   "--port",
+   "--model",
+   "--name",
+   "--family",
+   "--mtp",
+   "--engram",
+   "--meta",
+   "--work",
+   "--strata-home",
+   "--dspark"
+  ]
+ }
+}

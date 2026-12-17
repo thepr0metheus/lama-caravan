@@ -158,6 +158,17 @@ impl SplitParts {
         })
     }
 
+    /// The names of every part of the split file a part's `name` is one of, the first first, written as the name writes its own:
+    /// the same stem, the same `-of-` and ending, the number as wide as the count. How llama.cpp finds the parts of a model from its
+    /// first (`llama_split_path`); none for a whole file, or a count past what any model is cut into.
+    pub fn sisters(name: &str) -> Option<Vec<String>> {
+        const MOST: usize = 999;
+        let (stem, index, total) = Self::name_parts(name)?;
+        let count: usize = total.parse().ok().filter(|count| (1..=MOST).contains(count))?;
+        let tail = name.get(stem.len() + 1 + index.len()..)?;
+        Some((1..=count).map(|at| format!("{stem}-{at:0width$}{tail}", width = index.len())).collect())
+    }
+
     /// Whether `other` is part of the file `rel` names: its sisters for a part, itself for a whole file.
     fn same_file(rel: &str, other: &str) -> bool {
         let Some(mine) = Self::of(rel) else {
@@ -395,6 +406,13 @@ mod tests {
         let part = SplitParts::of("a/B-00002-OF-00003.GGUF").unwrap();
         assert_eq!((part.index, part.total, part.group.1.as_str()), (2, 3, "B"));
         assert_eq!(SplitParts::of("a/b.gguf"), None);
+        // Issue #502: every part from any one of them, written as they are written.
+        assert_eq!(
+            SplitParts::sisters("Q-00002-OF-00003.GGUF").unwrap(),
+            ["Q-00001-OF-00003.GGUF", "Q-00002-OF-00003.GGUF", "Q-00003-OF-00003.GGUF"]
+        );
+        assert_eq!(SplitParts::sisters("q.gguf"), None, "negative: a whole file has no sisters");
+        assert_eq!(SplitParts::sisters("q-00001-of-99999.gguf"), None, "negative: no model is cut into 99999 parts");
         assert_eq!(SplitParts::of("a/-00002-of-00003.gguf"), None);
     }
 

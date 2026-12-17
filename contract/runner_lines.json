@@ -6,7 +6,7 @@
    "config": {
     "MODEL_FILE": "personaplex-7b-v1/nvidia/SAFETENSORS"
    },
-   "line": "bash $HOME/run_personaplex.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/personaplex-7b-v1/nvidia/SAFETENSORS"
+   "line": "bash $HOME/run_personaplex.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/personaplex-7b-v1/nvidia/SAFETENSORS"
   },
   {
    "name": "LFM2.5-Audio: a library folder",
@@ -14,7 +14,7 @@
    "config": {
     "MODEL_FILE": "LFM2.5-Audio-1.5B/LiquidAI/SAFETENSORS"
    },
-   "line": "bash $HOME/run_lfm_audio.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/LFM2.5-Audio-1.5B/LiquidAI/SAFETENSORS"
+   "line": "bash $HOME/run_lfm_audio.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/LFM2.5-Audio-1.5B/LiquidAI/SAFETENSORS"
   },
   {
    "name": "Step-Audio 2: the recipe comes before the folder",
@@ -22,7 +22,7 @@
    "config": {
     "MODEL_FILE": "Step-Audio-2-mini/stepfun-ai/SAFETENSORS"
    },
-   "line": "bash $HOME/run_vllm_omni.sh \"$PORT\" step-audio2 \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Step-Audio-2-mini/stepfun-ai/SAFETENSORS"
+   "line": "bash $HOME/run_vllm_omni.sh \"$PORT\" step-audio2 \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Step-Audio-2-mini/stepfun-ai/SAFETENSORS"
   },
   {
    "name": "Qwen3-Omni: the same launcher, its own recipe",
@@ -30,7 +30,7 @@
    "config": {
     "MODEL_FILE": "Qwen3-Omni-30B-A3B-Instruct-AWQ-4bit/cyankiwi/AWQ"
    },
-   "line": "bash $HOME/run_vllm_omni.sh \"$PORT\" qwen3-omni \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Qwen3-Omni-30B-A3B-Instruct-AWQ-4bit/cyankiwi/AWQ"
+   "line": "bash $HOME/run_vllm_omni.sh \"$PORT\" qwen3-omni \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Qwen3-Omni-30B-A3B-Instruct-AWQ-4bit/cyankiwi/AWQ"
   },
   {
    "name": "Qwen3-TTS: the same launcher, a third recipe",
@@ -38,7 +38,7 @@
    "config": {
     "MODEL_FILE": "Qwen3-TTS-12Hz-1.7B-Base/Qwen/BF16"
    },
-   "line": "bash $HOME/run_vllm_omni.sh \"$PORT\" qwen3-tts \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Qwen3-TTS-12Hz-1.7B-Base/Qwen/BF16"
+   "line": "bash $HOME/run_vllm_omni.sh \"$PORT\" qwen3-tts \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Qwen3-TTS-12Hz-1.7B-Base/Qwen/BF16"
   },
   {
    "name": "llama.cpp-omni: the model is picked by one file and launched by its folder",
@@ -46,7 +46,7 @@
    "config": {
     "MODEL_FILE": "MiniCPM-o-4_5-gguf/openbmb/Q4_K_M/MiniCPM-o-4_5-Q4_K_M.gguf"
    },
-   "line": "bash $HOME/run_minicpm_omni.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/MiniCPM-o-4_5-gguf/openbmb"
+   "line": "bash $HOME/run_minicpm_omni.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/MiniCPM-o-4_5-gguf/openbmb"
   },
   {
    "name": "llama.cpp-omni: any other file of the model gives the same folder",
@@ -54,7 +54,7 @@
    "config": {
     "MODEL_FILE": "MiniCPM-o-4_5-gguf/openbmb/default/hifigan2.gguf"
    },
-   "line": "bash $HOME/run_minicpm_omni.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/MiniCPM-o-4_5-gguf/openbmb"
+   "line": "bash $HOME/run_minicpm_omni.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/MiniCPM-o-4_5-gguf/openbmb"
   },
   {
    "name": "an absolute folder: no root, no trailing slash",
@@ -78,7 +78,7 @@
    "config": {
     "MODEL_FILE": "a'b/c/d"
    },
-   "line": "bash $HOME/run_vllm_omni.sh \"$PORT\" step-audio2 \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/'a'\"'\"'b/c/d'"
+   "line": "bash $HOME/run_vllm_omni.sh \"$PORT\" step-audio2 \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/'a'\"'\"'b/c/d'"
   },
   {
    "name": "llama.cpp-omni: an absolute file",
@@ -132,7 +132,7 @@
     "MODEL_FILE": "GR00T-N1.7-3B/nvidia/BF16",
     "ALIAS": "gr00t-n1.7-3b"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name gr00t-n1.7-3b"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name gr00t-n1.7-3b"
   },
   {
    "runner": "strata",
@@ -141,7 +141,7 @@
     "SPEC_DRAFT_MODEL_FILE": "Q/I/IQ2_XS/mtp-q2_0.gguf",
     "ALIAS": "qwen3.8-flash-next-gsq-rco-iq2_xs"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name qwen3.8-flash-next-gsq-rco-iq2_xs"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name qwen3.8-flash-next-gsq-rco-iq2_xs"
   },
   {
    "runner": "gr00t",
@@ -149,14 +149,14 @@
     "MODEL_FILE": "GR00T-N1.6-3B/nvidia/BF16",
     "ALIAS": "gr00t-n1.6-3b"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.6-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name gr00t-n1.6-3b"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.6-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name gr00t-n1.6-3b"
   },
   {
    "runner": "seamless",
    "config": {
     "MODEL_FILE": "seamless-m4t-medium/facebook/BF16"
    },
-   "line": "bash $HOME/run_seamless.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/seamless-m4t-medium/facebook/BF16 rus"
+   "line": "bash $HOME/run_seamless.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/seamless-m4t-medium/facebook/BF16 rus"
   },
   {
    "runner": "strata",
@@ -165,14 +165,14 @@
     "SPEC_DRAFT_MODEL_FILE": "Q/J/Q4_0/mtp-q2_0.gguf",
     "ALIAS": "qwen3.8-flash-next-q4_0"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/J/Q4_0/Qwen3.8-Flash-Next-Q4_0-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/J/Q4_0/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name qwen3.8-flash-next-q4_0"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/J/Q4_0/Qwen3.8-Flash-Next-Q4_0-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/J/Q4_0/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name qwen3.8-flash-next-q4_0"
   },
   {
    "runner": "transcribe",
    "config": {
     "MODEL_FILE": "stt/gigaam-v3.gguf"
    },
-   "line": "bash $HOME/run_transcribe.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/stt/gigaam-v3.gguf"
+   "line": "bash $HOME/run_transcribe.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/stt/gigaam-v3.gguf"
   },
   {
    "runner": "gr00t",
@@ -181,7 +181,7 @@
     "ALIAS": "gr00t-n1.7-3b",
     "MODEL_NAME": "my-robot"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name my-robot"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name my-robot"
   },
   {
    "runner": "strata",
@@ -191,7 +191,7 @@
     "ALIAS": "qwen3.8-flash-next-gsq-rco-iq2_xs",
     "MODEL_NAME": "my-strata"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name my-strata"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name my-strata"
   },
   {
    "runner": "gr00t",
@@ -199,7 +199,7 @@
     "MODEL_FILE": "GR00T-N1.7-3B/nvidia/BF16",
     "ALIAS": "robot-saved"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name robot-saved"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name robot-saved"
   },
   {
    "runner": "gr00t",
@@ -208,7 +208,7 @@
     "ALIAS": "gr00t-n1.7-3b",
     "MODEL_NAME": "gr00t-n1.7-droid"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name gr00t-n1.7-droid"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name gr00t-n1.7-droid"
   },
   {
    "runner": "gr00t",
@@ -216,7 +216,7 @@
     "MODEL_FILE": "GR00T-N1.7-3B/nvidia/BF16",
     "ALIAS": "my-robot"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name my-robot"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name my-robot"
   },
   {
    "runner": "strata",
@@ -225,7 +225,7 @@
     "SPEC_DRAFT_MODEL_FILE": "Q/I/IQ2_XS/mtp-q2_0.gguf",
     "ALIAS": "my-strata"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name my-strata"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name my-strata"
   },
   {
    "runner": "strata",
@@ -234,7 +234,7 @@
     "SPEC_DRAFT_MODEL_FILE": "Q/J/Q4_0/mtp-q2_0.gguf",
     "ALIAS": "qwen3.8-flash-next-gsq-rco-iq2_xs"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/J/Q4_0/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name qwen3.8-flash-next-gsq-rco-iq2_xs"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/J/Q4_0/mtp-q2_0.gguf --kv int8 --draft-vocab cyrillic --name qwen3.8-flash-next-gsq-rco-iq2_xs"
   },
   {
    "runner": "gr00t",
@@ -243,7 +243,7 @@
     "ALIAS": "gr00t-n1.7-3b",
     "MODEL_NAME": "my-named"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name my-named"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT --name my-named"
   },
   {
    "runner": "seamless",
@@ -251,7 +251,7 @@
     "MODEL_FILE": "seamless-m4t-v2-large/facebook/BF16",
     "SEAMLESS_TGT_LANG": "eng"
    },
-   "line": "bash $HOME/run_seamless.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/seamless-m4t-v2-large/facebook/BF16 eng"
+   "line": "bash $HOME/run_seamless.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/seamless-m4t-v2-large/facebook/BF16 eng"
   },
   {
    "runner": "translate",
@@ -260,7 +260,27 @@
     "TRANSLATE_SRC_LANG": "fra_Latn",
     "TRANSLATE_TGT_LANG": "deu_Latn"
    },
-   "line": "env HUGGINGFACE_HUB_CACHE=\"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}/translate\" bash $HOME/run_translate.sh \"$PORT\" facebook/nllb-200-distilled-1.3B fra_Latn deu_Latn"
+   "line": "bash \"$HOME/run_translate.sh\" \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/nllb-200-distilled-1.3B/facebook/default fra_Latn deu_Latn"
+  },
+  {
+   "runner": "translate",
+   "config": {},
+   "line": "bash \"$HOME/run_translate.sh\" \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/nllb-200-distilled-600M/facebook/default eng_Latn rus_Cyrl"
+  },
+  {
+   "runner": "translate",
+   "config": {
+    "TRANSLATE_MODEL": "someone/nllb-finetune",
+    "TRANSLATE_TGT_LANG": "deu_Latn"
+   },
+   "line": "bash \"$HOME/run_translate.sh\" \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/nllb-finetune/someone/default eng_Latn deu_Latn"
+  },
+  {
+   "runner": "translate",
+   "config": {
+    "TRANSLATE_MODEL": "~/models/my nllb"
+   },
+   "line": "bash \"$HOME/run_translate.sh\" \"$PORT\" '~/models/my nllb' eng_Latn rus_Cyrl"
   },
   {
    "runner": "moonshine",
@@ -280,14 +300,14 @@
     "STRATA_VRAM_RESERVE_MIB": "2048",
     "MODEL_NAME": "qwen3.8-flash-next"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/mtp-q2_0.gguf --context 65536 --kv k8v4 --draft-vocab en --vram-reserve-mib 2048 --name qwen3.8-flash-next"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --mtp \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/mtp-q2_0.gguf --context 65536 --kv k8v4 --draft-vocab en --vram-reserve-mib 2048 --name qwen3.8-flash-next"
   },
   {
    "runner": "strata",
    "config": {
     "MODEL_FILE": "Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --kv int8 --draft-vocab cyrillic"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --kv int8 --draft-vocab cyrillic"
   },
   {
    "runner": "strata",
@@ -295,7 +315,7 @@
     "MODEL_FILE": "Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf"
    },
    "trained": 262144,
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --context 262144 --kv int8 --draft-vocab cyrillic"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Q/I/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-IQ2_XS-00001-of-00002.gguf --context 262144 --kv int8 --draft-vocab cyrillic"
   },
   {
    "runner": "gr00t",
@@ -306,14 +326,14 @@
     "GR00T_DENOISING_STEPS": "8",
     "MODEL_NAME": "gr00t-n1.7"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone /srv/models/Cosmos-Reason2-2B/nvidia/BF16 --embodiment XDOF --denoising-steps 8 --name gr00t-n1.7"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone /srv/models/Cosmos-Reason2-2B/nvidia/BF16 --embodiment XDOF --denoising-steps 8 --name gr00t-n1.7"
   },
   {
    "runner": "gr00t",
    "config": {
     "MODEL_FILE": "GR00T-N1.7-3B/nvidia/BF16"
    },
-   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT"
+   "line": "bash $HOME/run_gr00t.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/GR00T-N1.7-3B/nvidia/BF16 --backbone \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Cosmos-Reason2-2B/nvidia/BF16 --embodiment OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT"
   },
   {
    "runner": "strata-ds",
@@ -326,22 +346,122 @@
     "STRATA_CONTEXT": "131072",
     "MODEL_NAME": "deepseek-v4.1-flash"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/D/I/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf --family deepseek41 --engram \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/D/I/IQ4_NL/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf --meta \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/U/u/Q8_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf --dspark \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/U/u/Q8_0/dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf --mmproj \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/D/I/default/mmproj-DeepSeek-V4.1-Flash-1017-BF16.gguf --context 131072 --name deepseek-v4.1-flash"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/D/I/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf --family deepseek41 --engram \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/D/I/IQ4_NL/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf --meta \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/U/u/Q8_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf --dspark \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/U/u/Q8_0/dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf --mmproj \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/D/I/default/mmproj-DeepSeek-V4.1-Flash-1017-BF16.gguf --context 131072 --name deepseek-v4.1-flash"
   },
   {
    "runner": "strata-ds",
    "config": {
     "MODEL_FILE": "D/I/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf"
    },
-   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/D/I/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf --family deepseek41"
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/D/I/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf --family deepseek41"
   },
   {
-   "name": "InferSSD: the first part of a split model, read in its folder for Strata's files",
+   "runner": "strata-ds",
+   "config": {
+    "MODEL_FILE": "D/I/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf",
+    "STRATA_DEVICES": "CUDA1"
+   },
+   "line": "bash $HOME/run_strata.sh \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/D/I/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf --family deepseek41 --cards 1"
+  },
+  {
+   "name": "InferSSD: the first part of a split model, read in the SSD cache",
    "runner": "inferssd",
    "config": {
     "MODEL_FILE": "DeepSeek-V4.1-Flash-1017-GGUF/mrfakename/Q8_0/DeepSeek-V4.1-Flash-1017-Q8_0-00001-of-00010.gguf"
    },
-   "line": "bash $HOME/run_inferssd.sh \"$PORT\" --context 32768 \"${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}\"/DeepSeek-V4.1-Flash-1017-GGUF/mrfakename/Q8_0/DeepSeek-V4.1-Flash-1017-Q8_0-00001-of-00010.gguf"
+   "line": "bash $HOME/run_inferssd.sh \"$PORT\" --context 32768 --batch 1024 --ubatch 1024 \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/DeepSeek-V4.1-Flash-1017-GGUF/mrfakename/Q8_0/DeepSeek-V4.1-Flash-1017-Q8_0-00001-of-00010.gguf"
+  },
+  {
+   "name": "Basalt: pack with typed launch settings",
+   "runner": "basalt",
+   "config": {
+    "MODEL_FILE": "Qwen3.8/owner/IQ1_S/model with spaces.basalt",
+    "CTX_SIZE": "4096",
+    "PARALLEL": "2",
+    "KV_CACHE_DTYPE": "q4_0",
+    "BASALT_VISION": "dynamic"
+   },
+   "line": "bash $HOME/run_basalt.sh \"$PORT\" --context 4096 --parallel 2 --kv q4_0 --vision dynamic --resident-budget-gib auto \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/'Qwen3.8/owner/IQ1_S/model with spaces.basalt'"
+  },
+  {
+   "name": "Basalt: explicit empty context reads the trained window",
+   "runner": "basalt",
+   "config": {
+    "MODEL_FILE": "DeepSeek/owner/default/model.basalt",
+    "CTX_SIZE": "",
+    "PARALLEL": "",
+    "KV_CACHE_DTYPE": ""
+   },
+   "line": "bash $HOME/run_basalt.sh \"$PORT\" --context 0 --parallel 1 --kv auto --vision off --resident-budget-gib auto \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/DeepSeek/owner/default/model.basalt"
+  },
+  {
+   "name": "Basalt: no set keeps Caravan baseline defaults",
+   "runner": "basalt",
+   "config": {
+    "MODEL_FILE": "Qwen/owner/default/model.basalt"
+   },
+   "line": "bash $HOME/run_basalt.sh \"$PORT\" --context 32768 --parallel 1 --kv auto --vision off --resident-budget-gib auto \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Qwen/owner/default/model.basalt"
+  },
+  {
+   "name": "Basalt: the operator's budget of experts in RAM rides the line (#328)",
+   "runner": "basalt",
+   "config": {
+    "MODEL_FILE": "Qwen/owner/default/model.basalt",
+    "BASALT_RESIDENT_GIB": "30"
+   },
+   "line": "bash $HOME/run_basalt.sh \"$PORT\" --context 32768 --parallel 1 --kv auto --vision off --resident-budget-gib 30 \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/Qwen/owner/default/model.basalt"
+  },
+  {
+   "name": "Whisper: default size",
+   "runner": "whisper",
+   "config": {},
+   "line": "bash \"$HOME/run_whisper.sh\" \"$PORT\" large-v3 \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/faster-whisper-large-v3/Systran/default"
+  },
+  {
+   "name": "Whisper: named size",
+   "runner": "whisper",
+   "config": {
+    "WHISPER_MODEL": "large-v3-turbo"
+   },
+   "line": "bash \"$HOME/run_whisper.sh\" \"$PORT\" large-v3-turbo \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/faster-whisper-large-v3-turbo/mobiuslabsgmbh/default"
+  },
+  {
+   "name": "Moonshine: default language",
+   "runner": "moonshine",
+   "config": {},
+   "line": "bash $HOME/run_moonshine.sh \"$PORT\" en"
+  },
+  {
+   "name": "Moonshine: case-insensitive language",
+   "runner": "moonshine",
+   "config": {
+    "MOONSHINE_MODEL": "ES"
+   },
+   "line": "bash $HOME/run_moonshine.sh \"$PORT\" es"
+  },
+  {
+   "name": "NLLB: legacy hub path",
+   "runner": "translate",
+   "config": {
+    "TRANSLATE_MODEL": "facebook/nllb-200-distilled-600M/snapshots/a3e77be725cf30383f1faeb8d2f0b0ea98ac554e"
+   },
+   "line": "bash \"$HOME/run_translate.sh\" \"$PORT\" \"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}\"/nllb-200-distilled-600M/facebook/default eng_Latn rus_Cyrl"
+  },
+  {
+   "name": "NLLB: absolute directory",
+   "runner": "translate",
+   "config": {
+    "TRANSLATE_MODEL": "/srv/model library/my nllb"
+   },
+   "line": "bash \"$HOME/run_translate.sh\" \"$PORT\" '/srv/model library/my nllb' eng_Latn rus_Cyrl"
+  },
+  {
+   "name": "NLLB: relative directory",
+   "runner": "translate",
+   "config": {
+    "TRANSLATE_MODEL": "./my nllb"
+   },
+   "line": "bash \"$HOME/run_translate.sh\" \"$PORT\" './my nllb' eng_Latn rus_Cyrl"
   }
  ],
  "refusals": [
@@ -384,10 +504,60 @@
    "refusal": "must be a file of a library model laid out as <model>/<author>/<variant>/<file>"
   },
   {
+   "name": "Basalt: unknown image input mode",
+   "runner": "basalt",
+   "config": {
+    "MODEL_FILE": "Qwen/owner/default/model.basalt",
+    "BASALT_VISION": "invalid"
+   },
+   "refusal": "BASALT_VISION must be dynamic or off for Basalt"
+  },
+  {
+   "name": "Basalt: a budget of experts in RAM that is no whole GiB within the bounds (#328)",
+   "runner": "basalt",
+   "config": {
+    "MODEL_FILE": "Qwen/owner/default/model.basalt",
+    "BASALT_RESIDENT_GIB": "0"
+   },
+   "refusal": "BASALT_RESIDENT_GIB must be 1..4096 (GiB of experts in RAM)"
+  },
+  {
    "name": "InferSSD: no model",
    "runner": "inferssd",
    "config": {},
    "refusal": "MODEL_FILE is required for a InferSSD cell"
+  },
+  {
+   "name": "NLLB: a model of no repository and no directory",
+   "runner": "translate",
+   "config": {
+    "TRANSLATE_MODEL": "nllb-200-distilled-600M"
+   },
+   "refusal": "TRANSLATE_MODEL nllb-200-distilled-600M: neither a Hugging Face repository"
+  },
+  {
+   "name": "Whisper: unknown size",
+   "runner": "whisper",
+   "config": {
+    "WHISPER_MODEL": "distil-large-v3.5"
+   },
+   "refusal": "Unsupported Whisper size: distil-large-v3.5"
+  },
+  {
+   "name": "Whisper: case-sensitive size",
+   "runner": "whisper",
+   "config": {
+    "WHISPER_MODEL": "SMALL"
+   },
+   "refusal": "Unsupported Whisper size: SMALL"
+  },
+  {
+   "name": "Moonshine: unknown language",
+   "runner": "moonshine",
+   "config": {
+    "MOONSHINE_MODEL": "unknown"
+   },
+   "refusal": "Unsupported Moonshine language: unknown"
   }
  ]
 }

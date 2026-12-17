@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, probe_args  # noqa: E402
+from _board_source import BoardSource  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
@@ -152,7 +153,7 @@ def wiring():
     """The board's two places that touch ⇪ go through the class: the chip draws the button from it, the render binds it, and no handler of
     its own is left to say one thing and send another."""
     render = (ROOT / "static" / "js" / "topology-render.js").read_text(encoding="utf-8")
-    nodes = (ROOT / "static" / "js" / "topology-nodes.js").read_text(encoding="utf-8")
+    nodes = BoardSource.text()
     problems = []
     if len(re.findall(r'ClientLlamaUpdate\.bind\(\$\("topologyLlamaServers"\)\)', render)) != 1:
         problems.append("topology-render.js must bind the ⇪ buttons of #topologyLlamaServers through ClientLlamaUpdate.bind, once")

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Qwen Cabinet Bridge",
+  "version": "1.0.0",
+  "description": "Hands your signed-in QwenCloud session to your Caravan controller, so the board reads the Token Plan's credits.",
+  "permissions": ["cookies", "storage", "alarms"],
+  "host_permissions": [
+    "*://*.qwencloud.com/*",
+    "*://*.alibabacloud.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Qwen Cabinet Bridge"
+  }
+}

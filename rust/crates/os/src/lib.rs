@@ -1,4 +1,5 @@
-//! What only the C library can say: this thread's processor time, the local time of a moment, and a lock shared with other processes.
+//! What only the C library can say: this thread's processor time, the local time of a moment, a lock shared with other processes, and a
+//! file read past the page cache.
 //!
 //! The one crate with `unsafe` code (`scripts/check_rust_contract.py` holds it here): the standard library has
 //! no per-thread clock and no time zones. Each call fills a value this function owns and checks the answer.
@@ -81,6 +82,104 @@ impl Readiness {
         let [one, other] = fds;
         Ok((one.revents & wanted != 0, other.revents & wanted != 0))
     }
+
+    /// Whether one socket has something to take, after at most `timeout`: a listening one, a connection waiting.
+    pub fn of_one<A: std::os::fd::AsRawFd>(socket: &A, timeout: std::time::Duration) -> std::io::Result<bool> {
+        let mut fds = [libc::pollfd { fd: socket.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+        let millis = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
+        // SAFETY: the array is owned by this frame, and its length is passed.
+        let answer = unsafe { libc::poll(fds.as_mut_ptr(), 1, millis) };
+        if answer < 0 {
+            let error = std::io::Error::last_os_error();
+            return if error.kind() == std::io::ErrorKind::Interrupted { Ok(false) } else { Err(error) };
+        }
+        let [one] = fds;
+        Ok(one.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0)
+    }
+}
+
+/// A listening socket handed from one program to the next, open: kept across `exec`, given to a child under a number, taken back by the
+/// program that gets it. The controller restarts in its own place so (admin hand_over.rs), and starts its proxy so (proxies/service.rs):
+/// connections that come meanwhile wait in the socket's queue, and none is refused.
+pub struct Handed;
+
+impl Handed {
+    /// Keeps `socket` open in the program an `exec` of this process starts: its close-on-exec flag cleared. Called right before that
+    /// `exec`: a child started meanwhile by another thread would get it too.
+    pub fn across_exec(socket: &impl std::os::fd::AsRawFd) -> std::io::Result<()> {
+        // SAFETY: the descriptor is the socket's, and the call clears its close-on-exec flag alone.
+        if unsafe { libc::fcntl(socket.as_raw_fd(), libc::F_SETFD, 0) } == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+
+    /// Starts `command`'s program with `socket` under `number`, which no other child gets: the copy is made in the child alone, between
+    /// its fork and its exec.
+    pub fn to_child(command: &mut std::process::Command, socket: &impl std::os::fd::AsRawFd, number: std::os::fd::RawFd) {
+        use std::os::unix::process::CommandExt;
+        let descriptor = socket.as_raw_fd();
+        // SAFETY: `dup2` and `fcntl` are async-signal-safe, and the closure touches nothing else between fork and exec. A copy made by
+        // `dup2` is open across exec; the descriptor already under its number keeps its flag, which is cleared.
+        unsafe {
+            command.pre_exec(move || {
+                let answer =
+                    if descriptor == number { libc::fcntl(number, libc::F_SETFD, 0) } else { libc::dup2(descriptor, number) };
+                if answer == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+
+    /// The listening socket handed under `number`: taken, closed to the programs this one starts, and checked to be a TCP socket that
+    /// listens. A number that holds no such socket is refused and left as it is: taken for one, it would be closed under its owner.
+    pub fn listener(number: std::os::fd::RawFd) -> std::io::Result<std::net::TcpListener> {
+        use std::os::fd::FromRawFd;
+        if Self::option(number, libc::SO_TYPE)? != libc::SOCK_STREAM || !Self::listens(number)? {
+            return Err(std::io::Error::other(format!("descriptor {number} is no socket that listens")));
+        }
+        // SAFETY: the descriptor is open and a listening stream socket (above), handed to this process to own.
+        let socket = unsafe { std::net::TcpListener::from_raw_fd(number) };
+        // SAFETY: the descriptor is the socket's, and the call sets its close-on-exec flag alone.
+        if unsafe { libc::fcntl(number, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        socket.local_addr()?;
+        Ok(socket)
+    }
+
+    /// Whether the socket under `number` listens: Linux says so.
+    #[cfg(target_os = "linux")]
+    fn listens(number: std::os::fd::RawFd) -> std::io::Result<bool> {
+        Ok(Self::option(number, libc::SO_ACCEPTCONN)? != 0)
+    }
+
+    /// Whether the socket under `number` listens. This system does not answer the question (`SO_ACCEPTCONN`): one with no peer is taken
+    /// for one that listens, for a connection has a peer.
+    #[cfg(not(target_os = "linux"))]
+    fn listens(number: std::os::fd::RawFd) -> std::io::Result<bool> {
+        // SAFETY: an all-zero `sockaddr_storage` is a valid value of a plain C struct.
+        let mut peer: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+        let mut length = libc::socklen_t::try_from(std::mem::size_of_val(&peer)).map_err(std::io::Error::other)?;
+        // SAFETY: both pointers are to values of this frame, and the length is the first one's.
+        if unsafe { libc::getpeername(number, (&raw mut peer).cast(), &raw mut length) } == 0 {
+            return Ok(false);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ENOTCONN) { Ok(true) } else { Err(error) }
+    }
+
+    /// One of the socket's options, as a number; an error for a descriptor that is no socket.
+    fn option(number: std::os::fd::RawFd, name: libc::c_int) -> std::io::Result<libc::c_int> {
+        let mut value: libc::c_int = 0;
+        let mut length = libc::socklen_t::try_from(std::mem::size_of::<libc::c_int>()).map_err(std::io::Error::other)?;
+        // SAFETY: both pointers are to values of this frame, and the length is the value's.
+        let answer = unsafe { libc::getsockopt(number, libc::SOL_SOCKET, name, (&raw mut value).cast(), &raw mut length) };
+        if answer == 0 { Ok(value) } else { Err(std::io::Error::last_os_error()) }
+    }
 }
 
 /// How many processors, and how busy.
@@ -145,6 +244,30 @@ impl PageCache {
         #[cfg(not(target_os = "linux"))]
         let _nothing_asked = (file, start, length);
         Ok(())
+    }
+
+    /// `path` opened to be read past the cache, as a measurement of its disk reads it: on Linux with `O_DIRECT` (the reads go to the disk;
+    /// a buffer and offsets aligned to 4096 bytes), on macOS with `F_NOCACHE` (what is read is not kept). Elsewhere, and on a file system
+    /// that takes no such reading, an error: read through the cache, a file measures the memory, not its disk.
+    pub fn open_past(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECT).open(path)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::fd::AsRawFd;
+            let file = std::fs::File::open(path)?;
+            // SAFETY: the descriptor is the open file's, the call takes numbers and writes nothing.
+            let answer = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_NOCACHE, 1) };
+            if answer == -1 { Err(std::io::Error::last_os_error()) } else { Ok(file) }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _nothing_asked = path;
+            Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "this system reads a file only through its cache"))
+        }
     }
 }
 
@@ -342,9 +465,7 @@ impl Disk {
 
     /// Whether the disk `path` lies on spins — an HDD — as Linux says it in `/sys`; `None` where it does not say: another system, a network share, a FUSE mount, a file system of no block device.
     pub fn rotational(path: &std::path::Path) -> Option<bool> {
-        use std::os::unix::fs::MetadataExt;
-        let (major, minor) = Self::device_numbers(std::fs::metadata(path).ok()?.dev());
-        let device = std::fs::canonicalize(format!("/sys/dev/block/{major}:{minor}")).ok()?;
+        let device = Self::block_folder(path)?;
         let read = |folder: &std::path::Path| std::fs::read_to_string(folder.join("queue/rotational")).ok();
         // A partition says nothing of itself: the disk it is a part of does.
         let said = read(&device).or_else(|| device.parent().and_then(read))?;
@@ -353,6 +474,41 @@ impl Disk {
             "0" => Some(false),
             _ => None,
         }
+    }
+
+    /// The block device `path` lies on, by the name the kernel gives it in `/sys/block` — a partition (`nvme0n1p2`), an array
+    /// (`md127`), a mapped volume (`dm-0`) — the same name the machine's list of disks and arrays says (#502), so that a folder
+    /// can be found there. `None` where Linux does not say: another system, a network share, a FUSE mount, a file system of no
+    /// block device of its own.
+    pub fn device(path: &std::path::Path) -> Option<String> {
+        Self::block_folder(path)?.file_name().map(|name| name.to_string_lossy().into_owned())
+    }
+
+    /// The folder of the file system `path` lies in: the nearest folder up from it that is a mount point (`is_mount`), the
+    /// root at the end. Asked of the real path, a link followed, as the system mounts it. `None` for a path that is not there.
+    pub fn mount_point(path: &std::path::Path) -> Option<std::path::PathBuf> {
+        let real = std::fs::canonicalize(path).ok()?;
+        real.ancestors().find(|folder| Self::is_mount(folder)).map(std::path::Path::to_path_buf)
+    }
+
+    /// The folder `/sys` keeps for the block device `path` lies on; `None` where there is none to find.
+    fn block_folder(path: &std::path::Path) -> Option<std::path::PathBuf> {
+        use std::os::unix::fs::MetadataExt;
+        let (major, minor) = Self::device_numbers(std::fs::metadata(path).ok()?.dev());
+        std::fs::canonicalize(format!("/sys/dev/block/{major}:{minor}")).ok()
+    }
+
+    /// `os.path.ismount`: whether `path` is a mount point — another device than its parent's, or the root itself. A link is none: what it
+    /// points at is.
+    pub fn is_mount(path: &std::path::Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            return false;
+        };
+        if meta.file_type().is_symlink() {
+            return false;
+        }
+        std::fs::symlink_metadata(path.join("..")).is_ok_and(|parent| parent.dev() != meta.dev() || parent.ino() == meta.ino())
     }
 
     /// (major, minor) of a device number, split as glibc's `major` and `minor` split it.
@@ -415,6 +571,50 @@ impl Signals {
         // SAFETY: the call takes two numbers.
         let answer = unsafe { libc::kill(pid, signal) };
         if answer == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    }
+
+    /// SIGTERM alone, as a set.
+    fn terminate_set() -> std::io::Result<libc::sigset_t> {
+        // SAFETY: an all-zero `sigset_t` is a valid value of a plain C type, and `sigemptyset` makes it empty whatever it held.
+        let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
+        // SAFETY: the pointer is to a value of this frame, and the calls keep nothing.
+        if unsafe { libc::sigemptyset(&raw mut set) } != 0 || unsafe { libc::sigaddset(&raw mut set, libc::SIGTERM) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(set)
+    }
+
+    /// Holds SIGTERM back in the calling thread and in every thread it starts from then on: it is waited for (`wait_terminate`), not
+    /// taken by the system's default, which ends the process at once and cuts what it answers. Called first, before any other thread starts.
+    pub fn hold_terminate() -> std::io::Result<()> {
+        let set = Self::terminate_set()?;
+        // SAFETY: the set is this frame's; the old mask is not asked for.
+        let answer = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &raw const set, std::ptr::null_mut()) };
+        if answer == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(answer)) }
+    }
+
+    /// Returns once a SIGTERM comes. It must be held back in every thread of the process (`hold_terminate`), or a thread that does not
+    /// hold it takes it the default way.
+    pub fn wait_terminate() -> std::io::Result<()> {
+        let set = Self::terminate_set()?;
+        let mut came: libc::c_int = 0;
+        loop {
+            // SAFETY: both pointers are to values of this frame, and the call keeps neither.
+            let answer = unsafe { libc::sigwait(&raw const set, &raw mut came) };
+            if answer != 0 && answer != libc::EINTR {
+                return Err(std::io::Error::from_raw_os_error(answer));
+            }
+            if answer == 0 && came == libc::SIGTERM {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Sends SIGTERM to the calling thread alone: what a test of `wait_terminate` asks with, the rest of its process untouched.
+    pub fn terminate_this_thread() -> std::io::Result<()> {
+        // SAFETY: `pthread_self` names the calling thread, which runs.
+        let answer = unsafe { libc::pthread_kill(libc::pthread_self(), libc::SIGTERM) };
+        if answer == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(answer)) }
     }
 }
 
@@ -533,6 +733,19 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_lies_in_the_file_system_of_its_nearest_mount_point() {
+        // The root is a mount point of itself, and every folder lies under one: the walk up ends there at the latest.
+        assert_eq!(Disk::mount_point(std::path::Path::new("/")), Some(std::path::PathBuf::from("/")));
+        let here = std::env::temp_dir();
+        let mount = Disk::mount_point(&here).unwrap();
+        assert!(std::fs::canonicalize(&here).unwrap().starts_with(&mount), "{} under {}", here.display(), mount.display());
+        assert!(Disk::is_mount(&mount));
+        // Negative: a path that is not there lies in no file system, and none is named for it.
+        assert_eq!(Disk::mount_point(std::path::Path::new("/no/such/folder")), None);
+        assert_eq!(Disk::device(std::path::Path::new("/no/such/folder")), None);
+    }
+
+    #[test]
     fn a_thread_that_works_spends_processor_time() {
         let before = ThreadCpu::seconds().unwrap();
         let mut sum = 0u64;
@@ -589,5 +802,96 @@ mod tests {
         assert!(heard.recv_timeout(std::time::Duration::from_secs(5)).is_ok(), "let go, it is the other's");
         waiting.join().unwrap();
         std::fs::remove_file(&path).unwrap();
+    }
+
+    fn knocked(address: std::net::SocketAddr) -> bool {
+        std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_secs(2)).is_ok()
+    }
+
+    #[test]
+    fn a_handed_socket_is_taken_and_anything_else_is_refused_and_left_open() {
+        use std::os::fd::{AsRawFd, IntoRawFd};
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap();
+        let taken = Handed::listener(socket.try_clone().unwrap().into_raw_fd()).unwrap();
+        drop(socket);
+        assert_eq!(taken.local_addr().unwrap(), address);
+        let knock = std::thread::spawn(move || knocked(address));
+        assert!(taken.accept().is_ok() && knock.join().unwrap(), "it answers on the handed socket");
+        let file = std::fs::File::open("/dev/null").unwrap();
+        assert!(Handed::listener(file.as_raw_fd()).is_err(), "a file is no socket");
+        let connection = std::net::TcpStream::connect(address).unwrap();
+        assert!(Handed::listener(connection.as_raw_fd()).is_err(), "a connection does not listen");
+        assert!(Handed::listener(9_999).is_err(), "nothing is open under that number");
+        drop((file, connection));
+    }
+
+    /// A connection to `address` that waits in its socket's queue, nobody accepting it: there is one only while somebody holds the socket.
+    fn queued(address: std::net::SocketAddr) -> Option<std::net::TcpStream> {
+        let client = std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_secs(2)).ok()?;
+        client.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok()?;
+        Some(client)
+    }
+
+    /// Whether a queued connection was let go with its socket: the system resets it once the last holder of the socket is gone. One that
+    /// still waits after the read's patience is in a socket somebody else holds. A new knock on the port could not tell: a port let go may
+    /// be another socket's by then.
+    fn let_go(client: &std::net::TcpStream) -> bool {
+        use std::io::Read;
+        let mut byte = [0u8; 1];
+        match (&*client).read(&mut byte) {
+            Ok(read) => read == 0,
+            Err(error) => !matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+        }
+    }
+
+    /// The child of `command`, holding `socket` after this process lets go of it; then its end, and whether the socket ended with it.
+    fn held_by_the_child_alone(mut command: std::process::Command, socket: std::net::TcpListener) -> (bool, bool) {
+        let address = socket.local_addr().unwrap();
+        let mut child = command.spawn().unwrap();
+        drop(socket);
+        let waiting = queued(address);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        (waiting.is_some(), waiting.as_ref().is_some_and(let_go))
+    }
+
+    // One test for both ways, the one after the other: a socket made open across exec would go to a child another test starts meanwhile,
+    // and that child would hold it as long as it runs.
+    #[test]
+    fn a_socket_goes_to_a_child_under_a_number_or_across_exec_and_ends_with_its_last_holder() {
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut command = std::process::Command::new("sleep");
+        command.arg("30");
+        Handed::to_child(&mut command, &socket, 3);
+        assert_eq!(
+            held_by_the_child_alone(command, socket),
+            (true, true),
+            "given under a number: held by the child, ended with it"
+        );
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        Handed::across_exec(&socket).unwrap();
+        let mut command = std::process::Command::new("sleep");
+        command.arg("30");
+        assert_eq!(held_by_the_child_alone(command, socket), (true, true), "kept across exec: in the program the child started");
+    }
+
+    #[test]
+    fn a_listening_socket_is_ready_once_a_connection_waits() {
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let quiet = std::time::Duration::from_millis(20);
+        assert!(!Readiness::of_one(&socket, quiet).unwrap(), "nobody came");
+        let _client = std::net::TcpStream::connect(socket.local_addr().unwrap()).unwrap();
+        assert!(Readiness::of_one(&socket, std::time::Duration::from_secs(2)).unwrap(), "a connection waits");
+    }
+
+    #[test]
+    fn a_held_sigterm_is_waited_for_and_does_not_end_the_process() {
+        let waited = std::thread::spawn(|| {
+            Signals::hold_terminate().unwrap();
+            Signals::terminate_this_thread().unwrap();
+            Signals::wait_terminate()
+        });
+        assert!(waited.join().unwrap().is_ok());
     }
 }

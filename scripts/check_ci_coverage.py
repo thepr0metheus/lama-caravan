@@ -22,6 +22,9 @@ CI = ROOT / ".github" / "workflows" / "ci.yml"
 EXEMPT = {
     "test_guards_fail.py",   # calls every guard itself
     "testability_names.py",  # called with --check from the tagging step
+    "test_js_build_focus.py",  # needs Google Chrome: CI's images have none, so there it only prints SKIPPED (named in AGENTS.md)
+    "test_js_machine_rack.py",  # Same local Chrome requirement as test_js_build_focus.
+    "test_js_machine_edge_drawers.py",  # Same local Chrome requirement as test_js_build_focus (#702).
 }
 
 problems = []

@@ -1,23 +1,29 @@
-//! The machine a scout runs on, as its OS tells it: the cards and the processes on them, CPU and memory, who the firewall lets in, what listens, and
-//! which address faces the controller.
+//! The machine a scout runs on, as its OS tells it: the cards and the processes on them, CPU and memory, how hot its parts are, who the
+//! firewall lets in, what listens, and which address faces the controller.
 
 mod gpus;
+mod hardware;
 mod listeners;
 mod resources;
+mod thermometers;
 mod ufw;
 
 pub use gpus::GpuProbe;
+pub use hardware::{Hardware, HardwareSystem, SysRoot};
 pub use listeners::Listeners;
 pub use resources::{Resources, Rounded};
+pub use thermometers::Thermometers;
 pub use ufw::UfwRules;
 
 use crate::commands::Commands;
 use crate::config::ScoutConfig;
+use crate::paths::ScoutPaths;
 use os::clock::Clock;
-use rules::{BaseUrl, Coerce};
+use rules::{BaseUrl, Coerce, Temperatures, TemperaturesUnread};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, UdpSocket};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -41,6 +47,8 @@ struct Answers {
     apps: Kept<Vec<Value>>,
     listening: Kept<Option<BTreeSet<i64>>>,
     firewall: BTreeMap<String, Kept<Value>>,
+    hardware: Kept<Value>,
+    temperatures: Kept<Value>,
 }
 
 /// This machine's probes, with the caches that keep a polling board from spawning `nvidia-smi` and `sudo` on every request. A probe that cannot ask
@@ -52,25 +60,42 @@ pub struct Machine {
     answers: Mutex<Answers>,
     /// Whether this is Linux: `lspci` and `/proc` are asked only there.
     linux: bool,
+    /// Where this machine's kernel says how much memory it has (`ScoutPaths::meminfo`): the RAM the board shows is read from it, the same
+    /// file the ledger and the bound of a start weigh by, so a machine never refuses a start by a figure its own page does not show.
+    meminfo: PathBuf,
+    /// Where this machine's kernel keeps its thermometers (`ScoutPaths::hwmon`).
+    hwmon: SysRoot,
 }
 
 impl Machine {
     const CARDS_LAST: f64 = 10.0;
+    /// A part warms by the second, a board reads by the five: a look kept as long as the cards' is fresh enough, and an NVMe disk is not
+    /// asked its temperature on every request of a polling board (each reading is a command to the disk).
+    const TEMPERATURES_LAST: f64 = 10.0;
     const APPS_LAST: f64 = 5.0;
     const FIREWALL_LASTS: f64 = 30.0;
     const LISTENING_LASTS: f64 = 2.0;
+    /// The parts change only when somebody opens the case: a page that opens reads them once, and a second look within the minute costs nothing.
+    const HARDWARE_LASTS: f64 = 60.0;
     const SHORT: Duration = Duration::from_secs(4);
     const SMI_TIMEOUT: Duration = Duration::from_secs(5);
     const TOP_LINES: usize = 7;
 
-    /// The machine of this config, asked through `commands`.
-    pub fn new(config: Arc<ScoutConfig>, commands: Arc<dyn Commands>, clock: Arc<dyn Clock>) -> Self {
-        Self::on_system(config, commands, clock, cfg!(target_os = "linux"))
+    /// The machine of this config, asked through `commands`, its kernel's words read where `paths` says.
+    pub fn new(config: Arc<ScoutConfig>, commands: Arc<dyn Commands>, clock: Arc<dyn Clock>, paths: &ScoutPaths) -> Self {
+        Self::on_system(config, commands, clock, paths, cfg!(target_os = "linux"))
     }
 
     /// The same, saying which system it is: the tables hold what a Linux says, also where they are run on another.
-    pub fn on_system(config: Arc<ScoutConfig>, commands: Arc<dyn Commands>, clock: Arc<dyn Clock>, linux: bool) -> Self {
-        Self { config, commands, clock, answers: Mutex::new(Answers::default()), linux }
+    pub fn on_system(
+        config: Arc<ScoutConfig>,
+        commands: Arc<dyn Commands>,
+        clock: Arc<dyn Clock>,
+        paths: &ScoutPaths,
+        linux: bool,
+    ) -> Self {
+        let (meminfo, hwmon) = (paths.meminfo.clone(), SysRoot::at(paths.hwmon.clone()));
+        Self { config, commands, clock, answers: Mutex::new(Answers::default()), linux, meminfo, hwmon }
     }
 
     fn answers(&self) -> MutexGuard<'_, Answers> {
@@ -95,6 +120,47 @@ impl Machine {
     /// Why `nvidia-smi` named no card at the last look, in its own words; "" when it named them, or is not installed here.
     pub fn gpu_error(&self) -> String {
         self.cards().1
+    }
+
+    /// What the machine is made of and how its parts are wired (`hardware::Hardware`), read at most every minute.
+    pub fn hardware(&self) -> Value {
+        let now = self.clock.epoch();
+        if let Some(kept) = self.answers().hardware.fresh(now, Self::HARDWARE_LASTS) {
+            return kept;
+        }
+        // The machine's own flag says Linux; a Mac is the system this scout was built for, so a test of another system reads nothing real.
+        let system = if self.linux {
+            HardwareSystem::Linux
+        } else if cfg!(target_os = "macos") {
+            HardwareSystem::Mac
+        } else {
+            HardwareSystem::Other
+        };
+        let read = Hardware::new(&SysRoot::machine(), self.commands.as_ref()).reading(system, now);
+        self.answers().hardware = Kept { answer: read.clone(), at: now };
+        read
+    }
+
+    /// How hot each part of the machine is, `[{sensor, part, tempC}]` (`rules::Temperatures`, issue #340): the kernel's thermometers and
+    /// the cards of the same `nvidia-smi` answer `gpus` says, read at most every 10 s. Empty where nothing reads, and then
+    /// `temperatures_unread` says why.
+    pub fn temperatures(&self) -> Value {
+        let now = self.clock.epoch();
+        if let Some(kept) = self.answers().temperatures.fresh(now, Self::TEMPERATURES_LAST) {
+            return kept;
+        }
+        let read = Temperatures::of(&Thermometers::new(&self.hwmon).chips(), &self.gpus()).to_json();
+        self.answers().temperatures = Kept { answer: read.clone(), at: now };
+        read
+    }
+
+    /// Why the list `temperatures` says is empty (`rules::TemperaturesUnread`, issue #371); none where it reads. The scout says it, as the one
+    /// that knows where it reads from: on Linux the kernel's folder, there or not; on a Mac the system gives its thermometers to root alone,
+    /// and the scout runs without root. A page that guessed it from the system's name would say what nobody measured.
+    pub fn temperatures_unread(&self) -> Option<&'static str> {
+        let empty = self.temperatures().as_array().is_some_and(Vec::is_empty);
+        let mac = !self.linux && cfg!(target_os = "macos");
+        empty.then(|| TemperaturesUnread::of(self.linux, mac, Thermometers::new(&self.hwmon).folder()).word())
     }
 
     /// Per-process memory on the cards, refreshed at most every 5 s.
@@ -229,8 +295,12 @@ impl Machine {
     /// Every process on this machine: pid to `{ppid, rssKb, name}`, the name being the executable's own. `None` when `ps` will not say. On macOS the name is
     /// the whole path, spaces and all: so it is the last column.
     pub fn processes(&self) -> Option<BTreeMap<i64, Value>> {
-        let ran =
-            self.commands.run(&["ps", "-A", "-o", "pid=,ppid=,rss=,comm="], Self::SMI_TIMEOUT).ok().filter(|ran| ran.ok())?;
+        Self::processes_of(self.commands.as_ref())
+    }
+
+    /// The same table, asked through `commands`: what a trial weighs its engine's tree by (#223), as a cell's is weighed.
+    pub fn processes_of(commands: &dyn Commands) -> Option<BTreeMap<i64, Value>> {
+        let ran = commands.run(&["ps", "-A", "-o", "pid=,ppid=,rss=,comm="], Self::SMI_TIMEOUT).ok().filter(|ran| ran.ok())?;
         Some(ran.stdout.lines().filter_map(Self::process_row).collect())
     }
 
@@ -249,7 +319,7 @@ impl Machine {
 
     /// Load and memory, best effort. A stand's config says the memory of the machine it stands in for: a real machine's says nothing.
     pub fn cpu_ram(&self) -> Value {
-        let mut reading = Resources::new(self.commands.as_ref(), self.linux).reading();
+        let mut reading = Resources::new(self.commands.as_ref(), self.linux, &self.meminfo).reading();
         if let Some(ram) = self.config.get("standRam") {
             Coerce::put(&mut reading, "ram", ram);
         }

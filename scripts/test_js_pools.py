@@ -9,8 +9,9 @@ a step leaves by its own ✕; a pool has no port of its own (1.3.487). The step 
 chooses an account — or connects a new one and comes back with it — and ONE of its models, from
 a list that is said to be unread rather than drawn as empty.
 
-The modules are loaded FOR REAL; i18n and utils are stubbed: a key stands for its words, and
-every write is recorded.
+The modules are loaded FOR REAL; i18n, utils, dialogs, cloud and topology-render are stubbed: a key
+stands for its words, and every write is recorded. Since issue #208 each module also builds its own
+lane singleton (POOL_CARDS / POOL_STEPS) at its foot; the pins test the classes on their own instances.
 
 Run: python3 scripts/test_js_pools.py
 """
@@ -36,6 +37,8 @@ globalThis.__stubReturns = {
   "utils.toast": (message) => notices.push(message),
   "utils.copyText": async () => true,
 };
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 const { PoolCards } = await import("../static/js/pools.js");
 const { PoolStepDialog } = await import("../static/js/pool-step-dialog.js");
 
@@ -93,11 +96,24 @@ const count = (html, re) => (html.match(re) || []).length;
     "no 'Use this step' and no 'Automatic selection' under a step");
   assert.equal(count(html, /data-step-field="enabled"/g), 2, "each step keeps its Enabled switch: off takes it out of the order");
   assert.equal(count(html, /<span class="pool-grip" data-pool-grip tabindex="0" role="button" /g), 2,
-    "a step is carried by its grip, which the keyboard reaches too (Alt+↑/↓)");
+    "a step is carried by its grip, which the keyboard reaches too (Alt+⟦move-up⟧/↓)");
   assert.ok(!html.includes("draggable="), "negative: no drag of the browser's own — step-carry.js carries the step");
   assert.ok(!html.includes("pool-port") && !html.includes("data-pool-port-") && html.includes('data-pool-add-step="work"'),
-    "negative: a pool has no port of its own any more (the owner, 2026-10-12) — no row, no ⧉, ✕ or ＋ port");
+    "negative: a pool has no port of its own any more (the owner, 2026-10-12) — no row, no ⟦copy⟧, ⟦close⟧ or ⟦add⟧ port");
   assert.ok(!html.includes("data-pool-delete="), "a pool with steps is deleted from its settings, shut by default");
+}
+// the proxy's measured speed of a step's model (issue #30): a quiet line under the name, nothing when unmeasured
+{
+  const cards = cardsWith();
+  cards.speed = (m) => (m === "gpt-6" ? '<span class="cloud-model-speed">≈ 42.5 tok/s</span>' : "");
+  const html = cards.html();
+  const rung = html.slice(html.indexOf('data-pool-step="sub"'), html.indexOf('data-pool-step="or"'));
+  assert.ok(rung.includes('<div class="pool-step-speed"><span class="cloud-model-speed">≈ 42.5 tok/s</span></div>'),
+    "the measured speed stands under the model's name");
+  assert.ok(rung.indexOf("pool-step-model") < rung.indexOf("pool-step-speed"), "the speed line follows the model line");
+  const other = html.slice(html.indexOf('data-pool-step="or"'));
+  assert.ok(!other.includes("pool-step-speed"), "negative: a model nothing measured gets no line — no zero drawn as speed");
+  assert.ok(!cardsWith().html().includes("pool-step-speed"), "negative: no speed reading asked for — no line");
 }
 // a subscription nobody signed into: no limits are asked for, and the step says why it waits
 {
@@ -414,7 +430,7 @@ const dialog = (over = {}) => {
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(calls.map((c) => c[0]), ["/api/cloud-accounts/catalogue?id=sub"], "a list checked before is only read");
   const html = d.html();
-  assert.ok(html.includes('data-t-state="model"') && html.includes('data-pool-step-model="gpt-6"') && html.includes("🪟 400K"));
+  assert.ok(html.includes('data-t-state="model"') && html.includes('data-pool-step-model="gpt-6"') && html.includes("⟦context-window⟧ 400K"));
   assert.ok(html.indexOf("gpt-6-mini") < html.indexOf("poolStepNotChat") && html.indexOf("poolStepNotChat") < html.indexOf("tts-2"),
     "chat models first, the rest under their own line");
   assert.ok(html.includes("$1 · $3") && html.includes("poolStepChecked"));
@@ -548,6 +564,8 @@ def css_rules():
             "every step's bars, the serving one's too, are hidden until hover, focus or opening",
         ".pool-ident { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline;":
             "the pool's name and its last request share one line",
+        ".pool-step-speed { margin-top: 2px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }":
+            "the measured speed is a quiet line under the model's name (issue #30)",
     }
     missing = [why for rule, why in wanted.items() if rule not in css]
     for why in wanted.values():
@@ -587,7 +605,7 @@ def main():
     try:
         harness = ROOT / "scripts" / "_js_harness.mjs"
         result = subprocess.run(probe_args(node, harness, probe), cwd=ROOT,
-                                env={**os.environ, "JS_ROOT": str(ROOT / "static/js"), "JS_STUBS": "i18n,utils,dialogs"}, capture_output=True, text=True, timeout=30)
+                                env={**os.environ, "JS_ROOT": str(ROOT / "static/js"), "JS_STUBS": "i18n,utils,dialogs,cloud,topology-render"}, capture_output=True, text=True, timeout=30)
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)
     finally:

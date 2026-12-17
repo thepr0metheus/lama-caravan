@@ -9,7 +9,7 @@
 )]
 
 use crate::commands::{Commands, NoAnswer, Ran};
-use crate::models::FreeSpace;
+use crate::models::{Space, SpaceUnder};
 use os::clock::Clock;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -75,29 +75,48 @@ impl Clock for HandClock {
     }
 }
 
-/// The disks in the test's hand: a folder's disk has what the test said, and any other more than a copy or a move here takes, so that no test is refused for the disk it runs on —
-/// 28 of them went red with under 2 GB free in their temporary folder (2026-11-07).
+/// The disks in the test's hand: the disk under a folder the test spoke of is what the test said, and any other is roomy in
+/// both its size and its free space — enough for any copy or move a test asks for and for any budget it can name — so that no
+/// test is refused for the disk it runs on; 28 of them went red with under 2 GB free in their temporary folder (2026-11-07).
+/// The bound over a budget (#164) is read from these figures too, which is why a test says a disk's size and not only its
+/// free space: a rule about a limit cannot live in the number of the disk the test happens to run on.
 #[derive(Default)]
 pub struct HandDisks {
-    said: Mutex<BTreeMap<PathBuf, Option<u64>>>,
+    blocks: Mutex<BTreeMap<PathBuf, u64>>,
+    said: Mutex<BTreeMap<PathBuf, Option<Space>>>,
 }
 
 impl HandDisks {
-    /// What a disk nobody spoke of has free.
+    /// What a disk nobody spoke of is: big enough for any figure a test names.
     const ROOMY: u64 = 1 << 50;
 
-    /// From now on the disk under `folder` has `free`; `None`: it does not say.
-    pub fn has(&self, folder: &Path, free: Option<u64>) {
-        self.said.lock().unwrap().insert(folder.to_path_buf(), free);
+    /// From now on the disk under `folder` is `space`; `None`: it does not say.
+    pub fn has(&self, folder: &Path, space: Option<Space>) {
+        self.said.lock().unwrap().insert(folder.to_path_buf(), space);
+    }
+
+    /// The same disk, roomy, with `free` bytes free for its user — for a test that asks what happens when a disk fills up.
+    pub fn has_free(&self, folder: &Path, free: u64) {
+        self.has(folder, Some(Space::of(Self::ROOMY, free)));
     }
 }
 
-impl FreeSpace for HandDisks {
-    fn free_under(&self, folder: &Path) -> Option<u64> {
+impl HandDisks {
+    pub fn allocation(&self, path: &Path, bytes: u64) {
+        self.blocks.lock().unwrap().insert(path.to_path_buf(), bytes);
+    }
+}
+
+impl SpaceUnder for HandDisks {
+    fn allocation_bytes(&self, path: &Path, meta: &std::fs::Metadata) -> u64 {
+        self.blocks.lock().unwrap().get(path).copied().unwrap_or(meta.len())
+    }
+
+    fn under(&self, folder: &Path) -> Option<Space> {
         let said = self.said.lock().unwrap();
         // The word on the deepest folder that holds this one.
         let word = said.iter().filter(|(root, _)| folder.starts_with(root)).max_by_key(|(root, _)| root.components().count());
-        word.map_or(Some(Self::ROOMY), |(_, free)| *free)
+        word.map_or_else(|| Some(Space::of(Self::ROOMY, Self::ROOMY)), |(_, space)| space.clone())
     }
 }
 
@@ -107,6 +126,35 @@ pub struct NoTools;
 impl Commands for NoTools {
     fn run(&self, _argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
         Err(NoAnswer::NotFound)
+    }
+}
+
+/// A user systemd that makes scopes, as the cells' probe asks it: it reads a limit inside one.
+pub struct ScopesHere;
+
+impl Commands for ScopesHere {
+    fn run(&self, argv: &[&str], _timeout: std::time::Duration) -> Result<crate::commands::Ran, crate::commands::NoAnswer> {
+        match argv.first() {
+            Some(&"systemd-run") => {
+                Ok(crate::commands::Ran { code: Some(0), stdout: "4294967296\n".to_string(), stderr: String::new() })
+            }
+            _ => Err(crate::commands::NoAnswer::NotFound),
+        }
+    }
+}
+
+impl ScopesHere {
+    /// The `systemd-run` of a test whose machine makes scopes: it keeps what it was asked in `$HOME/systemd-run.args`, then runs the
+    /// command after `--`, as the real one does once its scope is made. Written into `bin`, which the test puts first on its `PATH`.
+    pub const SYSTEMD_RUN: &'static str = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/systemd-run.args\"\nwhile [ \"$#\" -gt 0 ] && [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n";
+
+    /// Writes that `systemd-run` into `bin`, ready to run.
+    pub fn write_into(bin: &std::path::Path) {
+        std::fs::create_dir_all(bin).unwrap();
+        std::fs::write(bin.join("systemd-run"), Self::SYSTEMD_RUN).unwrap();
+        let mut permissions = std::fs::metadata(bin.join("systemd-run")).unwrap().permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        std::fs::set_permissions(bin.join("systemd-run"), permissions).unwrap();
     }
 }
 
@@ -157,5 +205,68 @@ impl StandIn {
     /// The target of each request so far.
     pub fn targets(&self) -> Vec<String> {
         self.asked().iter().map(|head| head.split_whitespace().nth(1).unwrap_or_default().to_string()).collect()
+    }
+}
+
+/// The words the controller refuses a start of a cell in while the record of it this scout keeps waits there (the review's finding 2 on
+/// !1149): the record was not taken, and why (the controller's `KeptCells::refusal`).
+pub const RECORD_WAITS: &str =
+    "the record its scout keeps was not taken: no engine id E999 — the cell waits until its settings are saved again";
+
+/// A controller's list of the cells of a machine of more cells than a scout keeps (`KnownCells::MAX`, the review's I2 on !1149), in the
+/// controller's order, by id: 500 cells `c00000001` … `c000001f4`, then `last`; each with the start refusal `refused` gives its place
+/// (from 1), none elsewhere.
+pub fn cells_past_the_cut(last: &str, refused: &[(usize, &str)]) -> serde_json::Value {
+    let ids = (1..=500_u32).map(|number| format!("c{number:08x}")).chain([last.to_string()]);
+    let cells = ids.enumerate().map(|(at, id)| {
+        let words = refused.iter().find(|(place, _)| *place == at + 1).map(|(_, words)| *words);
+        serde_json::json!({"id": id, "modelPath": "m.gguf", "config": {"MODEL_FILE": "m.gguf"}, "startRefused": words})
+    });
+    serde_json::Value::Array(cells.collect())
+}
+
+/// The cells of a machine of the test's own, whose controller is a stand-in of the test's: no tool, the test's clock, its disks.
+pub struct TestCells {
+    /// The scout's state.
+    pub state: Arc<crate::state::ScoutState>,
+    /// The cells.
+    pub cells: Arc<crate::cells::Cells>,
+}
+
+impl TestCells {
+    /// The cells kept in `folder`, their controller at `controller`.
+    pub fn of(folder: &TestFolder, controller: &str) -> Self {
+        let said =
+            serde_json::json!({"modelsBasePath": folder.path.join("cache"), "controllerUrl": controller, "hostId": "the box"});
+        std::fs::write(folder.path.join("config.json"), said.to_string()).unwrap();
+        let config = Arc::new(crate::config::ScoutConfig::load(&folder.path.join("config.json")).unwrap());
+        let (commands, clock): (Arc<dyn Commands>, Arc<dyn Clock>) = (Arc::new(NoTools), HandClock::at(1000));
+        let paths = crate::paths::ScoutPaths {
+            root: folder.path.clone(),
+            server_cells: folder.path.join("server-cells"),
+            proc_root: folder.path.join("proc"),
+            meminfo: folder.path.join("meminfo"),
+            hwmon: PathBuf::from("/no/such/hwmon"),
+            home: folder.path.clone(),
+        };
+        let state = Arc::new(crate::state::ScoutState::load(&folder.path.join("state.json"), 0));
+        let cells = crate::cells::Cells::new(crate::cells::CellsParts {
+            machine: Arc::new(crate::machine::Machine::new(
+                Arc::clone(&config),
+                Arc::clone(&commands),
+                Arc::clone(&clock),
+                &paths,
+            )),
+            config,
+            state: Arc::clone(&state),
+            commands,
+            http: Arc::new(crate::http_client::HttpClient::new()),
+            clock,
+            paths: Arc::new(paths),
+            patterns: Arc::new(crate::process::LogPatterns::new().unwrap()),
+            splits: Arc::new(crate::models::files::SplitGguf::new().unwrap()),
+            disks: Arc::new(HandDisks::default()),
+        });
+        Self { state, cells: Arc::new(cells) }
     }
 }

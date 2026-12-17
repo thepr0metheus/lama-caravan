@@ -3,19 +3,19 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a table that does not read is a failed test")]
 
 use os::clock::{Clock, SystemClock};
-use rules::Coerce;
+use rules::{Coerce, ModelName};
 use scout::cells::probe::{ServerAsk, ServerProbe};
 use scout::cells::watchdog::ProcessEnd;
 use scout::commands::{Commands, NoAnswer, Ran};
 use scout::config::ScoutConfig;
 use scout::entry::known::KnownCells;
-use scout::entry::names::ModelName;
 use scout::entry::request::EntryRequest;
 use scout::entry::served::ServedNames;
 use scout::http_client::HttpError;
 use scout::machine::Machine;
 use scout::models::files::SplitGguf;
 use scout::models::pace::CopyPace;
+use scout::paths::ScoutPaths;
 use scout::process::LogPatterns;
 use scout::runtimes::prism::PrismRuntime;
 use scout::starts::assets::CellAssets;
@@ -88,7 +88,17 @@ fn what_the_machines_tools_say_reads_as_it_did() {
         let name = Coerce::text(case.get("name"));
         let tools = TableTools { tools: case.get("tools").and_then(Value::as_object).unwrap().clone() };
         let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-        let machine = Machine::on_system(config(), Arc::new(tools), clock, true);
+        // A machine of no kernel files: what the tables hold is what its tools said.
+        let nowhere = PathBuf::from("/no/such/machine");
+        let paths = ScoutPaths {
+            root: nowhere.clone(),
+            server_cells: nowhere.join("server-cells"),
+            proc_root: nowhere.join("proc"),
+            meminfo: nowhere.join("meminfo"),
+            hwmon: nowhere.join("hwmon"),
+            home: nowhere,
+        };
+        let machine = Machine::on_system(config(), Arc::new(tools), clock, &paths, true);
         for (ask, said) in case.get("said").and_then(Value::as_object).unwrap() {
             assert_eq!(&ask_machine(&machine, ask), said, "{name}: {ask}");
         }
@@ -251,7 +261,8 @@ impl ServerAsk for TableServer {
         if let Some(status) = step.get("status").and_then(Value::as_u64) {
             return Err(HttpError::Status(u16::try_from(status).unwrap(), String::new()));
         }
-        Ok((Coerce::text(step.get("text")), Coerce::text(step.get("start"))))
+        let text = step.get("json").map_or_else(|| Coerce::text(step.get("text")), Value::to_string);
+        Ok((text, Coerce::text(step.get("start"))))
     }
 
     fn props(&self, _port: i64) -> Option<Value> {

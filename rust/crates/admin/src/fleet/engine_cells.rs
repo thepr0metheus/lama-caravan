@@ -1,6 +1,7 @@
 //! A cell reserved to run inside an engine next to it: what it is made of.
 
 use crate::app::App;
+use crate::domain::build_fields::Field;
 use rules::{AppError, Coerce, PyRepr};
 use serde_json::{Value, json};
 
@@ -97,8 +98,8 @@ pub struct EngineCellFit;
 
 impl EngineCellFit {
     fn model_row<'host>(app: &App, host: &'host Value, config: &Value) -> Option<&'host Value> {
-        let kind = Coerce::stripped(config.get("RUNNER")).to_lowercase();
-        let model = Coerce::stripped(config.get("ENGINE_MODEL"));
+        let kind = Coerce::stripped(Field::RUNNER.in_value(config)).to_lowercase();
+        let model = Coerce::stripped(Field::ENGINE_MODEL.in_value(config));
         if model.is_empty() || !EngineCellPlan::kinds(app).contains(&kind.as_str()) {
             return None;
         }
@@ -128,7 +129,7 @@ impl EngineCellFit {
         let need = row.get("fileBytes").and_then(Value::as_i64).filter(|need| *need > 0)?;
         let free = Self::free_bytes(host).filter(|free| need > *free)?;
         Some(
-            json!({"model": Coerce::stripped(config.get("ENGINE_MODEL")), "needBytes": need, "freeBytes": free, "basis": "weights"}),
+            json!({"model": Coerce::stripped(Field::ENGINE_MODEL.in_value(config)), "needBytes": need, "freeBytes": free, "basis": "weights"}),
         )
     }
 }

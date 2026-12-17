@@ -3,6 +3,9 @@
 
 Three pure functions: splitting a command into tokens, laying it out as
 "--flag value" lines, and LCS-highlighting what the preview did NOT change.
+And what the preview asks the controller: the form's config, its machine, and the
+engine ID and the values of the build the form holds (#651 step 5) — a build on
+values starts from its values, and its line is asked so.
 VALUES are pinned, including the ugly parts as-is: the splitter doesn't know
 about quotes, and `--alias "my model"` flies apart into three tokens — which
 is exactly what gets copied today.
@@ -19,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -54,9 +58,46 @@ const out = {
     emptyPrev: [...m.lcsPreviewIndexes(["a"], [])],
     moved: [...m.lcsPreviewIndexes(["--port","22001","--ctx","4096"], ["--ctx","4096","--port","22001"])],
   },
+  // The asking (#651 step 5): controllerCommandOf with a build and without one, and the preview of the tr- form, whose build the stub of
+  // remote-cells.js formBuild says. The preview waits 160 ms before it asks; the probe waits for it with a timer of its own, kept alive.
+  ask: await (async () => {
+    globalThis.__fetchCalls.length = 0;
+    await m.controllerCommandOf({ MODEL_FILE: "a.gguf" }, "h1", { engineId: "E1", values: { context: "8192" } });
+    await m.controllerCommandOf({ MODEL_FILE: "a.gguf" }, "h1");
+    const direct = globalThis.__fetchCalls.map((c) => [c.path, JSON.parse(c.body)]);
+    globalThis.__fetchCalls.length = 0;
+    const target = { classList: { add() {}, remove() {} }, dataset: {}, textContent: "" };
+    globalThis.__fields = { ...(globalThis.__fields || {}), "tr-previewCmdline": target };
+    Object.assign(globalThis.__stubReturns ||= {}, {
+      "llama-edit.effectiveRunnerId": () => "llama-server", "llama-edit.usesLlamaConfig": () => true, "llama-edit.runnerRegistry": () => [],
+      "remote-cells.formMachine": () => "h1", "form.readConfigForm": () => ({ MODEL_FILE: "a.gguf" }),
+      "remote-cells.formBuild": (pfx) => (pfx === "tr-" ? { engineId: "E1", values: { context: "8192" } } : {}),
+    });
+    // The preview draws nothing before the page has read its state (state.js `state`, null until then).
+    (await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href)).setState({ config: {}, runners: [], artifacts: [], models: [], paths: {} });
+    m.renderCommandPreview("tr-");
+    await new Promise((done) => { setTimeout(done, 400).ref?.(); });
+    return { direct, preview: globalThis.__fetchCalls.map((c) => [c.path, JSON.parse(c.body)]) };
+  })(),
+  // The review's finding on !1149: a refusal of the preview is said by the page's words for its key, in the reader's language, in both blocks
+  // — the line of llama.cpp's form and the command of another engine's —, and the command shown before is gone.
+  refusal: await (async () => {
+    const { setLang } = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);
+    const keyed = { ok: false, error: "no alias holds the role context", key: "aliasRoleNoHolder", params: { role: "context" }, tokens: [] };
+    const drawn = (llama, reply) => {
+      const target = { classList: { add() {}, remove() {} }, dataset: { ready: "1" }, textContent: "llama-server --ctx-size 8192" };
+      m.drawCommandReply("tr-", target, llama, reply, "commandPreviewVersion");
+      return [target.textContent, target.dataset.ready];
+    };
+    const english = [drawn(true, keyed), drawn(false, keyed), drawn(true, { ok: false, error: "engine id E9 does not exist", tokens: [] }),
+                     drawn(true, { ok: false, tokens: [] }), drawn(false, { ok: true, tokens: [] })];
+    await setLang("ru");
+    const russian = [drawn(true, keyed), drawn(false, keyed)];
+    await setLang("en");
+    return { english, russian };
+  })(),
 };
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 node = find_node()
 if node is None:
@@ -98,6 +139,29 @@ check(lc["inserted"] == [0, 1, 2], f"вставка в конец — новый
 check(lc["removed"] == [0, 1], f"удаление — оставшиеся не подсвечены ({lc['removed']})")
 check(lc["emptyCur"] == [] and lc["emptyPrev"] == [], "пустые стороны — пустое множество, не исключение")
 check(sorted(lc["moved"]) in ([0, 1], [2, 3]), f"перестановка пар — одна пара считается неизменной, другая новой ({lc['moved']})")
+
+print("controllerCommandOf и превью (#651 шаг 5):")
+ask = got["ask"]
+PREVIEW = "/api/llama-command-preview"
+ON_VALUES = {"config": {"MODEL_FILE": "a.gguf"}, "runnerCommand": True, "hostId": "h1", "engineId": "E1", "values": {"context": "8192"}}
+check(ask["direct"] == [[PREVIEW, ON_VALUES], [PREVIEW, {"config": {"MODEL_FILE": "a.gguf"}, "runnerCommand": True, "hostId": "h1"}]],
+      "строку спрашивают с айдишником и значениями сборки, которую держит форма; negative: без сборки — без этих полей "
+      f"(получено {ask['direct']})")
+check(ask["preview"] == [[PREVIEW, ON_VALUES]],
+      "превью формы tr- спрашивает строку со сборкой формы (formBuild): сборка на значениях стартует с них, и превью — то, что "
+      f"запустит старт (получено {ask['preview']})")
+
+print("отказ превью (ревью, !1149):")
+rf = got["refusal"]
+KEYED_EN = "No alias holds the role “Context window”. Give the role to an alias on /params."
+KEYED_RU = "Нет алиаса с ролью «Окно контекста». Назначьте роль алиасу на странице /params."
+check(rf["english"][:2] == [[KEYED_EN, ""], [KEYED_EN, ""]] and rf["russian"] == [[KEYED_RU, ""], [KEYED_RU, ""]],
+      "отказ с ключом оба блока говорят словами страницы на языке читателя, после смены языка — на новом; прежняя команда "
+      f"снята (получено {rf})")
+check(rf["english"][2:] == [["engine id E9 does not exist", ""], ["The controller did not return a command.", ""],
+                            ["Select an engine version.", ""]],
+      "negative: отказ без ключа — слова контроллера, как раньше; отказ без слов — «контроллер не вернул команду»; пустая строка "
+      f"без отказа — подсказка, что нужно (получено {rf['english'][2:]})")
 
 print()
 if _fail:

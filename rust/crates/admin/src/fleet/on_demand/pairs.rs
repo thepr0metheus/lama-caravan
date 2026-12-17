@@ -1,0 +1,101 @@
+//! A pair has a single lifecycle, on its primary lane. Its second board is busy by the very same fact.
+//! A queued request has no lane. Neither retries nor the other lane can book half a pair.
+use super::demand::Demand;
+use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
+use super::view::{CellView, GroupView};
+use rules::YieldWhy;
+
+impl CellView {
+    pub(super) fn short_pair(&self, view: &GroupView) -> Option<String> {
+        let pair = self.mover.pair?;
+        if self.last_run.get("state")?.as_str()? != "measured" {
+            return None;
+        }
+        self.last_run.get("vramMiB")?.as_array()?.iter().find_map(|row| {
+            let card = u32::try_from(row.get("card")?.as_u64()?).ok()?;
+            let need = row.get("mib")?.as_f64()?;
+            let left = view.rooms.iter().find(|r| r.card == card && pair.contains(&card))?.free_mib?;
+            (need > left).then(|| {
+                format!("{} needs {:.1} GiB of VRAM on GPU {card}, {:.1} GiB free", self.cell, need / 1024., left / 1024.)
+            })
+        })
+    }
+}
+impl GroupSwap {
+    pub(super) fn booked(&self, cell: &str) -> Option<u32> {
+        let (card, lane) = self.lane_of(cell)?;
+        match &lane.phase {
+            SwapPhase::Starting { to, .. } if to == cell => Some(card),
+            SwapPhase::Steady if self.holds(cell).is_some() => Some(card),
+            _ => None,
+        }
+    }
+    pub(super) fn pair_lane<'a>(&'a self, view: &GroupView, card: u32) -> Option<&'a Lane> {
+        let paired = |name: &str| view.cell(name).and_then(|c| c.mover.pair).is_some_and(|p| p.contains(&card));
+        self.lanes.values().find(|lane| {
+            lane.holders.iter().any(|(id, _)| paired(id))
+                || match &lane.phase {
+                    SwapPhase::Starting { to, .. } => paired(to),
+                    SwapPhase::Draining { from, .. } | SwapPhase::Leaving { from, .. } => paired(from),
+                    SwapPhase::Steady => false,
+                }
+        })
+    }
+
+    pub(super) fn busy_pair(&self, view: &GroupView, card: u32) -> bool {
+        self.pair_lane(view, card).is_some()
+            || view.cells.iter().any(|c| c.mover.pair.is_some_and(|p| p.contains(&card)) && self.stands(view, c))
+    }
+
+    /// A new report, an edit or a stopped demand can invalidate a reservation before the next attempt.
+    pub(super) fn revoked(&self, view: &GroupView, card: u32, to: &str, demand: &Demand) -> bool {
+        let Some(cell) = view.cell(to) else { return true };
+        let Some(pair) = cell.mover.pair else { return false };
+        let requested = self.lanes.get(&card).is_some_and(|lane| lane.idle.is_none());
+        let output = demand.of_output(&cell.output);
+        let cancelled = requested && output.waiting == 0 && output.running == 0;
+        let other = view.cells.iter().any(|c| c.cell != to && (self.stands(view, c) || self.lane_of(&c.cell).is_some()));
+        cancelled
+            || pair.first() != Some(&card)
+            || other
+            || !view.held_cards().is_empty()
+            || cell.mover.fit(&view.rooms, view.group.cards()).refusal().is_some()
+    }
+}
+
+impl OnDemandSwitch<'_> {
+    /// A pair waits for both cards. Drain only one finished resident at a time, then plan afresh.
+    pub(super) fn release_for_pair(
+        &self,
+        view: &GroupView,
+        demand: &Demand,
+        swap: &mut GroupSwap,
+        waiting: &CellView,
+        now: f64,
+    ) -> bool {
+        let pair = waiting.mover.pair.is_some();
+        if !pair && !view.cells.iter().any(|c| c.mover.pair.is_some() && swap.holds(&c.cell).is_some()) {
+            return false;
+        }
+        if !view.held_cards().is_empty() || swap.lanes.values().any(|l| l.phase != SwapPhase::Steady) {
+            return true;
+        }
+        for lane in swap.lanes.values_mut() {
+            for (holder, since) in &lane.holders {
+                let Some(resident) = view.cell(holder) else { continue };
+                if !pair && resident.mover.pair.is_none() {
+                    continue;
+                }
+                let said = demand.of_output(&resident.output);
+                if said.running > 0 || (said.waiting > 0 && now - *since < (view.group.slice_minutes * 60) as f64) {
+                    continue;
+                }
+                lane.phase =
+                    SwapPhase::Draining { from: holder.clone(), to: waiting.cell.clone(), why: YieldWhy::NoRoom, since: now };
+                lane.began = Some(now);
+                return true;
+            }
+        }
+        true
+    }
+}

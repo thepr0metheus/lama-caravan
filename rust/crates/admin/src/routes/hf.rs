@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::models::downloads::{DownloadFile, Downloads};
 use crate::models::hf::HubBrowser;
 use crate::models::verify::{CheckpointCopy, ModelVerify};
+use crate::web::journal::Journalled;
 use crate::web::{Exchange, Routes};
 use rules::{AppError, Coerce, Flag};
 use serde_json::{Map, Value, json};
@@ -12,8 +13,8 @@ use serde_json::{Map, Value, json};
 pub struct HfRoutes;
 
 impl HfRoutes {
-    /// A job that ended is listed for this long.
-    const FINISHED_KEPT: f64 = 300.0;
+    /// A job that ended is listed for this long: on the /hf page and to an agent.
+    pub(crate) const FINISHED_KEPT: f64 = 300.0;
 
     /// The table.
     pub const ROUTES: Routes = Routes {
@@ -32,6 +33,7 @@ impl HfRoutes {
             ("/api/hf/download", Self::download),
             ("/api/hf/verify", Self::verify),
             ("/api/hf/download/cancel", Self::cancel),
+            ("/api/hf/download/pause", Self::pause),
             ("/api/hf/download/discard", Self::discard),
             ("/api/hf/download/resume", Self::resume),
             ("/api/hf/token", Self::set_token),
@@ -162,6 +164,9 @@ impl HfRoutes {
             return Ok(());
         };
         let files: Vec<DownloadFile> = raw.iter().map(DownloadFile::of).collect();
+        if files.iter().any(|file| file.source_url.is_some()) {
+            return Err(AppError::new("use model import for external URLs"));
+        }
         if files.iter().any(|file| file.dest_dir.contains("..") || file.dest_dir.starts_with('/')) {
             h.ok(&json!({"ok": false, "error": "invalid destDir"}));
             return Ok(());
@@ -179,7 +184,8 @@ impl HfRoutes {
                 return Ok(());
             }
         }
-        let job = Downloads::of(app).start(&repo, files, &models_dir, &app.hf_token());
+        let accepted = Self::accept(app, h)?;
+        let job = Downloads::of(app).start_with(&repo, files, &models_dir, &app.hf_token(), accepted);
         h.ok(&json!({"ok": true, "jobId": job}));
         Ok(())
     }
@@ -217,13 +223,35 @@ impl HfRoutes {
         Ok(())
     }
 
+    fn pause(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        let job = Coerce::stripped(body.get("jobId"));
+        if job.is_empty() {
+            h.ok(&json!({"ok": false, "error": "missing jobId"}));
+        } else if let Some(status) = Downloads::of(app).pause(&job) {
+            h.ok(&json!({"ok": true, "jobId": job, "status": status}));
+        } else {
+            h.ok(&json!({"ok": false, "error": "job not found or already finished"}));
+        }
+        Ok(())
+    }
+
     fn discard(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        let job = Coerce::stripped(body.get("jobId"));
+        let downloads = Downloads::of(app);
+        let models = app.models_dir();
+        if !job.is_empty() {
+            match downloads.discard_paused(&models.to_string_lossy(), &job) {
+                Ok(freed) => h.ok(&json!({"ok": true, "freed": freed})),
+                Err(words) => h.ok(&json!({"ok": false, "error": words})),
+            }
+            return Ok(());
+        }
         let (dest, name) = (Coerce::stripped(body.get("destDir")), Coerce::stripped(body.get("name")));
         if dest.is_empty() || name.is_empty() {
             h.ok(&json!({"ok": false, "error": "missing destDir or name"}));
             return Ok(());
         }
-        match Downloads::of(app).discard_interrupted(&app.models_dir().to_string_lossy(), &dest, &name) {
+        match downloads.discard_interrupted(&models.to_string_lossy(), &dest, &name) {
             Ok(freed) => h.ok(&json!({"ok": true, "freed": freed})),
             Err(words) => h.ok(&json!({"ok": false, "error": words})),
         }
@@ -231,16 +259,41 @@ impl HfRoutes {
     }
 
     fn resume(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        let job = Coerce::stripped(body.get("jobId"));
+        let downloads = Downloads::of(app);
+        if !job.is_empty() {
+            if downloads.resume_paused(&job, Self::accept(app, h)?) {
+                h.ok(&json!({"ok": true, "jobId": job}));
+            } else {
+                h.ok(&json!({"ok": false, "error": "job is not paused"}));
+            }
+            return Ok(());
+        }
         let (dest, name) = (Coerce::stripped(body.get("destDir")), Coerce::stripped(body.get("name")));
         if dest.is_empty() || name.is_empty() {
             h.ok(&json!({"ok": false, "error": "missing destDir or name"}));
             return Ok(());
         }
-        match Downloads::of(app).resume_interrupted(&app.models_dir().to_string_lossy(), &app.hf_token(), &dest, &name) {
-            Ok(job) => h.ok(&json!({"ok": true, "jobId": job})),
+        let accepted = Self::accept(app, h)?;
+        match downloads.resume_interrupted(&app.models_dir().to_string_lossy(), &app.hf_token(), &dest, &name, accepted) {
+            Ok(job) => {
+                h.ok(&json!({"ok": true, "jobId": job}));
+            }
             Err(error) => h.ok(&json!({"ok": false, "error": error.message})),
         }
         Ok(())
+    }
+
+    /// Resolve the session before taking the jobs lock. A resume records its own requester without transferring ownership.
+    fn accept<'a>(app: &'a App, h: &'a mut Exchange<'_>) -> Result<impl FnOnce(&str, &mut Value) + 'a, AppError> {
+        let user = app.session_of(h)?.map(|session| session.user);
+        Ok(move |id: &str, data: &mut Value| {
+            let author = json!({"kind": "operator", "user": user});
+            if let Some(job) = data.as_object_mut() {
+                job.entry("author").or_insert_with(|| author.clone());
+            }
+            Journalled::accepted(app, h, id, data, author);
+        })
     }
 
     fn delete_local(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {

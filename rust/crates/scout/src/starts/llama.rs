@@ -4,20 +4,20 @@
 use crate::cells::Cells;
 use crate::cells::records::NewRecord;
 use crate::cells::table::Cell;
-use crate::entry::names::ModelName;
 use crate::errors::AppError;
 use crate::log::Log;
 use crate::models::fetcher::ModelFetcher;
 use crate::paths::ScoutPaths;
+use crate::runtimes::llama_servers::LlamaServers;
 use crate::starts::StartRequest;
 use crate::starts::artifacts::{CellArtifacts, LaunchWords};
-use rules::Coerce;
-use sent_args::SentArgs;
+use rules::{Coerce, ModelName};
+use sent_args::{Fetched, SentArgs};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-mod sent_args;
+pub(crate) mod sent_args;
 #[cfg(test)]
 mod tests;
 
@@ -32,17 +32,20 @@ impl LlamaStart {
         Self { start }.answer()
     }
 
+    /// The runner and its server, of the version folder the start names (`engineHome`, #229): `llama.cpp`'s, else its build of before
+    /// (`LlamaServers::for_start`); Prism's, else none, and the launch fetches its runtime of before (`LlamaLaunch::ensure_runtime`); a
+    /// fork of llama.cpp added by link (#322), only of its version folder (`LlamaServers::fork_server`): the controller sends a start of
+    /// no command line only for a runner whose cells are llama.cpp's.
     fn runner_and_binary(&self) -> Result<(String, String), AppError> {
         let said = StartRequest::word_of(&self.start.config, "RUNNER");
-        let runner = if said.is_empty() { "llama-server".to_string() } else { said.to_lowercase() };
-        if !matches!(runner.as_str(), "llama-server" | "prism") {
-            return Err(AppError::new(format!("unknown native runner: {runner}")));
+        let runner = if said.is_empty() { LlamaServers::ENGINE.to_string() } else { said.to_lowercase() };
+        let named = StartRequest::word_of(&self.start.payload, "engineHome");
+        match runner.as_str() {
+            LlamaServers::ENGINE => Ok((runner, self.start.cells.llama.for_start(Some(&named))?.display().to_string())),
+            "prism" => Ok((runner, self.start.cells.prism.versions.for_start(&named)?)),
+            _ => LlamaServers::fork_server(&self.start.cells.paths.home, &runner, &named)
+                .map(|server| (runner, server.display().to_string())),
         }
-        let binary = Coerce::strip(&self.start.cells.config.text("llamaServerBin")).to_string();
-        if binary.is_empty() && runner == "llama-server" {
-            return Err(AppError::new("llamaServerBin not configured in config.json — run install.sh first"));
-        }
-        Ok((runner, binary))
     }
 
     /// The full admin form config (all llama.cpp flags), or a minimal one from the legacy individual fields for older callers.
@@ -58,8 +61,7 @@ impl LlamaStart {
 
     fn answer(mut self) -> Result<Value, AppError> {
         let (runner, binary) = self.runner_and_binary()?;
-        let said = StartRequest::word_of(&self.start.payload, "modelPath");
-        let model = if said.is_empty() { StartRequest::word_of(&self.start.config, "MODEL_FILE") } else { said };
+        let (model, mmproj, spec) = SentArgs::wanted_files(&self.start.payload, &self.start.config);
         if model.is_empty() {
             return Err(AppError::new("modelPath is required"));
         }
@@ -69,7 +71,9 @@ impl LlamaStart {
         let mut start = self.start;
         let id = start.cell_id()?;
         let cell = start.cells.table.at(&id);
-        if let Some(refusal) = start.busy(&cell) {
+        // The machine's memory is asked before the port is leased: a start of a model that cannot be held there is refused by its own figure, and a refusal leaves the cell holding nothing (issue #166).
+        // The bound of the machine answers last: the promise the ledger refuses is the figure the operator set, and its words name the way out (issue #203, step A3b).
+        if let Some(refusal) = start.busy(&cell).or_else(|| start.short_of_ram(&id)).or_else(|| start.above_bound(&cell)) {
             return Ok(refusal);
         }
         let port = start.lease_port(&cell)?;
@@ -77,13 +81,18 @@ impl LlamaStart {
         let config = start.config.clone();
         let name = ModelName::of(Some(&Value::Object(config.clone())), &model, &id);
         cell.facts().name.clone_from(&name);
+        // What this start promises to keep in the machine's memory is recorded the moment the cell is its own: the next start is refused by it
+        // while this one is still loading (`MemoryLedger`), and the scope the process runs under is sized by the whole need beside it (issue #166, #189).
+        cell.facts().ram_mib = start.promised_ram();
+        cell.facts().ram_sizing = start.scope_sizing();
         // The projector and the draft are this start's only when the command it was sent loads them: what follows, from the cache's word to the cell's report, reads these two.
         let args = SentArgs::of(&start.payload);
-        let mmproj = args.wanted(SentArgs::PROJECTOR, StartRequest::word_of(&config, "MMPROJ_FILE"));
-        let spec = args.wanted(SentArgs::DRAFT, StartRequest::word_of(&config, "SPEC_DRAFT_MODEL_FILE"));
-        // The cache is told what this start asks of it before the first byte is copied: a trim that another start's end triggers must find these files wanted, whole or half copied. A llama cell's
-        // models are the model cache's: no runner of one needs the folder for Strata's files.
-        start.cells.asks(&cell, &[model.clone(), mmproj.clone(), spec.clone()], &start.cells.keeper);
+        // The shelf this start keeps its files on, and the cache told what it asks of it, before a byte is copied: the controller marks such
+        // a start `workFolder` — a runner whose engine needs a fast disk, and an assembly of an on-demand group (issue #303).
+        let (_, keeper) = start.shelf()?;
+        let work = start.work_folder();
+        // The cache is told what this start asks of it before the first byte is copied: a trim that another start's end triggers must find these files wanted, whole or half copied.
+        start.cells.asks(&cell, &[model.clone(), mmproj.clone(), spec.clone()], keeper);
         let cache_models = start.cache_models();
         cell.facts().cache_models = cache_models;
         let now = start.cells.clock.epoch() as i64;
@@ -99,6 +108,7 @@ impl LlamaStart {
             mmproj,
             spec,
             cache_models,
+            work,
             args,
             hints: start.hints(),
             environment,
@@ -108,14 +118,6 @@ impl LlamaStart {
         start.in_background(&id, move || launch.run());
         Ok(json!({"ok": true, "status": "starting", "phase": "resolving", "cellId": id, "port": port}))
     }
-}
-
-/// The files a launch reads, where they are on this machine.
-#[derive(Debug, Clone)]
-struct Fetched {
-    model: String,
-    mmproj: String,
-    spec: String,
 }
 
 /// The slow half of a llama cell's start, off the request thread: fetches the model files, writes the cell's artifacts, starts `llama-server` and registers it, or gives up cleanly when the cell was stopped meanwhile.
@@ -133,6 +135,8 @@ struct LlamaLaunch {
     mmproj: String,
     spec: String,
     cache_models: bool,
+    /// Whether this start keeps its files on the SSD cache: the shelf the launch asks for, and the one its stop leaves them on.
+    work: bool,
     args: SentArgs,
     hints: Option<Value>,
     environment: Map<String, Value>,
@@ -156,26 +160,27 @@ impl LlamaLaunch {
     }
 
     fn fetch(&self, use_cache: bool) -> Result<Fetched, AppError> {
+        let (models, _) = self.cells.shelf(self.work);
         let (model, mmproj, spec) =
-            self.cells.models.download_all(&self.model, &self.mmproj, &self.spec, use_cache, &self.id, self.hints.as_ref())?;
+            models.download_all(&self.model, &self.mmproj, &self.spec, use_cache, &self.id, self.hints.as_ref())?;
         Ok(Fetched { model, mmproj, spec })
     }
 
-    /// The Prism runtime, when this is a Prism cell: the server's path. Its download reports as the model's would.
+    /// The Prism runtime, when this is a Prism cell of no version named: the server's path. Its download reports as the model's would.
     fn ensure_runtime(&mut self) -> Result<(), AppError> {
         if self.runner != "prism" {
             return Ok(());
         }
-        let (table, id, cell) = (Arc::clone(&self.cells.table), self.id.clone(), Arc::clone(&self.cell));
-        let progress = move |downloaded: u64, total: u64, file: &str| {
-            if table.holds(&id, &cell) {
-                table.say(
-                    &id,
-                    &json!({"phase": "downloading", "downloadedBytes": downloaded, "totalBytes": total, "downloadingFile": file}),
-                );
-            }
-        };
-        self.binary = self.cells.prism.ensure(&progress)?;
+        if self.binary.is_empty() {
+            let (table, id, cell) = (Arc::clone(&self.cells.table), self.id.clone(), Arc::clone(&self.cell));
+            let progress = move |downloaded: u64, total: u64, file: &str| {
+                if table.holds(&id, &cell) {
+                    let said = json!({"phase": "downloading", "downloadedBytes": downloaded, "totalBytes": total, "downloadingFile": file});
+                    table.say(&id, &said);
+                }
+            };
+            self.binary = self.cells.prism.ensure(&progress)?;
+        }
         self.environment.extend(crate::runtimes::prism::PrismRuntime::environment(&self.binary));
         self.cells.prism.validate_args(&self.binary, self.args.as_sent())
     }
@@ -241,9 +246,18 @@ impl LlamaLaunch {
             self.cancelled();
             return Err(AppError::new(""));
         }
-        let ram = self.cell.facts().ram_mib as f64;
-        let result =
-            self.cell.process.start(&self.binary, &args, runtime.clone(), Some(log_path.to_path_buf()), &self.environment, ram);
+        let sizing = self.cell.facts().ram_sizing;
+        // What the machine's other cells promise right now, beside the machine and its residents the scope is bounded by (issue #203).
+        let promised = self.cells.promises_of_others(&self.id);
+        let result = self.cell.process.start(
+            &self.binary,
+            &args,
+            runtime.clone(),
+            Some(log_path.to_path_buf()),
+            &self.environment,
+            &sizing,
+            promised,
+        );
         Ok((runtime, result))
     }
 
@@ -268,7 +282,7 @@ impl LlamaLaunch {
         self.cells.table.say(&self.id, &json!({"phase": "loading", "modelBytes": weight}));
         // Per CELL, not one file for the whole host: every llama cell used to write to one log and each new start renamed it away, so a crashed cell's card quoted whichever cell had spawned last.
         // By its name, not its port: a cell's logs follow it whatever port each run held.
-        let log_path = self.cells.logs.path("llama-server", &self.id);
+        let log_path = self.cells.logs.path(crate::cells::logs::CellLogs::LLAMA, &self.id);
         let (mut runtime, mut result) = match self.launched(&files, &log_path) {
             Ok(done) => done,
             Err(error) => {
@@ -296,25 +310,12 @@ impl LlamaLaunch {
         if ok || !self.cache_models || !ModelFetcher::is_corruption_error(&error) {
             return None;
         }
-        Log::line("[llama-node] corruption detected in cached file(s), deleting and retrying…");
-        let models = &self.cells.models;
-        let all: Vec<PathBuf> =
+        let (_, keeper) = self.cells.shelf(self.work);
+        let paths: Vec<PathBuf> =
             [&files.model, &files.mmproj, &files.spec].into_iter().filter(|path| !path.is_empty()).map(PathBuf::from).collect();
-        let (mine, others): (Vec<PathBuf>, Vec<PathBuf>) = all.into_iter().partition(|path| models.downloaded.has(path));
-        if let Some(other) = others.first() {
-            // Not downloaded by this scout: read in place from a library, or in the cache from before the scout kept a record. Not its to delete: a library's file is nobody's cache.
-            self.fail(&format!("the model file looks damaged: {} — this scout did not download it, so it left it alone; replace or delete it on this machine", other.display()));
+        if let Err(why) = keeper.remove_damaged_copies(&self.id, &paths) {
+            self.fail(&why.message);
             return Some(None);
-        }
-        for path in &mine {
-            match std::fs::remove_file(path) {
-                Ok(()) => {
-                    models.downloaded.forget(path);
-                    Log::line(&format!("[llama-node]   deleted: {}", path.display()));
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => models.downloaded.forget(path),
-                Err(error) => Log::line(&format!("[llama-node]   delete failed for {}: {error}", path.display())),
-            }
         }
         self.cells.table.say(
             &self.id,
@@ -349,6 +350,14 @@ impl LlamaLaunch {
             return;
         }
         self.cells.table.say(&self.id, &json!({"phase": "running", "error": ""}));
+        // Both figures of the memory come from ONE reading of the cell's facts, taken and let go here: `Cell::facts` is a lock, and
+        // a second call inside the same statement waits for the first forever. That is where this start stopped on 2026-11-19 — its
+        // process running, its record never written, every reading of the cell queued behind the facts the start held (#189, guard
+        // `check_rust_contract.py` rule 12). The guard also goes before `records.add`, which takes the records' own lock.
+        let (ram_mib, ram_need) = {
+            let facts = self.cell.facts();
+            (facts.ram_mib, facts.ram_sizing.need)
+        };
         let record = NewRecord {
             kind: "llama",
             port: Some(self.port),
@@ -361,12 +370,14 @@ impl LlamaLaunch {
             health_path: String::new(),
             launch: self.cell.process.launch_spec(),
             name: self.name.clone(),
-            ram_mib: 0,
+            ram_mib,
+            ram_need,
         };
-        self.cells.records.add(&self.id, record);
+        self.cells.records.launched(&self.cell, record);
         // Caching on: the cache keeps the last models the operator set, this one among them, and deletes the older ones; what the neighbours run stays whatever its age. Caching off: files get purged on stop anyway.
         if self.cache_models {
-            self.cells.keeper.commit(&self.id);
+            let (_, keeper) = self.cells.shelf(self.work);
+            keeper.commit(&self.id);
         }
     }
 }

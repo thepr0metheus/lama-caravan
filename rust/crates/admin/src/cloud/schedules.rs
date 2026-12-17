@@ -71,6 +71,8 @@ impl<'app> ModelScheduleDesk<'app> {
         for key in keys {
             models.insert(key.clone(), schedules.state(key, now, &zone).unwrap_or(Value::Null));
         }
-        json!({"zone": zone.state(now as i64), "now": now as i64, "models": models})
+        // No running clock of its own (`now` went with issue #85: it moved the board's picture every second); the page counts the
+        // controller's moment itself (board-clock.js).
+        json!({"zone": zone.state(now as i64), "models": models})
     }
 }

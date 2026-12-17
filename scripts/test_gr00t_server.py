@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cells/gr00t_server.py by value, without a GPU, torch, numpy or an image library.
+"""engines/gr00t/gr00t_server.py (its package's file since #229) by value, without a GPU, torch, numpy or an image library.
 
 The cell's own logic is pinned here: what /robot/schema says of the loaded robot, which requests
 are refused and with what words, how the policy's answer is checked before a client sees it, and
@@ -25,7 +25,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True  # the server lives in its package's folder, which holds no Python cache of a test's
+# Side by side, as a scout lays them: the server of its package's folder, and cell_base of cells/.
 sys.path.insert(0, str(ROOT / "cells"))
+sys.path.insert(0, str(ROOT / "engines" / "gr00t"))
 import gr00t_server as g  # noqa: E402
 
 _fail = []
@@ -377,6 +380,90 @@ def section_refuses_without_runtime():
         os.chdir(keep)
 
 
+def section_runtime_commit():
+    """/robot/status names the runtime's commit: a package's runtime (#229) is GitHub's archive of it, with no .git, in a folder
+    named <repository>-<commit>; a home of before is a checkout git answers for."""
+    print("коммит среды выполнения:")
+    base, ckpt, backbone = folders()
+    keep = os.environ.get("GR00T_HOME")
+    try:
+        cell = g.Gr00tCell([str(free_port()), str(ckpt), "--backbone", str(backbone)])
+        cell.policy = None
+        commit = "d2b7e75b937e3ec9aa5dbc798f08b89692c49734"
+        archive = base / "engines" / "gr00t" / "n1.7-release-19-gd2b7e75" / f"Isaac-GR00T-{commit}"
+        archive.mkdir(parents=True)
+        os.environ["GR00T_HOME"] = str(archive)
+        check(cell._versions()["commit"] == commit, "среда пакета: коммит, который называет папка его архива")
+        os.environ["GR00T_HOME"] = str(archive) + "/"
+        check(cell._versions()["commit"] == commit, "то же с косой чертой в конце")
+        plain = base / "Isaac-GR00T-d2b7e75"
+        plain.mkdir()
+        os.environ["GR00T_HOME"] = str(plain)
+        check(cell._versions()["commit"] is None,
+              "негатив: папка без целого коммита в имени и без git — коммита нет, а не догадка")
+    finally:
+        if keep is None:
+            os.environ.pop("GR00T_HOME", None)
+        else:
+            os.environ["GR00T_HOME"] = keep
+
+
+def section_launcher():
+    """engines/gr00t/run_gr00t.sh as a scout runs it (#229): the runtime of the version its start names — the archive's one top
+    folder —, else the checkout of before, else a refusal in words naming the package; the owner's GR00T_HOME over both."""
+    print("запускатель:")
+    import shutil
+    import subprocess
+    base = Path(tempfile.mkdtemp(prefix="gr00t-launcher-"))
+    try:
+        home = base / "home"
+        home.mkdir()
+        launcher = home / "run_gr00t.sh"
+        shutil.copy(ROOT / "engines" / "gr00t" / "run_gr00t.sh", launcher)
+        shutil.copy(ROOT / "cells" / "engine_home.sh", home / "engine_home.sh")
+        (home / "gr00t_server.py").write_text("# stand-in\n")
+        asked = base / "asked.txt"
+
+        def runtime(folder):
+            python = folder / ".venv" / "bin" / "python"
+            python.parent.mkdir(parents=True)
+            python.write_text('#!/bin/sh\necho "$GR00T_HOME|$HF_HUB_OFFLINE|$*" > "$ASKED"\n')
+            python.chmod(0o755)
+            return folder
+
+        def start(**env):
+            if asked.exists():
+                asked.unlink()
+            full = {"HOME": str(home), "PATH": "/usr/bin:/bin", "ASKED": str(asked), **env}
+            ran = subprocess.run(["/bin/bash", str(launcher), "22002", "/m/ckpt", "--backbone", "/m/bb"], env=full,
+                                 capture_output=True, text=True, timeout=30)
+            return ran, asked.read_text().strip() if asked.exists() else ""
+
+        ran, said = start()
+        check(ran.returncode == 1 and "install the package gr00t on this machine (the /engines page)" in ran.stderr and said == "",
+              "нет среды нигде — отказ словами с именем пакета, ничего не запущено: " + ran.stderr.strip()[-120:])
+        version = home / "engines" / "gr00t" / "n1.7-release-19-gd2b7e75"
+        top = runtime(version / "Isaac-GR00T-d2b7e75b937e3ec9aa5dbc798f08b89692c49734")
+        ran, said = start(CARAVAN_ENGINE_HOME=str(version))
+        check(ran.returncode == 0 and said == f"{top}|1|{home}/gr00t_server.py 22002 /m/ckpt --backbone /m/bb",
+              "версия пакета: среда единственной верхней папки архива, GR00T_HOME — она, хаб выключен, аргументы — серверу: " + said)
+        runtime(version / "Isaac-GR00T-0000000000000000000000000000000000000000")
+        ran, said = start(CARAVAN_ENGINE_HOME=str(version))
+        check(ran.returncode == 1 and "no Isaac-GR00T in the package's version" in ran.stderr and said == "",
+              "две верхние папки — не одна среда: отказ, ничего не запущено")
+        shutil.rmtree(version / "Isaac-GR00T-0000000000000000000000000000000000000000")
+        legacy = runtime(home / "Isaac-GR00T")
+        ran, said = start()
+        check(ran.returncode == 0 and said.startswith(f"{legacy}|1|"), "без версии — среда прежней установки, ~/Isaac-GR00T")
+        ran, said = start(CARAVAN_ENGINE_HOME=str(version))
+        check(ran.returncode == 0 and said.startswith(f"{top}|"), "версия, которую называет старт, сильнее прежней установки")
+        mine = runtime(base / "mine")
+        ran, said = start(CARAVAN_ENGINE_HOME=str(version), GR00T_HOME=str(mine))
+        check(ran.returncode == 0 and said.startswith(f"{mine}|"), "GR00T_HOME, слово владельца, сильнее обеих")
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
 def main():
     section_schema()
     section_folders()
@@ -384,6 +471,8 @@ def main():
     section_answer()
     section_http()
     section_refuses_without_runtime()
+    section_runtime_commit()
+    section_launcher()
     print()
     if _fail:
         print(f"FAILED ({len(_fail)}):")

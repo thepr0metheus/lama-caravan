@@ -13,6 +13,7 @@
 Запуск: python3 scripts/test_js_card_rows.py
 """
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -32,9 +34,11 @@ def check(cond, msg):
 
 PROBE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
-const { CellRow, AgentRow, FoldSlot, CellEye, CellFilter, EngineStrip, ShelfLine } = await import(pathToFileURL(root + "/card-rows.js").href);
+const { CellRow, AgentRow, FoldSlot, CellEye, CellFilter, EngineStrip, ShelfLine, CellContext } = await import(pathToFileURL(root + "/card-rows.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
 // A cell is known by its id (2026-11-08): the line's hook and its address in the DOM are the id, and it names no port.
 const A = '<span class="topology-handle server-input" data-topology-llama-input="1" data-cell-id="c3f9a02b1"></span>';
@@ -73,14 +77,27 @@ const cell = {
   escaped: new CellRow({ ...base, name: '"><b>x', title: '"><i>t' }).html(),
   titleDefault: (new CellRow({ ...base, state: "running" }).html().match(/ title="([^"]*)">/) || [])[1],
   warnWords: new CellRow({ ...base, warn: true }).html().includes(`title="${en.cellRowWarnTitle}"`),
+  // Issue #204: the ⚠ says what the card knows the trouble to be (the squeeze, in its own words); a ⚠ nobody
+  // explained keeps the generic hover — an absence is not drawn as an explanation.
+  warnHintWords: new CellRow({ ...base, warn: true, warnHint: "The kernel takes its pages back" }).html()
+    .includes('class="fr-warn" title="The kernel takes its pages back"')
+    && new CellRow({ ...base, warn: true, warnHint: "" }).html().includes(`title="${en.cellRowWarnTitle}"`)
+    && new CellRow({ ...base, warnHint: "Nothing to say" }).html().indexOf("fr-warn") === -1,
+  warnHintEscaped: new CellRow({ ...base, warn: true, warnHint: '"><b>q' }).html().includes('title="&quot;&gt;&lt;b&gt;q"'),
   // The window set / the most the model was trained for, as the line says it.
   ctx: Object.fromEntries([["both", { set: 131072, max: 131072 }], ["over", { set: 262144, max: 131072 }], ["setOnly", { set: 32768 }],
-    ["maxOnly", { max: 40960 }], ["none", null], ["junk", { set: -5, max: "x" }]].map(([k, ctx]) => {
+    ["maxOnly", { max: 40960 }], ["none", null], ["junk", { set: -5, max: "x" }],
+    ["served", { set: 1792, max: 131072, served: true }], ["servedNoWindow", { max: 131072, served: true }],
+    ["servedNotTrue", { set: 5000, max: 131072, served: "yes" }]].map(([k, ctx]) => {
     const h = new CellRow({ ...base, state: "parked", tps: "9 t/s", chip: "<C>", ctx }).html();
     const m = h.match(/<span class="fr-ctx( over)?" data-t="cell-row-ctx" data-t-state="([a-z]+)" title="([^"]*)">([^<]*)<\/span>/);
     return [k, m ? { over: !!m[1], state: m[2], title: m[3], text: m[4], order: h.indexOf("fr-tps") < h.indexOf("fr-ctx") && h.indexOf("fr-ctx") < h.indexOf("<C>") } : null];
   })),
-  ctxWords: { set: en.cellRowCtxSet, max: en.cellRowCtxMax, over: en.cellRowCtxOver },
+  ctxWords: { set: en.cellRowCtxSet, max: en.cellRowCtxMax, over: en.cellRowCtxOver, served: en.cellRowCtxServed,
+    setSub: en.cwContextSub, servedSub: en.cwContextServedSub },
+  // The overview's tile of the same rule (issue #134): the numbers, and under them whose the first one is.
+  ctxTiles: [new CellContext({ set: 1792, max: 131072, served: true }).tile(), new CellContext({ set: 5000, max: 131072 }).tile(),
+    new CellContext({ max: 131072, served: true }).tile(), new CellContext({ set: 5000 }).tile()],
   // A failed cell (2026-10-17): the same thin line, red, with its word and its reason on hover; the switch still works.
   failed: facts(new CellRow({ ...base, state: "parked", failed: true, reason: "boom", launch: L, stop: S, why: "Start" }).html()),
   failedHtml: new CellRow({ ...base, state: "parked", failed: true, reason: 'a"><b>x', launch: L, why: "Start" }).html(),
@@ -111,8 +128,8 @@ const cell = {
 };
 
 const H = (role) => `<span class="topology-handle output ${role}" data-topology-route-handle="1" data-route-role="${role}"></span>`;
-const ok = { cls: "route-confirmed-tag", glyph: "✓", tip: "taTitleConfirmedRoute" };
-const q = { cls: "route-unverified-tag", glyph: "?", tip: "taTitleUnverifiedRoute" };
+const ok = { cls: "route-confirmed-tag", icon: "confirmed", tip: "taTitleConfirmedRoute" };
+const q = { cls: "route-unverified-tag", icon: "unknown", tip: "taTitleUnverifiedRoute" };
 const hotel = new AgentRow({ key: "agent:c1:hotel", name: "hotel", kind: "manual", routes: [
   { role: "primary", address: "https://caravan-api.example.org/v1", face: ok, model: "hemi-proxy", locked: true, waitSec: 1800, limit: 256000, anchor: H("primary") },
   { role: "fallback", port: "23002", face: q, anchor: H("fallback"), muted: true },  // old fields (a number, muted): ignored
@@ -124,13 +141,13 @@ const agent = {
   hook: [(hotel.match(/data-t="([^"]+)"/) || [])[1], (hotel.match(/data-t-id="([^"]+)"/) || [])[1]],
   routes: (hotel.match(/class="ar-route /g) || []).length,
   anchors: (hotel.match(/data-topology-route-handle/g) || []).length,
-  fallbackMark: hotel.includes(">↪ fallback<") && !hotel.includes("23002"),
+  fallbackMark: hotel.includes(">⟦failover⟧ fallback<") && !hotel.includes("23002"),
   primaryRole: hotel.includes('<span class="ar-role" title="https://caravan-api.example.org/v1">primary</span>'),
-  model: hotel.includes('<span class="ar-model">hemi-proxy 🔒</span>'),
-  wait: hotel.includes(`<span class="ar-meta">${en.routeWaitLabel.replace("{sec}", "1800")}</span>`),
-  limit: hotel.includes(`<span class="ar-meta">${en.routeCtxLimit.replace("{value}", "256000")}</span>`),
-  faces: [hotel.includes(`<span class="route-confirmed-tag" title="${en.taTitleConfirmedRoute}">✓</span>`),
-          hotel.includes(`<span class="route-unverified-tag" title="${en.taTitleUnverifiedRoute}">?</span>`)],
+  model: hotel.includes('<span class="ar-model">hemi-proxy ⟦locked⟧</span>'),
+  wait: hotel.includes(`<span class="ar-meta">⟦queue⟧ ${en.routeWaitLabel.replace("{sec}", "1800")}</span>`),
+  limit: hotel.includes(`<span class="ar-meta">⟦context-limit⟧ ${en.routeCtxLimit.replace("{value}", "256000")}</span>`),
+  faces: [hotel.includes(`<span class="route-confirmed-tag" title="${en.taTitleConfirmedRoute}">⟦confirmed⟧</span>`),
+          hotel.includes(`<span class="route-unverified-tag" title="${en.taTitleUnverifiedRoute}">⟦unknown⟧</span>`)],
   noStateHook: !hotel.includes('data-t="route-state"'),
   muted: hotel.includes("muted"),
   kind: hotel.includes('<span class="ar-kind">manual</span>'),
@@ -207,8 +224,20 @@ const shelf = {
   noReserve: new ShelfLine({ key: "k", engine: "lmstudio", name: "m", why: "busy" }).html(),
   escaped: new ShelfLine({ key: '"><b>', engine: "a b", name: "<i>x", params: "<u>", why: '"w' }).html(),
 };
-console.log(JSON.stringify({ cell, agent, slot, eyes, filters, strips, shelf }));
-"""
+// issue #267: the noun stands in the form of its number — the line passes the raw count into the ICU block,
+// not a figure made before the string sees it. One language after another, then back to English.
+const { setLang } = await import(pathToFileURL(root + "/i18n.js").href);
+const ctxTitle = (ctx) => new CellContext(ctx).title();
+await setLang("ru");
+const ctxRu = { one: ctxTitle({ set: 1 }), few: ctxTitle({ set: 2 }), many: ctxTitle({ set: 5 }),
+  one21: ctxTitle({ set: 21 }), fewBig: ctxTitle({ set: 131072 }), manyBig: ctxTitle({ set: 131075 }),
+  servedOne: ctxTitle({ set: 1, served: true }) };
+await setLang("ar");
+const ctxAr = { two: ctxTitle({ set: 2 }), one: ctxTitle({ set: 1 }) };
+await setLang("zh");
+const ctxZh = { other: ctxTitle({ set: 1 }) };
+await setLang("en");
+""" + emit("{ cell, agent, slot, eyes, filters, strips, shelf, ctxRu, ctxAr, ctxZh }")
 
 node = find_node()
 if node is None:
@@ -293,8 +322,11 @@ check(c["speedHeldRow"] == "fold-row cell-row running" and c["speedHeldAndBusyRo
 check(c["reserved"]["name"] == c["reservedWords"] and c["reserved"]["cls"] == "fold-row cell-row reserved",
       "зарезервированная без модели — вместо имени слово «reserved» из en.js")
 check(c["unknownState"]["cls"] == "fold-row cell-row parked", "неизвестное состояние — как стоящая, а не пустой класс")
-check(c["warned"]["warn"] and not c["parked"]["warn"], "⚠ только когда карточке есть что показать (устаревший исходник, модель, диск)")
-check(c["warnWords"], "подсказка ⚠ — из en.js: cellRowWarnTitle")
+check(c["warned"]["warn"] and not c["parked"]["warn"], "⟦warn⟧ только когда карточке есть что показать (устаревший исходник, модель, диск)")
+check(c["warnWords"], "подсказка ⟦warn⟧ — из en.js: cellRowWarnTitle")
+check(c["warnHintWords"], "⟦warn⟧ коротко говорит то, о чём знает карточка (warnHint — слова задавленной сборки, issue #204); "
+                          "без них — прежние слова, а без значка его нет")
+check(c["warnHintEscaped"], "текст, который карточка дала ⟦warn⟧, экранирован")
 check(c["parked"]["chipLast"], "чип карточки стоит последним как есть")
 check(all(c[k]["address"] == ["c3f9a02b1", "c3f9a02b1"] for k in ("parked", "running", "reserved", "failed")),
       "строку находят по её адресу data-cell-id — имени ячейки, тому же, что в data-t-id (живой тик ищет её так); у упавшей тоже")
@@ -309,26 +341,56 @@ check(c["shown"] == [c["reservedWords"], "gemma-4-31B-it", ""],
 
 print("строка ячейки — контекст:")
 cx, cw = c["ctx"], c["ctxWords"]
-check(cx["both"] == {"over": False, "state": "both", "title": f"{cw['set'].replace('{n}', '131,072')} · {cw['max'].replace('{n}', '131,072')}",
-                     "text": "🪟 131k / 🎓 131k", "order": True},
+
+
+def en_count(word, figure):
+    """The en block written with its number: the other branch (131,072 / 1,792 / 5,000 are all "other"),
+    the rest of the sentence stays (issue #267)."""
+    m = re.search(r"\{n, plural,.*?other\s*\{([^{}]*)\}\s*\}", word)
+    return word.replace(m.group(0), m.group(1).replace("#", figure)) if m else word.replace("{n}", figure)
+
+
+check(cx["both"] == {"over": False, "state": "both", "title": f"{en_count(cw['set'], '131,072')} · {cw['max'].replace('{n}', '131,072')}",
+                     "text": "⟦context-window⟧ 131k / ⟦trained⟧ 131k", "order": True},
       "владелец, 2026-10-24: «писать, какой контекст установлен И какой максимально поддерживает модель» — 🪟 заданный / 🎓 наибольший, "
       f"сразу за скоростью, перед фишкой памяти; числа целиком — в подсказке (получено {cx['both']})")
 check(cx["over"]["over"] is True and cx["over"]["state"] == "over" and cx["over"]["title"].endswith(cw["over"])
-      and cx["over"]["text"] == "🪟 262k / 🎓 131k",
-      "окно больше обучения — цветом предупреждения и словами: оно растянуто (YaRN)")
-check(cx["setOnly"]["text"] == "🪟 32.8k" and cx["setOnly"]["state"] == "set" and cx["maxOnly"]["text"] == "🎓 41k"
+      and cx["over"]["text"] == "⟦context-window⟧ 262k / ⟦trained⟧ 131k",
+      "окно больше обучения — цветом предупреждения и словами «больше, чем при обучении»; растянутым его подсказка не называет: караван сам окно не растягивает (#651)")
+check(cx["setOnly"]["text"] == "⟦context-window⟧ 32.8k" and cx["setOnly"]["state"] == "set" and cx["maxOnly"]["text"] == "⟦trained⟧ 41k"
       and cx["maxOnly"]["state"] == "max",
       "известно одно — только оно: незнакомое число не выдумывается и не рисуется нулём")
 check(cx["none"] is None and cx["junk"] is None, "negative: ничего не известно (или мусор) — части нет вовсе")
+check(cx["served"]["title"] == f"{en_count(cw['served'], '1,792')} · {cw['max'].replace('{n}', '131,072')}"
+      and cx["served"]["text"] == "⟦context-window⟧ 1.8k / ⟦trained⟧ 131k",
+      "issue #134: окно, которое сказал работающий сервер, подсказка называет окном одного запроса со слов сервера — знак тот же")
+check(cx["servedNotTrue"]["title"].startswith(en_count(cw["set"], "5,000"))
+      and cx["servedNoWindow"]["text"] == "⟦trained⟧ 131k" and cw["served"].split(":")[0] not in cx["servedNoWindow"]["title"],
+      "issue #134 negative: «сервер сказал» — только true и только при числе; иначе окно заданное или его нет вовсе")
+check(c["ctxTiles"] == [{"value": "1.8k / 131k", "sub": cw["servedSub"]}, {"value": "5k / 131k", "sub": cw["setSub"]},
+                        {"value": "— / 131k", "sub": cw["setSub"]}, {"value": "5k / —", "sub": cw["setSub"]}],
+      "issue #134: плитка обзора — то же правило: числа и под ними, чьё первое — запроса со слов сервера или заданное; неизвестное — прочерк")
+
+ru, ar, zh = got["ctxRu"], got["ctxAr"], got["ctxZh"]
+check(ru["one"] == "Задан контекст: 1 токен" and ru["few"] == "Задан контекст: 2 токена"
+      and ru["many"] == "Задан контекст: 5 токенов" and ru["one21"] == "Задан контекст: 21 токен"
+      and ru["fewBig"] == "Задан контекст: 131\u00a0072 токена" and ru["manyBig"] == "Задан контекст: 131\u00a0075 токенов",
+      "issue #267: русский — существительное в форме числа: «1 токен», «2 токена», «5 токенов», «21 токен», «131 072 токена» (окончание 72 — few); цифры по языку, пробел неразрывный")
+check(ru["servedOne"] == "Контекст на запрос: 1 токен — так говорит сервер",
+      "issue #267: окно со слов сервера — та же форма числа")
+check(ar["two"] == "السياق المضبوط: رمزان" and ar["one"] == "السياق المضبوط: رمز واحد",
+      "issue #267: арабский — двойственное «رمزان» при 2 и «رمز واحد» при 1, как пишет launchTrained")
+check(zh["other"] == "设定的上下文：1 个 token",
+      "issue #267: китайский — одна форма other, цифра на месте")
 
 print("строка агента:")
 check(a["hook"] == ["agent-row", "agent:c1:hotel"], "у строки агента свой хук agent-row с ключом агента")
 check(a["routes"] == 2 and a["anchors"] == 2, "две ветки — две строки маршрута и ровно две ручки каната")
-check(a["primaryRole"] and a["fallbackMark"], "основной назван ролью «primary», адрес входа — в подсказке; запасной — «↪ fallback»; "
+check(a["primaryRole"] and a["fallbackMark"], "основной назван ролью «primary», адрес входа — в подсказке; запасной — «⟦failover⟧ fallback»; "
       "номера у маршрута нет (2026-11-07): старое поле port ничего не рисует")
-check(a["model"], "заданная модель с закрытым замком — «hemi-proxy 🔒»")
+check(a["model"], "заданная модель с закрытым замком — «hemi-proxy ⟦locked⟧»")
 check(a["wait"] and a["limit"], "таймаут и лимит — теми же словами, что чипы карточки (routeWaitLabel, routeCtxLimit)")
-check(a["faces"] == [True, True], "значки ✓ и ? — те же лица, что у карточки, с подсказками из en.js")
+check(a["faces"] == [True, True], "значки подтверждённого и неизвестного маршрута — те же лица, что у карточки, с подсказками из en.js")
 check(a["noStateHook"], "хука route-state у строки нет — он один, у карточки")
 check(not a["muted"], "negative: «приглушённого» маршрута больше нет — это было слово агента через скаута; "
       "старое поле muted на входе ничего не рисует")
@@ -337,7 +399,7 @@ check(a["bareRoutes"] == 1, "несуществующий маршрут и за
 check(a["bareEmpty"] == [False, False, False],
       "незаданного нет: ни пустой модели, ни прочерков — отсутствие не рисуется нормой")
 check("<b>x" not in a["escaped"] and "&lt;i&gt;" in a["escaped"], "имя и вид агента экранируются")
-check(a["noFace"], "маршрут без переданного лица — ✓ по умолчанию, как у карточки")
+check(a["noFace"], "маршрут без переданного лица — подтверждён по умолчанию, как у карточки")
 dt = a["dot"]
 check(dt["unseen"] and dt["line"][0],
       "точка без запросов через порты агента — пустое кольцо с подсказкой «запросов ещё не было» (раньше горела у всех: новый клиент выглядел живым)")
@@ -350,18 +412,18 @@ check(s["line"].startswith('<div class="fold-slot cells-fold" data-fold-key="con
       "свёрнутая — место с ключом, лентой и режимом line: лента нужна FoldPeek, чтобы знать, как открывать")
 check('<div class="fold-row cell-row parked">line</div><article class="node-server">card</article>' in s["line"],
       "в свёрнутом месте — строка, за ней карточка (у ячейки — в окне CellWindow)")
-check('data-t="fold-pin"' not in s["line"] and "📌" not in s["line"],
+check('data-t="fold-pin"' not in s["line"] and "⟦pin⟧" not in s["line"],
       "negative: у ячейки 📌 нет — её карточка открывается окном, закреплять на месте нечего")
 check(' peek"' in s["peek"] and ' peek"' not in s["line"], "всплывшая — класс peek, только если попросили")
 check(s["open"].startswith('<div class="fold-slot cells-fold open"') and ' open"' not in s["line"],
       "открытое окно — класс open, только если попросили")
 check(s["pinned"].startswith('<div class="fold-slot cells-fold" data-fold-key="controller:22002" data-fold-lane="cells" data-fold-mode="pinned">'),
       "закреплённая — режим pinned, и ни peek, ни open ей не ставятся даже по просьбе")
-check("line</div>" not in s["pinned"] and "card</article>" in s["pinned"] and "▴" not in s["pinned"],
+check("line</div>" not in s["pinned"] and "card</article>" in s["pinned"] and "⟦up⟧" not in s["pinned"],
       "у закреплённой строки нет — только карточка; у ячейки и ▴ нет")
-check('data-t="fold-pin"' in s["clients"] and "📌" in s["clients"] and f'title="{s["pinWords"][0]}"' in s["clients"],
+check('data-t="fold-pin"' in s["clients"] and "⟦pin⟧" in s["clients"] and f'title="{s["pinWords"][0]}"' in s["clients"],
       "у свёрнутого агента — 📌 «оставить открытой» (foldPinTitle)")
-check('data-t="fold-unpin"' in s["clientsPinned"] and "▴" in s["clientsPinned"] and f'title="{s["pinWords"][1]}"' in s["clientsPinned"],
+check('data-t="fold-unpin"' in s["clientsPinned"] and "⟦up⟧" in s["clientsPinned"] and f'title="{s["pinWords"][1]}"' in s["clientsPinned"],
       "у закреплённого агента — ▴ «свернуть обратно» (foldUnpinTitle)")
 check('class="fold-slot clients-fold" data-fold-key="agent:c:a" data-fold-lane="clients"' in s["clients"],
       "лента клиентов — свой класс места и своя лента")
@@ -434,11 +496,11 @@ print("модель без ячейки (ShelfLine):")
 sl = got["shelf"]
 check(sl["full"] == '<div class="shelf-line engine-ollama loaded" data-t="engine-model" data-t-id="h1:ollama:qwen2.5:0.5b">'
       '<button type="button" class="sl-plus" data-t="engine-model-reserve" data-t-id="h1:ollama:qwen2.5:0.5b" data-engine-reserve="h1" '
-      'title="A cell with &quot;q&quot;" aria-label="A cell with &quot;q&quot;">+</button>'
+      'title="A cell with &quot;q&quot;" aria-label="A cell with &quot;q&quot;">⟦add⟧</button>'
       '<span class="sl-name" title="qwen2.5:0.5b">qwen2.5:0.5b</span><R><J><span class="sl-params">494.03M</span><A><M><E></div>',
       "пунктирная строка: «+» с атрибутами резерва и словами, что он сделает; имя; облако и работа; параметры; "
       "действия; память; отказ — в этом порядке; держит память — класс loaded")
-check('<button type="button" class="sl-plus" data-t="engine-model-reserve" data-t-id="k" disabled title="busy" aria-label="busy">+</button>' in sl["noReserve"]
+check('<button type="button" class="sl-plus" data-t="engine-model-reserve" data-t-id="k" disabled title="busy" aria-label="busy">⟦add⟧</button>' in sl["noReserve"]
       and "loaded" not in sl["noReserve"] and "sl-params" not in sl["noReserve"] and 'class="shelf-line engine-lmstudio"' in sl["noReserve"],
       "negative: резерва сейчас нет — «+» выключен и говорит почему, а хук остаётся (живая проверка 2026-09-26: без "
       "него тест не находит кнопку именно тогда, когда её стоит проверить); не держит память — без loaded; параметров "
@@ -453,9 +515,9 @@ off_words, on_words = e["words"]
 check(e["off"].startswith(f'<button type="button" class="node-eye" data-cell-eye="controller" data-t="node-hide-idle" '
                           f'data-t-id="controller" aria-pressed="false" title="{off_words}" aria-label="{off_words}">'),
       "выключен — не нажат, хук node-hide-idle с id машины, слова cellsHideIdleOff из en.js")
-check("node-eye-count" not in e["off"] and "M2.5 13.5" not in e["off"], "выключен — без счётчика, глаз открыт (без черты)")
+check("node-eye-count" not in e["off"] and 'data-icon="vision"' in e["off"], "выключен — без счётчика, глаз открыт (без черты)")
 check(f'aria-pressed="true" title="{on_words.replace("{count}", "16")}"' in e["on"]
-      and '<span class="node-eye-count">16</span></button>' in e["on"] and "M2.5 13.5" in e["on"],
+      and '<span class="node-eye-count">16</span></button>' in e["on"] and 'data-icon="hidden"' in e["on"],
       "включён — нажат, говорит и показывает, сколько скрыто (16), глаз перечёркнут: скрытое названо вслух")
 check('<span class="node-eye-count">0</span>' in e["badCount"] and '<span class="node-eye-count">0</span>' in e["negative"],
       "negative: мусор и минус в счётчике — 0, а не NaN и не минус")

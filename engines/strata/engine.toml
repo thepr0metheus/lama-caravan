@@ -1,0 +1,153 @@
+# Strata (Niko1221/Strata, MIT): Qwen3.8-Flash-Next (177B, 24 576 experts, 10 a token) on one card, its experts compressed to about two
+# bits and the ones a token needs streamed to the card. llama.cpp does not know the model's architecture, so a file of it is this
+# engine's kind. The format: docs/engine-packages.md. Its line, the RAM of its packs and the files it finds beside a pack are still the
+# program's (StrataRunner, strata.rs) until the start step (#229) reads [start]; what a start takes on its card is [memory] (#410).
+format = 1
+
+[engine]
+id = "strata"
+jobs = ["llm"]
+icon = "\U0001FAA8"  # rock
+# Where it is made — Strata · DeepSeek's too: a link to this repository finds both packages (#224).
+repository = "https://github.com/Niko1221/Strata"
+
+[words]
+label_key = "runnerStrata"
+benefits_key = "runnerStrataBenefits"
+minus_key = "runnerStrataMinus"
+needs_key = "runnerNeedsStrataGguf"
+
+[models]
+artifacts = ["strata-gguf"]
+formats = ["gguf"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE", "SPEC_DRAFT_MODEL_FILE"]
+gguf_archs = ["qwen4exp"]
+# How the start hands it its model (#228): the first part of a GGUF of the library; the scout brings the other parts
+# beside it.
+give = "file"
+# The Qwen4-35B-A3B builds (#529): a .strata file with its PLE table, its Loop file and its tokenizer, one folder of the library a
+# build, listed with the hub's numbers in qwen4_files.json. No `table` here: the model field names a GGUF's path, not a word of a
+# table, so the runner carries that table (StrataRunner), and the library, /hf and an agent's import read it.
+
+[server]
+health = "/health"
+default_health_path = "/health"
+api = "openai"
+token_context = true
+
+[devices]
+gpu_only = true
+one_card = true
+
+[cell]
+needs_models_dir = true
+work_folder = true
+# The scout that brings both parts of a pack and its draft layer, and starts the line in the background (2.31.0).
+min_scout = "2.31.0"
+
+[talk]
+modes = ["text-chat"]
+
+# Strata sizes its expert cache to its card's free VRAM, less what the field of vram-reserve leaves to others (#410). A start needs
+# floor_mib free there, plus that field's MiB: asked before the start, since the start downloads the model first (68 GB, then a
+# refusal). The RAM of its packs is still its table in StrataRunner.
+[memory]
+rule = "free"
+floor_mib = 6144
+who = "Strata"
+why = "its smallest card is 6 GB"
+ram = "resident"
+
+# Strata's own answers (its setup.py): the first of a closed set is what an empty field asks for, and a start refuses a value outside it.
+# Four of Strata's vocabularies: from 0.2.18 it has a fifth, latin, which the form does not offer yet (its words are in six languages).
+# Strata's Loop, which its program of Qwen4-35B-A3B alone has (#530): a build's start with it says --loop on to the launcher, and its
+# card holds the Loop file as well (StrataRunner). A Flash-Next pack has none: its start with Loop is refused before it.
+# What a scout fetches before a cell starts: the launcher and the wrapper that runs Strata's own setup and server, beside this file,
+# and the rule of an engine's home from the caravan's cells/. A DeepSeek cell (engines/strata-ds) runs the same two: its line names
+# run_strata.sh, and a scout fetches the files of the group that lists it. And the table of the Qwen4 builds' files (#529), which
+# the controller's runner reads: a file of the package's folder is one of its assets, so a scout lays it beside the launcher too.
+[assets]
+files = ["run_strata.sh", "engine_home.sh", "strata_launch.py", "qwen4_files.json"]
+
+# v0.2.19 of 2026-11-22, its engine 0.1.65: moved from v0.2.11 on the owner's word of 2026-11-22, the newest version of each engine,
+# and the one strata_launch.py is settled against (StrataLaunch.KNOWS). The Qwen GGUFs it runs are the ones v0.2.11 ran, by the same
+# names and pins, but the Coder's first part (a build of 2026-10-19 with the same header, #3445); its setup's rules, tools and step 7
+# for an NVIDIA card are those of v0.2.18 (Inkling 2 Mini and AMD settings came in beside them). Since 0.2.16 a checkout keeps Strata's
+# Terminal — its setup.py, tools, data and server — in terminal/, and the engine's own source in engine/; run_strata.sh finds the
+# Terminal either way. The scout fetches the tag alone and checks it out only at this commit. No newer version on 2026-11-22.
+[source.git]
+url = "https://github.com/Niko1221/Strata.git"
+tag = "v0.2.19"
+commit = "c6f6427d9de9016fd92d13e29740f65625261df7"
+
+[license]
+spdx = "MIT"
+models = """\
+  Qwen3.8-Flash-Next's weights, its GSQ-RCO GGUFs and the Coder's, Swift's and Unsloth's packs of it included: the Qwen Community \
+  License 1.0 — a Model-as-a-Service or AI-work-assistant business needs a separate licence from Qwen for commercial use"""
+
+# What docs/strata-models.md («Installing and updating Strata») used to give by hand for a new version, in the folder of this one:
+# Strata's own Python and its pinned packages, then its engine compiled for every card of the machine with CUDA 13. Every step works
+# in terminal/, where Strata's own setup.sh works since 0.2.16 and keeps its .venv. Nothing of it asks for root: a toolkit or a compiler
+# the machine lacks stops the install, named.
+#
+# Flash-Next's engine is compiled, not the ready-made one Strata's own setup takes for a Linux PC since 0.2.16 (its signed feed's
+# package, 0.58 GB): a Terminal gets that one only through Strata's updater, whose test start runs a model it finds among the user's
+# earlier Strata installs — more than a package step of the caravan should set off on a machine whose cards and memory serve cells. The
+# compile is one function of Strata's on the source of the pinned commit, so the engine is exactly this version's, compiled for every
+# card of the machine; the cost is 10 to 20 minutes and the compile's memory.
+#
+# Qwen4-35B-A3B's program, strata-q4-lite, comes ready-made since #544 (the owner's choice A2 of #527, 2026-12-06): Strata compiles
+# only Flash-Next's engine and those of hy4, inkling2 and ling32, and ships the program of Qwen4 only as an archive of its release. The
+# last step takes it with Strata's own function for the engine of one model's shape (shape_engine.ensure), which has no such test
+# start: the program answers --version and --geometry, with no card and no model. Its feed is the signed feed of the tag installed, not
+# the latest release's: the keys in the tag's code check the feed's signature, and Strata holds the archive and every file of it to the
+# sums the feed signs. Strata picks the archive for the machine's cards and driver, into the version's components/, the folder a launch
+# of Qwen4 hands the server (#545). It is the one step that downloads by itself, and it says so (`fetches`): the copy on the NAS does
+# not hold the archive. A tag before v0.2.26 knows no strata-q4-lite, and the step says so and fetches nothing.
+[[install]]
+run = "python3 -m venv terminal/.venv"
+say = "Strata's own Python, in terminal/ beside its setup.py, where its launcher looks for it"
+
+[[install]]
+run = "terminal/.venv/bin/python -m pip install --no-input --disable-pip-version-check -r terminal/requirements.txt"
+say = "the packages Strata pins"
+
+# The compiler the scout found first on its PATH is the one that compiles (STRATA_NVCC), read by Strata's own functions. It is refused
+# here when it is older than CUDA 13 — Strata would then offer to install a toolkit with sudo — and when it is CUDA 13.2.0 or 13.2.1,
+# whose nvcc compiles wrong answers for an RTX 50 card (Strata #892, #968; README, «Tested versions»: 13.2.78 did, 13.2.86 does not).
+[[install]]
+run = """cd terminal && STRATA_NVCC="$(command -v nvcc)" .venv/bin/python -c 'import setup; nvcc, version = setup.find_nvcc(); build = setup.nvcc_build(nvcc); rtx50 = any(int(card["arch"]) >= 120 for card in setup.gpus()); print(f"nvcc {nvcc}: CUDA {version}, build {build}"); raise SystemExit(f"{nvcc} is no CUDA 13: the engine is compiled with CUDA 13.0, 13.1 or 13.2.2, first on the PATH" if version is None or version < (13, 0) else f"{nvcc} is CUDA 13.2 before 13.2.2, which compiles wrong answers for an RTX 50 card (Strata #892, #968): put CUDA 13.2.2, 13.1 or 13.0 first on the PATH" if rtx50 and version == setup.CUDA_SM120_SUSPECT and (build is None or build < setup.CUDA_SM120_FIXED_BUILD) else 0)'"""
+say = "the CUDA compiler the engine is built with"
+
+# Strata's own engine code since 0.2.16 (engine/, no llama.cpp source to fetch: get_llama_cpp names only an override tree, none here),
+# with cmake and ninja from pip into the venv; the engine lands in terminal/engine/ with its BUILD.json.
+[[install]]
+run = """cd terminal && STRATA_NVCC="$(command -v nvcc)" .venv/bin/python -c 'import setup; cards = setup.gpus(); setup.build_engine({**cards[-1], "archs": [card["arch"] for card in cards]}, "none", False, setup.get_llama_cpp(), toolkit=13)'"""
+say = "Strata's engine compiled from its own source for every card of the machine with CUDA 13: 10 to 20 minutes"
+
+# The tag is the checkout's: the scout fetches it alone and checks it out at the pinned commit, and the copy's snapshot keeps it.
+[[install]]
+run = '''cd terminal && tag="$(git describe --tags --exact-match)" && .venv/bin/python -c 'import pathlib, sys; from strata_control import engine_component, shape_engine; tag = sys.argv[1]; known = "strata-q4-lite" in getattr(shape_engine, "EXTRA_PROGRAMS", {}).get("q4_lite", ()); exe = shape_engine.ensure("q4_lite", f"https://github.com/Niko1221/Strata/releases/download/{tag}", components=pathlib.Path("../components").resolve()) if known else None; program = engine_component.program_path(pathlib.Path(exe), "strata-q4-lite") if exe else None; said = f"Strata {tag} has no strata-q4-lite, the program of Qwen4 (it came with v0.2.26): nothing to fetch" if not known else f"strata-q4-lite, the program of Qwen4: {program}" if program is not None and program.is_file() else None; print(said) if said else None; raise SystemExit(0 if said else "strata-q4-lite, the program of Qwen4, is not installed: Strata says why above" if exe is None else f"{exe} has no strata-q4-lite beside it: the archive Strata fetched runs only the GGUF builds of Qwen4")' "$tag"'''
+say = "strata-q4-lite, Strata's program of Qwen4-35B-A3B, downloaded through the signed feed of this tag's release: the archive Strata picks for the machine's cards and driver, in v0.2.28 0.6 to 1.1 GB to download and 1.0 to 1.9 GB on disk; a tag before v0.2.26 has none"
+fetches = "signed-feed"
+
+[needs]
+tools = ["nvcc", "g++"]
+cuda = "13.0"
+python = "3.10"
+notes = """\
+  Linux with NVIDIA cards and the CUDA toolkit 13.0, 13.1 or 13.2.2 (nvcc build 86 or newer) first on the scout's PATH (it puts \
+  /usr/local/cuda/bin first); g++; python3 with venv (on Debian, the python3-venv package). cmake and ninja come from pip into the \
+  version's venv. The engine is compiled for the cards the machine has at the install: a card added later needs the version \
+  installed again. The compile takes CPU and memory for its minutes: install while the machine has room"""
+
+# Checked on the caravan's own machine (no machine names here, the card and the CUDA it ran).
+[[tested]]
+date = 2026-11-22
+card = "RTX 5090"
+cuda = "13.2"
+caravan = "2.1.47"
+notes = "Qwen3.8-Flash-Next UD-Q4_K_XL with the draft layer mtp-q2_0.gguf (ISTA-DASLab): the engine compiled at the install in about 5 minutes; started, answered a chat request; 30-40 tokens/s on the first short requests"

@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Model moves on the /models page, drawn where the files are. A file on its
 // way carries its own bar — the pass it is in, how fast, how long — and its
 // Stop, on its own row of the tree; a folded branch says how far its files
@@ -13,11 +14,17 @@
 // file is read back from the library and compared before the copy here is
 // deleted — and the question before the start says so, because that deletion
 // is the one step of a move that cannot be undone.
+//
+// A rename inside one store (issue #238) comes back in the same list of jobs:
+// its row says where the path goes (`to`). It carries no bytes, so it is no
+// file "on its way" here; what it says on a row — on its way, renamed, not
+// renamed — is RenameJobs's (model-rename.js), and the tracker only indexes,
+// polls and redraws for it.
 import { appConfirm } from "./dialogs.js";
 import { t } from "./i18n.js";
+import { RenameJobs } from "./model-rename.js";
 import { Pace } from "./pace.js";
 import { api, escapeHtml, fmtGb, toast } from "./utils.js";
-
 // A library takes files only in these states; the server refuses the rest too.
 const USABLE = new Set(["ok", "low-space"]);
 const FINISHED = new Set(["done", "failed", "cancelled"]);
@@ -35,7 +42,8 @@ const SEEN_KEY = "mdl.moveSeen";
 const SEEN_MAX = 200;
 //: The controller's own models directory, as the stores registry names it.
 const LOCAL_ID = "local";
-
+//: The notes a finished job leaves on a row, by their hook: hiding one takes the note away beside its ×.
+const NOTE_HOOKS = new Set(["models-move-stayed", "models-rename-stayed", "models-rename-done"]);
 const pct = (done, total) => (total ? Math.min(100, Math.round((done * 100) / total)) : 0);
 
 export class MoveTracker {
@@ -65,8 +73,9 @@ export class MoveTracker {
     this.storage = "storage" in opts ? opts.storage : MoveTracker.browserStorage();
     // null = not loaded yet: nothing is drawn before the first answer.
     this.jobs = null;
-    // path → {job, row} from the newest job that holds the file.
+    // path → {job, row} from the newest job that holds the file; a rename's rows are the renames' own.
     this.byPath = new Map();
+    this.renames = new RenameJobs();
     // job id → {t, work, rate}: the last reading of its work, and the speed.
     this.pace = new Map();
     this.seen = this.loadSeen();
@@ -189,8 +198,20 @@ export class MoveTracker {
   reindex() {
     this.byPath = new Map();
     for (const job of this.jobs || []) {
-      for (const row of job.files || []) if (!this.byPath.has(row.path)) this.byPath.set(row.path, { job, row });
+      for (const row of job.files || []) if (!RenameJobs.is(row) && !this.byPath.has(row.path)) this.byPath.set(row.path, { job, row });
     }
+    this.renames.index(this.jobs);
+  }
+
+  // A rename still on its way at a path — where it takes the path from, or
+  // to: the row offers nothing that would argue with it.
+  renaming(path) {
+    return this.renames.pending(path);
+  }
+
+  // What a row at a path says of a rename: on its way, renamed, or not and why.
+  renameHtml(path) {
+    return this.renames.html(path, this.seen);
   }
 
   // A file still here and still travelling: its row carries the bar instead
@@ -214,7 +235,7 @@ export class MoveTracker {
   }
 
   label(job, row, v = MoveTracker.view(job, row)) {
-    const parts = [`⇢ ${this.nameOf(job.target)}`, v.label];
+    const parts = [this.nameOf(job.target), v.label];
     if (v.kind === "copying" || v.kind === "checking") {
       const rate = (this.pace.get(job.id) || {}).rate || 0;
       if (rate > 0) {
@@ -244,9 +265,9 @@ export class MoveTracker {
     const stop = escapeHtml(t("moveStop"));
     return `<span class="mdl-dl mdl-move-bar${v.stalled ? " stalled" : ""}" data-t="models-move-progress" data-t-id="${escapeHtml(path)}"`
       + ` data-move-job="${escapeHtml(job.id)}" data-move-path="${escapeHtml(path)}" title="${escapeHtml(MoveTracker.tip(row))}">`
-      + `<span class="mdl-dl-bar" style="width:${v.width}%"></span><span class="mdl-dl-text">${escapeHtml(this.label(job, row, v))}</span></span>`
+      + `<span class="mdl-dl-bar" style="width:${v.width}%"></span><span class="mdl-dl-text">${CaravanIcon.html("moving")} ${escapeHtml(this.label(job, row, v))}</span></span>`
       + `<button class="mdl-mini mdl-move-stop" type="button" data-move-stop="${escapeHtml(job.id)}" data-t="models-move-stop"`
-      + ` data-t-id="${escapeHtml(path)}" title="${stop}" aria-label="${stop}">✕</button>`;
+      + ` data-t-id="${escapeHtml(path)}" title="${stop}" aria-label="${stop}">${CaravanIcon.html("close")}</button>`;
   }
 
   // The note a finished move left on a file that stayed here.
@@ -255,9 +276,9 @@ export class MoveTracker {
     if (!s) return "";
     const hide = escapeHtml(t("moveStayedHide"));
     return `<span class="mdl-stayed" data-t="models-move-stayed" data-t-id="${escapeHtml(path)}"${s.row.detail ? ` title="${escapeHtml(s.row.detail)}"` : ""}>`
-      + `⚠ ${escapeHtml(t("movePhaseSkipped", { why: s.why }))}</span>`
+      + `${CaravanIcon.html("warn")} ${escapeHtml(t("movePhaseSkipped", { why: s.why }))}</span>`
       + `<button class="mdl-mini" type="button" data-move-seen="${escapeHtml(s.job.id)}" data-move-seen-path="${escapeHtml(path)}"`
-      + ` data-t="models-move-dismiss" data-t-id="${escapeHtml(path)}" title="${hide}" aria-label="${hide}">×</button>`;
+      + ` data-t="models-move-dismiss" data-t-id="${escapeHtml(path)}" title="${hide}" aria-label="${hide}">${CaravanIcon.html("close")}</button>`;
   }
 
   // How far a branch's files are, on its folded row: a move deep inside must
@@ -280,7 +301,7 @@ export class MoveTracker {
     const b = this.branch(trail);
     if (!b) return "";
     return `<span class="mdl-move-branch${b.stalled ? " stalled" : ""}" data-t="models-move-branch" data-t-id="${escapeHtml(trail)}"`
-      + ` data-move-branch="${escapeHtml(trail)}">⇢ ${b.n} · ${b.pct}%</span>`;
+      + ` data-move-branch="${escapeHtml(trail)}">${CaravanIcon.html("moving")} ${b.n} · ${b.pct}%</span>`;
   }
 
   // ⇢ on a file's row or a branch: the move the button below makes, for just
@@ -298,7 +319,7 @@ export class MoveTracker {
       + `${scope === "file" ? ` data-size="${Number(item.size) || 0}"` : ""}`
       + `${scope === "file" && item.kind ? ` data-kind="${escapeHtml(item.kind)}"` : ""}`
       + ` data-t="models-move-open" data-t-id="${escapeHtml(value)}"`
-      + ` title="${title}" aria-label="${title}">⇢</button>`;
+      + ` title="${title}" aria-label="${title}">${CaravanIcon.html("moving")}</button>`;
   }
 
   // ── The line by the button ──────────────────────────────────────────────
@@ -308,7 +329,8 @@ export class MoveTracker {
     for (const job of this.jobs || []) {
       if (FINISHED.has(job.status)) continue;
       for (const row of job.files || []) {
-        if (MoveTracker.settled(row)) continue;
+        // A rename carries no bytes: it is no file on its way.
+        if (MoveTracker.settled(row) || RenameJobs.is(row)) continue;
         n += 1;
         work += MoveTracker.work(row);
         total += 2 * (row.size || 0);
@@ -337,7 +359,8 @@ export class MoveTracker {
   drawSummary() {
     if (!this.summary) return;
     const text = this.summaryText();
-    this.summary.textContent = text;
+    if (text) CaravanIcon.paint(this.summary, "moving", text);
+    else this.summary.innerHTML = "";
     this.summary.hidden = !text;
     this.summary.title = text ? t("movesInFlightTip") : "";
   }
@@ -414,16 +437,21 @@ export class MoveTracker {
       if (this.onWay(path)) parts.push(`>${path}`);
       else if (this.stayed(path)) parts.push(`!${path}`);
     }
+    parts.push(...this.renames.shape(this.seen));
     return parts.sort().join("|");
   }
 
   async tick() {
     const before = this.shape();
+    const ended = this.renames.ended();
     await this.refresh();
     // A file arrived, a file stayed, a job ended: the tree and the stores have
     // changed under the page, and it redraws them. A tick that only moved
-    // bytes changed nothing there.
-    if (this.shape() !== before) this.onChange();
+    // bytes changed nothing there. A rename that ended changed a path in its
+    // place, and the page reads the libraries again rather than take their
+    // last look: it would draw the old name for as long as that look is kept.
+    const renamed = [...this.renames.ended()].some((id) => !ended.has(id));
+    if (this.shape() !== before) this.onChange({ libraries: renamed });
     else this.update();
   }
 
@@ -439,14 +467,14 @@ export class MoveTracker {
         const bar = el.querySelector(".mdl-dl-bar");
         const text = el.querySelector(".mdl-dl-text");
         if (bar) bar.style.width = `${v.width}%`;
-        if (text) text.textContent = this.label(hit.job, hit.row, v);
+        if (text) CaravanIcon.paint(text, "moving", this.label(hit.job, hit.row, v));
         el.title = MoveTracker.tip(hit.row);
         el.classList.toggle("stalled", v.stalled);
       }
       for (const el of this.tree.querySelectorAll("[data-move-branch]")) {
         const b = this.branch(el.dataset.moveBranch);
         if (!b) continue;
-        el.textContent = `⇢ ${b.n} · ${b.pct}%`;
+        CaravanIcon.paint(el, "moving", `${b.n} · ${b.pct}%`);
         el.classList.toggle("stalled", b.stalled);
       }
     }
@@ -519,7 +547,7 @@ export class MoveTracker {
     menu.setAttribute("aria-label", t("a11yMoveMenu"));
     menu.dataset.t = "models-move-menu";
     menu.innerHTML = libs.map((s) => `<button type="button" role="menuitem" data-move-dest="${escapeHtml(s.id)}" data-t="models-move-dest"`
-      + ` data-t-id="${escapeHtml(s.id)}">${s.role === "local" ? "🏠" : "📚"} ${escapeHtml(this.nameOf(s))}`
+      + ` data-t-id="${escapeHtml(s.id)}">${s.role === "local" ? CaravanIcon.html("home") : CaravanIcon.html("library")} ${escapeHtml(this.nameOf(s))}`
       + `${s.total ? `<span class="meta">${escapeHtml(t("storeFree", { free: fmtGb(s.free || 0), total: fmtGb(s.total) }))}</span>` : ""}</button>`).join("");
     const r = btn.getBoundingClientRect ? btn.getBoundingClientRect() : { left: 0, bottom: 0 };
     menu.style.left = `${Math.round(Math.max(8, Math.min(r.left, (globalThis.innerWidth || 1e6) - 280)))}px`;
@@ -554,10 +582,13 @@ export class MoveTracker {
 
   async stop(id, btn) {
     // Stop is on a file's row, but it stops the whole move: the question says
-    // so when the move carries more than this file.
+    // so when the move carries more than this file. A rename's Stop says what
+    // stopping a rename leaves: the path as it is, if it has not changed yet.
     const job = (this.jobs || []).find((j) => j.id === id);
     const left = job ? (job.files || []).filter((r) => !MoveTracker.settled(r)).length : 0;
-    const text = t("moveStopConfirm") + (left > 1 ? `\n\n${t("moveStopConfirmJob", { count: String(left) })}` : "");
+    const rename = !!job && (job.files || []).some(RenameJobs.is);
+    const text = rename ? t("mdlRenameStopConfirm")
+      : t("moveStopConfirm") + (left > 1 ? `\n\n${t("moveStopConfirmJob", { count: String(left) })}` : "");
     if (!(await appConfirm(text, { title: t("movesTitle"), confirmLabel: t("moveStop"), scene: "move" }))) return;
     if (btn) btn.disabled = true;
     try {
@@ -576,8 +607,17 @@ export class MoveTracker {
     this.seen.add(`${btn.dataset.moveSeen}|${btn.dataset.moveSeenPath}`);
     this.saveSeen();
     const note = btn.previousElementSibling;
-    if (note && note.dataset && note.dataset.t === "models-move-stayed") note.remove();
+    if (note && note.dataset && NOTE_HOOKS.has(note.dataset.t)) note.remove();
     btn.remove();
+  }
+
+  // A rename's note says what followed the new path, machine by machine, in a
+  // window; its "hide" there hides the note as the × beside it does.
+  async renameDetails(btn) {
+    const job = (this.jobs || []).find((j) => j.id === btn.dataset.renameDone);
+    if (!job || !(await RenameJobs.details(job))) return;
+    const hide = btn.nextElementSibling;
+    if (hide && hide.dataset && hide.dataset.moveSeen) this.dismiss(hide);
   }
 
   bind() {
@@ -586,16 +626,17 @@ export class MoveTracker {
     if (this.tree) {
       this.tree.addEventListener("click", (e) => {
         const find = (sel) => (e.target && e.target.closest ? e.target.closest(sel) : null);
+        // A branch's ⇢ sits on its summary, and so do a folder rename's Stop,
+        // its note and its ×: the click does what it says, it does not fold.
+        const fold = () => { if (e.preventDefault) e.preventDefault(); };
         const stop = find("[data-move-stop]");
-        if (stop) return this.stop(stop.dataset.moveStop, stop);
+        if (stop) { fold(); return this.stop(stop.dataset.moveStop, stop); }
         const open = find("[data-move-open]");
-        if (open) {
-          // A branch's ⇢ sits on its summary: the click moves, it does not fold.
-          e.preventDefault();
-          return this.open(open);
-        }
+        if (open) { fold(); return this.open(open); }
         const seen = find("[data-move-seen]");
-        if (seen) return this.dismiss(seen);
+        if (seen) { fold(); return this.dismiss(seen); }
+        const renamed = find("[data-rename-done]");
+        if (renamed) { fold(); return this.renameDetails(renamed); }
         return undefined;
       });
     }

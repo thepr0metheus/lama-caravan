@@ -12,7 +12,16 @@ so the guard now also flags untranslated content:
   - locales with diacritics: words written plain ("modele", "uebersetzt")
     that the same file writes right elsewhere (DroppedLetters).
 Deliberate exceptions live in TRANSLATION_ALLOWLIST. And no language file may
-write a key twice: the later line silently wins (duplicate_keys)."""
+write a key twice: the later line silently wins (duplicate_keys).
+
+A string that counts (`{n, plural, one {# token} other {# tokens}}`, the one
+rule of i18n-data.js Counting, issue #135) is read by that rule itself, run
+in node, and held to the plural forms of ITS language (Intl.PluralRules):
+every form the language has, and none it lacks — a form left out falls back
+to `other` and reads as Russian «131 072 токенов», a wrong form nobody sees
+(count_problems). A block the rule cannot read is shown as written; and a
+count the English string makes, every language makes: a translation that
+writes `{n}` bare shows the figure unformatted and its word in one form."""
 import json
 import re
 import subprocess
@@ -23,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, node_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "static" / "js" / "i18n-data.js"
@@ -38,11 +48,11 @@ TRANSLATION_ALLOWLIST = {
     "appAcronym",              # the LAMA CARAVAN acronym expansion — English by design
     "topologyServerSection",   # brand string "LAMA CARAVAN Server"
     "tmPromptGenTps",          # "prompt / gen t/s" — all identifiers, identical in latin locales
-    "yarnChipAuto",            # "YaRN auto ×{factor}" — 'auto' is the same word in es/fr/pt/de/id/it
     "rtTitleOutputServer",     # "Output → server" — literally the same words in it/id
     "cloudNameGlm",            # "GLM Coding Plan" — the product's own name
     "cloudNameQwen",           # "Qwen Token Plan" — the product's own name
     "runnerStrataDs",          # "Strata · DeepSeek" — two products' own names
+    "nodeHeatWords",           # "🌡 {temp} °C · {part}" — a mark, a figure, a unit and a placeholder: the same in every latin locale
 }
 
 # Identifiers that legitimately stay latin inside any translation. Only the
@@ -69,19 +79,58 @@ _ENG_PHRASE = re.compile(r"\b[A-Za-z]{3,}(\s+[A-Za-z']{2,}){2,}\b")   # 3+ latin
 # allMessages() rather than `messages`: since the split, i18n-data.js holds only
 # English at import time and pulls the rest on demand. Loading all twenty is
 # exactly what this guard is for and exactly what the page must never do.
+#
+# The counts of a string are read by the page's own rule (Counting.BLOCK and
+# BRANCH), not by a second copy of it here: which var each block counts and
+# which plural forms it names, and whether a ", plural," is left that the rule
+# does not read as a block. `forms` is what the language has, by Intl.
 NODE_SNIPPET = """
-import(process.argv[1]).then(async ({ LANGS, allMessages }) => {
+import(process.argv[1]).then(async ({ LANGS, allMessages, Counting }) => {
   const messages = await allMessages();
   const out = {};
   for (const { code } of LANGS) {
     const m = messages[code] || {};
     const strings = {};
     for (const [k, v] of Object.entries(m)) if (typeof v === "string") strings[k] = v;
-    out[code] = { strings, fieldHelp: m.fieldHelp || {} };
+    const counts = {};
+    for (const [k, v] of Object.entries(strings)) {
+      if (!v.includes(", plural,")) continue;
+      const blocks = [...v.matchAll(Counting.BLOCK)].map(([, name, branches]) => ({ name, forms: [...branches.matchAll(Counting.BRANCH)].map((b) => b[1]) }));
+      counts[k] = { blocks, unread: v.replace(Counting.BLOCK, "").includes(", plural,") };
+    }
+    out[code] = { strings, fieldHelp: m.fieldHelp || {}, counts, forms: new Intl.PluralRules(code).resolvedOptions().pluralCategories };
   }
-  console.log(JSON.stringify(out));
+""" + emit("out") + """
 });
 """
+
+
+def count_problems(entry, en_counts):
+    """Why the counts of one language would read wrong, [(key, why)] (issue #135).
+
+    `entry` is the language as the node snippet reads it; `en_counts` the English
+    counts. A block must name every plural form its language has and none it
+    lacks; a ", plural," the page's rule does not read is shown as written; and
+    a var the English string counts, this one counts too."""
+    forms = set(entry["forms"])
+    problems = []
+    for key, counted in sorted(entry["counts"].items()):
+        if counted["unread"]:
+            problems.append((key, "plural-unread: блок не читается правилом Counting и встанет на страницу как написан"))
+        for block in counted["blocks"]:
+            named = set(block["forms"])
+            if forms - named:
+                problems.append((key, f"plural-missing {{{block['name']}}}: нет форм {' '.join(sorted(forms - named))} — число в них возьмёт other"))
+            if named - forms:
+                problems.append((key, f"plural-foreign {{{block['name']}}}: у языка нет форм {' '.join(sorted(named - forms))}"))
+    for key, counted in sorted(en_counts.items()):
+        if key not in entry["strings"]:
+            continue
+        own = {block["name"] for block in entry["counts"].get(key, {}).get("blocks", [])}
+        for block in counted["blocks"]:
+            if block["name"] not in own:
+                problems.append((key, f"plural-uncounted {{{block['name']}}}: английская строка считает его, эта — нет"))
+    return problems
 
 
 def untranslated(lang, key, value, en_value, allowlist=TRANSLATION_ALLOWLIST):
@@ -112,9 +161,13 @@ def untranslated(lang, key, value, en_value, allowlist=TRANSLATION_ALLOWLIST):
 #: cut the list to six on 2026-11-01 and may widen it, and the rules are pinned on samples
 #: (test_i18n_untranslated.py).
 PLAIN_WORDS_ALLOWED = {
+    "de": {
+        "zahlt": "«die erste Anfrage zahlt den Preis» (fieldHelp.WARMUP): the present tense of «zahlen» (to pay), beside «zählt» (counts)",
+    },
     "es": {
         "cuanto": "«en cuanto llegue»: the conjunction has no accent, «cuánto» is the question word",
         "cache": "the English word inside «KV-cache» and the spec type «ngram-cache»; Spanish is «caché»",
+        "esta": "«Esta descarga» (HFS diskFitBody): the demonstrative «esta» (this), not the verb «está» (is)",
     },
     "fr": {
         "change": "«il change», the present tense, beside the participle «changé»",
@@ -222,11 +275,11 @@ class DroppedLetters:
         return found
 
 
-_KEY_LINE = re.compile(r"^( {2}| {4})([A-Za-z0-9_]+):")
+_KEY_LINE = re.compile(r'^( {2}| {4})(?:"([A-Za-z0-9_.-]+)"|([A-Za-z0-9_]+)):')
 
 
 def duplicate_keys(text):
-    """Keys written twice in one language file, as `key` or `fieldHelp.key`.
+    """Keys written twice in one language file, as `key`, `"dotted.key"` or `fieldHelp.key`.
 
     Read from the text, because loading the table cannot see them: in an
     object literal the later line silently wins, and the earlier one stays as
@@ -243,12 +296,13 @@ def duplicate_keys(text):
         found = _KEY_LINE.match(line)
         if not found:
             continue
+        raw_name = found.group(2) or found.group(3)
         if len(found.group(1)) == 2:
-            name = found.group(2)
+            name = raw_name
             if line.rstrip().endswith("{"):
                 block = name
         elif block:
-            name = f"{block}.{found.group(2)}"
+            name = f"{block}.{raw_name}"
         else:
             continue
         if name in seen:
@@ -301,8 +355,16 @@ def main() -> int:
     en_strings, en_help = data["en"]["strings"], data["en"]["fieldHelp"]
     en_keys = set(en_strings)
     failed = False
+    counted = sum(len(entry["counts"]) for entry in data.values())
 
     for lang, entry in data.items():
+        # The counts are held in every language, English too: its forms are its own (one, other).
+        counting = count_problems(entry, data["en"]["counts"])
+        if counting:
+            failed = True
+            print(f"{lang}: {len(counting)} counts read wrong", file=sys.stderr)
+            for k, verdict in counting[:10]:
+                print(f"  - {verdict}: {k}", file=sys.stderr)
         if lang == "en":
             continue
         strings, fh = entry["strings"], entry["fieldHelp"]
@@ -332,7 +394,7 @@ def main() -> int:
               "(or extend TRANSLATION_ALLOWLIST for deliberate exceptions)", file=sys.stderr)
         return 1
     print(f"messages i18n OK: {len(en_keys)} keys + {len(en_help)} fieldHelp across "
-          f"{len(data)} languages (translation-quality check on)")
+          f"{len(data)} languages (translation-quality check on; {counted} counting strings in their languages' plural forms)")
     return 0
 
 

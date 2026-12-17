@@ -1,0 +1,25 @@
+{
+ "about": "Переименование пути внутри одной библиотеки (#216, #238). lies_in: путь лежит в месте — это само место или то, что под ним; имя, которое только начинается так же, — другое место (rules::StorePath::lies_in и RenameRule.liesIn: по нему страница считает копии машин, которые последуют за путём). ending: файл модели при переименовании сохраняет окончание имени байт в байт — по нему его находят списки библиотек и моделей (rules::StorePath::keeps_ending, отказ other-ending, и RenameRule.keepsEnding в static/js/model-rename.js). Обе копии каждого правила гоняются против этой таблицы.",
+ "lies_in": [
+  {"path": "M/a/Q4/x.gguf", "place": "M/a/Q4", "lies": true, "say": "файл в своей папке"},
+  {"path": "M/a/Q4", "place": "M/a/Q4", "lies": true, "say": "место лежит в самом себе"},
+  {"path": "M/a/Q4/sub/x.gguf", "place": "M/a", "lies": true, "say": "глубже — тоже в нём"},
+  {"path": "M/a/Q4-extra/x.gguf", "place": "M/a/Q4", "lies": false, "say": "negative: имя только начинается так же — другое место"},
+  {"path": "M/a", "place": "M/a/Q4", "lies": false, "say": "negative: папка не лежит в том, что держит"},
+  {"path": "N/a/Q4/x.gguf", "place": "M/a/Q4", "lies": false, "say": "negative: другая модель"}
+ ],
+ "ending": [
+  {"from": "M/a/Q4/x.gguf", "to": "M/a/Q4/y.gguf", "keeps": true, "say": "новое имя, то же окончание"},
+  {"from": "M/a/Q4/x.gguf", "to": "M/a/Q4_K_M/x.gguf", "keeps": true, "say": "другая папка внутри модели, то же окончание"},
+  {"from": "M/x.gguf", "to": "M/a/Q4/x.gguf", "keeps": true, "say": "файл уходит глубже, в свой порядок модель/автор/квант"},
+  {"from": "M/a/Q4/x.gguf", "to": "M/a/Q4/x.v2.gguf", "keeps": true, "say": "точка внутри имени — не окончание"},
+  {"from": "M/a.v1/Q4/x.gguf", "to": "M/a.v2/Q4/x.gguf", "keeps": true, "say": "точка в имени папки — не окончание файла"},
+  {"from": "M/a/x.basalt", "to": "M/b/x.basalt", "keeps": true, "say": "у .basalt — своё окончание, и оно осталось"},
+  {"from": "M/a/Q4/x.gguf", "to": "M/a/Q4/x", "keeps": false, "say": "negative: окончание потеряно — файл пропал бы из списка библиотеки"},
+  {"from": "M/a/Q4/x.gguf", "to": "M/a/Q4/x.GGUF", "keeps": false, "say": "negative: другой регистр — списки читают окончание байт в байт"},
+  {"from": "M/a/Q4/x.gguf", "to": "M/a/Q4/x.basalt", "keeps": false, "say": "negative: окончание другого вида модели"},
+  {"from": "M/a/Q4/x.gguf", "to": "M/a/Q4/x.gguf.bak", "keeps": false, "say": "negative: дописано окончание после .gguf"},
+  {"from": "M/a/Q4/x.gguf", "to": "M/a/Q4.gguf/x", "keeps": false, "say": "negative: окончание ушло в имя папки, у файла его нет"},
+  {"from": "M/a/x.basalt", "to": "M/a/x.gguf", "keeps": false, "say": "negative: .basalt не становится .gguf"}
+ ]
+}

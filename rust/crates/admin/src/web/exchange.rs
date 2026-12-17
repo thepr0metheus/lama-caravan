@@ -2,6 +2,8 @@
 
 use super::gzip::Gzip;
 use super::parsed::Parsed;
+use crate::domain::engine_adds::EngineAdds;
+use crate::store::agent_access::AgentIdentity;
 use rules::{AppError, ClientAddress, Coerce, PythonJson};
 use serde_json::Value;
 use std::io::{BufReader, Read, Write};
@@ -23,6 +25,45 @@ pub struct Exchange<'conn> {
     /// Whether this connection ends after the answer.
     pub close: bool,
     responded: bool,
+    /// The agent proved by the HTTP guard for this request.
+    pub(crate) agent: Option<AgentIdentity>,
+    /// What the journal of actions keeps of this exchange: none for every request that is not one of its routes (issue #488).
+    held: Option<Held>,
+}
+
+/// What the journal of actions keeps of one exchange: what the route was given, and what it answered. Both are needed because many of
+/// these routes answer 200 with `ok: false`: only the answer says whether the action went (issue #488).
+#[derive(Debug, Default)]
+pub struct Held {
+    /// The moment the request was asked: the journal's record is dated then, not when the answer was written — a job the request
+    /// started may have changed the clock, and its seconds are not the request's.
+    pub at: i64,
+    /// Only the public target of the request.
+    pub target: Value,
+    /// The status of the answer, where an answer started.
+    pub status: Option<u16>,
+    /// Only the outcome fields of a JSON answer.
+    pub answer: Option<Value>,
+}
+
+impl Held {
+    /// A package parser may quote the source in both the message and its parameters. Drop both before recording.
+    pub(crate) fn capture(&mut self, payload: &Value) {
+        self.answer = Some(if payload.get("key").and_then(Value::as_str) == Some(EngineAdds::PACKAGE_REFUSED) {
+            serde_json::json!({"ok":false, "error":EngineAdds::PACKAGE_REFUSED})
+        } else {
+            let mut public = serde_json::json!({});
+            for key in ["ok", "jobId"] {
+                if let Some(field) = payload.get(key) {
+                    Coerce::put(&mut public, key, field.clone());
+                }
+            }
+            if let Some(error) = payload.get("error").filter(|error| !error.is_null()) {
+                Coerce::put(&mut public, "error", super::journal::Journalled::refusal(&self.target, error));
+            }
+            public
+        });
+    }
 }
 
 impl<'conn> Exchange<'conn> {
@@ -38,7 +79,7 @@ impl<'conn> Exchange<'conn> {
         server_word: &'conn str,
     ) -> Self {
         let parsed = Parsed::of(&head.target);
-        Self { head, parsed, source, out, peer, now, server_word, close: false, responded: false }
+        Self { head, parsed, source, out, peer, now, server_word, close: false, responded: false, agent: None, held: None }
     }
 
     /// A field of the request's head, as text.
@@ -54,6 +95,11 @@ impl<'conn> Exchange<'conn> {
     /// The request's method.
     pub fn method(&self) -> &str {
         &self.head.method
+    }
+
+    /// The request's head as it came: for a request that is passed on whole (a cell's page).
+    pub fn head(&self) -> &RequestHead {
+        &self.head
     }
 
     /// The address of the one who asks: the peer, or who a proxy on this host names.
@@ -76,9 +122,22 @@ impl<'conn> Exchange<'conn> {
         self.responded
     }
 
+    /// Hold only the public target while waiting for the outcome.
+    pub(crate) fn hold(&mut self, at: i64, target: Value) {
+        self.held = Some(Held { at, target, ..Held::default() });
+    }
+
+    /// What the journal holds, where it holds it.
+    pub(crate) fn take_held(&mut self) -> Option<Held> {
+        self.held.take()
+    }
+
     /// The head of an answer: its status, the server's name, the date, then these fields.
     pub fn start(&mut self, status: u16, fields: &[(&str, String)]) {
         self.responded = true;
+        if let Some(held) = &mut self.held {
+            held.status = Some(status);
+        }
         let mut reply = Reply::new(status).field("Server", self.server_word).field("Date", HttpDate::format(self.now));
         for (name, value) in fields {
             reply = reply.field(name, value.as_str());
@@ -108,9 +167,44 @@ impl<'conn> Exchange<'conn> {
 
     /// A JSON answer: indented, the letters as themselves, never kept by a cache.
     pub fn send_json(&mut self, payload: &Value, status: u16) {
-        let (data, zipped) = self.maybe_gzip(PythonJson::indented_letters(payload).into_bytes());
+        if let Some(held) = &mut self.held {
+            held.capture(payload);
+        }
+        self.send_json_text(PythonJson::indented_letters(payload), status, &[]);
+    }
+
+    /// A request to the agent API must prove a valid bearer token.
+    pub(crate) fn agent_unauthenticated(&mut self) {
+        self.close = true;
+        self.send_json_text(
+            PythonJson::indented_letters(&serde_json::json!({"error": "a valid agent token is required"})),
+            401,
+            &[("WWW-Authenticate", "Bearer".to_string())],
+        );
+    }
+
+    /// A JSON answer of 200 with no indentation: for the board's picture, which a page reads every second and a half. Its indentation
+    /// made 1.64 MB of the live 0.73 MB (2026-11-14, issue #85): built, zipped and parsed again on every read of every tab.
+    pub fn ok_compact(&mut self, payload: &Value) {
+        self.send_json_text(PythonJson::compact_letters(payload), 200, &[]);
+    }
+
+    /// The same with its entity tag (`ETag`): a page that holds this version asks again with it, and is answered `not_modified`.
+    pub fn ok_compact_tagged(&mut self, payload: &Value, tag: &str) {
+        self.send_json_text(PythonJson::compact_letters(payload), 200, &[("ETag", tag.to_string())]);
+    }
+
+    /// 304: what the asker holds under `tag` is what there is. No body; nothing is kept by a cache either way, for the page keeps its
+    /// copy itself (issue #85).
+    pub fn not_modified(&mut self, tag: &str) {
+        self.start(304, &[("ETag", tag.to_string()), ("Cache-Control", "no-store".to_string())]);
+    }
+
+    fn send_json_text(&mut self, text: String, status: u16, extra: &[(&'static str, String)]) {
+        let (data, zipped) = self.maybe_gzip(text.into_bytes());
         let mut fields =
             vec![("Content-Type", "application/json; charset=utf-8".to_string()), ("Cache-Control", "no-store".to_string())];
+        fields.extend(extra.iter().cloned());
         if zipped {
             fields.push(("Content-Encoding", "gzip".to_string()));
             fields.push(("Vary", "Accept-Encoding".to_string()));
@@ -268,5 +362,27 @@ impl<'conn> Exchange<'conn> {
         let field = self.field_or_empty("Cookie");
         let found = field.split(';').filter_map(|pair| pair.split_once('=')).find(|(said, _)| Coerce::strip(said) == name);
         found.map_or_else(String::new, |(_, value)| Coerce::strip(value).trim_matches('"').to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::OneAnswer;
+
+    /// What a client receives of one answer made by `answer`: its body.
+    fn body_of(answer: impl FnOnce(&mut Exchange<'_>)) -> String {
+        String::from_utf8(OneAnswer::of("/api/topology", &[], answer).2).unwrap()
+    }
+
+    #[test]
+    fn the_board_s_picture_goes_without_indentation() {
+        let picture = serde_json::json!({"nodes": [{"id": "box", "gpus": [0, 1]}], "name": "ёж"});
+        assert_eq!(
+            body_of(|h| h.ok_compact(&picture)),
+            "{\"nodes\":[{\"id\":\"box\",\"gpus\":[0,1]}],\"name\":\"ёж\"}",
+            "issue #85: no indentation, the letters as themselves"
+        );
+        assert!(body_of(|h| h.ok(&picture)).contains("\n  \"nodes\""), "negative: any other answer keeps its indentation");
     }
 }

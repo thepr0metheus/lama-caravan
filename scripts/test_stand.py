@@ -15,13 +15,17 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / "scripts" / "stand"
 sys.dont_write_bytecode = True
-sys.path[:0] = [str(HERE), str(ROOT)]
+sys.path[:0] = [str(HERE), str(ROOT), str(ROOT / "scripts")]
 
+from _ports import free_port  # noqa: E402
 from cards import StandCards  # noqa: E402
 from fake_llama import FakeServer, Flags, InvalidDevice, ModelFacts, Placement  # noqa: E402
 from fake_smi import StandSmi  # noqa: E402
@@ -185,7 +189,7 @@ def section_vllm(tmp):
         return place, cards, shares
 
     _, cards, shares = laid("--gpu-memory-utilization 0.9", {"CUDA_VISIBLE_DEVICES": "1"})
-    check(cards == [1] and shares == {1: 29484}, f"закреплён на карте: её доля, как VllmPlacement каравана (получено {shares})")
+    check(cards == [1] and shares == {1: 29484}, f"закреплён на карте: её доля, как CardShare каравана (получено {shares})")
     _, cards, shares = laid("--tensor-parallel-size 2")
     check(cards == [0, 1] and shares == {0: 22118, 1: 22118}, f"tensor-parallel: каждая карта берёт то, что позволяет самая маленькая (получено {shares})")
     place, cards, shares = laid("", {"CUDA_VISIBLE_DEVICES": "0"}, 40 * 1024)
@@ -223,6 +227,70 @@ def section_vllm(tmp):
     check(lost == 2, "negative: не serve: код 2, а не тихая работа")
     taken = sum(path.stat().st_blocks * 512 for path in big.rglob("*") if path.is_file())
     check(taken < 1024 * 1024, f"веса чекпойнта — дыра (занято {taken} байт)")
+
+
+def ended(process):
+    """What a process the test started said, once made to end: SIGTERM, then SIGKILL if it still runs 10 s on, so no run leaves one."""
+    process.terminate()
+    try:
+        return process.communicate(timeout=10)[0]
+    except subprocess.TimeoutExpired:
+        process.kill()
+        return process.communicate()[0]
+
+
+def section_vllm_help(tmp):
+    """The scout reads vLLM's flags off `vllm serve --help` (build_flags.rs): a look at the build, not a start. Taken for one, the
+    stand's vLLM held 0.9 of card 0 until the scout stopped waiting for it and killed it, and a start on that card meanwhile died of no
+    room (#570). `-h` is argparse's other word for the same page."""
+    print("vLLM стенда на пробу скаута `serve --help` (#570):")
+    for folder, word in (("w", "--help"), ("wh", "-h")):
+        root = tmp / folder
+        env = {**os.environ, StandCards.ROOT_VAR: str(root), "PYTHONDONTWRITEBYTECODE": "1"}
+        probe = subprocess.Popen([str(HERE / "bin" / "vllm"), "serve", word], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            said, _ = probe.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            held = {path.name: json.loads(path.read_text(encoding="utf-8"))["shares"] for path in (root / "cards").glob("*.json")}
+            ended(probe)
+            check(False, f"`serve {word}` кончается сама, а не когда скаут перестанет ждать и убьёт её: через 10 с она жива и держит {held} (МиБ по картам)")
+            continue
+        check(probe.returncode == 0, f"`serve {word}`: код 0, как у настоящего vLLM (получено {probe.returncode})")
+        check(not list((root / "cards").glob("*.json")), f"`serve {word}`: учёт карт стенда пуст, проба не берёт карту")
+        check(not (root / "launches").exists(), f"negative: `serve {word}` — не старт: записи запуска нет")
+        flags = {said_word for said_word in said.split() if said_word.startswith("--")}
+        check(flags == {"--help", "--host", "--port", "--served-model-name", "--max-model-len", "--gpu-memory-utilization",
+                        "--tensor-parallel-size", "--cpu-offload-gb"},
+              f"`serve {word}`: флаги — те, что подделка выполняет в строке сборок стенда; --kv-cache-dtype, --max-num-seqs и другие, которые"
+              f" она пропускает, не названы (получено {sorted(flags)})")
+
+
+def section_vllm_serve(tmp):
+    """The real path through `bin/vllm`, as the start of a vLLM cell runs it: what the probe's answer must leave as it was."""
+    print("vLLM стенда на старт `serve <модель>`:")
+    root = tmp / "x"
+    StandModels(root / "models").write()
+    port = free_port()
+    env = {**os.environ, StandCards.ROOT_VAR: str(root), "PYTHONDONTWRITEBYTECODE": "1", "CUDA_VISIBLE_DEVICES": "1"}
+    argv = ["serve", str(root / "models" / "stand-vllm-small-8B"), "--host", "127.0.0.1", "--port", str(port), "--served-model-name", "small",
+            "--max-model-len", "2048"]
+    server = subprocess.Popen([str(HERE / "bin" / "vllm"), *argv], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    cards = StandCards(root)
+    try:
+        models, deadline = None, time.time() + 15
+        while models is None and server.poll() is None and time.time() < deadline:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=2) as answer:
+                    models = json.loads(answer.read())
+            except (urllib.error.URLError, OSError):  # not listening yet, or still loading: 503
+                time.sleep(0.2)
+        check(server.poll() is None and cards.claims() == [{"pid": server.pid, "name": "vllm", "shares": {"1": 29484}}],
+              f"идёт и держит свою долю карты: 0.9 из 32 760 МиБ (получено {cards.claims()})")
+        check(models is not None and models["data"][0]["id"] == "small" and models["data"][0]["max_model_len"] == 2048,
+              f"отвечает как vLLM: имя и окно из строки (получено {models})")
+    finally:
+        said = ended(server)
+    check(server.returncode == 0 and cards.claims() == [], f"SIGTERM: кончается с кодом 0 и отпускает карту (код {server.returncode}: {said.strip()[-200:]})")
 
 
 def section_models(tmp):
@@ -302,7 +370,18 @@ def section_stand(tmp):
     home.venv()
     shim = home.home / "vllm-venv" / "bin" / "vllm"
     check(os.access(shim, os.X_OK) and sys.executable in shim.read_text(encoding="utf-8") and os.access(home.home / "vllm-venv" / "bin" / "ninja", os.X_OK),
-          "vLLM там, где его ищет караван, под HOME стенда: настоящая строка запуска идёт через него; со своим Python: login-shell собирает PATH заново")
+          "venv vLLM прежней установки под HOME стенда, со своим Python: login-shell собирает PATH заново")
+    laid = Stand(root=tmp / "j", programs=tmp / "no-programs")
+    laid.package_versions()
+    venvs = sorted((laid.home / "engines" / "vllm").glob("*/venv"))
+    check(len(venvs) == 1, f"под HOME стенда одна версия vLLM, с venv: с пином пакета её сверяет контроллер, в test_stand_whole.py (получено {venvs})")
+    if venvs:
+        # As a start runs vLLM (vllm.rs): in a PATH a login shell rebuilt, the venv's folder first. Past it, this PATH holds no Python.
+        probe = subprocess.run(["/bin/sh", "-c", 'PATH="$1/bin:/nonexistent"; export PATH; exec vllm serve --help', "sh", str(venvs[0])],
+                               capture_output=True, text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        check(probe.returncode == 0 and "--max-model-len" in probe.stdout,
+              f"vLLM версии идёт на Python стенда из своего venv: в PATH, который собрал login-shell, Python может и не быть"
+              f" (код {probe.returncode}: {probe.stderr.strip()[-200:]})")
     version = subprocess.run([str(HERE / "bin" / "llama-server"), "--version"], capture_output=True, text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     check(version.returncode == 0 and "version: 9999 (stand)" in version.stdout, "bin/llama-server исполняется и говорит, что это стенд")
     no_root = {key: value for key, value in os.environ.items() if key != StandCards.ROOT_VAR}
@@ -323,6 +402,8 @@ def main():
         section_placement()
         section_server(tmp)
         section_vllm(tmp)
+        section_vllm_help(tmp)
+        section_vllm_serve(tmp)
         section_models(tmp)
         section_disk(tmp)
         section_stand(tmp)

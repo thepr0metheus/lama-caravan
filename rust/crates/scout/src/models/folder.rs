@@ -4,23 +4,24 @@ use crate::errors::AppError;
 use crate::log::Log;
 use crate::models::fetcher::{Fetch, ModelFetcher};
 use crate::models::files::{OneSpaceJson, Resolved};
+use crate::models::shared::SharedCopy;
 use rules::Coerce;
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
 use std::time::Duration;
 use wire::Percent;
 
 impl ModelFetcher {
-    /// Written last into a folder this scout rebuilt: its listing, so that a folder without it is one whose fetch did not finish.
-    const FOLDER_MARK: &'static str = ".caravan-folder.json";
+    /// Written last into a folder this scout rebuilt: its listing, so that a folder without it is one whose fetch did not finish. The keeper names such a
+    /// folder among the copies this machine holds (issue #170), so the crate reads the mark too.
+    pub(crate) const FOLDER_MARK: &'static str = ".caravan-folder.json";
 
     /// Its listing, then each file through the download a file takes, then each link inside it. The files land in `<folder>.part`, and the folder takes its name only when everything is in place: a fetch
     /// cut short is resumed, and never read as a model. A folder this scout did not download is never replaced.
     pub fn ensure_folder(&self, raw: &str, fetch: &Fetch) -> Result<PathBuf, AppError> {
         let lock = self.copy_lock(raw);
-        let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let _held = lock.join(fetch);
         let local = self.cache_dir().join(raw);
         if fetch.use_cache && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local) {
             return Ok(local);
@@ -34,10 +35,11 @@ impl ModelFetcher {
         }
         let listing = self.folder_listing(raw)?;
         let part = if completed_here { local.clone() } else { local.with_file_name(format!("{}.part", Self::name_of(&local))) };
+        let _plan = self.reserve(&[raw.to_string()], &self.folder_writes(&part, &listing)?, raw, false)?;
         fs::create_dir_all(&part).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         self.downloaded.add(&part);
         self.flying(&part, true);
-        let filled = self.fill_folder(raw, &local, &part, &listing, fetch);
+        let filled = self.fill_folder(raw, &local, &part, &listing, &lock);
         self.flying(&part, false);
         filled
     }
@@ -57,7 +59,8 @@ impl ModelFetcher {
         same
     }
 
-    fn name_of(path: &Path) -> String {
+    /// A path's last name: the short name a log line and a refusal call its file by.
+    pub(super) fn name_of(path: &Path) -> String {
         path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
     }
 
@@ -65,7 +68,7 @@ impl ModelFetcher {
         AppError::with_status(format!("{} is there and was not downloaded by this scout: not replaced", local.display()), 409)
     }
 
-    fn fill_folder(&self, raw: &str, local: &Path, part: &Path, listing: &Value, fetch: &Fetch) -> Result<PathBuf, AppError> {
+    fn fill_folder(&self, raw: &str, local: &Path, part: &Path, listing: &Value, copy: &SharedCopy) -> Result<PathBuf, AppError> {
         let empty = Vec::new();
         let files = listing.get("files").and_then(Value::as_array).unwrap_or(&empty);
         let links = listing.get("links").and_then(Value::as_array).unwrap_or(&empty);
@@ -80,13 +83,14 @@ impl ModelFetcher {
             Self::made_parent(&target)?;
             let label = format!("{raw_name}/{rel} ({}/{})", at + 1, files.len());
             let temporary = target.with_file_name(format!("{}.tmp", Self::name_of(&target)));
-            self.download(&format!("{raw}/{rel}"), &target, &temporary, &label, fetch, false)?;
+            self.download(&format!("{raw}/{rel}"), &target, &temporary, &label, copy, false)?;
         }
         for item in links {
             Self::made_link(raw, part, item)?;
         }
         let mark = OneSpaceJson::text(listing).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         fs::write(part.join(Self::FOLDER_MARK), mark).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        self.remaining(&part.join(Self::FOLDER_MARK), 0);
         if part != local {
             let is_link = local.symlink_metadata().is_ok_and(|meta| meta.file_type().is_symlink());
             if local.exists() || is_link {
@@ -160,5 +164,42 @@ impl ModelFetcher {
             return Err(refused());
         }
         Ok(root.join(rel))
+    }
+}
+
+impl ModelFetcher {
+    /// Charge only missing members, under the same names that the writer will use.
+    pub(super) fn folder_writes(
+        &self,
+        part: &Path,
+        listing: &Value,
+    ) -> Result<std::collections::BTreeMap<String, u64>, AppError> {
+        let mut writes = std::collections::BTreeMap::new();
+        for item in listing.get("files").and_then(Value::as_array).into_iter().flatten() {
+            let target = Self::inside(part, &Coerce::text(item.get("path")))?;
+            let size = item.get("size").and_then(Value::as_u64).ok_or_else(|| AppError::new("folder member size unknown"))?;
+            if !target.metadata().is_ok_and(|meta| meta.is_file() && meta.len() == size) {
+                writes.insert(target.display().to_string(), size);
+            }
+        }
+        let mark = OneSpaceJson::text(listing).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        writes.insert(part.join(Self::FOLDER_MARK).display().to_string(), mark.len() as u64);
+        Ok(writes)
+    }
+
+    pub(super) fn plan_folder(&self, raw: &str, use_cache: bool) -> Result<std::collections::BTreeMap<String, u64>, AppError> {
+        let local = self.cache_dir().join(raw);
+        if use_cache && local.join(Self::FOLDER_MARK).is_file() && self.folder_is_current(raw, &local) {
+            return Ok(Default::default());
+        }
+        let here = !self.downloaded.has(&local)
+            && local.is_dir()
+            && !local.is_symlink()
+            && self.downloaded.foreign_in(&local).is_empty();
+        if local.exists() && !here && !self.downloaded.has(&local) {
+            return Err(Self::not_ours(&local));
+        }
+        let part = if here { local } else { local.with_file_name(format!("{}.part", Self::name_of(&local))) };
+        self.folder_writes(&part, &self.folder_listing(raw)?)
     }
 }

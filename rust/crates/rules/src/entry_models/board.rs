@@ -185,6 +185,29 @@ mod tests {
     }
 
     #[test]
+    fn the_bypass_switch_absent_reads_as_on_and_only_a_boolean_false_turns_it_off() {
+        // The bypass (issue #283) is the board's fact beside the reader's name: absent is the bypass the board has always
+        // done, `false` is the operator's decision to stop the reading, and a non-boolean is not a decision.
+        let of = |bypass: Value| {
+            let mut cloud = json!({"accounts": [], "pools": []});
+            Coerce::put(&mut cloud, EntryModels::READER_BYPASS_FIELD, bypass);
+            EntryModels::read(Some(&json!([])), Some(&cloud), &Credentials::read(None), ModelCatalogue::default())
+        };
+        assert!(
+            EntryModels::read(
+                Some(&json!([])),
+                Some(&json!({"accounts": [], "pools": []})),
+                &Credentials::read(None),
+                ModelCatalogue::default()
+            )
+            .reader_bypass()
+        );
+        assert!(of(json!(true)).reader_bypass());
+        assert!(!of(json!(false)).reader_bypass());
+        assert!(of(json!("false")).reader_bypass(), "a string is not the board's switch");
+    }
+
+    #[test]
     fn the_board_is_told_what_a_client_can_be_closed_to() {
         let choices = reading().choices();
         assert_eq!(choices["pools"][0], json!({"key": "pool:fast", "name": "Fast"}));

@@ -1,6 +1,7 @@
 //! The Hugging Face browser. Every answer of the hub is kept five minutes: a page asks for the same list many times over.
 
 use super::hub::{HubAccess, HubHash, HubPages};
+use super::listing::ModelListing;
 use super::locator::Locations;
 use super::model_list::ModelList;
 use super::walk::{RelPath, Walker};
@@ -8,8 +9,7 @@ use crate::app::App;
 use crate::common::artifacts::ModelArtifacts;
 use crate::common::misc::{Folders, TtlCache};
 use plumbing::HttpError;
-use regex::{Regex, RegexBuilder};
-use rules::Coerce;
+use rules::{Coerce, WeightFormats};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
@@ -17,29 +17,27 @@ use std::path::PathBuf;
 use std::time::Duration;
 use wire::Percent;
 
+mod bundles;
 mod local;
+mod quant;
 #[cfg(test)]
 mod tests;
+mod weights;
+
+use quant::QuantRule;
+use weights::OtherWeights;
 
 /// What the browser remembers and the patterns it reads names with.
 pub struct HubMemory {
     cache: TtlCache<String, Value>,
-    quant: Regex,
+    quant: QuantRule,
     pages: HubPages,
 }
 
 impl HubMemory {
-    /// The memory. The patterns are this program's own text.
+    /// The memory. The quant rule is the dictionary's words (`quant.rs`), not a text of its own.
     pub fn new() -> Result<Self, regex::Error> {
-        Ok(Self {
-            cache: TtlCache::new(300.0),
-            quant: RegexBuilder::new(
-                r"\b(PQ2_0|PTQ1_0|NVFP4|MXFP4|IQ\d_[A-Z0-9]+|Q\d[_\-][A-Z0-9]+(?:[_\-][A-Z0-9]+)*|BF16|F16|F32)\b",
-            )
-            .case_insensitive(true)
-            .build()?,
-            pages: HubPages::new()?,
-        })
+        Ok(Self { cache: TtlCache::new(300.0), quant: QuantRule::new()?, pages: HubPages::new()? })
     }
 
     /// Forgets what the hub said: a new token sees other things.
@@ -47,10 +45,9 @@ impl HubMemory {
         self.cache.clear();
     }
 
-    /// The quantization a file's name says, its `-00001-of-00003` tail not counted.
+    /// The quantization a file's name says, its `-00001-of-00003` tail not counted — the dictionary's rule answers.
     pub fn quant_of(&self, filename: &str) -> String {
-        let name = super::locator::SplitParts::stem_of(filename).unwrap_or(filename);
-        self.quant.find(name).map_or_else(String::new, |found| found.as_str().to_uppercase())
+        self.quant.of(filename)
     }
 }
 
@@ -63,6 +60,9 @@ impl<'app> HubBrowser<'app> {
     const SKIP_REPO_FILES: [&'static str; 5] = [".gitattributes", "readme.md", "license", "license.txt", "notice.txt"];
     const NOT_WEIGHTS: [&'static str; 7] = [".md", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".svg"];
     const ST_NAME_HINTS: [&'static str; 9] = ["NVFP4", "MXFP4", "AWQ", "GPTQ", "AUTOROUND", "FP8", "INT4", "W4A16", "BNB"];
+    /// The endings of the formats the frameworks write weights in besides the caravan's own. Beside a safetensors checkpoint a file of
+    /// one is a copy of its weights, which the plan leaves grey; in a repository with no checkpoint it is a weight of a format the
+    /// caravan does not read, offered as it is (`OtherWeights`, issue #483).
     const DUPLICATE_WEIGHTS: [&'static str; 8] = [".pt", ".pth", ".bin", ".h5", ".msgpack", ".onnx", ".ckpt", ".tflite"];
 
     /// The view.
@@ -105,53 +105,21 @@ impl<'app> HubBrowser<'app> {
         }
     }
 
-    fn classify_gguf(filename: &str) -> &'static str {
-        let name = filename.to_lowercase();
-        if ["mmproj", "mm-proj", "projector"].iter().any(|word| name.contains(word)) {
-            "mmproj"
-        } else if name.contains("mtp") {
-            "mtp"
-        } else if name.contains("vocab") {
-            "vocab"
-        } else {
-            "model"
+    /// A GGUF's kind as the /hf page words it: the library's rule answers (`ModelListing::gguf_kind`), so the two pages cannot disagree
+    /// about what a file is (#169: this page had a copy of its own, reading names alone, and it had drifted — the tokenizer of
+    /// LFM2.5-Audio, hidden in the library since #146, stood here as a model with a Q8_0 badge). Two differences are said out loud: the hub
+    /// sends no GGUF header, so the architecture the rule may ask for is empty — the one file it hides by header, a projector whose header
+    /// says another architecture, cannot appear here, and `None` answers with a companion's word, since a model's badge is the one answer
+    /// not to give by guess; and what the library hides as no model of its own this page shows — the operator is browsing a repository,
+    /// and its vocabulary, its tokenizer, its vocoder, the Engram table a Strata set reads beside its parts (#272) are part of it — each by
+    /// what it is, never as a quant of a model. A draft head keeps
+    /// the board's word, `mtp`: it is the word the ⚡ chip says everywhere else.
+    fn classify_gguf(path: &str) -> &'static str {
+        match ModelListing::gguf_kind(path, "") {
+            Some("draft") => "mtp",
+            Some(kind) => kind,
+            None => "vocab",
         }
-    }
-
-    /// A human badge for a safetensors checkpoint.
-    fn safetensors_format(repo_id: &str, config: Option<&Value>) -> String {
-        let upper = repo_id.to_uppercase();
-        if let Some(hint) = Self::ST_NAME_HINTS.iter().find(|hint| upper.contains(**hint)) {
-            return (*hint).to_string();
-        }
-        let field = |path: &[&str]| path.iter().try_fold(config?, |value, key| value.get(*key));
-        let method = Coerce::text(field(&["quantization_config", "quant_method"])).to_lowercase();
-        if !method.is_empty() {
-            return match method.as_str() {
-                "modelopt" => "NVFP4".to_string(),
-                "fp8" => "FP8".to_string(),
-                "awq" => "AWQ".to_string(),
-                "gptq" => "GPTQ".to_string(),
-                "autoround" => "AUTOROUND".to_string(),
-                "bitsandbytes" => "BNB".to_string(),
-                other => other.to_uppercase(),
-            };
-        }
-        let said = field(&["torch_dtype"]).filter(|said| Coerce::truthy(Some(*said))).or_else(|| field(&["dtype"]));
-        match Coerce::text(said).to_lowercase().as_str() {
-            "bfloat16" => "BF16".to_string(),
-            "float16" => "FP16".to_string(),
-            "float32" => "FP32".to_string(),
-            _ => "SAFETENSORS".to_string(),
-        }
-    }
-
-    /// The repository's config.json as the hub gives it.
-    fn repo_config(&self, repo_id: &str) -> Option<Value> {
-        let url = format!("{}/{}/resolve/main/config.json", self.app.hub(), Percent::encode_path(repo_id));
-        let fields = HubAccess::fields(&self.app.hf_token());
-        let answer = self.app.http.following_with(&url, &fields, Duration::from_secs(8)).ok()?;
-        serde_json::from_slice(&answer.text(16 << 20).ok()?).ok()
     }
 
     /// `^[\w.\-]+/[\w.\-]+$`.
@@ -162,7 +130,7 @@ impl<'app> HubBrowser<'app> {
         repo_id.split_once('/').is_some_and(|(author, name)| word(author) && word(name))
     }
 
-    /// A repository's files: GGUFs, a checkpoint's parts, and the rest.
+    /// A repository's files: GGUFs, a checkpoint's parts, the weights of a format the caravan does not read (issue #483), and the rest.
     pub fn list_files(&self, repo_id: &str) -> Value {
         let repo_id = Coerce::strip(repo_id).trim_matches('/').to_string();
         if !Self::is_repo_id(&repo_id) {
@@ -177,6 +145,7 @@ impl<'app> HubBrowser<'app> {
             return json!({"ok": false, "error": said.cloned().unwrap_or_else(|| json!("unexpected response"))});
         };
         let (mut last_modified, mut files, mut st_files, mut other_files) = (String::new(), Vec::new(), Vec::new(), Vec::new());
+        let formats = self.app.runners.weight_formats();
         for item in items.iter().filter(|item| item.get("type").and_then(Value::as_str) == Some("file")) {
             let path = Coerce::str_of(item.get("path"));
             let name = RelPath::name(&path).to_string();
@@ -191,8 +160,9 @@ impl<'app> HubBrowser<'app> {
                 .unwrap_or_else(|| json!(0));
             let digest = HubHash::from_tree_item(item).fields();
             let lower = name.to_lowercase();
-            if lower.ends_with(".gguf") {
-                let kind = Self::classify_gguf(&name);
+            if let Some(format) = formats.of_name(&name) {
+                // A file of a format a package declares (#435) is a model of its own; a GGUF is what the library's rule names it.
+                let kind = if format == WeightFormats::OWN { Self::classify_gguf(&path) } else { "model" };
                 let mut row = json!({"path": path, "name": name, "kind": kind, "quant": if kind == "model" { self.app.hub_memory.quant_of(&name) } else { String::new() }, "size": size, "date": date});
                 if let Value::Object(fields) = &mut row {
                     fields.extend(digest);
@@ -210,46 +180,7 @@ impl<'app> HubBrowser<'app> {
                 st_files.push(row);
             }
         }
-        self.listing_of(&repo_id, files, st_files, other_files, &last_modified)
-    }
-
-    fn listing_of(
-        &self,
-        repo_id: &str,
-        files: Vec<Value>,
-        mut st_files: Vec<Value>,
-        mut other_files: Vec<Value>,
-        last_modified: &str,
-    ) -> Value {
-        let is_weights = |row: &Value| Coerce::text(row.get("name")).to_lowercase().ends_with(".safetensors");
-        if st_files.iter().any(is_weights) {
-            let (kept, doubles): (Vec<Value>, Vec<Value>) = st_files.into_iter().partition(|row| {
-                let lower = Coerce::text(row.get("name")).to_lowercase();
-                !Self::DUPLICATE_WEIGHTS.iter().any(|end| lower.ends_with(end))
-            });
-            other_files.extend(doubles);
-            st_files = kept;
-        } else {
-            other_files.append(&mut st_files);
-        }
-        other_files.sort_by_key(|row| Coerce::text(row.get("name")).to_lowercase());
-        let mut result = json!({"ok": true, "repo": repo_id, "files": files, "lastModified": last_modified});
-        let Value::Object(fields) = &mut result else {
-            return result;
-        };
-        if !other_files.is_empty() {
-            fields.insert("otherFiles".to_string(), json!(other_files));
-        }
-        if st_files.iter().any(is_weights) {
-            let config = self.repo_config(repo_id);
-            // absent-ok: `int(f.get("size") or 0)`: what the hub did not size adds nothing.
-            let total: i64 = st_files.iter().map(|row| Coerce::whole(row.get("size"))).sum();
-            fields.insert(
-                "safetensors".to_string(),
-                json!({"format": Self::safetensors_format(repo_id, config.as_ref()), "files": st_files, "totalSize": total}),
-            );
-        }
-        result
+        self.listing_of(&repo_id, files, st_files, other_files, &last_modified, &OtherWeights::of(&formats))
     }
 
     /// The format badge of a model-tree entry.
@@ -336,13 +267,16 @@ impl<'app> HubBrowser<'app> {
         json!({"id": or("id", json!("")), "downloads": or("downloads", json!(0)), "likes": or("likes", json!(0)), "createdAt": or("createdAt", json!("")), "pipelineTag": Coerce::text(row.get("pipeline_tag")), "tags": tags})
     }
 
-    /// A search; a query that looks like a repository's id is that repository.
+    /// A search; a query that looks like a repository's id is that repository. A `%` is a wildcard for any ending (issue #63, the owner:
+    /// «хотелось бы добавить бы возможность чтобы как то можно было искать и не точные совпадения. А к примеру любое окончание после %»):
+    /// such a query is a prefix to search — `qwen/qwen%` asks for every repository starting `qwen/qwen` — never an id to open.
     pub fn search(&self, query: &str, limit: i64) -> Value {
         let query = Coerce::strip(query);
         if query.is_empty() {
             return json!({"ok": false, "error": "missing query"});
         }
-        if query.contains('/') {
+        let wildcard = query.contains('%');
+        if query.contains('/') && !wildcard {
             let repo_id = query.trim_matches('/');
             let info = self.request(&format!("models/{}", Percent::encode_path(repo_id)), false);
             if info.is_object() && !Coerce::truthy(info.get("_error")) && Coerce::truthy(info.get("id")) {
@@ -351,14 +285,36 @@ impl<'app> HubBrowser<'app> {
             return json!({"ok": true, "repos": [{"id": repo_id}]});
         }
         let limit = limit.clamp(5, 100);
-        let raw = self.request(
-            &format!("models?search={}&filter=gguf&limit={limit}&sort=downloads&direction=-1", Percent::encode_path(query)),
-            false,
-        );
+        // A wildcard searches its prefix — the part before the first `%`, any ending after it; an author/repo prefix searches that author's
+        // models by the repo's start. A plain query is itself. The prefix is kept to hold the results to it, case aside.
+        let prefix = if wildcard { query.split('%').next().unwrap_or("").trim_matches('/') } else { "" };
+        let url = if wildcard {
+            match prefix.split_once('/') {
+                Some((author, name)) => format!(
+                    "models?author={}&search={}&filter=gguf&limit={limit}&sort=downloads&direction=-1",
+                    Percent::encode_path(author),
+                    Percent::encode_path(name)
+                ),
+                None => format!(
+                    "models?search={}&filter=gguf&limit={limit}&sort=downloads&direction=-1",
+                    Percent::encode_path(prefix)
+                ),
+            }
+        } else {
+            format!("models?search={}&filter=gguf&limit={limit}&sort=downloads&direction=-1", Percent::encode_path(query))
+        };
+        let raw = self.request(&url, false);
         let Some(rows) = raw.as_array() else {
             return json!({"ok": false, "error": raw.get("_error").cloned().unwrap_or_else(|| json!("search failed"))});
         };
-        json!({"ok": true, "repos": rows.iter().filter(|row| Coerce::truthy(row.get("id"))).map(Self::repo_record).collect::<Vec<_>>()})
+        let start = prefix.to_lowercase();
+        let repos = rows
+            .iter()
+            .filter(|row| Coerce::truthy(row.get("id")))
+            .filter(|row| !wildcard || Coerce::text(row.get("id")).to_lowercase().starts_with(&start))
+            .map(Self::repo_record)
+            .collect::<Vec<_>>();
+        json!({"ok": true, "repos": repos})
     }
 
     fn model_name(repo_id: &str) -> &str {

@@ -1,6 +1,11 @@
 //! What a model DOES, as opposed to what launches it. The commonest row said nothing at all: an LLM was whatever carried no speech badge. The jobs are one vocabulary, in one order.
+//!
+//! What a cell does is decided here and in the browser alike (static/js/model-jobs.js), against one table of cases. What a row of the
+//! model picker does is the browser's alone (`jobsForArtifact`, from the jobs and the architectures the packages say): the program never
+//! asks it, and the twin it kept here was called by its tests only (#363).
 
-use rules::Coerce;
+use crate::domain::runner::RunnerRegistry;
+use rules::{AliasRole, Coerce, LlamaRoleFields};
 use serde_json::Value;
 
 /// The vocabulary and the rules that read it.
@@ -26,37 +31,6 @@ impl ModelJobs {
         ("vla", "robot-policy"),
     ];
 
-    const RUNNER_JOBS: [(&'static str, &'static [&'static str]); 19] = [
-        ("llama-server", &["llm"]),
-        ("prism", &["llm"]),
-        ("vllm", &["llm"]),
-        ("strata", &["llm"]),
-        // A DeepSeek-V4.1 cell is a chat: the table lacked Strata's DeepSeek runner, and its cells said no job (2026-11-03).
-        ("strata-ds", &["llm"]),
-        ("inferssd", &["llm"]),
-        ("whisper", &["asr"]),
-        ("moonshine", &["asr", "tts"]),
-        ("transcribe", &["asr"]),
-        ("seamless", &["speech-translate"]),
-        ("translate", &["translate"]),
-        ("gr00t", &["robot-policy"]),
-        ("personaplex", &["voice-chat"]),
-        ("lfm-audio", &["tts"]),
-        ("step-audio2", &["llm", "voice-chat"]),
-        ("qwen3-omni", &["llm", "voice-chat"]),
-        ("qwen3-tts", &["tts"]),
-        ("voice-clone", &["tts"]),
-        ("minicpm-omni", &["voice-chat"]),
-    ];
-
-    const ARCH_JOBS: [(&'static str, &'static [&'static str]); 5] = [
-        ("personaplex", &["voice-chat"]),
-        ("Lfm2AudioForConditionalGeneration", &["tts"]),
-        ("step_audio_2", &["llm", "voice-chat"]),
-        ("qwen3_omni_moe", &["llm", "voice-chat"]),
-        ("qwen3_tts", &["tts"]),
-    ];
-
     const OFF: [&'static str; 5] = ["", "0", "no", "false", "off"];
 
     /// The vocabulary's order, not the caller's: two cells reporting the same pair of jobs draw the same pair of chips in the same places.
@@ -64,26 +38,9 @@ impl ModelJobs {
         Self::JOBS.iter().copied().filter(|job| found.contains(job)).collect()
     }
 
-    /// What a model in the picker does, from the row the picker already has.
-    pub fn for_artifact(kind: &str, stt_variant: &str, arch: &str, family: &str) -> &'static [&'static str] {
-        match Coerce::strip(kind) {
-            "model" if !Coerce::strip(stt_variant).is_empty() => &["asr"],
-            "model" if family == "embedding" => &["embed"],
-            "model" => &["llm"],
-            "st" => {
-                if arch.starts_with("seamless_m4t") {
-                    return &["speech-translate"];
-                }
-                if let Some((_, jobs)) = Self::ARCH_JOBS.iter().find(|(name, _)| *name == arch) {
-                    return jobs;
-                }
-                if arch.to_lowercase().starts_with("gr00t") { &["robot-policy"] } else { &["llm"] }
-            }
-            "whisper" => &["asr"],
-            "moonshine" => &["asr", "tts"],
-            "translate" => &["translate"],
-            _ => &[],
-        }
+    /// The jobs of `words` that the vocabulary has, in its order: what a package's `engine.jobs` says, as the vocabulary words it.
+    pub fn of_words(words: &[String]) -> Vec<&'static str> {
+        Self::JOBS.iter().copied().filter(|job| words.iter().any(|word| word == job)).collect()
     }
 
     /// The canonical jobs behind whatever a cell reported in `kinds`.
@@ -99,14 +56,15 @@ impl ModelJobs {
         Self::ordered(&found)
     }
 
-    /// What a RUNNING cell does: what it said of itself, else what its runner does.
-    pub fn for_cell(runner_id: &str, kinds: &[Value]) -> Vec<&'static str> {
+    /// What a RUNNING cell does: what it said of itself, else what its runner does — `runner_jobs`, the words its package says
+    /// (`engine.jobs`, `RunnerRegistry::package_jobs`, #363). A runner of no package (a typed command) does nothing the vocabulary
+    /// names until its cell says so.
+    pub fn for_cell(runner_jobs: &[&'static str], kinds: &[Value]) -> Vec<&'static str> {
         let live = Self::from_kinds(kinds);
         if !live.is_empty() {
             return live;
         }
-        let id = Coerce::strip(runner_id).to_lowercase();
-        Self::RUNNER_JOBS.iter().find(|(runner, _)| *runner == id).map_or_else(Vec::new, |(_, jobs)| Self::ordered(jobs))
+        Self::ordered(runner_jobs)
     }
 
     /// The runner that launches a cell.
@@ -119,20 +77,24 @@ impl ModelJobs {
         if Coerce::text(field("CELL_KIND")).to_lowercase() == "command" {
             "custom".to_string()
         } else {
-            "llama-server".to_string()
+            RunnerRegistry::DEFAULT.to_string()
         }
     }
 
-    /// What a cell DOES, from its record: its embeddings switch first, then what it says of itself, then its runner.
-    pub fn cell_jobs(runner_id: &str, cell_meta: Option<&Value>, config: Option<&Value>) -> Vec<&'static str> {
+    /// What a cell DOES, from its record: its embeddings switch first, then what it says of itself, then what its runner does
+    /// (`runner_jobs`, its package's words). A record that holds no settings names no runner of its own, and its runner's jobs are not
+    /// its jobs.
+    pub fn cell_jobs(runner_jobs: &[&'static str], cell_meta: Option<&Value>, config: Option<&Value>) -> Vec<&'static str> {
         let config = config.filter(|config| config.is_object());
-        let embeddings = config.and_then(|config| config.get("ENABLE_EMBEDDINGS")).filter(|said| Coerce::truthy(Some(*said)));
-        if !Self::OFF.contains(&Coerce::stripped(embeddings).to_lowercase().as_str()) {
+        // The role `embedding-mode`, as llama.cpp's line keeps it: no other engine carries it.
+        let roles = config.and_then(Value::as_object).map(LlamaRoleFields::words);
+        let embeddings = roles.as_ref().and_then(|roles| roles.word(AliasRole::EmbeddingMode));
+        if embeddings.is_some_and(|said| !Self::OFF.contains(&said.to_lowercase().as_str())) {
             return vec!["embed"];
         }
         let kinds = cell_meta.and_then(|meta| meta.get("kinds")).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let empty = config.and_then(Value::as_object).is_none_or(serde_json::Map::is_empty);
-        Self::for_cell(if empty { "" } else { runner_id }, kinds)
+        Self::for_cell(if empty { &[] } else { runner_jobs }, kinds)
     }
 }
 
@@ -143,22 +105,16 @@ mod tests {
 
     #[test]
     fn what_a_cell_says_of_itself_comes_first() {
-        assert_eq!(ModelJobs::for_cell("llama-server", &[json!("stt.whisper")]), ["asr"]);
-        assert_eq!(ModelJobs::for_cell("moonshine", &[]), ["asr", "tts"]);
-        assert!(ModelJobs::for_cell("custom", &[]).is_empty());
-        assert_eq!(ModelJobs::cell_jobs("llama-server", None, Some(&json!({"ENABLE_EMBEDDINGS": "1"}))), ["embed"]);
-        assert_eq!(ModelJobs::cell_jobs("llama-server", None, Some(&json!({}))), Vec::<&str>::new());
-        assert_eq!(ModelJobs::cell_jobs("llama-server", None, Some(&json!({"RUNNER": "x"}))), ["llm"]);
-    }
-
-    #[test]
-    fn a_row_of_the_picker_says_its_job() {
-        assert_eq!(ModelJobs::for_artifact("model", "v", "", ""), ["asr"]);
-        assert_eq!(ModelJobs::for_artifact("model", "", "", "embedding"), ["embed"]);
-        assert_eq!(ModelJobs::for_artifact("st", "", "seamless_m4t_v2", ""), ["speech-translate"]);
-        assert_eq!(ModelJobs::for_artifact("st", "", "Gr00tN1d7", ""), ["robot-policy"]);
-        assert_eq!(ModelJobs::for_artifact("st", "", "other", ""), ["llm"]);
-        assert!(ModelJobs::for_artifact("nope", "", "", "").is_empty());
+        assert_eq!(ModelJobs::for_cell(&["llm"], &[json!("stt.whisper")]), ["asr"]);
+        assert_eq!(ModelJobs::for_cell(&["tts", "asr"], &[]), ["asr", "tts"], "the runner's words, in the vocabulary's order");
+        assert!(ModelJobs::for_cell(&[], &[]).is_empty(), "negative: a runner whose package says nothing does no job");
+        assert_eq!(ModelJobs::cell_jobs(&["llm"], None, Some(&json!({"ENABLE_EMBEDDINGS": "1"}))), ["embed"]);
+        assert_eq!(
+            ModelJobs::cell_jobs(&["llm"], None, Some(&json!({}))),
+            Vec::<&str>::new(),
+            "negative: no settings, no runner"
+        );
+        assert_eq!(ModelJobs::cell_jobs(&["llm"], None, Some(&json!({"RUNNER": "x"}))), ["llm"]);
     }
 
     #[test]

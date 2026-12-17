@@ -140,26 +140,6 @@
 .shelf-line .sl-del { opacity:0; }
 .shelf-line:hover .sl-del, .shelf-line:focus-within .sl-del { opacity:1; }
 @media (hover: none) { .shelf-line .sl-del { opacity:1; } }
-/* "+ Add model" under the caravan's strip (round 10, A): one line in the
-   shelf's look, the whole line the button. */
-.caravan-add {
-  --cell-accent: var(--ok, #3fb950);
-  display:flex; align-items:center; gap:8px; width:100%; min-height:34px; box-sizing:border-box; margin:0;
-  padding:4px 10px 4px 11px; border-radius:8px; text-align:left; cursor:pointer;
-  border:1px dashed color-mix(in srgb, var(--cell-accent) 55%, transparent);
-  background:color-mix(in srgb, var(--cell-accent) 4%, transparent); color:var(--cell-accent);
-}
-.caravan-add:hover:not(:disabled) { background:color-mix(in srgb, var(--cell-accent) 10%, transparent); }
-.caravan-add:focus-visible { outline:2px solid var(--accent-strong); outline-offset:2px; }
-.caravan-add:disabled { opacity:.45; cursor:not-allowed; }
-.caravan-add-plus {
-  flex:0 0 30px; width:30px; height:18px; box-sizing:border-box; border-radius:9px;
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px dashed color-mix(in srgb, var(--cell-accent) 80%, transparent);
-  background:color-mix(in srgb, var(--cell-accent) 8%, transparent); font:700 13px/1 system-ui, sans-serif;
-}
-.caravan-add-label { font-size:12.5px; font-weight:700; }
-.caravan-add-count { flex:1; min-width:0; font-size:11px; color:var(--muted,#888); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* The model cache's line under the caravan's strip (model-cache.js, 1.3.576): its name, how many of the last models it
    keeps, what it holds and what the disk has left. The files the scout did not download — it never deletes those by
    itself — stand on a line of their own, in the warning colour, with the button that deletes them after a question. */
@@ -423,9 +403,9 @@
    launcher's colour — Ollama orange, LM Studio violet — on its card, its line
    with the switch, its window, its machine's chip, and its engine's strip and model lines: one rule, two classes deep, so neither
    stylesheet's order nor the green default can win over it. */
-.node-server.engine-ollama, .cell-row.engine-ollama, .cell-window.engine-ollama, .ncf-chip.engine-ollama,
+.node-server.engine-ollama, .cell-row.engine-ollama, .cell-details.engine-ollama, .ncf-chip.engine-ollama,
 .engine-strip.engine-ollama, .engine-shelf.engine-ollama, .shelf-line.engine-ollama { --cell-accent: #f0a05a; }
-.node-server.engine-lmstudio, .cell-row.engine-lmstudio, .cell-window.engine-lmstudio, .ncf-chip.engine-lmstudio,
+.node-server.engine-lmstudio, .cell-row.engine-lmstudio, .cell-details.engine-lmstudio, .ncf-chip.engine-lmstudio,
 .engine-strip.engine-lmstudio, .engine-shelf.engine-lmstudio, .shelf-line.engine-lmstudio { --cell-accent: #a78bfa; }
 /* The caravan's own strip and shelf, in the caravan's green (its chip's). */
 .engine-strip.engine-caravan, .engine-shelf.engine-caravan, .shelf-line.engine-caravan { --cell-accent: var(--ok, #3fb950); }

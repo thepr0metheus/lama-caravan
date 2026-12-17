@@ -163,7 +163,14 @@ impl<'app> ModelStaging<'app> {
             return Err(AppError::with_status(format!("{key}: lives outside the models directory"), 409));
         };
         let name = live.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        let file = DownloadFile { path: remote_path, name, dest_dir: dest_dir.to_string_lossy().into_owned(), size };
+        let file = DownloadFile {
+            source_url: None,
+            path: remote_path,
+            name,
+            dest_dir: dest_dir.to_string_lossy().into_owned(),
+            size,
+            sum: None,
+        };
         let job = Downloads::of(self.app).start(&repo, vec![file], &models_dir.to_string_lossy(), &self.app.hf_token());
         Ok(json!({"ok": true, "jobId": job, "file": key, "path": live.to_string_lossy(), "prev": kept}))
     }

@@ -225,17 +225,41 @@ fn a_rows_key_is_the_path_and_it_says_both_sizes_and_where_the_new_build_goes() 
 }
 
 #[test]
-fn a_repository_the_hub_refuses_is_an_error_with_no_states_and_a_zero_that_claims_nothing() {
+fn a_refused_repository_is_said_on_every_file_as_unknown_with_the_hubs_words() {
+    // Issue #278. The rows used to be `{}` here — which the API read as "no claim", and the page drew as nothing at all:
+    // the ⇪ chip and «fetch new» vanished from every file of the repository, and the owner read that silence as an
+    // assembly blocking the update. The refusal now travels onto each file as its own state.
     let stand = Stand::new("refused", vec![TestHub::refused("/api/models/a/b/tree/main", "404 Not Found")]);
     stand.put("b/a/Q4/m.gguf", 100, DAY);
     let pass = stand.watch().check_pass(true);
     let report = stand.watch().report();
     let row = &report["repos"]["a/b"];
     assert_eq!(row["error"], json!("HTTP Error 404: Not Found"));
-    assert_eq!(row["files"], json!({}), "no file gets a state: this is NOT matches");
-    assert_eq!(row["summary"], json!({"differs": 0, "bySize": 0, "byDate": 0, "unknown": 0, "same": 0, "missing": 0}));
-    assert_eq!((&pass["unreachable"], &pass["differs"]), (&json!(1), &json!(0)));
+    let file = &row["files"]["b/a/Q4/m.gguf"];
+    assert_eq!(file["state"], json!("unknown"), "not-checked, and not silence");
+    assert_eq!(file["error"], json!("HTTP Error 404: Not Found"), "the hub's own words travel to the file's row");
+    assert_eq!(file["localPath"], json!(stand.path("b/a/Q4/m.gguf").to_string_lossy()));
+    assert_eq!(
+        row["summary"],
+        json!({"differs": 0, "bySize": 0, "byDate": 0, "unknown": 1, "same": 0, "missing": 0}),
+        "an unchecked file counts under unknown, the summary's own rule"
+    );
+    assert_eq!((&pass["unreachable"], &pass["differs"]), (&json!(1), &json!(0)), "a refusal is still not a divergence");
     assert_eq!(stand.watch().settings()["lastError"], json!("1 repo(s) unreachable"), "and it is said that not everything read");
+    assert_eq!(stand.watch().freshness_by_path()["b/a/Q4/m.gguf"], "unknown", "and the list of models reads the same word");
+}
+
+#[test]
+fn a_refused_repository_loses_its_row_when_the_file_leaves() {
+    // The relive reads the disk afresh: a file that left between passes leaves its row too — no ghost chip over a path
+    // that holds nothing.
+    let stand = Stand::new("refused-gone", vec![TestHub::refused("/api/models/a/b/tree/main", "404 Not Found")]);
+    stand.put("b/a/Q4/m.gguf", 100, DAY);
+    stand.watch().check_pass(true);
+    std::fs::remove_file(stand.path("b/a/Q4/m.gguf")).unwrap();
+    stand.clock.pass(2);
+    let report = stand.watch().report();
+    assert_eq!(report["repos"]["a/b"]["files"], json!({}));
 }
 
 #[test]

@@ -35,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("canvas,polling,topology-dnd,topology-render,topology-modals,topology-nodes,charts,cables,cloud,history,"
          "dialogs,favorites,config-locator,system-panels,onboarding,usage-stats,dialog-llamas,"
@@ -42,6 +43,8 @@ STUBS = ("canvas,polling,topology-dnd,topology-render,topology-modals,topology-n
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
@@ -112,17 +115,22 @@ PINS = [
     ("output_label_cloud_by_pool_name",
      'st.setTopology({ ...st.topology, ...CLOUD() });',
      'm.topologyRouterOutputLabel({ upstreamType: "cloud", providerId: "gpt-5-6-terra" })',
-     '"☁ Terra"',
+     '"Terra"',
      "выход пула подписывается ИМЕНЕМ пула, не id"),
     ("output_label_cloud_keeps_own_label",
      'st.setTopology({ ...st.topology, ...CLOUD() });',
      'm.topologyRouterOutputLabel({ upstreamType: "cloud", providerId: "gpt-5-6-terra", label: "☁ gpt-5.6-terra" })',
      '"☁ gpt-5.6-terra"',
      "boundary: у выхода есть своя подпись (контроллер ставит имя пула) — она побеждает"),
+    ("output_label_generated_cloud_prefix_only",
+     'st.setTopology({ ...st.topology, pools:[{id:"p", name:"☁ Lab 🦙"}] });',
+     'm.topologyRouterOutputLabel({ id:"cb:p", target:"pool:p", upstreamType:"cloud", providerId:"p", label:"☁ ☁ Lab 🦙" })',
+     '"☁ Lab 🦙"',
+     "системное облако контроллера отделено от облака и эмодзи в имени пула"),
     ("output_label_cloud_unknown_pool",
      '',
      'm.topologyRouterOutputLabel({ upstreamType: "cloud", providerId: "gone" })',
-     '"☁ gone"',
+     '"gone"',
      "negative: пул удалён — показывается его id, а не «cloud» и не пустота"),
     ("output_label_machine_model_by_its_name",
      'st.setTopology({ ...st.topology, nodes: [{ id: "m-ctl", entryModels: [{ id: "Qwen3-Embedding-0.6B", state: "running", copies: [{ id: "c22001", port: 22001, state: "running" }] }],'
@@ -210,7 +218,7 @@ PINS = [
     ("output_activity_no_monitor_is_idle",
      'st.ui.latestSystemMonitor = null;',
      'm.topologyOutputActivity(MM("mm:a", "gemma"))',
-     '{"state":"idle","title":""}',
+     '{"state":"idle","title":"","stage":""}',
      "negative: монитора нет — idle без исключения"),
     # ── saveRouters: three trails ──
     ("save_posts_the_mutated_copy",
@@ -311,6 +319,23 @@ PINS = [
      '(h => [h.includes(`${en.topologyLlamaServersSection} 0`), h.includes("router-output-row"), h.includes(en.rtNoPools), h.includes("router-pool-name")])(m.renderTopologyRouterCard(st.topology.routers[0]))',
      '[true,false,false,false]',
      "пулов нет — карточка так и говорит цифрой «0»; negative: ни строки «пулов нет», ни имён, ни пустого списка"),
+    ("card_without_outputs_says_so_in_words",
+     'st.setTopology({ ...st.topology, pools: [], entryModels: [], routers: [ROUTER({ outputs: [], rules: { default: "", schedule: [], bySource: [] } })],'
+     ' proxies: [{ id: "client-a", kind: "consumer", label: "Hermes", deny: [] }] });',
+     '(() => { const card = () => m.renderTopologyRouterCard(st.topology.routers[0]);'
+     ' const said = (h) => [h.match(/data-t="board-routing-counts" data-t-state="([\\w-]+)"/)?.[1] || null,'
+     '  h.includes(`${en.topologyClientsSection} 1 · ${en.rtNoOutputsNowhere}</span>`), h.includes(`${en.topologyClientsSection} 1 · ${en.rtNoOutputs}</span>`),'
+     '  h.includes(`${en.topologyClientsSection} 1 · ${en.topologyLlamaServersSection} 0</span>`), h.includes(\'class="router-meta no-outputs"\')];'
+     ' const nowhere = card(); st.setTopology({ ...st.topology, entryModels: ["gpt-5.6-terra"] }); const subscription = card();'
+     ' st.setTopology({ ...st.topology, entryModels: undefined }); const unread = card();'
+     ' st.setTopology({ ...st.topology, routers: [ROUTER()] }); const outputs = card();'
+     ' return [said(nowhere), said(subscription), said(unread), said(outputs), m.routerOutputsState({}), m.routerOutputsState({ outputs: "x" })]; })()',
+     '[["nowhere",true,false,false,true],["none",false,true,false,true],["none",false,true,false,true],["counted",false,false,true,false],"counted","counted"]',
+     "issue #114: у Маршрутизации нет выходов — ни пула, ни модели на машине — и карточка говорит это словами вместо счёта пулов "
+     "(контроллер до того хранил выдуманный выход «llama :8080»): вход не зовёт ничего (его список прочитан и пуст) — «запросы некуда "
+     "отправить»; вход ещё зовёт модель подписки или его список не прочитан — только «нет выходов»; слова могут перенестись на узкой "
+     "карточке (класс no-outputs), а не вылезти за край; negative: у Маршрутизации есть выходы — стоит прежний счёт пулов в одну строку, "
+     "без этого класса; список выходов не прочитан или не список — молчит, как раньше, ничего не утверждая"),
     ("card_lights_with_a_client",
      'st.setTopology({ ...st.topology, ...CLOUD(), routers: [ROUTER()], proxies: [{ id: "ctl:proxy:23001", kind: "consumer", label: "Hermes", deny: [] },'
      ' { id: "ctl:proxy:23002", kind: "consumer", label: "Bot", deny: ["pool:terra"] }, { id: "ctl:proxy:23050", label: "old agent" }] });'
@@ -583,7 +608,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_routers.tmp.mjs"
     path.write_text(probe)

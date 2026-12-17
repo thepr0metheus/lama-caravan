@@ -1,0 +1,120 @@
+# PersonaPlex (NVIDIA/personaplex, MIT): NVIDIA's speech-to-speech model on Kyutai's Moshi, PersonaPlex-7B-v1, full duplex — it listens
+# while it speaks, in a page of its own that its server serves, and answers in a voice chosen from its voice prompts. English. Its model
+# and codec take 19.5 GB of a card. The format: docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "personaplex"
+jobs = ["voice-chat"]
+icon = "\U0001F5E3️"  # speaking head
+# Where it is made: a link to this repository is this package's (#224), though it installs from an archive of one of its commits.
+repository = "https://github.com/NVIDIA/personaplex"
+
+[words]
+label_key = "runnerPersonaplex"
+benefits_key = "runnerPersonaplexBenefits"
+minus_key = "runnerPersonaplexMinus"
+
+[models]
+artifacts = ["personaplex-st"]
+st_archs = ["personaplex"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE"]
+# How the start hands it its model (#228): the model's folder of the library, where run_personaplex.sh reads its
+# weights, tokenizers, voices and page by name.
+give = "folder"
+
+# It has no /health: its page is what answers, once the model is loaded.
+[server]
+health = "/"
+default_health_path = "/"
+
+[devices]
+gpu_only = true
+one_card = true
+
+[cell]
+needs_models_dir = true
+# The scout that brings the model a launcher's line names and starts the line in the background (2.31.0).
+min_scout = "2.31.0"
+
+# The https address of the page it serves itself: a microphone needs a secure page.
+[page]
+field = "PAGE_URL"
+
+[start]
+command = "bash $HOME/run_personaplex.sh {port} {model}"
+folder_rule = "picked"
+display_name = "PersonaPlex"
+
+[memory]
+rule = "fixed"
+fixed_mib = 20480
+who = "PersonaPlex"
+why = "the model and its codec took 19.5 GB on an RTX 5090"
+ram = "nothing"
+
+# What a scout fetches before a cell starts: the launcher, beside this file, and the rule of an engine's home from the caravan's cells/.
+[assets]
+files = ["run_personaplex.sh", "engine_home.sh"]
+
+# The commit the machines run (~/personaplex, read with git on 2026-11-30), of 2026-03-02: the repository has no tags and no releases, so
+# the source is GitHub's archive of that commit, pinned by its SHA-256 (two downloads on 2026-11-30 hashed to it), and the version that
+# names the folder is the commit's short name, ~/engines/personaplex/3428dfd. It unpacks into one top folder,
+# personaplex-3428dfd95309a7f3c84fd93259ded0f810d1ff91, which holds the Moshi package NVIDIA changed (moshi/), its web client's source
+# and its licences. The authors' main went on by one commit, 16419a2e of 2026-11-06 (an endless conversation: the system prompt pinned
+# in the KV cache, attention sinking; it changes server.py and offline.py): no release, and not offered here.
+[source.archive]
+url = "https://github.com/NVIDIA/personaplex/archive/3428dfd95309a7f3c84fd93259ded0f810d1ff91.tar.gz"
+sha256 = "e02f1addf03d028b4fbb90f4483d559de753a580f60d8e741fec0e822dc189b7"
+version = "3428dfd"
+
+[license]
+spdx = "MIT"
+models = """\
+  PersonaPlex-7B-v1's weights are under the NVIDIA Open Model License, as its model card says; the model is gated on Hugging Face: \
+  its terms are accepted once, on its page, by the owner of the token that downloads it"""
+
+# server.py and offline.py ask the hub for config.json at their start, without a condition (to count a download): with the hub off
+# (HF_HUB_OFFLINE=1, the library's files) that call fails. The one line of each becomes `pass`, and the step stops where the line is
+# not there as the pin has it.
+[[install]]
+run = '''cd personaplex-*/moshi/moshi && grep -qx '    hf_hub_download(args.hf_repo, "config.json")' server.py && grep -qx '    hf_hub_download(hf_repo, "config.json")' offline.py && sed -i.orig -e 's/^    hf_hub_download(args\.hf_repo, "config\.json")$/    pass/' server.py && sed -i.orig -e 's/^    hf_hub_download(hf_repo, "config\.json")$/    pass/' offline.py && rm server.py.orig offline.py.orig && ! grep -q 'hf_hub_download(.*"config\.json")' server.py offline.py'''
+say = "the server and its offline twin no longer ask the hub at their start"
+
+# server.py starts its server with no host (`web.run_app(app, port=...)`), so it listened on every address, given --host 127.0.0.1 or
+# not (2026-11-08): the line is given the host the launcher names, and a source whose line is not there stops the install.
+[[install]]
+run = '''cd personaplex-*/moshi/moshi && grep -qx '    web.run_app(app, port=args.port, ssl_context=ssl_context)' server.py && sed -i.orig -e 's/^    web\.run_app(app, port=args\.port, /    web.run_app(app, host=args.host, port=args.port, /' server.py && rm server.py.orig && grep -qx '    web.run_app(app, host=args.host, port=args.port, ssl_context=ssl_context)' server.py'''
+say = "the server listens where it is told"
+
+[[install]]
+run = "python3 -m venv venv"
+say = "its own Python"
+
+# The repository pins torch below 2.5, which has no kernels for an RTX 5090 (sm_120), and its other pins are ranges: these are the
+# versions the machines run (~/personaplex-venv), binary wheels only. torch 2.13.0 of PyPI is the CUDA 13.0 build the venv of before took
+# from PyTorch's cu130 index: the same commit of torch (cf30153c), the same CUDA.
+[[install]]
+run = "venv/bin/python -m pip install --no-input --disable-pip-version-check --only-binary=:all: torch==2.13.0 numpy==2.1.3 safetensors==0.4.5 huggingface-hub==0.24.7 einops==0.7.0 sentencepiece==0.2.0 sphn==0.1.9 aiohttp==3.10.11 tqdm==4.70.1"
+say = "torch for Blackwell and the dependencies that were proven"
+
+# The package itself without its stale pins: NVIDIA's Moshi (moshi-personaplex 0.1.0), not Kyutai's `moshi` of PyPI, which lacks the
+# voice and text prompts. Installed into the venv, patched: a start needs no source folder.
+[[install]]
+run = "venv/bin/python -m pip install --no-input --disable-pip-version-check --no-deps ./personaplex-*/moshi"
+say = "NVIDIA's Moshi, patched"
+
+# `import moshi.server` would run the server: the package and what it imports load without it.
+[[install]]
+run = "venv/bin/python -c 'import moshi, sphn, sentencepiece, aiohttp'"
+say = "Moshi and its packages load in its Python"
+
+[needs]
+python = "3.10"
+cuda = "13.0"
+notes = """\
+  Linux x86-64 with an NVIDIA card and a driver for CUDA 13: the torch 2.13.0 wheels carry CUDA 13.0's libraries, and its kernels \
+  cover the RTX 50 series; python3 3.10 to 3.13 with venv (on Debian, the python3-venv package) — numpy 2.1.3 has no wheels for a \
+  newer one; about 5 GB of disk for the venv"""

@@ -31,6 +31,7 @@ anywhere else: the main board is where back goes, and a machine's window is not 
 on the LINK's own word and not on `data-board-view="main"`: Routing loads the board's script too, which
 marks it "main" — it is not the main board, and the first version of this rule took its way back away.
 """
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -62,6 +63,25 @@ class Page:
     back_only_in: str = ""
 
 
+class HeaderIcon:
+    """Read the same path table as the browser. No script or extra request to see the first row."""
+
+    SOURCE = ROOT / "static" / "js" / "caravan-icons.js"
+    PATHS = json.loads(SOURCE.read_text(encoding="utf-8").split("static PATHS = ", 1)[1].split(";", 1)[0])
+
+    @classmethod
+    def html(cls, name):
+        path = cls.PATHS[name]
+        if not re.fullmatch(r"[Mm][0-9A-Za-z., -]+", path):
+            raise ValueError(f"Invalid SVG path for {name} in {cls.SOURCE}")
+        return (f'<svg class="caravan-icon" data-icon="{name}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+                f'<path d="{path}"/></svg>')
+
+    @classmethod
+    def caret(cls):
+        return f'<span class="lang-caret" aria-hidden="true">{cls.html("down")}</span>'
+
+
 class AppHeader:
     """The bar at the top of every page. `render(name)` is the whole of it."""
 
@@ -79,6 +99,12 @@ class AppHeader:
         "system": Page(file="system.html", title="System &amp; settings", title_key="systemSubtitleBrand",
                        tour=False),
         "hf": Page(file="hf.html", title="HuggingFace Browser"),
+        "params": Page(file="params.html", title="Engine launch parameters", title_key="launchParamsPage", tour=False),
+        "engines": Page(file="engines.html", title="Engines", title_key="engineCatalogTitle", tour=False),
+        "quants": Page(file="quants.html", title="Quants &amp; formats", title_key="quantsPageTitle", tour=False),
+        "tokens": Page(file="tokens.html", title="Token counters", title_key="tokensPageTitle", tour=False),
+        "benchmarks": Page(file="benchmarks.html", title="Benchmarks", title_key="benchmarksPageTitle", tour=False),
+        "hardware": Page(file="hardware.html", title="Hardware map", title_key="hardwarePageTitle", tour=False),
     }
 
     #: <header class="topbar" …> … </header>, as a page has it before and after the markers go in
@@ -92,7 +118,7 @@ class AppHeader:
         # The way back to the main board, on every page. `data-view-only` is what base.css's one rule reads.
         only = f' data-view-only="{page.back_only_in}"' if page.back_only_in else ""
         return (f'<a class="sys-back topbar-back" data-t="header-back"{only} href="/board">'
-                '<span aria-hidden="true">←</span> <span data-i18n="boardPageName">Main board</span></a>')
+                f'{HeaderIcon.html("back")} <span data-i18n="boardPageName">Main board</span></a>')
 
     @classmethod
     def _brand(cls, page):
@@ -124,8 +150,8 @@ class AppHeader:
             '<div class="user-chip" id="userChip" hidden data-t="header-user-chip">\n'
             '        <button id="userChipBtn" type="button" aria-haspopup="menu" aria-expanded="false" '
             'data-t="header-user-menu-open">\n'
-            '          <span class="user-chip-ico">👤</span><span id="userChipName" data-t="header-user-name">'
-            '</span><span class="lang-caret" aria-hidden="true">▾</span>\n'
+            f'          {HeaderIcon.html("profile")}<span id="userChipName" data-t="header-user-name">'
+            f'</span>{HeaderIcon.caret()}\n'
             '        </button>\n'
             '        <div id="userMenu" class="user-menu" hidden data-t="header-user-menu">\n'
             f'{security}'
@@ -134,44 +160,119 @@ class AppHeader:
             '        </div>\n'
             '      </div>')
 
-    #: The caravan's pages in the bar: (the page's name in PAGES, its address, the link's id and data-t, its icon, its label,
-    #: the key of its title). The two model pages are in the bar of every page since the owner's word of 2026-10-24 — "move them into the row where the
-    #: language switches". They stood as two wide buttons in the head of Machines and on each machine's caravan strip, and
-    #: /models and /hf each kept a link to the other besides: four places, and a page could lack the one it needed. A model
-    #: belongs to the caravan, not to a machine or a page. On its own page a link says so (aria-current) and still leads there.
-    #: Routing joined them on 2026-10-29 ("there should also be a button to /routing"), and after them stands the list of machines.
+    #: The caravan's pages in the bar: (the page's name in PAGES, its address, the link's id and data-t, its label,
+    #: the key of its title). LEFT TO RIGHT, IN THE ORDER THE ROW READS (issue #277, the owner's chosen «Вариант 3 — Машины у
+    #: имени машины», 27.11.2026): the machines first — their list and the way to a machine's hardware map, the group the
+    #: operator looks for beside the machine's name — then a model, the one on the disks, the one to take from Hugging Face,
+    #: the quant and format it is sold in; an engine, how it is launched and where the work goes; and the work's measurement.
+    #: A thin line stands between the four families (`SEP`), so the groups read by eye and not only in a hover. Issue #244
+    #: (the owner, 2026-11-22: «тут слева на права их по более логичному надо разместить») put the eight links in this order;
+    #: #277 moved the machines from the end of the row to its head and drew the families' borders. Before #244 the row arrived
+    #: in the order its links were added, and did not read: /models stood third and /quants seventh, the counters stood apart
+    #: from the benchmarks they measure, and the launch parameters of an engine stood before the engines.
+    #: The two model pages joined on 2026-10-24 (the owner: "move them into the row where the language switches"). They
+    #: stood as two wide buttons in the head of Machines and on each machine's caravan strip, and /models and /hf each
+    #: kept a link to the other besides: four places, and a page could lack the one it needed. A model belongs to the
+    #: caravan, not to a machine or a page. On its own page a link says so (aria-current) and still leads there. Routing
+    #: joined on 2026-10-29 ("there should also be a button to /routing"), quants on 2026-11-14 (issue #71, the owner:
+    #: «еще переход на /quants надо добавить и в этот ряд»), and the token counters after it (issue #184).
     BAR_PAGES = (
-        ("models", "/models", "headerModelsLink", "header-models", "📦",
+        ("models", "/models", "headerModelsLink", "header-models",
          '<span class="topbar-page-label" data-i18n="topologyModelsLabel">Models</span>', "modelsPageSub"),
-        ("hf", "/hf", "headerHfLink", "header-hf", "🤗", '<span class="topbar-page-label">Hugging Face</span>', "hfBrowserTitle"),
-        ("routing", "/routing", "headerRoutingLink", "header-routing", "🔀",
+        ("hf", "/hf", "headerHfLink", "header-hf", '<span class="topbar-page-label">Hugging Face</span>', "hfBrowserTitle"),
+        ("quants", "/quants", "headerQuantsLink", "header-quants",
+         '<span class="topbar-page-label" data-i18n="quantsPageTitle">Quants &amp; formats</span>', "quantsPageSub"),
+        ("engines", "/engines", "headerEnginesLink", "header-engines",
+         '<span class="topbar-page-label" data-i18n="engineCatalogTitle">Engines</span>', "enginesPageSub"),
+        ("params", "/params", "headerParamsLink", "header-params",
+         '<span class="topbar-page-label" data-i18n="launchParamsPage">Engine launch parameters</span>', "launchParamsPage"),
+        ("routing", "/routing", "headerRoutingLink", "header-routing",
          '<span class="topbar-page-label" data-i18n="topologyRouterTitle">Routing</span>', "headerRoutingTitle"),
+        ("benchmarks", "/benchmarks", "headerBenchmarksLink", "header-benchmarks",
+         '<span class="topbar-page-label" data-i18n="benchmarksPageTitle">Benchmarks</span>', "benchmarksPageSub"),
+        ("tokens", "/tokens", "headerTokensLink", "header-tokens",
+         '<span class="topbar-page-label" data-i18n="tokensPageTitle">Token counters</span>', "tokensPageSub"),
     )
 
+    #: The thin line between two families of the row (issue #277, the mock's «Разделители — тонкая линия между группами»):
+    #: decoration, so it says nothing to a reader — the families' order is the nav's own.
+    SEP = '        <span class="topbar-sep" aria-hidden="true"></span>\n'
+
+    #: Where one family ends and the next begins: after the quants (the model trio) and after the routing (the launch chain).
+    #: The machines' group is separated by the line `_pages` puts after it, before the model trio.
+    SEP_AFTER = {"quants", "routing"}
+
+    @staticmethod
+    def title_keys(label_key, title_key):
+        """The keys of a page's hover in the bar, apart by a space (issue #76, the owner's variant В: with the bar tight only the icons
+        stand, the label in the hover): its label first, then what the page is for; static/js/title-words.js joins their words. A label
+        with no key of its own (/hf's name) or the same key twice is said once."""
+        return " ".join(dict.fromkeys(key for key in (label_key, title_key) if key))
+
+    @staticmethod
+    def label_key(label):
+        """The dictionary key of a page's label in the bar, or "" for a label with none."""
+        found = re.search(r'data-i18n="([A-Za-z]\w*)"', label)
+        return found.group(1) if found else ""
+
     #: "And to every connected machine, by a drop-down list" (the owner, 2026-10-29). The list is not in the bar: it is the
-    #: controller's, and static/js/header-machines.js reads it when the button is pressed.
-    MACHINES = ('        <div class="topbar-machines" id="headerMachines" data-t="header-machines">\n'
+    #: controller's, and static/js/header-machines.js reads it when the button is pressed. Since issue #277 (the owner's
+    #: «Вариант 3 — Машины у имени машины») the two machine entries stand FIRST in the row, the group nearest the machine's
+    #: name in the bar's middle: the list of the machines, then the way to a machine's hardware map (`_hardware`, issue #117).
+    MACHINES_LABEL = '<span class="topbar-page-label" data-i18n="topologyMachinesSection">Machines</span>'
+
+    @staticmethod
+    def initial_name(label):
+        """The compact row hides its words. Give it a name until TitleWords applies the translated hover."""
+        return re.sub(r"<[^>]*>", "", label)
+
+    @classmethod
+    def _machines(cls):
+        return ('        <div class="topbar-machines" id="headerMachines" data-t="header-machines">\n'
                 '          <button id="headerMachinesBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" '
-                'data-t="header-machines-open" data-title-i18n="headerMachinesTitle"><span aria-hidden="true">🖥</span> '
-                '<span class="topbar-page-label" data-i18n="topologyMachinesSection">Machines</span>'
-                '<span class="lang-caret" aria-hidden="true">▾</span></button>\n'
+                f'aria-label="{cls.initial_name(cls.MACHINES_LABEL)}" data-t="header-machines-open" data-title-i18n="{cls.title_keys(cls.label_key(cls.MACHINES_LABEL), "headerMachinesTitle")}">'
+                f'{HeaderIcon.html("machines")} {cls.MACHINES_LABEL}{HeaderIcon.caret()}</button>\n'
                 '          <div id="headerMachinesMenu" class="topbar-machines-menu" role="menu" hidden data-t="header-machines-menu"></div>\n'
+                '        </div>\n')
+
+    #: The way to a machine's hardware map (issue #117, the owner: «его надо было куда-то в этот ряд, а не второй строкой»): a link in the head of
+    #: a machine's page until then, and it pushed that head onto a second line. A map is one machine's, and /hardware with no machine named can only
+    #: say so, so the entry is two things and the page's script shows one (static/js/header-machines.js, HeaderMachines): on a machine's page a
+    #: link to that machine's map — it has no address here, so it can lead nowhere until the script gives it its machine's — and anywhere else the
+    #: list of the machines, each to its own map, as the list beside it leads to their pages.
+    HARDWARE_LABEL = '<span class="topbar-page-label" data-i18n="hardwarePageTitle">Hardware map</span>'
+
+    @classmethod
+    def _hardware(cls):
+        label = cls.label_key(cls.HARDWARE_LABEL)
+        return ('        <div class="topbar-machines" id="headerHardware" data-t="header-hardware">\n'
+                f'          <a id="headerHardwareLink" class="topbar-page" data-t="header-hardware-link" '
+                f'aria-label="{cls.initial_name(cls.HARDWARE_LABEL)}" data-title-i18n="{cls.title_keys(label, "headerHardwareThisTitle")}" hidden>'
+                f'{HeaderIcon.html("hardware")} {cls.HARDWARE_LABEL}</a>\n'
+                '          <button id="headerHardwareBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" '
+                f'aria-label="{cls.initial_name(cls.HARDWARE_LABEL)}" data-t="header-hardware-open" data-title-i18n="{cls.title_keys(label, "headerHardwareTitle")}">'
+                f'{HeaderIcon.html("hardware")} {cls.HARDWARE_LABEL}{HeaderIcon.caret()}</button>\n'
+                '          <div id="headerHardwareMenu" class="topbar-machines-menu" role="menu" hidden data-t="header-hardware-menu"></div>\n'
                 '        </div>\n')
 
     @classmethod
     def _pages(cls, name):
         links = []
-        for page, href, ident, hook, icon, label, title in cls.BAR_PAGES:
+        for page, href, ident, hook, label, title in cls.BAR_PAGES:
             here = ' aria-current="page"' if page == name else ""
-            links.append(f'        <a id="{ident}" class="topbar-page" href="{href}" data-t="{hook}" data-title-i18n="{title}"{here}>'
-                         f'<span aria-hidden="true">{icon}</span> {label}</a>\n')
+            links.append(f'        <a id="{ident}" class="topbar-page" href="{href}" data-t="{hook}" data-title-i18n="{cls.title_keys(cls.label_key(label), title)}" aria-label="{cls.initial_name(label)}"{here}>'
+                         f'{HeaderIcon.html(page)} {label}</a>\n')
+            if page in cls.SEP_AFTER:
+                links.append(cls.SEP)
+        # The machines first (issue #277), their own group apart from the pages by a thin line; then the model trio,
+        # the launch chain and the measurement, each family after its own line.
         return ('<nav id="headerPages" class="topbar-pages" data-t="header-pages" data-i18n-aria="headerPagesLabel" aria-label="Pages">\n'
-                f'{"".join(links)}{cls.MACHINES}      </nav>')
+                f'{cls._machines()}{cls._hardware()}{cls.SEP}{"".join(links)}      </nav>')
 
     @staticmethod
     def _tour():
-        return ('<button type="button" class="ob-btn-head" data-ob-tour>\n'
-                '        <span class="ob-q">?</span><span id="obBtnLabel" data-i18n="tourBtnLabel">Tour</span>\n'
+        return ('<button type="button" class="ob-btn-head" data-ob-tour aria-label="Tour">\n'
+                f'        {HeaderIcon.html("help")}<span id="obBtnLabel" data-i18n="tourBtnLabel">Tour</span>\n'
                 '      </button>')
 
     @staticmethod
@@ -181,9 +282,9 @@ class AppHeader:
             '        <button id="langTrigger" class="lang-trigger" type="button" aria-haspopup="listbox" '
             'aria-expanded="false" data-i18n-aria="a11yInterfaceLanguage" aria-label="Interface language" '
             'data-t="header-lang-open">\n'
-            '          <span class="lang-emoji" id="langTriggerEmoji">☕</span>'
+            f'          <span id="langTriggerEmoji">{HeaderIcon.html("language")}</span>'
             '<span class="lang-code" id="langTriggerCode" data-t="header-lang-current">EN</span>'
-            '<span class="lang-caret" aria-hidden="true">▾</span>\n'
+            f'{HeaderIcon.caret()}\n'
             '        </button>\n'
             '        <ul class="lang-menu" id="langMenu" role="listbox" tabindex="-1" hidden '
             'data-t="header-lang-menu" data-i18n-aria="a11yInterfaceLanguage" aria-label="Interface language"></ul>\n'

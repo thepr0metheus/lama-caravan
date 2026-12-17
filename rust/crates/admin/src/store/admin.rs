@@ -1,28 +1,41 @@
-//! `admin.json`: the panel's own document: topology, pricing, favourites, tokens.
+//! `admin.json`: the panel's own document: topology, pricing, favourites, tokens. Its file keeps what must outlive a restart, and is written
+//! only when that changed (issue #105): a machine's figures live in memory alone (`HostFigures`), and the changes of a few seconds go to
+//! the file in one write (`AdminStore::WRITE_EVERY`).
 
 use super::base::{Document, Store};
 use super::cell_ids::SlotsByCell;
-use crate::domain::host::HostRecord;
-use crate::domain::runner::RunnerRegistry;
+use crate::config::threads::LaunchThreads;
+use crate::domain::build_fields::{BuildFields, Field};
+use crate::domain::{
+    aliases::{AliasIdMint, AliasesLang, AliasesMove},
+    engine_ids::EngineIdsMove,
+    host::HostRecord,
+    host_figures::HostFigures,
+    param_favorites::ParamFavorites,
+    runner::RunnerRegistry,
+};
 use crate::paths::{CONTROLLER_HOST_ID, HostIds};
 use plumbing::Log;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 /// The admin document, with its defaults and its migrations.
 pub struct AdminStore {
     store: Store,
     monitor_retention: i64,
-    /// When the oldest change that waits for the file was made (`save_later`): none while the file holds every change.
-    waiting: Mutex<Option<f64>>,
 }
 
 impl AdminStore {
-    /// The one-off below cannot tell a record it repaired from one written after it by its content, so it runs once, and its name stays in the document's `migrations`.
+    /// How often the writer looks whether the document changed (`save_if_touched`): the changes of these seconds go to the file in one
+    /// write; a controller that ends its own way writes on its way out (`crate::leaving`).
+    pub const WRITE_EVERY: Duration = Duration::from_secs(5);
+
+    /// The one-offs below cannot tell a record they repaired from one written after them by its content, so each runs once, and its name stays in the document's `migrations`.
     const METRICS_UNSAID: &'static str = "metrics-unsaid-2026-10";
+    const THREADS_PLACED: &'static str = "threads-placed-2026-11";
 
     /// What scouts' reports and adoption left in the document, and what no code reads since 2026-09-24.
     const SCOUT_WORDS_CLIENT: [&'static str; 6] = ["manual", "candidates", "assignments", "applyStatus", "state", "ageSeconds"];
@@ -35,10 +48,37 @@ impl AdminStore {
 
     /// Opens the document, seeds it and brings it forward; `stamp` names a copy kept before a move.
     pub fn open(path: PathBuf, monitor_retention: i64, runners: &RunnerRegistry, stamp: &str) -> Self {
-        let this = Self { store: Store::open(path), monitor_retention, waiting: Mutex::new(None) };
-        this.seed();
-        this.migrate(runners, stamp);
+        Self::open_with_aliases(path, monitor_retention, runners, stamp, (AliasesLang::Ru, &AliasIdMint::random()))
+    }
+
+    /// Opens the document with explicit alias migration language (`CARAVAN_ALIASES_LANG`) and ID mint (`#648` step 4).
+    pub fn open_with_aliases(
+        path: PathBuf,
+        monitor_retention: i64,
+        runners: &RunnerRegistry,
+        stamp: &str,
+        aliases: (AliasesLang, &AliasIdMint),
+    ) -> Self {
+        let existed = path.is_file();
+        let this = Self { store: Store::open(path), monitor_retention };
+        this.forget_figures();
+        let seeded = this.seed();
+        this.migrate(runners, stamp, seeded, existed, aliases);
         this
+    }
+
+    /// The machines' figures that a file of before kept, or an imported one carries: a record read from a file holds no report's moment,
+    /// and waits for its machine's next report (`HostRecord::liveness`) rather than standing for it.
+    fn forget_figures(&self) {
+        self.store.change(Self::kept);
+    }
+
+    /// The document as its file keeps it: every machine's record without its figures.
+    fn kept(doc: &mut Document) {
+        let hosts = doc.get_mut("topology").and_then(|topology| topology.get_mut("hosts")).and_then(Value::as_object_mut);
+        for record in hosts.into_iter().flat_map(|hosts| hosts.values_mut()) {
+            HostFigures::forget(record);
+        }
     }
 
     /// The file as it was, kept beside it before the slots move to their cells' ids: a release before the move knows a slot by its machine
@@ -69,36 +109,32 @@ impl AdminStore {
         self.store.read(look)
     }
 
-    /// A change in memory.
+    /// A change in memory: the file takes it with the writer's next pass (`WRITE_EVERY`), whatever it changed — the text the file would hold
+    /// is what tells a change that must outlive a restart from a look or a figure.
     pub fn change<R>(&self, edit: impl FnOnce(&mut Document) -> R) -> R {
         self.store.change(edit)
     }
 
-    /// A save of what was changed: every change, the ones that waited too. The wait is held through the save, so a change that comes to
-    /// wait meanwhile is not taken for saved.
-    pub fn save(&self) -> std::io::Result<()> {
-        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
-        self.store.save()?;
-        *waiting = None;
-        Ok(())
+    /// A change of what must outlive a restart: an operator's action, a migration. It saves itself as every change does, with the writer's
+    /// next pass; the name says so where it is made.
+    pub fn saving<R>(&self, edit: impl FnOnce(&mut Document) -> R) -> R {
+        self.store.change(edit)
     }
 
-    /// A change that can wait for the file: it is live in memory at once, and the file takes it with the next save of anything, or once it
-    /// has waited `most` seconds (`save_if_waited`). For what a scout's heartbeat brings every few seconds — a machine's load, its cards'
-    /// power, its free disk — which the next heartbeat brings again: a save for each rewrote the whole document, 526 KB, 11 times a minute,
-    /// on the NAS's disks (measured 2026-11-03; the owner: «write less»).
-    pub fn save_later(&self, now: f64) {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(now);
+    /// The document to its file now, unless the file holds it already; whether it wrote. What a process does on its way out, and what a
+    /// settings export and a migration do before the file is read or copied.
+    pub fn save(&self) -> std::io::Result<bool> {
+        self.store.keep(Self::kept)
     }
 
-    /// Saves when a change has waited `most` seconds or longer; whether it saved. A save that fails is said, and the changes wait on.
-    pub fn save_if_waited(&self, now: f64, most: f64) -> bool {
-        let due = self.waiting.lock().unwrap_or_else(PoisonError::into_inner).is_some_and(|since| now - since >= most);
-        if !due {
+    /// The writer's pass: what changed since the file last took the document goes to it in one write; whether it wrote. A pass that finds
+    /// only figures or looks changed writes nothing. A write that fails is said, and the change waits for the next pass.
+    pub fn save_if_touched(&self) -> bool {
+        if !self.store.touched() {
             return false;
         }
         match self.save() {
-            Ok(()) => true,
+            Ok(wrote) => wrote,
             Err(error) => {
                 Log::line(&format!("admin state not saved: {error}"));
                 false
@@ -106,32 +142,30 @@ impl AdminStore {
         }
     }
 
-    /// Whether a change waits for the file.
+    /// Whether a change waits for the writer's pass.
     pub fn waiting(&self) -> bool {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+        self.store.touched()
     }
 
-    /// A change, and a save right after it. A save that fails is said: the change holds in memory, and the next save takes it.
-    pub fn saving<R>(&self, edit: impl FnOnce(&mut Document) -> R) -> R {
-        let out = self.store.change(edit);
-        if let Err(error) = self.save() {
-            Log::line(&format!("admin state not saved: {error}"));
-        }
-        out
-    }
-
-    /// Re-reads the file, as a settings import does.
-    pub fn reload(&self) {
-        self.store.refill(Store::read_file(self.store.path()));
+    /// The file and the document replaced by a settings import's `text`, in one turn of the writers (`Store::replace`).
+    pub fn import(&self, text: &str) -> std::io::Result<()> {
+        self.store.replace(text)?;
+        self.forget_figures();
         self.seed();
+        Ok(())
     }
 
-    /// Fills in whatever the document does not have yet.
-    pub fn seed(&self) {
+    /// Fills in default non-alias sections the document does not have yet, in memory; a new caravan starts with no aliases.
+    pub fn seed(&self) -> bool {
         let retention = self.monitor_retention;
+        let before_touched = self.store.touched();
         self.store.change(|doc| {
             Store::section(doc, "monitor", &[]).entry("retentionSeconds").or_insert_with(|| json!(retention));
-            Store::section(doc, "topology", &["clients", "hosts", "assignments", "layout"]);
+            // With every map a read of the board looks into (issue #85): made by the read, an empty map was a change, and the writer
+            // saved it — a read wrote. Made here, the read finds it.
+            let topo_maps =
+                ["clients", "hosts", "assignments", "layout", "agentAliases", "hostPowerSchedules", "modelNotes", "modelRatings"];
+            Store::section(doc, "topology", &topo_maps);
             // A manual price for LOCAL tokens, $ per 1M: the usage panel's "what this would have cost in the cloud".
             let local = Store::section(doc, "localPricing", &[]);
             local.entry("inputPer1M").or_insert_with(|| json!(0.0));
@@ -143,6 +177,7 @@ impl AdminStore {
             // Field keys starred to mirror into the launch form's "Favorites" tab.
             doc.entry("favFields").or_insert_with(|| json!([]));
         });
+        !before_touched && self.store.touched()
     }
 
     /// The topology section with every subsection this caravan expects: a document written by an older version has sections this one needs, and the first caller should find them.
@@ -153,21 +188,34 @@ impl AdminStore {
         topology
     }
 
-    fn migrate(&self, runners: &RunnerRegistry, stamp: &str) {
+    fn migrate(
+        &self,
+        runners: &RunnerRegistry,
+        stamp: &str,
+        seeded: bool,
+        existed: bool,
+        (aliases_lang, alias_ids): (AliasesLang, &AliasIdMint),
+    ) {
         let movable = !self.store.read(SlotsByCell::pending) || self.keep_copy_before_cell_ids(stamp);
-        let (rekeyed, by_cell, dropped, split, unsaid) = self.store.change(|doc| {
+        let (rekeyed, by_cell, dropped, split, (unsaid, placed)) = self.store.change(|doc| {
+            ParamFavorites::migrate(doc, runners);
             let rekeyed = Self::rekey_legacy_controller_slots(doc);
             (
                 rekeyed,
                 if movable { SlotsByCell::migrate(doc) } else { Vec::new() },
                 Self::forget_what_reports_said(doc),
                 Self::split_hosts_from_clients(doc),
-                Self::metrics_unsaid(doc, runners),
+                (Self::metrics_unsaid(doc, runners), Self::threads_placed(doc, runners)),
             )
         });
-        if (rekeyed || !by_cell.is_empty() || !dropped.is_empty() || !split.is_empty() || unsaid.is_some())
-            && let Err(error) = self.store.save()
-        {
+        let engine_ids = EngineIdsMove::apply_on_store(&self.store, runners, stamp, existed);
+        let aliases_moved = AliasesMove::apply_on_store(&self.store, runners, stamp, existed, aliases_lang, alias_ids);
+        let dirty = [seeded, engine_ids, aliases_moved, rekeyed, !by_cell.is_empty(), !dropped.is_empty(), !split.is_empty()]
+            .into_iter()
+            .any(|x| x)
+            || unsaid.is_some()
+            || placed.is_some();
+        if dirty && let Err(error) = self.save() {
             Log::line(&format!("store: migrated, not saved: {error}"));
         }
         if !by_cell.is_empty() {
@@ -177,6 +225,12 @@ impl AdminStore {
         if let Some(keys) = unsaid.filter(|keys| !keys.is_empty()) {
             Log::line(&format!(
                 "store: llama.cpp cells start with their metrics again, the form had said off for them: {}",
+                keys.join(", ")
+            ));
+        }
+        if let Some(keys) = placed.filter(|keys| !keys.is_empty()) {
+            Log::line(&format!(
+                "store: the threads a placement wrote are the place's now (PLACE_THREADS), each cell starts with the same: {}",
                 keys.join(", ")
             ));
         }
@@ -222,9 +276,28 @@ impl AdminStore {
 
     /// A llama.cpp cell's metrics box says "0" because the form took it from the controller's own config: nobody turned it off. The box is unsaid again. Once: a "0" set after this is the operator's. The keys of the slots changed; `None` when it was done before.
     fn metrics_unsaid(doc: &mut Document, runners: &RunnerRegistry) -> Option<Vec<String>> {
+        Self::once(doc, Self::METRICS_UNSAID, |config| {
+            let box_says = config.get(Field::ENABLE_METRICS).map_or_else(String::new, |said| Coerce::stripped(Some(said)));
+            let unsaid = box_says == "0" && runners.for_config(config).row().llama_config;
+            if unsaid {
+                config.put(Field::ENABLE_METRICS, json!(""));
+            }
+            unsaid
+        })
+    }
+
+    /// A llama.cpp cell's threads that a placement wrote, made the place's (issue #127, `LaunchThreads::place_pair`): THREADS and THREADS_BATCH said alike go to PLACE_THREADS, and the start keeps its flags. Once: a pair the operator sets alike after this is theirs. The keys of the slots changed; `None` when it was done before.
+    fn threads_placed(doc: &mut Document, runners: &RunnerRegistry) -> Option<Vec<String>> {
+        Self::once(doc, Self::THREADS_PLACED, |config| {
+            runners.for_config(config).row().llama_config && LaunchThreads::place_pair(config)
+        })
+    }
+
+    /// A one-off over every slot's config, done once by its `mark` in the document's `migrations`: `None` when the mark is there; else the keys of the slots `change` said it changed, and the mark is written.
+    fn once(doc: &mut Document, mark: &str, mut change: impl FnMut(&mut BuildFields) -> bool) -> Option<Vec<String>> {
         let done = doc.get("migrations").cloned();
         let list = done.as_ref().and_then(Value::as_array);
-        if list.is_some_and(|marks| marks.iter().any(|mark| mark.as_str() == Some(Self::METRICS_UNSAID))) {
+        if list.is_some_and(|marks| marks.iter().any(|said| said.as_str() == Some(mark))) {
             return None;
         }
         let mut changed = Vec::new();
@@ -232,18 +305,13 @@ impl AdminStore {
             doc.get_mut("topology").and_then(|topology| topology.get_mut("serverSlots")).and_then(Value::as_object_mut)
         {
             for (key, slot) in slots.iter_mut() {
-                let Some(config) = slot.get_mut("config").and_then(Value::as_object_mut) else {
-                    continue;
-                };
-                let box_says = config.get("ENABLE_METRICS").map_or_else(String::new, |said| Coerce::stripped(Some(said)));
-                if box_says == "0" && runners.for_config(config).row().llama_config {
-                    config.insert("ENABLE_METRICS".to_string(), json!(""));
+                if BuildFields::edit_in(slot.get_mut("config"), &mut change) {
                     changed.push(key.clone());
                 }
             }
         }
         let mut kept: Vec<String> = list.into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-        kept.push(Self::METRICS_UNSAID.to_string());
+        kept.push(mark.to_string());
         kept.sort();
         kept.dedup();
         doc.insert("migrations".to_string(), json!(kept));
@@ -330,6 +398,113 @@ mod tests {
 
     use super::*;
     use crate::domain::runner::RunnerDefaults;
+    use crate::store::topology::Topology;
+
+    /// A change of each kind of what must outlive a restart, as the code that makes it writes the document.
+    type Kind = (&'static str, fn(&mut Document));
+
+    const KINDS: [Kind; 8] = [
+        ("a cell's settings", |doc| {
+            Topology::of(doc).put_slot("c22001", json!({"hostId": "box", "config": {"CTX_SIZE": "4096"}}))
+        }),
+        ("a client's routes", |doc| {
+            Topology::of(doc).assignments().insert("box".to_string(), json!({"assignments": [{"agentId": "a", "routes": []}]}));
+        }),
+        ("a machine's settings", |doc| {
+            Topology::of(doc).named("machineSettings").insert("box".to_string(), json!({"keep": 2}));
+        }),
+        ("a machine first heard of", |doc| {
+            let record = json!({"id": "box", "name": "Box", "cpu": {"ncpu": 8, "loadPct": 1.0}, "lastSeen": 5});
+            Topology::of(doc).hosts().insert("box".to_string(), record);
+        }),
+        ("a cell that started", |doc| {
+            let mut topology = Topology::of(doc);
+            let host = topology.hosts().get_mut("box").unwrap();
+            Coerce::put(host, "llamaNodes", json!([{"id": "c22001", "running": true, "phase": "running"}]));
+        }),
+        ("a key", |doc| drop(doc.insert("hfToken".to_string(), json!("hf_x")))),
+        ("a launch set", |doc| drop(doc.insert("launchSets".to_string(), json!({"sets": [{"id": "s1"}]})))),
+        ("the monitor's retention", |doc| drop(doc.insert("monitor".to_string(), json!({"retentionSeconds": 1200})))),
+    ];
+
+    /// What only moves a machine's figures: its report's moment, its load, a card's heat, a cell's speed.
+    const FIGURES: [Kind; 3] = [
+        ("the report's moment", |doc| Coerce::put(Topology::of(doc).hosts().get_mut("box").unwrap(), "lastSeen", json!(99))),
+        ("the machine's load", |doc| {
+            Coerce::put(Topology::of(doc).hosts().get_mut("box").unwrap(), "cpu", json!({"ncpu": 8, "loadPct": 77.0}));
+        }),
+        ("a cell's speed", |doc| {
+            let mut topology = Topology::of(doc);
+            let host = topology.hosts().get_mut("box").unwrap();
+            Coerce::put(
+                host,
+                "llamaNodes",
+                json!([{"id": "c22001", "running": true, "phase": "running", "genTps": 51.5, "ctxUsed": 9}]),
+            );
+        }),
+    ];
+
+    #[test]
+    fn every_kind_of_change_that_must_outlive_a_restart_is_written_and_a_figure_is_not() {
+        let folder = crate::tests::TestFolder::new("admin-kinds");
+        let app = crate::tests::TestApp::over(&folder.path, &[]);
+        app.admin.save_if_touched();
+        assert!(!app.admin.save_if_touched(), "negative: nothing changed, nothing is written");
+        for (kind, edit) in KINDS {
+            app.admin.saving(edit);
+            assert!(app.admin.save_if_touched(), "{kind} goes to the file with the writer's next pass");
+            assert!(!app.admin.save_if_touched(), "negative: {kind} is written once");
+        }
+        for (figure, edit) in FIGURES {
+            app.admin.change(edit);
+            assert!(!app.admin.save_if_touched(), "negative: {figure} alone is no write");
+        }
+        let doc: Value = serde_json::from_slice(&std::fs::read(app.admin.store().path()).unwrap()).unwrap();
+        assert_eq!(doc["topology"]["hosts"]["box"]["llamaNodes"], json!([{"id": "c22001", "running": true, "phase": "running"}]));
+        assert_eq!(doc["topology"]["hosts"]["box"].get("lastSeen"), None);
+    }
+
+    #[test]
+    fn an_operator_s_action_saves_itself_and_a_burst_of_them_is_one_write() {
+        let folder = crate::tests::TestFolder::new("admin-actions");
+        let app = crate::tests::TestApp::over(&folder.path, &[]);
+        app.admin.save_if_touched();
+        crate::fleet::clients::ClientDesk::of(&app).set_alias(Some(&json!("box")), Some(&json!("Big box"))).unwrap();
+        assert!(app.admin.save_if_touched(), "a machine's name on the board");
+        crate::monitoring::MonitorSampler::of(&app).set_retention(Some(&json!(1500))).unwrap();
+        crate::board_layout::ServerOrder::save(&app, Some(&json!(["node:box"]))).unwrap();
+        crate::fleet::clients::ClientDesk::of(&app).set_alias(Some(&json!("box")), Some(&json!("Bigger box"))).unwrap();
+        let before = std::fs::read(app.admin.store().path()).unwrap();
+        assert!(app.admin.save_if_touched(), "three actions in a few seconds");
+        assert!(!app.admin.save_if_touched(), "negative: are one write");
+        let doc: Value = serde_json::from_slice(&std::fs::read(app.admin.store().path()).unwrap()).unwrap();
+        assert_ne!(std::fs::read(app.admin.store().path()).unwrap(), before);
+        assert_eq!(
+            (doc["monitor"]["retentionSeconds"].clone(), doc["topology"]["clientAliases"]["box"].clone()),
+            (json!(1500), json!("Bigger box"))
+        );
+        assert_eq!(doc["topology"]["layout"]["serverOrder"], json!(["node:box"]));
+    }
+
+    #[test]
+    fn a_file_of_before_loses_its_figures_and_is_written_once() {
+        let folder = crate::tests::TestFolder::new("admin-figures-of-before");
+        let path = folder.path.join("admin.json");
+        let before = json!({"topology": {"hosts": {"box": {"id": "box", "name": "Box", "cpu": {"loadPct": 5.0, "ncpu": 8}, "lastSeen": 900}}}});
+        std::fs::write(&path, before.to_string()).unwrap();
+        let runners = RunnerRegistry::new(&RunnerDefaults { models_dir: "/m".into(), home: "/h".into() }).unwrap();
+        let store = AdminStore::open(path.clone(), 600, &runners, "20261115-120000");
+        let host = store.read(|doc| Value::Object(doc.clone())["topology"]["hosts"]["box"].clone());
+        assert_eq!(host, json!({"id": "box", "name": "Box", "cpu": {"ncpu": 8}}), "a record read from a file holds no figure");
+        store.save_if_touched();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("loadPct") && !written.contains("lastSeen"), "the file holds none either");
+        assert!(!store.save_if_touched(), "negative: once");
+        drop(store);
+        let again = AdminStore::open(path.clone(), 600, &runners, "20261115-130000");
+        assert!(!again.save_if_touched(), "negative: the next start finds the file as it would write it");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+    }
 
     #[test]
     fn the_file_before_the_cells_move_is_kept_beside_it_once() {
@@ -346,5 +521,50 @@ mod tests {
         // Negative: once — a second start finds nothing to move, and keeps no second copy.
         drop(AdminStore::open(path, 600, &runners, "20261108-130000"));
         assert!(!folder.path.join("admin.json.bak-before-cell-ids-20261108-130000").exists());
+    }
+
+    /// Issue #127: the threads a placement wrote into a llama.cpp cell before are the place's, once, and the start keeps its flags.
+    #[test]
+    fn the_threads_a_placement_wrote_become_the_place_s_once() {
+        let folder = crate::tests::TestFolder::new("admin-threads-placed");
+        let path = folder.path.join("admin.json");
+        let slot = |config: Value| json!({"hostId": "box", "config": config});
+        let before = json!({"topology": {"serverSlots": {
+            "c1": slot(json!({"MODEL_FILE": "m.gguf", "THREADS": "16", "THREADS_BATCH": "16", "CTX_SIZE": "4096"})),
+            "c2": slot(json!({"MODEL_FILE": "m.gguf", "THREADS": "8", "THREADS_BATCH": "1"})),
+            "c3": slot(json!({"RUNNER": "vllm", "VLLM_MODEL": "/m", "THREADS": "4", "THREADS_BATCH": "4"})),
+            "c4": {"hostId": "box"},
+        }}});
+        std::fs::write(&path, before.to_string()).unwrap();
+        let runners = RunnerRegistry::new(&RunnerDefaults { models_dir: "/m".into(), home: "/h".into() }).unwrap();
+        let config = |store: &AdminStore, id: &str| store.read(|doc| doc["topology"]["serverSlots"][id]["config"].clone());
+        let store = AdminStore::open(path.clone(), 600, &runners, "20261116-120000");
+        assert_eq!(
+            config(&store, "c1"),
+            json!({"MODEL_FILE": "m.gguf", "CTX_SIZE": "4096", "PLACE_THREADS": "16"}),
+            "a pair said alike is the place's, and nothing else of the config moves"
+        );
+        assert_eq!(
+            config(&store, "c2"),
+            before["topology"]["serverSlots"]["c2"]["config"],
+            "negative: a pair said apart is the operator's"
+        );
+        assert_eq!(
+            config(&store, "c3"),
+            before["topology"]["serverSlots"]["c3"]["config"],
+            "negative: no llama.cpp cell, no llama.cpp threads"
+        );
+        let marks = store.read(|doc| doc["migrations"].clone());
+        assert!(marks.as_array().unwrap().contains(&json!(AdminStore::THREADS_PLACED)), "{marks}");
+        // A cell saved after the change by an operator who set both threads alike, and no place has laid yet: no threads of a place.
+        let theirs = json!({"MODEL_FILE": "m.gguf", "THREADS": "6", "THREADS_BATCH": "6"});
+        store.saving(|doc| {
+            let slots = doc["topology"]["serverSlots"].as_object_mut().unwrap();
+            slots.insert("c5".to_string(), slot(theirs.clone()));
+        });
+        store.save_if_touched();
+        drop(store);
+        let again = AdminStore::open(path, 600, &runners, "20261116-130000");
+        assert_eq!(config(&again, "c5"), theirs, "negative: once — a pair the operator sets alike after it is theirs");
     }
 }

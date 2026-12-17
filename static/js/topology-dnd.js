@@ -17,13 +17,17 @@ import {
   cancelCloudAccountWindow,
   closeCloudProviderModal,
   cloudDeleteWords,
+  copyCloudCabinetCode,
   deleteCloudAccount,
   finishCloudAccountWindow,
   POOL_STEPS,
   saveCloudAccount,
   pickCloudProvider,
+  signOutCloudCabinet,
+  startCloudCabinetPair,
   startCloudOauthLogin,
   copyCloudDeviceCode,
+  submitCloudCabinetPaste,
 } from "./cloud.js";
 import { renameTopologyAgent } from "./remote-cells.js";
 import { openRequestHistory } from "./history.js";
@@ -55,10 +59,11 @@ import {
   topologyPriorityOrder,
   topologyQueuePriorityEdits,
 } from "./topology-modals.js";
-import { closeIncidentsModal } from "./topology-nodes.js";
+import { bindIncidentsModal } from "./topology-nodes.js";
 import { flushPendingTopologyRender, renderTopology } from "./topology-render.js";
 import {
   fetchUsageStats,
+  refreshUsageReading,
   saveApiPrice,
   saveLocalPricing,
   usageStatsApiPriceEdit,
@@ -117,10 +122,7 @@ export function bindTopologyDragAndDrop() {
     if (e.target === $("chartExpandOverlay")) closeChartModal();
   });
   // Incidents modal
-  $("incidentsModalClose")?.addEventListener("click", closeIncidentsModal);
-  $("incidentsModalOverlay")?.addEventListener("click", (e) => {
-    if (e.target === $("incidentsModalOverlay")) closeIncidentsModal();
-  });
+  bindIncidentsModal();
   // Pool-card controls (steps, ports, the switch levels) live on a DELEGATED
   // listener owned by cloud.js, and the step window's on one owned by
   // pool-step-dialog.js — the lane's children are replaced by callback-path
@@ -182,6 +184,27 @@ export function bindTopologyDragAndDrop() {
   deviceCode?.addEventListener("click", () => { copyCloudDeviceCode(); });
   deviceCode?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copyCloudDeviceCode(); }
+  });
+  // The cabinet's sign-in: the pairing, the paste fallback, the sign-out. The code copies on its own click,
+  // as the device code does; the QwenCloud link needs no binding — it takes this tab as it stands.
+  document.querySelector("[data-cloud-cabinet-pair]")?.addEventListener("click", () => {
+    startCloudCabinetPair().catch((err) => toast(err.message));
+  });
+  document.querySelector("[data-cloud-cabinet-paste-submit]")?.addEventListener("click", () => {
+    submitCloudCabinetPaste().catch((err) => toast(err.message));
+  });
+  document.querySelector("[data-cloud-cabinet-signout]")?.addEventListener("click", () => {
+    signOutCloudCabinet().catch((err) => toast(err.message));
+  });
+  const cabinetCode = document.querySelector("[data-cloud-cabinet-code]");
+  cabinetCode?.addEventListener("click", () => { copyCloudCabinetCode(); });
+  cabinetCode?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copyCloudCabinetCode(); }
+  });
+  // The credits' ↻ inside the account window: the lane's delegate holds its own, the window's is bound here
+  // (scoped to the window, so the lane's button is not bound twice).
+  document.querySelector(".cloud-window [data-cabinet-refresh]")?.addEventListener("click", (e) => {
+    refreshUsageReading("cabinet", e.currentTarget.dataset.cabinetRefresh);
   });
   // picker
   document.querySelector("[data-cloud-picker-close]")?.addEventListener("click", closeCloudProviderModal);

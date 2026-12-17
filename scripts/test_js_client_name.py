@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,7 +56,7 @@ const whileSaving = settings.panelHtml({}).includes(" disabled");
 const second = await settings.save({ value: "two" }, {});
 free();
 await first;
-console.log(JSON.stringify({
+const said = {
   pills: [ClientNameSettings.pill({}), ClientNameSettings.pill(null), ClientNameSettings.pill({ clientName: NAME })],
   shut: [shutButton.includes('aria-expanded="false" data-t="pb-client-name-open"'), shutButton.includes(">Seen as: own names</button>"), shutButton.includes(" open\""), shutPanel],
   open: [openButton.includes('aria-expanded="true"'), openButton.includes("pb-name-pill open"), openButton.includes(">Seen as: " + NAME + "</button>")],
@@ -65,8 +66,8 @@ console.log(JSON.stringify({
   saved: [calls, reply?.config?.policy, notes[0], field.value],
   refused: [none, refused.value, notes[1], emptied.value],
   guard: [held, second, whileSaving, settings.saving],
-}));
-'''
+};
+''' + emit("said")
 
 
 def main():

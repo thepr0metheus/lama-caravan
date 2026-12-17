@@ -115,6 +115,16 @@ for sel, decl in rules:
 check(literal == [], f"negative: no literal colour outside a var(--token, fallback) ({literal})")
 check(FOREIGN.get("color", "").startswith("var(--warn"), "the foreign files are in the warning colour, from its token")
 
+MACHINE = (ROOT / "static" / "css" / "machine.css").read_text(encoding="utf-8")
+check(declared(MACHINE, ".disk-shelf").get("overflow-wrap") == "anywhere", "long paths stay in the disk drawer")
+check(declared(MACHINE, ".ds-numbers").get("grid-template-columns") == "repeat(3, minmax(0, 1fr))",
+      "free space, reserve and room use three shrinkable columns")
+check(declared(MACHINE, ".ds-row summary").get("display") == "grid", "each group keeps its state and size beside its name")
+
+for state, name in [("", "right"), ("[open]", "down")]:
+    caret = declared(MACHINE, f".disk-shelf details{state} > summary::before")
+    check(f"var(--icon-{name})" in caret.get("mask", ""), f"disk disclosure uses the {name} SVG mask")
+
 if _fail:
     print(f"\nFAILED ({len(_fail)}):")
     for m in _fail:

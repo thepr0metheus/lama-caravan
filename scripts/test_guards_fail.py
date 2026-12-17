@@ -26,17 +26,50 @@ host does not have. check_messages_i18n shells out to node, which the controller
 has no reason to install. "Cannot run here" is not "cannot fail", and printing
 it as a failure would teach the reader to scroll past a red line that sometimes
 means something real.
+
+A guard that starts the caravan's Rust programs (scripts/check_ci_program_scripts.py finds them: the boot smoke) is not run here
+at all, for in the `checks` job there is no program and its breakages would only be skipped there (#370): it is named as run
+elsewhere, and the job that has the programs runs it by name, `--only <guard>`. A guard asked for by name must run: a tool it
+lacks is then a failure, not a skip. The programs a CARAVAN_RUST_*_BIN names are the tree's own builds, so a path relative to the
+directory this starts in is made absolute before the guard runs in the copy, where no build is.
+
+The starts run side by side, `--jobs` of them at a time (#526): one after another they took 353–446 s of the 472–568 s of the
+`checks` job, on a machine with 8 cores. Each worker has a copy of the tree of its own, made once: a breakage edits files, so two
+starts never stand in one copy at the same time. A guard is started on the intact tree first, and only when it is green do its
+breakages go to the workers, each start in whichever copy is free, for every start leaves its copy as it found it. A guard that
+starts many processes of its own (Jobs.HEAVY) has at most two starts running at a time. The lines are printed in the guards' order
+and not in the order the starts end, so the log and its last line read the same from run to run. `--jobs 1` is the path this
+test always had: one copy, one start after another, in the guards' order.
+
+Run: python3 scripts/test_guards_fail.py [--only guard[,guard…]] [--jobs N]
 """
+import argparse
+import atexit
+import bisect
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-PASS, FAIL, SKIP = [], [], []
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_ci_program_scripts import ProgramScripts  # noqa: E402
+
+#: The programs a guard may be told of: built in the tree, read from the copy by an absolute path.
+PROGRAM_PATHS = {name: str(Path(value).resolve()) for name, value in os.environ.items()
+                 if name.startswith("CARAVAN_RUST_") and name.endswith("_BIN") and value}
+MR_REPORT_ARGS = ["--notes-file", "scripts/fixtures/mr-report-notes.json",
+                  "--changed-paths-file", "scripts/fixtures/mr-report-paths.txt"]
+#: A release MR (issue #658): no file added in changelog.d/, its entry the new section of CHANGELOG.md.
+MR_RELEASE_ARGS = ["--notes-file", "scripts/fixtures/mr-report-notes.json",
+                   "--changed-paths-file", "scripts/fixtures/mr-report-release-paths.txt",
+                   "--changelog-base", "scripts/fixtures/mr-report-changelog-base.md",
+                   "--changelog-head", "scripts/fixtures/mr-report-changelog-head.md"]
 
 
 def _missing_tool(output):
@@ -54,10 +87,115 @@ def _missing_tool(output):
     m = re.search(r"SKIPPED[^\n]*нет (\w+)", output or "")
     return m.group(1) if m else ""
 
+
+class AllowedEdits(list):
+    """A control for a breakage: the same change where the guard must allow it."""
+
+
+class JsLength:
+    """The edits that put a module of static/js at a length (#677), made from the file as it stands now, so no anchor goes stale when the
+    file changes: a line is added after the first one, or the leading `//` block is taken away."""
+
+    @staticmethod
+    def lines(rel):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        return text.count("\n") + (0 if text.endswith("\n") else 1)
+
+    @staticmethod
+    def to(rel, length):
+        """Edit of `rel` that leaves it exactly `length` lines long (it must be shorter now)."""
+        return (rel, "\n", "\n" + "//\n" * (length - JsLength.lines(rel)))
+
+    @staticmethod
+    def without_header(rel):
+        """Edit of `rel` that takes its first block of `//` lines away: shorter, and still a module of the same kind."""
+        head = []
+        for line in (ROOT / rel).read_text(encoding="utf-8").splitlines(keepends=True):
+            if not line.startswith("//"):
+                break
+            head.append(line)
+        return (rel, "".join(head), "")
+
+
 # guard → (args, file to break, find, replace)
 # The breakage is chosen to be the failure the guard is FOR, not any old syntax
 # error: anything can be broken by deleting a brace.
+class EngineNamesBase:
+    """The guard's lists as they stood before the board's engine words moved to `BoardEngines` (#687): the exception of
+    `topology-nodes.js` still there, and no `was`. A base like that holds the carried pair of a `was` to its old file: a self-test of
+    the `was` rule that holds the guard to the guard of the tree has the new file's pair in the base already, and fails of another cause
+    (a new exception) when the rule is broken, so it cannot say the rule is whole. Written once from the guard of the tree, to a file the
+    run removes."""
+
+    MOVES = (
+        ('StillNamed("static/js/board-engines.js", "llama-server prism seamless translate vllm", Why.NODE, was="static/js/topology-nodes.js")',
+         'StillNamed("static/js/topology-nodes.js", "llama-server prism seamless translate vllm", Why.NODE)'),
+        ('Homonym("static/js/cell-chips.js", "translate", JOB, at=(\'translate: "cell-job-translate"\',), was="static/js/topology-nodes.js")',
+         'Homonym("static/js/topology-nodes.js", "translate", JOB, at=(\'translate: "cell-job-translate"\',))'),
+    )
+    _path = None
+
+    @classmethod
+    def path(cls):
+        if cls._path is None:
+            text = (ROOT / "scripts" / "check_engine_names.py").read_text(encoding="utf-8")
+            for after, before in cls.MOVES:
+                if after not in text:
+                    raise SystemExit(f"test_guards_fail: the guard no longer holds the entry {after[:60]!r} — update EngineNamesBase.MOVES")
+                text = text.replace(after, before, 1)
+            folder = Path(tempfile.mkdtemp(prefix="caravan-engine-names-base-"))
+            atexit.register(shutil.rmtree, folder, ignore_errors=True)
+            (folder / "check_engine_names.py").write_text(text, encoding="utf-8")
+            cls._path = str(folder / "check_engine_names.py")
+        return cls._path
+
+
 BREAKAGES = {
+    "test_js_machine_edge_tabs": [
+        ([], "static/js/machine-head.js", "body: `${grid}${drawer.html()}`", "body: grid"),
+        ([], "static/js/machine-drawer.js", 'if (e.target.closest("#confirmOverlay")) return;', ''),
+        ([], "static/js/machine-drawer.js", "el.dataset.odListCell === focus.cell && ", ""),
+        # The tab's box belongs to the board alone (the owner, 2026-12-05: «сделай как на нём»): a narrower label here is the
+        # same fact in two places, and the two drawers drift apart again.
+        ([], "static/css/machine.css", ".machine-drawer .edge-tab { position: static; }",
+         ".machine-drawer .edge-label { width: 24px; min-width: 24px; padding-inline: 0; }\n"
+         ".machine-drawer .edge-tab { position: static; }"),
+        ([], "static/css/machine.css", "  scrollbar-width: thin;\n}\n.machine-drawer .edge-tab:not",
+         "  right: 24px;\n  scrollbar-width: thin;\n}\n.machine-drawer .edge-tab:not"),
+    ],
+    "test_machine_page_fit_css": [
+        ([], "static/css/machine.css", ".machine-dragging .machine-top { min-height: 100dvh; }",
+         ".machine-dragging .machine-top { min-height: 0; }"),
+        ([], "static/css/machine.css",
+         ".machine-top { display: grid; grid-template-columns: minmax(0, 1fr);",
+         ".machine-top { display: grid; grid-template-columns: minmax(0, 1fr) 430px;"),
+        # The blocks must reach the window's bottom (the owner, 2026-12-05: «верхние блоки до низа то надо было продолжить»):
+        # a grid that keeps its content's height puts the room the window leaves back under them as an empty field.
+        ([], "static/css/machine.css", ".machine-grid { flex: 1 1 auto; grid-template-rows: 1fr; }", ".machine-grid { flex: none; grid-template-rows: 1fr; }"),
+        ([], "static/css/machine.css", "grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr;",
+         "grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto;"),
+        # The floor of the launch block is a floor only while nothing inside it sizes the block (issue #27).
+        ([], "static/css/launch-path.css",
+         "  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; background: var(--ui-surface); color: var(--ui-text); font: var(--ui-fs-body)/1.45 var(--ui-font);\n  contain: size; }",
+         "  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; background: var(--ui-surface); color: var(--ui-text); font: var(--ui-fs-body)/1.45 var(--ui-font); }"),
+    ],
+    "test_js_llama_edit": [
+        # A GGUF declaration hides that same file from the generic GGUF reader (#484).
+        ([], "static/js/llama-edit.js",
+         "  if (artifact.declaredBy(runner)) return { ok: true, preferred: true };",
+         '  if (artifact.declaredBy(runner)) return { ok: true, preferred: true };\n'
+         '  if (kind === "llm-gguf" && runnerRegistry().some((row) => artifact.declaredBy(row))) return { ok: false };'),
+        # A newly declared checkpoint architecture hides that same file from vLLM.
+        ([], "static/js/llama-edit.js",
+         "  if (artifact.declaredBy(runner)) return { ok: true, preferred: true };",
+         '  if (artifact.declaredBy(runner)) return { ok: true, preferred: true };\n'
+         '  if (kind === "safetensors" && runnerRegistry().some((row) => artifact.declaredBy(row))) return { ok: false };'),
+    ],
+    "check_heartbeat_fields": [
+        ([], "rust/crates/scout/src/report.rs",
+         'out.insert("service".to_string(), json!("caravan-scout"));',
+         'out.insert("service".to_string(), json!("caravan-scout"));\n        out.insert("newPublicField".to_string(), json!(true));'),
+    ],
     # What a request carries, named in one place (docs/vision-describe.md). Each breakage is the defect the guard is for.
     "check_media_parts": [
         # The vocabulary written a second time with no reason: a word added here and not to `MediaParts::WORDS` is the defect back.
@@ -74,12 +212,15 @@ BREAKAGES = {
          'if said.contains("text") {'),
         # The entry refusing nothing: a picture no row can take would go to the provider unanswered.
         ([], "rust/crates/rules/src/media_reader.rs",
-         "EntryRefusal::media(&pool.name, &carried.verdict(serving, &wired)).map_or(MediaAnswer::Goes, MediaAnswer::Refused)",
-         "MediaAnswer::Goes"),
+         "MayRead::Cannot => EntryRefusal::media(&pool.name, &carried.verdict(serving, &reading_wired))\n"
+         "                .map_or(MediaAnswer::Goes, MediaAnswer::Refused),",
+         "MayRead::Cannot => MediaAnswer::Goes,"),
         # The entry reading the part by its word instead of asking the classifier: `image_text` stops being a picture.
         ([], "rust/crates/rules/src/media_reader.rs",
-         "EntryRefusal::media(&pool.name, &carried.verdict(serving, &wired)).map_or(MediaAnswer::Goes, MediaAnswer::Refused)",
-         'EntryRefusal::media(&pool.name, &carried.parts.iter().find(|part| part.word == Some("image"))?).map_or(MediaAnswer::Goes, MediaAnswer::Refused)'),
+         "MayRead::Cannot => EntryRefusal::media(&pool.name, &carried.verdict(serving, &reading_wired))\n"
+         "                .map_or(MediaAnswer::Goes, MediaAnswer::Refused),",
+         'MayRead::Cannot => EntryRefusal::media(&pool.name, &carried.parts.iter().find(|part| part.word == Some("image"))?)\n'
+         "                .map_or(MediaAnswer::Goes, MediaAnswer::Refused),"),
         # One kind of row asking the media rule while the other passes it over: the defect the pool fix is for.
         ([], "rust/crates/proxy/src/pool_steps/rows.rs",
          "        }\n        let row = match self.sight(ask, step, asked.carried) {\n            Sight::Blind(reason) => return row.unfit(reason),\n            Sight::ReadFirst => row.read_for(),\n            Sight::Sees => row,\n        };\n        self.by_account(",
@@ -185,7 +326,7 @@ BREAKAGES = {
         ([], "rust/crates/rules/src/media_reader.rs",
          "        if answer.writes() {\n            return None;\n        }",
          "        if !reader.is_empty() {\n            return None;\n        }"),
-        ([], "rust/crates/admin/src/cloud/pool_edits.rs",
+        ([], "rust/crates/admin/src/cloud/pool_state.rs",
          "        if let Some(refusal) = self.cloud().board_names(&data).can_write(&named) {\n"
          "            return Err(AppError::with_status(refusal.error.message, refusal.error.status));\n        }",
          "        if named.is_empty() {\n            return Err(AppError::new(\"the reader is not named\"));\n        }"),
@@ -201,8 +342,8 @@ BREAKAGES = {
         # The board draws the word the rule answered. A word written by hand here is the fact read a second way: the board
         # says "reads" while the entry refuses the same pool with `media_reader_cannot`.
         ([], "rust/crates/admin/src/cloud/pool_state.rs",
-         '        json!({"name": named.reader(), "answer": answer.word()})',
-         '        json!({"name": named.reader(), "answer": "reads"})'),
+         '        json!({"name": named.reader(), "answer": answer.word(), "bypass": named.reader_bypass()})',
+         '        json!({"name": named.reader(), "answer": "reads", "bypass": named.reader_bypass()})'),
         # Rule 7: the reading the rule is asked from. A reading built from the pools alone, with no routers and no keys,
         # answered `media_reader_unknown` for every model name on the live board on 2026-11-06 — a fact about the reading.
         ([], "rust/crates/admin/src/cloud/data/reading.rs",
@@ -379,7 +520,7 @@ BREAKAGES = {
           'body.get("pool")',
           'body.get("id")'),
         # A body that names no pool stops saying so: the operator gets an answer that is not the answer the door gave.
-        ([], "rust/crates/admin/src/cloud/pool_edits.rs",
+        ([], "rust/crates/admin/src/cloud/pool_state.rs",
           'supplied.get(EntryModels::READER_FIELD)',
           'supplied.get("name")'),
         # The negative case names a door that reads the body anyway: a table that can answer every case it names cannot say
@@ -387,6 +528,44 @@ BREAKAGES = {
         ([], "contract/media_reader_board.json",
           '"through": false, "body": {}, "read": null',
           '"through": false, "body": {}, "read": "qwen-vl"'),
+        # The bypass worked out of the answer on the page (issue #283): the toggle would say one thing while the entry,
+        # gating by the board's fact, does another — the defect the switch exists to stop, moved to the page.
+        ([], "static/js/reader-block.js",
+          "    return reader?.bypass !== false;",
+          '    return reader?.answer === "reads";'),
+        # The body carries the switch even when it was not named: a cable cut would reset the operator's decision.
+        ([], "static/js/reader-block.js",
+          '    if (typeof bypass === "boolean") out.readerBypass = bypass;',
+          "    out.readerBypass = bypass ?? true;"),
+        # The body names the switch a key of its own: the door reads the rule's word and writes nothing — the switch never
+        # moves while the page draws it flipped (the live stand of 2026-11-28).
+        ([], "static/js/reader-block.js",
+          '    if (typeof bypass === "boolean") out.readerBypass = bypass;',
+          '    if (typeof bypass === "boolean") out.bypass = bypass;'),
+        # The door writes the switch without asking whether the body named it as a boolean: a cut resets the switch.
+        ([], "rust/crates/admin/src/cloud/pool_state.rs",
+          "supplied.get(EntryModels::READER_BYPASS_FIELD).and_then(Value::as_bool)",
+          'supplied.get(EntryModels::READER_BYPASS_FIELD)'),
+        # The board's row stops carrying the bypass: the page draws the toggle from a guess, and the toggle and the entry part.
+        ([], "rust/crates/admin/src/cloud/pool_state.rs",
+          '"answer": answer.word(), "bypass": named.reader_bypass()',
+          '"answer": answer.word()'),
+        # The entry stops gating the reading by the bypass: with the switch off a picture is still captioned.
+        ([], "rust/crates/rules/src/media_reader.rs",
+          "if self.reader_bypass() { wired.clone() } else { Wired::Nothing }",
+          "wired.clone()"),
+        # The file drops a switch off as an absence: every restart turns the bypass back on.
+        ([], "rust/crates/admin/src/common/misc.rs",
+          "matches!(shape, Shape::Flag) || Coerce::truthy(Some(*said))",
+          "Coerce::truthy(Some(*said))"),
+        # The table stops holding the switch off: the decision the feature exists for is not held.
+        ([], "contract/media_reader_board.json",
+          '"reader": {"name": "qwen-vl", "bypass": false}, "on": false',
+          '"reader": {"name": "qwen-vl", "bypass": false}, "on": true'),
+        # The save pin stops passing the switch to the body: the second argument is held only by the guard.
+        ([], "scripts/test_js_pool_board.py",
+          "ReaderBlock.body(c.build.reader, c.build.bypass)",
+          "ReaderBlock.body(c.build.reader)"),
     ],
     # What a diagram in diagrams/ says about a rule, and the guard it still points at. A diagram the README does not
     # name is a diagram nobody reads; a number that is not the number the guard checks the rule at is the defect the
@@ -457,7 +636,69 @@ BREAKAGES = {
          "Нечто, превращённое в значение"),
     ],
     # The rules of the caravan's Rust: each breakage is a defect it exists to catch, in code that looks ordinary (docs/rust-code.md).
+    "check_alias_roles": [
+        # Table and rules::AliasRole drift apart.
+        ([], "contract/alias_roles.json", '"id": "embedding-mode"', '"id": "invented-role"'),
+        # A role loses its description in a UI language.
+        ([], "static/js/i18n/en.js", '"aliasRoles.context.does":', '"aliasRoles.context.missing":'),
+        # Code outside AliasRoles names a role ID as a raw string literal.
+        ([], "rust/crates/admin/src/routes/aliases.rs",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        let _ = \"context\";"),
+        # A page script outside AliasRoles names a role ID again (#650 step F5 melted the last such lookup; since #651 step 5.4c a card
+        # reads the trained window by the role of its value's alias).
+        ([], "static/js/launch-cards.js", "alias?.role === AliasRoles.CONTEXT", "alias?.role === \"context\""),
+    ],
+    # A field of a cell's config is read by the name of a string (#678): the count of each file is held where it was on the day the rule came
+    # in, and only the readings that were there stay. Each breakage is one more way to name a field by a string; the controls are what the
+    # guard must let by (a name that is no field, the words of an environment, a constant of a class).
+    "check_field_names": [
+        # The server reads a field by `.get` in a file that read none.
+        ([], "rust/crates/admin/src/routes/aliases.rs",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        let _ = app.config.get(\"CTX_SIZE\");"),
+        # …by an index.
+        ([], "rust/crates/admin/src/routes/aliases.rs",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        let _ = app.config[\"CTX_SIZE\"];"),
+        # …by the reader of the rules crate, which takes the name as an argument.
+        ([], "rust/crates/admin/src/routes/aliases.rs",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        let _ = ConfigField::word(&app.config, \"CTX_SIZE\");"),
+        # …by one of the named readers of `BuildFields`, in a file that read none: the name in a string is the read, whoever gives it.
+        ([], "rust/crates/admin/src/fleet/backups.rs",
+         'out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config))));',
+         'out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config)))); let _ = fields.get_named("CTX_SIZE");'),
+        # The page reads a field by a property, by a string key, and in a file that read none.
+        ([], "static/js/launch-cards.js", "alias?.role === AliasRoles.CONTEXT", "alias?.role === AliasRoles.CONTEXT && config.CTX_SIZE"),
+        ([], "static/js/launch-cards.js", "alias?.role === AliasRoles.CONTEXT", 'alias?.role === AliasRoles.CONTEXT && fields["CTX_SIZE"]'),
+        # The page reads one more in a file that reads some already.
+        ([], "static/js/cell-config.js", "return String(config.LLAMA_MODELS_DIR ||", "return String(config.LLAMA_MODELS_DIR || config.MODEL_FILE ||"),
+        # A page reading goes and its record stays: three could be added in the same file without a red.
+        ([], "static/js/cell-config.js", "return String(config.LLAMA_MODELS_DIR ||", 'return String("" ||'),
+        # A record for a file that no longer reads: the list lies, and the file is free to read again.
+        ([], "scripts/check_field_names.py", "SERVER_READS = {\n", 'SERVER_READS = {\n    "rust/crates/admin/src/routes/aliases.rs": 1,\n'),
+        # A record for a file that is not there.
+        ([], "scripts/check_field_names.py", "SERVER_READS = {\n", 'SERVER_READS = {\n    "rust/crates/admin/src/no_such_file.rs": 1,\n'),
+        # The controls. A word of an environment is no field of the config: nothing counts it.
+        ([], AllowedEdits([("rust/crates/admin/src/routes/aliases.rs",
+                            "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
+                            "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        let _ = env.get(\"LLAMA_HOME\");")])),
+        # The typed way is no read by a name: a `Field` is a constant of the program, and a misspelt one does not compile.
+        ([], AllowedEdits([("rust/crates/admin/src/fleet/backups.rs",
+                            'out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config))));',
+                            'out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config)))); let _ = Field::PORT.in_value(config);')])),
+        # A constant of a class has the shape of a property and is not a read of a config.
+        ([], AllowedEdits([("static/js/launch-cards.js", "alias?.role === AliasRoles.CONTEXT", "alias?.role === AliasRoles.CTX_SIZE")])),
+    ],
     "check_rust_contract": [
+        # The same lock asked twice in one statement: the guard of the first is let go only at the statement's end, and the second
+        # waits for it — the start of #189 stopped here with its process running and its record never written.
+        ([], "rust/crates/scout/src/starts/llama.rs",
+         "            let facts = self.cell.facts();\n            (facts.ram_mib, facts.ram_sizing.need)",
+         "            (self.cell.facts().ram_mib, self.cell.facts().ram_sizing.need)"),
+        ([], "rust/crates/proxy/src/queue.rs", "    fn lock(&self) -> MutexGuard<'_, QueueState> {",
+         "    fn twice(&self) -> usize {\n        (self.lock().queue.len() + self.lock().waiting.len())\n    }\n\n    fn lock(&self) -> MutexGuard<'_, QueueState> {"),
         # A comment pointing at the tree that left: a reader takes it for a place to look.
         ([], "rust/crates/rules/src/request_kind.rs", "/// One answer for the fleet", "// See `caravan/common/request_kind.py`.\n/// One answer for the fleet"),
         ([], "rust/crates/rules/src/request_kind.rs", "/// One answer for the fleet", "// The twin of `RequestKind`.\n/// One answer for the fleet"),
@@ -494,9 +735,79 @@ BREAKAGES = {
         # A table one language does not run.
         ([], "rust/crates/rules/tests/contract.rs", 'table("levers")', 'table("other")'),
         # Two compilers.
-        ([], ".gitlab-ci.yml", "image: rust:1.99.1-slim-bookworm", "image: rust:1.98.0-slim-bookworm"),
+        ([], "ci/rust.Dockerfile", "FROM rust:1.99.1-slim-bookworm@", "FROM rust:1.98.0-slim-bookworm@"),
         ([], "deploy/nas/release_ship.py", 'IMAGE = "rust:1.99.1-slim-bookworm"', 'IMAGE = "rust:1.98.0-slim-bookworm"'),
         ([], "rust/rust-toolchain.toml", 'channel = "1.99.1"', 'channel = "stable"'),
+    ],
+    # The protected branch relies on this MR's full run, with no second run after merge (#691).
+    "check_ci_merge": [
+        ([], ".gitlab-ci.yml", "    - python3 --version\n", "    - exit 0\n    - python3 --version\n"),
+        ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", '    CARGO_TERM_COLOR: never\n    "RUSTFLAGS": "-C debug-assertions=no"\n'),
+        ([], ".gitlab-ci.yml", "      prefix: rust-line-tables\n", "      prefix: rust\n"),
+        ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n"),
+        ([], ".gitlab-ci.yml", "workflow:\n  rules:\n", "workflow:\n  rules:\n    - when: never\n"),
+        ([], ".gitlab-ci.yml", "checks:\n", "checks:\n  rules: [{changes: ['*.py']}]\n"),
+        ([], ".gitlab-ci.yml", "mr-report:\n", "mr-report:\n  allow_failure: true\n"),
+        ([], ".gitlab-ci.yml", "rust:\n  image:", "rust:\n  when: manual\n  image:"),
+        ([], ".gitlab-ci.yml", "rust-admin-conformance:\n", "rust-admin-conformance:\n  only: [main]\n"),
+        ([], ".gitlab-ci.yml", "rust-conformance:\n", 'rust-conformance:\n  "allow_failure": true\n'),
+        ([], ".gitlab-ci.yml", "rust-scout-conformance:\n", "rust-scout-conformance:\n  rules:\n    - when: never\n"),
+        ([], ".gitlab-ci.yml", "    - python3 scripts/test_rust_conformance.py --slow\n", "    - python3 scripts/test_rust_conformance.py\n"),
+        ([], ".gitlab-ci.yml", "    - python3 scripts/test_rust_admin_conformance.py\n", ""),
+        ([], ".gitlab-ci.yml", "    - python3 scripts/test_rust_scout_conformance.py\n", "    - python3 scripts/test_rust_scout_conformance.py || true\n"),
+        ([], ".gitlab-ci.yml", "      exit $fail\n", "      exit 0\n"),
+        ([], ".gitlab-ci.yml", "    - CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo test --locked --workspace\n", ""),
+        ([], ".gitlab-ci.yml", "cargo test --locked --workspace", "cargo test --locked --workspace -- --skip admin"),
+        ([], ".gitlab-ci.yml", "CARGO_PROFILE_TEST_DEBUG=line-tables-only cargo", "CARGO_PROFILE_TEST_DEBUG=0 cargo"),
+        ([], ".gitlab-ci.yml", "    CARGO_TERM_COLOR: never\n", "    CARGO_TERM_COLOR: never\n    CARGO_PROFILE_RELEASE_LTO: off\n"),
+        ([], ".gitlab-ci.yml", "    - cd rust\n", "    - cd rust\n    - export CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=false\n"),
+        ([], ".gitlab-ci.yml", "    - cargo build --locked --release -p proxy -p admin\n", ""),
+        ([], ".gitlab-ci.yml", "workflow:\n", 'variables: {RUSTFLAGS: "-C debug-assertions=no"}\nworkflow:\n'),
+        ([], "rust/Cargo.toml", 'lto = "fat"', 'lto = "off"'),
+        ([], "rust/Cargo.toml", "[profile.release]", "[profile.test]\ndebug-assertions = false\n\n[profile.release]"),
+        ([], ".cargo/config.toml", "[target.", '[env]\nRUSTFLAGS = "-C debuginfo=0"\n[target.'),
+    ],
+
+    # The CI jobs run in images of their own, with their tools already in (issue #532): a download in a job failed 21 jobs in 18
+    # pipelines from 2026-11-05 to 2026-12-06. Each breakage is a way a job runs in an image its file no longer makes, or downloads again.
+    # Two rules have no breakage here and are held by scripts/test_ci_image.py alone: a base not pinned by digest (any edit of an image
+    # file also changes its tag, so the tag rule would turn the guard red first) and no image file at all (a breakage edits files and
+    # cannot remove one).
+    "check_ci_image": [
+        # A tag that is not the file's: the runner takes an image built from another file, or finds none.
+        ([], ".gitlab-ci.yml", "  image: localhost/caravan-ci/rust:", "  image: localhost/caravan-ci/rust:0"),
+        # The file changed and the tag kept: Node moves on, and the job still runs in the image of the old one.
+        ([], "ci/checks.Dockerfile", "ENV NODE_VERSION=24.21.0", "ENV NODE_VERSION=24.22.0"),
+        # The job back on a public image: its tools come from the network again, or not at all.
+        ([], ".gitlab-ci.yml", "  image: localhost/caravan-ci/checks:", "  image: python:3.12\n  # localhost/caravan-ci/checks:"),
+        # The job renamed and its image file not: the image is built for a job that is not there.
+        ([], ".gitlab-ci.yml", "\nrust:\n  image: localhost/caravan-ci/rust:", "\nrust-build:\n  image: localhost/caravan-ci/rust:"),
+        # Debian's packages put in by the job again, past its image.
+        ([], ".gitlab-ci.yml", "    - python3 scripts/ci_rust_cache.py prepare\n",
+         "    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git\n    - python3 scripts/ci_rust_cache.py prepare\n"),
+        # A component of Rust put in by the job again.
+        ([], ".gitlab-ci.yml", "    - cd rust\n    - cargo fmt --all -- --check\n",
+         "    - cd rust\n    - rustup component add rustfmt\n    - cargo fmt --all -- --check\n"),
+        # Node downloaded by the job again.
+        ([], ".gitlab-ci.yml", "    - python3 --version\n    - node --version\n",
+         '    - curl -fsSL "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.gz" -o /tmp/node.tgz\n'
+         "    - python3 --version\n    - node --version\n"),
+        # The job of an image file with no image of its own: it runs in whatever image the runner takes by default.
+        ([], ".gitlab-ci.yml", "  image: localhost/caravan-ci/rust:", "  # image: localhost/caravan-ci/rust:"),
+        # An own image whose file is not in the tree: nobody can build it again, and what is in it is said nowhere.
+        ([], ".gitlab-ci.yml", "rust-conformance:\n  image: python:3.12\n",
+         "rust-conformance:\n  image: localhost/caravan-ci/conformance:0123456789ab\n"),
+        # A component the toolchain file asks for and the image lacks: rustup fetches it in every `rust` job.
+        ([], "rust/rust-toolchain.toml", 'components = ["clippy", "rustfmt"]', 'components = ["clippy", "rustfmt", "llvm-tools"]'),
+        # A target the toolchain file asks for and the image lacks.
+        ([], "rust/rust-toolchain.toml", 'profile = "minimal"\n', 'profile = "minimal"\ntargets = ["aarch64-unknown-linux-musl"]\n'),
+    ],
+    # A scheme named with the dropped prefix answers 404 (issue #292): the operator following AGENTS.md into a scheme
+    # lands on a dead address. The breakage puts the prefix back exactly where the rename took it off.
+    "check_papyrus_links": [
+        ([], "docs/operations.md",
+         "one address and a key each (Papyrus `caravan-single-entry`)",
+         "one address and a key each (Papyrus `" + "pp-" + "caravan-single-entry`)"),
     ],
     # The public mirror refuses a machine's name or address and the home network's domain: an
     # address written into a document, and a fleet machine's name in a fixture, must turn this red.
@@ -505,6 +816,118 @@ BREAKAGES = {
         ([], "docs/security.md", "# Security: accounts, sessions and the fleet token\n",
          "# Security: accounts, sessions and the fleet token\n\nThe controller answers at " + "192." + "168.30.20.\n"),
         ([], "scripts/test_stand.py", 'print("сам стенд:")', 'print("' + "at" + 'las")'),
+        # Issue #540: the GPU machine's name in small letters, in the prose of a document.
+        ([], "docs/security.md", "# Security: accounts, sessions and the fleet token\n",
+         "# Security: accounts, sessions and the fleet token\n\nThe scout runs on " + "sky" + "net.\n"),
+        # Issue #658: a word of the private list in a document stops it. The list's own words cannot be written in this public
+        # file, so the breakage adds a word to the list and puts it in the document; where the list is not, it is skipped.
+        ([], [("scripts/private-words.txt", "\nrule: ", "\nrule: \\bzzprobeword\\b\nrule: "),
+              ("docs/security.md", "# Security: accounts, sessions and the fleet token\n",
+               "# Security: accounts, sessions and the fleet token\n\nReviewed by ZzProbeWord.\n")]),
+        # And in the sync script itself, which only the private words read.
+        ([], [("scripts/private-words.txt", "\nrule: ", "\nrule: \\bzzprobeword\\b\nrule: "),
+              ("scripts/sync-public.sh", "set -euo pipefail\n", "set -euo pipefail\n# Reviewed by zzprobeword.\n")]),
+        # The notices' one way past the scan stays as narrow as a crate author's copyright line: any other address there is a leak.
+        ([], "THIRD-PARTY-NOTICES.md", "Each text once, with the crates that carry it.\n",
+         "Each text once, with the crates that carry it. Questions: owner" + "@" + "gmail.com\n"),
+        # Issue #657: a private key in a file of the copy, by the first line of its PEM, written in halves here.
+        ([], "rust/crates/net/src/tls.rs", "\n", '\nconst KEY: &str = "-----BEGIN ' + 'PRIVATE KEY-----";\n'),
+    ],
+    # One rule, two readers: the sync's sed and greps and the guard's `re`. Read the sync's exemption the way it was read
+    # before #236 — a basic expression, where `|` is an ordinary character — and the sync stops the word the exemption
+    # exists for while the guard passes it, which is what this test is for. Issue #540: a rule that forgets the GPU
+    # machine's name, or knows it only in small letters and as whole words, or an exemption that lets the name through
+    # bare instead of as the id the code compares, passes lines the test's table must stop; and a reader
+    # that frees the whole line an exemption stands in, as both did before #540, passes a name beside an id that the other
+    # reader stops. The names are written in halves here too.
+    "test_public_leaks_agree": [
+        ([], "scripts/sync-public.sh", 'env LC_ALL=C sed -E "s${cut}', 'env LC_ALL=C sed "s${cut}'),
+        ([], "scripts/sync-public.sh", "[Ss][Kk][Yy][Nn][Ee][Tt]'", "'"),
+        ([], "scripts/sync-public.sh", "[Ss][Kk][Yy][Nn][Ee][Tt]", "\\bsky" + "net\\b"),
+        ([], "scripts/sync-public.sh", '|"' + "sky" + 'net"|', "|" + "sky" + "net|"),
+        ([], "scripts/sync-public.sh", '"s${cut}$4${cut} ${cut}g"', '"/$4/d"'),
+        ([], "scripts/check_public_leaks.py", 'rule.search(allow.sub(" ", printed))', "not allow.search(printed)"),
+        # The guard cuts a file at "\n" alone, as grep does (issue #657): cut as str.splitlines() cuts, it passes a line that
+        # ends in a form feed, which the sync stops.
+        ([], "scripts/check_public_leaks.py", 'text.split("\\n")', "text.splitlines()"),
+        # A rule that forgets private keys passes the key its table must stop (issue #657).
+        ([], "scripts/sync-public.sh", "|-----BEGIN [A-Z ]*PRIVATE KEY-----'", "'"),
+        # Issue #658: a release with no private list goes on, and carries the agents' names unchecked.
+        ([], "scripts/sync-public.sh", '[[ -n "$WORDS" ]] || die', '[[ -n "$WORDS" ]] || say'),
+        # The private words read case by case in either reader, or not read by the sync, or the sync script not read by them:
+        # the lines of the list part the readers. The list is named in each edit, unchanged: where it is not, as in the public
+        # copy, no line of it is asked, and the breakage is skipped.
+        ([], [("scripts/private-words.txt", "\nrule: ", "\nrule: "),
+              ("scripts/sync-public.sh", "(список $PRIVATE_LIST): напишите роль — «the review's finding 5 on !1149», «the coordinator»\" -i",
+               "(список $PRIVATE_LIST): напишите роль — «the review's finding 5 on !1149», «the coordinator»\"")]),
+        ([], [("scripts/private-words.txt", "\nrule: ", "\nrule: "),
+              ("scripts/check_public_leaks.py", '"|".join(said["rule"]), re.I)', '"|".join(said["rule"]))')]),
+        ([], [("scripts/private-words.txt", "\nrule: ", "\nrule: "),
+              ("scripts/sync-public.sh", 'then private_scan "$root" "$SCAN" "$words"; else', 'then :; else')]),
+        ([], [("scripts/private-words.txt", "\nrule: ", "\nrule: "),
+              ("scripts/sync-public.sh", '[[ -f "$1/scripts/sync-public.sh" ]] && echo scripts/sync-public.sh)', ":)")]),
+    ],
+    # A picture goes to the mirror only when a file that goes there too shows it (issue #539): a screenshot whose one showing
+    # is gone, and a README that EXCLUDE_RE keeps out, must turn this red. The sync runs this file on the public tree too, so
+    # each breakage must turn it red there as well: frames that EXCLUDE_RE keeps out are not in that tree, and a breakage
+    # that lets them out changes nothing there. The picture's name is written in halves: this file goes to the mirror too,
+    # and the name whole here would show the picture.
+    "check_public_pictures": [
+        ([], "README.md", "](docs/screenshots/routing." + "png)", "](docs/screenshots/routing-before." + "png)"),
+        ([], "scripts/sync-public.sh", "EXCLUDE_RE='^(AGENTS\\.md|", "EXCLUDE_RE='^(AGENTS\\.md|README\\.md|"),
+    ],
+    # One rule, two doors: the sync's `--scan` must ask the guard about the pictures, or it sends what the guard stops; the sync's
+    # own run must ask it before it carries a file; and a refusal must name each picture by its path.
+    "test_public_pictures": [
+        ([], "scripts/sync-public.sh", '    pictures "$root"\n', ""),
+        ([], "scripts/sync-public.sh", '\npictures "$PRIV"\n', "\n"),
+        ([], "scripts/check_public_pictures.py", '            print(f"  - {rel}")', '            print("  - a picture")'),
+    ],
+    # The words on the pictures the mirror carries (issue #657): the sync's run must ask the check before it carries a file, the
+    # check must stop a Russian line, and a picture it could not read, or a machine with no reader, must not pass as clean.
+    "test_public_picture_text": [
+        ([], "scripts/sync-public.sh", '\npicture_text "$PRIV"\n', "\n"),
+        ([], "scripts/public_picture_text.py", "elif RUSSIAN.search(line):", "elif False:"),
+        ([], "scripts/public_picture_text.py",
+         '                bad.append(f"{rel}: картинка не прочитана — {lines.why}")\n', ""),
+        ([], "scripts/public_picture_text.py", "                return None\n", "                return said\n"),
+    ],
+    # A desk's notes on the steps of an issue stay out of the public copy (issue #658): the pattern taken out of EXCLUDE_RE, and
+    # a case of the test that asks the rule about a name no file of the tree need carry. So does the private list of words.
+    "test_public_mirror_files": [
+        ([], "scripts/sync-public.sh", "|scripts/private-words\\.txt|(.*/)?PROGRESS-[^/]*\\.md$)'", "|scripts/private-words\\.txt)'"),
+        ([], "scripts/sync-public.sh", "|(.*/)?PROGRESS-[^/]*\\.md$)'", "|PROGRESS-[^/]*\\.md$)'"),
+        # And the folder of the course of an issue's work.
+        ([], "scripts/sync-public.sh", "|docs/mockups/|docs/progress/|", "|docs/mockups/|"),
+        # The private list of words goes out with the words it holds (issue #658).
+        ([], "scripts/sync-public.sh", "|scripts/private-words\\.txt|", "|"),
+    ],
+    # The number a delivery gives the board (issue #658): the code's version is the base, and a board below it takes the base, not its
+    # own next patch — or the board goes on counting 2.1.x after the code named 2.2.0.
+    "test_release_ship_scout": [
+        ([], "deploy/nas/release_ship.py", "        base = CodeVersion.of(commit)\n", '        base = "2.1.0"\n'),
+        ([], "deploy/nas/release_ship.py", "        return max(self.bump_patch(said or base, base), base,",
+         "        return min(self.bump_patch(said or base, base), base,"),
+        # The base read from the tree the delivery runs in, and not from the commit it carries: a tree behind origin/main names
+        # the board's number (the review of !1182).
+        ([], "deploy/nas/release_ship.py", "        base = CodeVersion.of(commit)\n",
+         '        base = CodeVersion.LINE.search((ROOT / CodeVersion.PATH).read_text(encoding="utf-8")).group(1)\n'),
+    ],
+    # README's install step tells a new release's start as «Deployment Rule» does (issue #709): the old promise of a restart put back.
+    "test_readme_deployment_rule": [
+        ([], "README.md", "A new release does not wait for\n   that restart:", "A new release relies on that\n   restart:"),
+        ([], "README.md", "as [Deployment Rule](#deployment-rule) tells.", "as the section below tells."),
+    ],
+    # The four tabs of the engines card as the owner's variants draw them (issue #298): the way out of the caravan drawn like
+    # ordinary content, and a quota bar whose fill is a figure of the stylesheet instead of the controller's — the two defects this
+    # snapshot exists to catch.
+    "test_engines_card_tabs_css": [
+        ([], "static/css/engines.css",
+         "  border: 1px solid color-mix(in srgb, var(--ui-bad) 40%, var(--ui-line)); border-radius: var(--ui-r3); }",
+         "  border: 1px solid var(--ui-line); border-radius: var(--ui-r3); }"),
+        ([], "static/css/engines.css",
+         ".engines-copy-meter i { display: block; height: 100%; background: var(--ui-build-engine); }",
+         ".engines-copy-meter i { display: block; width: 30%; height: 100%; background: var(--ui-build-engine); }"),
     ],
     # Every program the controller runs needs a container decision, and a
     # module running a machine program must ask first: a new program without a
@@ -516,10 +939,15 @@ BREAKAGES = {
     # The image must carry what the running code reads: a folder the COPY list
     # leaves out, or that .dockerignore drops, must turn this red.
     "check_image_contents": [
-        ([], "deploy/nas/release_ship.py", '"archive", "origin/main", "static", "cells", "VERSION"', '"archive", "origin/main", "static", "VERSION"'),
-        ([], "deploy/nas/release_ship.py", '"archive", "origin/main", "static", "cells", "VERSION"', '"archive", "origin/main", "cells", "VERSION"'),
+        ([], "deploy/nas/release_ship.py", 'FILES = ("static", "cells", "VERSION",', 'FILES = ("static", "VERSION",'),
+        ([], "deploy/nas/release_ship.py", 'FILES = ("static", "cells", "VERSION",', 'FILES = ("cells", "VERSION",'),
+        # The list stays whole, and the release takes its files past it: the guard would watch a list nobody reads.
+        ([], "deploy/nas/release_ship.py", "stdin=commit.archive(*self.FILES))", 'stdin=commit.archive("static", "VERSION"))'),
         ([], "Dockerfile", "COPY cells/ cells/\n", ""),
         ([], "Dockerfile", "COPY VERSION ./\n", ""),
+        # The programs leave without the notices of the code in them (issue #233): no feature fails, so only the list would see it.
+        ([], "Dockerfile", "COPY THIRD-PARTY-NOTICES.md ./\n", ""),
+        ([], "deploy/nas/release_ship.py", '"LICENSE", "THIRD-PARTY-NOTICES.md")', '"LICENSE")'),
     ],
     # The firewall is the operator's (one rule for the proxy range): a ufw call
     # in either shape — an argv list, a command string — must turn this red.
@@ -528,16 +956,159 @@ BREAKAGES = {
         ([], "rust/crates/admin/src/proxies/config.rs", "    const OWNED_FIELDS", '    const DOOR: &str = "sudo -n ufw allow 23001";\n\n    const OWNED_FIELDS'),
     ],
     "check_subscription_resets": [
-        ([], "rust/crates/admin/src/routes/system.rs", "    const OPENAPI:", '    fn spend(app: &App) { drop(SubscriptionResetDesk::of(app).consume("a", "credit", "key", true)); }\n\n    const OPENAPI:'),
-        ([], "static/js/pools.js", 'import { t } from "./i18n.js";', 'const _automaticReset = "/api/cloud-accounts/subscription-reset";\nimport { t } from "./i18n.js";'),
+        ([], "rust/crates/admin/src/routes/system.rs", "    /// The API document the controller serves", '    fn spend(app: &App) { drop(SubscriptionResetDesk::of(app).consume("a", "credit", "key", true)); }\n\n    /// The API document the controller serves'),
+        ([], "static/js/pools.js", 'import { lang, t } from "./i18n.js";', 'const _automaticReset = "/api/cloud-accounts/subscription-reset";\nimport { lang, t } from "./i18n.js";'),
     ],
     "check_oauth_owner": [
         ([], "rust/crates/proxy/src/connection.rs", "/// A client's connection.", 'const _DUPLICATE: [(&str, &str); 1] = [("grant_type", "refresh_token")];\n\n/// A client\'s connection.'),
         ([], "rust/crates/admin/src/cloud/data.rs", "        CredentialVault::new(self.app.paths.provider_secrets_file.clone())", '        drop(std::fs::write(&self.app.paths.provider_secrets_file, "{}"));\n        CredentialVault::new(self.app.paths.provider_secrets_file.clone())'),
     ],
     "check_models_dir_source": [
-        ([], "rust/crates/admin/src/fleet/launch.rs", "    /// A complete, self-contained start script.", '    fn models(llama_home: &std::path::Path) -> std::path::PathBuf { llama_home.join("models") }\n\n    /// A complete, self-contained start script.'),
-        ([], "rust/crates/admin/src/fleet/launch.rs", "    /// A complete, self-contained start script.", '    fn models(llama_home: &str) -> String { format!("{llama_home}/models") }\n\n    /// A complete, self-contained start script.'),
+        ([], "rust/crates/admin/src/fleet/launch/migration.rs", "    /// A complete, self-contained start script.", '    fn models(llama_home: &std::path::Path) -> std::path::PathBuf { llama_home.join("models") }\n\n    /// A complete, self-contained start script.'),
+        ([], "rust/crates/admin/src/fleet/launch/migration.rs", "    /// A complete, self-contained start script.", '    fn models(llama_home: &str) -> String { format!("{llama_home}/models") }\n\n    /// A complete, self-contained start script.'),
+    ],
+    # The GC keeps the files a runner declares (issue #215): a list of its own knew three fields and called a live strata-ds set's Engram unused.
+    # Each breakage is a way that second copy comes back, or the GC stops reading the declaration at all.
+    "check_gc_runner_files": [
+        # The three-field list returns as a const beside the rule it was meant to read: a second copy present is the defect.
+        ([], "rust/crates/admin/src/models/gc.rs",
+         '    const BUSY_PHASES: [&\'static str; 5] = ["resolving", "downloading", "loading", "starting", "running"];',
+         '    const FILE_FIELDS: [&\'static str; 3] = ["MODEL_FILE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE"];\n    const BUSY_PHASES: [&\'static str; 5] = ["resolving", "downloading", "loading", "starting", "running"];'),
+        # The GC counts by its own inline list instead of the runner's declaration: the Engram stops being kept.
+        ([], "rust/crates/admin/src/models/gc.rs",
+         '        runner.row().model_files.iter().filter_map(|field| NamedPath::read(Some(*field), config.get_named(field))).collect()',
+         '        ["MODEL_FILE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE"].iter().filter_map(|field| NamedPath::read(Some(*field), config.get_named(field))).collect()'),
+        # The GC stops reading the declaration entirely: the guard is then looking at nothing.
+        ([], "rust/crates/admin/src/models/gc.rs",
+         '        runner.row().model_files.iter()',
+         '        [].iter()'),
+        # A package declares a file field the config does not have (engines/, issue #221): a declaration that lies.
+        ([], "engines/transcribe/engine.toml",
+         'model_files = ["MODEL_FILE"]', 'model_files = ["MODEL_FILE_NOWHERE"]'),
+    ],
+    # Every package of the engines' catalog passes the format (issue #221): one table for the program and the guard, its cases holding the
+    # two alike. Each breakage is a package the format must refuse, or the guard parting from its table, its document or the build.
+    "check_engine_packages": [
+        ([], "engines/gr00t/engine.toml", "[start]\n", '[trial]\ncontext_field = "CTX_SIZE"\nparallel_field = "PARALLEL"\n[start]\n'),
+        # Prose of a catalog package with only the English fallback.
+        ([], "engines/whisper/engine.toml", 'en = "whisper"\n',
+         'en = "whisper"\n\n[words.about]\nen = "Speech recognition"\n'),
+        # A complete package translation that competes with the shared field help.
+        ([], "engines/whisper/engine.toml", 'en = "whisper"\n',
+         'en = "whisper"\n\n[words.fields.WHISPER_MODEL]\n'
+         'en = "Speech model"\nzh = "语音模型"\nes = "Modelo de voz"\n'
+         'de = "Sprachmodell"\nru = "Модель речи"\nar = "نموذج الكلام"\n'),
+        # A language is present but the English text was pasted in place of its translation.
+        ([], "engines/whisper/engine.toml", 'en = "whisper"\n',
+         'en = "whisper"\n\n[words.about]\n'
+         'en = "Transcribes a recording"\nzh = "转录录音"\nes = "Transcribes a recording"\n'
+         'de = "Transkribiert eine Aufnahme"\nru = "Распознаёт запись"\nar = "ينسخ التسجيل"\n'),
+        # The same statement cannot come from both a dictionary key and the package.
+        ([], "engines/whisper/engine.toml", 'en = "whisper"\n',
+         'en = "whisper"\n\n[words.benefits]\nen = "Speech recognition"\n'),
+        # The schema must check the languages inside a map as well as those in a table.
+        ([], [
+            ("contract/engine_package.json",
+             '"name": "ar",\n       "type": "text",\n       "step": "#443"\n      }\n     ]\n    }\n   ]',
+             '"name": "fr",\n       "type": "text",\n       "step": "#443"\n      }\n     ]\n    }\n   ]'),
+            ("docs/engine-packages.md", "`words.fields.<config-field>.ar`", "`words.fields.<config-field>.fr`"),
+        ]),
+        # A launcher or GR00T that lost its memory section can no longer answer from its row.
+        ([], "engines/basalt/engine.toml",
+         '[memory]\nrule = "free"\nfloor_mib = 256\nreserve_mib = 256\nwho = "Basalt"\n'
+         'why = "minimum free VRAM before the engine computes its model-specific memory plan"\nram = "resident"\n', ""),
+        ([], "engines/gr00t/engine.toml",
+         '[memory]\nrule = "fixed"\n# The policy took 7030 MiB on an RTX 5090 on 2026-10-13.\nfixed_mib = 7680\n'
+         'who = "GR00T"\nwhy = "the policy took 7.0 GB on an RTX 5090"\nram = "nothing"\n', ""),
+        # A migrated package must say a real name or omit the table. The old key cannot compete with it.
+        ([], "engines/whisper/engine.toml", '[words.name]\nen = "whisper"', '[words.name]'),
+        ([], "engines/whisper/engine.toml", 'en = "whisper"', 'en = ""'),
+        ([], "engines/whisper/engine.toml", 'en = "whisper"', 'en = "whisper"\nxx = "whisper"'),
+        ([], "engines/whisper/engine.toml", '[words]\n', '[words]\nlabel_key = "runnerCustom"\n'),
+        # A field the format does not know: refused by name, never passed over.
+        ([], "engines/whisper/engine.toml", 'health = "/health"', 'heath = "/health"'),
+        # A package whose id is not its folder's: the RUNNER value and the catalog would name two engines.
+        ([], "engines/moonshine/engine.toml", 'id = "moonshine"', 'id = "moon"'),
+        # A switch written as a word: the kind of a field.
+        ([], "engines/whisper/engine.toml", "one_card = true", 'one_card = "yes"'),
+        # A pip package of the catalog at a range of versions (#229): the scout would install whatever pip found that day.
+        ([], "engines/moonshine/engine.toml", "moonshine-voice==", "moonshine-voice>="),
+        # A package installed by pip that names no repository it is made in (#224): a link to Moonshine would find a draft, not it.
+        ([], "engines/moonshine/engine.toml", 'repository = "https://github.com/moonshine-ai/moonshine"\n', ""),
+        # …and one that names it by an address git cannot take: a link to an engine is https:// or ssh://.
+        ([], "engines/basalt/engine.toml", 'repository = "https://github.com/jesdga95/basalt"', 'repository = "github.com/jesdga95/basalt"'),
+        # A word of a package that a language of the caravan lacks: catalog packages speak all six.
+        ([], "engines/transcribe/engine.toml", 'minus_key = "runnerTranscribeMinus"', 'minus_key = "runnerTranscribeMinusNowhere"'),
+        # The guard and the table part on a case: the two readers of one format would no longer be held alike.
+        ([], "contract/engine_package.json", '"why": "unknown"', '"why": "type"'),
+        # …the other way: a package the table reads and the guard refuses (an unknown field planted in the full case).
+        ([], "engines/translate/engine.toml", "[start]", '[start]\nswitches = ["ENABLE_JINJA"]'),
+        ([], "engines/translate/engine.toml", "[engine]", 'meanings.context.fields = ["CTX_SIZE"]\n[engine]'),
+        ([], "engines/translate/engine.toml", 'fields = ["TRANSLATE_SRC_LANG", "TRANSLATE_TGT_LANG"]', 'fields = ["MODEL_FILE"]'),
+        # The board learns a live protocol the format does not take: a package of it would be refused, a protocol the board speaks.
+        ([], "static/js/voice-live.js", 'export const LIVE_PROTOCOLS = { "minicpm-omni": MiniCpmOmniTalk };',
+         'export const LIVE_PROTOCOLS = { "minicpm-omni": MiniCpmOmniTalk, "walkie": MiniCpmOmniTalk };'),
+        # A field of the format no step reads: the table must say which step of the epic reads each field.
+        ([], "contract/engine_package.json", '"step": "#228"', '"note": "#228"'),
+        # The format's document forgets a field.
+        ([], "docs/engine-packages.md", "`models.give`", "`models.giving`"),
+        # A package's own words (#224) in a language the caravan does not speak, and one of its languages gone from the table.
+        ([], "contract/engine_package.json", '"name": "ar",', '"name": "fr",'),
+        # …and English no longer required: a page in another language would show nothing where the package said its name in English.
+        ([], "contract/engine_package.json", '"step": "#224",\n       "required": true', '"step": "#224"'),
+        # A job the vocabulary of model-jobs does not have, said by a package of the catalog: what an engine does is said in its words.
+        ([], "engines/whisper/engine.toml", 'id = "whisper"', 'id = "whisper"\njobs = ["listening"]'),
+        # A delivery without the catalog: the controller compiles engines/ in, and the build would not find it.
+        ([], "deploy/nas/release_ship.py", 'SOURCE = ("rust", "contract", "engines")', 'SOURCE = ("rust", "contract")'),
+        # …nor would the image's build.
+        ([], ".dockerignore", "!engines/\n", ""),
+        # A file of a package's folder its [assets] does not name (#229): no scout would fetch it, and the cell would run what its $HOME had.
+        ([], "engines/basalt/engine.toml", 'files = ["run_basalt.sh", "engine_home.sh", "basalt_launch.py"]',
+         'files = ["run_basalt.sh", "engine_home.sh"]'),
+        # A name [assets] lists that neither the package's folder nor cells/ holds.
+        ([], "engines/basalt/engine.toml", '"engine_home.sh", "basalt_launch.py"]', '"engine_home.sh", "basalt_launch.py", "basalt_server.py"]'),
+        # The server gets neither table if a package names a file it does not bundle.
+        ([], "engines/whisper/engine.toml", '"whisper_models.json", "whisper_server.py"', '"whisper_sizes.json", "whisper_server.py"'),
+        ([], "engines/translate/engine.toml", '"nllb_models.json", "translate_server.py"', '"nllb_checkpoints.json", "translate_server.py"'),
+        # A frozen package (#229) that names a version to move to: an update would take a DeepSeek cell to a Strata without DeepSeek.
+        ([], "engines/strata-ds/engine.toml", "\n[license]\n", '\n[[newer]]\nversion = "v0.2.14"\ndate = 2026-11-15\n\n[license]\n'),
+        # The format's table excludes a field that is not beside the one excluding it: the rule would stand with nothing to exclude.
+        ([], "contract/engine_package.json", '"excludes": [\n    "newer"\n   ]', '"excludes": [\n    "nower"\n   ]'),
+        # A package that says both its start line and a legacy launcher line (#397): one start has two commands.
+        ([], "engines/basalt/engine.toml", "\n[license]\n",
+         '\n[launcher]\nlauncher = "run_basalt.sh"\nfolder_rule = "picked"\ndisplay_name = "Basalt"\n\n[license]\n'),
+        # …and the table that no longer says it: the guard would read two lines in one package, which the program refuses.
+        ([], "contract/engine_package.json", '"excludes": [\n    "launcher"\n   ],\n', ""),
+        # A group of a start line that says no words (#397): nothing would stand in the line for it.
+        ([], "contract/engine_package.json", '"name": "words",\n       "type": "words",\n       "required": true,',
+         '"name": "words",\n       "type": "words",'),
+        # The format's document forgets a field of the start line (#397): a package would say what no page explains.
+        ([], "docs/engine-packages.md", "`start.args.when`", "`start.args.whenever`"),
+        # A launcher's name is printed verbatim in refusals and as the cell's fallback label (#399).
+        ([], "engines/basalt/engine.toml", 'display_name = "Basalt"', 'display_name = 12'),
+        # A package that puts vLLM into its venv and pins a part of it (#385), as the three voice packages did with two and three pins:
+        # Whisper's 34 pins with vLLM among them, of the 200 a venv of vLLM alone holds.
+        ([], "engines/whisper/engine.toml", '  "faster-whisper==1.2.1",\n', '  "faster-whisper==1.2.1",\n  "vllm==0.30.0",\n'),
+        # …and vLLM's own package on a venv bigger than the voice packages' — a newer vLLM in one package of the four: they pin fewer
+        # packages than a venv of vLLM holds now, and stay red until they move with it.
+        ([], "engines/vllm/engine.toml", '  "z3-solver==4.15.4.0",\n]',
+         '  "z3-solver==4.15.4.0",\n' + "".join(f'  "more-{number}==1.0",\n' for number in range(80)) + "]"),
+        # …and no measure at all: a vLLM package that does not pin vLLM leaves nothing to measure the others by — red, not a quiet pass.
+        ([], "engines/vllm/engine.toml", '  "vllm==0.30.0",\n', '  "vllm-nightly==0.30.0",\n'),
+        # A catalog step that downloads by itself and does not say so (#544): curl and an address, no `fetches`.
+        ([], "engines/transcribe/engine.toml", 'run = "cmake --build build --parallel 4"',
+         'run = "curl -fsSLO https://example.org/libtranscribe.so && cmake --build build --parallel 4"'),
+        # …wget with no address in the line: it reads its addresses from a file.
+        ([], "engines/whisper/engine.toml", "run = \"venv/bin/python -c 'import faster_whisper, ctranslate2'\"",
+         "run = \"wget -qi urls.txt && venv/bin/python -c 'import faster_whisper, ctranslate2'\""),
+        # …an address with neither tool: git fetches it as well.
+        ([], "engines/transcribe/engine.toml", 'run = "test -f build/src/libtranscribe.so"',
+         'run = "git clone --depth 1 https://example.org/extra.git && test -f build/src/libtranscribe.so"'),
+        # …an address beside pip's index, which is the one address a step names without the mark: only the index goes free.
+        ([], "engines/voice-clone/engine.toml", "--extra-index-url https://download.pytorch.org/whl/cu128 ",
+         "--extra-index-url https://download.pytorch.org/whl/cu128 --find-links https://example.org/wheels "),
+        # Strata's step that takes the program of Qwen4 through its release's signed feed, without its mark.
+        ([], "engines/strata/engine.toml", 'fetches = "signed-feed"\n', ""),
     ],
     "check_messages_i18n": [
         ([], "static/js/i18n/ru.js",
@@ -565,11 +1136,38 @@ BREAKAGES = {
          "g\u00fcnstig genug f\u00fcr Massen", "g\u00fcnstig genug fuer Massen"),
         ([], "static/js/i18n/es.js",
          "Se requiere iniciar sesi\u00f3n", "Se requiere iniciar sesion"),
+        # A count without a form its language has (issue #135): Russian without \u00abfew\u00bb, so 2, 22 and 131 072 would take \u00abother\u00bb \u2014
+        # right for 131 072 by luck, wrong where \u00abother\u00bb differs. The table loads whole and translated; only the counting rule sees it.
+        ([], "static/js/i18n/ru.js",
+         "few {# \u0442\u043e\u043a\u0435\u043d\u0430} many {# \u0442\u043e\u043a\u0435\u043d\u043e\u0432}", "many {# \u0442\u043e\u043a\u0435\u043d\u043e\u0432}"),
+        # \u2026a form its language has not (English has no \u00abfew\u00bb): a branch nobody reads, written as if it were read.
+        ([], "static/js/i18n/en.js",
+         "{n, plural, one {# token} other {# tokens}}", "{n, plural, one {# token} few {# tokens} other {# tokens}}"),
+        # \u2026a count the English string makes and a translation does not: the figure would show unformatted and its word in one form.
+        ([], "static/js/i18n/de.js",
+         "{n, plural, one {# Token} other {# Tokens}}", "{n} Tokens"),
+        # \u2026and a block the page's rule cannot read: a brace inside a branch leaves it on the page as written. In a string the English
+        # does not count, so no other rule of the count sees it.
+        ([], "static/js/i18n/zh.js",
+         '  machineBuildEmptyIt: "\u53d6\u6d88\u9009\u62e9",', '  machineBuildEmptyIt: "\u53d6\u6d88\u9009\u62e9 {n, plural, other {# \u4e2a{unit}}}",'),
     ],
     "check_i18n_calls": [
         ([], "static/js/system-page.js",
          'function bindSettingsBundle() {',
          'function bindSettingsBundle() {\n  const _leak = t("keyThatWasNeverDefined");'),
+        # A hover of several keys (issue #76): the second key undefined. Read as one word, such a value matched nothing and went unchecked.
+        ([], "static/index.html",
+         'data-title-i18n="topologyModelsLabel modelsPageSub"',
+         'data-title-i18n="topologyModelsLabel modelsPageSubNeverDefined"'),
+        # An icon of the bar on /hf whose hover names a key the shared dictionary has and /hf's own table has not (issue #106): /hf would
+        # show the key there. Only the bar's rule sees it — the shared lookup finds the key.
+        ([], "static/hf.html",
+         'data-title-i18n="quantsPageTitle quantsPageSub"',
+         'data-title-i18n="quantsPageTitle quantsTableLead"'),
+        # …and an icon of that bar that names no hover at all.
+        ([], "static/hf.html",
+         ' data-t="header-quants" data-title-i18n="quantsPageTitle quantsPageSub"',
+         ' data-t="header-quants"'),
         # The /hf modules ask their own table, not the shared one.
         ([], "static/js/hf-page.js",
          'this.toast(hfT("networkError"));', 'this.toast(hfT("networkErrorNeverDefined"));'),
@@ -596,6 +1194,36 @@ BREAKAGES = {
         ([], "static/js/pace-rule.js",
          'if (minutes < 60) return say("moveEtaMinutes", { n: String(minutes) });',
          'if (minutes < 60) return say("moveEtaMinutesAndABit", { n: String(minutes) });'),
+        # The comment /hf writes called otherwise on /hf than on /models, where it is shown: the copy drifted in one language. The
+        # key is there in every language, translated: only the account of the models page's words sees it.
+        ([], "static/js/hf-text.js",
+         '    mdlFieldComment: "Мой комментарий",',
+         '    mdlFieldComment: "Моя заметка",'),
+        ([], "static/js/hf-text.js",
+         '    modelDiskWorkLabel: "SSD-кэш движков",',
+         '    modelDiskWorkLabel: "Полка движков",'),
+        # The /quants link word drifted on /hf from the shared pages (issue #17): one question reads two ways.
+        ([], "static/js/hf-text.js",
+         '    quantsHelpLink: "Что это значит?",',
+         '    quantsHelpLink: "Что означают эти коды?",'),
+        # An engine's name drifted on /hf from the shared dictionary (issue #23): one engine reads two ways on two screens. The key is
+        # there in every language, translated: only the account of the registry's names sees it.
+        ([], "static/js/hf-text.js",
+         '    runnerCustom: "Своя команда",',
+         '    runnerCustom: "Другая команда",'),
+        # The registry learns a runner whose name no table has: the badge would show the key itself on /hf. (A row of the code: the custom
+        # command's, which with Ollama's and LM Studio's are the last rows written there; vLLM's, the anchor of before, is its package's
+        # since #229, as GR00T's is.)
+        ([], "rust/crates/admin/src/domain/runner/engines.rs",
+         'label_key: "runnerCustom",', 'label_key: "runnerCustomX",'),
+        # …and a runner whose row is its package's (engines/, issue #221) names such a key there: the moved names would have left the
+        # account had the guard kept reading the code alone.
+        ([], "engines/translate/engine.toml",
+         'label_key = "runnerTranslate"', 'label_key = "runnerTranslateNowhere"'),
+        # The engine badges' label drifted on /hf from the shared pages (issue #23).
+        ([], "static/js/hf-text.js",
+         '    modelEnginesTitle: "Движки, для которых помечена модель",',
+         '    modelEnginesTitle: "Движки этой модели",'),
     ],
     "check_cell_form_text": [
         # A label written as plain text again: the cache switch's stood in English on every
@@ -641,41 +1269,132 @@ BREAKAGES = {
          '<div style="font-size:10px;opacity:.6;margin-bottom:4px" data-i18n="remoteCmdPathsHint">Binary and model paths resolved on remote host</div>',
          '<p style="font-size:10px;opacity:.6;margin-bottom:4px">Binary and model paths resolved on remote host</p>'),
     ],
+    "check_ui_words": [
+        # The old word back on screen, in each place the screen's words live (issue #110): a language's table, the tour, the /hf page.
+        ([], "static/js/i18n/ru.js", '  a11yCell: "Сборка",', '  a11yCell: "Ячейка",'),
+        ([], "static/js/i18n/en.js", '  cellsDividerLabel: "Assemblies",', '  cellsDividerLabel: "Cells",'),
+        # The Arabic plural, which the first sweep missed because its pattern was the singular's letters.
+        ([], "static/js/i18n/ar.js", '  cellsDividerLabel: "التجميعات",', '  cellsDividerLabel: "الخلايا",'),
+        # The English word left in another language's string, as it stood in the Chinese table.
+        ([], "static/js/i18n/zh.js", '  a11yCell: "组装",', '  a11yCell: "cell",'),
+        ([], "static/js/onboarding-strings.js",
+         'кэш моделей скаута: сборка один раз',
+         'кэш моделей скаута: ячейка один раз'),
+        ([], "static/js/hf-text.js",
+         '    modelsPageSub: "Everything the controller can serve — sizes, which assemblies use what,',
+         '    modelsPageSub: "Everything the controller can serve — sizes, which cells use what,'),
+    ],
     "check_tour_i18n": [
         ([], "static/js/onboarding-strings.js",
-         '  tourCfgFieldsB:', '  tourCfgFieldsBRENAMED:'),
+         '  tourCfgBuildB:', '  tourCfgBuildBRENAMED:'),
         # A step of the /hf tour still in English in another language.
         ([], "static/js/hf-text.js",
-         '       "Was ausgew\u00e4hlt ist, wohin es kommt, ob es passt und ob etwas \u00fcberschrieben w\u00fcrde \u2014 bevor Sie auf Download klicken. Laufende Downloads (mit Abbrechen) und unterbrochene (mit Fortsetzen) sind ebenfalls hier zu finden."],',
-         '       "What is selected, where it lands, whether it fits and whether anything would be written over \u2014 before you press Download. Running downloads (with Cancel) and interrupted ones (with Resume) live here too."],'),
+         '       "Was ausgew\u00e4hlt ist, wohin es kommt, ob es passt und ob etwas \u00fcberschrieben w\u00fcrde \u2014 bevor Sie auf Download klicken. Laufende Downloads (mit Abbrechen) und unterbrochene (mit Fortsetzen) sind ebenfalls hier zu finden. Die Zeile eines Downloads hat dasselbe [[comment]]-Feld: Schreiben Sie \u00fcber das Modell, w\u00e4hrend es l\u00e4dt."],',
+         '       "What is selected, where it lands, whether it fits and whether anything would be written over \u2014 before you press Download. Running downloads (with Cancel) and interrupted ones (with Resume) live here too. A download\'s row has the same [[comment]] box: write about the model while it downloads."],'),
         # The sign-in page's own list drifting from the app's: a label, and a language left in its table.
-        ([], "rust/crates/admin/src/web/page_shell.html", '["de","\U0001F968 Deutsch"]', '["de","\U0001F37A Deutsch"]'),
+        ([], "rust/crates/admin/src/web/page_shell.html", '["de","Deutsch"]', '["de","deutsch"]'),
         ([], "rust/crates/admin/src/web/page_shell.html", '    de:{langLabel:', '    nl:{langLabel:'),
         # A page drawn right to left again: the direction written by the board's language switch, a rule for it in a stylesheet.
         ([], "static/js/i18n.js", "  document.documentElement.lang = lang;\n", '  document.documentElement.lang = lang;\n  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";\n'),
         ([], "static/css/base.css", ".sys-back:hover { border-color: var(--accent); }", '.sys-back:hover { border-color: var(--accent); }\n:root[dir="rtl"] .sys-back { left: 0; }'),
     ],
-    "testability_names": (
-        ["--check"], "static/index.html",
-        '<div id="tr-placementMap"',
-        '<div data-t="hook-nobody-registered"></div>\n            <div id="tr-placementMap"'),
+    "testability_names": [
+        (["--check"], "static/index.html",
+         '<div id="tr-placementMap"',
+         '<div data-t="hook-nobody-registered"></div>\n            <div id="tr-placementMap"'),
+        # The way back (issue #369): a name written into the doc's list that nothing in the source emits. The list keeps no count
+        # any more, so the names compared both ways are the whole of what holds it to the source.
+        (["--check"], "docs/testability.md", "- `agent-row`\n", "- `agent-row`\n- `agent-nobody-emits`\n"),
+        # A composed name whose builder is gone: the source and the doc still both name it, so only this check sees it.
+        (["--check"], "static/js/engine-update-view.js", 'hint("engine-update-frozen", words)', 'hint("engine-update-thawed", words)'),
+    ],
+    "check_bench_catalog": [
+        # A benchmark's explanation renamed in the table's words: the page would render the key itself.
+        ([], "static/js/i18n/en.js", '  benchDescTerminalBench: "Real terminal work', '  benchDescTerminalBenchX: "Real terminal work'),
+        # A row pointing at a source the catalogue does not name.
+        ([], "rust/crates/admin/src/benchmarks/benches.rs",
+         '        key: "terminal_bench",\n        group: "agentic",\n        name: "Terminal-Bench",\n        version: "4.1 and 4.0",\n        snapshot: BenchCatalog::CHECKED,\n        source: "tbench",',
+         '        key: "terminal_bench",\n        group: "agentic",\n        name: "Terminal-Bench",\n        version: "4.1 and 4.0",\n        snapshot: BenchCatalog::CHECKED,\n        source: "no-such-source",'),
+        # One of the issue's named keys lost from the table.
+        ([], "rust/crates/admin/src/benchmarks/benches.rs", 'key: "aa_coding_agent",', 'key: "aa_coding_agent_gone",'),
+        # A row showing a kind of work the catalogue does not name (issue #331): the page would draw a key, not a word.
+        ([], "rust/crates/admin/src/benchmarks/benches.rs",
+         'anchors_key: "benchAnchorTauBench",\n        unit: "%",\n        shows: &["reliability"],',
+         'anchors_key: "benchAnchorTauBench",\n        unit: "%",\n        shows: &["politeness"],'),
+        # A row that says nothing of the work it shows.
+        ([], "rust/crates/admin/src/benchmarks/benches.rs",
+         'anchors_key: "benchAnchorAime",\n        unit: "%",\n        shows: &["reasoning"],',
+         'anchors_key: "benchAnchorAime",\n        unit: "%",\n        shows: &[],'),
+        # A kind's plain sentence gone from one language: the legend would show the key itself there.
+        ([], "static/js/i18n/de.js", '  benchKindPlanningDesc: "', '  benchKindPlanningDescX: "'),
+    ],
     "check_boot_guard": [
         ([], "static/system.html", 'data-t-state', 'data-t-state-DRIFTED'),
+        # The /quants page (issue #17) without its inline guard: a lost module would strand it at "loading".
+        ([], "static/quants.html", "/* Inline ON PURPOSE", "/* Inline ON PURPOSES"),
+        # The same on a page the hand-written list of pages never named (both arrived 2026-11-27): the guard came
+        # off /hardware for a month of green runs, because the check only ever read the nine names it was told.
+        ([], "static/hardware.html", "/* Inline ON PURPOSE", "/* Inline ON PURPOSES"),
         # The boot's first word must be the first module that runs: moved down, a graph that never loads leaves nothing.
-        ([], "static/js/main.js", 'import { BootStep } from "./boot-step.js";\nimport { initDialogLlamas } from "./dialog-llamas.js";',
-         'import { initDialogLlamas } from "./dialog-llamas.js";\nimport { BootStep } from "./boot-step.js";'),
+        ([], "static/js/main.js", 'import { BootStep } from "./boot-step.js";\nimport { LAUNCH_CATALOG } from "./launch-catalog.js";',
+         'import { LAUNCH_CATALOG } from "./launch-catalog.js";\nimport { BootStep } from "./boot-step.js";'),
         # The writer and the reader of the step name must agree.
         ([], "static/js/boot-step.js", "window.__bootWaiting = what;", "window.__bootStep = what;"),
         # A step the banner can name, dropped from the boot.
         ([], "static/js/main.js", 'BootStep.waitsFor("/api/state");', ''),
+    ],
+    # The page must load whole (2026-11-20: the board was dead at "Cannot access 'LAUNCH_CATALOG' before initialization").
+    # The first breakage is the outage itself, put back: the page's own entry dies on it. The rest belong to the second half of
+    # the guard — every module of `static/js/` booted as an entry of its own. The board's own order of evaluation does NOT catch
+    # those: read a binding in a constructor and the page still stands, while the module that owns the class dies when the graph
+    # is entered from its side. The first five are the traps of issue #206, put back on purpose, in one line. The last four are
+    # issue #208's: the sweep emptied, a lying ring row (gone module / closed ring), the cloud.js singleton ring put back, and a
+    # page-visible name the move broke. RING stands empty now, so a returned ring has no row to hide behind.
+    "test_js_boot": [
+        ([], "static/js/cell-settings.js", "    this.given = catalog;\n    this.aliasReader = aliases;",
+         "    this.given = catalog ?? LAUNCH_CATALOG;\n    this.aliasReader = aliases;"),
+        # A static initialiser reads `MachineDrag.PAGE` while machine-head.js evaluates: the page boots, `machine-plan.js` dies.
+        ([], "static/js/machine-head.js",
+         "  static get PANES() {\n"
+         "    return [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-build-nodes]\"];\n"
+         "  }",
+         "  static PANES = [MachineDrag.PANE, MachineDrawer.DISK, MachineDrag.PAGE, \"[data-machine-legend]\", \".launch-stage\", \"[data-build-nodes]\"];"),
+        # The board's singleton builds `ServerOrder` as its module evaluates: `server-order.js` dies, the page does not notice.
+        ([], "static/js/pool-board.js", "    this._sources = null;          //",
+         "    this._sources = new ServerOrder();  //"),
+        # The page's one set of landed readings read at construction (the defect of issue #206 in provider-glances.js).
+        ([], "static/js/provider-glances.js", "    this.given = { edit, connect, remove, landed, resets };",
+         "    this.given = { edit, connect, remove, landed: landed ?? READING_LANDED, resets };"),
+        # The builder builds its settings panel as its module evaluates: `launch-settings.js` dies.
+        ([], "static/js/machine-build.js", "    this._panel = null;   //",
+         "    this._panel = new LaunchSettingsPanel(this);   //"),
+        # The sweep narrowed to nothing it can find: a guard that booted no module must not read as one that checked everything.
+        ([], "scripts/test_js_boot.py", '(ROOT / "static" / "js").rglob("*.js")',
+         '(ROOT / "static" / "js").rglob("*.mjs")'),
+        # A row of the ring list that names a module the tree does not have: the list lies, and the death behind it goes unlisted.
+        ([], "scripts/test_js_boot.py", 'RING = {}',
+         'RING = {\n    "static/js/pools-gone.js": "a ring whose module is gone",\n}'),
+        # A row of the ring list kept after the ring closed: a module that loads whole may not be forgiven by an old line.
+        ([], "scripts/test_js_boot.py", 'RING = {}',
+         'RING = {\n    "static/js/main.js": "a ring that closed",\n}'),
+        # The ring of issue #208 put back: cloud.js builds POOL_STEPS as it itself evaluates, reading pool-step-dialog.js's
+        # class before that module ran. With RING empty nothing forgives it, and the guard is red on that entry.
+        ([], "static/js/cloud.js", 'import { POOL_STEPS } from "./pool-step-dialog.js";',
+         'import { PoolStepDialog } from "./pool-step-dialog.js";\nconst POOL_STEPS = new PoolStepDialog();'),
+        # A page-visible name broken by the move: cloud.js stops re-exporting POOL_STEPS, and the page's own import of it
+        # (topology-dnd.js) no longer links. The singleton still lives in its owner; only the name the page calls is gone.
+        ([], "static/js/cloud.js", 'export { POOL_STEPS, POOL_CARDS };',
+         'export { POOL_CARDS };'),
     ],
     # The bar of every page is the template's, and the way back to the main board is in it (1.3.552): a page edited by hand, the
     # machine's window without its link (the defect that started this), a second bar, a stylesheet that takes the link away
     # elsewhere, the rule keyed on a word Routing shares with the board, a page with no row, and the views' words changed.
     "check_header": [
         ([], "static/routing.html", 'data-t="header-back" href="/board"', 'data-t="header-back" href="/boards"'),
+        ([], "static/quants.html", 'data-t="header-back" href="/board"', 'data-t="header-back" href="/boards"'),
         ([], "static/index.html",
-         '      <a class="sys-back topbar-back" data-t="header-back" data-view-only="machine" href="/board"><span aria-hidden="true">←</span> <span data-i18n="boardPageName">Main board</span></a>\n',
+         next(line for line in (ROOT / "static/index.html").read_text(encoding="utf-8").splitlines(keepends=True)
+              if 'data-t="header-back" data-view-only="machine"' in line),
          ''),
         ([], "static/models.html", '<!-- header:end -->\n', '<!-- header:end -->\n  <header class="topbar" data-t="header"></header>\n'),
         ([], "static/css/topology-board.css", 'html[data-board-view="machine"] body .topbar { min-width: 0; }\n',
@@ -685,6 +1404,9 @@ BREAKAGES = {
         ([], "scripts/gen_header.py",
          '        "system": Page(file="system.html", title="System &amp; settings", title_key="systemSubtitleBrand",\n                       tour=False),\n', ''),
         ([], "static/js/board-view.js", 'return this.isMachine ? "machine" : "main";', 'return this.isMachine ? "machine" : "home";'),
+        # The bar's stylesheets unlinked: the header draws unstyled (issue #58, #70). Each page must link cards.css and form.css.
+        ([], "static/quants.html", '<link rel="stylesheet" href="/css/form.css">\n', ''),
+        ([], "static/params.html", '<link rel="stylesheet" href="/css/cards.css">\n', ''),
     ],
     # A machine-level action that the board cannot take back must ask the name TYPED: each of the three, put back to
     # a dialog a click answers (or one whose suggestion Tab takes), must turn the guard red.
@@ -707,11 +1429,33 @@ BREAKAGES = {
          '"TOP_K", "TOP_P", "MIN_P"] }'),
         # A runner panel renamed in the markup: the loader walks nothing, and the page's address had no panel to show in.
         ([], "static/index.html", 'id="tr-pageFields"', 'id="tr-pageFieldz"'),
+        ([], "static/index.html", 'id="tr-packageFields"', 'id="tr-packageFieldz"'),
     ],
     "check_runner_model_fields": ([], "contract/controller.json", '"modelField": "TRANSLATE_MODEL"', '"modelField": "NO_SUCH_FIELD"'),
-    "check_command_mirrors": (
-        [], "static/js/llama-edit.js",
-        'llama-model-cache}/translate"', 'llama-model-cache}/NOWHERE"'),
+    "check_command_mirrors": [
+        # A launch argument is assembled again in the cell editor.
+        ([], "static/js/command-preview.js",
+         "target.textContent = reply.command;", 'target.textContent = `serve --host ${reply.command}`;'),
+        # The board's panel builds a llama.cpp line of its own again (#651): a flag pushed as a word of the board.
+        ([], "static/js/server-detail.js",
+         "return CELL_LINES.html(id, CellLines.build(cfg, node.id, s.engineId, s.slotValues), CELL_DETAILS.command === id);",
+         'return [cfg.MODEL_FILE, "--ctx-size", cfg.CTX_SIZE].join(" ");'),
+    ],
+    "check_models_root": [
+        # The defect of issue #214 coming back: a package start names its own place for the library again.
+        ([], "rust/crates/admin/src/domain/runner/start_line/model_path.rs",
+         "{MODELS_ROOT}{}", '\\"${{LLAMA_MODELS_DIR:-$HOME/llama-model-cache}}\\"/{}'),
+        # The editor adds its own shell path instead of using the response as given.
+        ([], "static/js/command-preview.js", "target.textContent = reply.command;",
+         'target.textContent = \'${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}/\' + reply.command;'),
+        # The page's copy of the folder drifts from the program's.
+        ([], "static/js/cell-defaults.js", 'static MODELS_HOME_FOLDER = "llama-model-cache";', 'static MODELS_HOME_FOLDER = "llama.cpp/models";'),
+        # The folder a cell of another machine is told written as a word of its own, not built of the one folder.
+        ([], "static/js/cell-defaults.js", "static REMOTE_MODELS_DIR = `~/${this.MODELS_HOME_FOLDER}`;",
+         'static REMOTE_MODELS_DIR = "~/llama-model-cache";'),
+        # The program's word renamed: the guard looks at nothing, and must say so.
+        ([], "rust/crates/admin/src/domain/runner/mod.rs", "pub const MODELS_ROOT: &str", "pub const MODELS_ROOTS: &str"),
+    ],
     # A field riding through rebuilds must be named in every one: drop the
     # name at one boundary — the guard must name EXACTLY that one.
     "check_static_modules": [
@@ -730,8 +1474,8 @@ BREAKAGES = {
          '_liveSet(nodeEl, "[data-live-hostage]", hostAgeText(n));',
          '_liveSet(nodeEl, "[data-live-hostage]", t("nodeScoutLastReport", { ago: `${n.ageSeconds}s` }));'),
         # The single source stops building it — nothing left to protect.
-        ([], "static/js/topology-nodes.js",
-         't("nodeScoutLastReport", { ago: _ageShort(age) })', '`${_ageShort(age)} ago`'),
+        ([], "static/js/host-words.js",
+         't("nodeScoutLastReport", { ago: HostWords._ageShort(age) })', '`${HostWords._ageShort(age)} ago`'),
         # 1.3.588: the patch reads a cell's request count itself — the line's work has two rules again, and the ring and `last` can disagree.
         ([], "static/js/topology-render.js",
          "const speed = new CellSpeed(s, running);", "const speed = new CellSpeed(s, running); const busyNow = s.requestsProcessing > 0;"),
@@ -749,23 +1493,236 @@ BREAKAGES = {
          "...CellMemory.measured(s, n), vramBytes: Object.values(s.gpuMem || {}).reduce((a, b) => a + b, 0) * 2 ** 20 });"),
         # The class stops reading the cards' figures — nothing left to protect.
         ([], "static/js/cell-memory.js", "const mem = s.gpuMem || {};", "const mem = s.gpuMemory || {};"),
+        # Issue #82: the patch writes a machine's RAM figures itself again — the row the builder drew and the one the tick writes read the
+        # report two ways, as both did before.
+        ([], "static/js/topology-render.js",
+         "    MachineCpu.of(n).patch(nodeEl);",
+         "    MachineCpu.of(n).patch(nodeEl); const ram = n.cpu?.ram || {}; _liveSet(nodeEl, \"[data-live-cpuram]\", `${ram.usedGb}/${ram.totalGb} GB`);"),
+        # The class stops reading the RAM in use — nothing left to protect.
+        ([], "static/js/machine-cpu.js", "this.usedGb = ram.usedGb;", "this.usedGb = ram.used;"),
+        # Issue #341: the patch reads a machine's sensors itself — the head the builder drew and the one the tick writes would say two things.
+        ([], "static/js/topology-render.js",
+         "    MachineHeat.of(n).patch(nodeEl);",
+         "    MachineHeat.of(n).patch(nodeEl); _liveSet(nodeEl, \"[data-live-heat]\", String((n.temperatures || [])[0]?.tempC));"),
+        # The class stops reading the sensors — nothing left to protect.
+        ([], "static/js/machine-heat.js", "return Array.isArray(this.node.temperatures) ? this.node.temperatures : null;",
+         "return Array.isArray(this.node.sensors) ? this.node.sensors : null;"),
     ],
     "check_proxy_id_namespace": ([], "rust/crates/admin/src/domain/client_proxy.rs",
                                  'pub const PROXY_ID_PREFIX: &str = "skynet:proxy:";', 'pub const PROXY_ID_PREFIX: &str = "controller:proxy:";'),
-    # `grep -q` on a pipe under pipefail: a machine with two cards read "no NVIDIA GPU" (2026-11-02).
+    # `grep -q` on a pipe under pipefail: a machine with two cards read "no NVIDIA GPU" (2026-11-02). The scout's installer reads ufw's
+    # state through such a pipe.
     "check_shell_pipes": (
-        [], "rust/crates/scout/scripts/install-llama.sh",
-        'grep -i "nvidia" >/dev/null', 'grep -qi "nvidia"'),
+        [], "rust/crates/scout/install.sh",
+        'grep "Status: active" >/dev/null', 'grep -q "Status: active"'),
+    # The board's words about installing a scout against the installer (issue #108). Each breakage is a way they part again.
+    "check_scout_install_words": [
+        # The release's table takes a third kind of machine and the words do not name it: the next platform landing without its words.
+        ([], "contract/scout_platforms.json",
+         '"facts": "scout-bundle-darwin-arm64.json"}',
+         '"facts": "scout-bundle-darwin-arm64.json"},\n    {"platform": "linux-aarch64", "uname": "Linux-aarch64"}'),
+        # The installer stops finding its machine in the controller's lines: no system is read, and nothing would hold the words.
+        ([], "rust/crates/scout/install.sh", 'if [[ "$system" == "$SYSTEM" ]]; then', 'if [[ "$system" == "Linux-x86_64" ]]; then'),
+        # One language's window no longer names the system: the hint silent on the main thing, the defect of 2026-11-15.
+        ([], "static/js/i18n/ru.js", 'scoutInstallHint: "Для Linux x86_64 с systemd', 'scoutInstallHint: "Для Linux с systemd'),
+        # One language's window forgets the Mac: the words promise less than the installer does.
+        ([], "static/js/i18n/es.js", "o en un Mac con Apple Silicon (macOS) y luego", "y luego"),
+        # The tour sends people to the clone's ./install.sh again.
+        ([], "static/js/onboarding-strings.js", "在该机器上运行那里显示的命令。", "在该机器上执行其仓库中的 <code>./install.sh</code>。"),
+        # A controller's answer sends people to git pull again.
+        ([], "rust/crates/admin/src/fleet/scout_pairing.rs",
+         "update it: run the command of ＋ Add scout on that machine", "update it: git pull and ./install.sh on that machine"),
+        # The forget dialog names an uninstaller with no path: nobody stands in the folder it is in.
+        ([], "static/js/i18n/de.js", "führe ~/caravan-scout/current/scripts/uninstall.sh auf", "führe uninstall.sh auf"),
+        # The installer links its release under another name: the path the words name no longer exists.
+        ([], "rust/crates/scout/install.sh", 'ln -sfn "releases/${COMMIT}" "${SCOUT_HOME}/current"', 'ln -sfn "releases/${COMMIT}" "${SCOUT_HOME}/active"'),
+    ],
     # A flag llama.cpp took away: a cell with it says "invalid argument" and does not start (2026-11-03).
-    "check_llama_flags": (
-        [], "rust/crates/admin/src/config/args/switches.rs",
-        'self.push(&["--load-mode", &load_mode]);', 'self.push(&["--no-mmap", &load_mode]);'),
+    "check_launch_migration": [
+        ([], "contract/migration/legacy_0558c3771.tsv", "CTX_SIZE", "PORT"),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", 'include_str!("legacy_0558c3771.tsv")'),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", "source.linked_translation(config, runner)"),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", "ParamDictionary::new()"),
+        ([], "rust/crates/admin/src/domain/agent_assembly/draft.rs", "let values = self.values(doc, registry)?;", "SetFields::of(config);"),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", "LegacyFields::favorites(registry, field)"),
+        ([], "rust/crates/admin/src/domain/agent_assembly/draft.rs", "let values = self.values(doc, registry)?;", "let values = LegacyFields::preset(row, fields, table);"),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", "LegacyFields::pairs(row)"),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", "LegacyFields::comparison_kinds(row)"),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", 'runner.own_command(config); let _ = "/api/param-entries/save";'),
+
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "runner.own_command(config)", "runner.command(config)"),
+        ([], "rust/crates/admin/src/fleet/launch/preview.rs", "runner.own_command(config)", "runner.command(config)"),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "let values = BuildValues::for_start(body)?;", "let values = FieldsToValues::new(records, id, row).translate(config);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = LaunchScript::of(self.app).write_controller(config);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = LaunchScript::legacy_embedding(slot);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = LlamaRoleFields::words(config);"),
+        ([], "rust/crates/admin/src/fleet/launch/preview.rs", "let runner = self.app.runners.for_config(config);", "let runner = self.local_command(config, None);"),
+        ([], "rust/crates/admin/src/routes/cells.rs", "let app = self.app;", "let app = self.app; LlamaArgs::build(config, paths, headers);"),
+        ([], "rust/crates/admin/src/fleet/build_line.rs", "let aliases = self.aliases()?;", "let aliases = script.before_script(config, None);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = LlamaArgs::build_laid(config, paths, headers, own);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = script.local_laid(config, None);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = script.command_cell_laid(config);"),
+        ([], "rust/crates/admin/src/fleet/start/line_part.rs", "let line = BuildLine::of(self.app);", "let line = script.render_laid(config, None);"),
+    ],
+    "check_llama_flags": [
+        ([], "rust/crates/rules/src/lib.rs",
+         "pub mod alias_roles;", 'pub mod alias_roles; const X: &str = "--api-key";'),
+        # An external test module named by #[cfg(test)] in lib.rs, with no hint in its own filename.
+        ([], AllowedEdits([("rust/crates/wire/src/stutter.rs", "use std::fmt;", 'use std::fmt; const X: &str = "--api-key";')])),
+        ([], "rust/crates/admin/src/config/extra.rs",
+         '("--api-key", "API_KEY")', '("--host", "API_KEY")'),
+        ([], "rust/crates/admin/src/config/builder.rs",
+         "impl<'app> CellCommand<'app> {", """impl<'app> CellCommand<'app> { const X: &str = "OTHER_API_KEY=";"""),
+        ([], "rust/crates/admin/src/routes/aliases.rs",
+         'impl AliasRoutes {', 'impl AliasRoutes { const X: &str = "--api_key";'),
+        ([], "rust/crates/admin/src/config/shown.rs", '"--api-ke"', '"--api-"'),
+        ([], "rust/crates/admin/src/config/shown.rs", '"_API_KEY"', '"LLAMA_API_KEY"'),
+        ([], "rust/crates/admin/src/config/args/service.rs",
+         '("--api-key", "API_KEY")', '("--host", "API_KEY")'),
+        ([], "rust/crates/admin/src/config/args/migration.rs",
+         '("--api-key", "API_KEY")', '("--host", "API_KEY")'),
+        ([], "rust/crates/admin/src/routes/cells.rs",
+         'impl CellRoutes {', 'impl CellRoutes { const EXTRA_KEY: &str = "OTHER_API_KEY";'),
+        ([], "rust/crates/admin/src/config/args/migration/switches.rs",
+         'self.push(&["--load-mode", &load_mode]);', 'self.push(&["--no-mmap", &load_mode]);'),
+        # Issue #229: the help is the package's pin's — a pin moved without its help, and the pin's web UI under a name its step does not
+        # find (the build would take llama.cpp's own download instead, quietly).
+        ([], "engines/llama-server/engine.toml",
+         'commit = "171527522610996f5f0acf12334e185156ca8f44"', 'commit = "0123456789abcdef0123456789abcdef01234567"'),
+        ([], "engines/llama-server/engine.toml", 'name = "llama-ui-v1.1.0.tar.gz"', 'name = "llama-b12774-ui.tar.gz"'),
+    ],
+    # The flash-attention / V-cache rule in one place per language, both copies on one table (issue #202).
+    # Each breakage is the defect the guard is for: a second copy of the rule in the Apply path, and a browser
+    # pin that no longer reads the shared table.
+    "check_kv_cache_rule": [
+        ([], "static/js/remote-cells.js",
+         '  const kv = isCommandPath ? "" : KvCache.refusedType(said);',
+         '  const kv = isCommandPath ? "" : ((cfg) => { const flash = String(cfg.ENABLE_FLASH_ATTN ?? "").trim().toLowerCase();'
+         ' if (!flash || ["1", "true", "yes", "on"].includes(flash)) return "";'
+         ' const kind = String(cfg.CACHE_TYPE_V ?? "").trim().toLowerCase();'
+         ' return ["", "f32", "f16", "bf16"].includes(kind) ? "" : kind; })(config);'),
+        ([], "scripts/test_js_kv_cache.py", '"kv_cache.json"', '"kv_cache_copy.json"'),
+    ],
+    # The completeness of a split set is the runner's rule, asked of one place (issue #213). Each breakage is
+    # the defect the guard is for: a second copy of the count in the listing, the listing counting the name
+    # alone again, and the JS pin losing the measured five-of-six case.
+    "check_listing_parts_rule": [
+        ([], "rust/crates/admin/src/models/listing.rs",
+         'const ROWS: [&\'static str; 3] = ["model", "mmproj", "draft"];',
+         'const ROWS: [&\'static str; 3] = ["model", "mmproj", "draft"];\n    const SIX_PART_SETS_BRING: u32 = 5;'),
+        ([], "rust/crates/admin/src/models/listing.rs",
+         "runner.parts_brought(field, rel)",
+         "None"),
+        ([], "scripts/test_js_machine_models.py",
+         "parts: 5, partsFound: 5",
+         "parts: 6, partsFound: 5"),
+    ],
+    # A quality band is made once, by the weights (issue #274: the digit in a name, a regex over its letters and
+    # a bit-depth number beside the table each spelled «loses too much», and the same 3.8 bits was one word in one
+    # column and its opposite in the next). Each breakage is one of those readings coming back.
+    "check_quant_band": [
+        # A chip decides the band from what the quant weighs, in its own file: the verdict has a second home.
+        ([], "static/js/quant-carousel.js",
+         "QuantName.tone(QuantName.band(entry.name))",
+         'QuantName.tone(entry.avg >= 5 ? "quantsQualityHigh" : "quantsQualityMid")'),
+        # «Loses too much» reads the weights itself instead of asking the verdict.
+        ([], "static/js/hf-repo-view.js",
+         'return HfQuant.band(quant) === "quantsQualityLow";',
+         "return (HfQuant.avgBits(quant) ?? 0) < 3.5;"),
+        # The regex over the letters of a name is back (issue #274).
+        ([], "static/js/hf-repo-view.js",
+         'const BAND_FLOORS = [["quantsQualityLow", 0],',
+         'const LOW_QUANT_RE = /^I?Q[123]/;\nconst BAND_FLOORS = [["quantsQualityLow", 0],'),
+        # A shelf of the file list folds by a bit depth, hiding the honest row that stands on it.
+        ([], "static/js/hf-repo-view.js",
+         "for (const group of groups) group.low = group.rows.length > 0 && group.rows.every((row) => row.low);",
+         "for (const group of groups) group.low = group.bits <= 3;"),
+        # The reading of a name keeps a floor of its own beside the table.
+        ([], "static/js/quant-name.js",
+         "  static band(quant) {\n    return HfQuant.band(quant);\n  }",
+         '  static band(quant) {\n    return (HfQuant.avgBits(quant) ?? 0) >= 5 ? "quantsQualityHigh" : "quantsQualityMid";\n  }'),
+        # The snapshot is edited to accept two verdicts on equal weights — the defect written into the pin.
+        ([], "scripts/test_js_quants_page.py",
+         '[[3.8,"quantsQualityMid",false],[3.8,"quantsQualityMid",false]',
+         '[[3.8,"quantsQualityMid",false],[3.8,"quantsQualityLow",false]'),
+        # The fold of a mixed shelf stops being pinned: a first choice is folded away and nobody notices.
+        ([], "scripts/test_js_hf_repo_view.py",
+         '("a_shelf_folds_only_when_every_quant_on_it_loses", "",',
+         '("a_shelf_folds_by_its_bit_depth", "",'),
+    ],
+    # The /quants page is a snapshot of values, not a check, and it is named here for one pin: the size
+    # order of the legend (issue #312, the owner, on the live page: «S, M, L, XL, XXL, затем XS и XXS»).
+    # The page prints a group in the order of the TOKENS table, so the row out of place is made in the
+    # table — the one place the order lives now, GRADES being read from it.
+    "test_js_quants_page": [
+        ([], "static/js/quant-name.js",
+         '  { text: "XXS", word: "quantsWordXXS", help: "quantsTokXXS", group: "grade" },\n'
+         '  { text: "XS", word: "quantsWordXS", help: "quantsTokXS", group: "grade" },\n'
+         '  { text: "S", word: "quantsWordS", help: "quantsTokS", group: "grade" },',
+         '  { text: "S", word: "quantsWordS", help: "quantsTokS", group: "grade" },\n'
+         '  { text: "XXS", word: "quantsWordXXS", help: "quantsTokXXS", group: "grade" },\n'
+         '  { text: "XS", word: "quantsWordXS", help: "quantsTokXS", group: "grade" },'),
+    ],
+    # The guide of an update (#307) is words, so its whole worth is that the words still say what the catalog and the
+    # scout do. Each breakage is a lie the operator would believe: the catalog moved its version and the example stayed,
+    # the scout keeps another number of builds, a language lost a hole, a picture is drawn of another size.
+    "test_js_engine_update_guide": [
+        ([], "engines/basalt/engine.toml", 'version = "0.5.5"', 'version = "0.5.6"'),
+        ([], "static/js/engine-update-guide.js", "  static KEEPS = 5;", "  static KEEPS = 6;"),
+        ([], "static/js/i18n/ru.js", "{keeps} последних сборок", "нескольких последних сборок"),
+        ([], "static/js/engine-update-guide.js",
+         'engine-update-pick.webp", width: 1932, height: 793', 'engine-update-pick.webp", width: 1900, height: 793'),
+    ],
+    # The quant read off a name is the dictionary's rule (issue #217). Each breakage is the defect the guard is for:
+    # a copy that drifts from the dictionary, or a second home of the rule beside it.
+    "check_quant_rule": [
+        # The browser's mirror loses a word the dictionary has: the copies drift, and a name reads as no quant.
+        ([], "static/js/hf-repo-view.js",
+         '"Q4_K_L", "Q4_K_XL", "Q4_K_XXL",',
+         '"Q4_K_L", "Q4_K_XL",'),
+        # The prefix mirror drifts: the UD- labels have no prefix the browser knows.
+        ([], "static/js/hf-repo-view.js",
+         '{ text: "UD", word: "quantsWordUD", help: "quantsTokUD" },',
+         '{ text: "UDX", word: "quantsWordUD", help: "quantsTokUD" },'),
+        # The dictionary loses the UD- prefix: the measured pair is one label again.
+        ([], "contract/hf_quant.json",
+         '"prefixes": [\n  "UD"\n ],',
+         '"prefixes": [\n  "XX"\n ],'),
+        # A case pins a label the vocabulary cannot say: an invention, not a reading.
+        ([], "contract/hf_quant.json",
+         '"name": "m-Q8_0.gguf",\n   "quant": "Q8_0"',
+         '"name": "m-Q8_0.gguf",\n   "quant": "Q8_1"'),
+        # The server's pattern is its own text again, beside the dictionary.
+        ([], "rust/crates/admin/src/models/hf/quant.rs",
+         "Ok(Self { pattern })",
+         'Ok(Self { pattern: RegexBuilder::new(r"\\b(Q4_K_M|Q8_0|BF16)\\b").case_insensitive(true).build()? })'),
+        # HubMemory stops asking the rule: a pattern of its own beside it.
+        ([], "rust/crates/admin/src/models/hf.rs",
+         "quant: QuantRule::new()?",
+         "quant: QuantRule::compiled()?"),
+        # A second home of the rule: a written quant alternation in a file that should ask the dictionary.
+        ([], "static/js/machine-build.js",
+         'static TITLES = { engine: "machineBuildEngine", quant: "machineBuildQuant", params: "machineBuildParams" };',
+         'static TITLES = { engine: "machineBuildEngine", quant: "machineBuildQuant", params: "machineBuildParams" };\nconst SECOND_QUANT_RE = /\\b(Q4_K_M|Q8_0)\\b/i;'),
+        # The vendor prefixes get a second home in the reading module.
+        ([], "static/js/quant-name.js",
+         "export class QuantName {",
+         'const PREFIXES = [{ text: "UD", word: "quantsWordUD", help: "quantsTokUD" }];\n\nexport class QuantName {'),
+        # The program's copy runs no table: it is held to nothing.
+        ([], "rust/crates/admin/tests/contract.rs",
+         'let data = table("hf_quant");',
+         'let data = table("hf_quants");'),
+        # The measured case is pinned no longer.
+        ([], "scripts/test_js_machine_models.py",
+         "issue #217: обе папки замера",
+         "issue #999: обе папки замера"),
+    ],
     # A default cell's number must be the sentence's own. Cards that name a value twice are not here; a row that
     # copies one number from another card, or names a mode, is a choice, not a fact.
     "check_model_defaults": [
         # The table says 1.2 while its sentence still says 1.0: the number is no longer read out of the sentence.
         ([], "contract/model_defaults.json",
-         '"TEMPERATURE": "1.0", "TOP_P": "1.0"', '"TEMPERATURE": "1.2", "TOP_P": "1.0"'),
+         '"--temp": "1.0",\n        "--top-p": "1.0"', '"--temp": "1.2",\n        "--top-p": "1.0"'),
         # A number written into a sentence that never said it.
         ([], "contract/model_defaults.json",
          '"Сэмплинг: temperature=1.0, top_p=0.95, top_k=64 — для всех задач."',
@@ -779,28 +1736,249 @@ BREAKAGES = {
         ([], "contract/model_defaults.json",
          '"Сэмплинг: temperature 1.0, top_p 1.0. Контекст 1M токенов, max_tokens ≥ 256K."',
          '"Сэмплинг для текста: temperature 1.0, top_p 1.0. Контекст 1M токенов, max_tokens ≥ 256K."'),
-        # A field the caravan cannot say: the cards name a penalty, the program writes no flag for one.
+        # A flag the caravan cannot say: the cards name a penalty, llama.cpp knows its flag, no alias of the caravan writes it.
         ([], "contract/model_defaults.json",
-         '"fields": ["TEMPERATURE", "TOP_P", "TOP_K", "MIN_P", "CTX_SIZE", "N_PREDICT"]',
-         '"fields": ["TEMPERATURE", "TOP_P", "TOP_K", "MIN_P", "CTX_SIZE", "N_PREDICT", "PRESENCE_PENALTY"]'),
+         '"--predict"\n  ],', '"--predict", "--presence-penalty"\n  ],'),
+        # A flag the checked llama.cpp does not know: an advice its build would refuse.
+        ([], "contract/model_defaults.json",
+         '"--predict"\n  ],', '"--predict", "--made-up-sampling"\n  ],'),
         # A row the program no longer states: the guard would be holding a copy, not the table.
         ([], "rust/crates/admin/src/models/defaults.rs",
-         '("gemma-4-31B-it-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95"), ("TOP_K", "64")]),', ''),
+         '("gemma-4-31B-it-GGUF", &[("--temp", "1.0"), ("--top-p", "0.95"), ("--top-k", "64")]),', ''),
+        # A number the program states with no sentence of the table behind it.
+        ([], "rust/crates/admin/src/models/defaults.rs",
+         '("flint-GGUF", &[("--temp", "1.0"), ("--top-p", "0.95"), ("--top-k", "20")]),',
+         '("flint-GGUF", &[("--temp", "1.0"), ("--top-p", "0.95"), ("--top-k", "20")]),\n        ("Made-Up-GGUF", &[("--temp", "0.5")]),'),
     ],
     "check_cell_self_capture": (
-        [], "cells/whisper_server.py",
-        '                    state["downloaded"]', '                    self.state["downloaded"]'),
+        [], "engines/whisper/whisper_server.py",
+        '        self.state["phase"] = "loading"',
+        '        class Load:\n            def start(self):\n                self.state["phase"] = "loading"'),
     # A provider's refusal sent as the board's own 401: the page goes to /login.
-    "check_board_401": ([], "rust/crates/admin/src/cloud/subscription.rs", "sign in again in the account's ⚙\"),\n                        502,", "sign in again in the account's ⚙\"),\n                        401,"),
+    "check_board_401": ([], "rust/crates/admin/src/cloud/subscription.rs", "sign in again in the account settings\"),\n                        502,", "sign in again in the account settings\"),\n                        401,"),
     "check_cell_python_floor": (
         # moonshine's signatures carry `str | None`: without the deferral the cell dies on 3.9 at import.
-        [], "cells/moonshine_server.py",
+        [], "engines/moonshine/moonshine_server.py",
         "from __future__ import annotations\n", ""),
-    "check_installer_assets": (
-        [], "scripts/install-seamless.sh",
-        'install -m 0644 "${SRC}/cell_base.py"      "${HOME}/cell_base.py"\n', ''),
+    "check_engine_home": [
+        # The table of homes of before misses a home a launcher names (#422): the owner is told none stands on a machine where it does.
+        ([], "contract/homes_before.json", '  {"engine": "inferssd", "folder": "inferssd", "root": "inferssd"},\n', ""),
+        # The table names a home nothing installs: every scout looks for it, and the inventory says a place nobody made.
+        ([], "contract/homes_before.json", '  {"engine": "inferssd", "folder": "inferssd", "root": "inferssd"},\n',
+         '  {"engine": "inferssd", "folder": "inferssd", "root": "inferssd"},\n'
+         '  {"engine": "inferssd", "folder": "inferssd-venv", "root": "inferssd"},\n'),
+        # The scout's own place moved, the table's did not: the runtime of before stands where no inventory looks.
+        ([], "rust/crates/scout/src/runtimes/prism.rs", '"~/.local/share/caravan/prismml"', '"~/.local/share/caravan/prism"'),
+        # A launcher takes one more engine in the variable of its homes: that engine's home of before is in no table.
+        ([], "engines/voice-clone/run_tts.sh", "  xtts|cosyvoice|f5|mock) ;;", "  xtts|cosyvoice|f5|mock|kokoro) ;;"),
+        # The rule stops recognising an installed old home: every engine would be
+        # re-installed under ~/engines beside the one the machine already runs.
+        ([], "cells/engine_home.sh", 'if [ -d "$2" ]', 'if [ -f "$2" ]'),
+        # A runner group stops carrying the helper: its launcher refuses on the machine. moonshine's group is its package's [assets]
+        # since #363.
+        ([], "engines/moonshine/engine.toml",
+         'files = ["run_moonshine.sh", "engine_home.sh",',
+         'files = ["run_moonshine.sh",'),
+        # The version folder a start names stops being heard (issue #229): a cell of an engine installed from its package runs its
+        # home of before, or none, while the board says the version the machine installed.
+        ([], "cells/engine_home.sh", "  if [ -n \"${4:-}\" ]; then printf '%s\\n' \"$4\"; return 0; fi\n", ""),
+        # A home of before is made again among a package's versions: two installs in one folder, and removing the old one takes the
+        # versions with it (!747).
+        ([], "cells/engine_home.sh", "      return 1\n", "      break\n"),
+        # The shell looks for another mark than the installer writes: no version of a package is ever seen.
+        ([], "cells/engine_home.sh", "/*/.caravan-engine.json; do", "/*/.caravan-version.json; do"),
+        # A launcher of an engine with a package forgets the folder its start names.
+        ([], "engines/strata/run_strata.sh", ' "${CARAVAN_ENGINE_HOME:-}")"', ')"'),
+        # The same with a venv in the version's folder: a Qwen3-Omni cell installed from its package runs a venv of before, or none.
+        ([], "engines/qwen3-omni/run_vllm_omni.sh", ' "${CARAVAN_ENGINE_HOME:+$CARAVAN_ENGINE_HOME/venv}")"', ')"'),
+        # And PersonaPlex's: a cell installed from its package runs the venv of before, or none.
+        ([], "engines/personaplex/run_personaplex.sh", ' "${CARAVAN_ENGINE_HOME:+$CARAVAN_ENGINE_HOME/venv}")"', ')"'),
+        # And LFM2.5-Audio's, whose checkout is the version's folder itself.
+        ([], "engines/lfm-audio/run_lfm_audio.sh", ' "${CARAVAN_ENGINE_HOME:-}")"', ')"'),
+        # And MiniCPM-o's: a cell installed from its package runs the build of before, or none.
+        ([], "engines/minicpm-omni/run_minicpm_omni.sh", ' "${CARAVAN_ENGINE_HOME:-}")"', ')"'),
+        # And GR00T's.
+        ([], "engines/gr00t/run_gr00t.sh", ' "${CARAVAN_ENGINE_HOME:-}")"', ')"'),
+        # A launcher makes its engine's venv again where none stands (#420): a home of before in ~/engines/moonshine, where the
+        # package's version would go, as moonshine's did until then.
+        ([], "engines/moonshine/run_moonshine.sh",
+         '    echo "moonshine: no moonshine-voice at $VENV — install the package moonshine on this machine (/engines)" >&2\n',
+         '    python3 -m venv "$VENV" && "$VENV/bin/pip" install moonshine-voice\n'),
+        # The scout's installer builds llama.cpp on a new machine again (#420): ~/llama.cpp, a home of before on every machine it comes to.
+        ([], "rust/crates/scout/install.sh",
+         '    sudo apt-get update -qq && sudo apt-get install -y python3\n  fi\n',
+         '    sudo apt-get update -qq && sudo apt-get install -y python3\n  fi\n'
+         '  git clone --depth 1 https://github.com/ggml-org/llama.cpp "$HOME/llama.cpp"\n'),
+    ],
+    # An engine named in the caravan's own code (issue #231): what the engine is, its package says.
+    "check_engine_names": [
+        # A branch on an engine's id grows in a file that names none: the defect the guard is for.
+        ([], "rust/crates/admin/src/fleet/backups.rs", "    pub fn of(app: &'app App) -> Self {",
+         "    pub fn of(app: &'app App) -> Self {\n        if RunnerRegistry::runner_id(&app.config()) == \"vllm\" {}"),
+        # The same in the page, as a key a table looks the engine up by: an identifier that is the id, not a string.
+        ([], "static/js/canvas.js", "export const board = new Board();",
+         "export const board = new Board();\nconst ICONS = { whisper: \"mic\" };"),
+        # An excused file names one engine more than its entry says.
+        ([], "rust/crates/scout/src/cells/probe.rs", 'const STRATA_READ: &\'static str = "strata:prompt_tokens_read";',
+         'const STRATA_READ: &\'static str = "strata:prompt_tokens_read";\n    const WORDS: &\'static str = "whisper:words_total";'),
+        # A still-needed entry taken away: the code it excused is unexcused.
+        ([], "scripts/check_engine_names.py", '    StillNamed("rust/crates/scout/src/cells/probe.rs", "strata vllm", Why.METRICS),\n', ""),
+        # The ratchet: an entry for a file that names no engine stays on the list, and the list lies.
+        ([], "scripts/check_engine_names.py", "STILL_NAMED = [\n",
+         'STILL_NAMED = [\n    StillNamed("rust/crates/admin/src/fleet/backups.rs", "vllm", Why.METRICS),\n'),
+        # The other half of the ratchet: a new exception with the code it excuses. Within the tree alone both are green; held to the
+        # list of the base (here the untouched guard of the tree under test), the list grew, and it only melts.
+        (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], [
+            ("rust/crates/admin/src/fleet/backups.rs", "    pub fn of(app: &'app App) -> Self {",
+             "    pub fn of(app: &'app App) -> Self {\n        if RunnerRegistry::runner_id(&app.config()) == \"vllm\" {}"),
+            ("scripts/check_engine_names.py", "STILL_NAMED = [\n",
+             'STILL_NAMED = [\n    StillNamed("rust/crates/admin/src/fleet/backups.rs", "vllm", Why.METRICS),\n'),
+        ]),
+        # An exception made wider: a branch excused on its line, now excused in the whole file — green in the tree, red against the base.
+        (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], "scripts/check_engine_names.py",
+         'Why.LLAMA_BEFORE,\n               at=(\'if engine == "llama-server"\',)),',
+         'Why.LLAMA_BEFORE),'),
+        # A class cut out of a file takes the names with it (#687): `was` may name a file still in the tree. But a file that keeps an
+        # exception of its own is not moved from: the names are in both files, one more exception, red against the base.
+        (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], [
+            ("static/js/cell-label.js", "BoardEngines.isVllm(_runner)", '_runner === "vllm"'),
+            ("scripts/check_engine_names.py", "STILL_NAMED = [\n",
+             'STILL_NAMED = [\n    StillNamed("static/js/cell-label.js", "vllm", Why.NODE, was="static/js/board-engines.js"),\n'),
+        ]),
+        # And one file cut in two, both new files saying the same `was`: the names would be carried twice, so it is one more exception.
+        # Held to the base of before the cut: with the new file's pair already in the base, the rule would not be what turns it red.
+        (["--base-file", EngineNamesBase.path()], [
+            ("static/js/cell-label.js", "BoardEngines.isVllm(_runner)", '_runner === "vllm"'),
+            ("scripts/check_engine_names.py", "STILL_NAMED = [\n",
+             'STILL_NAMED = [\n    StillNamed("static/js/cell-label.js", "vllm", Why.NODE, was="static/js/topology-nodes.js"),\n'),
+        ]),
+        # A permanent exception with no word after «навсегда:»: the name would stay for good with no reason said, and the guard's line
+        # would count it among the ones there is nothing left to melt (#363). Within the tree alone the entry excuses the code: red only
+        # for the empty reason.
+        ([], [
+            ("static/js/canvas.js", "export const board = new Board();",
+             "export const board = new Board();\nconst ICONS = { whisper: \"mic\" };"),
+            ("scripts/check_engine_names.py", "STILL_NAMED = [\n",
+             'STILL_NAMED = [\n    StillNamed("static/js/canvas.js", "whisper", "навсегда:  "),\n'),
+        ]),
+        # And HOMONYMS melt alike: a word written anew as a homonym, with the line it excuses — a branch on the engine would pass so.
+        (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], [
+            ("rust/crates/admin/src/fleet/backups.rs", "    pub fn of(app: &'app App) -> Self {",
+             "    pub fn of(app: &'app App) -> Self {\n        let _job = \"translate\";"),
+            ("scripts/check_engine_names.py", "HOMONYMS = [\n",
+             'HOMONYMS = [\n    Homonym("rust/crates/admin/src/fleet/backups.rs", "translate", JOB, at=(\'let _job = "translate"\',)),\n'),
+        ]),
+        # A new key of a dictionary that names an engine. A dictionary is excused by its keys, not whole: excused whole, the new key
+        # passed in silence, for the pair (en.js, whisper) was excused already and only the hits grew (#442).
+        ([], "static/js/i18n/en.js", "export default {\n",
+         'export default {\n  runnerWhisperNote: "Recognises speech with whisper.",\n'),
+        # A key excused for one engine names one more: each id is excused on its own keys, not on every key of the file.
+        ([], "static/js/i18n/en.js", '  restoreBuildText: "Copies the archived llama-server build',
+         '  restoreBuildText: "Copies the archived llama-server or whisper build'),
+        # The same in the controller's help of the fields: a new field's help that names an engine.
+        ([], "rust/crates/admin/src/config/field_help.json", "{\n",
+         '{\n "SPEECH_MODEL": "The whisper model of the assembly.",\n'),
+        # And the new key with its piece of line added to the list: green in the tree, against the base the pair is excused on more
+        # keys than it was, an exception made wider.
+        (["--base-file", str(ROOT / "scripts" / "check_engine_names.py")], [
+            ("static/js/i18n/en.js", "export default {\n",
+             'export default {\n  runnerWhisperNote: "Recognises speech with whisper.",\n'),
+            ("scripts/check_engine_names.py", "STILL_NAMED = [\n",
+             'STILL_NAMED = [\n    StillNamed("static/js/i18n/en.js", "whisper", Why.RUNNER_HELP, at=(" runnerWhisperNote:",)),\n'),
+        ]),
+    ],
+    # A script that needs the Rust programs, run where they are not (issue #370): its «ok» says nothing was checked.
+    "check_ci_program_scripts": [
+        # The boot smoke run nowhere with the controller: «SKIPPED» in `checks` was all CI ever said of the controller's start.
+        ([], ".gitlab-ci.yml", "    - python3 scripts/check_boot_smoke.py\n", ""),
+        # The job that has the programs, no longer told they are required: a missing program there passes too.
+        ([], ".gitlab-ci.yml", '    CARAVAN_RUST_REQUIRED: "1"\n    CARAVAN_RUST_ADMIN_BIN: rust/target/release/caravan-admin\n',
+         "    CARAVAN_RUST_ADMIN_BIN: rust/target/release/caravan-admin\n"),
+        # `checks` running them again: the eight quiet «ok» lines are back.
+        ([], ".gitlab-ci.yml", '        case " $elsewhere " in *" $f "*) continue ;; esac\n', ""),
+        # The boot smoke's breakages run nowhere: the self-test in `checks` names them as run elsewhere, and elsewhere is gone.
+        ([], ".gitlab-ci.yml", "    - python3 scripts/test_guards_fail.py --only check_boot_smoke\n", ""),
+        # A new script that passes without a program, and no job runs it with one.
+        ([], "scripts/test_rust_test_runner.py", "#!/usr/bin/env python3\n",
+         '#!/usr/bin/env python3\nimport os\nos.environ.get("CARAVAN_RUST_REQUIRED")\n'),
+    ],
+    # The Rust build CI keeps between pipelines (issue #531): cargo meets it only after scripts/ci_rust_cache.py has checked it, and
+    # the script checks what the cache holds. Each breakage is a way the job passes on a build nobody checked, or cold every time.
+    "check_ci_rust_cache": [
+        # No check: cargo judges the restored build by the times of the checkout.
+        ([], ".gitlab-ci.yml", "    - python3 scripts/ci_rust_cache.py prepare\n", ""),
+        # The check after a cargo line: that cargo read a build nobody checked.
+        ([], ".gitlab-ci.yml", "    - python3 scripts/ci_rust_cache.py prepare\n    - cd rust\n    - cargo fmt --all -- --check\n",
+         "    - cd rust\n    - cargo fmt --all -- --check\n    - python3 ../scripts/ci_rust_cache.py prepare\n"),
+        # No record: every next job throws the cache away.
+        ([], ".gitlab-ci.yml", "    - python3 ../scripts/ci_rust_cache.py record\n", ""),
+        # A cargo line after the record: the record is not of the build the cache takes.
+        ([], ".gitlab-ci.yml", "    - python3 ../scripts/ci_rust_cache.py record\n",
+         "    - python3 ../scripts/ci_rust_cache.py record\n    - cargo build --locked --release -p scout\n"),
+        # A checked folder left out of the cache: every restore looks broken, and the job is cold every time.
+        ([], ".gitlab-ci.yml", "      - .cargo-home/registry/cache/\n", ""),
+        # A folder cached and not checked: cargo takes it blind.
+        ([], ".gitlab-ci.yml", "      - rust/target/\n", "      - rust/target/\n      - .cargo-home/git/\n"),
+        # The script checks a folder the cache no longer holds: the same two facts parted from the other side.
+        ([], "scripts/ci_rust_cache.py", 'FOLDERS = (TARGET, f"{CARGO_HOME}/registry/index", f"{CARGO_HOME}/registry/cache")',
+         'FOLDERS = (TARGET, f"{CARGO_HOME}/registry/index")'),
+        # The folders as a flow list: read as no folders at all, every rule would pass or fail on a guess.
+        ([], ".gitlab-ci.yml", "    paths:\n      - rust/target/\n      - .cargo-home/registry/index/\n      - .cargo-home/registry/cache/\n",
+         "    paths: [rust/target/, .cargo-home/registry/index/, .cargo-home/registry/cache/]\n"),
+        # The cache anchored for another job to take by an alias: the guard reads neither, and the other job restores the build blind.
+        ([], ".gitlab-ci.yml", "  cache:\n    key:\n", "  cache: &rust-cache\n    key:\n"),
+        # A cargo command before the check in the check's own step: one step, and cargo still reads a build nobody checked.
+        ([], ".gitlab-ci.yml", "    - python3 scripts/ci_rust_cache.py prepare\n",
+         "    - (cd rust && cargo fetch --locked) && python3 scripts/ci_rust_cache.py prepare\n"),
+        # A key whose old archives the script does not remove: each new lock leaves 750 MB on the runner's disk in every slot.
+        ([], ".gitlab-ci.yml", "      prefix: rust", "      prefix: cargo"),
+        # A key without the compiler: a new Rust is restored into the old build.
+        ([], ".gitlab-ci.yml", "        - rust/rust-toolchain.toml\n", ""),
+        # CARGO_HOME back in the image: cargo downloads its crates past the cache.
+        ([], ".gitlab-ci.yml", "    CARGO_HOME: $CI_PROJECT_DIR/.cargo-home\n", ""),
+        # Another job restoring the build with no check at all.
+        ([], ".gitlab-ci.yml", "rust-conformance:\n  image: python:3.12\n",
+         "rust-conformance:\n  image: python:3.12\n  cache:\n    key: rust\n    paths:\n      - rust/target/\n"),
+    ],
+    # Every CI job ends its script by saying the most memory its container held (issue #531): the runner's slots are sized by these
+    # lines. Each breakage is a way a job ends silent, or says a number that is not its peak.
+    "check_ci_memory_peak": [
+        # The function defined and never called: no line at all.
+        ([], ".gitlab-ci.yml", "      trap memory_peak EXIT\n", ""),
+        # The file named and not read: the line still mentions memory.peak, and prints another number.
+        ([], ".gitlab-ci.yml", "        peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || true)\n",
+         "        peak=$(grep -c . /proc/meminfo 2>/dev/null || true)\n"),
+        # A container with no such file says nothing, and an empty line reads as a peak nobody printed.
+        ([], ".gitlab-ci.yml", '          \'\'|*[!0-9]*) echo "memory.peak: нет данных (/sys/fs/cgroup/memory.peak не прочитан)"; return 0 ;;\n',
+         "          ''|*[!0-9]*) : ;;\n"),
+        # The ceiling not read: the limit the runner lends the job printed as its measurement (#550), and the slot sized by it.
+        ([], ".gitlab-ci.yml", "        ceiling=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || true)\n", ""),
+        # The ceiling reached and the line printing its number anyway: the same 4 GiB read as what the job needs (#550).
+        ([], ".gitlab-ci.yml",
+         '          echo "memory.peak: дошёл до потолка контейнера (/sys/fs/cgroup/memory.max), сколько нужно заданию — неизвестно"\n',
+         '          echo "memory.peak: $peak байт, $((peak / 1048576)) МиБ"\n'),
+        # A job's own before_script without the step: it replaces the default one, trap and all.
+        ([], ".gitlab-ci.yml", "  before_script:\n    - *memory-peak\n    - python3 --version\n", "  before_script:\n    - python3 --version\n"),
+        # The step after the job's own first commands: a failure there ends the job silent.
+        ([], ".gitlab-ci.yml", "    - *memory-peak\n    - python3 --version\n    - node --version\n",
+         "    - python3 --version\n    - *memory-peak\n    - node --version\n"),
+        # A job's own trap on EXIT that forgets the peak: a shell keeps the last trap set.
+        ([], ".gitlab-ci.yml", """      trap 'rm -rf "$work"; memory_peak' EXIT\n""", """      trap 'rm -rf "$work"' EXIT\n"""),
+        # A job that takes nothing of the default.
+        ([], ".gitlab-ci.yml", "rust-conformance:\n  image: python:3.12\n",
+         "rust-conformance:\n  image: python:3.12\n  inherit:\n    default: false\n"),
+        # A job that takes the default's runner tag and leaves the step out.
+        ([], ".gitlab-ci.yml", "rust-conformance:\n  image: python:3.12\n",
+         "rust-conformance:\n  image: python:3.12\n  inherit:\n    default: [tags, interruptible, timeout]\n"),
+        # The same written as a flow mapping.
+        ([], ".gitlab-ci.yml", "rust-conformance:\n  image: python:3.12\n",
+         "rust-conformance:\n  image: python:3.12\n  inherit: {default: false}\n"),
+        # The peak read in after_script: the container started again counts anew, and 5 MiB reads like a real peak (2026-12-06).
+        ([], ".gitlab-ci.yml", "rust-conformance:\n  image: python:3.12\n",
+         "rust-conformance:\n  image: python:3.12\n  after_script:\n    - cat /sys/fs/cgroup/memory.peak\n"),
+    ],
     "check_undefined_names": (
-        [], "cells/moonshine_server.py", "import wave\n", ""),
+        [], "engines/moonshine/moonshine_server.py", "import wave\n", ""),
     "check_ci_coverage": [
         # A script exists on disk but the gate never calls it — green on the
         # author's machine, run nowhere else.
@@ -829,19 +2007,36 @@ BREAKAGES = {
          "_sock = socket.socket()\n_sock.bind(('127.0.0.1', 0))\ndead_port = _sock.getsockname()[1]\n_sock.close()\n"),
         # A `free_port` of its own that binds nothing (a fixed number, a counter) is no pool either: it gives the same port to two servers.
         ([], "scripts/test_gr00t_server.py", "from _ports import free_port  # noqa: E402\n", "def free_port():\n    return 5000\n"),
+        # The same own `free_port` written INSIDE a class: it asks the kernel just the same, and the rule that anchored `def`
+        # on column zero walked past it — the way it walked past the method of `check_boot_smoke.py` (#654, step 8).
+        ([], "scripts/test_gr00t_server.py", "from _ports import free_port  # noqa: E402\n",
+         "class Ports:\n    def free_port():\n        return 5000\n"),
+        # An exception `pool` whose file stopped asking scripts/_ports.py: the wrapper is a copy again, and the list still
+        # vouches for it. The rule is only as good as the check that its reason is still true.
+        ([], "scripts/check_boot_smoke.py", "from _ports import PORTS\n", ""),
     ],
-    "check_context_window": ([], "rust/crates/admin/src/fleet/launch.rs", "    /// A complete, self-contained start script.", '    const TRAINED: &str = "n_ctx_train";\n\n    /// A complete, self-contained start script.'),
+    "check_context_window": ([], "rust/crates/admin/src/fleet/launch/migration.rs", "    /// A complete, self-contained start script.", '    const TRAINED: &str = "n_ctx_train";\n\n    /// A complete, self-contained start script.'),
     # The old habit back: an entry written at the top of `## Unreleased` instead of a file in changelog.d/ (scripts/changelog.py).
     # The rules on single files have their cases in scripts/test_changelog.py: a file here would be gone with the next release.
     "check_changelog_fragments": ([], "CHANGELOG.md", "Записи до выпуска — файлами в `changelog.d/`",
                                   "- Новая запись, как раньше.\n\nЗаписи до выпуска — файлами в `changelog.d/`"),
+    "check_mr_report": [
+        (MR_REPORT_ARGS, "scripts/fixtures/mr-report-notes.json", "## Красный прогон", "## Описание"),
+        (MR_REPORT_ARGS, "scripts/fixtures/mr-report-notes.json", " / iid 2143", ""),
+        (MR_REPORT_ARGS, "scripts/fixtures/mr-report-paths.txt", "changelog.d/", "docs/"),
+        # A release MR's new section is its entry; an old section edited is none (issue #658).
+        (MR_RELEASE_ARGS, "scripts/check_mr_report.py", "return bool(Changelog.releases(head) - Changelog.releases(base))", "return False"),
+        (MR_RELEASE_ARGS, "scripts/fixtures/mr-report-changelog-head.md", "## 2.2.0 — 2026-12-17\n\n- New entry.\n\n", ""),
+    ],
     "check_why_refs": (
         [], "docs/why.md",
         "`rust/crates/admin/src/fleet/cell_ops.rs` (`client_server_slot_delete`)", "`rust/crates/admin/src/fleet/gone.rs` (`client_server_slot_delete`)"),
     "check_oop_contract": [
         # A cell forgets a member the base declares abstract: it starts fine and
         # dies on the first request. The guard must name the member.
-        ([], "cells/tts_server.py", "    def handle(self, body, headers, path):", "    def handle_work(self, body, headers, path):"),
+        ([], "engines/voice-clone/tts_server.py", "    def handle(self, body, headers, path):", "    def handle_work(self, body, headers, path):"),
+        # The same in a server that lives in its package's folder (#229): the guard reads it there.
+        ([], "engines/lfm-audio/lfm_audio_server.py", "    def handle(self, body, headers, path):", "    def handle_work(self, body, headers, path):"),
         # Logic creeps back into a class module as a fat top-level function.
         ([], "static/js/canvas.js", "export const board = new Board();",
          "export const board = new Board();\nfunction strayLogic(a) {\n  if (a) {\n    return 1;\n  }\n  return 2;\n}"),
@@ -851,8 +2046,25 @@ BREAKAGES = {
          '    "cables.js": "scripts/test_js_cables.py",\n    "canvas.js": "scripts/test_js_canvas.py",'),
         # A reason that names a snapshot which does not pin this module.
         ([], "scripts/check_oop_contract.py", '    "cables.js": "scripts/test_js_cables.py",', '    "cables.js": "scripts/test_js_charts.py",'),
+        # A snapshot that stopped loading its module — the name is still in its prose, where it always was.
+        # The guard read «the name turned up» and let the row stand, so rule 3 stopped watching the file.
+        ([], "scripts/test_js_cables.py",
+         'const m = await import(pathToFileURL(process.env.JS_ROOT + "/cables.js").href);',
+         "// static/js/cables.js is the module this snapshot is about"),
         # The recorded decision disappears from the public module reference.
         ([], "docs/frontend.md", "- Kept as functions by decision (OOP rewrite, decision 19, 2026-09-05):", "- Was once kept as-is (OOP rewrite, decision 19, 2026-09-05):"),
+        # The length of a JS module (#677). A module not on LONG_MODULES one line over the limit: a new file at 601 lines.
+        ([], *JsLength.to("static/js/cell-call.js", 601)),
+        # A module that ends exactly at the limit stands: the limit is "no longer than", not "shorter than".
+        ([], AllowedEdits([JsLength.to("static/js/cell-call.js", 600)])),
+        # A module on the list grows by one line past its ceiling.
+        ([], "static/js/cell-config.js", "\n", "\n//\n"),
+        # A module on the list gets shorter and stays above the limit: the way down is open, and the ceiling is not asked to follow.
+        ([], AllowedEdits([JsLength.without_header("static/js/pool-board.js")])),
+        # A module that is no longer than the limit stays on the list: the list lies and the ceiling holds a file that is free.
+        ([], "scripts/check_oop_contract.py", '    "cell-config.js": 611,\n', '    "cell-config.js": 611,\n    "cell-call.js": 700,\n'),
+        # An entry names a module that is not there: the list lies the other way.
+        ([], "scripts/check_oop_contract.py", '    "cell-config.js": 611,\n', '    "cell-config.js": 611,\n    "no-such-module.js": 700,\n'),
     ],
     # The vocabulary itself: a cell that names its job in a word nobody else
     # uses is findable only by whoever already knows its engine.
@@ -861,19 +2073,42 @@ BREAKAGES = {
     "check_boot_smoke": [
         ([], "scripts/check_boot_smoke.py", "self.signed_in(self.first_account())", "self.signed_in(self.first_account()); self.failures.append('a guard that cannot fail')"),
     ],
-    "check_cell_kinds": (
-        [], "cells/whisper_server.py",
-        'kinds = ["asr", "stt.whisper"]', 'kinds = ["stt.whisper"]'),
+    # The page reads no dictionary of meanings and no transitional field of the aliases (#651 step 5; the remainder of 5.4c emptied its
+    # list): a new reader in any file (by a property, by a key's string, in the file the remainder emptied last), and a list that keeps a
+    # place no file has.
+    "check_front_dictionary_reads": [
+        ([], "static/js/cell-defaults.js", "  static CACHE_MODELS = true;\n",
+         "  static CACHE_MODELS = true;\n  static carried(row) { return row.paramCarriers; }\n"),
+        ([], "static/js/cell-defaults.js", "  static CACHE_MODELS = true;\n",
+         "  static CACHE_MODELS = true;\n  static said(data) { return data[\"meanings\"]; }\n"),
+        ([], "static/js/build-values.js", "  get serviceFields() {",
+         "  get fields() { return this.row?.aliasFields; }\n  get serviceFields() {"),
+        ([], "scripts/check_front_dictionary_reads.py", "    LEFT = {}\n", '    LEFT = {"static/js/build-values.js": 1}\n'),
+    ],
+    "check_cell_kinds": [
+        ([], "engines/whisper/whisper_server.py",
+         'kinds = ["asr", "stt.whisper"]', 'kinds = ["stt.whisper"]'),
+        # A server that moved into its package (#229) is read there: LFM2.5-Audio's, without its bare job word.
+        ([], "engines/lfm-audio/lfm_audio_server.py",
+         'kinds = ["tts", "tts.lfm-audio"]', 'kinds = ["tts.lfm-audio"]'),
+        # Issue #451: what the engine does is one fact, its package's `engine.jobs`; the server of the package says it again in
+        # `kinds`, and the two may not part. A server that says a word of the vocabulary, bare, beside a package that says another.
+        ([], "engines/transcribe/transcribe_server.py", 'kinds = ["asr"]', 'kinds = ["tts"]'),
+        # The package's side moved and the server's did not: whisper's package claims a job its server never said.
+        ([], "engines/whisper/engine.toml", 'jobs = ["asr"]', 'jobs = ["asr", "tts"]'),
+        # A server that says a job its package does not, beside the jobs it does: the jobs are equal, not one within the other.
+        ([], "engines/moonshine/moonshine_server.py", 'kinds = ["asr", "tts"]', 'kinds = ["asr", "tts", "translate"]'),
+    ],
     # A cell server reads a form with cell_base.Form and with nothing of its own (sinapse's ears, 2026-10-19: two of five copies of
     # the reader cut the last bytes of a recording): a copied reader, and a strip of a form's own bytes, must each turn this red.
     "check_cell_forms": [
-        ([], "cells/tts_server.py", "from cell_base import CellServer, Form, Recording, Refusal   # noqa: E402\n",
+        ([], "engines/voice-clone/tts_server.py", "from cell_base import CellServer, Form, Recording, Refusal   # noqa: E402\n",
          "from cell_base import CellServer, Form, Recording, Refusal   # noqa: E402\n\n\ndef _extract_file(body, ctype):\n    return None\n"),
-        ([], "cells/moonshine_server.py", 'raw = Form(body, headers.get("Content-Type", "")).file()',
+        ([], "engines/moonshine/moonshine_server.py", 'raw = Form(body, headers.get("Content-Type", "")).file()',
          'raw = Form(body, headers.get("Content-Type", "")).file().rstrip(b"\\r\\n-")'),
     ],
     "check_cell_health_contract": (
-        [], "cells/whisper_server.py",
+        [], "engines/whisper/whisper_server.py",
         '    engine = "faster-whisper"\n', ''),
     # A route that cannot say what it does: /openapi.json would carry an empty
     # summary, a draft left UNSURE, and the page for people that drifted from
@@ -888,8 +2123,10 @@ BREAKAGES = {
     # (`"date": "<today>"` in the journal rows). The first breakage is the defect that happened; the second shows the guard
     # reads every promise file, not only the one where the defect was found.
     "check_frozen_day_words": [
-        ([], "tests/frozen/scout.jsonl", '"description": "(2026-11-03) `{path, how}`', '"description": "(<today>) `{path, how}`'),
+        ([], "tests/frozen/scout.jsonl", '(2026-11-03) `{path, how}`', '(<today>) `{path, how}`'),
         ([], "tests/frozen/admin.jsonl", '"date": "<today>"', '"description": "<today>"'),
+        # The day a package quotes for a version of its engine (`released`, #306) is the program's own word as well.
+        ([], "tests/frozen/admin.jsonl", '"released": "2026-11-28"', '"released": "<yesterday>"'),
         # The other half of the same rule: a promise holds `lastFired`, and the program writes that day only for a
         # schedule time the clock has already passed. A scenario time that can still be ahead of the run makes the
         # promise green only on the hours after it — pipelines #596, #603, #604, all before 03:30.
@@ -925,6 +2162,50 @@ BREAKAGES = {
         ([], "static/js/ui-parts.js",
          'quiet: "ui-btn ui-btn--quiet"',
          'quiet: "ui-btn ui-btn--hush"'),
+        # The /quants page joined the tokens (issue #17): a raw colour in its rules is the defect back.
+        ([], "static/css/quants.css",
+         ".quants-row.is-low { opacity: .62; }",
+         ".quants-row.is-low { opacity: .62; color: #ff0000; }"),
+    ],
+    # Issue #457: switch and recovery addresses, palette order, and the controller's verdicts in the group menu.
+    "test_js_on_demand_list": [
+        ([], "static/js/on-demand-list.js", "static SERIES = [4, 2];", "static SERIES = [2, 4];"),
+        ([], "static/js/on-demand-list.js", "on: group.on, busy, disabled: busy", "on: !group.on, busy, disabled: busy"),
+        ([], "static/js/on-demand-view.js", "const on = intended ?? !group.on;", "const on = !group.on;"),
+        ([], "static/js/on-demand-view.js", "{ groupId, cellId, switchOn: true }", "{ groupId, cellId }"),
+        ([], "static/js/on-demand-view.js", "{ groupId, on: true, stopCellId: cellId }", "{ groupId, on: true }"),
+        ([], "static/js/on-demand-view.js", 'if (way === "in" && group.admitOf(cellId)?.may !== true) return false;', ""),
+        ([], "static/js/on-demand-view.js", "feedback: OnDemandList.switchKey(groupId)", "feedback: OnDemandList.groupKey(groupId)"),
+        ([], "static/js/on-demand-view.js", '      reread: true,\n      rereadOnRefusal:', '      reread: false,\n      rereadOnRefusal:'),
+        ([], "static/js/on-demand-drop.js", "menu && carry.runs ? () => this.inQuestion(group, carry) : null", "null"),
+        ([], "static/js/on-demand-list.js", "open, error, ...this.choices(group, way, label, busy)", "open, ...this.choices(group, way, label, busy)"),
+        ([], "static/js/on-demand-list.js", '(menu?.contentHtml() || "")', '(menu?.html() || "")'),
+    ],
+    # Issue #458: the machine's GPU lanes and group list after removing the old controls.
+    "test_js_on_demand": [
+        ([], "static/js/ui-parts.js", 'Lane.captionKey(this))}>${name}',
+         'Lane.captionKey(this))}><button role="checkbox" data-t="machine-card-tick">✓</button>${name}'),
+        ([], "static/js/machine-head.js", '      + MachineSide.part("activity",',
+         '      + \'<section data-t="machine-side-ondemand">On demand</section>\'\n      + MachineSide.part("activity",'),
+        ([], "static/js/machine-head.js", 'labelSeries: group?.labelSeries ?? null,', 'labelSeries: group?.labelSeries ?? null, badge: group ? t("machineOnDemandTitle") : "",'),
+        ([], "static/js/machine-head.js", 'labelSeries: group?.labelSeries ?? null,', 'labelSeries: null,'),
+        ([], "static/js/on-demand-view.js", ': "/api/on-demand/group/switch", body,', ': "/api/on-demand/card", body,'),
+        ([], "static/js/on-demand-view.js", 'confirm: () => this.ask(t("onDemandLeaveGoneAsk", { id: cellId })), refused,',
+         'confirm: () => this.ask(t("onDemandLeaveGoneAsk", { id: cellId })), refused: () => "",'),
+        ([], "static/js/on-demand-view.js", '    ACTIVITY_SEEN.add(() => this.paintList());\n', ""),
+    ],
+    "test_js_ui_parts": [
+        ([], "static/js/ui-parts.js", 'if (!this.badge) return words;', "if (!this.badge || !this.labelSeries) return words;"),
+        ([], "static/js/ui-parts.js", 'JSON.stringify([labelSeries ?? null, badge || ""])', 'JSON.stringify([badge || ""])'),
+        ([], "static/js/ui-parts.js", 'class="ui-menu-note ui-menu-note--error" role="alert"', 'class="ui-menu-note ui-menu-note--error"'),
+    ],
+    "test_js_ui_menus": [
+        ([], "static/js/ui-menus.js", 'if (!item.hasAttribute("data-ui-menu-keep-open")) this.closeAll();', "this.closeAll();"),
+        ([], "static/js/ui-menus.js", ' || this.doc.querySelector?.("#confirmOverlay:not([hidden])")', ""),
+        ([], "static/js/ui-menus.js", '    if (target?.closest?.("#confirmOverlay")) return;\n', ""),
+    ],
+    "test_js_polling": [
+        ([], "static/js/polling.js", '    if (!force) return;\n    // That request', '    return;\n    // That request'),
     ],
     "check_node_start": [
         ([], "scripts/_js_pins.py", "probe_args(node, harness, path), capture_output=True",
@@ -932,6 +2213,21 @@ BREAKAGES = {
          "register('{harness.as_uri()}');\", str(path)], capture_output=True"),
         ([], "scripts/_node.py", 'NODE_FLAGS = ("--single-threaded",)', "NODE_FLAGS = ()"),
         ([], "scripts/check_static_modules.py", "    node = find_node()\n", '    node = shutil.which("node")\n'),
+    ],
+    # A snapshot's answer is written in one place, emit() in scripts/_js_pins.py (issue #190): the answer
+    # printed with console.log and then process.exit(0) is cut at the pipe's ~64 KB, and the reader blames
+    # the module under test. Each breakage is a way the cutting comes back. The old shapes are assembled
+    # from halves here so this file does not carry them whole — the guard scans this file too.
+    "check_js_emit": [
+        # The old tail back in one snapshot: the answer through console.log, then the exit that does not wait.
+        ([], "scripts/test_js_utils.py", '+ emit("{ out, rev }"))',
+         '+ "\\nconsole.log(' + 'JSON.stringify({ out, rev })); process.exit(0);\\n")'),
+        # A second copy of the writing loop, in the snapshot that once carried its own.
+        ([], "scripts/test_js_llama_edit.py", '+ emit("{ out, rev }"))',
+         '+ "\\n{ const s = Buffer.from(JSON.stringify({ out, rev })); fs.writeSync(' + '1, s); } process.exit(0);\\n")'),
+        # The shared writer loses the retry while the pipe is full: the rest of the answer is dropped.
+        ([], "scripts/_js_pins.py", 'catch (e) { if (e.code !== \\"EAGAIN\\") throw e; }',
+         'catch (e) { }'),
     ],
     # Every Rust test binary cargo starts goes through scripts/rust_test_runner.py (2026-11-04: an abandoned `cargo test` spun two
     # hung tests on a Mac for three days). The root config that stops naming the runner, a CI job that names its own, and a limit
@@ -942,18 +2238,59 @@ BREAKAGES = {
          "    CARGO_TERM_COLOR: never\n    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: \"\"\n"),
         ([], "scripts/rust_test_runner.py", "    LIMIT = 300.0\n", "    LIMIT = 3600.0\n"),
     ],
+    # The scout's frozen answers are re-recorded only by the manual job (issue #191): after #189 the file had only its version
+    # edited by hand, and the promise stopped being a recording. Each breakage is a way the hand edits come back.
+    "check_scout_rerecord": [
+        # The job becomes automatic: every pipeline rewrites the promise with whatever this run said.
+        ([], ".gitlab-ci.yml", "  when: manual\n", ""),
+        # A manual job that holds the pipeline waiting for a hand.
+        ([], ".gitlab-ci.yml", "  allow_failure: true\n", ""),
+        # The image and the binary get a second home: the recording is made of the proxy comparison's program.
+        ([], ".gitlab-ci.yml", "  extends: rust-scout-conformance\n", "  extends: rust-conformance\n"),
+        # The job no longer writes: it compares, and the file is never re-recorded.
+        ([], ".gitlab-ci.yml", "test_rust_scout_conformance.py --write", "test_rust_scout_conformance.py"),
+        # The comparison itself writes: the promise is rewritten by every pipeline, a difference never goes red.
+        ([], ".gitlab-ci.yml", "    - python3 scripts/test_rust_scout_conformance.py\n",
+         "    - python3 scripts/test_rust_scout_conformance.py --write\n"),
+        # The written file is not handed over: no way to take the recording from the job's trace.
+        ([], ".gitlab-ci.yml", "    - base64 -w 76 tests/frozen/scout.jsonl\n", ""),
+        # The comparison may run with no binary and say "nothing compared": the re-recording would print the old file back as fresh.
+        ([], ".gitlab-ci.yml", '    CARAVAN_RUST_REQUIRED: "1"\n    CARAVAN_RUST_SCOUT_BIN: rust/target/x86_64-unknown-linux-musl/release/caravan-scout\n  script:\n    - python3 scripts/test_rust_scout_conformance.py\n',
+         '    CARAVAN_RUST_SCOUT_BIN: rust/target/x86_64-unknown-linux-musl/release/caravan-scout\n  script:\n    - python3 scripts/test_rust_scout_conformance.py\n'),
+        # A racing field exempted without a witness: the list grows because a run was red once, and the promise stops promising.
+        ([], "scripts/test_rust_scout_conformance.py",
+         'RACING_BY_RECORDING = {"ready": "two recordings of one scout binary, minutes apart on 2026-12-01 (jobs 9325 and 9326): '
+         'healthSeconds 0.3 and 0.2"}',
+         'RACING_BY_RECORDING = {"ready": "it floats between runs"}'),
+        # A racing field is still written into the recording: the next run is red for losing the race the recording kept.
+        ([], "scripts/test_rust_scout_conformance.py", "UNPROMISED = RACING | set(RACING_BY_RECORDING) | {\"driver\"}",
+         'UNPROMISED = RACING | {"driver"}'),
+        # One field forgiven twice — the ratchet and `NEWER` both look away, and the re-record absorbs what this run said.
+        ([], "scripts/test_rust_scout_conformance.py",
+         'NEWER = {"/api/scout/update", "/api/llama-node/cache/off", "/api/llama-node/cache/library", "off", "library"}',
+         'NEWER = {"/api/scout/update", "/api/llama-node/cache/off", "/api/llama-node/cache/library", "off", "library", "ready"}'),
+    ],
     "check_same_tab_links": [
         ([], "static/index.html", 'href="/models" data-t="header-models"', 'href="/models" target="caravan-models" data-t="header-models"'),
         ([], "static/js/topology-dnd.js", 'window.location.assign("/routing");', 'window.open("/routing", "_blank");'),
         ([], "static/js/hf-downloads.js", "this.go = go || ((url) => globalThis.location.assign(url));", 'this.go = go || ((url) => globalThis.open(url, "_blank"));'),
     ],
+    # Numbers and dates by the PAGE's language, through i18n-data.js Counting/Dating (issue #159). Each breakage is a page asking the
+    # browser's locale or a fixed one again: a figure in en-US, a moment through toLocaleString, and an Intl formatter outside the rule's home.
+    "check_page_lang_formats": [
+        ([], "static/js/hardware-facts.js", "return Dating.of(lang).numeric(epoch);", "return new Date(Number(epoch) * 1000).toLocaleString();"),
+        ([], "static/js/card-rows.js", "Counting.of(lang).figure(this.max)", 'this.max.toLocaleString("en-US")'),
+        ([], "static/js/last-stop.js", "Dating.of(this.lang).whole(this.at, this.timeZone)", "new Intl.DateTimeFormat(this.lang).format(new Date(this.at * 1000))"),
+    ],
     # Every cell listens on its machine's loopback (step 7 of the owner's plan, 2026-11-08). Each breakage is a cell open to the whole
     # network again the day the owner's ufw rule is gone: a script's own address, a Python server's, a variable the environment may
     # say otherwise, a builder's word, and the two copies of the address parting.
     "check_cell_listen": [
-        ([], "cells/run_vllm_omni.sh", '--host 127.0.0.1 --port "$PORT"', '--host 0.0.0.0 --port "$PORT"'),
+        ([], "engines/qwen3-omni/run_vllm_omni.sh", '--host 127.0.0.1 --port "$PORT"', '--host 0.0.0.0 --port "$PORT"'),
+        # A wrapper that moved into its package (#229) is read still: Basalt's server bound on every address.
+        ([], "engines/basalt/basalt_launch.py", '"--host", "127.0.0.1"', '"--host", "0.0.0.0"'),
         ([], "cells/cell_base.py", "_Server((LISTEN, self.port)", '_Server(("", self.port)'),
-        ([], "cells/run_inferssd.sh", "export LLAMA_SERVER_HOST=127.0.0.1", 'export LLAMA_SERVER_HOST="${LLAMA_SERVER_HOST:-127.0.0.1}"'),
+        ([], "engines/inferssd/inferssd_launch.py", '"LAUNCH_SCOPE", "LLAMA_SERVER_HOST",', '"LAUNCH_SCOPE", "IGNORED_HOST",'),
         ([], "rust/crates/admin/src/domain/runner/vllm.rs", "CellDoor::LISTEN.to_string(),", '"0.0.0.0".to_string(),'),
         ([], "cells/cell_base.py", 'LISTEN = "127.0.0.1"', 'LISTEN = "127.0.0.2"'),
     ],
@@ -962,42 +2299,479 @@ BREAKAGES = {
         # The delivery no longer takes the lock.
         ([], "deploy/nas/release_ship.py", '        with self.locked("ship"):\n            self.deliver()', "        self.deliver()"),
         # A subclass with an entry of its own that skips the lock: ScoutShip.ship runs its body bare.
-        ([], "deploy/nas/scout_ship.py", '    def deliver(self):\n        """The scout of origin/main', '    def ship(self):\n        """The scout of origin/main'),
+        ([], "deploy/nas/scout_ship.py", '    def deliver(self):\n        """The scout of the commit origin/main', '    def ship(self):\n        """The scout of the commit origin/main'),
         # A taken lock lets the run go on.
         ([], "deploy/nas/release_ship.py", '            raise SystemExit(f"another delivery holds the lock', '            return self or SystemExit(f"another delivery holds the lock'),
+    ],
+    # THIRD-PARTY-NOTICES.md says what rust/Cargo.lock holds (issue #233). Each breakage is a way the programs would go out with notices
+    # that no longer match the code in them: the anchors name no version, so a crate's update does not stale them.
+    "check_third_party_notices": [
+        # The lock moves on and the file does not: serde_json at another version.
+        ([], "rust/Cargo.lock", 'name = "serde_json"\nversion = "', 'name = "serde_json"\nversion = "0.0.0-'),
+        # A crate gone from the file while the lock still holds it.
+        ([], "THIRD-PARTY-NOTICES.md", "| serde_json | ", "| serde-json-gone | "),
+        # A new crate in the lock that the file does not name.
+        ([], "rust/Cargo.lock", '[[package]]\nname = "serde_json"',
+         '[[package]]\nname = "left-pad"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n\n'
+         '[[package]]\nname = "serde_json"'),
+        # The scout built for another machine than the file was written for.
+        ([], "contract/scout_platforms.json", '"target": "aarch64-apple-darwin"', '"target": "aarch64-unknown-linux-gnu"'),
+        # The licence texts gone: every crate in the programs left without its text.
+        ([], "THIRD-PARTY-NOTICES.md", "## Licence texts of the crates\n", ""),
+        # The two homes of "never compiled" parting: the Rust contract forgets one.
+        ([], "scripts/check_rust_contract.py", '"openssl-probe", "schannel"', '"schannel"'),
+        # A notice changed by hand: the year and the owner of Strata's copyright.
+        ([], "THIRD-PARTY-NOTICES.md", "Copyright (c) 2026 Niko1221 and the Strata contributors", "Copyright (c) 2025 Niko1221"),
+        # Adapted code that lost its mark: the notice names a piece the file no longer owns up to.
+        ([], "engines/strata/strata_launch.py", "# Third-party code: Strata (", "# Adapted from Strata ("),
+        # A mark with no notice: other people's code taken in without its licence.
+        ([], "static/js/river-core.js", "/*\n * river-core.js:", "/* Third-party code: left-pad. */\n/*\n * river-core.js:"),
+    ],
+    # The licences table missing an engine (issue #232): a reader reads a missing row as "no restriction".
+    "check_readme_licences": [
+        # A row deleted outright: the engine's licence is unsaid.
+        ([], "README.md",
+         "| Basalt *(code)* | MIT — its packs carry their models' licences (Qwen, DeepSeek), as each model's card says |\n",
+         ""),
+        # The name left in the licence cell only: a mention is not a row, and the guard must not read it as one.
+        ([], "README.md",
+         "| transcribe.cpp *(code)* | MIT |",
+         "| the ggml ASR engine *(code)* | MIT — transcribe.cpp |"),
     ],
 }
 
 
-def check(name, cond, detail=""):
-    (PASS if cond else FAIL).append(name)
-    print(f"  {'ok  ' if cond else 'FAIL'} {name}{'' if cond else '  — ' + str(detail)[:200]}")
+class Tally:
+    """What the self-test said, line by line, and what each line counts as: passed, failed, skipped, run elsewhere.
 
-
-def run_guard(tree, guard, args):
-    proc = subprocess.run([sys.executable, f"scripts/{guard}.py", *args],
-                          cwd=tree, capture_output=True, text=True, timeout=180)
-    return proc.returncode, (proc.stdout + proc.stderr).strip()
-
-
-def tracked_files():
-    """Tracked files AND untracked ones git is not ignoring.
-
-    `git ls-files` alone misses a file that exists but has never been staged —
-    which is the normal state of a tree mid-sync, and of any tree where a new
-    guard was just written. The copy then lacked the very script under test and
-    the failure read as "the guard is broken" rather than "the guard is not in
-    the copy".
+    Each start of a guard fills a tally of its own, apart from the starts running beside it, and the run adds them up in the
+    guards' order: the names in the last line stand in that order too, whichever start ended first.
     """
-    out = subprocess.run(["git", "ls-files", "-c", "-o", "--exclude-standard"],
-                         cwd=ROOT, capture_output=True, text=True, check=True)
-    return [line for line in out.stdout.splitlines() if line.strip()]
+
+    def __init__(self):
+        self.lines = []
+        self.passed, self.failed, self.skipped, self.elsewhere = [], [], [], []
+
+    def check(self, name, cond, detail=""):
+        (self.passed if cond else self.failed).append(name)
+        self.lines.append(f"  {'ok  ' if cond else 'FAIL'} {name}{'' if cond else '  — ' + str(detail)[:200]}")
+
+    def skip(self, what, line):
+        self.skipped.append(what)
+        self.lines.append(line)
+
+    def away(self, guard, line):
+        self.elsewhere.append(guard)
+        self.lines.append(line)
+
+    def add(self, other):
+        """Another tally's counts after this one's. Its lines are not kept: the run prints them as their turn comes."""
+        self.passed += other.passed
+        self.failed += other.failed
+        self.skipped += other.skipped
+        self.elsewhere += other.elsewhere
+
+    def last_line(self):
+        tail = f", {len(self.elsewhere)} run elsewhere ({', '.join(self.elsewhere)})" if self.elsewhere else ""
+        tail += f", {len(self.skipped)} skipped ({'; '.join(self.skipped)})" if self.skipped else ""
+        return f"\n{len(self.passed)} passed, {len(self.failed)} failed{tail}"
+
+
+class Jobs:
+    """How many starts of guards run at once."""
+
+    #: Four at most when --jobs does not say, whatever the cores: the CI runner's container has 6 GiB, the host under it keeps about
+    #: 40 of its 60 GiB for a model, and the runner takes two jobs at a time (#526).
+    MOST = 4
+    #: The guards whose every start holds far more memory than one python, for it starts many processes at once. One start of
+    #: test_js_boot is a pool of up to 12 node processes, 950 MiB on a Mac (2026-12-06): four at once would be some 4 GiB of the
+    #: runner's 6. Their starts run at most HEAVY_AT_ONCE at a time, whatever --jobs says. No guard here starts cargo (the image of
+    #: the `checks` job has none): one that comes to start cargo, or a pool of its own, is named here.
+    HEAVY = {"test_js_boot"}
+    HEAVY_AT_ONCE = 2
+
+    @classmethod
+    def default(cls):
+        return min(cls.MOST, cls.cores())
+
+    @staticmethod
+    def cores():
+        """The cores this process may run on where the system says it, else all the machine's; one when neither is known."""
+        if hasattr(os, "process_cpu_count"):  # Python 3.13 and later
+            return os.process_cpu_count() or 1
+        if hasattr(os, "sched_getaffinity"):  # Linux before 3.13: the CI image's Python
+            return len(os.sched_getaffinity(0)) or 1
+        return os.cpu_count() or 1
+
+
+class GivenUp(Exception):
+    """The run was given up — a start broke, or the person stopped it — and no guard starts after that."""
+
+
+class GuardStart:
+    """How a guard is started in a copy of the tree, and the switch that stops new starts once the run is given up.
+
+    A worker that went on after that would start guard after guard whose lines nobody prints, and a ^C would wait for all of them.
+    """
+
+    #: Seconds one start of a guard may take: over that, it hung.
+    LIMIT = 180
+
+    def __init__(self):
+        self.given_up = threading.Event()
+
+    def run(self, tree, guard, args):
+        if self.given_up.is_set():
+            raise GivenUp(guard)
+        proc = subprocess.run([sys.executable, f"scripts/{guard}.py", *args],
+                              cwd=tree, capture_output=True, text=True, timeout=self.LIMIT, env={**os.environ, **PROGRAM_PATHS})
+        return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+class TreeCopies:
+    """The tree's files, and the copies of them the breakages are made in, each in a temporary folder of its own; all of them go
+    when the run ends, on every way out of it.
+
+    Every copy lies as the one copy always lay, `tree` in a folder `caravan-guards-…`, so a path a guard prints is as long in
+    each of them. A FAIL line keeps 200 characters of what the guard said: under a longer path it lost the end of the guard's
+    words, and the same failure read differently with --jobs 1 and side by side (#526).
+    """
+
+    def __init__(self):
+        self.files = self.listed()
+        self.folders = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        for folder in self.folders:
+            folder.cleanup()
+
+    @staticmethod
+    def listed():
+        """Tracked files AND untracked ones git is not ignoring.
+
+        `git ls-files` alone misses a file that exists but has never been staged —
+        which is the normal state of a tree mid-sync, and of any tree where a new
+        guard was just written. The copy then lacked the very script under test and
+        the failure read as "the guard is broken" rather than "the guard is not in
+        the copy".
+        """
+        out = subprocess.run(["git", "ls-files", "-c", "-o", "--exclude-standard"],
+                             cwd=ROOT, capture_output=True, text=True, check=True)
+        return [line for line in out.stdout.splitlines() if line.strip()]
+
+    def made(self):
+        """A new copy of the tree. The workers make theirs side by side: each list.append is whole under the GIL."""
+        folder = tempfile.TemporaryDirectory(prefix="caravan-guards-")
+        self.folders.append(folder)
+        tree = Path(folder.name) / "tree"
+        for rel in self.files:
+            src = ROOT / rel
+            if not src.is_file():
+                continue
+            dst = tree / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+        return tree
+
+
+class GuardTrial:
+    """One guard's self-test: green on the intact tree first, then red on each breakage and green on its controls.
+
+    Each start is made in a clean copy and leaves it clean: a breakage's files are written back on every way out of it, so any
+    copy will do for any start, and the breakages of one guard need not share one (#526).
+    """
+
+    def __init__(self, position, guard, by_name, elsewhere, start):
+        self.position = position
+        self.guard = guard
+        # A guard is required to fail two ways, but this harness used to try
+        # only one of them — so the second way was never watched fail. A
+        # value may now be a LIST of breakages; each is applied to the clean
+        # tree in turn.
+        spec = BREAKAGES[guard]
+        self.breakages = spec if isinstance(spec, list) else [spec]
+        self.by_name = by_name
+        self.elsewhere = elsewhere
+        self.heavy = guard in Jobs.HEAVY
+        self.start = start
+
+    def first(self, tree):
+        """The guard on the intact tree: its tally, and whether its breakages are to be tried."""
+        guard = self.guard
+        tally = Tally()
+        if self.elsewhere:
+            # It starts the Rust programs, and only a job that has them can see it fail: said, not skipped (#370).
+            tally.away(guard, f"  elsewhere {guard}: starts the Rust programs — the CI job that has them runs it: --only {guard}")
+            return tally, False
+        code, out = self.start.run(tree, guard, self.breakages[0][0])
+        missing = _missing_tool(out)
+        if missing and self.by_name:
+            tally.check(f"{guard}: runs here, asked for by name", False, f"нет {missing}: {out[:160]}")
+            return tally, False
+        if missing:
+            # "cannot run here" is not "cannot fail". check_messages_i18n
+            # shells out to node, which the controller does not have; calling
+            # that a guard failure would teach the reader to ignore a red
+            # line that sometimes means something. Said out loud, and
+            # counted apart, so a skip can never pass for a pass.
+            tally.skip(f"{guard} (нет {missing})", f"  skip {guard}: не запускается здесь — нет {missing}")
+            return tally, False
+        tally.check(f"{guard}: green on an intact tree", code == 0, out)
+        return tally, code == 0                # a red baseline makes the next check meaningless
+
+    def broken(self, tree, index):
+        """The guard under its breakage `index` (from 0), made in `tree` and written back out of it."""
+        breakage = self.breakages[index]
+        tally = Tally()
+        # A breakage is (args, file, find, replace), or (args, [(file, find, replace), …]) when the defect takes
+        # more than one file at once: new code and the exception that excuses it (#231).
+        args, edits = breakage[0], (breakage[1] if len(breakage) == 2 else [breakage[1:]])
+        label = self.guard if len(self.breakages) == 1 else f"{self.guard} [{index + 1}]"
+        absent = [rel for rel, _, _ in edits if not (tree / rel).is_file()]
+        if absent:
+            # The public mirror leaves the private deployment out (deploy/nas/): a breakage of a file this tree
+            # does not have cannot be made here. Said and counted apart, so a skip never passes for a pass.
+            tally.skip(f"{label} (нет {', '.join(absent)})", f"  skip {label}: в этом дереве нет {', '.join(absent)}")
+            return tally
+        originals = {rel: (tree / rel).read_text(encoding="utf-8") for rel, _, _ in edits}
+        stale = [(rel, find) for rel, find, _ in edits if find not in originals[rel]]
+        if stale:
+            tally.check(f"{label}: its edit still applies", False,
+                        "; ".join(f"{rel} no longer contains the anchor {find!r}" for rel, find in stale) + " — update BREAKAGES")
+            return tally
+        tally.check(f"{label}: its edit still applies", True)
+
+        try:
+            for rel, find, replace in edits:
+                target = tree / rel
+                target.write_text(target.read_text(encoding="utf-8").replace(find, replace, 1), encoding="utf-8")
+            code, out = self.start.run(tree, self.guard, args)
+        finally:
+            # The copy goes on to the next start as it came, on every way out: a breakage left in it would be read by a start
+            # it was never meant for.
+            for rel, original in originals.items():
+                (tree / rel).write_text(original, encoding="utf-8")
+        if isinstance(edits, AllowedEdits):
+            tally.check(f"{label}: green on the allowed change", code == 0, out)
+        else:
+            tally.check(f"{label}: RED once broken", code != 0,
+                        f"exit 0 — it did not notice. Output: {out[:160]}")
+        return tally
+
+
+class InTurn:
+    """Every start one after another in one copy, in the guards' order: the path this test always had, kept as it was for --jobs 1.
+
+    A red run is read again with it, start by start, with no queue to think about.
+    """
+
+    def run(self, trials, copies, said):
+        tree = copies.made()
+        for trial in trials:
+            tally, go_on = trial.first(tree)
+            said(tally)
+            for index in range(len(trial.breakages) if go_on else 0):
+                said(trial.broken(tree, index))
+
+
+class Turn:
+    """One start waiting for a worker: a trial's first (index 0) or its breakage `index - 1`; and its tally, once a worker made it."""
+
+    def __init__(self, trial, index):
+        self.trial = trial
+        self.index = index
+        self.key = (trial.position, index)
+        self.ended = threading.Event()
+        self.tally = None
+        self.error = None
+
+    def end(self, tally=None, error=None):
+        self.tally, self.error = tally, error
+        self.ended.set()
+
+    def outcome(self):
+        """The tally, once the start has ended; what broke it, raised here, in the thread that reads the tallies."""
+        self.ended.wait()
+        if self.error is not None:
+            raise self.error
+        return self.tally
+
+
+class Turns:
+    """The starts waiting for a worker, and which one a free worker takes.
+
+    It takes the earliest in the guards' order that may start now, so the guard whose lines come next is the one being worked on,
+    and the log flows. A heavy guard's starts run at most Jobs.HEAVY_AT_ONCE at a time; while that many run, a worker takes the
+    next light start instead. The run is over when nothing waits and nothing runs, for a start still running may add more: a
+    trial's first start adds its breakages when the guard is green.
+    """
+
+    def __init__(self):
+        self.ready = threading.Condition()
+        self.waiting = []
+        self.running = 0
+        self.heavy = 0
+        self.given_up = False
+
+    def put(self, turn):
+        with self.ready:
+            bisect.insort(self.waiting, turn, key=lambda each: each.key)
+            self.ready.notify_all()
+
+    def take(self):
+        """The next start for this worker, or None: the run is over or given up."""
+        with self.ready:
+            while not self.given_up:
+                for at, turn in enumerate(self.waiting):
+                    if not turn.trial.heavy or self.heavy < Jobs.HEAVY_AT_ONCE:
+                        del self.waiting[at]
+                        self.running += 1
+                        self.heavy += turn.trial.heavy
+                        return turn
+                if not self.running:
+                    return None
+                self.ready.wait()
+            return None
+
+    def done(self, turn):
+        with self.ready:
+            self.running -= 1
+            self.heavy -= turn.trial.heavy
+            self.ready.notify_all()
+
+    def give_up(self):
+        with self.ready:
+            self.given_up = True
+            self.ready.notify_all()
+
+
+class SideBySide:
+    """The starts on `jobs` workers, each worker in a copy of the tree of its own, made when it first needs one.
+
+    A copy takes most of a second to make (0.8 s in CI), so a worker makes one and keeps it. The breakages of one guard go to
+    whichever workers are free, not to one: check_rust_contract alone took 350 of the 386 s of a run that gave each guard whole to
+    one worker, 27 starts of 13 s each (#526). The tallies are read in the guards' order, not in the order the starts end.
+    """
+
+    def __init__(self, jobs, start):
+        self.jobs = jobs
+        self.start = start
+        self.turns = Turns()
+        self.following = {}
+
+    def run(self, trials, copies, said):
+        firsts = [Turn(trial, 0) for trial in trials]
+        for turn in firsts:
+            self.turns.put(turn)
+        workers = [threading.Thread(target=self.work, args=(copies,), name=f"guards-{n + 1}") for n in range(self.jobs)]
+        for worker in workers:
+            worker.start()
+        try:
+            for turn in firsts:
+                said(turn.outcome())
+                for following in self.following.get(turn.trial.position, []):
+                    said(following.outcome())
+        except BaseException:
+            # A start that broke, or ^C: nothing new starts, and the copies are removed only after the guards running in them
+            # have ended.
+            self.start.given_up.set()
+            self.turns.give_up()
+            raise
+        finally:
+            for worker in workers:
+                worker.join()
+
+    def work(self, copies):
+        tree = None
+        while (turn := self.turns.take()) is not None:
+            try:
+                if tree is None and not turn.trial.elsewhere:
+                    tree = copies.made()
+                turn.end(tally=self.played(turn, tree))
+            except BaseException as error:  # handed to the thread that reads the tallies, which raises it there
+                turn.end(error=error)
+            finally:
+                self.turns.done(turn)
+
+    def played(self, turn, tree):
+        trial = turn.trial
+        if turn.index:
+            return trial.broken(tree, turn.index - 1)
+        tally, go_on = trial.first(tree)
+        if go_on:
+            following = [Turn(trial, index + 1) for index in range(len(trial.breakages))]
+            # Named before this start ends, and queued before it is done: the reader looks for them as soon as it has the first
+            # tally, and a worker that saw nothing waiting and nothing running would end the run.
+            self.following[trial.position] = following
+            for each in following:
+                self.turns.put(each)
+        return tally
+
+
+class SelfTest:
+    """Every guard's trial, one start after another (--jobs 1) or side by side; the lines printed in the guards' order."""
+
+    def __init__(self, guards, only, programs, jobs):
+        self.start = GuardStart()
+        self.trials = [GuardTrial(position, guard, guard in only, guard in programs and guard not in only, self.start)
+                       for position, guard in enumerate(guards)]
+        self.way = InTurn() if jobs == 1 else SideBySide(jobs, self.start)
+
+    def run(self):
+        total = Tally()
+
+        def said(tally):
+            for line in tally.lines:
+                print(line)
+            total.add(tally)
+
+        with TreeCopies() as copies:
+            self.way.run(self.trials, copies, said)
+        print(total.last_line())
+        return 1 if total.failed else 0
 
 
 def main():
-    files = tracked_files()
+    parser = argparse.ArgumentParser(description="Every guard must be able to fail: each one's breakages, on a copy of the tree.")
+    parser.add_argument("--only", default="", help="the guards to run, comma-separated; each must run here, a missing tool is red")
+    parser.add_argument("--jobs", type=int, default=Jobs.default(),
+                        help=f"how many guards' starts run at once, each in a copy of the tree of its own; 1 is the old path, one "
+                             f"start after another (default: the cores, {Jobs.MOST} at most)")
+    options = parser.parse_args()
+    if options.jobs < 1:
+        parser.error("--jobs: one at least")
+    only = [name for name in options.only.split(",") if name]
     guards = sorted(p.stem for p in (ROOT / "scripts").glob("check_*.py"))
     guards.append("testability_names")
+    # The boot guard is a test_*.py, not a check_*.py, so the glob above misses it — but its negative
+    # cases (the rings of #206 and #208 put back) must actually run, or they are decoration. Named here.
+    guards.append("test_js_boot")
+    guards.append("test_js_llama_edit")
+    # So is the mirror's: one rule read by the sync's greps and by check_public_leaks.py, and the pair has to
+    # be watched parting (issue #236).
+    guards.append("test_public_leaks_agree")
+    # And the pictures' two doors: the guard and the sync that asks it (issue #539).
+    guards.append("test_public_pictures")
+    # And the words on those pictures (issue #657).
+    guards.append("test_public_picture_text")
+    # And the board's number and README's install step (issues #658, #709): words and a rule no check_*.py watches.
+    guards.extend(["test_release_ship_scout", "test_readme_deployment_rule", "test_public_mirror_files"])
+    # And so is the look of the four tabs of the engines card (issue #298): a snapshot of the stylesheets, so like the boot guard it
+    # must be seen failing — a danger zone drawn as ordinary content is exactly the defect it exists to catch. Named here, because
+    # the glob above takes check_*.py only.
+    guards.append("test_engines_card_tabs_css")
+    # And the /quants snapshot (#312): it is the only place that sees the size order of the legend, so
+    # its pin must be watched going red, or the order is a promise nobody checks.
+    guards.append("test_js_quants_page")
+    # And the guide of an update (#307): it is words, so the only thing that keeps it true is the test that holds those
+    # words to the catalog, the scout, the pictures and the six tables — and that test is worth nothing unseen in red.
+    guards.append("test_js_engine_update_guide")
+    guards.extend(["test_js_machine_edge_tabs", "test_machine_page_fit_css"])
+    # The group list, parts and menus carry the visible contract of switching and transfer (#457).
+    guards.extend(["test_js_on_demand_list", "test_js_on_demand", "test_js_ui_parts", "test_js_ui_menus", "test_js_polling"])
 
     unlisted = sorted(set(guards) - set(BREAKAGES))
     if unlisted:
@@ -1005,66 +2779,18 @@ def main():
               f"  a guard with no negative test is a guard nobody has seen fail.",
               file=sys.stderr)
         return 1
-
-    with tempfile.TemporaryDirectory(prefix="caravan-guards-") as tmp:
-        tree = Path(tmp) / "tree"
-        for rel in files:
-            src = ROOT / rel
-            if not src.is_file():
-                continue
-            dst = tree / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-
-        for guard in guards:
-            # A guard is required to fail two ways, but this harness used to try
-            # only one of them — so the second way was never watched fail. A
-            # value may now be a LIST of breakages; each is applied to the clean
-            # tree in turn.
-            spec = BREAKAGES[guard]
-            breakages = spec if isinstance(spec, list) else [spec]
-            args = breakages[0][0]
-
-            code, out = run_guard(tree, guard, args)
-            missing = _missing_tool(out)
-            if missing:
-                # "cannot run here" is not "cannot fail". check_messages_i18n
-                # shells out to node, which the controller does not have; calling
-                # that a guard failure would teach the reader to ignore a red
-                # line that sometimes means something. Said out loud, and
-                # counted apart, so a skip can never pass for a pass.
-                SKIP.append(f"{guard} (нет {missing})")
-                print(f"  skip {guard}: не запускается здесь — нет {missing}")
-                continue
-            check(f"{guard}: green on an intact tree", code == 0, out)
-            if code != 0:
-                continue                      # a red baseline makes the next check meaningless
-
-            for index, (args, rel, find, replace) in enumerate(breakages):
-                label = guard if len(breakages) == 1 else f"{guard} [{index + 1}]"
-                target = tree / rel
-                if not target.is_file():
-                    # The public mirror leaves the private deployment out (deploy/nas/): a breakage of a file this tree
-                    # does not have cannot be made here. Said and counted apart, so a skip never passes for a pass.
-                    SKIP.append(f"{label} (нет {rel})")
-                    print(f"  skip {label}: в этом дереве нет {rel}")
-                    continue
-                original = target.read_text(encoding="utf-8")
-                if find not in original:
-                    check(f"{label}: its breakage still applies", False,
-                          f"{rel} no longer contains the anchor {find!r} — update BREAKAGES")
-                    continue
-                check(f"{label}: its breakage still applies", True)
-
-                target.write_text(original.replace(find, replace, 1), encoding="utf-8")
-                code, out = run_guard(tree, guard, args)
-                check(f"{label}: RED once broken", code != 0,
-                      f"exit 0 — it did not notice. Output: {out[:160]}")
-                target.write_text(original, encoding="utf-8")
-
-    tail = f", {len(SKIP)} skipped ({'; '.join(SKIP)})" if SKIP else ""
-    print(f"\n{len(PASS)} passed, {len(FAIL)} failed{tail}")
-    return 1 if FAIL else 0
+    unknown = sorted(set(only) - set(guards))
+    if unknown:
+        print(f"guard self-test: FAILED — --only names no guard: {unknown}", file=sys.stderr)
+        return 1
+    unheard = sorted(Jobs.HEAVY - set(guards))
+    if unheard:
+        print(f"guard self-test: FAILED — Jobs.HEAVY names no guard: {unheard}", file=sys.stderr)
+        return 1
+    programs = {Path(path).stem for path in ProgramScripts().paths}
+    if only:
+        guards = [guard for guard in guards if guard in only]
+    return SelfTest(guards, only, programs, options.jobs).run()
 
 
 if __name__ == "__main__":

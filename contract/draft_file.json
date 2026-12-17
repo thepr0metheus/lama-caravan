@@ -88,39 +88,28 @@
  "cellTypes": [
   {
    "draft": "gemma-4-31b-it/mtp/head.gguf",
-   "family": "draft-mtp",
    "cell": "draft-mtp",
    "why": "черновик из папки mtp/ — draft-mtp"
   },
   {
    "draft": "m/dflash-x.gguf",
-   "family": "draft-mtp",
    "cell": "draft-dflash",
-   "why": "negative: тип семейства не пишется поверх DFlash: такая голова стартует как MTP и ничего не предлагает"
+   "why": "negative: DFlash-файл — draft-dflash, не draft-mtp: такая голова стартует как MTP и ничего не предлагает"
   },
   {
    "draft": "m/plain.gguf",
-   "family": "draft-mtp",
    "cell": "draft-simple",
-   "why": "negative: обычный черновик — draft-simple, не тип семейства"
+   "why": "negative: обычный черновик — draft-simple, не draft-mtp"
   },
   {
    "draft": "",
-   "family": "draft-eagle3",
-   "cell": "draft-eagle3",
-   "why": "без файла — тип семейства (MTP внутри модели)"
-  },
-  {
-   "draft": "",
-   "family": "",
    "cell": "draft-mtp",
-   "why": "без файла и без типа семейства — draft-mtp"
+   "why": "без файла — голова MTP внутри модели: draft-mtp"
   },
   {
-   "draft": "",
-   "family": null,
+   "draft": null,
    "cell": "draft-mtp",
-   "why": "absence: семейство не сказало ничего — тоже draft-mtp"
+   "why": "absence: файл не сказан — тоже draft-mtp"
   }
  ]
 }

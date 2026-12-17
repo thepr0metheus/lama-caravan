@@ -1,0 +1,179 @@
+{
+  "roles": [
+    {
+      "id": "context",
+      "ready": "context",
+      "template": { "type": "number", "integer": true, "min": 0, "max": 10485760 }
+    },
+    {
+      "id": "parallel",
+      "ready": "parallel",
+      "template": { "type": "number", "integer": true, "min": 1, "max": 999999 }
+    },
+    {
+      "id": "jinja",
+      "ready": "jinja",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "kv-cache",
+      "ready": "kv-cache",
+      "template": { "type": "list" }
+    },
+    {
+      "id": "gpu-memory",
+      "ready": "gpu-memory",
+      "template": { "type": "number", "integer": false, "min": 0.01, "max": 1 }
+    },
+    {
+      "id": "cpu-offload",
+      "ready": "cpu-offload",
+      "template": { "type": "number", "integer": false, "min": 0, "max": 9999 }
+    },
+    {
+      "id": "tensor-parallel",
+      "ready": "tensor-parallel",
+      "template": { "type": "number", "integer": true, "min": 1, "max": 256 }
+    },
+    {
+      "id": "vram-reserve",
+      "ready": "vram-reserve",
+      "template": { "type": "number", "integer": true, "min": 0, "max": 1048576 }
+    },
+    {
+      "id": "expert-layers-in-ram",
+      "ready": "expert-layers-in-ram",
+      "template": { "type": "number", "integer": true, "min": 0, "max": 999 }
+    },
+    {
+      "id": "all-experts-in-ram",
+      "ready": "all-experts-in-ram",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "experts-in-ram-gib",
+      "ready": "experts-in-ram-gib",
+      "template": { "type": "number", "integer": true, "min": 1, "max": 4096 }
+    },
+    {
+      "id": "lazy-mode",
+      "ready": "lazy-mode",
+      "template": { "type": "list", "requiredChoices": ["on", "off"] }
+    },
+    {
+      "id": "trust-model-code",
+      "ready": "trust-model-code",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "loop",
+      "ready": "loop",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "draft-language",
+      "ready": "draft-language",
+      "template": { "type": "list" }
+    },
+    {
+      "id": "target-language",
+      "ready": "target-language",
+      "template": { "type": "text" }
+    },
+    {
+      "id": "cache-ram",
+      "ready": "cache-ram",
+      "template": { "type": "number", "integer": true, "min": -1, "max": 1048576 }
+    },
+    {
+      "id": "batch",
+      "ready": "batch",
+      "template": { "type": "number", "integer": true, "min": 1, "max": 10485760 }
+    },
+    {
+      "id": "ubatch",
+      "ready": "ubatch",
+      "template": { "type": "number", "integer": true, "min": 1, "max": 10485760 }
+    },
+    {
+      "id": "swa-full",
+      "ready": "swa-full",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "unified-cache",
+      "ready": "unified-cache",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "flash-attention",
+      "ready": "flash-attention",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "load-mode",
+      "ready": "load-mode",
+      "template": { "type": "list" }
+    },
+    {
+      "id": "draft-type",
+      "ready": "draft-type",
+      "template": { "type": "text" }
+    },
+    {
+      "id": "draft-layers",
+      "ready": "draft-layers",
+      "template": { "type": "number", "integer": true, "min": 0, "max": 999 }
+    },
+    {
+      "id": "draft-device",
+      "ready": "draft-device",
+      "template": { "type": "number", "integer": true, "min": 0, "max": 255 }
+    },
+    {
+      "id": "draft-experts-in-ram",
+      "ready": "draft-experts-in-ram",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "draft-kv-cache",
+      "ready": "draft-kv-cache",
+      "template": { "type": "list" }
+    },
+    {
+      "id": "primary-gpu",
+      "ready": "primary-gpu",
+      "template": { "type": "number", "integer": true, "min": 0, "max": 255 }
+    },
+    {
+      "id": "gpu-split-mode",
+      "ready": "gpu-split-mode",
+      "template": { "type": "list", "requiredChoices": ["layer"] }
+    },
+    {
+      "id": "gpu-split-proportions",
+      "ready": "gpu-split-proportions",
+      "template": { "type": "text" }
+    },
+    {
+      "id": "kv-offload",
+      "ready": "kv-offload",
+      "template": { "type": "boolean" }
+    },
+    {
+      "id": "threads",
+      "ready": "threads",
+      "template": { "type": "number", "integer": true, "min": 1, "max": 1024 }
+    },
+    {
+      "id": "batch-threads",
+      "ready": "batch-threads",
+      "template": { "type": "number", "integer": true, "min": 1, "max": 1024 }
+    },
+    {
+      "id": "embedding-mode",
+      "ready": "embedding-mode",
+      "template": { "type": "boolean" }
+    }
+  ]
+}

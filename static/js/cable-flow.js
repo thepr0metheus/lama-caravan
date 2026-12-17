@@ -37,9 +37,12 @@ export class CableFlow {
     return Number.isFinite(clock) ? Math.round(clock % CableFlow.LAP_MS) : 0;   // a clock that says no time puts the drops at the start of their lap, not NaN in a style
   }
 
-  // A board begins to draw its cables anew: what the last drawing drew is forgotten, so what this one does not draw is what stopped.
-  static round() {
-    CableFlow.drawn = new Set();
+  // A board begins to draw its cables anew: what the last drawing drew is forgotten, so what this one does not draw is what stopped. `scope`
+  // is the start of the keys of one layer: a page may hold more than one — the main board's cables ("main:"), Routing's ("pb:"), the drops on
+  // a machine's rack ("rack:", rack-flow.js) — and a layer that begins a drawing forgets only what it drew itself, or it would end the drops
+  // of the others. No scope: every key, as before there were layers.
+  static round(scope = "") {
+    CableFlow.drawn = scope ? new Set([...CableFlow.drawn].filter((key) => !key.startsWith(scope))) : new Set();
   }
 
   // Nothing is known of any cable (a page that begins again; the snapshots).
@@ -53,8 +56,10 @@ export class CableFlow {
   // that things find it by (the main board lights a cable by the hovered handle's route class, cables.js), without
   // `topology-cable`: the twin is no cable, it keeps to the line. `key` names the cable (the same one at every drawing) so
   // its drops can come up when it begins to carry and go down when it stops; with none they are simply there. `from` and `to`
-  // are the points the cable runs between: with them the drops come up and go down along it.
-  static twin(d, kin = "", now = Date.now(), { key = "", from = null, to = null } = {}) {
+  // are the points the cable runs between: with them the drops come up and go down along it. `shift`, ms: where in the lap this twin
+  // stands against the clock — tracks laid side by side (a machine's rack, one for each request a cell answers) are shifted so their drops
+  // do not stand in columns; 0 for a cable.
+  static twin(d, kin = "", now = Date.now(), { key = "", from = null, to = null, shift = 0, stage = "" } = {}) {
     const clock = Number.isFinite(Number(now)) ? Number(now) : Date.now();
     let age = Infinity;     // how long its drops have been coming up; Infinity: they are up
     if (key) {
@@ -69,51 +74,62 @@ export class CableFlow {
         entry.since = clock - Math.round(CableFlow.RISE_MS * (1 - gone));
         entry.ended = null;
       }
-      Object.assign(entry, { d, kin, from, to, last: clock });
+      Object.assign(entry, { d, kin, from, to, shift, stage, last: clock });
       CableFlow.seen.set(key, entry);
       CableFlow.drawn.add(key);
       age = clock - entry.since;
     }
-    return CableFlow.pair(d, kin, clock, { from, to, rising: age < CableFlow.RISE_MS ? Math.max(0, Math.round(age)) : null });
+    return CableFlow.pair(d, kin, clock, { from, to, shift, stage, rising: age < CableFlow.RISE_MS ? Math.max(0, Math.round(age)) : null });
   }
 
   // The twins of the cables that carried a request in the last drawing and do not now: their drops go down over FALL_MS from the drawing
-  // that first misses them (the next drawings take it up from where it was, by the clock), and then they are gone.
-  static ghosts(now = Date.now()) {
+  // that first misses them (the next drawings take it up from where it was, by the clock), and then they are gone. `scope`: only the
+  // keys of one layer (`round`), so a layer draws its own going down and no other's; none — every key.
+  static ghosts(now = Date.now(), scope = "") {
     const clock = Number.isFinite(Number(now)) ? Number(now) : Date.now();
     let out = "";
     for (const [key, entry] of [...CableFlow.seen]) {
+      if (scope && !key.startsWith(scope)) continue;
       if (CableFlow.drawn.has(key)) continue;
       if (clock - entry.last > CableFlow.GRACE_MS) { CableFlow.seen.delete(key); continue; }
       if (entry.ended === null) entry.ended = clock;
       const gone = clock - entry.ended;
       if (gone >= CableFlow.FALL_MS) { CableFlow.seen.delete(key); continue; }
-      out += CableFlow.pair(entry.d, entry.kin, clock, { from: entry.from, to: entry.to, falling: Math.max(0, Math.round(gone)) });
+      out += CableFlow.pair(entry.d, entry.kin, clock, { from: entry.from, to: entry.to, shift: entry.shift || 0, stage: entry.stage || "", falling: Math.max(0, Math.round(gone)) });
     }
     return out;
   }
 
   // The two paths of a twin, and the gradient they are painted by. `rising` / `falling`: how long ago the drops began to come up / to go down.
-  static pair(d, kin, now, { from = null, to = null, rising = null, falling = null } = {}) {
+  // `stage` (issue #45): a wider rim under the light drops, blue while the cell prefills, green while it decodes — the same line and clock, so
+  // the drops do not jump; the light drop stays on top and reads on green blocks and dark cables alike.
+  static pair(d, kin, now, { from = null, to = null, rising = null, falling = null, shift = 0, stage = "" } = {}) {
     const fade = falling !== null ? "fading" : rising !== null ? "rising" : "";
-    const lap = CableFlow.lapAt(now);
+    const lap = CableFlow.lapAt(Number(now) + (Number(shift) || 0));
     const back = (lap + CableFlow.LAP_MS / 2) % CableFlow.LAP_MS;
     const paint = from && to ? ++CableFlow.serial : 0;
-    const style = (phase) => `${paint ? `stroke:url(#cf${paint}) var(--accent-strong, var(--accent));` : ""}`
+    const style = (phase, rim = false) => `${paint ? `stroke:url(#cf${paint}${rim ? "r" : ""}) var(--accent-strong, var(--accent));` : ""}`
       + `animation-duration:${CableFlow.LAP_MS}ms${fade ? `,${falling !== null ? CableFlow.FALL_MS : CableFlow.RISE_MS}ms` : ""};`
       + `animation-delay:-${phase}ms${fade ? `,-${falling ?? rising}ms` : ""}`;
     const classes = (way) => ["cable-flow", way, fade, ...String(kin || "").split(/\s+/)].filter(Boolean).join(" ");
+    const rimClasses = (way) => ["cable-flow-rim", way, fade, stage].filter(Boolean).join(" ");
+    const rim = stage && paint
+      ? CableFlow.gradient(paint, from, to, "r", stage)
+        + `<path class="${rimClasses("fwd")}" d="${d}" style="${style(lap, true)}"></path>`
+        + `<path class="${rimClasses("back")}" d="${d}" style="${style(back, true)}"></path>`
+      : "";
     return CableFlow.gradient(paint, from, to)
+      + rim
       + `<path class="${classes("fwd")}" d="${d}" style="${style(lap)}"></path>`
       + `<path class="${classes("back")}" d="${d}" style="${style(back)}"></path>`;
   }
 
   // The drops come up and go down along the cable: opaque between the two ends' `EDGE`, clear at the ends themselves. The colour is the
-  // stylesheet's (.cable-flow-stop), so the theme is.
-  static gradient(id, from, to) {
+  // stylesheet's (.cable-flow-stop), so the theme is. `suffix`/`stage`: the rim's own gradient, its stops coloured by the stage (issue #45).
+  static gradient(id, from, to, suffix = "", stage = "") {
     if (!id) return "";
-    const stop = (offset, opacity) => `<stop class="cable-flow-stop" offset="${offset}" stop-opacity="${opacity}"></stop>`;
-    return `<defs><linearGradient id="cf${id}" gradientUnits="userSpaceOnUse" x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}">`
+    const stop = (offset, opacity) => `<stop class="cable-flow-stop${suffix ? ` cable-flow-rim-stop ${stage}` : ""}" offset="${offset}" stop-opacity="${opacity}"></stop>`;
+    return `<defs><linearGradient id="cf${id}${suffix}" gradientUnits="userSpaceOnUse" x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}">`
       + `${stop(0, 0)}${stop(CableFlow.EDGE, 1)}${stop(1 - CableFlow.EDGE, 1)}${stop(1, 0)}</linearGradient></defs>`;
   }
 }

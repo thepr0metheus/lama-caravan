@@ -31,8 +31,10 @@ impl ArchiveLine {
         Self { kind, name, target }
     }
 
-    pub(super) fn check(&self, root: &Path) -> Result<(), AppError> {
-        let unsafe_member = || AppError::new(format!("unsafe PrismML archive member: {}", self.name));
+    /// Refused when the member is no file, folder or link, or would land outside `root`, itself or by its link; `whose` archive it is,
+    /// in the words: a vendor's runtime, an engine's release.
+    pub(super) fn check(&self, root: &Path, whose: &str) -> Result<(), AppError> {
+        let unsafe_member = || AppError::new(format!("unsafe {whose} archive member: {}", self.name));
         if self.name.is_empty() || !matches!(self.kind, '-' | 'd' | 'l' | 'h') {
             return Err(unsafe_member());
         }
@@ -43,7 +45,7 @@ impl ArchiveLine {
         if let Some(target) = &self.target {
             let link = if self.kind == 'l' { dest.parent().unwrap_or(root).join(target) } else { root.join(target) };
             if !Resolved::of(&link).starts_with(root) {
-                return Err(AppError::new(format!("unsafe PrismML archive link: {}", self.name)));
+                return Err(AppError::new(format!("unsafe {whose} archive link: {}", self.name)));
             }
         }
         Ok(())
@@ -60,12 +62,12 @@ mod tests {
         let root = root.as_path();
         let plain = ArchiveLine::read("-rwxr-xr-x user/group 12 2026-01-01 10:00 bin/llama-server");
         assert_eq!((plain.kind, plain.name.as_str(), plain.target.as_deref()), ('-', "bin/llama-server", None));
-        assert!(plain.check(root).is_ok());
+        assert!(plain.check(root, "PrismML").is_ok());
         let bsd = ArchiveLine::read("lrwxr-xr-x  0 u g 0 Jan 1 10:00 bin/liba.so -> libb.so");
         assert_eq!((bsd.name.as_str(), bsd.target.as_deref()), ("bin/liba.so", Some("libb.so")));
-        assert!(bsd.check(root).is_ok());
-        assert!(ArchiveLine::read("-rw-r--r-- u/g 1 2026-01-01 10:00 ../../etc/passwd").check(root).is_err());
-        assert!(ArchiveLine::read("lrwxr-xr-x u/g 0 2026-01-01 10:00 a -> ../../outside").check(root).is_err());
-        assert!(ArchiveLine::read("crw-r--r-- u/g 0 2026-01-01 10:00 device").check(root).is_err());
+        assert!(bsd.check(root, "PrismML").is_ok());
+        assert!(ArchiveLine::read("-rw-r--r-- u/g 1 2026-01-01 10:00 ../../etc/passwd").check(root, "PrismML").is_err());
+        assert!(ArchiveLine::read("lrwxr-xr-x u/g 0 2026-01-01 10:00 a -> ../../outside").check(root, "PrismML").is_err());
+        assert!(ArchiveLine::read("crw-r--r-- u/g 0 2026-01-01 10:00 device").check(root, "PrismML").is_err());
     }
 }

@@ -5,21 +5,60 @@
 //! ports of the big machine, none of them ever started, and one of them took an `mmproj` file for its model, so the machine's entry
 //! named a projector as a model. The owner's choice of that day (Papyrus `caravan-scout-port-lease`, step 1): a cell holds a
 //! port only while it runs, and a model's default cell becomes a preset — the maker's numbers, which the launch builder offers
-//! as a set of its own (`RunnerPresets::list`, `makers`), with no slot and no port until the operator starts a launch.
+//! as a set of its own (the maker's set of the launch sets, `MakerSets`), with no slot and no port until the operator starts a launch.
 //!
 //! So each such slot is looked at once, at the start. One the preset gives back whole goes: its config is the maker's numbers
 //! with at most a file — the builder offers the model's files itself — and nothing of the operator's is on it. What it was is
 //! kept under `defaultCellsRetired` in the board's state, so nothing is lost. One that holds more — a value the operator
 //! changed, a note, a schedule, a name of its own — is the operator's cell now: it stays, and only the mark goes. Run at every
 //! start, it finds nothing to do after the first: no code makes the mark any more.
+//!
+//! The maker's numbers a slot is held to are the ones the cells were made of, kept here as history (`MadeOf`): the program's own table
+//! says flags since #651 and grew five rows on 2026-11-09, and a caravan that updates from the public copy may still bring a mark of
+//! 2026-11-05..07.
 
 use super::cell_outputs::CellOutputs;
 use crate::app::App;
-use crate::models::defaults::ModelDefaults;
 use crate::store::admin::AdminStore;
 use crate::store::topology::Topology;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
+
+/// The maker's numbers the default cells were made of, as fields of a cell's config: the table of `ModelDefaults` as commit 8ce68ebad
+/// left it on 2026-11-05 and commit 0969ea137 retired the cells against on 2026-11-07. History, not the maker's word of today: a folder
+/// that got its numbers later had a cell of none.
+struct MadeOf;
+
+impl MadeOf {
+    /// Model folder, and the fields its cell was made with.
+    const TABLE: [(&'static str, &'static [(&'static str, &'static str)]); 12] = [
+        ("DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "1.0")]),
+        ("Hermes-4-70B-GGUF", &[("TEMPERATURE", "0.6"), ("TOP_P", "0.95"), ("TOP_K", "20")]),
+        ("Hermes-4-70B-heretic-i1-GGUF", &[("TEMPERATURE", "0.6"), ("TOP_P", "0.95"), ("TOP_K", "20")]),
+        ("North-Mini-Code-1.0-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95")]),
+        ("PhoneLLM-alpha-1-Q4_K_M", &[("TEMPERATURE", "0")]),
+        ("Muse-Glimmer-30B-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95"), ("TOP_K", "64")]),
+        ("Qwen3-Coder-Next-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95"), ("TOP_K", "40"), ("MIN_P", "0.01")]),
+        (
+            "Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+            &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95"), ("TOP_K", "20"), ("MIN_P", "0.0")],
+        ),
+        ("gemma-4-12B-it-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95"), ("TOP_K", "64")]),
+        ("gemma-4-31B-it-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95"), ("TOP_K", "64")]),
+        ("gemma-4-E4B-it-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95"), ("TOP_K", "64")]),
+        ("google_gemma-4-31B-it-GGUF", &[("TEMPERATURE", "1.0"), ("TOP_P", "0.95"), ("TOP_K", "64")]),
+    ];
+
+    /// The fields the cell of `folder` was made with; none for a folder the table did not name.
+    fn values(folder: &str) -> Map<String, Value> {
+        Self::TABLE
+            .iter()
+            .filter(|(named, _)| *named == folder)
+            .flat_map(|(_, fields)| fields.iter())
+            .map(|(field, value)| (field.to_string(), json!(value)))
+            .collect()
+    }
+}
 
 /// The retirement of the default cells.
 pub struct DefaultCellsRetired<'app> {
@@ -52,8 +91,8 @@ impl<'app> DefaultCellsRetired<'app> {
         Coerce::stripped(slot.get(Self::MARK))
     }
 
-    /// Whether the preset of its folder gives back all the slot holds: the maker's numbers, a file at most, the names the pass gave
-    /// it, and nothing the operator put on it. `cacheModels` is not the operator's here: it is a start's choice, asked again at the
+    /// Whether the preset of its folder gives back all the slot holds: the maker's numbers it was made of (`MadeOf`), a file at most,
+    /// the names the pass gave it, and nothing the operator put on it. `cacheModels` is not the operator's here: it is a start's choice, asked again at the
     /// next start, and the record keeps it.
     fn given_back(slot: &Value) -> bool {
         let folder = Self::folder(slot);
@@ -68,7 +107,7 @@ impl<'app> DefaultCellsRetired<'app> {
             let said = Coerce::stripped(slot.get(key));
             said.is_empty() || said == folder
         };
-        config == ModelDefaults::values(&folder) && !own && named_by_pass("label") && named_by_pass("model")
+        config == MadeOf::values(&folder) && !own && named_by_pass("label") && named_by_pass("model")
     }
 
     /// The slots that carry the mark, in the order the document keeps them.
@@ -153,6 +192,9 @@ mod tests {
             &json!({"defaultFor": "X-GGUF", "config": {"MODEL_FILE": "X-GGUF/mmproj-F16.gguf"}})
         ));
         assert!(DefaultCellsRetired::given_back(&json!({"defaultFor": "Kimi-K2.7-Code-GGUF", "cacheModels": true})));
+        // A folder whose numbers came on 2026-11-09: its cell of before was made of none, and the preset gives that back (#651, D1).
+        let later = json!({"defaultFor": "Qwen3-Coder-30B-A3B-Instruct-GGUF", "config": {"MODEL_FILE": "Qwen3-Coder-30B-A3B-Instruct-GGUF/q.gguf"}});
+        assert!(DefaultCellsRetired::given_back(&later));
 
         // Negative: a value the operator changed, a field more, a note, a schedule, a name of their own — the operator's cell now.
         let changed =
@@ -161,7 +203,9 @@ mod tests {
         let noted = json!({"defaultFor": "Kimi-K2.7-Code-GGUF", "note": "for the coder"});
         let scheduled = json!({"defaultFor": "Kimi-K2.7-Code-GGUF", "schedule": {"enabled": true}});
         let renamed = json!({"defaultFor": "Kimi-K2.7-Code-GGUF", "label": "my coder"});
-        for slot in [changed, more, noted, scheduled, renamed] {
+        // The numbers of today's table on that folder were never a cell's: the operator typed them.
+        let typed = json!({"defaultFor": "Qwen3-Coder-30B-A3B-Instruct-GGUF", "config": {"TEMPERATURE": "0.7", "TOP_P": "0.8", "TOP_K": "20"}});
+        for slot in [changed, more, noted, scheduled, renamed, typed] {
             assert!(!DefaultCellsRetired::given_back(&slot), "kept: {slot}");
         }
     }
@@ -179,12 +223,12 @@ mod tests {
             });
         };
         cells
-            .upsert_slot("alpha", "c22040", Some(&json!({"TEMPERATURE": "0.6", "TOP_P": "0.95", "TOP_K": "20"})), None, None)
+            .fixture_slot("alpha", "c22040", Some(&json!({"TEMPERATURE": "0.6", "TOP_P": "0.95", "TOP_K": "20"})), None, None)
             .unwrap();
         mark("c22040", "Hermes-4-70B-GGUF");
-        cells.upsert_slot("alpha", "c22041", Some(&json!({"TEMPERATURE": "0.2"})), None, None).unwrap();
+        cells.fixture_slot("alpha", "c22041", Some(&json!({"TEMPERATURE": "0.2"})), None, None).unwrap();
         mark("c22041", "Hermes-4-70B-GGUF");
-        cells.upsert_slot("alpha", "c22020", Some(&json!({"MODEL_FILE": "m.gguf"})), None, None).unwrap();
+        cells.fixture_slot("alpha", "c22020", Some(&json!({"MODEL_FILE": "m.gguf"})), None, None).unwrap();
 
         let done = DefaultCellsRetired::migrate(&app).unwrap().unwrap();
         assert_eq!(done["gone"], json!(["c22040"]));

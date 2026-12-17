@@ -60,11 +60,8 @@ impl<'app> BoardProxies<'app> {
         let mut proxy = route.clone();
         Coerce::put(&mut proxy, "endpoint", json!(address.client()));
         Coerce::put(&mut proxy, "keyTail", json!(EntryDoor::tail(&Coerce::text(route.get("apiKey")))));
-        Coerce::put(
-            &mut proxy,
-            "upstreamId",
-            json!(format!("skynet:llama-server:{}", Coerce::str_of(route.get("upstreamPort")))),
-        );
+        // No `upstreamId` (`skynet:llama-server:<port>`) any more: a client has no server of its own, and the port it named was the
+        // normalizer's made-up 8080 (issue #126). Nothing on the board read it.
         // absent-ok: a model that says no window shows none.
         Coerce::put(&mut proxy, "lastRequestAt", json!(served.unwrap_or(0)));
         if Coerce::text(route.get("kind")) == "consumer" {
@@ -183,7 +180,9 @@ impl<'app> BoardProxies<'app> {
                             return out.clone();
                         }
                         let mut row = out.clone();
-                        Coerce::put(&mut row, "slotGroup", json!(Self::group_key(out, &kind)));
+                        if let Some(group) = Self::group_key(out, &kind) {
+                            Coerce::put(&mut row, "slotGroup", json!(group));
+                        }
                         row
                     })
                     .collect();
@@ -195,20 +194,19 @@ impl<'app> BoardProxies<'app> {
         Value::Array(copied)
     }
 
-    /// One queue per upstream llama-server, and one per model of a machine's entry.
-    fn group_key(route: &Value, kind: &str) -> String {
-        const UPSTREAM_HOST: &str = "127.0.0.1";
-        const UPSTREAM_PORT: i64 = 8080;
-        let host = {
-            let said = Coerce::text(route.get("upstreamHost"));
-            if said.is_empty() { UPSTREAM_HOST.to_string() } else { said }
-        };
-        let port =
-            route.get("upstreamPort").filter(|said| Coerce::truthy(Some(*said))).and_then(Coerce::int).unwrap_or(UPSTREAM_PORT);
-        if kind == "machine" {
-            return format!("{host}:{port}/{}", Coerce::text(route.get("upstreamModel")));
+    /// One queue per upstream llama-server, and one per model of a machine's entry: the name the proxy gives it
+    /// (`MachineOutput::group`). `None` for an output that names no host or no port: its queue cannot be named, and none is made up
+    /// for it (it was 127.0.0.1:8080 until issue #126).
+    fn group_key(route: &Value, kind: &str) -> Option<String> {
+        let host = Coerce::stripped(route.get("upstreamHost"));
+        let port = route.get("upstreamPort").filter(|said| Coerce::truthy(Some(*said))).and_then(Coerce::int)?;
+        if host.is_empty() {
+            return None;
         }
-        format!("{host}:{port}")
+        if kind == "machine" {
+            return Some(format!("{host}:{port}/{}", Coerce::text(route.get("upstreamModel"))));
+        }
+        Some(format!("{host}:{port}"))
     }
 }
 
@@ -222,11 +220,18 @@ mod tests {
             {"id": "a", "upstreamType": "llama", "upstreamHost": "h", "upstreamPort": 5},
             {"id": "b", "upstreamType": "cloud"},
             {"id": "c", "upstreamType": "machine", "upstreamHost": "h", "upstreamPort": 5, "upstreamModel": "m"},
+            {"id": "d", "upstreamType": "llama", "upstreamHost": "h"},
+            {"id": "e", "upstreamType": "machine", "upstreamPort": 5, "upstreamModel": "m"},
         ]}, 5]);
         let shown = BoardProxies::slot_groups(Some(&routers));
         assert_eq!(shown[0]["outputs"][0]["slotGroup"], "h:5");
         assert!(shown[0]["outputs"][1].get("slotGroup").is_none());
         assert_eq!(shown[0]["outputs"][2]["slotGroup"], "h:5/m");
+        assert_eq!(
+            (shown[0]["outputs"][3].get("slotGroup"), shown[0]["outputs"][4].get("slotGroup")),
+            (None, None),
+            "issue #126: an output that names no port, or no host, has no queue named for it — not h:8080, not 127.0.0.1:5/m"
+        );
         assert_eq!(shown[1], 5);
     }
 
@@ -238,6 +243,7 @@ mod tests {
         let row = BoardProxies::row(&route, &holders, &[("client-a".to_string(), 9)].into(), &Map::new(), &address);
         assert!(row.get("apiKey").is_none());
         assert!(row.get("port").is_none());
+        assert!(row.get("upstreamId").is_none(), "issue #126: no skynet:llama-server:8080 on a client's row");
         assert_eq!(row["holders"], json!([{"hostId": "a", "agentId": "b", "role": "primary"}]));
         assert_eq!(row["lastRequestAt"], 9);
         assert_eq!(row["id"], "client-a");

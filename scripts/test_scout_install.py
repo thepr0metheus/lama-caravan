@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """The script a new machine runs to get a scout: rust/crates/scout/install.sh, run by bash in a folder of its own.
 
-The script is meant for `curl ... | bash` on a real machine: here its system commands are stand-ins (`uname`, `systemctl`, `loginctl`), its download
-comes from a local server and the program in the bundle is a small script. Pinned: what lands where, what the service runs, that a bundle that is not the one
-named or a program that does not run leaves nothing behind, that a machine that ran a scout before keeps its pairing, that a download cut short runs nothing, and
-that what was installed can be taken off again.
+The script is meant for `curl ... | bash` on a real machine: here its system commands are stand-ins (`uname`, `systemctl`, `loginctl`, `launchctl`), its
+download comes from a local server and the program in the bundle is a small script. Pinned: what lands where, what the service runs, that a bundle that is not
+the one named or a program that does not run leaves nothing behind, that a machine that ran a scout before keeps its pairing, that a download cut short runs
+nothing, and that what was installed can be taken off again. A release carries a bundle for each kind of machine (contract/scout_platforms.json): a Linux
+machine takes its own, a Mac with Apple Silicon its own, as a launchd agent with nothing else installed, and another machine is refused before anything.
+It installs no engine, on a machine with an NVIDIA card too (#420): llama.cpp and whisper, which it installed before, are packages of the controller's
+/engines, and their options of before still run and say they do nothing.
 
 Run: python3 scripts/test_scout_install.py
 """
@@ -23,12 +26,17 @@ import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _contract import Contract  # noqa: E402
 from _ports import free_port  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = (ROOT / "rust/crates/scout/install.sh").read_text(encoding="utf-8")
 COMMIT = "abc1234"
 SCOUT = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo caravan-scout 9.9.9; exit 0; fi\nexit 0\n"
+MAC_SCOUT = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo caravan-scout 9.9.9 for a Mac; exit 0; fi\nexit 0\n"
+#: The kinds of machine a release carries a scout for, as the controller writes them into the script: the program's own table.
+PLATFORMS = {row["platform"]: row for row in Contract.table("scout_platforms")["platforms"]}
+LINUX, MAC = PLATFORMS["linux-x86_64"], PLATFORMS["darwin-arm64"]
 BROKEN = "#!/bin/sh\nexit 3\n"
 FAILED = []
 
@@ -65,6 +73,7 @@ class Server:
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                # The whole target, the question after the path among it: the bundle is asked for by its platform.
                 body = files.get(self.path)
                 self.send_response(200 if body is not None else 404)
                 self.send_header("Content-Length", str(len(body or b"")))
@@ -89,15 +98,32 @@ class Machine:
     STAND_INS = {
         # The scout's default port is a stand-in's too: the real curl, sent to the local server instead.
         "curl": "#!/usr/bin/env bash\nargs=(\"${@//127.0.0.1:8092/127.0.0.1:${SCOUT_ANSWERS_ON}}\")\nexec \"$REAL_CURL\" \"${args[@]}\"\n",
-        "uname": "#!/bin/sh\nif [ \"$1\" = \"-s\" ]; then echo \"${FAKE_SYSTEM:-Linux}\"; else echo x86_64; fi\n",
+        "uname": "#!/bin/sh\nif [ \"$1\" = \"-s\" ]; then echo \"${FAKE_SYSTEM:-Linux}\"; else echo \"${FAKE_MACHINE:-x86_64}\"; fi\n",
         "systemctl": "#!/bin/sh\necho \"systemctl $*\" >> \"$CALLS\"\nexit 0\n",
+        # launchd: an agent is loaded while its mark is there; a session that does not take agents refuses as macOS does.
+        "launchctl": ("#!/bin/sh\necho \"launchctl $*\" >> \"$CALLS\"\ncase \"$1\" in\n"
+                      "  print) [ -f \"$LAUNCHD_LOADED\" ] && exit 0; exit 113 ;;\n"
+                      "  bootout) rm -f \"$LAUNCHD_LOADED\"; exit 0 ;;\n"
+                      "  bootstrap) if [ -n \"$LAUNCHD_REFUSES\" ]; then echo 'Bootstrap failed: 125: Domain does not support specified action' >&2; exit 125; fi\n"
+                      "    touch \"$LAUNCHD_LOADED\"; exit 0 ;;\nesac\nexit 0\n"),
         "loginctl": "#!/bin/sh\necho \"loginctl $*\" >> \"$CALLS\"\nif [ \"$1\" = \"show-user\" ]; then echo no; fi\nexit 0\n",
-        # A Mac has `shasum`, a Linux machine has this.
+        # A Linux machine has this; a Mac has `shasum`, and a newer one this too.
         "sha256sum": "#!/usr/bin/env python3\nimport hashlib, sys\nprint(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest() + '  ' + sys.argv[1])\n",
     }
+    #: A Mac's own: `shasum -a 256`, in place of sha256sum.
+    MAC_STAND_INS = {
+        "shasum": ("#!/usr/bin/env python3\nimport hashlib, sys\nassert sys.argv[1:3] == ['-a', '256'], sys.argv\n"
+                   "print(hashlib.sha256(open(sys.argv[3], 'rb').read()).hexdigest() + '  ' + sys.argv[3])\n"),
+    }
+    #: What a Mac's PATH holds besides the stand-ins, each the real tool: no sha256sum, no systemctl, no apt-get.
+    MAC_TOOLS = ("bash", "python3", "tar", "gzip", "cut", "mktemp", "rm", "mkdir", "mv", "ln", "cp", "sed", "head", "seq", "sleep", "dirname",
+                 "cat", "grep", "id", "chmod", "rmdir", "touch")
+    #: What fetches, builds or installs an engine: on a machine with a card each writes down its call and does nothing, and so does sudo.
+    BUILDERS = ("git", "cmake", "apt-get", "pip", "pip3", "uv")
 
-    def __init__(self, base):
+    def __init__(self, base, mac=False, card=False):
         self.base = base
+        self.mac = mac
         self.answers_on = 0
         self.home = base / "home"
         self.home.mkdir(parents=True)
@@ -105,23 +131,46 @@ class Machine:
         self.bin.mkdir()
         self.calls = base / "calls"
         self.calls.touch()
-        for name, text in self.STAND_INS.items():
+        stand_ins = dict(self.STAND_INS)
+        if mac:
+            del stand_ins["sha256sum"]
+            stand_ins.update(self.MAC_STAND_INS)
+            for name in self.MAC_TOOLS:
+                found = shutil.which(name)
+                if found:
+                    (self.bin / name).symlink_to(found)
+        if card:
+            # nvidia-smi lists the card, as on the machines the script once built llama.cpp on.
+            stand_ins["nvidia-smi"] = "#!/bin/sh\necho 'GPU 0: NVIDIA GeForce RTX 3090 (UUID: GPU-stand-in)'\nexit 0\n"
+            for name in (*self.BUILDERS, "sudo"):
+                stand_ins[name] = f"#!/bin/sh\necho \"{name} $*\" >> \"$CALLS\"\nexit 0\n"
+        for name, text in stand_ins.items():
             path = self.bin / name
             path.write_text(text)
             path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
     def environment(self, more=None):
-        env = {"HOME": str(self.home), "USER": "owner", "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "CALLS": str(self.calls),
+        # A Mac's PATH is the stand-ins and the tools above alone, so that a sha256sum of this machine cannot answer for its shasum.
+        path = str(self.bin) if self.mac else f"{self.bin}{os.pathsep}{os.environ['PATH']}"
+        env = {"HOME": str(self.home), "USER": "owner", "PATH": path, "CALLS": str(self.calls), "LAUNCHD_LOADED": str(self.base / "launchd-loaded"),
                "REAL_CURL": shutil.which("curl"), "SCOUT_ANSWERS_ON": str(self.answers_on)}
+        if self.mac:
+            env.update({"FAKE_SYSTEM": "Darwin", "FAKE_MACHINE": "arm64"})
         env.update(more or {})
         return env
 
     def run(self, script, args=(), more=None):
         """The script through bash's input, as `curl ... | bash` feeds it."""
-        return subprocess.run(["bash", "-s", "--", *args], input=script, capture_output=True, text=True, env=self.environment(more), cwd=self.base, timeout=120)
+        return subprocess.run([shutil.which("bash"), "-s", "--", *args], input=script, capture_output=True, text=True, env=self.environment(more), cwd=self.base,
+                              timeout=120)
 
     def told(self):
         return self.calls.read_text().splitlines()
+
+    def built(self):
+        """The calls that fetched, built or installed something for an engine, sudo's among them."""
+        return [call for call in self.told() if call.split()[0] in self.BUILDERS
+                or (call.startswith("sudo ") and len(call.split()) > 1 and call.split()[1] in self.BUILDERS)]
 
     @property
     def scout_home(self):
@@ -131,32 +180,49 @@ class Machine:
     def unit(self):
         return self.home / ".config/systemd/user/caravan-scout.service"
 
+    @property
+    def agent(self):
+        return self.home / "Library/LaunchAgents/com.caravan-scout.plist"
+
     def trail(self):
         """Everything the script left in the home, as paths."""
         return sorted(str(path.relative_to(self.home)) for path in self.home.rglob("*"))
 
 
-def script_for(controller, bundle):
-    return TEMPLATE.replace("@@CONTROLLER@@", controller).replace("@@COMMIT@@", COMMIT).replace("@@SHA256@@", hashlib.sha256(bundle).hexdigest())
+def script_for(controller, named):
+    """The script as the controller writes it: a line for each bundle named, `{platform row: what its sum is of}`."""
+    lines = "\n".join(f"{row['uname']} {row['platform']} {COMMIT} {hashlib.sha256(data).hexdigest()}" for row, data in named)
+    return TEMPLATE.replace("@@CONTROLLER@@", controller).replace("@@BUNDLES@@", lines)
+
+
+def asked_for(row):
+    """What the script asks the controller for, for the bundle of `row`'s platform."""
+    return f"/scout/bundle.tar.gz?platform={row['platform']}"
 
 
 class Scene:
-    """One machine and one controller, for one story."""
+    """One machine and one controller, for one story. The controller carries a bundle for Linux and one for a Mac."""
 
-    def __init__(self, base, name, served=None, named=None, with_config=True):
-        self.machine = Machine(base / name)
+    def __init__(self, base, name, served=None, named=None, with_config=True, mac=False, card=False):
+        self.machine = Machine(base / name, mac=mac, card=card)
         self.bundle = Bundle.of(SCOUT)
+        self.mac_bundle = Bundle.of(MAC_SCOUT)
         self.port = free_port()
-        files = {"/scout/bundle.tar.gz": served if served is not None else self.bundle, "/api/pairing": json.dumps({"ip": "192.0.2.7", "controllerUrl": ""}).encode()}
+        own, other = (MAC, LINUX) if mac else (LINUX, MAC)
+        mine = served if served is not None else (self.mac_bundle if mac else self.bundle)
+        files = {asked_for(own): mine, asked_for(other): self.bundle if mac else self.mac_bundle,
+                 "/api/pairing": json.dumps({"ip": "192.0.2.7", "controllerUrl": ""}).encode()}
         self.server = Server(files)
-        self.script = script_for(f"http://127.0.0.1:{self.server.port}", named if named is not None else self.bundle)
+        named_mine = named if named is not None else mine
+        both = [(LINUX, self.bundle), (MAC, self.mac_bundle)]
+        self.script = script_for(f"http://127.0.0.1:{self.server.port}", [(row, named_mine if row is own else data) for row, data in both])
         # The script waits for the scout on the port of its config: here the stand-in answers on the local server's.
         self.machine.answers_on = self.server.port
         if with_config:
             self.machine.scout_home.mkdir()
             (self.machine.scout_home / "config.json").write_text(json.dumps({"listenPort": self.server.port}, indent=2))
 
-    def install(self, args=("--skip-llama", "--skip-whisper"), more=None):
+    def install(self, args=(), more=None):
         return self.machine.run(self.script, args, more)
 
 
@@ -179,6 +245,7 @@ def a_new_machine(base):
     check("the service is read, enabled and started, in that order", [call for call in told if call.startswith("systemctl")],
           ["systemctl --user daemon-reload", "systemctl --user enable caravan-scout.service", "systemctl --user restart caravan-scout.service"])
     check("it stays after logout", "loginctl enable-linger owner" in told, True)
+    check("negative: a Linux machine gets no launchd agent", (machine.agent.exists(), [call for call in told if call.startswith("launchctl")]), (False, []))
     check("it says the address to enter on the board", "192.0.2.7" in done.stdout and str(scene.server.port) in done.stdout, True)
     check("the bundle's temporary folder is gone, nothing stray in the release's place", sorted(path.name for path in (machine.scout_home / "releases").iterdir()), [COMMIT])
     scene.server.stop()
@@ -207,6 +274,35 @@ def run_again(base):
     check("run again: it ends well", done.returncode, 0)
     check("run again: the config is the same", config.read_text(), before)
     check("run again: one release", sorted(path.name for path in (scene.machine.scout_home / "releases").iterdir()), [COMMIT])
+    # llama.cpp (#420) and whisper (#229) are packages of the controller's /engines: the options that skipped their install here, or pinned
+    # llama.cpp's tag, do nothing, and say so, so that a command saved with them still runs. The tag goes with its option: no word of its own.
+    old = scene.install(args=("--skip-llama", "--llama-tag", "b9101", "--skip-whisper"))
+    said = [f"{option} does nothing now" in old.stdout for option in ("--skip-llama", "--llama-tag", "--skip-whisper")]
+    check("run again with the options of before: it ends well and says each does nothing now", (old.returncode, said), (0, [True, True, True]))
+    check("negative: the tag after --llama-tag is not read as an option", "unknown arg" in old.stderr, False)
+    check("negative: the scout's install makes no whisper venv and no llama.cpp",
+          ((scene.machine.home / "wsr").exists(), (scene.machine.home / "llama.cpp").exists()), (False, False))
+    bare = scene.install(args=("--llama-tag",))
+    check("--llama-tag of before with no tag after it: it ends well and says it does nothing",
+          (bare.returncode, "--llama-tag does nothing now" in bare.stdout), (0, True))
+    scene.server.stop()
+
+
+def a_machine_with_a_card(base):
+    """A Linux machine with an NVIDIA card. Before #420 the script built llama.cpp on it, into ~/llama.cpp, and wrote that build and a model
+    cache into the scout's config: a home of before on every machine it came to. Now the machine gets the scout alone, and its engines,
+    llama.cpp among them, come as packages from the controller's /engines."""
+    scene = Scene(base, "card", card=True)
+    done = scene.install()
+    machine = scene.machine
+    check("a machine with a card: it ends well", (done.returncode, done.stderr), (0, ""))
+    check("a machine with a card: the scout is started", "systemctl --user restart caravan-scout.service" in machine.told(), True)
+    check("a machine with a card: it says where its engines come from",
+          ("No engine is installed here" in done.stdout, "/engines" in done.stdout), (True, True))
+    check("negative: nothing is fetched, built or installed for an engine", machine.built(), [])
+    check("negative: no home of before is made", [name for name in ("llama.cpp", "engines", "llama-model-cache") if (machine.home / name).exists()], [])
+    config = json.loads((machine.scout_home / "config.json").read_text())
+    check("negative: its config names no build of before and no cache made for one", [key for key in ("llamaServerBin", "modelsBasePath") if key in config], [])
     scene.server.stop()
 
 
@@ -233,11 +329,63 @@ def a_program_that_does_not_run(base):
 
 
 def another_system(base):
-    scene = Scene(base, "mac")
+    """A Mac on Intel: the release carries a scout for Linux on x86_64 and for a Mac with Apple Silicon, not for it."""
+    scene = Scene(base, "intel-mac")
     done = scene.install(more={"FAKE_SYSTEM": "Darwin"})
     check("another system: refused", done.returncode, 1)
-    check("another system: it names what it found", "Darwin-x86_64" in done.stderr, True)
+    check("another system: it names what it found and what there is", ("Darwin-x86_64" in done.stderr, "Linux-x86_64, Darwin-arm64" in done.stderr), (True, True))
     check("another system: nothing fetched, nothing placed", (scene.machine.scout_home / "releases").exists(), False)
+    scene.server.stop()
+
+
+def a_mac(base):
+    """A Mac with Apple Silicon: its own bundle, checked by shasum, as a launchd agent of its user, and no llama.cpp, whisper or python3 asked for."""
+    scene = Scene(base, "mac", mac=True)
+    done = scene.install(args=())
+    machine = scene.machine
+    check("a Mac: it ends well", (done.returncode, done.stderr), (0, ""))
+    release = machine.scout_home / "releases" / COMMIT
+    check("a Mac: the program of its own kind runs in the release", subprocess.run([str(release / "caravan-scout"), "--version"], capture_output=True, text=True).stdout,
+          "caravan-scout 9.9.9 for a Mac\n")
+    check("a Mac: its scripts stand beside it", (release / "scripts/uninstall.sh").is_file(), True)
+    agent = machine.agent.read_text() if machine.agent.exists() else ""
+    for word in (f"<string>{machine.scout_home}/current/caravan-scout</string>", f"<string>{machine.scout_home}/config.json</string>",
+                 f"<string>{machine.scout_home}/current</string>", f"<string>{machine.scout_home}/var/server-cells</string>",
+                 "<key>KeepAlive</key>", "<key>AbandonProcessGroup</key>", f"<string>{machine.scout_home}/caravan-scout.log</string>"):
+        check(f"a Mac: the agent says {word}", word in agent, True)
+    told = machine.told()
+    uid = str(os.getuid())
+    check("a Mac: the agent is enabled and loaded into the user's session", [call for call in told if call.startswith("launchctl") and "print" not in call],
+          [f"launchctl enable gui/{uid}/com.caravan-scout", f"launchctl bootstrap gui/{uid} {machine.agent}"])
+    check("a Mac: no systemd, no linger", [call for call in told if call.startswith(("systemctl", "loginctl"))], [])
+    check("a Mac: nothing for cells is installed", ((machine.home / "llama.cpp").exists(), (machine.home / "wsr").exists(), "runs no cells here" in done.stdout),
+          (False, False, True))
+    check("a Mac: it says the address to enter on the board", "192.0.2.7" in done.stdout, True)
+    again = scene.install(args=())
+    told = machine.told()[len(told):]
+    check("a Mac, run again: the agent that runs is taken down and loaded anew", (again.returncode, [call for call in told if call.startswith("launchctl bootout")]),
+          (0, [f"launchctl bootout gui/{uid}/com.caravan-scout"]))
+    check("a Mac, run again: loaded again", f"launchctl bootstrap gui/{uid} {machine.agent}" in told, True)
+    scene.server.stop()
+    return machine
+
+
+def a_mac_nobody_is_logged_in_on(base):
+    """An agent runs in the session of a user at the screen: with none, launchd refuses, and the script says what to do."""
+    scene = Scene(base, "mac-no-session", mac=True)
+    done = scene.install(args=(), more={"LAUNCHD_REFUSES": "1"})
+    check("a Mac nobody is logged in on: refused", done.returncode, 1)
+    check("a Mac nobody is logged in on: it says how to give the scout a session", "automatic login" in done.stderr, True)
+    scene.server.stop()
+
+
+def a_linux_machine_beside_a_mac_bundle(base):
+    """negative: the release carries a Mac bundle too, and a Linux machine still takes its own."""
+    scene = Scene(base, "linux-among")
+    done = scene.install()
+    release = scene.machine.scout_home / "releases" / COMMIT
+    check("a Linux machine takes the Linux program", (done.returncode, subprocess.run([str(release / "caravan-scout"), "--version"], capture_output=True, text=True).stdout),
+          (0, "caravan-scout 9.9.9\n"))
     scene.server.stop()
 
 
@@ -263,7 +411,7 @@ def a_download_cut_short(base):
     scene = Scene(base, "cut")
     half = scene.script[: len(scene.script) // 2]
     before = scene.machine.trail()
-    done = scene.machine.run(half, ("--skip-llama", "--skip-whisper"))
+    done = scene.machine.run(half)
     check("a download cut short: bash says it is not whole", done.returncode != 0, True)
     check("a download cut short: nothing ran", (scene.machine.trail(), scene.machine.told()), (before, []))
     scene.server.stop()
@@ -276,47 +424,14 @@ def unknown_word(base):
     scene.server.stop()
 
 
-def the_card_is_seen(base):
-    """The script's own word on the machine's card, under the shell options install.sh runs with. A real lspci prints on after the first match: `grep -q` closed the
-    pipe, lspci died of it, pipefail read that as no match, and a machine with two cards got no llama.cpp and no path to it in its config (2026-11-02)."""
-    folder = base / "card"
-    folder.mkdir()
-    script = ROOT / "rust/crates/scout/scripts/install-llama.sh"
-
-    def said(stand_ins):
-        tools = folder / f"tools-{len(list(folder.iterdir()))}"
-        tools.mkdir()
-        for name, body in stand_ins.items():
-            path = tools / name
-            path.write_text("#!/bin/sh\n" + body + "\n")
-            path.chmod(0o755)
-        for name in ("grep", "sed", "cat", "mkdir"):
-            found = shutil.which(name)
-            (tools / name).symlink_to(found)
-        line = f"set -euo pipefail; source {script}; if is_nvidia; then echo card; else echo none; fi"
-        bash = shutil.which("bash")
-        return subprocess.run([bash, "-c", line], env={"PATH": str(tools), "HOME": str(folder)}, capture_output=True, text=True, timeout=60).stdout.strip()
-
-    long_output = 'echo "01:00.0 VGA compatible controller: NVIDIA Corporation"; i=0; while [ $i -lt 50000 ]; do echo "00:00.0 Host bridge: a line that keeps the pipe busy"; i=$((i+1)); done'
-    check("lspci that prints on after the card: the card is seen", said({"lspci": long_output}), "card")
-    check("nvidia-smi answers: the card is seen, with no lspci at all", said({"nvidia-smi": "exit 0"}), "card")
-    check("negative: nvidia-smi fails and lspci names no card", said({"nvidia-smi": "exit 9", "lspci": 'echo "00:00.0 Host bridge: Other"'}), "none")
-    check("negative: neither tool on the machine", said({}), "none")
-    # A machine with a build already: nothing is fetched, and its config says where the build is.
-    home = base / "built"
-    llama = home / "llama.cpp/build/bin/llama-server"
-    llama.parent.mkdir(parents=True)
-    llama.write_text("#!/bin/sh\n")
-    (home / "caravan-scout").mkdir()
-    line = f'set -euo pipefail; source {script}; is_nvidia() {{ return 0; }}; install_llama "$HOME/caravan-scout" "$HOME/llama.cpp" "" 0'
-    linux = home / "tools"
-    linux.mkdir()
-    (linux / "uname").write_text("#!/bin/sh\necho Linux\n")
-    (linux / "uname").chmod(0o755)
-    done = subprocess.run([shutil.which("bash"), "-c", line], env={"PATH": f"{linux}{os.pathsep}{os.environ['PATH']}", "HOME": str(home)}, capture_output=True, text=True, timeout=60)
-    check("a build that is there is kept", done.returncode, 0)
-    told = json.loads((home / "caravan-scout/config.json").read_text())
-    check("its config says where the build and the cache are", (told.get("llamaServerBin"), told.get("modelsBasePath")), (str(llama), str(home / "llama-model-cache")))
+def taken_off_a_mac(machine):
+    """uninstall.sh of the release on a Mac: the agent is taken out of the session and its file goes, and so does the scout's folder."""
+    script = machine.scout_home / "current/scripts/uninstall.sh"
+    before = len(machine.told())
+    done = subprocess.run([shutil.which("bash"), str(script)], capture_output=True, text=True, env=machine.environment(), cwd=machine.base, timeout=120)
+    check("a Mac taken off: it ends well", (done.returncode, done.stderr.strip()), (0, ""))
+    check("a Mac taken off: the agent is taken out of the session", f"launchctl bootout gui/{os.getuid()}/com.caravan-scout" in machine.told()[before:], True)
+    check("a Mac taken off: the agent's file and the scout's folder are gone", (machine.agent.exists(), machine.scout_home.exists()), (False, False))
 
 
 def taken_off(machine):
@@ -346,11 +461,15 @@ def main():
         not_what_was_named(base)
         a_program_that_does_not_run(base)
         another_system(base)
+        mac = a_mac(base)
+        a_mac_nobody_is_logged_in_on(base)
+        a_linux_machine_beside_a_mac_bundle(base)
         a_machine_that_ran_a_scout(base)
         a_download_cut_short(base)
         unknown_word(base)
-        the_card_is_seen(base)
+        a_machine_with_a_card(base)
         taken_off(machine)
+        taken_off_a_mac(mac)
     if FAILED:
         print(f"scout install: FAILED, {len(FAILED)}")
         return 1

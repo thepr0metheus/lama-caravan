@@ -133,11 +133,20 @@ impl PoolSteps {
         let Some(machine) = ask.settings.models.output(output).and_then(|found| found.machine.clone()) else {
             return row.unfit("output_missing");
         };
-        if machine.stopped {
+        // An assembly of an on-demand group stands still while another has the card, and its requests wait for its turn (issue #302):
+        // neither a stop nor what the traffic said of it before refuses its row — the group's controller holds it, not its health.
+        let on_demand = machine.on_demand.is_some();
+        if machine.stopped && !on_demand {
             return row.unfit("stopped");
         }
-        if self.health.is_dead(output, now) {
-            return row.unfit("unavailable");
+        let mut probing = false;
+        if !on_demand && self.health.is_dead(output, now) {
+            if !self.health.probe_due(output, now) {
+                return row.unfit("unavailable");
+            }
+            // The verdict is fresh, but this request may be the output's probe: one re-check per turn instead of a refusal for the
+            // whole quarantine, which outlived a restarted cell that was already loaded (issue #209).
+            probing = true;
         }
         let mut row = match self.sight(ask, step, asked.carried) {
             Sight::Blind(reason) => return row.unfit(reason),
@@ -146,6 +155,9 @@ impl PoolSteps {
         };
         let free = (ask.free)(&machine);
         row.target = Some(machine);
+        if probing {
+            return row.fit("probe");
+        }
         row.fit(if free { "ready" } else { "busy" })
     }
 

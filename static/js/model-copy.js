@@ -1,16 +1,17 @@
 // How far the copy of a cell's model onto its machine has got — said for the WHOLE model, in the units the rest of these pages use.
 //
-// The scout reports the file it is on. A model of two parts read "28.5/29.6 GB · 96%" for its first part and began again at 0 for the
-// second, and the owner (2026-10-17) asked whether the other part was as big or there was only one. The figures were also decimal
-// gigabytes (1e9) where the model list, the memory estimate and /hf count binary ones (2 ** 30) and call them "GB" too: the same pack
-// read 54.4 on the list and 58.4 on the card. Both the card as it is drawn and as it is patched live (topology-nodes.js,
-// topology-render.js) ask this class, so the two cannot say it differently.
+// The scout reports the WHOLE volume the start must bring — every part of a split model, the projector and the draft — and how much of it is here
+// (issue #262). Before, it reported only the file it was on: a model of two parts read "28.5/29.6 GB · 96%" for its first part and began again at 0 for the
+// second, and the owner (2026-10-17) asked whether the other part was as big or there was only one. The page once added the parts up from the model list,
+// which failed whenever the list disagreed with the scout; now it shows the scout's whole figures as they are. The figures are binary
+// gigabytes (2 ** 30), as the model list, the memory estimate and /hf count them and call them "GB" too. Both the card as it is drawn and as it is patched
+// live (topology-nodes.js, topology-render.js) ask this class, so the two cannot say it differently.
+import { MachineSize } from "./machine-size.js";
 import { t } from "./i18n.js";
 import { Pace } from "./pace.js";
 import { state } from "./state.js";
 
 const PART = /^(.*)-(\d{5})-of-(\d{5})\.gguf$/i;
-const PART_IN_NAME = /-(\d{5})-of-(\d{5})\.gguf/i;
 
 export class ModelCopy {
   // A part of a split GGUF by its name: its number, how many parts the name says, and the first part's path — the one an engine is
@@ -26,48 +27,27 @@ export class ModelCopy {
     return (Number(bytes || 0) / 2 ** 30).toFixed(1);
   }
 
-  // The sizes, in order, of the parts of the split model the cell is set to run — from the model list — or null when the list
-  // cannot give every one of them. The row of the FIRST part carries the size of all the parts the list found (`size`) and how
-  // many it found (`partsFound`); the other parts are rows of their own, with their own sizes.
-  static sizes(slot, rows) {
-    const path = String((slot.slotConfig && slot.slotConfig.MODEL_FILE) || "");
-    const named = PART.exec(path);
-    const first = (rows || []).find((row) => row.path === path);
-    if (!first || !named) return null;
-    const count = Number(named[3]);
-    // Only the first part's row has `parts` and `partsFound`: a cell set to run any other part gets nothing here.
-    if (first.parts !== count || first.partsFound !== count) return null;
-    const rest = [];
-    for (let index = 2; index <= count; index++) {
-      const row = (rows || []).find((r) => r.path === `${named[1]}-${String(index).padStart(5, "0")}-of-${named[3]}.gguf`);
-      if (!row) return null;
-      rest.push(Number(row.size));
-    }
-    const head = Number(first.size) - rest.reduce((sum, size) => sum + size, 0);
-    return head > 0 ? [head, ...rest] : null;
-  }
-
-  // The copy of a cell's server record, against the model list the page holds now. The two places that draw the line (the card as
-  // it is built, the card as it is patched live) ask THIS, with the record and nothing else, so neither can pass another list.
-  static now(slot) {
-    return ModelCopy.of(slot, state.models);
-  }
-
-  // {done, total, pct, rate} of the copy: of the whole model when the file the scout is on is a part of a split one whose parts
-  // the list knows, of that one file otherwise. The list must agree with the scout on the size of the file it is on: one that
-  // does not is older than the files, and says nothing. `rate` is how fast the scout copies, bytes a second over its last seconds
+  // The copy of a cell's server record. The scout says the WHOLE volume the start must bring — every part of a split model, the projector and the draft —
+  // and how much of it is here (issue #262): the page shows those figures as they are and adds nothing of its own, so the bar never falls back at a file's
+  // turn and never depends on the model list agreeing with the scout. `rate` is how fast the scout copies, bytes a second over its last seconds
   // (scout 2.42, `downloadBytesPerSec`), null while it is not measured.
-  static of(slot, rows) {
+  static of(slot) {
     const here = Number(slot.downloadedBytes || 0);
     const own = Number(slot.totalBytes || 0);
     const rate = Number(slot.downloadBytesPerSec);
-    const file = PART_IN_NAME.exec(String(slot.downloadingFile || ""));
-    const sizes = file ? ModelCopy.sizes(slot, rows) : null;
-    if (sizes && sizes.length === Number(file[2]) && sizes[Number(file[1]) - 1] === own) {
-      const before = sizes.slice(0, Number(file[1]) - 1).reduce((sum, size) => sum + size, 0);
-      return ModelCopy.said(before + here, sizes.reduce((sum, size) => sum + size, 0), rate);
-    }
     return ModelCopy.said(here, own, rate);
+  }
+
+  // The copy of a cell's server record, as the page holds it now. The two places that draw the line (the card as it is built, the card as it is patched live)
+  // ask THIS, with the record and nothing else, so neither can pass another list.
+  static now(slot) {
+    return ModelCopy.of(slot);
+  }
+
+  /** The time left of a copy or a load at its pace, in words (Pace); "" while its pace is not measured or its whole is not known. The line
+   *  under a card (`line`) and the power switch of the machine's page (launch-switch-state.js) word one wait alike. */
+  static left(copy) {
+    return copy?.rate > 0 && copy.total > 0 ? Pace.eta((copy.total - copy.done) / copy.rate) : "";
   }
 
   static said(done, total, rate = null) {
@@ -79,9 +59,9 @@ export class ModelCopy {
   // the scout measures it — how fast it goes and how long the rest of the model takes at that pace (the owner, 2026-10-26: "show
   // at what speed it downloads"). The speed and the time left are worded as every progress of these pages words them (Pace).
   static line(copy, label) {
-    const pace = copy.rate > 0 ? [Pace.speed(copy.rate), Pace.eta((copy.total - copy.done) / copy.rate)].filter(Boolean) : [];
+    const pace = copy.rate > 0 ? [Pace.speed(copy.rate, MachineSize.pageUnit), ModelCopy.left(copy)].filter(Boolean) : [];
     // A whole not known is not said: "1.5 GB", not "1.5/0.0 GB".
-    const figures = copy.total > 0 ? `${ModelCopy.gb(copy.done)}/${ModelCopy.gb(copy.total)} GB` : `${ModelCopy.gb(copy.done)} GB`;
+    const figures = copy.total > 0 ? `${ModelCopy.gb(copy.done)}/${ModelCopy.gb(copy.total)} ${MachineSize.pageUnit}` : `${ModelCopy.gb(copy.done)} ${MachineSize.pageUnit}`;
     return `${label} · ${figures}${copy.pct != null ? ` · ${copy.pct}%` : ""}` + pace.map((words) => ` · ${words}`).join("");
   }
 }
@@ -111,13 +91,19 @@ export class ModelLoad {
     return ModelCopy.said(total > 0 ? Math.min(done, total) : done, total, rate);
   }
 
+  /** Whether a cell of this config loads its model into RAM: it pins no layer to a card, or its runner's registry row says its package
+   *  runs on the processor alone (`cpuOnly`, from `devices.cpu_only`) — read off the row, whatever the runner is called. */
+  static onProcessor(config) {
+    if (String(config?.N_GPU_LAYERS ?? "").trim() === "0") return true;
+    const runner = String(config?.RUNNER || "").toLowerCase();
+    return (Array.isArray(state?.runners) ? state.runners : []).some((row) => row?.id === runner && row.cpuOnly === true);
+  }
+
   /** What a cell on its way says it does, by its phase: loading its weights into the cards or into RAM (a CPU cell), loading,
    *  or starting — with what its start's log says of where it is. */
   static label(server, phase) {
     if (phase === "warming") {
-      const config = server?.slotConfig || {};
-      const cpu = String(config.N_GPU_LAYERS ?? "").trim() === "0" || String(config.RUNNER || "").toLowerCase() === "moonshine";
-      return t(cpu ? "topologyRemoteWarmingRam" : "topologyRemoteWarming");
+      return t(ModelLoad.onProcessor(server?.slotConfig) ? "topologyRemoteWarmingRam" : "topologyRemoteWarming");
     }
     const note = server?.status?.progressNote ? ` · ${server.status.progressNote}` : "";
     return t(phase === "loading" ? "topologyRemoteLoading" : "topologyRemoteStarting") + note;

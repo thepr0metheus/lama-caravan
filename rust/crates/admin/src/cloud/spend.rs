@@ -94,6 +94,16 @@ impl JournalDays {
     }
 }
 
+/// What one model of an account spent: its cost at API prices, its requests, and of them the ones the price table had no price
+/// for. A model with none priced said "≈ $0 at API prices" on the board, a figure for what was not known (issue #79): the board
+/// names such a model by this count.
+#[derive(Default)]
+struct ModelSpend {
+    cost: f64,
+    requests: i64,
+    unpriced: i64,
+}
+
 /// What one account spent.
 #[derive(Default)]
 struct SpendRecord {
@@ -102,7 +112,7 @@ struct SpendRecord {
     prompt_tokens: i64,
     completion_tokens: i64,
     unpriced: i64,
-    by_model: Ordered<(f64, i64)>,
+    by_model: Ordered<ModelSpend>,
     since_total: f64,
     since_requests: i64,
     since_unpriced: i64,
@@ -116,8 +126,9 @@ impl SpendRecord {
         self.completion_tokens += tokens.1;
         self.unpriced += i64::from(!known);
         let row = self.by_model.entry(model);
-        row.0 += cost;
-        row.1 += 1;
+        row.cost += cost;
+        row.requests += 1;
+        row.unpriced += i64::from(!known);
     }
 
     fn add_since_credit(&mut self, cost: f64, known: bool) {
@@ -127,11 +138,13 @@ impl SpendRecord {
     }
 
     fn public(&self, days: i64, credit: Option<&Value>, now: f64, retention_days: i64) -> Value {
-        let mut models: Vec<(&String, &(f64, i64))> = self.by_model.iter().collect();
-        models.sort_by(|left, right| right.1.0.total_cmp(&left.1.0));
+        let mut models: Vec<(&String, &ModelSpend)> = self.by_model.iter().collect();
+        models.sort_by(|left, right| right.1.cost.total_cmp(&left.1.cost));
         let rows: Vec<Value> = models
             .iter()
-            .map(|(model, (cost, requests))| json!({"model": model, "cost": Coerce::rounded(*cost, 4), "requests": requests}))
+            .map(|(model, spent)| {
+                json!({"model": model, "cost": Coerce::rounded(spent.cost, 4), "requests": spent.requests, "unpriced": spent.unpriced})
+            })
             .collect();
         let mut entry = json!({
             "total": Coerce::rounded(self.total, 4), "requests": self.requests, "promptTokens": self.prompt_tokens,
@@ -286,6 +299,9 @@ mod tests {
         assert_eq!(shown["byModel"][0]["model"], "dear");
         assert_eq!(shown["byModel"][1]["requests"], 2);
         assert_eq!(shown["unpriced"], 1);
+        // issue #79: the board names the model whose price is not known, rather than a sum of $0.
+        assert_eq!(shown["byModel"][0]["unpriced"], 1, "the model with no price says how many of its requests had none");
+        assert_eq!(shown["byModel"][1]["unpriced"], 0, "negative: a priced model says none");
         assert_eq!(shown["promptTokens"], 30);
         assert!(shown.get("sinceCredit").is_none());
         let credit = json!({"asOf": 0});

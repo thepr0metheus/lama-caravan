@@ -2,7 +2,7 @@
 """Value snapshot: the page a cell serves itself, linked from its card (1.3.613) — static/js/cell-page.js PageCell (the card's 🌐).
 
 PersonaPlex serves its own page at the root of its port, and a microphone needs a secure page: the page is reached at an https name of its own on the reverse proxy in
-front of the cell, which the cell's PAGE_URL names. The form an address must have is one pattern, the program's, and the browser reads it from the runner's registry row.
+front of the controller, which the cell's PAGE_URL names, and the controller passes the page's requests to the cell through its scout (fleet/cell_page.rs). The form an address must have is one pattern, the program's, and the browser reads it from the runner's registry row.
 Both are held to ONE table of cases, contract/cell_page.json (the program's half: rust/crates/admin/tests/contract.rs): an address one side keeps and the other refuses
 would be a link the card draws to a page the save refused, or a page the save kept and the card never links.
 
@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _contract import Contract  # noqa: E402
 from _node import find_node, node_args, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -77,8 +78,7 @@ out.broken = [broken.address, tag(broken.buttonHtml(true))];
 REG = [{ id: "other-field", page: { field: "SITE", pattern: process.env.PAGE_PATTERN } }];
 out.otherField = [new PageCell({ runner: "other-field", config: { SITE: "https://site.example.org", PAGE_URL: "https://personaplex.example.org" } }).address,
   new PageCell({ runner: "other-field", config: { PAGE_URL: "https://personaplex.example.org" } }).address];
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 
 def main():
@@ -88,7 +88,7 @@ def main():
         return 1
     en = json.loads(subprocess.run(
         node_args(node, "--input-type=module", "-e",
-                  f"const m = await import({json.dumps((ROOT / 'static/js/i18n/en.js').as_uri())}); console.log(JSON.stringify(m.default));"),
+                  f"const m = await import({json.dumps((ROOT / 'static/js/i18n/en.js').as_uri())});" + emit("m.default")),
         capture_output=True, text=True, check=True, timeout=60).stdout)
     reg = TABLES["runners"]
     harness = ROOT / "scripts" / "_js_harness.mjs"
@@ -143,7 +143,7 @@ def main():
     check(run_ == {"tag": "a", "cls": "node-action-btn ok page", "t": "cell-page", "id": "c3f9a02b1", "page": "c3f9a02b1",
                    "href": "https://personaplex.example.org", "target": None,
                    "title": w("pageOpenTitle", address="https://personaplex.example.org"), "disabled": False,
-                   "label": "🌐" + w("pageOpen")},
+                   "label": w("pageOpen")},
           f"a running cell with its address: a link to that address, in this tab (no target), named for the tests by the cell's id ({run_})")
     check("22021" not in o["portGiven"] and "m1" not in o["portGiven"] and 'data-t-id="c4b5c6d7e"' in o["portGiven"],
           "negative: handed the cell's port and machine, the link names neither — the cell is its id")

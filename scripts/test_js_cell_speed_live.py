@@ -75,7 +75,7 @@ const WIN = () => { const tile = SPAN(), band = SPAN(), sub = SPAN();
 const tickWin = (server, running, kept) => {
   const win = kept || WIN();
   const nodeEl = { querySelector: (sel) => (sel.startsWith(".node-server[") ? null
-    : sel.startsWith("[data-cell-window-live][") && sel.includes('data-cell-id="c22001"') && !sel.includes("port") ? win
+    : sel.startsWith("[data-cell-details-live][") && sel.includes('data-cell-id="c22001"') && !sel.includes("port") ? win
       : sel.startsWith(".cell-row[") ? LINE() : null) };
   const keep = document.querySelector;
   document.querySelector = (sel) => (sel.includes('data-node-id="h1"') ? nodeEl : null);
@@ -164,6 +164,15 @@ PINS += [
      json.dumps({"tile": f"{LAST} 5 t/s", "band": f"{LAST} 5 t/s", "sub": ""}),
      "negative: the server does not say how many requests run — the band claims neither «answering» nor «waiting», only the speed, "
      "held as the line holds it"),
+    # Issue #123: the Russian words said «запросов ещё не было» — there were no requests — of a Basalt cell whose log showed requests answered;
+    # every other language said, as the board knows, that no request was MEASURED. The board cannot know that no request came.
+    ("window_no_speed_in_russian",
+     "",
+     'await (async () => { const i18n = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href); await i18n.setLang("ru");'
+     ' try { return saidWin(tickWin({ genTps: 0, requestsProcessing: 0 }, true)).sub; } finally { await i18n.setLang("en"); } })()',
+     json.dumps("ни один запрос ещё не измерен", ensure_ascii=False),
+     "issue #123: по-русски — «ни один запрос ещё не измерен», как во всех языках; negative: не «запросов ещё не было» — доска знает только, "
+     "что замера нет, а не что запросов не было (Basalt отвечал, журнал это показывал)"),
     ("window_moves_with_the_cell",
      "",
      'saidWin(tickWin({ genTps: 41.7, requestsProcessing: 1 }, true, tickWin({ genTps: 0, requestsProcessing: 0 }, true)))',
@@ -219,15 +228,21 @@ PINS += [
      "negative: a running cell keeps reading (a mapped model pages in) — neither its card nor its line says a load"),
 ]
 
-# A machine's page (machine-head.js, 1.3.630): the same tick keeps its head current — the map's lanes and the band's words.
-HEAD = ("(page => { const map = { innerHTML: '' }; const title = { textContent: 'drawn' }; const sub = { innerHTML: '' };"
+# A machine's page (machine-head.js, 1.3.630): the same tick keeps its head current — the map's lanes and the band's words. The band's words
+# are written as their markup (issue #97: the name of the one cell on its way has an element of its own), and the title reads back its text.
+# The tick reads each cell's engine row out of the registry (`rowOf` of CellCalls, #651 step 5). llama-edit.js is stubbed here, so the pin
+# gives it a registry that holds no row: the cell is read as a build on its fields, and the pin takes the stub back on its way out.
+HEAD = ("(page => { const map = { innerHTML: '' };"
+        " const title = { textContent: 'drawn', set innerHTML(v) { this.textContent = String(v).replace(/<[^>]*>/g, ''); } }; const sub = { innerHTML: '' };"
         " const band = { dataset: { tState: 'good' }, querySelector: (s) => ({ '.ui-band-title': title, '.ui-band-sub': sub }[s] || null) };"
         " const nodeEl = { matches: (s) => page && s === '.machine-page',"
         " querySelector: (sel) => ({ '[data-machine-map]': map, '[data-machine-band]': band }[sel] || null) };"
         " const keep = document.querySelector; document.querySelector = (sel) => (sel.includes('data-node-id=\"h1\"') ? nodeEl : null);"
         " st.setTopology({ ...st.topology, nodes: [{ id: 'h1', role: 'host', online: true, gpus: [], cpu: { ram: { totalGb: 16, usedGb: 4 } },"
         " servers: [{ cellId: 'c22001', port: 22001, isSlot: true, phase: 'running', ramBytes: 2 ** 31 }] }] });"
-        " try { m.syncTopologyLive(); } finally { document.querySelector = keep; }"
+        " const returns = (globalThis.__stubReturns ||= {}); const had = returns['llama-edit.runnerRegistry']; returns['llama-edit.runnerRegistry'] = () => [];"
+        " try { m.syncTopologyLive(); } finally { document.querySelector = keep;"
+        " if (had === undefined) delete returns['llama-edit.runnerRegistry']; else returns['llama-edit.runnerRegistry'] = had; }"
         " return [map.innerHTML.includes('data-t=\"machine-map-lane\" data-t-id=\"ram\"'), title.textContent]; })")
 PINS += [
     ("machine_head_live",

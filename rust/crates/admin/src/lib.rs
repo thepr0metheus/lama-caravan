@@ -10,13 +10,17 @@ pub mod common;
 pub mod config;
 pub mod data_tree;
 pub mod domain;
+pub mod engine_copies;
 pub mod fleet;
+pub mod hand_over;
+pub mod leaving;
 pub mod metrics;
 pub mod models;
 pub mod monitoring;
 pub mod packages;
 pub mod paths;
 pub mod proxies;
+pub mod release_watch;
 pub mod routes;
 pub mod settings;
 pub mod startup;
@@ -28,4 +32,4 @@ pub mod topology;
 pub mod web;
 
 /// The controller's version: the board shows it.
-pub const VERSION: &str = "2.1.0";
+pub const VERSION: &str = "2.2.0";

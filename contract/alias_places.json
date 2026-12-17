@@ -1,0 +1,16 @@
+{
+  "name": "Auxiliary weights",
+  "comment": "A file with separate memory and disk commands",
+  "group": "tabMemory",
+  "template": {"type": "file", "extensions": [".gguf"]},
+  "commands": {
+    "E1": {
+      "words": ["--aux", "{v}"],
+      "places": {
+        "card": [],
+        "ram": ["--aux-ram={v}", "--depth", "{layers}"],
+        "ssd": ["--aux-disk", "{v}", "--index={v}"]
+      }
+    }
+  }
+}

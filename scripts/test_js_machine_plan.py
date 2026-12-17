@@ -13,14 +13,21 @@ Pinned by value, each claim with its negative:
   * the moves, a kind per family: llama.cpp alone on a card it fits, over the others when it does not, on the processor by the form's
     own fields; a server of one card by its ENV's pin, its other rows kept; vLLM by its pin and what it would ask; refused by name where
     a cell cannot lie — an engine's, a card-only runner in RAM, a processor-only one on a card, a tensor-parallel vLLM;
+  * issue #127: a llama.cpp move writes where the model lies and nothing else — every field of it stands in contract/assembly.json's place
+    group, the threads it gives in the place's own PLACE_THREADS, never the operator's THREADS or THREADS_BATCH — so a kept assembly carried
+    into RAM, or onto a card, by the plan's Start is saved with the very settings it had, its own threads among them;
   * MachinePlan: the facts as the plan would have them, what a start would change, whether it still means anything;
   * PaneLean: the pointer near a pane's top leans up, near its bottom down, in the middle not at all, and a pane too low has no edges;
   * a drag leans the list's pane where the pointer is on its edge, else the page — the document on a narrow screen, the page's body where it
     scrolls on a wide one — where the pointer is on the edge of the window: the rack above a launch carried up comes into sight;
   * MachineDrag: a press that does not move is a click; a press on a cell's own button takes nothing; a drag from a cell's row lays a plan,
     or says why not; a model that fits leaves what lies under it alone, one that does not takes its place; a running cell dropped on the list
-    of models stops; Escape goes back; a handle sets a share, by pointer and by arrow keys;
+    of models stops; Escape goes back; a handle sets a share, by pointer and by arrow keys; the Place node's own «Move to RAM» press lays
+    the same plan a drag lays (issue #281, `layTo`), a refused move is said and a shut press reaches nothing;
   * MachinePlanStart: stops, waits, saves, starts, in that order; a cell that does not let go is said by name, and the plan stays;
+  * #651 step 5 (the coordinator's letter of 2026-12-13): the build a start saves lays the plan's fields over it before anything stops
+    (build-values.js PlannedBuild): a build on values goes to the save with its values, the window of 16384 kept over a field of 8192;
+    a build refused — one of an engine that starts from commands, kept on its fields — stops nobody and saves nothing;
   * every cell by its own name, its cellId (2026-11-08: a cell holds a port only while it runs): a port names no cell to the room, the plan
     or the start; the launch built under the map is planned under the builder's key, saved with no cellId on its machine — the save makes
     the cell and names it — and from then on the plan is that cell's, started by that name; a save that names no cell is said, not guessed.
@@ -36,7 +43,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _contract import Contract  # noqa: E402
 from _node import find_node, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 _fail = []
@@ -50,11 +59,43 @@ def check(cond, msg):
 
 PROBE = r'''
 import "./_js_globals.mjs";
+import { readFileSync } from "node:fs";
 const en = (await import("../static/js/i18n/en.js")).default;
 globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n])) };
 const P = await import("../static/js/machine-plan.js");
 const out = {};
+// contract/assembly.json, the rule of one assembly the controller holds: where a model lies is its `place` group, and every field outside
+// the groups is a setting.
+const ASSEMBLY = __ASSEMBLY__;
+const PLACE = new Set(ASSEMBLY.fields.place);
+const GROUPED = new Set(Object.values(ASSEMBLY.fields).flat());
 const GIB = 2 ** 30;
+{
+  // A build on fields says where its experts lie in the fields its registry row names for each role (`roleFields`, contract/controller.json):
+  // the page writes no field of an alias out of a set any more (#651 step 5.4c), and a build of the place keeps them.
+  const { AliasRoles } = await import("../static/js/alias-roles.js");
+  const engine = "llama-server";
+  const row = JSON.parse(readFileSync(new URL("../contract/controller.json", import.meta.url), "utf8")).runners.find((one) => one.id === engine);
+  const model = { weightsGb: 40, kvGb: 2, batchGb: 1, layers: 40, experts: 128, expertsGb: 30 };
+  const room = { cards: [{ index: 0, freeGb: 24, ceilingGb: 23.75 }], all: [0], ramFreeGb: 60, cores: 16 };
+  out.expertStarts = [];
+  for (const [role, word] of [["all-experts-in-ram", "1"], ["expert-layers-in-ram", "8"]]) {
+    const fields = { [AliasRoles.field(row, role)]: word };
+    const moving = P.CellMove.of({ family: "llama", fields, model, bytes: 43 * GIB, mode: "layer" });
+    const plan = new P.MachinePlan();
+    plan.set("c22020", moving.to("0", room));
+    const saved = [];
+    const requested = [];
+    const start = new P.MachinePlanStart({
+      save: async ({ config }) => { saved.push(config); },
+      act: async (id, action) => { requested.push([id, action]); return true; },
+      phase: async () => "starting",
+      now: () => 0,
+    });
+    await start.run({ plan, config: { ...fields, RUNNER: engine, MODEL_FILE: "model.gguf" } });
+    out.expertStarts.push({ fields: [saved[0].N_CPU_MOE, saved[0].CPU_MOE, saved[0].FIT], requested, needGb: moving.needGb });
+  }
+}
 // A machine's cells by their names (cellId): a running one holds the port its run leased, a stopped one none.
 const NODE = {
   id: "box", cpu: { availableCores: 16, physicalCores: 8, ram: { totalGb: 60.5, usedGb: 20 } },
@@ -73,6 +114,8 @@ const keeps = (s) => s.cellId === "c22009";
   out.room = {
     onCard: { card0: [onCard.gpus[1].memoryUsedMiB, onCard.gpus[1].memoryFreeMiB], card1Same: onCard.gpus[0] === NODE.gpus[0], ram: onCard.cpu.ram.usedGb, leaving: onCard.servers.filter((s) => s.leaving).map((s) => s.cellId) },
     inRam: inRam.cpu.ram.usedGb, kept: [kept.cpu.ram.usedGb, kept.gpus[0].memoryUsedMiB],
+    // Issue #138: the cell that keeps weights in RAM with an RSS nobody said gives back no RAM a plan could count on — not NaN, not a guess.
+    keptUnsaid: P.MachineRoom.without({ ...NODE, servers: NODE.servers.map((s) => (s.cellId === "c22009" ? { ...s, ramBytes: null } : s)) }, ["c22009"], keeps).cpu.ram.usedGb,
     byPort: [byPort.servers.filter((s) => s.leaving).length, byPort.gpus[1].memoryUsedMiB, byPort.cpu.ram.usedGb],
     none: P.MachineRoom.without(NODE, []) === NODE, source: NODE.gpus[1].memoryUsedMiB,
     blind: [blind.gpus[0].memoryUsedMiB ?? null, blind.gpus[0].memoryFreeMiB ?? null, blind.cpu.ram ?? null],
@@ -104,10 +147,17 @@ const keeps = (s) => s.cellId === "c22009";
   const modelOf = (gb) => ({ weightsGb: gb * 0.65, kvGb: gb * 0.3, batchGb: gb * 0.05, layers: 60, experts: 0, expertsGb: 0 });
   const room = P.MachineRoom.of(NODE);
   const llama = (bytesGb, extra = {}) => P.CellMove.of({ family: "llama", bytes: bytesGb * GIB, model: modelOf(bytesGb), fields: fields(), mode: "layer", ...extra });
-  // The board's builder (topology-nodes.js) over VllmPlacement: what a start with these fields asks.
-  // The speed it would answer at (DecodeSpeed), as VllmPlacement counts it for those fields: here a figure per gigabyte left in RAM.
+  // The board's builder (topology-nodes.js) over CardShare: what a start with these fields asks.
+  // The speed it would answer at (DecodeSpeed), as CardShare counts it for those fields: here a figure per gigabyte left in RAM.
   const vllmAt = (needed, weightsGb = 30) => (f) => { const rides = Number(f.CPU_OFFLOAD_GB) || 0; return { asks: [{ index: f.ENV, mib: 1 }], over: needed > rides, ridesGb: rides, offloadNeededGb: needed, weightsGb,
     speed: { now: 100 / (1 + rides), full: 100, slower: 1 + rides } }; };
+  // The share the builder says of the cell (machine-head.js CellFit.facts, memory.js CardShare, issue #417): the engine that takes it and the
+  // fields its registry row says each meaning by — vLLM's own; an engine of other names; one whose row carries no field for the weights in RAM.
+  const VLLM = { engine: "vLLM", fields: { share: "GPU_MEMORY_UTILIZATION", cards: "TENSOR_PARALLEL", offload: "CPU_OFFLOAD_GB", context: "MAX_MODEL_LEN", cache: "KV_CACHE_DTYPE" } };
+  const SHARER = { engine: "Sharer", fields: { share: "MEM_FRACTION", cards: "TP_SIZE", offload: "OFFLOAD_GIB", context: "", cache: "" } };
+  const BARE = { engine: "Bare", fields: { share: "", cards: "", offload: "", context: "", cache: "" } };
+  const sharerAt = (needed) => (f) => { const rides = Number(f.OFFLOAD_GIB) || 0;
+    return { asks: [{ index: f.ENV, mib: 1 }], over: needed > rides, ridesGb: rides, offloadNeededGb: needed, weightsGb: 30, speed: null }; };
   out.moves = {
     sizable: [llama(10).sizable, P.CellMove.of({ family: "pinned" }).sizable, P.CellMove.of({}).sizable],
     alone: llama(10).to("1", room),
@@ -126,28 +176,37 @@ const keeps = (s) => s.cellId === "c22009";
     sharedOff: llama(10).share({ 0: 5, 1: 5, ram: 0 }, "1", 0, room),
     sharedNone: llama(10).share({ 0: 0, 1: 10, ram: 0 }, "ram", 10, room),
     pinned: P.CellMove.of({ family: "pinned", onCard: "free", cpuOk: true, gpuOk: true, fields: fields({ ENV: "A=1\nCUDA_VISIBLE_DEVICES=0\nB=2" }) }).to("1", room),
+    deepseek: P.CellMove.of({ family: "pinned", deviceField: "STRATA_DEVICES", gpuOk: true }).to("1", room),
     pinnedCard: P.CellMove.of({ family: "pinned", gpuOk: true, fields: fields() }).to("0", room),
     pinnedRam: P.CellMove.of({ family: "pinned", cpuOk: true, fields: fields({ ENV: "A=1\nCUDA_VISIBLE_DEVICES=0" }) }).to("ram", room),
     pinnedNoRam: P.CellMove.of({ family: "pinned", cpuOk: false, fields: fields() }).to("ram", room),
     pinnedBack: P.CellMove.of({ family: "pinned", gpuOk: true, fields: fields({ ENV: "TTS_DEVICE=cpu\nCUDA_VISIBLE_DEVICES=" }) }).to("1", room),
     cpuOnly: P.CellMove.of({ family: "pinned", cpuOk: true, gpuOk: false, fields: fields() }).to("0", room),
-    vllm: P.CellMove.of({ family: "vllm", fields: fields({ ENV: "X=1" }), asksFor: vllmAt(0) }).to("1", room),
-    vllmBig: P.CellMove.of({ family: "vllm", fields: fields(), asksFor: vllmAt(12) }).to("1", room),
-    vllmOwn: P.CellMove.of({ family: "vllm", fields: fields({ CPU_OFFLOAD_GB: "20" }), asksFor: vllmAt(12) }).to("1", room),
-    vllmSmall: P.CellMove.of({ family: "vllm", fields: fields({ CPU_OFFLOAD_GB: "5" }), asksFor: vllmAt(0) }).to("1", room),
-    vllmSize: ["ram", "0", "1"].map((id) => P.CellMove.of({ family: "vllm", fields: fields(), asksFor: vllmAt(0) }).canSet(id)),
-    vllmSizable: [P.CellMove.of({ family: "vllm", fields: fields(), asksFor: vllmAt(0) }).sizable, P.CellMove.of({ family: "vllm", parallel: true, fields: fields(), asksFor: vllmAt(0) }).sizable, P.CellMove.of({ family: "vllm", fields: fields() }).sizable],
-    vllmShare: [10.2, 10.3, 0, -3, 500, "x"].map((want) => P.CellMove.of({ family: "vllm", fields: fields({ ENV: "A=1" }), asksFor: vllmAt(0) }).share({}, "ram", want, { ramFreeGb: 40 }).fields),
-    vllmShareRoom: P.CellMove.of({ family: "vllm", fields: fields(), asksFor: vllmAt(0, 500) }).share({}, "ram", 100, { ramFreeGb: 40.3 }).fields.CPU_OFFLOAD_GB,
-    vllmShareBlind: P.CellMove.of({ family: "vllm", fields: fields(), asksFor: vllmAt(0, 500) }).share({}, "ram", 100, { ramFreeGb: null }).fields.CPU_OFFLOAD_GB,
-    vllmShareRidesOver: P.CellMove.of({ family: "vllm", fields: fields(), asksFor: vllmAt(0) }).share({}, "ram", 6, { ramFreeGb: 40 }),
+    vllm: P.CellMove.of({ family: "share", share: VLLM, fields: fields({ ENV: "X=1" }), asksFor: vllmAt(0) }).to("1", room),
+    vllmBig: P.CellMove.of({ family: "share", share: VLLM, fields: fields(), asksFor: vllmAt(12) }).to("1", room),
+    vllmOwn: P.CellMove.of({ family: "share", share: VLLM, fields: fields({ CPU_OFFLOAD_GB: "20" }), asksFor: vllmAt(12) }).to("1", room),
+    vllmSmall: P.CellMove.of({ family: "share", share: VLLM, fields: fields({ CPU_OFFLOAD_GB: "5" }), asksFor: vllmAt(0) }).to("1", room),
+    vllmSize: ["ram", "0", "1"].map((id) => P.CellMove.of({ family: "share", share: VLLM, fields: fields(), asksFor: vllmAt(0) }).canSet(id)),
+    vllmSizable: [P.CellMove.of({ family: "share", share: VLLM, fields: fields(), asksFor: vllmAt(0) }).sizable, P.CellMove.of({ family: "share", share: VLLM, parallel: true, fields: fields(), asksFor: vllmAt(0) }).sizable, P.CellMove.of({ family: "share", share: VLLM, fields: fields() }).sizable],
+    vllmShare: [10.2, 10.3, 0, -3, 500, "x"].map((want) => P.CellMove.of({ family: "share", share: VLLM, fields: fields({ ENV: "A=1" }), asksFor: vllmAt(0) }).share({}, "ram", want, { ramFreeGb: 40 }).fields),
+    vllmShareRoom: P.CellMove.of({ family: "share", share: VLLM, fields: fields(), asksFor: vllmAt(0, 500) }).share({}, "ram", 100, { ramFreeGb: 40.3 }).fields.CPU_OFFLOAD_GB,
+    vllmShareBlind: P.CellMove.of({ family: "share", share: VLLM, fields: fields(), asksFor: vllmAt(0, 500) }).share({}, "ram", 100, { ramFreeGb: null }).fields.CPU_OFFLOAD_GB,
+    vllmShareRidesOver: P.CellMove.of({ family: "share", share: VLLM, fields: fields(), asksFor: vllmAt(0) }).share({}, "ram", 6, { ramFreeGb: 40 }),
     // The plan keeps the speed of the placement it holds: set, kept through a drag let go nowhere, given to the planned cell's facts.
-    vllmPlanSpeed: (() => { const plan = new P.MachinePlan(); const laid = P.CellMove.of({ family: "vllm", fields: fields(), asksFor: vllmAt(0) }).share({}, "ram", 4, { ramFreeGb: 40 });
+    vllmPlanSpeed: (() => { const plan = new P.MachinePlan(); const laid = P.CellMove.of({ family: "share", share: VLLM, fields: fields(), asksFor: vllmAt(0) }).share({}, "ram", 4, { ramFreeGb: 40 });
       plan.set("c22020", laid); const kept = plan.snapshot(); plan.clear(); const cleared = plan.speed; plan.restore(kept);
       return [laid.speed, plan.facts({ fields: {} }).speed, cleared]; })(),
     llamaSets: ["ram", "1"].map((id) => P.CellMove.of({ family: "llama", fields: fields() }).canSet(id)),
-    vllmRam: P.CellMove.of({ family: "vllm", fields: fields() }).to("ram", room),
-    vllmParallel: P.CellMove.of({ family: "vllm", parallel: true, fields: fields() }).to("1", room),
+    vllmRam: P.CellMove.of({ family: "share", share: VLLM, fields: fields() }).to("ram", room),
+    vllmParallel: P.CellMove.of({ family: "share", share: VLLM, parallel: true, fields: fields() }).to("1", room),
+    // Issue #417: an engine of other names, by its own fields; one whose row has no field for the weights in RAM; a family named by an id.
+    sharer: P.CellMove.of({ family: "share", share: SHARER, fields: fields({ ENV: "X=1" }), asksFor: sharerAt(12) }).to("1", room),
+    sharerKept: P.CellMove.of({ family: "share", share: SHARER, fields: fields({ OFFLOAD_GIB: "20" }), asksFor: sharerAt(12) }).to("1", room).fields,
+    sharerHandle: P.CellMove.of({ family: "share", share: SHARER, fields: fields(), asksFor: sharerAt(0) }).share({}, "ram", 10.3, { ramFreeGb: 40 }).fields,
+    sharerParallel: P.CellMove.of({ family: "share", share: SHARER, parallel: true, fields: fields() }).to("1", room),
+    bare: P.CellMove.of({ family: "share", share: BARE, fields: fields(), asksFor: sharerAt(12) }).to("1", room),
+    bareSizable: P.CellMove.of({ family: "share", share: BARE, fields: fields(), asksFor: sharerAt(0) }).sizable,
+    byId: P.CellMove.of({ family: "vllm", fields: fields(), asksFor: vllmAt(0) }).to("1", room),
     engine: P.CellMove.of({ family: "", fields: fields() }).to("1", room),
     none: P.CellMove.of(null).to("1", room),
   };
@@ -156,12 +215,12 @@ const keeps = (s) => s.cellId === "c22009";
   const plan = new P.MachinePlan();
   const facts = { how: "spread", bytes: 1, fields: { DEVICE: "", FIT_TARGET: "9", ENV: "" }, asks: ["was"] };
   out.plan = { offFacts: plan.on, key: plan.key(), leaving: plan.leaving() };
-  plan.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1", FIT_TARGET: "1", THREADS: "1" }, shares: { 1: 5 } }, { evict: ["c22007"], moved: true });
+  plan.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1", FIT_TARGET: "1", PLACE_THREADS: "1" }, shares: { 1: 5 } }, { evict: ["c22007"], moved: true });
   out.plan.on = plan.on;
   out.plan.leavingOn = plan.leaving();
   out.plan.facts = plan.facts(facts);
-  out.plan.changes = plan.changes({ DEVICE: "CUDA0", FIT_TARGET: "1", THREADS: "8" });
-  out.plan.changesNone = plan.changes({ DEVICE: "CUDA1", FIT_TARGET: "1", THREADS: "1" });
+  out.plan.changes = plan.changes({ DEVICE: "CUDA0", FIT_TARGET: "1", PLACE_THREADS: "8" });
+  out.plan.changesNone = plan.changes({ DEVICE: "CUDA1", FIT_TARGET: "1", PLACE_THREADS: "1" });
   plan.set("c22020", { how: "asks", fields: { ENV: "CUDA_VISIBLE_DEVICES=1\nA=2", DEVICE: "" }, asks: ["new"] });
   out.plan.factsAsks = plan.facts(facts);
   out.plan.changesEmpty = plan.changes({ DEVICE: "CUDA1", ENV: "" });
@@ -241,7 +300,7 @@ const keeps = (s) => s.cellId === "c22009";
     const need = Number(facts.bytes) / GIB;
     return need <= free - 0.5 ? { verdict: "cards", cards: [{ index: "1", gb: need }], ramGb: 0 } : need <= free + 40 ? { verdict: "spill", cards: [{ index: "1", gb: free }], ramGb: need - free } : { verdict: "none", cards: [], ramGb: 0 };
   };
-  drag.bind(doc, { cells: () => cells, node: () => pageNode, place, chosenId: () => chosen, choose: (p) => { chosen = String(p); log.push(["choose", p]); }, bring: (p) => log.push(["bring", p]), patch: () => log.push(["patch"]),
+  drag.bind(doc, { cells: () => cells, node: () => pageNode, place, chosenId: () => chosen, choose: (p, node) => { chosen = String(p); log.push(["choose", p, ...(node ? [node] : [])]); }, bring: (p) => log.push(["bring", p]), patch: () => log.push(["patch"]),
                    // The page's stop is the cell's own button clicked: a click the guard of a drag's last click may eat.
                    stop: (p) => { let eaten = false; (listeners.click || []).forEach((fn) => fn({ target: { closest: () => null }, stopPropagation() { eaten = true; }, preventDefault() {} })); log.push(["stop", p, eaten ? "eaten" : "pressed"]); },
                    // The page names a cell by the builder's word (MachinePick.nameOf): told apart here from a name the drag makes up.
@@ -313,6 +372,11 @@ const keeps = (s) => s.cellId === "c22009";
       return { targets, rings, after: plan.targets };
     };
     out.drag.lit = { small: lit("c22020"), huge: lit("c22021"), pinned: lit("c22005"), giant: lit("c22040") };
+    // Issue #163: what a stopped assembly would take is not what it holds — the lanes say where a start may lie, by the machine's own memory.
+    const wasChosen = chosen;
+    chosen = "c22021";
+    out.drag.litChosen = lit("c22020").targets;
+    chosen = wasChosen;
     plan.clear(); log.splice(0); made.length = 0;
     out.drag.lies = [P.MachineDrag.lies({ result: { refused: "x" }, verdict: "cards" }), P.MachineDrag.lies({ result: {}, verdict: "none" }),
                      P.MachineDrag.lies({ result: {}, verdict: "spill" }), P.MachineDrag.lies({ result: {}, verdict: "cards" })];
@@ -343,10 +407,28 @@ const keeps = (s) => s.cellId === "c22009";
   // Refused: said, and no plan.
   pressOn("c22005"); moveTo({ lane: "ram" }); out.drag.refusedOver = [plan.on, plan.drop, plan.dropOk]; release();
   out.drag.refused = { ...snap(), log: log.splice(0).filter((l) => l[0] !== "patch") };
+  // Issue #417: a start over several cards refused says whose engine it is and the field that sets its cards.
+  cells.set("c22050", { name: "Sharer", group: "bench", launch: "data-y", stop: "", fit: { how: "asks", family: "share", parallel: true, bytes: 2 * GIB, fields: fieldsOf(),
+                                                                                          share: { engine: "Sharer", fields: { cards: "TP_SIZE", offload: "OFFLOAD_GIB" } } } });
+  pressOn("c22050"); moveTo({ lane: "gpu-1" }); release();
+  out.drag.refusedWords = { on: plan.on, log: log.splice(0).filter((l) => l[0] === "notify") };
+  cells.delete("c22050");
   // A running cell moved: its own memory is free where it goes.
   pressOn("c22007"); moveTo({ lane: "gpu-1" }); release();
   out.drag.moved = { ...snap(), log: log.splice(0).filter((l) => l[0] !== "patch") };
   plan.clear();
+  // Issue #281: the Place node's own «Move to RAM» press lays the same plan a drag onto the RAM lane lays — one mechanism (`layTo`), not a
+  // second start. The cell is chosen onto its Place node and brought into sight. Negative: a refused move is said and lays nothing; a shut
+  // (disabled) press reaches nothing.
+  const pressMove = (cellId, extra = {}) => { const e = { prevented: false, preventDefault() { this.prevented = true; },
+    target: { closest: (sel) => (sel === "[data-place-move]" ? { dataset: { placeMove: cellId, placeTarget: "ram" }, ...extra } : null) } }; fire("click", e); return e.prevented; };
+  pressMove("c22020");
+  out.drag.movePress = { ...snap(), log: log.splice(0).filter((l) => l[0] !== "patch") };
+  plan.clear();
+  pressMove("c22005");
+  out.drag.moveRefused = { on: plan.on, said: log.splice(0).some((l) => l[0] === "notify" && l[1] === en.pathCellMoveRefused) };
+  pressMove("c22020", { disabled: true });
+  out.drag.moveShut = { on: plan.on, log: log.splice(0) };
   // A running cell dropped on the list of models: its own Stop.
   pressOn("c22007"); moveTo({ onBlock: true }); release();
   out.drag.blockAtOnce = log.filter((l) => l[0] === "stop").length;
@@ -402,32 +484,146 @@ const keeps = (s) => s.cellId === "c22009";
   chosen = "";
   gripPress("1"); fire("pointermove", { buttons: 1, clientX: 200, clientY: 0, preventDefault() {} }); release();
   out.drag.gripNone = plan.on;
-  // The panel's buttons: the same plan with no pointer, or the reason.
+  // The place buttons are gone (issue #20): a click carrying their old attribute lays no plan — a cell is laid across cards by dragging on the map.
   plan.clear(); log.splice(0); chosen = "";
-  const placeBtn = (cellId, target) => fire("click", { target: { closest: (sel) => (sel === "[data-machine-place]" ? { dataset: { machinePlaceFor: cellId, machinePlace: target } } : null) }, preventDefault() {}, stopPropagation() {} });
-  placeBtn("c22020", "1");
-  out.drag.place = { ...snap(), log: log.splice(0).filter((l) => l[0] !== "patch") };
-  plan.clear();
-  placeBtn("c22007", "1");
-  out.drag.placeMoved = snap();
-  plan.clear(); log.splice(0);
-  placeBtn("c22005", "ram");
-  out.drag.placeRefused = { on: plan.on, log: log.splice(0).filter((l) => l[0] !== "patch") };
-  placeBtn("c22999", "1");
-  out.drag.placeUnknown = { on: plan.on, log: log.splice(0) };
+  const pillClick = { stopped: false, target: { closest: (sel) => (sel === "[data-machine-place]" ? { dataset: { machinePlaceFor: "c22020", machinePlace: "1" } } : null) }, stopPropagation() { this.stopped = true; }, preventDefault() {} };
+  fire("click", pillClick);
+  out.drag.noPlaceBtn = { on: plan.on, chosen, swallowed: pillClick.stopped, log: log.splice(0) };
   // Not on a machine's page.
   pageNode = null;
   pressOn("c22020"); moveTo({ lane: "gpu-1" }); out.drag.otherPage = [drag.busy, plan.on]; release();
+}
+// Issue #456: the places beside the lanes (`aside`: the on-demand groups of the list, on-demand-drop.js). A cell the lanes would not take (one on its
+// way) is carried there all the same, lays no plan on a lane, and every lane steps back; the place under the pointer is told, its refusal reddens the
+// tag, and a drop there is told before the drag lets the carry go; a cancel ends the carry with no drop; a cell the lanes take keeps its lanes; one
+// carried for the places alone is no stop on the list of models.
+{
+  const listeners = {};
+  let under = null;
+  const tags = [];
+  const doc = { documentElement: { classList: { add() {}, remove() {} } }, body: { appendChild: (el) => tags.push(el) },
+    createElement: () => { const classes = new Set(); return { style: {}, classes, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) }, remove() {} }; },
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); }, elementFromPoint: () => under, querySelector: () => null };
+  const fire = (type, e) => (listeners[type] || []).forEach((fn) => fn(e));
+  const fieldsOf = () => ({ ENV: "", DEVICE: "", FIT_TARGET: "", TENSOR_SPLIT: "", FIT: "", N_GPU_LAYERS: "", N_CPU_MOE: "", CPU_MOE: "", KV_OFFLOAD: "" });
+  const fit = (gb) => ({ how: "spread", family: "llama", bytes: gb * GIB, fields: fieldsOf(), mode: "layer", keepsRam: false });
+  const cells = new Map([
+    ["c22020", { name: "Hermes", group: "bench", launch: "data-y", stop: "", fit: fit(10) }],
+    ["c22031", { name: "coming", group: "coming", launch: "", stop: "data-s", fit: fit(1) }],
+    ["c22032", { name: "stopping", group: "holds", launch: "", stop: "", motion: "stop", fit: fit(1) }],
+    ["c22099", { name: "nobody's", group: "coming", launch: "", stop: "data-s", fit: fit(1) }],
+  ]);
+  const node = { id: "box", cpu: { availableCores: 8, physicalCores: 8, ram: { totalGb: 60, usedGb: 10 } },
+                 gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0, memoryFreeMiB: 24576 }, { index: 1, memoryTotalMiB: 32768, memoryUsedMiB: 0, memoryFreeMiB: 32768 }],
+                 servers: [] };
+  const place = (facts, at) => ({ verdict: "cards", cards: [{ index: "1", gb: Number(facts.bytes) / GIB }], ramGb: 0 });
+  const calls = [];
+  const log = [];
+  const aside = {
+    carries: (id) => { calls.push(["carries", id]); return id !== "c22099"; },
+    take: (id, facts) => calls.push(["take", id, facts.group || ""]),
+    place: (el) => el?.place || null,
+    hover: (at) => { calls.push(["hover", at]); return !!at && at.groupId === "gNo"; },
+    drop: (at) => { calls.push(["drop", at]); return Promise.resolve(true); },
+    end: () => calls.push(["end"]),
+  };
+  const plan = new P.MachinePlan();
+  const drag = new P.MachineDrag(plan);
+  drag.bind(doc, { cells: () => cells, node: () => node, place, choose: (id) => log.push(["choose", id]), patch: () => {}, bring: () => {},
+                   stop: (id) => log.push(["stop", id]), notify: (m) => log.push(["notify", m]), nextFrame: () => 0, aside });
+  const lane = (id) => ({ closest: (sel) => (sel === '[data-t="machine-map-lane"]' ? { dataset: { tId: id } } : null) });
+  const at = (groupId, way = "in") => ({ place: { groupId, way }, closest: () => null });
+  const block = { closest: (sel) => (sel === P.MachineDrag.BLOCK ? {} : null) };
+  const pressOn = (cellId) => fire("pointerdown", { button: 0, clientX: 500, clientY: 500, target: { closest: (sel) => (sel === "[data-machine-pick]" ? { dataset: { machinePick: cellId } } : null) } });
+  const moveTo = (el, x = 200, y = 100) => { under = el; fire("pointermove", { buttons: 1, clientX: x, clientY: y, preventDefault() {} }); };
+  const release = () => fire("pointerup", {});
+  // The page's timers are unref'd here (_js_globals.mjs): only a timer of node's own keeps the process waiting for them.
+  const wait = async () => (await import("node:timers/promises")).setTimeout(P.MachineDrag.CLICK_MS + 30);
+  out.aside = {};
+  // On its way: the lanes would not take it — the places beside them do.
+  pressOn("c22031"); moveTo({ closest: () => null });
+  out.aside.taken = { busy: drag.busy, targets: { ...plan.targets }, calls: calls.splice(0) };
+  moveTo(lane("gpu-1"));
+  out.aside.overLane = { on: plan.on, drop: plan.drop, calls: calls.splice(0) };
+  moveTo(at("g1"));
+  const tag = tags[tags.length - 1];
+  out.aside.overPlace = { on: plan.on, calls: calls.splice(0), refused: tag.classes.has("is-refused") };
+  moveTo(at("gNo"));
+  out.aside.overRefusing = { calls: calls.splice(0), refused: tag.classes.has("is-refused") };
+  moveTo(at("g1"));
+  out.aside.backOk = tag.classes.has("is-refused");
+  calls.splice(0);
+  release();
+  out.aside.dropped = { busy: drag.busy, on: plan.on, calls: calls.splice(0), log: log.splice(0) };
+  await wait();
+  // A cell the lanes take: over a place no plan stands; back on a lane the plan is laid as before, and the release lays it — no drop told.
+  pressOn("c22020"); moveTo({ closest: () => null }); calls.splice(0);
+  moveTo(at("g1"));
+  const overPlace = { on: plan.on, calls: calls.splice(0) };
+  moveTo(lane("gpu-1"));
+  const overLane = { on: plan.on, calls: calls.splice(0) };
+  release();
+  out.aside.lanes = { overPlace, overLane, released: calls.splice(0), log: log.splice(0) };
+  plan.clear();
+  await wait();
+  // A cancel ends the carry with no drop.
+  pressOn("c22031"); moveTo(at("g1")); calls.splice(0);
+  fire("pointercancel", {});
+  out.aside.cancel = { busy: drag.busy, calls: calls.splice(0) };
+  // One being stopped, which the lanes would not take, is carried too; one the places refuse is not carried at all.
+  pressOn("c22032"); moveTo({ closest: () => null });
+  out.aside.stopping = [drag.busy, calls.splice(0).filter((c) => c[0] === "take")];
+  release(); await wait(); calls.splice(0);
+  pressOn("c22099"); moveTo(lane("gpu-1"));
+  out.aside.refusedCarry = [drag.busy, plan.on, calls.splice(0)];
+  release(); await wait(); calls.splice(0);
+  // Carried for the places alone, it is no stop on the list of models.
+  pressOn("c22031"); moveTo(block); release(); await wait();
+  out.aside.onBlock = { log: log.splice(0), calls: calls.splice(0).map((c) => c[0]) };
+  // A drag with no places beside the lanes: one on its way is not carried, as before issue #456.
+  const bare = new P.MachineDrag(new P.MachinePlan());
+  out.aside.bare = [P.MachineDrag.NO_ASIDE.carries("c1"), P.MachineDrag.NO_ASIDE.place({ place: { groupId: "g1" } }), P.MachineDrag.NO_ASIDE.hover({ groupId: "g1" }),
+                    bare.aside === P.MachineDrag.NO_ASIDE];
+}
+// Issue #127: a llama.cpp move writes where the model lies and nothing else — the threads it gives in the place's own field.
+{
+  const fields = { ENV: "", DEVICE: "", FIT_TARGET: "", TENSOR_SPLIT: "", FIT: "", N_GPU_LAYERS: "", N_CPU_MOE: "", CPU_MOE: "", KV_OFFLOAD: "" };
+  const room = P.MachineRoom.of(NODE);
+  const modelOf = (gb) => ({ weightsGb: gb * 0.65, kvGb: gb * 0.3, batchGb: gb * 0.05, layers: 60, experts: 0, expertsGb: 0 });
+  const llama = (gb, extra = {}) => P.CellMove.of({ family: "llama", bytes: gb * GIB, model: modelOf(gb), fields, mode: "layer", ...extra });
+  const moves = { alone: llama(10).to("1", room), over: llama(62).to("1", room), ram: llama(62).to("ram", room),
+                  noModel: P.CellMove.of({ family: "llama", bytes: 10 * GIB, model: null, fields, mode: "layer" }).to("1", room),
+                  tensor: llama(62, { mode: "tensor" }).to("1", room), shared: llama(62).share({ 0: 5, 1: 30, ram: 27 }, "1", 20, room) };
+  out.placeOnly = Object.fromEntries(Object.entries(moves).map(([name, move]) => [name, Object.keys(move.fields).filter((key) => !PLACE.has(key))]));
+  // A kept assembly — the operator's own threads among its settings — carried from a card into RAM by the plan's Start (MachinePlanStart.run
+  // saves the config with the plan's fields over it): its settings come out as they went in, its place is the new one.
+  const kept = { RUNNER: "llama-server", MODEL_FILE: "m.gguf", CTX_SIZE: "4096", THREADS: "8", THREADS_BATCH: "6", DEVICE: "CUDA0", MAIN_GPU: "0",
+                 PLACE_THREADS: "1", FIT_TARGET: "1024", MODEL_NAME: "m" };
+  const settings = (config) => Object.fromEntries(Object.entries(config).filter(([key]) => !GROUPED.has(key)));
+  const save = async (cellId, move) => {
+    const plan = new P.MachinePlan();
+    plan.set(cellId, { how: move.how, fields: move.fields, shares: move.shares });
+    const bodies = [];
+    const start = new P.MachinePlanStart({ save: async (body) => { bodies.push(body); return { ok: true }; }, act: async () => true,
+                                           phase: async () => "starting", pause: async () => {}, now: () => 0 });
+    await start.run({ plan, config: kept, cacheModels: false });
+    return bodies[0].config;
+  };
+  const intoRam = await save("c22020", moves.over);
+  const ontoCard = await save("c22020", moves.alone);
+  out.carried = { before: settings(kept), intoRam: settings(intoRam), ontoCard: settings(ontoCard),
+                  places: [intoRam.PLACE_THREADS, ontoCard.PLACE_THREADS, intoRam.DEVICE, ontoCard.DEVICE] };
 }
 // A start.
 {
   // `make`: the plan is the launch built under the map, under the builder's key, and the save makes its cell on that machine; `answer` is
   // what the save answers.
+  // `reuse`: the launch built under the map is an assembly the machine keeps already (issue #110), and that cell is the one started.
   const run = async ({ phases = {}, failSave = false, failAct = false, refuse = [], evict = [], moved = false, now = null, seen = "starting",
-                       make = "", answer = { ok: true } }) => {
+                       make = "", reuse = "", answer = { ok: true }, set = null }) => {
     const log = [];
     const plan = new P.MachinePlan();
-    plan.set(make ? "new" : "c22020", { how: "plan", fields: { DEVICE: "CUDA1", FIT_TARGET: "1" } }, { evict, moved });
+    plan.set(make || reuse ? "new" : "c22020", { how: "plan", fields: { DEVICE: "CUDA1", FIT_TARGET: "1" } }, { evict, moved });
     const ticks = { n: 0 };
     const start = new P.MachinePlanStart({
       save: async (body) => { if (failSave) throw new Error("refused"); log.push(["save", body]); return answer; },
@@ -443,8 +639,8 @@ const keeps = (s) => s.cellId === "c22009";
       pause: async () => { ticks.n += 1; }, now: now || (() => ticks.n),
     });
     try {
-      const done = await start.run({ plan, makeOn: make, config: { MODEL_FILE: "m.gguf", DEVICE: "", THREADS: "8" }, cacheModels: true,
-                                     made: (key, id) => log.push(["made", key, id]) });
+      const done = await start.run({ plan, makeOn: make, reuse, config: { MODEL_FILE: "m.gguf", DEVICE: "", THREADS: "8" }, cacheModels: true,
+                                     setProvenance: set, made: (key, id) => log.push(["made", key, id]) });
       return { log, ticks: ticks.n, done, leaving: plan.leaving(), moved: plan.moved, cellId: plan.cellId };
     } catch (err) {
       return { log, error: String(err.message), cellId: plan.cellId };
@@ -468,6 +664,10 @@ const keeps = (s) => s.cellId === "c22009";
     madeRefused: await run({ make: "box", answer: NEW, refuse: ["start:c3f9a02b1"] }),
     madeFailedSave: await run({ make: "box", failSave: true }),
     madeUnnamed: await run({ make: "box", answer: { ok: true, hostId: "box" } }),
+    reused: await run({ reuse: "c5e6f7a8b" }),
+    // Issue #205: a launch taken from a saved set carries its mark to the save — beside the config, never in it; a reuse too.
+    madeFromSet: await run({ make: "box", answer: NEW, set: { id: "cool", name: "Cool set" } }),
+    reusedFromSet: await run({ reuse: "c5e6f7a8b", set: { id: "warm", name: "Warm set" } }),
     fits: ["cards", "card", "free", "unsized", "ram", "rides", "none", "unknown", "spill"].map((v) => P.MachineDrag.fits(v)),
     letGo: ["stopped", "error", "reserved", "", null, "running", "warming", "stopping", "downloading"].map((p) => P.MachinePlanStart.letGo(p)),
     stands: ["stopped", "error", "reserved", "", null, "running", "warming", "stopping", "downloading"].map((p) => P.MachinePlanStart.stands(p)),
@@ -503,6 +703,169 @@ const keeps = (s) => s.cellId === "c22009";
     built.becomes("c3f9a02b1");
     out.launchPlan = [...before, built.cellId, built.validFor({ servers: [...box.servers, { cellId: "c3f9a02b1", port: null, phase: "stopped" }] }),
                       built.validFor(box, undefined, launch)];
+  }
+  {
+    // #651 step 5 (the coordinator's letter of 2026-12-13): what a start saves is the plan's fields laid over the build (PlannedBuild), laid
+    // before anything stops. A build on values keeps its values: the save of its config alone took them away and built them again out of
+    // its fields, and a window of 16384 went back to the 8192 its field says.
+    const { PlannedBuild } = await import("../static/js/build-values.js");
+    const { AliasCatalog } = await import("../static/js/alias-catalog.js");
+    const catalog = new AliasCatalog({ groups: [{ id: "g", label: "G" }], unread: 0, roles: [{ id: "context", holder: "u-window" }],
+      aliases: [{ id: "u-window", name: "u-window", group: "g", place: 1, template: { type: "number", integer: true, min: 0 },
+                  commands: { E1: { words: ["--ctx-size", "{v}"] } } }],
+      engineIds: [{ number: "E1", engine: "llama-server", fromCommands: true }] });
+    const row = { id: "llama-server", roleFields: { context: ["CTX_SIZE"], "primary-gpu": ["MAIN_GPU"] } };
+    const server = (values) => ({ cellId: "c22020", engineId: "E1", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "m.gguf", CTX_SIZE: "8192" },
+                                  slotValues: values });
+    const laidRun = async (build) => {
+      const log = [];
+      const plan = new P.MachinePlan();
+      plan.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1", N_GPU_LAYERS: "auto", MAIN_GPU: "", PLACE_THREADS: "1" } }, { evict: ["c22007"] });
+      const start = new P.MachinePlanStart({ save: async (body) => { log.push(["save", body]); return { ok: true }; },
+        act: async (id, a) => { log.push([a, String(id)]); return true; }, phase: async (id) => (id === "c22007" ? "stopped" : "starting"),
+        pause: async () => {}, now: () => 0 });
+      try { return { done: await start.run({ plan, build, cacheModels: false }), log, on: plan.on }; }
+      catch (err) { return { error: String(err.message), log, on: plan.on }; }
+    };
+    out.laid = {
+      kept: await laidRun(PlannedBuild.of({ server: server({ "u-window": "16384" }), row, catalog, cell: "gemma" })),
+      refused: await laidRun(PlannedBuild.of({ server: server(null), row, catalog, cell: "gemma" })),
+    };
+    // The plan's button hands the start the build its target read.
+    const saved = [];
+    const listen = [];
+    const bound = new P.MachinePlan();
+    new P.MachinePlanStart({ save: async (body) => { saved.push(body); return { ok: true }; }, act: async () => true, phase: async () => "starting" })
+      .bind({ addEventListener: (type, fn) => listen.push(fn) }, { plan: bound, confirm: async () => true,
+        target: () => ({ build: PlannedBuild.of({ server: server({ "u-window": "16384" }), row, catalog, cell: "gemma" }), cacheModels: true, question: "go?", room: null }) });
+    bound.set("c22020", { how: "plan", fields: { DEVICE: "CUDA1" } });
+    await Promise.all(listen.map((fn) => fn({ target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} })));
+    out.laid.bound = saved;
+  }
+  {
+    // The reader's Important 1 on !1149 (0bc5ae062): the controller is asked which kept cell is the launch of the very build its save
+    // sends — the plan's roles laid in its values —, before anything stops. A copy kept on card 1 of two, the launch laid on card 1 again:
+    // asked of the build before the plan, the controller named none, the neighbour on card 1 was stopped, and the save met 409.
+    const { BuildAliasValues, PlannedBuild } = await import("../static/js/build-values.js");
+    const { AliasCatalog } = await import("../static/js/alias-catalog.js");
+    const { LaunchTarget } = await import("../static/js/launch-target.js");
+    const number = { type: "number", integer: true, min: 0 };
+    const catalog = new AliasCatalog({ groups: [{ id: "g", label: "G" }], unread: 0,
+      roles: [{ id: "context", holder: "u-window" }, { id: "primary-gpu", holder: "u-main" }],
+      aliases: [{ id: "u-window", name: "u-window", group: "g", place: 1, template: number, commands: { E1: { words: ["--ctx-size", "{v}"] } } },
+                { id: "u-main", name: "u-main", group: "g", place: 2, template: number, commands: { E1: { words: ["--main-gpu", "{v}"] } } }],
+      engineIds: [{ number: "E1", engine: "llama-server", fromCommands: true }] });
+    const row = { id: "llama-server", roleFields: { context: ["CTX_SIZE"], "primary-gpu": ["MAIN_GPU"] } };
+    const config = { RUNNER: "llama-server", MODEL_FILE: "m.gguf" };
+    // The controller as it keeps one assembly of a build on values: its values, whole (AssemblyFields::with_values).
+    const said = (values) => JSON.stringify(Object.entries(values || {}).sort());
+    // `unread`: the page could not read the aliases and has none kept (AliasCatalogReader.PAGE.data null): the builder's LaunchConfig
+    // hands the build no aliases and no values (launch-config.js), whatever the engine ID starts from.
+    const run = async (copies, { unread = false } = {}) => {
+      const log = [];
+      const copy = (values) => copies.find((one) => said(one.values) === said(values))?.cellId ?? null;
+      const plan = new P.MachinePlan();
+      plan.set("new", { how: "plan", fields: { MAIN_GPU: "1", DEVICE: "CUDA1" } }, { evict: ["c22007"] });
+      const before = JSON.stringify(plan.snapshot());
+      const values = unread ? null : { "u-window": "8192" };
+      const target = await new LaunchTarget({
+        launch: () => ({ host: "box", runner: "llama-server", file: "m.gguf", name: "M", fields: {} }),
+        config: async () => ({ config, cacheModels: false, values,
+          build: PlannedBuild.made({ config, values, aliases: unread ? null : new BuildAliasValues(catalog, "E1"), row, cell: "M" }) }),
+        same: async (hostId, asked, values) => { log.push(["same", values]); return { cellId: copy(values) }; },
+        map: () => ({ node: {}, launch: {}, planQuestion: () => "make it?", sameQuestion: () => "start the kept one?" }),
+        seen: (id) => copies.map((one) => ({ cellId: one.cellId, phase: "stopped", engineId: "E1", slotConfig: config, slotValues: one.values }))
+          .find((one) => one.cellId === id) || null,
+        notify: (words) => log.push(["said", words]),
+        build: (server, id) => PlannedBuild.of({ server, row, catalog, cell: id }) }).of(plan);
+      if (!target) return { done: null, log, intact: JSON.stringify(plan.snapshot()) === before };
+      const start = new P.MachinePlanStart({
+        save: async (body) => {
+          log.push(["save", body.cellId || `on ${body.hostId}`, body.values]);
+          if (!body.cellId && copy(body.values)) throw new Error(`409: ${copy(body.values)} is this assembly already`);
+          return { ok: true, cellId: body.cellId || "c3f9a02b1" };
+        },
+        act: async (id, a) => { log.push([a, String(id)]); return true; },
+        phase: async (id) => { log.push(["phase", String(id)]); return id === "c22007" ? "stopped" : "starting"; }, pause: async () => {}, now: () => 0 });
+      try { return { done: await start.run({ plan, ...target }), log }; } catch (err) { return { done: String(err.message), log }; }
+    };
+    out.copyOnCard = {
+      kept: await run([{ cellId: "c22030", values: { "u-window": "8192", "u-main": "1" } }]),
+      none: await run([]),
+      // The reader's Important 3 on !1149: a new build while the aliases are not read is refused as a kept one is (PlannedBuild.of),
+      // before the question, a stop, a save or a start.
+      unread: await run([], { unread: true }),
+      unreadWords: globalThis.__stubReturns["i18n.t"]("machinePlanUnread", { cell: "M" }),
+    };
+  }
+  // #696: the matching cell belongs to the group, not the launch being built. A changed answer cancels the command.
+  {
+    const { LaunchGroup } = await import("../static/js/launch-target.js");
+    const { OnDemand } = await import("../static/js/on-demand.js");
+    const plan = { key: () => key };
+    const target = { reuse: "c1", host: "box", where: "GPU 1", question: "Start c1 on GPU 1?" };
+    const writes = [];
+    let key, answer, admin, accepted, cellId, refresh, host, beforeMatch;
+    const reset = (on, cards = [1]) => {
+      key = "plan"; admin = true; accepted = false; cellId = "c1"; host = "box";
+      answer = { groups: [{ id: "g1", hostId: host, on, cards, cells: [{ cellId }, { cellId: "c2" }] }] };
+      beforeMatch = () => {}; refresh = () => true;
+      writes.length = 0;
+    };
+    const demand = { admin: () => admin, read: () => ({ answer }), groups: () => OnDemand.of(answer),
+      refresh: async () => refresh(), switchGroup: (...args) => writes.push(args), switchRefusal: () => "" };
+    const match = async () => { beforeMatch(); return cellId === null ? null : { launch: { host }, sameId: cellId }; };
+    const guard = new LaunchGroup({ demand, match, confirm: async () => accepted, redraw: () => {} });
+    const check = () => guard.allow(plan, target);
+    reset(false);
+    if (await check() || writes.length) throw Error("cancel must not start");
+    accepted = true;
+    admin = false;
+    if (await check() || writes.length) throw Error("viewer");
+    admin = true;
+    if (await check() || JSON.stringify(writes) !== '[["g1","switch","",true]]') throw Error("switch only");
+
+    for (const cards of [[1], [0, 1]]) {
+      reset(true, cards);
+      const kept = await check();
+      if (!kept || kept.question !== target.question || !await kept.verify() || writes.length) throw Error("enabled group: ordinary start");
+      guard.current = null;
+      guard.previewKey = null;
+      guard.preview(plan, { host }, target.where);
+      await guard.request;
+      if (guard.preview(plan, { host }, target.where)) throw Error("an enabled group must not mask Power");
+    }
+    const stale = {
+      group: g => g.id = "g2", state: g => g.on = !g.on, cards: g => g.cards = [0], gone: g => g.cells[0].gone = true,
+      composition: g => g.cells.pop(), removed: () => answer.groups = [], unread: () => answer = null,
+      unknown: g => g.on = null, viewer: () => admin = false, plan: () => key = "other",
+      moved: () => host = "other", match: () => cellId = "c2", error: () => cellId = null,
+    };
+    for (const on of [true, false]) {
+      for (const [name, change] of Object.entries(stale)) {
+        reset(on);
+        accepted = true;
+        beforeMatch = () => change(answer.groups[0]);
+        const kept = await check();
+        if ((kept && await kept.verify()) || writes.length) throw Error("stale " + name);
+      }
+      reset(on);
+      accepted = true;
+      refresh = () => false;
+      const kept = await check();
+      if ((kept && await kept.verify()) || writes.length) throw Error("failed group refresh");
+    }
+    reset(true);
+    answer = {};
+    if (await check()) throw Error("missing groups must not mean no group");
+    reset(true);
+    answer.groups = [];
+    const ungrouped = await check();
+    if (!await ungrouped.verify()) throw Error("ungrouped start");
+    reset(true);
+    if (await ungrouped.verify()) throw Error("joined during confirmation");
+    const create = await guard.allow(plan, { makeOn: "box" });
+    if (await create.verify()) throw Error("a match appeared, no duplicate");
   }
   // The panel's buttons.
   const listeners = [];
@@ -593,14 +956,14 @@ out.lean = { middle: L(500), topEdge: L(100), halfTop: L(128), bottomEdge: L(900
 // The page comes along too: where the pointer leans on the edge of what shows the page and not on the list's pane, the page moves — the
 // document on a narrow screen, the page's own body where it scrolls on a wide one; the list's pane first where the pointer is on its edge.
 {
-  const leanOf = ({ y, paneTop = 300, docTop = 400, body = null, paneBox = { top: 100, bottom: 900 } }) => {
+  const leanOf = ({ y, builds = false, paneTop = 300, docTop = 400, body = null, paneBox = { top: 100, bottom: 900 } }) => {
     let pane = paneTop;
     let top = docTop;
     const frames = [];
     const overs = [];
     const doc = {
-      querySelector: (sel) => (sel === ".machine-main"
-        ? { get scrollTop() { return pane; }, set scrollTop(v) { pane = Math.max(0, v); }, getBoundingClientRect: () => paneBox }
+      querySelector: (sel) => ((builds ? sel.includes("[data-machine-legend]") : sel === ".machine-main")
+        ? { get scrollTop() { return pane; }, set scrollTop(v) { pane = Math.min(500, Math.max(0, v)); }, getBoundingClientRect: () => ({ left: 0, right: 300, ...paneBox }) }
         : sel === P.MachineDrag.PAGE ? body : null),
       scrollingElement: { get scrollTop() { return top; }, set scrollTop(v) { top = Math.max(0, v); } },
       defaultView: { innerHeight: 900 },
@@ -615,7 +978,23 @@ out.lean = { middle: L(500), topEdge: L(100), halfTop: L(128), bottomEdge: L(900
     let at = 200;
     return { scrollHeight: scrolls ? 1500 : 800, clientHeight: 800, get scrollTop() { return at; }, set scrollTop(v) { at = Math.max(0, v); }, getBoundingClientRect: () => ({ top: 60, bottom: 860 }) };
   };
+  // A drag from a lane reaches the Assemblies tab. As the panel moves below the map, hit testing must see the exposed lane.
+  const tab = { dataset: {}, style: { getPropertyValue: () => "", setProperty(k, v) { this.bottom = v; } },
+                querySelector: () => ({ setAttribute(k, v) { tab.expanded = v; } }) };
+  tab.parentElement = { querySelectorAll: () => [tab] };
+  const label = { closest: () => tab };
+  const lane = { dataset: { tId: "ram" }, closest: (s) => s.includes("machine-map-lane") ? lane : null };
+  const d = new P.MachineDrag(new P.MachinePlan());
+  d.doc = {
+    querySelector: (s) => s === ".machine-map" ? { getBoundingClientRect: () => ({ bottom: 275 }) } : tab.dataset.open ? tab : null,
+    elementFromPoint: () => tab.style.bottom ? lane : { closest: (s) => s === ".edge-label" ? label : null },
+  };
+  d.aside = P.MachineDrag.NO_ASIDE;
+  const exposed = d.under(90, 190);
+  out.drawer = [tab.expanded, tab.style.bottom, exposed.target];
   out.pageLean = {
+    lowList: leanOf({ builds: true, y: 290, paneBox: { top: 238, bottom: 291 } }),
+    listEnd: leanOf({ builds: true, y: 889, paneBox: { top: 440, bottom: 890 }, paneTop: 500 }),
     narrowUp: leanOf({ y: 20 }),
     middle: leanOf({ y: 450 }),
     atTop: leanOf({ y: 20, docTop: 0 }),
@@ -627,8 +1006,7 @@ out.lean = { middle: L(500), topEdge: L(100), halfTop: L(128), bottomEdge: L(900
     nothing: (() => { const d = new P.MachineDrag(new P.MachinePlan()); d.doc = { querySelector: () => null }; return [d.paneOf(), d.pageOf()]; })(),
   };
 }
-console.log(JSON.stringify(out));
-'''
+''' + emit("out")
 
 
 def section_room(got):
@@ -641,8 +1019,9 @@ def section_room(got):
           "negative: RSS ячейки на карте — отображённый файл, RAM она не возвращает; уходящая помечена для рисунка — по своему имени")
     check(r["byPort"] == [0, "18432", 20],
           f"negative: порт ячейку не называет — по старому порту и по порту её работы никто не уходит, ни карта, ни RAM не освобождаются (получено {r['byPort']})")
-    check(r["inRam"] == 17, "ячейка без карты возвращает свой RSS")
+    check(r["inRam"] == 17, "сборка без карты возвращает свой RSS")
     check(r["kept"] == [0, 0], "ячейка, что держит веса в RAM (keepsRam), возвращает и карту, и свой RSS; boundary: не меньше нуля")
+    check(r["keptUnsaid"] == 20, "issue #138: её RSS не сказан — RAM, на которую план мог бы рассчитывать, не возвращается (20 как было); negative: не NaN и не догадка")
     check(r["none"] is True, "negative: никто не уходит — та же машина")
     check(r["blind"] == [None, None, None], "negative: число, которого не сказали, не появляется")
     o = r["of"]
@@ -685,37 +1064,51 @@ def section_moves(got):
     check(m["sizable"] == [True, False, False], "доля задаётся рукой только у llama.cpp")
     a = m["alone"]
     check(a["how"] == "plan" and a["fields"]["DEVICE"] == "CUDA1" and a["fields"]["MAIN_GPU"] == "1" and a["fields"]["SPLIT_MODE"] == "" and a["fields"]["N_GPU_LAYERS"] == "auto"
-          and a["fields"]["FIT"] == "1" and a["fields"]["THREADS"] == "1" and a["fields"]["FIT_TARGET"].isdigit() and a["shares"] == {"1": 10},
-          f"влезает на карту: только она, llama.cpp сам подбирает слои, потоков один (получено {a['fields']})")
+          and a["fields"]["FIT"] == "1" and a["fields"].get("PLACE_THREADS") == "1" and a["fields"]["FIT_TARGET"].isdigit() and a["shares"] == {"1": 10},
+          f"влезает на карту: только она, llama.cpp сам подбирает слои, потоков места один (получено {a['fields']})")
     o = m["over"]
     check(o["shares"] == {"0": 5.75, "1": 29.75, "ram": 26.5} and o["fields"]["DEVICE"] == "" and o["fields"]["MAIN_GPU"] == "" and o["fields"]["SPLIT_MODE"] == "layer"
-          and o["fields"]["THREADS"] == "8" and len(o["fields"]["FIT_TARGET"].split(",")) == 2,
-          f"не влезает: эта карта доверху, другая, остаток в RAM; DEVICE пуст — это все карты; часть в RAM считает процессор всеми ядрами (получено {o['shares']}, {o['fields']['THREADS']})")
+          and o["fields"].get("PLACE_THREADS") == "8" and len(o["fields"]["FIT_TARGET"].split(",")) == 2,
+          f"не влезает: эта карта доверху, другая, остаток в RAM; DEVICE пуст — это все карты; часть в RAM считает процессор всеми ядрами (получено {o['shares']}, {o['fields'].get('PLACE_THREADS')})")
     check(m["other"]["shares"]["0"] == 5.75 and m["other"]["shares"]["1"] == 29.75, "сброс на другую карту: она первая, но влезает столько же")
     r = m["ram"]
-    check(r == {"how": "ram", "shares": None, "fields": {"N_GPU_LAYERS": "0", "DEVICE": "", "SPLIT_MODE": "", "TENSOR_SPLIT": "", "MAIN_GPU": "", "THREADS": "8", "THREADS_BATCH": "8", "FIT_TARGET": ""}},
-          "в RAM: те же поля, что пишет плитка CPU формы, и запас карт снят")
+    check(r == {"how": "ram", "shares": None, "fields": {"N_GPU_LAYERS": "0", "DEVICE": "", "SPLIT_MODE": "", "TENSOR_SPLIT": "", "MAIN_GPU": "", "PLACE_THREADS": "8", "FIT_TARGET": ""}},
+          "в RAM: те же поля, что пишет плитка CPU формы (потоки места — ядра машины), и запас карт снят")
     check(m["noCard"] == {"refused": "machineMoveFixed"}, "negative: карты такой нет — отказ, не догадка")
     u = m["unknownSize"]
     check(u["how"] == "spread" and u["fields"]["DEVICE"] == "CUDA1", "boundary: размер не известен — на эту карту, без расчёта долей")
     n = m["noModel"]
-    check(n["how"] == "spread" and n["fields"]["N_GPU_LAYERS"] == "auto" and n["fields"]["FIT"] == "1" and n["fields"]["FIT_TARGET"].isdigit() and "THREADS" in n["fields"],
+    check(n["how"] == "spread" and n["fields"]["N_GPU_LAYERS"] == "auto" and n["fields"]["FIT"] == "1" and n["fields"]["FIT_TARGET"].isdigit() and n["fields"].get("PLACE_THREADS") == "1",
           "заголовок модели не известен — поля те же, путь spread, запас по долям")
     t = m["tensor"]
     check(t["fields"]["SPLIT_MODE"] == "tensor" and t["fields"]["TENSOR_SPLIT"] != "" and t["fields"]["FIT_TARGET"] == "",
-          "ячейка в tensor на двух картах остаётся в tensor: доли пишутся в TENSOR_SPLIT")
+          "сборка в tensor на двух картах остаётся в tensor: доли пишутся в TENSOR_SPLIT")
     check(m["tensorOne"]["fields"]["SPLIT_MODE"] == "" and m["tensorOne"]["fields"]["TENSOR_SPLIT"] == "", "boundary: на одной карте делить нечего")
     check(m["kvOff"]["fields"]["KV_OFFLOAD"] == "0", "кэш, который просили держать в RAM, там и остаётся")
     s = m["shared"]
     check(s["shares"] == {"0": 5.75, "1": 20, "ram": 36.25} and s["fields"]["FIT_TARGET"] == "256,10240",
           f"ручка: доля карты меньше — сначала на другую занятую, пока та не полна, остальное в RAM; предел карты равен доле, раз часть в RAM (получено {s['shares']}, {s['fields']['FIT_TARGET']})")
-    check(m["sharedAll"]["shares"] == {"0": 5.75, "1": 24.25, "ram": 0} and m["sharedAll"]["fields"]["THREADS"] == "1",
-          f"ручка RAM в ноль: всё на картах, потоков снова один (получено {m['sharedAll']['shares']})")
+    check(m["sharedAll"]["shares"] == {"0": 5.75, "1": 24.25, "ram": 0} and m["sharedAll"]["fields"].get("PLACE_THREADS") == "1",
+          f"ручка RAM в ноль: всё на картах, потоков места снова один (получено {m['sharedAll']['shares']})")
     check(m["sharedFloor"]["shares"]["ram"] == 4.5, "boundary: на карты всё не влезет — в RAM остаётся то, что им некуда деть")
     check(m["sharedOff"]["fields"]["DEVICE"] == "CUDA0" and m["sharedOff"]["shares"]["1"] == 0, "карта в ноль выходит из DEVICE")
     check(m["sharedNone"]["how"] == "ram", "ничего на картах — это ячейка на процессоре")
     p = m["pinned"]
     check(p == {"how": "free", "fields": {"ENV": "A=1\nB=2\nCUDA_VISIBLE_DEVICES=1"}}, "сервер одной карты: закрепление в ENV, прежняя карта снята, чужие строки целы, способ свой (Strata: free)")
+    check(m["deepseek"] == {"how": "free", "fields": {"STRATA_DEVICES": "CUDA1"}},
+          "перенос Strata · DeepSeek на карту 1 записывает тот же выбор, что и форма сборки")
+    po = got["placeOnly"]
+    check(len(po) == 6 and all(keys == [] for keys in po.values()),
+          f"issue #127: каждое поле, которое пишет перенос llama.cpp, стоит в группе place таблицы contract/assembly.json (получено {po})")
+    check(not any(key in move["fields"] for move in (a, o, r, n, t, s, m["sharedAll"]) for key in ("THREADS", "THREADS_BATCH")),
+          "negative: ни один перенос не пишет THREADS и THREADS_BATCH — это настройки оператора; до issue #127 писал, и сборка, "
+          "перенесённая в RAM или обратно, становилась для контроллера другой")
+    c = got["carried"]
+    check(c["intoRam"] == c["before"] and c["ontoCard"] == c["before"] and c["before"]["THREADS"] == "8" and c["before"]["THREADS_BATCH"] == "6",
+          f"«Старт» плана сохраняет хранимую сборку на новом месте с теми же настройками — и с потоками оператора 8/6 — "
+          f"что в RAM, что на карту: та же сборка (получено {c})")
+    check(c["places"] == ["8", "1", "", "CUDA1"],
+          f"negative: место меняется — потоки места 8 в RAM и 1 на карте, карты свои (получено {c['places']})")
     check(m["pinnedCard"] == {"how": "card", "fields": {"ENV": "CUDA_VISIBLE_DEVICES=0"}}, "способ по умолчанию — card")
     check(m["pinnedRam"] == {"how": "ram", "fields": {"ENV": "A=1\nTTS_DEVICE=cpu\nCUDA_VISIBLE_DEVICES="}}, "умеет процессор — ENV говорит «без карты»")
     check(m["pinnedNoRam"] == {"refused": "machineMoveNeedsCard"}, "negative: не умеет — отказ")
@@ -736,7 +1129,23 @@ def section_moves(got):
           "план держит оценку скорости той раскладки, что в нём: ручка её даёт, снимок её хранит, факты ячейки её получают; пустой план — null (получено %r)" % (m["vllmPlanSpeed"],))
     check(m["vllmShareBlind"] == "100", "negative: машина не сказала, сколько в RAM свободно: не ноль, а не ограничено")
     check(m["vllmShareRidesOver"]["ridesGb"] == 6 and m["vllmShareRidesOver"]["how"] == "asks", "ручка отдаёт тот же план, что и бросок")
-    check(m["vllmRam"] == {"refused": "machineMoveNeedsCard"} and m["vllmParallel"] == {"refused": "machineMoveParallel"}, "negative: vLLM в RAM и tensor-parallel — отказ по имени")
+    check(m["vllmRam"] == {"refused": "machineMoveNeedsCard"}
+          and m["vllmParallel"] == {"refused": "machineMoveParallel", "holes": {"engine": "vLLM", "field": "TENSOR_PARALLEL"}},
+          f"negative: vLLM в RAM и на нескольких картах — отказ по имени; отказ называет движок и его поле карт (получено {m['vllmParallel']})")
+    sr = m["sharer"]
+    check(sr == {"how": "asks", "fields": {"ENV": "X=1\nCUDA_VISIBLE_DEVICES=1", "OFFLOAD_GIB": "12"}, "asks": [{"index": "X=1\nCUDA_VISIBLE_DEVICES=1", "mib": 1}],
+                 "over": False, "ridesGb": 12, "speed": None},
+          f"issue #417: движок с долей карты под другими именами полей: закрепление и веса в ОЗУ — в его поле OFFLOAD_GIB, а не в CPU_OFFLOAD_GB (получено {sr})")
+    check(m["sharerKept"] == {"ENV": "CUDA_VISIBLE_DEVICES=1", "OFFLOAD_GIB": "20"} and m["sharerHandle"] == {"ENV": "", "OFFLOAD_GIB": "10.5"},
+          f"issue #417: то, что оставил оператор, не отбирается, и ручка ОЗУ пишет то же своё поле (получено {m['sharerKept']}, {m['sharerHandle']})")
+    check(m["sharerParallel"] == {"refused": "machineMoveParallel", "holes": {"engine": "Sharer", "field": "TP_SIZE"}},
+          f"issue #417: отказ на нескольких картах называет свой движок и своё поле карт (получено {m['sharerParallel']})")
+    b = m["bare"]
+    check(b["fields"] == {"ENV": "CUDA_VISIBLE_DEVICES=1"} and b["over"] is True and b["ridesGb"] == 0 and m["bareSizable"] is False,
+          f"negative (issue #417): у строки нет поля для весов в ОЗУ — перенос пишет только закрепление, ручки нет, и план говорит, что веса "
+          f"не помещаются, а не прячет их в чужое поле (получено {b}, ручка {m['bareSizable']})")
+    check(m["byId"] == {"refused": "machineMoveFixed"},
+          f"negative (issue #417): семья по id «vllm» — не семья: доля карты — правило строки, а не имя движка (получено {m['byId']})")
     check(m["engine"] == {"refused": "machineMoveFixed"} and m["none"] == {"refused": "machineMoveFixed"}, "negative: ячейка движка и ячейка без сведений — отказ, а не догадка")
 
 
@@ -746,9 +1155,9 @@ def section_plan(got):
     check(p["offFacts"] is False and p["key"] == "" and p["leaving"] == [], "negative: плана нет — никто не уходит, ключ пуст")
     check(p["on"] is True and p["leavingOn"] == ["c22007", "c22020"], "уйдут те, кто уступает, и сама ячейка, если её переносят — по их именам")
     check(p["facts"]["how"] == "plan" and p["facts"]["fields"] == {"DEVICE": "CUDA1", "FIT_TARGET": "1", "ENV": ""} and p["facts"]["asks"] == ["was"] and p["facts"]["bytes"] == 1,
-          "сведения глазами плана: способ и поля подменены, чего нет в способе (THREADS) не добавлено, остальное как было")
+          "сведения глазами плана: способ и поля подменены, чего нет в способе (PLACE_THREADS) не добавлено, остальное как было")
     check(p["factsAsks"]["asks"] == ["new"], "доля vLLM — новая, когда план её назвал")
-    check(p["changes"] == ["DEVICE=CUDA1", "THREADS=1"], "что поменяется: только то, что отличается от сохранённого")
+    check(p["changes"] == ["DEVICE=CUDA1", "PLACE_THREADS=1"], "что поменяется: только то, что отличается от сохранённого")
     check(p["changesNone"] == [], "negative: совпало — менять нечего")
     check(p["changesEmpty"] == ["ENV=CUDA_VISIBLE_DEVICES=1 A=2", 'DEVICE=""'], "многострочное значение в одну строку, пустое — видно, что пустое")
     check(p["cleared"] == [False, "", None, ""] and p["restored"] == [True, True], "снять и вернуть — то же самое")
@@ -778,7 +1187,12 @@ def section_lean(got):
     check(d["leanAfterEnd"]["top"] == 200 and d["leanAfterEnd"]["waiting"] == 0, "negative: кадр после конца перетаскивания панель не двигает")
     check(d["leanDown"]["top"] == 216 and d["leanDown"]["waiting"] == 1, "указатель у нижнего края: панель едет вниз")
     check(d["leanNoPane"] == {"top": 216, "waiting": 0}, "negative: панели на странице нет — кадр молчит и не падает")
+    check(got["drawer"] == ["true", "275px", "ram"],
+          "перенос с карты открывает панель групп и снова проверяет цель после сдвига панели под карту (#671)")
     pl = got["pageLean"]
+    check(pl["lowList"]["pane"] > 300 and pl["lowList"]["overs"] == 1,
+          "в низком окне прокручивается даже список высотой 53 px, цель проверяется повторно")
+    check(pl["listEnd"]["page"] == 400, "у нижнего края списка групп страница под ним не уезжает")
     check(pl["narrowUp"] == {"pane": 300, "page": 388, "body": None, "waiting": 1, "overs": 1},
           f"указатель у верхнего края окна над панелью: едет страница, под указателем прочитано снова, следующий кадр ждёт (получено {pl['narrowUp']})")
     check(pl["middle"] == {"pane": 300, "page": 400, "body": None, "waiting": 0, "overs": 0}, "negative: указатель посреди окна — ни панель, ни страница не едут")
@@ -792,13 +1206,43 @@ def section_lean(got):
     check(pl["paneAtEnd"] == {"pane": 0, "page": 388, "body": None, "waiting": 1, "overs": 1}, "панели ехать некуда — едет страница")
 
 
+def section_aside(got):
+    """Issue #456: the places beside the lanes the rack's drag carries a cell to (the on-demand groups, on-demand-drop.js)."""
+    print("указатель: места рядом с полосами (группы по запросу, #456):")
+    a = got["aside"]
+    check(a["taken"]["busy"] is True and a["taken"]["targets"] == {"0": False, "1": False, "ram": False}
+          and a["taken"]["calls"] == [["carries", "c22031"], ["take", "c22031", "coming"], ["hover", None]],
+          "сборка в пути, которую полосы не берут, несётся к местам рядом с полосами: места её берут, перенос начат, все полосы отступают")
+    check(a["overLane"] == {"on": False, "drop": "", "calls": [["hover", None]]},
+          "над полосой такая сборка плана не кладёт и кольца не зажигает; места рядом сказано, что указатель ни над одним из них")
+    check(a["overPlace"] == {"on": False, "calls": [["hover", {"groupId": "g1", "way": "in"}]], "refused": False}
+          and a["overRefusing"] == {"calls": [["hover", {"groupId": "gNo", "way": "in"}]], "refused": True} and a["backOk"] is False,
+          "над местом рядом с полосами плана нет, место сказано; место, которое сборку не берёт, красит метку у указателя, и краска уходит с него")
+    check(a["dropped"] == {"busy": False, "on": False, "calls": [["drop", {"groupId": "g1", "way": "in"}], ["end"]], "log": []},
+          "отпущенная над местом — ему сказано о броске до конца переноса, потом конец; плана, выбора и остановки нет")
+    ln = a["lanes"]
+    check(ln["overPlace"] == {"on": False, "calls": [["hover", {"groupId": "g1", "way": "in"}]]}
+          and ln["overLane"] == {"on": True, "calls": [["hover", None]]} and ln["released"] == [["end"]] and ln["log"] == [["choose", "c22020"]],
+          "сборка, которую берут полосы, над местом рядом — без плана, снова над полосой — план как прежде, и отпущенная там кладёт его; "
+          "о броске местам не сказано")
+    check(a["cancel"] == {"busy": False, "calls": [["end"]]}, "отменённый перенос кончается без броска")
+    check(a["stopping"] == [True, [["take", "c22032", "holds"]]],
+          "сборка, чья остановка идёт (полосам её не взять), тоже несётся к местам рядом")
+    check(a["refusedCarry"] == [False, False, [["carries", "c22099"]]],
+          "negative: сборку, которую не берут ни полосы, ни места рядом, перенос не берёт вовсе")
+    check(a["onBlock"] == {"log": [], "calls": ["carries", "take", "hover", "end"]},
+          "negative: несомая только к местам рядом сборка, отпущенная на списке моделей, не останавливается — это не перенос полос")
+    check(a["bare"] == [False, None, False, True],
+          "negative: без мест рядом (NO_ASIDE) перетаскивание прежнее — сборка в пути не несётся")
+
+
 def section_drag(got):
     print("указатель:")
     d = got["drag"]
     check(d["binds"] == 1, "negative: второй bind ничего не добавляет")
     s = d["still"]
     check(s["on"] is False and s["busy"] is False and s["swallowed"] is False and s["log"] == [], "нажатие без движения — обычный клик: плана нет, клик проходит")
-    for key, words in (("noLaunch", "ячейка без запуска"), ("onItsWay", "ячейка в пути"), ("noFacts", "ячейка без сведений"), ("rightButton", "правая кнопка"), ("rating", "кнопка оценки на карточке")):
+    for key, words in (("noLaunch", "сборка без запуска"), ("onItsWay", "сборка в пути"), ("noFacts", "сборка без сведений"), ("rightButton", "правая кнопка"), ("rating", "кнопка оценки на карточке")):
         check(d[key] == [False, False], f"negative: {words} не тащится")
     du = d["during"]
     check(du["on"] and du["cellId"] == "c22020" and du["device"] == "CUDA1" and du["dragging"] is True and du["busy"] is True, "над картой: план уже нарисован, доска его не перерисует")
@@ -811,20 +1255,35 @@ def section_drag(got):
     check(dr["on"] and dr["cellId"] == "c22020" and dr["chosen"] == "c22020" and dr["dragging"] is False and dr["busy"] is False, "отпустил на карте: план остался, ячейка выбрана")
     check(dr["tagGone"] is True and dr["cls"] == [] and dr["drop"] == "", "ярлык и подсветка убраны")
     check(dr["swallowed"] is True and dr["next"] is False, "клик в конце перетаскивания не выбор; следующий — обычный")
-    check(dr["log"] == [["choose", "c22020"], ["bring", "c22020"]], "план лёг: ячейка выбрана, её строка приехала в вид: там его слова и кнопки; negative: ни остановки, ни сообщений")
+    check(dr["log"] == [["choose", "c22020", "place"], ["bring", "c22020"]],
+          "план лёг: ячейка выбрана, её строка приехала в вид, а блок сборки показывает узел «Место», где его строка, «Запустить» или «Перезапустить» "
+          "и «Отмена» (issue #104); negative: ни остановки, ни сообщений")
     check(d["nowhere"]["same"] is True and d["nowhere"]["chosen"] == "" and d["nowhere"]["log"] == [], "отпустил мимо: прежний план на месте, выбор не менялся")
     check(d["escape"] == {"same": True, "busy": False, "dragging": False, "cls": []}, "Escape: как будто не брал")
     check(d["cancel"] == {"same": True, "busy": False} and d["noButtons"] == {"same": True, "busy": False}, "указатель потерян, кнопка отпущена вне окна: тоже")
     check(d["refusedOver"] == [False, "ram", False], "над местом, где нельзя: полоса красная, плана нет")
     r = d["refused"]
     check(r["on"] is False and r["log"] == [["notify", "this runner computes on a card only"]], "отпустил там: причина сказана, плана нет")
+    rw = d["refusedWords"]
+    check(rw == {"on": False, "log": [["notify", "an assembly of Sharer over several cards (TP_SIZE) takes its cards in order: set that in its window"]]},
+          f"issue #417: отказ на нескольких картах сказан словами с движком и его полем, а не словами о vLLM (получено {rw})")
     m = d["moved"]
-    check(m["on"] and m["moved"] is True and m["device"] == "CUDA1" and m["log"] == [["choose", "c22007"], ["bring", "c22007"]], "работающая на другую карту: план переноса")
-    check(d["onBlock"]["on"] is False and d["onBlock"]["log"] == [["stop", "c22007", "pressed"]],
-          f"работающая на блок выбранной модели: её собственный Stop, и защита от клика конца перетаскивания его не съела (получено {d['onBlock']['log']})")
+    check(m["on"] and m["moved"] is True and m["device"] == "CUDA1" and m["log"] == [["choose", "c22007", "place"], ["bring", "c22007"]],
+          "работающая на другую карту: план переноса, показан узел «Место» с «Перезапустить»")
+    mp = d["movePress"]
+    check(mp["on"] and mp["cellId"] == "c22020" and mp["moved"] is False and mp["chosen"] == "c22020"
+          and mp["log"] == [["choose", "c22020", "place"], ["bring", "c22020"]],
+          "issue #281: кнопка «Перенести в RAM» узла «Место» кладёт тот же план, что перетаскивание на полосу RAM (один механизм, layTo): "
+          f"ячейка выбрана на свой узел «Место», строка приехала в вид (получено {mp})")
+    check(d["moveRefused"] == {"on": False, "said": True},
+          "negative: перенос, который нельзя (сервер одной карты в RAM), — причина сказана, плана нет")
+    check(d["moveShut"] == {"on": False, "log": []},
+          "negative: закрытая (disabled) кнопка переноса ничего не кладёт и ничего не говорит")
+    check(d["onBlock"]["on"] is False and d["onBlock"]["log"] == [["choose", "c22007"], ["stop", "c22007", "pressed"]],
+          f"работающая на блок выбранной модели: сначала её действия в общей области, потом её Stop; защита от клика конца перетаскивания его не съела (получено {d['onBlock']['log']})")
     check(d["blockAtOnce"] == 0, "defect-history (1.3.695, стенд): Stop нажимается после защиты: нажатый сразу, он был съеден, и перетаскивание вниз ничего не делало")
     check(d["standingOnBlock"]["on"] is False and d["standingOnBlock"]["log"] == [], "negative: стоящая на блок — ничего")
-    check(d["ownButton"] == [False, False], "negative: нажатие на «Окно ячейки», «Запустить» или «Остановить» в строке — перетаскивание не начинается")
+    check(d["ownButton"] == [False, False], "negative: нажатие на «Окно сборки», «Запустить» или «Остановить» в строке — перетаскивание не начинается")
     check(d["fromRow"] == [True, True, "c22020"], "строку ячейки тащат наверх, на полосу, как тащили карточку: план лёг")
     check(d["taken"] == ["c22020", None, None, None, None], "что берёт нажатие: строка или блок; negative: своя кнопка внутри, оценка, ничего — не берут")
     check(d["fitsBlock"]["evict"] == [] and d["fitsBlock"]["on"], "модель влезает — блок под указателем не трогает")
@@ -850,12 +1309,14 @@ def section_drag(got):
           f"20 ГБ ляжет на любую полосу; negative: сервер одной карты в RAM — тускло (получено {lit['small']['targets']}, {lit['pinned']['targets']})")
     check(lit["giant"]["targets"] == {"0": False, "1": False, "ram": False},
           f"negative: 200 ГБ не ляжет никуда — тусклы все полосы, и кольцо над каждой красное (получено {lit['giant']['targets']})")
+    check(got["drag"]["litChosen"] == lit["small"]["targets"],
+          f"defect-history (до 2.1.21, стенд): выбранная остановленная сборка держала свою оценку занятой, и оператор не мог положить на "
+          f"пустую карту новую; подсветка полос считается по памяти машины — призрак выбранной сборки их не тёмнит (получено "
+          f"{got['drag']['litChosen']})")
     check(d["lies"] == [False, False, True, True], "ляжет: ход не отказан и место есть; negative: отказ или «никуда» — нет")
     check(d["dropped"]["targets"] is None, "negative: отпустил — подсветка полос снята")
-    check(d["place"]["on"] and d["place"]["device"] == "CUDA1" and d["place"]["moved"] is False and d["place"]["log"] == [["choose", "c22020"], ["bring", "c22020"]], "кнопка панели: тот же план без указателя, ячейка выбрана")
-    check(d["placeMoved"]["moved"] is True, "работающая — план переноса")
-    check(d["placeRefused"] == {"on": False, "log": [["notify", "this runner computes on a card only"]]}, "negative: нельзя — сказано, плана нет")
-    check(d["placeUnknown"] == {"on": False, "log": []}, "negative: ячейки нет в сведениях — ничего")
+    check(d["noPlaceBtn"] == {"on": False, "chosen": "", "swallowed": False, "log": []},
+          "negative (issue #20): клик со старым атрибутом пилюли места не кладёт план и не съеден защитой перетаскивания — обработчика пилюль нет, раскладка перетаскиванием")
 
 
 def section_start(got):
@@ -900,11 +1361,29 @@ def section_start(got):
     mr = s["madeRefused"]
     check(mr["done"] is False and [x[0] for x in mr["log"]] == ["save", "made", "start"] and mr["cellId"] == "c3f9a02b1",
           "старт созданной отказан: она уже есть — слышно, что создана, а план остаётся на ней: второй Start запустит её, а не создаст ещё одну")
+    ru = s["reused"]
+    check([x[0] for x in ru["log"]] == ["save", "made", "start", "phase"]
+          and ru["log"][0][1] == {"cellId": "c5e6f7a8b", "cacheModels": True,
+                                "config": {"MODEL_FILE": "m.gguf", "DEVICE": "CUDA1", "THREADS": "8", "FIT_TARGET": "1"}}
+          and ru["log"][1] == ["made", "new", "c5e6f7a8b"] and ru["log"][2] == ["start", "c5e6f7a8b"] and ru["done"] is True and ru["cellId"] == "c5e6f7a8b",
+          "issue #110: сборку, которую машина уже хранит, план записывает на новое место и запускает её саму; negative: новой ячейки нет — "
+          "сохранение идёт с именем хранимой, без машины")
+    ms = s["madeFromSet"]["log"][0][1]
+    check(ms == {"hostId": "box", "cacheModels": True, "setProvenance": {"id": "cool", "name": "Cool set"},
+                 "config": {"MODEL_FILE": "m.gguf", "DEVICE": "CUDA1", "THREADS": "8", "FIT_TARGET": "1"}},
+          f"issue #205: запуск из набора несёт его метку сохранению — рядом с конфигом, не полем его: команду и ENV метка не трогает "
+          f"(получено {ms})")
+    rfs = s["reusedFromSet"]["log"][0][1]
+    check(rfs == {"cellId": "c5e6f7a8b", "cacheModels": True, "setProvenance": {"id": "warm", "name": "Warm set"},
+                  "config": {"MODEL_FILE": "m.gguf", "DEVICE": "CUDA1", "THREADS": "8", "FIT_TARGET": "1"}},
+          f"issue #205: и хранимую сборку запускают из набора — метка последнего набора перезаписывает прежнюю (получено {rfs})")
+    check("setProvenance" not in plain[0][1] and "setProvenance" not in md["log"][0][1] and "setProvenance" not in ru["log"][0][1],
+          "negative: запуск не из набора метки не создаёт — телу сохранения нечего добавить, прежняя метка ячейки остаётся при ней")
     mf = s["madeFailedSave"]
     check(mf.get("error") == "refused" and [x[0] for x in mf["log"]] == [] and mf["cellId"] == "new",
           "negative: сохранение не прошло — ячейки нет: «создана» не слышно, ничего не запущено, план остаётся на сборке")
     mu = s["madeUnnamed"]
-    check(mu.get("error") == "The controller named no new cell: nothing was started" and [x[0] for x in mu["log"]] == ["save"] and mu["cellId"] == "new",
+    check(mu.get("error") == "The controller named no new assembly: nothing was started" and [x[0] for x in mu["log"]] == ["save"] and mu["cellId"] == "new",
           f"negative: ответ сохранения не назвал ячейку — сказано словами, ничего не запущено наугад (получено {mu.get('error')!r})")
     check(got["launchPlan"] == [True, False, False, "c3f9a02b1", True, False],
           "план собираемого запуска жив, пока запуск собран, под ключом сборки; negative: без запуска и с чужим ключом — нет; "
@@ -931,6 +1410,35 @@ def section_start(got):
           f"цель, которая готовится не сразу, дождана; сохранение на машине создаёт ячейку — слышно сразу; запущена по её имени; план снят (получено {a['heard']})")
     check(a["gone"]["heard"] == [] and a["gone"]["on"] is False and a["gone"]["busy"] is False,
           "negative: план ушёл, пока оператора спрашивали (рисунок не нашёл ячейку), — ничего не сохранено и не запущено")
+    laid = got["laid"]
+    kept = laid["kept"]
+    check(kept.get("done") is True and [x[0] for x in kept["log"]] == ["stop", "save", "start"]
+          and [x for x in kept["log"] if x[0] == "save"] == [["save", {"cellId": "c22020", "cacheModels": False,
+                                                                       "config": {"RUNNER": "llama-server", "MODEL_FILE": "m.gguf", "CTX_SIZE": "8192",
+                                                                                  "DEVICE": "CUDA1", "N_GPU_LAYERS": "auto", "PLACE_THREADS": "1"},
+                                                                       "values": {"u-window": "16384"}}]],
+          f"#651 шаг 5 (письмо координатора 13.12): старт с карты сборки на значениях несёт её `values` — окно 16384 остаётся при поле "
+          f"8192; поля места — в конфиг; negative: тело без `values` сохранение заменяло значениями из полей (получено {kept})")
+    check(laid["bound"] == [{"cellId": "c22020", "cacheModels": True, "values": {"u-window": "16384"},
+                             "config": {"RUNNER": "llama-server", "MODEL_FILE": "m.gguf", "CTX_SIZE": "8192", "DEVICE": "CUDA1"}}],
+          f"кнопка плана отдаёт старту сборку, которую прочла её цель: сохранение несёт значения (получено {laid['bound']})")
+    refused = laid["refused"]
+    check(refused.get("error", "").startswith("gemma starts by its fields") and refused["log"] == [],
+          f"сборка движка, который стартует из команд, без значений: отказ вслух до остановки соседа — никто не остановлен, ничего не "
+          f"сохранено и не запущено (получено {refused})")
+    copy = got["copyOnCard"]
+    final = {"u-window": "8192", "u-main": "1"}
+    check(copy["kept"]["done"] is True and copy["kept"]["log"] == [["same", final], ["stop", "c22007"], ["phase", "c22007"],
+                                                                   ["save", "c22030", final], ["start", "c22030"], ["phase", "c22030"]],
+          f"Ревью, Important 1: копию спрашивают по сборке, которую шлёт сохранение, — роли плана уже в значениях. Копия на карте 1 из "
+          f"двух названа, план запускает её; negative: вопрос без роли карты не находил копию, сосед стоял зря, сохранение получало 409 "
+          f"(получено {copy['kept']})")
+    check(copy["unread"]["done"] is None and copy["unread"]["log"] == [["said", copy["unreadWords"]]]
+          and copy["unreadWords"].startswith("The aliases could not be read") and copy["unread"]["intact"] is True,
+          "Ревью, Important 3: алиасы не прочитаны и кэша нет — новой сборке отказ, как сохранённой (PlannedBuild.of): ни вопроса о копии, "
+          f"ни остановки, ни сохранения, ни старта, и план цел (получено {copy['unread']})")
+    check(copy["none"]["done"] is True and copy["none"]["log"][0] == ["same", final] and copy["none"]["log"][3] == ["save", "on box", final],
+          f"negative: копии нет — вопрос и новое сохранение несут одни и те же значения (получено {copy['none']})")
 
 
 def main():
@@ -939,7 +1447,7 @@ def main():
         print("js machine-plan: SKIPPED — node не найден")
         return 0
     probe = ROOT / "scripts" / ".probe_machine_plan.tmp.mjs"
-    probe.write_text(PROBE, encoding="utf-8")
+    probe.write_text(PROBE.replace("__ASSEMBLY__", json.dumps(Contract.table("assembly"))), encoding="utf-8")
     try:
         env = {**os.environ, "JS_ROOT": str(ROOT / "static" / "js"), "JS_STUBS": "i18n", "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8"}
         proc = subprocess.run(probe_args(node, ROOT / "scripts" / "_js_harness.mjs", probe), capture_output=True, text=True, env=env, timeout=90)
@@ -956,8 +1464,14 @@ def main():
     section_moves(got)
     section_plan(got)
     section_drag(got)
+    section_aside(got)
     section_lean(got)
     section_start(got)
+    # The build says one role in one field (its row's `roleFields`): the other expert field stays unsaid, not written "0" by a set (#651 5.4c).
+    check(got["expertStarts"] == [
+        {"fields": ["", "1", "0"], "requested": [["c22020", "start"]], "needGb": 13},
+        {"fields": ["8", "", "0"], "requested": [["c22020", "start"]], "needGb": 37},
+    ], "ручное размещение экспертов переживает перенос на карту и попадает в конфиг перед стартом")
     if _fail:
         print(f"\njs machine-plan FAILED ({len(_fail)}):")
         for msg in _fail:

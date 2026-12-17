@@ -1,153 +1,27 @@
-//! The model cache of a machine as its scout reports it, and what the board asks of it.
-
+//! Requests to a machine’s model shelves. Reports live in facts and group reservations in copies.
 use super::machine_models::MachineModels;
 use super::scout::ScoutCall;
+use super::start::ScoutVersion;
 use crate::app::App;
+use crate::domain::host::HostRecord;
 use crate::store::topology::Topology;
-use rules::{AppError, Coerce};
-use serde_json::{Value, json};
+use rules::{AppError, Coerce, StorePath};
+use serde_json::{Map, Value, json};
+use wire::Percent;
 
 #[cfg(test)]
 mod tests;
 
-/// A scout's word on its model cache, cleaned for the machine's record.
-pub struct ModelCacheFacts;
+/// The scout's word on its model cache, and the shape the machine's record keeps of it.
+mod copies;
+mod facts;
 
-impl ModelCacheFacts {
-    const FOLDERS: usize = 8;
+/// Where the machines keep copies of the library's files and what their cells made there, read off the record (issue #252).
+mod shelves;
 
-    /// The block as the record keeps it; `None` for a scout that keeps no cache.
-    pub fn clean(raw: Option<&Value>) -> Option<Value> {
-        let raw = raw.filter(|raw| raw.is_object())?;
-        let keep = MachineModels::count(raw.get("keep")).filter(|keep| *keep != 0)?;
-        let mut out = json!({
-            "keep": keep,
-            "managedBytes": MachineModels::count(raw.get("managedBytes")),
-            "foreign": Self::foreign(raw.get("foreign")),
-            "disk": Self::disk(raw.get("disk")),
-        });
-        if raw.get("budgetBytes").is_some() {
-            Coerce::put(
-                &mut out,
-                "budgetBytes",
-                json!(MachineModels::count(raw.get("budgetBytes")).filter(|budget| *budget != 0)),
-            );
-        }
-        for key in ["dir", "dirOwn"] {
-            if let Some(folder) = raw.get(key).and_then(Value::as_str).map(Coerce::strip).filter(|folder| folder.starts_with('/'))
-            {
-                Coerce::put(&mut out, key, json!(folder.chars().take(500).collect::<String>()));
-            }
-        }
-        // Said only by a scout that can turn its cache off: the board offers the switch to no other.
-        if let Some(off) = raw.get("off").and_then(Value::as_bool) {
-            Coerce::put(&mut out, "off", json!(off));
-        }
-        for said in ["through", "canThrough", "dirChosen"] {
-            if let Some(word) = raw.get(said).and_then(Value::as_bool) {
-                Coerce::put(&mut out, said, json!(word));
-            }
-        }
-        if let Some(library) = raw.get("library").and_then(Value::as_str).map(Coerce::strip).filter(|said| said.starts_with('/'))
-        {
-            let library: String = library.chars().take(500).collect();
-            Coerce::put(&mut out, "library", json!(library));
-        }
-        if let Some(work) = Self::work(raw.get("work")) {
-            Coerce::put(&mut out, "work", work);
-        }
-        if let Some(moving) = Self::moving(raw.get("moving")) {
-            Coerce::put(&mut out, "moving", moving);
-        }
-        if let Some(words) = raw.get("moveError").and_then(Value::as_str).map(Coerce::strip).filter(|words| !words.is_empty()) {
-            Coerce::put(&mut out, "moveError", json!(words.chars().take(500).collect::<String>()));
-        }
-        Some(out)
-    }
-
-    /// A folder's files on their way (2026-11-03): which folder, where to, how far. Unsaid or unreadable, no move is said.
-    fn moving(raw: Option<&Value>) -> Option<Value> {
-        let raw = raw.filter(|raw| raw.is_object())?;
-        let what = raw.get("what").and_then(Value::as_str).filter(|what| ["cache", "work"].contains(what))?;
-        let to = raw.get("to").and_then(Value::as_str).map(Coerce::strip).filter(|to| to.starts_with('/'))?;
-        let (done, total) = (MachineModels::count(raw.get("doneBytes"))?, MachineModels::count(raw.get("totalBytes"))?);
-        Some(json!({"what": what, "to": to.chars().take(500).collect::<String>(), "doneBytes": done, "totalBytes": total}))
-    }
-
-    /// The folder for Strata's files, said only by a scout that keeps it apart (2026-11-03): the folder and whether the operator chose it; what lies in it — the copies of the models and what
-    /// the cells made from them — and its limit over the copies; its disk, and whether that disk spins. What a scout does not say is left out, not made up.
-    fn work(raw: Option<&Value>) -> Option<Value> {
-        let raw = raw.filter(|raw| raw.is_object())?;
-        let folder = raw.get("dir").and_then(Value::as_str).map(Coerce::strip).filter(|folder| folder.starts_with('/'))?;
-        let folder: String = folder.chars().take(500).collect();
-        let chosen = raw.get("chosen").and_then(Value::as_bool)?;
-        let mut out = json!({"dir": folder, "chosen": chosen, "bytes": MachineModels::count(raw.get("bytes"))});
-        for key in ["modelsBytes", "madeBytes", "budgetBytes"] {
-            if let Some(bytes) = MachineModels::count(raw.get(key)) {
-                Coerce::put(&mut out, key, json!(bytes));
-            }
-        }
-        for key in ["budgetChosen", "rotational"] {
-            if let Some(word) = raw.get(key).and_then(Value::as_bool) {
-                Coerce::put(&mut out, key, json!(word));
-            }
-        }
-        if raw.get("disk").is_some() {
-            Coerce::put(&mut out, "disk", Self::disk(raw.get("disk")));
-        }
-        if let Some(rows) = raw.get("models").and_then(Value::as_array) {
-            let models: Vec<Value> = rows
-                .iter()
-                .filter_map(|row| {
-                    let name: String = Coerce::stripped(row.get("name")).chars().take(300).collect();
-                    let bytes = MachineModels::count(row.get("bytes"))?;
-                    (!name.is_empty()).then(|| json!({"name": name, "bytes": bytes}))
-                })
-                .take(Self::FOLDERS)
-                .collect();
-            Coerce::put(&mut out, "models", json!(models));
-        }
-        Some(out)
-    }
-
-    /// The files of the cache folder that the scout did not download.
-    fn foreign(raw: Option<&Value>) -> Value {
-        let Some(raw) = raw.filter(|raw| raw.is_object()) else {
-            return Value::Null;
-        };
-        let (Some(files), Some(size)) = (MachineModels::count(raw.get("files")), MachineModels::count(raw.get("bytes"))) else {
-            return Value::Null;
-        };
-        let mut folders = Vec::new();
-        for row in raw.get("folders").and_then(Value::as_array).into_iter().flatten() {
-            let name: String = Coerce::stripped(row.get("folder")).chars().take(200).collect();
-            let name = Coerce::strip(&name);
-            if let (false, Some(count), Some(bytes)) =
-                (name.is_empty(), MachineModels::count(row.get("files")), MachineModels::count(row.get("bytes")))
-            {
-                folders.push(json!({"folder": name, "files": count, "bytes": bytes}));
-            }
-            if folders.len() == Self::FOLDERS {
-                break;
-            }
-        }
-        json!({"files": files, "bytes": size, "folders": folders})
-    }
-
-    /// The cache folder's disk.
-    fn disk(raw: Option<&Value>) -> Value {
-        let Some(raw) = raw.filter(|raw| raw.is_object()) else {
-            return Value::Null;
-        };
-        match (
-            MachineModels::count(raw.get("totalBytes")).filter(|total| *total != 0),
-            MachineModels::count(raw.get("freeBytes")),
-        ) {
-            (Some(total), Some(free)) => json!({"totalBytes": total, "freeBytes": free}),
-            _ => Value::Null,
-        }
-    }
-}
+pub use copies::ShelfNeed;
+pub use facts::ModelCacheFacts;
+pub use shelves::{MachineShelves, ShelfReader};
 
 /// What the board asks of a machine's model cache.
 pub struct ModelCache<'app> {
@@ -162,6 +36,200 @@ impl<'app> ModelCache<'app> {
 
     fn whole(raw: Option<&Value>, name: &str) -> Result<i64, AppError> {
         raw.and_then(Value::as_i64).ok_or_else(|| AppError::new(format!("{name} is required: a whole number")))
+    }
+
+    /// A single cached quant, only after the board confirmed this exact file snapshot.
+    pub fn delete_work_quant(&self, host_id: &str, asked: &Value) -> Result<Value, AppError> {
+        self.asked(host_id, "/api/llama-node/cache/work/delete", asked, 120)
+    }
+
+    /// The Strata work copies of these library paths, deleted on every machine that keeps a folder for them (issue #2, the owner,
+    /// 2026-11-12: deleting a quant from the library takes its cached copy on the machines with it, not only when the limit later
+    /// evicts it). A copy a running cell holds, or one being written, stays — the scout refuses it — and is said so; a machine that
+    /// cannot be reached is said so, not failed: the library deletion stands either way. Each outcome is `{hostId, name, ok,
+    /// freedBytes}` for a copy taken, or `{hostId, name, ok: false, why}` for one kept, or `{hostId, ok: false, why}` for a machine
+    /// that did not answer.
+    pub fn delete_work_copies(&self, rels: &[String]) -> Value {
+        let hosts = self
+            .app
+            .admin
+            .read(|doc| doc.get("topology").and_then(|topology| topology.get("hosts")).cloned())
+            .unwrap_or_else(|| json!({}));
+        let mut done = Vec::new();
+        for (host_id, host) in hosts.as_object().into_iter().flat_map(|hosts| hosts.iter()) {
+            // Only a machine that keeps an SSD cache has copies to take; the rest are not even asked.
+            let keeps_work = host
+                .get("modelCache")
+                .and_then(|cache| cache.get("work"))
+                .and_then(|work| work.get("dir"))
+                .and_then(Value::as_str)
+                .is_some();
+            if !keeps_work {
+                continue;
+            }
+            let figures = self.refresh(host_id);
+            if figures.is_null() {
+                done.push(json!({"hostId": host_id, "ok": false, "why": "the scout did not answer"}));
+                continue;
+            }
+            let inventory =
+                // absent-ok: a machine that keeps a folder may hold no copies yet.
+                figures.get("work").and_then(|work| work.get("inventory")).and_then(Value::as_array).cloned().unwrap_or_default();
+            for row in inventory {
+                let name = Coerce::stripped(row.get("name"));
+                let files: Vec<&str> =
+                    row.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+                // The work shelf keeps the library's own relative paths (`StorePath`): a copy is this quant's when one of its files is
+                // the deleted path, or lies under the deleted folder. A sibling quant of the same model is never matched by this.
+                let matches = files.iter().any(|file| rels.iter().any(|rel| StorePath::lies_in(file, rel)));
+                if !matches {
+                    continue;
+                }
+                if row.get("inUse") == Some(&json!(true)) || row.get("loading") == Some(&json!(true)) {
+                    done.push(json!({"hostId": host_id, "name": name, "ok": false, "why": "in use"}));
+                    continue;
+                }
+                let asked = json!({"name": name, "expectBytes": row.get("bytes"), "expectFiles": row.get("files")});
+                match self.delete_work_quant(host_id, &asked) {
+                    Ok(said) => {
+                        // absent-ok: a scout that took the copy may not say how much it freed.
+                        let freed =
+                            said.get("result").and_then(|result| result.get("freedBytes")).cloned().unwrap_or_else(|| json!(0));
+                        done.push(
+                            json!({"hostId": host_id, "name": name, "ok": Coerce::truthy(said.get("ok")), "freedBytes": freed}),
+                        );
+                    }
+                    Err(error) => done.push(json!({"hostId": host_id, "name": name, "ok": false, "why": error.message})),
+                }
+            }
+        }
+        json!(done)
+    }
+
+    /// The scout that renames its copies when a path inside a store changes (issue #216).
+    pub const RENAMES_COPIES: [u32; 3] = [2, 55, 0];
+
+    /// The machines whose record says it keeps a model cache — the ones a store's file can have a copy among, so the ones a rename has to ask
+    /// and a question about copies has to answer from. A machine that reports no cache keeps no copy of a store's file, and is left out rather
+    /// than said as holding none: nothing was asked of it. Read off the record, which the machine's reports fill; no scout is asked here. In
+    /// the board's order of machines (`HostRecord::board_order`), as the picture the pages read sorted them: a list that changed its order
+    /// because the answer began to come from the record rather than the picture would be a change nobody asked for.
+    pub(crate) fn keepers(&self) -> Vec<(String, Value)> {
+        let mut keepers: Vec<(String, Value)> = self.app.admin.read(|doc| {
+            doc.get("topology")
+                .and_then(|topology| topology.get("hosts"))
+                .and_then(Value::as_object)
+                .map(|hosts| {
+                    hosts
+                        .iter()
+                        .filter(|(_, host)| host.get("modelCache").is_some_and(Value::is_object))
+                        .map(|(host_id, host)| (host_id.clone(), host.clone()))
+                        .collect()
+                })
+                // absent-ok: no topology in the document, no keepers — nothing was reported to keep a copy of a store's file.
+                .unwrap_or_default()
+        });
+        keepers.sort_by_key(|(_, host)| HostRecord::board_order(host));
+        keepers
+    }
+
+    /// What the machines say of their copies of `place`, a path inside a store: which of them report one and how many (issue #240, found on
+    /// #238). The rename's window asks this before it sends, and asked the board's whole picture to answer it — a read of the picture says a
+    /// board is watched (`BoardWatch`), and while one is the tick pulls every scout every five seconds, so a dialog three lines tall set the
+    /// whole fleet to reporting for half a minute. This reads the record the scouts fill and asks nothing, of no machine.
+    ///
+    /// One row per machine that keeps a cache, in the four words the bar's list of machines uses (`HostRecord::brief`: `id`, `name`,
+    /// `online`, `waiting`) with `held` added: how many of the copies its report names lie at or under `place`, by the one rule of what a copy
+    /// belongs to (`rules::StorePath::lies_in`), or `null` when the machine keeps a cache and does not say all it holds — a scout that names no
+    /// copies, or a list cut short (`more`). Absence said rather than drawn as a zero: the page has one word for a machine that holds no copy
+    /// and another for a machine that does not say.
+    pub fn copies_at(&self, place: &str) -> Value {
+        let now = self.app.now_whole();
+        json!(
+            self.keepers()
+                .into_iter()
+                .map(|(host_id, mut host)| {
+                    // The id the board keys the machine by is the one it is answered with, whatever the record's own field says.
+                    Coerce::put(&mut host, "id", json!(host_id));
+                    let cache = host.get("modelCache").cloned().unwrap_or(Value::Null);
+                    let (names, cut) = match cache.get("copies").and_then(Value::as_object) {
+                        Some(copies) => (copies.get("files").and_then(Value::as_array), Coerce::truthy(copies.get("more"))),
+                        None => (None, true),
+                    };
+                    // A list cut short that named a copy here is still a holder: what it named is a floor, not a maybe.
+                    let held = match names {
+                        Some(names) => {
+                            let held = names
+                                .iter()
+                                .filter(|name| name.as_str().is_some_and(|name| StorePath::lies_in(name, place)))
+                                .count();
+                            if held == 0 && cut { Value::Null } else { json!(held) }
+                        }
+                        None => Value::Null,
+                    };
+                    // Whether the machine answers is the record's moment of its last report, as the board reads it and not as it was stored:
+                    // a machine that does not answer holds its copy by the old path whatever its record says.
+                    let (state, _) = HostRecord::liveness(&host, now, self.app.paths.host_report_ttl);
+                    Coerce::put(&mut host, "state", json!(state));
+                    let mut row = HostRecord::brief(&host);
+                    Coerce::put(&mut row, "held", held);
+                    row
+                })
+                .collect::<Vec<Value>>()
+        )
+    }
+
+    /// The copies every machine keeps of what lay at `from` in a store, moved to `to` (issue #216). A machine's model cache and SSD cache keep
+    /// a store's file under the file's path from the store's root (`rules::StorePath`): a rename that left them would orphan them, and the
+    /// next start would copy the model again while the old copy took the fast disk's room. Every machine whose record carries a cache is
+    /// asked; a scout too old to rename, one that refuses and one that does not answer are said so — its copies keep the old path, and the
+    /// rename stands either way. Each outcome is `{hostId, ok: true, renamed}` (the copies it moved), or `{hostId, ok: false, code, why}`.
+    /// The `code` is what the page names the outcome by, in the operator's own language; `why` keeps this program's English words, for the
+    /// log and for a page that has no words for a code added tomorrow (issue #240, found on #238: with only `why` a Russian board repeated an
+    /// English sentence about a machine it could describe in its own words).
+    pub fn rename_copies(&self, from: &str, to: &str) -> Value {
+        let mut done = Vec::new();
+        for (host_id, host) in self.keepers() {
+            let host_id = host_id.as_str();
+            let have = Coerce::str_of(host.get("scoutVersion"));
+            if ScoutVersion::older(&have, &Self::RENAMES_COPIES) {
+                let [major, minor, patch] = Self::RENAMES_COPIES;
+                let needs = format!("{major}.{minor}.{patch}");
+                done.push(json!({"hostId": host_id, "ok": false, "code": "scout-old", "version": have, "needs": needs,
+                    "why": format!("the scout {have} does not rename its copies (it takes {needs}): they keep the old path")}));
+                continue;
+            }
+            let asked = ScoutCall::of_host(self.app, host_id)
+                .and_then(|scout| scout.post("/api/llama-node/cache/rename", &json!({"from": from, "to": to}), 120));
+            done.push(match asked {
+                Ok(said) => Self::renamed_on(host_id, &said),
+                Err(error) => json!({"hostId": host_id, "ok": false, "code": "not-reached", "why": error.message}),
+            });
+        }
+        json!(done)
+    }
+
+    /// One machine's answer to a rename, as the move keeps it: how many copies its shelves moved, or what each shelf that did not said. The
+    /// shelves that refused are named twice on purpose: `shelves` for a page to say over them in its own words, `why` for the log, where the
+    /// shelf's own sentence belongs.
+    fn renamed_on(host_id: &str, said: &Value) -> Value {
+        let shelves: Vec<&Value> = said.get("shelves").and_then(Value::as_array).into_iter().flatten().collect();
+        // absent-ok: a shelf that refused names no list, and moved nothing.
+        let renamed: usize = shelves.iter().map(|shelf| shelf.get("renamed").and_then(Value::as_array).map_or(0, Vec::len)).sum();
+        let refused: Vec<&Value> = shelves.iter().filter(|shelf| shelf.get("error").is_some()).copied().collect();
+        if Coerce::truthy(said.get("ok")) && refused.is_empty() && !shelves.is_empty() {
+            json!({"hostId": host_id, "ok": true, "renamed": renamed})
+        } else if refused.is_empty() {
+            json!({"hostId": host_id, "ok": false, "code": "no-answer", "why": "the scout's answer says nothing of its copies"})
+        } else {
+            let words: Vec<String> = refused
+                .iter()
+                .map(|shelf| format!("{}: {}", Coerce::text(shelf.get("shelf")), Coerce::text(shelf.get("error"))))
+                .collect();
+            json!({"hostId": host_id, "ok": false, "code": "shelf-refused", "renamed": renamed,
+                "shelves": refused.iter().map(|shelf| Coerce::text(shelf.get("shelf"))).collect::<Vec<_>>(),
+                "why": words.join("; ")})
+        }
     }
 
     fn asked(&self, host_id: &str, path: &str, payload: &Value, timeout: u64) -> Result<Value, AppError> {
@@ -204,14 +272,50 @@ impl<'app> ModelCache<'app> {
         }
     }
 
-    /// The folder where the machine's cells keep what they make from their models (the owner, 2026-11-03: Strata's pack, on a disk of his choosing), or none, when `path` names none: what they made
-    /// there is deleted, and a Strata cell does not start until one is chosen. `how` as for the cache.
+    /// A preview must never fall through to the old default of deleting the folder.
+    pub fn work_request(&self, body: &Value) -> Result<Value, AppError> {
+        let host = Coerce::text(body.get("hostId"));
+        let estimating = ["needBytes", "shelf", "files"].iter().any(|key| body.get(*key).is_some());
+        match body.get("how").and_then(Value::as_str) {
+            Some("preview") => self.preview(&host, body),
+            _ if estimating => Err(AppError::new("preview required")),
+            _ => self.work(&host, body.get("path"), body.get("how")),
+        }
+    }
+
+    /// A read-only estimate. Do not call asked or refresh: both persist a new machine record.
+    fn preview(&self, host: &str, body: &Value) -> Result<Value, AppError> {
+        let scout = ScoutCall::of_host(self.app, host)?;
+        let facts = scout.read("/api/llama-node/cache", 10);
+        if facts.get("ok") != Some(&Value::Bool(true)) || facts.get("reserveBytes").and_then(Value::as_u64).is_none() {
+            return Err(AppError::with_status("model disk preview unavailable", 409));
+        }
+        let request = json!({"how":"preview", "path":body.get("path"), "shelf":body.get("shelf"),
+            "needBytes":body.get("needBytes"), "files":body.get("files")});
+        scout.post_as_said("/api/llama-node/cache/work", &request, 120)
+    }
+
+    /// A joint disk selection or the legacy folder operation.
     pub fn work(&self, host_id: &str, path: Option<&Value>, how: Option<&Value>) -> Result<Value, AppError> {
-        let how = Self::carry(how)?;
+        let how = if how.and_then(Value::as_str) == Some("disk") {
+            if self.refresh(host_id).get("reserveBytes").is_none() {
+                return Err(AppError::with_status("update the scout before choosing a model disk", 409));
+            }
+            "disk"
+        } else {
+            Self::carry(how)?
+        };
         self.asked(host_id, "/api/llama-node/cache/work", &json!({"path": Coerce::stripped(path), "how": how}), 120)
     }
 
-    /// How much the models in the machine's folder for Strata's files may take in all, in bytes; none gives the folder its own limit back (300 GB). The owner, 2026-11-03: "and so that I can
+    /// The engine's own data folders on the machine (issue #258): the list `dirs` names, or an empty list to forget them. The scout only weighs what lies in them —
+    /// nothing is made, moved or deleted; the folders are the engine's own.
+    pub fn engine_data(&self, host_id: &str, dirs: Option<&Value>) -> Result<Value, AppError> {
+        let dirs = dirs.filter(|said| said.is_array()).cloned().unwrap_or_else(|| json!([]));
+        self.asked(host_id, "/api/llama-node/engine-data", &json!({"dirs": dirs}), 60)
+    }
+
+    /// How much the models in the machine's SSD cache may take in all, in bytes; none gives the folder its own limit back (300 GB). The owner, 2026-11-03: "and so that I can
     /// change it".
     pub fn work_budget(&self, host_id: &str, budget_bytes: Option<&Value>) -> Result<Value, AppError> {
         let budget = match budget_bytes.filter(|said| !said.is_null()) {
@@ -221,34 +325,41 @@ impl<'app> ModelCache<'app> {
         self.asked(host_id, "/api/llama-node/cache/work/budget", &json!({"budgetBytes": budget}), 60)
     }
 
-    /// Refuses a start of `runner` on the machine of `host`, when the runner writes what it makes from its model at every start and nobody chose where (the owner, 2026-11-03: "do not let Strata start,
-    /// and give a hint"). A scout that does not say where is not taken to have a folder.
-    pub fn refuse_without_work(host: &Value, runner: &str) -> Result<(), AppError> {
-        let name = Coerce::text(host.get("name"));
-        let machine = if name.is_empty() { "this machine".to_string() } else { name };
-        let chosen = host
-            .get("modelCache")
-            .and_then(|cache| cache.get("work"))
-            .and_then(|work| work.get("chosen"))
-            .and_then(Value::as_bool);
-        let words = match chosen {
-            Some(true) => return Ok(()),
-            Some(false) => format!(
-                "a {runner} cell writes its files on the disk at every start, and no folder is chosen for them on {machine}: open the machine's page, Model disk → Strata files → Choose…"
-            ),
-            None => format!(
-                "the scout of {machine} does not say where a {runner} cell would write its files: update the scout from the ⋯ menu of the machine's page, then choose a folder in Model disk"
-            ),
-        };
-        Err(AppError::with_status(words, 409))
-    }
-
     /// The machine's cache turned off or on (the owner, 2026-11-02): off, it keeps no copies and its models come through this controller, or, with a folder named, from there.
-    pub fn off(&self, host_id: &str, off: Option<&Value>, library: Option<&Value>) -> Result<Value, AppError> {
+    /// `from_folder` is said to the scout only where the way is chosen with no folder to name (#245): a scout that is not asked it reads no folder as the long way, as it always did.
+    pub fn off(
+        &self,
+        host_id: &str,
+        off: Option<&Value>,
+        library: Option<&Value>,
+        from_folder: Option<bool>,
+    ) -> Result<Value, AppError> {
         let Some(off) = off.and_then(Value::as_bool) else {
             return Err(AppError::new("off must be true or false"));
         };
-        self.asked(host_id, "/api/llama-node/cache/off", &json!({"off": off, "library": Coerce::stripped(library)}), 300)
+        // The body is made of its fields rather than indexed into: indexing a `Value` panics, and clippy is right to refuse it here.
+        let mut asked =
+            Map::from_iter([("off".to_string(), json!(off)), ("library".to_string(), json!(Coerce::stripped(library)))]);
+        if let Some(said) = from_folder {
+            asked.insert("fromFolder".to_string(), json!(said));
+        }
+        self.asked(host_id, "/api/llama-node/cache/off", &Value::Object(asked), 300)
+    }
+
+    /// A folder of the machine looked at by its scout before the operator names it the library (issue #119): `{ok, hostId, look}`, `look`
+    /// as the scout said it, or null from a scout older than the look — a folder nobody looked at, not one that is not there. The scout
+    /// reads no package: it is told the formats of one weight file the packages declare (#435), and counts by them.
+    pub fn look_at_library(&self, host_id: &str, path: &str) -> Result<Value, AppError> {
+        let scout = ScoutCall::of_host(self.app, host_id)?;
+        let path = Coerce::strip(path);
+        if path.is_empty() {
+            return Err(AppError::new("path is required: the folder to look at"));
+        }
+        let formats = self.app.runners.weight_formats().declared().join(",");
+        let asked = format!("/api/llama-node/cache/library?path={}&formats={}", Percent::encode(path), Percent::encode(&formats));
+        // The scout gives up on a folder after 5 s, a share that does not answer: what is over that is the way to it.
+        let look = scout.read_if_known(&asked, 15)?;
+        Ok(json!({"ok": true, "hostId": scout.host_id(), "look": look}))
     }
 
     /// The copies in the machine's cache deleted, but for what a running cell holds, and its figures as they are then.

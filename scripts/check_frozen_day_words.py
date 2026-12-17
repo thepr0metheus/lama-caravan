@@ -27,6 +27,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _frozen_answers import OwnWords  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "tests" / "frozen"
 CONFORMANCE = ROOT / "scripts" / "test_rust_admin_conformance.py"
@@ -69,7 +72,9 @@ class FrozenDayWords:
     def walk(self, row, path, key="", where=""):
         """One promise row, then its parts, with the field each part is under."""
         said = row["said"]
-        if key == "description" and isinstance(said, str):
+        # The fields of the program's own words are the comparison's own list (OwnWords.OWN_WORDS): a description, the day a package says
+        # a version came out (#306). One list, so the guard and the comparison cannot hold two rules.
+        if key in OwnWords.OWN_WORDS and isinstance(said, str):
             if any(word in said for word in self.RELATIVE):
                 self.problems.append(
                     f"{path.name} · {row['key']}{where}: a description holds a word of the run ({said[:80]}); "

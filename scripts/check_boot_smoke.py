@@ -166,8 +166,11 @@ class BootSmoke:
         except (OSError, ValueError, AttributeError):
             files = {}
         said = next((entry for name, entry in files.items() if name.endswith("demo-Q4_K_M.gguf")), {})
-        # The facts of the header, and how many keys it holds (the reader's mark of a header read through, 1.3.641).
-        self.check((said.get("meta") or {}) == {"general.architecture": "llama", "llama.context_length": 4096, "caravan.keys": 2},
+        # The facts of the header, how many keys it holds (the reader's mark of a header read through, 1.3.641), and whether the tensors it
+        # lists lie within the file (issue #155). An empty directory is readable, but neither mask has a match.
+        expected = {"general.architecture": "llama", "llama.context_length": 4096, "caravan.keys": 2, "caravan.fits": True,
+                    "caravan.part_sizes": {"expert-layers-in-ram": None, "lazy-mode": None}}
+        self.check(said.get("meta") == expected,
                    f"the model's header is kept on disk, read before anyone asked (got {sorted(files)!r}, "
                    f"waited up to {self.WARM_SECONDS} s)")
 
@@ -239,8 +242,13 @@ class BootSmoke:
 
     def run(self) -> int:
         if not self.program().exists():
+            # Told the program is required (the CI job that built it), its absence is a refusal and says so: a «SKIPPED» beside a
+            # non-zero exit would read as a pass in a log (#370).
+            if os.environ.get("CARAVAN_RUST_REQUIRED"):
+                print(f"boot smoke: FAILED — нет {self.program().name} ({self.program()}), а CARAVAN_RUST_REQUIRED требует запуска")
+                return 2
             print(f"boot smoke: SKIPPED — нет {self.program().name} ({self.program()}): nothing started")
-            return 2 if os.environ.get("CARAVAN_RUST_REQUIRED") else 0
+            return 0
         try:
             self.seed_model()
             if not self.start():

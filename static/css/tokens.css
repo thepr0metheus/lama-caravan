@@ -1,0 +1,80 @@
+/* /tokens — what the caravan generated (issue #184), one table of every model of every owner (issue #273,
+   the owner's chosen «Одна таблица»). Every colour, font size and radius is a token of ui.css
+   (scripts/check_ui_tokens.py holds this file to them). A figure is the same kind of number the launch
+   builder's tiles are, so it is drawn the same way; what has no figure to show is dim and says itself in
+   words, which is the one state here that is not a number. */
+.tokens-page { display: grid; gap: var(--ui-s4); max-width: 1100px; margin: var(--ui-s4) auto; padding: 0 var(--ui-s4); color: var(--ui-text); font: var(--ui-fs-body)/1.5 var(--ui-font); }
+.tokens-sect { display: grid; gap: var(--ui-s3); padding: var(--ui-s4); border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: var(--ui-surface); }
+.tokens-page p { margin: 0; }
+
+/* The switch between the periods, and the window the figures are of. The standing one is pressed; the
+   window line is the counters' own words — the days it spans, how many of them have rows, and how the
+   window stands against the same window one period back (issue #273). */
+.tokens-periods { display: flex; flex-wrap: wrap; gap: var(--ui-s2); }
+.tokens-period { padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-row)/1.2 var(--ui-font); cursor: pointer; }
+.tokens-period:hover { border-color: var(--ui-line-strong); color: var(--ui-text); }
+.tokens-period.is-current { border-color: var(--ui-line-strong); background: var(--ui-raised); color: var(--ui-text); font-weight: 650; }
+.tokens-window { color: var(--ui-muted); font-size: var(--ui-fs-fact); font-variant-numeric: tabular-nums; }
+.tokens-window [data-t="tokens-delta"] { color: var(--ui-text-dim); }
+
+/* The totals of the period: the eye's reading of the figure, the exact figure under it when the reading
+   rounded, the all-time sum under that, and the line of the window's days along the tile's floor (issue
+   #273: «Суммы по дням видны на странице»). */
+.tokens-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--ui-s3); }
+.tokens-tile { display: grid; gap: var(--ui-s1); padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-raised); }
+.tokens-tile strong { font: 650 var(--ui-fs-page)/1.1 var(--ui-font); font-variant-numeric: tabular-nums; }
+.tokens-tile span { color: var(--ui-muted); font-size: var(--ui-fs-label); }
+.tokens-tile small, .tokens-page td small { display: block; color: var(--ui-muted); font-size: var(--ui-fs-label); font-variant-numeric: tabular-nums; }
+.tokens-spark { display: flex; align-items: flex-end; gap: 2px; height: 24px; margin-top: var(--ui-s1); }
+.tokens-spark i { flex: 1 1 0; min-width: 2px; border-radius: 0; background: var(--ui-act); opacity: .8; }
+.tokens-spark i.is-none { background: var(--ui-line); opacity: .5; height: 4px !important; }
+
+/* Absence, said in the two words it has: a row that was asked and answered without measuring tokens, and a
+   row nobody asked at all. Neither is drawn as a nought, and neither is drawn as the figure it is not. */
+.tokens-tile strong.is-unmeasured, .tokens-page td strong.is-unmeasured { font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-text-dim); }
+.is-quiet { color: var(--ui-muted); }
+
+/* One table of every model of every owner (issue #273). The order the rows stand in is named under the
+   heads in words; the heads that can change it are buttons, and the standing one tells aria-sort. */
+.tokens-order { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.tokens-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-surface); }
+.tokens-page table { width: 100%; min-width: 640px; border-collapse: separate; border-spacing: 0; }
+.tokens-page th, .tokens-page td { text-align: left; vertical-align: top; padding: var(--ui-s2) var(--ui-s3); border-bottom: 1px solid var(--ui-line); }
+.tokens-page thead th { background: var(--ui-well); border-bottom: 2px solid var(--ui-line-strong); font-weight: 500; }
+.tokens-page td.r, .tokens-page th.r { text-align: right; font-variant-numeric: tabular-nums; }
+/* On a phone the table is wider than the screen and scrolls sideways; the model's name stays put while the
+   figures scroll, so a row read at the right edge is still a row about a named model (issue #273: the phone
+   answers the same questions). */
+.tokens-page th:first-child, .tokens-page td:first-child { position: sticky; left: 0; background: var(--ui-surface); }
+.tokens-page thead th:first-child { background: var(--ui-well); }
+.tokens-page tr.tokens-tail td:first-child { background: var(--ui-well); }
+.tokens-page td strong { font-weight: 650; }
+.tokens-page tbody tr:last-child td { border-bottom: 0; }
+.tokens-page td code, .tokens-page td small code { font-family: var(--ui-mono); }
+.tokens-th-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tokens-th-sort[aria-current="true"] { color: var(--ui-text); font-weight: 650; text-decoration: underline; }
+
+/* Who answered and which model: the kind in a pill, the model named, and under it the owner — said once
+   in the row and nowhere else (issue #273: one figure, about one thing, once on the page). */
+.tokens-kind { padding: 0 var(--ui-s2); border-radius: 999px; background: var(--ui-raised); color: var(--ui-text-dim); font-size: var(--ui-fs-label); }
+
+/* The share of the window, drawn beside its number: a bar of the row's own width. */
+.tokens-share-bar { display: block; height: 4px; margin-top: var(--ui-s1); border-radius: var(--ui-r1); background: var(--ui-well); }
+.tokens-share-bar i { display: block; height: 100%; border-radius: var(--ui-r1); background: var(--ui-act); }
+
+/* The folded tail: the small, one row. Its sums are the folded rows' own, added by the counters' rule;
+   a press opens the fold, the same press shuts it. */
+.tokens-tail td { background: var(--ui-well); }
+.tokens-tail-toggle { padding: 0; border: 0; background: none; color: var(--ui-text-dim); font: 500 var(--ui-fs-row)/1.4 var(--ui-font); cursor: pointer; text-decoration: underline dotted; }
+.tokens-tail td:first-child { cursor: pointer; }
+
+/* What is not there, in words: nothing has ever been counted, and nothing in this window — two different
+   facts, and the page says them apart. */
+.tokens-empty, .tokens-loading { color: var(--ui-text-dim); }
+.tokens-error { padding: var(--ui-s3); border: 1px solid var(--ui-bad); border-radius: var(--ui-r2); color: var(--ui-bad); }
+.tokens-about { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+
+@media (max-width: 760px) {
+  .tokens-page { padding: 0 var(--ui-s3); }
+  .tokens-spark { height: 18px; }
+}

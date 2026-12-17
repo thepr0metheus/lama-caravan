@@ -1,9 +1,11 @@
+import { MachineSize } from "./machine-size.js";
+import { CaravanIcon } from "./caravan-icons.js";
 // Where a cell lays its model: the card a one-card start lands on and what it finds free there (CardPin, CardRoom,
-// FreeVramStart: the cell form's rules, which the machine page's bench reads too), and how much of each card a llama.cpp cell
-// may take, and what that leaves in RAM.
+// FreeVramStart: the cell form's rules, which the machine page's bench reads too), card limits and what stays in RAM.
 import { t } from "./i18n.js";
-import { escapeHtml, formatSizeGb } from "./utils.js";
-
+import { LlamaMemory } from "./cell-plan.js";
+import { AliasRoles } from "./alias-roles.js";
+import { escapeHtml } from "./utils.js";
 /**
  * What a card has free for a start, MiB: nvidia-smi's memory.free, else its total less what is used — null when the card says
  * neither, which is not known and not "nothing free". The form omits a free-memory start's estimate when a card is unknown;
@@ -30,20 +32,39 @@ export class CardRoom {
 
 // The card a one-card cell (Strata, GR00T, the voice servers: the registry's `oneCard`) is pinned to, in the cell's
 // ENV: its last CUDA_VISIBLE_DEVICES, numbered as the board and nvidia-smi number the cards (the controller starts
-// every engine with CUDA_DEVICE_ORDER=PCI_BUS_ID). The server reads the pin the same way (runner.py
-// Runner.pinned_card), and one table of cases holds the two copies together (scripts/test_js_memory.py). The ENV box
+// every engine with CUDA_DEVICE_ORDER=PCI_BUS_ID). The controller reads the same decimal index
+// (PinnedCard::number), and one table of cases holds the two copies together (scripts/test_js_memory.py). The ENV box
 // is hidden for these runners, so the pin is written by the card chips of the compute target.
 export class CardPin {
   /** The card's index as text: the ENV's last CUDA_VISIBLE_DEVICES, else "0" (where an unpinned start lands);
-   *  "" when the pin names no single card (a list, nothing, a UUID) — the server reserves nothing then. */
+   *  "" for an empty value, a UUID or anything outside the controller’s unsigned 32-bit decimal indices. */
   static card(env) {
-    const pins = [];
-    for (const raw of String(env || "").split(/[\n,]/)) {
-      const at = raw.indexOf("=");
-      if (at > 0 && raw.slice(0, at).trim() === "CUDA_VISIBLE_DEVICES") pins.push(raw.slice(at + 1).trim());
-    }
-    const device = pins.length ? pins[pins.length - 1].replace(/^"+|"+$/g, "") : "0";
-    return /^\d+$/.test(device) ? device : "";
+    const device = CardPin.written(env) ?? "0";
+    if (!/^\d+$/.test(device)) return "";
+    const index = Number(device);
+    return index <= 0xffff_ffff ? String(index) : "";
+  }
+
+  /** As in PinnedCard::written, an absent row is undefined. Only a written empty value hides the cards. */
+  static written(env) {
+    return CardPin.rows(env).at(-1)?.replace(/^"+|"+$/g, "");
+  }
+
+  /** A pin may have spaces on either side of its key. Reading and replacing it must agree. */
+  static isPin(row) {
+    return /^\s*CUDA_VISIBLE_DEVICES\s*=/.test(row);
+  }
+
+  /** The values of the ENV's CUDA_VISIBLE_DEVICES rows, in their order. */
+  static rows(env) {
+    return String(env || "").split(/[\n,]/).filter(CardPin.isPin).map((row) => row.slice(row.indexOf("=") + 1).trim());
+  }
+
+  /** The card the ENV pins in so many words: `card`'s answer where a CUDA_VISIBLE_DEVICES row is written, "" where none is — `card` says
+   *  "0" there, where an unpinned start lands. A launch not pinned yet is laid by default where it fits best (machine-head.js CellFit
+   *  .defaultCard, issue #100); a card someone pinned stays theirs. */
+  static pin(env) {
+    return CardPin.rows(env).length ? CardPin.card(env) : "";
   }
 
   /** The ENV with the pin set to card `index`: every earlier CUDA_VISIBLE_DEVICES row goes (the pin is one card, and
@@ -53,15 +74,20 @@ export class CardPin {
     // "1" with no "=", which the server skips — and so does this: a row that sets nothing is not kept.
     const rows = String(env || "").split(/[\n,]/).map((row) => row.trim()).filter(Boolean)
       .filter((row) => row.includes("=") || row.startsWith("#"))
-      .filter((row) => !/^CUDA_VISIBLE_DEVICES\s*=/.test(row));
+      .filter((row) => !CardPin.isPin(row));
     rows.push(`CUDA_VISIBLE_DEVICES=${Number(index)}`);
     return rows.join("\n");
   }
 
+  /** Switching mode clears every pin and the selector's legacy case-insensitive KEY=value rows. */
+  static withoutDevice(env) {
+    return String(env || "").split(/[\n,]/).map((row) => row.trim()).filter(Boolean)
+      .filter((row) => !CardPin.isPin(row) && !/^(TTS_DEVICE|CUDA_VISIBLE_DEVICES)=/i.test(row));
+  }
+
   /** The ENV of a cell put on the processor: its device rows go, and what says "no card" takes their place. */
   static offCards(env) {
-    const rows = String(env || "").split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
-      .filter((r) => !/^(TTS_DEVICE|CUDA_VISIBLE_DEVICES)=/i.test(r));
+    const rows = CardPin.withoutDevice(env);
     rows.push("TTS_DEVICE=cpu", "CUDA_VISIBLE_DEVICES=");
     return rows.join("\n");
   }
@@ -73,8 +99,58 @@ export class CardPin {
   }
 }
 
+/**
+ * The threads a llama.cpp start computes with (issue #127): `--threads` is THREADS when the operator set it, else PLACE_THREADS — the
+ * place's own: "1" with the whole model on the cards, the machine's cores with a part of it in RAM (PlacementPlan.fields, ComputeFields)
+ * — and no flag when neither says any, llama.cpp's own (every core); `--threads-batch` the same of THREADS_BATCH.
+ *
+ * Why the place keeps threads of its own: until issue #127 the place wrote THREADS and THREADS_BATCH, which the rule of one assembly
+ * reads as settings (contract/assembly.json: every field outside its groups), so an assembly moved from the cards into RAM, or back, came
+ * out another assembly — the controller no longer knew it, and a draft of the same settings made a second copy. Threads that follow from
+ * where a model lies are the place's (PLACE_THREADS stands in the table's `place` group); threads the operator sets are settings, and
+ * win. The controller builds the command by this rule (rust/crates/admin/src/config/threads.rs), and one table holds the two
+ * (contract/place_threads.json). A class, not a function: a config read once answers both flags.
+ */
+export class LaunchThreads {
+  /** The field the place writes its threads in. */
+  static PLACE = "PLACE_THREADS";
+  /** The operator's fields, each the first word of its flag: `--threads`, then `--threads-batch`. One left unset is the place's. */
+  static OWN = ["THREADS", "THREADS_BATCH"];
+
+  /** @param get (key) → a field of the config as the form or the saved config holds it */
+  static of(get) {
+    return new LaunchThreads(get);
+  }
+
+  constructor(get) {
+    this.get = get;
+  }
+
+  /** What a field says, or null: an empty value is no value, and spaces are no part of one. */
+  said(key) {
+    const value = String(this.get(key) ?? "").trim();
+    return value === "" ? null : value;
+  }
+
+  /** The value of the flag of `field` (one of OWN): what the operator set there, else the place's threads; null is no flag. */
+  flag(field) {
+    return this.said(field) ?? this.said(LaunchThreads.PLACE);
+  }
+
+  /** `--threads`, or null for no flag. */
+  get threads() {
+    return this.flag(LaunchThreads.OWN[0]);
+  }
+
+  /** `--threads-batch`, or null for no flag. */
+  get batch() {
+    return this.flag(LaunchThreads.OWN[1]);
+  }
+}
+
 /** What "where it computes" writes into a llama.cpp cell: one rule for the form's tiles (memory.js applyComputeTarget) and the
- *  machine page's rack (machine-plan.js). */
+ *  machine page's rack (machine-plan.js). The threads it writes are the place's (LaunchThreads.PLACE), never THREADS: those are the
+ *  operator's settings, and a tile pressed or a model carried to a card is no setting changed (issue #127). */
 export class ComputeFields {
   /** How many threads the processor's part runs on: the cores this cell may use (a pinned VM reports its slice), no more than the
    *  physical ones, whose hyperthreads rarely help compute-bound inference. Fallbacks for older reports. */
@@ -85,19 +161,42 @@ export class ComputeFields {
     return avail || phys || Number(cpu?.logicalCores || 0) || Number(cpu?.ncpu || 0) || 1;
   }
 
+  /** On the processor: every layer in RAM, computed by `cores` threads. */
   static cpu(cores) {
-    const n = String(cores);
-    return { N_GPU_LAYERS: "0", DEVICE: "", SPLIT_MODE: "", TENSOR_SPLIT: "", MAIN_GPU: "", THREADS: n, THREADS_BATCH: n };
+    return { N_GPU_LAYERS: "0", DEVICE: "", SPLIT_MODE: "", TENSOR_SPLIT: "", MAIN_GPU: "", [LaunchThreads.PLACE]: String(cores) };
   }
 
   /** On the cards `picked` out of `all`; none picked, all of them. "auto", not 999: llama.cpp's own -ngl puts as many layers on the
-   *  cards as fit and leaves the rest in RAM, which is what makes a model larger than its cards start at all. */
+   *  cards as fit and leaves the rest in RAM, which is what makes a model larger than its cards start at all. One thread, as long as
+   *  nothing says what lands in RAM: the placement plan says it (PlacementPlan.fields), and gives a part there every core. */
   static cards(picked, all) {
     const every = (all || []).map(Number);
     const idx = (picked && picked.length ? picked : every).map(Number).slice().sort((a, b) => a - b);
     const isAll = idx.length === every.length;
-    return { N_GPU_LAYERS: "auto", DEVICE: isAll ? "" : idx.map((i) => `CUDA${i}`).join(","), MAIN_GPU: isAll ? "" : String(idx[0]),
-             THREADS: "1", THREADS_BATCH: "1" };
+    return { N_GPU_LAYERS: "auto", DEVICE: isAll ? "" : GpuSelection.field(idx), MAIN_GPU: isAll ? "" : String(idx[0]),
+             [LaunchThreads.PLACE]: "1" };
+  }
+}
+
+/** The physical cards named by a placement field. The explicit list follows CudaCards::named_boards in Rust. */
+export class GpuSelection {
+  static field(indices) {
+    return indices.map((index) => `CUDA${index}`).join(",");
+  }
+
+  static named(raw) {
+    const value = String(raw ?? "").trim();
+    const words = value.split(",");
+    if (!value || words.some((word) => !/^CUDA(0|[1-9][0-9]*)$/i.test(word))) return null;
+    const indices = words.map((word) => Number(word.slice(4)));
+    return new Set(indices).size === indices.length && indices.every((index) => index <= 4294967295) ? indices : null;
+  }
+
+  constructor(raw, gpus) {
+    this.explicit = Boolean(String(raw ?? "").trim());
+    const indices = this.explicit ? GpuSelection.named(raw) : gpus.map((gpu) => Number(gpu.index));
+    this.indices = indices?.every((index) => gpus.some((gpu) => String(gpu.index) === String(index))) ? indices : null;
+    this.cards = this.indices?.map((index) => gpus.find((gpu) => String(gpu.index) === String(index))) ?? null;
   }
 }
 
@@ -115,12 +214,12 @@ export class FreeVramStart {
 
   /** The start, or null where the server reserves nothing: no such card, or a
    *  reserve that is not a number of MiB (its Apply is refused, by name). A runner
-   *  that takes the free memory of EVERY card (the registry's `everyCard`: Strata's
-   *  DeepSeek engine, strata_ds.rs vram_plan) starts on all of them, whatever a
-   *  pin says (FreeVramEvery); the form and the board drew it on one card until
-   *  2026-11-03, "fits on GPU 0" for a cell that filled both. */
-  static of(plan, { env = "", reserve = "", gpus = [] } = {}) {
-    if (plan?.everyCard) return (gpus || []).length ? new FreeVramEvery(plan, gpus) : null;
+   *  with a set of cards takes their free memory. An unavailable selection has no estimate. */
+  static of(plan, { env = "", reserve = "", gpus = [], devices = "" } = {}) {
+    if (plan?.everyCard) {
+      const selection = new GpuSelection(devices, gpus || []);
+      return selection.cards?.length ? new FreeVramEvery(plan, selection) : null;
+    }
     const device = FreeVramStart.device(env);
     const card = device ? (gpus || []).find((g) => String(g.index) === device) : null;
     const raw = String(reserve ?? "").trim();
@@ -147,20 +246,17 @@ export class FreeVramStart {
   /** How the bar draws it: on its card alone, overflowing exactly, saying how. */
   bar() {
     return { hard: true, cards: [Number(this.card.index)],
-             vramNote: t("vramTakesFree", { gb: formatSizeGb(this.needMiB / 1024) }) };
+             vramNote: t("vramTakesFree", { gb: MachineSize.pageGb(this.needMiB / 1024) }) };
   }
 }
 
-// A start that takes what EVERY card of the machine has free (FreeVramStart.of
-// with `everyCard`): Strata's DeepSeek engine lays its layers over all of them
-// and sizes its expert cache to what each has free. No pin chooses a card, and
-// no reserve is left: the runner names no such field. Its questions are
-// FreeVramStart's, asked of every card.
+// Strata's DeepSeek engine sizes its expert cache from each card in the selected set.
 export class FreeVramEvery {
-  constructor(plan, gpus) {
-    this.cards = gpus;
+  constructor(plan, selection) {
+    this.cards = selection.cards;
+    this.explicit = selection.explicit;
     this.floorMiB = Math.max(0, Number(plan?.floorMiB) || 0);
-    this.freeMiB = gpus.reduce((sum, card) => sum + (CardRoom.freeMiB(card) ?? 0), 0);
+    this.freeMiB = this.cards.reduce((sum, card) => sum + (CardRoom.freeMiB(card) ?? 0), 0);
   }
 
   get needMiB() { return this.floorMiB; }
@@ -169,10 +265,40 @@ export class FreeVramEvery {
   /** Whether every card says what it has free: one that does not leaves the whole start untold. */
   get known() { return this.cards.every((card) => CardRoom.freeMiB(card) !== null); }
   get places() { return this.cards.map((card) => ({ index: String(card.index), gb: (CardRoom.freeMiB(card) ?? 0) / 1024 })); }
-  /** How the bar draws it: on every card, saying so. */
+  /** How the bar draws it: on the cards the start can use. */
   bar() {
-    return { hard: true, cards: this.cards.map((card) => Number(card.index)), vramNote: t("vramTakesFreeEvery") };
+    return { hard: true, cards: this.cards.map((card) => Number(card.index)),
+             vramNote: t(this.explicit ? "machineSizeFreeSelected" : "vramTakesFreeEvery") };
   }
+}
+
+/**
+ * The RAM a start takes when its launcher sizes it from the machine's free RAM at the start (the registry's `ramPlan`, takesFree: InferSSD's
+ * expert cache — engines/inferssd/inferssd_launch.py takes the free RAM less what it leaves the host, and refuses when that leaves it no more than its
+ * floor). What it will hold is the launcher's to decide when it starts: the estimate is the free RAM now, by the launcher's own rule. Issue
+ * #144: the place said «≈31.0 GB · fits on GPU 1» and drew nothing on the RAM lane, and the assembly took 50 of the 51.4 GB free. RAM the
+ * machine does not say is not known (null), never 0.
+ */
+export class FreeRamStart {
+  /** The start for `plan` on a machine with `freeGb` of RAM free (null: it does not say), or null for a runner whose RAM is no such rule. */
+  static of(plan, freeGb) {
+    return plan?.takesFree ? new FreeRamStart(plan, freeGb) : null;
+  }
+
+  constructor(plan, freeGb) {
+    this.reserveGb = Math.max(0, Number(plan?.reserveMiB) || 0) / 1024;
+    this.floorGb = Math.max(0, Number(plan?.floorMiB) || 0) / 1024;
+    this.freeGb = Number.isFinite(freeGb) ? Math.max(0, freeGb) : null;
+  }
+
+  /** Whether the machine says what RAM it has free. */
+  get known() { return this.freeGb !== null; }
+  /** What it takes, GB: the free RAM less what it leaves the host; null where the free RAM is not known. */
+  get takesGb() { return this.known ? Math.max(0, this.freeGb - this.reserveGb) : null; }
+  /** Whether its launcher starts: what it would take is more than its floor. */
+  get fits() { return this.known && this.takesGb > this.floorGb; }
+  /** The free RAM it needs, GB, for its launcher not to refuse: more than this. */
+  get needGb() { return this.reserveGb + this.floorGb; }
 }
 
 /**
@@ -193,8 +319,8 @@ export class FreeVramEvery {
  *  - held (-sm layer, something set that llama.cpp would decide): it does not fit ("... already set by user, abort"), and
  *    the cell loads as written. N_GPU_LAYERS a number or "all" puts that many layers on the cards; a TENSOR_SPLIT, or the
  *    fitting turned off, leaves -ngl auto, which without fitting is every layer. They are dealt by the split, or by the
- *    cards' free memory without one; the rest stay in RAM. A hand-set N_CPU_MOE or CPU_MOE holds it too, and the experts
- *    it moves are not counted here: that plan says it does not know.
+ *    cards' free memory without one; the rest stay in RAM. Manual expert placement also stops fitting. When the header
+ *    weighs the experts, the plan puts their mean layer weight on the CPU for each affected layer.
  *  - tensor (-sm tensor): every weight and the KV are cut between the cards by --tensor-split, in equal parts without one.
  *    No fitting ("llama_params_fit is not implemented for SPLIT_MODE_TENSOR") and nothing in RAM: the model and its cache
  *    fit the cards, or the start fails.
@@ -238,24 +364,27 @@ export class PlacementPlan {
    * @param ramFreeGb — the machine's free RAM, or null when it has not reported it
    */
   constructor({ model = {}, cards = [], limits = [], parts = [], held = null, fixedLayers = null, mode = "layer",
-                kvOnCards = true, ramFreeGb = 0, cores = 1 } = {}) {
+                kvOnCards = true, ramFreeGb = 0, cores = 1, expertPlacement = {} } = {}) {
     const pos = PlacementPlan.positive;
-    this.model = { weightsGb: pos(model.weightsGb), kvGb: pos(model.kvGb), batchGb: pos(model.batchGb),
-      layers: Math.floor(pos(model.layers)), experts: Math.floor(pos(model.experts)), expertsGb: pos(model.expertsGb),
+    this.model = { weightsGb: pos(model.weightsGb), kvGb: pos(model.kvGb), batchGb: model.batchGb === null ? null : pos(model.batchGb), batchUnknown: model.batchUnknown,
+      layers: Math.floor(pos(model.layers)), experts: model.experts == null ? null : Math.floor(pos(model.experts)), expertsGb: pos(model.expertsGb),
       draftCardsGb: pos(model.draftCardsGb), draftRamGb: pos(model.draftRamGb) };
     this.cards = (cards || []).map((c) => ({ index: Number(c.index), name: String(c.name || ""), freeGb: pos(c.freeGb) }))
       .sort((a, b) => a.index - b.index);
     this.mode = PlacementPlan.MODES.includes(mode) ? mode : "layer";
+    this.expertPlacement = expertPlacement;
+    this.expertOverride = LlamaMemory.expertOverride(expertPlacement);
     this.limits = this.cards.map((c, i) => Math.min(PlacementPlan.ceiling(c), pos((limits || [])[i])));
     // The split as the field says it, for the words; the parts it gives the cards only when there is one for each.
     this.given = (parts || []).map(Number).filter((p) => Number.isFinite(p));
     this.parts = this.given.length === this.cards.length && this.given.every((p) => p > 0) ? this.given : [];
-    const named = held === "layers" && fixedLayers !== null && fixedLayers !== undefined && Number.isFinite(Number(fixedLayers))
+    const named = (held === "layers" || this.manualExperts) && fixedLayers !== null && fixedLayers !== undefined && Number.isFinite(Number(fixedLayers))
       ? Math.max(0, Math.min(this.model.layers, Math.floor(Number(fixedLayers)))) : null;
     this.held = this.mode === "layer" && PlacementPlan.HELD.includes(held) && !(held === "layers" && named === null) ? held : null;
     // Held by -ngl: the layers it names. By a split or the fitting off: -ngl auto, which llama.cpp reads as every layer
     // when it does not fit (n_gpu_layers() is n_layer + 1 for -1).
-    this.fixedLayers = this.held === "layers" ? named : this.held === "split" || this.held === "off" ? this.model.layers : null;
+    this.fixedLayers = this.manualExperts ? named ?? this.model.layers
+      : this.held === "layers" ? named : this.held === "split" || this.held === "off" ? this.model.layers : null;
     this.kvOnCards = kvOnCards !== false;
     this.ramFreeGb = ramFreeGb === null || ramFreeGb === undefined ? null : pos(ramFreeGb);
     this.cores = Math.max(1, Math.floor(pos(cores)));
@@ -266,11 +395,18 @@ export class PlacementPlan {
     return Number.isFinite(n) && n > 0 ? n : 0;
   }
 
-  /** Whether there is a plan at all: a model with a known layer count, and a card. */
-  get known() { return this.model.layers > 0 && this.model.weightsGb > 0 && this.cards.length > 0; }
+  /** Whether there is a plan at all: layers, sized buffers and a card. */
+  get known() { return this.model.batchGb !== null && this.model.layers > 0 && this.model.weightsGb > 0 && this.cards.length > 0; }
 
-  /** Whether this class can count where the model lands: a known plan that no expert override moves in ways it cannot see. */
-  get counted() { return this.known && this.held !== "moe"; }
+  get manualExperts() { return this.expertOverride.all || this.expertOverride.count > 0; }
+
+  /** Tensor splits and conflicts give no layer estimate for manual expert placement. */
+  get counted() {
+    if (!this.known) return false;
+    if (!this.manualExperts) return this.held !== "moe";
+    return this.mode === "layer" && (this.expertsKnown || this.model.experts === 0)
+      && !(this.expertOverride.all && this.expertOverride.count > 0);
+  }
 
   get moe() { return this.model.experts > 0; }
 
@@ -292,7 +428,8 @@ export class PlacementPlan {
     if (String(fit).trim() === "0") return "off";
     if (PlacementPlan.fixedFrom(nGpuLayers, Infinity) !== null) return "layers";
     if (PlacementPlan.numbers(tensorSplit).some((x) => x !== 0)) return "split";
-    if (Number(nCpuMoe) > 0 || String(cpuMoe).trim() === "1") return "moe";
+    const { all, count } = LlamaMemory.expertOverride({ nCpuMoe, cpuMoe });
+    if (all || count > 0) return "moe";
     return null;
   }
 
@@ -330,7 +467,8 @@ export class PlacementPlan {
         ram: { layers: 0, expertLayers: 0, weightsGb: 0, kvGb: 0, draftGb: 0, totalGb: 0, freeGb: this.ramFreeGb, short: false },
         layersOnCards: 0, verdict: "unknown" };
     }
-    const { layers, full } = this.mode === "tensor" ? PlacementPlan.whole(this.tensorLayers())
+    const { layers, full } = this.manualExperts ? this.manualLayers()
+      : this.mode === "tensor" ? PlacementPlan.whole(this.tensorLayers())
       : !this.fitted ? PlacementPlan.whole(this.dealt(this.fixedLayers))
         : this.expertsKnown ? this.fittedExperts() : PlacementPlan.whole(this.fittedLayers());
     const m = this.model;
@@ -370,6 +508,19 @@ export class PlacementPlan {
   /** Layers as a dense model's are held: each card keeps the whole of every layer it has. */
   static whole(layers) {
     return { layers, full: layers };
+  }
+
+  manualLayers() {
+    const layers = this.dealt(this.fixedLayers);
+    if (this.model.experts === 0) return PlacementPlan.whole(layers);
+    const host = this.model.layers - this.fixedLayers;
+    let remaining = LlamaMemory.expertLayers(this.model.layers, this.expertPlacement, host) - host;
+    const full = layers.map((count) => {
+      const away = Math.min(remaining, count);
+      remaining -= away;
+      return count - away;
+    });
+    return { layers, full };
   }
 
   /** A speculative draft's part on the cards, GB a card: dealt by the room each card has left once the model is on it (`taken`,
@@ -477,17 +628,22 @@ export class PlacementPlan {
     return this.cards.map((c, i) => Math.max(PlacementPlan.FLOOR_MARGIN_MIB, Math.round((c.freeGb - this.limits[i]) * 1024)));
   }
 
-  /** The cell's fields a placement writes. The cards themselves are the card chips' (DEVICE): --fit-target and
-   *  --tensor-split name the cards they picked, in order. */
+  /** The threads this plan gives the processor: every core while a layer, an expert or the cache is in RAM — with one thread
+   *  there (the GPU tile's) it crawled — and one while the cards hold it all. */
+  threads() {
+    return this.placed().ram.totalGb > 0 ? String(this.cores) : "1";
+  }
+
+  /** The cell's fields a placement writes, every one of them where it lies (contract/assembly.json `place`): the threads too, in
+   *  the place's own field — THREADS and THREADS_BATCH are the operator's settings, and a plan wrote them until issue #127, so a
+   *  moved assembly came out another one. The cards themselves are the card chips' (DEVICE): --fit-target and --tensor-split name
+   *  the cards they picked, in order. */
   fields() {
-    const placed = this.placed();
-    const kv = { KV_OFFLOAD: this.kvOnCards ? "1" : "0" };
+    const kv = { [AliasRoles.LLAMA_FIELDS[AliasRoles.KV_OFFLOAD]]: this.kvOnCards ? "1" : "0" };
     // A plan this class cannot count moves the cache and nothing else: the threads would follow a RAM part it does not know.
     if (!this.counted) return kv;
-    // A layer, an expert or the cache in RAM is computed by the CPU: with one thread there (the GPU tile's default) it crawled.
-    const cpu = placed.ram.totalGb > 0 ? String(this.cores) : "1";
-    const own = { ...kv, THREADS: cpu, THREADS_BATCH: cpu };
-    // Held, the plan is the operator's: the cache moves, the threads follow, and what holds it stays as they wrote it — a
+    const own = { ...kv, [LaunchThreads.PLACE]: this.threads() };
+    // Held, the plan is the operator's: the cache moves, the place's threads follow, and what holds it stays as they wrote it — a
     // handle moved or "Fit by the handles" lifts it, and that is a fitted plan.
     if (this.held !== null) return this.held === "layers" ? { ...own, N_GPU_LAYERS: String(this.fixedLayers) } : own;
     // The experts are llama.cpp's to place while it fits: a --n-cpu-moe set by hand stops it from fitting at all
@@ -514,13 +670,14 @@ export class PlacementPlan {
     const f = facts || {};
     const mode = f.mode === "tensor" ? "tensor" : "layer";
     const split = get("TENSOR_SPLIT");
+    const expertPlacement = { nCpuMoe: get("N_CPU_MOE"), cpuMoe: get("CPU_MOE") };
     return new PlacementPlan({ model: f.model, cards: f.cards, mode,
       limits: PlacementPlan.limitsFrom({ mode, fitTarget: get("FIT_TARGET"), tensorSplit: split, cards: f.cards }),
       parts: PlacementPlan.numbers(split),
       held: PlacementPlan.heldBy({ fit: get("FIT"), nGpuLayers: get("N_GPU_LAYERS"), tensorSplit: split,
-        nCpuMoe: get("N_CPU_MOE"), cpuMoe: get("CPU_MOE") }),
+        ...expertPlacement }),
       fixedLayers: PlacementPlan.fixedFrom(get("N_GPU_LAYERS"), Number(f.model?.layers || 0)),
-      kvOnCards: get("KV_OFFLOAD") !== "0", ramFreeGb: f.ramFreeGb, cores: f.cores });
+      kvOnCards: get(AliasRoles.LLAMA_FIELDS[AliasRoles.KV_OFFLOAD]) !== "0", ramFreeGb: f.ramFreeGb, cores: f.cores, expertPlacement });
   }
 
   /** The cards a cell's DEVICE names ("CUDA0,CUDA1" → [0, 1]), out of `all`; none named, all of them. The cell form's reading
@@ -614,7 +771,7 @@ export class PlacementPanel {
   with(plan, change) {
     return new PlacementPlan({ model: plan.model, cards: plan.cards, limits: plan.limits, mode: plan.mode, parts: plan.given,
       held: plan.held, fixedLayers: plan.fixedLayers, kvOnCards: plan.kvOnCards, ramFreeGb: plan.ramFreeGb,
-      cores: plan.cores, ...change });
+      cores: plan.cores, expertPlacement: plan.expertPlacement, ...change });
   }
 
   /** The plan with one card's limit at `gb`: the most it may take (fitted), its part (tensor). A handle moved asks llama.cpp
@@ -622,25 +779,28 @@ export class PlacementPanel {
   withLimit(index, gb) {
     const plan = this.plan();
     const limits = plan.cards.map((c, i) => (c.index === Number(index) ? Number(gb) : plan.limits[i]));
-    return this.with(plan, { limits, parts: plan.mode === "tensor" ? limits : [], held: null, fixedLayers: null });
+    return this.with(plan, { limits, parts: plan.mode === "tensor" ? limits : [], held: null, fixedLayers: null, expertPlacement: {} });
   }
 
   setLimit(index, gb) {
     this.write(this.withLimit(index, gb));
   }
 
-  /** THREADS and THREADS_BATCH at `n`: the RAM lane's "Use N" — the part in RAM computed by all the machine's cores. */
+  /** The RAM lane's "Use N": the part in RAM computed by all `n` cores — the place's threads at `n`, and THREADS and THREADS_BATCH
+   *  emptied, since a number the operator set there wins over the place's (LaunchThreads) and is what held it to fewer. The button
+   *  is drawn only then; pressed, the threads are the place's again, and follow the next move — one onto the cards gives one. */
   setThreads(n) {
-    this.form.set("THREADS", String(n));
-    this.form.set("THREADS_BATCH", String(n));
+    this.form.set("THREADS", "");
+    this.form.set("THREADS_BATCH", "");
+    this.form.set(LaunchThreads.PLACE, String(n));
     this.form.changed();
   }
 
-  /** The threads the cell computes its part in RAM with: what THREADS says, or the machine's cores when it says none
-   *  (llama.cpp's own default). The GPU tile writes 1, and a cell switched to a split that spills kept it: the lane said
-   *  "8 threads" while the cell ran its RAM layers on one (2026-10-24). */
-  threads(plan) {
-    const set = Math.floor(PlacementPlan.positive(this.form.get("THREADS")));
+  /** The threads the cell computes its part in RAM with: those its start is given (LaunchThreads, of the fields `get` reads), or
+   *  the machine's cores when nothing says any (llama.cpp's own default). The GPU tile writes 1, and a cell switched to a split
+   *  that spills kept it: the lane said "8 threads" while the cell ran its RAM layers on one (2026-10-24). */
+  threads(plan, get = (key) => this.form.get(key)) {
+    const set = Math.floor(PlacementPlan.positive(LaunchThreads.of(get).threads));
     return set > 0 ? set : plan.cores;
   }
 
@@ -650,11 +810,11 @@ export class PlacementPanel {
 
   /** Something held the plan: hand it back to llama.cpp's fitting, by the limits drawn. */
   fitByLimits() {
-    this.write(this.with(this.plan(), { held: null, fixedLayers: null, parts: [] }));
+    this.write(this.with(this.plan(), { held: null, fixedLayers: null, parts: [], expertPlacement: {} }));
   }
 
   static gb(value) {
-    return `${(Math.round(value * 10) / 10).toFixed(1)} GB`;
+    return `${(Math.round(value * 10) / 10).toFixed(1)} ${MachineSize.pageUnit}`;
   }
 
   static pct(part, whole) {
@@ -705,13 +865,13 @@ export class PlacementPanel {
     const legend = `<span class="place-legend" aria-hidden="true"><i class="weights"></i>${escapeHtml(t("placeLegendWeights"))}<i class="kv"></i>KV`
       + `<i class="buffers"></i>${escapeHtml(t("placeLegendBuffers"))}<i class="others"></i>${escapeHtml(t("placeLegendOthers"))}</span>`;
     const head = `<div class="place-head"><span class="compute-label">${escapeHtml(t("placeLabel"))}</span>${plan.counted ? legend : ""}</div>`;
-    // A model whose layer count is not known is said so, rather than left out as if there were nothing to place.
+    // A model whose layer count or buffer size is not known is said so, rather than left out as if there were nothing to place.
     if (!plan.known) {
       return `<div class="placement" data-t="${hook.panel}" data-t-state="unknown">${head}`
         + `<div class="place-foot"><p class="place-verdict">${this.verdictHtml(plan, plan.placed())}</p></div></div>`;
     }
     const held = plan.held === null ? ""
-      : `<div class="place-held" data-t="${hook.held}" data-t-state="${plan.held}"><span class="place-held-icon" aria-hidden="true">⚠</span>`
+      : `<div class="place-held" data-t="${hook.held}" data-t-state="${plan.held}"><span class="place-held-icon" aria-hidden="true">${CaravanIcon.html("warn")}</span>`
         + `<p class="place-held-text">${PlacementPanel.fieldsAsCode(escapeHtml(PlacementPanel.heldText(plan)))}</p>`
         + `<button type="button" class="place-fit" data-place-fit="1" data-t="${hook.fit}">${escapeHtml(t("placeFitByLimits"))}</button></div>`;
     if (!plan.counted) return `<div class="placement" data-t="${hook.panel}" data-t-state="held">${head}${held}</div>`;
@@ -756,7 +916,7 @@ export class PlacementPanel {
     const left = PlacementPanel.pct(dev.othersGb, whole);
     const width = PlacementPanel.pct(max, whole);
     return `<div class="place-lane gpu gpu${i % 4}${c.over ? " bad" : ""}" data-place-lane="${c.index}" data-t="${hook.card}" data-t-id="${c.index}">`
-      + `<div class="place-lane-head"><span class="place-lane-name">🎮 GPU${c.index}${c.name ? ` <span class="place-lane-model">${escapeHtml(c.name)}</span>` : ""}</span>`
+      + `<div class="place-lane-head"><span class="place-lane-name">${CaravanIcon.html("gpu")} GPU${c.index}${c.name ? ` <span class="place-lane-model">${escapeHtml(c.name)}</span>` : ""}</span>`
       + `<span class="place-lane-size">${escapeHtml(t("placeDevice", { total: PlacementPanel.gb(dev.totalGb), free: PlacementPanel.gb(dev.freeGb) }))}</span></div>`
       + `<div class="place-track"><div class="place-segs" data-place-segs>${this.segsHtml(dev, c)}</div>`
       + `<span class="place-keep" data-place-keep style="${this.keepStyle(plan, dev, c)}" title="${escapeHtml(t("placeKept"))}"></span>`
@@ -848,7 +1008,7 @@ export class PlacementPanel {
         + PlacementPanel.pastHtml(device, whole, ram.totalGb - (ram.freeGb ?? 0))
         + `</div></div>`
       : "";
-    return `<div class="place-lane-head"><span class="place-lane-name">🧠 RAM</span>`
+    return `<div class="place-lane-head"><span class="place-lane-name">${CaravanIcon.html("ram")} RAM</span>`
       + `<span class="place-lane-size">${escapeHtml(size)}</span></div>${track}`
       + `<div class="place-lane-foot"><span class="place-lane-text" data-place-text>${escapeHtml(what + kvPart + draftPart + cpu)}</span>${cores}</div>`;
   }
@@ -859,14 +1019,24 @@ export class PlacementPanel {
     // the cards) whole layers and every other layer's experts.
     const spill = ram.layers > 0 && ram.expertLayers > 0 ? "placeSpillDense" : ram.expertLayers > 0 ? "placeSpillExperts"
       : "placeSpillLayers";
-    const key = { fits: "placeFits", spill, kvRam: "placeKvInRam",
-      ramShort: "placeRamShort", over: plan.mode === "tensor" ? "placeOver" : "placeOverHeld", unknown: "placeUnknown" }[placed.verdict];
+    // Where a card is over, three different things have run out, and each has its own thing left to do (#176, the owner: «вердикт
+    // советует „Подогнать по ручкам“, но кнопки нет»): a tensor split fits nothing and moves nothing to RAM; a plan held by its own
+    // fields is held by them, and the panel draws beside these words the very button they name; and a plan the handles fit has filled
+    // the cards to their handles — `limitsFrom` keeps every handle at or under the card's ceiling, so the model itself cannot pass it
+    // and what stands past it is what llama-server loads after the model, the draft. Only this last has no button to press: its action
+    // is the handle on this very panel, so its words say that, and a verdict never sends the operator to a control not on the screen.
+    const overKey = plan.mode === "tensor" ? "placeOver" : plan.held !== null ? "placeOverHeld" : "placeOverDraft";
+    const key = { fits: "placeFits", spill, kvRam: "placeKvInRam", ramShort: "placeRamShort", over: overKey,
+      unknown: plan.model.batchUnknown || "placeUnknown" }[placed.verdict];
     // The words name the model's layers and cache in RAM, and the GB are theirs: a draft there is the RAM lane's to say. The shortage
-    // is of everything RAM is asked to hold.
+    // is of everything RAM is asked to hold; the `over` of a card is the other way round — how far it stands past its own room — and
+    // the worst card's is the verdict's: the same figure the lane's red hatch carries (`placeOverBy`).
+    const past = placed.cards.reduce((gb, c) => Math.max(gb, c.over ? c.totalGb - PlacementPlan.ceiling(c) : 0), 0);
     return `<span class="place-pill ${placed.verdict}" data-t="${PlacementPanel.HOOKS.verdict}" data-t-state="${placed.verdict}">`
       + `${escapeHtml(t(key, { n: spill === "placeSpillExperts" ? ram.expertLayers : ram.layers, total: plan.model.layers,
         gb: PlacementPanel.gb(ram.totalGb - ram.draftGb),
-        short: PlacementPanel.gb(Math.max(0, ram.totalGb - (ram.freeGb ?? 0))), layer: t("splitLayer"), fit: t("placeFitByLimits") }))}</span>`;
+        short: PlacementPanel.gb(Math.max(0, ram.totalGb - (ram.freeGb ?? 0))), over: PlacementPanel.gb(past),
+        layer: t("splitLayer"), fit: t("placeFitByLimits"), upTo: t("placeUpTo") }))}</span>`;
   }
 
   /** The flags of the plan as the command says them — what the panel's limits become, or what holds the plan: -ngl as the
@@ -904,10 +1074,11 @@ export class PlacementPanel {
       const keep = lane.querySelector("[data-place-keep]");
       if (keep) keep.setAttribute("style", this.keepStyle(plan, this.device(c.index), c));
     });
-    // The threads the release will write (a fitted plan with a part in RAM gives it the machine's cores), not those of now.
-    const next = Math.floor(Number(plan.fields().THREADS));
+    // The threads after the release, not those of now: the place's the release will write (a fitted plan with a part in RAM gives
+    // it the machine's cores), under what the operator set.
+    const fields = plan.fields();
     const ram = box.querySelector('[data-place-lane="ram"]');
-    if (ram) ram.innerHTML = this.ramInnerHtml(plan, placed, next > 0 ? next : this.threads(plan));
+    if (ram) ram.innerHTML = this.ramInnerHtml(plan, placed, this.threads(plan, (key) => (key in fields ? fields[key] : this.form.get(key))));
     this.wireCores(box);
     const verdict = box.querySelector("[data-place-verdict]");
     if (verdict) verdict.innerHTML = this.verdictHtml(plan, placed);

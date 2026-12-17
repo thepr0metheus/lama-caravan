@@ -8,8 +8,9 @@ use crate::models::cache_off::CacheOff;
 use crate::models::files::{DownloadedFiles, Resolved, SplitGguf};
 use crate::models::folders::Folders;
 use crate::models::relocate::Relocation;
+use crate::models::shared::SharedCopy;
 use crate::models::shelf::{Shelf, ShelfParts};
-use crate::models::space::FreeSpace;
+use crate::models::space::SpaceUnder;
 use crate::models::view::LibraryView;
 use os::clock::Clock;
 use rules::Coerce;
@@ -25,7 +26,12 @@ use std::time::Duration;
 pub type Progress = Arc<dyn Fn(&str, Map<String, Value>) + Send + Sync>;
 
 /// Makes room for a copy of this many bytes, called by this name; the third argument reads what the disk has free. Room now, or the words of why there is none.
-pub type RoomMaker = Arc<dyn Fn(u64, &str, &dyn Fn() -> Option<u64>) -> Result<(), String> + Send + Sync>;
+pub type RoomMaker =
+    Arc<dyn Fn(u64, &str, &dyn Fn() -> Option<u64>, &BTreeSet<PathBuf>, f64) -> Result<(), String> + Send + Sync>;
+
+/// Where one file sits in the whole copy of a start: the bytes of the plan's files before it, and the whole plan's bytes. The cell's bar counts
+/// the whole volume it must bring (every part, the projector, the draft), not the file it is on (issue #262).
+pub type Whole = (u64, u64);
 
 /// What one fetch is asked.
 #[derive(Debug, Clone, Default)]
@@ -40,10 +46,18 @@ pub struct Fetch {
     pub cell: String,
     /// Where the controller reads it.
     pub hint: Option<Value>,
+    /// The whole copy of this start, by the path of each of its files: (bytes before it, whole bytes). A fetch of one file outside a start carries none.
+    pub plan: Option<std::sync::Arc<BTreeMap<String, Whole>>>,
+    /// This file's own place in the whole copy, resolved from `plan` by the file's path.
+    pub whole: Option<Whole>,
 }
 
-/// A shelf of copies: the model cache, or the folder for Strata's files (shelf.rs).
+/// A shelf of copies: the model cache, or the SSD cache (shelf.rs).
 pub struct ModelFetcher {
+    pub(super) comparisons: Arc<super::comparison::Comparisons>,
+    pub(super) book: Arc<Mutex<super::reservations::Reservations>>,
+    pub(super) state: Arc<crate::state::ScoutState>,
+    pub(super) download_sizes: super::inventory::DownloadSizes,
     /// Which of the two, and where it differs from the other.
     pub shelf: &'static Shelf,
     pub(super) config: Arc<ScoutConfig>,
@@ -61,11 +75,11 @@ pub struct ModelFetcher {
     pub downloaded: DownloadedFiles,
     pub(super) splits: Arc<SplitGguf>,
     /// What a disk has free: this shelf's, before a copy, and a new folder's, before a move.
-    pub(super) disks: Arc<dyn FreeSpace>,
+    pub(super) disks: Arc<dyn SpaceUnder>,
     /// Who makes room when a copy would not fit: the keeper, known only once it stands.
     pub(super) room_maker: OnceLock<RoomMaker>,
     /// One fetch per folder or file at a time: two cells of one model starting together would write the same `<folder>.part`.
-    copying: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
+    copying: Mutex<BTreeMap<String, Arc<SharedCopy>>>,
     /// What is being written right now: a purge leaves these alone.
     in_flight: Mutex<BTreeSet<PathBuf>>,
 }
@@ -81,6 +95,10 @@ impl ModelFetcher {
         let (settings, chosen) = (Arc::clone(&parts.config), Arc::clone(&parts.folders));
         let cache_dir: Arc<dyn Fn() -> PathBuf + Send + Sync> = Arc::new(move || shelf.dir(&chosen, &settings));
         Self {
+            comparisons: Arc::clone(&parts.comparisons),
+            book: Arc::clone(&parts.book),
+            state: Arc::clone(&parts.state),
+            download_sizes: super::inventory::DownloadSizes::new(Arc::clone(&parts.state), shelf.word),
             shelf,
             config: Arc::clone(&parts.config),
             report: Arc::clone(&parts.report),
@@ -123,7 +141,7 @@ impl ModelFetcher {
         Self::own_cache_dir(&self.config)
     }
 
-    /// Where the model cache is now, whichever shelf asks: the folder for Strata's files may not lie in it.
+    /// Where the model cache is now, whichever shelf asks: the SSD cache may not lie in it.
     pub fn model_cache_dir(&self) -> PathBuf {
         Shelf::CACHE.dir(&self.folders, &self.config)
     }
@@ -153,9 +171,9 @@ impl ModelFetcher {
         }
     }
 
-    pub(super) fn copy_lock(&self, raw: &str) -> Arc<Mutex<()>> {
+    pub(super) fn copy_lock(&self, raw: &str) -> Arc<SharedCopy> {
         let mut locks = self.copying.lock().unwrap_or_else(PoisonError::into_inner);
-        Arc::clone(locks.entry(raw.to_string()).or_default())
+        Arc::clone(locks.entry(raw.to_string()).or_insert_with(|| Arc::new(SharedCopy::new(Arc::clone(&self.report)))))
     }
 
     pub(super) fn flying(&self, path: &Path, on: bool) {
@@ -260,8 +278,7 @@ impl ModelFetcher {
     pub fn ensure(&self, raw: &str, fetch: &Fetch) -> Result<PathBuf, AppError> {
         // Asked before the first byte: a start that asks for parts the split does not have is refused whole.
         let parts = self.splits.brought(raw, fetch.hint.as_ref())?;
-        // A first part of another size is another model: the parts beside it are not joined to it.
-        let renewed = self.copy_differs(&self.cache_dir().join(raw), fetch.hint.as_ref()).is_some();
+        let renewed = self.renewed(raw, fetch.hint.as_ref());
         let first = self.ensure_file(raw, fetch)?;
         let (_, rest) = parts.split_at(1.min(parts.len()));
         if rest.is_empty() || first.is_dir() {
@@ -300,7 +317,7 @@ impl ModelFetcher {
     }
 
     /// The model with no copy of it here: from the folder the operator named, or through the controller.
-    fn without_a_copy(&self, raw: &str, fetch: &Fetch) -> Result<PathBuf, AppError> {
+    pub(super) fn without_a_copy(&self, raw: &str, fetch: &Fetch) -> Result<PathBuf, AppError> {
         if self.off.from_folder() {
             return self.off.read_from_library(raw, fetch.hint.as_ref());
         }
@@ -311,19 +328,8 @@ impl ModelFetcher {
     }
 
     fn ensure_file(&self, raw: &str, fetch: &Fetch) -> Result<PathBuf, AppError> {
-        if let Some(here) = self.shelf.reads_in_place.then(|| Self::in_place(raw, fetch.hint.as_ref())).flatten() {
-            let name = Path::new(raw).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-            Log::line(&format!("[llama-node] {name}: read in place — {}", here.display()));
-            return Ok(here);
-        }
-        let said = Self::expanded(raw);
-        if said.is_absolute() && said.exists() {
-            return Ok(said);
-        }
-        if self.shelf.can_be_off && self.off.is_off() {
-            let here = self.without_a_copy(raw, fetch)?;
-            Log::line(&format!("[llama-node] {raw}: the cache is off, read from {}", here.display()));
-            return Ok(here);
+        if let Some(reading) = self.without_copy(raw, fetch.hint.as_ref()) {
+            return self.read_without_copy(raw, fetch, reading);
         }
         if fetch.hint.as_ref().is_some_and(|hint| Coerce::truthy(hint.get("dir"))) {
             return self.ensure_folder(raw, fetch);
@@ -331,7 +337,8 @@ impl ModelFetcher {
         let local = self.cache_dir().join(raw);
         // One copy of a file at a time: a stop does not end the copy it interrupts, and a start that follows at once waits for it and finds the file whole.
         let lock = self.copy_lock(raw);
-        let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let whole = fetch.plan.as_ref().and_then(|plan| plan.get(raw)).copied();
+        let _held = lock.join(&Fetch { whole, ..fetch.clone() });
         if fetch.use_cache && local.exists() {
             let Some((here, there)) = self.copy_differs(&local, fetch.hint.as_ref()) else {
                 return Ok(local);
@@ -353,8 +360,15 @@ impl ModelFetcher {
         if let Some(parent) = local.parent() {
             fs::create_dir_all(parent).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         }
-        let temporary = local.with_extension("tmp");
-        self.download(raw, &local, &temporary, &label, fetch, true)
+        let mut temporary = local.with_extension("tmp");
+        if temporary.symlink_metadata().is_ok() {
+            // A stale name alone says nothing about ownership. Keep it and use a fresh sibling.
+            temporary = local.with_file_name(format!(".{}.caravan.tmp", Self::name_of(&local)));
+            if temporary.symlink_metadata().is_ok() {
+                return Err(Self::not_ours(&temporary));
+            }
+        }
+        self.download(raw, &local, &temporary, &label, &lock, true)
     }
 
     /// The controller's address, or the refusal that names what could not be fetched without it.

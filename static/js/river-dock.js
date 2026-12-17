@@ -8,6 +8,8 @@
  *
  * The dock only opens, closes and names itself; what its buttons do is river-background.js's.
  */
+import { CaravanIcon } from "./caravan-icons.js";
+
 export class RiverDock {
   /** How close to the window's edge the dock may come, in CSS pixels. */
   static MARGIN = 8;
@@ -23,7 +25,7 @@ export class RiverDock {
     this.button.setAttribute("aria-controls", "riverDock");
     const arrow = doc.createElement("span");
     arrow.setAttribute("aria-hidden", "true");
-    arrow.textContent = "▾";
+    arrow.innerHTML = CaravanIcon.html("down");
     this.button.append(arrow);
     this.panel = doc.createElement("div");
     this.panel.id = "riverDock";

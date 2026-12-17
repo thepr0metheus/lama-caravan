@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // The cloud providers on the main board (the owner, 2026-10-12): under the machines, each provider a
 // block of its accounts — ChatGPT subscriptions, OpenRouter, the OpenAI API… "＋ Add cloud provider"
 // puts an empty provider here (the picker, cloud.js); the "＋" at the foot of its block adds an
@@ -34,10 +35,13 @@ import {
   READING_LANDED,
   fetchProxySpend,
   fetchSubscriptionUsage,
+  formatSubUsageMoment,
   proxySpendData,
   proxySpendHtml,
   refreshUsageReading,
   subscriptionUsageHtml,
+  subscriptionVerdict,
+  toggleSubBanner,
 } from "./usage-stats.js";
 import { escapeHtml } from "./utils.js";
 
@@ -91,24 +95,48 @@ export class ProviderGlances {
   constructor({ readUsage = (owner) => Promise.resolve(fetchSubscriptionUsage(owner)).catch(() => {}),
     readSpend = () => Promise.resolve(fetchProxySpend()).catch(() => {}),
     credit = (account) => CreditLeft.html(account, proxySpendData),
-    edit = openCloudAccountModal, add = () => openCloudPicker(), connect = connectAccount, remove = removeBoardProvider,
-    resets = null, landed = READING_LANDED } = {}) {
+    verdict = (owner) => subscriptionVerdict(owner), fold = (owner) => toggleSubBanner(owner),
+    edit = null, add = () => openCloudPicker(), connect = null, remove = null,
+    resets = null, landed = null } = {}) {
     this.readUsage = readUsage;
     this.readSpend = readSpend;
     this.credit = credit;     // the credit left of a key account, when its operator typed one (credit-left.js)
-    this.edit = edit;
+    this.verdict = verdict;   // whether a subscription's requests can go now, by its last reading (usage-stats.js SubscriptionVerdict)
+    this.fold = fold;         // the plan-limit banner's fold, per account (usage-stats.js toggleSubBanner)
     this.add = add;           // "＋ Add cloud provider": the picker
-    this.connect = connect;   // "＋" in a block: an account of that provider
-    this.remove = remove;     // ✕ of an empty provider
-    this.landed = landed;
+    // What the block hands to cloud.js — the account's window, "＋" of a block, ✕ of an empty provider, the page's one set of
+    // readings that landed, the window of saved resets. Each is kept as it was handed in (`given`), and the page's own is asked
+    // for through the accessors below, at the moment a click or a drawing needs it — never while this class is built.
+    // `PROVIDER_GLANCES` is built as its module evaluates, and every name below stands across the import ring that leads back
+    // into it (`usage-stats.js`, `cloud.js`): read here, it is a read of a binding the ring has entered but not finished, and the
+    // module that entered the ring first dies with "Cannot access 'READING_LANDED' before initialization" — the trap that killed
+    // the board on 2026-11-20 (93d2bcae, issue #206).
+    this.given = { edit, connect, remove, landed, resets };
     // The saved resets of the subscriptions: the small "↺ N" on a row opens their window (the owner,
     // 2026-10-12: the button on the board's card, the rest in the account's window).
-    this.resets = resets || new SubscriptionResetCards({ redraw: () => this.redraw(), refreshed: (id) => refreshUsageReading("subscription", id) });
+    this._resets = null;
     this.top = null;            // the topology the last drawing read
     this.container = null;      // the column's cards (index.html #boardProviderCards)
     this.after = () => {};      // what follows a drawing: the cables, whose ends may have moved
     this.listening = false;
   }
+
+  /// What the block does on a click, and what it listens to: each the one the page named (or a test handed in), asked for when a
+  /// click or a drawing needs it. None of them changes its meaning with time — `cloud.js` and `usage-stats.js` say them once —
+  /// so the late answer is the object the early one would have been.
+  get edit() { return this.given.edit ?? openCloudAccountModal; }
+
+  get connect() { return this.given.connect ?? connectAccount; }
+
+  get remove() { return this.given.remove ?? removeBoardProvider; }
+
+  /// The page's one set of "a reading landed" (usage-stats.js READING_LANDED): the board starts listening to it on mount, and the
+  /// set is one for the whole page — asked for late, it is the very set usage-stats.js notifies, not a copy of it.
+  get landed() { return this.given.landed ?? READING_LANDED; }
+
+  /// The window of saved resets (subscription-resets.js): the one handed in, else made on first use and kept — it counts each
+  /// account's resets and remembers what it asked for, so a second one would forget the first's counting.
+  get resets() { return this._resets ??= this.given.resets || new SubscriptionResetCards({ redraw: () => this.redraw(), refreshed: (id) => refreshUsageReading("subscription", id) }); }
 
   // The cards drawn into `container`; the column around it keeps the listeners, bound once, and a
   // reading that lands draws the cards again (a subscription's windows, an API key's spend:
@@ -161,7 +189,7 @@ export class ProviderGlances {
     const accent = escapeHtml((CLOUD_PICKER_META[kind] || {}).color || "#94a3b8");
     const add = t(subscription ? "providerAddSubscription" : kind === "custom" ? "providerAddEndpoint" : "providerAddKey");
     const remove = rows.length ? "" : `<button class="provider-group-remove" type="button" data-provider-remove="${id}" data-t="provider-group-remove" data-t-id="${id}"
-        title="${escapeHtml(t("providerRemove"))}" aria-label="${escapeHtml(t("providerRemove"))}">✕</button>`;
+        title="${escapeHtml(t("providerRemove"))}" aria-label="${escapeHtml(t("providerRemove"))}">${CaravanIcon.html("close")}</button>`;
     return `
       <section class="node-card provider-group" data-provider-group="${id}" data-t="provider-group" data-t-id="${id}" style="--provider-accent:${accent}"
                role="group" aria-label="${name}">
@@ -173,8 +201,22 @@ export class ProviderGlances {
         </header>
         ${rows.map((account) => this.rowHtml(account)).join("")
           || `<p class="provider-group-empty" data-t="provider-group-empty">${escapeHtml(t("providerEmpty"))}</p>`}
-        <button class="provider-group-add" type="button" data-provider-group-add="${id}" data-t="provider-group-add" data-t-id="${id}">＋ ${escapeHtml(add)}</button>
+        <button class="provider-group-add" type="button" data-provider-group-add="${id}" data-t="provider-group-add" data-t-id="${id}">${CaravanIcon.html("add")} ${escapeHtml(add)}</button>
       </section>`;
+  }
+
+  // Whether an account can serve now, as its row's status says it: signed in or not — and for a subscription, whether
+  // OpenAI takes its requests. "Connected" said the sign-in while OpenAI refused every request (429) until 17 Nov (issue
+  // #80): a refusal by the last reading says "Limit until <moment>". A reading not landed yet keeps the sign-in's word.
+  stateOf(account, owner) {
+    const subscription = PoolCards.subscription(account);
+    if (!account.hasCredential) return { words: t(subscription ? "poolLoginNeeded" : "cloudNoKeyYet"), look: "waiting", title: "" };
+    const verdict = subscription ? this.verdict(owner) : null;
+    if (verdict?.refused) {
+      const words = verdict.until ? t("cloudLimitUntil", { reset: formatSubUsageMoment(verdict.until) }) : t("cloudLimitReached");
+      return { words, look: "limited", title: t("cloudLimitTitle") };
+    }
+    return { words: t("cloudConnected"), look: "ready", title: "" };
   }
 
   // One account: its name, whether it can serve, a subscription's "↺ N" and ⚙ in its head; then a
@@ -187,40 +229,47 @@ export class ProviderGlances {
     // A test alias reads its original's limits and resets (CloudSources.quota_owner).
     const owner = String(account.testAliasOf || account.id);
     const ready = !!account.hasCredential;
-    const state = ready ? "cloudConnected" : (subscription ? "poolLoginNeeded" : "cloudNoKeyYet");
     let body = "";
     let resets = "";
     if (subscription && ready) {
       this.readUsage(owner);
       this.resets.read(account);
       resets = this.resets.chipHtml(account);
-      body = subscriptionUsageHtml(owner, { refresh: false });
+      // The status says until when OpenAI refuses: the banner over the bars does not say it again (issue #80).
+      body = subscriptionUsageHtml(owner, { refresh: false, dated: false });
     } else if (ready) {
       this.readSpend();
       body = proxySpendHtml(account.id, { zero: true }) + this.credit(account);
     }
+    const state = this.stateOf(account, owner);
     const issues = cloudApiIssuesHtml(account, subscription);
     return `
         <div class="provider-glance provider-account${ready ? " online" : " offline"}" data-board-provider="${id}" data-t="provider-glance" data-t-id="${id}">
           <div class="node-head provider-head">
             <strong title="${name}">${name}</strong>
-            <span class="provider-state${ready ? "" : " warn"}" data-t="provider-state" data-t-state="${ready ? "ready" : "waiting"}">${escapeHtml(t(state))}</span>
+            <span class="provider-state${state.look === "ready" ? "" : " warn"}" data-t="provider-state" data-t-state="${state.look}"${state.title ? ` title="${escapeHtml(state.title)}"` : ""}>${escapeHtml(state.words)}</span>
             <span class="provider-tools">${resets}<button class="icon-action compact provider-edit" type="button" data-provider-edit="${escapeHtml(owner)}" data-t="provider-edit"
-              title="${escapeHtml(t("clTitleEditAccount"))}" aria-label="${escapeHtml(t("clTitleEditAccount"))}">⚙</button></span>
+              title="${escapeHtml(t("clTitleEditAccount"))}" aria-label="${escapeHtml(t("clTitleEditAccount"))}">${CaravanIcon.html("settings")}</button></span>
           </div>
           ${issues ? `<div class="provider-issues">${issues}</div>` : ""}
           ${body ? `<div class="provider-body">${body}</div>` : ""}
         </div>`;
   }
 
-  // ⚙, the "＋"s, ✕ and "↺ N", delegated from the column, which outlives every drawing.
+  // ⚙, the "＋"s, ✕, "↺ N" and the plan-limit banner's fold, delegated from the column, which outlives every drawing. The
+  // banner's ▸ did nothing on this board: no listener here knew it (issue #80).
   bind(column) {
     if (!column || column.dataset.providersBound) return;
     column.dataset.providersBound = "1";
     column.addEventListener("click", (event) => {
-      const el = event.target.closest?.("[data-provider-edit],[data-provider-add],[data-provider-group-add],[data-provider-remove],[data-pool-resets]");
+      const el = event.target.closest?.("[data-provider-edit],[data-provider-add],[data-provider-group-add],[data-provider-remove],[data-pool-resets],[data-sub-banner-fold]");
       if (!el) return;
       event.stopPropagation();
+      if (el.hasAttribute("data-sub-banner-fold")) {
+        this.fold(el.dataset.subBannerFold);
+        if (this.redraw()) this.after();
+        return;
+      }
       if (el.hasAttribute("data-provider-add")) this.add();
       else if (el.hasAttribute("data-provider-group-add")) this.connect(el.dataset.providerGroupAdd);
       else if (el.hasAttribute("data-provider-remove")) this.remove(el.dataset.providerRemove);

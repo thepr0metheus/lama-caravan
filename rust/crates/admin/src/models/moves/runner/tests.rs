@@ -180,7 +180,7 @@ fn a_move_that_cannot_be_written_down_is_not_accepted() {
     rig.put_local("A/a.gguf", &blob(10, 1));
     // A file where its folder should be: refused to any user.
     fs::write(&rig.app.paths.store_moves_dir, b"in the way").unwrap();
-    let refused = MoveRunner::of(&rig.app).start(&[json!("A/a.gguf")], LIBRARY, None, None).err().unwrap();
+    let refused = MoveRunner::of(&rig.app).start(&[json!("A/a.gguf")], LIBRARY, None, None, None).err().unwrap();
     assert_eq!((refused.code.as_str(), refused.error.status), ("not-written", 500));
     assert_eq!(MoveRunner::of(&rig.app).summaries(), Vec::<Value>::new(), "nothing is in line");
     assert!(!*rig.app.moves.worker.lock().unwrap(), "and nothing was started");
@@ -195,15 +195,15 @@ fn a_move_is_on_the_disk_when_it_is_accepted_and_a_file_moving_is_refused_to_a_s
     rig.put_local("A/a.gguf", &blob(10, 1));
     rig.put_local("B/b.gguf", &blob(20, 2));
     let runner = MoveRunner::of(&rig.app);
-    let first = runner.start(&[json!("A/a.gguf")], LIBRARY, None, None).map_err(|refused| refused.code).unwrap();
+    let first = runner.start(&[json!("A/a.gguf")], LIBRARY, None, None, None).map_err(|refused| refused.code).unwrap();
     let id = Coerce::text(first.get("id"));
     assert_eq!(first["status"], json!("queued"));
     assert_eq!(on_disk(&rig, &id)["id"], json!(id));
     // A clock that stands still holds the job in its settle: it is running, and it does not end.
     proven(&runner, &id);
-    let refused = runner.start(&[json!("A/a.gguf")], LIBRARY, None, None).err().unwrap();
+    let refused = runner.start(&[json!("A/a.gguf")], LIBRARY, None, None, None).err().unwrap();
     assert_eq!(refused.code, "busy");
-    let second = runner.start(&[json!("B/b.gguf")], LIBRARY, None, None).map_err(|refused| refused.code).unwrap();
+    let second = runner.start(&[json!("B/b.gguf")], LIBRARY, None, None, None).map_err(|refused| refused.code).unwrap();
     let next = Coerce::text(second.get("id"));
     assert_eq!(
         runner.cancel(&next).map_err(|refused| refused.code).unwrap()["status"],
@@ -221,14 +221,14 @@ fn a_move_runs_to_its_end_behind_the_answer() {
     let data = blob(5000, 1);
     rig.put_local("A/a.gguf", &data);
     let runner = MoveRunner::of(&rig.app);
-    let started = runner.start(&[json!("A/a.gguf")], LIBRARY, None, None).map_err(|refused| refused.code).unwrap();
+    let started = runner.start(&[json!("A/a.gguf")], LIBRARY, None, None, None).map_err(|refused| refused.code).unwrap();
     let id = Coerce::text(started.get("id"));
     assert_eq!(ended(&runner, &id)["status"], json!("done"));
     assert_eq!(fs::read(rig.lib.join("A/a.gguf")).unwrap(), data);
     assert!(rig.local_files().is_empty());
     assert_eq!(on_disk(&rig, &id)["status"], json!("done"), "the manifest says how it ended");
     // Over, it holds nothing: the file may go back.
-    let home = runner.start(&[json!("A/a.gguf")], "local", Some(LIBRARY), None).map_err(|refused| refused.code).unwrap();
+    let home = runner.start(&[json!("A/a.gguf")], "local", Some(LIBRARY), None, None).map_err(|refused| refused.code).unwrap();
     assert_eq!(ended(&runner, &Coerce::text(home.get("id")))["status"], json!("done"));
     assert_eq!(fs::read(rig.local.join("A/a.gguf")).unwrap(), data);
 }
@@ -316,8 +316,11 @@ fn a_promise_survives_on_the_disk_and_starts_the_cell_when_the_model_is_home() {
         doc.insert(
             "topology".to_string(),
             json!({
-                "serverSlots": {"c22001": {"id": "c22001", "hostId": "box", "model": "other/o.gguf", "config": {"MODEL_FILE": "other/o.gguf"}}},
-                "hosts": {"box": {"id": "box", "lastSeen": now, "agentUrl": address, "llamaNodes": []}},
+                "serverSlots": {"c22001": {"id": "c22001", "values": {}, "hostId": "box", "model": "other/o.gguf", "config": {"MODEL_FILE": "other/o.gguf"}}},
+                "hosts": {"box": crate::tests::PinsHeld::in_record(
+                    &rig.app.runners,
+                    json!({"id": "box", "lastSeen": now, "agentUrl": address, "llamaNodes": []}),
+                )},
             }),
         );
     });
@@ -325,7 +328,7 @@ fn a_promise_survives_on_the_disk_and_starts_the_cell_when_the_model_is_home() {
     let runner = MoveRunner::of(&rig.app);
     let then = json!({"start": {"cellId": "c22001"}});
     let started =
-        runner.start(&[json!("K/k.gguf")], "local", Some(LIBRARY), Some(&then)).map_err(|refused| refused.code).unwrap();
+        runner.start(&[json!("K/k.gguf")], "local", Some(LIBRARY), Some(&then), None).map_err(|refused| refused.code).unwrap();
     let id = Coerce::text(started.get("id"));
     assert_eq!(on_disk(&rig, &id)["then"], then, "a restart in the middle does not lose it");
     let row = ended(&runner, &id);

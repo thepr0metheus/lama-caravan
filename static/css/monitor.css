@@ -133,22 +133,7 @@
   }
 }
 
-/* ── Topology Llama Edit Modal ──────────────────────────────────────────────── */
-
-.topology-llama-edit-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(2, 8, 12, 0.62);
-  backdrop-filter: blur(4px);
-  padding: 16px;
-}
-.topology-llama-edit-overlay[hidden] {
-  display: none !important;
-}
+/* ── The cell editor (one node, held by the Settings tab; issue #195 removed its dialog) ── */
 
 .topology-llama-edit-modal {
   /* positioning context for the running-cell comet (.cell-beam-modal) */
@@ -433,11 +418,12 @@
 /* ── The cell editor's accent ──────────────────────────────────────────────── */
 
 /* A fallback (blue) strip on the left + a subtle header tint. (The controller's
-   own editor had a teal one; it went with the controller's cells in step 6.9.) */
-#llamaRemoteEditOverlay .topology-llama-edit-modal {
+   own editor had a teal one; it went with the controller's cells in step 6.9.)
+   The accent is the editor node's own, wherever the node stands (issue #195). */
+#cellEditor.topology-llama-edit-modal {
   border-left: 3px solid color-mix(in srgb, var(--fallback) 50%, var(--line));
 }
-#llamaRemoteEditOverlay .topo-edit-header {
+#cellEditor .topo-edit-header {
   background: color-mix(in srgb, var(--fallback) 5%, var(--panel));
 }
 
@@ -460,24 +446,6 @@
   background: color-mix(in srgb, var(--bg) 40%, var(--panel));
   border: 1px solid var(--line);
   border-radius: 7px;
-}
-
-/* ── REMOTE header badge (its LOCAL twin marked the controller's own editor,
-      which went with the controller's cells in step 6.9) ─────────────────── */
-.topo-edit-mode-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  flex-shrink: 0;
-}
-.topo-edit-mode-badge.remote {
-  background: color-mix(in srgb, var(--fallback) 14%, var(--panel));
-  color: var(--fallback);
-  border: 1px solid color-mix(in srgb, var(--fallback) 30%, var(--line));
 }
 
 /* ── Advanced tabs ───────────────────────────────────────────────────────── */
@@ -745,9 +713,17 @@
 .node-card { border:1px solid var(--line); border-radius:10px; background:var(--panel); overflow:visible; }
 /* A host whose scout stopped answering is dimmed — all of it but the banner
    that says so: that is the part to read. */
-.node-card.offline > :not(.node-scout-silent) { opacity:.6; }
+.node-card.offline > :not(.node-scout-silent):not(.node-scout-waiting) { opacity:.6; }
+.node-scout-waiting { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 14px; font-size:12px; font-weight:600; color:var(--muted); background:color-mix(in srgb, var(--muted) 10%, var(--panel)); border-bottom:1px solid var(--line); }
 .node-scout-silent { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:6px 14px; font-size:12px; font-weight:600; color:var(--bad); background:color-mix(in srgb, var(--bad) 12%, var(--panel)); border-bottom:1px solid color-mix(in srgb, var(--bad) 30%, var(--line)); }
 .node-scout-old { font-size:11px; font-weight:600; color:var(--warn,#e0a000); border:1px solid color-mix(in srgb, var(--warn,#e0a000) 45%, var(--line)); border-radius:4px; padding:1px 6px; white-space:nowrap; cursor:help; }
+/* The hottest sensor in a machine's head (machine-heat.js): plain, yellow from its part's first limit, red from its second; dim when the machine's report is old. */
+.node-heat { font-size:11px; font-weight:600; white-space:nowrap; cursor:help; color:var(--text); }
+.node-heat--quiet { color:var(--muted); font-weight:400; }
+.node-heat--warn { color:var(--warn); }
+.node-heat--bad { color:var(--bad); }
+.node-heat--stale { opacity:.5; }
+.node-heat[hidden] { display:none; }
 .node-disconnect-btn { background:none; border:1px solid transparent; border-radius:4px; color:var(--muted); cursor:pointer; font-size:12px; font-weight:600; line-height:1; padding:3px 7px; min-height:0; transition:color .15s, background .15s, border-color .15s; }
 .node-disconnect-btn:hover, .node-disconnect-btn:focus-visible { color:var(--bad); border-color:color-mix(in srgb, var(--bad) 40%, var(--line)); background:color-mix(in srgb, var(--bad) 12%, transparent); }
 .node-head { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); background:color-mix(in srgb,var(--panel) 85%, var(--bg,#111) 15%); border-radius:10px 10px 0 0; }
@@ -946,8 +922,16 @@
    matches the cells that run on it. */
 .node-ram-bar { position:relative; height:6px; border-radius:3px; background:color-mix(in srgb,var(--line) 60%, transparent); overflow:hidden; margin:6px 0; }
 .node-ram-bar > span { display:block; height:100%; background:#4593ff; }
+.node-ram-bar > span[hidden] { display:none; }
 .node-cpu-row { border-left:3px solid #4593ff; padding-left:11px; background:color-mix(in srgb,#4593ff 7%, transparent); }
 .node-cpu-row .node-gpu-ports { color:#4593ff; }
+.node-cpu-row > .node-gpu-meta { margin-top:4px; }
+/* The RAM is a line of its own under the processor's head (issue #82, 2026-11-14): its word, its bar, its figures. The bar stood under
+   "CPU 0.9%" alone, and 49.6 of 60.5 GB in use read as a processor at 82%. */
+.node-ram-line { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:11px; color:var(--muted,#888); }
+.node-ram-line > .node-ram-bar { flex:1 1 auto; min-width:24px; margin:0; }
+.node-ram-word { flex:none; font-weight:600; }
+.node-ram-figures { flex:none; white-space:nowrap; font-variant-numeric:tabular-nums; }
 /* Hovering a running cell lights up ITS share of this bar. Width comes from the
    card's own per-GPU claim; the offset stacks cells by port, so two cells on one
    GPU read as adjacent bands instead of two overlapping ones starting at zero. */
@@ -1002,7 +986,9 @@
 .ctx-yarn-hint { color: var(--accent); font-size: 12px; margin: 4px 0 0; }
 /* CTX_SIZE gets double width (pushing THREADS onward) and an inline YaRN chip:
    the state must be readable at the field, not buried in a fine-print line.
-   auto = the builder derives the recipe; manual = explicit ROPE_* fields win. */
+   unset = a window past the training with no YaRN, a press writes it; set = the
+   assembly holds YaRN, a press takes it away; stale = it holds YaRN of another
+   window, a press writes the window's (form.js YarnChip, #651). */
 .field.ctx-size-field { grid-column: span 2; }
 .ctx-size-row { display: flex; align-items: center; gap: 8px; }
 /* The input now sits inside .batch-combo (the halve/double pair), so the
@@ -1011,12 +997,17 @@
 .yarn-chip { flex: none; font-size: 11px; font-weight: 600; letter-spacing: .02em;
   padding: 4px 10px; border-radius: 999px; cursor: pointer;
   border: 1px solid transparent; background: transparent; }
-.yarn-chip.auto { color: var(--accent);
+.yarn-chip.unset { color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.yarn-chip.manual { color: #e5a50a;
+.yarn-chip.set { color: #e5a50a;
   border-color: color-mix(in srgb, #e5a50a 45%, transparent);
   background: color-mix(in srgb, #e5a50a 12%, transparent); }
+.yarn-chip.stale { color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent); }
+/* A press that would write nothing (the aliases unread, or none takes a word): the hint under the field says why. */
+.yarn-chip:disabled { opacity: .55; cursor: default; }
 .hps-row { display: flex; align-items: center; gap: 8px; margin: 9px 0; }
 .hps-row label:first-child { min-width: 96px; }
 .hps-row input[type=time] { background: var(--field); color: var(--text);

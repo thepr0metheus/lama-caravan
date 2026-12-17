@@ -1,81 +1,10 @@
 //! The voice-clone cell, a cell of a typed command, and a cell whose model runs inside an engine next to it.
 
 use super::launcher::LauncherRunners;
-use super::{Config, Runner, RunnerDefaults, RunnerRow, TalkSpec};
-use rules::{AppError, Coerce, ConfigField, PyRepr, ShellWord};
+use super::{BuildFields, PackageRefusal, PackageRunner, PackageShelf, Runner, RunnerDefaults, RunnerRow, TalkSpec};
+use crate::domain::build_fields::Field;
+use rules::{AppError, Coerce, PyRepr, ShellWord};
 use serde_json::json;
-
-/// XTTS-v2, CosyVoice2 or F5-TTS: a text read out in a voice taken from a few seconds of a sample. The engine is the cell's choice; its packages and its weights install themselves at the cell's first start, so the model picker has nothing to offer it.
-///
-/// No VRAM is reserved before the start, and the plan names no figure, though the engines' footprints are measured: the cell picks its device itself as it loads, by its engine's own need
-/// (`cells/tts_server.py`, `VoiceEngine.need_gb`), and on a card short of it runs on the CPU and says why in its health (`deviceReason`). A reservation would have the scout refuse the start
-/// the CPU can still serve, and a plan is one figure a runner where the three engines need three: the needs live in the cell, in one place.
-pub struct VoiceCloneRunner;
-
-impl VoiceCloneRunner {
-    const ROW: RunnerRow = RunnerRow {
-        id: "voice-clone",
-        icon: "\u{1f99c}",
-        label_key: "runnerVoiceClone",
-        benefits_key: "runnerVoiceCloneBenefits",
-        minus_key: "runnerVoiceCloneMinus",
-        health: "/health",
-        default_health_path: "/health",
-        model_field: Some("TTS_ENGINE"),
-        shared_picker: "ignored",
-        one_card: true,
-        auto_device: true,
-        talk: TalkSpec { modes: &["speech"], voices_path: "/v1/audio/voices", clone: true, ..TalkSpec::NONE },
-        ..RunnerRow::BASE
-    };
-    /// The engines `run_tts.sh` installs, the first the default.
-    const ENGINES: [&'static str; 3] = ["xtts", "cosyvoice", "f5"];
-
-    const DEFAULT_ENGINE: &'static str = "xtts";
-
-    /// The engine, in the launcher's case: refused when it is none of `run_tts.sh`'s: the launcher would install nothing and the cell die.
-    fn engine(&self, config: &Config) -> Result<String, AppError> {
-        let engine = self.model_ref(config).to_lowercase();
-        if !Self::ENGINES.contains(&engine.as_str()) {
-            return Err(AppError::new(format!(
-                "TTS_ENGINE must be one of {}, not {}",
-                Self::ENGINES.join(", "),
-                PyRepr::of(&engine)
-            )));
-        }
-        Ok(engine)
-    }
-}
-
-impl Runner for VoiceCloneRunner {
-    fn row(&self) -> &RunnerRow {
-        &Self::ROW
-    }
-
-    fn model_ref(&self, config: &Config) -> String {
-        let said = ConfigField::word(config, "TTS_ENGINE");
-        if said.is_empty() { Self::DEFAULT_ENGINE.to_string() } else { said }
-    }
-
-    fn artifact_label(&self, config: &Config, _quant_words: &[&str]) -> String {
-        self.model_ref(config).to_lowercase()
-    }
-
-    fn command(&self, config: &Config) -> Result<String, AppError> {
-        Ok(format!("bash $HOME/run_tts.sh \"$PORT\" {}", self.engine(config)?))
-    }
-
-    /// The block says the engine the cell runs, the default too: the form reads the block back.
-    fn prepare(&self, merged: &mut Config, _defaults: &RunnerDefaults) -> Result<String, AppError> {
-        let engine = self.engine(merged)?;
-        merged.insert("TTS_ENGINE".to_string(), json!(engine));
-        self.command(merged)
-    }
-
-    fn preflight_start(&self, config: &Config, _model: &str) -> Result<(), AppError> {
-        self.engine(config).map(drop)
-    }
-}
 
 /// An arbitrary command line: nothing about `MODEL_FILE` can rule it out.
 pub struct CustomRunner;
@@ -124,8 +53,8 @@ impl Runner for CustomRunner {
     }
 
     /// A custom cell has only the command, so the boilerplate goes, the interpreter, the home prefix, the `$PORT`, and what identifies it stays: `bash ~/run_tts.sh $PORT cosyvoice` reads as `run_tts.sh cosyvoice`.
-    fn artifact_label(&self, config: &Config, _quant_words: &[&str]) -> String {
-        let command = ConfigField::word(config, "COMMAND");
+    fn artifact_label(&self, config: &BuildFields, _quant_words: &[&str]) -> String {
+        let command = config.word(Field::COMMAND);
         if command.is_empty() {
             return String::new();
         }
@@ -145,21 +74,22 @@ impl Runner for CustomRunner {
         Coerce::first_letters(&parts.join(" "), 40).to_string()
     }
 
-    fn preflight_start(&self, config: &Config, _model: &str) -> Result<(), AppError> {
-        if ConfigField::word(config, "COMMAND").is_empty() {
+    fn preflight_start(&self, config: &BuildFields, _model: &str) -> Result<(), AppError> {
+        if config.word(Field::COMMAND).is_empty() {
             return Err(AppError::new("command cell has no command — configure it first"));
         }
         Ok(())
     }
 
     /// Forgiving: a leading `exec ` goes: the launch adds its own. The config block and the exec line stay in sync.
-    fn prepare(&self, merged: &mut Config, _defaults: &RunnerDefaults) -> Result<String, AppError> {
-        let said = if Coerce::truthy(merged.get("COMMAND")) { Coerce::text(merged.get("COMMAND")) } else { String::new() };
+    fn prepare(&self, merged: &mut BuildFields, _defaults: &RunnerDefaults) -> Result<String, AppError> {
+        let said =
+            if Coerce::truthy(merged.get(Field::COMMAND)) { Coerce::text(merged.get(Field::COMMAND)) } else { String::new() };
         let command = Coerce::strip(Self::without_exec(&said)).to_string();
         if command.is_empty() {
             return Err(AppError::new("COMMAND is required for a command cell"));
         }
-        merged.insert("COMMAND".to_string(), json!(command));
+        merged.put(Field::COMMAND, json!(command));
         Ok(command)
     }
 }
@@ -183,13 +113,13 @@ impl EngineCell {
         ..RunnerRow::BASE
     };
 
-    fn engine_port(&self, config: &Config) -> Result<i64, AppError> {
-        let said = ConfigField::word(config, "ENGINE_PORT");
+    fn engine_port(&self, config: &BuildFields) -> Result<i64, AppError> {
+        let said = config.word(Field::ENGINE_PORT);
         let port = if said.is_empty() {
             self.default_port
         } else {
             said.parse().map_err(|_| {
-                AppError::new(format!("ENGINE_PORT is not a port: {}", PyRepr::of(&Coerce::text(config.get("ENGINE_PORT")))))
+                AppError::new(format!("ENGINE_PORT is not a port: {}", PyRepr::of(&Coerce::text(config.get(Field::ENGINE_PORT)))))
             })?
         };
         if !(1..65536).contains(&port) {
@@ -205,7 +135,7 @@ impl Runner for EngineCell {
     }
 
     /// The `run_engine.sh` line: a scout brings a cell's files into `$HOME` by the launcher its command names, and a bare `python3 …server.py` names none.
-    fn command(&self, config: &Config) -> Result<String, AppError> {
+    fn command(&self, config: &BuildFields) -> Result<String, AppError> {
         let model = self.model_ref(config);
         if model.is_empty() {
             return Err(AppError::new(format!("ENGINE_MODEL is required for a {} cell", self.row.id)));
@@ -218,18 +148,18 @@ impl Runner for EngineCell {
         ))
     }
 
-    fn prepare(&self, merged: &mut Config, _defaults: &RunnerDefaults) -> Result<String, AppError> {
+    fn prepare(&self, merged: &mut BuildFields, _defaults: &RunnerDefaults) -> Result<String, AppError> {
         self.command(merged)
     }
 
-    fn preflight_start(&self, config: &Config, _model: &str) -> Result<(), AppError> {
+    fn preflight_start(&self, config: &BuildFields, _model: &str) -> Result<(), AppError> {
         if self.model_ref(config).is_empty() {
             return Err(AppError::new(format!("{} cell has no model — reserve it with one", self.row.id)));
         }
         Ok(())
     }
 
-    fn artifact_label(&self, config: &Config, _quant_words: &[&str]) -> String {
+    fn artifact_label(&self, config: &BuildFields, _quant_words: &[&str]) -> String {
         self.model_ref(config)
     }
 }
@@ -238,11 +168,11 @@ impl Runner for EngineCell {
 pub struct OtherRunners;
 
 impl OtherRunners {
-    /// Each one.
-    pub fn all() -> Vec<Box<dyn Runner>> {
-        vec![
-            Box::new(VoiceCloneRunner),
-            LauncherRunners::after_voice_clone(),
+    /// Each one: the voice clone and MiniCPM-o with the rows of their packages, taken from `shelf` (#229).
+    pub fn all(shelf: &mut PackageShelf) -> Result<Vec<Box<dyn Runner>>, PackageRefusal> {
+        Ok(vec![
+            Box::new(PackageRunner::in_tab(shelf, "voice-clone")?),
+            LauncherRunners::after_voice_clone(shelf)?,
             Box::new(CustomRunner),
             Box::new(EngineCell {
                 row: RunnerRow { id: "ollama", icon: "\u{1f7e0}", label_key: "runnerOllama", ..EngineCell::FAMILY },
@@ -252,6 +182,6 @@ impl OtherRunners {
                 row: RunnerRow { id: "lmstudio", icon: "\u{1f7e3}", label_key: "runnerLmStudio", ..EngineCell::FAMILY },
                 default_port: 1234,
             }),
-        ]
+        ])
     }
 }

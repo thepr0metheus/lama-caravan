@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-dnd,canvas,charts,cables,history,"
          "favorites,config-locator,system-panels,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,"
@@ -31,6 +32,8 @@ STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/consumers.js").href);
@@ -101,7 +104,7 @@ PINS = [
     ("card_parts",
      '',
      '(() => { const [d] = desk(); const h = d.cardHtml(st.topology.proxies[1]); const z = d.cardHtml(st.topology.proxies[0]);'
-     ' return [h.includes(\'data-t="board-consumer-card" data-t-id="c23001"\'), h.includes(">Hermes<"), h.includes("🔑 …a1b2"),'
+     ' return [h.includes(\'data-t="board-consumer-card" data-t-id="c23001"\'), h.includes(">Hermes<"), h.includes("⟦key⟧ …a1b2"),'
      ' ["key", "rename", "delete", "models"].map((a) => h.includes(`data-consumer-${a}="c23001"`)), h.includes(">" + en.consumerNewKey + "<"),'
      ' h.includes("lcv1_"), h.includes(" paused"), z.includes("consumer-card paused")]; })()',
      '[true,true,true,[true,true,true,false],true,false,false,true]',
@@ -130,7 +133,7 @@ PINS = [
      '(() => { const [d] = desk(); const h = d.cardHtml({ ...st.topology.proxies[1], lastRequestAt: 0 });'
      ' const head = h.slice(h.indexOf(\'<div class="consumer-head">\'), h.indexOf("</div>", h.indexOf(\'<div class="consumer-head">\')));'
      ' const acts = head.slice(head.indexOf(\'<span class="consumer-acts">\'));'
-     ' return [head.includes(">Hermes<") && head.includes("🔑 …a1b2"), ["key", "rename", "delete"].map((a) => acts.includes(`data-consumer-${a}="c23001"`)),'
+     ' return [head.includes(">Hermes<") && head.includes("⟦key⟧ …a1b2"), ["key", "rename", "delete"].map((a) => acts.includes(`data-consumer-${a}="c23001"`)),'
      ' (h.match(/class="consumer-line"/g) || []).length]; })()',
      '[true,[true,true,true],0]',
      "карточка клиента в одну строку (владелец, 2026-10-12: чище, как в Маршрутизации): имя, четыре знака ключа и в конце строки "
@@ -292,7 +295,7 @@ PINS = [
      "вход закрыт — шаг адреса говорит это, копировать нечего"),
     ("lane_only_builtin",
      'st.setTopology({ ...TOPO(), proxies: [B()] });',
-     '(() => { const [d] = desk(); return [d.laneHtml(st.topology).includes(en.consumerOthersNone), d.laneHtml(st.topology, { others: true }).includes(en.consumerOthersNone)]; })()',
+     '(() => { const [d] = desk(); return [d.laneHtml(st.topology).includes(en.consumerOthersNone.replace("[[add|+]]", "⟦add⟧")), d.laneHtml(st.topology, { others: true }).includes(en.consumerOthersNone.replace("[[add|+]]", "⟦add⟧"))]; })()',
      '[true,false]',
      "под чертой никого — сказано, для кого это место; negative: ниже стоят клиенты старого вида — подсказки нет"),
     ("builtins_stand_first_in_their_kinds_order",
@@ -333,7 +336,7 @@ PINS = [
      '(() => { const [d] = desk(); const one = OC(), two = OC({ id: "c23008", label: "m1", offer: [{ id: "qwen-x", name: "qwen-x" }], models: ["qwen-x"] });'
      ' const h = d.blockHtml("opencode", [one, two], TOP); const count = (x) => h.split(x).length - 1; const off = d.blockHtml("opencode", [one], { ...TOP, entry: { url: "" } });'
      ' const unknown = d.blockHtml("opencode", [OC({ offer: null })], TOP); const nobody = d.blockHtml("opencode", [], TOP);'
-     ' return [count(\'data-consumer-oc-config="c23003"\'), count(\'data-consumer-oc-config="c23008"\'), count(\'data-t="consumer-live"\'), h.includes("consumer-block-tools\\">⧉"), count("consumer-oc-file"),'
+     ' return [count(\'data-consumer-oc-config="c23003"\'), count(\'data-consumer-oc-config="c23008"\'), count(\'data-t="consumer-live"\'), h.includes("consumer-block-tools\\">⟦copy⟧"), count("consumer-oc-file"),'
      ' off.includes("data-consumer-oc-config"), off.includes(esc(en.consumerConnectNoEntry)), unknown.includes(esc(en.consumerOcConfigUnknown)), nobody]; })()',
      '[1,1,2,false,2,false,true,true,""]',
      "запрет у одного клиента: списки и «видит» разные — у каждой строки свой файл и свой счёт, в шапке их нет; "
@@ -400,7 +403,7 @@ def main():
 
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_consumers.tmp.mjs"
     path.write_text(probe)

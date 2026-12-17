@@ -1,17 +1,22 @@
 //! The services around the controller: systemd's units natively, and the proxy, its child: delivered as a program file, with no rebuild of the image.
 
 use crate::app::App;
-use os::{Detached, LocalTime};
+use crate::hand_over::HandOver;
+use os::{Detached, Handed, LocalTime};
 use plumbing::{Log, NoAnswer, Ran};
-use rules::{AppError, Coerce};
+use rules::{AppError, Coerce, EntrySocket};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
+use std::net::TcpListener;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
+
+mod door;
+use door::{Leaving, ProxyDoor};
 
 mod ports;
 pub use ports::ListeningPorts;
@@ -36,7 +41,11 @@ struct KeptChild {
     child: Option<Child>,
     stamp: Option<(i64, u64)>,
     port: Option<String>,
-    leaving: Vec<Child>,
+    /// The entry's socket, while the proxy that serves takes one from its controller: at first the one the program before handed over.
+    door: Option<ProxyDoor>,
+    leaving: Vec<Leaving>,
+    /// The proxies the program before ran: told to leave once this program's own proxy runs.
+    handed: Vec<u32>,
     started_at: f64,
     respawns: i64,
     watching: bool,
@@ -44,12 +53,14 @@ struct KeptChild {
 }
 
 impl KeptChild {
-    const fn new() -> Self {
+    fn new(mut handed: HandOver) -> Self {
         Self {
             child: None,
             stamp: None,
             port: None,
+            door: handed.take_entry().map(|(socket, port)| ProxyDoor::handed(socket, port)),
             leaving: Vec::new(),
+            handed: handed.take_proxies(),
             started_at: 0.0,
             respawns: -1,
             watching: false,
@@ -76,9 +87,9 @@ pub struct ServiceChildren {
 }
 
 impl ServiceChildren {
-    /// None yet; `now` is when this controller started.
-    pub fn new(now: f64) -> Self {
-        Self { proxy: Mutex::new(KeptChild::new()), started_at: now }
+    /// None yet; `now` is when this controller started, `handed` what the program before it handed over.
+    pub fn new(now: f64, handed: HandOver) -> Self {
+        Self { proxy: Mutex::new(KeptChild::new(handed)), started_at: now }
     }
 }
 
@@ -110,10 +121,20 @@ impl<'app> Services<'app> {
         ToolAnswer::of("systemctl", self.app.commands.run(&argv, timeout))
     }
 
-    fn spawn_with(&self, program: &str, env: &[(&str, &str)], log_name: &str) -> std::io::Result<Child> {
+    fn spawn_with(
+        &self,
+        program: &str,
+        env: &[(&str, &str)],
+        door: Option<&TcpListener>,
+        log_name: &str,
+    ) -> std::io::Result<Child> {
         let mut command = Command::new(program);
         for (name, value) in env {
             command.env(name, value);
+        }
+        if let Some(socket) = door {
+            Handed::to_child(&mut command, socket, EntrySocket::NUMBER);
+            command.env(EntrySocket::VARIABLE, EntrySocket::NUMBER.to_string());
         }
         self.spawned(&mut command, log_name)
     }
@@ -125,6 +146,8 @@ impl<'app> Services<'app> {
         }
         let out = OpenOptions::new().create(true).append(true).open(&log)?;
         let err = out.try_clone()?;
+        // What the program before handed this one is this one's: a child of it has nothing to take.
+        command.env_remove(HandOver::VARIABLE);
         command.stdin(Stdio::null()).stdout(out).stderr(err).current_dir(&self.app.paths.project_root);
         Detached::in_own_session(command);
         command.spawn()
@@ -146,25 +169,14 @@ impl<'app> Services<'app> {
         Some((meta.mtime() * 1_000_000_000 + meta.mtime_nsec(), meta.size()))
     }
 
-    /// One look of the proxy's watchdog: it is respawned when it died, and replaced when its file changed; the old one finishes what it is doing.
+    /// One look of the proxy's watchdog: it is respawned when it died, and replaced when its file changed; the old one is told to leave
+    /// and finishes what it is doing. Both take from the entry's socket the controller holds: the entry is never closed between them.
     fn proxy_tick(&self) {
         let mut held = self.app.services.proxy.lock().unwrap_or_else(PoisonError::into_inner);
-        held.leaving.retain_mut(|old| matches!(old.try_wait(), Ok(None)));
-        // The proxy refuses to start with no data folder: said once, and not started twice a second.
-        let stamp = self.proxy_stamp().filter(|_| self.app.paths.data_dir.is_some());
-        let Some(stamp) = stamp else {
-            if !held.missing {
-                held.missing = true;
-                let why = if self.app.paths.data_dir.is_some() {
-                    format!("{} is not there", self.proxy_program().display())
-                } else {
-                    "it takes CARAVAN_DATA_DIR, and none is set".to_string()
-                };
-                Log::line(&format!("caravan-proxy: {why}"));
-            }
+        held.leaving.retain_mut(Leaving::runs);
+        let Some(stamp) = self.startable(&mut held) else {
             return;
         };
-        held.missing = false;
         let port = self.proxy_port();
         if held.port != port
             && let Some(mut old) = held.child.take()
@@ -175,23 +187,31 @@ impl<'app> Services<'app> {
         }
         let Some(listen_on) = port.clone() else {
             held.port = None;
+            held.door = None;
+            Self::let_go_of_handed(&mut held);
             return;
         };
         let dead = !held.alive();
         if !dead && Some(stamp) == held.stamp {
             return;
         }
-        if !dead && let Some(old) = held.child.take() {
-            held.leaving.push(old);
-        }
+        self.open_door(&mut held, &listen_on);
         let keeper = std::process::id().to_string();
         match self.spawn_with(
             &self.proxy_program().to_string_lossy(),
             &[(Self::PROXY_PORT_VARIABLE, listen_on.as_str()), (Self::PROXY_KEEPER_VARIABLE, keeper.as_str())],
+            held.door.as_ref().map(ProxyDoor::socket),
             "rust-proxy.log",
         ) {
             Ok(child) => {
-                held.child = Some(child);
+                if let Some(old) = held.child.replace(child).filter(|_| !dead) {
+                    Leaving::told(old.id());
+                    held.leaving.push(Leaving::Started(old));
+                }
+                for pid in std::mem::take(&mut held.handed) {
+                    Leaving::told(pid);
+                    held.leaving.push(Leaving::HandedOver(pid));
+                }
                 held.stamp = Some(stamp);
                 held.port = port;
                 held.started_at = self.app.now();
@@ -199,6 +219,57 @@ impl<'app> Services<'app> {
             }
             Err(error) => Log::line(&format!("caravan-proxy: did not start: {error}")),
         }
+    }
+
+    /// The stamp of the proxy's file, when it can start. The proxy refuses to start with no data folder, and a file that is not there
+    /// starts nothing: said once, and not tried twice a second.
+    fn startable(&self, held: &mut KeptChild) -> Option<(i64, u64)> {
+        let stamp = self.proxy_stamp().filter(|_| self.app.paths.data_dir.is_some());
+        if stamp.is_none() && !held.missing {
+            let why = if self.app.paths.data_dir.is_some() {
+                format!("{} is not there", self.proxy_program().display())
+            } else {
+                "it takes CARAVAN_DATA_DIR, and none is set".to_string()
+            };
+            Log::line(&format!("caravan-proxy: {why}"));
+        }
+        held.missing = stamp.is_none();
+        stamp
+    }
+
+    /// The entry's socket for the proxy about to start: the one held, when it listens on the entry's port, or one opened now. One on
+    /// another port is let go first: the entry moved. A proxy of before binds the port itself, so the controller holds none for it.
+    fn open_door(&self, held: &mut KeptChild, listen_on: &str) {
+        let port = listen_on.parse::<u16>().ok().filter(|_| ProxyDoor::taken_by(&self.proxy_program()));
+        let Some(port) = port else {
+            held.door = None;
+            return;
+        };
+        if held.door.as_ref().is_some_and(|door| door.port() == port) {
+            return;
+        }
+        held.door = None;
+        held.door = ProxyDoor::open(&EntrySocket::host(self.app.env.get(EntrySocket::HOST_VARIABLE)), port);
+    }
+
+    /// The proxies the program before handed over, when this one starts none: the entry closed meanwhile, and they hold its old port.
+    fn let_go_of_handed(held: &mut KeptChild) {
+        for pid in std::mem::take(&mut held.handed) {
+            drop(os::Signals::kill(i64::from(pid)));
+            held.leaving.push(Leaving::HandedOver(pid));
+        }
+    }
+
+    /// Calls `then` with the entry's socket and its port and with the proxies that run, while no proxy starts or ends: `then` starts the
+    /// next program in this process's place (crate::hand_over), and a proxy started meanwhile would run on unknown to it. On success
+    /// `then` does not return, and nothing is let go.
+    pub fn held_for_hand_over<T>(&self, then: impl FnOnce(Option<(&TcpListener, u16)>, Vec<u32>) -> T) -> T {
+        let mut held = self.app.services.proxy.lock().unwrap_or_else(PoisonError::into_inner);
+        held.leaving.retain_mut(Leaving::runs);
+        let serving = held.alive().then(|| held.child.as_ref().map(Child::id)).flatten();
+        let mut proxies: Vec<u32> = serving.into_iter().chain(held.leaving.iter().map(Leaving::pid)).collect();
+        proxies.extend(std::mem::take(&mut held.handed));
+        then(held.door.as_ref().map(|door| (door.socket(), door.port())), proxies)
     }
 
     /// Starts the proxy and its watchdog.
@@ -216,7 +287,7 @@ impl<'app> Services<'app> {
     /// Whether a proxy that was replaced is still answering what it holds.
     pub fn proxy_finishing(&self) -> bool {
         let mut held = self.app.services.proxy.lock().unwrap_or_else(PoisonError::into_inner);
-        held.leaving.retain_mut(|old| matches!(old.try_wait(), Ok(None)));
+        held.leaving.retain_mut(Leaving::runs);
         !held.leaving.is_empty()
     }
 

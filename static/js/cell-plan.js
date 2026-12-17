@@ -3,6 +3,7 @@
 // the machine page's bench, which reads them off the cell's stored config (topology-nodes.js → machine-head.js, 1.3.635): the
 // owner's "the exact size, and in colour where the model is and where the cache" (2026-10-25) needs the bench and the cell
 // window to say one figure, and two copies of this accounting would drift as the form's and the server's once did.
+import { AliasRoles } from "./alias-roles.js";
 import { AskedWindow } from "./asked-window.js";
 import { defaultOnOptionalToggles, toggleFields } from "./constants.js";
 import { DraftFile } from "./draft-file.js";
@@ -12,6 +13,8 @@ import { formatBool, formatSizeGb } from "./utils.js";
  * A cell's fields as the estimate reads them. `text` is what a field holds (a box as "1" or "0"), `value` the same with the
  * controller's default behind an empty field — the form's `field || state.config[key]` — and `checked` whether a box is on.
  * The form builds one over its inputs (memory.js); a stored config is read by `ofConfig`, as the form shows it when it opens.
+ * A build on values says its roles in its values alone (#651 step 5, the coordinator's variant 1), and its fields are read by role in one
+ * place, `byRoles`: every reader below asks by field, and reads the build's word for the role that field keeps.
  */
 export class CellFields {
   constructor({ text = () => "", value = null, checked = null } = {}) {
@@ -28,12 +31,38 @@ export class CellFields {
     return formatBool(value);
   }
 
-  /** The fields of a stored config, with `defaults` (the controller's config) behind an empty one. */
-  static ofConfig(config = {}, defaults = {}) {
+  /** The fields of a stored config, with `defaults` (the controller's config) behind an empty one; a build on values read by its roles
+   *  (`byRoles`) by `row`, its engine's registry row. */
+  static ofConfig(config = {}, defaults = {}, row = null) {
     const text = (key) => (toggleFields.includes(key) ? (CellFields.toggle(key, config) ? "1" : "0")
       : String(config?.[key] ?? "").trim());
-    return new CellFields({ text, value: (key) => text(key) || String(defaults?.[key] ?? "").trim(),
-                            checked: (key) => CellFields.toggle(key, config) });
+    return CellFields.byRoles(new CellFields({ text, value: (key) => text(key) || String(defaults?.[key] ?? "").trim(),
+                                               checked: (key) => CellFields.toggle(key, config) }), row, config);
+  }
+
+  /** `fields` read by role where the build stands on values: the controller laid the words of its values on `config` (AliasRoles), or the
+   *  form laid the words of the values it holds (CellForm.rolesOf). A field `row` keeps a role in (`roleFields`) says that role's word, and
+   *  nothing where the build leaves the role unset or no alias holds it on its engine ID: no default stands behind it, as the start writes
+   *  nothing for it and the engine decides. A box says its word, and unsaid the engine's own default (`toggle`). The fields a move left for
+   *  the way back are read by no estimate. Every other field, and every field of a build on fields, is `fields`' own. The twin of the
+   *  controller's reading (`LlamaRoleFields::words`), held to one table with it: contract/llama_memory.json. */
+  static byRoles(fields, row, config) {
+    const roles = AliasRoles.of(row, config);
+    if (!roles.onValues()) return fields;
+    const kept = CellFields.roleByField(row);
+    const said = (key) => ({ [key]: roles.word(kept.get(key)) });
+    const text = (key) => {
+      if (!kept.has(key)) return fields.text(key);
+      if (toggleFields.includes(key)) return CellFields.toggle(key, said(key)) ? "1" : "0";
+      return said(key)[key];
+    };
+    return new CellFields({ text, value: (key) => (kept.has(key) ? text(key) : fields.value(key)),
+                            checked: (key) => (kept.has(key) ? CellFields.toggle(key, said(key)) : fields.checked(key)) });
+  }
+
+  /** The role each field of registry row `row` keeps: its `roleFields`, turned to go by field. */
+  static roleByField(row) {
+    return new Map(Object.keys(row?.roleFields || {}).flatMap((role) => AliasRoles.fields(row, role).map((field) => [field, role])));
   }
 }
 
@@ -165,21 +194,26 @@ export class KvCache {
 }
 
 /** The compute buffers of a llama.cpp start, GB, by its batches and its model's width — the graph of a physical batch over
- *  every layer and the scheduler's of a logical one; 0 when the header or the fields do not say them. */
+ *  every layer and the scheduler's of a logical one. Keep the reason when the controller cannot size them. */
 export class BatchBuffers {
   static gb(meta, fields) {
-    const m = meta || {};
-    const layers = Number(m.blockCount || 0);
-    const embedding = Number(m.embeddingLength || 0);
-    const batch = Number(fields.value("BATCH_SIZE") || 0);
-    const ubatch = Number(fields.value("UBATCH_SIZE") || batch || 0);
-    if (!layers || !embedding || (!batch && !ubatch)) return 0;
+    return this.estimate(meta, fields).gb;
+  }
+
+  static estimate(meta, fields) {
+    // The controller weighs the build's own words (LlamaMemory::buffers_mib). An empty field sends no flag.
+    const batch = Number(fields.text("BATCH_SIZE")) || 0;
+    const ubatch = Number(fields.text("UBATCH_SIZE")) || batch;
+    if (!batch && !ubatch) return { gb: null, unknown: "batchSizeUnknown" };
+    const layers = Number(meta?.blockCount);
+    const embedding = Number(meta?.embeddingLength);
+    if (!layers || !embedding) return { gb: null, unknown: "batchHeaderUnknown" };
     const computeBytes = KvCache.bytesPerElement("f16");
     const physicalBatch = Math.max(0, Math.min(ubatch || batch, batch || ubatch));
     const logicalBatch = Math.max(0, batch);
     const graphBytes = physicalBatch * layers * embedding * computeBytes * 2.5;
     const schedulerBytes = logicalBatch * embedding * computeBytes * 4;
-    return (graphBytes + schedulerBytes) / (1024 ** 3);
+    return { gb: (graphBytes + schedulerBytes) / (1024 ** 3), unknown: null };
   }
 }
 
@@ -207,13 +241,15 @@ export class BatchBuffers {
  * server's, and nothing here reads it. The estimate says so beside the figure, rather than leaving it out in silence.
  *
  * The same rule says the rest of the builder's speculation (2026-11-07), and every place that tells it reads it here: the switch
- * of the cell form and of the new-cell wizard (on while the start speculates; off writes OFF), the board's ⚡ mtp chip (while it
- * drafts) and the board's command preview (topology-nodes.js). The switch wrote an empty SPEC_TYPE for off and kept the draft
+ * of the cell form (on while the start speculates; off writes OFF) and the board's ⚡ mtp chip (while it
+ * drafts); the board's command preview (topology-nodes.js) read it too until #651, when it took the controller's line. The switch wrote an empty SPEC_TYPE for off and kept the draft
  * file, and the builder launches a file named with no type by the file's own type: "off" still loaded the draft. The preview drew
  * --model-draft for "none", and the chip lit for any draft file named and for a model whose name says -mtp.
  */
 export class CellDraft {
-  /** What --gpu-layers-draft says when SPEC_DRAFT_N_GPU_LAYERS is empty: every layer, the builder's own default. */
+  /** Every layer of the draft on the cards: what a pick of a draft file writes into the role `draft-layers` (cell-config.js
+   *  ModelPick.speculation, #651), as the line of fields said it for every draft file; and what the estimate counts where
+   *  SPEC_DRAFT_N_GPU_LAYERS is empty — llama.cpp's own `auto` is not known here. */
   static EVERY = 999;
   /** What a switched-off speculation writes into SPEC_TYPE: the builder's word for none. The draft file stays in its field, so the
    *  switch turned on again gives the cell the same draft; with this type the builder loads it not, and asks for no MTP head. */
@@ -287,7 +323,7 @@ export class CellDraft {
     const every = word === "all" || word === "max" || (n !== null && n >= (layers > 0 ? layers : CellDraft.EVERY));
     if (!every) return { cardsGb: gb, ramGb: 0, known: false, why: `SPEC_DRAFT_N_GPU_LAYERS ${this.layers}` };
     if (!this.cpuMoe || !(Number(meta.expertCount) > 0)) return { cardsGb: gb, ramGb: 0, known: true, why: "" };
-    const expertsGb = (Number(meta.expertBytes) || 0) / (1024 ** 3);
+    const expertsGb = (Number(AliasRoles.partBytes(meta, AliasRoles.EXPERT_LAYERS_IN_RAM)) || 0) / (1024 ** 3);
     if (!(expertsGb > 0 && expertsGb < gb)) return { cardsGb: gb, ramGb: 0, known: false, why: "CPU_MOE_DRAFT" };
     return { cardsGb: gb - expertsGb, ramGb: expertsGb, known: true, why: "" };
   }
@@ -304,13 +340,15 @@ export class CellDraft {
 
   /** What the estimate says of it beside the figure, as the key of a message and its words: where its weights go when that is not
    *  the cards, and what is not counted. The words are the form's to translate (form.js): this module reads no language. */
-  get said() {
+  get said() { return this.describe(formatSizeGb); }
+
+  describe(size) {
     const place = this.place;
     return {
       unsized: { key: "draftNotInLibrary", args: { file: this.file } },
       unknown: { key: "draftWhereUnknown", args: { why: place.why } },
       ram: { key: "draftInRam", args: {} },
-      split: { key: "draftExpertsInRam", args: { cards: formatSizeGb(place.cardsGb), ram: formatSizeGb(place.ramGb) } },
+      split: { key: "draftExpertsInRam", args: { cards: size(place.cardsGb), ram: size(place.ramGb) } },
       cards: { key: "draftKvNotCounted", args: {} },
     }[this.state];
   }
@@ -322,7 +360,7 @@ export class CellDraft {
  * under its fields, the layer and expert counts of its header and what its experts weigh — and its draft (CellDraft, null when
  * it loads none) with the part of it on the cards and in RAM (`draftCardsGb`, `draftRamGb`), what its files weigh with the draft
  * (`filesGb`) and the whole of it (`totalGb`): the one sum the form's estimate, its placement map and the machine page's verdicts
- * all read. null when the library has no row for the model: the files' size alone is then all anyone knows.
+ * all read. The total is null when batchUnknown names a missing input. The model itself is null without a library row: the files' size alone is then all anyone knows.
  */
 export class CellModel {
   static of({ row = null, mmprojRow = null, draftFile, draftRow = null, fields } = {}) {
@@ -330,23 +368,83 @@ export class CellModel {
     const meta = row.ggufMeta || {};
     const weightsGb = Number(row.sizeGb || 0) + Number(mmprojRow?.sizeGb || 0);
     const kvGb = KvCache.gb(meta, fields);
-    const batchGb = BatchBuffers.gb(meta, fields);
+    const { gb: batchGb, unknown: batchUnknown } = BatchBuffers.estimate(meta, fields);
     const draft = CellDraft.of({ fields, file: draftFile, row: draftRow });
     const place = draft ? draft.place : { cardsGb: 0, ramGb: 0 };
     // A draft not in the library weighs what nobody knows: it is said (CellDraft.state), not added as 0 nor guessed.
     const filesGb = weightsGb + (draft?.gb ?? 0);
+    const measuredExperts = AliasRoles.partBytes(meta, AliasRoles.EXPERT_LAYERS_IN_RAM);
     return {
       weightsGb,
       kvGb,
-      batchGb,
+      batchGb, batchUnknown,
       layers: Number(meta.blockCount || 0),
-      experts: Number(meta.expertCount || 0),
-      expertsGb: Number(meta.expertBytes || 0) / (1024 ** 3),
+      experts: meta.expertCount == null ? null : Number(meta.expertCount),
+      expertsGb: measuredExperts == null ? null : measuredExperts / (1024 ** 3),
       draft,
       draftCardsGb: place.cardsGb,
       draftRamGb: place.ramGb,
       filesGb,
-      totalGb: filesGb + kvGb + batchGb,
+      totalGb: batchUnknown ? null : filesGb + kvGb + batchGb,
     };
+  }
+}
+
+/**
+ * What a llama.cpp start will hold of its machine's memory, part by part, in MiB — the copy of `rust/crates/rules/src/llama_memory.rs`
+ * (issue #189). `contract/llama_memory.json` holds the two to ONE table of cases: the operator reads what a cell will hold, and the
+ * scout sizes the scope its assembly runs under by the same figures, so a start cannot be drawn at one size and squeezed at another.
+ *
+ * Nothing is added here that the classes above do not already know: this reads them and says the same in MiB. The form does not sum
+ * these — a start carries the figures its controller worked out — and the chips of the estimate are drawn from the GB the classes give.
+ *
+ * `null` is the rule saying nothing of a part. KvCache answers 0 where it has nothing to go on, and 0 there would
+ * be a figure for what nobody weighed: the scope keeps the room it has always carried over such a start instead (`MemoryNeed.measured`).
+ */
+export class LlamaMemory {
+  /** An explicit override names the first N blocks, or all blocks. Plain CPU layers are a prefix too. */
+  static expertLayers(layers, { nCpuMoe = "", cpuMoe = "" }, hostLayers = 0) {
+    const { all, count } = this.expertOverride({ nCpuMoe, cpuMoe });
+    return all ? layers : Math.min(layers, Math.max(hostLayers, count));
+  }
+
+  static expertOverride({ nCpuMoe = "", cpuMoe = "" } = {}) {
+    const n = String(nCpuMoe).trim();
+    return { all: formatBool(String(cpuMoe).trim()), count: /^\d+$/.test(n) ? Number(n) : 0 };
+  }
+
+  /** Header-weighted expert estimate, paired with rules::LlamaMemory::expert_mib. */
+  static expertMiB(meta, placement, hostLayers = 0) {
+    if (meta.expertCount != null && Number(meta.expertCount) === 0) return 0;
+    const all = formatBool(String(placement.cpuMoe ?? "").trim());
+    const layers = Number(meta.blockCount) || 0;
+    const inRam = this.expertLayers(layers || Infinity, placement, hostLayers);
+    if (!all && inRam === 0) return 0;
+    const experts = Number(AliasRoles.partBytes(meta, AliasRoles.EXPERT_LAYERS_IN_RAM)) / (1024 ** 2);
+    if (!(experts > 0)) return null;
+    return all ? experts : layers > 0 ? experts * inRam / layers : null;
+  }
+
+  /** The KV cache of the window the cell asks for, MiB; null where the header or the window says nothing. */
+  static kvCacheMiB(meta, fields) {
+    const gb = KvCache.gb(meta, fields);
+    return gb ? gb * 1024 : null;
+  }
+
+  /** The compute buffers of the batches the cell asks for, MiB; null where the header or the fields say nothing. */
+  static buffersMiB(meta, fields) {
+    const gb = BatchBuffers.gb(meta, fields);
+    return gb ? gb * 1024 : null;
+  }
+
+  /** What the draft of such a start holds in memory, MiB: 0 where it loads none — nothing asked, a known nought — and null where
+   *  its weight or its place in memory is not known (a file the library has no row for, a --gpu-layers-draft between, experts
+   *  nobody weighed). The estimate says those cases out loud (CellDraft.said); a ceiling does not count them as nought. */
+  static draftMiB(fields, row = null) {
+    const draft = CellDraft.of({ fields, row });
+    if (!draft) return 0;
+    if (draft.gb === null) return null;
+    const place = draft.place;
+    return place.known ? place.ramGb * 1024 : null;
   }
 }

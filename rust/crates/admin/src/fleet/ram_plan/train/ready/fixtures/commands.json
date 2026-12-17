@@ -1,0 +1,9 @@
+{
+  "lazy-mode/ram": ["--host", "127.0.0.1", "--port", "{{PORT}}", "--model", "$MODELS/x.gguf", "--n-gpu-layers", "999", "--device", "CUDA0", "--metrics", "--no-webui", "--lazy-mode", "off"],
+  "lazy-mode/ssd": ["--host", "127.0.0.1", "--port", "{{PORT}}", "--model", "$MODELS/x.gguf", "--n-gpu-layers", "999", "--device", "CUDA0", "--metrics", "--no-webui", "--lazy-mode", "on"],
+  "expert-layers-in-ram/ram": ["--host", "127.0.0.1", "--port", "{{PORT}}", "--model", "$MODELS/x.gguf", "--n-gpu-layers", "999", "--device", "CUDA0", "--fit", "off", "--metrics", "--no-webui", "--n-cpu-moe", "48"],
+  "expert-layers-in-ram/card": ["--host", "127.0.0.1", "--port", "{{PORT}}", "--model", "$MODELS/x.gguf", "--n-gpu-layers", "999", "--device", "CUDA0", "--metrics", "--no-webui", "--n-cpu-moe", "0"],
+  "projector/ram": ["--host", "127.0.0.1", "--port", "{{PORT}}", "--model", "$MODELS/x.gguf", "--n-gpu-layers", "999", "--device", "CUDA0", "--metrics", "--mmproj", "$MODELS/p.gguf", "--no-mmproj-offload", "--no-webui"],
+  "projector/card": ["--host", "127.0.0.1", "--port", "{{PORT}}", "--model", "$MODELS/x.gguf", "--n-gpu-layers", "999", "--device", "CUDA0", "--metrics", "--mmproj", "$MODELS/p.gguf", "--mmproj-offload", "--no-webui"],
+  "experts-in-ram-gib/ram": ["bash", "$HOME/run_basalt.sh", "$PORT", "--resident-budget-gib", "28", "${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}/x.basalt"]
+}

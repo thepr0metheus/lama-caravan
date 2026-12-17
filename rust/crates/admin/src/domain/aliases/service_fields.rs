@@ -1,0 +1,49 @@
+//! The fields a build on values keeps beside its values (#651 step 5, P5): what the caravan reads of such a build that no alias says.
+//! The form of such a build shows them with its values, and no other field: a field outside them changes nothing of its start (the test
+//! of P5 in `fleet/launch_lines.rs`), and a form that showed one would draw a word nothing reads as a setting of the build.
+
+use super::{CaravanValues, OwnWords};
+use crate::domain::runner::{CardsBy, Runner};
+use rules::NAMED_HIGH_FIELD;
+
+/// The fields of the builds on values of one runner (`serviceFields` of an engine ID's row of `GET /api/aliases`).
+pub struct ServiceFields;
+
+impl ServiceFields {
+    /// What the caravan reads of every build beside the service part of its line, each by its reader: the runner it starts by and the
+    /// kind of its cell (`RunnerRegistry::for_config`); its name at the entry and on the board, its model name else its alias (vLLM's
+    /// `served_name`, Strata's `name_words`, a package's `{name}`, llama.cpp's `--alias`, the board's `MachineCells`); the variables its
+    /// start exports, the folder a command starts in and the folder of the models it exports (`LaunchScript`); the path its health is
+    /// asked at (`Runner::health_path`); the ceiling of its memory (`NAMED_HIGH_FIELD`).
+    const CARAVAN: [&'static str; 9] =
+        ["RUNNER", "CELL_KIND", "MODEL_NAME", "ALIAS", "ENV", "WORKDIR", "LLAMA_MODELS_DIR", "HEALTH_PATH", NAMED_HIGH_FIELD];
+
+    /// The fields of the builds on values of `runner`, each once: its model's field and files (`RunnerRow::model_field`, `model_files`),
+    /// the field its cards are named in, the fields of its service part (`Runner::service_fields`), the fields the caravan computes its
+    /// own values by (`CaravanValues::FIELDS`), its own words where its line takes them, and the caravan's. None for a runner whose
+    /// builds start from their fields: its form shows its fields.
+    pub fn of(runner: &dyn Runner) -> Option<Vec<&'static str>> {
+        if !runner.starts_from_commands() {
+            return None;
+        }
+        let row = runner.row();
+        let cards = row.cards_by.and_then(CardsBy::named_in).map(|cards| cards.field());
+        let own = runner.takes_extra_args().then_some(OwnWords::FIELD);
+        let every = row
+            .model_field
+            .into_iter()
+            .chain(row.model_files.iter().copied())
+            .chain(cards)
+            .chain(runner.service_fields())
+            .chain(CaravanValues::FIELDS)
+            .chain(own)
+            .chain(Self::CARAVAN);
+        let mut fields: Vec<&'static str> = Vec::new();
+        for field in every {
+            if !fields.contains(&field) {
+                fields.push(field);
+            }
+        }
+        Some(fields)
+    }
+}

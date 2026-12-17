@@ -23,7 +23,9 @@
   white-space: nowrap;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.river-toggle-icon { font-size: 14px; line-height: 1; }
+.river-toggle-icon { display: inline-flex; }
+.river-more .caravan-icon { width: 10px; height: 10px; }
+.river-toggle[aria-pressed="true"] .caravan-icon { color: var(--accent-strong); }
 .river-toggle:hover { color: var(--text); border-color: var(--accent); }
 .river-toggle[aria-pressed="true"] {
   color: var(--text);

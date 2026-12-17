@@ -1,0 +1,19 @@
+{
+ "about": "The sizes of faster-whisper a whisper cell runs (#178, #228), as a package's table of models says them (#437, docs/engine-packages.md «Таблица моделей»): each size (`word`) is the CTranslate2 folder of its repository in the library, <name>/<author>/default, as /hf downloads it. The cell reads the folder whole and downloads nothing.",
+ "name": "Whisper",
+ "word_names": "size",
+ "whole": "ctranslate2",
+ "default": "large-v3",
+ "rows": [
+  {"word": "tiny", "label": "tiny", "repo": "Systran/faster-whisper-tiny", "variant": "default"},
+  {"word": "base", "label": "base", "repo": "Systran/faster-whisper-base", "variant": "default"},
+  {"word": "small", "label": "small", "repo": "Systran/faster-whisper-small", "variant": "default"},
+  {"word": "medium", "label": "medium", "repo": "Systran/faster-whisper-medium", "variant": "default"},
+  {"word": "large-v3", "label": "large-v3", "repo": "Systran/faster-whisper-large-v3", "variant": "default"},
+  {"word": "large-v3-turbo", "label": "large-v3-turbo", "repo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "variant": "default"},
+  {"word": "distil-large-v3", "label": "distil-large-v3", "repo": "Systran/faster-distil-whisper-large-v3", "variant": "default"}
+ ],
+ "required": ["config.json", "model.bin", "tokenizer.json"],
+ "vocabulary": ["vocabulary.json", "vocabulary.txt"],
+ "optional": ["preprocessor_config.json"]
+}

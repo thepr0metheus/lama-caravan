@@ -1,0 +1,3462 @@
+{
+  "groups": [
+    {
+      "id": "tabPerformance",
+      "name": {
+        "en": "Performance",
+        "ru": "Производительность"
+      }
+    },
+    {
+      "id": "tabSpeculation",
+      "name": {
+        "en": "Speculation",
+        "ru": "Спекуляция"
+      }
+    },
+    {
+      "id": "tabMemory",
+      "name": {
+        "en": "Memory & KV",
+        "ru": "Память и KV"
+      }
+    },
+    {
+      "id": "tabPlacement",
+      "name": {
+        "en": "Placement",
+        "ru": "Размещение"
+      }
+    },
+    {
+      "id": "tabContext",
+      "name": {
+        "en": "Context & RoPE",
+        "ru": "Контекст и RoPE"
+      }
+    },
+    {
+      "id": "tabChat",
+      "name": {
+        "en": "Chat & reasoning",
+        "ru": "Чат и рассуждения"
+      }
+    },
+    {
+      "id": "tabVision",
+      "name": {
+        "en": "Vision",
+        "ru": "Зрение"
+      }
+    },
+    {
+      "id": "tabEmbeddings",
+      "name": {
+        "en": "Embeddings",
+        "ru": "Эмбеддинги"
+      }
+    },
+    {
+      "id": "tabAccess",
+      "name": {
+        "en": "Access",
+        "ru": "Доступ"
+      }
+    },
+    {
+      "id": "tabToolsService",
+      "name": {
+        "en": "Tools & service",
+        "ru": "Инструменты и сервис"
+      }
+    },
+    {
+      "id": "paramsGroupMultiGpu",
+      "name": {
+        "en": "Multiple GPUs",
+        "ru": "Несколько карт"
+      }
+    },
+    {
+      "id": "paramsGroupModel",
+      "name": {
+        "en": "Model",
+        "ru": "Модель"
+      }
+    }
+  ],
+  "extraGroups": {
+    "tabBasics": {
+      "en": "Basics",
+      "ru": "Основное"
+    }
+  },
+  "aliases": [
+    {
+      "key": "context",
+      "group": "tabContext",
+      "place": 1,
+      "role": "context",
+      "name": {
+        "en": "Context window",
+        "ru": "Окно контекста"
+      },
+      "comment": {
+        "en": "Empty uses the model’s trained window.",
+        "ru": "Пусто - обученное окно модели."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--ctx-size",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--ctx-size",
+            "{v}"
+          ]
+        },
+        "vllm": {
+          "words": [
+            "--max-model-len",
+            "{v}"
+          ]
+        },
+        "basalt": {
+          "words": [
+            "--context",
+            "{v}"
+          ]
+        },
+        "strata": {
+          "words": [
+            "--context",
+            "{v}"
+          ]
+        },
+        "strata-ds": {
+          "words": [
+            "--context",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "parallel",
+      "group": "tabPerformance",
+      "place": 1,
+      "role": "parallel",
+      "name": {
+        "en": "Parallel requests",
+        "ru": "Параллельные запросы"
+      },
+      "comment": {
+        "en": "Number of requests processed at once.",
+        "ru": "Сколько запросов обрабатывается сразу."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 999999
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--parallel",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--parallel",
+            "{v}"
+          ]
+        },
+        "vllm": {
+          "words": [
+            "--max-num-seqs",
+            "{v}"
+          ]
+        },
+        "basalt": {
+          "words": [
+            "--parallel",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "kv-cache",
+      "group": "tabMemory",
+      "place": 1,
+      "role": "kv-cache",
+      "name": {
+        "en": "KV cache type",
+        "ru": "Тип KV-кэша"
+      },
+      "comment": {
+        "en": "Cache types differ by engine. A type unsupported here remains in the set.",
+        "ru": "Типы кэша различаются у движков. Неподдерживаемый тип остаётся в наборе."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--cache-type-k",
+            "{v}",
+            "--cache-type-v",
+            "{v}"
+          ],
+          "choices": [
+            "f16",
+            "q8_0",
+            "q4_0"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--cache-type-k",
+            "{v}",
+            "--cache-type-v",
+            "{v}"
+          ],
+          "choices": [
+            "f16",
+            "q8_0",
+            "q4_0"
+          ]
+        },
+        "vllm": {
+          "words": [
+            "--kv-cache-dtype",
+            "{v}"
+          ],
+          "choices": [
+            "auto",
+            "fp8",
+            "fp8_e4m3",
+            "fp8_e5m2"
+          ]
+        },
+        "basalt": {
+          "words": [
+            "--kv",
+            "{v}"
+          ],
+          "choices": [
+            "auto",
+            "fp16",
+            "int8",
+            "q4_0",
+            "k8v4",
+            "fp8"
+          ]
+        },
+        "strata": {
+          "words": [
+            "--kv",
+            "{v}"
+          ],
+          "choices": [
+            "int8",
+            "q4_0",
+            "k8v4"
+          ]
+        }
+      }
+    },
+    {
+      "key": "flash-attention",
+      "group": "tabPerformance",
+      "place": 2,
+      "role": "flash-attention",
+      "name": {
+        "en": "Flash attention",
+        "ru": "Flash-внимание"
+      },
+      "comment": {
+        "en": "Use the engine’s flash attention implementation.",
+        "ru": "Использовать flash attention движка."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--flash-attn",
+            "on"
+          ],
+          "off": [
+            "--flash-attn",
+            "off"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--flash-attn",
+            "on"
+          ],
+          "off": [
+            "--flash-attn",
+            "off"
+          ]
+        }
+      }
+    },
+    {
+      "key": "thinking",
+      "group": "tabChat",
+      "place": 1,
+      "role": null,
+      "name": {
+        "en": "Thinking mode",
+        "ru": "Режим размышления"
+      },
+      "comment": {
+        "en": "Default reasoning switch; it does not select a reasoning parser.",
+        "ru": "Умолчание рассуждений; не выбирает разборщик."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--chat-template-kwargs",
+            "{\"enable_thinking\":true}"
+          ],
+          "off": [
+            "--chat-template-kwargs",
+            "{\"enable_thinking\":false}"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--chat-template-kwargs",
+            "{\"enable_thinking\":true}"
+          ],
+          "off": [
+            "--chat-template-kwargs",
+            "{\"enable_thinking\":false}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "temperature",
+      "group": "tabChat",
+      "place": 2,
+      "role": null,
+      "name": {
+        "en": "Temperature",
+        "ru": "Температура"
+      },
+      "comment": {
+        "en": "Server default only. A client can override this value in each request.",
+        "ru": "Только умолчание сервера. Клиент может передать своё значение в каждом запросе."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 2
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--temp",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--temp",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "top-p",
+      "group": "tabChat",
+      "place": 3,
+      "role": null,
+      "name": {
+        "en": "Top-p",
+        "ru": "Top-p"
+      },
+      "comment": {
+        "en": "Server default only. A client can override this value in each request.",
+        "ru": "Только умолчание сервера. Клиент может передать своё значение в каждом запросе."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 1
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--top-p",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--top-p",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "top-k",
+      "group": "tabChat",
+      "place": 4,
+      "role": null,
+      "name": {
+        "en": "Top-k",
+        "ru": "Top-k"
+      },
+      "comment": {
+        "en": "Server default only. A client can override this value in each request.",
+        "ru": "Только умолчание сервера. Клиент может передать своё значение в каждом запросе."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 100000
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--top-k",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--top-k",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "min-p",
+      "group": "tabChat",
+      "place": 5,
+      "role": null,
+      "name": {
+        "en": "Min-p",
+        "ru": "Min-p"
+      },
+      "comment": {
+        "en": "Server default only. A client can override this value in each request.",
+        "ru": "Только умолчание сервера. Клиент может передать своё значение в каждом запросе."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 1
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--min-p",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--min-p",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "response-length",
+      "group": "tabContext",
+      "place": 2,
+      "role": null,
+      "name": {
+        "en": "Response length",
+        "ru": "Длина ответа"
+      },
+      "comment": {
+        "en": "Maximum generated tokens. -1 means unlimited.",
+        "ru": "Максимум генерируемых токенов. -1 означает без лимита."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": -2,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--predict",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--predict",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "prompt-cache",
+      "group": "tabMemory",
+      "place": 2,
+      "role": null,
+      "name": {
+        "en": "Prompt cache",
+        "ru": "Кэш промпта"
+      },
+      "comment": {
+        "en": "Enable prompt cache reuse.",
+        "ru": "Переиспользовать кэш промпта между запросами."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--cache-prompt"
+          ],
+          "off": [
+            "--no-cache-prompt"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--cache-prompt"
+          ],
+          "off": [
+            "--no-cache-prompt"
+          ]
+        }
+      }
+    },
+    {
+      "key": "context-shift",
+      "group": "tabContext",
+      "place": 3,
+      "role": null,
+      "name": {
+        "en": "Shift context",
+        "ru": "Сдвиг контекста"
+      },
+      "comment": {
+        "en": "Slide the context window on endless generation instead of stopping at the ctx limit (--context-shift). Empty = llama.cpp default (off); 1 = on, 0 = explicitly off.",
+        "ru": "Сдвигать контекстное окно при бесконечной генерации вместо остановки на лимите ctx (--context-shift). Пусто = по умолчанию llama.cpp (выкл); 1 = вкл, 0 = явно выкл."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--context-shift"
+          ],
+          "off": [
+            "--no-context-shift"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--context-shift"
+          ],
+          "off": [
+            "--no-context-shift"
+          ]
+        }
+      }
+    },
+    {
+      "key": "batch",
+      "group": "tabPerformance",
+      "place": 3,
+      "role": "batch",
+      "name": {
+        "en": "Batch size",
+        "ru": "Размер batch"
+      },
+      "comment": {
+        "en": "Logical prompt batch size. Higher values may improve prompt throughput but can use more memory.",
+        "ru": "Логический размер батча при обработке промпта. Больше — выше пропускная способность, но растёт расход памяти."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--batch-size",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--batch-size",
+            "{v}"
+          ]
+        },
+        "inferssd": {
+          "words": [
+            "--batch",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "ubatch",
+      "group": "tabPerformance",
+      "place": 4,
+      "role": "ubatch",
+      "name": {
+        "en": "Micro batch size",
+        "ru": "Размер ubatch"
+      },
+      "comment": {
+        "en": "Physical micro-batch size. Higher values can be faster, lower values help avoid VRAM pressure.",
+        "ru": "Физический micro-batch. Больше может быть быстрее, меньше помогает при давлении на VRAM."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--ubatch-size",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--ubatch-size",
+            "{v}"
+          ]
+        },
+        "inferssd": {
+          "words": [
+            "--ubatch",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "threads",
+      "group": "tabPerformance",
+      "place": 5,
+      "role": "threads",
+      "name": {
+        "en": "CPU threads",
+        "ru": "Потоки CPU"
+      },
+      "comment": {
+        "en": "CPU threads used by generation-side CPU work. Too high can add scheduling overhead.",
+        "ru": "CPU threads для части работы при генерации. Слишком большое значение может добавить накладные расходы."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 1024
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--threads",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--threads",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "batch-threads",
+      "group": "tabPerformance",
+      "place": 6,
+      "role": "batch-threads",
+      "name": {
+        "en": "Batch CPU threads",
+        "ru": "Потоки CPU для batch"
+      },
+      "comment": {
+        "en": "CPU threads used during prompt and batch processing. Can affect prompt ingestion speed.",
+        "ru": "CPU threads для обработки prompt/batch. Может влиять на скорость проглатывания длинного промпта."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 1024
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--threads-batch",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--threads-batch",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "jinja",
+      "group": "tabChat",
+      "place": 6,
+      "role": "jinja",
+      "name": {
+        "en": "Jinja templates",
+        "ru": "Шаблоны Jinja"
+      },
+      "comment": {
+        "en": "Enables model chat templates. Needed for correct chat and tool formatting, and enabled by default in llama.cpp — turning this off now states --no-jinja explicitly.",
+        "ru": "Включает чат-шаблоны модели. Нужны для корректного форматирования чата и вызова инструментов; в llama.cpp включены по умолчанию — выключение теперь явно передаёт --no-jinja."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--jinja"
+          ],
+          "off": [
+            "--no-jinja"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--jinja"
+          ],
+          "off": [
+            "--no-jinja"
+          ]
+        }
+      }
+    },
+    {
+      "key": "gpu-memory",
+      "group": "tabMemory",
+      "place": 3,
+      "role": "gpu-memory",
+      "name": {
+        "en": "GPU memory fraction",
+        "ru": "Доля памяти карты"
+      },
+      "comment": {
+        "en": "Fraction of VRAM vLLM may claim (--gpu-memory-utilization), e.g. 0.90.",
+        "ru": "Доля VRAM, которую займёт vLLM (--gpu-memory-utilization), например 0.90."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0.01,
+        "max": 1
+      },
+      "commands": {
+        "vllm": {
+          "words": [
+            "--gpu-memory-utilization",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "weight-type",
+      "group": "tabMemory",
+      "place": 4,
+      "role": null,
+      "name": {
+        "en": "Weight type",
+        "ru": "Тип весов"
+      },
+      "comment": {
+        "en": "Activation dtype (--dtype): auto, bfloat16 or float16.",
+        "ru": "Тип активаций (--dtype): auto, bfloat16 или float16."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "vllm": {
+          "words": [
+            "--dtype",
+            "{v}"
+          ],
+          "choices": [
+            "auto",
+            "half",
+            "float16",
+            "bfloat16",
+            "float",
+            "float32"
+          ]
+        }
+      }
+    },
+    {
+      "key": "quantization",
+      "group": "tabMemory",
+      "place": 5,
+      "role": null,
+      "name": {
+        "en": "Quantization",
+        "ru": "Квантование"
+      },
+      "comment": {
+        "en": "vLLM quantization backend (--quantization): auto detects; modelopt for NVFP4 checkpoints, awq/gptq for INT4.",
+        "ru": "Бэкенд квантования vLLM (--quantization): auto — автоопределение; modelopt для NVFP4, awq/gptq для INT4."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {
+        "vllm": {
+          "words": [
+            "--quantization",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "trust-model-code",
+      "group": "tabAccess",
+      "place": 1,
+      "role": "trust-model-code",
+      "name": {
+        "en": "Trust model code",
+        "ru": "Доверять коду модели"
+      },
+      "comment": {
+        "en": "Lets vLLM run the Python code that ships with the model (--trust-remote-code). Some models need it (MiniCPM-o, Nemotron Omni); turn it on only for authors you trust.",
+        "ru": "Разрешает vLLM запускать Python-код, который идёт вместе с моделью (--trust-remote-code). Нужно некоторым моделям (MiniCPM-o, Nemotron Omni). Включайте только для авторов, которым вы доверяете."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "vllm": {
+          "on": [
+            "--trust-remote-code"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "reasoning-parser",
+      "group": "tabChat",
+      "place": 7,
+      "role": null,
+      "name": {
+        "en": "Reasoning parser",
+        "ru": "Разборщик рассуждений"
+      },
+      "comment": {
+        "en": "Splits a reasoning model's thinking from its answer (--reasoning-parser), for example qwen3 or deepseek_r1. Empty: no flag, and the thinking stays in the answer. The names are vLLM's; a model's recipe names the one it needs.",
+        "ru": "Отделяет рассуждение модели от ответа (--reasoning-parser), например qwen3 или deepseek_r1. Пусто — флага нет, и рассуждение остаётся в ответе. Имена — vLLM; нужное модели называет её рецепт."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {
+        "vllm": {
+          "words": [
+            "--reasoning-parser",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "cpu-offload",
+      "group": "tabPlacement",
+      "place": 1,
+      "role": "cpu-offload",
+      "name": {
+        "en": "Weights in RAM, GiB",
+        "ru": "Веса в RAM, GiB"
+      },
+      "comment": {
+        "en": "How many GiB of the weights, per card, stay in RAM and come to the card for every pass (--cpu-offload-gb). The card still computes them, and each pass takes longer for the trips. Empty or 0: all the weights on the card.",
+        "ru": "Сколько ГиБ весов на каждую карту лежит в RAM и едет на карту на каждом проходе (--cpu-offload-gb). Считает по-прежнему карта, но каждый проход длится дольше из-за перевозки. Пусто или 0: все веса на карте."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 9999
+      },
+      "commands": {
+        "vllm": {
+          "words": [
+            "--cpu-offload-gb",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "experts-in-ram-gib",
+      "group": "tabPlacement",
+      "place": 2,
+      "role": "experts-in-ram-gib",
+      "name": {
+        "en": "Experts in RAM, GiB",
+        "ru": "Эксперты в RAM, ГиБ"
+      },
+      "comment": {
+        "en": "Basalt keeps at most this many GiB of MoE experts in RAM (--resident-budget-gib). Empty: Caravan weighs what the machine can spare. The assembly’s memory need and its ceiling follow this figure. llama.cpp takes a count of layers instead.",
+        "ru": "Basalt держит в RAM не больше стольких ГиБ экспертов MoE (--resident-budget-gib). Пусто: Караван сам считает, сколько памяти машина может отдать. Потребность памяти сборки и её предел считаются по этой цифре. llama.cpp берёт число слоёв, а не ГиБ."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 4096
+      },
+      "commands": {
+        "basalt": {
+          "words": [
+            "--resident-budget-gib",
+            "{v}"
+          ],
+          "places": {
+            "card": [],
+            "ram": [
+              "--resident-budget-gib",
+              "{v}"
+            ],
+            "ssd": []
+          }
+        }
+      },
+      "part": {
+        "masks": [
+          "experts"
+        ],
+        "unit": "ГиБ"
+      }
+    },
+    {
+      "key": "expert-layers-in-ram",
+      "group": "tabPlacement",
+      "place": 3,
+      "role": "expert-layers-in-ram",
+      "name": {
+        "en": "Expert layers in RAM",
+        "ru": "Слоёв экспертов в RAM"
+      },
+      "comment": {
+        "en": "llama.cpp keeps the MoE experts of the first N layers in RAM (--n-cpu-moe). A count of layers, not GiB: Basalt takes “Experts in RAM, GiB”. A set may name both, and each engine takes its own.",
+        "ru": "llama.cpp держит в RAM экспертов MoE первых N слоёв (--n-cpu-moe). Это число слоёв, а не ГиБ: Basalt берёт «Эксперты в RAM, ГиБ». Набор может задать оба, и каждый движок возьмёт свой."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 999,
+        "unit": "слои"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--n-cpu-moe",
+            "{v}"
+          ],
+          "places": {
+            "card": [
+              "--n-cpu-moe",
+              "0"
+            ],
+            "ram": [
+              "--n-cpu-moe",
+              "{layers}"
+            ],
+            "ssd": []
+          }
+        },
+        "prism": {
+          "words": [
+            "--n-cpu-moe",
+            "{v}"
+          ],
+          "places": {
+            "card": [
+              "--n-cpu-moe",
+              "0"
+            ],
+            "ram": [
+              "--n-cpu-moe",
+              "{layers}"
+            ],
+            "ssd": []
+          }
+        }
+      },
+      "part": {
+        "masks": [
+          "blk.*.ffn_up_exps*",
+          "blk.*.ffn_up_chexps*",
+          "blk.*.ffn_down_exps*",
+          "blk.*.ffn_down_chexps*",
+          "blk.*.ffn_gate_up_exps*",
+          "blk.*.ffn_gate_up_chexps*",
+          "blk.*.ffn_gate_exps*",
+          "blk.*.ffn_gate_chexps*"
+        ]
+      }
+    },
+    {
+      "key": "all-experts-in-ram",
+      "group": "tabPlacement",
+      "place": 4,
+      "role": "all-experts-in-ram",
+      "name": {
+        "en": "All experts in RAM",
+        "ru": "Все эксперты в RAM"
+      },
+      "comment": {
+        "en": "Keep ALL Mixture-of-Experts weights in CPU RAM (--cpu-moe). The all-or-nothing form of N_CPU_MOE — set one or the other, not both.",
+        "ru": "Держать ВСЕ веса Mixture-of-Experts в CPU RAM (--cpu-moe). Радикальная версия N_CPU_MOE «всё или ничего» — задавайте либо это, либо то, не оба сразу."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--cpu-moe"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "lazy-mode",
+      "group": "tabPlacement",
+      "place": 5,
+      "role": "lazy-mode",
+      "name": {
+        "en": "N-gram table from disk",
+        "ru": "Таблица n-грамм с диска"
+      },
+      "comment": {
+        "en": "Where llama.cpp keeps a model’s table of n-grams, its per-layer embeddings (--lazy-mode): on reads the table’s rows from the disk as the model works, whatever its size; auto, the engine’s default, does so only for a table over 4 GiB; off keeps the table in RAM. Gain: the RAM the table would take. Price: the model reads the disk while it answers, so a slow disk slows the answer. It works only on a mapped model (load mode empty, auto or mmap): none, dio and mlock read the table whole. The assembly’s memory need follows this word.",
+        "ru": "Где llama.cpp держит таблицу n-грамм модели, то есть эмбеддинги слоёв (--lazy-mode). on: движок читает строки таблицы с диска во время работы, при любом её размере. auto, умолчание движка: так же, но только для таблицы больше 4 ГиБ. off: таблица лежит в RAM. Выгода: RAM, которую заняла бы таблица. Минус: модель читает диск во время ответа, и медленный диск замедляет ответ. Работает только на отображённом в память файле модели: режим загрузки пуст, auto или mmap. none, dio и mlock читают таблицу целиком. Потребность памяти сборки следует этому слову."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--lazy-mode",
+            "{v}"
+          ],
+          "choices": [
+            "on",
+            "auto",
+            "off"
+          ],
+          "places": {
+            "card": [],
+            "ram": [
+              "--lazy-mode",
+              "off"
+            ],
+            "ssd": [
+              "--lazy-mode",
+              "on"
+            ]
+          }
+        }
+      },
+      "part": {
+        "masks": [
+          "per_layer_token_embd.weight"
+        ]
+      }
+    },
+    {
+      "key": "moe-cache-mib",
+      "group": "tabPlacement",
+      "place": 6,
+      "role": null,
+      "name": {
+        "en": "Card cache of experts, MiB",
+        "ru": "Кэш экспертов на карте, МиБ"
+      },
+      "comment": {
+        "en": "How many MiB of each card llama.cpp gives to a cache of the MoE experts kept in RAM (--moe-cache-mib): an expert in the cache computes on the card, not on the processor. With several cards the cache is split among them like the layers. Empty or 0: no cache, the engine’s default. It matters only beside “Experts in RAM”. Gain: speed of a model whose experts do not fit the card. Price: card memory that the layers do not get. Caravan does not count this cache in the assembly’s memory.",
+        "ru": "Сколько МиБ каждой карты llama.cpp отдаёт под кэш экспертов MoE, которые лежат в RAM (--moe-cache-mib). Эксперта из кэша считает карта, а не процессор. На нескольких картах кэш делится между ними так же, как слои. Пусто или 0: кэша нет, это умолчание движка. Имеет смысл только вместе с «Эксперты в RAM». Выгода: скорость модели, чьи эксперты не влезают на карту. Минус: эту память карты не получат слои. Караван не считает этот кэш в памяти сборки."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1048576
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--moe-cache-mib",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "moe-cache-cpu-share",
+      "group": "tabPlacement",
+      "place": 7,
+      "role": null,
+      "name": {
+        "en": "CPU share of cache misses",
+        "ru": "Доля промахов кэша на CPU"
+      },
+      "comment": {
+        "en": "The share of the expert cache’s misses that the processor computes from the experts in RAM, instead of uploading them to the card once the cache is full (--moe-cache-cpu-share), from 0 to 1. Empty: the engine’s default, 0, and every miss is uploaded. It matters only beside “Card cache of experts, MiB”. Gain: fewer uploads over the bus. Price: the processor computes those experts more slowly than the card. A share, not MiB: the engine counts the two differently. It changes no memory.",
+        "ru": "Доля промахов кэша экспертов, которую процессор считает сам из экспертов в RAM, когда кэш полон, вместо загрузки их на карту (--moe-cache-cpu-share). От 0 до 1. Пусто: умолчание движка, 0, и каждый промах уходит на карту. Имеет смысл только вместе с «Кэш экспертов на карте, МиБ». Выгода: меньше загрузок по шине. Минус: процессор считает эти эксперты медленнее карты. Это доля, а не МиБ: движок считает две настройки по-разному. Память не меняет."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 1
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--moe-cache-cpu-share",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "draft-language",
+      "group": "tabSpeculation",
+      "place": 1,
+      "role": "draft-language",
+      "name": {
+        "en": "Draft vocabulary",
+        "ru": "Словарь драфта"
+      },
+      "comment": {
+        "en": "Tokens the MTP draft layer can guess: cyrillic (English, code and the Cyrillic script — for Russian answers), cjk (Chinese, Japanese, Korean), en (English and code, the least VRAM) or fr (French).",
+        "ru": "Токены, которые угадывает слой черновика MTP: cyrillic (английский, код и кириллица — для ответов на русском), cjk (китайский, японский, корейский), en (английский и код, меньше всего видеопамяти) или fr (французский)."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "strata": {
+          "words": [
+            "--draft-vocab",
+            "{v}"
+          ],
+          "choices": [
+            "cyrillic",
+            "cjk",
+            "en",
+            "fr"
+          ]
+        }
+      }
+    },
+    {
+      "key": "vram-reserve",
+      "group": "tabPlacement",
+      "place": 8,
+      "role": "vram-reserve",
+      "name": {
+        "en": "Reserved VRAM, MiB",
+        "ru": "Резерв VRAM, MiB"
+      },
+      "comment": {
+        "en": "VRAM Strata leaves free for other assemblies, in MiB (--vram-reserve-mib). Empty: none — Strata fills the card with cached experts at its start, and an assembly started after it finds no room.",
+        "ru": "Видеопамять, которую Strata оставляет свободной для других сборок, в МиБ (--vram-reserve-mib). Пусто — ничего: при запуске Strata заполняет карту кэшем экспертов, и сборке, запущенной после неё, места нет."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1048576
+      },
+      "commands": {
+        "strata": {
+          "words": [
+            "--vram-reserve-mib",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "robot-profile",
+      "group": "tabPerformance",
+      "place": 7,
+      "role": null,
+      "name": {
+        "en": "Robot profile",
+        "ru": "Профиль робота"
+      },
+      "comment": {
+        "en": "The robot the policy acts for, as an Isaac-GR00T embodiment tag. Empty: OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT, the base checkpoint's DROID arm. The assembly answers only that robot's schema; another robot needs fine-tuning first.",
+        "ru": "Робот, за которого действует политика, — тег воплощения Isaac-GR00T. Пусто — OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT, рука DROID базового чекпойнта. Сборка отвечает только по схеме этого робота; другому роботу сначала нужно дообучение."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {
+        "gr00t": {
+          "words": [
+            "--embodiment",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "action-steps",
+      "group": "tabPerformance",
+      "place": 8,
+      "role": null,
+      "name": {
+        "en": "Action steps",
+        "ru": "Шаги действия"
+      },
+      "comment": {
+        "en": "Denoising steps of the action head, 1 to 64. Empty: the checkpoint's own (4). More steps take longer per request.",
+        "ru": "Шаги снятия шума у головы действий, от 1 до 64. Пусто — свои у чекпойнта (4). Больше шагов — дольше каждый запрос."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 64
+      },
+      "commands": {
+        "gr00t": {
+          "words": [
+            "--denoising-steps",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "target-language",
+      "group": "tabPerformance",
+      "place": 9,
+      "role": "target-language",
+      "name": {
+        "en": "Target language",
+        "ru": "Язык перевода"
+      },
+      "comment": {
+        "en": "Default output language. Seamless uses ISO 639-3 (eng, rus); NLLB uses FLORES-200 language and script (eng_Latn, rus_Cyrl).",
+        "ru": "Язык результата по умолчанию. Seamless принимает ISO 639-3 (eng, rus), NLLB - язык и письменность FLORES-200 (eng_Latn, rus_Cyrl)."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {}
+    },
+    {
+      "key": "source-language",
+      "group": "tabPerformance",
+      "place": 10,
+      "role": null,
+      "name": {
+        "en": "Source language",
+        "ru": "Исходный язык"
+      },
+      "comment": {
+        "en": "Language of the text coming IN, as FLORES-200 (eng_Latn — language AND script). NLLB is told the source rather than detecting it. Short codes are resolved when unambiguous; a language written in several scripts must be spelled out. Per request: src_lang.",
+        "ru": "Язык ВХОДНОГО текста в кодах FLORES-200 (eng_Latn — язык И письменность). NLLB не определяет источник, его нужно указать. Короткие коды разрешаются, когда однозначны; язык с несколькими письменностями надо назвать полностью. В запросе: src_lang."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {}
+    },
+    {
+      "key": "draft-type",
+      "group": "tabSpeculation",
+      "place": 2,
+      "role": "draft-type",
+      "name": {
+        "en": "Speculation type",
+        "ru": "Тип спекулятивного декодирования"
+      },
+      "comment": {
+        "en": "Speculative decoding type (--spec-type). Types needing a draft file: draft-dflash, draft-dspark, draft-eagle3, draft-mtp, draft-simple. Types drafting from the prompt itself, with no file and no extra VRAM: ngram-simple, ngram-map-k, ngram-map-k4v, ngram-mod, ngram-cache. Left empty with a draft file set, the type is read from the file: from the first word of its name (mtp, dflash, dspark, eagle3), draft-mtp for a file in an mtp folder, else draft-simple. Empty or none disables it.",
+        "ru": "Тип спекулятивного декодирования (--spec-type). Типы, которым нужен файл черновой модели: draft-dflash, draft-dspark, draft-eagle3, draft-mtp, draft-simple. Типы, черпающие черновик из самого промпта, без файла и без дополнительной VRAM: ngram-simple, ngram-map-k, ngram-map-k4v, ngram-mod, ngram-cache. Если оставить пустым при заданном файле черновика, тип берётся из файла: по первому слову имени (mtp, dflash, dspark, eagle3), для файла в папке mtp — draft-mtp, иначе draft-simple. Пустое значение или none отключает спекуляцию."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--spec-type",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--spec-type",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "draft-layers",
+      "group": "tabSpeculation",
+      "place": 3,
+      "role": "draft-layers",
+      "name": {
+        "en": "Drafter's GPU layers",
+        "ru": "Слои черновика на карте"
+      },
+      "comment": {
+        "en": "Draft model GPU layers (--gpu-layers-draft).",
+        "ru": "Число слоёв draft-модели на GPU (--gpu-layers-draft)."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 999
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--gpu-layers-draft",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--gpu-layers-draft",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "draft-tokens",
+      "group": "tabSpeculation",
+      "place": 4,
+      "role": null,
+      "name": {
+        "en": "Draft tokens per step",
+        "ru": "Токенов черновика за шаг"
+      },
+      "comment": {
+        "en": "Maximum draft tokens per step (--spec-draft-n-max, default 3). A DFlash sidecar denoises a whole block per pass, so raising this to its block size is worth roughly 3x throughput; values above the block size are ignored.",
+        "ru": "Максимум черновых токенов за шаг (--spec-draft-n-max, по умолчанию 3). Сайдкар DFlash за один проход расшумляет целый блок, поэтому повышение значения до размера блока даёт примерно трёхкратную пропускную способность; значения больше размера блока игнорируются."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 256
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--spec-draft-n-max",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--spec-draft-n-max",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "draft-tokens-min",
+      "group": "tabSpeculation",
+      "place": 5,
+      "role": null,
+      "name": {
+        "en": "Minimum draft tokens",
+        "ru": "Минимум токенов черновика"
+      },
+      "comment": {
+        "en": "Minimum draft tokens per step (--spec-draft-n-min).",
+        "ru": "Минимум черновых токенов за шаг (--spec-draft-n-min)."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 256
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--spec-draft-n-min",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--spec-draft-n-min",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "draft-probability-min",
+      "group": "tabSpeculation",
+      "place": 6,
+      "role": null,
+      "name": {
+        "en": "Minimum draft probability",
+        "ru": "Минимальная вероятность черновика"
+      },
+      "comment": {
+        "en": "Minimum draft probability before a token is proposed (--spec-draft-p-min, default 0.00). Raising it trades draft depth for acceptance rate.",
+        "ru": "Минимальная вероятность черновика, при которой токен предлагается (--spec-draft-p-min, по умолчанию 0.00). Повышение меняет глубину черновика на долю принятых токенов."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 1
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--spec-draft-p-min",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--spec-draft-p-min",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "draft-branch-split",
+      "group": "tabSpeculation",
+      "place": 7,
+      "role": null,
+      "name": {
+        "en": "Draft branch split",
+        "ru": "Разветвление черновика"
+      },
+      "comment": {
+        "en": "Probability at which a speculative draft branch is split (--spec-draft-p-split, default 0.10).",
+        "ru": "Вероятность, при которой спекулятивная черновая ветка разделяется (--spec-draft-p-split, по умолчанию 0.10)."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 1
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--spec-draft-p-split",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--spec-draft-p-split",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "draft-experts-in-ram",
+      "group": "tabSpeculation",
+      "place": 8,
+      "role": "draft-experts-in-ram",
+      "name": {
+        "en": "Drafter's experts in RAM",
+        "ru": "Эксперты черновика в RAM"
+      },
+      "comment": {
+        "en": "Keep all Mixture-of-Experts weights of the DRAFT model in CPU RAM (--spec-draft-cpu-moe). Frees VRAM for the main model when the drafter is itself a MoE.",
+        "ru": "Держать все веса Mixture-of-Experts ЧЕРНОВОЙ модели в CPU RAM (--spec-draft-cpu-moe). Освобождает VRAM для основной модели, если черновик сам является MoE."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--spec-draft-cpu-moe"
+          ],
+          "off": []
+        },
+        "prism": {
+          "on": [
+            "--spec-draft-cpu-moe"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "draft-kv-cache",
+      "group": "tabSpeculation",
+      "place": 9,
+      "role": "draft-kv-cache",
+      "name": {
+        "en": "Draft KV cache type",
+        "ru": "Тип KV-кэша черновика"
+      },
+      "comment": {
+        "en": "The draft model's own KV cache, one type for K and V (--cache-type-k-draft / --cache-type-v-draft): f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0 or q5_1 — the engine's own words. Empty: the engine's default, f16. A quantized V type (q8_0, q4_0 …) needs flash attention on; with it stated off the start is refused. The target model's own cache is the kv-cache meaning.",
+        "ru": "KV-кэш самой draft-модели, один тип для K и V (--cache-type-k-draft / --cache-type-v-draft): f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0 или q5_1 — слова движка. Пусто — умолчание движка f16. Квантованному V (q8_0, q4_0 …) нужен включённый flash attention; с явно выключенным запуск отказывается. Кэш основной модели — смысл kv-cache."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--cache-type-k-draft",
+            "{v}",
+            "--cache-type-v-draft",
+            "{v}"
+          ],
+          "choices": [
+            "f16",
+            "q8_0",
+            "q4_0"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--cache-type-k-draft",
+            "{v}",
+            "--cache-type-v-draft",
+            "{v}"
+          ],
+          "choices": [
+            "f16",
+            "q8_0",
+            "q4_0"
+          ]
+        }
+      }
+    },
+    {
+      "key": "reasoning-mode",
+      "group": "tabChat",
+      "place": 8,
+      "role": null,
+      "name": {
+        "en": "Reasoning mode",
+        "ru": "Режим рассуждений"
+      },
+      "comment": {
+        "en": "Reasoning mode: on, off, or auto.",
+        "ru": "Режим рассуждений: on, off или auto."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--reasoning",
+            "{v}"
+          ],
+          "choices": [
+            "on",
+            "off",
+            "auto"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--reasoning",
+            "{v}"
+          ],
+          "choices": [
+            "on",
+            "off",
+            "auto"
+          ]
+        }
+      }
+    },
+    {
+      "key": "reasoning-format",
+      "group": "tabChat",
+      "place": 9,
+      "role": null,
+      "name": {
+        "en": "Reasoning format",
+        "ru": "Формат рассуждений"
+      },
+      "comment": {
+        "en": "Reasoning output format: none, deepseek, deepseek-legacy, or auto.",
+        "ru": "Формат вывода рассуждений: none, deepseek, deepseek-legacy или auto."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--reasoning-format",
+            "{v}"
+          ],
+          "choices": [
+            "none",
+            "deepseek",
+            "deepseek-legacy",
+            "auto"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--reasoning-format",
+            "{v}"
+          ],
+          "choices": [
+            "none",
+            "deepseek",
+            "deepseek-legacy",
+            "auto"
+          ]
+        }
+      }
+    },
+    {
+      "key": "reasoning-budget",
+      "group": "tabChat",
+      "place": 10,
+      "role": null,
+      "name": {
+        "en": "Thinking budget, tokens",
+        "ru": "Бюджет размышления, токенов"
+      },
+      "comment": {
+        "en": "Thinking token budget. -1 unrestricted, 0 disables thinking budget.",
+        "ru": "Бюджет токенов на размышление. -1 — без ограничения, 0 — отключает бюджет размышления."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": -1,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--reasoning-budget",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--reasoning-budget",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "reasoning-preserve",
+      "group": "tabChat",
+      "place": 11,
+      "role": null,
+      "name": {
+        "en": "Keep reasoning in history",
+        "ru": "Держать рассуждения в истории"
+      },
+      "comment": {
+        "en": "Keep the reasoning trace across the whole chat history, not only the last turn (--reasoning-preserve). Empty = template default; needs a template with supports_preserve_reasoning (Qwen3.6 suggests enabling).",
+        "ru": "Сохранять цепочку рассуждений во всей истории чата, а не только в последнем ответе (--reasoning-preserve). Пусто = по умолчанию шаблона; нужен шаблон с supports_preserve_reasoning (Qwen3.6 сам это советует)."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--reasoning-preserve"
+          ],
+          "off": [
+            "--no-reasoning-preserve"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--reasoning-preserve"
+          ],
+          "off": [
+            "--no-reasoning-preserve"
+          ]
+        }
+      }
+    },
+    {
+      "key": "prompt-keep",
+      "group": "tabContext",
+      "place": 4,
+      "role": null,
+      "name": {
+        "en": "Kept prompt tokens",
+        "ru": "Токенов из начала запроса"
+      },
+      "comment": {
+        "en": "Tokens to keep from the initial prompt when context shifts. -1 keeps all.",
+        "ru": "Сколько токенов сохранять из начального prompt при сдвиге контекста. -1 сохраняет все."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": -1,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--keep",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--keep",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "request-timeout",
+      "group": "tabPerformance",
+      "place": 11,
+      "role": null,
+      "name": {
+        "en": "Request timeout, s",
+        "ru": "Таймаут запроса, с"
+      },
+      "comment": {
+        "en": "HTTP read/write timeout in seconds.",
+        "ru": "Таймаут чтения/записи HTTP в секундах."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 86400
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--timeout",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--timeout",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "polling",
+      "group": "tabPerformance",
+      "place": 12,
+      "role": null,
+      "name": {
+        "en": "Work polling level",
+        "ru": "Уровень polling ожидания"
+      },
+      "comment": {
+        "en": "Polling level while waiting for work, 0-100.",
+        "ru": "Уровень polling ожидания работы, 0-100."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 100
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--poll",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--poll",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "idle-sleep",
+      "group": "tabPerformance",
+      "place": 13,
+      "role": null,
+      "name": {
+        "en": "Sleep after idle, s",
+        "ru": "Засыпание после простоя, с"
+      },
+      "comment": {
+        "en": "Sleep the server after N idle seconds (--sleep-idle-seconds), freeing VRAM until woken. Empty/0 = never. Trades post-idle first-token latency for VRAM.",
+        "ru": "Усыплять сервер после N секунд простоя (--sleep-idle-seconds), освобождая VRAM до следующего запроса. Пусто/0 = никогда. Плата — задержка первого токена после простоя."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 86400
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--sleep-idle-seconds",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--sleep-idle-seconds",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "swa-full",
+      "group": "tabMemory",
+      "place": 6,
+      "role": "swa-full",
+      "name": {
+        "en": "Full-size sliding-window cache",
+        "ru": "KV-кэш скользящего окна полного размера"
+      },
+      "comment": {
+        "en": "Allocate the full-size sliding-window KV cache (--swa-full, default off). The windowed default saves VRAM but changes prompt-cache reuse on SWA models such as Gemma 4.",
+        "ru": "Выделять KV-кэш скользящего окна полного размера (--swa-full, по умолчанию выключено). Оконный режим по умолчанию экономит VRAM, но меняет переиспользование кэша промпта на SWA-моделях вроде Gemma 4."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--swa-full"
+          ],
+          "off": []
+        },
+        "prism": {
+          "on": [
+            "--swa-full"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "unified-cache",
+      "group": "tabMemory",
+      "place": 7,
+      "role": "unified-cache",
+      "name": {
+        "en": "One KV cache for all slots",
+        "ru": "Один KV-кэш на все слоты"
+      },
+      "comment": {
+        "en": "Single unified KV-cache buffer across slots (--kv-unified) instead of per-slot. Empty = llama.cpp default; can change VRAM use with --parallel.",
+        "ru": "Единый общий буфер KV-кэша на все слоты (--kv-unified) вместо по-слотового. Пусто = по умолчанию; влияет на VRAM с --parallel."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--kv-unified"
+          ],
+          "off": [
+            "--no-kv-unified"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--kv-unified"
+          ],
+          "off": [
+            "--no-kv-unified"
+          ]
+        }
+      }
+    },
+    {
+      "key": "kv-offload",
+      "group": "tabMemory",
+      "place": 8,
+      "role": "kv-offload",
+      "name": {
+        "en": "KV cache offload",
+        "ru": "Выгрузка KV-кэша"
+      },
+      "comment": {
+        "en": "Offload KV cache to GPU when possible.",
+        "ru": "Выгружать KV cache на GPU, если возможно."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--kv-offload"
+          ],
+          "off": [
+            "--no-kv-offload"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--kv-offload"
+          ],
+          "off": [
+            "--no-kv-offload"
+          ]
+        }
+      }
+    },
+    {
+      "key": "cache-ram",
+      "group": "tabMemory",
+      "place": 9,
+      "role": "cache-ram",
+      "name": {
+        "en": "Cache memory limit, MiB",
+        "ru": "Лимит памяти кэша, МиБ"
+      },
+      "comment": {
+        "en": "Conversation cache in RAM (MiB). Zero disables it. Only llama.cpp and PrismML accept -1 for unlimited memory.",
+        "ru": "Кэш разговоров в оперативной памяти, МиБ. Ноль выключает кэш. Только llama.cpp и PrismML принимают -1 без лимита."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": -1,
+        "max": 1048576
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--cache-ram",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--cache-ram",
+            "{v}"
+          ]
+        },
+        "basalt": {
+          "words": [
+            "--conversation-cache-mib",
+            "{v}"
+          ]
+        },
+        "strata": {
+          "words": [
+            "--conversation-cache-mib",
+            "{v}"
+          ]
+        },
+        "strata-ds": {
+          "words": [
+            "--conversation-cache-mib",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "cache-reuse",
+      "group": "tabMemory",
+      "place": 10,
+      "role": null,
+      "name": {
+        "en": "Minimum reusable chunk, tokens",
+        "ru": "Минимальный переиспользуемый фрагмент, токены"
+      },
+      "comment": {
+        "en": "Minimum chunk size for KV cache reuse.",
+        "ru": "Минимальный размер фрагмента для переиспользования KV-кэша."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--cache-reuse",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--cache-reuse",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "cache-idle-slots",
+      "group": "tabMemory",
+      "place": 11,
+      "role": null,
+      "name": {
+        "en": "Cache for idle slots",
+        "ru": "Кэш для простаивающих слотов"
+      },
+      "comment": {
+        "en": "Keep the prompt cache for idle slots (--cache-idle-slots) so a returning client skips re-processing. Empty = default; 0 disables to reclaim RAM.",
+        "ru": "Хранить промпт-кэш простаивающих слотов (--cache-idle-slots), чтобы вернувшийся клиент не переобрабатывал промпт. Пусто = по умолчанию; 0 = выключить и освободить RAM."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--cache-idle-slots"
+          ],
+          "off": [
+            "--no-cache-idle-slots"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--cache-idle-slots"
+          ],
+          "off": [
+            "--no-cache-idle-slots"
+          ]
+        }
+      }
+    },
+    {
+      "key": "context-checkpoints",
+      "group": "tabMemory",
+      "place": 12,
+      "role": null,
+      "name": {
+        "en": "Context checkpoints per slot",
+        "ru": "Контрольных точек контекста на слот"
+      },
+      "comment": {
+        "en": "Context checkpoints kept per slot (--ctx-checkpoints, default 32). PARALLEL multiplies this, and the memory estimate above does not count it.",
+        "ru": "Число контрольных точек контекста на слот (--ctx-checkpoints, по умолчанию 32). PARALLEL умножает это значение, а оценка памяти выше его не учитывает."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 65536
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--ctx-checkpoints",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--ctx-checkpoints",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "checkpoint-step",
+      "group": "tabMemory",
+      "place": 13,
+      "role": null,
+      "name": {
+        "en": "Checkpoint spacing, tokens",
+        "ru": "Интервал контрольных точек, токены"
+      },
+      "comment": {
+        "en": "Minimum spacing between context checkpoints, in tokens (--checkpoint-min-step, default 8192, 0 = no minimum). With CTX_CHECKPOINTS it decides how much of a long prompt can be rewound instead of reprocessed, and how much memory the checkpoints cost.",
+        "ru": "Минимальный интервал между чекпоинтами контекста, в токенах (--checkpoint-min-step, по умолчанию 8192, 0 = без минимума). Вместе с CTX_CHECKPOINTS определяет, насколько длинный промпт можно отмотать назад вместо повторной обработки, и сколько памяти займут чекпоинты."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--checkpoint-min-step",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--checkpoint-min-step",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "slot-similarity",
+      "group": "tabMemory",
+      "place": 14,
+      "role": null,
+      "name": {
+        "en": "Similarity to share a slot",
+        "ru": "Сходство для занятия слота"
+      },
+      "comment": {
+        "en": "How much of a request's prompt must match a slot's for that slot to be reused (--slot-prompt-similarity, default 0.10, 0.0 = disabled). Raising it stops a near-miss from evicting a warm cache; lowering it reuses more eagerly.",
+        "ru": "Какая доля промпта запроса должна совпасть с промптом слота, чтобы слот был использован повторно (--slot-prompt-similarity, по умолчанию 0.10, 0.0 = отключено). Увеличение значения не даёт почти совпавшему запросу вытеснить тёплый кэш; уменьшение — переиспользует слоты охотнее."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 1
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--slot-prompt-similarity",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--slot-prompt-similarity",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "continuous-batching",
+      "group": "tabPerformance",
+      "place": 14,
+      "role": null,
+      "name": {
+        "en": "Continuous batching",
+        "ru": "Непрерывная батч-обработка"
+      },
+      "comment": {
+        "en": "Keeps batching incoming work continuously. Useful for queues and multi-client traffic.",
+        "ru": "Непрерывно объединяет входящие запросы в батчи. Полезно для очереди и трафика от нескольких клиентов."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--cont-batching"
+          ],
+          "off": []
+        },
+        "prism": {
+          "on": [
+            "--cont-batching"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "rope-scaling",
+      "group": "tabContext",
+      "place": 5,
+      "role": null,
+      "name": {
+        "en": "RoPE scaling method",
+        "ru": "Метод масштабирования RoPE"
+      },
+      "comment": {
+        "en": "How RoPE positions scale to stretch the window: none, linear or yarn. Empty: the model's own choice, else linear. The YaRN meanings apply only with yarn.",
+        "ru": "Как масштабируются позиции RoPE, чтобы растянуть окно: none, linear или yarn. Пусто — выбор модели, иначе linear. Поля YaRN работают только с yarn."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--rope-scaling",
+            "{v}"
+          ],
+          "choices": [
+            "none",
+            "linear",
+            "yarn"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--rope-scaling",
+            "{v}"
+          ],
+          "choices": [
+            "none",
+            "linear",
+            "yarn"
+          ]
+        }
+      }
+    },
+    {
+      "key": "rope-scale",
+      "group": "tabContext",
+      "place": 6,
+      "role": null,
+      "name": {
+        "en": "RoPE context factor",
+        "ru": "Коэффициент контекста RoPE"
+      },
+      "comment": {
+        "en": "RoPE context scaling factor: the window grows N times (--rope-scale). Empty: the model's own.",
+        "ru": "Коэффициент контекста RoPE: окно растёт в N раз (--rope-scale). Пусто — значение модели."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0.01,
+        "max": 100
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--rope-scale",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--rope-scale",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "rope-freq-base",
+      "group": "tabContext",
+      "place": 7,
+      "role": null,
+      "name": {
+        "en": "RoPE base frequency",
+        "ru": "Базовая частота RoPE"
+      },
+      "comment": {
+        "en": "RoPE base frequency, used by NTK-aware scaling (--rope-freq-base). Empty: the value loaded from the model.",
+        "ru": "Базовая частота RoPE для NTK-масштабирования (--rope-freq-base). Пусто — частота из модели."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0,
+        "max": 1000000000
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--rope-freq-base",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--rope-freq-base",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "rope-freq-scale",
+      "group": "tabContext",
+      "place": 8,
+      "role": null,
+      "name": {
+        "en": "RoPE frequency factor",
+        "ru": "Коэффициент частоты RoPE"
+      },
+      "comment": {
+        "en": "RoPE frequency scaling factor: the window grows by 1/N (--rope-freq-scale), so 0.5 doubles it. Empty: the model's own.",
+        "ru": "Коэффициент частоты RoPE: окно растёт в 1/N раз (--rope-freq-scale). 0.5 удваивает окно. Пусто — значение модели."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": 0.01,
+        "max": 100
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--rope-freq-scale",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--rope-freq-scale",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "yarn-orig-ctx",
+      "group": "tabContext",
+      "place": 9,
+      "role": null,
+      "name": {
+        "en": "YaRN original context, tokens",
+        "ru": "Исходный контекст YaRN, токены"
+      },
+      "comment": {
+        "en": "YaRN: the model's original training context in tokens (--yarn-orig-ctx); 0 reads it from the model. Applies only with --rope-scaling yarn.",
+        "ru": "Исходный контекст обучения модели для YaRN (--yarn-orig-ctx). 0 — взять из модели. Работает только с --rope-scaling yarn."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--yarn-orig-ctx",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--yarn-orig-ctx",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "yarn-ext-factor",
+      "group": "tabContext",
+      "place": 10,
+      "role": null,
+      "name": {
+        "en": "YaRN extrapolation mix",
+        "ru": "Смесь экстраполяции YaRN"
+      },
+      "comment": {
+        "en": "YaRN extrapolation mix factor (--yarn-ext-factor): 0.0 is full interpolation, -1 keeps the model's own. Applies only with --rope-scaling yarn.",
+        "ru": "Смесь экстраполяции YaRN (--yarn-ext-factor): 0 — полная интерполяция, -1 — значение модели. Работает только с --rope-scaling yarn."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": -1,
+        "max": 1
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--yarn-ext-factor",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--yarn-ext-factor",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "yarn-attn-factor",
+      "group": "tabContext",
+      "place": 11,
+      "role": null,
+      "name": {
+        "en": "YaRN attention scale",
+        "ru": "Масштаб внимания YaRN"
+      },
+      "comment": {
+        "en": "YaRN: scales sqrt(t), the attention magnitude (--yarn-attn-factor). -1 keeps the model's own. Applies only with --rope-scaling yarn.",
+        "ru": "Масштаб величины внимания YaRN, sqrt(t) (--yarn-attn-factor). -1 — значение модели. Работает только с --rope-scaling yarn."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": -1,
+        "max": 10
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--yarn-attn-factor",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--yarn-attn-factor",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "yarn-beta-fast",
+      "group": "tabContext",
+      "place": 12,
+      "role": null,
+      "name": {
+        "en": "YaRN beta (fast)",
+        "ru": "Бета YaRN (быстрая)"
+      },
+      "comment": {
+        "en": "YaRN low correction dimension, beta (--yarn-beta-fast). -1 keeps the model's own. Applies only with --rope-scaling yarn.",
+        "ru": "Младшая размерность коррекции YaRN, бета (--yarn-beta-fast). -1 — значение модели. Работает только с --rope-scaling yarn."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": -1,
+        "max": 1024
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--yarn-beta-fast",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--yarn-beta-fast",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "yarn-beta-slow",
+      "group": "tabContext",
+      "place": 13,
+      "role": null,
+      "name": {
+        "en": "YaRN alpha (slow)",
+        "ru": "Альфа YaRN (медленная)"
+      },
+      "comment": {
+        "en": "YaRN high correction dimension, alpha (--yarn-beta-slow). -1 keeps the model's own. Applies only with --rope-scaling yarn.",
+        "ru": "Старшая размерность коррекции YaRN, альфа (--yarn-beta-slow). -1 — значение модели. Работает только с --rope-scaling yarn."
+      },
+      "template": {
+        "type": "number",
+        "integer": false,
+        "min": -1,
+        "max": 1024
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--yarn-beta-slow",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--yarn-beta-slow",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "chat-template",
+      "group": "tabChat",
+      "place": 12,
+      "role": null,
+      "name": {
+        "en": "Chat template",
+        "ru": "Шаблон чата"
+      },
+      "comment": {
+        "en": "A built-in template name (chatml, llama3, …) replaces the template from the model's metadata (--chat-template). Empty: the model's own. The engine accepts a custom Jinja template only with --jinja set before this flag; the caravan's builder says --jinja after it, so a built-in name is what this field promises.",
+        "ru": "Имя встроенного шаблона (chatml, llama3, …) заменяет шаблон из метаданных модели (--chat-template). Пусто — шаблон модели. Свой Jinja-шаблон движок принимает, только если --jinja стоит до этого флага; строитель каравана говорит --jinja после, поэтому поле обещает встроенное имя."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--chat-template",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--chat-template",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "chat-template-kwargs",
+      "group": "tabChat",
+      "place": 13,
+      "role": null,
+      "name": {
+        "en": "Chat template parameters (JSON)",
+        "ru": "Параметры шаблона чата (JSON)"
+      },
+      "comment": {
+        "en": "Extra parameters for the Jinja template parser, a JSON object string (--chat-template-kwargs), e.g. {\"key\":\"value\"}. Applies only with the Jinja engine on. The caravan's Thinking mode writes enable_thinking into the same object, and that value wins over a key written here.",
+        "ru": "Дополнительные параметры разборщика Jinja-шаблона, строка JSON-объекта (--chat-template-kwargs), например {\"key\":\"value\"}. Работает только при включённом Jinja. Караван пишет enable_thinking из режима размышления в тот же объект — это значение побеждает ключ, написанный здесь."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--chat-template-kwargs",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--chat-template-kwargs",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "skip-chat-parsing",
+      "group": "tabChat",
+      "place": 14,
+      "role": null,
+      "name": {
+        "en": "Skip chat parsing",
+        "ru": "Пропускать разбор чата"
+      },
+      "comment": {
+        "en": "Force a pure content parser even with a Jinja template (--skip-chat-parsing): reasoning and tool calls stay in message.content, and the client parses them. Changes nothing when Jinja parsing is already off. Default: off.",
+        "ru": "Чистый разбор содержимого даже с Jinja-шаблоном (--skip-chat-parsing): рассуждения и вызовы инструментов остаются в message.content, их разбирает клиент. Ничего не меняет, когда разбор Jinja и так выключен. Умолчание: выключено."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--skip-chat-parsing"
+          ],
+          "off": [
+            "--no-skip-chat-parsing"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--skip-chat-parsing"
+          ],
+          "off": [
+            "--no-skip-chat-parsing"
+          ]
+        }
+      }
+    },
+    {
+      "key": "built-in-tools",
+      "group": "tabToolsService",
+      "place": 1,
+      "role": null,
+      "name": {
+        "en": "Built-in tools",
+        "ru": "Встроенные инструменты"
+      },
+      "comment": {
+        "en": "The engine's built-in tools for AI agents (--tools): read_file, file_glob_search, grep_search, exec_shell_command, write_file, edit_file, get_info. The builder enables all of them at once (--tools all); a subset is EXTRA_ARGS' to say (--tools read_file,write_file). Experimental: do not enable in untrusted environments; the tools run as the server process, and the engine narrows CORS to localhost unless CORS_ORIGINS is set.",
+        "ru": "Встроенные инструменты движка для ИИ-агентов (--tools): read_file, file_glob_search, grep_search, exec_shell_command, write_file, edit_file, get_info. Строитель включает все сразу (--tools all); часть инструментов задаёт EXTRA_ARGS (--tools read_file,write_file). Экспериментально: не включайте в недоверенной среде. Инструменты работают от имени процесса сервера, а движок сужает CORS до localhost, если не задан CORS_ORIGINS."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--tools",
+            "all"
+          ],
+          "off": []
+        },
+        "prism": {
+          "on": [
+            "--tools",
+            "all"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "embedding-mode",
+      "group": "tabEmbeddings",
+      "place": 1,
+      "role": "embedding-mode",
+      "name": {
+        "en": "Embedding mode",
+        "ru": "Режим эмбеддингов"
+      },
+      "comment": {
+        "en": "The server answers with vectors instead of chat (--embeddings): the engine restricts the start to the embedding use case, served at /v1/embeddings. Use only with a dedicated embedding model — a chat model cannot serve both on one instance. In this mode the builder says --no-jinja and loads no draft, whatever the Jinja and speculation fields say. Default: off.",
+        "ru": "Сервер отвечает векторами вместо чата (--embeddings) и только ими: движок ограничивает запуск режимом эмбеддингов, ответ идёт на /v1/embeddings. Нужна отдельная embedding-модель: чат-модель не совмещает обе работы на одном инстансе. В этом режиме строитель говорит --no-jinja и не грузит черновик, что бы ни стояло в полях Jinja и спекуляции. Умолчание: выключено."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--embeddings"
+          ],
+          "off": []
+        },
+        "prism": {
+          "on": [
+            "--embeddings"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "pooling",
+      "group": "tabEmbeddings",
+      "place": 2,
+      "role": null,
+      "name": {
+        "en": "Pooling",
+        "ru": "Пулинг"
+      },
+      "comment": {
+        "en": "How token states become one vector (--pooling): none, mean, cls, last or rank — the engine's own five words. Empty: the model's default. Applies only in embedding mode (--embeddings); the rerank endpoint wants rank, and its switch stays in the full editor. The pooling must match the model (Qwen3-Embedding last, BERT/bge cls, e5/gte/nomic mean): a wrong pooling starts fine and returns garbage vectors.",
+        "ru": "Как состояния токенов сворачиваются в один вектор (--pooling): none, mean, cls, last или rank — пять слов движка. Пусто — значение модели. Работает только в режиме эмбеддингов (--embeddings); эндпоинту переранжирования нужен rank, его переключатель остаётся в полной форме. Пулинг должен совпадать с моделью (Qwen3-Embedding — last, BERT/bge — cls, e5/gte/nomic — mean): неверный пулинг стартует нормально и возвращает мусорные векторы."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--pooling",
+            "{v}"
+          ],
+          "choices": [
+            "none",
+            "mean",
+            "cls",
+            "last",
+            "rank"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--pooling",
+            "{v}"
+          ],
+          "choices": [
+            "none",
+            "mean",
+            "cls",
+            "last",
+            "rank"
+          ]
+        }
+      }
+    },
+    {
+      "key": "embd-normalize",
+      "group": "tabEmbeddings",
+      "place": 3,
+      "role": null,
+      "name": {
+        "en": "Embedding normalization",
+        "ru": "Нормализация эмбеддингов"
+      },
+      "comment": {
+        "en": "Normalization of the embedding vectors (--embd-normalize): -1 none, 0 max absolute int16, 1 taxicab, 2 euclidean, >2 p-norm. Empty: the engine's default, 2 (euclidean). Applies only in embedding mode (--embeddings).",
+        "ru": "Нормализация векторов эмбеддингов (--embd-normalize): -1 нет, 0 max-abs-int16, 1 taxicab, 2 euclidean, >2 p-норма. Пусто — умолчание движка, 2 (euclidean). Работает только в режиме эмбеддингов (--embeddings)."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": -1,
+        "max": 1024
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--embd-normalize",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--embd-normalize",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "image-input",
+      "group": "tabVision",
+      "place": 1,
+      "role": null,
+      "name": {
+        "en": "Image input",
+        "ru": "Приём изображений"
+      },
+      "comment": {
+        "en": "Off is the default. Dynamic uses the projector in the .basalt file and borrows memory on the main GPU while encoding an image.",
+        "ru": "По умолчанию действует режим off. В режиме dynamic Basalt использует проектор из файла .basalt и временно занимает память основной видеокарты."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "basalt": {
+          "words": [
+            "--vision",
+            "{v}"
+          ],
+          "choices": [
+            "dynamic",
+            "off"
+          ]
+        }
+      }
+    },
+    {
+      "key": "image-min-tokens",
+      "group": "tabVision",
+      "place": 2,
+      "role": null,
+      "name": {
+        "en": "Minimum image tokens",
+        "ru": "Минимум токенов изображения"
+      },
+      "comment": {
+        "en": "The minimum number of tokens each image can take (--image-min-tokens), for vision models with dynamic resolution only — fixed-size models ignore it. Empty: read from the model. Only a positive number overrides the model's own limit; 0 or less keeps it. Works only beside a multimodal projector (MMPROJ_FILE): without one there is no image to size. Image tokens spend the context window and KV memory like text tokens.",
+        "ru": "Минимум токенов на одно изображение (--image-min-tokens). Только для vision-моделей с динамическим разрешением: модели с фиксированным размером его игнорируют. Пусто — лимит читается из модели. Переопределяет только положительное число, 0 и меньше оставляют лимит модели. Работает только с проектором (MMPROJ_FILE): без проектора изображений нет. Токены изображения расходуют окно контекста и KV-память, как текстовые."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": -1,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--image-min-tokens",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--image-min-tokens",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "image-max-tokens",
+      "group": "tabVision",
+      "place": 3,
+      "role": null,
+      "name": {
+        "en": "Maximum image tokens",
+        "ru": "Максимум токенов изображения"
+      },
+      "comment": {
+        "en": "The maximum number of tokens each image can take (--image-max-tokens), for vision models with dynamic resolution only — fixed-size models ignore it. Empty: read from the model. Only a positive number overrides the model's own limit; 0 or less keeps it. Works only beside a multimodal projector (MMPROJ_FILE): without one there is no image to size. A higher limit keeps more detail in large images and spends more of the context window and KV memory per image.",
+        "ru": "Максимум токенов на одно изображение (--image-max-tokens). Только для vision-моделей с динамическим разрешением: модели с фиксированным размером его игнорируют. Пусто — лимит читается из модели. Переопределяет только положительное число, 0 и меньше оставляют лимит модели. Работает только с проектором (MMPROJ_FILE): без проектора изображений нет. Выше лимит — больше деталей в крупных изображениях и больше окна контекста и KV-памяти на изображение."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": -1,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--image-max-tokens",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--image-max-tokens",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "mtmd-batch-max-tokens",
+      "group": "tabVision",
+      "place": 4,
+      "role": null,
+      "name": {
+        "en": "Image tokens per encoding batch",
+        "ru": "Токенов изображения в батче"
+      },
+      "comment": {
+        "en": "The maximum number of image tokens the projector encodes in one batch (--mtmd-batch-max-tokens). Empty: the engine's default, 1024. A larger batch encodes more images at once and needs more memory while encoding; an image larger than the limit is still encoded, alone. Works only beside a multimodal projector (MMPROJ_FILE): without one there is nothing to encode.",
+        "ru": "Максимум токенов изображения, которые проектор кодирует за один батч (--mtmd-batch-max-tokens). Пусто — умолчание движка, 1024. Больше батч — больше изображений кодируется сразу и больше памяти нужно на кодирование. Изображение больше лимита всё равно кодируется, отдельно. Работает только с проектором (MMPROJ_FILE): без него нечего кодировать."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 10485760
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--mtmd-batch-max-tokens",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--mtmd-batch-max-tokens",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "load-mode",
+      "group": "tabMemory",
+      "place": 15,
+      "role": "load-mode",
+      "name": {
+        "en": "Load mode",
+        "ru": "Режим загрузки"
+      },
+      "comment": {
+        "en": "How the model file is loaded (--load-mode): auto, none, mmap, mlock, mmap+mlock or dio — the engine's own six words. Empty: the engine's default, auto (mmap unless a device does not support it). mmap memory-maps the file (faster load, pages the OS may reclaim); mlock keeps the model in RAM rather than swap or compress; mmap+mlock does both; none loads with no special mode; dio uses DirectIO where available. This field supersedes the deprecated MMAP and ENABLE_MLOCK toggles: when it speaks, the builder emits neither. A model read over the network is never mapped — the builder takes the mapping out (mmap becomes none, mmap+mlock becomes mlock).",
+        "ru": "Как загружается файл модели (--load-mode): auto, none, mmap, mlock, mmap+mlock или dio — шесть слов движка. Пусто — умолчание движка, auto (mmap, если устройство его поддерживает). mmap отображает файл в память: загрузка быстрее, страницы ОС может вытеснить. mlock держит модель в RAM, не даёт выгрузить или сжать. mmap+mlock делает и то и другое. none грузит без особого режима. dio использует DirectIO, где он есть. Это поле заменяет устаревшие MMAP и ENABLE_MLOCK: когда оно говорит, строитель не передаёт ни один из них. Модель по сети никогда не отображается в память — строитель убирает отображение (mmap становится none, mmap+mlock становится mlock)."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--load-mode",
+            "{v}"
+          ],
+          "choices": [
+            "auto",
+            "none",
+            "mmap",
+            "mlock",
+            "mmap+mlock",
+            "dio"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--load-mode",
+            "{v}"
+          ],
+          "choices": [
+            "auto",
+            "none",
+            "mmap",
+            "mlock",
+            "mmap+mlock",
+            "dio"
+          ]
+        }
+      }
+    },
+    {
+      "key": "op-offload",
+      "group": "tabPlacement",
+      "place": 9,
+      "role": null,
+      "name": {
+        "en": "Offload host operations",
+        "ru": "Выгрузка операций с хоста"
+      },
+      "comment": {
+        "en": "Whether host tensor operations run on the device (--op-offload / --no-op-offload). Empty: the engine's default, on. Off keeps those operations on the CPU — the workaround for a backend that computes them wrong. Only matters when a device carries part of the model; with everything on the CPU there is nothing to offload. Like the KV-cache offload switch, it decides where work computes, not which card carries the model.",
+        "ru": "Выполнять ли тензорные операции хоста на устройстве (--op-offload / --no-op-offload). Пусто — умолчание движка, включено. Выключено — операции остаются на CPU: это обходной путь для бэкенда, который считает их неверно. Важно, только когда устройство несёт часть модели; если всё на CPU, выгружать нечего. Как и переключатель выгрузки KV-кэша, решает, где считается работа, а не на какой карте лежит модель."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--op-offload"
+          ],
+          "off": [
+            "--no-op-offload"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--op-offload"
+          ],
+          "off": [
+            "--no-op-offload"
+          ]
+        }
+      }
+    },
+    {
+      "key": "repack",
+      "group": "tabMemory",
+      "place": 16,
+      "role": null,
+      "name": {
+        "en": "Repack weights",
+        "ru": "Перепаковка весов"
+      },
+      "comment": {
+        "en": "Whether to repack the weights for the CPU backend while loading (--repack / --no-repack). Empty: the engine's default, on. Repacking lays the weights out for faster CPU inference and keeps a repacked copy in RAM; off loads faster and runs CPU inference slower. It is the CPU backend's layout: a model that computes wholly on the cards does not read it.",
+        "ru": "Перепаковывать ли веса под CPU-бэкенд при загрузке (--repack / --no-repack). Пусто — умолчание движка, включено. Перепаковка раскладывает веса для быстрого инференса на CPU и держит перепакованную копию в RAM. Выключено — загрузка быстрее, инференс на CPU медленнее. Это раскладка CPU-бэкенда: модель, которая целиком считается на картах, её не читает."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--repack"
+          ],
+          "off": [
+            "--no-repack"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--repack"
+          ],
+          "off": [
+            "--no-repack"
+          ]
+        }
+      }
+    },
+    {
+      "key": "warmup",
+      "group": "tabMemory",
+      "place": 17,
+      "role": null,
+      "name": {
+        "en": "Warmup",
+        "ru": "Прогрев"
+      },
+      "comment": {
+        "en": "Whether to run one empty pass at startup to warm the caches (--warmup / --no-warmup). Empty: the engine's default, on. Off makes the assembly ready sooner, and the first real request pays for the cold caches instead. It changes when the work is done, not how the model answers.",
+        "ru": "Выполнять ли один холостой проход при старте, чтобы прогреть кэши (--warmup / --no-warmup). Пусто — умолчание движка, включено. Выключено — сборка готова раньше, а за холодные кэши платит первый реальный запрос. Меняет, когда делается работа, а не то, как модель отвечает."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--warmup"
+          ],
+          "off": [
+            "--no-warmup"
+          ]
+        },
+        "prism": {
+          "on": [
+            "--warmup"
+          ],
+          "off": [
+            "--no-warmup"
+          ]
+        }
+      }
+    },
+    {
+      "key": "check-tensors",
+      "group": "tabMemory",
+      "place": 18,
+      "role": null,
+      "name": {
+        "en": "Check tensors",
+        "ru": "Проверка тензоров"
+      },
+      "comment": {
+        "en": "Whether to validate the model's tensor data for invalid values while loading (--check-tensors). Empty: the engine's default, off. A slower start that names a corrupt download at load instead of crashing on it later. The builder says the flag for an on value alone; off says nothing. It checks the file, it does not change how the model answers.",
+        "ru": "Проверять ли тензорные данные модели на недопустимые значения при загрузке (--check-tensors). Пусто — умолчание движка, выключено. Старт медленнее, зато повреждённая загрузка видна сразу, а не обрушивает систему позже. Строитель говорит флаг только при включённом значении; выключено — молчит. Проверяет файл, а не меняет то, как модель отвечает."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "llama-server": {
+          "on": [
+            "--check-tensors"
+          ],
+          "off": []
+        },
+        "prism": {
+          "on": [
+            "--check-tensors"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "gpu-split-mode",
+      "group": "paramsGroupMultiGpu",
+      "place": 1,
+      "role": "gpu-split-mode",
+      "name": {
+        "en": "GPU split mode",
+        "ru": "Как делить между картами"
+      },
+      "comment": {
+        "en": "none uses one GPU. layer splits layers. row splits weights by rows. tensor splits weights and KV cache and is experimental.",
+        "ru": "none использует одну карту. layer делит слои. row делит веса по строкам. Пробный режим tensor делит веса и кэш KV."
+      },
+      "template": {
+        "type": "list"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--split-mode",
+            "{v}"
+          ],
+          "choices": [
+            "none",
+            "layer",
+            "row",
+            "tensor"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--split-mode",
+            "{v}"
+          ],
+          "choices": [
+            "none",
+            "layer",
+            "row",
+            "tensor"
+          ]
+        }
+      }
+    },
+    {
+      "key": "gpu-split-proportions",
+      "group": "paramsGroupMultiGpu",
+      "place": 2,
+      "role": "gpu-split-proportions",
+      "name": {
+        "en": "GPU proportions",
+        "ru": "Доли карт"
+      },
+      "comment": {
+        "en": "Comma-separated proportions in device order, for example 3,1.",
+        "ru": "Доли через запятую в порядке карт. Пример — 3,1."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--tensor-split",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--tensor-split",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "primary-gpu",
+      "group": "paramsGroupMultiGpu",
+      "place": 3,
+      "role": "primary-gpu",
+      "name": {
+        "en": "Main GPU",
+        "ru": "Главная карта"
+      },
+      "comment": {
+        "en": "Zero-based index among visible GPUs. Used in none mode for the model and row mode for intermediate results and KV.",
+        "ru": "Индекс среди видимых карт, начиная с нуля. В режиме none на карте лежит модель, в row — промежуточные результаты и кэш KV."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 255
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--main-gpu",
+            "{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--main-gpu",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "tensor-parallel",
+      "group": "paramsGroupMultiGpu",
+      "place": 4,
+      "role": "tensor-parallel",
+      "name": {
+        "en": "Tensor parallelism (TP), GPUs",
+        "ru": "Тензорный параллелизм (TP), карт"
+      },
+      "comment": {
+        "en": "Number of GPUs per tensor-parallel group. Use 1 on a single GPU. The model must support the chosen degree.",
+        "ru": "Число карт в группе тензорного параллелизма. Для одной карты задайте 1. Модель должна поддерживать выбранное число."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 256
+      },
+      "commands": {
+        "vllm": {
+          "words": [
+            "--tensor-parallel-size",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "pipeline-parallel",
+      "group": "paramsGroupMultiGpu",
+      "place": 5,
+      "role": null,
+      "name": {
+        "en": "Pipeline parallelism (PP), stages",
+        "ru": "Конвейерный параллелизм (PP), стадий"
+      },
+      "comment": {
+        "en": "The model must support pipeline parallelism. TP × PP GPUs are needed per replica. The current Caravan planner accounts for TP only.",
+        "ru": "Модель должна поддерживать конвейерный параллелизм. На копию нужно TP × PP карт. Планировщик Каравана пока учитывает только TP."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 256
+      },
+      "commands": {}
+    },
+    {
+      "key": "data-parallel",
+      "group": "paramsGroupMultiGpu",
+      "place": 6,
+      "role": null,
+      "name": {
+        "en": "Data parallelism (DP), replicas",
+        "ru": "Параллелизм данных (DP), копий"
+      },
+      "comment": {
+        "en": "Number of model replicas. Each replica needs its own GPUs. The current Caravan planner accounts for TP only.",
+        "ru": "Число копий модели. Каждой копии нужны свои карты. Планировщик Каравана пока учитывает только TP."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 256
+      },
+      "commands": {}
+    },
+    {
+      "key": "expert-parallel",
+      "group": "paramsGroupMultiGpu",
+      "place": 7,
+      "role": null,
+      "name": {
+        "en": "Expert parallelism (EP)",
+        "ru": "Параллелизм экспертов (EP)"
+      },
+      "comment": {
+        "en": "Shards mixture-of-experts (MoE) layers over the parallel GPUs. Use with a supported MoE model.",
+        "ru": "Распределяет слои смеси экспертов (MoE) между картами. Требуется модель MoE, которая поддерживает этот режим."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "vllm": {
+          "on": [
+            "--enable-expert-parallel"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "visible-gpus",
+      "group": "paramsGroupMultiGpu",
+      "place": 8,
+      "role": null,
+      "name": {
+        "en": "Visible GPUs",
+        "ru": "Какие карты видны"
+      },
+      "comment": {
+        "en": "Caravan sets CUDA_VISIBLE_DEVICES from placement. Choose the GPUs when placing the assembly.",
+        "ru": "Караван задаёт CUDA_VISIBLE_DEVICES при размещении сборки. Выберите карты на шаге размещения."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {}
+    },
+    {
+      "key": "lora-adapter",
+      "group": "paramsGroupModel",
+      "place": 1,
+      "role": null,
+      "name": {
+        "en": "LoRA adapter",
+        "ru": "LoRA-адаптер"
+      },
+      "comment": {
+        "en": "Path accessible to the engine for an adapter compatible with the base model. vLLM serves it under the name adapter by default.",
+        "ru": "Путь к адаптеру, доступный движку. Адаптер должен подходить базовой модели. vLLM по умолчанию публикует его под именем adapter."
+      },
+      "template": {
+        "type": "file",
+        "extensions": [
+          ".gguf"
+        ]
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--lora",
+            "{v}"
+          ]
+        },
+        "vllm": {
+          "words": [
+            "--enable-lora",
+            "--lora-modules",
+            "adapter={v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "lora-scaled",
+      "group": "paramsGroupModel",
+      "place": 2,
+      "role": null,
+      "name": {
+        "en": "LoRA adapter with scale",
+        "ru": "LoRA-адаптер с масштабом"
+      },
+      "comment": {
+        "en": "Use path:scale. Separate multiple adapters with commas. The engine must be able to read each path.",
+        "ru": "Формат — путь:масштаб. Несколько адаптеров разделите запятыми. Движок должен иметь доступ к каждому пути."
+      },
+      "template": {
+        "type": "text"
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--lora-scaled",
+            "{v}"
+          ]
+        }
+      }
+    },
+    {
+      "key": "loop",
+      "group": "paramsGroupModel",
+      "place": 3,
+      "role": "loop",
+      "name": {
+        "en": "Loop",
+        "ru": "Loop"
+      },
+      "comment": {
+        "en": "Strata's Loop, off by default: Strata passes each token through the model's layers twice. Answers come a little closer to the original model, and output is slower. While Loop is on, Strata answers one request at a time and keeps the MTP draft layer off. Only Qwen4-35B-A3B has Loop, Qwen3.8-Flash-Next has none.",
+        "ru": "Loop у Strata, по умолчанию выключен: Strata пропускает каждый токен через слои модели дважды. Ответы чуть ближе к исходной модели, а вывод медленнее. Пока Loop включён, Strata отвечает на один запрос за раз и выключает слой черновика MTP. Loop есть только у Qwen4-35B-A3B, у Qwen3.8-Flash-Next его нет."
+      },
+      "template": {
+        "type": "boolean"
+      },
+      "commands": {
+        "strata": {
+          "on": [
+            "--loop",
+            "on"
+          ],
+          "off": []
+        }
+      }
+    },
+    {
+      "key": "draft-device",
+      "role": "draft-device",
+      "group": "tabSpeculation",
+      "place": 10,
+      "name": {
+        "en": "Draft GPU",
+        "ru": "Карта черновой модели"
+      },
+      "comment": {
+        "en": "Physical GPU for the draft. The launcher translates the number to the visible GPU list.",
+        "ru": "Номер физической карты для черновой модели. При запуске Караван переводит его в номер в списке видимых карт."
+      },
+      "template": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 255
+      },
+      "commands": {
+        "llama-server": {
+          "words": [
+            "--device-draft",
+            "CUDA{v}"
+          ]
+        },
+        "prism": {
+          "words": [
+            "--device-draft",
+            "CUDA{v}"
+          ]
+        }
+      }
+    }
+  ]
+}

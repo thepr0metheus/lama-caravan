@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Routing (the owner, 2026-10-12): clients, pools and models in columns, joined by cables — the mockup the owner approved
 // ("I like such mockups. Build them.").
 //
@@ -35,7 +36,8 @@ import { ConsumerCards } from "./consumers.js";
 import { EntryClients } from "./entry-clients.js";
 import { appConfirm } from "./dialogs.js";
 import { cloudApiIssuesHtml } from "./cloud.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { OutputCells } from "./output-cells.js";
 import { PoolCards } from "./pools.js";
 import { PoolDock } from "./pool-dock.js";
@@ -45,6 +47,7 @@ import { ReaderBlock } from "./reader-block.js";
 import { ModelScheduleEditor } from "./model-schedule.js";
 import { JOB_LABELS, JOB_MARKS } from "./model-jobs.js";
 import { ModelQueue } from "./model-queue.js";
+import { OnDemand } from "./on-demand.js";
 import { ClientNameSettings } from "./client-name-settings.js";
 import { ModelQueueSettings } from "./model-queue-settings.js";
 import { localOutputGroups } from "./routers.js";
@@ -55,17 +58,20 @@ import { ACTIVITY_SEEN } from "./topology-activity.js";
 import { flushPendingTopologyRender, renderTopology } from "./topology-render.js";
 import {
   READING_LANDED,
+  fetchModelSpeeds,
   fetchSubscriptionUsage,
   fetchUpstreamErrors,
+  modelSpeedHtml,
   previewSwitchLevel,
   saveSwitchLevel,
   subscriptionMetersHtml,
   subscriptionUsageHtml,
   switchDrag,
+  toggleSubBanner,
+  toggleUpstreamErrors,
   upstreamErrorsHtml,
 } from "./usage-stats.js";
 import { api, copyText, escapeHtml, toast } from "./utils.js";
-
 export class PoolBoard {
   // A local model's state → its lamp: lit when it serves, a ring when it does not run, amber on the way
   // up or down, red when it failed — and a ring for a state nobody said (OutputCells: "unknown").
@@ -73,10 +79,12 @@ export class PoolBoard {
 
   constructor({ call = api, notify = toast, confirm = appConfirm, apply = null, copy = copyText, win = globalThis, doc = globalThis.document,
     agents = () => ui.latestSystemMonitor?.latest?.agentProxies?.agents, now = () => Date.now(),
-    slots = () => ui.latestSystemMonitor?.latest?.agentProxies?.slotTotals } = {}) {
+    slots = () => ui.latestSystemMonitor?.latest?.agentProxies?.slotTotals,
+    onDemand = () => ui.latestOnDemand } = {}) {
     this.call = call;
     this.agents = agents;          // the monitor's rows of requests, by client id: what the cables' drops are read from (pool-flow.js)
     this.slots = slots;            // the slots the proxy counted for each upstream, by its group: how many a model's queue serves at once
+    this.onDemand = onDemand;      // the last reading of the on-demand groups: why a local model's requests wait (issue #304)
     this.now = now;
     this.notify = notify;
     this.copy = copy;
@@ -85,7 +93,7 @@ export class PoolBoard {
     this.win = win;
     this.doc = doc;
     this.top = null;               // the topology the last drawing read
-    this.sources = new ServerOrder();   // the order of the Models column's cards, as far as this page knows: a poll older than a save does not put it back
+    this._sources = null;          // the order of the Models column's cards — made when the column first asks (see `get sources`)
     this.root = null;              // the page's container the board is drawn into (mount)
     this.expanded = new Set();     // "m:<machine>": the machines whose every cell is shown
     this.picking = null;           // the account whose "＋ model" is open: {accountId, query}
@@ -107,25 +115,40 @@ export class PoolBoard {
     this.denying = null;           // the window of what is blocked for a client: {port, query}
     this.moveKept = new Set();     // the twins the window of the move keeps, by id: unticked, they are not deleted
     this.pending = false;          // a drawing asked for while something was held
-    this.dock = new PoolDock();    // the strip below the columns: what the trace points at (pool-dock.js)
-    this.dockDrawn = "";           // the strip as the last drawing left it: a drawing that would read the same is skipped
+    this._dock = null;             // the strip below the columns — made when a trace first points at it (see `get dock`)
+    this.dockDrawn = "";           // the strip as the last drawing left it: a drawing that would read the same is skipped; the first drawing is the hint (dockHtml, issue #8)
     this.revealTimer = 0;          // the wait before the board follows the path of the card the pointer rests on (pool-reveal.js)
     this.userScrolled = -Infinity; // when the person last scrolled with a wheel or a finger: the board leaves the scrolling to them for a while
     this.pointer = { x: 0, y: 0 }; // where the pointer was last
     this.settling = null;          // the pointer's place while the board scrolled across under it: the cards that pass under a still pointer are not pointed at
     // The pool's own doors — its deletion with what holds it, its order, its name — are the
     // pool cards' (pools.js): one way to do each, for both pages.
-    this.actions = new PoolCards({ call, notify, confirm, apply: (top) => this.applied(top) });
+    this._actions = null;
     // When each model is open: its ⏱ and the window that sets it (model-schedule.js).
-    this.schedule = new ModelScheduleEditor({ call, notify, apply: (top) => this.applied(top), redraw: () => this.redraw() });
+    this._schedule = null;
     // The models' queue — its two settings, one for every model (model-queue-settings.js) — and what it drew last.
-    this.queue = new ModelQueueSettings({ call, notify });
-    this.clientName = new ClientNameSettings({ call, notify });
+    this._queue = null;
+    this._clientName = null;
     this.queueDrawn = new Map();   // [data-pb-queue-*] mark → the words or markup it holds: a reading that would draw the same touches nothing
     this.onMove = (event) => this.follow(event);
     this.onUp = (event) => this.release(event);
     this.onKey = (event) => { if (event.key === "Escape" && this.drag) this.endDrag(); };
   }
+
+  // ── the board's own helpers: made the first time they are asked for ─────────────────────────────
+  // `POOL_BOARD` is built while pool-board.js evaluates, and every class below belongs to a module of the import ring that leads
+  // back into pool-board.js. A `new X()` in the constructor read that class at the moment the ring was entered; a page that enters
+  // the ring from the other side — booting `pool-dock.js`, `server-order.js`, `model-schedule.js` first — has not finished reading
+  // the class it is told to build, and the whole page dies at "Cannot access 'PoolDock' before initialization". That is the trap
+  // that killed the board on 2026-11-20 (93d2bcae), and it is what `scripts/test_js_boot.py` boots every module for. Made once on
+  // first use and then kept: each of these holds what the page wrote into it — the order of the cards, which window is open — so
+  // building a second one would throw the first's away, and the late answer is the same object the early one would have given.
+  get sources() { return this._sources ??= new ServerOrder(); }
+  get dock() { return this._dock ??= new PoolDock(); }
+  get actions() { return this._actions ??= new PoolCards({ call: this.call, notify: this.notify, confirm: this.confirm, apply: (top) => this.applied(top) }); }
+  get schedule() { return this._schedule ??= new ModelScheduleEditor({ call: this.call, notify: this.notify, apply: (top) => this.applied(top), redraw: () => this.redraw() }); }
+  get queue() { return this._queue ??= new ModelQueueSettings({ call: this.call, notify: this.notify }); }
+  get clientName() { return this._clientName ??= new ClientNameSettings({ call: this.call, notify: this.notify }); }
 
   // While a cable is carried, a row is carried or its order saved, or a level's handle is held,
   // the page must not be drawn anew: the drawing would drop what the pointer holds
@@ -182,7 +205,7 @@ export class PoolBoard {
   // The key a target is known by: an account's model, or a local output. "" for a row with no
   // cable — no key, no cable.
   static key(target) {
-    if (target?.output) return `out:${target.output}`;
+    if (target?.output) return ModelQueue.outputKey(target.output);
     if (target?.accountId && target?.model) return `acc:${target.accountId}/${target.model}`;
     return "";
   }
@@ -270,7 +293,7 @@ export class PoolBoard {
   // Where a local output stands, as a row's target and the chooser say it: its machine, and an engine's port.
   static where(out, group) {
     const port = PoolBoard.enginePort(out);
-    const machine = `🖥 ${group?.name || ""}`;
+    const machine = group?.name || "";
     return port ? `${machine} :${port}` : machine;
   }
 
@@ -393,7 +416,7 @@ export class PoolBoard {
   }
 
   static gripHtml() {
-    return `<span class="pb-card-grip" data-pb-card-grip tabindex="0" role="button" title="${escapeHtml(t("pbCardGrip"))}" aria-label="${escapeHtml(t("pbCardGrip"))}">⠿</span>`;
+    return `<span class="pb-card-grip" data-pb-card-grip tabindex="0" role="button" title="${escapeHtml(t("pbCardGrip"))}" aria-label="${escapeHtml(t("pbCardGrip"))}">${CaravanIcon.html("grip")}</span>`;
   }
 
   // Clients and subscriptions are added on the main board (the owner, 2026-10-12): Routing's columns of clients and of models
@@ -405,7 +428,7 @@ export class PoolBoard {
     const policy = this.top?.proxyPolicy;
     const head = this.head(t("topologyClientsSection"), this.clientName.buttonHtml(policy)), entry = this.clientName.panelHtml(policy) + this.entryHtml();
     const clients = ConsumerCards.of(this.top);
-    if (!clients.length) return PoolBoard.column("clients", head, `${entry}<p class="pb-empty" data-t="pb-no-clients">${escapeHtml(t("pbNoClients"))}</p>`);
+    if (!clients.length) return PoolBoard.column("clients", head, `${entry}<p class="pb-empty" data-t="pb-no-clients">${t("pbNoClients", {}, true)}</p>`);
     return PoolBoard.column("clients", head, entry + clients.map((c) => (EntryClients.builtin(c)
       ? this.clientHtml(c) : PoolBoard.seat(c.id, this.clientHtml(c)))).join(""));
   }
@@ -420,21 +443,21 @@ export class PoolBoard {
     const builtin = EntryClients.builtin(c);
     const paused = ["paused", "drain"].includes(String(c.mode || "open"));
     const missed = PoolBoard.missBadge(c);
-    const badge = missed ? `<span class="pb-miss-badge" data-t="pb-client-misses-badge" title="${escapeHtml(t("pbClientMisses"))}">⚠ ${escapeHtml(missed)}</span>` : "";
+    const badge = missed ? `<span class="pb-miss-badge" data-t="pb-client-misses-badge" title="${escapeHtml(t("pbClientMisses"))}">${CaravanIcon.html("warn")} ${escapeHtml(missed)}</span>` : "";
     const deny = Array.isArray(c.deny) ? c.deny.map(String) : [];
     const sees = EntryClients.sees(c, this.top?.entryModels);
     const name = escapeHtml(String(c.label || ""));
     const chips = deny.map((key) => {
       const label = this.denyLabel(key);
-      return `<span class="pb-chip pb-deny-chip${label.gone ? " gone" : ""}" data-t="pb-deny-chip" data-t-id="${escapeHtml(key)}" title="${escapeHtml(label.title)}">⊘ ${escapeHtml(label.name)}</span>`;
+      return `<span class="pb-chip pb-deny-chip${label.gone ? " gone" : ""}" data-t="pb-deny-chip" data-t-id="${escapeHtml(key)}" title="${escapeHtml(label.title)}">${CaravanIcon.html("blocked")} ${escapeHtml(label.name)}</span>`;
     }).join("");
     return `<article class="pb-card pb-client${builtin ? " builtin" : ""}${paused ? " paused" : ""}" data-pb-client="${id}" data-pb-node="client:${id}" data-t="pb-client" data-t-id="${id}" data-t-state="${builtin ? "builtin" : deny.length ? "closed" : "open"}"${builtin ? ` data-builtin="${escapeHtml(EntryClients.kind(c))}"` : ""}>
       ${builtin ? "" : PoolBoard.gripHtml()}<span class="pb-client-name" title="${name}">${name}</span>
       ${builtin ? `<span class="pb-chip pb-builtin" data-t="pb-client-builtin" title="${escapeHtml(ConsumerCards.words(c).title)}">${escapeHtml(t("consumerBuiltinChip"))}</span>` : ""}
-      <span class="pb-key" title="${escapeHtml(t("consumerKeyTitle"))}">🔑 …${escapeHtml(String(c.keyTail || ""))}</span>
+      <span class="pb-key" title="${escapeHtml(t("consumerKeyTitle"))}">${CaravanIcon.html("key")} …${escapeHtml(String(c.keyTail || ""))}</span>
       <span class="pb-dot out anchor" data-pb-anchor aria-hidden="true"></span>
       <span class="pb-client-sub"><span class="pb-client-count" data-t="pb-client-count" data-t-state="${sees}">${escapeHtml(ConsumerCards.seesText(c, this.top?.entryModels))}</span>${badge}</span>
-      <span class="pb-client-deny" data-t="pb-client-deny">${chips}<button class="pb-deny-add" type="button" data-pb-deny-open data-t="pb-deny-open" title="${escapeHtml(t("pbDenyAddTitle", { name: String(c.label || "") }))}">＋ ${escapeHtml(t("pbDenyAdd"))}</button></span>
+      <span class="pb-client-deny" data-t="pb-client-deny">${chips}<button class="pb-deny-add" type="button" data-pb-deny-open data-t="pb-deny-open" title="${escapeHtml(t("pbDenyAddTitle", { name: String(c.label || "") }))}">${CaravanIcon.html("add")} ${escapeHtml(t("pbDenyAdd"))}</button></span>
     </article>`;
   }
 
@@ -494,7 +517,7 @@ export class PoolBoard {
     const base = String(this.top?.entry?.url || "");
     if (!base) return "";
     return `<div class="pb-entry" data-t="pb-entry"><span class="pb-client-url" title="${escapeHtml(`${t("consumerEntryTitle")}: ${base}`)}">${escapeHtml(base.replace(/^https?:\/\//i, ""))}</span>`
-      + `<button class="pb-tool" type="button" data-pb-copy-url data-t="pb-client-copy" title="${escapeHtml(t("consumerCopyEntry"))}" aria-label="${escapeHtml(t("consumerCopyEntry"))}">⧉</button></div>`;
+      + `<button class="pb-tool" type="button" data-pb-copy-url data-t="pb-client-copy" title="${escapeHtml(t("consumerCopyEntry"))}" aria-label="${escapeHtml(t("consumerCopyEntry"))}">${CaravanIcon.html("copy")}</button></div>`;
   }
 
   // What a client gets there (the owner, 2026-10-12: "links on each client's card, to get the same data the
@@ -525,7 +548,7 @@ export class PoolBoard {
     if (!open) return head;
     const buttons = table.map((p) => `<button class="pb-probe-btn" type="button" data-pb-probe="${escapeHtml(String(p.path))}"`
       + ` data-t="pb-client-probe" data-t-id="${escapeHtml(String(p.path))}" title="${escapeHtml(t(p.paid ? "pbProbePaidTitle" : "pbProbeTitle"))}">`
-      + `${escapeHtml(String(p.path).replace(/^\/v1\//, ""))} ▶</button>`).join("");
+      + `${escapeHtml(String(p.path).replace(/^\/v1\//, ""))} ${CaravanIcon.html("active")}</button>`).join("");
     return `${head}<span class="pb-client-probes">${buttons}</span>`;
   }
 
@@ -555,13 +578,13 @@ export class PoolBoard {
       + `<code>${escapeHtml([m.method, m.path].filter(Boolean).join(" "))}</code> <b>${escapeHtml(String(m.status))}</b>`
       + ` <span>×${escapeHtml(String(m.count))} · ${escapeHtml(PoolBoard.when(m.last))}</span></li>`).join("");
     const more = c.misses.more ? `<li class="pb-miss-more">${escapeHtml(t("pbClientMissesMore", { n: String(c.misses.more) }))}</li>` : "";
-    return `<div class="pb-client-misses" data-t="pb-client-misses"><span class="pb-misses-head">⚠ ${escapeHtml(t("pbClientMisses"))}</span><ul>${lines}${more}</ul></div>`;
+    return `<div class="pb-client-misses" data-t="pb-client-misses"><span class="pb-misses-head">${CaravanIcon.html("warn")} ${escapeHtml(t("pbClientMisses"))}</span><ul>${lines}${more}</ul></div>`;
   }
 
   // A moment of the journal as a card says it: day, month and time, in the page's language.
   static when(seconds) {
     const n = Number(seconds);
-    return n > 0 ? new Date(n * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+    return n > 0 ? Dating.of(lang).moment(n) : "—";
   }
 
   // An answer's size and time as the window says them.
@@ -588,7 +611,7 @@ export class PoolBoard {
     const p = this.probe;
     if (!p) return "";
     const base = String(this.top?.entry?.url || "").replace(/\/v1\/?$/, "");
-    const close = `<button class="pb-tool" type="button" data-pb-probe-close data-t="pb-probe-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">✕</button>`;
+    const close = `<button class="pb-tool" type="button" data-pb-probe-close data-t="pb-probe-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>`;
     const head = `<header class="pb-probe-head"><b>${escapeHtml(String(p.label || ""))}</b><code>POST ${escapeHtml(base + p.path)}</code>${close}</header>`;
     const state = p.busy ? "busy" : p.error ? "failed" : "done";
     let body;
@@ -685,7 +708,7 @@ export class PoolBoard {
     const client = d ? ConsumerCards.of(this.top).find((c) => String(c.id) === d.id) : null;
     if (!client) return "";
     const title = t("pbDenyTitle", { name: String(client.label || "") });
-    const close = `<button class="pb-tool" type="button" data-pb-deny-close data-t="pb-deny-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">✕</button>`;
+    const close = `<button class="pb-tool" type="button" data-pb-deny-close data-t="pb-deny-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>`;
     return `<div class="pb-modal" data-pb-deny role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" data-t="pb-deny" data-t-id="${escapeHtml(String(client.id))}">`
       + `<div class="pb-modal-box"><header class="pb-modal-head"><b>${escapeHtml(title)}</b>${close}</header>`
       + `<p class="pb-modal-note">${escapeHtml(t("pbDenyNote"))}</p>`
@@ -786,7 +809,7 @@ export class PoolBoard {
       + `<span class="pb-deny-name">${escapeHtml(twin.name)}</span>${where(twin) ? `<small>${escapeHtml(where(twin))}</small>` : ""}</label>`).join("");
     return `<div class="pb-modal" data-pb-move role="dialog" aria-modal="true" aria-label="${escapeHtml(t("pbMoveTitle"))}" data-t="pb-move">`
       + `<div class="pb-modal-box wide"><header class="pb-modal-head"><b>${escapeHtml(t("pbMoveTitle"))}</b></header>`
-      + `<p class="pb-modal-note">${escapeHtml(t("pbMoveLead", { n: String(move.sees) }))}</p>`
+      + `<p class="pb-modal-note">${t("pbMoveLead", { n: String(move.sees) }, true)}</p>`
       + (rows ? `<div class="pb-move-table"><table><thead><tr><th>${escapeHtml(t("topologyClientsSection"))}</th><th>${escapeHtml(t("pbMoveHad"))}</th>`
         + `<th>${escapeHtml(t("pbMoveNow"))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : "")
       + (sets ? `<p class="pb-modal-note" data-t="pb-move-sets">${escapeHtml(t("pbMoveSets", { sets }))}</p>` : "")
@@ -841,22 +864,22 @@ export class PoolBoard {
   static kindHtml(kind) {
     if (!kind) return "";
     if (kind.mixed) {
-      return `<span class="pb-kind mixed" data-t="pb-kind" data-t-state="mixed" title="${escapeHtml(t("pbKindMixed"))}">⚠</span>`;
+      return `<span class="pb-kind mixed" data-t="pb-kind" data-t-state="mixed" title="${escapeHtml(t("pbKindMixed"))}">${CaravanIcon.html("warn")}</span>`;
     }
-    const jobs = (kind.jobs || []).filter((job) => JOB_MARKS[job]);
+    const jobs = (kind.jobs || []).filter((job) => Object.hasOwn(JOB_MARKS, job));
     if (!jobs.length) return "";
     const pictures = (kind.inputs || []).includes("image");
     const said = [jobs.map((job) => t(JOB_LABELS[job])).join(", "), pictures ? t("pbKindPictures") : "",
       (kind.languages || []).length ? kind.languages.join(", ") : ""].filter(Boolean).join(" · ");
     return `<span class="pb-kind" data-t="pb-kind" data-t-state="known" title="${escapeHtml(said)}">`
-      + `${escapeHtml(jobs.map((job) => JOB_MARKS[job]).join("") + (pictures ? "🖼" : ""))}</span>`;
+      + `${jobs.map((job) => JOB_MARKS[job]).join("") + (pictures ? CaravanIcon.html("image") : "")}</span>`;
   }
 
   // A "＋" row that starts a new cable — a pool's onto a model: a dashed row with a dashed dot, carried by any point of it (the
   // owner, 2026-10-12: "drag not only by the circle but by the whole row"). It does nothing on a click: what it adds needs the
   // place the cable lands on.
   static newOutHtml(kind, testName, label, hint) {
-    return `<div class="pb-new-out" data-pb-grab data-t="${escapeHtml(testName)}" title="${escapeHtml(hint)}"><span>＋ ${escapeHtml(label)}</span>`
+    return `<div class="pb-new-out" data-pb-grab data-t="${escapeHtml(testName)}" title="${escapeHtml(hint)}"><span>${CaravanIcon.html("add")} ${escapeHtml(label)}</span>`
       + `<span class="pb-dot out open" data-pb-out="${escapeHtml(kind)}" title="${escapeHtml(hint)}"></span></div>`;
   }
 
@@ -869,8 +892,8 @@ export class PoolBoard {
   // (the owner, 2026-11-06), so a part has no position of its own and the order is the only fact about where it sits.
   poolsHtml() {
     const head = this.head(t("pbPoolsSection"),
-      `<span class="pb-head-tools"><button class="pb-add" type="button" data-pb-arrange data-t="pb-arrange" title="${escapeHtml(t("pbArrangeTitle"))}">⇅ ${escapeHtml(t("pbArrange"))}</button>`
-      + `<button class="pb-add" type="button" data-pb-add-pool data-t="pb-add-pool">＋ ${escapeHtml(t("poolNew"))}</button></span>`);
+      `<span class="pb-head-tools"><button class="pb-add" type="button" data-pb-arrange data-t="pb-arrange" title="${escapeHtml(t("pbArrangeTitle"))}">${CaravanIcon.html("reorder")} ${escapeHtml(t("pbArrange"))}</button>`
+      + `<button class="pb-add" type="button" data-pb-add-pool data-t="pb-add-pool">${CaravanIcon.html("add")} ${escapeHtml(t("poolNew"))}</button></span>`);
     const pools = this.top?.pools || [];
     const direct = this.directHtml();
     const block = ReaderBlock.html(this.top?.reader);
@@ -912,7 +935,7 @@ export class PoolBoard {
     return `<div class="pb-direct-row ${escapeHtml(row.state)}" data-pb-direct="${pool}" data-pb-node="direct:${pool}" data-t="pb-direct-row" data-t-id="${pool}" data-t-state="${escapeHtml(row.state)}">`
       + `<span class="pb-dot in" data-pb-direct-in aria-hidden="true"></span><span class="pb-led${row.state === "live" ? "" : " off"}" aria-hidden="true"></span>`
       + `<b class="pb-direct-name" title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</b>`
-      + `<small class="pb-direct-where">${escapeHtml(target?.where || "")}</small>`
+      + `<small class="pb-direct-where">${target?.icon ? CaravanIcon.html(target.icon) + " " : ""}${escapeHtml(target?.where || "")}</small>`
       + `<span class="pb-direct-who" title="${escapeHtml(note)}">${escapeHtml(note)}</span><span class="pb-dot out" data-pb-direct-out aria-hidden="true"></span></div>`;
   }
 
@@ -983,7 +1006,7 @@ export class PoolBoard {
     const look = steps.length === 1 ? " single" : steps.length > 1 ? " turns" : "";
     const rows = steps.map((row, index) => this.rowHtml(pool, row, index, state)).join("");
     const turns = steps.length > 1
-      ? `<span class="pb-turns" data-t="pb-pool-turns" title="${escapeHtml(t("pbTurnTitle"))}">⇣ ${escapeHtml(t("pbPoolTurns", { n: String(steps.length) }))}</span>` : "";
+      ? `<span class="pb-turns" data-t="pb-pool-turns" title="${escapeHtml(t("pbTurnTitle"))}">${CaravanIcon.html("turns")} ${escapeHtml(t("pbPoolTurns", { n: String(steps.length) }))}</span>` : "";
     return `<article class="pb-card pb-pool${look}" data-pb-pool="${id}" data-pool-id="${id}" data-pb-node="pool:${id}" data-t="pb-pool" data-t-id="${id}">
       <span class="pb-dot in" data-pb-in aria-hidden="true"></span>
       <header class="pb-pool-head">
@@ -991,8 +1014,8 @@ export class PoolBoard {
         <span class="pb-pool-id" aria-hidden="true">id:</span>
         <input class="pb-pool-name" data-pb-pool-name value="${escapeHtml(String(pool.name || ""))}" aria-label="${escapeHtml(t("poolName"))}" title="${escapeHtml(t("poolName"))}" data-t="pb-pool-name">
         ${turns}${PoolBoard.kindHtml(pool.kind)}
-        <button class="pb-tool" type="button" data-pb-pool-copy data-t="pb-pool-copy" title="${escapeHtml(t("poolCopy"))}" aria-label="${escapeHtml(t("poolCopy"))}">⧉</button>
-        <button class="pb-tool del" type="button" data-pb-pool-delete data-t="pb-pool-delete" title="${escapeHtml(t("poolDelete"))}" aria-label="${escapeHtml(t("poolDelete"))}">✕</button>
+        <button class="pb-tool" type="button" data-pb-pool-copy data-t="pb-pool-copy" title="${escapeHtml(t("poolCopy"))}" aria-label="${escapeHtml(t("poolCopy"))}">${CaravanIcon.html("copy")}</button>
+        <button class="pb-tool del" type="button" data-pb-pool-delete data-t="pb-pool-delete" title="${escapeHtml(t("poolDelete"))}" aria-label="${escapeHtml(t("poolDelete"))}">${CaravanIcon.html("delete")}</button>
       </header>
       <ol class="pool-ladder pb-rows">${rows}</ol>
       ${steps.length ? "" : PoolBoard.newOutHtml("new-row", "pb-add-row", t("pbAddRow"), t("pbDragRow"))}
@@ -1057,12 +1080,17 @@ export class PoolBoard {
   // states that are no news — the row is fit and waits its turn, the proxy has not asked it yet — and only
   // those: a silent proxy, an unknown usage, a reason nobody knows are not quiet, they are what the owner
   // has to see.
-  status(pool, row, state) {
+  status(pool, row, state, groups = this.onDemandGroups()) {
     const word = (state?.steps || []).find((r) => r.stepId === row.id);
     // A model closed by its schedule now: the controller's word of this moment beats the proxy's
     // last one, which may be from before the window closed.
     const closed = this.schedule.closedWord(PoolBoard.key(row));
     if (closed) return { look: "closed", text: closed, title: "" };
+    const member = row.kind === "output" ? groups.byOutput(row.output) : null;
+    if (member?.group.failed(member.cell)) {
+      const text = member.group.whyWords(member.cell);
+      return { look: "missing", text, title: text };
+    }
     const cell = this.cellWord(row);
     if (cell) return cell;
     if (state?.selectedStepId === row.id && (!word || ["ready", "switch", "busy"].includes(word.reason))) {
@@ -1102,13 +1130,13 @@ export class PoolBoard {
       const account = this.account(row.accountId);
       const model = escapeHtml(String(row.model || ""));
       if (!account) return `<span class="pb-target gone" title="${model}"><b>${model}</b><small>${escapeHtml(t("poolAccountGone"))}</small></span>`;
-      return `<span class="pb-target" title="${model}"><b>${model}</b><small>☁ ${escapeHtml(String(account.name || account.id))}</small></span>`;
+      return `<span class="pb-target" title="${model}"><b>${model}</b><small>${CaravanIcon.html("cloud")} ${escapeHtml(String(account.name || account.id))}</small></span>`;
     }
     if (row.kind === "output") {
       const found = this.output(row.output);
       if (!found) return `<span class="pb-target gone"><b>${escapeHtml(String(row.output))}</b><small>${escapeHtml(t("poolOutputMissing"))}</small></span>`;
       const name = escapeHtml(this.cells().name(found.out));
-      return `<span class="pb-target" title="${name}"><b>${name}</b><small>${escapeHtml(PoolBoard.where(found.out, found.group))}</small></span>`;
+      return `<span class="pb-target" title="${name}"><b>${name}</b><small>${CaravanIcon.html("machines")} ${escapeHtml(PoolBoard.where(found.out, found.group))}</small></span>`;
     }
     return `<span class="pb-target open">${escapeHtml(t("pbRowOpen"))}</span>`;
   }
@@ -1120,11 +1148,11 @@ export class PoolBoard {
     const look = [status.look === "serving" ? " serving" : "", cabled ? "" : " open", row.enabled === false ? " off" : ""].join("");
     const single = (pool.steps || []).length === 1;
     return `<li class="pool-rung"><div class="pool-step pb-row${look}" data-pool-step="${rid}" data-pb-row="${rid}" data-pb-node="row:${escapeHtml(pool.id)}/${rid}" data-t="pb-row" data-t-id="${escapeHtml(pool.id)}/${rid}" data-t-state="${escapeHtml(status.look)}">
-      ${single ? "" : `<span data-pool-grip tabindex="0" role="button" title="${escapeHtml(t("poolOrder"))}" aria-label="${escapeHtml(t("poolOrder"))}">⠿</span>
+      ${single ? "" : `<span data-pool-grip tabindex="0" role="button" title="${escapeHtml(t("poolOrder"))}" aria-label="${escapeHtml(t("poolOrder"))}">${CaravanIcon.html("grip")}</span>
       <span class="pb-rank">${index + 1}</span>`}
       ${this.targetHtml(row)}
       ${row.kind === "output" ? this.rowStateHtml(pool, row, status) : PoolBoard.statusHtml(status)}
-      <button class="pb-tool del" type="button" data-pb-row-remove data-t="pb-row-remove" title="${escapeHtml(t("poolStepRemove"))}" aria-label="${escapeHtml(t("poolStepRemove"))}">✕</button>
+      <button class="pb-tool del" type="button" data-pb-row-remove data-t="pb-row-remove" title="${escapeHtml(t("poolStepRemove"))}" aria-label="${escapeHtml(t("poolStepRemove"))}">${CaravanIcon.html("delete")}</button>
       <span class="pb-dot out${cabled ? "" : " open"}" data-pb-out="row" title="${escapeHtml(t("pbDragRow"))}"></span>
     </div></li>`;
   }
@@ -1133,13 +1161,17 @@ export class PoolBoard {
   // missing, a sign-in asked for, a proxy that is silent — and a bare dot when it is no news (`quiet`, status()):
   // the dot is filled when the row is fit and hollow when the proxy has not asked it yet, and says its words in its
   // title and, in full, in the strip below. A row with no cable says nothing here: its target says it.
-  static statusHtml(status) {
-    if (status.look === "open") return "<span></span>";
+  static statusHtml(status, full = false) {
+    if (status.look === "open") return full ? "" : "<span></span>";
     const look = escapeHtml(status.look);
-    if (status.quiet) {
+    if (status.quiet && !full) {
       return `<span class="pb-status ${look} quiet" role="img" title="${escapeHtml(status.text)}" aria-label="${escapeHtml(status.text)}"></span>`;
     }
     return `<span class="pb-status ${look}" title="${escapeHtml(status.title)}">${escapeHtml(status.text)}</span>`;
+  }
+
+  rowStatusHtml(pool, row, status, full = false) {
+    return `<span class="pb-row-status" data-pb-row-status="${escapeHtml(`${pool.id}/${row.id}`)}"${full ? " data-pb-row-status-full" : ""}>${PoolBoard.statusHtml(status, full)}</span>`;
   }
 
   // The proxy's last switches between the pool's rows, newest first.
@@ -1152,7 +1184,7 @@ export class PoolBoard {
       const row = (pool.steps || []).find((s) => s.id === id);
       return row ? this.rowName(row) : String(id || "—");
     };
-    return `<div class="pb-history" data-t="pb-history">${events.map((e) => `<div><time>${escapeHtml(new Date(Number(e.at) * 1000).toLocaleTimeString())}</time>`
+    return `<div class="pb-history" data-t="pb-history">${events.map((e) => `<div><time>${escapeHtml(Dating.of(lang).clock(Number(e.at)))}</time>`
       + `${escapeHtml(name(e.from))} → ${escapeHtml(name(e.to))}</div>`).join("")}</div>`;
   }
 
@@ -1199,7 +1231,7 @@ export class PoolBoard {
   static closedHtml(names) {
     if (!names?.length) return "";
     const said = names.join(", ");
-    return `<span class="pb-chip pb-closed" data-t="pb-model-closed" title="${escapeHtml(t("pbClosedTitle", { names: said }))}">⊘ ${escapeHtml(said)}</span>`;
+    return `<span class="pb-chip pb-closed" data-t="pb-model-closed" title="${escapeHtml(t("pbClosedTitle", { names: said }))}">${CaravanIcon.html("blocked")} ${escapeHtml(said)}</span>`;
   }
 
   // The one thing a model's card says of its pools: that none uses it. Which pools do stands in the strip, in the
@@ -1220,9 +1252,10 @@ export class PoolBoard {
     const shown = this.shownOf(account);
     const reads = subscription && !!account.hasCredential;
     if (reads) this.readUsage(owner);
+    fetchModelSpeeds();   // the proxy's measured speed of each model, one reading for the whole column (issue #30)
     const rows = shown.map((model) => this.accountModelHtml(account, model, uses, closed)).join("");
     // None added: said, with the way to add one, rather than a card that reads as "no models".
-    const none = shown.length ? "" : `<p class="pb-src-empty" data-t="pb-models-none">${escapeHtml(t("pbModelsNone"))}</p>`;
+    const none = shown.length ? "" : `<p class="pb-src-empty" data-t="pb-models-none">${t("pbModelsNone", {}, true)}</p>`;
     const picking = this.picking?.accountId === account.id;
     const name = escapeHtml(String(account.name || account.id));
     const word = t(account.hasCredential ? "cloudConnected" : (subscription ? "poolLoginNeeded" : "cloudNoKeyYet"));
@@ -1251,7 +1284,7 @@ export class PoolBoard {
   // "＋ model" in an account's head: it opens the account's list in place (pickerHtml).
   addModelHtml(account) {
     const id = escapeHtml(account.id);
-    return `<button class="pb-add-model" type="button" data-pb-add-model="${id}" data-t="pb-add-model" data-t-id="${id}">＋ ${escapeHtml(t("pbAddModel"))}</button>`;
+    return `<button class="pb-add-model" type="button" data-pb-add-model="${id}" data-t="pb-add-model" data-t-id="${id}">${CaravanIcon.html("add")} ${escapeHtml(t("pbAddModel"))}</button>`;
   }
 
   // "＋ model" open: a search over the account's list and the models it finds, each a button that
@@ -1264,7 +1297,7 @@ export class PoolBoard {
       <div class="pb-picker-head">
         <input class="pb-picker-find" type="search" data-pb-pick-query data-t="pb-pick-query" value="${escapeHtml(query)}"
           placeholder="${escapeHtml(t("poolStepFind"))}" aria-label="${escapeHtml(t("poolStepFind"))}" autocomplete="off" spellcheck="false">
-        <button class="pb-tool" type="button" data-pb-pick-close data-t="pb-pick-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">✕</button>
+        <button class="pb-tool" type="button" data-pb-pick-close data-t="pb-pick-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>
       </div>
       <div class="pb-picker-body" data-pb-pick-body>${this.pickBodyHtml(account, owner, shown, query)}</div>
     </div>`;
@@ -1283,16 +1316,16 @@ export class PoolBoard {
         + `<code>${model}</code>${window ? `<small>${escapeHtml(window)}</small>` : ""}</button>`;
     }).join("");
     const typed = pick.typed ? `<button class="pb-pick-model typed" type="button" data-pb-pick-model="${escapeHtml(pick.typed)}" data-t="pb-pick-typed">`
-      + `${escapeHtml(t("pbModelTyped", { model: pick.typed }))}</button>` : "";
+      + `${CaravanIcon.html("add")} ${escapeHtml(t("pbModelTyped", { model: pick.typed }))}</button>` : "";
     const word = !account.hasCredential ? t(PoolCards.subscription(account) ? "poolLoginNeeded" : "cloudNoKeyYet")
       : catalogue?.loading ? t("pbCatalogueReading")
-      : catalogue?.error ? `⚠ ${t("pbCatalogueFailed")}`
+      : catalogue?.error ? t("pbCatalogueFailed")
       : !pick.chat && catalogue?.fetchedAt == null ? t("pbCatalogueNotYet")
       : !pick.chat ? t("pbCatalogueEmpty")
       : !pick.free ? t("pbModelsAllAdded")
       : query.trim() && !pick.models.length ? t("pbModelsNoMatch")
       : pick.more ? t("pbModelsMore", { n: String(pick.more) }) : "";
-    const note = word ? `<div class="pb-picker-note" data-t="pb-pick-note"${catalogue?.error ? ` title="${escapeHtml(catalogue.error)}"` : ""}>${escapeHtml(word)}</div>` : "";
+    const note = word ? `<div class="pb-picker-note" data-t="pb-pick-note"${catalogue?.error ? ` title="${escapeHtml(catalogue.error)}"` : ""}>${catalogue?.error ? CaravanIcon.html("warn") + " " : ""}${escapeHtml(word)}</div>` : "";
     return `${rows ? `<div class="pb-picker-list">${rows}</div>` : ""}${note}${typed}`;
   }
 
@@ -1359,17 +1392,20 @@ export class PoolBoard {
   accountModelHtml(account, model, uses, closed = new Map()) {
     const key = PoolBoard.key({ accountId: account.id, model });
     const step = this.stepOf(account.id, model);
-    const unlisted = step.unlisted ? `<span class="pool-step-unlisted" title="${escapeHtml(t("cloudModelUnlisted"))}">⚠</span>` : "";
+    const unlisted = step.unlisted ? `<span class="pool-step-unlisted" title="${escapeHtml(t("cloudModelUnlisted"))}">${CaravanIcon.html("warn")}</span>` : "";
     // ✕ takes the model off the card while no row names it; a model in a pool keeps its place.
     const free = !uses.get(key)?.length;
     const remove = free ? `<button class="pb-tool del pb-model-remove" type="button" data-pb-model-remove data-t="pb-model-remove"`
-      + ` title="${escapeHtml(t("pbModelRemove", { model }))}" aria-label="${escapeHtml(t("pbModelRemove", { model }))}">✕</button>` : "";
+      + ` title="${escapeHtml(t("pbModelRemove", { model }))}" aria-label="${escapeHtml(t("pbModelRemove", { model }))}">${CaravanIcon.html("delete")}</button>` : "";
     const marks = PoolBoard.workChipHtml(this.workOf(account.id, model)) + PoolBoard.switchChipHtml(this.levelsOf(account.id, model))
       + PoolBoard.levelTagHtml(step) + this.schedule.chipHtml(key, model) + PoolBoard.closedHtml(closed.get(PoolBoard.denyKey(key)))
       + (free ? PoolBoard.unusedHtml() : "") + remove;
-    return `<div class="pb-model" data-pb-model data-pb-key="${escapeHtml(key)}" data-pb-node="model:${escapeHtml(key)}" data-account="${escapeHtml(account.id)}" data-model="${escapeHtml(model)}" data-name="${escapeHtml(model)}" data-entry-name="${escapeHtml(this.entryNameOf(key))}" data-t="pb-model" data-t-id="${escapeHtml(key)}">
+    // The proxy's measured speed, a quiet line under the name; no measure — no line (issue #30).
+    const speed = modelSpeedHtml(model);
+    return `<div class="pb-model${speed ? " with-speed" : ""}" data-pb-model data-pb-key="${escapeHtml(key)}" data-pb-node="model:${escapeHtml(key)}" data-account="${escapeHtml(account.id)}" data-model="${escapeHtml(model)}" data-name="${escapeHtml(model)}" data-entry-name="${escapeHtml(this.entryNameOf(key))}" data-t="pb-model" data-t-id="${escapeHtml(key)}">
       ${PoolBoard.pullHtml("model")}
       <span class="pb-model-head">${PoolBoard.modelGrabHtml()}<span class="pb-model-name" title="${escapeHtml(model)}"><code>${escapeHtml(model)}</code>${unlisted}</span><span class="pb-chips">${marks}</span></span>
+      ${speed ? `<div class="pb-model-speed">${speed}</div>` : ""}
     </div>`;
   }
 
@@ -1378,12 +1414,12 @@ export class PoolBoard {
   // does. A model whose type fixes its work, or a controller that says nothing of it, — nothing.
   static workChipHtml(work) {
     if (!work) return "";
-    const jobs = work.said.filter((job) => JOB_MARKS[job]);
+    const jobs = work.said.filter((job) => Object.hasOwn(JOB_MARKS, job));
     if (!jobs.length) {
-      return `<span class="pb-chip pb-work unsaid" data-t="pb-model-work" data-t-state="unsaid" title="${escapeHtml(t("pbWorkUnsaidHint"))}">?</span>`;
+      return `<span class="pb-chip pb-work unsaid" data-t="pb-model-work" data-t-state="unsaid" title="${escapeHtml(t("pbWorkUnsaidHint"))}">${CaravanIcon.html("unknown")}</span>`;
     }
     return `<span class="pb-chip pb-work" data-t="pb-model-work" data-t-state="said" title="${escapeHtml(jobs.map((job) => t(JOB_LABELS[job])).join(", "))}">`
-      + `${escapeHtml(jobs.map((job) => JOB_MARKS[job]).join(""))}</span>`;
+      + `${jobs.map((job) => JOB_MARKS[job]).join("")}</span>`;
   }
 
   // Where a model's pool goes on to the next row, on the model's card: "switch 20% (7d)", each window with a switch level above
@@ -1401,7 +1437,7 @@ export class PoolBoard {
   static levelTagHtml(step) {
     const [look, chip, word] = step?.stopReached?.resetAt ? ["stop", "pbChipStopped", "poolStopReached"]
       : step?.switchReached?.resetAt ? ["reserve", "pbChipYielding", "poolSwitchReached"] : [];
-    return look ? `<span class="pb-status ${look}" data-t="pb-model-level" data-t-state="${look}" title="${escapeHtml(t(word))}">${escapeHtml(t(chip))}</span>` : "";
+    return look ? `<span class="pb-status ${look}" data-t="pb-model-level" data-t-state="${look}" title="${escapeHtml(t(word))}">${CaravanIcon.html(look === "stop" ? "stop" : "threshold-switch")} ${escapeHtml(t(chip))}</span>` : "";
   }
 
   // A machine's card: a monitor, its name, and at the right how many of its models are in each state; a row for each one in
@@ -1418,7 +1454,7 @@ export class PoolBoard {
     const name = escapeHtml(String(group.name ?? ""));
     const where = group.address && group.address !== group.name ? ` title="${escapeHtml(String(group.address))}"` : "";
     // A mark of two signs ("🎧🌐": hearing and translating) is wider than the slot before the names: the card gives every row the wider one.
-    const wide = fold.shown.some((out) => cells.jobs(out).some((job) => Array.from(JOB_MARKS[job] || "").length > 1));
+    const wide = fold.shown.some((out) => cells.jobs(out).some((job) => job === "speech-translate"));
     return `<article class="pb-card pb-src${wide ? " wide-marks" : ""}" data-pb-machine="${escapeHtml(String(group.key))}" data-t="pb-machine" data-t-id="${escapeHtml(String(group.key))}">
       <div class="pb-src-head">${PoolBoard.gripHtml()}<span class="pb-src-icon" aria-hidden="true">${PoolBoard.MONITOR}</span><b${where}>${name}</b>${PoolBoard.closedHtml(PoolBoard.hostsOf(group).flatMap((host) => closed.get(`host:${host}`) || []))}<span class="pb-src-note" data-t="pb-machine-cells">${escapeHtml(PoolBoard.cellsSummary(group.outs.map((o) => cells.state(o))))}</span></div>
       ${rows}${more}
@@ -1431,7 +1467,7 @@ export class PoolBoard {
   }
 
   // A machine's mark in its card's head: a line drawing as grey as the text beside it — an emoji is the loudest colour on a card.
-  static MONITOR = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5h12v8H2z M6 13.5h4 M8 11.5v2"/></svg>`;
+  static MONITOR = CaravanIcon.html("machines", 14);
 
   // What a machine's cells are doing, in the cell states' own words, each state with how many are in it: "3 running · 5 stopped".
   // The states in a fixed order; a cell that failed is not counted as stopped, and a state nobody expected is counted as
@@ -1467,7 +1503,7 @@ export class PoolBoard {
   }
 
   static modelGrabHtml() {
-    return `<span class="pb-model-grab" data-pb-out="model" data-t="pb-model-grab" title="${escapeHtml(t("pbModelGrab"))}" aria-label="${escapeHtml(t("pbModelGrab"))}">⠿</span>`;
+    return `<span class="pb-model-grab" data-pb-out="model" data-t="pb-model-grab" title="${escapeHtml(t("pbModelGrab"))}" aria-label="${escapeHtml(t("pbModelGrab"))}">${CaravanIcon.html("grip")}</span>`;
   }
 
   // A local model's row: what it does (a mark, grey), its name, an engine's port, and at the right what is news — its schedule,
@@ -1489,8 +1525,8 @@ export class PoolBoard {
       ? `<span class="pb-copies" title="${escapeHtml(t("pbCopiesTitle", { n: String(cells.copies(out)) }))}">×${cells.copies(out)}</span>` : "";
     // What the model does: the first job's mark in the slot before the name, every job in its hover. A model whose job cannot be
     // named has an empty slot, so the names stand in one line.
-    const jobs = cells.jobs(out).filter((job) => JOB_MARKS[job]);
-    const mark = `<span class="pb-model-mark" aria-hidden="true"${jobs.length ? ` title="${escapeHtml(jobs.map((job) => t(JOB_LABELS[job])).join(", "))}"` : ""}>${jobs.length ? escapeHtml(JOB_MARKS[jobs[0]]) : ""}</span>`;
+    const jobs = cells.jobs(out).filter((job) => Object.hasOwn(JOB_MARKS, job));
+    const mark = `<span class="pb-model-mark" aria-hidden="true"${jobs.length ? ` title="${escapeHtml(jobs.map((job) => t(JOB_LABELS[job])).join(", "))}"` : ""}>${jobs.length ? JOB_MARKS[jobs[0]] : ""}</span>`;
     const lamp = `<span class="pb-led${led ? ` ${led}` : ""}" role="img" title="${said}" aria-label="${said}"></span>`;
     return `<div class="pb-model machine" data-pb-model data-pb-key="${escapeHtml(key)}" data-pb-node="model:${escapeHtml(key)}" data-output="${escapeHtml(String(out.id))}" data-name="${name}" data-entry-name="${escapeHtml(this.entryNameOf(key))}" data-t="pb-model" data-t-id="${escapeHtml(key)}" data-t-state="${escapeHtml(state)}">
       ${PoolBoard.pullHtml("model")}
@@ -1520,14 +1556,22 @@ export class PoolBoard {
     return ModelQueue.of(this.agents(), (item) => this.queueKey(item), (group) => (this.slots() || {})[group], now);
   }
 
-  // The local model a request is on now, by its key on the board: a pool's row names it — the row it is on now, a request that went
-  // on is the next row's — and a request routed straight to a model names the model's output. "" — no local model the board draws:
-  // a subscription's row has no queue of the caravan's.
+  // The local model a request is on now, by its key on the board: the queues' own rule (ModelQueue.keyOf), which a machine's page reads too.
   queueKey(item) {
-    const pool = (this.top?.pools || []).find((p) => String(p.id) === String(item?.cloudPoolId || ""));
-    const row = (pool?.steps || []).find((s) => String(s.id) === String(item?.poolStepId ?? ""));
-    if (row) return row.kind === "output" ? PoolBoard.key(row) || "" : "";
-    return pool || !item?.routedOutputId ? "" : PoolBoard.key({ output: String(item.routedOutputId) });
+    return ModelQueue.keyOf(item, this.top?.pools);
+  }
+
+  // The on-demand groups, read by the same clock the queues are read by (the queues take milliseconds, the groups' answer counts
+  // seconds, and both programs' moments are seconds of their own machines — model-queue.js compares them the same way).
+  onDemandGroups(now = this.now()) {
+    return OnDemand.of(this.onDemand()?.answer, Number(now) / 1000);
+  }
+
+  // Why this model's requests wait, in the page's words (issue #304): the controller says the reason of an assembly of a group and
+  // names the model by the very output id the board keys its card and its cable by, so the join is the controller's. "" — the model
+  // is none of the groups' assembly, or nothing waits: the queue then says only its own lengths, as it did before.
+  queueWhy(key, groups = this.onDemandGroups()) {
+    return groups.reason(key);
   }
 
   // A local model's line: "1 of 1", "1 of 1 · 2 wait" — the mark is there while the model serves none and none waits, empty and hidden,
@@ -1541,16 +1585,18 @@ export class PoolBoard {
   // A pool's row of a local model: its state, and while a request of this pool waits on it, how long until it leaves — said over the state.
   rowStateHtml(pool, row, status, queues = this.queues()) {
     const words = queues.get(PoolBoard.key(row))?.rowWait(pool.id, row.id) || "";
-    return `<span class="pb-state${words ? " waiting" : ""}" data-pb-row-wait="${escapeHtml(`${pool.id}/${row.id}`)}">${PoolBoard.statusHtml(status)}`
+    return `<span class="pb-state${words ? " waiting" : ""}" data-pb-row-wait="${escapeHtml(`${pool.id}/${row.id}`)}">${this.rowStatusHtml(pool, row, status)}`
       + `<span class="pb-wait" data-t="pb-row-wait">${escapeHtml(words)}</span></span>`;
   }
 
   // The queue of a model in its strip; a model whose queue is empty says that too (ModelQueue with nobody in it). Its slots are the
   // proxy's count for the model's queue, found by the name the controller gives its output (`slotGroup`) while no request names it.
-  queueLiveHtml(key, queues = this.queues()) {
+  // Under the head of those who wait stands, where the model is an assembly of an on-demand group, the one line of why they wait
+  // (`queueWhy`, issue #304) — the queue's lengths are its own, the reason is the controller's.
+  queueLiveHtml(key, queues = this.queues(), groups = this.onDemandGroups()) {
     const queue = queues.get(key) || new ModelQueue(key, this.now());
     if (queue.slots === null) queue.slots = this.slotsOf(key);
-    return queue.html((request) => this.rowOf(request), (id) => this.poolName(id));
+    return queue.html((request) => this.rowOf(request), (id) => this.poolName(id), this.queueWhy(key, groups));
   }
 
   // The name a pool is shown by — its id while it has none, as everywhere on the board. A model a client calls straight is a pool
@@ -1586,6 +1632,8 @@ export class PoolBoard {
   paintQueue() {
     if (!this.root?.querySelectorAll || !this.top) return 0;
     const queues = this.queues();
+    const groups = this.onDemandGroups();
+    const runtime = this.runtime();
     let painted = 0;
     const put = (el, mark, html, apply) => {
       if (this.queueDrawn.get(mark) === html && el.dataset.pbQueueDrawn === "1") return;
@@ -1614,9 +1662,26 @@ export class PoolBoard {
         if (wait) wait.textContent = words;
       });
     }
+    for (const el of this.root.querySelectorAll("[data-pb-row-status]")) {
+      const [poolId, rowId] = el.dataset.pbRowStatus.split("/");
+      const pool = (this.top.pools || []).find((p) => String(p.id) === poolId);
+      const row = pool?.steps?.find((s) => String(s.id) === rowId);
+      if (!row) continue;
+      const full = "pbRowStatusFull" in el.dataset;
+      const status = this.status(pool, row, runtime.available ? runtime.pools?.[poolId] : null, groups);
+      const html = PoolBoard.statusHtml(status, full);
+      put(el, `status:${el.dataset.pbRowStatus}:${full}`, html, () => {
+        el.innerHTML = html;
+        const line = el.closest("[data-pb-row], [data-t='pb-dock-step']");
+        if (line) {
+          line.dataset.tState = status.look;
+          line.classList.toggle("serving", !full && status.look === "serving");
+        }
+      });
+    }
     for (const el of this.root.querySelectorAll("[data-pb-queue-live]")) {
       const key = el.dataset.pbQueueLive;
-      const html = this.queueLiveHtml(key, queues);
+      const html = this.queueLiveHtml(key, queues, groups);
       put(el, `live:${key}`, html, () => { el.innerHTML = html; });
     }
     return painted;
@@ -1655,7 +1720,7 @@ export class PoolBoard {
     const flow = this.flowNow(now);
     const path = this.trace?.pinned ? PoolBoard.path(this.top, this.trace.key) : null;
     const ringed = new Set();
-    CableFlow.round();    // the drops of a cable this drawing does not carry go down, not off (cable-flow.js)
+    CableFlow.round("pb:");    // the drops of a cable this drawing does not carry go down, not off (cable-flow.js); its own keys only
     const origin = cols.getBoundingClientRect();
     const at = (el) => {
       const r = el.getBoundingClientRect();
@@ -1668,9 +1733,9 @@ export class PoolBoard {
       const from = cols.querySelector(cable.from), to = cols.querySelector(cable.to);
       if (!from || !to) { if (!cable.quiet) this.drops.push({ what: key, from: !!from, to: !!to }); continue; }
       if (flow.active.has(key)) { ringed.add(from); ringed.add(to); }
-      parts.push(PoolBoard.cableHtml(at(from), at(to), cable.attrs, cable.lit, cable.title, PoolBoard.flowOf(flow, key), now, key, cable.cuts));
+      parts.push(PoolBoard.cableHtml(at(from), at(to), cable.attrs, cable.lit, cable.title, PoolBoard.flowOf(flow, key), now, key, cable.cuts, flow.stage?.get(key) || ""));
     }
-    svg.innerHTML = parts.join("") + CableFlow.ghosts(now);
+    svg.innerHTML = parts.join("") + CableFlow.ghosts(now, "pb:");
     this.ring(ringed);
     this.flowDrawn = flow.signature;
     this.lightPath();
@@ -1831,8 +1896,8 @@ export class PoolBoard {
   // ── the strip below (pool-dock.js) ──────────────────────────────────
 
   // What the strip reads now: the card the trace points at, its name, the route lit across the columns
-  // and its details. Nothing pointed at, or what is pointed at gone from the board — null: the strip
-  // says what to do.
+  // and its details. Nothing pointed at, or what is pointed at gone from the board — null: the strip keeps
+  // what it said last (its first drawing is the hint, PoolDock.emptyHtml).
   dockReader() {
     const key = this.trace?.key;
     const aim = PoolDock.aim(key);
@@ -1841,14 +1906,16 @@ export class PoolBoard {
     return { aim, pinned: !!this.trace.pinned, ...about, route: this.routeOf(key), detailsHtml: this.dockDetailsHtml(aim) };
   }
 
-  // The strip shows while a card is pointed at or pinned, and only then (the owner, 2026-10-14): `data-t-state="empty"`
-  // hides it, a moment late (pool-board.css), and it keeps what it said last — the pointer crossing the gap between two
-  // cards would blank it for a frame, and the same card again need not be drawn twice. It keeps its place when hidden, so
-  // nothing moves when it shows. Only a pinned strip takes the pointer: pointed at, it is for reading and is `inert`, the
-  // pointer passes through it, and a card under it can still be pointed at and pinned.
+  // The strip is always there (issue #8, 2026-11-12: "давай этот блок внизу всегда отображать. под ним не должно
+  // быть контента"): it stands under the columns in the flow, and with nothing pointed at it keeps what it said
+  // last — the pointer crossing the gap between two cards would blank it for a frame, and the same card again
+  // need not be drawn twice. Its first drawing is the hint (PoolDock.emptyHtml). `data-t-state="empty"` marks that
+  // state but hides nothing (the hiding of 2026-10-14 is replaced). Only a pinned strip takes the pointer: pointed
+  // at, it is for reading and is `inert`, the pointer passes through it, and a card under it can still be pointed at and pinned.
   dockHtml() {
     const reader = this.dockReader();
     if (reader) this.dockDrawn = this.dock.html(reader);
+    else if (!this.dockDrawn) this.dockDrawn = PoolDock.emptyHtml(); // the first drawing is the hint (issue #8); drawn here, not in the constructor: the board is made while the modules still load, and the hint needs the words (i18n)
     return `<aside class="pb-dock" data-pb-dock data-t="pb-dock" data-t-state="${PoolDock.state(reader)}"${reader?.pinned ? "" : " inert"}>${this.dockDrawn}</aside>`;
   }
 
@@ -1871,7 +1938,7 @@ export class PoolBoard {
   dockAbout({ kind, id }) {
     if (kind === "client") {
       const c = ConsumerCards.of(this.top).find((x) => String(x.id) === id);
-      return c ? { name: String(c.label || ""), subHtml: `<span class="pb-key">🔑 …${escapeHtml(String(c.keyTail || ""))}</span>` } : null;
+      return c ? { name: String(c.label || ""), subHtml: `<span class="pb-key">${CaravanIcon.html("key")} …${escapeHtml(String(c.keyTail || ""))}</span>` } : null;
     }
     if (kind === "direct") {
       const entry = this.liveEntry(id);
@@ -1883,7 +1950,7 @@ export class PoolBoard {
       return pool ? { name: String(pool.name || pool.id), subHtml: PoolBoard.kindHtml(pool.kind) } : null;
     }
     const target = this.targetOf(id);
-    return target ? { name: target.name, subHtml: escapeHtml(target.where) } : null;
+    return target ? { name: target.name, subHtml: (target.icon ? CaravanIcon.html(target.icon) + " " : "") + escapeHtml(target.where) } : null;
   }
 
   // A model called straight, by the id of its pool of one row (`live:…`): what `liveCatalog` says of it, or null.
@@ -1897,11 +1964,11 @@ export class PoolBoard {
     if (key.startsWith("acc:")) {
       const [accountId, ...rest] = key.slice(4).split("/");
       const account = this.account(accountId);
-      return { name: rest.join("/"), where: `☁ ${account ? String(account.name || account.id) : accountId}` };
+      return { name: rest.join("/"), icon: "cloud", where: account ? String(account.name || account.id) : accountId };
     }
     if (key.startsWith("out:")) {
       const found = this.output(key.slice(4));
-      return found ? { name: this.cells().name(found.out), where: PoolBoard.where(found.out, found.group) } : { name: key.slice(4), where: "" };
+      return found ? { name: this.cells().name(found.out), icon: "machines", where: PoolBoard.where(found.out, found.group) } : { name: key.slice(4), where: "" };
     }
     return null;
   }
@@ -1933,8 +2000,8 @@ export class PoolBoard {
     const lines = steps.map((row, index) => {
       const status = this.status(pool, row, state);
       const next = index < steps.length - 1 ? this.turnText(row) : "";
-      const hint = next ? `<div class="pb-turn" data-t="pb-turn" title="${escapeHtml(t("pbTurnTitle"))}">↓ ${escapeHtml(next)}</div>` : "";
-      const word = status.look === "open" ? "" : `<span class="pb-status ${escapeHtml(status.look)}" title="${escapeHtml(status.title)}">${escapeHtml(status.text)}</span>`;
+      const hint = next ? `<div class="pb-turn" data-t="pb-turn" title="${escapeHtml(t("pbTurnTitle"))}">${CaravanIcon.html("turns")} ${escapeHtml(next)}</div>` : "";
+      const word = row.kind === "output" ? this.rowStatusHtml(pool, row, status, true) : PoolBoard.statusHtml(status, true);
       return `<li class="pb-dock-step" data-t="pb-dock-step" data-t-id="${id}/${escapeHtml(row.id)}" data-t-state="${escapeHtml(status.look)}">`
         + `<span class="pb-rank">${index + 1}</span>${this.targetHtml(row)}${word}${hint}</li>`;
     }).join("");
@@ -1983,7 +2050,7 @@ export class PoolBoard {
   // jobs kept (a file written by hand, the API) are said as they are, not as the first of them; choosing one replaces them.
   static workFieldHtml(accountId, model, work) {
     if (!work) return "";
-    const word = (job) => `${JOB_MARKS[job] || ""} ${t(JOB_LABELS[job] || job)}`.trim();
+    const word = (job) => t(JOB_LABELS[job] || job);
     const several = work.said.length > 1;
     const chosen = several ? null : (work.said[0] || "");
     const kept = several ? `<option value="" selected disabled>${escapeHtml(work.said.map(word).join(", "))}</option>` : "";
@@ -2053,7 +2120,8 @@ export class PoolBoard {
   }
 
   // Where the cards of a path stand now, in the screen's numbers: the card under the pointer, the other cards of its path (only
-  // what counts of each), the room of every column's body, the box, the window and the strip that covers the columns' foot.
+  // what counts of each), the room of every column's body, the box, the window and the strip under the columns (its top is the
+  // floor: the columns end above it, issue #8).
   revealInput(box, key) {
     const path = PoolBoard.path(this.top, key);
     const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right ?? r.left + r.width, top: r.top, bottom: r.bottom ?? r.top + r.height }; };
@@ -2142,10 +2210,10 @@ export class PoolBoard {
   // A cable: its wide twin the pointer finds — on a cable a click cuts, a pool's row's —, and the line. `flow` is what the
   // monitor says of it: "active" — a request runs through it, its drops run over it (cable-flow.js) —, "recent" — one did a
   // moment ago —, or "". Either one lights the line, as the row that serves does.
-  static cableHtml(a, b, attrs, lit, title, flow = "", now = 0, key = "", cuts = true) {
+  static cableHtml(a, b, attrs, lit, title, flow = "", now = 0, key = "", cuts = true, stage = "") {
     const d = PoolBoard.curve(a, b);
     return `<g ${attrs}><title>${escapeHtml(String(title || ""))}</title>${cuts ? `<path class="pb-cable-hit" d="${d}"></path>` : ""}`
-      + `<path class="pb-cable${lit || flow ? " lit" : ""}" d="${d}"></path>${flow === "active" ? CableFlow.twin(d, "", now, { key: key ? `pb:${key}` : "", from: a, to: b }) : ""}</g>`;
+      + `<path class="pb-cable${lit || flow ? " lit" : ""}" d="${d}"></path>${flow === "active" ? CableFlow.twin(d, "", now, { key: key ? `pb:${key}` : "", from: a, to: b, stage }) : ""}</g>`;
   }
 
   drawSoon() {
@@ -2317,9 +2385,9 @@ export class PoolBoard {
     const el = event.target.closest?.("[data-pb-add-pool],[data-pb-arrange],"
       + "[data-pb-row-remove],[data-pb-pool-copy],[data-pb-pool-delete],[data-pb-history],[data-pb-settings],[data-pb-copy-url],[data-pb-tests],[data-pb-probe],[data-pb-probe-close],"
       + "[data-pb-queue-open],[data-pb-client-name-open],[data-pb-deny-open],[data-pb-deny-close],[data-pb-move-delete],[data-pb-move-keep],"
-      + "[data-pb-more],[data-pb-cable],[data-api-retry],"
+      + "[data-pb-more],[data-pb-cable],[data-api-retry],[data-upstream-fold],[data-sub-banner-fold],"
       + "[data-pb-add-model],[data-pb-pick-model],[data-pb-pick-close],[data-pb-model-remove],"
-      + "[data-pb-choose],[data-pb-choose-close],"
+      + "[data-pb-choose],[data-pb-choose-close],[data-pb-bypass],"
       + "[data-ms-open],[data-ms-close],[data-ms-save],[data-ms-add],[data-ms-remove],[data-ms-day]");
     // The window of a client's refusals closes on a click beside its box, as on "Done".
     if (!el && this.denying && event.target.matches?.("[data-pb-deny]")) return this.closeDeny();
@@ -2327,6 +2395,9 @@ export class PoolBoard {
     event.stopPropagation?.();
     if (el.hasAttribute("data-ms-open") || el.closest("[data-ms]")) return this.schedule.click(el);
     if (el.hasAttribute("data-pb-choose")) return this.choose(el.dataset.pbChoose);
+    // The reader's bypass switch (issue #283): the board's fact flips, the name stays; the entry gates the reading by the
+    // same fact the block draws, so what a client gets and what the toggle says cannot part.
+    if (el.hasAttribute("data-pb-bypass")) return this.toggleBypass();
     if (el.hasAttribute("data-pb-choose-close")) return this.closeChooser();
     if (el.hasAttribute("data-pb-arrange")) return this.arrange();
     if (el.hasAttribute("data-pb-queue-open")) { this.queue.open = !this.queue.open; return this.redraw(); }
@@ -2334,6 +2405,10 @@ export class PoolBoard {
     const poolId = el.closest("[data-pb-pool]")?.dataset.pbPool || "";
     const rowId = el.closest("[data-pb-row]")?.dataset.pbRow || "";
     if (el.hasAttribute("data-api-retry")) return this.send("/api/cloud-api-health/retry", { key: el.dataset.apiRetry });
+    // The 24h cloud-error line unfolds its list (issue #9); the fold is per account (ui.upstreamErrorsOpen), so the redraw keeps it.
+    if (el.hasAttribute("data-upstream-fold")) { toggleUpstreamErrors(el.dataset.upstreamFold); return this.redraw(); }
+    // The red plan-limit banner unfolds its details (issue #24); the fold is per account (ui.subBannerOpen), so the redraw keeps it.
+    if (el.hasAttribute("data-sub-banner-fold")) { toggleSubBanner(el.dataset.subBannerFold); return this.redraw(); }
     if (el.hasAttribute("data-pb-add-pool")) return this.addPool();
     if (el.hasAttribute("data-pb-deny-open")) return this.openDeny(el.closest("[data-pb-client]")?.dataset.pbClient || "");
     if (el.hasAttribute("data-pb-deny-close")) return this.closeDeny();
@@ -2601,6 +2676,13 @@ export class PoolBoard {
     return null;
   }
 
+  // The reader's bypass switch (issue #283): flip the board's fact and keep the name. The body carries the name beside the
+  // switch so the door writes both in one save; the answer's topology redraws the block from the board, not from a guess.
+  async toggleBypass() {
+    const reader = this.top?.reader;
+    return this.send("/api/board/reader", ReaderBlock.body(reader?.name ?? null, !ReaderBlock.bypassOn(reader)));
+  }
+
   // ── carrying a cable ────────────────────────────────────────────────
 
   // How far a press travels before it is a cable: one that stays is a click, and a click on an
@@ -2620,7 +2702,7 @@ export class PoolBoard {
   static ONTO = {
     row: ["[data-pb-model]"],
     "new-row": ["[data-pb-model]"],
-    model: ["[data-pb-pool]", "[data-pb-pools-drop]"],
+    model: ["[data-pb-row]", "[data-pb-pool]", "[data-pb-pools-drop]"],
   };
 
   // What a kind lands on. The reader block's kind is read from `ReaderBlock.PREFIX` here, at the call, and not as a key of
@@ -2672,7 +2754,13 @@ export class PoolBoard {
   }
 
   // A place of the board as `ask` takes it: a pool, a model with its name — or the Pools column, a new pool.
-  static placeOf(el) {
+  // A row of a pool (issue #43) also says which side of it the pointer is on, so the new row stands beside it.
+  static placeOf(el, y) {
+    if (el?.hasAttribute?.("data-pb-row")) {
+      const r = el.getBoundingClientRect?.();
+      return { pool: el.closest?.("[data-pb-pool]")?.dataset.pbPool || "", row: el.dataset.pbRow,
+               before: r && Number.isFinite(y) ? y < r.top + r.height / 2 : false };
+    }
     if (el?.hasAttribute?.("data-pb-pool")) return { pool: el.dataset.pbPool };
     if (el?.hasAttribute?.("data-pb-model")) {
       return { target: el.dataset.output ? { output: el.dataset.output } : { accountId: el.dataset.account, model: el.dataset.model },
@@ -2699,7 +2787,8 @@ export class PoolBoard {
     if (kind === "row" && to?.target) {
       return ["/api/pools/connect-row", { poolId: from.poolId, rowId: from.rowId, target: to.target, nameAfter: to.name || "" }];
     }
-    if (kind === "model" && to?.pool) return ["/api/pools/add-row", { poolId: to.pool, target: from.target, nameAfter: from.name || "" }];
+    if (kind === "model" && to?.pool) return ["/api/pools/add-row", { poolId: to.pool, target: from.target, nameAfter: from.name || "",
+      ...(to.row ? { at: { row: to.row, before: !!to.before } } : {}) }];
     if (kind === "model" && to?.newPool) return ["/api/pools/create", { target: from.target, nameAfter: from.name || "" }];
     return null;
   }
@@ -2780,9 +2869,16 @@ export class PoolBoard {
     live?.setAttribute("d", d);
     const target = this.landing(drag.pointer.x, drag.pointer.y);
     if (target !== drag.over) {
-      drag.over?.classList.remove("pb-drop");
+      drag.over?.classList.remove("pb-drop", "pb-drop-before", "pb-drop-after");
       target?.classList.add("pb-drop");
       drag.over = target;
+    }
+    // Beside a row (issue #43): the marker shows which side of it the new row would stand.
+    if (target?.hasAttribute?.("data-pb-row")) {
+      const r = target.getBoundingClientRect();
+      const before = drag.pointer.y < r.top + r.height / 2;
+      target.classList.toggle("pb-drop-before", before);
+      target.classList.toggle("pb-drop-after", !before);
     }
   }
 
@@ -2861,7 +2957,7 @@ export class PoolBoard {
     // A pool's new row comes cabled in one write (/api/pools/add-row with its target): there is
     // no open row left behind when the cable is not drawn.
     const target = event.type === "pointercancel" ? null : this.landing(event.clientX, event.clientY);
-    const ask = target ? PoolBoard.ask(drag.kind, drag.from, PoolBoard.placeOf(target)) : null;
+    const ask = target ? PoolBoard.ask(drag.kind, drag.from, PoolBoard.placeOf(target, event.clientY)) : null;
     this.endDrag();
     return ask ? this.send(...ask) : null;
   }
@@ -2882,7 +2978,7 @@ export class PoolBoard {
     this.win.removeEventListener("pointercancel", this.onUp);
     this.win.removeEventListener("keydown", this.onKey);
     if (drag?.scrollFrame) this.win.cancelAnimationFrame?.(drag.scrollFrame);
-    drag?.over?.classList.remove("pb-drop");
+    drag?.over?.classList.remove("pb-drop", "pb-drop-before", "pb-drop-after");
     const root = this.root?.querySelector?.("[data-pb-root]");
     // The reader kind is not a key of `ONTO` (see `onto`), so the class a reader drag adds has to be named here too:
     // otherwise the dashed outline stays on the models after the cable is let go.
@@ -2944,7 +3040,7 @@ export class PoolBoard {
     return `<div class="pb-chooser${c.at?.up ? " up" : ""}" data-pb-chooser role="dialog" aria-label="${escapeHtml(title)}" data-t="pb-chooser"`
       + ` data-t-state="${escapeHtml(c.kind)}" style="left: ${Number(c.at?.x) || 0}px; top: ${Number(c.at?.y) || 0}px">
       <div class="pb-chooser-head"><b>${escapeHtml(title)}</b>
-        <button class="pb-tool" type="button" data-pb-choose-close data-t="pb-choose-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">✕</button></div>
+        <button class="pb-tool" type="button" data-pb-choose-close data-t="pb-choose-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button></div>
       <input class="pb-picker-find" type="search" data-pb-choose-query data-t="pb-choose-query" value="${escapeHtml(String(c.query || ""))}"
         placeholder="${escapeHtml(t("pbChooseFind"))}" aria-label="${escapeHtml(t("pbChooseFind"))}" autocomplete="off" spellcheck="false">
       <div class="pb-chooser-list" data-pb-choose-body>${this.chooseBodyHtml()}</div>
@@ -2957,7 +3053,7 @@ export class PoolBoard {
     const found = PoolBoard.found(this.choices(c.kind, c.from), c.query);
     const rows = found.list.map((x) => `<button class="pb-choice${x.now ? " now" : ""}" type="button" data-pb-choose="${escapeHtml(x.key)}"`
       + ` data-t="pb-choice" data-t-id="${escapeHtml(x.key)}"${x.now ? ` disabled title="${escapeHtml(t("pbChooseNow"))}"` : ""}>`
-      + `<span class="pb-choice-name">${x.now ? "✓ " : ""}${escapeHtml(x.label)}</span>${x.hint ? `<small>${escapeHtml(x.hint)}</small>` : ""}</button>`).join("");
+      + `<span class="pb-choice-name">${x.now ? `${CaravanIcon.html("done")} ` : ""}${x.key === "pool:new" ? CaravanIcon.html("add") + " " : ""}${escapeHtml(x.label)}</span>${x.hint ? `<small>${x.icon ? CaravanIcon.html(x.icon) + " " : ""}${escapeHtml(x.hint)}</small>` : ""}</button>`).join("");
     const word = !found.total ? t(PoolBoard.CHOOSER_EMPTY[c.kind] || "pbChooseNoMatch")
       : !found.list.length ? t("pbChooseNoMatch")
         : found.more ? t("pbModelsMore", { n: String(found.more) }) : "";
@@ -3007,14 +3103,14 @@ export class PoolBoard {
     const out = [];
     for (const account of this.top?.cloudAccounts || []) {
       for (const model of this.shownOf(account)) {
-        out.push({ key: PoolBoard.key({ accountId: account.id, model }), label: model, hint: `☁ ${account.name || account.id}`,
+        out.push({ key: PoolBoard.key({ accountId: account.id, model }), label: model, icon: "cloud", hint: account.name || account.id,
           to: { target: { accountId: account.id, model }, name: model } });
       }
     }
     for (const group of this.machines()) {
       for (const model of group.outs || []) {
         const name = cells.name(model);
-        out.push({ key: PoolBoard.key({ output: model.id }), label: name, hint: PoolBoard.where(model, group),
+        out.push({ key: PoolBoard.key({ output: model.id }), label: name, icon: "machines", hint: PoolBoard.where(model, group),
           to: { target: { output: model.id }, name } });
       }
     }

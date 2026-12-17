@@ -1,9 +1,12 @@
 //! What this process knows about each output's health a pool's rows read.
 //!
-//! A verdict comes from traffic. A fresh "dead" passes the row over at once; an expired one is re-checked by the next request. A 400 is that
-//! request's problem: the output answered, and it must not divert five minutes of everyone's traffic.
+//! A verdict comes from traffic. A fresh "dead" passes the row over — but not for the whole quarantine: once a probe's turn comes, one
+//! request re-checks the output instead of being refused (issue #209: a restarted cell was loaded and answering minutes before its verdict
+//! expired, and the proxy kept refusing, because nothing but a successful request could revive it and no request was let through). An
+//! expired verdict is re-checked by the next request as before. A 400 is that request's problem: the output answered, and it must not
+//! divert five minutes of everyone's traffic.
 
-use rules::{Coerce, UpstreamFailure};
+use rules::{Coerce, MachineOutput, UpstreamFailure};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -23,11 +26,16 @@ struct Verdict {
 #[derive(Debug, Default)]
 pub struct OutputHealth {
     rows: Mutex<BTreeMap<String, Verdict>>,
+    /// When each output's probe was last claimed; an output never probed has no entry, not a zero.
+    probes: Mutex<BTreeMap<String, f64>>,
 }
 
 impl OutputHealth {
     /// How long a verdict holds: the five minutes of idle.
     const HOLDS_SECONDS: f64 = 300.0;
+    /// How often a fresh-dead output may be re-checked while its verdict holds: one probe per this many seconds, counted from the last
+    /// check — the failure itself, or a probe since. A truly dead cell is asked once a turn, not by every request (issue #209).
+    const PROBE_EVERY_SEC: f64 = 30.0;
     const MESSAGE_LETTERS: usize = 200;
 
     fn put(&self, output: &str, mut verdict: Verdict) {
@@ -77,10 +85,54 @@ impl OutputHealth {
         }
     }
 
+    /// An answer of a machine's model as a verdict — but none for an assembly of an on-demand group (issue #302): its group's
+    /// controller says whether it stands, and a 503 while another assembly of the group had the card is no verdict on it.
+    pub fn note_machine_status(&self, output: &MachineOutput, status: u16, message: &str, now: f64) {
+        if output.on_demand.is_none() {
+            self.note_status(&output.id, status, message, now);
+        }
+    }
+
+    /// A machine's model that could not be reached, as a verdict: none for an assembly of a group, as `note_machine_status`.
+    pub fn note_machine_error(&self, output: &MachineOutput, kind: &str, message: &str, now: f64) {
+        if output.on_demand.is_none() {
+            self.note_error(&output.id, None, kind, message, now);
+        }
+    }
+
     /// Dead means a fresh error verdict; an expired one is only a memory.
     pub fn is_dead(&self, output: &str, now: f64) -> bool {
         let rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
         rows.get(output).is_some_and(|row| row.dead && now - row.checked_at < Self::HOLDS_SECONDS)
+    }
+
+    /// Whether a fresh-dead output's probe is due: the verdict still holds, and `PROBE_EVERY_SEC` has passed since the last check and
+    /// since a probe was last claimed. The failure itself is the last check: before its turn nothing is asked, and the row is refused.
+    fn due(row: &Verdict, probed: Option<f64>, now: f64) -> bool {
+        row.dead
+            && now - row.checked_at < Self::HOLDS_SECONDS
+            && now - row.checked_at >= Self::PROBE_EVERY_SEC
+            && probed.is_none_or(|at| now - at >= Self::PROBE_EVERY_SEC)
+    }
+
+    /// Whether a request now would be the output's probe: asked without claiming, for the row's word and the pool's dry looks.
+    pub fn probe_due(&self, output: &str, now: f64) -> bool {
+        let rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
+        let probes = self.probes.lock().unwrap_or_else(PoisonError::into_inner);
+        rows.get(output).is_some_and(|row| Self::due(row, probes.get(output).copied(), now))
+    }
+
+    /// Claim this turn's probe of a fresh-dead output: true once per `PROBE_EVERY_SEC`, so two requests at once cannot both probe. The
+    /// claim is spent even if its request never reaches the output — that only holds the next probe back a turn, never lets a dead cell
+    /// be asked by every request.
+    pub fn claim_probe(&self, output: &str, now: f64) -> bool {
+        let rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut probes = self.probes.lock().unwrap_or_else(PoisonError::into_inner);
+        let due = rows.get(output).is_some_and(|row| Self::due(row, probes.get(output).copied(), now));
+        if due {
+            probes.insert(output.to_string(), now);
+        }
+        due
     }
 
     /// Every verdict, for the state file: `OutputHealth.snapshot`.
@@ -125,6 +177,22 @@ mod tests {
     }
 
     #[test]
+    fn an_assembly_of_an_on_demand_group_gets_no_verdict_from_its_traffic() {
+        let output = |mark: Value| {
+            let said = json!({"id": "mm:a", "upstreamType": "machine", "upstreamModel": "a", "upstreamHost": "h", "upstreamPort": 8092,
+                              "onDemand": mark});
+            MachineOutput::read(&said).unwrap()
+        };
+        let health = OutputHealth::default();
+        let held = output(json!({"group": "g1", "state": "held"}));
+        health.note_machine_status(&held, 503, "model_not_running", 100.0);
+        health.note_machine_error(&held, "connect", "refused", 100.0);
+        assert!(!health.is_dead("mm:a", 101.0), "issue #302: its turn away from the card is no failure of it");
+        health.note_machine_status(&output(Value::Null), 503, "", 100.0);
+        assert!(health.is_dead("mm:a", 101.0), "negative: a model of no group that answers 503 is dead for its five minutes");
+    }
+
+    #[test]
     fn a_request_s_own_refusal_counts_as_alive() {
         let health = OutputHealth::default();
         health.note_status("a", 500, "", 100.0);
@@ -161,5 +229,45 @@ mod tests {
         assert_eq!(said["a"]["message"].as_str().unwrap().len(), 200);
         health.note_error("b", None, "", "", 100.0);
         assert_eq!(health.snapshot(100.0)["b"]["kind"], json!("error"));
+    }
+
+    #[test]
+    fn a_probe_s_turn_comes_once_per_interval_while_the_verdict_holds() {
+        let health = OutputHealth::default();
+        health.note_error("a", None, "connect", "refused", 100.0);
+        assert!(!health.probe_due("a", 129.9), "the failure itself is the last check: before its turn the row is refused");
+        assert!(health.probe_due("a", 130.0));
+        assert!(health.claim_probe("a", 130.0));
+        assert!(!health.probe_due("a", 130.0), "the turn's probe is claimed");
+        assert!(!health.claim_probe("a", 131.0), "two requests at once cannot both probe");
+        assert!(!health.probe_due("a", 159.9));
+        assert!(health.claim_probe("a", 160.0));
+        assert!(!health.probe_due("a", 400.0), "an expired verdict is a memory: the next request goes as normal, not as a probe");
+        assert!(!health.claim_probe("a", 400.0));
+    }
+
+    #[test]
+    fn a_probe_s_turn_is_counted_from_the_last_check() {
+        let health = OutputHealth::default();
+        health.note_error("a", None, "connect", "refused", 100.0);
+        assert!(health.claim_probe("a", 130.0));
+        // The probe failed: the new verdict counts its own turn from itself, not from the failure before it.
+        health.note_error("a", None, "connect", "refused", 132.0);
+        assert!(!health.probe_due("a", 161.9));
+        assert!(health.probe_due("a", 162.0));
+        // The probe answered: the output is alive, and nothing is left to probe.
+        health.note_ok("a", 162.0);
+        assert!(!health.probe_due("a", 200.0));
+        assert!(!health.claim_probe("a", 200.0));
+    }
+
+    #[test]
+    fn an_output_nothing_is_known_of_has_no_probe() {
+        let health = OutputHealth::default();
+        assert!(!health.probe_due("a", 100.0), "no verdict is unknown, not dead: nothing to re-check");
+        assert!(!health.claim_probe("a", 100.0));
+        health.note_ok("a", 100.0);
+        assert!(!health.probe_due("a", 200.0), "an alive output is not probed");
+        assert!(!health.claim_probe("a", 200.0));
     }
 }

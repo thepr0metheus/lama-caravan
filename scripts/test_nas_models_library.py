@@ -8,9 +8,12 @@ Face downloads land in it (POST /api/hf/download) and a scout's download reads f
 (GET /api/models/download). The controller on the NAS ran with an empty folder of its own
 instead, and the library's 400 GB were on no screen.
 
-deploy/nas/compose.yaml therefore mounts the library's share at /data/models and adds the
-share's ACL group to the container (a container gets no supplementary groups, and the
-share lets in only its group). This snapshot names the half that a later edit drops.
+deploy/nas/compose.yaml therefore mounts the library at /data/models and adds the share's
+ACL group to the container (a container gets no supplementary groups, and the share lets in
+only its group). Since 2026-11-22 (the owner: one caravan folder, engines and models under
+it) the share is `lama-caravan`, the library is its folder `models`, and its folder `engines`
+is mounted at /data/engines for the copies of engine versions (#225). This snapshot names the
+part that a later edit drops.
 
 deploy/nas/ is private to this deployment, and the public copy has no such file: there the
 snapshot says so and checks the rule on its own sample only.
@@ -31,7 +34,8 @@ SAMPLE = """services:
       - "65542"
     volumes:
       - ../../data:/data
-      - /volume1/lama-caravan-models:/data/models
+      - /volume1/lama-caravan/models:/data/models
+      - /volume1/lama-caravan/engines:/data/engines
 """
 
 _fail = []
@@ -49,12 +53,16 @@ class Library:
     Read from the text, like the lockdown snapshot: the image has no YAML library. A line
     commented out is no setting."""
 
-    SHARE = "/volume1/lama-caravan-models"
+    SHARE = "/volume1/lama-caravan/models"      # the library: the folder `models` of the share `lama-caravan`
     FOLDER = "/data/models"     # the controller's models folder in the container (rust/crates/admin/src/paths.rs)
+    ENGINES = "/volume1/lama-caravan/engines"   # the copies of engine versions (#225), apart from ./data
+    ENGINES_FOLDER = "/data/engines"
     GROUP = "65542"             # lama_caravan_nas on the NAS
     NEEDED = (
         ("library mount", r"^[ \t]+volumes:[ \t]*\n(?:[ \t]+-[^\n]*\n)*?[ \t]+-[ \t]*\"?" + re.escape(SHARE)
          + ":" + re.escape(FOLDER) + r"(?::rw)?\"?[ \t]*$"),
+        ("engines mount", r"^[ \t]+volumes:[ \t]*\n(?:[ \t]+-[^\n]*\n)*?[ \t]+-[ \t]*\"?" + re.escape(ENGINES)
+         + ":" + re.escape(ENGINES_FOLDER) + r"(?::rw)?\"?[ \t]*$"),
         ("library group", r"^[ \t]+group_add:[ \t]*\n(?:[ \t]+-[^\n]*\n)*?[ \t]+-[ \t]*[\"']?" + GROUP + r"[\"']?[ \t]*$"),
     )
 
@@ -66,8 +74,14 @@ class Library:
 def test_the_rule():
     print("правило — на своём образце:")
     check(Library.missing(SAMPLE) == [], "библиотека — папка моделей, группа библиотеки добавлена")
-    check(Library.missing(SAMPLE.replace("      - /volume1/lama-caravan-models:/data/models\n", "")) == ["library mount"],
+    check(Library.missing(SAMPLE.replace("      - /volume1/lama-caravan/models:/data/models\n", "")) == ["library mount"],
           "negative: без подключения библиотеки — названо library mount")
+    check(Library.missing(SAMPLE.replace("/volume1/lama-caravan/models:", "/volume1/lama-caravan-models:")) == ["library mount"],
+          "negative: старая шара до 22.11 — её больше нет, названо library mount")
+    check(Library.missing(SAMPLE.replace("      - /volume1/lama-caravan/engines:/data/engines\n", "")) == ["engines mount"],
+          "negative: без папки копий движков — копии легли бы в ./data, названо engines mount")
+    check(Library.missing(SAMPLE.replace(":/data/engines", ":/data/engines:ro")) == ["engines mount"],
+          "negative: копии движков только для чтения — копию не сохранить, названо engines mount")
     check(Library.missing(SAMPLE.replace(":/data/models", ":/library")) == ["library mount"],
           "negative: библиотека в другой папке — контроллер её не раздаёт, названо library mount")
     check(Library.missing(SAMPLE.replace(":/data/models", ":/data/models:ro")) == ["library mount"],
@@ -86,7 +100,7 @@ def test_the_nas_compose():
         print(f"  --  {COMPOSE.relative_to(ROOT)} нет в этом дереве (публичная копия): проверено только правило")
         return
     missing = Library.missing(COMPOSE.read_text(encoding="utf-8"))
-    check(missing == [], "библиотека NAS подключена как /data/models, группа lama_caravan_nas у контейнера есть"
+    check(missing == [], "библиотека NAS подключена как /data/models, копии движков — как /data/engines, группа lama_caravan_nas у контейнера есть"
           + (f" — нет: {', '.join(missing)}" if missing else ""))
 
 

@@ -123,7 +123,7 @@ impl<'app> ClientDesk<'app> {
         if agent_id.is_empty() {
             return Err(AppError::new("agentId is required"));
         }
-        let answer = self.app.admin.change(|doc| -> Result<Value, AppError> {
+        let answer = self.app.admin.saving(|doc| -> Result<Value, AppError> {
             let mut topology = Topology::of(doc);
             let client = topology.clients().get_mut(&client_id).ok_or_else(|| AppError::with_status(format!("client not found: {client_id}"), 404))?;
             let agents = Coerce::list(client.get("agents"));
@@ -152,7 +152,6 @@ impl<'app> ClientDesk<'app> {
             let freed: Vec<i64> = held.into_iter().filter(|port| claims.get(port).copied().unwrap_or(0) <= 1).collect();
             Ok(json!({"ok": true, "clientId": client_id, "agentId": agent_id, "freedPorts": freed, "clientRemoved": client_removed}))
         })?;
-        self.app.save_admin();
         Ok(answer)
     }
 

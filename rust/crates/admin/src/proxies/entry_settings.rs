@@ -173,40 +173,38 @@ impl<'app> EntrySettings<'app> {
         if !url.is_empty() && !Self::is_public_url(&url) {
             return Err(AppError::new(format!("publicUrl must be an http(s) address, got {}", PyRepr::of(&url))));
         }
+        // The cells' ports, read before the change: the admin document is not read while the proxy document's turn is held.
+        let cells = self.app.used_cell_ports();
         let config = ProxiesConfig::of(self.app);
-        let loaded = config.load()?;
-        let current = ConsumerAddress::port_of(loaded.get("entry").and_then(|entry| entry.get("port")));
-        let routes: Vec<Value> = loaded
-            .get("routes")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|route| route.is_object())
-            .cloned()
-            .collect();
-        if port == 0 {
-            Self::refuse_off(&routes)?;
-        } else {
-            if !(Self::PORT_MIN..=Self::PORT_MAX).contains(&port) {
-                return Err(AppError::new(format!("the entry's port must be {}..{}", Self::PORT_MIN, Self::PORT_MAX)));
+        config.change(|payload| {
+            let loaded = config.load_from(payload)?;
+            let current = ConsumerAddress::port_of(loaded.get("entry").and_then(|entry| entry.get("port")));
+            if port == 0 {
+                Self::refuse_off(&Coerce::list(loaded.get("routes")))?;
+            } else {
+                Self::refuse_port(port, current, ProxiesConfig::taken_ports(cells, &loaded))?;
             }
-            let mut taken = config.all_taken_ports();
-            taken.remove(&current);
-            if taken.contains(&port) {
-                return Err(AppError::with_status(
-                    format!("port {port} is already the fleet's (a cell or an excluded port)"),
-                    409,
-                ));
-            }
-            if port != current && ProxiesConfig::port_is_listening(port) {
-                return Err(AppError::with_status(format!("something already listens on port {port}"), 409));
-            }
-        }
-        let mut payload = config.read_payload();
-        let entry = if port != 0 { EntryDoor::clean(Some(&json!({"port": port, "publicUrl": url}))) } else { json!({}) };
-        Coerce::put(&mut payload, "entry", entry);
-        config.write_payload(payload)?;
+            let entry = if port != 0 { EntryDoor::clean(Some(&json!({"port": port, "publicUrl": url}))) } else { json!({}) };
+            Coerce::put(payload, "entry", entry);
+            Ok(())
+        })?;
         self.read()
+    }
+
+    /// What keeps the entry off `port`: a port out of range, one the fleet holds but the entry's own (`current`), one something else
+    /// listens on.
+    fn refuse_port(port: i64, current: i64, mut taken: std::collections::BTreeSet<i64>) -> Result<(), AppError> {
+        if !(Self::PORT_MIN..=Self::PORT_MAX).contains(&port) {
+            return Err(AppError::new(format!("the entry's port must be {}..{}", Self::PORT_MIN, Self::PORT_MAX)));
+        }
+        taken.remove(&current);
+        if taken.contains(&port) {
+            return Err(AppError::with_status(format!("port {port} is already the fleet's (a cell or an excluded port)"), 409));
+        }
+        if port != current && ProxiesConfig::port_is_listening(port) {
+            return Err(AppError::with_status(format!("something already listens on port {port}"), 409));
+        }
+        Ok(())
     }
 }
 

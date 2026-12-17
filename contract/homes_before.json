@@ -1,0 +1,30 @@
+{
+ "about": "The homes of before (issue #422, plan #383 step B3): where the caravan's code names an engine of the catalog as installed before the engine had a package. A launcher's call of engine_home (cells/engine_home.sh) names its home by two places, and so does a row: `folder`, the home under the home of the scout's user (the rule's `legacy`), and `root`, its name under the engines' root, ~/engines/<root>, where the rule placed a new one (rules::EngineHome::Root); `root` is null for a home no rule places, PrismML's runtime. `engine` is the package whose engine it holds, the id of its folder in engines/. One row a place: a folder two engines ran from (~/seamless-venv, SeamlessM4T's venv, which NLLB's translate ran in) is a row of each. The rows are the 14 launchers' calls and the scout's own places for llama.cpp, its archive of builds, PrismML's runtime and vLLM's venv; scripts/check_engine_home.py holds the table equal to them. A launcher's work folder — vLLM-Omni's ~/omni, PersonaPlex's ~/pplex-assets, MiniCPM-o's ~/omni-gguf — is no install and no row. The scout reports which of them stand on its machine (`homesBefore`, 2.71.0); the table and the field go with the code of before (#427).",
+ "homes": [
+  {"engine": "basalt", "folder": "basalt", "root": "basalt"},
+  {"engine": "gr00t", "folder": "Isaac-GR00T", "root": "gr00t"},
+  {"engine": "inferssd", "folder": "inferssd", "root": "inferssd"},
+  {"engine": "lfm-audio", "folder": "lfm25/liquid-audio", "root": "lfm-audio/liquid-audio"},
+  {"engine": "llama-server", "folder": ".local/share/lama-caravan/llama-builds", "root": "llama.cpp/builds"},
+  {"engine": "llama-server", "folder": "llama.cpp", "root": "llama.cpp"},
+  {"engine": "minicpm-omni", "folder": "llama.cpp-omni", "root": "minicpm-omni/src"},
+  {"engine": "moonshine", "folder": "moonshine-venv", "root": "moonshine"},
+  {"engine": "personaplex", "folder": "personaplex-venv", "root": "personaplex/venv"},
+  {"engine": "prism", "folder": ".local/share/caravan/prismml", "root": null},
+  {"engine": "qwen3-omni", "folder": "venvs/omni-qwen3-omni", "root": "omni/venvs/omni-qwen3-omni"},
+  {"engine": "qwen3-tts", "folder": "venvs/omni-qwen3-tts", "root": "omni/venvs/omni-qwen3-tts"},
+  {"engine": "seamless", "folder": "seamless-venv", "root": "seamless"},
+  {"engine": "step-audio2", "folder": "venvs/omni-step-audio2", "root": "omni/venvs/omni-step-audio2"},
+  {"engine": "strata", "folder": "Strata", "root": "strata"},
+  {"engine": "transcribe", "folder": "transcribe-venv", "root": "transcribe/venv"},
+  {"engine": "transcribe", "folder": "transcribe.cpp", "root": "transcribe/clone"},
+  {"engine": "translate", "folder": "seamless-venv", "root": "translate"},
+  {"engine": "vllm", "folder": "vllm-venv", "root": "vllm"},
+  {"engine": "voice-clone", "folder": "CosyVoice", "root": "cosyvoice"},
+  {"engine": "voice-clone", "folder": "tts-cosyvoice", "root": "tts-cosyvoice"},
+  {"engine": "voice-clone", "folder": "tts-f5", "root": "tts-f5"},
+  {"engine": "voice-clone", "folder": "tts-mock", "root": "tts-mock"},
+  {"engine": "voice-clone", "folder": "tts-xtts", "root": "tts-xtts"},
+  {"engine": "whisper", "folder": "wsr", "root": "whisper"}
+ ]
+}

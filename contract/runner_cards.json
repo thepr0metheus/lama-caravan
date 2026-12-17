@@ -129,6 +129,45 @@
     "ENV": "CUDA_VISIBLE_DEVICES=00",
     "STRATA_VRAM_RESERVE_MIB": ""
    },
+   "said": {
+    "device": 0,
+    "reserveMiB": 6144,
+    "who": "Strata",
+    "why": "its smallest card is 6 GB",
+    "lower": "STRATA_VRAM_RESERVE_MIB"
+   }
+  },
+  {
+   "config": {
+    "ENV": "CUDA_VISIBLE_DEVICES=01",
+    "STRATA_VRAM_RESERVE_MIB": ""
+   },
+   "said": {
+    "device": 1,
+    "reserveMiB": 6144,
+    "who": "Strata",
+    "why": "its smallest card is 6 GB",
+    "lower": "STRATA_VRAM_RESERVE_MIB"
+   }
+  },
+  {
+   "config": {
+    "ENV": "CUDA_VISIBLE_DEVICES=0",
+    "STRATA_VRAM_RESERVE_MIB": ""
+   },
+   "said": {
+    "device": 0,
+    "reserveMiB": 6144,
+    "who": "Strata",
+    "why": "its smallest card is 6 GB",
+    "lower": "STRATA_VRAM_RESERVE_MIB"
+   }
+  },
+  {
+   "config": {
+    "ENV": "CUDA_VISIBLE_DEVICES=two",
+    "STRATA_VRAM_RESERVE_MIB": ""
+   },
    "said": null
   },
   {
@@ -243,6 +282,24 @@
    "config": {
     "ENV": "CUDA_VISIBLE_DEVICES=00"
    },
+   "said": 0
+  },
+  {
+   "config": {
+    "ENV": "CUDA_VISIBLE_DEVICES=01"
+   },
+   "said": 1
+  },
+  {
+   "config": {
+    "ENV": "CUDA_VISIBLE_DEVICES=0"
+   },
+   "said": 0
+  },
+  {
+   "config": {
+    "ENV": "CUDA_VISIBLE_DEVICES=two"
+   },
    "said": null
   },
   {
@@ -251,5 +308,1107 @@
    },
    "said": 0
   }
- ]
+ ],
+ "free": {
+  "plans": {
+   "strata": {
+    "vramPlan": {
+     "takesFree": true,
+     "floorMiB": 6144,
+     "reserveField": "STRATA_VRAM_RESERVE_MIB"
+    },
+    "keepsRam": true,
+    "ramPlan": null
+   },
+   "basalt": {
+    "vramPlan": {
+     "takesFree": true,
+     "floorMiB": 256,
+     "reserveMiB": 256
+    },
+    "keepsRam": true,
+    "ramPlan": null
+   },
+   "strata-ds": {
+    "vramPlan": {
+     "takesFree": true,
+     "everyCard": true,
+     "deviceField": "STRATA_DEVICES"
+    },
+    "keepsRam": true,
+    "ramPlan": null
+   }
+  },
+  "starts": [
+   {
+    "runner": "strata",
+    "config": {},
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 6144,
+      "who": "Strata",
+      "why": "its smallest card is 6 GB",
+      "lower": "STRATA_VRAM_RESERVE_MIB"
+     },
+     "cards": [
+      0
+     ],
+     "onCard": {
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 0,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata",
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 6144,
+      "who": "Strata",
+      "why": "its smallest card is 6 GB",
+      "lower": "STRATA_VRAM_RESERVE_MIB"
+     },
+     "cards": [
+      1
+     ],
+     "onCard": {
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 1,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata",
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES="
+    },
+    "said": {
+     "vram": null,
+     "cards": "processor",
+     "onCard": {
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata",
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=5"
+    },
+    "said": {
+     "vram": null,
+     "cards": [
+      5
+     ],
+     "onCard": {
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata",
+    "config": {
+     "STRATA_VRAM_RESERVE_MIB": "4096"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 10240,
+      "who": "Strata",
+      "why": "its smallest card is 6 GB, plus 4096 MiB left to others",
+      "lower": "STRATA_VRAM_RESERVE_MIB"
+     },
+     "cards": [
+      0
+     ],
+     "onCard": {
+      "STRATA_VRAM_RESERVE_MIB": "4096",
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 0,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata",
+    "config": {
+     "STRATA_VRAM_RESERVE_MIB": " 512 ",
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 6656,
+      "who": "Strata",
+      "why": "its smallest card is 6 GB, plus 512 MiB left to others",
+      "lower": "STRATA_VRAM_RESERVE_MIB"
+     },
+     "cards": [
+      1
+     ],
+     "onCard": {
+      "STRATA_VRAM_RESERVE_MIB": " 512 ",
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 1,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata",
+    "config": {
+     "STRATA_VRAM_RESERVE_MIB": "2G"
+    },
+    "said": {
+     "vram": null,
+     "cards": [
+      0
+     ],
+     "onCard": {
+      "STRATA_VRAM_RESERVE_MIB": "2G",
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 0,
+     "placement": null
+    }
+   },
+   {
+    "runner": "basalt",
+    "config": {},
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 256,
+      "who": "Basalt",
+      "why": "minimum free VRAM before the engine computes its model-specific memory plan",
+      "lower": ""
+     },
+     "cards": [
+      0
+     ],
+     "onCard": {
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 0,
+     "placement": null
+    }
+   },
+   {
+    "runner": "basalt",
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 256,
+      "who": "Basalt",
+      "why": "minimum free VRAM before the engine computes its model-specific memory plan",
+      "lower": ""
+     },
+     "cards": [
+      1
+     ],
+     "onCard": {
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 1,
+     "placement": null
+    }
+   },
+   {
+    "runner": "basalt",
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES="
+    },
+    "said": {
+     "vram": null,
+     "cards": "processor",
+     "onCard": {
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "basalt",
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=5"
+    },
+    "said": {
+     "vram": null,
+     "cards": [
+      5
+     ],
+     "onCard": {
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "basalt",
+    "config": {
+     "STRATA_VRAM_RESERVE_MIB": "4096"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 256,
+      "who": "Basalt",
+      "why": "minimum free VRAM before the engine computes its model-specific memory plan",
+      "lower": ""
+     },
+     "cards": [
+      0
+     ],
+     "onCard": {
+      "STRATA_VRAM_RESERVE_MIB": "4096",
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 0,
+     "placement": null
+    }
+   },
+   {
+    "runner": "basalt",
+    "config": {
+     "STRATA_VRAM_RESERVE_MIB": " 512 ",
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 256,
+      "who": "Basalt",
+      "why": "minimum free VRAM before the engine computes its model-specific memory plan",
+      "lower": ""
+     },
+     "cards": [
+      1
+     ],
+     "onCard": {
+      "STRATA_VRAM_RESERVE_MIB": " 512 ",
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 1,
+     "placement": null
+    }
+   },
+   {
+    "runner": "basalt",
+    "config": {
+     "STRATA_VRAM_RESERVE_MIB": "2G"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 256,
+      "who": "Basalt",
+      "why": "minimum free VRAM before the engine computes its model-specific memory plan",
+      "lower": ""
+     },
+     "cards": [
+      0
+     ],
+     "onCard": {
+      "STRATA_VRAM_RESERVE_MIB": "2G",
+      "ENV": "CUDA_VISIBLE_DEVICES=1"
+     },
+     "pinned": 0,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {},
+    "said": {
+     "vram": null,
+     "cards": "every",
+     "onCard": null,
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_DEVICES": "CUDA1"
+    },
+    "said": {
+     "vram": null,
+     "cards": [
+      1
+     ],
+     "onCard": null,
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_DEVICES": "CUDA0,CUDA1"
+    },
+    "said": {
+     "vram": null,
+     "cards": [
+      0,
+      1
+     ],
+     "onCard": null,
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_DEVICES": " CUDA1 , CUDA0 "
+    },
+    "said": {
+     "vram": null,
+     "cards": "unsaid",
+     "onCard": null,
+     "pinned": null,
+     "placement": "STRATA_DEVICES must name distinct CUDA cards (for example CUDA1), got \" CUDA1 , CUDA0 \""
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_DEVICES": ""
+    },
+    "said": {
+     "vram": null,
+     "cards": "every",
+     "onCard": null,
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_DEVICES": null
+    },
+    "said": {
+     "vram": null,
+     "cards": "every",
+     "onCard": null,
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_DEVICES": "CUDA1,CUDA1"
+    },
+    "said": {
+     "vram": null,
+     "cards": "unsaid",
+     "onCard": null,
+     "pinned": null,
+     "placement": "STRATA_DEVICES must name distinct CUDA cards (for example CUDA1), got \"CUDA1,CUDA1\""
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_DEVICES": "nope"
+    },
+    "said": {
+     "vram": null,
+     "cards": "unsaid",
+     "onCard": null,
+     "pinned": null,
+     "placement": "STRATA_DEVICES must name distinct CUDA cards (for example CUDA1), got \"nope\""
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_DEVICES": 1
+    },
+    "said": {
+     "vram": null,
+     "cards": "unsaid",
+     "onCard": null,
+     "pinned": null,
+     "placement": "STRATA_DEVICES must name distinct CUDA cards (for example CUDA1), got 1"
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": null,
+     "cards": "every",
+     "onCard": null,
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=1",
+     "STRATA_DEVICES": "CUDA0"
+    },
+    "said": {
+     "vram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "pinned": null,
+     "placement": null
+    }
+   },
+   {
+    "runner": "strata-ds",
+    "config": {
+     "STRATA_VRAM_RESERVE_MIB": "4096"
+    },
+    "said": {
+     "vram": null,
+     "cards": "every",
+     "onCard": null,
+     "pinned": null,
+     "placement": null
+    }
+   }
+  ]
+ },
+ "share": {
+  "gpus": [
+   {
+    "index": 0,
+    "memoryTotalMiB": 32607,
+    "memoryFreeMiB": 13926
+   },
+   {
+    "index": 1,
+    "memoryTotalMiB": 24576,
+    "memoryFreeMiB": 20000
+   },
+   {
+    "index": 2,
+    "memoryTotalMiB": 0
+   },
+   {
+    "index": 3
+   }
+  ],
+  "starts": [
+   {
+    "config": {},
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 22118,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 24.0 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      1
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=1\nCUDA_VISIBLE_DEVICES=0"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES="
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": "processor",
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=5"
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": [
+      5
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=2"
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": [
+      2
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=3"
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": [
+      3
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=01"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 22118,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 24.0 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      1
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=00"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "ENV": "CUDA_VISIBLE_DEVICES=GPU-3f9a"
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": "unsaid",
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "GPU_MEMORY_UTILIZATION": "0.85"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 27715,
+      "who": "vLLM",
+      "why": "utilization 0.85 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "GPU_MEMORY_UTILIZATION": "0.85",
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 20889,
+      "who": "vLLM",
+      "why": "utilization 0.85 × 24.0 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      1
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "GPU_MEMORY_UTILIZATION": " 0.6 "
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 19564,
+      "who": "vLLM",
+      "why": "utilization 0.60 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "GPU_MEMORY_UTILIZATION": 0.7
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 22824,
+      "who": "vLLM",
+      "why": "utilization 0.70 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "GPU_MEMORY_UTILIZATION": "most"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "GPU_MEMORY_UTILIZATION": "1.5"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 48910,
+      "who": "vLLM",
+      "why": "utilization 1.50 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "TENSOR_PARALLEL": "1"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "TENSOR_PARALLEL": "0",
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 22118,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 24.0 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      1
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "TENSOR_PARALLEL": "2"
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": [
+      0,
+      1
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "TENSOR_PARALLEL": "2",
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": "unsaid",
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "TENSOR_PARALLEL": 2
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": [
+      0,
+      1
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "TENSOR_PARALLEL": "two"
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": "unsaid",
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "TENSOR_PARALLEL": "01"
+    },
+    "said": {
+     "vram": null,
+     "ram": null,
+     "cards": "unsaid",
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": "12"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": {
+      "reserveMiB": 12288,
+      "who": "vLLM",
+      "lower": "CPU_OFFLOAD_GB",
+      "why": "12 GiB of weights on each of 1 card(s) stay in memory and come to the card for every pass"
+     },
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": "7.5",
+     "TENSOR_PARALLEL": "2"
+    },
+    "said": {
+     "vram": null,
+     "ram": {
+      "reserveMiB": 15360,
+      "who": "vLLM",
+      "lower": "CPU_OFFLOAD_GB",
+      "why": "7.5 GiB of weights on each of 2 card(s) stay in memory and come to the card for every pass"
+     },
+     "cards": [
+      0,
+      1
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": "8",
+     "TENSOR_PARALLEL": "4"
+    },
+    "said": {
+     "vram": null,
+     "ram": {
+      "reserveMiB": 32768,
+      "who": "vLLM",
+      "lower": "CPU_OFFLOAD_GB",
+      "why": "8 GiB of weights on each of 4 card(s) stay in memory and come to the card for every pass"
+     },
+     "cards": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": "8",
+     "TENSOR_PARALLEL": "two"
+    },
+    "said": {
+     "vram": null,
+     "ram": {
+      "reserveMiB": 8192,
+      "who": "vLLM",
+      "lower": "CPU_OFFLOAD_GB",
+      "why": "8 GiB of weights on each of 1 card(s) stay in memory and come to the card for every pass"
+     },
+     "cards": "unsaid",
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": 6
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": {
+      "reserveMiB": 6144,
+      "who": "vLLM",
+      "lower": "CPU_OFFLOAD_GB",
+      "why": "6 GiB of weights on each of 1 card(s) stay in memory and come to the card for every pass"
+     },
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": "0"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": "-4"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": "lots"
+    },
+    "said": {
+     "vram": {
+      "device": 0,
+      "reserveMiB": 29346,
+      "who": "vLLM",
+      "why": "utilization 0.90 × 31.8 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": null,
+     "cards": [
+      0
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   },
+   {
+    "config": {
+     "CPU_OFFLOAD_GB": "12",
+     "GPU_MEMORY_UTILIZATION": "0.5",
+     "ENV": "CUDA_VISIBLE_DEVICES=1"
+    },
+    "said": {
+     "vram": {
+      "device": 1,
+      "reserveMiB": 12288,
+      "who": "vLLM",
+      "why": "utilization 0.50 × 24.0 GiB",
+      "lower": "GPU_MEMORY_UTILIZATION"
+     },
+     "ram": {
+      "reserveMiB": 12288,
+      "who": "vLLM",
+      "lower": "CPU_OFFLOAD_GB",
+      "why": "12 GiB of weights on each of 1 card(s) stay in memory and come to the card for every pass"
+     },
+     "cards": [
+      1
+     ],
+     "onCard": null,
+     "placement": null
+    }
+   }
+  ]
+ }
 }

@@ -27,7 +27,7 @@ from _contract import Contract  # noqa: E402
 from _rust_source import RustSource  # noqa: E402
 
 RUNNERS = Contract.table("controller")["runners"]
-CONFIG_FIELDS = RustSource.words("admin/src/config/fields.rs", "ALL")
+CONFIG_FIELDS = RustSource.config_fields()
 
 
 def main():

@@ -5,6 +5,26 @@ use ring::pbkdf2;
 use ring::rand::{SecureRandom, SystemRandom};
 use std::num::NonZeroU32;
 
+/// Message authentication for controller-owned receipts.
+pub struct HmacSha256(ring::hmac::Key);
+
+impl HmacSha256 {
+    /// Use a fresh secret for the life of the process.
+    pub fn random() -> Option<Self> {
+        Randomness::bytes(32).map(|secret| Self(ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret)))
+    }
+
+    /// The tag the receipt can carry across a request.
+    pub fn sign(&self, message: &[u8]) -> String {
+        Base64Std::encode(ring::hmac::sign(&self.0, message).as_ref())
+    }
+
+    /// Whether the tag authenticates these exact bytes.
+    pub fn verifies(&self, message: &[u8], tag: &str) -> bool {
+        tag.len() == 44 && Base64Std::decode(tag).is_some_and(|tag| ring::hmac::verify(&self.0, message, &tag).is_ok())
+    }
+}
+
 /// A digest under way.
 pub struct Sha256 {
     context: Context,
@@ -68,6 +88,13 @@ impl Sha1Stream {
     /// A digest of nothing yet.
     pub fn new() -> Self {
         Self { context: Context::new(&SHA1_FOR_LEGACY_USE_ONLY) }
+    }
+
+    /// Starts the Git blob's digest with the header Git puts before its content.
+    pub fn git_blob(bytes: u64) -> Self {
+        let mut digest = Self::new();
+        digest.update(format!("blob {bytes}\0").as_bytes());
+        digest
     }
 
     /// Adds these bytes.

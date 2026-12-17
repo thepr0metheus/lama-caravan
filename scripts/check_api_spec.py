@@ -40,6 +40,8 @@ class ApiReference:
             return "fleet token or session"
         if "fleetToken" in names:
             return "fleet token"
+        if "agentToken" in names:
+            return "agent token"
         roles = op.get("x-caravan-roles") or []
         return "any account" if "viewer" in roles else "admin"
 
@@ -54,6 +56,10 @@ class ApiReference:
             parts.append("query: " + listed + (" …" if op.get("x-caravan-query-complete") is False else ""))
         body = (op.get("requestBody") or {}).get("content", {}).get("application/json", {}).get("schema")
         if body is not None:
+            schema_prefix = "#/components/schemas/"
+            ref = body.get("$ref", "")
+            if ref.startswith(schema_prefix):
+                body = self.document["components"]["schemas"][ref.removeprefix(schema_prefix)] | body
             listed = ", ".join(f"`{n}`" for n in body.get("properties", {})) or "—"
             parts.append("body: " + listed + (" …" if body.get("x-caravan-fields-complete") is False else ""))
         return "; ".join(parts)

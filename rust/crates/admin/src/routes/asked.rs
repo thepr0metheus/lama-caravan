@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::monitoring::MonitorSampler;
-use crate::topology::TopologyState;
+use crate::topology::{RouterOutputs, TopologyState};
 use crate::web::Exchange;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
@@ -45,22 +45,32 @@ impl Asked {
         Value::Object(out)
     }
 
-    /// The board, as it stands, with no machine asked.
+    /// The board, as it stands, with no machine asked. It writes nothing: a read shows the board as it is (issue #85).
     pub fn board(app: &App) -> Result<Value, AppError> {
         TopologyState::of(app).state(false)
     }
 
-    /// Sends `out` with the board after it.
+    /// The board after a write: the routers' outputs brought in line with what the write changed first, as every read of the board did
+    /// until issue #85. A read writes nothing now; a write is where the outputs follow, and the tick while a board is watched.
+    pub fn board_after_write(app: &App) -> Result<Value, AppError> {
+        RouterOutputs::follow(app);
+        Self::board(app)
+    }
+
+    /// Sends a write's `out` with the board after it (`board_after_write`), written without indentation as the board's own read is
+    /// (`Exchange::ok_compact`).
     pub fn send_with_board(app: &App, h: &mut Exchange<'_>, mut out: Value) -> Result<(), AppError> {
-        Coerce::put(&mut out, "topology", Self::board(app)?);
-        h.ok(&out);
+        Coerce::put(&mut out, "topology", Self::board_after_write(app)?);
+        h.ok_compact(&out);
         Ok(())
     }
 
-    /// Sends `out` with the board after it, every machine asked first.
+    /// Sends a write's `out` with the board after it, the routers' outputs brought in line first; the board counts as watched, as on
+    /// its own read (`BoardWatch`).
     pub fn send_with_fresh_board(app: &App, h: &mut Exchange<'_>, mut out: Value) -> Result<(), AppError> {
+        RouterOutputs::follow(app);
         Coerce::put(&mut out, "topology", TopologyState::of(app).state(true)?);
-        h.ok(&out);
+        h.ok_compact(&out);
         Ok(())
     }
 

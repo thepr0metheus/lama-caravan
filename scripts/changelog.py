@@ -30,6 +30,8 @@ class Changelog:
     #: The day the entry was written and the words of its branch, `2026-11-07-delivery-lock.md`. The day orders a release, newest first.
     NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$")
     UNRELEASED = "## Unreleased"
+    #: The heading of a release's section as release() writes it, `## 2.2.0 — 2026-12-17`: the version and the day.
+    RELEASE = re.compile(r"^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$", re.M)
     #: What `## Unreleased` says in place of entries. The guard holds the section to these words: an entry written there is the old habit back.
     POINTER = ("Записи до выпуска — файлами в `changelog.d/`, один файл на merge request (`changelog.d/README.md`): так merge request "
                "не спорят за верх этой секции. Прочитать их подряд, новые сверху: `python3 scripts/changelog.py show`.")
@@ -113,6 +115,11 @@ class Changelog:
     def pending(self):
         """The entries not yet released, as a section would carry them, newest first; "" when none waits."""
         return "".join(path.read_text(encoding="utf-8").rstrip("\n") + "\n" for path in self.entries())
+
+    @classmethod
+    def releases(cls, text):
+        """The releases a CHANGELOG.md's text has sections of: (version, day) each."""
+        return set(cls.RELEASE.findall(text))
 
     def release(self, version, day):
         """Folds the entries into a section `## <version> — <day>` under `## Unreleased` and removes their files. Returns the files removed."""

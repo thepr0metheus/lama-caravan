@@ -1,0 +1,523 @@
+/* The launch block of a machine's page (issue #104, the owner's form 2 «Путь сбоку» of 2026-11-14): the path at the left — the state line,
+   the nodes on a rail, the two switches among them, the foot — and the stage at the right with the node shown.
+   `--stage-height` is the block's floor, and the block's height is the same in every state: a state that holds more scrolls inside the
+   stage, and the page under the block never jumps. On a wide screen the floor is a floor only — the block reaches the window's bottom
+   (the owner, 2026-12-05, over a live machine's screenshot: «верхние блоки до низа то надо было продолжить»). A window lower than the
+   floor keeps it and the page body scrolls.
+   It is low (the owner, 2026-11-15: «видишь какой высокий блок слева? … сделаем со скролом, чтобы меньше занимало по высоте весь блок»;
+   issue #276, the owner's variant 1: 274 px where it was 310 — the Model node's texts are a list of rows, an empty one a single line):
+   the path's nodes scrolling in a room of their own under the state line. Nothing raises the floor: the ⤢ that raised it to 600 px is
+   gone (issue #497, the owner, 2026-12-05) — since #492 the block stands at the window's bottom, and the press changed nothing but a low
+   window's scroll. Colours, font sizes and radii are the tokens of ui.css (scripts/check_ui_tokens.py). */
+.machine-build.is-path { --stage-height: 274px; display: grid; grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-rows: minmax(var(--stage-height), 1fr);
+  column-gap: 0; row-gap: 0; align-items: stretch; padding: 0; border-bottom: 1px solid var(--ui-line); }
+/* A saved assembly's Engine node holds less than the Model node's three texts (issue #279, the owner's variant 3: 202 px — the lock row with
+   its two presses, the engine's card, the note's one line): its room is its own, so the step says what it holds and no more. */
+.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="engine"]) { --stage-height: 202px; }
+/* A saved assembly's Place node is one dense card (issue #281, the owner's variant B «Плотная карточка»: the card's header, parts, presses,
+   volume and service line) with the table of the assembly's parts under it. It was the card's 189 px; on 2026-12-06 the owner raised it for the
+   table (issue #504, epic #500: «Поднять ради таблицы»): the table is where a part is taken to be carried onto a lane, so it stands in sight
+   whole. 440 px holds the card and a table of four parts with its advice and its press (the mock-up's 3Б·1) in each of the six languages —
+   measured in headless Chrome on a stage 738 px wide, a window of 1440 px: 383 px in Russian, 434 in Arabic, the widest — and some seven rows
+   of one line in Russian. A longer table scrolls with the stage. His decision on the other nodes stands: the Model node's 274 and the Engine
+   node's 202 are not raised. */
+.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="place"]) { --stage-height: 440px; }
+
+/* The path. Its nodes stand on a rail (the line at their start) with a dot of each one's colour on it: hollow until it is done. The state line
+   stays at its top and the foot at its bottom; the nodes between them scroll in their own room (`data-build-nodes`), which holds the rail's
+   line and dots whole, so nothing of the state is ever scrolled away and the page is never what scrolls.
+   Neither the path nor the stage sizes the block: `contain: size` keeps their texts out of the block's height, as the cells' list has kept
+   out of the top block's rows since #26. The block's height is its floor and the window's room, never what a state happens to hold
+   (issue #27, and the owner's «верхние блоки до низа то надо было продолжить» of 2026-12-05); what does not fit scrolls inside. */
+.launch-path { display: flex; flex-direction: column; gap: var(--ui-s2); min-width: 0; min-height: 0; box-sizing: border-box; padding: 10px var(--ui-s3);
+  overflow: hidden; border-inline-end: 1px solid var(--ui-line); background: var(--ui-well); contain: size; }
+.launch-path-nodes { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.launch-path-phase { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--ui-s2); row-gap: 1px; padding: 0 var(--ui-s1); }
+.launch-path-phase > b { font: 700 var(--ui-fs-row)/1.25 var(--ui-font); color: var(--ui-text-dim); }
+/* The status can take a third line. Long failures scroll without displacing the controls. */
+.launch-path-says { grid-column: 1 / -1; min-height: 2.7em; max-height: 5.4em; overflow: auto; overflow-wrap: anywhere;
+  color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.35 var(--ui-font); }
+.launch-path-phase.is-none > b { color: var(--ui-muted); }
+.launch-path-phase.is-assembled > b, .launch-path-phase.is-locked > b, .launch-path-phase.is-ready > b { color: var(--ui-act-strong); }
+.launch-path-phase.is-nofit > b { color: var(--ui-bad); }
+.launch-path-phase.is-starting > b { color: var(--ui-busy); }
+/* The lamp speaks the switches' language (launch-safety.css): grey, green, amber and blinking, red. */
+.launch-path-lamp { width: 10px; height: 10px; border-radius: 50%; background: var(--ui-line-strong); }
+.launch-path-lamp.is-on { background: var(--ui-good); box-shadow: 0 0 7px var(--ui-good); }
+.launch-path-lamp.is-moving { background: var(--ui-busy); box-shadow: 0 0 7px var(--ui-busy); animation: launch-led-blink 1s ease-in-out infinite; }
+.launch-path-lamp.is-trouble { background: var(--ui-bad); box-shadow: 0 0 7px var(--ui-bad); }
+
+.launch-path-rail { position: relative; display: flex; flex-direction: column; gap: 2px; margin-inline-start: 9px; padding-inline-start: var(--ui-s3);
+  border-inline-start: 2px solid var(--ui-line); border-radius: 0; transition: background .16s ease; }
+.launch-path-node { --path-kind: var(--ui-text-dim); position: relative; display: flex; align-items: center; gap: var(--ui-s2); min-width: 0; min-height: 0;
+  margin: 0; padding: 2px var(--ui-s2); border: 1px solid transparent; border-radius: var(--ui-r1); background: transparent; color: var(--ui-text);
+  font: inherit; text-align: start; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
+.launch-path-node.is-engine { --path-kind: var(--ui-build-engine); }
+.launch-path-node.is-quant { --path-kind: var(--ui-build-quant); }
+.launch-path-node.is-params { --path-kind: var(--ui-build-params); }
+.launch-path-node.is-place { --path-kind: var(--ui-act); }
+.launch-path-node.is-talk { --path-kind: var(--ui-muted); }
+.launch-path-node:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
+.launch-path-node:disabled { cursor: default; }
+.launch-path-node:focus-visible, .launch-path-show:focus-visible, .launch-path-tool:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+/* The node the stage shows is framed and lit; the next step to take is framed, quieter. */
+.launch-path-node.is-shown { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 8%, var(--ui-surface)); }
+.launch-path-node.is-next:not(.is-shown) { border-color: color-mix(in srgb, var(--ui-act) 60%, transparent); }
+.launch-path-node.is-dim strong { color: var(--ui-muted); }
+.launch-path-dot { position: absolute; inset-inline-start: -19px; top: 50%; translate: 0 -50%; width: 10px; height: 10px; box-sizing: border-box;
+  border: 2px solid var(--path-kind); border-radius: 50%; background: var(--ui-well); }
+.launch-path-node.is-done .launch-path-dot { background: var(--path-kind); }
+.launch-path-node:disabled .launch-path-dot { opacity: .4; }
+.launch-path-words { display: grid; flex: 1 1 auto; min-width: 0; }
+.launch-path-words small { font: 700 var(--ui-fs-caption)/1.2 var(--ui-font); letter-spacing: .06em; text-transform: uppercase; color: var(--ui-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A node's value and a switch's line wrap to two lines rather than being cut (the live page, 2026-11-15: «put the assembly on a…»): a reason must
+   be read. Two lines are measured to hold every word of the path in the six languages (scripts/test_js_launch_path.py MEASURED); the hover
+   of the node and of the switch has it whole. The nodes' room scrolls, so a taller node moves nothing outside the path. */
+.launch-path-words strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  font: 600 var(--ui-fs-body)/1.25 var(--ui-font); color: var(--ui-text-dim); }
+.launch-path-node.is-done strong { color: var(--ui-text); }
+.launch-path-node.is-bad strong { color: var(--ui-bad); }
+.launch-path-mark { flex: none; width: 14px; text-align: center; font: 700 var(--ui-fs-body)/1 var(--ui-font); color: var(--ui-act-strong); }
+.launch-path-node.is-done .launch-path-mark { color: var(--ui-good); }
+.launch-path-node.is-bad .launch-path-mark { color: var(--ui-bad); }
+
+/* A switch on the rail: a square of its colour on the line, the switch (launch-safety.css), the power's ▸ at its end. */
+.launch-path-switch { --path-kind: var(--ui-build-engine); position: relative; display: flex; align-items: center; min-width: 0; padding: 2px var(--ui-s2);
+  border: 1px solid transparent; border-radius: var(--ui-r1); }
+.launch-path-switch.is-power { --path-kind: var(--ui-bad); }
+.launch-path-switch.is-shown { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 8%, var(--ui-surface)); }
+.launch-path-switch::before { content: ""; position: absolute; inset-inline-start: -19px; top: 50%; translate: 0 -50%; width: 10px; height: 10px; box-sizing: border-box;
+  border: 2px solid var(--path-kind); border-radius: 0; background: var(--ui-well); }
+.launch-path-show { flex: none; width: 24px; height: 36px; min-height: 0; margin: 0 0 0 auto; padding: 0; border: 1px solid var(--ui-line); border-radius: var(--ui-r1);
+  background: transparent; color: var(--ui-text-dim); font: 600 var(--ui-fs-body)/1 var(--ui-font); cursor: pointer; }
+.launch-path-show[aria-pressed="true"] { border-color: var(--ui-act); color: var(--ui-text); }
+.launch-path-show:disabled { opacity: .5; cursor: default; }
+
+/* The foot: the assembly's number while it has one, then what is rare. */
+.launch-path-foot { flex: none; display: flex; align-items: center; gap: var(--ui-s2); margin-top: auto; padding-top: var(--ui-s2); border-top: 1px solid var(--ui-line); }
+.launch-path-number { flex: 1 1 auto; min-width: 0; color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.35 var(--ui-mono); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.launch-path-tools { position: relative; display: flex; flex: none; gap: var(--ui-s1); margin-inline-start: auto; }
+.launch-path-tool { width: 32px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--ui-line); border-radius: var(--ui-r1);
+  background: var(--ui-surface); color: var(--ui-text); font: 500 var(--ui-fs-body)/1 var(--ui-font); cursor: pointer; }
+
+/* A card in hand: the path lit, and in it the step this card goes to. */
+.machine-build.is-path.is-carrying .launch-path-rail { background: color-mix(in srgb, var(--ui-act) 5%, transparent); }
+.machine-build.is-path.is-carrying .launch-path-rail.is-over { background: color-mix(in srgb, var(--ui-act) 12%, transparent); }
+.machine-build[data-carrying="engine"] .launch-path-node.is-engine, .machine-build[data-carrying="quant"] .launch-path-node.is-quant,
+.machine-build[data-carrying="params"] .launch-path-node.is-params { border-color: var(--path-kind); background: color-mix(in srgb, var(--path-kind) 14%, var(--ui-surface)); }
+
+/* The stage: the node's content, scrolled inside its own height. Its height is the block's row's, never the content's (`contain: size`,
+   the same way the cells' list keeps its content out of the top block's rows). */
+.launch-stage { display: flex; flex-direction: column; gap: var(--ui-s3); min-width: 0; min-height: 0; box-sizing: border-box; padding: var(--ui-s3) var(--ui-s4);
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; background: var(--ui-surface); color: var(--ui-text); font: var(--ui-fs-body)/1.45 var(--ui-font);
+  contain: size; }
+/* A part of the stage keeps its own height: the stage scrolls, its parts never squeeze into one another. */
+.launch-stage > * { flex: none; }
+.launch-stage-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-s1) var(--ui-s3); }
+.launch-stage-head > b, .launch-stage-title { font: 650 var(--ui-fs-row)/1.3 var(--ui-font); color: var(--ui-text); }
+.launch-stage-head > span { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+/* Reserve the clear button's line even before a set is picked (#694). */
+.launch-stage-head:has(.launch-stage-selection) { align-items: center; }
+.launch-stage-selection { flex: 1 1 18em; min-width: 0; min-height: calc(1.5em + 6px); font-size: var(--ui-fs-fact); }
+.launch-stage-selection .launch-stage-picked { flex-wrap: nowrap; }
+.launch-stage-selection .launch-stage-picked > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launch-stage-selection .launch-stage-empty { flex: none; }
+.launch-stage-selection + span { flex-basis: 100%; }
+.launch-stage-note { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.launch-stage-note p { margin: 0; }
+.launch-stage-empty-words { margin: 0; color: var(--ui-muted); }
+.launch-stage-locked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); margin: 0; padding: 6px 10px; border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r2); color: var(--ui-text-dim);
+  font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-stage-locked > span { flex: 1 1 240px; min-width: 0; }
+/* The two switches' presses beside the words that name them (issue #279, variant 3): pills of the stage's own shape, the action the rail's
+   toggle carries. A power that runs wears green; a press not allowed is shut. */
+.launch-stage-switch { flex: none; min-height: 0; margin: 0; padding: 2px 12px; border: 1px solid var(--ui-line-strong); border-radius: 999px;
+  background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.5 var(--ui-font); cursor: pointer; }
+.launch-stage-switch:hover:not(:disabled) { border-color: var(--ui-text-dim); color: var(--ui-text); }
+.launch-stage-switch:disabled { opacity: .5; cursor: default; }
+.launch-stage-switch:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.launch-stage-switch.is-power.is-on { border-color: var(--ui-good); color: var(--ui-good); }
+/* What stands in the step, over its cards, and the press that empties it. */
+.launch-stage-picked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-stage-picked b { color: var(--ui-text); font-weight: 600; }
+.launch-stage-empty { min-height: 0; margin: 0; padding: 2px 10px; border: 1px solid var(--ui-line-strong); border-radius: 999px; background: var(--ui-well);
+  color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.5 var(--ui-font); cursor: pointer; }
+.launch-stage-empty:hover { border-color: var(--ui-text-dim); color: var(--ui-text); }
+.launch-stage-empty:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+
+/* A step's cards in a grid where the shelf swiped them sideways: each card takes its cell, its words wrap, its mark and its "…" stay. */
+.launch-stage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: start; gap: var(--ui-s2); }
+.launch-stage-grid.is-sets { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.launch-stage-group { display: grid; gap: var(--ui-s2); min-height: 44px; }
+.launch-stage-sub { margin: 0; color: var(--ui-muted); font: 700 var(--ui-fs-caption)/1.3 var(--ui-font); letter-spacing: .06em; text-transform: uppercase; }
+.launch-stage-fold { align-self: flex-start; min-height: 0; padding: var(--ui-s1) 0; border: 0; background: none; cursor: pointer; }
+.launch-stage-fold:hover { color: var(--ui-text); }
+.launch-stage-fold:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
+.launch-stage-grid .launch-card-wrap { flex-wrap: wrap; max-width: none; }
+.launch-stage-grid .launch-card-wrap .machine-build-card { flex: 1 1 100%; max-width: none; min-height: 44px; touch-action: pan-y; }
+.launch-stage-grid .machine-build-card .machine-build-words { flex-direction: column; align-items: flex-start; gap: 1px; }
+.launch-stage-grid .machine-build-card .machine-build-words strong, .launch-stage-grid .machine-build-card .machine-build-words small { max-width: 100%; white-space: normal;
+  overflow-wrap: anywhere; }
+.launch-stage-grid .machine-build-card .machine-build-words small::before { content: none; }
+.launch-stage-tile { display: flex; align-items: center; justify-content: center; gap: var(--ui-s2); min-height: 44px; box-sizing: border-box; padding: var(--ui-s2) var(--ui-s3);
+  border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r3); color: var(--ui-text-dim); text-decoration: none; font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); }
+.launch-stage-tile > span:first-child { font: 700 var(--ui-fs-section)/1 var(--ui-font); }
+.launch-stage-tile.is-engine { border-color: var(--ui-build-engine); color: var(--ui-build-engine-ink); }
+.launch-stage-tile.is-quant { border-color: var(--ui-build-quant); color: var(--ui-build-quant-ink); }
+.launch-stage-tile:hover { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
+.launch-stage-drop { align-self: stretch; display: grid; place-items: center; min-height: 44px; box-sizing: border-box; padding: var(--ui-s2); border: 1px dashed var(--ui-line);
+  border-radius: var(--ui-r3); color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.3 var(--ui-font); }
+
+/* The quant step as one line you scroll sideways (issue #268, the owner's «Микс A2»): a dot-axis of quality on top, a carousel of
+   equal-width short cards under it, and one line naming the selected below. The axis and the cards wear the bands' token colours — the
+   same the chip and /quants wear (test_quant_scale_css.py) — so a band never looks two ways depending on the window that drew it.
+   The one column is minmax(0,1fr), not auto: an auto column would size to the carousel's whole line and overflow the stage, so the
+   viewport could never shrink and scroll — the line must scroll inside its room, not widen the page. */
+.launch-quant { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s2); }
+
+/* The dot-axis (issue #210's scale, drawn as the owner's slider): a bar through the five bands, a dot per quant the table weighs at its
+   average, the selected larger and named, an absent one a hollow ring. A quant the table does not weigh has no dot — the line below still holds it. */
+/* The step's own surfaces (axis, line of the selected, hints) take only vertical panning: a horizontal swipe meant for the carousel that
+   lands here must not drag the page or the block sideways (issue #269). The viewport below keeps its own horizontal scroll. */
+.launch-quant-axis { display: grid; gap: var(--ui-s1); padding: var(--ui-s5) var(--ui-s2) 0; touch-action: pan-y; }
+.launch-quant-axis-bar { position: relative; height: 9px; border-radius: 999px;
+  background: linear-gradient(90deg, var(--ui-band-low) 0%, var(--ui-band-mid) 30%, var(--ui-band-high) 55%, var(--ui-band-top) 75%, var(--ui-band-ref) 100%); }
+.launch-quant-dot { --band: var(--ui-muted); position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%;
+  transform: translate(-50%, -50%); border: 2px solid var(--ui-ground); background: var(--band); }
+.launch-quant-dot.is-low { --band: var(--ui-band-low); }
+.launch-quant-dot.is-mid { --band: var(--ui-band-mid); }
+.launch-quant-dot.is-high { --band: var(--ui-band-high); }
+.launch-quant-dot.is-top { --band: var(--ui-band-top); }
+.launch-quant-dot.is-ref { --band: var(--ui-band-ref); }
+/* A lacking quant's dot is a HOLLOW ring — its band's colour as the rim, the ground as the centre — not a faded disc: shape reads at a glance
+   where opacity did not (issue #268, the owner's chosen «Вариант 1»). A here dot stays filled. */
+.launch-quant-dot.is-absent { background: var(--ui-ground); border-color: var(--band); }
+/* The selected dot: larger and ringed in the quant's colour — a mark of where the file stands. It is placed absolutely, so the mark moves
+   no other dot. */
+.launch-quant-dot.is-on { width: 19px; height: 19px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-build-quant) 55%, transparent); z-index: 3; }
+.launch-quant-dot-label { position: absolute; bottom: 21px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  font: 600 var(--ui-fs-label)/1.2 var(--ui-font); color: var(--ui-build-quant-ink); background: var(--ui-raised);
+  border: 1px solid var(--ui-build-quant); padding: 2px 7px; border-radius: var(--ui-r1); }
+.launch-quant-axis-ends { display: flex; justify-content: space-between; color: var(--ui-muted);
+  font: 600 var(--ui-fs-caption)/1.2 var(--ui-font); letter-spacing: .05em; text-transform: uppercase; }
+.launch-quant-axis-note { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+
+/* The carousel (issue #268): the direction words at the edges, an arrow each side, and the cards in a viewport that scrolls sideways — by
+   swipe, by wheel, by the arrows. The hub reading's absence (still asking, or not reached) is a note under the line, in its words. */
+.launch-quant-carousel { display: flex; align-items: center; gap: var(--ui-s2); }
+.launch-quant-arrow { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--ui-line-strong);
+  background: var(--ui-raised); color: var(--ui-text); font: 500 var(--ui-fs-section)/1 var(--ui-font); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; }
+.launch-quant-arrow:hover { border-color: var(--ui-act-strong); color: var(--ui-act-strong); }
+.launch-quant-arrow:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+/* The viewport fades at its edges (the mask's colour is a token, opaque, for its alpha alone) and scrolls sideways; the cards keep their
+   width, so the line never wraps down. Its horizontal scroll never chains to the stage or the page (overscroll-behavior-x), so swiping the
+   line past its end moves the line, not the whole block (issue #269); vertical panning still reaches the page. */
+.launch-quant-viewport { position: relative; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(90deg, transparent, var(--ui-text) 4%, var(--ui-text) 96%, transparent);
+  mask-image: linear-gradient(90deg, transparent, var(--ui-text) 4%, var(--ui-text) 96%, transparent); }
+.launch-quant-track { display: flex; gap: var(--ui-s2); align-items: stretch; padding: var(--ui-s1) 0; }
+.launch-quant-swipe { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.4 var(--ui-font); text-align: center; touch-action: pan-y; }
+
+/* One short card of the line: the name, the chip and a status badge — whether the file is on the machine (issue #268, the owner's chosen
+   «Вариант 1»). The weight and the full reading stand in the line below, once, not on every card. Equal width (210px, 200px on a phone), the
+   chip on one line. A file that is here is pressed into the build and may be carried; a quant the machine lacks is dashed and pressed only to
+   view it. The selected wears the tick. */
+.launch-quant-card { position: relative; flex: 0 0 210px; width: 210px; min-width: 0; max-width: 210px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--ui-s1); min-height: 64px; padding: 10px 12px;
+  border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: color-mix(in srgb, var(--ui-build-quant) 7%, var(--ui-surface));
+  color: var(--ui-build-quant-ink); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); text-align: start; cursor: pointer; }
+.launch-quant-card-name { max-width: 100%; font: 650 var(--ui-fs-body)/1.25 var(--ui-font); color: var(--ui-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.launch-quant-card .machine-quant-chip { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A broken file's verdict on its own line under the chip (issue #136, #155): one line, cut with an ellipsis, never over the name. */
+.launch-quant-card-verdict { max-width: 100%; font: 400 var(--ui-fs-label)/1.3 var(--ui-font); color: var(--ui-text-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.launch-quant-card.is-on { border-color: var(--ui-build-quant); background: color-mix(in srgb, var(--ui-build-quant) 18%, var(--ui-surface));
+  box-shadow: 0 0 0 1px var(--ui-build-quant); }
+.launch-quant-tick { position: absolute; top: 6px; right: 8px; color: var(--ui-build-quant-ink); font-weight: 700; }
+.launch-quant-card.is-absent, .launch-quant-card.is-unweighed { border-style: dashed; border-color: var(--ui-line-strong); background: transparent; color: var(--ui-muted); }
+/* A selected card wears ONE contour — the selection's solid frame and its ring. The absence dash drawn over a selection read as a broken
+   double outline (issue #269); a selected absent or unweighed card therefore keeps the solid frame, and its absence is said in the line below. */
+.launch-quant-card.is-on.is-absent { border-style: solid; border-color: var(--ui-build-quant); }
+.launch-quant-card.is-on.is-unweighed { border-style: solid; border-color: var(--ui-build-quant); }
+.launch-quant-card.is-absent .launch-quant-card-name, .launch-quant-card.is-unweighed .launch-quant-card-name { color: var(--ui-text-dim); }
+.launch-quant-card.is-dim, .launch-quant-card.is-blocked { opacity: .6; }
+.launch-quant-card.is-blocked { border-style: dashed; }
+/* A last load that failed is said and still taken, an unverified one reads quietly — the same marks the grid's cards wear (machine.css,
+   launch-settings.css), on the short card's own ground. */
+.launch-quant-card.is-failed { color: var(--ui-muted); background: transparent; }
+.launch-quant-card.is-unverified { background: transparent; border-color: var(--ui-line); color: var(--ui-muted); }
+.launch-quant-card:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+/* The status badge (issue #268, the owner's chosen «Вариант 1»): the state in words + colour + shape on the card itself. A here file wears a
+   green solid pill; a lacking one a grey dashed pill with the download mark. The words are the line's own (quantRowHere / quantRowDownload),
+   so the card and the line of the selected say the state one way. */
+.launch-quant-card-status { display: inline-flex; align-items: center; gap: var(--ui-s1); max-width: 100%; padding: 0 var(--ui-s2);
+  border-radius: 999px; font: 600 var(--ui-fs-label)/1.7 var(--ui-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.launch-quant-card-status-mark { flex: none; }
+.launch-quant-card-status.is-here { color: var(--ui-good); border: 1px solid color-mix(in srgb, var(--ui-good) 45%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-good) 12%, transparent); }
+.launch-quant-card-status.is-absent { color: var(--ui-muted); border-width: 1px; border-style: dashed; border-color: var(--ui-line-strong); background: transparent; }
+/* In a read-only (saved) assembly the lacking badge is a real link to /hf (issue #270); in a pressable card it is a span carrying
+   data-quant-download (the panel's one download handler). Both must read and behave as clickable — pointer, no underline, a hover of their
+   own and a keyboard focus ring — while keeping the badge's dashed grey look. */
+a.launch-quant-card-status, .launch-quant-card-status[data-quant-download] { cursor: pointer; text-decoration: none; }
+a.launch-quant-card-status:hover, .launch-quant-card-status[data-quant-download]:hover { color: var(--ui-act-strong); border-color: var(--ui-act-strong); }
+a.launch-quant-card-status:focus-visible, .launch-quant-card-status[data-quant-download]:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+div.launch-quant-card { cursor: default; }
+.launch-quant-help { flex: 0 0 210px; width: 210px; max-width: 210px; box-sizing: border-box; }
+.machine-quant-chip.is-absent { cursor: default; align-self: flex-start; opacity: .85; }
+
+/* The line of the selected (issue #268): its name, weight, chip, share of F16 and whether it is on the machine — once. A quant the machine
+   lacks carries the single «download» that opens /hf with its files ticked (no auto-download), and the hint saying where it leads. */
+.launch-quant-selrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); padding: 9px 12px;
+  border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-surface); touch-action: pan-y; }
+.launch-quant-selrow-name { font: 650 var(--ui-fs-body)/1.2 var(--ui-font); color: var(--ui-text); }
+.launch-quant-selrow-facts { color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); }
+.launch-quant-fetch { margin-inline-start: auto; min-height: 0; padding: var(--ui-s1) var(--ui-s2); border: 1px solid var(--ui-line-strong);
+  border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); cursor: pointer; }
+.launch-quant-fetch:hover { border-color: var(--ui-act-strong); color: var(--ui-act-strong); }
+.launch-quant-fetch:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.launch-quant-fetch-hint { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.5 var(--ui-font); touch-action: pan-y; }
+.launch-quant-unweighed { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.5 var(--ui-font); touch-action: pan-y; }
+
+@media (max-width: 600px) {
+  .launch-quant-card, .launch-quant-help { flex-basis: 200px; width: 200px; max-width: 200px; }
+  .launch-quant-dot-label { display: none; }
+}
+
+/* The model: its facts in a row, its three texts a list of rows one under another (issue #276, the owner's variant 1 «Список вместо трёх
+   колонок»): each row its mark and word at the start, its text the width of the stage, its press at the end. An empty text is one line with
+   its press — dashed and quiet, never a card of 150 px saying nothing; a written one keeps the width it needs, not a third of the block. */
+.launch-stage-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s4); color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-stage-facts .launch-model-jumps { margin-inline-start: auto; }
+.launch-texts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s2); }
+.launch-text { display: grid; grid-template-columns: 168px minmax(0, 1fr) auto; align-items: start; gap: var(--ui-s1) var(--ui-s3); min-width: 0;
+  box-sizing: border-box; padding: var(--ui-s2) var(--ui-s3);
+  border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
+.launch-text.is-empty { border-style: dashed; }
+.launch-text-name { font: 650 var(--ui-fs-body)/1.3 var(--ui-font); color: var(--ui-text); }
+.launch-text.is-empty .launch-text-name { color: var(--ui-muted); }
+.launch-text .launch-text-prose { max-height: 260px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* A text the operator writes here (issue #186, all three since issue #276): the press that turns an absence into a box, the box, and the two
+   presses at its foot. An empty row is a word and the first of these presses — never a field of its own — so nothing here is drawn before the
+   press came. The pill is the stage's own shape (`.launch-stage-empty` above): a press inside a row must not read as a card. */
+.launch-text-btn { justify-self: end; min-height: 0; padding: 2px 10px; border: 1px solid var(--ui-line-strong); border-radius: 999px;
+  background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); cursor: pointer; }
+.launch-text-btn:hover { border-color: var(--ui-text-dim); color: var(--ui-text); }
+.launch-text-btn:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.launch-text-btn:disabled { opacity: 0.5; cursor: default; }
+/* The box stands under the row's head, over the text's own width and the press's column together: the field is as wide as the row allows. */
+.launch-text-box { display: grid; gap: var(--ui-s1); grid-column: 2 / -1; }
+.launch-text-input { box-sizing: border-box; width: 100%; min-height: 76px; resize: vertical; padding: var(--ui-s2); border: 1px solid var(--ui-line-strong);
+  border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-text-input:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.launch-text-actions { display: flex; gap: var(--ui-s2); }
+/* A row that holds a box is being written, so it is not one that says nothing: a solid frame while the field has the keyboard. */
+.launch-text:has(.launch-text-box) { border-style: solid; }
+
+/* The settings: the panel mounted in its room (launch-settings.js), flat in the stage. */
+.launch-stage .launch-workspace-params { height: auto; }
+.launch-stage .launch-settings.is-inline { position: static; z-index: auto; width: 100%; height: auto; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0;
+  box-shadow: none; }
+
+/* The place: the card carried onto a lane, the plan's line or what to do while there is none, what it takes there. */
+.launch-place { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--ui-s4); }
+.launch-place-cargo { display: flex; flex: 0 1 460px; min-width: 0; }
+.launch-cargo { flex: 1 1 auto; display: flex; align-items: center; gap: var(--ui-s3); min-width: 0; min-height: 0; margin: 0; padding: var(--ui-s3) var(--ui-s4);
+  border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-well); color: var(--ui-text); font: inherit; text-align: start; cursor: default; }
+.launch-cargo:disabled { opacity: 1; }
+.launch-cargo.is-fixed { border-style: solid; border-color: var(--ui-act); cursor: grab; touch-action: pan-y; }
+.launch-cargo.is-fixed:active { cursor: grabbing; }
+.launch-cargo.is-on { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-act) 22%, transparent); }
+.launch-cargo:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
+.launch-cargo-grip { flex: none; color: var(--ui-muted); font: 700 var(--ui-fs-figure)/1 var(--ui-font); letter-spacing: -2px; }
+.launch-cargo.is-fixed .launch-cargo-grip { color: var(--ui-good); }
+.launch-cargo-words { display: grid; gap: 2px; min-width: 0; }
+.launch-cargo-words > strong { font: 600 var(--ui-fs-row)/1.3 var(--ui-font); overflow-wrap: anywhere; }
+.launch-cargo-words > span { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-cargo .is-engine { color: var(--ui-build-engine-ink); }
+.launch-cargo .is-quant { color: var(--ui-build-quant-ink); }
+.launch-cargo .is-params { color: var(--ui-build-params-ink); }
+.launch-place-plan { display: flex; flex: 1 1 320px; flex-direction: column; justify-content: center; gap: var(--ui-s1); min-width: 0; }
+.machine-build.is-path .launch-place-plan .machine-pick { align-self: stretch; max-width: none; padding: 0; }
+/* The words of no plan say nothing once the plan's line is a plan: the drag lays it between two drawings, and the two never contradict. */
+.launch-place-plan .machine-pick[data-t-state="planned"] + .launch-place-none { display: none; }
+.launch-place-none { display: grid; gap: 2px; margin: 0; }
+.launch-place-none > b { color: var(--ui-text-dim); font: 600 var(--ui-fs-body)/1.35 var(--ui-font); }
+.launch-place-none > span, .launch-place-hint { margin: 0; color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-estimate { display: flex; flex-wrap: wrap; gap: var(--ui-s1) var(--ui-s3); margin: 0; padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-estimate > b { color: var(--ui-text); font-weight: 600; }
+.launch-estimate[data-t-state="none"] > span, .launch-estimate[data-t-state="unknown"] > span { color: var(--ui-muted); }
+/* The Place node as one dense card (issue #281, variant B): the header carried, its parts, the presses that move it, the volume it holds and a
+   service line — five rows in the card's own room, no second panel and no empty floor. The cargo keeps its grip and name but loses its own
+   frame (the card is the frame); the plan's line stands among the presses, empty while there is no plan. */
+.launch-place.is-dense { display: block; }
+.launch-place-card { display: grid; gap: var(--ui-s2); padding: var(--ui-s3) var(--ui-s4); border: 1px solid var(--ui-line-strong);
+  border-radius: var(--ui-r3); background: var(--ui-well); }
+.launch-place.is-dense .launch-cargo { padding: 0; border: 0; background: none; }
+.launch-place.is-dense .launch-cargo.is-on { box-shadow: none; }
+.launch-place-parts { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-place-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); }
+.launch-place.is-dense .launch-place-acts .machine-pick { padding: 0; max-width: none; align-self: center; }
+.launch-place-move { display: inline-flex; align-items: center; gap: var(--ui-s2); margin: 0; padding: 3px 12px; border: 1px solid var(--ui-line-strong);
+  border-radius: 999px; background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.5 var(--ui-font); cursor: pointer; }
+.launch-place-move:hover:not(:disabled) { border-color: var(--ui-text-dim); color: var(--ui-text); }
+.launch-place-move:disabled { opacity: .5; cursor: default; }
+.launch-place-move:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+/* The assembly's parts under its Place card (issue #504, launch-cell-stage.js placePartsHtml): a row a part, what it is, its size and where its
+   file lies on the machine; once the controller said where they lie, where each lies in memory and the caravan's advice too. The table stands
+   whole in the node raised for it (the owner, 2026-12-06: «Поднять ради таблицы», the rule at the top of this sheet) and scrolls with the stage
+   past it, never inside itself: a second scroll inside the node hid the rows the mock-up's frames need in sight. */
+.launch-place-partlist { display: flex; flex-direction: column; gap: var(--ui-s1); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-place-parts-title { color: var(--ui-text); font-weight: 600; }
+.launch-place-parts-table { width: 100%; border-collapse: collapse; }
+.launch-place-parts-table th { color: var(--ui-muted); font-weight: 400; text-align: start; padding: 0 var(--ui-s2) var(--ui-s1) 0; }
+.launch-place-parts-table td { padding: 1px var(--ui-s2) 1px 0; border-top: 1px solid var(--ui-line); vertical-align: top; }
+.launch-place-parts-table td small { color: var(--ui-muted); overflow-wrap: anywhere; }
+.launch-place-parts-table .is-size { white-space: nowrap; text-align: end; }
+.launch-place-partlist .is-unknown { color: var(--ui-muted); font-style: italic; }
+/* A part some lane takes is carried by its ⠿ (machine-plan.js MachineDrag `PART`, the mock-up's 3Б·1): the cell is the grip — a finger's drag
+   moves the part, not the page —; a part none takes has its 🔒 and says why in its hover. A part the plan moves is lit, its place struck. */
+.launch-place-parts-table .launch-part-grip { width: 16px; padding-inline-end: var(--ui-s1); text-align: center; color: var(--ui-text-dim); }
+.launch-place-parts-table td.launch-part-grip[data-machine-part] { cursor: grab; touch-action: none; user-select: none; }
+.launch-place-parts-table td.launch-part-grip.is-locked { font-size: var(--ui-fs-label); opacity: .8; cursor: help; }
+/* With the controller's word the table is six columns in a stage of some 700 px: what a part is and where it lies in memory stay on one line,
+   and only the advice — the widest, with its press — and where its file lies wrap, so a row is one line unless it carries the press. */
+.launch-place-parts-table.is-placed td:nth-child(2) { white-space: nowrap; }
+.launch-place-parts-table tr.is-planned > td { background: color-mix(in srgb, var(--ui-act) 10%, transparent); }
+.launch-part-now { white-space: nowrap; }
+.launch-part-now small { color: var(--ui-muted); }
+.launch-part-now b { color: var(--ui-act-strong); font-weight: 600; }
+/* The caravan's advice (the mock-up's 4Б·1): ★ and the place in the advice's colour, why in one word, and the press that lays it there. */
+.launch-part-advice { white-space: normal; }
+.launch-part-advice.is-quiet { color: var(--ui-text-dim); }
+.launch-part-star, .launch-part-advice b { color: var(--ui-busy); font-weight: 700; }
+.launch-part-why { color: var(--ui-text-dim); }
+.launch-part-lay { min-height: 0; margin: 0 0 0 var(--ui-s2); padding: 0 var(--ui-s2); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r1);
+  background: var(--ui-raised); color: var(--ui-text); font: 600 var(--ui-fs-fact)/1.4 var(--ui-font); white-space: nowrap; cursor: pointer; }
+.launch-part-lay:hover { border-color: var(--ui-text-dim); }
+.launch-part-lay:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+/* What a plan that moves a part changes in the start line (the mock-up's 3Б·2), under the plan's line: the words of before struck, those of after
+   in the plan's colour. */
+.launch-place-line { margin: 0; color: var(--ui-text-dim); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-place-line code { font: 500 var(--ui-fs-fact)/1.4 var(--ui-mono); color: var(--ui-text); }
+.launch-place-line code:last-child { color: var(--ui-act-strong); }
+.launch-place-volume { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s3); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-place-volume .machine-model-line { display: inline-flex; align-items: center; gap: var(--ui-s2); }
+.launch-place-where { color: var(--ui-text-dim); }
+.launch-place-ramroom { color: var(--ui-muted); }
+.launch-place-ramroom.is-unknown { color: var(--ui-muted); font-style: italic; }
+.launch-place-service { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s3); color: var(--ui-muted);
+  font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-place-lock { display: inline-flex; align-items: center; gap: var(--ui-s1); }
+.launch-place-kind { color: var(--ui-text-dim); }
+.launch-place-more { position: relative; display: inline-flex; align-items: center; gap: var(--ui-s1); }
+
+/* The power of an assembly not started: a line a condition, ✓ met or ○ not, with the reason. */
+.launch-checks { display: grid; gap: var(--ui-s2); max-width: 760px; }
+.launch-check-list { display: grid; gap: var(--ui-s1); margin: 0; padding: 0; list-style: none; }
+.launch-check { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: baseline; gap: var(--ui-s2); padding: 6px 10px; border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r2); background: var(--ui-well); }
+.launch-check-mark { color: var(--ui-muted); font: 700 var(--ui-fs-body)/1 var(--ui-font); }
+.launch-check.is-ok .launch-check-mark { color: var(--ui-good); }
+.launch-check-words { color: var(--ui-text-dim); }
+.launch-check.is-ok .launch-check-words { color: var(--ui-text); }
+.launch-check-why { color: var(--ui-muted); }
+
+/* No model picked: the how-to fills the stage (launch-workspace.js howHtml), its three cards whole in the low block. */
+.launch-stage .launch-workspace-how { flex: 1 1 auto; height: auto; min-height: 0; padding: 0; }
+
+/* A saved assembly (issue #104, stage 2; launch-cell-stage.js). Its ⋯ menu opens over the block from the foot of the path: the menu's place is
+   the block, not the path, whose own scroll would cut it. */
+.machine-build.is-path.is-cell { position: relative; }
+.machine-build.is-cell .launch-path-tools { position: static; }
+.machine-build.is-cell .cwh-menu { top: auto; right: auto; bottom: 44px; inset-inline-start: var(--ui-s3); z-index: 50; }
+.launch-path-number[title] { cursor: help; }
+.launch-path-foot .cell-details-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* What it stands on: its engine, its quant — with the quant's chip and card (issue #73). */
+.launch-cell-part { --path-kind: var(--ui-text-dim); position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3);
+  padding: var(--ui-s3) var(--ui-s4); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
+.launch-cell-part.is-engine { --path-kind: var(--ui-build-engine); }
+.launch-cell-part.is-quant { --path-kind: var(--ui-build-quant); }
+.launch-cell-part .launch-path-dot { position: static; translate: none; flex: none; background: var(--path-kind); }
+.launch-cell-part > strong { font: 600 var(--ui-fs-row)/1.3 var(--ui-font); overflow-wrap: anywhere; }
+.launch-cell-part-more { color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.35 var(--ui-mono); }
+.launch-cell-part .machine-quant-card { flex: 1 1 100%; }
+/* The engine as its own card (issue #279, variant 3): the catalog's mark and the jobs it does beside its name, the «…» at its end — the same
+   card chrome the draft's engine card wears, read here, not picked. It takes the stage's width, not a grid cell's. */
+.launch-card-wrap.is-cell-engine { flex: 1 1 auto; max-width: none; }
+.launch-card-wrap.is-cell-engine .machine-build-card { flex: 1 1 auto; max-width: none; }
+.launch-cell-engine .machine-build-words small { color: var(--ui-muted); }
+/* The engine's note (issue #279): one line — its words (or the absence named) and the press that writes it; the box, when open, takes the whole
+   width under them. The prose and the empty word keep the stage note's quiet colour. */
+.launch-engine-note { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ui-s2) var(--ui-s3); }
+.launch-engine-note .cw-empty, .launch-engine-note .launch-text-prose { margin: 0; min-width: 0; }
+.launch-engine-note .launch-text-btn { justify-self: end; }
+.launch-engine-note .launch-text-box { grid-column: 1 / -1; }
+/* Its Power node: what it does now at the left, its log at the right; each column scrolls with the stage. */
+.launch-cell-power { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ui-s4); align-items: start; }
+.launch-cell-column { display: flex; flex-direction: column; gap: var(--ui-s2); min-width: 0; container-type: inline-size; }
+.launch-cell-column.is-log { padding-inline-start: var(--ui-s4); border-inline-start: 1px solid var(--ui-line); }
+.launch-cell-column .cw-panel { gap: var(--ui-s2); }
+/* Its figures stand side by side, as many columns as there are tiles — four across, or two by two in a column too narrow for four: never three
+   and one alone under them (the live page, 2026-11-15). */
+.launch-cell-column .cw-tiles { grid-template-columns: repeat(var(--tiles, 4), minmax(0, 1fr)); }
+.launch-cell-column .cw-tiles:has(> :nth-child(3):last-child) { --tiles: 3; }
+.launch-cell-column .cw-tiles:has(> :nth-child(2):last-child) { --tiles: 2; }
+.launch-cell-column .cw-tiles:has(> :only-child) { --tiles: 1; }
+@container (max-width: 520px) {
+  .launch-cell-column .cw-tiles:has(> :nth-child(4)) { --tiles: 2; }
+}
+.launch-cell-column .cw-tile { padding: 8px 10px; }
+.launch-cell-column .cw-tile-value { font-size: var(--ui-fs-figure); }
+.launch-cell-talk { display: flex; flex-direction: column; gap: var(--ui-s2); min-height: 0; }
+/* The short line of what a saved assembly is (issue #264): model · engine · quant · window, always over the talk area. The fact size, wrapping
+   rather than cutting; its parts in the text colour so the line reads first, its separator quieter than its parts. */
+.launch-cell-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-s1) var(--ui-s2); margin: 0 0 var(--ui-s2);
+  color: var(--ui-text); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); overflow-wrap: anywhere; }
+.launch-cell-summary-sep { color: var(--ui-muted); }
+/* The group's row over the conversation (issue #335): where this assembly stands in the machine's on-demand group, and the one press that changes it.
+   The words and the press on one line, wrapping on a narrow stage; what is said under them (why the press is shut, or the controller's refusal) takes
+   the whole width. A refusal is in the alert colour so it is not read as the row's own words. */
+.launch-cell-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s2); margin: 0 0 var(--ui-s2);
+  padding: var(--ui-s2); border: 1px dashed var(--ui-line); border-radius: var(--ui-r2); font: var(--ui-fs-fact)/1.4 var(--ui-font); }
+.launch-cell-group-says { flex: 1 1 auto; min-width: 0; color: var(--ui-muted); overflow-wrap: anywhere; }
+.launch-cell-group-says strong { color: var(--ui-text); font-weight: 600; }
+.launch-cell-group-note { flex: 1 0 100%; margin: 0; color: var(--ui-muted); }
+.launch-cell-group-note.is-refused { color: var(--ui-bad); }
+.launch-stage.cw .cw-foot { margin: var(--ui-s2) 0 0; border-radius: var(--ui-r2); }
+.launch-place.is-cell .launch-place-cargo { flex-direction: column; gap: var(--ui-s2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-path-lamp.is-moving { animation: none; }
+  .launch-path-node, .launch-path-rail { transition: none; }
+}
+
+/* On a phone the block is one column: the path a horizontal strip of steps on top, the stage the whole width under it (issue #268, the
+   owner: the approved phone carousel needs the stage's full width — the 272px rail beside it left the stage 93px on a 393px phone, and no
+   200px card could fit). The rail's line and its dots go with the vertical form; a step keeps its cap, its value on one line and its mark,
+   and the strip scrolls sideways. The stage keeps its own scroll, so a tall step moves the page, not the rail. Last in the sheet, so it
+   wins the cascade over the vertical form's rules of the same weight. */
+@media (max-width: 600px) {
+  .machine-build.is-path { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
+  .launch-path { contain: inline-size; border-inline-end: none; border-block-end: 1px solid var(--ui-line); }
+  .machine-build.is-path .launch-stage { min-height: var(--stage-height); }
+  .launch-stage-selection { flex-basis: 100%; }
+  .launch-path-nodes { overflow-x: auto; overflow-y: hidden; }
+  .launch-path-rail { flex-direction: row; align-items: stretch; border-inline-start: none; margin-inline-start: 0; padding-inline-start: 0; }
+  .launch-path-node { flex: none; flex-direction: column; align-items: flex-start; gap: 1px; max-width: 132px; padding: 4px var(--ui-s2); }
+  .launch-path-dot { display: none; }
+  .launch-path-words { flex: none; }
+  .launch-path-words strong { -webkit-line-clamp: 1; line-clamp: 1; }
+  .launch-path-mark { position: absolute; inset-inline-end: 6px; top: 4px; width: auto; }
+  .launch-path-switch { flex: none; }
+  .launch-path-switch::before { display: none; }
+  .launch-path-foot { margin-top: 0; }
+}
+.launch-group { color: var(--ui-bad); overflow-wrap: anywhere; }

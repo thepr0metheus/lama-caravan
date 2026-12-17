@@ -10,8 +10,11 @@
 
 use super::*;
 use crate::routes::AllRoutes;
+use crate::routes::hf::HfRoutes;
+use crate::store::journal::Journal;
 use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
 use crate::web::Exchange;
+use crate::web::journal::Journalled;
 use std::io::BufReader;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::MetadataExt;
@@ -22,6 +25,8 @@ use std::sync::{Arc, Mutex};
 
 const REPO: &str = "acme/model";
 const SIZE: usize = 3000;
+// Connecting to port 0 cannot reach a test listener. A released ephemeral port can be reused by another hub.
+const NO_HUB: &str = "http://127.0.0.1:0";
 
 /// The file the hub has.
 fn the_file() -> Vec<u8> {
@@ -97,12 +102,19 @@ impl HeldHub {
 /// A controller over a folder of its own, the hub at `address`.
 fn controller(name: &str, address: &str) -> (TestFolder, Arc<App>) {
     let folder = TestFolder::new(&format!("downloads-{name}"));
-    let app = TestApp::over(&folder.path, &[("CARAVAN_HUB_URL", address)]);
+    let app = TestApp::with_clock(&folder.path, &[("CARAVAN_HUB_URL", address)], HandClock::at(1000));
     (folder, app)
 }
 
 fn file() -> DownloadFile {
-    DownloadFile { path: "m.gguf".to_string(), name: "m.gguf".to_string(), dest_dir: "m".to_string(), size: SIZE as i64 }
+    DownloadFile {
+        source_url: None,
+        path: "m.gguf".to_string(),
+        name: "m.gguf".to_string(),
+        dest_dir: "m".to_string(),
+        size: SIZE as i64,
+        sum: None,
+    }
 }
 
 fn models(app: &App) -> String {
@@ -171,6 +183,109 @@ fn posted(app: &App, path: &str, body: Value) -> Value {
 }
 
 #[test]
+fn pause_keeps_the_job_and_resume_asks_for_the_missing_bytes_before_the_next_file() {
+    let body = the_file();
+    let head = |status: &str, length: usize| {
+        format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n").into_bytes()
+    };
+    let mut first = head("200 OK", SIZE);
+    first.extend_from_slice(&body[..1000]);
+    let hub = HeldHub::new(vec![
+        (first, body[1000..].to_vec()),
+        (head("206 Partial Content", SIZE - 1000), body[1000..].to_vec()),
+        (head("200 OK", SIZE), body.clone()),
+    ]);
+    let (folder, app) = controller("pause", &hub.address);
+    let downloads = Downloads::of(&app);
+    let next = DownloadFile { path: "next.gguf".to_string(), name: "next.gguf".to_string(), ..file() };
+    let id = downloads.start(REPO, vec![file(), next], &models(&app), "");
+    let part = app.models_dir().join("m/m.gguf.part");
+    wait_for("first bytes", || size_of(&part) == 1000);
+    assert_eq!(posted(&app, "/api/hf/download/pause", json!({"jobId": id}))["ok"], true);
+    hub.word.send(()).unwrap();
+    wait_for("paused job", || downloads.job(&id).unwrap()["status"] == "paused");
+    let paused = downloads.job(&id).unwrap();
+    assert_eq!(paused["done"], false);
+    assert_eq!(paused["file_bytes_done"], 1000);
+    assert_eq!(size_of(&part), 1000);
+    assert_eq!(Downloads::read_manifest(&part)["rest"][0]["name"], "next.gguf");
+    assert_eq!(hub.targets().len(), 1);
+    assert!(downloads.scan_interrupted(&models(&app)).is_empty());
+
+    let restarted = TestApp::with_clock(&folder.path, &[("CARAVAN_HUB_URL", &hub.address)], HandClock::at(1000));
+    let recovered = Downloads::of(&restarted).scan_interrupted(&models(&app));
+    assert_eq!(recovered[0]["status"], "interrupted");
+    assert_eq!(recovered[0]["resumable"], true);
+    assert_eq!(recovered[0]["file_bytes_done"], 1000);
+    assert_eq!(recovered[0]["total_files"], 2);
+
+    assert_eq!(posted(&app, "/api/hf/download/resume", json!({"jobId": id}))["jobId"], id);
+    wait_for("Range request", || hub.targets().len() == 2);
+    assert_eq!(range_of(&hub.asked.lock().unwrap()[1]), Some(1000));
+    assert_eq!(downloads.job(&id).unwrap()["file_bytes_done"], 1000);
+    hub.word.send(()).unwrap();
+    wait_for("second file", || hub.targets().len() == 3);
+    assert_eq!(hub.targets()[2], "/acme/model/resolve/main/next.gguf");
+    hub.word.send(()).unwrap();
+    assert_eq!(finished(&app, &id)["total_bytes_done"], SIZE * 2);
+    assert_eq!(std::fs::read(app.models_dir().join("m/m.gguf")).unwrap(), body);
+}
+
+#[test]
+fn a_pause_at_eof_keeps_the_next_file_on_disk_as_a_recovery_point_without_requesting_it() {
+    // With no wire length, the close is what says the first file has ended.
+    let mut first = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec();
+    first.extend_from_slice(&the_file());
+    let second = format!("HTTP/1.1 200 OK\r\nContent-Length: {SIZE}\r\nConnection: close\r\n\r\n").into_bytes();
+    let hub = HeldHub::new(vec![(first, Vec::new()), (second, the_file())]);
+    let (_folder, app) = controller("pause-at-eof", &hub.address);
+    let downloads = Downloads::of(&app);
+    let next = DownloadFile { path: "next.gguf".to_string(), name: "next.gguf".to_string(), ..file() };
+    let id = downloads.start(REPO, vec![file(), next], &models(&app), "");
+    let first_part = app.models_dir().join("m/m.gguf.part");
+    wait_for("first file's bytes", || size_of(&first_part) == SIZE as u64);
+    assert_eq!(posted(&app, "/api/hf/download/pause", json!({"jobId": id}))["ok"], true);
+    hub.word.send(()).unwrap();
+    wait_for("paused job", || downloads.job(&id).unwrap()["status"] == "paused");
+    let paused = downloads.job(&id).unwrap();
+    assert_eq!(paused["current_file"], "next.gguf");
+    assert_eq!(paused["total_bytes_done"], SIZE);
+    assert_eq!(hub.targets().len(), 1);
+    assert_eq!(std::fs::read(app.models_dir().join("m/m.gguf")).unwrap(), the_file());
+    let next_part = app.models_dir().join("m/next.gguf.part");
+    assert!(next_part.exists());
+    assert_eq!(Downloads::read_manifest(&next_part)["name"], "next.gguf");
+
+    assert_eq!(posted(&app, "/api/hf/download/resume", json!({"jobId": id}))["ok"], true);
+    wait_for("second request", || hub.targets().len() == 2);
+    assert_eq!(hub.targets()[1], "/acme/model/resolve/main/next.gguf");
+    hub.word.send(()).unwrap();
+    assert_eq!(finished(&app, &id)["status"], "done");
+}
+
+#[test]
+fn discarding_a_paused_job_removes_the_partial_and_manifest_and_wakes_the_worker() {
+    let mut first = format!("HTTP/1.1 200 OK\r\nContent-Length: {SIZE}\r\nConnection: close\r\n\r\n").into_bytes();
+    first.extend_from_slice(&the_file()[..1000]);
+    let hub = HeldHub::new(vec![(first, the_file()[1000..].to_vec())]);
+    let (_folder, app) = controller("discard-paused", &hub.address);
+    let downloads = Downloads::of(&app);
+    let id = downloads.start(REPO, vec![file()], &models(&app), "");
+    let part = app.models_dir().join("m/m.gguf.part");
+    wait_for("first bytes", || size_of(&part) == 1000);
+    assert_eq!(posted(&app, "/api/hf/download/discard", json!({"jobId": id}))["ok"], false);
+    assert_eq!(posted(&app, "/api/hf/download/pause", json!({"jobId": id}))["status"], "pausing");
+    hub.word.send(()).unwrap();
+    wait_for("paused job", || downloads.job(&id).unwrap()["status"] == "paused");
+    assert_eq!(posted(&app, "/api/hf/download/discard", json!({"jobId": id})), json!({"ok": true, "freed": 1000}));
+    assert_eq!(finished(&app, &id)["status"], "cancelled");
+    assert!(!part.exists());
+    assert!(!Downloads::manifest_path(&part).exists());
+    assert!(downloads.scan_interrupted(&models(&app)).is_empty());
+    assert_eq!(hub.targets().len(), 1);
+}
+
+#[test]
 fn a_dropped_connection_is_retried_from_the_bytes_on_disk_and_counted_once() {
     let hub = hub_giving(the_file(), vec![1000, usize::MAX]);
     let (_folder, app) = controller("drop", hub.address());
@@ -229,9 +344,18 @@ fn attempts_that_move_nothing_give_up_after_the_second() {
 }
 
 #[test]
+fn a_retry_waits_on_the_jobs_clock_and_asks_for_only_the_missing_bytes() {
+    let hub = hub_giving(the_file(), vec![1000, usize::MAX]);
+    let (_folder, app) = controller("retry-clock", hub.address());
+    let job = download(&app, vec![file()]);
+    assert_eq!(job["status"], json!("done"), "{job}");
+    assert_eq!(ranges(&hub), [None, Some(1000)]);
+    assert_eq!(job["finished_at"].as_f64().unwrap() - job["created_at"].as_f64().unwrap(), 3.0);
+}
+
+#[test]
 fn a_request_that_never_connects_gives_up_after_two_tries_and_says_what_happened() {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    let (_folder, app) = controller("no-hub", &format!("http://{free}"));
+    let (_folder, app) = controller("no-hub", NO_HUB);
     let job = download(&app, vec![file()]);
     assert_eq!((&job["status"], &job["attempt"]), (&json!("error"), &json!(2)), "{job}");
     assert!(!Coerce::text(job.get("error")).is_empty());
@@ -457,8 +581,22 @@ fn a_cancel_while_one_file_finishes_keeps_it_whole_and_the_next_is_never_asked_f
     let (_folder, app) = controller("cancel-next", &hub.address);
     let downloads = Downloads::of(&app);
     let (first, next) = (
-        DownloadFile { path: "a.gguf".to_string(), name: "a.gguf".to_string(), dest_dir: "m".to_string(), size: 2000 },
-        DownloadFile { path: "b.gguf".to_string(), name: "b.gguf".to_string(), dest_dir: "m".to_string(), size: 2000 },
+        DownloadFile {
+            source_url: None,
+            path: "a.gguf".to_string(),
+            name: "a.gguf".to_string(),
+            dest_dir: "m".to_string(),
+            size: 2000,
+            sum: None,
+        },
+        DownloadFile {
+            source_url: None,
+            path: "b.gguf".to_string(),
+            name: "b.gguf".to_string(),
+            dest_dir: "m".to_string(),
+            size: 2000,
+            sum: None,
+        },
     );
     let id = downloads.start(REPO, vec![first, next], &models(&app), "");
     let part = app.models_dir().join("m/a.gguf.part");
@@ -647,7 +785,7 @@ fn a_resume_reads_what_it_resumes_from_the_manifest_and_stays_inside_the_models_
     let (folder, app) = controller("resume", hub.address());
     let (downloads, root) = (Downloads::of(&app), models(&app));
     partial(&app, &the_file()[..400], SIZE);
-    let id = downloads.resume_interrupted(&root, "", "m", "m.gguf").unwrap();
+    let id = downloads.resume_interrupted(&root, "", "m", "m.gguf", |_, _| {}).unwrap();
     let job = finished(&app, &id);
     assert_eq!(job["status"], json!("done"), "{job}");
     assert_eq!(job["total_files"], json!(1), "a manifest of an older controller names no other files: its job is its one file");
@@ -665,13 +803,13 @@ fn a_resume_reads_what_it_resumes_from_the_manifest_and_stays_inside_the_models_
         ("m", "..", "invalid name"),
         ("m", "", "invalid name"),
     ] {
-        let refused = downloads.resume_interrupted(&root, "", dest, name).err().unwrap();
+        let refused = downloads.resume_interrupted(&root, "", dest, name, |_, _| {}).err().unwrap();
         assert_eq!(refused.message, words, "{dest:?} {name:?}");
     }
-    let refused = downloads.resume_interrupted(&root, "", "m", "gone.gguf").err().unwrap();
+    let refused = downloads.resume_interrupted(&root, "", "m", "gone.gguf", |_, _| {}).err().unwrap();
     assert!(refused.message.contains("no manifest"), "{}", refused.message);
     std::fs::write(app.models_dir().join("m/half.gguf.part.json"), json!({"repo": REPO}).to_string()).unwrap();
-    let refused = downloads.resume_interrupted(&root, "", "m", "half.gguf").err().unwrap();
+    let refused = downloads.resume_interrupted(&root, "", "m", "half.gguf", |_, _| {}).err().unwrap();
     assert!(refused.message.contains("missing the repo or file path"), "{}", refused.message);
     assert_eq!(hub.asked().len(), 1, "a refusal starts nothing");
 }
@@ -698,7 +836,14 @@ fn hub_with(files: Vec<(&'static str, Vec<u8>)>, cut: Option<(&'static str, usiz
 
 /// A file of the job in the folder `m`, named as the hub has it.
 fn in_m(name: &str, size: usize) -> DownloadFile {
-    DownloadFile { path: name.to_string(), name: name.to_string(), dest_dir: "m".to_string(), size: size as i64 }
+    DownloadFile {
+        source_url: None,
+        path: name.to_string(),
+        name: name.to_string(),
+        dest_dir: "m".to_string(),
+        size: size as i64,
+        sum: None,
+    }
 }
 
 fn fetched(hub: &StandIn) -> Vec<String> {
@@ -736,7 +881,7 @@ fn a_job_cut_off_in_its_middle_keeps_the_files_after_it_and_its_resume_after_a_r
         (&row["total_bytes"], &row["total_bytes_done"], &row["file_bytes_total"], &row["resumable"]),
         (&json!(SIZE + 2500), &json!(1000), &json!(SIZE), &json!(true))
     );
-    let id = downloads.resume_interrupted(&models(&again), "", "m", "b.gguf").unwrap();
+    let id = downloads.resume_interrupted(&models(&again), "", "m", "b.gguf", |_, _| {}).unwrap();
     let resumed = finished(&again, &id);
     assert_eq!((&resumed["status"], &resumed["total_files"]), (&json!("done"), &json!(2)), "{resumed}");
     assert_eq!(fetched(&whole), ["b.gguf", "c.gguf"], "what is on the disk is not asked for again");
@@ -769,7 +914,7 @@ fn a_resume_leaves_out_the_files_of_its_job_on_the_disk_or_written_by_a_running_
         (&json!(2), &json!(["b.gguf", "e.gguf"]), &json!(SIZE + 800)),
         "{rows:?}"
     );
-    let id = downloads.resume_interrupted(&root, "", "m", "b.gguf").unwrap();
+    let id = downloads.resume_interrupted(&root, "", "m", "b.gguf", |_, _| {}).unwrap();
     assert_eq!(finished(&app, &id)["status"], json!("done"));
     assert_eq!(fetched(&hub), ["b.gguf", "e.gguf"], "a file on the disk is done, and a running job's file is that job's");
     assert_eq!(std::fs::read(folder.join("e.gguf")).unwrap(), e);
@@ -813,7 +958,7 @@ fn a_manifest_whose_other_files_cannot_be_read_is_refused_and_not_guessed() {
         *app.downloads.scan.lock().unwrap() = None;
         let rows = downloads.scan_interrupted(&root);
         assert_eq!((&rows[0]["resumable"], &rows[0]["total_files"]), (&json!(false), &json!(1)), "{rest}");
-        let refused = downloads.resume_interrupted(&root, "", "m", "m.gguf").err().unwrap();
+        let refused = downloads.resume_interrupted(&root, "", "m", "m.gguf", |_, _| {}).err().unwrap();
         assert!(refused.message.contains(words), "{rest}: {}", refused.message);
     }
     assert_eq!(hub.asked(), Vec::<String>::new(), "a refusal starts nothing");
@@ -821,8 +966,7 @@ fn a_manifest_whose_other_files_cannot_be_read_is_refused_and_not_guessed() {
 
 #[test]
 fn the_same_file_twice_is_one_job_and_the_same_name_in_another_folder_is_another() {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    let (_folder, app) = controller("twice", &format!("http://{free}"));
+    let (_folder, app) = controller("twice", NO_HUB);
     let downloads = Downloads::of(&app);
     downloads
         .jobs()
@@ -845,10 +989,12 @@ fn what_a_download_would_write_over_is_a_file_and_nothing_else() {
     }
     std::fs::create_dir_all(root.join("Qwen/unsloth/folder.gguf")).unwrap();
     let wanted = |dest: &str, name: &str| DownloadFile {
+        source_url: None,
         path: name.to_string(),
         name: name.to_string(),
         dest_dir: dest.to_string(),
         size: 7,
+        sum: None,
     };
     let taken = Downloads::replaces_on_disk(
         &[
@@ -933,7 +1079,7 @@ fn the_route_lets_no_file_land_outside_the_models_folder() {
 }
 
 /// One attempt over a partial of five bytes: `(what came of it, the offset after it, the partial's bytes, what the hub was asked)`.
-fn attempt_over_a_partial(name: &str, answer: &'static str) -> (Result<(), Stop>, i64, Vec<u8>, String) {
+fn attempt_over_a_partial(name: &str, answer: &'static str) -> (Result<bool, Stop>, i64, Vec<u8>, String) {
     let folder = TestFolder::new(&format!("downloads-{name}"));
     let app = TestApp::over(&folder.path, &[]);
     let partial = folder.path.join("x.gguf.part");
@@ -971,4 +1117,358 @@ fn a_hub_that_takes_the_range_adds_to_the_partial() {
     assert!(tried.is_ok());
     assert_eq!(bytes, b"1234567890");
     assert_eq!(offset, 5);
+}
+
+#[test]
+fn direct_url_imports_do_not_inherit_hf_credentials_and_survive_manifest_resume() {
+    let body = the_file();
+    let hub = hub_giving(body.clone(), vec![SIZE]);
+    let (_folder, app) = controller("direct-source", "http://127.0.0.1:1");
+    let mut direct = file();
+    direct.source_url = Some(format!("{}/model.basalt", hub.address()));
+    let dest = app.models_dir().join("m");
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join("m.gguf.part"), &body[..100]).unwrap();
+    let mut manifest = direct.said();
+    manifest["repo"] = json!(Downloads::DIRECT_SOURCE);
+    std::fs::write(dest.join("m.gguf.part.json"), manifest.to_string()).unwrap();
+    let id = Downloads::of(&app).resume_interrupted(&models(&app), "private-hf-key", "m", "m.gguf", |_, _| {}).unwrap();
+    assert_eq!(finished(&app, &id)["status"], "done");
+    assert_eq!(std::fs::read(dest.join("m.gguf")).unwrap(), body);
+    let asked = hub.asked();
+    assert_eq!(range_of(&asked[0]), Some(100));
+    assert!(asked.iter().all(|head| !head.to_lowercase().contains("authorization:") && !head.contains("private-hf-key")));
+}
+
+/// A file of a source that publishes its size and checksum (#352), at `/voice.bin` of `source`, landing in `voices/acme/default`.
+fn summed(source: &StandIn, body: &[u8], by_md5: bool) -> DownloadFile {
+    let check = if by_md5 {
+        let mut digest = net::Md5::new();
+        digest.update(body);
+        SourceCheck::Md5(digest.hex())
+    } else {
+        let mut crc = net::Crc32c::new();
+        crc.update(body);
+        SourceCheck::Crc32c(crc.base64())
+    };
+    let sum = SourceSum { bytes: body.len() as u64, check };
+    DownloadFile::summed(&format!("{}/voice.bin", source.address()), "voice.bin", "voices/acme/default", "voice.bin", sum)
+}
+
+const SUMMED: &str = "voices/acme/default/voice.bin";
+
+fn summed_job(app: &App, file: DownloadFile) -> Value {
+    let id = Downloads::of(app).start(Downloads::DIRECT_SOURCE, vec![file], &models(app), "");
+    finished(app, &id)
+}
+
+#[test]
+fn a_file_with_its_source_s_sum_is_put_into_the_library_once_its_bytes_read_to_it() {
+    for by_md5 in [true, false] {
+        let body = bytes(5000, 9);
+        let source = hub_giving(body.clone(), vec![body.len()]);
+        let (_folder, app) = controller(&format!("summed-{by_md5}"), "http://127.0.0.1:1");
+        let job = summed_job(&app, summed(&source, &body, by_md5));
+        assert_eq!(job["status"], "done", "{job}");
+        assert_eq!(std::fs::read(app.models_dir().join(SUMMED)).unwrap(), body);
+        assert_eq!(job["sums"], json!({SUMMED: {"state": "same", "fetched": true}}));
+        assert!(!app.models_dir().join("voices/acme/default/voice.bin.part.json").exists(), "its manifest went with the partial");
+    }
+}
+
+#[test]
+fn bytes_that_are_not_the_source_s_are_not_put_in_and_the_job_names_the_file_its_folder_and_both_figures() {
+    let body = bytes(5000, 9);
+    let mut other = body.clone();
+    other[4000] ^= 1;
+    let (_folder, app) = controller("summed-other", "http://127.0.0.1:1");
+    let source = hub_giving(other.clone(), vec![other.len()]);
+    let file = summed(&source, &body, true);
+    let SourceCheck::Md5(said) = file.sum.clone().unwrap().check else { unreachable!() };
+    let job = summed_job(&app, file);
+    let mut digest = net::Md5::new();
+    digest.update(&other);
+    let words = format!(
+        "voice.bin in the library folder voices/acme/default: MD5 {}, its source gives {said}; it is not put into the library",
+        digest.hex()
+    );
+    assert_eq!((job["status"].as_str(), job["error"].as_str()), (Some("error"), Some(words.as_str())));
+    assert_eq!(job["sums"][SUMMED]["state"], "differs");
+    let folder = app.models_dir().join("voices/acme/default");
+    let left: Vec<String> =
+        std::fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(left.is_empty(), "no file, no partial to resume from, no manifest: {left:?}");
+
+    let short = &body[..4999];
+    let source = hub_giving(short.to_vec(), vec![short.len()]);
+    let job = summed_job(&app, summed(&source, &body, false));
+    let error = job["error"].as_str().unwrap();
+    assert!(error.ends_with(": 4999 bytes, its source gives 5000; it is not put into the library"), "{error}");
+    assert_eq!(job["sums"][SUMMED]["state"], "wrong-size");
+    assert!(!folder.join("voice.bin").exists());
+}
+
+#[test]
+fn a_file_already_at_its_place_is_read_against_the_sum_and_never_written_over() {
+    let body = bytes(5000, 9);
+    let source = hub_giving(body.clone(), vec![body.len()]);
+    let (_folder, app) = controller("summed-present", "http://127.0.0.1:1");
+    let place = app.models_dir().join(SUMMED);
+    std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+    std::fs::write(&place, &body).unwrap();
+    let job = summed_job(&app, summed(&source, &body, false));
+    assert_eq!(job["status"], "done");
+    assert_eq!(job["sums"], json!({SUMMED: {"state": "same", "fetched": false}}));
+    assert_eq!(job["total_bytes_done"], json!(5000), "its bytes count as done");
+    assert!(source.asked().is_empty(), "a copy that reads to its sum is not fetched again");
+
+    let mut written = body.clone();
+    written[0] ^= 1;
+    std::fs::write(&place, &written).unwrap();
+    let job = summed_job(&app, summed(&source, &body, false));
+    let error = job["error"].as_str().unwrap();
+    assert!(error.starts_with("voice.bin in the library folder voices/acme/default: CRC32C "), "{error}");
+    assert!(error.ends_with("; it lies there already, and the job does not write over it"), "{error}");
+    assert_eq!(std::fs::read(&place).unwrap(), written, "what lies there stays as it is");
+    assert!(source.asked().is_empty());
+}
+
+#[test]
+fn a_resume_keeps_the_sum_of_its_manifest_and_holds_the_whole_file_to_it() {
+    let body = bytes(5000, 9);
+    let (_folder, app) = controller("summed-resume", "http://127.0.0.1:1");
+    let folder = app.models_dir().join("voices/acme/default");
+    std::fs::create_dir_all(&folder).unwrap();
+    let interrupted = |partial: &[u8], file: &DownloadFile| {
+        std::fs::write(folder.join("voice.bin.part"), partial).unwrap();
+        let mut manifest = file.said();
+        manifest["repo"] = json!(Downloads::DIRECT_SOURCE);
+        std::fs::write(folder.join("voice.bin.part.json"), manifest.to_string()).unwrap();
+        manifest
+    };
+    let resume = || Downloads::of(&app).resume_interrupted(&models(&app), "", "voices/acme/default", "voice.bin", |_, _| {});
+
+    let source = hub_giving(body.clone(), vec![body.len()]);
+    let file = summed(&source, &body, true);
+    interrupted(&body[..100], &file);
+    let job = finished(&app, &resume().unwrap());
+    assert_eq!((job["status"].as_str(), &job["sums"][SUMMED]["state"]), (Some("done"), &json!("same")));
+    assert_eq!(range_of(&source.asked()[0]), Some(100), "it went on from the partial");
+    assert_eq!(std::fs::read(folder.join("voice.bin")).unwrap(), body);
+    std::fs::remove_file(folder.join("voice.bin")).unwrap();
+
+    let mut spoiled = body[..100].to_vec();
+    spoiled[50] ^= 1;
+    interrupted(&spoiled, &file);
+    let job = finished(&app, &resume().unwrap());
+    assert!(job["error"].as_str().unwrap().contains(": MD5 "), "{job}");
+    assert!(!folder.join("voice.bin").exists() && !folder.join("voice.bin.part").exists(), "a spoiled partial is not put in");
+
+    let mut manifest = interrupted(&body[..100], &file);
+    manifest["sum"]["checksum"] = json!({"algorithm": "md5", "value": "not a sum"});
+    std::fs::write(folder.join("voice.bin.part.json"), manifest.to_string()).unwrap();
+    let refused = resume().unwrap_err();
+    assert!(refused.message.contains("the sum its manifest keeps does not read"), "{}", refused.message);
+    let row = Downloads::interrupted_row(&folder.join("voice.bin.part"), &app.models_dir(), &[]).unwrap();
+    assert_eq!(row["resumable"], false, "a partial whose sum does not read is shown, and offered no resume");
+}
+
+#[test]
+fn a_resumed_job_reads_a_summed_file_of_its_rest_that_lies_at_its_place_instead_of_skipping_it() {
+    let (a, b) = (bytes(3000, 1), bytes(3000, 2));
+    let source = StandIn::table(vec![
+        ("/a.bin".to_string(), "200 OK".to_string(), String::new(), a.clone()),
+        ("/b.bin".to_string(), "200 OK".to_string(), String::new(), b.clone()),
+    ]);
+    let (_folder, app) = controller("summed-rest", "http://127.0.0.1:1");
+    let file = |name: &str, body: &[u8]| {
+        let mut digest = net::Md5::new();
+        digest.update(body);
+        let sum = SourceSum { bytes: body.len() as u64, check: SourceCheck::Md5(digest.hex()) };
+        DownloadFile::summed(&format!("{}/{name}", source.address()), name, "voices/acme/default", name, sum)
+    };
+    let folder = app.models_dir().join("voices/acme/default");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.bin.part"), &a[..10]).unwrap();
+    let mut manifest = file("a.bin", &a).said();
+    manifest["repo"] = json!(Downloads::DIRECT_SOURCE);
+    manifest["rest"] = json!([file("b.bin", &b).said()]);
+    std::fs::write(folder.join("a.bin.part.json"), manifest.to_string()).unwrap();
+    let mut written = b.clone();
+    written[7] ^= 1;
+    std::fs::write(folder.join("b.bin"), &written).unwrap();
+    let id = Downloads::of(&app).resume_interrupted(&models(&app), "", "voices/acme/default", "a.bin", |_, _| {}).unwrap();
+    let job = finished(&app, &id);
+    assert_eq!(job["total_files"], 2, "the file that lies there stays the job's: {job}");
+    assert_eq!(std::fs::read(folder.join("a.bin")).unwrap(), a);
+    let error = job["error"].as_str().unwrap();
+    assert!(error.starts_with("b.bin in the library folder voices/acme/default: MD5 "), "{error}");
+    assert_eq!(job["sums"]["voices/acme/default/b.bin"]["state"], "differs");
+}
+
+#[test]
+fn a_partial_kept_for_another_sum_is_not_resumed_from() {
+    let body = bytes(5000, 9);
+    let source = hub_giving(body.clone(), vec![body.len()]);
+    let (_folder, app) = controller("summed-stale", "http://127.0.0.1:1");
+    let folder = app.models_dir().join("voices/acme/default");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = summed(&source, &body, true);
+    let mut manifest = file.said();
+    manifest["repo"] = json!(Downloads::DIRECT_SOURCE);
+    manifest["sum"]["checksum"]["value"] = json!("0123456789abcdef0123456789abcdef");
+    std::fs::write(folder.join("voice.bin.part"), b"bytes of another file").unwrap();
+    std::fs::write(folder.join("voice.bin.part.json"), manifest.to_string()).unwrap();
+    let job = summed_job(&app, file);
+    assert_eq!(job["status"], "done", "{job}");
+    assert_eq!(range_of(&source.asked()[0]), None, "the partial of another sum was dropped, and the file fetched whole");
+    assert_eq!(std::fs::read(folder.join("voice.bin")).unwrap(), body);
+}
+
+/// The journal's record of how `job_id` ended: the one record a finished download leaves (issue #488).
+fn ended(app: &App, job_id: &str) -> Value {
+    // The worker marks the job done and only then writes the journal's line, so a test which read the record the instant the job
+    // said so would read a file a moment too early (issue #488).
+    let mut ends: Vec<Value> = Vec::new();
+    for _ in 0..600 {
+        ends = Journal::of(app)
+            .read(Some(Journal::DOWNLOAD), None, None)
+            .records
+            .into_iter()
+            .filter(|record| record["target"]["jobId"] == job_id)
+            .collect();
+        if !ends.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(ends.len(), 1, "the end of {job_id} is one record, whether it came or not: {ends:?}");
+    ends.pop().unwrap()
+}
+
+/// The words of a failure are cut in a download's record by the same rule as in a route's: a hub whose address is a wall of letters says
+/// a whole line of nothing, and a record as long as that line is a file, not a record (issue #488).
+#[test]
+fn a_download_that_failed_with_long_words_is_journalled_cut_short() {
+    // No scheme, and long: the client's own words of it are the hub's address whole, which is what the job holds as its error.
+    let hub = format!("not-a-hub-{}-tailword", "x".repeat(700));
+    let (_folder, app) = controller("journal-long-words", &hub);
+    let job_id = Downloads::of(&app).start(REPO, vec![file()], &models(&app), "");
+    let job = finished(&app, &job_id);
+    assert_eq!(job["status"], json!("error"), "{job}");
+    let words = Coerce::text(job.get("error"));
+    assert!(words.chars().count() > Journalled::WORDS + 100, "the job's own words outgrow the journal: {words}");
+
+    let kept = Coerce::text(ended(&app, &job_id)["outcome"].get("error"));
+    let beginning: String = words.chars().take(Journalled::WORDS).collect();
+    assert_eq!(kept, format!("{beginning}…"), "the record keeps the beginning of the job's words and says the rest was cut");
+
+    let whole = std::fs::read_to_string(app.paths.action_journal_file.clone()).unwrap();
+    assert!(!whole.contains("tailword"), "the file holds the beginning of the words, not their end");
+}
+
+/// The page forgets a job five minutes after it ends, and a restart forgets it sooner; the journal keeps who brought the model in, and
+/// whether it came at all (#488).
+#[test]
+fn a_finished_download_is_read_long_after_the_page_stops_showing_it() {
+    let body = the_file();
+    let hub = hub_saying(StandIn::answer("200 OK", "", &body));
+    let (_folder, app) = controller("journal-done", hub.address());
+    let job = Downloads::of(&app).start(REPO, vec![file()], &models(&app), "");
+    assert_eq!(finished(&app, &job)["status"], json!("done"));
+
+    let said = ended(&app, &job);
+    assert_eq!(
+        said,
+        json!({
+            "at": 1_000,
+            "kind": "download",
+            // No route waits for a download to end, so its end names none: the record is the job's own.
+            "route": null,
+            // Nobody signed this job: the journal says none, and never invents the first account it thought of.
+            "author": null,
+            "target": {"jobId": job, "repo": REPO, "fileNames": ["m.gguf"], "totalBytes": SIZE},
+            "outcome": {"ok": true, "finished": "done"},
+        }),
+        "{said}"
+    );
+
+    Downloads::of(&app).forget_finished(app.now() + HfRoutes::FINISHED_KEPT + 1.0, HfRoutes::FINISHED_KEPT);
+    assert!(Downloads::of(&app).job(&job).is_none(), "the page has forgotten the job, as it does in five minutes");
+    assert_eq!(ended(&app, &job)["outcome"]["finished"], json!("done"), "the journal has not");
+}
+
+/// A cancelled download is not a failed one, and the trail says which it was: no error of anyone, and the bytes it had got stay on disk
+/// for whoever resumes them.
+#[test]
+fn a_cancelled_download_is_read_as_cancelled_after_the_page_stops_showing_it() {
+    let (total, first) = (3 * (1 << 20), 1_000);
+    let body = bytes(total, 1);
+    let mut start = length_head(total);
+    start.extend_from_slice(&body[..first]);
+    let hub = HeldHub::new(vec![(start, Vec::new())]);
+    let (_folder, app) = controller("journal-cancelled", &hub.address);
+    let downloads = Downloads::of(&app);
+    let job = downloads.start_with(REPO, vec![DownloadFile { size: total as i64, ..file() }], &models(&app), "", |_, data| {
+        data["author"] = json!({"kind": "operator", "user": "owner"});
+    });
+    let part = app.models_dir().join("m/m.gguf.part");
+    wait_for("first bytes", || size_of(&part) == first as u64);
+    assert!(downloads.cancel(&job).is_some());
+    hub.word.send(()).unwrap();
+    assert_eq!(finished(&app, &job)["status"], json!("cancelled"));
+
+    let said = ended(&app, &job);
+    assert_eq!(said["outcome"], json!({"ok": false, "finished": "cancelled"}), "cancelled, and no one's fault: {said}");
+    assert_eq!(said["target"]["totalBytes"], json!(total), "the size the job was asked for, not the bytes it got");
+
+    Downloads::of(&app).forget_finished(app.now() + HfRoutes::FINISHED_KEPT + 1.0, HfRoutes::FINISHED_KEPT);
+    assert!(Downloads::of(&app).job(&job).is_none(), "the page has forgotten the job, as it does in five minutes");
+    let end = ended(&app, &job);
+    assert_eq!(end["kind"], json!("download"), "the end of a job is a record of its own kind, written by the job");
+    assert_eq!(
+        end["author"],
+        json!({"kind": "operator", "user": "owner"}),
+        "and it names whose the job was, the page signs it when it starts: {end}"
+    );
+}
+
+#[test]
+fn journal_limits_failed_downloads_to_public_fields() {
+    let (_folder, app) = controller("journal-failed-fields", "http://127.0.0.1:0");
+    let downloads = Downloads::of(&app);
+    downloads.jobs().insert(
+        "job".into(),
+        json!({
+            "status":"error", "finished_at":42, "total_bytes":37,
+            "repo":"https://example.test/repo?item=sample",
+            "fileNames":["model.gguf","https://example.test/file#sample"],
+            "error":{"message":"Ошибка https://example.test/model?item=sample при чтении", "token":"sample"},
+        }),
+    );
+    let message = downloads.job("job").unwrap();
+    downloads.journal_ended("job", message.get("error").cloned());
+    let bytes = std::fs::read_to_string(&app.paths.action_journal_file).unwrap();
+    assert!(!bytes.contains("sample"), "private data in download record");
+    let row: Value = serde_json::from_str(&bytes).unwrap();
+    assert_eq!(row["outcome"]["error"], "Ошибка https://example.test/model при чтении");
+    assert_eq!(row["target"]["repo"], "https://example.test/repo");
+    assert_eq!(row["target"]["fileNames"], json!(["model.gguf", "https://example.test/file"]));
+}
+
+#[test]
+fn journal_uses_typed_download_reasons_and_never_the_raw_job_error() {
+    let (_folder, app) = controller("journal-reasons", "https://example.test");
+    let downloads = Downloads::of(&app);
+    for (cause, expected) in [
+        (HttpError::Status(403, "sample diagnostic".into()), "http 403"),
+        (HttpError::Io(std::io::Error::other("sample diagnostic")), "downloadIo.Other"),
+        (HttpError::BadAddress("sample diagnostic".into()), "invalidDownloadAddress"),
+    ] {
+        assert!(downloads.journal_failure(&cause) == expected);
+    }
+    downloads.put_job("job", json!({"status":"error","finished_at":42,"error":"sample diagnostic"}));
+    downloads.journal_ended("job", None);
+    let bytes = std::fs::read_to_string(&app.paths.action_journal_file).unwrap();
+    assert!(bytes.contains("downloadFailed") && !bytes.contains("sample diagnostic"));
 }

@@ -32,6 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("system-panels,dialogs,dialog-llamas,polling,canvas,topology-dnd,topology-render,charts,cables,cloud,history,"
          "favorites,config-locator,onboarding,onboarding-tours,usage-stats,models-page,memory,command-preview,"
@@ -39,6 +40,8 @@ STUBS = ("system-panels,dialogs,dialog-llamas,polling,canvas,topology-dnd,topolo
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
@@ -47,7 +50,7 @@ const mkEl = (tag = "div", props = {}) => ({ tag, textContent: "", innerHTML: ""
   addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }, setAttribute(k, v) { this.attrs[k] = v; }, click() { this.clicked += 1; }, remove() { this.removed = true; },
   closest() { return this; }, contains: () => false, ...props });
 // Разметка страницы: пять вкладок и панелей — список вкладок модуль читает ИЗ DOM при импорте.
-const TAB_NAMES = ["controller", "llama", "security", "settings", "diag"];
+const TAB_NAMES = ["controller", "vllm", "security", "settings", "diag"];
 const tabs = TAB_NAMES.map((n) => mkEl("button", { dataset: { tab: n } })); const panels = TAB_NAMES.map((n) => mkEl("div", { dataset: { panel: n } }));
 const rowAfter = []; const passRowAfter = [];
 document.querySelectorAll = (sel) => (sel === ".sys-tab" ? tabs : sel === ".sys-panel" ? panels : []);
@@ -60,7 +63,7 @@ globalThis.__created = []; document.createElement = (tag) => { const e = mkEl(ta
 globalThis.__blobs = []; globalThis.URL.createObjectURL = (b) => { globalThis.__blobs.push(b); return "blob:x" + globalThis.__blobs.length; }; globalThis.URL.revokeObjectURL = () => {};
 globalThis.__timers = []; globalThis.setInterval = (fn, ms) => { globalThis.__timers.push("interval:" + ms); return 0; }; globalThis.setTimeout = (fn, ms) => { globalThis.__timers.push("timeout:" + ms); return 0; };
 await import(pathToFileURL(process.env.JS_ROOT + "/system-page.js").href);
-const IDS = ["sysHeroStats", "sysFoot", "controllerInfo", "sysTabs", "confirmCancel", "confirmDelete", "confirmOverlay", "checkLlamaBtn", "updateLlamaBtn", "repairUserServiceBtn", "authLogoutBtn", "settingsWithSecrets", "settingsPassphrase", "settingsPassRow", "settingsExportBtn", "settingsImportBtn", "settingsImportFile", "settingsBundleInfo", "toast", "userChipName", "userChip", "userMenu", "userChipBtn", "userMenuLogout"];
+const IDS = ["sysHeroStats", "sysFoot", "controllerInfo", "sysTabs", "confirmCancel", "confirmDelete", "confirmOverlay", "repairUserServiceBtn", "authLogoutBtn", "settingsWithSecrets", "settingsPassphrase", "settingsPassRow", "settingsExportBtn", "settingsImportBtn", "settingsImportFile", "settingsBundleInfo", "toast", "userChipName", "userChip", "userMenu", "userChipBtn", "userMenuLogout"];
 const F = () => globalThis.__fields;
 const calls = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c.method, body: c.body === null ? null : JSON.parse(c.body) }));
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
@@ -76,7 +79,7 @@ const reset = () => { st.setState({ config: {} }); globalThis.__fields = Object.
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false }, "/api/auth/overview": { enabled: false } }; globalThis.__panelCalls = [];
   const rec = (name) => (...a) => { globalThis.__panelCalls.push([name, a[0] ?? null]); };
   globalThis.__stubReturns = { "dialogs.appConfirm": async () => true, "dialogs.appPrompt": async () => null, "dialogs.settleAppConfirm": () => true,
-    "system-panels.renderLlamaCpp": rec("renderLlamaCpp"), "system-panels.renderKnownProblems": rec("renderKnownProblems"), "system-panels.renderProjectGitBranch": rec("renderProjectGitBranch"), "system-panels.renderControllerInfo": rec("renderControllerInfo"), "system-panels.refreshSecurity": rec("refreshSecurity"), "system-panels.bindModelGc": rec("bindModelGc"), "system-panels.checkLlamaCpp": async () => { globalThis.__panelCalls.push(["checkLlamaCpp", null]); } }; };
+    "system-panels.loadVllmPanel": rec("loadVllmPanel"), "system-panels.renderKnownProblems": rec("renderKnownProblems"), "system-panels.renderProjectGitBranch": rec("renderProjectGitBranch"), "system-panels.renderControllerInfo": rec("renderControllerInfo"), "system-panels.refreshSecurity": rec("refreshSecurity"), "system-panels.bindModelGc": rec("bindModelGc") }; };
 reset();
 globalThis.__fetchReply["/api/state"] = { config: {}, appVersion: "0" }; globalThis.__fetchReply["/api/controller-info"] = { __status: 502, error: "first boot: scout down" };
 for (const fn of docListeners.DOMContentLoaded) await fn(); await settle();
@@ -101,8 +104,14 @@ PINS = [
     ("hero_warns_and_fallbacks", '', 'await (async () => { await boot({ "/api/controller-info": { projectGit: { branch: "main", dirtyCount: 3 }, cells: { running: 0, total: 2 }, disk: { totalGb: 100, freeGb: 10 } } }); const h = F().sysHeroStats.innerHTML; return [h.includes("sys-stat warn\\"><span>git</span>"), h.includes("0 / 2"), h.includes("sys-stat warn\\"><span>models disk</span>"), h.includes("Python")]; })()',
      '[true,false,true,false]', "git с грязными файлами — warn; negative: плитки ячеек нет; диск ниже 50 GB — warn; плитки Python нет"),
     ("refresh_all_calls_and_ready", '', 'await (async () => { await boot(); return [panelCalls().filter((c) => c[0] !== "bindModelGc" && c[0] !== "refreshSecurity").map((c) => c[0]), panelCalls().find((c) => c[0] === "renderControllerInfo")[1].models.count, document.body.dataset.tState, st.state.appVersion, [...globalThis.__timers]]; })()',
-     '[["renderLlamaCpp","renderKnownProblems","renderProjectGitBranch","renderControllerInfo"],12,"ready","1.3.306",["interval:30000"]]', "refreshAll: состояние применено и три панели перерисованы, controller-info передан в чипы, страница ready, автообновление каждые 30 с"),
-    ("refresh_all_controller_info_failure_keeps_last_info", '', 'await (async () => { await boot(); await boot({ "/api/controller-info": { __status: 502, error: "scout down" } }); return [F().controllerInfo.innerHTML, document.body.dataset.tState, document.body.dataset.tStateDetail ?? null, F().sysHeroStats.innerHTML.includes("v1.3.306"), F().sysHeroStats.innerHTML.includes("12 · 340 GB")]; })()',
+     '[["loadVllmPanel","renderKnownProblems","renderProjectGitBranch","renderControllerInfo"],12,"ready","1.3.306",["interval:30000"]]', "refreshAll: состояние применено, раздел vLLM спрошен заново, две панели перерисованы, controller-info передан в чипы, страница ready, автообновление каждые 30 с; negative: сводки своей llama.cpp контроллера нет (#433)"),
+    # The vLLM section keeps no answer to repaint its words from: the page asks it again. It used to be asked from inside the
+    # controller's llama.cpp block, which #433 took away with the block.
+    ("language_change_asks_vllm_again", '',
+     'await (async () => { await boot(); const i18n = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href); globalThis.__panelCalls = []; await i18n.setLang("ru"); const asked = panelCalls().map((c) => c[0]); await i18n.setLang("en"); return asked; })()',
+     '["renderControllerInfo","loadVllmPanel","renderKnownProblems","renderProjectGitBranch","refreshSecurity"]',
+     "смена языка перерисовывает панели из того, что страница держит, а раздел vLLM и безопасность спрашивает заново; negative: сводки своей llama.cpp контроллера нет (#433)"),
+    ("refresh_all_controller_info_failure_keeps_last_info",'', 'await (async () => { await boot(); await boot({ "/api/controller-info": { __status: 502, error: "scout down" } }); return [F().controllerInfo.innerHTML, document.body.dataset.tState, document.body.dataset.tStateDetail ?? null, F().sysHeroStats.innerHTML.includes("v1.3.306"), F().sysHeroStats.innerHTML.includes("12 · 340 GB")]; })()',
      '["<span class=\\"muted\\">scout down</span>","ready",null,true,true]', "as-is: отказ controller-info на повторном обновлении — причина в панели, но страница остаётся ready и сводка строится из ПРЕЖНИХ данных (первую загрузку без данных снимок не изолирует — состояние модуля)"),
     ("refresh_all_state_failure_keeps_going", '', 'await (async () => { await boot({ "/api/state": { __status: 500, error: "boom" } }); return [document.body.dataset.tState, panelCalls().some((c) => c[0] === "renderControllerInfo"), F().sysHeroStats.innerHTML.includes("12 · 340 GB")]; })()',
      '["ready",true,true]', "отказ /api/state не мешает controller-info: страница ready, сводка из info"),
@@ -122,11 +131,11 @@ PINS = [
      '[true,"pw","Settings loaded; not restored: cloud"]', "заблокированные учётные данные: пароль-фраза запрашивается скрытым полем и уходит в тело; пропущенное названо в тосте"),
     ("import_unreadable_and_dry_run_error", '', 'await (async () => { await boot(); await F().settingsImportFile.listeners.change[0]({ target: { files: [{ text: async () => "{not json" }], value: "" } }); await settle(); const a = [F().toast.textContent, calls().length]; globalThis.__fetchReply["/api/settings/import"] = { ok: false, error: "bad bundle" }; await F().settingsImportFile.listeners.change[0]({ target: { files: [{ text: async () => "{}" }], value: "" } }); await settle(); return [...a, F().toast.textContent]; })()',
      '["Could not read that file — is it a settings export?",0,"bad bundle"]', "negative: нечитаемый файл — тост без запросов; отказ сухого прогона — его причина"),
-    ("secrets_toggle_shows_pass_row_only_when_supported", '', 'await (async () => { await boot(); st.state.settingsPassphrase = undefined; const s = F().settingsWithSecrets; const a = F().settingsPassRow.hidden; s.checked = true; s.listeners.change[0](); const b = [F().settingsPassRow.hidden, rowAfter.at(-1)?.textContent]; st.state.settingsPassphrase = false; s.listeners.change[0](); const c = [F().settingsPassRow.hidden, passRowAfter[0]?.textContent]; s.checked = false; F().settingsPassphrase.value = "left"; s.listeners.change[0](); return [a, ...b, ...c, F().settingsPassphrase.value]; })()',
-     '[true,false,"⚠ This file carries accounts (password hashes) and cloud API keys. Keep it as you would keep a password.",true,"Passphrase protection is unavailable on this controller: it needs the \'cryptography\' package in the service venv.",""]',
+    ("secrets_toggle_shows_pass_row_only_when_supported", '', 'await (async () => { await boot(); st.state.settingsPassphrase = undefined; const s = F().settingsWithSecrets; const a = F().settingsPassRow.hidden; s.checked = true; s.listeners.change[0](); const b = [F().settingsPassRow.hidden, rowAfter.at(-1)?.innerHTML]; st.state.settingsPassphrase = false; s.listeners.change[0](); const c = [F().settingsPassRow.hidden, passRowAfter[0]?.textContent]; s.checked = false; F().settingsPassphrase.value = "left"; s.listeners.change[0](); return [a, ...b, ...c, F().settingsPassphrase.value]; })()',
+     '[true,false,"⟦warn⟧ This file carries accounts (password hashes) and cloud API keys. Keep it as you would keep a password.",true,"Passphrase protection is unavailable on this controller: it needs the \'cryptography\' package in the service venv.",""]',
      "переключатель секретов: строка пароля появляется только с секретами и только когда хост умеет шифровать; без поддержки — объяснение; снятие галки очищает фразу"),
-    ("confirm_and_section_wiring", '', 'await (async () => { await boot(); let settled = []; globalThis.__stubReturns["dialogs.settleAppConfirm"] = (ok) => settled.push(ok); F().confirmCancel.listeners.click[0](); F().confirmOverlay.listeners.click[0]({ target: { id: "confirmOverlay" } }); docListeners.keydown.at(-1)({ key: "Escape" }); let ran = 0; st.ui.pendingConfirm = () => ran++; F().confirmDelete.listeners.click[0](); await F().checkLlamaBtn.listeners.click[0](); return [settled, ran, panelCalls().some((c) => c[0] === "bindModelGc"), panelCalls().filter((c) => c[0] === "checkLlamaCpp").length, !!F().updateLlamaBtn.listeners.click, !!F().repairUserServiceBtn.listeners.click]; })()',
-     '[[false,false,false],1,true,1,true,true]', "проводка: отмена/подложка/Escape оседают false, подтверждение зовёт pendingConfirm, сборщик мусора привязан, кнопки проверки/обновления/починки навешаны"),
+    ("confirm_and_section_wiring", '', 'await (async () => { await boot(); let settled = []; globalThis.__stubReturns["dialogs.settleAppConfirm"] = (ok) => settled.push(ok); F().confirmCancel.listeners.click[0](); F().confirmOverlay.listeners.click[0]({ target: { id: "confirmOverlay" } }); docListeners.keydown.at(-1)({ key: "Escape" }); let ran = 0; st.ui.pendingConfirm = () => ran++; F().confirmDelete.listeners.click[0](); return [settled, ran, panelCalls().some((c) => c[0] === "bindModelGc"), !!F().repairUserServiceBtn.listeners.click]; })()',
+     '[[false,false,false],1,true,true]', "проводка: отмена/подложка/Escape оседают false, подтверждение зовёт pendingConfirm, сборщик мусора привязан, кнопка починки навешана"),
 ]
 
 
@@ -157,7 +166,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_system_page.tmp.mjs"
     path.write_text(probe)

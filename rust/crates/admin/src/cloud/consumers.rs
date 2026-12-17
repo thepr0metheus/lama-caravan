@@ -68,31 +68,42 @@ impl<'app> ConsumerDesk<'app> {
         if !kind.is_empty() && !BuiltinClient::KINDS.iter().any(|row| row.0 == kind) {
             return Err(AppError::new(format!("kind must be one of {}", Self::kinds_word())));
         }
-        let mut payload = self.config().load()?;
-        if Self::entry_port(&payload) == 0 {
-            return Err(AppError::with_status(
-                "the entry is off — set up the entry first: a consumer's only way in is the entry",
-                409,
-            ));
+        self.config().change_loaded(|payload| {
+            if Self::entry_port(payload) == 0 {
+                return Err(AppError::with_status(
+                    "the entry is off — set up the entry first: a consumer's only way in is the entry",
+                    409,
+                ));
+            }
+            let mut routes = Self::routes_of(payload);
+            if !kind.is_empty() && !BuiltinClient::many(kind) && BuiltinClient::find(&routes, kind).is_some() {
+                return Err(AppError::with_status(
+                    format!("{} is one client: its row on the board is the one to connect", BuiltinClient::name(kind)),
+                    409,
+                ));
+            }
+            let name = if !kind.is_empty() && Coerce::stripped(name).is_empty() {
+                Self::builtin_name(&routes, kind, None)
+            } else {
+                Self::clean_name(name, &routes, None)?
+            };
+            let route = Self::new_route(&routes, &name, kind)?;
+            routes.push(route.clone());
+            KeyAudit::enforce(&routes)?;
+            Coerce::put(payload, "routes", Value::Array(routes));
+            Ok(json!({"routeId": route.get("id"), "name": name, "key": route.get("apiKey"), (ClientDeny::FIELD): []}))
+        })
+    }
+
+    /// The keys of everything the board has, a client may be closed to: what the routers' outputs and the cloud say, read before a change.
+    fn board_keys(&self) -> Result<BTreeSet<String>, AppError> {
+        let known = CloudData::of(self.app).live_models(self.config().load()?.get("routers")).choices();
+        let mut names: BTreeSet<String> = BTreeSet::new();
+        for list in ["pools", "models"] {
+            names.extend(known.get(list).and_then(Value::as_array).into_iter().flatten().map(|row| Coerce::text(row.get("key"))));
         }
-        let mut routes = Self::routes_of(&payload);
-        if !kind.is_empty() && !BuiltinClient::many(kind) && BuiltinClient::find(&routes, kind).is_some() {
-            return Err(AppError::with_status(
-                format!("{} is one client: its row on the board is the one to connect", BuiltinClient::name(kind)),
-                409,
-            ));
-        }
-        let name = if !kind.is_empty() && Coerce::stripped(name).is_empty() {
-            Self::builtin_name(&routes, kind, None)
-        } else {
-            Self::clean_name(name, &routes, None)?
-        };
-        let route = Self::new_route(&routes, &name, kind)?;
-        routes.push(route.clone());
-        KeyAudit::enforce(&routes)?;
-        Coerce::put(&mut payload, "routes", Value::Array(routes));
-        self.config().write_payload(payload)?;
-        Ok(json!({"routeId": route.get("id"), "name": name, "key": route.get("apiKey"), (ClientDeny::FIELD): []}))
+        names.extend(known.get("sources").and_then(Value::as_array).into_iter().flatten().map(|row| Coerce::text(Some(row))));
+        Ok(names)
     }
 
     /// What a client is closed to from now on: the whole list, `[]` opening everything.
@@ -100,43 +111,40 @@ impl<'app> ConsumerDesk<'app> {
         let Some(deny) = deny.and_then(Value::as_array) else {
             return Err(AppError::new("deny must be a list of keys: pool:<id>, model:<place>, account:<id>, host:<id>"));
         };
-        let mut payload = self.config().load()?;
-        let at = Self::consumer_at(&payload, route_id)?;
-        let raw = Value::Array(deny.clone());
-        let cleaned = ClientFields::deny_list(Some(&raw));
-        let bad: Vec<String> = deny
-            .iter()
-            .filter(|key| !key.as_str().is_some_and(|key| cleaned.iter().any(|kept| kept == Coerce::strip(key))))
-            .map(|key| Coerce::str_of(Some(key)).chars().take(80).collect())
-            .collect();
-        if !bad.is_empty() {
-            let shown: Vec<String> = bad.into_iter().take(5).collect();
-            return Err(AppError::new(format!("not a key of a pool, a model, an account or a machine: {}", shown.join(", "))));
-        }
-        let cloud = CloudData::of(self.app);
-        let known = cloud.live_models(payload.get("routers")).choices();
-        let mut names: BTreeSet<String> = BTreeSet::new();
-        for list in ["pools", "models"] {
-            names.extend(known.get(list).and_then(Value::as_array).into_iter().flatten().map(|row| Coerce::text(row.get("key"))));
-        }
-        names.extend(known.get("sources").and_then(Value::as_array).into_iter().flatten().map(|row| Coerce::text(Some(row))));
-        let routes = Self::routes_of(&payload);
-        let kept: Vec<String> =
-            routes.get(at).map_or_else(Vec::new, |route| ClientFields::deny_list(route.get(ClientDeny::FIELD)));
-        let unknown: Vec<&String> = cleaned.iter().filter(|key| !names.contains(*key) && !kept.contains(key)).collect();
-        if !unknown.is_empty() {
-            let shown: Vec<&str> = unknown.iter().take(5).map(|key| key.as_str()).collect();
-            return Err(AppError::new(format!(
-                "the board has nothing under {} — reload the board and close it again",
-                shown.join(", ")
-            )));
-        }
-        let id = Self::with_route(&mut payload, at, |route| {
-            Coerce::put(route, ClientDeny::FIELD, json!(cleaned));
-            route.get("id").cloned()
-        });
-        self.config().write_payload(payload)?;
-        Ok(json!({"routeId": id, (ClientDeny::FIELD): cleaned}))
+        let names = self.board_keys()?;
+        self.config().change_loaded(|payload| {
+            let at = Self::consumer_at(payload, route_id)?;
+            let raw = Value::Array(deny.clone());
+            let cleaned = ClientFields::deny_list(Some(&raw));
+            let bad: Vec<String> = deny
+                .iter()
+                .filter(|key| !key.as_str().is_some_and(|key| cleaned.iter().any(|kept| kept == Coerce::strip(key))))
+                .map(|key| Coerce::str_of(Some(key)).chars().take(80).collect())
+                .collect();
+            if !bad.is_empty() {
+                let shown: Vec<String> = bad.into_iter().take(5).collect();
+                return Err(AppError::new(format!(
+                    "not a key of a pool, a model, an account or a machine: {}",
+                    shown.join(", ")
+                )));
+            }
+            let routes = Self::routes_of(payload);
+            let kept: Vec<String> =
+                routes.get(at).map_or_else(Vec::new, |route| ClientFields::deny_list(route.get(ClientDeny::FIELD)));
+            let unknown: Vec<&String> = cleaned.iter().filter(|key| !names.contains(*key) && !kept.contains(key)).collect();
+            if !unknown.is_empty() {
+                let shown: Vec<&str> = unknown.iter().take(5).map(|key| key.as_str()).collect();
+                return Err(AppError::new(format!(
+                    "the board has nothing under {} — reload the board and close it again",
+                    shown.join(", ")
+                )));
+            }
+            let id = Self::with_route(payload, at, |route| {
+                Coerce::put(route, ClientDeny::FIELD, json!(cleaned));
+                route.get("id").cloned()
+            });
+            Ok(json!({"routeId": id, (ClientDeny::FIELD): cleaned}))
+        })
     }
 
     fn with_route<R>(payload: &mut Value, at: usize, change: impl FnOnce(&mut Value) -> Option<R>) -> Option<R> {
@@ -145,26 +153,27 @@ impl<'app> ConsumerDesk<'app> {
 
     /// A new key for a consumer, answered this once.
     pub fn new_key(&self, route_id: &str) -> Result<Value, AppError> {
-        let mut payload = self.config().load()?;
-        let at = Self::consumer_at(&payload, route_id)?;
-        let key = ProxiesConfig::new_route_key()?;
-        let (id, name) = Self::with_route(&mut payload, at, |route| {
-            Coerce::put(route, "apiKey", json!(key));
-            Some((route.get("id").cloned(), Coerce::text(route.get("label"))))
+        self.config().change_loaded(|payload| {
+            let at = Self::consumer_at(payload, route_id)?;
+            let key = ProxiesConfig::new_route_key()?;
+            let (id, name) = Self::with_route(payload, at, |route| {
+                Coerce::put(route, "apiKey", json!(key));
+                Some((route.get("id").cloned(), Coerce::text(route.get("label"))))
+            })
+            .unwrap_or((None, String::new()));
+            KeyAudit::enforce(&Self::routes_of(payload))?;
+            Ok(json!({"routeId": id, "name": name, "key": key}))
         })
-        .unwrap_or((None, String::new()));
-        KeyAudit::enforce(&Self::routes_of(&payload))?;
-        self.config().write_payload(payload)?;
-        Ok(json!({"routeId": id, "name": name, "key": key}))
     }
 
-    /// The built-in client of `kind`, made when the caravan has none (the owner, 2026-10-27). The entry it needs is opened by `open_entry`.
+    /// The built-in client of `kind`, made when the caravan has none (the owner, 2026-10-27). The entry it needs is opened by `open_entry`,
+    /// before the client's own change: the opening is a change of the document of its own.
     pub fn ensure_builtin(
         &self,
         open_entry: Option<&dyn Fn() -> Result<Value, AppError>>,
         kind: &str,
     ) -> Result<Option<Value>, AppError> {
-        let mut payload = self.config().load()?;
+        let payload = self.config().load()?;
         if BuiltinClient::find(&Self::routes_of(&payload), kind).is_some() {
             return Ok(None);
         }
@@ -176,17 +185,21 @@ impl<'app> ConsumerDesk<'app> {
                 Ok(answer) => opened = answer.get("port").cloned().unwrap_or(Value::Null),
                 Err(error) => refused = error.message,
             }
-            payload = self.config().load()?;
         }
-        let mut routes = Self::routes_of(&payload);
-        let name = Self::builtin_name(&routes, kind, None);
-        let route = Self::new_route(&routes, &name, kind)?;
-        let id = route.get("id").cloned();
-        routes.push(route);
-        KeyAudit::enforce(&routes)?;
-        Coerce::put(&mut payload, "routes", Value::Array(routes));
-        self.config().write_payload(payload)?;
-        Ok(Some(json!({"routeId": id, "name": name, "kind": kind, "entry": opened, "entryRefused": refused})))
+        self.config().change_loaded(|payload| {
+            let mut routes = Self::routes_of(payload);
+            // Made by another hand between the look above and this turn: it is the one.
+            if BuiltinClient::find(&routes, kind).is_some() {
+                return Ok(None);
+            }
+            let name = Self::builtin_name(&routes, kind, None);
+            let route = Self::new_route(&routes, &name, kind)?;
+            let id = route.get("id").cloned();
+            routes.push(route);
+            KeyAudit::enforce(&routes)?;
+            Coerce::put(payload, "routes", Value::Array(routes));
+            Ok(Some(json!({"routeId": id, "name": name, "kind": kind, "entry": opened, "entryRefused": refused})))
+        })
     }
 
     /// The kind's name, or "… 2", 3… when a client of that name is there (`but`, a client's id, not counted).
@@ -231,30 +244,29 @@ impl<'app> ConsumerDesk<'app> {
         if done.filter_map(Value::as_str).any(|word| word == Self::MIGRATION) {
             return Ok(None);
         }
-        let mut payload = self.config().read_payload();
         let pool_rows = CloudPools::new(&data, None).all();
         let sets: Vec<Value> =
             Coerce::list(data.get("sets")).into_iter().filter(|row| row.is_object() && Coerce::truthy(row.get("id"))).collect();
-        let (mut clients, mut changed) = (Vec::new(), false);
-        for route in payload.get_mut("routes").and_then(Value::as_array_mut).into_iter().flatten() {
-            if !route.is_object() || !Self::is_consumer(route) {
-                continue;
-            }
-            let had = Self::had_before(route, &sets, &pool_rows);
-            let old = Self::OLD_FIELDS.iter().any(|field| route.get(field).is_some());
-            if old || !route.get(ClientDeny::FIELD).is_some_and(Value::is_array) {
-                for field in Self::OLD_FIELDS {
-                    Coerce::take(route, field);
+        // Written only when a client changed: a change that changed nothing writes nothing.
+        let clients = self.config().change(|payload| {
+            let mut clients = Vec::new();
+            for route in payload.get_mut("routes").and_then(Value::as_array_mut).into_iter().flatten() {
+                if !route.is_object() || !Self::is_consumer(route) {
+                    continue;
                 }
-                let cleaned = ClientFields::deny_list(route.get(ClientDeny::FIELD));
-                Coerce::put(route, ClientDeny::FIELD, json!(cleaned));
-                changed = true;
+                let had = Self::had_before(route, &sets, &pool_rows);
+                let old = Self::OLD_FIELDS.iter().any(|field| route.get(field).is_some());
+                if old || !route.get(ClientDeny::FIELD).is_some_and(Value::is_array) {
+                    for field in Self::OLD_FIELDS {
+                        Coerce::take(route, field);
+                    }
+                    let cleaned = ClientFields::deny_list(route.get(ClientDeny::FIELD));
+                    Coerce::put(route, ClientDeny::FIELD, json!(cleaned));
+                }
+                clients.push(json!({"name": Coerce::text(route.get("label")), "routeId": ClientIds::of(route), "had": had}));
             }
-            clients.push(json!({"name": Coerce::text(route.get("label")), "routeId": ClientIds::of(route), "had": had}));
-        }
-        if changed {
-            self.config().write_payload(payload)?;
-        }
+            Ok(clients)
+        })?;
         let gone: Vec<Value> = sets
             .iter()
             .map(|set| {

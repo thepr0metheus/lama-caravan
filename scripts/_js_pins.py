@@ -4,6 +4,9 @@ A pin is (id, setup, expression, expected JSON, message). The probe runs every
 pin once in order and once in reverse: a pin whose value depends on the pins
 before it is a pin that tests the order, not the module, and fails as such.
 The loader (_js_harness.mjs) serves the modules named in `stubs` as stubs.
+
+The module stays functions, not a class: it holds rules without state — how a
+probe is run and how its answer is written — and a class would only wrap them.
 """
 import json
 import os
@@ -13,6 +16,26 @@ from pathlib import Path
 from _node import find_node, node_search_paths, probe_args
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def emit(value):
+    """The JS tail that writes a snapshot's answer: JSON.stringify(`value`), by hand, then process.exit(0).
+
+    `value` is the JS expression of the answer — `{ out, rev }`, `out`, `{ pass: pass.length }`,
+    a conditional — the writing does not change with it. Every snapshot writes its answer through
+    this one place (issue #190): `console.log` plus `process.exit(0)` does not wait for the pending
+    write, and one write(2) of 68 KB to a non-blocking pipe answers EAGAIN — a big set of pins then
+    comes back as half a JSON line, and the reader blames the module under test. So the answer is
+    written in chunks that fit the pipe, retried while the pipe is full; only then is the exit safe.
+    """
+    return ("\n{ const fs = await import(\"node:fs\"); const s = Buffer.from(JSON.stringify(" + value + ") + \"\\n\");"
+            " let off = 0; while (off < s.length) {"
+            " try { off += fs.writeSync(1, s, off, Math.min(0x4000, s.length - off)); }"
+            " catch (e) { if (e.code !== \"EAGAIN\") throw e; } } } process.exit(0);\n")
+
+
+#: The two-pass answer of `run` below: the same writing, applied to the { out, rev } shape.
+_EMIT = emit("{ out, rev }")
 
 
 def run(label, tmp_name, preamble, pins, stubs=""):
@@ -27,8 +50,7 @@ def run(label, tmp_name, preamble, pins, stubs=""):
                 for pid, setup, expr, _exp, _msg in items]
 
     probe = (preamble + "\nconst out = {};\n" + "\n".join(blocks(pins, "out")) + "\nconst rev = {};\n"
-             + "\n".join(blocks(list(reversed(pins)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + "\n".join(blocks(list(reversed(pins)), "rev")) + _EMIT)
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / tmp_name
     path.write_text(probe, encoding="utf-8")

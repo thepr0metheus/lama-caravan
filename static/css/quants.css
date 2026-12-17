@@ -1,0 +1,132 @@
+/* /quants — the page that reads a quant's name aloud (issue #17). Every colour, font size and radius
+   is a token of ui.css (scripts/check_ui_tokens.py holds this file to them). The quant's own colour is
+   the launch builder's (--ui-build-quant): a quant here is the same thing a quant card is there, and a
+   quality band wears the band's token (--ui-band-*), the one the machine page's chip wears too. */
+.quants-page { display: grid; gap: var(--ui-s4); max-width: 1100px; margin: var(--ui-s4) auto; padding: 0 var(--ui-s4); color: var(--ui-text); font: var(--ui-fs-body)/1.5 var(--ui-font); }
+.quants-sect { padding: var(--ui-s4); border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: var(--ui-surface); }
+.quants-sect h2 { margin: 0 0 var(--ui-s2); font-size: var(--ui-fs-section); }
+.quants-sect h3 { margin: var(--ui-s4) 0 var(--ui-s2); font-size: var(--ui-fs-row); }
+.quants-sect p { margin: var(--ui-s2) 0; }
+.quants-rule { color: var(--ui-text-dim); }
+
+/* The anatomy: the example name split into chips, each saying its short word. The digit is dashed —
+   it is a number, not a letter of the format's name. */
+.quants-anatomy { display: flex; flex-wrap: wrap; gap: var(--ui-s2); margin: var(--ui-s3) 0; }
+.quants-chip { display: grid; justify-items: center; gap: var(--ui-s1); min-width: 72px; padding: var(--ui-s2) var(--ui-s3); border: 1px solid color-mix(in srgb, var(--ui-build-quant) 55%, var(--ui-line)); border-radius: var(--ui-r2); background: color-mix(in srgb, var(--ui-build-quant) 10%, var(--ui-surface)); }
+.quants-chip strong { font: 650 var(--ui-fs-figure)/1.2 var(--ui-mono); color: var(--ui-build-quant-ink); }
+.quants-chip small { color: var(--ui-muted); font-size: var(--ui-fs-label); text-align: center; }
+.quants-chip.is-digit { border-style: dashed; }
+.quants-token { font-family: var(--ui-mono); font-size: var(--ui-fs-body); color: var(--ui-build-quant-ink); }
+
+/* The legend, in the groups a token's question puts it in (issue #210, the owner: «тут бы хотел группы для
+   пояснений видеть»): sixteen rows in one flat list never read as answers to different questions — Q and IQ
+   answer how the values are chosen, S and XL answer how big the file is. The head says the question.
+   It stands under the list (issue #274): it is the key to the columns, not a lesson before them. */
+.quants-legend { display: grid; gap: var(--ui-s4); }
+.quants-legend-group { display: grid; gap: var(--ui-s2); }
+.quants-legend-head { margin: 0; font: 600 var(--ui-fs-fact)/1.4 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; color: var(--ui-text-dim); }
+.quants-legend-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--ui-s3); align-items: baseline; }
+.quants-legend-row p { margin: 0; color: var(--ui-text-dim); }
+
+/* Finding one name among 44 (issue #274, item 3: «поиска нет: на странице ни одного поля ввода. Фильтров
+   и сортировки тоже нет»). The search is the page's own field; the family chips are the shared pill, the
+   same control /engines narrows its list with, so narrowing a list looks the same everywhere. */
+.quants-find { display: grid; gap: var(--ui-s2); margin: var(--ui-s3) 0 var(--ui-s2); }
+.quants-find-field { display: grid; gap: var(--ui-s1); color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
+.quants-find-field input { width: 100%; padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: var(--ui-fs-body)/1.4 var(--ui-font); }
+.quants-find-field input::placeholder { color: var(--ui-text-dim); text-transform: none; letter-spacing: 0; }
+.quants-find-field input:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.quants-fams { display: flex; flex-wrap: wrap; gap: var(--ui-s1); }
+.quants-count { margin: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); font-variant-numeric: tabular-nums; }
+/* A search that matches nothing says so, with the words typed. An empty shelf read as a whole one is the
+   defect this page has twice now: 44 names printed twice, and no way to find one. */
+.quants-nothing { margin: var(--ui-s3) 0; padding: var(--ui-s3); border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r2); color: var(--ui-text-dim); }
+
+/* The list: the one place the 44 names are printed (issue #274, item 2: «список из 44 квантов напечатан
+   дважды» — the bands above it were the same names a second time). A family is a row of its own, so what
+   every name of it shares is said once, and the row keeps the words that set it apart.
+   It fits the width it is given (item 6: «таблица не влезает в узкий экран: её минимальная ширина 640 px»):
+   the columns are shares of the page, the floor is the page's own width, and nothing beside the table
+   scrolls sideways. A word longer than its column breaks inside the column rather than widening the page. */
+.quants-table-scroll { max-width: 100%; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); }
+.quants-page table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.quants-page th, .quants-page td { text-align: left; vertical-align: top; padding: var(--ui-s2) var(--ui-s3); border-bottom: 1px solid var(--ui-line); overflow-wrap: anywhere; }
+.quants-page thead th { background: var(--ui-well); border-bottom: 2px solid var(--ui-line-strong); font-weight: 500; }
+.quants-page thead th:nth-child(1) { width: 25%; }
+.quants-page thead th:nth-child(2) { width: 11%; }
+.quants-page thead th:nth-child(3) { width: 24%; }
+.quants-page thead th:nth-child(4) { width: 18%; }
+.quants-page thead th:nth-child(5) { width: 22%; }
+.quants-page td.r, .quants-page th.r { text-align: right; font-variant-numeric: tabular-nums; }
+.quants-page tbody tr:last-child td { border-bottom: 0; }
+.quants-family th { background: var(--ui-well); font: 600 var(--ui-fs-fact)/1.4 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; color: var(--ui-text-dim); }
+.quants-family-name { margin-inline-end: var(--ui-s2); }
+.quants-family-note { margin-inline-end: var(--ui-s2); font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--ui-muted); }
+.quants-row td code { font-family: var(--ui-mono); }
+.quants-size { display: grid; gap: var(--ui-s1); min-width: 0; font-variant-numeric: tabular-nums; }
+.quants-size-bar { display: block; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ui-build-quant) 55%, var(--ui-line)); }
+.quants-row.is-low { opacity: .62; }
+
+/* What a band looks like is one token of the theme, and this sheet says only which token a band wears —
+   the same colour the machine's chip and the launch's dot wear for that band (scripts/test_quant_scale_css.py
+   holds this sheet to one rule per band per drawing, and each rule to nothing but this variable). The word the
+   column prints is the band's short word, the one the chip prints; its full sentence rides in the title. */
+.quants-band { --band: var(--ui-muted); display: inline-block; padding: 0 var(--ui-s2);
+  border: 1px solid color-mix(in srgb, var(--band) 55%, var(--ui-line)); border-radius: 999px;
+  background: color-mix(in srgb, var(--band) 10%, transparent); color: color-mix(in srgb, var(--band) 75%, var(--ui-text)); font-size: var(--ui-fs-label); }
+.quants-band.is-low { --band: var(--ui-band-low); }
+.quants-band.is-mid { --band: var(--ui-band-mid); }
+.quants-band.is-high { --band: var(--ui-band-high); }
+.quants-band.is-top { --band: var(--ui-band-top); }
+.quants-band.is-ref { --band: var(--ui-band-ref); }
+
+/* What the Band column's words mean, in the order of the scale, with the average bits each stands for
+   (issue #274: these used to be a second list of all 44 names, half the page, with ranges that overlapped).
+   The word wears its band's colour: the sentence under the table and the word in the column are one thing,
+   and a reader matching them should not have to read both. */
+.quants-bands { display: flex; flex-wrap: wrap; gap: var(--ui-s1) var(--ui-s3); align-items: baseline; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.quants-bands-lead { color: var(--ui-text-dim); }
+.quants-band-note { --band: var(--ui-muted); }
+.quants-band-note b { color: color-mix(in srgb, var(--band) 75%, var(--ui-text)); font-weight: 600; }
+.quants-band-note.is-low { --band: var(--ui-band-low); }
+.quants-band-note.is-mid { --band: var(--ui-band-mid); }
+.quants-band-note.is-high { --band: var(--ui-band-high); }
+.quants-band-note.is-top { --band: var(--ui-band-top); }
+.quants-band-note.is-ref { --band: var(--ui-band-ref); }
+.quants-band-weights { margin-inline-start: var(--ui-s1); font-variant-numeric: tabular-nums; }
+
+/* The owner's example, side by side: each card reads its own name, bits, size and verdict.
+   It stands first (issue #274, item 7): it is the one section that answers a question about a choice. */
+.quants-compare-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--ui-s3); margin: var(--ui-s3) 0; }
+.quants-side { padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-raised); }
+.quants-figure { display: flex; align-items: baseline; gap: var(--ui-s2); }
+.quants-figure strong { font: 650 var(--ui-fs-page)/1 var(--ui-font); color: var(--ui-build-quant-ink); font-variant-numeric: tabular-nums; }
+.quants-figure span { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.quants-size-word { color: var(--ui-text-dim); }
+.quants-note { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+
+/* The formats around a model: the term is a code chip, the description beside it. */
+.quants-formats-list { display: grid; gap: var(--ui-s2); margin: var(--ui-s3) 0 0; }
+.quants-format { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: var(--ui-s3); align-items: baseline; }
+.quants-format dt { margin: 0; }
+.quants-format dd { margin: 0; color: var(--ui-text-dim); }
+
+/* A narrow page keeps the five columns and spends its room on the words: 380 px must show the whole table,
+   not 640 px of it behind a sideways scrollbar (issue #274, item 6). The room is spent where the words are:
+   the bits are a number, the size is a bar beside its percent (one line, not two), five columns on a 330 px
+   page cannot pay for var(--ui-s2) of padding between each of them, and the table is a list of facts, so it
+   is set in the fact's size. Measured at 390 px in Russian before this: a row stood 85 px and the list alone
+   was 900 px longer than the same words need. */
+@media (max-width: 760px) {
+  .quants-page { padding: 0 var(--ui-s3); }
+  .quants-legend-row, .quants-format { grid-template-columns: 56px minmax(0, 1fr); }
+  .quants-page th, .quants-page td { padding: var(--ui-s2) var(--ui-s1); font-size: var(--ui-fs-fact); }
+  .quants-page thead th:nth-child(1) { width: 25%; }
+  .quants-page thead th:nth-child(2) { width: 10%; }
+  .quants-page thead th:nth-child(3) { width: 19%; }
+  .quants-page thead th:nth-child(4) { width: 16%; }
+  .quants-page thead th:nth-child(5) { width: 30%; }
+  .quants-size { display: block; }
+  .quants-size-bar { display: inline-block; margin-inline-end: var(--ui-s1); vertical-align: middle; }
+  .quants-band { padding: 0 var(--ui-s1); }
+}

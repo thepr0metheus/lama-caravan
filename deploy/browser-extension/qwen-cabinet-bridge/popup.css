@@ -1,0 +1,49 @@
+/* The board's own dark palette (static/css/base.css :root) — the popup reads like a corner
+   of the board. The values are copied, not imported: an extension cannot reach the board's
+   stylesheets, and the palette is the one fact worth keeping in step by eye. */
+:root {
+  color-scheme: dark;
+  --bg: #11171a;
+  --panel: #182125;
+  --text: #e7eef1;
+  --muted: #9aa9b0;
+  --line: #2a3a40;
+  --field: #11191d;
+  --accent: #4da392;
+  --warn: #fb923c;
+  --bad: #ff8585;
+  --good: #69d090;
+  --button-bg: #151f23;
+}
+* { box-sizing: border-box; }
+body {
+  width: 320px; margin: 0; padding: 14px;
+  background: var(--bg); color: var(--text);
+  font: 13px/1.45 system-ui, sans-serif;
+}
+h1 { font-size: 14px; margin: 0 0 6px; }
+.hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+label .hint { margin: 0; }
+input {
+  width: 100%; padding: 7px 9px;
+  background: var(--field); border: 1px solid var(--line); border-radius: 6px;
+  color: var(--text); font: inherit;
+}
+input:focus { outline: none; border-color: var(--accent); }
+.row { display: flex; gap: 8px; margin-top: 10px; }
+button {
+  flex: 1; padding: 7px 8px;
+  background: var(--button-bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px;
+  font: inherit; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #0b1210; font-weight: 600; }
+button.ghost { color: var(--muted); }
+.status { margin: 8px 0 0; font-size: 12px; }
+.status:empty { display: none; }
+.status.good { color: var(--good); }
+.status.wait { color: var(--warn); }
+.status.bad { color: var(--bad); }
+.privacy { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }

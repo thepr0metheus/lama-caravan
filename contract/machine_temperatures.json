@@ -1,0 +1,221 @@
+{
+  "about": "rules::Temperatures (issue #340): a machine's sensors from what its kernel's hwmon chips and nvidia-smi said, and what a controller keeps of a report's list. A chip is its folder, the name its driver says, the device it hangs on and its temperature fields as the files tempN_label, tempN_input (thousandths of a degree), tempN_fault and tempN_enable said them; null for a file not there or not read. A card is a row of the scout's `gpus`.",
+  "readings": [
+    {
+      "case": "the GPU machine on 2026-11-30, without root: the processor, the network controller, two disks, a board chip with no reading, two cards",
+      "chips": [
+        {"folder": "hwmon0", "name": "asus", "device": "asus-nb-wmi", "fields": []},
+        {"folder": "hwmon1", "name": "nvme", "device": "nvme0", "fields": [
+          {"number": 1, "label": "Composite", "input": "48850"},
+          {"number": 2, "label": "Sensor 1", "input": "48850"},
+          {"number": 3, "label": "Sensor 2", "input": "52850"}
+        ]},
+        {"folder": "hwmon2", "name": "nvme", "device": "nvme1", "fields": [
+          {"number": 1, "label": "Composite", "input": "46850"},
+          {"number": 2, "label": "Sensor 1", "input": "46850"},
+          {"number": 3, "label": "Sensor 2", "input": "50850"}
+        ]},
+        {"folder": "hwmon3", "name": "k10temp", "device": "0000:00:18.3", "fields": [
+          {"number": 1, "label": "Tctl", "input": "70625"},
+          {"number": 3, "label": "Tccd1", "input": "68250"}
+        ]},
+        {"folder": "hwmon4", "name": "r8169_0_e00:00", "device": "r8169-0-e00:00", "fields": [
+          {"number": 1, "input": "54500"}
+        ]}
+      ],
+      "cards": [
+        {"index": "0", "name": "NVIDIA GeForce RTX 3090", "temperatureC": "52"},
+        {"index": "1", "name": "NVIDIA GeForce RTX 5090", "temperatureC": "49"}
+      ],
+      "said": [
+        {"sensor": "k10temp@0000:00:18.3", "part": "processor", "tempC": 70.6},
+        {"sensor": "gpu@0", "part": "card", "tempC": 52.0},
+        {"sensor": "gpu@1", "part": "card", "tempC": 49.0},
+        {"sensor": "nvme@nvme0", "part": "disk", "tempC": 48.9},
+        {"sensor": "nvme@nvme1", "part": "disk", "tempC": 46.9},
+        {"sensor": "r8169_0_e00:00@r8169-0-e00:00", "part": "network", "tempC": 54.5}
+      ]
+    },
+    {
+      "case": "a disk's three fields are one sensor: its Composite, never the field offset above it",
+      "chips": [
+        {"folder": "hwmon1", "name": "nvme", "device": "nvme0", "fields": [
+          {"number": 1, "label": "Composite", "input": "40850"},
+          {"number": 2, "label": "Sensor 1", "input": "40850"},
+          {"number": 3, "label": "Sensor 2", "input": "44850"}
+        ]}
+      ],
+      "cards": [],
+      "said": [{"sensor": "nvme@nvme0", "part": "disk", "tempC": 40.9}]
+    },
+    {
+      "case": "a disk whose Composite reads nothing has no sensor: an offset field does not stand in for it",
+      "chips": [
+        {"folder": "hwmon1", "name": "nvme", "device": "nvme0", "fields": [
+          {"number": 1, "label": "Composite", "input": null},
+          {"number": 2, "label": "Sensor 1", "input": "40850"},
+          {"number": 3, "label": "Sensor 2", "input": "44850"}
+        ]}
+      ],
+      "cards": [],
+      "said": []
+    },
+    {
+      "case": "a chip with no temperature field, and one whose field the kernel would not read: no sensor, not a 0",
+      "chips": [
+        {"folder": "hwmon0", "name": "asus", "device": "asus-nb-wmi", "fields": []},
+        {"folder": "hwmon5", "name": "acpitz", "device": "LNXTHERM:00", "fields": [{"number": 1, "input": null}]}
+      ],
+      "cards": [],
+      "said": []
+    },
+    {
+      "case": "a machine without cards: the kernel's sensors alone; a card lspci named has no temperature",
+      "chips": [
+        {"folder": "hwmon3", "name": "k10temp", "device": "0000:00:18.3", "fields": [{"number": 1, "label": "Tctl", "input": "45125"}]}
+      ],
+      "cards": [{"index": "0", "name": "NVIDIA Corporation GA102", "vendor": "nvidia", "driverStatus": "missing"}],
+      "said": [{"sensor": "k10temp@0000:00:18.3", "part": "processor", "tempC": 45.1}]
+    },
+    {
+      "case": "a Mac: no hwmon, no card; an empty list, which is no machine at 0 degrees",
+      "chips": [],
+      "cards": [],
+      "said": []
+    },
+    {
+      "case": "a card nvidia-smi gives no temperature, and one of no index, have none",
+      "chips": [],
+      "cards": [
+        {"index": "0", "name": "Tesla", "temperatureC": "[N/A]"},
+        {"index": "", "name": "Nameless", "temperatureC": "40"},
+        {"index": "1", "name": "RTX", "temperatureC": "61"}
+      ],
+      "said": [{"sensor": "gpu@1", "part": "card", "tempC": 61.0}]
+    },
+    {
+      "case": "a field the driver says is broken or switched off is no sensor",
+      "chips": [
+        {"folder": "hwmon6", "name": "spd5118", "device": "1-0050", "fields": [{"number": 1, "input": "38000", "fault": "1"}]},
+        {"folder": "hwmon7", "name": "spd5118", "device": "1-0051", "fields": [{"number": 1, "input": "39000", "enable": "0"}]},
+        {"folder": "hwmon8", "name": "spd5118", "device": "1-0052", "fields": [{"number": 1, "input": "40000", "fault": "0", "enable": "1"}]}
+      ],
+      "cards": [],
+      "said": [{"sensor": "spd5118@1-0052", "part": "memory", "tempC": 40.0}]
+    },
+    {
+      "case": "a board's Super I/O: each field a place of its own, named by its label; an input with no wire says no figure a running machine has",
+      "chips": [
+        {"folder": "hwmon9", "name": "nct6798", "device": "nct6775.656", "fields": [
+          {"number": 1, "label": "SYSTIN", "input": "38000"},
+          {"number": 2, "label": "CPUTIN", "input": "44500"},
+          {"number": 3, "label": "AUXTIN0", "input": "127000"},
+          {"number": 4, "label": "AUXTIN1", "input": "-128000"},
+          {"number": 5, "label": "AUXTIN2", "input": "not a number"}
+        ]}
+      ],
+      "cards": [],
+      "said": [
+        {"sensor": "nct6798@nct6775.656/CPUTIN", "part": "board", "tempC": 44.5},
+        {"sensor": "nct6798@nct6775.656/SYSTIN", "part": "board", "tempC": 38.0}
+      ]
+    },
+    {
+      "case": "a driver nobody named: each field a sensor, `tempN` where it has no label; a chip of no device is named by its folder",
+      "chips": [
+        {"folder": "hwmon10", "name": "mystery", "device": "spi0.1", "fields": [
+          {"number": 1, "input": "30000"},
+          {"number": 2, "input": "31500"}
+        ]},
+        {"folder": "hwmon11", "name": "acpitz", "device": null, "fields": [{"number": 1, "input": "27800"}]}
+      ],
+      "cards": [],
+      "said": [
+        {"sensor": "acpitz@hwmon11", "part": "board", "tempC": 27.8},
+        {"sensor": "mystery@spi0.1/temp1", "part": "other", "tempC": 30.0},
+        {"sensor": "mystery@spi0.1/temp2", "part": "other", "tempC": 31.5}
+      ]
+    },
+    {
+      "case": "an Intel processor is its package, not each core; a card with a driver of its own is its edge",
+      "chips": [
+        {"folder": "hwmon2", "name": "coretemp", "device": "coretemp.0", "fields": [
+          {"number": 1, "label": "Package id 0", "input": "64000"},
+          {"number": 2, "label": "Core 0", "input": "61000"},
+          {"number": 3, "label": "Core 1", "input": "66000"}
+        ]},
+        {"folder": "hwmon4", "name": "amdgpu", "device": "0000:03:00.0", "fields": [
+          {"number": 1, "label": "edge", "input": "55000"},
+          {"number": 2, "label": "junction", "input": "71000"},
+          {"number": 3, "label": "mem", "input": "60000"}
+        ]}
+      ],
+      "cards": [],
+      "said": [
+        {"sensor": "coretemp@coretemp.0", "part": "processor", "tempC": 64.0},
+        {"sensor": "amdgpu@0000:03:00.0", "part": "card", "tempC": 55.0}
+      ]
+    },
+    {
+      "case": "a processor whose driver labels nothing: its first field",
+      "chips": [
+        {"folder": "hwmon0", "name": "k10temp", "device": "0000:00:18.3", "fields": [
+          {"number": 1, "input": "50000"},
+          {"number": 2, "input": "70000"}
+        ]}
+      ],
+      "cards": [],
+      "said": [{"sensor": "k10temp@0000:00:18.3", "part": "processor", "tempC": 50.0}]
+    }
+  ],
+  "kept": [
+    {
+      "case": "a scout before 2.68.0 says no list: the record says none, which is not knowing, not a machine with no sensor",
+      "kept": null
+    },
+    {
+      "case": "a list that is not a list is none either",
+      "raw": {"sensor": "gpu@0", "part": "card", "tempC": 52},
+      "kept": null
+    },
+    {
+      "case": "an empty list stays one: the scout looked and nothing read (a Mac)",
+      "raw": [],
+      "kept": []
+    },
+    {
+      "case": "the rows the rule writes are kept as said; a row it would not write is dropped",
+      "raw": [
+        {"sensor": "k10temp@0000:00:18.3", "part": "processor", "tempC": 70.6},
+        {"sensor": "gpu@0", "part": "card", "tempC": 52},
+        {"sensor": "fan@x", "part": "fan", "tempC": 40},
+        {"sensor": "nvme@nvme0", "part": "disk", "tempC": "48.9"},
+        {"sensor": "nvme@nvme1", "part": "disk"},
+        {"sensor": "", "part": "board", "tempC": 30},
+        {"sensor": "nct6798@nct6775.656/AUXTIN0", "part": "board", "tempC": 127},
+        {"sensor": "spd5118@1-0050", "part": "memory", "tempC": 41.24},
+        "not a row"
+      ],
+      "kept": [
+        {"sensor": "k10temp@0000:00:18.3", "part": "processor", "tempC": 70.6},
+        {"sensor": "gpu@0", "part": "card", "tempC": 52.0},
+        {"sensor": "spd5118@1-0050", "part": "memory", "tempC": 41.2}
+      ]
+    }
+  ],
+  "unreadWords": ["no-sensors", "no-hwmon", "root-only", "no-reader"],
+  "unreadOf": [
+    {"case": "Linux, its hwmon folder there, nothing read: no sensor to read", "linux": true, "mac": false, "hwmon": true, "said": "no-sensors"},
+    {"case": "Linux with no /sys/class/hwmon: nothing to read from", "linux": true, "mac": false, "hwmon": false, "said": "no-hwmon"},
+    {"case": "macOS: the system gives its thermometers to root alone, and the scout runs without root", "linux": false, "mac": true, "hwmon": false, "said": "root-only"},
+    {"case": "another system: the scout reads thermometers on Linux alone", "linux": false, "mac": false, "hwmon": false, "said": "no-reader"}
+  ],
+  "unreadKept": [
+    {"case": "a reason beside an empty list is kept", "raw": "root-only", "list": [], "kept": "root-only"},
+    {"case": "a scout from before the word says none: none is kept, and that is a word of its own on the page", "list": [], "kept": null},
+    {"case": "a reason beside a list that reads is no reason: the list says it", "raw": "no-sensors", "list": [{"sensor": "gpu@0", "part": "card", "tempC": 52.0}], "kept": null},
+    {"case": "a word this controller does not know is not kept: it cannot say what it means", "raw": "cosmic-rays", "list": [], "kept": null},
+    {"case": "a reason that is not a word is none", "raw": 7, "list": [], "kept": null},
+    {"case": "a reason beside no list at all is none", "raw": "no-hwmon", "kept": null}
+  ]
+}

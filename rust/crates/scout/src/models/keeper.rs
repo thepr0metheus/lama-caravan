@@ -1,18 +1,15 @@
-//! How much the machine's model cache keeps, which models, the trim that deletes the rest, and where the cache is.
-//!
-//! The owner, 2026-10-18, when a machine's disk was 94 % full of model copies and a start died with "No space left on device": keep only the last models. 2026-10-26: say it in GB, not in
-//! models, and let the cache be in a folder of his choosing. The trim reaches the files in the record of downloads and no others; the rest are FOREIGN: counted and shown, deleted only when the
-//! operator asks with the figure he was shown. "The last models" are those of the last starts that got as far as a running process; a model a cell uses now stays whatever its age. Nothing is
-//! deleted while the log is empty: "unknown" is not "nothing".
-
+//! Model locations, legacy settings and usage. Admission alone can evict recoverable copies.
 use crate::errors::AppError;
-use crate::log::{Log, Thousands};
+use crate::log::Log;
+
 use crate::models::cache_off::LibraryFinder;
 use crate::models::fetcher::ModelFetcher;
 use crate::models::files::{Resolved, SplitGguf, Walk};
+use crate::models::held::HeldCopies;
+use crate::models::library_look::{LibraryLook, LibraryPlace};
+use crate::models::space::Space;
 use crate::models::uses::{CacheBudget, CacheKeep, ModelUses};
 use crate::state::ScoutState;
-use os::Disk;
 use os::clock::Clock;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
@@ -23,8 +20,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// What the keeper asks of the cells, at the moment it deletes.
 pub trait CellsInUse: Send + Sync {
+    /// Names of files that live cells requested, even for starts no longer in the short log.
+    fn requested(&self) -> Vec<(String, Vec<String>)> {
+        Vec::new()
+    }
+    /// Absolute files named by processes.
+    fn named_files(&self) -> Vec<(String, Vec<String>)>;
     /// The model files the running cells hold.
-    fn held_files(&self) -> Vec<String>;
+    fn held_files(&self) -> Vec<String> {
+        self.named_files().into_iter().flat_map(|(_, files)| files).collect()
+    }
     /// The cells that are starting or running, by their names.
     fn live_cells(&self) -> BTreeSet<String>;
     /// The cells whose start is still bringing its files.
@@ -53,6 +58,15 @@ pub struct CacheKeeper {
     pub(super) cells: Arc<dyn CellsInUse>,
     splits: Arc<SplitGguf>,
     clock: Arc<dyn Clock>,
+    /// How this shelf measures what it holds, from the shelf's row: the cache's figures, or the SSD cache's. The keeper
+    /// measures one shelf only, and the bound over its budget is read from those figures (#164) — which of the two this
+    /// keeper owns is said once, in the table, not remembered by whoever asks.
+    measure: fn(&Self) -> Map<String, Value>,
+    /// What the controller asks this shelf to hold for the assemblies of the on-demand groups (`held.rs`); `None` for the shelf no group
+    /// is ever asked of — the model cache, whose copies are what its switch and its budget make them.
+    pub(super) held: Option<Arc<HeldCopies>>,
+    /// One pending check or admitted transfer per assembly.
+    pub(super) arrivals: Mutex<BTreeMap<String, super::held::Arrival>>,
     /// A trim or a deletion can take a while: one at a time, and the report of the cache never waits for it.
     pub(super) busy: Mutex<()>,
     memo: Mutex<Option<Measured>>,
@@ -79,12 +93,15 @@ impl CacheKeeper {
             cells,
             splits,
             clock,
+            measure: shelf.figures,
+            held: shelf.held_key.map(|key| Arc::new(HeldCopies::new(Arc::clone(state), key))),
+            arrivals: Mutex::default(),
             busy: Mutex::new(()),
             memo: Mutex::new(None),
         }
     }
 
-    /// The start of `cell` ran: records it, and deletes what is beyond the setting now that the new model is in.
+    /// Record a successful start without changing which copies exist.
     pub fn commit(&self, cell: &str) -> Value {
         self.uses.commit(cell);
         self.trim()
@@ -110,7 +127,7 @@ impl CacheKeeper {
     }
 
     /// What these files take on the disk: a folder model by the files under it; a file that is not there takes nothing.
-    fn size_of<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> u64 {
+    pub(super) fn size_of<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> u64 {
         paths
             .map(|path| {
                 if path.is_dir() {
@@ -123,77 +140,27 @@ impl CacheKeeper {
             .sum()
     }
 
-    /// The files of every cell that is starting or running and of every running process.
-    pub(super) fn in_use(&self, uses: &[Value]) -> BTreeSet<PathBuf> {
-        let live = self.cells.live_cells();
-        let mut out: BTreeSet<PathBuf> =
-            self.cells.held_files().iter().filter(|path| !path.is_empty()).map(|path| Resolved::of(Path::new(path))).collect();
-        for entry in uses {
-            if ModelUses::cell_of(entry).is_some_and(|cell| live.contains(cell)) {
-                out.extend(self.files_of_entry(entry));
-            }
-        }
-        out
+    /// Whether this entry is a model the shelf keeps: the ordinary cache remembers successful runs; the fast-disk folder also keeps completed parts of interrupted first starts, within its budget.
+    pub(super) fn keeps_entry(&self, entry: &Value) -> bool {
+        self.models.shelf.keeps_staged || Coerce::truthy(entry.get("ok"))
     }
 
-    /// What is not deleted: the files of every cell that is starting or running and of every running process, and then the models that ran, newest first: with a budget as many as fit in it together
-    /// with those, a model that does not fit making room for an older one that does; without one the last `keep`.
-    pub fn protected(&self) -> BTreeSet<PathBuf> {
-        let uses = self.uses.entries();
-        let mut out = self.in_use(&uses);
-        let ran = uses.iter().filter(|entry| Coerce::truthy(entry.get("ok")));
-        let Some(budget) = self.budget.value() else {
-            for entry in ran.take(usize::try_from(self.keep.value()).unwrap_or(1)) {
-                out.extend(self.files_of_entry(entry));
-            }
-            return out;
-        };
-        let mut total = Self::size_of(out.iter());
-        for entry in ran {
-            let files: BTreeSet<PathBuf> = self.files_of_entry(entry).difference(&out).cloned().collect();
-            let size = Self::size_of(files.iter());
-            if !files.is_empty() && total + size <= budget as u64 {
-                out.extend(files);
-                total += size;
-            }
-        }
-        out
+    /// Of these files, those in this shelf's record of downloads (a folder model's files with it): the only ones a trim may delete, and the only
+    /// ones that take its room. A running cell's copy on the other shelf, or its model in the library, filled the budget with what no trim here
+    /// frees (#308: Basalt's 106 GiB on the SSD cache against the model cache's 100 GiB — every trim emptied the model cache while Basalt ran).
+    pub(super) fn own(&self, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let record: Vec<PathBuf> = self.models.downloaded.paths().iter().map(|path| Resolved::of(path)).collect();
+        files.iter().filter(|path| record.iter().any(|own| path.starts_with(own))).cloned().collect()
     }
 
-    fn rule(&self) -> String {
-        match self.budget.value() {
-            Some(budget) => format!("keeps {} GiB of models", budget as f64 / (1u64 << 30) as f64),
-            None => format!("keeps the last {} model(s)", self.keep.value()),
-        }
-    }
-
-    /// Deletes the cached models beyond the setting: only what this scout downloaded. `waiting`: the log knows no model that ran, so nothing is known about what was used last and nothing is deleted.
+    /// Legacy callers still receive the counters. No setting, restart or completed start evicts a copy.
     pub fn trim(&self) -> Value {
-        let _one_at_a_time = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        // A move copies the files a trim would delete: the next start's end trims.
-        if self.uses.newest(1).is_empty() || self.models.relocation.is_moving() {
-            return json!({"removed": 0, "freedBytes": 0, "waiting": true});
-        }
-        let protected = self.protected();
-        let keep: Vec<String> = protected.iter().map(|path| path.display().to_string()).collect();
-        let result = self.models.purge(&keep);
-        let made = self.models.clear_scratches(&self.scratch_kept(&protected));
-        let result = Self::with_made(&result, made);
         self.forget_figures();
-        let removed = result.get("removed").and_then(Value::as_u64);
-        if let Some(count) = removed.filter(|count| *count != 0) {
-            // absent-ok: the purge says the two together.
-            let freed = result.get("freedBytes").and_then(Value::as_i64).unwrap_or(0);
-            Log::line(&format!(
-                "[llama-node] cache {}: removed {count} file(s), freed {} bytes",
-                self.rule(),
-                Thousands::of(freed)
-            ));
-        }
-        json!({"removed": result.get("removed"), "freedBytes": result.get("freedBytes"), "waiting": false})
+        let waiting = self.models.relocation.is_moving() || !self.uses.entries().iter().any(|entry| self.keeps_entry(entry));
+        json!({"removed":0,"freedBytes":0,"models":[],"waiting":waiting})
     }
 
-    /// The operator's number: kept, and the cache trimmed to it at once.
+    /// Accept a legacy count without evicting any copies.
     pub fn set_keep(&self, raw: &Value) -> Result<Value, AppError> {
         let keep = self.keep.set(raw)?;
         let trimmed = self.trim();
@@ -202,44 +169,59 @@ impl CacheKeeper {
         )
     }
 
-    /// The operator's size: kept, and the cache trimmed to it at once.
+    /// Accept the legacy preference for old clients. It has no effect on admission.
     pub fn set_budget(&self, raw: &Value) -> Result<Value, AppError> {
-        let budget = self.budget.set(raw)?;
+        let budget = self.budget.set(raw, self.budget_max())?;
         let trimmed = self.trim();
         Ok(
             json!({"budgetBytes": budget, "removed": trimmed.get("removed"), "freedBytes": trimmed.get("freedBytes"), "waiting": trimmed.get("waiting")}),
         )
     }
 
+    /// The most this shelf's disk can give its models, in the figures the shelf measures for the board: what it holds of
+    /// its own and what the disk still has free, never more than the disk's whole size (`Space::bound`). Nothing when the
+    /// disk does not say — a bound nobody measured is not made up, and the setting keeps only its bound against a typo.
+    pub(super) fn budget_max(&self) -> Option<u64> {
+        self.figures().get("budgetMaxBytes").and_then(Value::as_u64)
+    }
+
     /// Whether `what` can be in `folder`: it is made, and written in.
     pub(super) fn can_write_in(folder: &Path, what: &str) -> Result<(), AppError> {
         let probe = folder.join(".caravan-write-probe");
-        fs::create_dir_all(folder).and_then(|()| fs::write(&probe, b"")).and_then(|()| fs::remove_file(&probe)).map_err(|error| {
-            AppError::new(format!("{what} cannot be in {}: {}", folder.display(), crate::errors::OsWords::of(&error)))
-        })
+        fs::create_dir_all(folder).and_then(|()| fs::File::create_new(&probe)).and_then(|_| fs::remove_file(&probe)).map_err(
+            |error| AppError::new(format!("{what} cannot be in {}: {}", folder.display(), crate::errors::OsWords::of(&error))),
+        )
     }
 
-    /// A library nobody named yet, looked for on this machine: what the operator named stays, right or wrong, until the operator changes it.
-    pub fn find_library(&self) {
-        if self.models.off.library().is_some() {
-            return;
+    /// Where the library lies on this machine, kept true by its mark (`LibraryFinder::keep_true`): looked for while nobody named it, and again once its folder is no library
+    /// any more. Only the place changes: the switch and the way a model is read stay the operator's. The figures do not hang on it: the report reads the place afresh.
+    pub fn find_library(&self, finder: &mut LibraryFinder) {
+        if let Some(words) = finder.keep_true(&self.models.off) {
+            Log::line(&words);
         }
-        if let Some(found) = LibraryFinder::here() {
-            self.models.off.set(self.models.off.is_off(), Some(&found));
-            self.forget_figures();
-        }
+    }
+
+    /// The folder `said` names, looked at before the operator names it the library (issue #119): whether it is there and what it holds,
+    /// by the place the cache off takes (`library_look.rs`). `formats`: the formats of one weight file the controller's packages declare,
+    /// by commas (#435); none from a controller of before.
+    pub fn look_at_library(&self, said: Option<&str>, formats: Option<&str>) -> Result<Value, AppError> {
+        LibraryLook::new(Arc::clone(&self.splits)).answer(said, formats)
     }
 
     /// The cache turned off or on (the owner, 2026-11-02). Off, a model comes through the controller; `library` names a folder of this machine to read it from instead, which must be there. What this scout
     /// downloaded goes, but for what a running cell holds. Not while a start is bringing its files: they would land in a cache that is going.
-    pub fn set_off(&self, off: &Value, library: &Value) -> Result<Value, AppError> {
+    /// `fromFolder` is the way chosen without a folder to name (#245, where a controller gives a machine its setting back and does not know where its library lies here): the models are to be read from the
+    /// machine's folder, and the scout looks for the mount that carries the mark. Asked the long way, or not asked at all, no folder named is the long way, as it always was.
+    pub fn set_off(&self, off: &Value, library: &Value, from_folder: &Value) -> Result<Value, AppError> {
         let Some(off) = off.as_bool() else {
             return Err(AppError::new("off must be true or false"));
         };
         let refused = || AppError::new("library must be a folder on this machine: where it reads the models with the cache off");
         let named = Coerce::stripped(Some(library).filter(|said| Coerce::truthy(Some(*said))));
         let named = if named.is_empty() { None } else { Some(ModelFetcher::expanded(&named)) };
-        if named.as_ref().is_some_and(|path| !path.is_absolute() || !path.is_dir()) {
+        let from_folder = Coerce::truthy(Some(from_folder));
+        // The board looked first (`look_at_library`); this stays as the last word, by the same place.
+        if named.as_ref().is_some_and(|path| LibraryPlace::of(path) != LibraryPlace::Folder) {
             return Err(refused());
         }
         if !off {
@@ -248,7 +230,7 @@ impl CacheKeeper {
             let library = self.models.off.library().map(|path| path.display().to_string());
             return Ok(json!({"off": false, "library": library, "removed": 0, "freedBytes": 0}));
         }
-        if named.is_none() && !self.models.view.possible() {
+        if named.is_none() && !from_folder && !self.models.view.possible() {
             return Err(AppError::with_status(
                 "this machine cannot read a model through the controller: fusermount3 is not there (install fuse3), or name the folder where the library is mounted".to_string(),
                 409,
@@ -258,7 +240,7 @@ impl CacheKeeper {
         self.models.relocation.refuse_while_moving()?;
         self.refuse_while_loading("the cache does not turn off")?;
         self.models.off.set(true, named.as_deref());
-        self.models.off.choose(named.is_some());
+        self.models.off.choose(named.is_some() || from_folder);
         let cleared = self.clear_unheld();
         self.prune_empty();
         self.forget_figures();
@@ -283,10 +265,28 @@ impl CacheKeeper {
         )
     }
 
+    /// This shelf's measured figures: the memo's while they stand, and `measure` — the shelf's own way, from its row —
+    /// when there is no memo yet. Every reader of the figures goes through here, so the shelf asked and the shelf
+    /// measured are the same one.
+    pub(super) fn figures(&self) -> Map<String, Value> {
+        let measure = self.measure;
+        self.measured(move || measure(self))
+    }
+
+    /// What the shelf's disk says, asked of the shelf's own reader (`ShelfParts::disks`): the machine's system in the
+    /// program, the test's figure in a test. Read through that reader and not through the system directly, because the
+    /// bound over a budget is a rule, and a rule cannot live in the size of the disk the program — or a test — happens to
+    /// run on. `None` when the disk does not say.
+    pub(crate) fn shelf_disk(&self, folder: &Path) -> Option<Space> {
+        self.models.disks.under(folder)
+    }
+
     /// The model cache's setting and the figures the board shows. The figures are reused for a few seconds; the setting is read each time.
     pub fn facts(&self) -> Map<String, Value> {
-        let figures = self.measured(|| self.measure());
+        let figures = self.figures();
         let mut out = Map::new();
+        out.insert("inventory".to_string(), json!(self.work_inventory()));
+        out.insert("reserveBytes".to_string(), json!(ModelFetcher::LEFT_FREE));
         out.insert("keep".to_string(), json!(self.keep.value()));
         out.insert("budgetBytes".to_string(), json!(self.budget.value()));
         out.insert("dir".to_string(), json!(self.models.cache_dir().display().to_string()));
@@ -305,7 +305,9 @@ impl CacheKeeper {
         *self.memo.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    fn measure(&self) -> Map<String, Value> {
+    /// The cache's figures for the board: what it holds of its own, what lies in the folder that it did not download, the
+    /// copies of the library it keeps, its disk and the bound over a budget that disk can give it.
+    pub(super) fn measure(&self) -> Map<String, Value> {
         let cache = self.models.cache_dir();
         let foreign = self.foreign_files();
         let mut folders: BTreeMap<String, (u64, u64)> = BTreeMap::new();
@@ -327,16 +329,24 @@ impl CacheKeeper {
         let bytes: u64 = foreign.iter().map(|(_, size)| *size).sum();
         let mut out = Map::new();
         // What the cells made from the cache's models lies in it and takes its disk like a copy.
-        out.insert("managedBytes".to_string(), json!(self.models.footprint() + self.models.scratch_bytes()));
+        let models = self.models.footprint();
+        let made = self.models.scratch_bytes();
+        out.insert("modelsBytes".to_string(), json!(models));
+        out.insert("madeBytes".to_string(), json!(made));
+        let managed = models + made;
+        out.insert("managedBytes".to_string(), json!(managed));
         out.insert("foreign".to_string(), json!({"files": foreign.len(), "bytes": bytes, "folders": rows}));
-        out.insert("disk".to_string(), Self::disk(&cache));
+        let (copies, more) = self.copies();
+        out.insert("copies".to_string(), json!(copies));
+        if more {
+            out.insert("copiesMore".to_string(), json!(true));
+        }
+        let disk = self.shelf_disk(&cache);
+        out.insert("disk".to_string(), disk.as_ref().map_or(Value::Null, Space::reported));
+        // The most a budget of this shelf may be on this disk (#164) — said with the disk it comes from, so that the page
+        // shows the bound the scout refuses above, and nulls with the disk when the disk does not say.
+        out.insert("budgetMaxBytes".to_string(), json!(disk.map(|space| space.bound(managed))));
         out.insert("canThrough".to_string(), json!(self.models.view.possible()));
         out
-    }
-
-    /// The cache folder's disk: its size and what is free. The nearest folder that exists answers for one not made yet; `null` when the system will not say.
-    pub(super) fn disk(cache: &Path) -> Value {
-        let probe = cache.ancestors().find(|folder| folder.exists()).unwrap_or(cache);
-        Disk::usage(probe).map_or(Value::Null, |(total, free)| json!({"totalBytes": total, "freeBytes": free}))
     }
 }

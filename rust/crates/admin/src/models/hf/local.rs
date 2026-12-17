@@ -1,6 +1,8 @@
 //! What of a repository already lies here.
 
 use super::*;
+use crate::fleet::model_cache::ShelfReader;
+use std::path::Path;
 
 impl<'app> HubBrowser<'app> {
     /// `<model>/<author>` under the models folder: where this page lays a repository out.
@@ -12,7 +14,7 @@ impl<'app> HubBrowser<'app> {
         (if author.is_empty() { root } else { root.join(&author) }, model, author)
     }
 
-    /// Deletes one downloaded GGUF of a repository.
+    /// Deletes one downloaded weight file of a repository: of a format of one weight file, GGUF or one a package declares (#435).
     pub fn local_delete(&self, repo_id: &str, filename: &str) -> Value {
         let repo_id = Coerce::strip(repo_id).trim_matches('/');
         let filename = Coerce::strip(filename);
@@ -26,7 +28,7 @@ impl<'app> HubBrowser<'app> {
         if !root.is_dir() {
             return json!({"ok": false, "error": "repo folder not found"});
         }
-        let matches: Vec<PathBuf> = Walker::ending_in(&root, ".gguf")
+        let matches: Vec<PathBuf> = Walker::ending_in_any(&root, &self.app.runners.weight_formats().endings())
             .into_iter()
             .filter(|path| path.file_name().is_some_and(|name| name == filename))
             .collect();
@@ -59,9 +61,10 @@ impl<'app> HubBrowser<'app> {
         let mut names = BTreeSet::new();
         let mut files = Map::new();
         let mut folders = Vec::new();
+        let formats = self.app.runners.weight_formats();
         if root.is_dir() {
             folders = Self::checkpoint_folders(&root);
-            for path in Walker::ending_in(&root, ".gguf") {
+            for path in Walker::ending_in_any(&root, &formats.endings()) {
                 let name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 names.insert(name.clone());
                 let Ok(meta) = std::fs::metadata(&path) else {
@@ -75,8 +78,20 @@ impl<'app> HubBrowser<'app> {
                 }
             }
         }
+        if !files.is_empty() {
+            let models_dir = self.app.models_dir();
+            let shelves = ShelfReader::of(self.app);
+            // A name can exist in several quants. Describe the same path the local row selected.
+            for fields in files.values_mut().filter_map(Value::as_object_mut) {
+                let path = fields.get("path").and_then(Value::as_str).map(Path::new);
+                if let Some(rel) = path.and_then(|path| Walker::relative(path, &models_dir)) {
+                    fields.extend(shelves.words_for_path(&rel));
+                }
+            }
+        }
         let prefix = if author.is_empty() { format!("{model}/") } else { format!("{model}/{author}/") };
-        json!({"ok": true, "localNames": names, "localFiles": files, "libraryFiles": Self::library_files(&ModelList::locations(self.app, false), &prefix), "checkpointFolders": folders})
+        let library = Self::library_files(&ModelList::locations(self.app, false), &prefix, &formats);
+        json!({"ok": true, "localNames": names, "localFiles": files, "libraryFiles": library, "checkpointFolders": folders})
     }
 
     /// The folders directly under <model>/<author>/ that hold safetensors weights, by name.
@@ -92,11 +107,11 @@ impl<'app> HubBrowser<'app> {
         labels.into_iter().collect()
     }
 
-    /// The GGUF files under one repository's folder in every usable library, by name.
-    pub(super) fn library_files(locations: &Locations, prefix: &str) -> Value {
+    /// The weight files under one repository's folder in every usable library, by name: of `formats`, GGUF and those the packages declare.
+    pub(super) fn library_files(locations: &Locations, prefix: &str, formats: &WeightFormats) -> Value {
         let mut found: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         for (rel, store, file) in locations.library_copies().into_iter().map(|copy| (&copy.0, &copy.1, &copy.2)) {
-            if rel.starts_with(prefix) && rel.to_lowercase().ends_with(".gguf") {
+            if rel.starts_with(prefix) && formats.holds(rel) {
                 // absent-ok: `int(f.get(...) or 0)`: what the look did not get is no figure.
                 let figure = |key: &str| Coerce::whole(file.get(key));
                 found.entry(RelPath::name(rel).to_string()).or_default().push(

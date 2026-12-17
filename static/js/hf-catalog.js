@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // What the /hf page knows about repositories, and which of them it shows.
 //
 // HfRepoFacts is one repository: the search record, its file list, what of it
@@ -12,8 +13,9 @@ import { HfFormat, hfT } from "./hf-text.js";
 
 //: The number before "B" in a repository name, as a whole token: 27B, 0.6B.
 const PARAMS_RE = /(?:^|[-_])(\d+(?:\.\d+)?)[Bb](?:[-_]|$)/;
-//: File kinds in the order a file list shows them.
-const KIND_ORDER = { model: 0, mmproj: 1, mtp: 2, vocab: 3 };
+//: File kinds in the order a file list shows them. What a file IS the server's rule says (`ModelListing::gguf_kind`, issue #169); these are
+// the words it answers with, and a word the page does not know yet goes last, as a companion of the model it belongs to.
+const KIND_ORDER = { model: 0, mmproj: 1, mtp: 2, vocab: 3, tokenizer: 4, vocoder: 5, engram: 6 };
 
 // The size buckets of the filter. The ids are the values the page filters on
 // and the test hooks name (docs/testability.md), never the labels. Each bucket
@@ -31,12 +33,12 @@ export const SIZE_BUCKETS = [
 // Capabilities in the order their chips stand. The tag is the name the API and
 // the hooks use; the title says what it means in the page's language.
 export const CAPABILITIES = [
-  { id: "it", icon: "🤖", title: () => hfT("capTitleIt") },
-  { id: "vision", icon: "👁", title: () => hfT("capTitleVision") },
-  { id: "audio", icon: "🎙", title: () => hfT("capTitleAudio") },
-  { id: "mmproj", icon: "📷", title: () => hfT("capTitleMmproj") },
-  { id: "mtp", icon: "⚡", title: () => hfT("capTitleMtp") },
-  { id: "uncensored", icon: "🔞", title: () => hfT("capTitleUncensored") },
+  { id: "it", icon: CaravanIcon.html("instruct"), title: () => hfT("capTitleIt") },
+  { id: "vision", icon: CaravanIcon.html("vision"), title: () => hfT("capTitleVision") },
+  { id: "audio", icon: CaravanIcon.html("audio"), title: () => hfT("capTitleAudio") },
+  { id: "mmproj", icon: CaravanIcon.html("projector"), title: () => hfT("capTitleMmproj") },
+  { id: "mtp", icon: CaravanIcon.html("mtp"), title: () => hfT("capTitleMtp") },
+  { id: "uncensored", icon: CaravanIcon.html("uncensored"), title: () => hfT("capTitleUncensored") },
 ];
 
 export const SORT_KEYS = [
@@ -47,6 +49,63 @@ export const SORT_KEYS = [
   { id: "aa", label: () => hfT("sortAa") },
   { id: "olb", label: () => hfT("sortOlb") },
 ];
+
+// One folder of a repository /hf downloads whole, as the answer of /api/hf/files names it (issue #441): a row of a package's table of
+// models that lists the repository (#437) — the folder its runner reads, which the server names, with its files, or why the repository
+// is no whole model by the table's rule — or the repository's safetensors checkpoint, whose folder the download makes of its format.
+// A class, not the answer's object read where it is drawn: what a row is called and which row a button means is said once, here, and
+// the card, the click and the question before the download read it from here.
+export class HfCheckpoint {
+  // The rows of an answer in the order the card draws them: the key `table`, then the safetensors checkpoint. No answer, no rows.
+  static of(meta) {
+    if (!meta) return [];
+    const table = (meta.table || []).map((row) => new HfCheckpoint("table", row));
+    return meta.safetensors ? [...table, new HfCheckpoint("safetensors", meta.safetensors)] : table;
+  }
+
+  constructor(kind, row) {
+    this.kind = kind;
+    this.row = row;
+  }
+
+  // Why the repository is no whole model by its table's rule; "" for a whole one.
+  get error() {
+    return String(this.row.error || "");
+  }
+
+  get files() {
+    return Array.isArray(this.row.files) ? this.row.files : [];
+  }
+
+  get totalSize() {
+    return Number(this.row.totalSize) || 0;
+  }
+
+  // Whether the row downloads: a whole model, with its files.
+  get whole() {
+    return !this.error && this.files.length > 0;
+  }
+
+  // The folder the server names for a table's row; "" for a safetensors checkpoint, whose folder its format makes.
+  get folder() {
+    return String(this.row.folder || "");
+  }
+
+  // The format the answer names, or "": a table that lists files names none (the Qwen4 builds, #529), and then no badge says one.
+  get format() {
+    return this.row.format ? String(this.row.format) : "";
+  }
+
+  // What the row and the question before its download call it: its format, or the word of its runner's field where the answer names none.
+  get name() {
+    return this.format || String(this.row.word || "");
+  }
+
+  // Whether this is the row a button names: by its kind, and a table's row by its folder too.
+  is(kind, folder) {
+    return this.kind === kind && (kind !== "table" || this.folder === folder);
+  }
+}
 
 export class HfRepoFacts {
   constructor(id) {
@@ -74,8 +133,26 @@ export class HfRepoFacts {
   setFiles(data) {
     this.files = [...(data.files || [])].sort((a, b) =>
       ((KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9)) || String(a.quant || "").localeCompare(String(b.quant || "")) || String(a.name).localeCompare(String(b.name)));
-    this.meta = { lastModified: data.lastModified || "", safetensors: data.safetensors || null, otherFiles: data.otherFiles || [] };
+    // The rows of the packages' tables that list the repository (#437) stand under `table`, once (#438).
+    this.meta = { lastModified: data.lastModified || "", safetensors: data.safetensors || null,
+      table: Array.isArray(data.table) ? data.table : [], otherFiles: data.otherFiles || [], otherWeights: data.otherWeights || [] };
     this.filesError = "";
+  }
+
+  // The folders the repository downloads whole, as rows of its card (issue #441): none until the list arrives.
+  get checkpoints() {
+    return HfCheckpoint.of(this.meta);
+  }
+
+  // The row a button names by its kind and its folder, or null: a button that names no row downloads nothing.
+  checkpoint(kind, folder) {
+    return this.checkpoints.find((row) => row.is(kind, folder)) || null;
+  }
+
+  // Every file a box on the card can tick: the files the caravan reads, and the weights of a format it does not read (issue #483),
+  // which download as they are. Empty until the list arrives.
+  pickable() {
+    return [...(this.files || []), ...((this.meta && this.meta.otherWeights) || [])];
   }
 
   // What we have of this repository: on this disk (localNames, localFiles) and
@@ -194,6 +271,21 @@ export class HfRepoFacts {
 
   get localCount() {
     return this.localNames ? this.localNames.size : 0;
+  }
+
+  // A shelf can name the same folder for several parts of one quant. Show that copy once on the repository row.
+  get shelves() {
+    const copies = new Map();
+    let cut = false;
+    for (const name of this.localNames || []) {
+      const file = this.localFiles[name];
+      if (!file || !Array.isArray(file.alsoOn)) continue;
+      for (const copy of file.alsoOn) {
+        copies.set(JSON.stringify([copy.hostId, copy.shelf, copy.dir, copy.name]), copy);
+      }
+      cut ||= file.alsoCut === true;
+    }
+    return { copies: [...copies.values()], cut };
   }
 
   // Whether anything of this repository is on this disk to verify: a GGUF file

@@ -29,6 +29,8 @@ globalThis.__stubReturns={
    return {ok:true,outcome:"reset"};
  }
 };
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 const {SubscriptionResetCards}=await import("../static/js/subscription-resets.js");
 let picked=null;const asked=[];
 const choice=async(message,opts)=>{asked.push([message,opts]);return picked;};
@@ -91,16 +93,16 @@ assert.equal(odd.failed(account),false); // a read that answered is not a failed
 assert.equal(typeof SubscriptionResetCards.prototype.html,"undefined"); // the rows under a fold are gone
 // ── the small door on a subscription's row of the main board (the owner, 2026-10-12) ──
 const chip=(c,a)=>c.chipHtml(a);
-assert.equal(chip(new SubscriptionResetCards(),account),""); // a count not read yet draws nothing — not "↺ 0"
-assert.ok(chip(failed,account).includes(">↺ ?</span>") && chip(failed,account).includes('data-t-state="unknown"')); // a failed read says "?"
+assert.equal(chip(new SubscriptionResetCards(),account),""); // a count not read yet draws nothing — not "⟦undo⟧ 0"
+assert.ok(chip(failed,account).includes(">⟦undo⟧ ?</span>") && chip(failed,account).includes('data-t-state="unknown"')); // a failed read says "?"
 assert.ok(!chip(failed,account).includes("data-pool-resets")); // ... and is no button
 const two=chip(reloaded,account);
-assert.ok(two.startsWith('<button class="pool-resets" type="button" data-pool-resets="a" data-t="provider-resets" data-t-state="some"') && two.endsWith(">↺ 2</button>") && !two.includes("⚠"));
+assert.ok(two.startsWith('<button class="pool-resets" type="button" data-pool-resets="a" data-t="provider-resets" data-t-state="some"') && two.endsWith(">⟦undo⟧ 2</button>") && !two.includes("⟦warn⟧"));
 assert.ok(chip(reloaded,{...account,id:"alias",testAliasOf:"a"}).includes('data-pool-resets="a"')); // a TEST copy opens its original's
 const none=new SubscriptionResetCards();none.cache.set("a",{data:{availableCount:0},at:0});
-assert.ok(chip(none,account).includes(">↺ 0</span>") && !chip(none,account).includes("<button")); // none to spend: the count alone
+assert.ok(chip(none,account).includes(">⟦undo⟧ 0</span>") && !chip(none,account).includes("<button")); // none to spend: the count alone
 const pend=chip(cards,account);
-assert.ok(pend.startsWith('<span class="pool-warn"') && pend.indexOf("⚠")<pend.indexOf("↺")); // an unresolved spend: ⚠ ahead of the door
+assert.ok(pend.startsWith('<span class="pool-warn"') && pend.indexOf("⟦warn⟧")<pend.indexOf("⟦undo⟧")); // an unresolved spend: ⟦warn⟧ ahead of the door
 assert.equal(typeof SubscriptionResetCards.prototype.handle,"undefined");
 // ── the counter's door: a window of choice; its own button is the confirmation ──
 const creds=[
@@ -210,7 +212,7 @@ probe=ROOT/'scripts/.probe_resets.tmp.mjs'
 probe.write_text(PROBE)
 try:
  harness=ROOT/'scripts/_js_harness.mjs'
- result=subprocess.run(probe_args(find_node(), harness, probe),cwd=ROOT,env={**os.environ,'JS_ROOT':str(ROOT/'static/js'),'JS_STUBS':'i18n,utils,dialogs'},capture_output=True,text=True,timeout=20)
+ result=subprocess.run(probe_args(find_node(), harness, probe),cwd=ROOT,env={**os.environ,'JS_ROOT':str(ROOT/'static/js'),'JS_STUBS':'i18n,utils,dialogs,cloud,usage-stats'},capture_output=True,text=True,timeout=20)
  print(result.stdout,end='');print(result.stderr,end='',file=sys.stderr)
 finally: probe.unlink(missing_ok=True)
 raise SystemExit(result.returncode)

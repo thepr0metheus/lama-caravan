@@ -1,6 +1,8 @@
-// Per-card activity/health classes and live runtime panels.
+import { CaravanIcon } from "./caravan-icons.js";
+import { CardFigures } from "./card-figures.js";
 import { drawTopologyCables, topologyProxyClass } from "./cables.js";
 import { drawCanvasConnectors, syncQueueNodesLive } from "./canvas.js";
+import { CellOutput } from "./cell-output.js";
 import { attachTokenChartHover, drawMetricChart, drawTopologyGpuHistory } from "./charts.js";
 import { t } from "./i18n.js";
 import { topologyCrownSvg } from "./model-meta.js";
@@ -10,8 +12,9 @@ import { topologyRouteDetail } from "./topology-dnd.js";
 import { queueThresholds } from "./topology-modals.js";
 import { topologyProxyOwner } from "./topology-proxies.js";
 import { _lastRuntimePanelHtml, renderTopology } from "./topology-render.js";
-import { $, api, copyText, escapeHtml, formatMemoryMiB, pill, toast } from "./utils.js";
-
+import { RackFlow } from "./rack-flow.js";
+import { MachineSize } from "./machine-size.js";
+import { $, api, copyText, escapeHtml, pill, toast } from "./utils.js";
 export let stickySlotAnims = {};             // group -> absolute-time anchor for that server's sticky-slot bar { port, startMs, durationMs }
 export function topologyStatusPill(value) {
   // "warming" = process up but model still loading into VRAM — show a clear,
@@ -156,7 +159,7 @@ export function updateTopologyServerStats() {
   const ramEl = $("topologyServerRam");
   if (ramEl) {
     const mem = latest.memory || {};
-    if (mem.ok) ramEl.textContent = `RAM ${formatMemoryMiB(mem.usedMiB)} / ${formatMemoryMiB(mem.totalMiB)}`;
+    if (mem.ok) ramEl.textContent = `RAM ${MachineSize.pageMiB(mem.usedMiB)} / ${MachineSize.pageMiB(mem.totalMiB)}`;
   }
 }
 
@@ -243,7 +246,7 @@ export function buildActivityFingerprint() {
   // Changes only when a request starts, finishes, errors, or sticky-slot state changes.
   const agents = ui.latestSystemMonitor?.latest?.agentProxies?.agents || {};
   const items = Object.entries(agents)
-    .flatMap(([, row]) => (row.active || []).map((i) => `${i.route}:${i.phase}:${i.status || ""}`))
+    .flatMap(([, row]) => (row.active || []).map((i) => `${i.route}:${i.phase}:${i.status || ""}:${JSON.stringify(i.reasoning ?? i.request?.reasoning ?? null)}`))
     .sort()
     .join("|");
   const sticky = ui.latestSystemMonitor?.latest?.agentProxies?.stickySlots || {};
@@ -327,6 +330,8 @@ export function refreshTopologyActivityState() {
   updateTopologyServerStats();
   // Charts always redraw — new sample every second
   drawTopologyGpuHistory();
+  // So do the drops along the blocks of a machine's rack (rack-flow.js): they keep running by the clock between two live patches of the page.
+  RackFlow.redraw();
 }
 
 export function topologyDurationMs(startedAt, finishedAt) {
@@ -373,20 +378,26 @@ export function topologyAgentProxyRows() {
 // (a queued one is not served yet), "recent" for 8 s after one finished, else "idle". `routeId` is
 // the id of the client the request came from — the item's own, else its row's (the rows are keyed by it).
 // One reading for a router's output (routers.js) and for a client's cable to a pool (cables.js).
+// The stage of a cloud request (issue #45): prefill until its first byte, decode after; "" when it says nothing.
+export function topologyItemStage(item) {
+  if (!item || item.phase === "queued") return "";
+  return item.firstByteMs == null ? "prefill" : "decode";
+}
+
 export function topologyItemsActivity(matches) {
   const agents = ui.latestSystemMonitor?.latest?.agentProxies?.agents || {};
-  let active = false, recent = false;
+  let active = false, recent = false, stage = "";
   for (const row of Object.values(agents)) {
     for (const it of (row.active || [])) {
-      if (it.phase !== "queued" && matches(it, String(it.routeId ?? row.routeId ?? ""))) active = true;
+      if (it.phase !== "queued" && matches(it, String(it.routeId ?? row.routeId ?? ""))) { active = true; stage = stage || topologyItemStage(it); }
     }
     for (const it of (row.recent || [])) {
       if (Number(it.finishedAt || 0) * 1000 > Date.now() - 8000 && matches(it, String(it.routeId ?? row.routeId ?? ""))) recent = true;
     }
   }
-  if (active) return { state: "active", title: "" };
-  if (recent) return { state: "recent", title: "" };
-  return { state: "idle", title: "" };
+  if (active) return { state: "active", title: "", stage };
+  if (recent) return { state: "recent", title: "", stage: "" };
+  return { state: "idle", title: "", stage: "" };
 }
 
 export function topologyRowsForProxy(proxy) {
@@ -573,89 +584,23 @@ export function topologyAssignRunningToSlots(running, total) {
   return slots;
 }
 
-// Queue partition key for an active/queued request — the upstream llama-server
-// it competes for. Matches the backend's route_group_key ("upstreamHost:upstreamPort").
+// Queue partition key for an active/queued request — the upstream it competes for, as the proxy names it on the request
+// (`upstream`: "host:port/model" for a machine's model, rust/crates/rules/src/router_outputs.rs MachineOutput::group). A request
+// that names none, and comes from a route that names no host and port of its own, stands in no queue: "" (issue #126 — a client has
+// no address, and the 127.0.0.1:8080 its record held was made up).
 export function topologyItemGroup(item) {
   if (item?.upstream) return String(item.upstream);
   const routeId = String(item?.routeId || "");
   const proxy = routeId ? (topology?.proxies || []).find((p) => String(p.id || "") === routeId) : null;
-  if (!proxy) return "";
-  const h = proxy.resolvedUpstreamHost || proxy.upstreamHost || "127.0.0.1";
-  const pt = proxy.resolvedUpstreamPort || proxy.upstreamPort || 8080;
-  return `${h}:${pt}`;
+  return proxy ? _proxyUpstreamStr(proxy) : "";
 }
 
-// Effective upstream host:port for a proxy — prefers the router-resolved upstream
-// (set when route.upstreamPort is a legacy placeholder and the graph output is the real target).
+// A route's own host:port, the router-resolved one first; "" while it names no host or no port: an address nobody gave is not
+// drawn as 127.0.0.1:8080 (issue #126).
 export function _proxyUpstreamStr(proxy) {
-  const h = proxy.resolvedUpstreamHost || proxy.upstreamHost || "127.0.0.1";
-  const pt = proxy.resolvedUpstreamPort || proxy.upstreamPort || 8080;
-  return `${h}:${pt}`;
-}
-
-// Display the effective upstream for a route row, using topology.proxies resolved values.
-export function _routeDisplayUpstream(route) {
-  const proxyId = String(route?.proxyId || "");
-  const proxy = proxyId ? (topology?.proxies || []).find((p) => String(p.id) === proxyId) : null;
-  if (proxy) return _proxyUpstreamStr(proxy);
-  return `${route.upstreamHost || "127.0.0.1"}:${route.upstreamPort || 8080}`;
-}
-
-/**
- * The way a cell's requests come to it: the router output of its machine's model, of which the cell is a copy (the model's `copies`
- * in its machine's `entryModels`, by the cell's id). A request names the model, and the machine's entry hands it to one of the
- * model's running copies; which one is not said. A cell was an output of its own by its port (`srv:<port>`) until 2026-11-07: it
- * holds a port only while it runs now, and its machine's model reaches it (Papyrus caravan-scout-port-lease, step 3).
- *
- * Read off one topology at a time and kept with it: a reading is never changed in place (state.js setTopology puts a new one), so
- * the index of a reading is never stale, and the board's per-second ticks ask it for every card without walking the fleet again.
- */
-export class CellOutput {
-  static #readings = new WeakMap();
-
-  /** cellId → the output of the model that lists the cell among its copies, for the topology `top`. */
-  static index(top) {
-    if (!top || typeof top !== "object") return new Map();
-    const known = CellOutput.#readings.get(top);
-    if (known) return known;
-    const found = new Map();
-    const outs = (top.routers || []).flatMap((r) => (Array.isArray(r?.outputs) ? r.outputs : []))
-      .filter((o) => String(o?.upstreamType || "") === "machine");
-    for (const node of top.nodes || []) {
-      for (const model of Array.isArray(node?.entryModels) ? node.entryModels : []) {
-        const out = outs.find((o) => String(o.hostId || "") === String(node.id) && String(o.upstreamModel || "") === String(model?.id || ""));
-        if (!out) continue;
-        for (const copy of Array.isArray(model?.copies) ? model.copies : []) {
-          if (copy?.id) found.set(String(copy.id), out);
-        }
-      }
-    }
-    CellOutput.#readings.set(top, found);
-    return found;
-  }
-
-  /** The output that reaches cell `cellId`; null for a cell no model of its machine lists — its scout lists no models, or not it. */
-  static of(cellId, top = topology) {
-    return CellOutput.index(top).get(String(cellId || "")) || null;
-  }
-
-  /** The queue the cell's requests stand in: its model's, as the controller names it on the model's output (`slotGroup`, the key of
-   *  the proxy's slotTotals, which the proxy stamps on each request it sends there as `upstream`); "" when nothing names one. */
-  static group(cellId, top = topology) {
-    return String(CellOutput.of(cellId, top)?.slotGroup || "");
-  }
-
-  /** The cells whose requests stand in queue `group`, each once: the copies of one model. */
-  static cellsIn(group, top = topology) {
-    if (!group) return [];
-    const cells = new Map();
-    const rows = [...(top?.server?.llamaServers || []), ...(top?.nodes || []).flatMap((n) => n.servers || [])];
-    for (const s of rows) {
-      const id = String(s?.cellId || "");
-      if (id && !cells.has(id) && CellOutput.group(id, top) === group) cells.set(id, s);
-    }
-    return [...cells.values()];
-  }
+  const h = proxy?.resolvedUpstreamHost || proxy?.upstreamHost || "";
+  const pt = proxy?.resolvedUpstreamPort || proxy?.upstreamPort || "";
+  return h && pt ? `${h}:${pt}` : "";
 }
 
 // The queue group of a cell's card: its model's (CellOutput). A cell no model reaches gets a key of its own that no request carries,
@@ -841,8 +786,8 @@ export function topologyRouteDetailHtml() {
           <strong>${escapeHtml(proxy?.label || item.label || item.route || "Route details")}</strong>
           <span class="topology-policy-head-actions">
             ${proxy ? `<button class="topology-detail-action danger" type="button" data-route-detail-delete="${escapeHtml(String(proxy.id))}" data-t="route-detail-delete"
-              title="${escapeHtml(t("proxyDeleteTip"))}">✕ ${escapeHtml(t("routeDetailDeletePort"))}</button>` : ""}
-            <button class="icon-action compact" type="button" data-topology-route-detail-close aria-label="Close route details" title="Close">×</button>
+              title="${escapeHtml(t("proxyDeleteTip"))}">${CaravanIcon.html("close")} ${escapeHtml(t("routeDetailDeletePort"))}</button>` : ""}
+            <button class="icon-action compact" type="button" data-topology-route-detail-close aria-label="Close route details" title="Close">${CaravanIcon.html("close")}</button>
           </span>
         </div>
         ${routeDetailTabsHtml(tab)}
@@ -913,7 +858,7 @@ export function routeModelCardHtml() {
   const head = `<div class="mc-head">
       <div class="mc-urls">${links.map(linkHtml).join("")}</div>
       <button type="button" class="topology-detail-action" data-route-model-card-refresh="1"
-        title="${escapeHtml(t("routeModelCardRefresh"))}">⟳</button>
+        title="${escapeHtml(t("routeModelCardRefresh"))}">${CaravanIcon.html("pending")}</button>
     </div>`;
   if (!card || card.state === "loading") {
     return `<div class="topology-model-card">${head}<div class="muted">${escapeHtml(t("routeModelCardLoading"))}</div></div>`;
@@ -1216,21 +1161,51 @@ export function topologyIncidentForItem(item) {
   return null;
 }
 
-export function topologyIncidentCause(item, kind) {
-  if (item?.cause) return item.cause;
-  if (kind === "client_disconnected") return "client closed connection while proxy was still streaming";
-  // The same errno with the blame the other way round. Until the proxy learned
-  // to tell them apart, a cell that died mid-request was reported to the
-  // operator as their own agent hanging up.
-  if (kind === "upstream_disconnected") return "upstream closed the connection while the proxy was waiting";
-  if (kind === "upstream_timeout") return "proxy waited too long for llama.cpp upstream";
-  if (kind === "slow_first_byte") {
-    return Number(item?.chunks || 0) <= 1
-      ? "likely queued or busy in prompt processing"
-      : "likely overloaded shared llama.cpp server";
+// The likely cause an incident names, by what went wrong and by what answered: the program's rule
+// (rust/crates/admin/src/monitoring/incidents.rs IncidentCause), and the two answer the cases of
+// contract/incident_cause.json alike. The board names a cause itself only for the requests it reads from the samples
+// and for a kept row that has none. A cloud request was blamed on llama.cpp's prompt processing (issue #77); a record
+// that names nothing it went to gets no guess, an empty cause.
+export class IncidentCause {
+  // At most one chunk and nothing for this long before it: the request waited, rather than streamed slowly.
+  static SILENT_MS = 30000;
+
+  // The words by situation and by what answered.
+  static WORDS = {
+    timeout: { cloud: "the proxy waited too long for the cloud provider's answer",
+      machine: "the proxy waited too long for the model server on the machine", unknown: "the proxy waited too long for the upstream's answer" },
+    silent: { cloud: "queued, or slow at the cloud provider before the first token",
+      machine: "queued, or busy in prompt processing on the machine before the first token", unknown: "" },
+    long: { cloud: "a long prompt/context, or a slow cloud provider",
+      machine: "a long prompt/context, or an overloaded model server on the machine", unknown: "" },
+  };
+
+  // What answered, as the record names it: a cloud provider, a model server on a machine (a cell or an engine's model —
+  // the record does not say which engine), or nothing said.
+  static upstream(item) {
+    const said = String(item?.upstreamType ?? "").trim().toLowerCase();
+    if (said === "cloud") return "cloud";
+    return ["machine", "llama", "engine"].includes(said) ? "machine" : "unknown";
   }
-  if (kind === "slow_request") return "long prompt/context or overloaded llama.cpp server";
-  return "proxy/upstream error";
+
+  static of(item, kind) {
+    if (kind === "client_disconnected") return "the client closed the connection while the proxy was still streaming the response";
+    // The same errno with the blame the other way round. Until the proxy learned to tell them apart, a cell that died
+    // mid-request was reported to the operator as their own agent hanging up.
+    if (kind === "upstream_disconnected") return "the upstream closed the connection while the proxy was waiting";
+    const where = IncidentCause.upstream(item);
+    if (kind === "upstream_timeout") return IncidentCause.WORDS.timeout[where];
+    if (kind === "slow_first_byte" || kind === "slow_request") {
+      const silent = Number(item?.chunks || 0) <= 1 && Number(item?.firstByteMs || 0) >= IncidentCause.SILENT_MS;
+      return IncidentCause.WORDS[silent ? "silent" : "long"][where];
+    }
+    return "the proxy or the upstream returned an error";
+  }
+}
+
+// A row that already carries its cause keeps it.
+export function topologyIncidentCause(item, kind) {
+  return item?.cause || IncidentCause.of(item, kind);
 }
 
 // The incident a card shows NOW: the activity's own, else the one its request carries — none once the
@@ -1260,6 +1235,7 @@ export function topologyProxyActivity(proxyOrId) {
     return {
       state,
       health: "ok",
+      stage: topologyItemStage(item),
       label: topologyRuntimeLabel(item, true),
       detail: runtime.detail,
       title: [
@@ -1465,8 +1441,11 @@ export function topologyGpuActivity() {
           overview.queued.length ? `${overview.queued.length} queued` : "",
           correlated.activeClients?.length ? `${correlated.activeClients.length} clients` : "",
           correlated.activeRoutes?.length ? `${correlated.activeRoutes.length} routes` : "",
-          `${correlated.utilPct || 0}% GPU`,
-          correlated.memoryPct ? `${correlated.memoryPct}% VRAM` : "",
+          // A figure the card did not name reads as a dash, never as a 0 (issue #211): the chip drew an unread card as idle
+          // («0% GPU»), and an unmeasured VRAM share it dropped silently. CardFigures is the one rule of a device's figures —
+          // the node cards read by it too; a measured 0 stays 0.
+          `${CardFigures.load(correlated.utilPct)} GPU`,
+          `${CardFigures.load(correlated.memoryPct)} VRAM`,
         ].filter(Boolean).join(" · "),
       };
     }
@@ -1526,7 +1505,7 @@ function routeErrTitle(st) {
 export function routeErrBadgeHtml(routeId) {
   const st = routeId && ui.routeErrHour ? ui.routeErrHour[String(routeId)] : null;
   if (!st || (st.errors || 0) < ROUTE_ERR_BADGE_MIN) return "";
-  return `<span class="route-err-badge" title="${escapeHtml(routeErrTitle(st))}">⚠ ${st.errors}</span>`;
+  return `<span class="route-err-badge" title="${escapeHtml(routeErrTitle(st))}">${CaravanIcon.html("warn")} ${st.errors}</span>`;
 }
 
 // The client a route row is about: its proxy's id, "" for a row whose proxy the board no longer has. One rule
@@ -1637,7 +1616,7 @@ export function routeWaitChipHtml(client, agent, role, route) {
     data-wait-proxy="${escapeHtml(String(route.proxyId || ""))}"
     data-wait-value="${escapeHtml(own ? String(sec) : "")}"
     data-t="route-wait" title="${escapeHtml(own ? t("routeWaitOwnTip") : t("routeWaitPortTip"))}"
-    >${escapeHtml(sec ? t("routeWaitLabel", { sec: String(sec) }) : t("routeWaitUnset"))}</button>`;
+    >${CaravanIcon.html("queue")} ${escapeHtml(sec ? t("routeWaitLabel", { sec: String(sec) }) : t("routeWaitUnset"))}</button>`;
 }
 
 export function routeModelChipHtml(client, agent, role, route) {
@@ -1651,7 +1630,7 @@ export function routeModelChipHtml(client, agent, role, route) {
   return `<button type="button" class="route-model-chip${name && !open ? " set" : ""}${open ? " open" : ""}"
     data-route-model="1" ${address}
     data-t="route-model" title="${escapeHtml(chipTip)}"
-    >${escapeHtml(t("routeModelLabel", { value: name || "—" }))}</button>`
+    >${CaravanIcon.html("tag")} ${escapeHtml(t("routeModelLabel", { value: name || "—" }))}</button>`
     + routeModelLockHtml(name, open, address);
 }
 
@@ -1673,7 +1652,7 @@ export function routeModelLockHtml(name, open, address) {
     data-route-model-lock="1" ${address}
     data-t="route-model-lock" data-t-state="${open ? "open" : "closed"}"
     title="${escapeHtml(open ? t("routeModelUnlockedTip") : t("routeModelLockedTip"))}"
-    >${escapeHtml(open ? t("routeModelUnlocked") : t("routeModelLocked"))}</button>`;
+    aria-label="${escapeHtml(t(open ? "routeModelUnlocked" : "routeModelLocked"))}">${CaravanIcon.html(open ? "unlocked" : "locked")}</button>`;
 }
 
 // What the model behind a route serves, as words: the tooltip of the model's
@@ -1735,15 +1714,15 @@ export function routeContextLineHtml(client, agent, role, route) {
   return `<div class="route-ctx-line" data-t="route-context-line">
     <button type="button" class="route-ctx-chip${own > 0 ? " set" : ""}${limitInForce ? " in-force" : ""}"
       data-route-ctx="1" ${address} data-t="route-context" title="${escapeHtml(limitTip + (limitInForce ? inForceTip : ""))}"
-      >${escapeHtml(t("routeCtxLimit", { value: own > 0 ? String(own) : "—" }))}</button>
+      >${CaravanIcon.html("context-limit")} ${escapeHtml(t("routeCtxLimit", { value: own > 0 ? String(own) : "—" }))}</button>
     <span class="route-ctx-model-pill${model > 0 ? " set" : ""}${prefer ? " on" : ""}${modelInForce ? " in-force" : ""}"
       ><button type="button" class="route-ctx-model" data-route-model-card="1" data-t="route-context-model"
         title="${escapeHtml(routeModelWindowTip(proxy?.modelWindowSource, model) + (modelInForce ? inForceTip : "")
           + ` · ${t("routeCtxModelOpen")}`)}"
-        >${escapeHtml(t("routeCtxModel", { value: model > 0 ? String(model) : "—" }))}</button
+        >${CaravanIcon.html("context-window")} ${escapeHtml(t("routeCtxModel", { value: model > 0 ? String(model) : "—" }))}</button
       ><label class="route-ctx-prefer" data-route-ctx-prefer-label="1" title="${escapeHtml(t("routeCtxPreferTip"))}"
         ><input type="checkbox" data-route-ctx-prefer="1" ${address}${prefer ? " checked" : ""}
-        data-t="route-context-prefer">${escapeHtml(t("routeCtxPrefer"))}</label></span>
+        data-t="route-context-prefer">${CaravanIcon.html("prefer")}<span class="sr-only">${escapeHtml(t("routeCtxPrefer"))}</span></label></span>
   </div>`;
 }
 
@@ -1762,8 +1741,8 @@ export function routeContextLineHtml(client, agent, role, route) {
 // a role; it came through the scout and went with the scout's word about
 // agents (2026-09-24).
 export const ROUTE_STATE_FACE = {
-  unverified: { cls: "route-unverified-tag", glyph: "?", tip: "taTitleUnverifiedRoute" },
-  confirmed: { cls: "route-confirmed-tag", glyph: "✓", tip: "taTitleConfirmedRoute" },
+  unverified: { cls: "route-unverified-tag", icon: "unknown", tip: "taTitleUnverifiedRoute" },
+  confirmed: { cls: "route-confirmed-tag", icon: "confirmed", tip: "taTitleConfirmedRoute" },
 };
 
 export function routeStateFace(usage) {
@@ -1773,7 +1752,7 @@ export function routeStateFace(usage) {
 export function routeStateBadgeHtml(route, usage) {
   if (!route) return "";
   const face = routeStateFace(usage);
-  return `<span class="${face.cls}" data-t="route-state" title="${escapeHtml(t(face.tip))}">${face.glyph}</span>`;
+  return `<span class="${face.cls}" data-t="route-state" title="${escapeHtml(t(face.tip))}">${CaravanIcon.html(face.icon)}</span>`;
 }
 
 // A route's cable handle. One element per route may carry it — cables find it

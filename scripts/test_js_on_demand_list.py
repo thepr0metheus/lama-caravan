@@ -1,0 +1,1008 @@
+#!/usr/bin/env python3
+"""Value snapshot: the on-demand groups of a machine in the list beside its lanes (static/js/on-demand-list.js) and the presses of that list
+(static/js/on-demand-view.js) — issue #455, screen 1 of the mockup of #453 (docs/mockups/453-on-demand-groups.html), accepted by the owner on
+2026-12-02.
+
+A group is a section of the list «Running» heads: its head names its card as the lanes name it, its assemblies stand in it once each — in the
+order on the card, waiting, standing —, with the state sharing the name's line (#467). A gone assembly keeps a line with its leave press.
+The list ends with a press that makes a group on each card no group holds, with no window; the group's figures and its delete are in its «⋯».
+Pinned by value with the real modules in node and the real
+words of en.js and ru.js, each claim with its negative:
+
+  * what an assembly does, in one word and in its line: on the card, giving up its place, coming onto the card, waiting for room, waiting
+    with how many requests and how long, failed, standing with only its name, gone from the fleet; the order of the section by state; the
+    Russian lines are the mockup's own;
+  * the items the list draws: a head with the card's name and the «⋯» for an administrator, a row per assembly — the list's own row of it, or a
+    row of its name that picks nothing for one the machine does not list —, a foot that ends the section, a drop hint over the rows during a
+    drag, and a press per card no group holds; keys that say what each item is, so the list's live patch writes an item anew when that
+    changes; a viewer reads the same section with no press in it;
+  * absences said: groups not read yet and a controller that does not answer are a line where the groups stand, never a machine with no group;
+    a machine that reported no card says nothing while nothing is read;
+  * the panel of the figures: the group's own, or what was typed and not saved, within the controller's ranges; shut while a press is on the
+    wire; the words of a refusal under the head and under the press, on the machine it was asked for only;
+  * the line written in place on the beat: words, state, look and hover, each only where it changed. Active rows read the same clock
+    for 6 s of name and 3 s of status, including after a redraw. Hover, focus, menu, figures and drag hold the visible face;
+  * the presses: make a group (`create` with the card, no assembly), the panel opened and closed, the figures sent as `change`, delete asked
+    first; one press at a time, a refusal in the controller's words — the page's own where it keyed them (`onDemandCardTaken`) —, a viewer's
+    press sends nothing; the reading taken again and the page drawn again after each write.
+
+Run: python3 scripts/test_js_on_demand_list.py
+"""
+import sys
+
+from _js_pins import run as js_run
+
+PREAMBLE = r"""
+import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
+import { pathToFileURL } from "node:url";
+// The view module ends with its singleton `ON_DEMAND`, which asks for `document` on import: the stand's empty one; every pin makes its own view.
+globalThis.document ||= { querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({ setAttribute: () => {} }) };
+globalThis.__stubValues ||= {};
+globalThis.__stubValues["topology-activity.ACTIVITY_SEEN"] = new Set();
+const j = (p) => import(pathToFileURL(process.env.JS_ROOT + "/" + p).href);
+const I = await j("i18n.js");
+const st = await j("state.js");
+const { OnDemand, OnDemandGroup } = await j("on-demand.js");
+const { OnDemandList, OnDemandMember, OnDemandCeilings } = await j("on-demand-list.js");
+const { RamPlanAsk } = await j("ram-plan.js");
+const { OnDemandCarry, OnDemandDrop } = await j("on-demand-drop.js");
+const { OnDemandView } = await j("on-demand-view.js");
+const { RackLegend } = await j("ui-parts.js");
+const { CellCall } = await j("cell-call.js");
+const { MachineHeadLive } = await j("machine-head.js");
+// The key of the place an assembly is dropped into a group ends with a sum of its markup (`dropItem`): read up to its state.
+const keyOf = (item) => String(item.key).replace(/^(od-drop:[^:]+:[a-z]+|od:[^:]+:\d+:\d+):.*$/, "$1");
+// The words a reader sees: the tags out, the entities the markup escapes read back.
+const strip = (html) => String(html).replace(/<[^>]*>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+  .replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+
+// The clock of every reading: 1000 s. The resident took the card at 848 and the waiting request came at 986.
+const NOW = 1000;
+const NODE = { id: "hotel", name: "sabre", gpus: [{ index: 0, name: "NVIDIA GeForce RTX 3090" }, { index: 1, name: "NVIDIA GeForce RTX 5090" }] };
+const MEASURED = (seconds) => ({ state: "measured", healthSeconds: seconds, at: 900 });
+const cell = (id, name, over = {}) => ({ cellId: id, output: "mm:" + id, name, mark: "held", lastRun: { state: "unmeasured" },
+  queue: { waiting: 0, running: 0, waitingSince: null, lastDoneAt: null }, waits: null, ...over });
+const LANE = { card: 1, state: "steady", holders: [{ cellId: "c1", since: 848 }], next: null, since: null };
+const group = ({ lane = LANE, cells = null, ...over } = {}) => ({
+  id: "g1a2b3c4d", hostId: "hotel", cards: [1], sliceMinutes: 5, waitSeconds: 10, createdAt: 900, on: true, heldBy: [],
+  cells: cells || [cell("c1", "Flash-Basalt", { mark: "open", lastRun: MEASURED(30) }),
+                   cell("c2", "Flash-Strata", { lastRun: MEASURED(43), queue: { waiting: 1, running: 0, waitingSince: 986, lastDoneAt: null },
+                                                waits: { reason: "free", card: 1, expectSeconds: 43 } }),
+                   cell("c3", "Mini-Llama", { lastRun: MEASURED(8) })],
+  switch: { ...lane, lanes: [lane] }, admits: [], ...over });
+const answer = (groups) => ({ ok: true, groups });
+// What the controller says of the machine's assemblies outside the group (`admits`, issue #454): c7 may join; c8 starts on two cards — refused under
+// a key the page has words for; c9's refusal carries no key — said as it came. c5 is in none: the answer says nothing of it.
+const ADMITS = [
+  { cellId: "c7", may: true, error: null, key: null, params: null, cardFit: null },
+  { cellId: "c8", may: false, error: "c8 runs on GPU 0, 1 at once: an assembly of an on-demand group runs on one card, which its group gives it",
+    key: "onDemandJoinCards", params: { cell: "c8", cards: "GPU 0, 1" }, cardFit: null },
+  { cellId: "c9", may: false, error: "c9 is an assembly of india, the group is on hotel", key: null, params: null, cardFit: null },
+];
+const groupsOf = (shown, now = NOW) => OnDemand.of(answer(shown), now).forHost("hotel");
+const listOf = (shown, over = {}) => new OnDemandList({ groups: groupsOf(shown), said: { answer: answer(shown) }, node: NODE, admin: true, ...over });
+const membersOf = (shown, now = NOW) => { const g = groupsOf(shown, now)[0]; return g.cells.map((c) => new OnDemandMember(g, c)); };
+const said = (shown, id, now = NOW) => { const m = membersOf(shown, now).find((one) => one.id === id); return [m.state, m.words]; };
+// The list's own rows, as machine-head.js MachineRack hands them: c1 holds memory (its row in Running), c9 the machine does not list.
+const rowOf = (id) => (id === "c1" ? { name: "Flash-Basalt", figure: "71.9 GB", owner: "c1", series: 1, t: "machine-map-legend", tId: "c1",
+                                       pick: 'data-machine-pick="c1" data-t="machine-map-legend" data-t-id="c1"' }
+  : id === "c9" ? null : { name: `row ${id}`, figure: "", owner: id, idle: true, t: "on-demand-list-row", tId: id,
+                           pick: `data-machine-pick="${id}" data-t="on-demand-list-row" data-t-id="${id}"` });
+const cardOf = (index) => `GPU ${index} · ${Number(index) === 1 ? "RTX 5090" : "RTX 3090"}`;
+const itemsOf = (list) => list.items({ rowOf, cardOf });
+// One page's clock on a stand: its timeouts are driven by a pin and its controls report their open or held state.
+const clockDoc = () => {
+  const doc = { names: [], tasks: [], menu: false, panel: false, drag: false,
+    documentElement: { classList: { contains: (cls) => cls === "machine-dragging" && doc.drag } },
+    querySelector: (sel) => (doc.menu && sel.includes('.ui-menu-list:not([hidden])')) || (doc.panel && sel.includes(".on-demand-list-panel")) ? {} : null,
+    querySelectorAll: (sel) => sel === '[data-od-list-mode="cycle"]' ? doc.names.filter((el) => el.dataset.odListMode === "cycle") : [],
+    defaultView: { setTimeout: (fn, delay) => doc.tasks.push({ fn, delay }) },
+  };
+  return doc;
+};
+// The words, state and hover are written in place. The parent row reports pointer and keyboard interaction.
+const lineEl = (words = "", over = {}, doc = clockDoc()) => { const span = { textContent: words, className: "", removeAttribute: (name) => { delete span[name]; } }; const attrs = {};
+  const el = { span, dataset: { odListWhy: "g1a2b3c4d|c2", tState: "", odListMode: "cycle", odListPhase: "name", ...over },
+    hover: false, focus: false, ownerDocument: doc,
+    closest: (sel) => sel === ".ui-legend-row" ? { matches: (s) => (el.hover && s.includes(":hover")) || (el.focus && s.includes(":focus-visible")) } : null,
+    querySelector: (sel) => (sel === "[data-od-list-words]" ? span : null),
+    getAttribute: (name) => (name in attrs ? attrs[name] : null), setAttribute: (name, value) => { attrs[name] = String(value); },
+    removeAttribute: (name) => { delete attrs[name]; }, attrs };
+  doc.names.push(el);
+  return el;
+};
+// A view of the page with every way out recorded: what it wrote, asked, read again and drew again.
+const viewOf = ({ admin = true, fail = null, ask = true, shown = [group()], said = { ok: true } } = {}) => {
+  const log = { writes: [], asks: [], opts: [], refreshes: 0, rereads: 0, redraws: 0, gate: null };
+  const view = new OnDemandView({ doc: { addEventListener: () => {}, querySelectorAll: () => [] }, read: () => ({ answer: answer(shown) }),
+    admin: () => admin, node: () => NODE,
+    write: async (path, body) => { log.writes.push([path, body]); if (log.gate) await log.gate; if (fail) throw fail; return said; },
+    ask: async (words, opts) => { log.asks.push(words); if (opts) log.opts.push(opts); return ask; }, refresh: async () => { log.refreshes += 1; },
+    reread: async () => { log.rereads += 1; }, redraw: () => { log.redraws += 1; } });
+  return { view, log };
+};
+// The ceilings of the standing rows (#479): the rows "on the page" are the ones a pin registers, the controller and every timer are stand-ins.
+// Every question waits on a gate until `answer()` lets the answers through, so what is on the wire at once can be counted.
+const ceilingRig = (answers = {}) => {
+  const page = { rows: [] }, turns = [], jobs = [], calls = [], pending = [];
+  const doc = { querySelectorAll: (sel) => (sel === "[data-od-ceiling]" ? page.rows : []) };
+  const call = async (path, opts) => { const body = JSON.parse(opts.body); calls.push([body.hostId, body.cellId, body.config.MODEL_FILE]);
+    await new Promise((release) => pending.push(release));
+    const said = answers[body.cellId]; if (said instanceof Error) throw said; return said; };
+  const asking = () => new RamPlanAsk({ call, delay: 0, timers: { setTimeout: (fn) => { jobs.push(fn); return jobs.length; }, clearTimeout: () => {} } });
+  const ceilings = new OnDemandCeilings({ doc, timers: { setTimeout: (fn, ms) => { turns.push({ fn, ms }); return turns.length; } }, asking });
+  const row = (id) => { const attrs = {}, span = { textContent: "" };
+    const el = { dataset: { odCeiling: `hotel|${id}` }, span, attrs, getAttribute: (n) => (n in attrs ? attrs[n] : null),
+      setAttribute: (n, v) => { attrs[n] = String(v); }, removeAttribute: (n) => { delete attrs[n]; },
+      querySelector: (sel) => (sel === "[data-od-ceiling-words]" ? span : null) };
+    page.rows.push(el); return el; };
+  // the page's next turn of the ceilings, then the askings' own waits, then the controller let through
+  const turn = async () => { const next = turns.shift(); if (next) next.fn(); jobs.splice(0).forEach((fn) => fn()); await settle(); };
+  const answer = async () => { pending.splice(0).forEach((release) => release()); await settle(); await settle(); };
+  return { ceilings, page, row, turns, calls, pending, turn, answer };
+};
+const FACTS = (id) => ({ slotConfig: { RUNNER: "strata", MODEL_FILE: id } });
+const CEILING = (highMiB, over = {}) => ({ ok: true, runner: "strata", ram: { reserveMiB: 1536, who: "Strata" }, headroomMiB: 2048,
+  ceiling: { highMiB, maxMiB: highMiB + 512, totalMiB: 32768, raised: true, ...over } });
+const standing = (ids) => group({ cells: ids.map((id) => cell(id, `model ${id}`)) });
+const ceilingOf = (items, id) => items.find((one) => one.key === `od:g1a2b3c4d:${id}:stand`)?.under ?? null;
+// An element under the pointer, by the marks of what it lies in: `closest("[data-od-drop-out]")` finds one marked `odDropOut`, and so on.
+const under = (marks) => ({ closest: (sel) => { const name = (sel.match(/^\[data-([a-z-]+)\]$/) || [])[1];
+  const key = name ? name.replace(/-([a-z])/g, (_, c) => c.toUpperCase()) : "";
+  return key && key in marks ? { dataset: marks } : null; } });
+const pressOn = (data) => ({ target: { closest: (sel) => (sel === "[data-od-list-press]" ? { dataset: data } : null) } });
+const ID = "g1a2b3c4d";
+const heldBy = [{ cellId: "c7", name: "Outside", cards: [1] }];
+const pressGroup = (action, cellId = "") => pressOn({ odListPress: action, odListGroup: ID, odListCell: cellId, odListOn: "true" });
+const headOf = (list) => itemsOf(list).find((item) => item.itemCls?.endsWith("--top"));
+const heldError = () => Object.assign(new Error("controller's refusal"), {
+  data: { key: "onDemandCardsHeld", params: { group: ID, held: "GPU 1: c7 «Outside»" } }
+});
+const settle = () => new Promise((done) => setImmediate(done));
+const reset = () => { st.ui.latestOnDemand = undefined; st.ui.accountRole = "admin"; };
+"""
+
+PINS = [
+    ("return_from_confirmation", '',
+     '''(() => {
+        const focused = [];
+        const toggle = { dataset: { tId: "g1" }, focus: () => focused.push("g1") };
+        const doc = { body: {}, querySelectorAll: () => [toggle] };
+        const view = new OnDemandView({ doc });
+        for (const active of [doc.body, { closest: (q) => q === "#confirmOverlay[hidden]" }, { closest: () => null }]) {
+          doc.activeElement = active;
+          view.focusList("g1", "on-demand-list-switch");
+        }
+        return focused;
+      })()''',
+     '''["g1","g1"]''',
+     "после закрытия подтверждения фокус возвращается на переключатель группы, но не уходит из другого поля"),
+
+    ("states_and_order", '',
+     '''(() => { const lane = { ...LANE, state: "starting", next: "c6" };
+        const cells = [cell("c3", "Mini", { lastRun: MEASURED(8) }), cell("c4", "Old", { gone: "no such assembly" }),
+          cell("c2", "Strata", { queue: { waiting: 2, running: 0, waitingSince: 980 }, waits: { reason: "free", card: 1 } }),
+          cell("c5", "Broken", { mark: "failed" }), cell("c1", "Basalt", { mark: "open" }), cell("c6", "Next"),
+          cell("c7", "Refused", { waits: { reason: "failed", error: "out of memory" } })];
+        const list = listOf([group({ lane, cells })]);
+        const order = list.ordered(list.groups[0]).map((m) => [m.id, m.state]);
+        const draining = membersOf([group({
+          lane: { ...LANE, state: "draining", next: "c2", holders: [...LANE.holders, { cellId: "c4", since: 870 }] },
+          cells: [
+            cell("c1", "Basalt", { waits: { reason: "leaving", card: 1, next: "c2" } }),
+            cell("c2", "Strata", { waits: { reason: "draining", card: 1, holder: "c1", why: "no-room" } }),
+            cell("c4", "Other resident"), cell("c3", "Mini"),
+          ],
+        })]).map((m) => [m.id, m.state]);
+        return { order, draining }; })()''',
+     '''{"order": [["c1", "card"], ["c6", "coming"], ["c2", "waiting"], ["c5", "failed"], ["c7", "failed"], ["c3", "stand"], ["c4", "gone"]],
+        "draining": [["c1", "leaving"], ["c2", "coming"], ["c4", "card"], ["c3", "stand"]]}''',
+     "в разделе группы — на карте, потом встающая на карту, ждущая, не стартующая (по метке и по причине запросов), стоящая и в конце "
+     "пропавшая из флота; держащая карту в смене — «уступает карту», та, к которой идёт карта, — «встаёт на карту»; negative: порядок "
+     "ответа контроллера (c3 первой) не держится. Вторая сборка на карте продолжает работать, пока первая уступает место"),
+
+    ("words_en", '',
+     '''(() => { const words = (shown, id, now) => said(shown, id, now)[1];
+        const stale = group({ lane: { ...LANE, state: "starting", next: "c3" },
+                             cells: [cell("c3", "Mini", { lastRun: { state: "stale", healthSeconds: 43, at: 800 } })] });
+        const never = group({ lane: { ...LANE, state: "starting", next: "c3" }, cells: [cell("c3", "Mini")] });
+        const quiet = group({ lane: { ...LANE, state: "no-proxy" } });
+        const off = group({ on: false });
+        const noCount = group({ cells: [cell("c2", "Strata", { queue: null, waits: { reason: "behind", first: "c1" } })] });
+        const failed = group({ cells: [cell("c5", "B", { waits: { reason: "failed", error: "out of memory" } }), cell("c6", "C", { mark: "failed" })] });
+        const coming = group({ lane: { ...LANE, state: "starting", next: "c3" } });
+        const leaving = group({ lane: { ...LANE, state: "draining", next: "c2" },
+          cells: [cell("c1", "Basalt", { waits: { reason: "leaving", card: 1, next: "c2" } })] });
+        return { card: words([group()], "c1"), noClock: words([group()], "c1", null), waiting: words([group()], "c2"), stand: words([group()], "c3"),
+          stale: words([stale], "c3"), never: words([never], "c3"), quiet: words([quiet], "c3"), off: [words([off], "c3"), words([off], "c1")],
+          noCount: words([noCount], "c2"), failed: [words([failed], "c5"), words([failed], "c6")], gone: words([group({ cells: [cell("c4", "Old", { gone: "deleted" })] })], "c4"),
+          coming: words([coming], "c3"), leaving: words([leaving], "c1") }; })()''',
+     '''{"card": "on the card", "noClock": "on the card", "waiting": "waits its turn · 1 request, 14 s",
+        "stand": "", "stale": "coming onto the card · start ≈43 s before its changes", "never": "coming onto the card · start: not measured",
+        "quiet": "", "off": ["", "on the card"], "noCount": "waits its turn",
+        "failed": ["will not start: out of memory", "will not start: nothing said why"], "gone": "gone from the fleet",
+        "coming": "coming onto the card · start ≈8 s", "leaving": "giving the card up · finishing its answers"}''',
+     "состояние показывает, что сборка на карте, очередь или время старта при запуске. У стоящей сборки слов состояния нет при любом состоянии группы."),
+
+    ("words_ru", '',
+     '''await (async () => { await I.setLang("ru");
+        try { return membersOf([group()]).map((m) => m.words); } finally { await I.setLang("en"); } })()''',
+     '''["на карте", "ждёт очереди · 1 запрос, 14 с", ""]''',
+     "по-русски строки говорят о сборке на карте и об очереди. У стоящей сборки строки нет"),
+
+    ("title_is_the_controllers_reason", '',
+     '''(() => { const [c1, c2, c3] = membersOf([group()]); const gone = membersOf([group({ cells: [cell("c4", "Old", { gone: "deleted on 1 Dec" })] })])[0];
+        return [c1.title, c2.title, c3.title, gone.title]; })()''',
+     '''["", "there is room on the card: a start takes ≈43 s", "", "deleted on 1 Dec"]''',
+     "подсказка строки — причина контроллера целой фразой (место есть и сколько займёт старт) и почему сборки нет во флоте; negative: где "
+     "контроллер ничего не сказал, подсказки нет, а не выдуманная"),
+
+    ("no_room_cycles_in_the_name", '',
+     '''(() => {
+        const waiting = cell("c2", "Strata", {
+          waits: { reason: "no-room", card: 0 }, queue: { waiting: 1, waitingSince: 986, running: 0, lastDoneAt: null },
+        });
+        const shown = group({ cells: [waiting] });
+        const list = listOf([shown]);
+        const member = list.ordered(list.groups[0])[0];
+        const row = itemsOf(list)[1];
+        const el = lineEl();
+        OnDemandList.paint(el, member);
+        const painted = [el.dataset.tState, el.dataset.odListMode, el.span.className, el.span.textContent, el.attrs.title];
+        const draining = group({ cells: [
+          group().cells[0], { ...waiting, waits: { reason: "draining", why: "no-room", holder: "c1", card: 1 } },
+        ], lane: { ...LANE, state: "draining", next: "c2" } });
+        const incoming = membersOf([draining])[1];
+        return { painted, inline: row.nameHtml.includes('data-od-list-mode="cycle"'), under: !!row.under,
+          incoming: [incoming.state, incoming.title] };
+     })()''',
+     '''{"painted": ["noroom", "cycle", "on-demand-list-why--noroom", "no room", "waits: no room left on GPU 0"],
+        "inline": true, "under": false,
+        "incoming": ["coming", "the cards are being given up: Flash-Basalt finishes its answers · waits: no room left on GPU 1"]}''',
+     "нехватка места меняет цвет и текст в строке имени. Карта 0 видна в подсказке. Когда место освобождают, подсказка называет и причину, и сборку"),
+
+    ("members_and_free_cards", '',
+     '''(() => { const withGone = group({ cells: [...group().cells, cell("c4", "Old", { gone: "deleted" })] });
+        const second = { ...group({ cells: [] }), id: "g0", cards: [0] };
+        const lone = new OnDemandList({ groups: [], said: { answer: answer([]) }, node: { id: "india", gpus: [{ index: 0 }, { index: 3 }, {}] } });
+        return { members: [...listOf([withGone]).members()].sort(), free: listOf([group()]).freeCards(), none: listOf([group(), second]).freeCards(),
+          lone: lone.freeCards() }; })()''',
+     '''{"members": ["c1", "c2", "c3"], "free": ["0"], "none": [], "lone": ["0", "3"]}''',
+     "из своих разделов списка уходят сборки групп, которые флот ещё знает; карты без группы — карты машины минус карты её групп, и GPU 0 "
+     "тоже карта; negative: пропавшая из флота сборка ничего не уводит; карта без номера — не карта"),
+
+    ("items_read", '',
+     '''(() => { const items = itemsOf(listOf([group()]));
+        const head = items[0]; const add = items.find((i) => i.key === "od-add:0");
+        return { keys: items.map(keyOf), classes: items.map((i) => i.itemCls), marks: items.slice(0, 4).map((i) => i.itemAttrs),
+          cap: strip((head.html.match(/<span class="on-demand-list-cap"[^>]*>.*?<\\/span>/) || [""])[0]), menu: head.html.includes('data-t="on-demand-list-menu" data-t-id="g1a2b3c4d"'),
+          press: (head.html.match(/data-od-list-press="[\\w-]+"/g) || []).length, rows: items.slice(1, 4).map((i) => [i.t, i.tId, i.figure, !!i.pick]),
+          under: items.slice(1, 4).map((i) => !!i.under),
+          inline: items.slice(1, 4).map((i) => {
+            const name = RackLegend.item(i).match(/<strong class="ui-legend-name">(.+?)<\\/strong>/)?.[1];
+            return [name?.match(/data-t-state="(\\w+)"/)?.[1], strip(name)];
+          }),
+          regular: RackLegend.row(rowOf("c1")).includes('<strong class="ui-legend-name">Flash-Basalt</strong>'),
+          drop: items.some((i) => i.key.startsWith("od-drop:")),
+          add: [strip(add.html), add.html.includes('data-od-list-host="hotel" data-od-list-card="0" data-t="on-demand-list-add" data-t-id="0"')] }; })()''',
+     '''{"keys": ["od:g1a2b3c4d:5:10", "od:g1a2b3c4d:c1:run", "od:g1a2b3c4d:c2:stand", "od:g1a2b3c4d:c3:stand",
+                 "od-end:g1a2b3c4d:kept", "od-add:0"],
+        "classes": ["on-demand-list-item on-demand-list-item--top", "on-demand-list-item on-demand-list-item--in", "on-demand-list-item on-demand-list-item--in",
+                    "on-demand-list-item on-demand-list-item--in", "on-demand-list-item on-demand-list-item--end",
+                    "on-demand-list-item on-demand-list-item--add"],
+        "marks": ["data-od-list-group=\\"g1a2b3c4d\\"", "data-od-list-group=\\"g1a2b3c4d\\"", "data-od-list-group=\\"g1a2b3c4d\\"", "data-od-list-group=\\"g1a2b3c4d\\""],
+        "cap": "On demand · GPU 1 · RTX 5090", "menu": true, "press": 5,
+        "rows": [["machine-map-legend", "c1", "71.9 GB", true], ["on-demand-list-row", "c2", "", true], ["on-demand-list-row", "c3", "", true]],
+        "under": [false, false, false],
+        "inline": [["card", "Flash-Basalt on the card"], ["waiting", "row c2 waits its turn · 1 request, 14 s"], ["stand", "row c3"]],
+        "regular": true,
+        "drop": false,
+        "add": ["On-demand group on GPU 0 · RTX 3090", true]}''',
+     "раздел группы содержит голову с картой и изменением настроек, строки сборок и конец раздела. Состояние находится в имени сборки, "
+     "у обычной строки имя прежнее. Без перетаскивания подсказки нет"),
+
+    ("items_viewer_and_reading", '',
+     '''(() => { const viewer = itemsOf(listOf([group()], { admin: false }));
+        const reading = itemsOf(new OnDemandList({ groups: [], said: null, node: NODE, admin: true }));
+        const silent = itemsOf(new OnDemandList({ groups: [], said: { answer: null, error: "HTTP 502" }, node: NODE, admin: true }));
+        const noCards = itemsOf(new OnDemandList({ groups: [], said: null, node: { id: "x", gpus: [] }, admin: true }));
+        const none = itemsOf(new OnDemandList({ groups: [], said: { answer: answer([]) }, node: NODE, admin: true }));
+        return { viewer: [viewer.map(keyOf), viewer.some((i) => String(i.html || "").includes("data-od-list-press"))],
+          reading: reading.map((i) => [i.key, strip(i.html)]), silent: silent.map((i) => [i.key, strip(i.html)]), noCards, none: none.map((i) => i.key) }; })()''',
+     '''{"viewer": [["od:g1a2b3c4d:5:10", "od:g1a2b3c4d:c1:run", "od:g1a2b3c4d:c2:stand", "od:g1a2b3c4d:c3:stand", "od-end:g1a2b3c4d:kept"], false],
+        "reading": [["od-note:reading", "Reading the groups…"]], "silent": [["od-note:silent", "The controller does not answer: HTTP 502"]],
+        "noCards": [], "none": ["od-add:0", "od-add:1", "od-add:0,1"]}''',
+     "зритель видит тот же раздел без единого нажатия и без кнопок новой группы; пока группы не прочитаны — строка «читаю», контроллер не "
+     "отвечает — его слова; negative: ни то ни другое не рисуется машиной без групп; машине без карт без чтения нечего сказать; прочитанная "
+     "машина без групп — по нажатию на каждую карту"),
+
+    ("items_empty_gone_unlisted", '',
+     '''(() => { const empty = itemsOf(listOf([group({ cells: [] })])); const emptyOff = itemsOf(listOf([group({ cells: [], on: false })]));
+        const emptyViewer = itemsOf(listOf([group({ cells: [] })], { admin: false }));
+        const odd = group({ cells: [cell("c9", "Unlisted"), cell("c4", "", { gone: "deleted" })] });
+        const admin = itemsOf(listOf([odd])); const viewer = itemsOf(listOf([odd], { admin: false }));
+        return { empty: [empty.map(keyOf), strip(empty[1].html)], emptyOff: strip(emptyOff[1].html),
+          emptyViewer: [emptyViewer.map(keyOf), strip(emptyViewer[1].html)],
+          odd: admin.slice(1, 3).map((i) => [i.key, i.name, !!i.pick, i.attrs, !!i.under?.includes('data-t="on-demand-list-leave" data-t-id="c4"')]),
+          gone: [admin[2].nameHtml ?? null, admin[2].under.includes('data-t-state="gone" title="deleted"'), strip(admin[2].under)],
+          leave: admin[2].under.includes('data-od-leave="c4" data-od-group="g1a2b3c4d"'), viewerLeave: viewer[2].under.includes("data-od-leave") }; })()''',
+     '''{"empty": [["od:g1a2b3c4d:5:10", "od-end:g1a2b3c4d:empty", "od-add:0"], "No assembly in it yet"],
+        "emptyOff": "No assembly in it yet",
+        "emptyViewer": [["od:g1a2b3c4d:5:10", "od-end:g1a2b3c4d:empty"], "No assembly in it yet"],
+        "odd": [["od:g1a2b3c4d:c9:unlisted", "Unlisted", false, "data-t=\\"on-demand-list-row\\" data-t-id=\\"c9\\" data-t-state=\\"unlisted\\"", false],
+                ["od:g1a2b3c4d:c4:gone", "c4", false, "data-t=\\"on-demand-list-row\\" data-t-id=\\"c4\\" data-t-state=\\"gone\\"", true]],
+        "gone": [null, true, "gone from the fleet Out of the group"],
+        "leave": true, "viewerLeave": false}''',
+     "пустая группа сообщает, что сборок пока нет. Сборка, которой машина не называет, — строка её имени, ничего не выбирающая; "
+     "пропавшая из флота — по номеру, с «Убрать из группы» у администратора; negative: у зрителя кнопки нет, а пустой группе не рисуется "
+     "строка-призрак"),
+
+    ("panel_typed_busy_words", '',
+     '''(() => { const shut = itemsOf(listOf([group()]))[0].html;
+        const panel = itemsOf(listOf([group()], { panels: new Set(["g1a2b3c4d"]) }))[0].html;
+        const typed = itemsOf(listOf([group()], { panels: new Set(["g1a2b3c4d"]), typed: new Map([["g1a2b3c4d", { sliceMinutes: "7" }]]) }))[0].html;
+        const busy = itemsOf(listOf([group()], { panels: new Set(["g1a2b3c4d"]), busy: new Set(["group:g1a2b3c4d", "add:hotel|0"]) }));
+        const words = itemsOf(listOf([group()], { words: new Map([["group:g1a2b3c4d", "The group was not deleted: <no>"], ["add:hotel|0", "The group was not made: x"],
+                                                                 ["add:india|0", "another machine's"]]) }));
+        const value = (html, name) => (html.match(new RegExp(`name="${name}" type="number" value="(\\\\d+)" min="(\\\\d+)" max="(\\\\d+)"`)) || []).slice(1);
+        return { shut: shut.includes("on-demand-list-panel"), panel: [value(panel, "sliceMinutes"), value(panel, "waitSeconds"), panel.includes('data-od-list-form="g1a2b3c4d"')],
+          typed: [value(typed, "sliceMinutes"), value(typed, "waitSeconds")],
+          busy: [(busy[0].html.match(/ disabled>/g) || []).length, busy.find((i) => i.key === "od-add:0").html.includes("disabled")],
+          words: [strip(words[0].html).includes("The group was not deleted: <no>"), words[0].html.includes('role="alert" data-t="on-demand-list-refused"'),
+                  strip(words.find((i) => i.key === "od-add:0").html), words.some((i) => String(i.html || "").includes("another machine"))] }; })()''',
+     '''{"shut": false, "panel": [["5", "1", "60"], ["10", "0", "120"], true], "typed": [["7", "1", "60"], ["10", "0", "120"]],
+        "busy": [6, true], "words": [true, true, "On-demand group on GPU 0 · RTX 3090 The group was not made: x", false]}''',
+     "панель фигур — только открытая, со значениями группы в диапазонах контроллера, набранное и не сохранённое стоит вместо них; пока нажатие "
+     "на проводе — четыре пункта «⋯», переключатель и «Сохранить» закрыты, кнопка новой группы тоже; слова отказа — под головой и под кнопкой; negative: отказ "
+     "для карты другой машины на этой странице не стоит"),
+
+    ("paint_in_place", '',
+     '''(() => { const [, c2] = membersOf([group()]);
+        const el = lineEl("old words");
+        const first = OnDemandList.paint(el, c2);
+        const state = [el.span.textContent, el.dataset.tState, el.span.className, el.attrs.title, el.dataset.odListPhase];
+        const again = OnDemandList.paint(el, c2);
+        const later = [OnDemandList.paint(el, membersOf([group()], NOW + 5)[1]), el.span.textContent, el.dataset.odListPhase];
+        const update = (over, now) => OnDemandList.paint(el, membersOf([group({ cells: [cell("c2", "Strata", over)] })], now)[0]);
+        const failed = update({ waits: { reason: "failed", error: "out of memory" } }, NOW + 9);
+        const error = [el.span.textContent, el.dataset.odListPhase, el.span.className, el.attrs.title];
+        const stand = update({}, NOW + 5);
+        return { first, state, again, later, failed, error, stand: [stand, el.span.textContent, el.dataset.odListPhase, "title" in el.attrs] }; })()''',
+     '''{"first": true, "state": ["waits its turn · 1 request, 14 s", "waiting", "on-demand-list-why--wait",
+                                  "there is room on the card: a start takes ≈43 s", "name"],
+        "again": false, "later": [true, "waits its turn · 1 request, 19 s", "status"],
+        "failed": true, "error": ["will not start: out of memory", "status", "on-demand-list-why--bad", "will not start: out of memory"],
+        "stand": [true, "", "name", false]}''',
+     "такты меняют состояние и подсказку на месте. Сбой виден в фазе имени, остановка показывает имя в фазе состояния и снимает прежнюю подсказку"),
+
+    ("running_call_cycles_in_the_name", '',
+     r'''(() => {
+        const doc = clockDoc();
+        const realNow = Date.now; const realDoc = globalThis.document;
+        let now = 999000;
+        Date.now = () => now; globalThis.document = doc;
+        try {
+          const row = (genTps, requestsProcessing) => {
+            const call = CellCall.of({ genTps, requestsProcessing });
+            return { ...rowOf("c1"), name: "a-very-long-model-name".repeat(10),
+              call: { on: call.calling, words: call.words(), hint: call.batchHint } };
+          };
+          const groupRow = (base) => listOf([group()], { groups: groupsOf([group()], now / 1000) })
+            .items({ rowOf: (id) => id === "c1" ? base : rowOf(id), cardOf })[1];
+          const base = row(42, 2);
+          const item = groupRow(base);
+          const html = RackLegend.item(item);
+          const name = html.match(/<strong class="ui-legend-name">(.+?)<\/strong>/)?.[1] || "";
+          const words = (name.match(/data-od-list-words[^>]*>(.*?)<\/span>/)?.[1] || "");
+          const el = lineEl(words, { odListWhy: "g1a2b3c4d|c1",
+            odListCalling: name.includes('data-od-list-calling=""') ? "" : undefined }, doc);
+          const span = el.span;
+          const rackRow = { dataset: { t: "machine-map-legend" }, querySelector: (sel) => sel === "[data-od-list-why]" ? el : null };
+          const root = { querySelectorAll: (sel) => sel === ".ui-legend-row" ? [rackRow] : [] };
+          const live = (speed, count) => MachineHeadLive.fill(root, [], [groupRow(row(speed, count))]);
+          OnDemandList.paint(el, membersOf([group()], now / 1000)[0]);
+          const initial = [item.key, name.includes(base.name), html.includes("is-calling"), span.textContent, html.includes("ui-legend-call")];
+          const normal = RackLegend.item(base).includes("ui-legend-call");
+          now += 6000;
+          doc.tasks.shift().fn();
+          const phase = el.dataset.odListPhase;
+          live(57, 3);
+          OnDemandList.paint(el, membersOf([group()], now / 1000)[0]);
+          const during = [el.span === span, span.textContent, el.dataset.odListPhase];
+          live(57, 0);
+          const ended = [span.textContent, el.dataset.odListPhase];
+          live(18, 1);
+          return { initial, normal, phase, during, ended, next: span.textContent };
+        } finally { Date.now = realNow; globalThis.document = realDoc; }
+     })()''',
+     '''{"initial": ["od:g1a2b3c4d:c1:run", true, true, "2 requests · generating 42 t/s", false], "normal": true,
+        "phase": "status", "during": [true, "3 requests · generating 57 t/s", "status"], "ended": ["on the card", "status"],
+        "next": "1 request · generating 18 t/s"}''',
+     "скорость и число запросов занимают слот слов внутри имени. Второй строки у сборки группы нет, у обычной сборки она есть. "
+     "На такте часы показывают сводку, живое обновление пишет в тот же узел, а после запроса там снова состояние группы"),
+
+    ("name_clock_and_pauses", '',
+     r'''(() => {
+        const doc = clockDoc(); const c1 = lineEl("", { odListWhy: "g1a2b3c4d|c1" }, doc); const c2 = lineEl("", {}, doc);
+        const read = () => [c1.dataset.odListPhase, c2.dataset.odListPhase, doc.tasks[0]?.delay ?? null];
+        const realNow = Date.now; const realDoc = globalThis.document; const start = 999000;
+        let now = start;
+        Date.now = () => now; globalThis.document = doc;
+        try {
+          const tick = (elapsed) => { now = start + elapsed; doc.tasks.shift().fn(); return read(); };
+          const redraw = (elapsed) => {
+            now = start + elapsed;
+            const list = listOf([group()], { groups: groupsOf([group()], now / 1000) });
+            const rows = itemsOf(list).slice(1, 3);
+            return rows.map((row) => [row.key, row.nameHtml.match(/data-od-list-phase="(\w+)"/)[1]]);
+          };
+          const initial = redraw(0);
+          const noRowTimers = doc.tasks.length === 1;
+          c1.hover = true;
+          const hover = tick(6000);
+          c1.hover = false;
+          const resumed = tick(6100);
+          const redrawn = redraw(6100);
+          doc.menu = true;
+          const menu = tick(9000);
+          doc.panel = true; doc.menu = false;
+          const panel = tick(9100);
+          doc.drag = true; doc.panel = false;
+          const drag = tick(9200);
+          const rebuilt = redraw(9200);
+          doc.drag = false; c1.focus = true;
+          const focus = tick(9300);
+          c1.focus = false;
+          const unheld = tick(9400);
+          doc.names.length = 0;
+          const left = tick(15000);
+          return { initial, noRowTimers, hover, resumed, redrawn, menu, panel, drag, rebuilt, focus, unheld, left };
+        } finally { Date.now = realNow; globalThis.document = realDoc; }
+     })()''',
+     '''{"initial": [["od:g1a2b3c4d:c1:run", "name"], ["od:g1a2b3c4d:c2:stand", "name"]], "noRowTimers": true,
+        "hover": ["name", "status", 100], "resumed": ["status", "status", 2900],
+        "redrawn": [["od:g1a2b3c4d:c1:run", "status"], ["od:g1a2b3c4d:c2:stand", "status"]],
+        "menu": ["status", "status", 100], "panel": ["status", "status", 100], "drag": ["status", "status", 100],
+        "rebuilt": [["od:g1a2b3c4d:c1:run", "status"], ["od:g1a2b3c4d:c2:stand", "status"]],
+        "focus": ["status", "name", 100], "unheld": ["name", "name", 5600], "left": ["name", "name", null]}''',
+     "один таймер держит общий такт 6 и 3 секунды. Наведение и фокус держат одну строку, меню, панель и перенос держат список. "
+     "Перерисовка сохраняет ключ и видимую фразу, снятие паузы возвращает строку к общему такту, уход со страницы снимает таймер"),
+
+    ("view_makes_a_group", '',
+     '''await (async () => { const ok = viewOf(); ok.view.click(pressOn({ odListPress: "add", odListHost: "hotel", odListCard: "0" })); await settle();
+        const busy = viewOf(); let letGo; busy.log.gate = new Promise((done) => { letGo = done; });
+        busy.view.click(pressOn({ odListPress: "add", odListHost: "hotel", odListCard: "0" })); busy.view.click(pressOn({ odListPress: "add", odListHost: "hotel", odListCard: "0" }));
+        const during = [busy.log.writes.length, busy.view.listBusy.has("add:hotel|0")]; letGo(); await settle(); await settle();
+        const refusal = Object.assign(new Error("GPU 0 of hotel is in the group g9 already: a card is one group's at most"),
+                                      { data: { key: "onDemandCardTaken", params: { card: "GPU 0", group: "g9" } } });
+        const refused = viewOf({ fail: refusal }); refused.view.click(pressOn({ odListPress: "add", odListHost: "hotel", odListCard: "0" })); await settle();
+        const viewer = viewOf({ admin: false }); viewer.view.click(pressOn({ odListPress: "add", odListHost: "hotel", odListCard: "0" })); await settle();
+        return { ok: [ok.log.writes, ok.log.refreshes, ok.log.redraws, ok.view.listBusy.size], during, after: busy.view.listBusy.size,
+          refused: refused.view.listWords.get("add:hotel|0"), viewer: viewer.log.writes.length }; })()''',
+     '''{"ok": [[["/api/on-demand/group/create", {"hostId": "hotel", "cards": [0], "cellIds": []}]], 1, 2, 0], "during": [1, true], "after": 0,
+        "refused": "The group was not made: GPU 0 of this machine is in the group g9 already: a card is one group's at most", "viewer": 0}''',
+     "«＋ Группа по запросу на GPU 0» — один create с картой и без сборок, без окна; чтение заново и страница заново; пока запрос на проводе, "
+     "второе нажатие не уходит; отказ контроллера — словами страницы по его ключу onDemandCardTaken; negative: нажатие зрителя ничего не "
+     "пишет"),
+
+    ("view_figures", '',
+     '''await (async () => { const v = viewOf();
+        v.view.click(pressOn({ odListPress: "figures", odListGroup: "g1a2b3c4d" }));
+        const opened = [v.view.panels.has("g1a2b3c4d"), v.log.redraws];
+        const field = (name, value) => ({ name, value, dataset: { odListFigure: "g1a2b3c4d" }, closest: (sel) => (sel === "[data-od-list-figure]" ? field(name, value) : null) });
+        v.view.typing({ target: field("sliceMinutes", "7") });
+        const typed = v.view.typed.get("g1a2b3c4d");
+        v.view.click(pressOn({ odListPress: "cancel", odListGroup: "g1a2b3c4d" }));
+        const cancelled = [v.view.panels.has("g1a2b3c4d"), v.view.typed.has("g1a2b3c4d"), v.log.writes.length];
+        v.view.click(pressOn({ odListPress: "figures", odListGroup: "g1a2b3c4d" }));
+        const form = { dataset: { odListForm: "g1a2b3c4d" }, querySelector: (sel) => ({ '[name="sliceMinutes"]': { value: "7" }, '[name="waitSeconds"]': { value: "0" } })[sel] || null };
+        let prevented = 0;
+        v.view.submitted({ target: { closest: (sel) => (sel === "[data-od-list-form]" ? form : null) }, preventDefault: () => { prevented += 1; } }); await settle();
+        const saved = [v.log.writes, v.view.panels.has("g1a2b3c4d"), prevented];
+        const r = viewOf({ fail: new Error("sliceMinutes must be a whole number from 1 to 60, not 0") });
+        r.view.panels.add("g1a2b3c4d");
+        await r.view.saveFigures("g1a2b3c4d", { sliceMinutes: 0, waitSeconds: 10 });
+        return { opened, typed, cancelled, saved, refused: [r.view.panels.has("g1a2b3c4d"), r.view.listWords.get("group:g1a2b3c4d")] }; })()''',
+     '''{"opened": [true, 1], "typed": {"sliceMinutes": "7"}, "cancelled": [false, false, 0],
+        "saved": [[["/api/on-demand/group/change", {"groupId": "g1a2b3c4d", "sliceMinutes": 7, "waitSeconds": 0}]], false, 1],
+        "refused": [true, "The group did not change: sliceMinutes must be a whole number from 1 to 60, not 0"]}''',
+     "«Отрезок и ожидание…» открывает панель под головой, набранное держится до «Отмены», которая закрывает панель и забывает его, ничего "
+     "не написав; «Сохранить» — один change с двумя числами, и принятая панель закрывается; negative: отказ контроллера оставляет панель "
+     "открытой с его словами"),
+
+    ("view_deletes_asking_first", '',
+     '''await (async () => { const no = viewOf({ ask: false }); no.view.click(pressOn({ odListPress: "delete", odListGroup: "g1a2b3c4d" })); await settle();
+        const yes = viewOf(); yes.view.panels.add("g1a2b3c4d"); yes.view.click(pressOn({ odListPress: "delete", odListGroup: "g1a2b3c4d" })); await settle(); await settle();
+        const odd = viewOf(); odd.view.click(pressOn({ odListPress: "launch", odListGroup: "g1a2b3c4d" })); await settle();
+        return { no: [no.log.asks, no.log.writes.length], yes: [yes.log.writes, yes.view.panels.has("g1a2b3c4d")], odd: [odd.log.writes.length, odd.log.redraws] }; })()''',
+     '''{"no": [["Delete the group? Nothing stops: the assemblies stay where they run."], 0],
+        "yes": [[["/api/on-demand/group/delete", {"groupId": "g1a2b3c4d"}]], false], "odd": [0, 0]}''',
+     "«Удалить группу…» сначала спрашивает (сборки останутся там, где работают); «нет» — ничего не пишется, «да» — один delete, и открытая "
+     "панель уходит с группой; negative: нажатие, которого нет в таблице, ничего не делает"),
+
+    ("view_paints_lines", '',
+     '''(() => { const v = viewOf(); const c2 = lineEl("", { odListWhy: "g1a2b3c4d|c2" }); const lost = lineEl("kept", { odListWhy: "g9|c1" });
+        v.view.doc = { addEventListener: () => {}, querySelectorAll: (sel) => (sel === "[data-od-list-why]" ? [c2, lost] : []) };
+        const realNow = Date.now; Date.now = () => NOW * 1000;
+        try { return { painted: v.view.paintList(), again: v.view.paintList(), words: c2.span.textContent, lost: lost.span.textContent,
+                       list: v.view.list(NODE).items({ rowOf, cardOf }).map(keyOf) }; } finally { Date.now = realNow; } })()''',
+     '''{"painted": 1, "again": 0, "words": "waits its turn · 1 request, 14 s", "lost": "kept",
+        "list": ["od:g1a2b3c4d:5:10", "od:g1a2b3c4d:c1:run", "od:g1a2b3c4d:c2:stand", "od:g1a2b3c4d:c3:stand", "od-end:g1a2b3c4d:kept",
+                 "od-add:0"]}''',
+     "по такту вид пишет на месте строки сборок групп из того же чтения и часов страницы; второй такт без перемен ничего не пишет; список "
+     "страницы вид строит из того же чтения; negative: строку сборки, которой в чтении нет, такт не трогает"),
+
+    # Issue #456: an assembly carried into a group or out of one by the rack's drag (on-demand-drop.js), screen 2 of the mockup of #453.
+    ("carry_verdicts_and_words", '',
+     '''(() => { const g = groupsOf([group({ admits: ADMITS })])[0]; const off = groupsOf([group({ admits: ADMITS, on: false })])[0];
+        const over = (cellId, runs = false, way = "in") => new OnDemandCarry({ cellId, runs, over: { groupId: "g1a2b3c4d", way } });
+        const away = new OnDemandCarry({ cellId: "c7" });
+        const before454 = groupsOf([group({ admits: undefined })])[0];
+        return { verdicts: ["c1", "c7", "c8", "c9", "c5"].map((id) => over(id).verdict(g)), before454: over("c7").verdict(before454),
+          words: { stands: over("c7").inWords(g), runs: over("c7", true).inWords(g), off: over("c7").inWords(off), offRuns: over("c7", true).inWords(off),
+                   no: over("c8").inWords(g), plain: over("c9").inWords(g), unknown: over("c5").inWords(g), same: over("c1").inWords(g) },
+          titles: [over("c8").inTitle(g), over("c9").inTitle(g), over("c7").inTitle(g)],
+          out: [over("c1", true, "out").outWords(g), over("c1", false, "out").outWords(g), away.outWords(g)],
+          overs: [over("c7").overs(g, "in"), over("c7").overs(g, "out"), away.overs(g, "in"),
+                  new OnDemandCarry({ cellId: "c7", over: { groupId: "g9", way: "in" } }).overs(g, "in")],
+          from: [over("c1").from([g])?.id ?? null, over("c7").from([g]), new OnDemandCarry({ cellId: "c4" }).from(groupsOf([group({ cells: [cell("c4", "Old", { gone: "x" })] })]))],
+          admit: [g.admitOf("c7").may, g.admitOf("c5"), before454.admitOf("c7"), g.cardWords] }; })()''',
+     '''{"verdicts": ["same", "ok", "no", "no", "unknown"], "before454": "unknown",
+        "words": {"stands": "Release — the assembly joins the group. It comes onto GPU 1 when a request comes to it.",
+                  "runs": "Release — the assembly joins the group and goes on with its work on GPU 1.",
+                  "off": "Release — the assembly joins the group. The group is off: the assembly comes onto GPU 1 once the group is switched on.",
+                  "offRuns": "Release — the assembly joins the group. The group is off: the assembly finishes its answers and stops.",
+                  "no": "Not here: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card.",
+                  "plain": "Not here: c9 is an assembly of india, the group is on hotel",
+                  "unknown": "Release — the controller answers whether the group takes this assembly.", "same": ""},
+        "titles": ["c8 runs on GPU 0, 1 at once: an assembly of an on-demand group runs on one card, which its group gives it",
+                   "c9 is an assembly of india, the group is on hotel", ""],
+        "out": ["Release — the assembly leaves the group, finishes its answers and stops.", "Release — the assembly leaves the group and stays stopped.",
+                "Drag here — the assembly leaves the group"],
+        "overs": [true, false, false, false], "from": ["g1a2b3c4d", null, null], "admit": [true, null, null, "GPU 1"]}''',
+     "что несёт перетаскивание: вердикт — контроллера (admits): своя группа, «можно», «нельзя» с ключом и без; ответ без строки для сборки и "
+     "контроллер до #454 без admits — «не сказано», а не «нельзя»; слова под указателем — таблица по включённости группы и тому, работает ли "
+     "сборка; отказ — словами страницы по ключу (onDemandJoinCards) или фразой контроллера как пришла, целая фраза — в подсказке; место над "
+     "группой — путь наружу, под указателем — что будет с работающей и со стоящей; negative: над своей группой слов нет, сборка, которой "
+     "флот не знает, ни из какой группы не несётся"),
+
+    ("items_while_carried", '',
+     '''(() => { const shown = [group({ admits: ADMITS })];
+        const carried = (cellId, over = null, runs = false) => itemsOf(listOf(shown, { carry: new OnDemandCarry({ cellId, runs, over }) }));
+        const drop = (items) => items.find((i) => String(i.key).startsWith("od-drop:"));
+        const look = (items) => { const d = drop(items); return [keyOf(d), (d.html.match(/data-t-state="(\\w+)"/) || [])[1], d.html.includes("data-od-over"), strip(d.html)]; };
+        const IN = { groupId: "g1a2b3c4d", way: "in" };
+        const member = carried("c1", null, true); const memberOut = carried("c1", { groupId: "g1a2b3c4d", way: "out" }, true);
+        const list = (carry) => listOf(shown, { carry });
+        return { away: look(carried("c7")), ok: look(carried("c7", IN)), no: look(carried("c8", IN)), noAway: look(carried("c8")),
+          unknown: look(carried("c5", IN)), same: !!drop(carried("c1", IN)), rekeyed: drop(carried("c7")).key !== drop(carried("c7", IN)).key,
+          replacement: carried("c7", IN).slice(1, 5).map((row) => [keyOf(row), row.itemAttrs.includes("data-od-list-replaced")]),
+          title: (drop(carried("c8", IN)).html.match(/ title="([^"]*)"/) || [])[1],
+          out: [member.map(keyOf).slice(0, 2), member[0].html.includes('data-od-drop-out="g1a2b3c4d" data-t="on-demand-list-out" data-t-id="g1a2b3c4d"'),
+                member[0].itemCls, member[0].itemAttrs ?? null, strip(member[0].html), memberOut[0].key, strip(memberOut[0].html), memberOut[0].html.includes("data-od-over")],
+          noOut: carried("c7", IN).some((i) => String(i.key).startsWith("od-out:")),
+          viewerOut: itemsOf(listOf(shown, { admin: false, carry: new OnDemandCarry({ cellId: "c1", over: { groupId: "g1a2b3c4d", way: "out" } }) }))
+            .some((i) => String(i.key).startsWith("od-out:")),
+          carried: [list(new OnDemandCarry({ cellId: "c7" })).carried("c7"), list(new OnDemandCarry({ cellId: "c7" })).carried("c1"), list(null).carried("c7")],
+          carriable: [list(null).carriable, listOf(shown, { admin: false }).carriable, new OnDemandList({ groups: [], said: null, node: NODE, admin: true }).carriable,
+                      new OnDemandList({ groups: groupsOf([{ id: "gX", hostId: "hotel", unreadable: "does not read" }]), said: { answer: answer([]) }, node: NODE, admin: true }).carriable],
+          viewer: itemsOf(listOf(shown, { admin: false, carry: new OnDemandCarry({ cellId: "c7", over: IN }) })).some((i) => String(i.key).startsWith("od-drop:")),
+          broken: itemsOf(new OnDemandList({ groups: groupsOf([{ id: "gX", hostId: "hotel", unreadable: "does not read" }]), said: { answer: answer([]) }, node: NODE,
+                                             admin: true, carry: new OnDemandCarry({ cellId: "c7", over: { groupId: "gX", way: "in" } }) })).some((i) => String(i.key).startsWith("od-drop:")) }; })()''',
+     '''{"away": ["od-drop:g1a2b3c4d:ok", "ok", false, "⟦add⟧ Drag an assembly here — any from the list"],
+        "ok": ["od-drop:g1a2b3c4d:ok", "ok", true, "Release — the assembly joins the group. It comes onto GPU 1 when a request comes to it."],
+        "no": ["od-drop:g1a2b3c4d:no", "no", true, "Not here: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card."],
+        "noAway": ["od-drop:g1a2b3c4d:no", "no", false, "⟦add⟧ Drag an assembly here — any from the list"],
+        "unknown": ["od-drop:g1a2b3c4d:unknown", "unknown", true, "Release — the controller answers whether the group takes this assembly."],
+        "same": false, "rekeyed": true,
+        "replacement": [["od-drop:g1a2b3c4d:ok", false], ["od:g1a2b3c4d:c1:run:drop", true], ["od:g1a2b3c4d:c2:stand:drop", true], ["od:g1a2b3c4d:c3:stand:drop", true]],
+        "title": "c8 runs on GPU 0, 1 at once: an assembly of an on-demand group runs on one card, which its group gives it",
+        "out": [["od-out:g1a2b3c4d:away", "od:g1a2b3c4d:5:10"], true, "on-demand-list-item on-demand-list-item--out", null, "Drag here — the assembly leaves the group",
+                "od-out:g1a2b3c4d:over", "Release — the assembly leaves the group, finishes its answers and stops.", true],
+        "noOut": false, "viewerOut": false, "carried": [true, false, false], "carriable": [true, false, false, false], "viewer": false, "broken": false}''',
+     "пока сборку несут, место броска другой группы говорит вердикт контроллера (data-t-state): ok, no, unknown; под указателем "
+     "(data-od-over) — что будет или почему нельзя, целая фраза контроллера — в подсказке; ключ места меняется вместе с тем, что оно говорит, "
+     "поэтому живой патч его переписывает; над своей группой несомой сборки — место «вынести», вне рамки группы и без её метки; несомая "
+     "строка — та, что несут; переносить можно у администратора с прочитанными группами; negative: у зрителя, у нечитаемой группы и у "
+     "сборки вне группы места «вынести» нет, а над своей группой место не загорается"),
+
+    ("drop_carries_places_and_hover", '',
+     '''(() => { const shown = [group({ admits: ADMITS })]; const v = viewOf({ shown });
+        const viewer = viewOf({ admin: false, shown }); const unread = viewOf({ shown }); unread.view.read = () => null;
+        const broken = viewOf({ shown: [{ id: "gX", hostId: "hotel", unreadable: "does not read" }] });
+        const runs = [{ group: "holds" }, { group: "coming" }, { group: "holds", motion: "stop" }, { group: "bench" }, {}].map((facts) => OnDemandDrop.runs(facts));
+        const before = v.view.drop.place(under({ odListGroup: "g1a2b3c4d" }));
+        v.view.drop.take("c8", { group: "bench" });
+        const carry = [v.view.drop.carry.cellId, v.view.drop.carry.runs, v.view.list(NODE).carry === v.view.drop.carry];
+        const places = [v.view.drop.place(under({ odDropOut: "g1a2b3c4d", odListGroup: "g1a2b3c4d" })), v.view.drop.place(under({ odListGroup: "g1a2b3c4d" })),
+                        v.view.drop.place(under({})), v.view.drop.place(null)];
+        const hover = [v.view.drop.hover({ groupId: "g1a2b3c4d", way: "in" }), { ...v.view.drop.carry.over }, v.view.drop.hover({ groupId: "g1a2b3c4d", way: "out" }),
+                       v.view.drop.hover(null), v.view.drop.carry.over, v.view.drop.hover({ groupId: "g9", way: "in" })];
+        v.view.drop.take("c7", { group: "holds" });
+        const mayHover = [v.view.drop.hover({ groupId: "g1a2b3c4d", way: "in" }), v.view.drop.carry.runs];
+        v.view.drop.end();
+        // A viewer's drag of the lanes (a start or a stop is not theirs to say, the controller refuses it) carries nothing to the groups.
+        viewer.view.drop.take("c1", { group: "holds" });
+        const viewerTake = [viewer.view.drop.carry, viewer.view.drop.place(under({ odListGroup: "g1a2b3c4d" })), viewer.view.drop.hover({ groupId: "g1a2b3c4d", way: "in" })];
+        return { carries: [v.view.drop.carries(), viewer.view.drop.carries(), unread.view.drop.carries(), broken.view.drop.carries()], runs, before, carry, places, viewerTake,
+          hover, mayHover, ended: [v.view.drop.carry, v.view.drop.hover({ groupId: "g1a2b3c4d", way: "in" }), v.view.drop.place(under({ odListGroup: "g1a2b3c4d" }))] }; })()''',
+     '''{"carries": [true, false, false, false], "runs": [true, true, false, false, false], "before": null, "carry": ["c8", false, true],
+        "places": [{"groupId": "g1a2b3c4d", "way": "out"}, {"groupId": "g1a2b3c4d", "way": "in"}, null, null],
+        "hover": [true, {"groupId": "g1a2b3c4d", "way": "in"}, false, false, null, false], "mayHover": [false, true], "ended": [null, false, null],
+        "viewerTake": [null, null, false]}''',
+     "перенос: несёт только администратор, у которого группы прочитаны и хоть одна читается; работает — на полосах или в пути, без начатой "
+     "остановки; место под указателем — «вынести» над группой раньше раздела, раздел группы целиком — «в группу»; наведение на группу, что "
+     "сборку не берёт, говорит «нельзя» (метка у указателя краснеет); список читает ту же несомую сборку; negative: пока ничего не несут — места "
+     "нет, после конца — тоже, зрителю и без чтения — не несётся"),
+
+    ("drop_sends_one_request", '',
+     '''await (async () => { const shown = [group({ admits: ADMITS })];
+        // What a drop sends, in the drag's own order: the drop told, the drag over at once (`end`), then the request on its way.
+        const run = async (cellId, facts, place, over = {}) => { const v = viewOf({ shown, ...over });
+          v.view.drop.take(cellId, facts); v.view.drop.hover(place); const sent = v.view.drop.drop(place); v.view.drop.end(); const took = await sent;
+          await settle(); return { took, writes: v.log.writes, asks: v.log.asks, opts: v.log.opts, rereads: v.log.rereads, words: [...v.view.listWords.values()] }; };
+        const IN = { groupId: "g1a2b3c4d", way: "in" }; const OUT = { groupId: "g1a2b3c4d", way: "out" };
+        const keyed = Object.assign(new Error("c7 runs on GPU 0, the group holds GPU 1"), { data: { key: "onDemandJoinCard", params: { cell: "c7", runs: "GPU 0", holds: "GPU 1" } } });
+        const lone = viewOf({ shown: [group({ cells: [cell("c1", "Flash-Basalt", { mark: "open" })] })] });
+        const offView = viewOf({ shown: [group({ on: false })] });
+        return { stoppedIn: await run("c7", { group: "bench" }, IN), runningIn: await run("c7", { group: "holds" }, IN),
+          refusedIn: await run("c8", { group: "bench" }, IN), sameIn: await run("c1", { group: "holds" }, IN), unknownIn: await run("c5", { group: "bench" }, IN),
+          controllerSaysNo: await run("c7", { group: "bench" }, IN, { fail: keyed }),
+          runningOut: await run("c1", { group: "holds" }, OUT), runningOutNo: await run("c1", { group: "holds" }, OUT, { ask: false }),
+          standingOut: await run("c3", { group: "bench" }, OUT),
+          notStopped: await run("c3", { group: "bench" }, OUT, { said: { ok: true, stopped: { sent: true, hostId: "hotel", ok: false, error: "no scout has reported" } } }),
+          notMemberOut: await run("c7", { group: "bench" }, OUT), noGroup: await run("c7", { group: "bench" }, { groupId: "g9", way: "in" }),
+          viewer: await run("c7", { group: "bench" }, IN, { admin: false }),
+          noCarry: await (async () => { const v = viewOf({ shown }); return [await v.view.drop.drop(IN), v.log.writes.length]; })(),
+          roleGone: await (async () => { const v = viewOf({ shown }); v.view.drop.take("c7", { group: "bench" }); v.view.admin = () => false;
+                                         return [await v.view.drop.drop(IN), v.log.writes.length]; })(),
+          questions: [lone.view.drop.question(lone.view.groups().forHost("hotel")[0], new OnDemandCarry({ cellId: "c1", runs: true })),
+                      offView.view.drop.question(offView.view.groups().forHost("hotel")[0], new OnDemandCarry({ cellId: "c1", runs: true }))] }; })()''',
+     '''{"stoppedIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": [], "opts": [], "rereads": 1, "words": []},
+        "runningIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": [], "opts": [], "rereads": 1, "words": []},
+        "refusedIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
+        "sameIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
+        "unknownIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c5"}]], "asks": [], "opts": [], "rereads": 1, "words": []},
+        "controllerSaysNo": {"took": false, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": [], "opts": [], "rereads": 0,
+                             "words": ["The assembly did not join the group: this assembly runs on GPU 0, and the group holds GPU 1"]},
+        "runningOut": {"took": true, "writes": [["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c1"}]],
+                       "asks": ["Flash-Basalt finishes its answers and stops. GPU 1 goes to the group's next assembly."],
+                       "opts": [{"title": "Take the assembly out of the group?", "confirmLabel": "Take out and stop"}], "rereads": 1, "words": []},
+        "runningOutNo": {"took": false, "writes": [], "asks": ["Flash-Basalt finishes its answers and stops. GPU 1 goes to the group's next assembly."],
+                         "opts": [{"title": "Take the assembly out of the group?", "confirmLabel": "Take out and stop"}], "rereads": 0, "words": []},
+        "standingOut": {"took": true, "writes": [["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c3"}]], "asks": [], "opts": [], "rereads": 1, "words": []},
+        "notStopped": {"took": true, "writes": [["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c3"}]], "asks": [], "opts": [], "rereads": 1,
+                       "words": ["Taken out of the group, and did not stop: no scout has reported"]},
+        "notMemberOut": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
+        "noGroup": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
+        "viewer": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
+        "noCarry": [false, 0], "roleGone": [false, 0],
+        "questions": ["Flash-Basalt finishes its answers and stops.", "Flash-Basalt finishes its answers and stops."]}''',
+     "бросок шлёт один запрос: в группу — add {groupId, cellId} для остановленной и работающей одинаково, без вопроса и без switchOn; из группы "
+     "— remove, работающая — после вопроса словами макета («доведёт ответы и остановится», «Вынести и остановить»), стоящая — без вопроса; "
+     "после принятого — флот читается заново; отказ контроллера — под головой группы словами страницы по его ключу; машина не остановила — "
+     "так и сказано; без вердикта (unknown) спрашивается контроллер; negative: вердикт «нельзя» и своя группа не шлют ничего, «нет» на вопрос — "
+     "ничего, «вынести» не своей группы, чужая группа, зритель и бросок без несомой сборки — ничего; у выключенной и одинокой группы вопрос не "
+     "обещает, что карту возьмёт следующая"),
+
+    ("drop_words_ru", '',
+     '''await (async () => { await I.setLang("ru");
+        try { const g = groupsOf([group({ admits: ADMITS })])[0]; const over = (cellId, runs = false, way = "in") => new OnDemandCarry({ cellId, runs, over: { groupId: "g1a2b3c4d", way } });
+              const v = viewOf({ shown: [group({ admits: ADMITS })] });
+              const hint = (group) => itemsOf(listOf([group], { carry: new OnDemandCarry({ cellId: "c7" }) }))[1].html;
+              return [over("c7").inWords(g), over("c8").inWords(g), over("c1", true, "out").outWords(g), v.view.drop.question(g, over("c1", true)),
+                      strip(hint(group({ cells: [], on: false }))), strip(hint(group())), I.t("onDemandOutAskTitle"),
+                      I.t("onDemandOutAskPress")]; } finally { await I.setLang("en"); } })()''',
+     '''["Отпустите — сборка войдёт в группу. На GPU 1 она встанет, когда к ней придёт запрос.",
+        "Сюда нельзя: эта сборка стартует сразу на GPU 0, 1. В группе сборка работает на одной карте.",
+        "Отпустите — сборка выйдет из группы, доведёт ответы и остановится.",
+        "Flash-Basalt доведёт ответы и остановится. GPU 1 возьмёт следующая сборка группы.",
+        "⟦add⟧ Пустая группа: перетащите сюда сборки, потом включите", "⟦add⟧ Перетащите сюда сборку — любую из списка", "Вынести сборку из группы?", "Вынести и остановить"]''',
+     "по-русски — слова макета #453, экраны 1 и 2: «Отпустите — сборка войдёт в группу. На GPU 1 она встанет, когда к ней придёт запрос.», "
+     "«Сюда нельзя: …», «Отпустите — сборка выйдет из группы, доведёт ответы и остановится.», вопрос «Вынести сборку из группы?» с «Вынести и "
+     "остановить», «⟦add⟧ Перетащите сюда сборку — любую из списка» и у пустой выключенной группы «⟦add⟧ Пустая группа: перетащите сюда сборки, потом включите»"),
+
+    ("switch_state_in_header", '',
+     r'''await (async () => { await I.setLang("ru");
+        try {
+          const on = headOf(listOf([group()]));
+          const off = headOf(listOf([group({ on: false })]));
+          const unknown = headOf(listOf([group({ on: undefined })]));
+          const viewer = headOf(listOf([group()], { admin: false }));
+          const empty = headOf(listOf([group({ on: false, cells: [] })]));
+          const shown = [group({ cards: [2], on: false }), group({ id: "g2", cards: [1] }), group({ id: "g3", cards: [0] })];
+          const list = listOf(shown);
+          const describe = ({ html }) => [
+            html.match(/role="switch" aria-checked="(true|false)"/)?.[1] ?? null,
+            strip(html.match(/data-od-list-state="[^"]*">.*?<span>[^<]*<\/span>/)?.[0]?.split(">").slice(1).join(">") || ""),
+            strip(html.match(/data-t="on-demand-list-status"[^>]*>([^<]+)/)?.[1] || ""),
+          ];
+          const drop = (on) => itemsOf(listOf([group({ on })], { carry: new OnDemandCarry({ cellId: "c7" }) }))[1].html;
+          return { on: describe(on), off: describe(off), unknown: describe(unknown), viewer: describe(viewer),
+            emptyCanSwitch: empty.html.includes('role="switch"'),
+            rekeyed: on.key !== off.key,
+            stableOpen: on.key === headOf(listOf([group()], { openMenu: ID })).key,
+            colors: [2, 1, 0, 3].map((index) => list.cardGroup(index)),
+            dropStable: drop(true) === drop(false) };
+        } finally { await I.setLang("en"); } })()''',
+     '''{"on": ["true", "Включена", ""],
+        "off": ["false", "Выключена", ""],
+        "unknown": [null, "", "Контроллер не сообщил состояние группы."],
+        "viewer": [null, "Включена", ""],
+        "emptyCanSwitch": true, "rekeyed": true, "stableOpen": true,
+        "colors": [{"labelSeries": null}, {"labelSeries": 2, "caption": "Сборок: 1 · Flash-Basalt"}, {"labelSeries": 4}, null], "dropStable": true}''',
+     "переключатель говорит состояние группы. Строка появляется при неизвестном состоянии. У зрителя нет переключателя. "
+     "при смене состояния ключ головы меняется; открытие обычного меню сохраняет голову и фокус; рамка переноса с составом на месте; "
+     "вторая группа синяя даже при выключенной первой, третья повторяет первую"),
+
+    ("switch_writes_and_refreshes", '',
+     '''await (async () => {
+        const off = viewOf({ shown: [group({ on: false })] });
+        const on = viewOf();
+        const stale = viewOf();
+        const cancelled = viewOf({ ask: false });
+        const viewer = viewOf({ admin: false, shown: [group({ on: false })] });
+        const unknown = viewOf({ shown: [group({ on: undefined })] });
+        const v = off.view;
+        let release;
+        off.log.gate = new Promise((done) => { release = done; });
+        v.click({ ...pressGroup("switch"), button: 2 });
+        v.click(pressGroup("switch"));
+        const kept = await v.switchGroup(ID);
+        const busy = v.listBusy.has(OnDemandList.groupKey(ID));
+        release(); await settle();
+        stale.view.click(pressGroup("switch"));
+        await on.view.switchGroup(ID);
+        await cancelled.view.switchGroup(ID);
+        viewer.view.click(pressGroup("switch"));
+        await unknown.view.switchGroup(ID);
+        const read = ({ log }) => [log.writes, log.asks.length, log.refreshes, log.rereads];
+        return [read(off), read(on), read(cancelled), read(viewer), read(unknown), read(stale), kept, busy];
+     })()''',
+     '''[[[["/api/on-demand/group/switch", {"groupId":"g1a2b3c4d","on":true}]],0,1,1],
+         [[["/api/on-demand/group/switch", {"groupId":"g1a2b3c4d","on":false}]],1,1,1],
+         [[],1,0,0],[[],0,0,0],[[],0,0,0],[[],0,0,0],false,true]''',
+     "обычное переключение отправляет одну операцию и перечитывает группы и флот; выключение спрашивает; "
+     "повтор, правый щелчок, отмена, зритель, устаревшая кнопка и неизвестное состояние ничего не отправляют"),
+
+    ("switch_recovers_only_after_the_controller_refuses", '',
+     r'''await (async () => {
+        const run = async (action, admit = ADMITS[0], blockers = heldBy) => {
+          const v = viewOf({ shown: [group({ on: false, heldBy: blockers, admits: [admit] })] });
+          const read = () => headOf(v.view.list(NODE)).html;
+          const before = read();
+          v.view.write = async (path, body) => { v.log.writes.push([path, body]); if (v.log.writes.length === 1) throw heldError(); return { ok: true }; };
+          const early = await v.view.switchGroup(ID, action, "c7");
+          await v.view.switchGroup(ID);
+          const refused = read();
+          const buttons = ["take-and-switch", "stop-and-switch"].map((key) => {
+            const button = refused.match(new RegExp('<button[^>]*data-od-list-press="' + key + '"[^>]*>'))?.[0];
+            return button ? (button.includes(" disabled") ? "disabled" : "on") : null;
+          });
+          const wrong = await v.view.switchGroup(ID, action, "c8");
+          await v.view.switchGroup(ID, action, "c7");
+          return { early, wrong, before: before.includes('data-od-list-press="stop-and-switch"'), buttons,
+            words: refused.includes('role="alert">Group g1a2b3c4d cannot take the card. An assembly outside the group holds it'),
+            off: refused.includes('aria-checked="false"'), writes: v.log.writes, reread: v.log.rereads };
+        };
+        const conflict = await run("stop-and-switch", ADMITS[0], [...heldBy, {cellId:"c8",name:"Other",cards:[1]}]);
+        return { take: await run("take-and-switch"), stop: await run("stop-and-switch"),
+          denied: await run("take-and-switch", {...ADMITS[1], cellId: "c7"}), conflict: [conflict.buttons, conflict.writes.length] };
+     })()''',
+     '''{"take":{"early":false,"wrong":false,"before":false,"buttons":["on","on"],"words":true,"off":true,
+          "writes":[["/api/on-demand/group/switch",{"groupId":"g1a2b3c4d","on":true}],["/api/on-demand/group/add",{"groupId":"g1a2b3c4d","cellId":"c7","switchOn":true}]],"reread":1},
+        "stop":{"early":false,"wrong":false,"before":false,"buttons":["on","on"],"words":true,"off":true,
+          "writes":[["/api/on-demand/group/switch",{"groupId":"g1a2b3c4d","on":true}],["/api/on-demand/group/switch",{"groupId":"g1a2b3c4d","on":true,"stopCellId":"c7"}]],"reread":1},
+        "denied":{"early":false,"wrong":false,"before":false,"buttons":["disabled","on"],"words":true,"off":true,
+          "writes":[["/api/on-demand/group/switch",{"groupId":"g1a2b3c4d","on":true}]],"reread":0},
+        "conflict":[[null,null],1]}''',
+     "после onDemandCardsHeld переключатель остаётся выключенным, отказ остаётся в строке и появляются два выхода; "
+     "каждый выход пишет один запрос с нужным полем; другой держатель, запрет admits и несколько держателей блокируют неверное действие"),
+
+    ("stop_refusal_uses_key_and_rereads_fleet", '',
+     '''await (async () => {
+        const v = viewOf({ shown: [group({ on: false, heldBy, admits: ADMITS })] });
+        v.view.write = async () => {
+          v.log.writes.push("switch");
+          if (v.log.writes.length === 1) throw heldError();
+          throw Object.assign(new Error("raw 502"), { data: { key: "onDemandStopFailed", params: { cell: "c7", group: ID, error: "offline" } } });
+        };
+        await v.view.switchGroup(ID);
+        await v.view.switchGroup(ID, "stop-and-switch", "c7");
+        const html = headOf(v.view.list(NODE)).html;
+        return [html.includes('role="alert">c7 did not stop (offline). The state of group g1a2b3c4d did not change.'),
+          html.includes("raw 502"), html.includes('aria-checked="false"'), v.log.rereads];
+     })()''',
+     '''[true,false,true,1]''',
+     "ошибка остановки локализована тремя полями ответа; отказ оставляет переключатель в прежнем состоянии, полосы перечитываются"),
+
+    ("transfer_menu_reads_admits_and_keeps_errors", '',
+     r'''await (async () => {
+        const v = viewOf({ shown: [group({ admits: ADMITS })], fail: new Error("shelf said <full>") });
+        v.view.doc.querySelector = () => ({ parentElement: { dataset: { tId: ID } } });
+        v.view.name = (id) => ({ c7: "Works", c8: "Too many cards", c9: "Elsewhere" })[id];
+        const read = () => headOf(v.view.list(NODE)).html;
+        const initial = read();
+        v.view.click(pressGroup("choose-in"));
+        const choosing = read();
+        const before = [v.log.writes.length, v.log.refreshes];
+        await v.view.moveAssembly(ID, "c8", "in");
+        await v.view.moveAssembly(ID, "c5", "in");
+        await v.view.moveAssembly(ID, "c7", "in");
+        const refused = read();
+        v.view.click(pressGroup("choose-out"));
+        const out = read();
+        return {
+          initial: ["Move an assembly into the group", "Take out of the group"].every((word) => initial.includes(word + " · On-demand group on GPU 1")),
+          open: choosing.includes('aria-expanded="true"'), before,
+          visible: choosing.includes("Too many cards") && choosing.includes("starts on GPU 0, 1 at once"),
+          disabled: /data-od-list-cell="c8" disabled>/.test(choosing), foreign: choosing.includes("c9 is an assembly of india"),
+          noUnknown: !choosing.includes('data-od-list-cell="c5"'),
+          failure: refused.includes('role="alert">shelf said &lt;full&gt;') && refused.includes('aria-expanded="true"') && refused.includes('data-od-list-cell="c7"'),
+          out: out.includes('data-od-list-press="move-out"') && out.includes('data-od-list-cell="c1"') && !out.includes('data-od-list-cell="c7"'),
+          writes: v.log.writes, reads: [v.log.refreshes, v.log.rereads],
+        };
+     })()''',
+     '''{"initial":true,"open":true,"before":[0,0],"visible":true,"disabled":true,"foreign":true,"noUnknown":true,
+         "failure":true,"out":true,"writes":[["/api/on-demand/group/add",{"groupId":"g1a2b3c4d","cellId":"c7"}]],"reads":[1,0]}''',
+     "два пункта меню называют группу, открываются без запроса; admits показывает запрещённые сборки с причиной, клик по ним ничего не пишет; "
+     "отказ после записи остаётся внутри открытого меню, а выбор «Вынести» перечисляет сборки самой группы"),
+
+    ("transfer_menu_asks_for_running_assemblies", '',
+     '''await (async () => {
+        const run = async (way, cellId, runs, ask, on = true) => {
+          const v = viewOf({ shown: [group({ on, admits: ADMITS })], ask });
+          v.view.facts = () => ({ group: runs ? "holds" : "bench" });
+          v.view.chooseTransfer(ID, way);
+          await v.view.moveAssembly(ID, cellId, way);
+          return [v.log.writes, v.log.asks, v.log.rereads];
+        };
+        return { on: await run("in","c7",true,true), off: await run("in","c7",true,false,false),
+          runningOut: await run("out","c1",true,false), standingOut: await run("out","c3",false,true) };
+     })()''',
+     '''{"on":[[["/api/on-demand/group/add",{"groupId":"g1a2b3c4d","cellId":"c7"}]],["c7 will finish its replies and continue working on GPU 1."],1],
+         "off":[[],["c7 will finish its replies and stop. It can start on GPU 1 after the group is switched on."],0],
+         "runningOut":[[],["Flash-Basalt finishes its answers and stops. GPU 1 goes to the group's next assembly."],0],
+         "standingOut":[[["/api/on-demand/group/remove",{"groupId":"g1a2b3c4d","cellId":"c3"}]],[],1]}''',
+     "работающую сборку переносят после подтверждения с последствиями для включённой и выключенной группы; "
+     "кнопка переноса не включает группу, а остановленную выносят без вопроса и одним remove"),
+
+    ("ceiling_line_words", '',
+     '''await (async () => { const r = ceilingRig({ c2: CEILING(8530), c3: CEILING(47104, { highSaid: "operator", raised: false }),
+          c4: CEILING(45875, { raised: false }) });
+        const list = () => listOf([standing(["c2", "c3", "c4"])], { facts: FACTS, ceilings: r.ceilings });
+        const first = itemsOf(list());
+        const before = ["c2", "c3", "c4"].map((id) => strip(ceilingOf(first, id)));
+        const els = ["c2", "c3", "c4"].map((id) => r.row(id));
+        await r.turn(); await r.answer(); await r.turn(); await r.answer();
+        const redrawn = itemsOf(list());
+        return { before, state: els.map((el) => [el.dataset.tState, el.dataset.tWhose ?? null, el.span.textContent]),
+          // the hover begins with the visible sentence and goes on where the rule has more to say: the operator's own figure has no more
+          title: els.map((el) => [el.attrs.title.startsWith(el.span.textContent), el.attrs.title.length > el.span.textContent.length]),
+          redrawn: ["c2", "c3", "c4"].map((id) => [strip(ceilingOf(redrawn, id)), /data-t-whose="([a-z]+)"/.exec(ceilingOf(redrawn, id))?.[1]]),
+          asked: r.calls.length }; })()''',
+     '''{"before": ["Counting the memory ceiling…", "Counting the memory ceiling…", "Counting the memory ceiling…"],
+        "state": [["ceiling", "promise", "The machine will let its assembly hold 8.33 GB of memory: the 1.50 GB it promises there, and room above for what its figure leaves out."],
+                  ["ceiling", "named", "The ceiling is the 46.0 GB you set for this assembly: the start writes that figure into its memory scope, and nothing of the machine's shares moves it."],
+                  ["ceiling", "share", "The machine will let its assembly hold 44.8 GB — its share of the 32.0 GB of memory the machine has."]],
+        "title": [[true, true], [true, false], [true, true]],
+        "redrawn": [["The machine will let its assembly hold 8.33 GB of memory: the 1.50 GB it promises there, and room above for what its figure leaves out.", "promise"],
+                    ["The ceiling is the 46.0 GB you set for this assembly: the start writes that figure into its memory scope, and nothing of the machine's shares moves it.", "named"],
+                    ["The machine will let its assembly hold 44.8 GB — its share of the 32.0 GB of memory the machine has.", "share"]],
+        "asked": 3}''',
+     "#479: стоящая сборка называет свой предел второй строкой списка «Питания», теми же словами, что шаг «Настройки» (RamPlan.ceilingWords): "
+     "записанный оператором — его число, арифметика машины — доля или обещание с запасом; пока ответа нет, строка говорит, что считает. "
+     "Ответ ложится в строку на месте и остаётся при новой отрисовке; на каждую сборку один вопрос. Строка говорит «позволит держать» — "
+     "не «держит»: у стоящей сборки занятого нет"),
+
+    ("ceiling_asked_by_turns", '',
+     '''await (async () => { const ids = ["c2", "c3", "c4", "c5", "c6"];
+        const answers = Object.fromEntries(ids.map((id) => [id, CEILING(8530)]));
+        const r = ceilingRig(answers);
+        const list = () => listOf([standing(ids)], { facts: FACTS, ceilings: r.ceilings });
+        itemsOf(list()); ids.forEach((id) => r.row(id));
+        const wire = [], note = () => wire.push(r.pending.length);
+        await r.turn(); note(); const first = r.calls.length;
+        itemsOf(list()); itemsOf(list());          // two more ticks of the polling while the first two are on the wire
+        const ticked = r.calls.length;
+        await r.answer(); await r.turn(); note(); await r.answer(); await r.turn(); note(); await r.answer();
+        const done = r.calls.length;
+        itemsOf(list()); itemsOf(list()); await r.turn();   // answered: the ticks after it ask nothing
+        return { first, ticked, wire, done, after: r.calls.length, order: r.calls.map((c) => c[1]), hosts: [...new Set(r.calls.map((c) => c[0]))] }; })()''',
+     '''{"first": 2, "ticked": 2, "wire": [2, 2, 1], "done": 5, "after": 5,
+        "order": ["c2", "c3", "c4", "c5", "c6"], "hosts": ["hotel"]}''',
+     "#479: пять стоящих сборок — не пять запросов разом: на проводе не больше двух, в порядке появления строк. Тик опроса, который рисует список "
+     "снова, ничего не спрашивает — ни у тех, кто на проводе, ни у тех, кому ответили; каждый вопрос — к своей машине. "
+     "Негатив: убрать предел LIMIT — на проводе окажутся все пять"),
+
+    ("ceiling_absences_and_who", '',
+     '''await (async () => { const r = ceilingRig({ c2: CEILING(8530), c3: new Error("down"),
+          c4: { ok: true, runner: "llama-server", ram: null, headroomMiB: 2048 }, c5: { ...CEILING(8530), ceiling: null } });
+        const mk = (over = {}) => listOf([standing(["c2", "c3", "c4", "c5"])], { facts: FACTS, ceilings: r.ceilings, ...over });
+        const els = ["c2", "c3", "c4", "c5"].map((id) => r.row(id));
+        itemsOf(mk());
+        await r.turn(); await r.answer(); await r.turn(); await r.answer();
+        const state = els.map((el) => [el.dataset.tState, el.span.textContent, /GB/.test(el.span.textContent)]);
+        const viewer = itemsOf(mk({ admin: false })), noFacts = itemsOf(mk({ facts: null })), noAsking = itemsOf(mk({ ceilings: null })),
+          noConfig = itemsOf(mk({ facts: () => ({}) })), calls = r.calls.length;
+        const running = itemsOf(listOf([standing(["c1"])], { facts: FACTS, ceilings: r.ceilings }));
+        const gone = itemsOf(listOf([group({ cells: [cell("c4", "", { gone: "deleted" })] })], { facts: FACTS, ceilings: r.ceilings }));
+        return { state,
+          silent: [viewer, noFacts, noAsking, noConfig].map((items) => items.filter((i) => i.itemCls?.endsWith("--in")).some((i) => String(i.under || "").includes("ceiling"))),
+          running: running.find((i) => i.key === "od:g1a2b3c4d:c1:run").under ?? null, gone: !gone.some((i) => String(i.under || "").includes("on-demand-list-ceiling")),
+          calls, wire: r.calls.length }; })()''',
+     '''{"state": [["ceiling", "The machine will let its assembly hold 8.33 GB of memory: the 1.50 GB it promises there, and room above for what its figure leaves out.", true],
+                ["failed", "The machine did not answer: the ceiling is not known.", false],
+                ["none", "Its need in the machine's memory is weighed by nothing: there is no figure to name as its ceiling.", false],
+                ["memory", "The machine has not told of its memory: there is no share to size a ceiling by.", false]],
+        "silent": [false, false, false, false], "running": null, "gone": true, "calls": 4, "wire": 4}''',
+     "#479: чего нет — названо словами, не нулём: машина не ответила, движок ничего не весит, машина не сказала память — три отдельных "
+     "состояния, ни в одном нет числа. Негатив: зритель (вопрос — администратора), страница без сборки в руках, без спрашивающего или без "
+     "сохранённых настроек — вообще без строки, и вопросов не стало больше; у работающей и у пропавшей сборки строки предела нет"),
+
+    ("ceiling_row_left_the_page", '',
+     '''await (async () => { const r = ceilingRig({ c2: CEILING(8530) });
+        const list = () => listOf([standing(["c2"])], { facts: FACTS, ceilings: r.ceilings });
+        itemsOf(list());                       // drawn, but the page never shows it: nothing to ask for
+        const log = [];
+        for (let i = 0; i < OnDemandCeilings.MISSES + 1; i += 1) { await r.turn(); log.push(r.calls.length); }
+        const left = [r.turns.length, r.ceilings.waiting.size];
+        itemsOf(list()); r.row("c2");           // drawn again, and now on the page
+        await r.turn(); await r.answer();
+        return { log, left, then: [r.calls.length, r.page.rows[0].dataset.tState] }; })()''',
+     '''{"log": [0, 0, 0, 0, 0], "left": [0, 0], "then": [1, "ceiling"]}''',
+     "#479: строка, которую страница так и не показала, не спрашивается: после нескольких заходов её вопрос снят, повторных таймеров нет; "
+     "следующая отрисовка, где строка есть на странице, спрашивает снова"),
+
+    ("ceiling_and_card_share_one_question", '',
+     '''await (async () => { const r = ceilingRig({ c2: { ...CEILING(8530), vram: { device: 1, reserveMiB: 13374, who: "Strata", why: "by Strata's estimate" } } });
+        const list = () => itemsOf(listOf([standing(["c2"])], { facts: FACTS, ceilings: r.ceilings }));
+        const card = () => r.ceilings.reserve("hotel", "c2", FACTS("c2").slotConfig, [{ index: 0 }, { index: 1 }]);
+        const before = [card(), ceilingOf(list(), "c2").includes('data-t-state="asking"')];
+        r.row("c2"); await r.turn(); await r.answer();
+        return { before, card: [card().card.device, card().card.reserveMiB], ram: card().ram.reserveMiB, ceiling: r.page.rows[0].dataset.tState, calls: r.calls.length }; })()''',
+     '''{"before": [null, true], "card": [1, 13374], "ram": 1536, "ceiling": "ceiling", "calls": 1}''',
+     "#574, #578: строка потолка в группе и память карты и машины, по которым страница кладёт сборку, — один вопрос и один ответ, а не два запроса"),
+
+    ("ceiling_hook_and_word", '',
+     '''(() => { const r = ceilingRig({ c2: CEILING(8530) });
+        const under = ceilingOf(itemsOf(listOf([standing(["c2", "c3"])], { facts: FACTS, ceilings: r.ceilings })), "c2");
+        return { hook: [/data-t="on-demand-list-ceiling" data-t-id="c2" data-t-state="asking"/.test(under), under.includes('data-od-ceiling="hotel|c2"'),
+                        under.startsWith('<div class="on-demand-list-why" ')],
+                 word: OnDemandList.ceilingText({ words: { sized: "S" }, text: "T" }) + OnDemandList.ceilingText({ words: null, text: "T" }) }; })()''',
+     '''{"hook": [true, true, true], "word": "ST"}''',
+     "#479: у строки предела свой хук `on-demand-list-ceiling` с номером сборки и состоянием, и ключ места, по которому ответ ложится в неё; "
+     "видимое слово — предложение «позволит держать» (sized), а где предела нет — слово состояния"),
+
+    ("ceiling_config_changed", '',
+     '''await (async () => { const r = ceilingRig({ c2: CEILING(8530) });
+        let file = "c2";
+        const list = () => listOf([standing(["c2"])], { facts: () => ({ slotConfig: { RUNNER: "strata", MODEL_FILE: file } }), ceilings: r.ceilings });
+        itemsOf(list()); const el = r.row("c2");
+        await r.turn(); await r.answer();
+        const answered = [el.dataset.tState, r.calls.length];
+        itemsOf(list()); const same = [el.dataset.tState, r.calls.length];      // the next tick, the same settings: nothing asked, nothing changed
+        file = "c2-other";                                                    // the assembly's settings were saved anew
+        itemsOf(list()); const changed = [el.dataset.tState, el.span.textContent];
+        await r.turn(); await r.answer();
+        return { answered, same, changed, again: [el.dataset.tState, r.calls.map((c) => c[2])] }; })()''',
+     '''{"answered": ["ceiling", 1], "same": ["ceiling", 1],
+        "changed": ["asking", "Counting the memory ceiling…"], "again": ["ceiling", ["c2", "c2-other"]]}''',
+     "#479: сборка, чьи настройки сохранили заново, — другой вопрос: строка на странице тут же говорит «считается», а не держит старое число под "
+     "новыми настройками, и ответ ложится в неё; те же настройки на следующем тике ничего не меняют и не спрашивают"),
+]
+
+
+def main():
+    # topology-activity.js drags the whole board's rendering in (canvas.js binds window listeners on import); the view hangs on its
+    # ACTIVITY_SEEN set only, a stub's value here.
+    code = js_run("js on-demand list", "_js_on_demand_list_probe.mjs", PREAMBLE, PINS, "topology-activity")
+    if code == 0:
+        print(f"js on-demand list OK: настоящие модули в node, {len(PINS)} пинов групп в списке у полос значениями — строки, разделы, нажатия")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

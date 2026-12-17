@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Model stores on the /models page: the places models live — this controller's
 // own directory and the libraries — whether each place is really there, and
 // which of them the list below is showing.
@@ -17,6 +18,8 @@
 // as a spinner that does not end.
 import { appConfirm } from "./dialogs.js";
 import { t } from "./i18n.js";
+import { MachineShelves } from "./model-places.js";
+import { StoreCard } from "./store-card.js";
 import { api, copyText, escapeHtml, fmtGb, fmtSpace, toast } from "./utils.js";
 
 // Why a store does not answer, in one line and — when there is one — the
@@ -59,19 +62,11 @@ export class MountHint {
       + `<span class="mdl-why-text">${escapeHtml(text)}</span>`
       + (cmd ? `<code class="mdl-why-cmd" data-t="models-store-why-command">${escapeHtml(cmd)}</code>`
         + `<button class="mdl-mini" type="button" data-why-copy="${escapeHtml(cmd)}"`
-        + ` title="${escapeHtml(t("copyCommand"))}" aria-label="${escapeHtml(t("copyCommand"))}">⧉</button>` : "")
+        + ` title="${escapeHtml(t("copyCommand"))}" aria-label="${escapeHtml(t("copyCommand"))}">${CaravanIcon.html("copy")}</button>` : "")
       + `</div>`;
   }
 }
 
-// State → the tone of its chip, and → the key of its word. A state the server
-// adds tomorrow falls through to "unknown", never to "ok".
-const TONES = { ok: "good", "low-space": "warn", "read-only": "warn", foreign: "bad", "not-mounted": "bad", missing: "bad", unknown: "bad" };
-const WORDS = { ok: "storeStateOk", "low-space": "storeStateLowSpace", "read-only": "storeStateReadOnly", foreign: "storeStateForeign", "not-mounted": "storeStateNotMounted", missing: "storeStateMissing", unknown: "storeStateUnknown" };
-// Only these states come with numbers. A library that is not mounted would
-// report the free space of the LOCAL disk its bare mount point sits on — the
-// server does not send those numbers, and the page does not draw them either.
-const MEASURED = new Set(["ok", "low-space", "read-only"]);
 //: The scope that shows every place at once.
 const ALL = "all";
 // Library segments of the bar take these in turn; this disk is always the
@@ -95,6 +90,9 @@ export class StoresPanel {
     // two different things on screen.
     this.stores = null;
     this.error = "";
+    // The machines' shelves: the same question — where models lie — answered by the machines that keep a cache (issue #252). Read off what
+    // they last reported; drawing this block never wakes one of them.
+    this.machines = MachineShelves.blank();
     // Told after every answer: the move button on the same page needs the
     // libraries this panel measured.
     this.onChange = opts.onChange || null;
@@ -130,12 +128,22 @@ export class StoresPanel {
   }
 
   async refresh(force = false) {
-    try {
-      const res = await api(force ? "/api/model-stores?force=1" : "/api/model-stores");
+    // The stores are measured; the machines' shelves are read off what the machines last reported. Both answers belong to one block, and one
+    // coming back without the other says so in its own place (issue #252). A stores answer that failed leaves the list that is on screen: an
+    // error line is not "no places".
+    let failed = null;
+    const [res, machines] = await Promise.all([
+      api(force ? "/api/model-stores?force=1" : "/api/model-stores").catch((err) => {
+        failed = err;
+        return null;
+      }),
+      MachineShelves.load(),
+    ]);
+    this.machines = machines;
+    if (failed) this.error = String((failed && failed.message) || failed);
+    else {
       this.stores = (res && res.stores) || [];
       this.error = "";
-    } catch (err) {
-      this.error = String((err && err.message) || err);
     }
     // A chosen place that is gone — removed here or in another tab — hands
     // the list back to every place, instead of a summary of nothing.
@@ -169,18 +177,18 @@ export class StoresPanel {
   }
 
   nameOf(s) {
-    return s.builtin ? t("storeLocalName") : (s.name || s.id);
+    return StoreCard.nameOf(s, t);
   }
 
   static state(s) {
-    return WORDS[s.state] ? s.state : "unknown";
+    return StoreCard.state(s);
   }
 
   // What a place holds: its own count for a library, the page's count for this
   // disk. An unmeasured place says nothing rather than zero — "0 models" and "I
   // could not look" are not the same sentence.
   held(s) {
-    if (!MEASURED.has(StoresPanel.state(s))) return null;
+    if (!StoreCard.measured(s)) return null;
     if (s.builtin) return this.local ? { files: this.local.files, size: this.local.size } : null;
     return Number.isFinite(s.files) ? { files: s.files, size: s.size || 0 } : null;
   }
@@ -192,16 +200,13 @@ export class StoresPanel {
 
   // How full a place is, in percent; null when it was not measured.
   static used(s) {
-    if (!MEASURED.has(StoresPanel.state(s)) || !Number.isFinite(s.total) || s.total <= 0) return null;
-    return Math.max(0, Math.min(100, Math.round(100 - (100 * (s.free || 0)) / s.total)));
+    return StoreCard.used(s);
   }
 
   // The state's word in its tone, with the reason in the tooltip. The one in
   // the list of places carries the hook; the summary's repeats it for the eye.
   chip(s, hooked = false) {
-    const state = StoresPanel.state(s);
-    const tip = s.detail ? ` title="${escapeHtml(s.detail)}"` : "";
-    return `<span class="mdl-store-state ${TONES[state]}"${hooked ? ` data-t="models-store-state"` : ""}${tip}>${escapeHtml(t(WORDS[state]))}</span>`;
+    return StoreCard.chip(s, t, hooked);
   }
 
   // ── The places, in the side column ──────────────────────────────────────
@@ -210,7 +215,16 @@ export class StoresPanel {
     let body = `<p class="muted">…</p>`;
     if (this.error) body = `<p class="muted" data-t="models-stores-error">${escapeHtml(this.error)}</p>`;
     else if (this.stores) body = this.allEntry() + this.stores.map((s) => this.entry(s)).join("");
-    return body + this.addEntry();
+    return body + this.addEntry() + this.machinesHtml();
+  }
+
+  // The machines' shelves, under the places this controller owns (issue #252): the operator who came to ask where a model is looks here first
+  // for the disk he knows, and the copy that lies on a machine's shelf was invisible to him until now. Read, never chosen: these folders are
+  // not scopes of this list, and the page has no files of a machine to show — the block says so by drawing no button.
+  machinesHtml() {
+    if (this.machines.pending()) return "";
+    return `<h4 class="mdl-side-h mdl-places-machines" data-t="models-places-machines">${escapeHtml(t("mdlPlacesMachines"))}</h4>`
+      + this.machines.html();
   }
 
   // Every place's bytes together: this disk as the page counted it, each
@@ -228,7 +242,7 @@ export class StoresPanel {
   allEntry() {
     const size = this.total();
     return `<button class="mdl-place" type="button" data-scope="${ALL}" data-t="models-place-all"${this.current(ALL)}>`
-      + `<span aria-hidden="true">🗂</span><span class="nm"><span>${escapeHtml(t("mdlAllModels"))}</span></span>`
+      + `<span aria-hidden="true">${CaravanIcon.html("all-models")}</span><span class="nm"><span>${escapeHtml(t("mdlAllModels"))}</span></span>`
       + `<span class="c">${size === null ? "" : escapeHtml(fmtGb(size))}</span></button>`;
   }
 
@@ -239,7 +253,7 @@ export class StoresPanel {
     const used = StoresPanel.used(s);
     return `<button class="mdl-place" type="button" data-scope="${escapeHtml(s.id)}" data-t="models-store" data-t-id="${escapeHtml(s.id)}"`
       + ` data-state="${escapeHtml(StoresPanel.state(s))}"${this.current(s.id)}>`
-      + `<span aria-hidden="true">${s.builtin ? "🏠" : "📚"}</span>`
+      + `<span aria-hidden="true">${s.builtin ? CaravanIcon.html("home") : CaravanIcon.html("library")}</span>`
       + `<span class="nm"><span>${escapeHtml(this.nameOf(s))}</span>${this.chip(s, true)}</span>`
       + `<span class="c" data-t="models-store-meta">${held && held.files ? escapeHtml(fmtGb(held.size)) : ""}</span>`
       + (used === null ? "" : this.bar(s, used)
@@ -247,19 +261,15 @@ export class StoresPanel {
       + `</button>`;
   }
 
-  // The bar is how FULL the place is, so a glance answers "is there room"
-  // without reading two numbers and dividing. It is a shape, not a verdict: a
-  // disk 93% full with room to spare is still available, and painting it green
-  // fought the word next to it while red would have argued with the same word
-  // the other way. Only the state the server judged turns it amber.
+  // The bar of how full — the one rule in StoreCard, shared with /hf.
   bar(s, used) {
-    return `<span class="mdl-store-bar${s.state === "low-space" ? " low" : ""}" aria-hidden="true"><i style="width:${used}%"></i></span>`;
+    return StoreCard.bar(s, used);
   }
 
   addEntry() {
     if (!this.adding) {
       return `<button class="mdl-place add" type="button" data-store-add-open data-t="models-store-add-open">`
-        + `<span aria-hidden="true">＋</span><span>${escapeHtml(t("storeAdd"))}</span></button>`;
+        + `<span aria-hidden="true">${CaravanIcon.html("add")}</span><span>${escapeHtml(t("storeAdd"))}</span></button>`;
     }
     const hint = escapeHtml(t("storeAddPlaceholder"));
     return `<div class="mdl-path-edit mdl-store-add" data-t="models-store-add-row">`
@@ -288,7 +298,7 @@ export class StoresPanel {
       parts.length ? t("mdlFiles", { n: String(parts.reduce((a, p) => a + p.held.files, 0)) }) : "",
       parts.length ? fmtGb(parts.reduce((a, p) => a + p.held.size, 0)) : "",
     ].filter(Boolean).join(" · ");
-    return `<div class="mdl-sum-main"><h2 class="mdl-sum-title"><span aria-hidden="true">🗂</span> ${escapeHtml(t("mdlAllModels"))}`
+    return `<div class="mdl-sum-main"><h2 class="mdl-sum-title"><span aria-hidden="true">${CaravanIcon.html("all-models")}</span> ${escapeHtml(t("mdlAllModels"))}`
       + `${facts ? ` <span class="facts" data-t="models-summary-facts">${escapeHtml(facts)}</span>` : ""}</h2>`
       + `${this.stack(parts)}</div>`
       + `<div class="mdl-cards">${(this.stores || []).map((s) => this.card(s)).join("")}</div>`;
@@ -303,7 +313,7 @@ export class StoresPanel {
     const segs = parts.filter((p) => p.held.size > 0)
       .map((p) => ({ ...p, cls: p.s.builtin ? "here" : `lib${(libs++) % LIB_SEGMENTS}` }));
     const bars = segs.map((p) => `<i class="${p.cls}" style="width:${((100 * p.held.size) / size).toFixed(2)}%"></i>`).join("");
-    const legend = segs.map((p) => `<span><i class="mdl-sw ${p.cls}"></i>${p.s.builtin ? "🏠" : "📚"} ${escapeHtml(this.nameOf(p.s))}`
+    const legend = segs.map((p) => `<span><i class="mdl-sw ${p.cls}"></i>${p.s.builtin ? CaravanIcon.html("home") : CaravanIcon.html("library")} ${escapeHtml(this.nameOf(p.s))}`
       + ` <b>${escapeHtml(fmtGb(p.held.size))}</b> · ${escapeHtml(t("mdlFiles", { n: String(p.held.files) }))}</span>`).join("");
     return `<div class="mdl-stack" data-t="models-summary-bar"><div class="mdl-stack-bars" aria-hidden="true">${bars}</div>`
       + `<div class="mdl-stack-legend">${legend}</div></div>`;
@@ -312,17 +322,13 @@ export class StoresPanel {
   // One place's room, beside the others. What it holds is in the bar's
   // legend already; the card says what the legend cannot — how much is free.
   card(s) {
-    const used = StoresPanel.used(s);
     const open = `<button class="mdl-open" type="button" data-scope="${escapeHtml(s.id)}" data-t="models-place-open" data-t-id="${escapeHtml(s.id)}">`
-      + `${escapeHtml(t("mdlOpenPlace"))} ›</button>`;
-    const head = `<div class="mdl-card-h"><span aria-hidden="true">${s.builtin ? "🏠" : "📚"}</span><span class="nm">${escapeHtml(this.nameOf(s))}</span>`
-      + `${s.state === "ok" ? "" : this.chip(s)}${open}</div>`;
-    return `<div class="mdl-card" data-t="models-place-card" data-t-id="${escapeHtml(s.id)}">${head}${used === null ? "" : this.room(s, used)}</div>`;
+      + `${escapeHtml(t("mdlOpenPlace"))} ${CaravanIcon.html("forward")}</button>`;
+    return StoreCard.html(s, t, open);
   }
 
   room(s, used) {
-    return `<div class="mdl-free"><b>${escapeHtml(fmtSpace(s.free || 0))}</b><span>${escapeHtml(t("mdlFreeOf", { total: fmtSpace(s.total) }))}</span></div>`
-      + `${this.bar(s, used)}<div class="mdl-full">${escapeHtml(t("mdlPercentFull", { pct: String(used) }))}</div>`;
+    return StoreCard.room(s, used, t);
   }
 
   // One place: its name and state, where it is and what may be done with that,
@@ -337,7 +343,7 @@ export class StoresPanel {
         ? [t("mdlFiles", { n: String(held.files) }), fmtGb(held.size), families === null ? "" : t("mdlFamilies", { n: String(families) })].filter(Boolean).join(" · ")
         : t("storeEmpty");
     }
-    return `<div class="mdl-sum-main"><h2 class="mdl-sum-title"><span aria-hidden="true">${s.builtin ? "🏠" : "📚"}</span> ${escapeHtml(this.nameOf(s))} ${this.chip(s)}</h2>`
+    return `<div class="mdl-sum-main"><h2 class="mdl-sum-title"><span aria-hidden="true">${s.builtin ? CaravanIcon.html("home") : CaravanIcon.html("library")}</span> ${escapeHtml(this.nameOf(s))} ${this.chip(s)}</h2>`
       + `<div class="mdl-sum-line">${this.pathCell(s)}</div>`
       + (facts ? `<div class="mdl-sum-line" data-t="models-summary-facts">${escapeHtml(facts)}</div>` : "")
       + new MountHint(s.mount, s.path).html(s.id)
@@ -366,9 +372,9 @@ export class StoresPanel {
     }
     const act = s.builtin
       ? `<button class="mdl-mini" type="button" data-dir-edit title="${escapeHtml(t("mdlEditModelsDir"))}"`
-        + ` aria-label="${escapeHtml(t("mdlEditModelsDir"))}" data-t="models-path-edit">✎</button>`
+        + ` aria-label="${escapeHtml(t("mdlEditModelsDir"))}" data-t="models-path-edit">${CaravanIcon.html("edit")}</button>`
       : `<button class="mdl-mini" type="button" data-store-repath="${escapeHtml(s.id)}" title="${escapeHtml(t("storeRepath"))}"`
-        + ` aria-label="${escapeHtml(t("storeRepath"))}" data-t="models-store-repath">✎</button>`
+        + ` aria-label="${escapeHtml(t("storeRepath"))}" data-t="models-store-repath">${CaravanIcon.html("edit")}</button>`
         + `<button class="mdl-mini" type="button" data-store-remove="${escapeHtml(s.id)}"`
         + ` data-t="models-store-remove">${escapeHtml(t("storeRemove"))}</button>`;
     return `<code class="mdl-store-path" data-t="models-path-value" title="${escapeHtml(s.path || "")}">`

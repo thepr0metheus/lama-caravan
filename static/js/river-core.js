@@ -5,7 +5,12 @@
  * everything go on dispose. The brook comes from the concept page of 2026-10-13.
  */
 
-/** Seeded random numbers (mulberry32): a scene is laid out the same way on every load. */
+/**
+ * Seeded random numbers: a scene is laid out the same way on every load.
+ * Third-party code: mulberry32. `next` is Tommy Ettinger's generator (2017,
+ * https://gist.github.com/tommyettinger/46a874533244883189143505d203312c), which he dedicated to the public domain
+ * under CC0 1.0.
+ */
 export class Rng {
   constructor(seed) { this.state = (seed >>> 0) || 1; }
   next() {
@@ -27,7 +32,12 @@ export class Rng {
 
 const GRAD2 = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0, 1], [0, -1]];
 
-/** 2D simplex noise (Gustavson) over a seeded permutation. */
+/**
+ * 2D simplex noise over a seeded permutation.
+ * Third-party code: Gustavson simplex noise. `n2` is the speed-improved 2D noise of Stefan Gustavson's SimplexNoise.java
+ * (2012, optimisations by Peter Eastman; https://github.com/stegu/perlin-noise), which he placed in the public domain; here its
+ * permutation is shuffled by a seeded generator.
+ */
 export class Noise {
   constructor(rng) {
     const p = new Uint8Array(256);

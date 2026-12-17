@@ -1,26 +1,45 @@
 //! A GGUF's runtime facts, from what its header says.
 
+use super::basalt_header::BasaltHeader;
 use super::gguf_header::GgufHeader;
 use crate::app::App;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
+use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 /// The readings.
 pub struct ModelHeader;
 
+/// A reader of a header's facts.
+type HeaderReader = fn(&Path) -> Map<String, Value>;
+
 impl ModelHeader {
+    /// The readers of a header, by the mark a file starts with: what the file is, not the ending of its name (#435). A format a package
+    /// declares (`models.formats`) is one more ending of a file, read here by its mark; a file of no mark here says no facts.
+    const READERS: [(&'static [u8], HeaderReader); 2] =
+        [(GgufHeader::MARK, GgufHeader::read), (BasaltHeader::MARK, BasaltHeader::read)];
+
+    /// A file's header facts, by the reader its mark asks for; none for a file that starts with no mark of theirs, or that does not open.
+    /// The library's child reads through here too (`models/store_probe.rs`), so a file is read the same way wherever it lies.
+    pub fn read(path: &Path) -> Map<String, Value> {
+        let longest = Self::READERS.iter().map(|(mark, _)| mark.len()).max().unwrap_or_default(); // absent-ok: the table has two readers.
+        let mut start = Vec::with_capacity(longest);
+        let opened = std::fs::File::open(path).and_then(|file| file.take(longest as u64).read_to_end(&mut start));
+        let reader = opened.ok().and_then(|_| Self::READERS.iter().find(|(mark, _)| start.starts_with(mark)));
+        reader.map_or_else(Map::new, |(_, read)| read(path))
+    }
     /// The header's facts, remembered by (path, mtime, size): a file does not change its header without changing those.
     pub fn read_cached(app: &App, path: &Path) -> Map<String, Value> {
         let Ok(meta) = std::fs::metadata(path) else {
-            return GgufHeader::read(path);
+            return Self::read(path);
         };
         let (name, mtime, size) = (path.to_string_lossy().into_owned(), meta.mtime(), meta.size() as i64);
         if let Some(hit) = app.header_memory.recall(&name, mtime, size) {
             return hit;
         }
-        let hit = GgufHeader::read(path);
+        let hit = Self::read(path);
         app.header_memory.remember(&name, mtime, size, &hit);
         hit
     }
@@ -80,8 +99,8 @@ impl ModelHeader {
         let head_count_kv = number("attention.head_count_kv");
         let keys = meta.get(GgufHeader::KEYS).filter(|keys| keys.is_i64() || keys.is_u64());
         // absent-ok: `int(meta.get(...) or 0)`: no expert tensors found.
-        let expert_bytes = Coerce::i64_or_zero(meta.get(GgufHeader::EXPERT_BYTES));
-        json!({
+
+        let mut facts = json!({
             "architecture": arch,
             "sttVariant": Coerce::text(meta.get("stt.variant")),
             "languages": languages,
@@ -103,9 +122,35 @@ impl ModelHeader {
             "poolingType": pooling,
             "specBlockSize": number("block_size"),
             "expertCount": number("expert_count"),
-            "expertBytes": expert_bytes,
+
             "headerKeys": keys,
-        })
+            // Whether its tensors lie within the file (GgufHeader::FITS, issue #155): null where nobody checked, never taken for whole.
+            "fits": meta.get(GgufHeader::FITS).filter(|fits| fits.is_boolean()),
+        });
+        if let (Some(true), Value::Object(fields)) =
+            (meta.get(GgufHeader::STRATA_PACKED_MTP).and_then(Value::as_bool), &mut facts)
+        {
+            fields.insert("strataPackedMtp".to_string(), json!(true));
+        }
+        Self::part_sizes(meta, &mut facts);
+        facts
+    }
+
+    fn part_sizes(meta: &Map<String, Value>, facts: &mut Value) {
+        for role in rules::PartSizes::GGUF {
+            // A split needs to distinguish an unreadable sister (no key) from a scanned one with no match (null).
+            if let Some(value) = meta.get(GgufHeader::PART_SIZES).and_then(|sizes| sizes.get(role.id()))
+                && (value.is_null() || value.is_u64())
+            {
+                rules::PartSizes::set(facts, role, value.as_u64());
+            }
+        }
+    }
+
+    /// A known packed MTP header which the size check has not found cut short.
+    pub fn strata_packed_mtp(facts: &Value) -> bool {
+        facts.get("strataPackedMtp").and_then(Value::as_bool) == Some(true)
+            && facts.get("fits").and_then(Value::as_bool) != Some(false)
     }
 
     /// The header's runtime facts where this controller reads it; empty for a file that is not here.
@@ -115,6 +160,30 @@ impl ModelHeader {
         }
         Self::runtime_meta(&Self::read_cached(app, path))
     }
+
+    /// Sum whole bytes and each measured role independently. A gap cannot expose the first file as the total.
+    pub fn of_whole(app: &App, path: &Path) -> Value {
+        let mut facts = Self::of_path(app, path);
+        if facts.as_object().is_none_or(Map::is_empty) {
+            // A file not here, or one that says nothing: no facts to weigh it by, and none are made up for it.
+            return facts;
+        }
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(); // absent-ok: a path of no name is no part.
+        let parts: Vec<std::path::PathBuf> = match (super::locator::SplitParts::sisters(&name), path.parent()) {
+            (Some(names), Some(folder)) => names.iter().map(|name| folder.join(name)).collect(),
+            _ => vec![path.to_path_buf()],
+        };
+        if parts.len() == 1 {
+            return facts;
+        }
+        let headers: Vec<_> = parts.iter().map(|part| Self::of_path(app, part)).collect();
+        rules::PartSizes::combine(&mut facts, headers.iter().map(Some));
+        let whole = parts.iter().try_fold(0_u64, |sum, part| sum.checked_add(std::fs::metadata(part).ok()?.len()));
+        if let Some(bytes) = whole {
+            Coerce::put(&mut facts, "wholeBytes", json!(bytes));
+        }
+        facts
+    }
 }
 
 #[cfg(test)]
@@ -122,24 +191,9 @@ mod tests {
     use super::super::listing::ModelListing;
     use super::super::locator::Locations;
     use super::*;
-    use crate::domain::runner::Config;
-    use crate::tests::{TestApp, TestFolder};
+    use crate::domain::build_fields::BuildFields;
+    use crate::tests::{TestApp, TestFolder, gguf_with};
     use std::time::{Duration, SystemTime};
-
-    /// A GGUF header of version 3 with these (key, text) pairs, tensors or not after it.
-    fn gguf_with(pairs: &[(&str, &str)]) -> Vec<u8> {
-        let word = |text: &str| [(text.len() as u64).to_le_bytes().to_vec(), text.as_bytes().to_vec()].concat();
-        let mut out = b"GGUF".to_vec();
-        out.extend(3_u32.to_le_bytes());
-        out.extend(0_u64.to_le_bytes());
-        out.extend((pairs.len() as u64).to_le_bytes());
-        for (key, value) in pairs {
-            out.extend(word(key));
-            out.extend(8_u32.to_le_bytes());
-            out.extend(word(value));
-        }
-        out
-    }
 
     fn stamped(path: &Path, seconds: u64) {
         let when = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
@@ -228,7 +282,7 @@ mod tests {
         bytes.extend(b"tensors".repeat(10));
         std::fs::write(&model, &bytes).unwrap();
         std::fs::write(&junk, b"not a gguf at all").unwrap();
-        let rows = ModelListing::of(&app).rows(&Config::new(), &Locations::new(&[], "/h"));
+        let rows = ModelListing::of(&app).rows(&BuildFields::new(), &Locations::new(&[], "/h"));
         assert_eq!(rows.len(), 2, "two rows: {rows:?}");
         let doc: Value = serde_json::from_slice(&std::fs::read(&app.paths.gguf_headers_file).unwrap()).unwrap();
         let files = doc["files"].as_object().unwrap();
@@ -236,10 +290,32 @@ mod tests {
         assert_eq!(files.keys().collect::<Vec<_>>(), [&said]);
         assert_eq!(
             files[&said]["meta"],
-            json!({"general.architecture": "llama", "llama.context_length": "1", "caravan.keys": 2})
+            json!({"general.architecture": "llama", "llama.context_length": "1", "caravan.keys": 2, "caravan.fits": true, "caravan.part_sizes":{"expert-layers-in-ram":null,"lazy-mode":null}})
         );
         let meta = std::fs::metadata(&model).unwrap();
         assert_eq!((&files[&said]["mtime"], &files[&said]["size"]), (&json!(meta.mtime()), &json!(meta.size())));
+    }
+
+    /// Issue #435: a header is read by the mark its file starts with, not by the ending of its name — the ending is a package's word,
+    /// and a file of a format a package declares is read by what it is.
+    #[test]
+    fn a_header_is_read_by_the_mark_its_file_starts_with_whatever_its_name() {
+        let folder = TestFolder::new("headers-mark");
+        let pack = folder.path.join("pack.gguf");
+        let kv = json!({"general.architecture": "qwen4exp", "qwen4exp.context_length": 262144});
+        std::fs::write(&pack, crate::tests::basalt_pack(&kv, &[("dense", 10)])).unwrap();
+        assert_eq!(
+            ModelHeader::read(&pack)["general.architecture"],
+            json!("qwen4exp"),
+            "a pack named .gguf is read as the pack it is"
+        );
+        let gguf = folder.path.join("model.tile");
+        std::fs::write(&gguf, gguf_with(&[("general.architecture", "llama")])).unwrap();
+        assert_eq!(ModelHeader::read(&gguf)["general.architecture"], json!("llama"), "a GGUF of any ending is read as a GGUF");
+        let junk = folder.path.join("junk.basalt");
+        std::fs::write(&junk, b"no mark at all, whatever the name says").unwrap();
+        assert!(ModelHeader::read(&junk).is_empty(), "negative: no mark, no facts");
+        assert!(ModelHeader::read(&folder.path.join("gone.gguf")).is_empty(), "negative: no file, no facts");
     }
 
     #[test]

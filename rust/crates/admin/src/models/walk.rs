@@ -8,19 +8,26 @@ pub struct Walker;
 impl Walker {
     /// Every path under `root` whose name ends in `suffix`, in path order.
     pub fn ending_in(root: &Path, suffix: &str) -> Vec<PathBuf> {
+        Self::ending_in_any(root, &[suffix])
+    }
+
+    /// Every path under `root` whose name ends in any of `suffixes`, as written, in path order: the endings of the formats of one weight
+    /// file (`rules::WeightFormats::endings`) among them.
+    pub fn ending_in_any<S: AsRef<str>>(root: &Path, suffixes: &[S]) -> Vec<PathBuf> {
         let mut out = Vec::new();
-        Self::walk(root, suffix, &mut out);
+        Self::walk(root, suffixes, &mut out);
         out.sort();
         out
     }
 
-    fn walk(folder: &Path, suffix: &str, out: &mut Vec<PathBuf>) {
+    fn walk<S: AsRef<str>>(folder: &Path, suffixes: &[S], out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                Self::walk(&path, suffix, out);
+                Self::walk(&path, suffixes, out);
             }
-            if entry.file_name().to_string_lossy().ends_with(suffix) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if suffixes.iter().any(|suffix| name.ends_with(suffix.as_ref())) {
                 out.push(path);
             }
         }
@@ -36,22 +43,37 @@ impl Walker {
 pub struct Resolved;
 
 impl Resolved {
-    /// `rel` under `root`, resolved.
+    /// `rel` under `root`, resolving existing ancestors too: a not-yet-created upload can already leave its store through a parent symlink.
     pub fn under(root: &Path, rel: &str) -> PathBuf {
         let wanted = root.join(rel);
-        std::fs::canonicalize(&wanted).unwrap_or_else(|_| {
-            let mut out = PathBuf::new();
-            for part in wanted.components() {
-                match part {
-                    std::path::Component::ParentDir => {
-                        out.pop();
-                    }
-                    std::path::Component::CurDir => {}
-                    other => out.push(other),
+        let mut existing = wanted.as_path();
+        let mut rest = Vec::new();
+        let resolved = loop {
+            if let Ok(mut real) = std::fs::canonicalize(existing) {
+                for part in rest.iter().rev() {
+                    real.push(part);
                 }
+                break real;
             }
-            out
-        })
+            match (existing.file_name(), existing.parent()) {
+                (Some(name), Some(parent)) => {
+                    rest.push(name);
+                    existing = parent;
+                }
+                _ => break wanted.clone(),
+            }
+        };
+        let mut out = PathBuf::new();
+        for part in resolved.components() {
+            match part {
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => out.push(other),
+            }
+        }
+        out
     }
 }
 
@@ -73,6 +95,27 @@ impl RelPath {
     /// `Path(rel).name`.
     pub fn name(rel: &str) -> &str {
         rel.rsplit('/').next().unwrap_or(rel)
+    }
+
+    /// The hub repository a library-relative model path came from: `<model>/<author>/…` on the disk is `<author>/<model>` on the hub.
+    /// Empty when the path names no repository: a file of the library's root, a path outside it, a Hugging Face cache folder
+    /// (`models--author--repo`, which is a download's folders and not a model's), or an author folder of `default` — the hub's word for a
+    /// revision, not an author. The freshness watcher asks the hub by this word (`models/watch.rs`), and the token counters fold every
+    /// quant of one model into one row by it (issue #184): both are sums over the same disk, and two answers to that question is how one
+    /// fleet gets two sums for one file. The board's link under a model's name (`static/js/library-path.js`, `LibraryPath.hfRepo`) asks
+    /// the same shape for one path to address /hf with; it stays there, since a page whose answer is a query has nothing to prune.
+    pub fn repository(rel: &str) -> String {
+        if rel.is_empty() || rel.starts_with('/') {
+            return String::new();
+        }
+        let parts: Vec<&str> = rel.split('/').filter(|part| !part.is_empty() && *part != ".").collect();
+        let (Some(model), Some(author), true) = (parts.first(), parts.get(1), parts.len() >= 3) else {
+            return String::new();
+        };
+        if *author == "default" || model.starts_with("models--") || author.starts_with("models--") {
+            return String::new();
+        }
+        format!("{author}/{model}")
     }
 }
 
@@ -132,5 +175,39 @@ mod tests {
         assert_eq!(RelPath::sibling("a", "default"), "default");
         assert_eq!(RelPath::sibling("a/b", "default"), "a/default");
         assert_eq!(RelPath::name("a/b.gguf"), "b.gguf");
+    }
+    #[test]
+    fn a_walk_by_several_endings_merges_them_in_path_order() {
+        let folder = crate::tests::TestFolder::new("walk-any");
+        let root = &folder.path;
+        for file in ["b/x.basalt", "a/y.gguf", "a/z.txt", "a/w.BASALT"] {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), b"x").unwrap();
+        }
+        let found: Vec<String> =
+            Walker::ending_in_any(root, &[".gguf", ".basalt"]).iter().map(|p| Walker::relative(p, root).unwrap()).collect();
+        assert_eq!(found, ["a/y.gguf", "b/x.basalt"], "case stays as written; other endings are not walked");
+        assert_eq!(Walker::ending_in(root, ".gguf").len(), 1, "the single-ending walk is the same rule");
+    }
+
+    #[test]
+    fn a_repository_is_the_hub_word_of_a_model_folder_and_nothing_else() {
+        let cases = [
+            // The shape the library keeps: `<model>/<author>/<quant>/<file>` on the disk is `<author>/<model>` on the hub.
+            ("DeepSeek-V4.1-Flash-1017-GGUF/mrfakename/Q8_0/x-00001-of-00010.gguf", "mrfakename/DeepSeek-V4.1-Flash-1017-GGUF"),
+            ("Qwen3.8-Flash-Next-GGUF/ISTA-DASLab/IQ3_XXS/", "ISTA-DASLab/Qwen3.8-Flash-Next-GGUF"),
+            // A quant folder of `default` is the hub's word for a revision: the author above it still names the repository.
+            ("gemma-4-31B-it-GGUF/unsloth/default/mmproj-BF16.gguf", "unsloth/gemma-4-31B-it-GGUF"),
+            // No repository: the library's root, a file of it, a path outside it, a cache folder, an author of `default`.
+            ("", ""),
+            ("x.gguf", ""),
+            ("/mnt/models/a/b/x.gguf", ""),
+            ("whisper/models--Systran--faster-whisper-small/snapshots/abc/model.bin", ""),
+            ("Kimi-K3.1-Pro/default/Q4_K_M/x.gguf", ""),
+            ("Kimi-K3.1-Pro/moonshotai", ""),
+        ];
+        for (path, wanted) in cases {
+            assert_eq!(RelPath::repository(path), wanted.to_string(), "of {path:?}");
+        }
     }
 }

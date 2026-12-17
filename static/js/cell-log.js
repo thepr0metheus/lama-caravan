@@ -6,7 +6,9 @@
 // What was read is kept here, by cell id, and not in the window: the board repaints the lane wholesale, and a log read into the
 // window would go with the next repaint. The window draws it from here (html). It is read when the Log tab opens, and again on
 // the poll's tick while it is shown, the cell runs and its present run is chosen (tick) — an earlier run does not change.
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { LogScroll } from "./log-scroll.js";
 import { api, escapeHtml } from "./utils.js";
 
 export class CellLog {
@@ -18,7 +20,7 @@ export class CellLog {
   /** The name of a run rotate put aside: the log's stem, the moment, maybe a number (the scout's CellLog.RUN_STAMP). */
   static EARLIER = /\.\d{8}-\d{6}(?:-\d+)?\.log$/;
 
-  constructor({ call = api, now = () => Date.now(), when = (epoch) => new Date(epoch * 1000).toLocaleString() } = {}) {
+  constructor({ call = api, now = () => Date.now(), when = (epoch) => Dating.of(lang).dateTime(epoch) } = {}) {
     this.call = call;
     this.now = now;
     this.when = when;
@@ -108,18 +110,18 @@ export class CellLog {
     const esc = globalThis.CSS?.escape ? globalThis.CSS.escape(cellId) : String(cellId).replace(/["\\]/g, "\\$&");
     const view = doc?.querySelector?.(`[data-cell-log-view="${esc}"]`);
     if (!view) return;
-    const old = view.querySelector?.(".cw-tail-lines");
-    const atEnd = !old || old.scrollTop + old.clientHeight >= old.scrollHeight - 4;
-    const top = old ? old.scrollTop : 0;
+    const scroll = new LogScroll();
+    scroll.remember(view.querySelector?.(".cw-tail-lines"));
     view.outerHTML = this.html(cellId, { live: view.dataset?.cellLogLive === "1" });
     const lines = doc.querySelector?.(`[data-cell-log-view="${esc}"] .cw-tail-lines`);
-    if (lines) lines.scrollTop = atEnd ? lines.scrollHeight : top;
+    scroll.restore(lines);
   }
 
-  /** On the poll's tick: the log shown in the open window is read again — once, when its tab opened and it was never read; every
-   *  EVERY_MS while the cell runs and its present run is chosen. Nothing when no window shows a log. */
+  /** On the poll's tick: the log the launch block shows — the Power node of a saved assembly (launch-cell-stage.js) — is read again: once,
+   *  when the node showed it and it was never read; every EVERY_MS while the cell runs and its present run is chosen. Nothing when the block
+   *  shows no log. */
   tick(doc = globalThis.document) {
-    const view = doc?.querySelector?.('.fold-slot.open > .cell-window [data-cell-window-panel="log"]:not([hidden]) [data-cell-log-view]');
+    const view = doc?.querySelector?.('[data-cell-details-live] [data-cell-window-panel="log"] [data-cell-log-view]');
     if (!view) return null;
     const cellId = view.dataset.cellLogView;
     const s = this.of(cellId);
@@ -130,8 +132,8 @@ export class CellLog {
     return this.load(cellId, { run: s.run, doc });
   }
 
-  /** Once, on the document (the lanes are repainted wholesale): the buttons that read, the choice of a run, and the Log tab —
-   *  the log is read when the tab opens, not at the next tick. */
+  /** Once, on the document (the lanes are repainted wholesale): the buttons that read, the choice of a run, and the Power node of a saved
+   *  assembly, which holds its log — the log is read when the node is pressed, not at the next tick. */
   bind(doc = globalThis.document) {
     if (this.bound || !doc) return;
     this.bound = true;
@@ -146,12 +148,12 @@ export class CellLog {
       const cellId = read.dataset.cellLogShow || read.dataset.cellLogRefresh;
       return this.load(cellId, { run: read.dataset.cellLogRefresh ? this.of(cellId).run : "", doc });
     }
-    // The Log tab, or the band's way to it (a failed cell's "Log"): the window's data-t-id is its cell's id.
-    const tab = target?.closest?.('[data-cell-window-tab="log"]');
-    const win = tab?.closest?.(".cell-window");
-    if (win && this.of(win.dataset.tId).state === "idle" && win.querySelector?.("[data-cell-log-view]")) {
-      return this.load(win.dataset.tId, { doc });
-    }
+    // The Power node of a saved assembly's path, or its ▸: the block carries its cell's id. A cell whose log is no server's of its own (an
+    // engine's) draws no log view in the node, and nothing is read for it then — at the next tick no view asks for it either.
+    const node = target?.closest?.('[data-build-step="power"]');
+    const block = node?.closest?.("[data-cell-details-live]");
+    const cellId = String(block?.dataset?.cellId || "");
+    if (cellId && block.hasAttribute?.("data-cell-log") && this.of(cellId).state === "idle") return this.load(cellId, { doc });
     return null;
   }
 

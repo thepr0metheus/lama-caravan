@@ -12,6 +12,9 @@ use std::sync::Arc;
 impl Exchange<'_> {
     /// A row of a machine: the model's queue, as a local route waits in it, then its model. A stream gets its keepalive first.
     pub(super) fn machine_leg(&mut self, row: MachineRow, walk: &mut Walk) -> Result<Next, Ending> {
+        if !self.claims_probe(&row, walk) {
+            return Ok(Next::Again);
+        }
         self.update(self.record.machine_patch(&row));
         self.leg = LegNow::Machine(row.clone());
         if self.asked.streaming && !self.client.head_sent() {
@@ -41,8 +44,9 @@ impl Exchange<'_> {
             }
             Err(other) => return Err(other),
         };
-        self.note_started(None, None);
         let mut call = UpstreamCall::new(self.proxy, self.record, &row.output, &self.asked.headers, &self.asked.target, body);
+        self.facts.reasoning_sent = call.reasoning();
+        self.note_started(None, None);
         let loading_wait = settings.policy.loading_model_wait_sec as f64;
         let answer = match call.ask(&mut self.clock, &mut self.watch, &mut self.client, loading_wait) {
             Ok(answer) => answer,
@@ -51,7 +55,7 @@ impl Exchange<'_> {
         };
         self.note_answer(&answer, None);
         let status = answer.head.status;
-        self.proxy.pools.health.note_status(&row.output.id, status, &self.upstream_error_text, self.proxy.clock.epoch());
+        self.proxy.pools.health.note_machine_status(&row.output, status, &self.upstream_error_text, self.proxy.clock.epoch());
         if status >= Self::SERVER_ERROR && self.goes_on(walk, &row_key) {
             let fields = json!({"poolId": self.record.pool_id(), "stepId": row.row_id, "output": row.output.id, "status": status, "reason": "status", "upstreamErrorBody": self.retry_words()});
             self.note("pool_retry", None, fields);
@@ -62,6 +66,22 @@ impl Exchange<'_> {
         let answered = self.relay_machine(answer);
         drop(place);
         answered.map(|()| Next::Done)
+    }
+
+    /// Whether this leg may ask its output: a fresh-dead one was let through as the turn's probe (issue #209), and the claim is taken
+    /// here, before anything is sent — two requests at once cannot both probe, and a dry look of the pool never spends one. The request
+    /// that finds the claim taken asks the pool again with its row excluded; a claim spent on a request that never reaches the output
+    /// only holds the next probe back a turn.
+    fn claims_probe(&self, row: &MachineRow, walk: &mut Walk) -> bool {
+        let now = self.proxy.clock.epoch();
+        if row.output.on_demand.is_some() || !self.proxy.pools.health.is_dead(&row.output.id, now) {
+            return true;
+        }
+        if self.proxy.pools.health.claim_probe(&row.output.id, now) {
+            return true;
+        }
+        walk.excluded.insert(format!("row:{}", row.row_id));
+        false
     }
 
     /// The model's queue let it go, its patience over or its limit: the pool's next row is asked, or, with none left, the request is refused as
@@ -90,7 +110,7 @@ impl Exchange<'_> {
     }
 
     fn machine_failed(&mut self, end: UpstreamEnd, row: &MachineRow, row_key: String, walk: &mut Walk) -> Result<Next, Ending> {
-        self.proxy.pools.health.note_error(&row.output.id, None, "connect", &end.words, self.proxy.clock.epoch());
+        self.proxy.pools.health.note_machine_error(&row.output, "connect", &end.words, self.proxy.clock.epoch());
         if !self.goes_on(walk, &row_key) {
             return Err(Ending::Upstream(end));
         }

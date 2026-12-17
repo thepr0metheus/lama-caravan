@@ -40,6 +40,11 @@ impl Environment {
         &self.home
     }
 
+    /// Migration language for one-time alias conversion (`CARAVAN_ALIASES_LANG`: `ru` by default, or `en`).
+    pub fn aliases_lang(&self) -> crate::domain::aliases::AliasesLang {
+        crate::domain::aliases::AliasesLang::from_env_value(self.said("CARAVAN_ALIASES_LANG"))
+    }
+
     /// `Path.expanduser`.
     pub fn expand(&self, text: &str) -> PathBuf {
         match text.strip_prefix("~/") {
@@ -54,6 +59,17 @@ impl Environment {
             Some(text) => text.trim().parse().map_err(|_| format!("{name} is not a number: {text}")),
             None => Ok(otherwise),
         }
+    }
+
+    /// The seconds between a tick's passes: `otherwise` when not said, else a positive number.
+    fn seconds(&self, name: &str, otherwise: f64) -> Result<f64, String> {
+        self.get(name).map_or(Ok(otherwise), |text| {
+            text.trim()
+                .parse()
+                .ok()
+                .filter(|seconds: &f64| seconds.is_finite() && *seconds > 0.0)
+                .ok_or_else(|| format!("{name} is no positive number: {text}"))
+        })
     }
 }
 
@@ -134,6 +150,8 @@ pub struct AdminPaths {
     pub monitor_history_file: PathBuf,
     /// The incident log.
     pub incident_log_file: PathBuf,
+    /// Who asked the controller to do a thing, and what came of it (`store/journal.rs`, issue #488)
+    pub action_journal_file: PathBuf,
     /// One manifest per model move.
     pub store_moves_dir: PathBuf,
     /// Header facts of GGUF files in a library.
@@ -142,6 +160,13 @@ pub struct AdminPaths {
     pub gguf_headers_file: PathBuf,
     /// Seconds between the monitor's samples.
     pub monitor_sample_interval: f64,
+    /// Seconds between the passes of the machines' histories (`RemoteCells::sample_reports`): 2 by default, `CARAVAN_HISTORY_TICK`.
+    pub history_tick: f64,
+    /// Seconds between the passes of the board's watch (`BoardWatch::pass`): 5 by default — the pause the scouts' pull kept between two
+    /// pulls when reads of the board started it —, `CARAVAN_BOARD_TICK`.
+    pub board_tick: f64,
+    /// Seconds between the passes of the on-demand switch (`OnDemandSwitch::tick`): 1 by default, `CARAVAN_ON_DEMAND_TICK`.
+    pub on_demand_tick: f64,
     /// The monitor's retention by default.
     pub monitor_retention_default: i64,
     /// The incidents' retention.
@@ -160,6 +185,8 @@ pub struct AdminPaths {
     pub model_catalog_file: PathBuf,
     /// The token history.
     pub token_history_file: PathBuf,
+    /// The token counters: sums by day, provider and model, kept past every log (issue #184).
+    pub token_counters_file: PathBuf,
     /// How many rows it keeps.
     pub token_history_max: i64,
     /// For how long.
@@ -170,6 +197,8 @@ pub struct AdminPaths {
     pub admin_service_name: String,
     /// A machine is online while its scout's last report is at most this old.
     pub host_report_ttl: i64,
+    /// The GiB an agent's download leaves free on the models folder's disk (issue #291): the crew's builds and logs write there too.
+    pub agent_download_reserve_gib: i64,
     /// The prices' cache.
     pub model_pricing_cache: PathBuf,
     /// The benchmark scores' cache.
@@ -186,6 +215,11 @@ pub struct AdminPaths {
     pub bench_cache_dir: PathBuf,
     /// The accounts database.
     pub auth_db: PathBuf,
+    /// Engine copies (#225): `CARAVAN_ENGINE_COPIES_DIR` (`/data/engines` on the NAS), outside settings backups.
+    /// `engine_copies::CopyStore` reports a missing folder without creating it.
+    pub engine_copies_dir: PathBuf,
+    /// How much the copies may take, in bytes: `CARAVAN_ENGINE_COPIES_LIMIT_GIB`, `ENGINE_COPIES_LIMIT_GIB` when not said.
+    pub engine_copies_limit: u64,
 }
 
 impl AdminPaths {
@@ -194,6 +228,8 @@ impl AdminPaths {
         "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
     /// How long they are good for.
     pub const MODEL_PRICING_TTL: i64 = 24 * 3600;
+    /// Default limit in GiB for about a hundred engine copies, leaving the rest of the NAS for the library.
+    pub const ENGINE_COPIES_LIMIT_GIB: u64 = 100;
 
     /// All of them, from the environment. `project_root` is where the program finds `static/`.
     pub fn from_env(env: &Environment, project_root: PathBuf, is_container: bool) -> Result<Self, String> {
@@ -202,7 +238,11 @@ impl AdminPaths {
         let default = |rel: &str, legacy: PathBuf| data_dir.as_ref().map_or(legacy, |dir| dir.join(rel));
         let chosen = |name: &str, rel: &str, legacy: PathBuf| env.said(name).map_or_else(|| default(rel, legacy), PathBuf::from);
         let home = env.home().to_path_buf();
-        let llama_home = env.expand(env.get("LLAMA_HOME").unwrap_or(&home.join("llama.cpp").to_string_lossy()));
+        // One engines root (issue #7), the same rule as cells/engine_home.sh: LLAMA_HOME says where, else the old
+        // ~/llama.cpp while it is there, else ~/engines/llama.cpp.
+        let llama_legacy = home.join("llama.cpp");
+        let llama_default = if llama_legacy.is_dir() { llama_legacy } else { home.join("engines/llama.cpp") };
+        let llama_home = env.expand(env.get("LLAMA_HOME").unwrap_or(&llama_default.to_string_lossy()));
         let state = home.join(".local/state/llamacpp-easy-admin");
         let expanded = |path: PathBuf| env.expand(&path.to_string_lossy());
         let cell_base = env.number("CARAVAN_CELL_BASE_PORT", 22001)?;
@@ -212,6 +252,15 @@ impl AdminPaths {
         let monitor_interval = env.get("LLAMA_MONITOR_SAMPLE_INTERVAL").map_or(Ok(1.0), |text| {
             text.trim().parse().map_err(|_| format!("LLAMA_MONITOR_SAMPLE_INTERVAL is not a number: {text}"))
         })?;
+        let history_tick = env.seconds("CARAVAN_HISTORY_TICK", 2.0)?;
+        let copies_limit = env.number("CARAVAN_ENGINE_COPIES_LIMIT_GIB", Self::ENGINE_COPIES_LIMIT_GIB as i64)?;
+        let engine_copies_limit = u64::try_from(copies_limit)
+            .ok()
+            .filter(|gib| *gib > 0)
+            .and_then(|gib| gib.checked_mul(1 << 30))
+            .ok_or_else(|| format!("CARAVAN_ENGINE_COPIES_LIMIT_GIB is no positive number of GiB: {copies_limit}"))?;
+        let board_tick = env.seconds("CARAVAN_BOARD_TICK", 5.0)?;
+        let on_demand_tick = env.seconds("CARAVAN_ON_DEMAND_TICK", 1.0)?;
         Ok(Self {
             is_container,
             host: env.get("LLAMACPP_ADMIN_HOST").unwrap_or("0.0.0.0").to_string(),
@@ -237,10 +286,14 @@ impl AdminPaths {
                 state.join("monitor-history.json"),
             ),
             incident_log_file: chosen("LLAMA_INCIDENT_LOG", "state/incident-log.jsonl", state.join("incident-log.jsonl")),
+            action_journal_file: chosen("CARAVAN_JOURNAL", "state/action-journal.jsonl", state.join("action-journal.jsonl")),
             store_moves_dir: chosen("CARAVAN_STORE_MOVES_DIR", "state/store-moves", state.join("store-moves")),
             library_meta_file: chosen("CARAVAN_LIBRARY_META", "state/library-meta.json", state.join("library-meta.json")),
             gguf_headers_file: chosen("CARAVAN_GGUF_HEADERS", "state/gguf-headers.json", state.join("gguf-headers.json")),
             monitor_sample_interval: monitor_interval,
+            history_tick,
+            board_tick,
+            on_demand_tick,
             monitor_retention_default: env.number("LLAMA_MONITOR_RETENTION_SECONDS", 600)?,
             incident_retention_seconds: env.number("LLAMA_INCIDENT_RETENTION_SECONDS", 30 * 24 * 60 * 60)?,
             agent_proxy_state_file: chosen(
@@ -270,11 +323,17 @@ impl AdminPaths {
             ),
             model_catalog_file: chosen("MODEL_CATALOG_FILE", "state/model-catalog.json", project_root.join("model-catalog.json")),
             token_history_file: chosen("TOKEN_HISTORY_FILE", "state/token-history.json", project_root.join("token-history.json")),
+            token_counters_file: chosen(
+                "TOKEN_COUNTERS_FILE",
+                "state/token-counters.json",
+                project_root.join("token-counters.json"),
+            ),
             token_history_max: env.number("TOKEN_HISTORY_MAX", 12000)?,
             token_history_retention_sec: env.number("TOKEN_HISTORY_RETENTION_SEC", 14 * 24 * 3600)?,
             agent_proxy_log_dir: chosen("AGENT_PROXY_LOG_DIR", "logs/proxy-events", project_root.join("logs/proxy-events")),
             admin_service_name: env.get("LLAMA_ADMIN_SERVICE_NAME").unwrap_or("lama-caravan.service").to_string(),
             host_report_ttl: env.number("CARAVAN_HOST_REPORT_TTL", 180)?,
+            agent_download_reserve_gib: env.number("CARAVAN_AGENT_DOWNLOAD_RESERVE_GIB", 20)?,
             model_pricing_cache: default("logs/model-pricing-cache.json", project_root.join("logs/model-pricing-cache.json")),
             aa_scores_cache: default("logs/aa-scores-cache.json", project_root.join("logs/aa-scores-cache.json")),
             topology_server_ip: env.get("LLAMA_TOPOLOGY_SERVER_IP").unwrap_or("127.0.0.1").to_string(),
@@ -287,6 +346,8 @@ impl AdminPaths {
                 || chosen("LLAMA_ADMIN_STATE", "state/admin.json", state.join("admin.json")).with_file_name("auth.db"),
                 PathBuf::from,
             ),
+            engine_copies_dir: chosen("CARAVAN_ENGINE_COPIES_DIR", "engines", project_root.join("var/engine-copies")),
+            engine_copies_limit,
             llama_home,
             data_dir,
             project_root,
@@ -351,11 +412,56 @@ mod tests {
         let with = paths(&[("CARAVAN_DATA_DIR", "/data")]);
         assert_eq!(with.admin_state_file, PathBuf::from("/data/state/admin.json"));
         assert_eq!(with.default_models_dir, PathBuf::from("/data/models"));
+        assert_eq!(
+            with.engine_copies_dir,
+            PathBuf::from("/data/engines"),
+            "#225: where compose.yaml mounts the NAS share's engines"
+        );
         assert_eq!(with.start_script, PathBuf::from("/data/config/start-server.sh"));
         let without = paths(&[]);
         assert_eq!(without.admin_state_file, PathBuf::from("/home/me/.local/state/llamacpp-easy-admin/admin.json"));
-        assert_eq!(without.default_models_dir, PathBuf::from("/home/me/llama.cpp/models"));
+        assert_eq!(
+            without.default_models_dir,
+            PathBuf::from("/home/me/engines/llama.cpp/models"),
+            "issue #7: no old ~/llama.cpp here, so the new root"
+        );
         assert_eq!(without.agent_proxy_config_file, PathBuf::from("/repo/agent-proxies.json"));
+    }
+
+    #[test]
+    fn the_ticks_take_their_seconds_from_the_environment() {
+        let unsaid = paths(&[]);
+        assert_eq!(
+            (unsaid.history_tick, unsaid.board_tick, unsaid.on_demand_tick),
+            (2.0, 5.0, 1.0),
+            "the histories every 2 s, a watched board every 5 s, the on-demand groups every second"
+        );
+        let said =
+            paths(&[("CARAVAN_HISTORY_TICK", "86400"), ("CARAVAN_BOARD_TICK", " 0.5 "), ("CARAVAN_ON_DEMAND_TICK", "86400")]);
+        assert_eq!(
+            (said.history_tick, said.board_tick, said.on_demand_tick),
+            (86400.0, 0.5, 86400.0),
+            "what the environment says"
+        );
+        let vars = |value: &str| [("CARAVAN_BOARD_TICK".to_string(), value.to_string())].into_iter().collect();
+        for value in ["0", "-5", "soon", "inf"] {
+            let refused =
+                AdminPaths::from_env(&Environment::of(vars(value), PathBuf::from("/home/me")), PathBuf::from("/repo"), false);
+            assert!(refused.is_err(), "negative: {value:?} is no pause between two passes");
+        }
+    }
+
+    #[test]
+    fn the_copies_limit_is_a_positive_number_of_gib() {
+        assert_eq!(paths(&[]).engine_copies_limit, 100 << 30, "100 GiB when nothing says another");
+        assert_eq!(paths(&[("CARAVAN_ENGINE_COPIES_LIMIT_GIB", "3")]).engine_copies_limit, 3 << 30);
+        let vars = |value: &str| [("CARAVAN_ENGINE_COPIES_LIMIT_GIB".to_string(), value.to_string())].into_iter().collect();
+        for value in ["0", "-1", "lots", "99999999999999999999"] {
+            let refused =
+                AdminPaths::from_env(&Environment::of(vars(value), PathBuf::from("/home/me")), PathBuf::from("/repo"), false);
+            assert!(refused.is_err(), "negative: {value:?} is no limit");
+        }
+        assert_eq!(paths(&[]).engine_copies_dir, PathBuf::from("/repo/var/engine-copies"), "no data folder: the tree's own var/");
     }
 
     #[test]

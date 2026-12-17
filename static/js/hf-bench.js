@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Benchmarks on /hf: per repository, and the frontier models they are read
 // against.
 //
@@ -198,14 +199,14 @@ export class HfBench {
   // where the data comes from, and the ways into the full panel and the list.
   stripHtml(id, open) {
     const data = this.data(id);
-    const refresh = `<button type="button" class="hfp-icon-btn" data-act="bench-refresh" data-t="hf-bench-refresh" title="${escapeHtml(hfT("a11yRefreshBench"))}" aria-label="${escapeHtml(hfT("a11yRefreshBench"))}">🔄</button>`;
+    const refresh = `<button type="button" class="hfp-icon-btn" data-act="bench-refresh" data-t="hf-bench-refresh" title="${escapeHtml(hfT("a11yRefreshBench"))}" aria-label="${escapeHtml(hfT("a11yRefreshBench"))}">${CaravanIcon.html("refresh")}</button>`;
     if (data === undefined) {
       return `<div class="hfp-strip"><span class="hfp-muted">${escapeHtml(hfT("benchLoadingRepo"))}</span></div>`;
     }
     const aa = this.aa(id);
-    const frontierBtn = `<button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">${escapeHtml(hfT("frontierOpen"))}</button>`;
+    const frontierBtn = `<button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">${CaravanIcon.tour(escapeHtml(hfT("frontierOpen")))}</button>`;
     const toggle = data && data.scores && Object.keys(data.scores).length
-      ? `<button type="button" class="hfp-link" data-act="bench" data-t="hf-bench-toggle" aria-expanded="${open ? "true" : "false"}">${escapeHtml(hfT(open ? "benchHide" : "benchAll"))} ${open ? "▴" : "▾"}</button>`
+      ? `<button type="button" class="hfp-link" data-act="bench" data-t="hf-bench-toggle" aria-expanded="${open ? "true" : "false"}">${escapeHtml(hfT(open ? "benchHide" : "benchAll"))} ${open ? CaravanIcon.html("up") : CaravanIcon.html("down")}</button>`
       : "";
     const source = data
       ? [data.data_from && data.data_from !== id ? hfT("benchFor", { repo: data.data_from }) : "", hfT(data.from_cache ? "benchCached" : "benchFresh")].filter(Boolean)
@@ -281,8 +282,8 @@ export class HfBench {
     const snapshot = this.frontier && this.frontier.source === "default" ? ` · ${escapeHtml(hfT("frontierSnapshot"))}` : "";
     const body = models.length ? rows.join("") : `<div class="hfp-muted">${escapeHtml(hfT("benchLoading"))}</div>`;
     return `<div class="hfp-front-head"><b>${escapeHtml(hfT("frontierTitle"))}</b><span class="grow"></span>`
-      + `<button type="button" class="hfp-icon-btn" data-act="frontier-refresh" data-t="hf-frontier-refresh" title="${escapeHtml(hfT("a11yRefreshBench"))}" aria-label="${escapeHtml(hfT("a11yRefreshBench"))}">🔄</button>`
-      + `<button type="button" class="hfp-icon-btn" data-act="frontier-close" aria-label="${escapeHtml(hfT("frontierClose"))}">✕</button></div>`
+      + `<button type="button" class="hfp-icon-btn" data-act="frontier-refresh" data-t="hf-frontier-refresh" title="${escapeHtml(hfT("a11yRefreshBench"))}" aria-label="${escapeHtml(hfT("a11yRefreshBench"))}">${CaravanIcon.html("refresh")}</button>`
+      + `<button type="button" class="hfp-icon-btn" data-act="frontier-close" aria-label="${escapeHtml(hfT("frontierClose"))}">${CaravanIcon.html("close")}</button></div>`
       + `<div class="hfp-front-list">${body}</div>`
       + `<div class="hfp-front-foot">AA Intelligence Index · <a href="https://artificialanalysis.ai/leaderboards/models">artificialanalysis.ai</a>${snapshot}</div>`;
   }

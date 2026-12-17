@@ -1,27 +1,36 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // The cloud under Pools: the pools' cards (pools.js), the window that adds a step or a
 // pool (pool-step-dialog.js), and the accounts their steps stand on — the provider picker, the
 // account window and the sign-in by a one-time code.
 import { CreditLeft } from "./credit-left.js";
-import { PoolCards } from "./pools.js";
-import { PoolStepDialog } from "./pool-step-dialog.js";
+import { POOL_STEPS } from "./pool-step-dialog.js";
+import { PoolCards, POOL_CARDS } from "./pools.js";
 import { SERVER_ORDER, ServerOrder } from "./server-order.js";
-import { SubscriptionResetCards } from "./subscription-resets.js";
+import { RESET_CARDS } from "./subscription-resets.js";
 import { StepCarry } from "./step-carry.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Counting, Dating } from "./i18n-data.js";
 import { formatPricePer1M, modelPricing } from "./model-meta.js";
 import { setTopology, topology, ui } from "./state.js";
 import { renderTopology } from "./topology-render.js";
 import {
   apiCostsCache,
   apiCostsHtml,
+  cabinetCreditsCache,
+  cabinetCreditsHtml,
   fetchApiCosts,
+  fetchCabinetCredits,
   fetchOpenRouterLimits,
   fetchDeepseekBalance,
+  fetchQwenNight,
   deepseekBalanceCache,
   deepseekBalanceHtml,
+  fetchModelSpeeds,
   fetchProxySpend,
   fetchSubscriptionUsage,
   fetchUpstreamErrors,
+  modelSpeedFetchedAt,
+  modelSpeedHtml,
   openrouterLimitsCache,
   openRouterLimitsHtml,
   previewSwitchLevel,
@@ -29,6 +38,8 @@ import {
   proxySpendFetchedAt,
   proxySpendHtml,
   proxySpendOf,
+  qwenNightFetchedAt,
+  qwenNightHtml,
   refreshProxySpend,
   refreshUsageReading,
   saveSwitchLevel,
@@ -36,11 +47,12 @@ import {
   subscriptionUsageCache,
   subscriptionUsageHtml,
   switchDrag,
+  toggleSubBanner,
+  toggleUpstreamErrors,
   upstreamErrFetchedAt,
   upstreamErrorsHtml,
 } from "./usage-stats.js";
 import { $, api, copyText, escapeHtml, toast } from "./utils.js";
-
 export let topologyCloudBusy = false;
 
 // Who waits for the account window to close: the step window that sent the operator to connect
@@ -59,28 +71,21 @@ export class AccountWindowReturn {
 }
 export const ACCOUNT_RETURN = new AccountWindowReturn();
 
-const drawLane = () => { ui._lastCloudProvidersKey = ""; renderTopologyCloudProviders(); };
-const drawBoard = (top) => { if (top) setTopology(top); ui._lastCloudProvidersKey = ""; renderTopology(); };
+// The lane's two redraws, exported for the singletons' hooks: the owners' modules close over
+// them (a closure reads this module when it is CALLED, not while that module evaluates).
+export const drawLane = () => { ui._lastCloudProvidersKey = ""; renderTopologyCloudProviders(); };
+export const drawBoard = (top) => { if (top) setTopology(top); ui._lastCloudProvidersKey = ""; renderTopology(); };
 
-// "+ Add step" and "+ New pool". Connecting a new account from it opens the provider picker; the
-// account window brings the new account back to it.
-export const POOL_STEPS = new PoolStepDialog({
-  apply: drawBoard,
-  render: () => renderTopology(),
-  connect: (after) => openCloudPicker(after),
-  icon: (account) => cloudAccountIconHtml(account),
-  price: (model) => cloudPrice(model),
-});
-
-// The pools' cards. Their controls listen on the lane's permanent container (bindCloudCardDelegates):
-// the lane's children are replaced by several independent paths (a full render, the usage and
-// pricing fetch callbacks), and per-node listeners died with the old nodes.
-export const POOL_CARDS = new PoolCards({
-  apply: drawBoard,
-  addStep: (poolId) => POOL_STEPS.open(poolId),
-  editAccount: (accountId) => openCloudAccountModal(accountId),
-});
-const RESET_CARDS = new SubscriptionResetCards({ redraw: drawLane, refreshed: (id) => refreshUsageReading("subscription", id) });
+// The lane's singletons live where their classes live (issue #208): pool-step-dialog.js builds
+// POOL_STEPS, pools.js builds POOL_CARDS, subscription-resets.js builds RESET_CARDS — each after
+// its own class is declared. This module used to build all three while it itself evaluated, and
+// that read the class bindings of modules which had been entered but not finished: the graph
+// died when it was entered from their side — the same defect as the board's outage of
+// 2026-11-20. A lazy `get` was not the fix here: there is no `this` to hang it on while the
+// module evaluates, so the construction moved to the owner instead. The page-visible names stay
+// exported here — imported as live bindings (read only inside this module's functions, never at
+// its evaluation) and re-exported, so the page calls them where it always did.
+export { POOL_STEPS, POOL_CARDS };
 
 // The ↻ buttons on a step. One table instead of three identical blocks: each was
 // `cache.delete(id); fetch(id)` under a different attribute, and the tab-return refresher
@@ -90,19 +95,25 @@ const USAGE_REFRESH_BUTTONS = [
   ["data-api-costs-refresh", "apiCostsRefresh", "apiCosts"],
   ["data-or-limits-refresh", "orLimitsRefresh", "openrouter"],
   ["data-ds-balance-refresh", "dsBalanceRefresh", "deepseek"],
+  ["data-cabinet-refresh", "cabinetRefresh", "cabinet"],
 ];
 
 // What a key's provider says about it: OpenRouter its key's limits, the OpenAI API its spend (only api.openai.com has the Costs
 // API; elsewhere it 404s), DeepSeek its balance. One table: an account's row and its window (the owner, 2026-10-12: the window
 // holds what is not on the row) both ask it. A key of any other provider has no report: the answer is nothing, not a guess.
+// The QwenCloud cabinet's report stands even with no key yet (`always`): the credits need the cabinet sign-in, not the key.
 const KEY_REPORTS = [
   { of: (a) => a.type === "openrouter" || String(a.baseUrl || "").includes("openrouter.ai"), read: fetchOpenRouterLimits, html: openRouterLimitsHtml },
   { of: (a) => a.type === "openai" || String(a.baseUrl || "").includes("api.openai.com"), read: fetchApiCosts, html: apiCostsHtml },
   { of: (a) => a.type === "deepseek" || String(a.baseUrl || "").includes("api.deepseek.com"), read: fetchDeepseekBalance, html: deepseekBalanceHtml },
+  { of: (a) => !!a.cabinet, always: true,
+    read: (id) => { fetchCabinetCredits(id); fetchQwenNight(); },
+    html: (id) => cabinetCreditsHtml(id) + qwenNightHtml() },
 ];
 
 function keyReportHtml(account) {
-  const report = account?.hasCredential ? KEY_REPORTS.find((r) => r.of(account)) : null;
+  if (!account) return "";
+  const report = KEY_REPORTS.find((r) => r.of(account) && (account.hasCredential || r.always));
   if (!report) return "";
   report.read(account.id);
   return report.html(account.id);
@@ -132,6 +143,22 @@ function bindCloudCardDelegates(cpEl) {
   });
   cpEl.addEventListener("click", async (e) => {
     if (await POOL_CARDS.handle(e, drawLane)) return;
+    // The 24h cloud-error line unfolds its list (issue #9); the fold is per account (ui.upstreamErrorsOpen), so the redraw keeps it.
+    const foldBtn = e.target.closest("[data-upstream-fold]");
+    if (foldBtn) {
+      e.stopPropagation();
+      toggleUpstreamErrors(foldBtn.dataset.upstreamFold);
+      drawLane();
+      return;
+    }
+    // The red plan-limit banner unfolds its details (issue #24); the fold is per account (ui.subBannerOpen), so the redraw keeps it.
+    const bannerBtn = e.target.closest("[data-sub-banner-fold]");
+    if (bannerBtn) {
+      e.stopPropagation();
+      toggleSubBanner(bannerBtn.dataset.subBannerFold);
+      drawLane();
+      return;
+    }
     for (const [attr, dataKey, kind] of USAGE_REFRESH_BUTTONS) {
       const btn = e.target.closest(`[${attr}]`);
       if (!btn) continue;
@@ -162,7 +189,7 @@ export function cloudPrice(model) {
 // small to show said so rather than as $0.
 export function cloudMoney(cost) {
   const c = Number(cost) || 0;
-  if (c >= 1) return `$${Math.round(c).toLocaleString("en-US")}`;
+  if (c >= 1) return `$${Counting.of(lang).figure(Math.round(c))}`;
   if (c >= 0.01) return `$${c.toFixed(2)}`;
   return "<$0.01";
 }
@@ -186,7 +213,7 @@ export function renderTopologyCloudProviders() {
   const pools = topology?.pools || [];
   // Skip re-render when the pools, their readings and the usage caches haven't changed.
   const usageKeys = accounts.map((a) => {
-    const c = subscriptionUsageCache.get(a.id) || apiCostsCache.get(a.id) || openrouterLimitsCache.get(a.id) || deepseekBalanceCache.get(a.id);
+    const c = subscriptionUsageCache.get(a.id) || apiCostsCache.get(a.id) || openrouterLimitsCache.get(a.id) || deepseekBalanceCache.get(a.id) || cabinetCreditsCache.get(a.id);
     return c ? `${a.id}:${c.fetchedAt || 0}:${c.loading ? 1 : 0}` : `${a.id}:0`;
   }).join("|");
   const pricingKey = pools.flatMap((p) => p.steps || []).map((s) => {
@@ -194,7 +221,7 @@ export function renderTopologyCloudProviders() {
     return price ? `${s.model}:${price.inputPer1M}:${price.outputPer1M}` : s.model || "";
   }).join("|");
   const key = poolsRuntimeKey(topology?.poolsRuntime) + JSON.stringify(accounts) + JSON.stringify(pools) + usageKeys + pricingKey
-    + `:ps${proxySpendFetchedAt}:ah${JSON.stringify(topology?.cloudApiHealth || {})}:ue${upstreamErrFetchedAt}`
+    + `:ps${proxySpendFetchedAt}:ah${JSON.stringify(topology?.cloudApiHealth || {})}:ue${upstreamErrFetchedAt}:qn${qwenNightFetchedAt}:ms${modelSpeedFetchedAt}`
     + `:so${SERVER_ORDER.current().join(",")}`;
   if (key === ui._lastCloudProvidersKey) return;
   if (switchDrag.active) {
@@ -215,6 +242,8 @@ export function renderTopologyCloudProviders() {
   POOL_CARDS.attrs = (pool) => SERVER_ORDER.attrs(ServerOrder.key("cloud", pool.id));
   POOL_CARDS.icon = (account) => cloudAccountIconHtml(account);
   POOL_CARDS.price = (model) => cloudPrice(model);
+  // The proxy's own measured speed of a step's model, under its name (issue #30).
+  POOL_CARDS.speed = (model) => modelSpeedHtml(model);
   // A subscription step's limit bars, with the step's own switch levels on them.
   POOL_CARDS.limits = (pool, step, owner) => {
     fetchSubscriptionUsage(owner);
@@ -238,6 +267,7 @@ export function renderTopologyCloudProviders() {
   // Tripped upstream endpoints (breaker), then the routed traffic that came back 4xx/5xx over 24h.
   POOL_CARDS.issues = (account) => { fetchUpstreamErrors(); return cloudApiIssuesHtml(account, PoolCards.subscription(account)) + upstreamErrorsHtml(account.id); };
   fetchProxySpend();
+  fetchModelSpeeds();
   cpEl.innerHTML = POOL_CARDS.html();
   // The lane is drawn anew on its own (a usage read coming back): its cards' ↑ ↓ learn again
   // which of them stands first or last in the whole list.
@@ -298,7 +328,7 @@ export function cloudApiIssuesHtml(acct, isSubscription) {
     const state = st.disabled
       ? t("cloudApiIssueOff", { n: String(st.failCount || 0) })
       : t("cloudApiIssueFails", { n: String(st.failCount || 0) });
-    const when = st.lastErrorAt ? new Date(st.lastErrorAt * 1000).toLocaleString() : "";
+    const when = st.lastErrorAt ? Dating.of(lang).dateTime(st.lastErrorAt) : "";
     return `<div class="cloud-api-issue${st.disabled ? " off" : ""}">
         <span class="cloud-api-issue-name">${escapeHtml(what)}</span>
         <span class="cloud-api-issue-state">${escapeHtml(state)}</span>
@@ -306,7 +336,7 @@ export function cloudApiIssuesHtml(acct, isSubscription) {
         <button class="ghost-action cloud-api-retry" type="button" data-api-retry="${escapeHtml(key)}">${escapeHtml(t("cloudApiIssueRetry"))}</button>
       </div>`;
   }).join("");
-  return `<div class="cloud-api-issues"><div class="cloud-api-issues-title">⚠ ${escapeHtml(t("cloudApiIssuesTitle"))}</div>${rows}</div>`;
+  return `<div class="cloud-api-issues"><div class="cloud-api-issues-title">${CaravanIcon.html("warn")} ${escapeHtml(t("cloudApiIssuesTitle"))}</div>${rows}</div>`;
 }
 
 export function topologyCloudPresetByType(type) {
@@ -443,7 +473,7 @@ export const CLOUD_PICKER_META = {
   "kimi-code":           { color: "#60a5fa", name: "cloudNameKimi",         desc: "cloudDescKimi",         group: "plan", note: "cloudNoteKimi", console: "https://www.kimi.com/code/console" },
   "glm-coding":          { color: "#38bdf8", name: "cloudNameGlm",          desc: "cloudDescGlm",          group: "plan", note: "cloudNoteGlm", console: "https://z.ai/manage-apikey/subscription" },
   "minimax-plan":        { color: "#f472b6", name: "cloudNameMinimax",      desc: "cloudDescMinimax",      group: "plan", note: "cloudNoteMinimax", console: "https://platform.minimax.io/docs/m-plan/other-tools" },
-  "qwen-token":          { color: "#fbbf24", name: "cloudNameQwen",         desc: "cloudDescQwen",         group: "plan", note: "cloudNoteQwen", console: "https://www.alibabacloud.com/help/en/model-studio/token-plan-personal-quick-start" },
+  "qwen-token":          { color: "#fbbf24", name: "cloudNameQwen",         desc: "cloudDescQwen",         group: "plan", note: "cloudNoteQwen", console: "https://home.qwencloud.com/analytics/token-plan/individual?region=ap-southeast-1" },
   "opencode-go":         { color: "#a3e635", name: "cloudNameOpencodeGo",   desc: "cloudDescOpencodeGo",   group: "plan", note: "cloudNoteOpencodeGo", console: "https://opencode.ai/docs/go/" },
   "openai":              { color: "#60a5fa", name: "cloudNameOpenai",       desc: "cloudDescOpenai",       group: "key" },
   "anthropic":           { color: "#fb923c", name: "cloudNameAnthropic",    desc: "cloudDescAnthropic",    group: "key" },
@@ -531,7 +561,7 @@ export function renderTopologyCloudPicker() {
       <div class="topology-policy-modal cloud-window cloud-picker-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" data-t="cloud-picker">
         <div class="topology-card-head">
           <strong>${escapeHtml(title)}</strong>
-          <button class="icon-action compact" type="button" data-cloud-picker-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">×</button>
+          <button class="icon-action compact" type="button" data-cloud-picker-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>
         </div>
         <div class="cloud-window-body">${group("cloudPickerSubscription", subscriptions, true)}${group("cloudPickerPlan", plans, false)}${group("cloudPickerApiKey", keys, false)}</div>
       </div>
@@ -569,7 +599,7 @@ export function cloudAccountWindowState(f, acct) {
 // Where a provider's address is the operator's to give: their own endpoint, or an Ollama they
 // run. The big providers have one address, and showing it invited edits that only break the
 // account.
-const CLOUD_ADDRESS_TYPES = new Set(["custom", "ollama", "kimi-code", "glm-coding", "minimax-plan"]);
+const CLOUD_ADDRESS_TYPES = new Set(["custom", "ollama", "kimi-code", "glm-coding", "minimax-plan", "qwen-token"]);
 
 const SIGN_IN_STATES = new Set(["connect", "waiting", "ended", "connected"]);
 
@@ -584,9 +614,59 @@ function cloudCreditHtml(f, acct) {
     + `${CreditLeft.html(acct, proxySpendData)}`;
 }
 
+// The QwenCloud cabinet's sign-in: the plan's credits are read with the owner's browser session, so the board asks for it
+// once. The way in is the bridge extension — a pairing code it claims with the cookies of the signed-in QwenCloud tab;
+// the paste below it is the fallback for a browser with no extension. The night discounts need no session and stand either way.
+function cloudCabinetHtml(f, acct) {
+  const status = acct?.cabinetSignedIn
+    ? `<p class="cloud-status good" data-t="cabinet-status" data-t-state="signed-in">${CaravanIcon.html("done")} ${escapeHtml(t("cabinetSignedInAs", { email: acct.cabinetEmail || "—" }))}</p>`
+    : `<p class="cloud-status warn" data-t="cabinet-status" data-t-state="signed-out">${escapeHtml(t("cabinetNotSignedIn"))}</p>`;
+  const middle = f.cabinetPair ? cloudCabinetWaitingHtml(f)
+    : f.cabinetEnded ? cloudCabinetEndedHtml(f)
+    : `<div class="cloud-btn-row">
+        <button class="${acct?.cabinetSignedIn ? "ghost-action" : "primary-mini-action"}" type="button" data-cloud-cabinet-pair data-t="cabinet-pair-start">${escapeHtml(t("cabinetPairButton"))}</button>
+        ${acct?.cabinetSignedIn ? `<button class="ghost-action" type="button" data-cloud-cabinet-signout data-t="cabinet-sign-out">${escapeHtml(t("cabinetSignOut"))}</button>` : ""}
+      </div>`;
+  const paste = `<details class="cloud-details" data-t="cabinet-paste">
+    <summary>${escapeHtml(t("cabinetPasteSummary"))}</summary>
+    <textarea class="cloud-cabinet-paste" data-cloud-field="cabinetPaste" rows="4" placeholder="${escapeHtml(t("cabinetPastePlaceholder"))}">${escapeHtml(f.cabinetPaste || "")}</textarea>
+    <div class="cloud-btn-row"><button class="ghost-action" type="button" data-cloud-cabinet-paste-submit>${escapeHtml(t("cabinetPasteSubmit"))}</button></div>
+  </details>`;
+  return `${status}${middle}${paste}`;
+}
+
+// The pairing code, on the device login's own pattern: the code copies on a click, the link opens QwenCloud in THIS tab
+// (the owner, 2026-10-17), and the window finishes by itself — the controller holds the code, the bridge claims it.
+function cloudCabinetWaitingHtml(f) {
+  const pair = f.cabinetPair;
+  const until = Dating.of(lang).time(Number(pair.expiresAt || 0));
+  const consoleUrl = (CLOUD_PICKER_META["qwen-token"] || {}).console || "https://home.qwencloud.com";
+  return `
+    <div class="cloud-code-row" data-t="cabinet-pair">
+      <code class="cloud-device-code" role="button" tabindex="0" title="${escapeHtml(t("cloudCodeCopyTip"))}" data-cloud-cabinet-code data-t="cabinet-code">${escapeHtml(pair.state || "")}</code>
+      <a class="primary-mini-action cloud-open" href="${escapeHtml(consoleUrl)}" data-t="cabinet-open">${escapeHtml(t("cabinetOpenConsole"))}</a>
+    </div>
+    <ol class="cloud-steps">
+      <li>${escapeHtml(t("cabinetPairStepExtension"))}</li>
+      <li>${escapeHtml(t("cabinetPairStepSignIn"))}</li>
+      <li>${escapeHtml(t("cabinetPairStepBack"))}</li>
+    </ol>
+    <div class="cloud-wait" role="status" data-t="cabinet-pair-wait"><span class="cloud-spinner" aria-hidden="true"></span>${escapeHtml(t("cabinetPairWaiting", { time: until }))}
+      <button class="cloud-link" type="button" data-cloud-cabinet-pair data-t="cabinet-new-code">${escapeHtml(t("cabinetNewCode"))}</button></div>`;
+}
+
+// A pairing that ended without a session: the code expired, or the controller restarted and forgot it. One way on: a new code.
+function cloudCabinetEndedHtml(f) {
+  const reason = f.cabinetEnded?.reason || "unknown";
+  const words = t(reason === "expired" ? "cabinetPairExpired" : "cabinetPairUnknown");
+  return `
+    <div class="cloud-note warn" role="status" data-t="cabinet-pair-ended" data-t-state="${escapeHtml(reason)}">${escapeHtml(words)}</div>
+    <div class="cloud-btn-row"><button class="primary-mini-action" type="button" data-cloud-cabinet-pair>${escapeHtml(t("cabinetNewCode"))}</button></div>`;
+}
+
 function cloudWaitingHtml(f) {
   const dl = f.deviceLogin;
-  const until = new Date(Number(dl.expiresAt || 0) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const until = Dating.of(lang).time(Number(dl.expiresAt || 0));
   // The page is a link the operator clicks, and it takes THIS tab (the owner, 2026-10-17: nothing of the
   // caravan opens in a new one). The controller finishes the login by itself — the login has a thread of
   // its own on the controller (DeviceLogin) — so leaving the board costs nothing: the account is there when
@@ -633,7 +713,7 @@ function cloudEndedHtml(f) {
 function cloudConnectedHtml(f) {
   const who = f.connected.email ? t("cloudConnectedAs", { email: f.connected.email }) : t("cloudConnected");
   const next = ACCOUNT_RETURN.waiting() ? t("cloudConnectedNext") : t("cloudConnectedAddStep");
-  return `<div class="cloud-note good" role="status" data-t="cloud-connected"><strong>✓ ${escapeHtml(who)}</strong><span>${escapeHtml(next)}</span></div>`;
+  return `<div class="cloud-note good" role="status" data-t="cloud-connected"><strong>${CaravanIcon.html("done")} ${escapeHtml(who)}</strong><span>${escapeHtml(next)}</span></div>`;
 }
 
 function cloudStatusHtml(state, acct) {
@@ -642,12 +722,12 @@ function cloudStatusHtml(state, acct) {
     const plan = acct?.hasCredential ? String(subscriptionUsageCache.get(acct.testAliasOf || acct.id)?.data?.planType || "") : "";
     const planWord = plan ? ` <span class="cloud-plan" data-t="cloud-account-plan">${escapeHtml(plan.charAt(0).toUpperCase() + plan.slice(1))}</span>` : "";
     return acct?.hasCredential
-      ? `<p class="cloud-status good" data-t="cloud-account-status" data-t-state="signed-in">✓ ${escapeHtml(acct.oauthEmail ? t("cloudSignedInAs", { email: acct.oauthEmail }) : t("cloudSignedIn"))}${planWord}</p>`
+      ? `<p class="cloud-status good" data-t="cloud-account-status" data-t-state="signed-in">${CaravanIcon.html("done")} ${escapeHtml(acct.oauthEmail ? t("cloudSignedInAs", { email: acct.oauthEmail }) : t("cloudSignedIn"))}${planWord}</p>`
       : `<p class="cloud-status warn" data-t="cloud-account-status" data-t-state="signed-out">${escapeHtml(t("cloudNotSignedIn"))}</p>`;
   }
   if (state === "noKey") return `<p class="cloud-status" data-t="cloud-account-status" data-t-state="no-auth">${escapeHtml(t("cloudNoAuthNeeded"))}</p>`;
   return acct?.hasCredential
-    ? `<p class="cloud-status good" data-t="cloud-account-status" data-t-state="key">✓ ${escapeHtml(t("cloudKeyShort", { last4: acct.keyLast4 || "" }))}</p>`
+    ? `<p class="cloud-status good" data-t="cloud-account-status" data-t-state="key">${CaravanIcon.html("done")} ${escapeHtml(t("cloudKeyShort", { last4: acct.keyLast4 || "" }))}</p>`
     : `<p class="cloud-status warn" data-t="cloud-account-status" data-t-state="no-key">${escapeHtml(t("cloudNoKeyYet"))}</p>`;
 }
 
@@ -727,7 +807,7 @@ export function renderTopologyCloudAccountModal() {
     // The credit is a key's to count, so it is asked of an account that has one; its meter counts from the spend reading.
     const credit = state === "keyAccount" && acct?.hasCredential && !acct?.plan;
     if (credit) fetchProxySpend();
-    body = `${cloudStatusHtml(state, acct)}${cloudProviderWordHtml(acct)}${cloudProviderNoteHtml(acct?.type)}${nameField}${addressField}${state === "keyAccount"
+    body = `${cloudStatusHtml(state, acct)}${acct?.cabinet ? cloudCabinetHtml(f, acct) : ""}${cloudProviderWordHtml(acct)}${cloudProviderNoteHtml(acct?.type)}${nameField}${addressField}${state === "keyAccount"
       ? cloudFieldHtml(t("cloudNewKey"), "apiKey", "", { type: "password", placeholder: t("cloudNewKeyPlaceholder") }) : ""}${credit ? cloudCreditHtml(f, acct) : ""}${cloudUsedInHtml(acct)}`;
     footer = `${remove}${cancel}${save}`;
   }
@@ -736,7 +816,7 @@ export function renderTopologyCloudAccountModal() {
       <div class="topology-policy-modal cloud-window cloud-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" data-t="cloud-account-window" data-t-state="${escapeHtml(state)}">
         <div class="topology-card-head">
           <span class="cloud-window-title" style="--picker-accent:${escapeHtml((CLOUD_PICKER_META[f.type] || {}).color || "#94a3b8")}"><span class="cloud-type-badge-icon">${cloudPickerTileIcon(f.type)}</span><strong>${escapeHtml(title)}</strong>${change}</span>
-          <button class="icon-action compact" type="button" data-cloud-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">×</button>
+          <button class="icon-action compact" type="button" data-cloud-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>
         </div>
         <div class="cloud-window-body">${body}</div>
         <div class="cloud-window-foot">${footer}</div>
@@ -896,6 +976,101 @@ export function pollCloudOauth(state, attempt = 0, limit = DEVICE_LOGIN_POLLS) {
     }
     setTimeout(() => pollCloudOauth(state, attempt + 1, limit), 2000);
   }).catch(() => setTimeout(() => pollCloudOauth(state, attempt + 1, limit), 2000));
+}
+
+// ── The cabinet sign-in: a pairing the browser bridge claims, a paste as the fallback, and the sign-out ──
+
+// The code lives ten minutes on the controller; the board asks every two seconds, a little past its end.
+export const CABINET_PAIR_POLLS = 320;
+
+export async function startCloudCabinetPair() {
+  const f = ui.topologyCloudForm;
+  if (!f?.accountId) return;
+  const started = await api("/api/cloud-accounts/cabinet-pair", {
+    method: "POST",
+    body: JSON.stringify({ id: f.accountId }),
+  });
+  if (!started.state) { toast("cabinet pairing failed"); return; }
+  f.cabinetPair = { state: started.state, expiresAt: started.expiresAt };
+  f.cabinetEnded = null;
+  renderTopology();
+  pollCloudCabinetPair(started.state, 0, CABINET_PAIR_POLLS);
+}
+
+export function pollCloudCabinetPair(state, attempt = 0, limit = CABINET_PAIR_POLLS) {
+  if (!ui.topologyCloudModalOpen || !ui.topologyCloudForm) return;
+  // A newer code took this one's place in this window: its answers are not ours.
+  if (ui.topologyCloudForm.cabinetPair?.state !== state) return;
+  if (attempt > limit) {
+    ui.topologyCloudForm.cabinetPair = null;
+    ui.topologyCloudForm.cabinetEnded = { reason: "expired" };
+    renderTopology();
+    return;
+  }
+  api(`/api/cloud-accounts/cabinet-pair-status?state=${encodeURIComponent(state)}`).then((res) => {
+    const f = ui.topologyCloudForm;
+    if (!ui.topologyCloudModalOpen || !f || f.cabinetPair?.state !== state) return;
+    if (res.state === "done") {
+      if (res.topology) setTopology(res.topology);
+      f.cabinetPair = null;
+      f.cabinetEnded = null;
+      toast(t("cabinetPairOk", { email: res.email || "" }));
+      renderTopology();
+      // The session is new: the credits read before it counts nothing from it.
+      fetchCabinetCredits(f.accountId, { force: true });
+      return;
+    }
+    // "unknown": the code expired, or the controller restarted and forgot it. The clock tells which —
+    // both are the owner's to start again, but the words differ.
+    if (res.state === "unknown") {
+      const expired = Number(f.cabinetPair?.expiresAt || 0) * 1000 <= Date.now();
+      f.cabinetPair = null;
+      f.cabinetEnded = { reason: expired ? "expired" : "unknown" };
+      renderTopology();
+      return;
+    }
+    setTimeout(() => pollCloudCabinetPair(state, attempt + 1, limit), 2000);
+  }).catch(() => setTimeout(() => pollCloudCabinetPair(state, attempt + 1, limit), 2000));
+}
+
+export async function copyCloudCabinetCode() {
+  const code = ui.topologyCloudForm?.cabinetPair?.state;
+  if (!code) return false;
+  const copied = await copyText(code);
+  toast(t(copied ? "deviceLoginCopied" : "cloudCodeNotCopied"));
+  return copied;
+}
+
+// The fallback: the Cookie header of a signed-in QwenCloud tab (or its whole "Copy as cURL") pasted into the window.
+export async function submitCloudCabinetPaste() {
+  const f = ui.topologyCloudForm;
+  const cookie = String(f?.cabinetPaste || "").trim();
+  if (!f?.accountId || !cookie) return;
+  const res = await api("/api/cloud-accounts/cabinet-session", {
+    method: "POST",
+    body: JSON.stringify({ id: f.accountId, cookie }),
+  });
+  if (res.topology) setTopology(res.topology);
+  f.cabinetPaste = "";
+  f.cabinetPair = null;
+  f.cabinetEnded = null;
+  toast(t("cabinetPasteOk", { email: res.email || "" }));
+  renderTopology();
+  fetchCabinetCredits(f.accountId, { force: true });
+}
+
+// The session goes; the account and its API key stay.
+export async function signOutCloudCabinet() {
+  const f = ui.topologyCloudForm;
+  if (!f?.accountId) return;
+  const res = await api("/api/cloud-accounts/cabinet-session-delete", {
+    method: "POST",
+    body: JSON.stringify({ id: f.accountId }),
+  });
+  if (res.topology) setTopology(res.topology);
+  cabinetCreditsCache.delete(f.accountId);
+  toast(t("cabinetSignedOut"));
+  renderTopology();
 }
 
 // Cancel and × in the account window. An account this window made for its own sign-in goes

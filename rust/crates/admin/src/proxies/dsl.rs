@@ -4,7 +4,7 @@ use super::queues::ModelQueues;
 use crate::common::entry::{ClientFields, ClientNameWord};
 use crate::common::misc::SharedQueuePolicy;
 use crate::common::model_kinds::ModelFacts;
-use rules::{AppError, Coerce, RouteId};
+use rules::{AppError, Coerce, OnDemandMark, RouteId};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,8 +29,6 @@ pub struct RouterDsl;
 impl RouterDsl {
     /// The router every route falls to.
     pub const DEFAULT_ROUTER_ID: &'static str = "router:default";
-    const DEFAULT_UPSTREAM_HOST: &'static str = "127.0.0.1";
-    const DEFAULT_UPSTREAM_PORT: i64 = 8080;
     const NODE_TYPES: [&'static str; 9] =
         ["byModel", "schedule", "weighted", "roundRobin", "failover", "queue", "requestType", "requestSize", "onError"];
     const WEEKDAYS: [&'static str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -64,24 +62,27 @@ impl RouterDsl {
         Coerce::strip(base).to_lowercase()
     }
 
-    /// The out-of-the-box single output.
-    fn default_output() -> Value {
-        json!({"id": "o1", "label": format!("llama :{}", Self::DEFAULT_UPSTREAM_PORT), "target": format!("skynet:llama-server:{}", Self::DEFAULT_UPSTREAM_PORT), "upstreamHost": Self::DEFAULT_UPSTREAM_HOST, "upstreamPort": Self::DEFAULT_UPSTREAM_PORT, "upstreamType": "llama", "providerId": ""})
-    }
-
-    /// One output.
+    /// One output, or the reason it is none (issue #126). An output is known by its id, and one a request is sent to — a model of a
+    /// machine's entry, an engine's, a cell's of before 2026-11-07 — stands at its host and its port; a pool's (`cloud`) goes by its
+    /// provider, has neither, and says neither. Until then an id left empty was named `o1` and an address left out was 127.0.0.1:8080:
+    /// an output nobody named stood on the board, and the proxy asked a port nobody gave for its places.
     pub fn output(out: &Value) -> Result<Value, AppError> {
         let said_type = Coerce::text(out.get("upstreamType")).to_lowercase();
         let said_type = Coerce::strip(&said_type);
         let upstream = if matches!(said_type, "engine" | "machine" | "cloud") { said_type } else { "llama" };
         let id = Word::of(out.get("id"));
-        let host = Word::of(out.get("upstreamHost"));
+        if id.is_empty() {
+            return Err(AppError::new("a router's output needs its id: an output nothing names can be neither wired nor called"));
+        }
         let mut norm = Map::new();
-        norm.insert("id".to_string(), json!(if id.is_empty() { "o1" } else { id.as_str() }));
+        norm.insert("id".to_string(), json!(id));
         norm.insert("label".to_string(), json!(Word::cut(out.get("label"), 80)));
         norm.insert("target".to_string(), json!(Word::of(out.get("target"))));
-        norm.insert("upstreamHost".to_string(), json!(if host.is_empty() { Self::DEFAULT_UPSTREAM_HOST } else { host.as_str() }));
-        norm.insert("upstreamPort".to_string(), json!(Self::int_or(out.get("upstreamPort"), Self::DEFAULT_UPSTREAM_PORT)?));
+        if upstream != "cloud" {
+            let (host, port) = Self::address(out, &id)?;
+            norm.insert("upstreamHost".to_string(), json!(host));
+            norm.insert("upstreamPort".to_string(), json!(port));
+        }
         norm.insert("upstreamType".to_string(), json!(upstream));
         norm.insert("providerId".to_string(), json!(Word::of(out.get("providerId"))));
         if upstream == "cloud" {
@@ -106,6 +107,11 @@ impl RouterDsl {
                 .filter(|port| (1..65536).contains(port))
                 .collect();
             norm.insert("copyPorts".to_string(), json!(ports));
+            // An assembly of an on-demand group carries its group's mark (issue #302): the proxy holds its requests by it. A mark that
+            // does not read is none: its output is as any other.
+            if let Some(mark) = OnDemandMark::read(out) {
+                norm.insert(OnDemandMark::FIELD.to_string(), mark.json());
+            }
         }
         if matches!(upstream, "llama" | "machine") {
             norm.extend(ModelFacts::clean_facts(out));
@@ -116,13 +122,30 @@ impl RouterDsl {
         Ok(Value::Object(norm))
     }
 
-    /// One router.
+    /// The host and the port of an output a request is sent to, or the refusal that names what it lacks: none is made up for it.
+    fn address(out: &Value, id: &str) -> Result<(String, i64), AppError> {
+        let host = Word::of(out.get("upstreamHost"));
+        let port = match out.get("upstreamPort").filter(|said| Coerce::truthy(Some(*said))) {
+            Some(said) => Some(Coerce::int(said).ok_or_else(|| Self::bad_int(Some(said)))?),
+            None => None,
+        };
+        let lacks = match (host.is_empty(), port) {
+            (_, Some(port)) if !(1..=65535).contains(&port) => format!("port {port} is outside 1..65535"),
+            (false, Some(port)) => return Ok((host, port)),
+            (true, Some(_)) => "no host".to_string(),
+            (true, None) => "no host and no port".to_string(),
+            (false, None) => "no port".to_string(),
+        };
+        Err(AppError::new(format!("the output {id} names no address ({lacks}): a request to it would have nowhere to go")))
+    }
+
+    /// One router. A router with no outputs keeps none, and falls to none (issue #114). It was given one until then, `o1` «llama
+    /// :8080» at 127.0.0.1:8080, that nothing stood behind: the file held it, every save answered with it, and the proxy, which reads
+    /// the file, asked it for its places every 10 s as a server of the controller's own. A file written before loses it at the start
+    /// (`OutputPlaceholderRetired`).
     pub fn router(router: &Value) -> Result<Value, AppError> {
         let raw_outputs = router.get("outputs").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        let mut outputs = raw_outputs.iter().map(Self::output).collect::<Result<Vec<_>, _>>()?;
-        if outputs.is_empty() {
-            outputs.push(Self::default_output());
-        }
+        let outputs = raw_outputs.iter().map(Self::output).collect::<Result<Vec<_>, _>>()?;
         let out_ids: BTreeSet<String> = outputs.iter().map(|row| Coerce::text(row.get("id"))).collect();
         let router_id = Word::of(router.get("id"));
         let router_id = if router_id.is_empty() { Self::DEFAULT_ROUTER_ID.to_string() } else { router_id };
@@ -179,19 +202,13 @@ impl RouterDsl {
             .then(|| json!({"proxyId": proxy, "clientId": client, "output": output}))
     }
 
-    /// A word for an upstream's host.
-    fn host_ok(host: &str) -> bool {
-        !host.is_empty() && host.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '_' | '.' | ':' | '-'))
-    }
-
     /// One client's record, or a refusal. A client is known by its id and has no number: it comes in through the entry with its key
-    /// (the owner, 2026-11-07).
+    /// (the owner, 2026-11-07). Nor has it an address: it calls a pool or a model by its name. The host and the port a record still
+    /// says are not kept: until issue #126 every record was given 127.0.0.1:8080 here, and the proxy wrote it into the journal as
+    /// where its requests went.
     pub fn route(route: &Value) -> Result<Value, AppError> {
         let label = Word::cut(route.get("label"), 80);
         let id = Word::of(route.get("id"));
-        let host =
-            if Coerce::truthy(route.get("upstreamHost")) { Word::of(route.get("upstreamHost")) } else { "127.0.0.1".to_string() };
-        let upstream_port = Self::int_or(route.get("upstreamPort"), 8080)?;
         if !RouteId::acceptable(&id) {
             return Err(AppError::new(
                 "a client's record needs its id: a client is made with ＋ in the Clients column, which gives it one",
@@ -199,12 +216,6 @@ impl RouterDsl {
         }
         if label.is_empty() {
             return Err(AppError::new("label is required"));
-        }
-        if !(1..=65535).contains(&upstream_port) {
-            return Err(AppError::new("upstream port must be 1..65535"));
-        }
-        if !Self::host_ok(&host) {
-            return Err(AppError::new("upstream host contains unsupported characters"));
         }
         let upstream_type = Word::of(route.get("upstreamType")).to_lowercase();
         let upstream_type = if upstream_type == "cloud" { "cloud" } else { "llama" };
@@ -226,8 +237,6 @@ impl RouterDsl {
         row.insert("label".to_string(), json!(label));
         row.insert("kind".to_string(), json!(kind));
         row.extend(ClientFields::of(route));
-        row.insert("upstreamHost".to_string(), json!(host));
-        row.insert("upstreamPort".to_string(), json!(upstream_port));
         row.insert("upstreamType".to_string(), json!(upstream_type));
         row.insert("providerId".to_string(), json!(Word::of(route.get("providerId"))));
         row.insert("enabled".to_string(), json!(on("enabled", true)));
@@ -344,16 +353,75 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cloud.get("accountId"), Some(&json!("a")));
-        assert_eq!(cloud.get("upstreamHost"), Some(&json!("127.0.0.1")));
-        assert_eq!(cloud.get("upstreamPort"), Some(&json!(8080)));
-        let machine = RouterDsl::output(
-            &json!({"upstreamType": "MACHINE", "copyPorts": [1, "2", true, 70000, 3], "stopped": true, "jobs": ["llm"]}),
-        )
-        .unwrap();
+        assert_eq!(
+            (cloud.get("upstreamHost"), cloud.get("upstreamPort")),
+            (None, None),
+            "issue #126: a pool's output goes by its provider and says no address, not 127.0.0.1:8080"
+        );
+        let machine =
+            RouterDsl::output(&json!({"id": "mm:a", "upstreamType": "MACHINE", "upstreamHost": "h", "upstreamPort": 8092,
+            "copyPorts": [1, "2", true, 70000, 3], "stopped": true, "jobs": ["llm"]}))
+            .unwrap();
         assert_eq!(machine.get("copyPorts"), Some(&json!([1, 3])));
         assert_eq!(machine.get("stopped"), Some(&json!(true)));
         assert_eq!(machine.get("jobs"), Some(&json!(["llm"])));
-        assert_eq!(RouterDsl::output(&json!({"upstreamType": "odd"})).unwrap().get("upstreamType"), Some(&json!("llama")));
+        assert_eq!((machine.get("upstreamHost"), machine.get("upstreamPort")), (Some(&json!("h")), Some(&json!(8092))));
+        assert_eq!(machine.get("onDemand"), None, "an output of no group carries no mark");
+        let mark = json!({"group": "g1", "state": "held"});
+        let marked = |said: Value| {
+            let out =
+                json!({"id": "mm:a", "upstreamType": "machine", "upstreamHost": "h", "upstreamPort": 8092, "onDemand": said});
+            RouterDsl::output(&out).unwrap().get("onDemand").cloned()
+        };
+        assert_eq!(marked(mark.clone()), Some(mark), "issue #302: the mark the proxy holds an assembly's requests by is kept");
+        assert_eq!(marked(json!({"group": "g1", "state": "parked"})), None, "negative: a mark that does not read is none");
+        let odd = json!({"id": "x", "upstreamType": "odd", "upstreamHost": "h", "upstreamPort": 1});
+        assert_eq!(RouterDsl::output(&odd).unwrap().get("upstreamType"), Some(&json!("llama")));
+    }
+
+    #[test]
+    fn an_output_with_no_id_or_no_address_is_refused_with_its_reason() {
+        let refused = |out: Value| RouterDsl::output(&out).unwrap_err().message;
+        assert!(
+            refused(json!({"upstreamType": "cloud"})).starts_with("a router's output needs its id"),
+            "issue #126: an output with no id is refused, not named o1"
+        );
+        assert_eq!(
+            refused(json!({"id": "eng:1", "upstreamType": "engine", "upstreamPort": 11434})),
+            "the output eng:1 names no address (no host): a request to it would have nowhere to go"
+        );
+        assert!(refused(json!({"id": "mm:a", "upstreamType": "machine", "upstreamHost": "h"})).contains("(no port)"));
+        assert!(refused(json!({"id": "srv:1", "upstreamHost": "", "upstreamPort": 0})).contains("(no host and no port)"));
+        assert!(
+            refused(json!({"id": "srv:1", "upstreamHost": "h", "upstreamPort": 70000}))
+                .contains("(port 70000 is outside 1..65535)")
+        );
+        let router = RouterDsl::router(&json!({"id": "r", "outputs": [{"id": "eng:1", "upstreamType": "engine"}]}));
+        assert!(router.unwrap_err().message.contains("eng:1 names no address"), "a router that holds one is refused whole");
+        let engine = json!({"id": "eng:1", "upstreamType": "engine", "upstreamHost": "10.0.0.5", "upstreamPort": 11434});
+        assert_eq!(
+            RouterDsl::output(&engine).unwrap()["upstreamPort"],
+            json!(11434),
+            "negative: an output with its id and its address is kept with them"
+        );
+    }
+
+    #[test]
+    fn a_router_with_no_outputs_keeps_none_and_falls_to_none() {
+        let edges = json!([{"id": "e1", "from": "in:client-a", "to": "out:o1"}]);
+        let none = RouterDsl::router(&json!({"id": "r", "rules": {"default": "o1"}, "graph": {"edges": edges}})).unwrap();
+        assert_eq!(none["outputs"], json!([]), "issue #114: no output is made up for it, no «llama :8080»");
+        assert_eq!(none["rules"]["default"], json!(""), "and it falls to none");
+        assert_eq!(none["graph"]["edges"], json!([]), "a cable to an output it has not leads nowhere, and goes");
+        let machine =
+            json!({"id": "mm:a", "upstreamType": "machine", "upstreamModel": "m", "upstreamHost": "h", "upstreamPort": 8092});
+        let one = RouterDsl::router(&json!({"id": "r", "outputs": [machine], "graph": {"edges": edges}})).unwrap();
+        let ids: Vec<String> = one["outputs"].as_array().unwrap().iter().map(|out| Coerce::text(out.get("id"))).collect();
+        assert_eq!(
+            (ids, one["rules"]["default"].clone()),
+            (vec!["mm:a".to_string()], json!("mm:a")),
+            "negative: a router with an output keeps it, and falls to it"
+        );
     }
 
     #[test]
@@ -362,9 +430,13 @@ mod tests {
         assert_eq!(words(json!({"label": "", "id": "c1", "kind": "consumer"})), "label is required");
         assert!(words(json!({"label": "a", "port": 23001, "kind": "consumer"})).starts_with("a client's record needs its id"));
         assert!(words(json!({"label": "a", "id": "a b", "kind": "consumer"})).starts_with("a client's record needs its id"));
+        let addressed =
+            RouterDsl::route(&json!({"label": "a", "id": "c1", "kind": "consumer", "upstreamHost": "a b", "upstreamPort": "x"}))
+                .unwrap();
         assert_eq!(
-            words(json!({"label": "a", "id": "c1", "kind": "consumer", "upstreamHost": "a b"})),
-            "upstream host contains unsupported characters"
+            (addressed.get("upstreamHost"), addressed.get("upstreamPort")),
+            (None, None),
+            "issue #126: a client's record keeps no address, a broken one no more refuses it, and none is made up (127.0.0.1:8080)"
         );
         assert!(words(json!({"label": "a", "id": "c1", "kind": "service"})).starts_with("a pool's own port is gone"));
         assert!(words(json!({"label": "a", "id": "c1"})).starts_with("a route of the old kind has no way in"));

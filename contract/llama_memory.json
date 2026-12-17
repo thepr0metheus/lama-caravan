@@ -1,0 +1,959 @@
+{
+ "why": "One table of cases for the two copies of the rule 'what a llama.cpp start will hold of its machine's memory': rust/crates/rules/src/llama_memory.rs (LlamaMemory::kv_cache_mib, buffers_mib, draft_mib, read by MemoryNeed::of_llama) and static/js/cell-plan.js (LlamaMemory over KvCache, BatchBuffers, CellDraft). The figures are MiB; null is the rule saying nothing of a part, and the scope ceiling keeps the room it has always carried over a start it cannot weigh (issue #189). `meta` is a model header in the words ModelHeader::runtime_meta gives it; `config` is the cell's own fields, and for a build on values (#651 step 5) the words of its values the controller lays on it under `roleWords` — which the two copies read in place of the fields its move left; `draftRow` is the library's row of a draft file (none when the library has not the file).",
+ "cases": [
+  {
+   "say": "a dense 70B over a 4k window, both caches q8_0",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "CACHE_TYPE_K": "q8_0",
+    "CACHE_TYPE_V": "q8_0"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 680,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "the same in f16",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "CACHE_TYPE_K": "f16",
+    "CACHE_TYPE_V": "f16"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 1280,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "K in f16, V quantized: each half by its own type",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "CACHE_TYPE_K": "f16",
+    "CACHE_TYPE_V": "q4_0"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 820,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "three slots, no unified cache: a window of its own for each",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "CACHE_TYPE_K": "f16",
+    "CACHE_TYPE_V": "f16",
+    "PARALLEL": "3"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 1440,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "three slots with one cache for all of them",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "CACHE_TYPE_K": "f16",
+    "CACHE_TYPE_V": "f16",
+    "PARALLEL": "3",
+    "KV_UNIFIED": "1"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 1280,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "the window the model was trained for when the cell asks none",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CACHE_TYPE_K": "f16",
+    "CACHE_TYPE_V": "f16"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 40960,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "a quarter of a million tokens: the window the Basalt cell of issue #189 was started with",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 262144
+   },
+   "config": {
+    "CTX_SIZE": "262144",
+    "BATCH_SIZE": "2048",
+    "UBATCH_SIZE": "2048"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 81920,
+   "buffersMiB": 6528,
+   "draftMiB": 0
+  },
+  {
+   "say": "a hybrid: the windowed layers pay their window, not the context",
+   "meta": {
+    "blockCount": 48,
+    "headCount": 32,
+    "headCountKv": 8,
+    "keyLength": 512,
+    "valueLength": 512,
+    "embeddingLength": 5376,
+    "contextLength": 262144,
+    "slidingWindow": 1024,
+    "slidingWindowLayers": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "keyLengthSwa": 256,
+    "valueLengthSwa": 256
+   },
+   "config": {
+    "CTX_SIZE": "180000",
+    "BATCH_SIZE": "2048",
+    "UBATCH_SIZE": "512"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 23968,
+   "buffersMiB": 714,
+   "draftMiB": 0
+  },
+  {
+   "say": "the same hybrid with --swa-full: every layer keeps the whole context",
+   "meta": {
+    "blockCount": 48,
+    "headCount": 32,
+    "headCountKv": 8,
+    "keyLength": 512,
+    "valueLength": 512,
+    "embeddingLength": 5376,
+    "contextLength": 262144,
+    "slidingWindow": 1024,
+    "slidingWindowLayers": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "keyLengthSwa": 256,
+    "valueLengthSwa": 256
+   },
+   "config": {
+    "CTX_SIZE": "180000",
+    "BATCH_SIZE": "2048",
+    "UBATCH_SIZE": "512",
+    "SWA_FULL": "1"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 78848,
+   "buffersMiB": 714,
+   "draftMiB": 0
+  },
+  {
+   "say": "a Qwen3-Next-like hybrid: the recurrent layers keep no cache",
+   "meta": {
+    "blockCount": 48,
+    "headCount": 16,
+    "headCountKv": 2,
+    "keyLength": 256,
+    "embeddingLength": 2048,
+    "contextLength": 262144,
+    "fullAttentionInterval": 4,
+    "slidingWindow": 2048
+   },
+   "config": {
+    "CTX_SIZE": "262144"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 6144,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "the same model where the file marks its recurrent layers itself",
+   "meta": {
+    "blockCount": 48,
+    "headCount": 16,
+    "headCountKv": 2,
+    "keyLength": 256,
+    "embeddingLength": 2048,
+    "contextLength": 262144,
+    "fullAttentionInterval": 4,
+    "slidingWindow": 2048,
+    "recurrentLayers": [
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0,
+     1,
+     1,
+     1,
+     0
+    ]
+   },
+   "config": {
+    "CTX_SIZE": "262144"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 6144,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "an unknown K type is the engine's own f16; the V type is read in any case",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "CACHE_TYPE_K": "weird",
+    "CACHE_TYPE_V": "Q8_0"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 980,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "a header of no blocks",
+   "meta": {
+    "headCount": 64,
+    "keyLength": 128
+   },
+   "config": {
+    "CTX_SIZE": "4096"
+   },
+   "draftRow": null,
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "no header at all",
+   "meta": null,
+   "config": {
+    "CTX_SIZE": "4096"
+   },
+   "draftRow": null,
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "both batches asked: the graph of the physical one over every layer, the scheduler's of the logical",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "BATCH_SIZE": "2048",
+    "UBATCH_SIZE": "512"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 40960,
+   "buffersMiB": 1728,
+   "draftMiB": 0
+  },
+  {
+   "say": "only the logical batch is asked: the physical one follows it",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "BATCH_SIZE": "1024"
+   },
+   "draftRow": null,
+   "kvCacheMiB": 40960,
+   "buffersMiB": 3264,
+   "draftMiB": 0
+  },
+  {
+   "say": "the batches are left to the engine: nothing here can size the buffers",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {},
+   "draftRow": null,
+   "kvCacheMiB": 40960,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "buffers of a header that names no width",
+   "meta": {
+    "blockCount": 80
+   },
+   "config": {
+    "BATCH_SIZE": "2048"
+   },
+   "draftRow": null,
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "every layer of the draft on a card",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "draft-mtp",
+    "SPEC_DRAFT_MODEL_FILE": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf"
+   },
+   "draftRow": {
+    "path": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "kind": "draft",
+    "sizeGb": 1.28,
+    "ggufMeta": {
+     "blockCount": 65
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "the draft's layers are left to the builder's default: every one on a card",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "draft-mtp",
+    "SPEC_DRAFT_MODEL_FILE": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf"
+   },
+   "draftRow": {
+    "path": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "kind": "draft",
+    "sizeGb": 1.28,
+    "ggufMeta": {}
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "no layer on a card: the whole file lies in memory",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "draft-mtp",
+    "SPEC_DRAFT_MODEL_FILE": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "SPEC_DRAFT_N_GPU_LAYERS": "0"
+   },
+   "draftRow": {
+    "path": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "kind": "draft",
+    "sizeGb": 1.28,
+    "ggufMeta": {
+     "blockCount": 65
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 1310.72
+  },
+  {
+   "say": "a number between: which layers the engine keeps on a card is its own",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "draft-mtp",
+    "SPEC_DRAFT_MODEL_FILE": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "SPEC_DRAFT_N_GPU_LAYERS": "20"
+   },
+   "draftRow": {
+    "path": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "kind": "draft",
+    "sizeGb": 1.28,
+    "ggufMeta": {
+     "blockCount": 65
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": null
+  },
+  {
+   "say": "an MoE drafter with its experts in memory",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "draft-mtp",
+    "SPEC_DRAFT_MODEL_FILE": "m/mtp-moe.gguf",
+    "CPU_MOE_DRAFT": "1"
+   },
+   "draftRow": {
+    "path": "m/mtp-moe.gguf",
+    "kind": "draft",
+    "sizeGb": 1.5,
+    "ggufMeta": {
+     "blockCount": 1,
+     "expertCount": 8,
+     "partSizes": {
+      "expert-layers-in-ram": 1073741824
+     }
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 1024
+  },
+  {
+   "say": "the same, whose experts nobody weighed",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "draft-mtp",
+    "SPEC_DRAFT_MODEL_FILE": "m/mtp-moe.gguf",
+    "CPU_MOE_DRAFT": "1"
+   },
+   "draftRow": {
+    "path": "m/mtp-moe.gguf",
+    "kind": "draft",
+    "sizeGb": 1.5,
+    "ggufMeta": {
+     "blockCount": 1,
+     "expertCount": 8
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": null
+  },
+  {
+   "say": "a file the library has no row for",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "draft-mtp",
+    "SPEC_DRAFT_MODEL_FILE": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "SPEC_DRAFT_N_GPU_LAYERS": "0"
+   },
+   "draftRow": null,
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": null
+  },
+  {
+   "say": "the switch written off (SPEC_TYPE none): the file stays named, nothing is loaded",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "none",
+    "SPEC_DRAFT_MODEL_FILE": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf"
+   },
+   "draftRow": {
+    "path": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "kind": "draft",
+    "sizeGb": 1.28,
+    "ggufMeta": {
+     "blockCount": 65
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "ngram: drafts from the prompt, loads no file",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "ngram-mod",
+    "SPEC_DRAFT_MODEL_FILE": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf"
+   },
+   "draftRow": {
+    "path": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "kind": "draft",
+    "sizeGb": 1.28,
+    "ggufMeta": {
+     "blockCount": 65
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "draft-mtp with no file: the model's own head, nothing extra to hold",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "draft-mtp"
+   },
+   "draftRow": {
+    "path": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "kind": "draft",
+    "sizeGb": 1.28,
+    "ggufMeta": {
+     "blockCount": 65
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "a build on values: its window, slots, caches and batches are the words of its values, never the fields its move left",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "PARALLEL": "1",
+    "CACHE_TYPE_K": "f16",
+    "CACHE_TYPE_V": "f16",
+    "BATCH_SIZE": "512",
+    "UBATCH_SIZE": "512",
+    "KV_UNIFIED": "0",
+    "roleWords": {
+     "context": "32768",
+     "parallel": "2",
+     "kv-cache": "q8_0",
+     "batch": "2048",
+     "ubatch": "1024",
+     "unified-cache": "true"
+    }
+   },
+   "draftRow": null,
+   "kvCacheMiB": 5440,
+   "buffersMiB": 3328,
+   "draftMiB": 0
+  },
+  {
+   "say": "a build on values that leaves its roles unset: the engine decides, and no field the move left stands behind them",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "PARALLEL": "3",
+    "CACHE_TYPE_K": "q4_0",
+    "CACHE_TYPE_V": "q4_0",
+    "BATCH_SIZE": "2048",
+    "UBATCH_SIZE": "2048",
+    "roleWords": {
+     "context": null,
+     "parallel": null,
+     "kv-cache": null,
+     "batch": null,
+     "ubatch": null
+    }
+   },
+   "draftRow": null,
+   "kvCacheMiB": 40960,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "a build on values whose roles no alias holds: no field stands behind them either",
+   "meta": {
+    "blockCount": 80,
+    "headCount": 64,
+    "headCountKv": 8,
+    "keyLength": 128,
+    "embeddingLength": 8192,
+    "contextLength": 131072
+   },
+   "config": {
+    "CTX_SIZE": "4096",
+    "CACHE_TYPE_K": "q8_0",
+    "CACHE_TYPE_V": "q8_0",
+    "BATCH_SIZE": "1024",
+    "roleWords": {}
+   },
+   "draftRow": null,
+   "kvCacheMiB": 40960,
+   "buffersMiB": null,
+   "draftMiB": 0
+  },
+  {
+   "say": "a switch a build on values turns off is off, whatever field its move left on",
+   "meta": {
+    "blockCount": 48,
+    "headCount": 32,
+    "headCountKv": 8,
+    "keyLength": 512,
+    "valueLength": 512,
+    "embeddingLength": 5376,
+    "contextLength": 262144,
+    "slidingWindow": 1024,
+    "slidingWindowLayers": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "keyLengthSwa": 256,
+    "valueLengthSwa": 256
+   },
+   "config": {
+    "CTX_SIZE": "180000",
+    "BATCH_SIZE": "2048",
+    "UBATCH_SIZE": "512",
+    "SWA_FULL": "1",
+    "roleWords": {
+     "context": "180000",
+     "batch": "2048",
+     "ubatch": "512",
+     "swa-full": "false"
+    }
+   },
+   "draftRow": null,
+   "kvCacheMiB": 23968,
+   "buffersMiB": 714,
+   "draftMiB": 0
+  },
+  {
+   "say": "a build on values drafts by its values: the draft's type and its layers are its words, the file its own field",
+   "meta": null,
+   "config": {
+    "SPEC_TYPE": "none",
+    "SPEC_DRAFT_N_GPU_LAYERS": "999",
+    "SPEC_DRAFT_MODEL_FILE": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "roleWords": {
+     "draft-type": "draft-mtp",
+     "draft-layers": "0"
+    }
+   },
+   "draftRow": {
+    "path": "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf",
+    "kind": "draft",
+    "sizeGb": 1.28,
+    "ggufMeta": {
+     "blockCount": 65
+    }
+   },
+   "kvCacheMiB": null,
+   "buffersMiB": null,
+   "draftMiB": 1310.72
+  }
+ ],
+ "expertCases": [
+  {
+   "say": "all experts",
+   "meta": {
+    "blockCount": 40,
+    "expertCount": 128,
+    "partSizes": {
+     "expert-layers-in-ram": 32212254720,
+     "lazy-mode": null
+    }
+   },
+   "config": {
+    "CPU_MOE": "1",
+    "FIT": "0"
+   },
+   "hostLayers": 0,
+   "expertMiB": 30720
+  },
+  {
+   "say": "eight blocks of forty, with 128 experts per block",
+   "meta": {
+    "blockCount": 40,
+    "expertCount": 128,
+    "partSizes": {
+     "expert-layers-in-ram": 32212254720,
+     "lazy-mode": null
+    }
+   },
+   "config": {
+    "N_CPU_MOE": "8",
+    "FIT": "0"
+   },
+   "hostLayers": 0,
+   "expertMiB": 6144
+  },
+  {
+   "say": "CPU blocks and overridden blocks overlap",
+   "meta": {
+    "blockCount": 40,
+    "expertCount": 128,
+    "partSizes": {
+     "expert-layers-in-ram": 32212254720,
+     "lazy-mode": null
+    }
+   },
+   "config": {
+    "N_CPU_MOE": "8",
+    "FIT": "0"
+   },
+   "hostLayers": 10,
+   "expertMiB": 7680
+  },
+  {
+   "say": "no overrides and all blocks on the GPU",
+   "meta": {
+    "blockCount": 40,
+    "expertCount": 128,
+    "partSizes": {
+     "expert-layers-in-ram": 32212254720,
+     "lazy-mode": null
+    }
+   },
+   "config": {
+    "N_CPU_MOE": "0",
+    "CPU_MOE": "0"
+   },
+   "hostLayers": 0,
+   "expertMiB": 0
+  },
+  {
+   "say": "a dense model has no experts to move",
+   "meta": {
+    "blockCount": 40,
+    "expertCount": 0
+   },
+   "config": {
+    "CPU_MOE": "1",
+    "FIT": "0"
+   },
+   "hostLayers": 0,
+   "expertMiB": 0
+  }
+ ]
+}

@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, node_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 PROBE = r"""
 import { pathToFileURL } from "node:url";
@@ -36,8 +37,7 @@ const main = { dataset: {} };
 at("/board").mark(main);
 at("/board").mark(null);
 out.marks = [root.dataset.boardView, main.dataset.boardView];
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 _fail = []
 

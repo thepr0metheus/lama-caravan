@@ -9,15 +9,18 @@
 )]
 
 use crate::app::{App, Outside};
+use crate::hand_over::HandOver;
 use crate::paths::{AdminPaths, Environment};
 use os::clock::{Clock, SystemClock};
 use plumbing::SystemCommands;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// A folder of a test's own, gone when the test ends, whichever way it ends.
 pub struct TestFolder {
@@ -41,6 +44,274 @@ impl Drop for TestFolder {
     }
 }
 
+/// The bytes of a GGUF value: the type code the reader expects, and the value in it. Strings, whole numbers, floats, flags, and
+/// arrays of the first two are what a model's header carries; anything else is written as a string rather than guessed at.
+fn gguf_value(value: &Value) -> (u32, Vec<u8>) {
+    let word = |text: &str| [(text.len() as u64).to_le_bytes().to_vec(), text.as_bytes().to_vec()].concat();
+    let number = |value: f64| {
+        if value.fract() == 0. && value >= 0. && value <= u64::MAX as f64 {
+            (10, (value as u64).to_le_bytes().to_vec())
+        } else if value.fract() == 0. {
+            (11, (value as i64).to_le_bytes().to_vec())
+        } else {
+            (12, value.to_le_bytes().to_vec())
+        }
+    };
+    match value {
+        Value::String(text) => (8, word(text)),
+        Value::Bool(flag) => (7, vec![u8::from(*flag)]),
+        Value::Number(one) => number(one.as_f64().unwrap_or_default()),
+        Value::Array(items) => {
+            let (code, bytes): (Vec<u32>, Vec<Vec<u8>>) = items.iter().map(gguf_value).unzip();
+            let item = code.first().copied().unwrap_or(8);
+            let mut out = vec![];
+            if items.iter().all(|one| one.is_string()) {
+                out.extend(items.iter().flat_map(|one| word(one.as_str().unwrap_or_default())));
+            } else {
+                out.extend(bytes.into_iter().flatten());
+            }
+            (9, [item.to_le_bytes().to_vec(), (items.len() as u64).to_le_bytes().to_vec(), out].concat())
+        }
+        other => (8, word(&other.to_string())),
+    }
+}
+
+/// A GGUF of version 3 with these (key, value) pairs and no tensors after them, the value saying its own type: what a test needs
+/// when a reader weighs a model by its numbers — the count of its layers, the width of its heads, the window it was trained for.
+/// `models/gguf_header.rs` tests write tensors of their own, to say where they lie.
+pub fn gguf_of(pairs: &[(&str, Value)]) -> Vec<u8> {
+    let word = |text: &str| [(text.len() as u64).to_le_bytes().to_vec(), text.as_bytes().to_vec()].concat();
+    let mut out = b"GGUF".to_vec();
+    out.extend(3_u32.to_le_bytes());
+    out.extend(0_u64.to_le_bytes());
+    out.extend((pairs.len() as u64).to_le_bytes());
+    for (key, value) in pairs {
+        out.extend(word(key));
+        let (code, bytes) = gguf_value(value);
+        out.extend(code.to_le_bytes());
+        out.extend(bytes);
+    }
+    out
+}
+
+/// A GGUF of these pairs whose header lists `tensors` — each a name and where its data starts after the list — with `data` bytes
+/// of a hole after the list: the reader weighs a tensor from its start to the next one's, and the last to the end of the file, so a
+/// test says what each weighs by where the next starts, and a model of tens of GiB takes no room on the disk of the test. Each
+/// tensor is written as four F32 values: its kind is no part of what is weighed.
+pub fn gguf_file(path: &std::path::Path, pairs: &[(&str, Value)], tensors: &[(&str, u64)], data: u64) {
+    let word = |text: &str| [(text.len() as u64).to_le_bytes().to_vec(), text.as_bytes().to_vec()].concat();
+    let mut out = gguf_of(pairs);
+    out.splice(8..16, (tensors.len() as u64).to_le_bytes());
+    for (name, offset) in tensors {
+        out.extend(word(name));
+        out.extend(1_u32.to_le_bytes());
+        out.extend(4_u64.to_le_bytes());
+        out.extend(0_u32.to_le_bytes());
+        out.extend(offset.to_le_bytes());
+    }
+    let header = (out.len() as u64).div_ceil(32) * 32;
+    out.resize(header as usize, 0);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, &out).unwrap();
+    std::fs::File::options().write(true).open(path).unwrap().set_len(header + data).unwrap();
+}
+
+/// The same file with every value written as a string: enough for a reader to say what the file is, and the simplest thing that is
+/// still a GGUF.
+pub fn gguf_with(pairs: &[(&str, &str)]) -> Vec<u8> {
+    gguf_of(&pairs.iter().map(|(key, value)| (*key, json!(value))).collect::<Vec<_>>())
+}
+
+/// The table part of a BASALTMF v2 pack: the 64 KiB header with an entry per section and the `meta` entry beside them, the
+/// metadata blob itself, where the sections stand, and where the blob stands. Section data is not in the header — only its
+/// declared bytes, which is all the reader weighs a pack by.
+fn basalt_table(kv: &Value, sections: &[(&str, u64)]) -> (Vec<u8>, Vec<u8>, u64) {
+    let meta = serde_json::to_vec(&json!({"gguf_kv": kv})).unwrap();
+    let mut at = 65536u64;
+    let mut offsets = Vec::new();
+    for (_, length) in sections {
+        offsets.push(at);
+        at += length;
+    }
+    let meta_at = at;
+    let mut head = vec![0u8; 65536];
+    head[..8].copy_from_slice(b"BASALTMF");
+    head[8..12].copy_from_slice(&2u32.to_le_bytes());
+    head[12..16].copy_from_slice(&((sections.len() + 1) as u32).to_le_bytes());
+    head[16..24].copy_from_slice(&(meta_at + meta.len() as u64).to_le_bytes());
+    for (index, (name, length)) in sections.iter().enumerate() {
+        let entry = 64 + index * 128;
+        head[entry..entry + name.len()].copy_from_slice(name.as_bytes());
+        head[entry + 64..entry + 72].copy_from_slice(&offsets[index].to_le_bytes());
+        head[entry + 72..entry + 80].copy_from_slice(&length.to_le_bytes());
+    }
+    let entry = 64 + sections.len() * 128;
+    head[entry..entry + 4].copy_from_slice(b"meta");
+    head[entry + 64..entry + 72].copy_from_slice(&meta_at.to_le_bytes());
+    head[entry + 72..entry + 80].copy_from_slice(&(meta.len() as u64).to_le_bytes());
+    (head, meta, meta_at)
+}
+
+/// The bytes of a small BASALTMF v2 pack of these sections and this `gguf_kv`, written whole: section data stands between
+/// the table and the metadata as zeros, so this is only for sections of a test's size.
+pub fn basalt_pack(kv: &Value, sections: &[(&str, u64)]) -> Vec<u8> {
+    let (mut out, meta, meta_at) = basalt_table(kv, sections);
+    out.extend(vec![0u8; (meta_at - 65536) as usize]);
+    out.extend(meta);
+    out
+}
+
+/// A BASALTMF v2 pack of these section sizes laid down on the disk as the real one lies in the machine: the table, the
+/// metadata where its entry points, and the holes between them reading as nought — a pack whose experts section is 50 GiB
+/// costs one sparse extension, not one write.
+pub fn basalt_pack_at(path: &Path, kv: &Value, sections: &[(&str, u64)]) {
+    let (head, meta, meta_at) = basalt_table(kv, sections);
+    let mut file = std::fs::File::create(path).unwrap();
+    file.write_all(&head).unwrap();
+    file.seek(SeekFrom::Start(meta_at)).unwrap();
+    file.write_all(&meta).unwrap();
+}
+
+/// A package's table of models as the runner registry reads it (#437): the file its engine.toml declares (`[models] table`), the one an
+/// import, a trial and the library read — a test reads that file, not a copy of its own.
+pub struct PackageTable;
+
+impl PackageTable {
+    /// The table of listed files `engine`'s package declares, as an import reads it (`Runner::weights_table`).
+    pub fn weights(engine: &str) -> Value {
+        let defaults = crate::domain::runner::RunnerDefaults { models_dir: "/m".into(), home: "/h".into() };
+        let registry = crate::domain::runner::RunnerRegistry::new(&defaults).unwrap();
+        serde_json::from_str(registry.get(engine).weights_table().unwrap()).unwrap()
+    }
+
+    /// The row of `table` its field takes as `word`.
+    pub fn row<'t>(table: &'t Value, word: &str) -> &'t Value {
+        table["rows"].as_array().unwrap().iter().find(|row| row["word"] == word).unwrap()
+    }
+}
+
+/// The catalog compiled in, with the package of one engine as it stood before #229 gave it a source: the tables of its install taken
+/// out, its row as it is. The catalog holds fewer packages that say no source as #229 goes on; a test of what such a package is told
+/// stands on this one, not on whichever package of the catalog still says none.
+pub struct CatalogBefore {
+    texts: Vec<(&'static str, String)>,
+}
+
+impl CatalogBefore {
+    /// The tables of an install, by the first word of their header: `[source.pip]`, `[[fetch]]`, `[license]`, `[[install]]`, …
+    const INSTALL: [&'static str; 7] = ["source", "fetch", "license", "install", "needs", "newer", "frozen"];
+
+    /// The catalog with the package of `engine` before its source.
+    pub fn source_of(engine: &str) -> Self {
+        let texts = crate::domain::runner::PackageShelf::BUILT_IN
+            .iter()
+            .map(|(id, text)| (*id, if *id == engine { Self::without_install(text) } else { (*text).to_string() }))
+            .collect();
+        Self { texts }
+    }
+
+    /// The same, with `more` written after the package of `engine`: a source the test gives it.
+    pub fn with(mut self, engine: &str, more: &str) -> Self {
+        for (id, text) in &mut self.texts {
+            if *id == engine {
+                text.push_str(more);
+            }
+        }
+        self
+    }
+
+    /// The shelf of these texts.
+    pub fn shelf(&self) -> crate::domain::runner::PackageShelf {
+        let texts: Vec<(&str, &str)> = self.texts.iter().map(|(id, text)| (*id, text.as_str())).collect();
+        crate::domain::runner::PackageShelf::of(&texts).unwrap()
+    }
+
+    /// The registry over these texts.
+    pub fn registry(&self, defaults: &crate::domain::runner::RunnerDefaults) -> crate::domain::runner::RunnerRegistry {
+        crate::domain::runner::RunnerRegistry::with(defaults, self.shelf()).unwrap()
+    }
+
+    /// `text` without the tables of an install: a header's line starts a table, and every line up to the next header is that table's.
+    fn without_install(text: &str) -> String {
+        let mut dropping = false;
+        let mut kept = String::new();
+        for line in text.lines() {
+            if let Some(header) = line.trim_start().strip_prefix('[') {
+                let first = header.trim_start_matches('[').split(['.', ']']).next().unwrap_or_default().trim();
+                dropping = Self::INSTALL.contains(&first);
+            }
+            if !dropping {
+                kept.push_str(line);
+                kept.push('\n');
+            }
+        }
+        kept
+    }
+}
+
+/// A machine that holds every engine of the catalog as its package installs it (#424): a start runs only on a version of its engine's
+/// package, so a test of anything else starts its cells on a machine whose scout says each package stands there whole, at the version
+/// it pins, in `/home/u/engines/<id>/<version>`.
+pub struct PinsHeld;
+
+impl PinsHeld {
+    /// Such a machine's list of installs (`installedEngines`), by the catalog of `registry`.
+    pub fn list(registry: &crate::domain::runner::RunnerRegistry) -> Value {
+        let rows = registry.catalog_packages().filter_map(|facts| {
+            let version = facts.plan.as_ref()?.version();
+            let path = format!("/home/u/engines/{}/{version}", facts.id);
+            Some(json!({"engine": facts.id, "version": version, "state": "installed", "path": path}))
+        });
+        Value::Array(rows.collect())
+    }
+
+    /// The record of machine `host` of `app` says that list: made where there is none, kept as it was otherwise but for the list.
+    pub fn on(app: &App, host: &str) {
+        let list = Self::list(&app.runners);
+        app.admin.saving(|doc| {
+            let mut topology = crate::store::topology::Topology::of(doc);
+            let record = topology.hosts().entry(host.to_string()).or_insert_with(|| json!({}));
+            if !record.is_object() {
+                *record = json!({});
+            }
+            record["installedEngines"] = list;
+        });
+    }
+
+    /// `record`, a machine's record a test writes, with that list.
+    pub fn in_record(registry: &crate::domain::runner::RunnerRegistry, mut record: Value) -> Value {
+        record["installedEngines"] = Self::list(registry);
+        record
+    }
+}
+
+/// The caravan as #648 left the owner's (its twin over the snapshot is `owner_aliases` of `tests/golden.rs`): every meaning of the
+/// dictionary an alias under its own key, with its role and its commands on every engine ID.
+pub struct OwnerAliases;
+
+impl OwnerAliases {
+    /// Document `doc` given the groups and the aliases.
+    pub fn put(doc: &mut crate::store::base::Document, registry: &crate::domain::runner::RunnerRegistry) {
+        use crate::domain::aliases::{AliasIdMint, AliasesLang, AliasesMove};
+        use crate::domain::param_groups::ParamGroups;
+        let mut entries = serde_json::Map::new();
+        for ready in crate::domain::aliases::ready::ReadyAliasesTable::get().unwrap().aliases() {
+            if ready.key == "all-experts-in-ram" {
+                continue;
+            }
+            entries.insert(
+                ready.key.clone(),
+                json!({"id":ready.key,"group":ready.group,"kind":ready.template.agent_kind(),"memory":true,"carriers":{}}),
+            );
+        }
+        let groups: serde_json::Map<String, Value> =
+            ParamGroups::seed_rows().into_iter().map(|row| (row["id"].as_str().unwrap().to_string(), row)).collect();
+        doc.insert("paramGroups".into(), json!({"groups": groups, "order": ParamGroups::SEED}));
+        doc.insert("paramEntries".into(), Value::Object(entries));
+        assert!(AliasesMove::migrate(doc, registry, AliasesLang::Ru, &AliasIdMint::sequential()).unwrap());
+    }
+}
+
 /// A controller over a folder, in a container's layout: its data folder is `<folder>/data`, its models `<folder>/models`.
 pub struct TestApp;
 
@@ -60,11 +331,12 @@ impl TestApp {
             ("CARAVAN_DATA_DIR".to_string(), text(folder.join("data"))),
             ("LLAMA_MODELS_DIR".to_string(), text(folder.join("models"))),
             ("HOME".to_string(), text(folder.join("home"))),
+            ("CARAVAN_TEST_ALIAS_IDS".to_string(), "1".to_string()),
         ]);
         all.extend(vars.iter().map(|(name, value)| ((*name).to_string(), (*value).to_string())));
         let env = Environment::of(all, folder.join("home"));
         let paths = AdminPaths::from_env(&env, folder.to_path_buf(), true).unwrap();
-        App::new(paths, Outside { clock, commands: Arc::new(SystemCommands), env }).unwrap()
+        App::new(paths, Outside { clock, commands: Arc::new(SystemCommands), env, handed: HandOver::default() }).unwrap()
     }
 }
 
@@ -106,6 +378,47 @@ impl Clock for HandClock {
     fn thread_cpu(&self) -> Option<f64> {
         None
     }
+
+    fn sleep(&self, duration: Duration) {
+        self.millis.fetch_add(u64::try_from(duration.as_millis()).unwrap(), Ordering::SeqCst);
+    }
+}
+
+/// One answer of the controller's as a client receives it: a GET of `target` (with these fields) handed to `answer`, which writes into
+/// the exchange; what comes back is its status, its head and its body. A route's handler is called the way the server calls it.
+pub struct OneAnswer;
+
+impl OneAnswer {
+    /// The answer to a GET of `target`.
+    pub fn of(
+        target: &str,
+        fields: &[(&str, &str)],
+        answer: impl FnOnce(&mut crate::web::Exchange<'_>),
+    ) -> (u16, String, Vec<u8>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut raw = Vec::new();
+            client.read_to_end(&mut raw).unwrap();
+            raw
+        });
+        let mut source = std::io::BufReader::new(server.try_clone().unwrap());
+        let mut headers = wire::Headers::new();
+        for (name, value) in fields {
+            headers.push(*name, value.as_bytes());
+        }
+        let head = wire::RequestHead { method: "GET".to_string(), target: target.to_string(), headers };
+        let mut exchange = crate::web::Exchange::new(head, &mut source, &server, "127.0.0.1".to_string(), 0, "test");
+        answer(&mut exchange);
+        drop(exchange);
+        server.shutdown(std::net::Shutdown::Both).unwrap();
+        let raw = reader.join().unwrap();
+        let cut = raw.windows(4).position(|four| four == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(raw.get(..cut).unwrap()).into_owned();
+        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        (status, head, raw.get(cut + 4..).unwrap().to_vec())
+    }
 }
 
 /// An HTTP server that answers what the test says: one request on a connection, the answer's bytes as they are, and then it closes. So an answer can
@@ -118,15 +431,17 @@ pub struct StandIn {
 impl StandIn {
     /// Serving: `answer` takes the head of a request, as it came, and gives the bytes that go back.
     pub fn serving(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
+        Self::serve(false, answer)
+    }
+
+    fn serve(whole: bool, answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let heads = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::clone(&heads);
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
-                let mut head = vec![0u8; 16 * 1024];
-                let read = stream.read(&mut head).unwrap_or(0);
-                let head = String::from_utf8_lossy(&head[..read]).into_owned();
+                let head = Self::read(&mut stream, whole);
                 let bytes = answer(&head);
                 kept.lock().unwrap().push(head);
                 drop(stream.write_all(&bytes));
@@ -135,9 +450,46 @@ impl StandIn {
         Self { address, heads }
     }
 
+    /// What one read gives; `whole`, the request to the end of its body.
+    fn read(stream: &mut std::net::TcpStream, whole: bool) -> String {
+        let mut bytes = Vec::new();
+        let mut chunk = vec![0u8; 16 * 1024];
+        loop {
+            let read = stream.read(&mut chunk).unwrap_or(0);
+            bytes.extend_from_slice(&chunk[..read]);
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            if read == 0 || !whole {
+                return text;
+            }
+            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        line.to_ascii_lowercase().strip_prefix("content-length:").map(|said| said.trim().to_string())
+                    })
+                    .and_then(|said| said.parse::<usize>().ok())
+                    .unwrap_or(0);
+                if body.len() >= length {
+                    return text;
+                }
+            }
+        }
+    }
+
     /// Serving a table: the first row whose path the target starts with answers with `(status line, fields, body)`, and any other target with a 404.
     pub fn table(rows: Vec<(String, String, String, Vec<u8>)>) -> Self {
-        Self::serving(move |head| {
+        Self::table_of(false, rows)
+    }
+
+    /// Serving a table as `table` does, each request read whole first — its head, and its body as far as its `Content-Length` says. A
+    /// server that answers over a body it left unread resets the connection, and the client may see its answer dropped (`net::Closing`):
+    /// a stand-in of a scout that takes a plan in its body reads it, or its test goes red by the clock (#296, a full run under load).
+    pub fn table_whole(rows: Vec<(String, String, String, Vec<u8>)>) -> Self {
+        Self::table_of(true, rows)
+    }
+
+    fn table_of(whole: bool, rows: Vec<(String, String, String, Vec<u8>)>) -> Self {
+        Self::serve(whole, move |head| {
             let target = head.split_whitespace().nth(1).unwrap_or_default();
             match rows.iter().find(|row| target.starts_with(row.0.as_str())) {
                 Some((_, status, fields, body)) => Self::answer(status, fields, body),

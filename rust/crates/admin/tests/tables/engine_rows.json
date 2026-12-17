@@ -1,0 +1,1739 @@
+{
+  "basalt": {
+    "id": "basalt",
+    "icon": "🌋",
+    "label_key": "runnerBasalt",
+    "benefits_key": "runnerBasaltBenefits",
+    "minus_key": "runnerBasaltMinus",
+    "needs_key": "runnerNeedsBasalt",
+    "note_key": "",
+    "artifacts": [
+      "basalt"
+    ],
+    "formats": [
+      "basalt"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "file",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": true,
+    "token_context": true,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "text-chat"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "free",
+      "fixed_mib": null,
+      "floor_mib": 256,
+      "reserve_mib": 256,
+      "share": null,
+      "who": "Basalt",
+      "why": "minimum free VRAM before the engine computes its model-specific memory plan",
+      "ram": "resident",
+      "ram_reserve_mib": null
+    },
+    "start": {
+      "command": "bash $HOME/run_basalt.sh {port} {commands} {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked",
+      "display_name": "Basalt",
+      "fields_line": {
+        "command": "bash $HOME/run_basalt.sh {port} --context {CTX_SIZE=32768|0} --parallel {PARALLEL=1} --kv {KV_CACHE_DTYPE=auto} --vision {BASALT_VISION=off} --resident-budget-gib {BASALT_RESIDENT_GIB=auto} {model}",
+        "args": [
+          {
+            "words": [
+              "--conversation-cache-mib",
+              "{CACHE_RAM=0}"
+            ],
+            "unless": [
+              "0"
+            ],
+            "when": null
+          }
+        ]
+      }
+    }
+  },
+  "gr00t": {
+    "id": "gr00t",
+    "icon": "🦾",
+    "label_key": "runnerGr00t",
+    "benefits_key": "runnerGr00tBenefits",
+    "minus_key": "runnerGr00tMinus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "gr00t-st"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [
+      "Gr00tN1d7"
+    ],
+    "model_files": [
+      "MODEL_FILE",
+      "GR00T_BACKBONE"
+    ],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "fixed",
+      "fixed_mib": 7680,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": "GR00T",
+      "why": "the policy took 7.0 GB on an RTX 5090",
+      "ram": "nothing",
+      "ram_reserve_mib": null
+    },
+    "start": {
+      "command": "bash $HOME/run_gr00t.sh {port} {model} --backbone {GR00T_BACKBONE=Cosmos-Reason2-2B/nvidia/BF16} {commands}",
+      "args": [
+        {
+          "words": [
+            "--name",
+            "{name}"
+          ],
+          "unless": [],
+          "when": null
+        }
+      ],
+      "env": [],
+      "folder_rule": "picked",
+      "display_name": "GR00T",
+      "fields_line": {
+        "command": "bash $HOME/run_gr00t.sh {port} {model} --backbone {GR00T_BACKBONE=Cosmos-Reason2-2B/nvidia/BF16} --embodiment {GR00T_EMBODIMENT=OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT}",
+        "args": [
+          {
+            "words": [
+              "--denoising-steps",
+              "{GR00T_DENOISING_STEPS}"
+            ],
+            "unless": [],
+            "when": null
+          },
+          {
+            "words": [
+              "--name",
+              "{name}"
+            ],
+            "unless": [],
+            "when": null
+          }
+        ]
+      }
+    }
+  },
+  "inferssd": {
+    "id": "inferssd",
+    "icon": "💽",
+    "label_key": "runnerInferssd",
+    "benefits_key": "runnerInferssdBenefits",
+    "minus_key": "runnerInferssdMinus",
+    "needs_key": "runnerNeedsInferssdGguf",
+    "note_key": "runnerInferssdNote",
+    "artifacts": [
+      "deepseek41-gguf"
+    ],
+    "formats": [
+      "gguf"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [
+      "deepseek41"
+    ],
+    "st_archs": [],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "file",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      44,
+      0
+    ],
+    "work_folder": true,
+    "token_context": true,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "text-chat"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "fixed",
+      "fixed_mib": 31744,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": "InferSSD",
+      "why": "it takes the card it is given whole: its expert cache fills what the card admits (vram.budget = auto)",
+      "ram": "free-less",
+      "ram_reserve_mib": 512
+    },
+    "start": {
+      "command": "bash $HOME/run_inferssd.sh {port} --context 32768 {commands} {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked",
+      "display_name": "InferSSD",
+      "fields_line": {
+        "command": "bash $HOME/run_inferssd.sh {port} --context 32768 --batch {BATCH_SIZE=1024} --ubatch {UBATCH_SIZE=1024} {model}",
+        "args": []
+      }
+    }
+  },
+  "lfm-audio": {
+    "id": "lfm-audio",
+    "icon": "🔊",
+    "label_key": "runnerLfmAudio",
+    "benefits_key": "runnerLfmAudioBenefits",
+    "minus_key": "runnerLfmAudioMinus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "lfm-audio-st"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [
+      "Lfm2AudioForConditionalGeneration"
+    ],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "spoken-chat",
+        "speech"
+      ],
+      "system": "",
+      "voices": [
+        [
+          "speech",
+          [
+            "us_female",
+            "us_male",
+            "uk_female",
+            "uk_male"
+          ]
+        ]
+      ],
+      "voice_field": "voice",
+      "turns": 1,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "fixed",
+      "fixed_mib": 7168,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": "LFM2.5-Audio",
+      "why": "the model took 6.8 GB on an RTX 5090",
+      "ram": "nothing",
+      "ram_reserve_mib": null
+    },
+    "start": {
+      "command": "bash $HOME/run_lfm_audio.sh {port} {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked",
+      "display_name": "LFM2.5-Audio"
+    }
+  },
+  "llama-server": {
+    "id": "llama-server",
+    "icon": "🦙",
+    "label_key": "runnerLlama",
+    "benefits_key": "runnerLlamaBenefits",
+    "minus_key": "runnerLlamaMinus",
+    "needs_key": "runnerNeedsLlmGguf",
+    "note_key": "",
+    "artifacts": [
+      "llm-gguf"
+    ],
+    "formats": [
+      "gguf"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": false,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [
+      "MODEL_FILE",
+      "MMPROJ_FILE",
+      "SPEC_DRAFT_MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "file",
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": true,
+    "command_path": false,
+    "llama_config": true,
+    "free_form_command": false,
+    "default_health_path": "",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "heard-chat",
+        "text-chat"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "gguf",
+      "fixed_mib": null,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": null,
+      "why": null,
+      "ram": null,
+      "ram_reserve_mib": null
+    },
+    "start": null
+  },
+  "minicpm-omni": {
+    "id": "minicpm-omni",
+    "icon": "🎤",
+    "label_key": "runnerMinicpmOmni",
+    "benefits_key": "runnerMinicpmOmniBenefits",
+    "minus_key": "runnerMinicpmOmniMinus",
+    "needs_key": "runnerNeedsMinicpmOmniGguf",
+    "note_key": "",
+    "artifacts": [
+      "llm-gguf"
+    ],
+    "formats": [
+      "gguf"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "/backend",
+      "protocol": "minicpm-omni"
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "fixed",
+      "fixed_mib": 12800,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": "MiniCPM-o",
+      "why": "the model took 12.4 GB on an RTX 5090",
+      "ram": "nothing",
+      "ram_reserve_mib": null
+    },
+    "start": {
+      "command": "bash $HOME/run_minicpm_omni.sh {port} {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "entry",
+      "display_name": "llama.cpp-omni"
+    }
+  },
+  "moonshine": {
+    "id": "moonshine",
+    "icon": "🌙",
+    "label_key": "",
+    "benefits_key": "runnerMoonshineBenefits",
+    "minus_key": "runnerMoonshineMinus",
+    "needs_key": "runnerNeedsMoonshineLang",
+    "note_key": "",
+    "artifacts": [
+      "moonshine-lang"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": false,
+    "cpu_only": true,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MOONSHINE_MODEL",
+    "model_table": "moonshine_models.json",
+    "model_choices": [],
+    "shared_picker": "carrier",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [],
+    "own_companions": [],
+    "give": null,
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "transcription"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": null,
+    "start": {
+      "command": "bash $HOME/run_moonshine.sh {port} {MOONSHINE_MODEL}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked"
+    }
+  },
+  "personaplex": {
+    "id": "personaplex",
+    "icon": "🗣️",
+    "label_key": "runnerPersonaplex",
+    "benefits_key": "runnerPersonaplexBenefits",
+    "minus_key": "runnerPersonaplexMinus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "personaplex-st"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/",
+    "api": "raw",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [
+      "personaplex"
+    ],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": "PAGE_URL"
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "fixed",
+      "fixed_mib": 20480,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": "PersonaPlex",
+      "why": "the model and its codec took 19.5 GB on an RTX 5090",
+      "ram": "nothing",
+      "ram_reserve_mib": null
+    },
+    "start": {
+      "command": "bash $HOME/run_personaplex.sh {port} {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked",
+      "display_name": "PersonaPlex"
+    }
+  },
+  "prism": {
+    "id": "prism",
+    "icon": "🌱",
+    "label_key": "runnerPrism",
+    "benefits_key": "runnerPrismBenefits",
+    "minus_key": "runnerPrismMinus",
+    "needs_key": "runnerNeedsLlmGguf",
+    "note_key": "",
+    "artifacts": [
+      "llm-gguf"
+    ],
+    "formats": [
+      "gguf"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": false,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [
+      "MODEL_FILE",
+      "MMPROJ_FILE",
+      "SPEC_DRAFT_MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "file",
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": true,
+    "command_path": false,
+    "llama_config": true,
+    "free_form_command": false,
+    "default_health_path": "",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "heard-chat",
+        "text-chat"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "gguf",
+      "fixed_mib": null,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": null,
+      "why": null,
+      "ram": null,
+      "ram_reserve_mib": null
+    },
+    "start": null
+  },
+  "qwen3-omni": {
+    "id": "qwen3-omni",
+    "icon": "🎭",
+    "label_key": "runnerQwen3Omni",
+    "benefits_key": "runnerQwen3OmniBenefits",
+    "minus_key": "runnerQwen3OmniMinus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "qwen3-omni-st"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [
+      "qwen3_omni_moe"
+    ],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "spoken-chat"
+      ],
+      "system": "You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, capable of perceiving auditory and visual inputs, as well as generating text and speech. Answer in full sentences and write numbers in words.",
+      "voices": [
+        [
+          "spoken-chat",
+          [
+            "ethan",
+            "chelsie",
+            "aiden"
+          ]
+        ]
+      ],
+      "voice_field": "speaker",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "fixed",
+      "fixed_mib": 31744,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": "Qwen3-Omni",
+      "why": "its three stages took 30.7 GB — the whole 32 GB card — on an RTX 5090",
+      "ram": "nothing",
+      "ram_reserve_mib": null
+    },
+    "start": {
+      "command": "bash $HOME/run_vllm_omni.sh {port} qwen3-omni {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked",
+      "display_name": "Qwen3-Omni"
+    }
+  },
+  "qwen3-tts": {
+    "id": "qwen3-tts",
+    "icon": "📢",
+    "label_key": "runnerQwen3Tts",
+    "benefits_key": "runnerQwen3TtsBenefits",
+    "minus_key": "runnerQwen3TtsMinus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "qwen3-tts-st"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [
+      "qwen3_tts"
+    ],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "speech"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "/v1/audio/voices",
+      "clone": true
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "fixed",
+      "fixed_mib": 9216,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": "Qwen3-TTS",
+      "why": "its two stages took 8.3 GB at most on an RTX 5090, and the decoder wants 2.5 GB free at its start",
+      "ram": "nothing",
+      "ram_reserve_mib": null
+    },
+    "start": {
+      "command": "bash $HOME/run_vllm_omni.sh {port} qwen3-tts {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked",
+      "display_name": "Qwen3-TTS"
+    }
+  },
+  "seamless": {
+    "id": "seamless",
+    "icon": "🌐",
+    "label_key": "runnerSeamless",
+    "benefits_key": "runnerSeamlessBenefits",
+    "minus_key": "runnerSeamlessMinus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "seamless-st"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": false,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [
+      "seamless_m4t",
+      "seamless_m4t_v2"
+    ],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "speech-translation"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": null,
+    "start": {
+      "command": "bash $HOME/run_seamless.sh {port} {model} {SEAMLESS_TGT_LANG=rus}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked"
+    }
+  },
+  "step-audio2": {
+    "id": "step-audio2",
+    "icon": "👣",
+    "label_key": "runnerStepAudio2",
+    "benefits_key": "runnerStepAudio2Benefits",
+    "minus_key": "runnerStepAudio2Minus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "step-audio2-st"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [
+      "step_audio_2"
+    ],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [
+      "token2wav"
+    ],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "spoken-chat"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "<tts_start>",
+      "text_noise": "<audio_\\d+>",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "fixed",
+      "fixed_mib": 25600,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": "Step-Audio 2",
+      "why": "its two stages took 25 GB on an RTX 5090",
+      "ram": "nothing",
+      "ram_reserve_mib": null
+    },
+    "start": {
+      "command": "bash $HOME/run_vllm_omni.sh {port} step-audio2 {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked",
+      "display_name": "Step-Audio 2"
+    }
+  },
+  "strata": {
+    "id": "strata",
+    "icon": "🪨",
+    "label_key": "runnerStrata",
+    "benefits_key": "runnerStrataBenefits",
+    "minus_key": "runnerStrataMinus",
+    "needs_key": "runnerNeedsStrataGguf",
+    "note_key": "",
+    "artifacts": [
+      "strata-gguf"
+    ],
+    "formats": [
+      "gguf"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [
+      "qwen4exp"
+    ],
+    "st_archs": [],
+    "model_files": [
+      "MODEL_FILE",
+      "SPEC_DRAFT_MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "file",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      31,
+      0
+    ],
+    "work_folder": true,
+    "token_context": true,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "text-chat"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "free",
+      "fixed_mib": null,
+      "floor_mib": 6144,
+      "reserve_mib": null,
+      "share": null,
+      "who": "Strata",
+      "why": "its smallest card is 6 GB",
+      "ram": "resident",
+      "ram_reserve_mib": null
+    },
+    "start": null
+  },
+  "strata-ds": {
+    "id": "strata-ds",
+    "icon": "🪨",
+    "label_key": "runnerStrataDs",
+    "benefits_key": "runnerStrataDsBenefits",
+    "minus_key": "runnerStrataDsMinus",
+    "needs_key": "runnerNeedsStrataDsGguf",
+    "note_key": "",
+    "artifacts": [
+      "deepseek41-gguf"
+    ],
+    "formats": [
+      "gguf"
+    ],
+    "health": "/health",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": {
+      "by": "visible-gpus",
+      "field": "STRATA_DEVICES"
+    },
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [
+      "deepseek41"
+    ],
+    "st_archs": [],
+    "model_files": [
+      "MODEL_FILE",
+      "STRATA_ENGRAM_FILE",
+      "STRATA_META_FILE",
+      "SPEC_DRAFT_MODEL_FILE",
+      "MMPROJ_FILE"
+    ],
+    "own_companions": [
+      "STRATA_ENGRAM_FILE",
+      "STRATA_META_FILE",
+      "SPEC_DRAFT_MODEL_FILE",
+      "MMPROJ_FILE"
+    ],
+    "give": "file",
+    "checkpoint_folders": [],
+    "min_scout": [
+      2,
+      44,
+      0
+    ],
+    "work_folder": true,
+    "token_context": true,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "text-chat"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "free",
+      "fixed_mib": null,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": null,
+      "who": null,
+      "why": null,
+      "ram": "resident",
+      "ram_reserve_mib": null
+    },
+    "start": null
+  },
+  "transcribe": {
+    "id": "transcribe",
+    "icon": "📝",
+    "label_key": "",
+    "benefits_key": "runnerTranscribeBenefits",
+    "minus_key": "runnerTranscribeMinus",
+    "needs_key": "runnerNeedsAsrGguf",
+    "note_key": "",
+    "artifacts": [
+      "asr-gguf"
+    ],
+    "formats": [
+      "gguf"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": false,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "source",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [
+      "MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": "file",
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "transcription"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": null,
+    "start": {
+      "command": "bash $HOME/run_transcribe.sh {port} {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked"
+    }
+  },
+  "translate": {
+    "id": "translate",
+    "icon": "🔄",
+    "label_key": "runnerTranslate",
+    "benefits_key": "runnerTranslateBenefits",
+    "minus_key": "runnerTranslateMinus",
+    "needs_key": "runnerNeedsNllbRepo",
+    "note_key": "",
+    "artifacts": [
+      "nllb-repo"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": false,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "TRANSLATE_MODEL",
+    "model_table": "nllb_models.json",
+    "model_choices": [],
+    "shared_picker": "carrier",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": null,
+    "start": {
+      "command": "bash \"$HOME/run_translate.sh\" {port} {model} {TRANSLATE_SRC_LANG=eng_Latn} {TRANSLATE_TGT_LANG=rus_Cyrl}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked"
+    }
+  },
+  "vllm": {
+    "id": "vllm",
+    "icon": "⚡",
+    "label_key": "runnerVllm",
+    "benefits_key": "runnerVllmBenefits",
+    "minus_key": "runnerVllmMinus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "*"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/v1/models",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": {
+      "by": "tensor-parallel"
+    },
+    "format_requirements": [
+      [
+        "nvfp4",
+        10.0
+      ],
+      [
+        "fp8",
+        8.9
+      ]
+    ],
+    "model_field": "VLLM_MODEL",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "aim",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": true,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/v1/models",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "text-chat"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": {
+      "rule": "share",
+      "fixed_mib": null,
+      "floor_mib": null,
+      "reserve_mib": null,
+      "share": 0.9,
+      "who": "vLLM",
+      "why": "utilization",
+      "ram": "offload",
+      "ram_reserve_mib": null
+    },
+    "start": null
+  },
+  "voice-clone": {
+    "id": "voice-clone",
+    "icon": "🦜",
+    "label_key": "runnerVoiceClone",
+    "benefits_key": "runnerVoiceCloneBenefits",
+    "minus_key": "runnerVoiceCloneMinus",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+      "*"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": false,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": true,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "TTS_ENGINE",
+    "model_table": "tts_weights.json",
+    "model_choices": [
+      "xtts",
+      "cosyvoice",
+      "f5"
+    ],
+    "shared_picker": "ignored",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [],
+    "own_companions": [],
+    "give": null,
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "speech"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "/v1/audio/voices",
+      "clone": true
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": null,
+    "start": {
+      "command": "bash $HOME/run_tts.sh {port} {TTS_ENGINE}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked"
+    }
+  },
+  "whisper": {
+    "id": "whisper",
+    "icon": "🎙️",
+    "label_key": "",
+    "benefits_key": "runnerWhisperBenefits",
+    "minus_key": "runnerWhisperMinus",
+    "needs_key": "runnerNeedsWhisperSize",
+    "note_key": "",
+    "artifacts": [
+      "whisper-size"
+    ],
+    "formats": [
+      "*"
+    ],
+    "health": "/health",
+    "api": "raw",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "WHISPER_MODEL",
+    "model_table": "whisper_models.json",
+    "model_choices": [],
+    "shared_picker": "carrier",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [],
+    "own_companions": [],
+    "give": "folder",
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "/health",
+    "needs_models_dir": true,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+      "modes": [
+        "transcription"
+      ],
+      "system": "",
+      "voices": [],
+      "voice_field": "voice",
+      "turns": 8,
+      "answer_cue": "",
+      "text_noise": "",
+      "voices_path": "",
+      "clone": false
+    },
+    "live": {
+      "path": "",
+      "protocol": ""
+    },
+    "page": {
+      "field": ""
+    },
+    "launcher": null,
+    "memory": null,
+    "start": {
+      "command": "bash \"$HOME/run_whisper.sh\" {port} {WHISPER_MODEL} {model}",
+      "args": [],
+      "env": [],
+      "folder_rule": "picked"
+    }
+  }
+}

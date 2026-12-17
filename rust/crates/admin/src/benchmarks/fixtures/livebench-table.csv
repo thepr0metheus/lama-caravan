@@ -1,0 +1,3 @@
+model,long_agentic,reasoning,coding,browser,data_analysis,research,design
+claude-fable-5.1,74.2,91.7,89.7,89.8,80.3,88.5,81.6
+claude-haiku-5.5,47.9,82.4,77.6,69.5,53.1,84.3,79.3

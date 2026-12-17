@@ -1,9 +1,10 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // /models page: the models this controller can serve, wherever they lie. The
 // side column chooses a place (drawn by model-stores.js) and a filter; the
 // main column shows that place's summary and the tree of its files (model →
 // author → quant → files) in columns — status, size here and in the library,
-// age — with which cells use each file, downloads, moves (model-moves.js) and
-// deletion of what nobody uses.
+// age — with which cells use each file, downloads, moves (model-moves.js),
+// renames inside a place (model-rename.js) and deletion of what nobody uses.
 // Data: /api/models/unused (this disk), /api/model-stores/files (the
 // libraries), /api/models/freshness, /api/hf/download/jobs, /api/model-notes
 // (one comment on each model, whatever its quants); deletion:
@@ -11,15 +12,22 @@
 import { appConfirm, settleAppConfirm } from "./dialogs.js";
 import { initDialogLlamas } from "./dialog-llamas.js";
 import { HeaderMachines } from "./header-machines.js";
-import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
+import { HeaderFit } from "./header-fit.js";
+import { LIVE_STATES } from "./hf-downloads.js";
+import { applyLanguage, applyTheme, initLanguage, lang, onLangChange, setupLangSelect, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { LibraryPath } from "./library-path.js";
 import { ModelRating } from "./model-rating.js";
+import { ModelEngines } from "./model-engines.js";
 import { ModelFacts } from "./model-facts.js";
+import { ShelfWords } from "./model-places.js";
+import { ModelImportUI } from "./model-import.js";
 import { mountMoves } from "./model-moves.js";
+import { RenamePlaces, RenameQuestion, RenameRule } from "./model-rename.js";
 import { mountStores } from "./model-stores.js";
+import { fetchQuestion as stagedQuestion, freshRowOf, stagedPost } from "./staged-fetch.js";
 import { ui } from "./state.js";
 import { $, api, escapeHtml, fmtGb, markPageState, toast, fillVersionChipFromHealth } from "./utils.js";
-
 //: The controller's own models directory, as the stores registry names it.
 const LOCAL_ID = "local";
 //: The scope that shows every place at once.
@@ -50,11 +58,11 @@ const view = { filter: "", query: "", job: "", window: 0 };
 // The owner's texts on a model (rust/crates/admin/src/models/notes.rs, ModelFields): the description, as the comment on a model was called until
 // 2026-10-31; the launch parameters its developer recommends; the owner's own word. `from` is its map in what /api/model-notes answers.
 const NOTE_FIELDS = [
-  { field: "note", from: "notes", mark: "💬", head: "mdlFieldNote", add: "mdlNoteAdd", hint: "mdlNotePlaceholder",
+  { field: "note", from: "notes", mark: CaravanIcon.html("note"), head: "mdlFieldNote", add: "mdlNoteAdd", hint: "mdlNotePlaceholder",
     hooks: { box: 'data-t="models-note"', add: 'data-t="models-note-add"', edit: 'data-t="models-note-edit"', input: 'data-t="models-note-input"', save: 'data-t="models-note-save"', cancel: 'data-t="models-note-cancel"' } },
-  { field: "params", from: "params", mark: "🧪", head: "mdlFieldParams", add: "mdlParamsAdd", hint: "mdlParamsPlaceholder",
+  { field: "params", from: "params", mark: CaravanIcon.html("build"), head: "mdlFieldParams", add: "mdlParamsAdd", hint: "mdlParamsPlaceholder",
     hooks: { box: 'data-t="models-params"', add: 'data-t="models-params-add"', edit: 'data-t="models-params-edit"', input: 'data-t="models-params-input"', save: 'data-t="models-params-save"', cancel: 'data-t="models-params-cancel"' } },
-  { field: "comment", from: "comments", mark: "✍️", head: "mdlFieldComment", add: "mdlCommentAdd", hint: "mdlCommentPlaceholder",
+  { field: "comment", from: "comments", mark: CaravanIcon.html("comment"), head: "mdlFieldComment", add: "mdlCommentAdd", hint: "mdlCommentPlaceholder",
     hooks: { box: 'data-t="models-comment"', add: 'data-t="models-comment-add"', edit: 'data-t="models-comment-edit"', input: 'data-t="models-comment-input"', save: 'data-t="models-comment-save"', cancel: 'data-t="models-comment-cancel"' } },
 ];
 
@@ -73,10 +81,10 @@ let openBefore = null;
 // The filters of the side column, in their order. What each keeps is decided
 // in draw(), next to the data it reads.
 const FILTERS = [
-  { id: "moving", icon: "⇢", key: "mdlFilterMoving", tone: "mv" },
-  { id: "unused", icon: "◌", key: "mdlFilterUnused", tone: "warn" },
-  { id: "used", icon: "✓", key: "mdlFilterUsed", tone: "" },
-  { id: "newer", icon: "⇪", key: "mdlFilterNewer", tone: "" },
+  { id: "moving", icon: CaravanIcon.html("moving"), key: "mdlFilterMoving", tone: "mv" },
+  { id: "unused", icon: CaravanIcon.html("unused"), key: "mdlFilterUnused", tone: "warn" },
+  { id: "used", icon: CaravanIcon.html("used"), key: "mdlFilterUsed", tone: "" },
+  { id: "newer", icon: CaravanIcon.html("newer"), key: "mdlFilterNewer", tone: "" },
 ];
 
 // The picked rows, as the counter and the move panel both read them. A folder
@@ -100,7 +108,9 @@ function updatePicked() {
   if (moves) moves.syncButton();
 }
 
-async function refresh() {
+// `force`: the libraries are listed again, not taken from their last look — a
+// rename that ended changed a path there (the move tracker says so).
+async function refresh({ force = false } = {}) {
   const tree = $("mdlTree");
   const mine = ++refreshes;
   // The tree stays on screen while the new answer travels. It used to be wiped
@@ -123,7 +133,7 @@ async function refresh() {
       api("/api/hf/download/jobs").catch(() => null),
       // What the libraries hold: a model moved to the NAS is still one of the
       // caravan's models, and the tree is where models are looked for.
-      api("/api/model-stores/files").catch(() => null),
+      api(force ? "/api/model-stores/files?force=1" : "/api/model-stores/files").catch(() => null),
       // The comments on the models. Not having them is not "no comments": the
       // page then offers no box to write one (see noteBlock), since a box that
       // opens empty over a comment it did not read would save over it.
@@ -242,7 +252,20 @@ function draw() {
   const localPaths = new Set(files.map((f) => f.path));
   const libOnly = [...libByPath.entries()].filter(([path]) => !localPaths.has(path))
     .map(([path, copies]) => ({ path, sizeBytes: copies[0].size, ageDays: copies[0].ageDays,
-      kind: copies[0].kind, libraryOnly: true, copies }));
+      kind: copies[0].kind, runner: copies[0].runner, libraryOnly: true, copies }));
+  // Models on their way (issue #47): a live download writes to a path neither
+  // this disk nor a library holds yet. The destination IS the tree's own layout
+  // (<model>/<author>/<quant>), so the row takes its place at once — grey and
+  // inactive, with the download's bar — instead of appearing only when the file
+  // lands. The progress is the same dlByPath reading the rows on disk use; the
+  // job's end takes the row away: a finished file is picked up by the listing
+  // above (presentPaths keeps the two from doubling), a cancelled one leaves
+  // nothing behind. An interrupted partial is not live: it waits for Resume on
+  // /hf, and a frozen grey row would read as a download still running.
+  const presentPaths = new Set([...localPaths, ...libByPath.keys()]);
+  const incoming = [...dlByPath.entries()]
+    .filter(([path, dl]) => LIVE_STATES.includes(dl.status) && !presentPaths.has(path))
+    .map(([path, dl]) => ({ path, dl, incoming: true, sizeBytes: 0, ageDays: Infinity }));
 
   // What this disk holds goes to its place in the side column — the same
   // count the tree below is made of, said once — with the model families of
@@ -275,18 +298,40 @@ function draw() {
   // too) goes by NAMED: removing a stopped cell's model breaks it silently. A
   // move only needs that nobody is READING it — a stopped cell's model travels,
   // and its start brings it back. A folder (a cache, a checkpoint) moves whole.
+  // A model on its way moves not at all: there is no file here to carry yet.
   const readBy = (f) => (f.readBy || []).join(", ");
-  const movableFile = (f) => !f.libraryOnly && !readBy(f) && !(moves && moves.onWay(f.path));
+  const movableFile = (f) => !f.incoming && !f.libraryOnly && !readBy(f) && !(moves && (moves.onWay(f.path) || moves.renaming(f.path)));
+  // ✎ on a row (issue #238): what lies at a path inside a model's folder, in the
+  // one place that holds it, offered while nothing else has a hand in it — no
+  // move or rename on its way there, no running assembly reading it as far as
+  // this disk's listing says (a library's does not say; the server asks for
+  // itself and refuses in words). A path two places hold is offered nowhere: a
+  // machine keeps its copy by the path alone, and the server will not guess
+  // whose copy it is (`other-store`). A path that holds a folder whose name the
+  // server keeps — a hub's cache, a folder a package's table of models names — is
+  // offered nowhere either (issue #441). The index is of every place, whatever the
+  // list shows: a folder renames what a filter left out of sight too.
+  const places = RenamePlaces.of(files, libs && libs.libraries);
+  const renameOpen = (path, opts) => {
+    if (!RenameRule.offers(path, opts) || (moves && (moves.onWay(path) || moves.renaming(path)))) return "";
+    const facts = places.facts(path);
+    const held = places.stores(path);
+    return facts && !facts.read && !facts.kept && held.length === 1 ? RenameQuestion.buttonHtml(path, held[0], !!opts.folder) : "";
+  };
+  // A branch offers its folder while none of its files travel. A folder is a path the listings hold: "(root)" and "·", the tree's words
+  // for no folder, never are, and a model's own folder offers none (RenameRule).
+  const renameBranch = (trail) => (moves && moves.branch(trail) ? "" : renameOpen(trail, { folder: true }));
   // What each filter keeps. "Unused" and "newer" are facts of this disk: a
   // file only a library holds is used by nobody here and compared with
-  // nothing.
+  // nothing, and a file on its way is not here at all — none of the four
+  // filters speaks for it, so a narrowed list leaves it to the full one.
   const keeps = {
     moving: (f) => !!(moves && moves.onWay(f.path)),
-    unused: (f) => !f.libraryOnly && !f.referenced,
+    unused: (f) => !f.incoming && !f.libraryOnly && !f.referenced,
     used: (f) => !!f.referenced,
     newer: (f) => !f.libraryOnly && differsAt(f.path) === 1,
   };
-  const inView = [...files, ...libOnly].filter(inPlace);
+  const inView = [...files, ...libOnly, ...incoming].filter(inPlace);
   // The filters count what they would keep in THIS place — the number beside
   // a filter is the length of the list it gives.
   const counts = Object.fromEntries(FILTERS.map(({ id }) => {
@@ -309,7 +354,10 @@ function draw() {
   const named = (f) => !words || f.path.toLowerCase().includes(words);
   // What the models of this place do, and how long a context they take: the
   // side column's two more groups count them here, the tree says them on each row.
-  const facts = ModelFacts.of(modelRows, files);
+  const facts = ModelFacts.of(modelRows, files, Array.isArray(notes?.runners) ? notes.runners : null);
+  // Where else the machines keep these very files (issue #252): the controller put the answer on the
+  // same rows, so the row and the file it names come from one reading and cannot part.
+  const shelves = ShelfWords.of(modelRows);
   const jobsBox = $("mdlJobs");
   const windowsBox = $("mdlWindows");
   if (jobsBox) paint(jobsBox, facts.jobsNavHtml(inView, view.job));
@@ -322,8 +370,8 @@ function draw() {
     .reduce((a, c) => a + c.size, 0);
   const hereSize = (f) => (f.libraryOnly ? 0 : f.sizeBytes);
   const grouped = new Map();
-  const node = (leaf) => (leaf ? { bytes: 0, libBytes: 0, minAge: Infinity, differs: 0, movable: 0, facts: ModelFacts.blank(), files: [] }
-    : { bytes: 0, libBytes: 0, minAge: Infinity, differs: 0, movable: 0, facts: ModelFacts.blank(), children: new Map() });
+  const node = (leaf) => (leaf ? { bytes: 0, libBytes: 0, minAge: Infinity, differs: 0, movable: 0, incoming: 0, facts: ModelFacts.blank(), files: [] }
+    : { bytes: 0, libBytes: 0, minAge: Infinity, differs: 0, movable: 0, incoming: 0, facts: ModelFacts.blank(), children: new Map() });
   shown.forEach((f) => {
     const segs = f.path.split("/");
     const model = segs.length > 1 ? segs[0] : "(root)";
@@ -342,6 +390,7 @@ function draw() {
       n.minAge = Math.min(n.minAge, f.ageDays);
       n.differs += d;
       n.movable += movable;
+      n.incoming += f.incoming ? 1 : 0;
       facts.take(n.facts, f.path);
     };
     if (!grouped.has(model)) grouped.set(model, node(false));
@@ -372,12 +421,15 @@ function draw() {
     const row = freshByPath.get(path);
     // No entry means not checked. Stay silent: an empty space is more honest than a ✓.
     if (!row || row.state === "same") return "";
-    if (row.state === "unknown") return `<span class="mdl-fresh unknown" title="${escapeHtml(t("mdlFreshUnknown"))}">?</span>`;
+    // A refused repository carries its words onto the file (issue #278): the page must say why it cannot tell,
+    // not hide the question mark's reason.
+    if (row.state === "unknown") return `<span class="mdl-fresh unknown" title="${escapeHtml(
+      row.error ? t("mdlFreshRepoRefused", { why: row.error }) : t("mdlFreshUnknown"))}">${CaravanIcon.html("unknown")}</span>`;
     const title = t(row.state === "date" ? "mdlFreshReuploaded" : "mdlFreshNewer", {
       ours: `${fmtGb(row.localSize || 0)} · ${row.localDate || "?"}`,
       theirs: `${fmtGb(row.remoteSize || 0)} · ${row.remoteDate || "?"}`,
     });
-    return `<span class="mdl-fresh newer" title="${escapeHtml(title)}">⇪</span>`;
+    return `<span class="mdl-fresh newer" title="${escapeHtml(title)}">${CaravanIcon.html("newer")}</span>`;
   };
   // What a move says about a file (model-moves.js) is said on the file's own
   // row: on its way — a bar with the pass, the speed and Stop, instead of a
@@ -387,12 +439,14 @@ function draw() {
     const name = f.path.split("/").pop();
     const usedBy = (f.referencedBy || []).join(", ");
     const way = moves ? moves.onWay(f.path) : null;
+    // A rename on its way here: the row says so where the download buttons stand, and offers nothing that would argue with it.
+    const renaming = moves ? moves.renaming(f.path) : null;
     // A cell that has the file open says so plainly; one that only names it is
     // stopped, and the chip says the model may still travel.
     const used = f.referenced
       ? `<span class="mdl-used${readBy(f) ? "" : " parked"}"`
         + ` title="${escapeHtml(readBy(f) ? usedBy : t("mdlUsedStopped", { names: usedBy }))}">`
-        + `✓ ${escapeHtml(usedBy || "used")}</span>`
+        + `${CaravanIcon.html("used")} ${escapeHtml(usedBy || "used")}</span>`
       : "";
     // data-t-id is the model's PATH, not its display name: the name is just
     // the last segment and two quantisations of the same model share it, so a
@@ -403,45 +457,76 @@ function draw() {
     // the control after the list is Delete selected — so a keyboard user could
     // pick files for deletion with no way to hear which ones. The name exists
     // already; it was simply not exposed.
-    const box = f.referenced || way
+    // A referenced file is deletable too (issue #271): its checkbox stands as any file's, and the ✓ chip beside it names the assemblies
+    // that go with it — the delete question lists them and asks. Only a move or a rename on its way takes the checkbox away.
+    const box = way || renaming
       ? `<span class="mdl-nobox"></span>`
       : `<input type="checkbox" aria-label="${escapeHtml(f.path)}" data-t="models-model-select" data-t-id="${escapeHtml(f.path)}"`
         + ` data-del-path="${escapeHtml(f.path)}" data-size="${f.sizeBytes}"${f.kind ? ` data-kind="${escapeHtml(f.kind)}"` : ""}`
         + `${pickedBefore.has(f.path) ? " checked" : ""}>`;
     const go = moves && movableFile(f) ? moves.openHtml("file", f.path, { size: f.sizeBytes, kind: f.kind }) : "";
     return `<div class="mdl-file mdl-row" style="--lvl:${depth}">`
-      + `<span class="mdl-c-name"><span class="tw"></span>${box}${folderChip(f)}<code title="${escapeHtml(f.path)}">${escapeHtml(name)}</code></span>`
+      + `<span class="mdl-c-name"><span class="tw"></span>${box}${folderChip(f)}<code title="${escapeHtml(f.path)}">${escapeHtml(name)}</code>`
+      + `${renameOpen(f.path, { kind: f.kind, folder: !!f.kind })}</span>`
       + `${facts.jobsHtml(facts.single(f.path), f.path)}${facts.windowHtml(facts.single(f.path), f.path)}`
-      + `<span class="mdl-c-status">${used}${alsoInLibrary(f.path)}${freshChip(f.path)}`
-      + `${way ? moves.rowHtml(f.path) : updateBtns(f.path)}${way || !moves ? "" : moves.stayedHtml(f.path)}</span>`
+      + `<span class="mdl-c-status">${used}${alsoInLibrary(f.path)}${shelves.chip(f.path)}${freshChip(f.path)}`
+      + `${way ? moves.rowHtml(f.path) : renaming ? "" : updateBtns(f.path)}${way || !moves ? "" : moves.stayedHtml(f.path) + moves.renameHtml(f.path)}</span>`
       + `${sizes(f.sizeBytes, libSize(f))}<span class="mdl-c-age">${f.ageDays}d</span><span class="mdl-c-go">${go}</span></div>`;
   };
   // A row that is a whole folder says so. Without this a whisper cache reads
   // as one more file, and "move 1 item" would quietly mean six thousand.
   const folderChip = (f) => (f.kind
     ? `<span class="mdl-kind" data-t="models-folder-item" data-t-id="${escapeHtml(f.path)}"`
-      + ` title="${escapeHtml(t("mdlFolderItem", { kind: f.kind }))}">📁</span>`
+      + ` title="${escapeHtml(t("mdlFolderItem", { kind: f.runner || f.kind }))}">${CaravanIcon.html("folder")}</span>`
     : "");
   // A file on this disk that a library holds too: the icon, and the library
   // named in its tooltip.
   const alsoInLibrary = (path) => {
     const copies = libByPath.get(path);
-    return copies ? `<span class="mdl-lib" title="${escapeHtml(t("mdlAlsoInLibrary", { name: copies.map((c) => c.name).join(", ") }))}">📚</span>` : "";
+    return copies ? `<span class="mdl-lib" title="${escapeHtml(t("mdlAlsoInLibrary", { name: copies.map((c) => c.name).join(", ") }))}">${CaravanIcon.html("library")}</span>` : "";
   };
   // A file only a library holds: where it is instead of a checkbox — it is not
   // on this disk to delete. It can still move: ⇢ sends it back here or on to
   // another library, and while it travels its row carries the same bar.
+  // And a file whose tensors nobody has checked says why beside its name (issue #173): either the controller's reader has not reached it yet,
+  // or the header it read says nothing — the file is no GGUF the reader knows, or a tensor is of a kind whose size the reader does not have.
+  // It is no refusal: such a file starts as any other, and #155 pinned that a file nobody checked is not drawn as one cut short.
+  const libUnchecked = (f) => {
+    const why = (f.copies || []).map((c) => c.unchecked).find(Boolean);
+    return why ? `<span class="mdl-unchecked" data-t="${why === "noheader" ? "mdlUncheckedNoheader" : "mdlUncheckedUnread"}" title="${escapeHtml(t(why === "noheader" ? "mdlUncheckedNoheader" : "mdlUncheckedUnread"))}">${CaravanIcon.html("unchecked")}</span>` : "";
+  };
   const libRow = (f, depth) => {
     const where = f.copies.map((c) => c.name).join(", ");
     const way = moves ? moves.onWay(f.path) : null;
-    const go = moves && !way ? moves.openHtml("file", f.path, { size: f.sizeBytes, from: f.copies[0].id, kind: f.kind }) : "";
+    const go = moves && !way && !moves.renaming(f.path) ? moves.openHtml("file", f.path, { size: f.sizeBytes, from: f.copies[0].id, kind: f.kind }) : "";
     return `<div class="mdl-file mdl-file-lib mdl-row" data-t="models-library-file" data-t-id="${escapeHtml(f.path)}" style="--lvl:${depth}">`
       + `<span class="mdl-c-name"><span class="tw"></span><span class="mdl-nobox"></span>${folderChip(f)}`
-      + `<code title="${escapeHtml(f.path)}">${escapeHtml(f.path.split("/").pop())}</code></span>`
+      + `<code title="${escapeHtml(f.path)}">${escapeHtml(f.path.split("/").pop())}</code>${libUnchecked(f)}`
+      + `${renameOpen(f.path, { kind: f.kind, folder: !!f.kind })}</span>`
       + `${facts.jobsHtml(facts.single(f.path), f.path)}${facts.windowHtml(facts.single(f.path), f.path)}`
-      + `<span class="mdl-c-status"><span class="mdl-lib" title="${escapeHtml(t("mdlInLibrary", { name: where }))}">📚 ${escapeHtml(where)}</span>`
-      + `${way ? moves.rowHtml(f.path) : ""}</span>`
+      + `<span class="mdl-c-status"><span class="mdl-lib" title="${escapeHtml(t("mdlInLibrary", { name: where }))}">${CaravanIcon.html("library")} ${escapeHtml(where)}</span>`
+      + `${way ? moves.rowHtml(f.path) : moves ? moves.renameHtml(f.path) : ""}</span>`
       + `${sizes(0, libSize(f))}<span class="mdl-c-age">${f.ageDays}d</span><span class="mdl-c-go">${go}</span></div>`;
+  };
+  // A model on its way (issue #47): the destination path is known, the file is
+  // not here yet. The row says so — grey, no checkbox (nothing to delete), no
+  // move or update buttons (nothing to carry or write over) — and carries the
+  // same bar a downloading file on disk carries, updated by the same poller.
+  // Sizes are dashes and age is silence: bytes that have not arrived are not
+  // "0.00 GB", and a file that is not here has no age. When the job lands the
+  // file, the disk listing takes the row over; when it is cancelled, the row
+  // leaves with the job.
+  const incomingRow = (f, depth) => {
+    const name = f.path.split("/").pop();
+    const sizeCells = two
+      ? `<span class="mdl-c-size here">${dash}</span><span class="mdl-c-size lib">${dash}</span>`
+      : `<span class="mdl-c-size ${libScope ? "lib" : "here"}">${dash}</span>`;
+    return `<div class="mdl-file mdl-file-incoming mdl-row" data-t="models-incoming-row" data-t-id="${escapeHtml(f.path)}" style="--lvl:${depth}">`
+      + `<span class="mdl-c-name"><span class="tw"></span><span class="mdl-nobox"></span>`
+      + `<code title="${escapeHtml(f.path)}">${escapeHtml(name)}</code>${incomingWord(escapeHtml(t("mdlIncoming")))}</span>`
+      + `${facts.jobsHtml(facts.single(f.path), f.path)}${facts.windowHtml(facts.single(f.path), f.path)}`
+      + `<span class="mdl-c-status">${progressBar(f.path, f.dl)}</span>`
+      + `${sizeCells}<span class="mdl-c-age"></span><span class="mdl-c-go"></span></div>`;
   };
   const age = (days) => (days === Infinity ? "" : `${days}d`);
   // Three nesting levels — model, author, quantisation — all rendered by this
@@ -452,18 +537,24 @@ function draw() {
   // The count on a collapsed row: "how many inside need attention". Zero
   // means empty, not "0": the page shows what needs a look, not a tally.
   const groupChip = (n) => (n.differs
-    ? `<span class="mdl-fresh newer" title="${escapeHtml(t("mdlFreshGroup", { n: String(n.differs) }))}">⇪ ${n.differs}</span>`
+    ? `<span class="mdl-fresh newer" title="${escapeHtml(t("mdlFreshGroup", { n: String(n.differs) }))}">${CaravanIcon.html("newer")} ${n.differs}</span>`
     : "");
-  // What the owner keeps on a model, one of each for all its quants (NOTE_FIELDS; ModelRating): a 💬 and its mark on the folded row say
-  // there is something; the opened model reads the texts above its authors, each with the way to write or change it, and its like and
-  // dislike. The row of the files that lie straight in the models folder is many models, not one, so it has none. A page that
-  // did not get them draws neither the chip nor the box (see refresh).
+  // The word that names the absence (issue #47): a model on its way is not here
+  // yet. The ⬇ says it is a download; the tooltip says what becomes of the row.
+  // On a file's row it is the word itself; on a branch, how many files inside
+  // are on their way — the same count the ⇪ chip gives for freshness.
+  const incomingWord = (label) => `<span class="mdl-incoming-word" title="${escapeHtml(t("mdlIncomingTip"))}">${CaravanIcon.html("download")} ${label}</span>`;
+  // What the owner keeps on a model, one of each for all its quants (NOTE_FIELDS; ModelRating; ModelEngines): a 💬, its mark and its engine
+  // badges on the folded row say there is something; the opened model reads the texts above its authors, each with the way to write or change
+  // it, its like and dislike, and the engines it is marked for. The row of the files that lie straight in the models folder is many models,
+  // not one, so it has none. A page that did not get them draws neither the chip nor the box (see refresh).
   const noted = notes && notes.ok && notes.notes && typeof notes.notes === "object" && Number(notes.limit) > 0 ? notes : null;
   const textOf = (model, f) => (noted && model !== noted.root ? String((noted[f.from] || {})[model] || "") : "");
   const noteOf = (model) => textOf(model, NOTE_FIELDS[0]);
   const noteChip = (model) => (noteOf(model)
-    ? `<span class="mdl-note-chip" data-t="models-note-chip" data-t-id="${escapeHtml(model)}" title="${escapeHtml(noteOf(model))}">💬</span>` : "")
-    + (noted && model !== noted.root ? ModelRating.markHtml(ModelRating.of(noted.ratings, model), t) : "");
+    ? `<span class="mdl-note-chip" data-t="models-note-chip" data-t-id="${escapeHtml(model)}" title="${escapeHtml(noteOf(model))}">${CaravanIcon.html("note")}</span>` : "")
+    + (noted && model !== noted.root ? ModelRating.markHtml(ModelRating.of(noted.ratings, model), t) : "")
+    + (noted && model !== noted.root ? ModelEngines.markHtml(model, noted.engines, noted.runners, t, lang) : "");
   const fieldHtml = (model, f) => {
     const text = textOf(model, f), id = escapeHtml(model), flag = f.field === "note" ? "" : ` data-note-field="${f.field}"`;
     if (noteEdit.model === model && noteEdit.field === f.field) {
@@ -477,16 +568,17 @@ function draw() {
     return `<div class="mdl-note" ${f.hooks.box} data-t-id="${id}"><span class="mdl-note-mark" aria-hidden="true">${f.mark}</span><span class="mdl-note-head">${escapeHtml(t(f.head))}</span>`
       + `<span class="mdl-note-text">${escapeHtml(text)}</span>`
       + `<button class="mdl-mini" type="button" data-note-edit="${id}"${flag} ${f.hooks.edit} data-t-id="${id}"`
-      + ` title="${escapeHtml(t("edit"))}" aria-label="${escapeHtml(t("edit"))}">✎</button></div>`;
+      + ` title="${escapeHtml(t("edit"))}" aria-label="${escapeHtml(t("edit"))}">${CaravanIcon.html("edit")}</button></div>`;
   };
   const noteBlock = (model) => {
     if (!noted || model === noted.root) return "";
     const id = escapeHtml(model);
     // What has no words yet is one line of buttons under the texts, with the like and the dislike.
     const adds = NOTE_FIELDS.filter((f) => !textOf(model, f) && !(noteEdit.model === model && noteEdit.field === f.field))
-      .map((f) => `<button class="mdl-mini" type="button" data-note-edit="${id}"${f.field === "note" ? "" : ` data-note-field="${f.field}"`} ${f.hooks.add} data-t-id="${id}">${escapeHtml(t(f.add))}</button>`).join("");
+      .map((f) => `<button class="mdl-mini" type="button" data-note-edit="${id}"${f.field === "note" ? "" : ` data-note-field="${f.field}"`} ${f.hooks.add} data-t-id="${id}">${CaravanIcon.html("add")} ${escapeHtml(t(f.add))}</button>`).join("");
     return NOTE_FIELDS.map((f) => fieldHtml(model, f)).join("")
-      + `<div class="mdl-note mdl-note-foot">${adds}${ModelRating.buttonsHtml(model, ModelRating.of(noted.ratings, model), t, { cls: "mdl-rate", hook: 'data-t="models-rate"' })}</div>`;
+      + `<div class="mdl-note mdl-note-foot">${adds}${ModelRating.buttonsHtml(model, ModelRating.of(noted.ratings, model), t, { cls: "mdl-rate", hook: 'data-t="models-rate"' })}`
+      + `${ModelEngines.buttonsHtml(model, noted.engines, noted.runners, t, { language: lang, cls: "mdl-engines", hook: 'data-t="models-engines"' })}</div>`;
   };
   // Open branches survive a redraw (captured above). The whole tree is rebuilt
   // from scratch after every action, and without this pressing "update" deep
@@ -494,7 +586,9 @@ function draw() {
   // operator had started it to watch. The key is the CHAIN of labels from the
   // root: one label ("bartowski", "Q8_0") repeats across different branches,
   // and keying on it alone would open someone else's branches too. A narrowed
-  // list opens every branch it keeps (see branchesToKeep).
+  // list opens every branch it keeps (see branchesToKeep). A branch with files
+  // on their way opens on its own: a download hidden behind three folds is a
+  // download the page does not show (issue #47).
   // A branch whose files travel says how far they are (model-moves.js), and a
   // branch with files that can move offers ⇢ for all of them at once.
   // The way from a branch to Hugging Face. An author branch is a repository —
@@ -508,15 +602,16 @@ function draw() {
     if (!query) return "";
     const title = t(depth === 1 ? "mdlHfRepo" : "mdlHfSearch");
     return `<a class="mdl-tree-hf" href="/hf?q=${encodeURIComponent(query)}" data-t="models-hf-open" data-t-id="${escapeHtml(query)}"`
-      + ` title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">🤗</a>`;
+      + ` title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${CaravanIcon.html("hf")}</a>`;
   };
   const lvl = (label, n, inner, trail, depth) => `
     <details data-t="models-tree-group" data-t-id="${escapeHtml(label)}"${n.differs ? " data-differs=\"1\"" : ""}`
-      + ` data-branch="${escapeHtml(trail)}"${narrowed || openBranches.has(trail) ? " open" : ""}>
+      + ` data-branch="${escapeHtml(trail)}"${narrowed || openBranches.has(trail) || n.incoming ? " open" : ""}>
       <summary class="mdl-row" data-t="models-tree-group-toggle" data-t-id="${escapeHtml(label)}" style="--lvl:${depth}">`
-      + `<span class="mdl-c-name"><span class="tw"></span><span class="mdl-name">${escapeHtml(label)}</span>${hfLink(trail, depth)}</span>`
+      + `<span class="mdl-c-name"><span class="tw"></span><span class="mdl-name">${escapeHtml(label)}</span>${hfLink(trail, depth)}${renameBranch(trail)}</span>`
       + `${facts.jobsHtml(n.facts, trail)}${facts.windowHtml(n.facts, trail)}`
-      + `<span class="mdl-c-status">${depth === 0 ? noteChip(label) : ""}${groupChip(n)}${moves ? moves.branchHtml(trail) : ""}</span>`
+      + `<span class="mdl-c-status">${depth === 0 ? noteChip(label) : ""}${groupChip(n)}${n.incoming ? incomingWord(n.incoming) : ""}`
+      + `${moves ? moves.branchHtml(trail) + moves.renameHtml(trail) : ""}</span>`
       + `${sizes(n.bytes, n.libBytes)}<span class="mdl-c-age">${age(n.minAge)}</span>`
       + `<span class="mdl-c-go">${moves && n.movable ? moves.openHtml("branch", trail) : ""}</span></summary>
       <div class="mdl-lvl">${depth === 0 ? noteBlock(label) : ""}${inner}</div>
@@ -531,7 +626,7 @@ function draw() {
   // A library that names only part of its files says how many it left out,
   // instead of passing the list off as whole.
   const libMore = ((libs && libs.libraries) || []).filter((l) => l.more > 0 && (!place || l.id === libScope))
-    .map((l) => `<p class="muted">📚 ${escapeHtml(l.name || l.id)}: ${escapeHtml(t("storeMore", { n: String(l.more) }))}</p>`).join("");
+    .map((l) => `<p class="muted">${CaravanIcon.html("library")} ${escapeHtml(l.name || l.id)}: ${escapeHtml(t("storeMore", { n: String(l.more) }))}</p>`).join("");
   storesDrawn = moves ? moves.storesKey() : "";
   const rows = [...grouped.entries()]
     .sort(bySize)
@@ -539,15 +634,15 @@ function draw() {
       [...l1.children.entries()].sort(bySize).map(([author, l2]) => lvl(author, l2,
         [...l2.children.entries()].sort(bySize).map(([quant, l3]) =>
           lvl(quant, l3, l3.files.slice().sort((a, b) => fileWeight(b) - fileWeight(a))
-            .map((f) => (f.libraryOnly ? libRow(f, 3) : fileRow(f, 3))).join(""),
+            .map((f) => (f.incoming ? incomingRow(f, 3) : f.libraryOnly ? libRow(f, 3) : fileRow(f, 3))).join(""),
           `${model}/${author}/${quant}`, 2)).join(""), `${model}/${author}`, 1)).join(""), model, 0))
     .join("");
   const head = `<div class="mdl-row mdl-head" data-t="models-tree-head"><span>${escapeHtml(t("mdlColModel"))}</span>`
     + `<span class="mdl-c-job">${escapeHtml(t("mdlColJob"))}</span><span class="mdl-c-window">${escapeHtml(t("mdlColWindow"))}</span>`
     + `<span class="mdl-c-status">${escapeHtml(t("mdlColStatus"))}</span>`
     + (two
-      ? `<span class="mdl-c-size">🏠 ${escapeHtml(t("mdlColHere"))}</span><span class="mdl-c-size">📚 ${escapeHtml(t("mdlColLibrary"))}</span>`
-      : `<span class="mdl-c-size">${libScope ? "📚" : "🏠"} ${escapeHtml(t("mdlColSize"))}</span>`)
+      ? `<span class="mdl-c-size">${CaravanIcon.html("home")} ${escapeHtml(t("mdlColHere"))}</span><span class="mdl-c-size">${CaravanIcon.html("library")} ${escapeHtml(t("mdlColLibrary"))}</span>`
+      : `<span class="mdl-c-size">${libScope ? CaravanIcon.html("library") : CaravanIcon.html("home")} ${escapeHtml(t("mdlColSize"))}</span>`)
     + `<span class="mdl-c-age">${escapeHtml(t("mdlColAge"))}</span><span></span></div>`;
   tree.classList.toggle("one", !two);
   // The tree is replaced whole, and a box being typed in would lose its cursor: it is put back where it was.
@@ -658,7 +753,7 @@ function renderFreshnessRow(fresh, fileCount, dlByPath) {
     }
   }
   stamp.textContent = t("mdlFreshStamp", {
-    when: new Date(fresh.checkedAt * 1000).toLocaleString(),
+    when: Dating.of(lang).dateTime(fresh.checkedAt),
     differs: String(differs),
     // The denominator is CHECKED files, not everything on disk: a
     // repository that couldn't be reached must not dissolve into "so-many
@@ -691,7 +786,7 @@ function libraryFilesByPath(libs) {
   for (const lib of (libs && libs.libraries) || []) {
     for (const f of lib.files || []) {
       if (!out.has(f.path)) out.set(f.path, []);
-      out.get(f.path).push({ id: lib.id, name: lib.name || lib.id, size: f.size || 0, ageDays: f.ageDays || 0, kind: f.kind || "" });
+      out.get(f.path).push({ id: lib.id, name: lib.name || lib.id, size: f.size || 0, ageDays: f.ageDays || 0, kind: f.kind || "", runner: f.runner, unchecked: f.unchecked || "" });
     }
   }
   return out;
@@ -761,22 +856,9 @@ function progressBar(path, dl) {
 // on "fetch new" with no previous build kept replaced a working model for good.
 async function stagedAction(endpoint, file, btn, busyKey, question) {
   if (!(await appConfirm(question.text, question.opts))) return;
-  btn.disabled = true;
-  const was = btn.textContent;
-  btn.textContent = t(busyKey);
-  try {
-    const res = await api(endpoint, { method: "POST", body: { file } });
-    if (res && res.ok === false) throw new Error(res.error || "failed");
-    // The job is accepted — from here the shared poller takes over showing
-    // it. The page doesn't remember its own jobId: there can be several at
-    // once, and remembering just one would crowd out the rest (that's
-    // exactly what used to erase the first download's progress).
-    await refresh();
-  } catch (err) {
-    toast(String(err.message || err));
-    btn.disabled = false;
-    btn.textContent = was;
-  }
+  // The job is accepted — from here the shared poller takes over showing it. The page doesn't remember its own jobId: there can be several at
+  // once, and remembering just one would crowd out the rest (that's exactly what used to erase the first download's progress).
+  if (await stagedPost(api, toast, t, endpoint, file, btn, busyKey)) await refresh();
 }
 
 // One poller for every download. Bars move in place — the tree can't be
@@ -814,26 +896,18 @@ function pollDownloads() {
   tick();
 }
 
-// The report's row for a file on this disk, by its path.
+// The report's row for a file on this disk, by its path — the one rule, staged-fetch.js.
 function freshRow(fresh, path) {
-  for (const repo of Object.values((fresh && fresh.repos) || {})) {
-    if (repo.files && repo.files[path]) return repo.files[path];
-  }
-  return null;
+  return freshRowOf(fresh, path);
 }
 
 // Before "fetch new": which file, how big the build that replaces it is, and
 // whether the build on disk now survives — kept as the previous one only when
-// the watch setting says so.
+// the watch setting says so. The one rule, staged-fetch.js.
 function fetchQuestion(path) {
   const fresh = (last && last.fresh) || null;
-  const row = freshRow(fresh, path) || {};
   const kept = !!(fresh && fresh.watch && fresh.watch.keepPrev);
-  return {
-    text: t("mdlStagedGetConfirm", { name: path.split("/").pop(), size: fmtGb(row.remoteSize || 0) })
-      + `\n\n${t(kept ? "mdlStagedGetKept" : "mdlStagedGetLost")}`,
-    opts: { title: t("mdlStagedGetTitle"), confirmLabel: t("mdlStagedGet"), danger: !kept, scene: "change" },
-  };
+  return stagedQuestion(path, freshRow(fresh, path) || {}, kept, t, fmtGb);
 }
 
 // Before "revert": the newer file is deleted — it can always be fetched again.
@@ -851,6 +925,9 @@ function bindStagedButtons() {
   // Delegation: the tree is rebuilt from scratch after every action, and
   // handlers bound to the buttons themselves would be gone along with them.
   tree.addEventListener("click", (e) => {
+    // A folder's ✎ sits on its branch's summary: the click asks, it does not fold.
+    const rename = e.target.closest?.("[data-rename]");
+    if (rename) { e.preventDefault?.(); return askRename(rename); }
     const get = e.target.closest?.("[data-staged-get]");
     if (get) return stagedAction("/api/models/staged/download", get.dataset.stagedGet, get, "mdlStagedStarting", fetchQuestion(get.dataset.stagedGet));
     const prev = e.target.closest?.("[data-staged-prev]");
@@ -860,6 +937,8 @@ function bindStagedButtons() {
     if (edit) return openNote(edit.dataset.noteEdit, edit.dataset.noteField || "note");
     const rate = e.target.closest?.("[data-model-rate]");
     if (rate) return rateModel(rate.dataset.modelRateFor, rate.dataset.modelRate);
+    const engine = e.target.closest?.("[data-model-engine]");
+    if (engine) return engineModel(engine.dataset.modelEngineFor, engine.dataset.modelEngine);
     if (e.target.closest?.("[data-note-cancel]")) return closeNote();
     const save = e.target.closest?.("[data-note-save]");
     if (save) return saveNote(save.dataset.noteSave, save);
@@ -873,6 +952,24 @@ function bindStagedButtons() {
   tree.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && e.target.closest?.("[data-note-input]")) closeNote();
   });
+}
+
+// The question before a rename (model-rename.js), for the ✎ pressed: what lies
+// there is read off the page's last answers, the question sends the rename
+// itself, and a rename it took comes back in the move tracker's list of jobs —
+// the row says it is on its way until the server says what came of it. The
+// libraries are listed again at once: a rename that ended before the tracker
+// read it again would leave the old name in their last look.
+async function askRename(btn) {
+  if (!last) return;
+  const path = btn.dataset.rename;
+  const store = btn.dataset.renameStore;
+  const places = RenamePlaces.of(last.data.files, last.libs && last.libs.libraries);
+  const job = await RenameQuestion.ask({ path, store, folder: btn.dataset.renameScope === "folder",
+    place: moves ? moves.nameOf({ id: store }) : store, facts: places.facts(path) });
+  if (!job) return;
+  if (moves) await moves.refresh();
+  await refresh({ force: true });
 }
 
 // The box of a text on a model opens with the words it has now.
@@ -893,13 +990,32 @@ function closeNote() {
   draw();
 }
 
-// A like or a dislike pressed on an opened model: the same one again takes it away. What the server answers is every model's mark, so the
-// tree needs no second trip; a refusal says why and changes nothing.
+// A like or a dislike pressed on an opened model: it moves the model's number (issue #180) — the controller counts the presses, so the
+// press is sent by its kind and the number it left comes back. What the answer carries is every model's mark, so the tree needs no second
+// trip; a refusal says why and changes nothing.
 async function rateModel(model, kind) {
-  const now = ModelRating.pressed(ModelRating.of(last?.notes?.ratings, model), kind);
   try {
-    const res = await api("/api/model-rating", { method: "POST", body: { model, rating: now } });
+    const res = await api("/api/model-rating", { method: "POST", body: { model, rating: kind } });
     if (last?.notes) last.notes.ratings = res.ratings;
+    draw();
+  } catch (err) {
+    toast(String(err.message || err));
+  }
+}
+
+// An engine pressed on an opened model: it joins the model's set, or leaves it when it was already there (issue #23). The server answers the
+// set as it kept it — deduped, its ids the registry's — so the tree writes that into the map it read and needs no second trip; a refusal says
+// why and changes nothing.
+async function engineModel(model, id) {
+  const rows = ModelEngines.rows(last?.notes?.runners);
+  const now = ModelEngines.pressed(ModelEngines.of(last?.notes?.engines, model, rows), id);
+  try {
+    const res = await api("/api/model-engines", { method: "POST", body: { model, engines: now } });
+    if (last?.notes) {
+      const kept = (last.notes.engines ||= {});
+      if (Array.isArray(res.engines) && res.engines.length) kept[model] = res.engines;
+      else delete kept[model];
+    }
     draw();
   } catch (err) {
     toast(String(err.message || err));
@@ -1031,6 +1147,7 @@ function bindUserChip() {
     window.location = "/login";
   };
   new HeaderMachines({ get: api, words: t }).bind();
+  new HeaderFit().start();
   api("/api/auth/me").then((me) => {
     if (!me.enabled || !me.authenticated) return;
     $("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
@@ -1065,6 +1182,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   // to arrive before the first render — otherwise the page paints English
   // and only repaints on the next language change.
   await initLanguage();
+  const importer = new ModelImportUI({ root: () => last?.data?.path || "", changed: () => refresh() });
+  $("mdlImport")?.addEventListener("click", () => importer.open());
   applyLanguage();
   setupLangSelect();
   // The places panel and the move tracker are modules with their own data;
@@ -1075,7 +1194,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   moves = mountMoves({
     tree: $("mdlTree"), summary: $("mdlMovesSum"), button: $("mdlMove"), select: $("mdlMoveTo"), picked: pickedFiles,
     stores: () => (stores ? stores.stores : null),
-    onChange: () => { refresh(); if (stores) stores.refresh(true); },
+    // `libraries`: a rename ended, and the libraries are listed again rather than drawn from their last look.
+    onChange: (why = {}) => { refresh({ force: !!why.libraries }); if (stores) stores.refresh(true); },
     // The line "⇢ N files on their way" shows exactly those files: every
     // place, the filter that keeps them, no name — then the tracker brings the
     // first bar into view.
@@ -1139,16 +1259,44 @@ document.addEventListener("DOMContentLoaded", async () => {
     const picked = [...document.querySelectorAll("#mdlTree input[data-del-path]:checked")];
     if (!picked.length) return;
     const bytes = picked.reduce((a, el) => a + Number(el.dataset.size || 0), 0);
-    if (!(await appConfirm(t("gcConfirm", { count: String(picked.length) }) + ` (${fmtGb(bytes)})`,
-                           { confirmLabel: t("gcDelete") }))) return;
+    // The assemblies naming the picked files go with them (issue #271): the question names each (machine:cell) and says which run now.
+    const rows = new Map((last?.data?.files || []).map((f) => [f.path, f]));
+    const cells = new Map();
+    let legacy = false;
+    for (const el of picked) {
+      const f = rows.get(el.dataset.delPath);
+      if (!f) continue;
+      const running = new Set(f.readBy || []);
+      for (const who of f.referencedBy || []) {
+        if (who === "legacy") { legacy = true; continue; }
+        cells.set(who, cells.get(who) || running.has(who));
+      }
+    }
+    let question = t("gcConfirm", { count: String(picked.length) }) + ` (${fmtGb(bytes)})`;
+    if (cells.size) {
+      question += " " + t("gcConfirmCells", { names: [...cells.keys()].join(", ") });
+      if ([...cells.values()].some(Boolean)) question += " " + t("gcConfirmCellsRunning");
+    }
+    if (legacy) question += " " + t("gcConfirmLegacy");
+    if (!(await appConfirm(question, { confirmLabel: t("gcDelete") }))) return;
     const btn = $("mdlDelete");
     btn.disabled = true; btn.classList.add("btn-busy");
     try {
       const res = await api("/api/models/gc", {
         method: "POST",
-        body: JSON.stringify({ files: picked.map((el) => el.dataset.delPath) }),
+        body: JSON.stringify({ files: picked.map((el) => el.dataset.delPath), withCells: cells.size > 0 }),
       });
       toast(t("gcFreed", { gb: String(res.freedGb) }));
+      if (Array.isArray(res.cells) && res.cells.length) toast(t("gcCellsDeleted", { count: String(res.cells.length) }));
+      // The Strata work copies the deletion took on the machines, and those it had to leave (issue #2).
+      const copies = Array.isArray(res.strata) ? res.strata : [];
+      const removed = copies.filter((copy) => copy.ok === true);
+      const kept = copies.filter((copy) => copy.ok !== true);
+      if (removed.length) {
+        const gb = removed.reduce((sum, copy) => sum + Number(copy.freedBytes || 0), 0) / 1073741824;
+        toast(t("gcStrataFreed", { count: String(removed.length), gb: gb.toFixed(2) }));
+      }
+      if (kept.length) toast(t("gcStrataKept", { count: String(kept.length) }));
       await refresh();
     } catch (err) {
       toast(err.message);

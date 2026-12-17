@@ -56,7 +56,7 @@ impl<'app> Mover<'app> {
                 Err(error) => return Err(error),
             }
         }
-        let rels: Vec<String> = row.files.iter().map(|file| file.rel.clone()).collect();
+        let rels: Vec<String> = MoveItem::source_paths(std::slice::from_ref(&row)).collect();
         Ok(if ModelGc::of(self.app).holders(&rels).is_empty() { String::new() } else { "in-use".to_string() })
     }
 
@@ -121,7 +121,7 @@ impl<'app> Mover<'app> {
             if end.get("kind").and_then(Value::as_str) != Some("library") {
                 continue;
             }
-            let look = probe.look(&Coerce::text(end.get("root")), false);
+            let look = probe.look(&Coerce::text(end.get("root")), None);
             let mark = look.get("marker").filter(|mark| mark.is_object());
             let carries = mark.is_some_and(|mark| Coerce::str_of(mark.get("id")) == Coerce::str_of(end.get("id")));
             if !(Coerce::truthy(look.get("ok")) && Coerce::truthy(look.get("exists")) && carries)

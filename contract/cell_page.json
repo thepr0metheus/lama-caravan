@@ -2,135 +2,168 @@
  "cases": [
   {
    "said": "https://personaplex.example.org",
-   "kept": "https://personaplex.example.org"
+   "kept": "https://personaplex.example.org",
+   "name": "personaplex.example.org"
   },
   {
    "said": "  https://personaplex.example.org \n",
-   "kept": "https://personaplex.example.org"
+   "kept": "https://personaplex.example.org",
+   "name": "personaplex.example.org"
   },
   {
    "said": "HTTPS://PersonaPlex.Example.ORG",
-   "kept": "HTTPS://PersonaPlex.Example.ORG"
+   "kept": "HTTPS://PersonaPlex.Example.ORG",
+   "name": "personaplex.example.org"
   },
   {
    "said": "https://personaplex.example.org:8443",
-   "kept": "https://personaplex.example.org:8443"
+   "kept": "https://personaplex.example.org:8443",
+   "name": "personaplex.example.org"
   },
   {
    "said": "https://personaplex.example.org/",
-   "kept": "https://personaplex.example.org/"
+   "kept": "https://personaplex.example.org/",
+   "name": "personaplex.example.org"
   },
   {
    "said": "https://personaplex.example.org/talk?voice=NATF2.pt#top",
-   "kept": "https://personaplex.example.org/talk?voice=NATF2.pt#top"
+   "kept": "https://personaplex.example.org/talk?voice=NATF2.pt#top",
+   "name": "personaplex.example.org"
   },
   {
    "said": "https://10.0.0.5:22021",
-   "kept": "https://10.0.0.5:22021"
+   "kept": "https://10.0.0.5:22021",
+   "name": "10.0.0.5"
   },
   {
    "said": "https://localhost",
-   "kept": "https://localhost"
+   "kept": "https://localhost",
+   "name": "localhost"
   },
   {
    "said": "https://a-b.example.org",
-   "kept": "https://a-b.example.org"
+   "kept": "https://a-b.example.org",
+   "name": "a-b.example.org"
   },
   {
    "said": "https://personaplex.example.org/x\"y",
-   "kept": "https://personaplex.example.org/x\"y"
+   "kept": "https://personaplex.example.org/x\"y",
+   "name": "personaplex.example.org"
   },
   {
    "said": "",
-   "kept": ""
+   "kept": "",
+   "name": null
   },
   {
    "said": "   ",
-   "kept": ""
+   "kept": "",
+   "name": null
   },
   {
    "said": "http://personaplex.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "javascript:alert(1)",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https:///talk",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "//personaplex.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "personaplex.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "wss://personaplex.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://user:secret@personaplex.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://user@personaplex.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex.example.org:port",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex.example.org:123456",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex .example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex.example.org/a b",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex.example.org/a\nb",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://-personaplex.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex-.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex..example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://пример.рф",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex.example.org/é",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://personaplex.example.org?x=1",
-   "kept": null
+   "kept": null,
+   "name": null
   },
   {
    "said": "https://Kelvin.example.org",
-   "kept": null
+   "kept": null,
+   "name": null
   }
  ]
 }

@@ -2,11 +2,13 @@
 
 use crate::common::artifacts::ModelArtifacts;
 use os::Disk;
-use rules::{Coerce, PythonJson};
+use rules::{Coerce, PythonJson, TableFolders, WeightFormats};
 use serde_json::{Map, Value, json};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+mod headers;
 use std::time::Duration;
 
 /// The name of a store's mark.
@@ -23,6 +25,9 @@ impl StoreProbe {
     /// The argument the child is started with.
     pub const CHILD_FLAG: &'static str = "--store-probe";
     const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+    /// Reading a header is a few reads of a few hundred kilobytes, but over a share a hundred of them is not a moment: the header pass gets
+    /// its own, longer deadline and stays off the page's path (`models/library_headers.rs`).
+    const HEADERS_TIMEOUT: Duration = Duration::from_secs(25);
     const LIST_LIMIT: i64 = 200;
     const FILES_LIMIT: i64 = 5000;
 
@@ -35,9 +40,28 @@ impl StoreProbe {
         Self { timeout: Self::PROBE_TIMEOUT, program }
     }
 
-    /// What the folder holds, the listing only when asked.
-    pub fn look(&self, root: &str, listing: bool) -> Value {
-        self.run("probe", root, json!({"list": listing, "limit": Self::LIST_LIMIT, "files_limit": Self::FILES_LIMIT}))
+    /// What the folder holds, the listing only when asked (`listing`). The child has no packages at hand: it is told what they declare
+    /// — the formats of one weight file (#435) and the folders their tables of models name (#437) — and lists GGUF, those formats and
+    /// those folders.
+    pub fn look(&self, root: &str, listing: Option<StoreListing<'_>>) -> Value {
+        let formats = listing.as_ref().map(|listing| listing.formats.declared());
+        let tables = listing.as_ref().map(|listing| listing.tables.json());
+        let args = json!({
+            "list": listing.is_some(), "limit": Self::LIST_LIMIT, "files_limit": Self::FILES_LIMIT, "formats": formats, "tables": tables,
+        });
+        self.run("probe", root, args)
+    }
+
+    /// Only a selected model. A hit returns the identity alone, never the names again.
+    pub(super) fn part_index(&self, root: &str, rel: &str, known: &[&str]) -> Value {
+        self.run("part-index", root, json!({"rel":rel,"known":known}))
+    }
+
+    /// What the headers of these files say: `files` is `[[path from the store's root, its size as it was listed]]`, and the child answers one
+    /// file at a time — its own `headers` says what comes back. The reading is a pass of its own, behind the answer that listed the files
+    /// (`models/library_headers.rs`), never on a page's path.
+    pub fn headers(&self, root: &str, files: &[Value]) -> Value {
+        self.run_with(Self::HEADERS_TIMEOUT, "headers", root, json!({"files": files}))
     }
 
     /// Marks the folder as a library, or finds it marked.
@@ -56,6 +80,10 @@ impl StoreProbe {
     }
 
     fn run(&self, command: &str, root: &str, args: Value) -> Value {
+        self.run_with(self.timeout, command, root, args)
+    }
+
+    fn run_with(&self, timeout: Duration, command: &str, root: &str, args: Value) -> Value {
         #[cfg(test)]
         if self.program.as_os_str().is_empty() {
             // A folder of a test may say what the child would, for what no folder can be made to do: a share that hangs.
@@ -83,11 +111,11 @@ impl StoreProbe {
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break,
-                Ok(None) if spent >= self.timeout => {
+                Ok(None) if spent >= timeout => {
                     // A child stuck on a dead share may never go: it is left to end on its own, on a thread.
                     drop(child.kill());
                     std::thread::spawn(move || drop(child.wait()));
-                    return json!({"ok": false, "timeout": true, "error": format!("no answer in {} s", self.timeout.as_secs())});
+                    return json!({"ok": false, "timeout": true, "error": format!("no answer in {} s", timeout.as_secs())});
                 }
                 Ok(None) => {
                     std::thread::sleep(TURN);
@@ -134,10 +162,19 @@ pub struct StoreProbeChild {
     now: i64,
 }
 
+/// What the packages say of a library, which a listing of it is told: the formats of one weight file they declare (#435), and the
+/// folders their tables of models name, each its runner's model (#437).
+pub struct StoreListing<'a> {
+    /// The formats a file of a model is listed by.
+    pub formats: &'a WeightFormats,
+    /// The folders a walk names one model of their runner, whatever they hold.
+    pub tables: &'a TableFolders,
+}
+
 /// One model folder found by the walk: its path, its kind, what it weighs and when it last changed.
 struct FoundFolder {
     rel: String,
-    kind: &'static str,
+    kind: String,
     size: i64,
     mtime: i64,
 }
@@ -179,26 +216,24 @@ impl StoreProbeChild {
         (doc.is_object() && !Coerce::stripped(doc.get("id")).is_empty()).then_some(doc)
     }
 
-    /// `os.path.ismount`.
-    fn is_mount(root: &Path) -> bool {
-        let Ok(meta) = std::fs::symlink_metadata(root) else {
-            return false;
-        };
-        if meta.file_type().is_symlink() {
-            return false;
-        }
-        std::fs::symlink_metadata(root.join("..")).is_ok_and(|parent| parent.dev() != meta.dev() || parent.ino() == meta.ino())
-    }
-
     fn look(&self, command: &str) -> Result<Value, String> {
         let root = Path::new(&self.root);
         if !root.is_dir() {
             return Ok(json!({"ok": true, "exists": false}));
         }
+        if command == "part-index" {
+            let rel = Coerce::text(self.args.get("rel"));
+            let known: Vec<_> =
+                self.args.get("known").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            return Ok(super::part_index::PartIndex::probe(root, &rel, &known));
+        }
         let found = self.read_mark();
-        let mounted = Self::is_mount(root);
+        let mounted = Disk::is_mount(root);
         if command == "claim" {
             return Ok(self.claim(found, mounted));
+        }
+        if command == "headers" {
+            return Ok(self.headers());
         }
         let (total, free) = Disk::usage(root).ok_or_else(|| format!("OSError: no figures for {}", self.root))?;
         let mut doc = json!({"ok": true, "exists": true, "mounted": mounted, "marker": found, "free": free, "total": total, "writable": Disk::writable(root)});
@@ -236,7 +271,11 @@ impl StoreProbeChild {
 
     fn listing(&self) -> Map<String, Value> {
         let mut tally = Tally::default();
-        Self::walk(Path::new(&self.root), "", &mut tally);
+        // absent-ok: a parent that told no formats lists the library's own: GGUF.
+        let told = self.args.get("formats").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let formats = WeightFormats::of(told.iter().filter_map(Value::as_str));
+        let tables = TableFolders::read(self.args.get("tables"));
+        Self::walk(Path::new(&self.root), "", (&formats, &tables), &mut tally);
         for index in 0..tally.arts.len() {
             let Some(art) = tally.arts.get(index) else {
                 continue;
@@ -246,7 +285,7 @@ impl StoreProbeChild {
             tally.size += size;
             tally.count(&key, size);
         }
-        tally.arts.sort_by(|left, right| left.rel.cmp(&right.rel).then_with(|| left.kind.cmp(right.kind)));
+        tally.arts.sort_by(|left, right| left.rel.cmp(&right.rel).then_with(|| left.kind.cmp(&right.kind)));
         let mut ranked: Vec<Value> = tally.folders.values().cloned().collect();
         // absent-ok: each entry was made with its figures; the sort needs a number.
         ranked.sort_by_key(|row| (std::cmp::Reverse(Coerce::i64_or_zero(row.get("bytes"))), Coerce::text(row.get("name"))));
@@ -277,8 +316,10 @@ impl StoreProbeChild {
         said.and_then(|said| usize::try_from(said).ok()).unwrap_or(otherwise)
     }
 
-    /// A model folder, a whisper cache or a checkpoint, is ONE thing here: the walk goes through it to weigh it, but nothing inside is named on its own.
-    fn walk(folder: &Path, rel: &str, tally: &mut Tally) {
+    /// A model folder, a hub cache, a checkpoint or a folder a table names, is ONE thing here: the walk goes through it to weigh it, but
+    /// nothing inside is named on its own. `told`: the formats and the table folders the parent said.
+    fn walk(folder: &Path, rel: &str, told: (&WeightFormats, &TableFolders), tally: &mut Tally) {
+        let (formats, tables) = told;
         let (mut folders, mut plain) = (Vec::new(), Vec::new());
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -302,22 +343,23 @@ impl StoreProbeChild {
         };
         let mut art = inside(tally);
         if art.is_none() {
-            let kind = ModelArtifacts::kind(rel, &plain);
+            let kind = ModelArtifacts::kind(rel, &plain, tables);
             if !kind.is_empty() {
-                tally.arts.push(FoundFolder { rel: rel.to_string(), kind, size: 0, mtime: 0 });
+                tally.arts.push(FoundFolder { rel: rel.to_string(), kind: kind.to_string(), size: 0, mtime: 0 });
                 art = Some(tally.arts.len() - 1);
             }
         }
         for name in plain {
-            Self::one_file(folder, rel, &name, art, tally);
+            Self::one_file(folder, rel, &name, art, formats, tally);
         }
         for name in folders {
             let inner = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
-            Self::walk(&folder.join(&name), &inner, tally);
+            Self::walk(&folder.join(&name), &inner, told, tally);
         }
     }
 
-    fn one_file(folder: &Path, rel: &str, name: &str, art: Option<usize>, tally: &mut Tally) {
+    /// One file of the walk: `art`, the model folder it lies in, if any; `formats`, the formats of one weight file it is listed by.
+    fn one_file(folder: &Path, rel: &str, name: &str, art: Option<usize>, formats: &WeightFormats, tally: &mut Tally) {
         let Ok(meta) = std::fs::symlink_metadata(folder.join(name)) else {
             return;
         };
@@ -329,7 +371,8 @@ impl StoreProbeChild {
             }
             return;
         }
-        if !name.ends_with(".gguf") && !name.ends_with(".safetensors") {
+        let weight = formats.walked(name);
+        if !weight && !name.ends_with(".safetensors") {
             return;
         }
         let size = meta.size() as i64;
@@ -337,7 +380,7 @@ impl StoreProbeChild {
         tally.size += size;
         let key = if rel.is_empty() { name } else { rel.split('/').next().unwrap_or(rel) };
         tally.count(key, size);
-        if name.ends_with(".gguf") {
+        if weight {
             tally.ggufs.push((if rel.is_empty() { name.to_string() } else { format!("{rel}/{name}") }, size, meta.mtime()));
         }
     }
@@ -346,7 +389,7 @@ impl StoreProbeChild {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::TestFolder;
+    use crate::tests::{TestFolder, gguf_with};
 
     fn folder(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("store-probe-{name}-{}", std::process::id()));
@@ -379,7 +422,7 @@ mod tests {
     fn a_probe_that_hangs_is_not_waited_for() {
         let root = folder("hangs");
         let probe = StoreProbe::by_program(script(&root, "sleep 30"), Duration::from_millis(100));
-        let said = probe.look(root.to_str().unwrap(), false);
+        let said = probe.look(root.to_str().unwrap(), None);
         assert_eq!(said.get("timeout"), Some(&json!(true)), "{said}");
         assert_eq!(said.get("ok"), Some(&json!(false)));
         std::fs::remove_dir_all(&root).unwrap();
@@ -390,13 +433,13 @@ mod tests {
         let root = folder("garbage");
         let probe =
             StoreProbe::by_program(script(&root, "echo first >&2; echo last line >&2; echo not json"), Duration::from_secs(5));
-        let said = probe.look(root.to_str().unwrap(), false);
+        let said = probe.look(root.to_str().unwrap(), None);
         assert_eq!(said, json!({"ok": false, "error": "last line"}));
         let silent = StoreProbe::by_program(script(&root, "exit 3"), Duration::from_secs(5));
-        assert_eq!(silent.look(root.to_str().unwrap(), false), json!({"ok": false, "error": "the probe printed nothing"}));
+        assert_eq!(silent.look(root.to_str().unwrap(), None), json!({"ok": false, "error": "the probe printed nothing"}));
         let gone = StoreProbe::by_program(root.join("nothing-here"), Duration::from_secs(5));
         assert!(
-            gone.look(root.to_str().unwrap(), false)
+            gone.look(root.to_str().unwrap(), None)
                 .get("error")
                 .unwrap()
                 .as_str()
@@ -409,7 +452,7 @@ mod tests {
     #[test]
     fn a_probe_in_a_test_answers_in_its_process() {
         let root = folder("in-process");
-        let said = StoreProbe::new().look(root.to_str().unwrap(), false);
+        let said = StoreProbe::new().look(root.to_str().unwrap(), None);
         assert_eq!(said.get("ok"), Some(&json!(true)), "{said}");
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -470,6 +513,22 @@ mod tests {
         assert_eq!(look["entriesMore"], json!(0));
     }
 
+    /// Issue #435: the child has no packages at hand; it lists GGUF and the formats it was told, and a file of any other ending is no
+    /// model of the library — whatever its name.
+    #[test]
+    fn a_library_s_files_are_listed_by_the_formats_the_child_is_told() {
+        let root = TestFolder::new("probe-formats");
+        for (rel, size) in [("M/a/Q4/m.gguf", 30), ("M/a/IQ1/m.pack", 20), ("M/a/IQ2/m.basalt", 10)] {
+            std::fs::create_dir_all(root.path.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(root.path.join(rel), vec![b'x'; size]).unwrap();
+        }
+        let told = answer("probe", &root.path, json!({"list": true, "formats": ["pack"]}));
+        assert_eq!(paths_of(told.get("entries")), ["M/a/IQ1/m.pack", "M/a/Q4/m.gguf"], "GGUF and the format told");
+        assert_eq!((&told["files"], &told["bytes"]), (&json!(2), &json!(50)), "a file of no format told is not counted either");
+        let none = answer("probe", &root.path, json!({"list": true}));
+        assert_eq!(paths_of(none.get("entries")), ["M/a/Q4/m.gguf"], "negative: told none, GGUF alone");
+    }
+
     #[test]
     fn a_limit_cuts_a_list_and_what_it_left_out_is_named_by_a_number() {
         let root = TestFolder::new("probe-limits");
@@ -497,7 +556,7 @@ mod tests {
         );
     }
 
-    /// A library with a model that is a whole folder: a whisper cache and a checkpoint.
+    /// A library with a model that is a whole folder: a hub cache (one of whisper's of before) and a checkpoint.
     fn with_model_folders(path: &Path) {
         marked_library(path);
         let cache = path.join("whisper/models--Systran--faster-whisper-large-v3");
@@ -520,7 +579,7 @@ mod tests {
             dirs,
             [
                 (&json!("sd/ckpt"), &json!("safetensors"), &json!(400)),
-                (&json!("whisper/models--Systran--faster-whisper-large-v3"), &json!("whisper"), &json!(1000))
+                (&json!("whisper/models--Systran--faster-whisper-large-v3"), &json!("hf-cache"), &json!(1000))
             ],
             "the link in the cache weighs nothing: its blob is counted already; a moved cache would vanish from the page without this"
         );
@@ -591,7 +650,7 @@ mod tests {
         let root = TestFolder::new("probe-killed");
         let probe = StoreProbe::by_program(script(&root.path, "sleep 30"), Duration::from_millis(100));
         let began = std::time::Instant::now();
-        let said = probe.look(root.path.to_str().unwrap(), false);
+        let said = probe.look(root.path.to_str().unwrap(), None);
         assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
         assert_eq!(said, json!({"ok": false, "timeout": true, "error": "no answer in 0 s"}));
     }
@@ -600,7 +659,7 @@ mod tests {
     fn a_probes_answer_that_is_no_object_is_no_answer() {
         let root = TestFolder::new("probe-no-object");
         let probe = StoreProbe::by_program(script(&root.path, "echo '[1, 2]'; echo why >&2"), Duration::from_secs(5));
-        assert_eq!(probe.look(root.path.to_str().unwrap(), false), json!({"ok": false, "error": "why"}));
+        assert_eq!(probe.look(root.path.to_str().unwrap(), None), json!({"ok": false, "error": "why"}));
     }
 
     #[test]
@@ -610,19 +669,85 @@ mod tests {
         let program = script(&root.path, &format!("echo \"$*\" > {}; echo '{{\"ok\": true}}'", heard.display()));
         let probe = StoreProbe::by_program(program, Duration::from_secs(5));
         let at = root.path.to_str().unwrap();
-        assert_eq!(probe.look(at, true), json!({"ok": true}));
+        let tables = TableFolders::of([("tiny-ko/moonshine-ai/quantized".to_string(), "moonshine".to_string())]);
+        let listing = StoreListing { formats: &WeightFormats::of(["gguf", "pack"]), tables: &tables };
+        assert_eq!(probe.look(at, Some(listing)), json!({"ok": true}));
         let said = std::fs::read_to_string(&heard).unwrap();
         assert!(said.starts_with(&format!("--store-probe probe {at} ")), "{said}");
         let args: Value = serde_json::from_str(said.split_once(&format!("{at} ")).unwrap().1.trim()).unwrap();
-        assert_eq!(args, json!({"list": true, "limit": 200, "files_limit": 5000}));
-        probe.look(at, false);
+        assert_eq!(
+            args,
+            json!({"list": true, "limit": 200, "files_limit": 5000, "formats": ["pack"],
+                   "tables": [["tiny-ko/moonshine-ai/quantized", "moonshine"]]}),
+            "a listing is told the formats the packages declare (#435) and the folders their tables name (#437)"
+        );
+        probe.look(at, None);
         let said = std::fs::read_to_string(&heard).unwrap();
-        assert!(said.contains("\"list\": false"), "the state alone: {said}");
+        let state = ["\"list\": false", "\"formats\": null", "\"tables\": null"];
+        assert!(state.iter().all(|word| said.contains(word)), "the state alone: {said}");
         probe.claim(at, "lib-1", "NAS", true);
         let said = std::fs::read_to_string(&heard).unwrap();
         assert!(said.starts_with(&format!("--store-probe claim {at} ")), "{said}");
         let args: Value = serde_json::from_str(said.split_once(&format!("{at} ")).unwrap().1.trim()).unwrap();
         assert_eq!(args, json!({"id": "lib-1", "name": "NAS", "force": true}));
+        probe.headers(at, &[json!(["Qwen/q.gguf", 12])]);
+        let said = std::fs::read_to_string(&heard).unwrap();
+        assert!(said.starts_with(&format!("--store-probe headers {at} ")), "{said}");
+        let args: Value = serde_json::from_str(said.split_once(&format!("{at} ")).unwrap().1.trim()).unwrap();
+        assert_eq!(args, json!({"files": [["Qwen/q.gguf", 12]]}), "the files the look listed, at the sizes it listed them");
+    }
+
+    #[test]
+    fn the_child_reads_a_header_and_nothing_else_and_refuses_what_is_not_its_store() {
+        let root = TestFolder::new("probe-headers");
+        let bytes = gguf_with(&[("general.architecture", "qwen")]);
+        let size = bytes.len() as i64;
+        std::fs::create_dir_all(root.path.join("Qwen/unsloth/Q4")).unwrap();
+        std::fs::write(root.path.join("Qwen/unsloth/Q4/q.gguf"), &bytes).unwrap();
+        let junk = b"not a model at all, and long enough";
+        std::fs::write(root.path.join("junk.gguf"), junk).unwrap();
+        let said = answer(
+            "headers",
+            &root.path,
+            json!({"files": [
+                ["Qwen/unsloth/Q4/q.gguf", 999],
+                ["junk.gguf", junk.len() as i64],
+                ["../escape.gguf", 1],
+                ["/etc/passwd", 1],
+                ["gone.gguf", 1],
+                ["junk.gguf/../junk.gguf", junk.len() as i64],
+                ["./junk.gguf", junk.len() as i64],
+                ["Qwen/unsloth/Q4/q.gguf", size]
+            ]}),
+        );
+        assert_eq!(said["ok"], json!(true));
+        let read = said["read"].as_array().unwrap();
+        assert_eq!(
+            read.iter().map(|one| (Coerce::text(one.get(0)), Coerce::whole(one.get(1)))).collect::<Vec<_>>(),
+            vec![("Qwen/unsloth/Q4/q.gguf".to_string(), size)],
+            "once, at the size the look asked by: the parent's row shows that size, and keeps its answer under it"
+        );
+        assert!(
+            read.iter().all(|one| one[2]["architecture"] == json!("qwen") && one[2]["fits"] == json!(true)),
+            "what the header said, in the words a row of the library shows: {said}"
+        );
+        assert_eq!(said["silent"], json!(["junk.gguf", "./junk.gguf"]), "a header that says nothing is an answer, not a failure");
+        assert_eq!(said["other"], json!([["Qwen/unsloth/Q4/q.gguf", size]]), "asked by a size the file no longer has");
+        assert_eq!(
+            said["refused"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| (Coerce::text(row.get(0)), Coerce::text(row.get(1))))
+                .collect::<Vec<_>>(),
+            vec![
+                ("../escape.gguf".to_string(), "not a file of this store".to_string()),
+                ("/etc/passwd".to_string(), "not a file of this store".to_string()),
+                ("gone.gguf".to_string(), "no file".to_string()),
+                ("junk.gguf/../junk.gguf".to_string(), "not a file of this store".to_string())
+            ],
+            "out of the store, the host's own files, a file no longer there, a path that walks back: none is this store's file"
+        );
     }
 
     #[test]
@@ -675,7 +800,7 @@ mod tests {
             Some(&json!([{"name": "whisper", "bytes": 5, "files": 1}, {"name": "m", "bytes": 3, "files": 1}]))
         );
         assert_eq!(doc.get("entries").unwrap().get(0).unwrap().get(0), Some(&json!("m/a/x.gguf")));
-        assert_eq!(doc.get("dirs").unwrap().get(0).unwrap().get(1), Some(&json!("whisper")));
+        assert_eq!(doc.get("dirs").unwrap().get(0).unwrap().get(1), Some(&json!("hf-cache")));
         assert_eq!(doc.get("dirsMore"), Some(&json!(0)));
         std::fs::remove_dir_all(&root).unwrap();
     }

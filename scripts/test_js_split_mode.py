@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -34,6 +35,8 @@ PROBE = r"""
 import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 const { SplitMode } = await import(pathToFileURL(root + "/split-mode.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
 
@@ -111,8 +114,7 @@ const out = {
     injected: facts(new SplitMode('"><b>x').html("cell-edit-split")),
   },
 };
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 node = find_node()
 if node is None:

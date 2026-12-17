@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // "+ Add step" and "+ New pool": one window, two errands. Accounts are connected and chosen
 // inside it (the operator, 2026-10-10): first the account — one already connected, or a new one
 // connected right here through the account window, which brings the operator back with that
@@ -7,7 +8,10 @@
 // A list the controller never fetched is said to be so, never drawn as "no models": an empty
 // list and an unread one are two facts (absence drawn as normality is this board's oldest
 // defect). A model the list does not have can still be typed: a list lags behind its provider.
-import { t } from "./i18n.js";
+import { cloudAccountIconHtml, cloudPrice, drawBoard, openCloudPicker } from "./cloud.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { renderTopology } from "./topology-render.js";
 import { api, escapeHtml, toast } from "./utils.js";
 
 export class PoolStepDialog {
@@ -148,7 +152,7 @@ export class PoolStepDialog {
       <div class="topology-policy-modal cloud-window pool-step-window" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}" data-t="pool-step-window" data-t-state="${account ? "model" : "account"}">
         <div class="topology-card-head">
           <strong>${escapeHtml(title)}</strong>
-          <button class="icon-action compact" type="button" data-pool-step-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">×</button>
+          <button class="icon-action compact" type="button" data-pool-step-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>
         </div>
         <div class="cloud-window-body">
           <p class="pool-step-label">${escapeHtml(t("poolStepAccount"))}</p>
@@ -177,7 +181,7 @@ export class PoolStepDialog {
     }).join("");
     return `<div class="pool-step-accounts" role="radiogroup" aria-label="${escapeHtml(t("poolStepAccount"))}">
         ${rows || `<p class="pool-step-note">${escapeHtml(t("poolStepNoAccounts"))}</p>`}
-        <button type="button" class="pool-step-account new" data-pool-step-connect data-t="pool-step-connect">＋ ${escapeHtml(t("poolStepConnect"))}</button>
+        <button type="button" class="pool-step-account new" data-pool-step-connect data-t="pool-step-connect">${CaravanIcon.html("add")} ${escapeHtml(t("poolStepConnect"))}</button>
       </div>`;
   }
 
@@ -191,12 +195,12 @@ export class PoolStepDialog {
     const state = !account.hasCredential ? t("poolStepUnsigned")
       : list?.loading ? t("poolStepLoading")
       : list?.error ? t("poolStepListFailed", { error: list.error })
-      : checked ? t("poolStepChecked", { when: new Date(Number(checked) * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) })
+      : checked ? t("poolStepChecked", { when: Dating.of(lang).moment(Number(checked)) })
       : t("poolStepNeverChecked");
     // An account with no sign-in has no list to search or check: only its words and the typed id.
     const head = account.hasCredential ? `<div class="pool-step-models-head">
         <input type="search" data-pool-step-query data-t="pool-step-query" value="${escapeHtml(f.query)}" placeholder="${escapeHtml(t("poolStepFind"))}" aria-label="${escapeHtml(t("poolStepFind"))}" autocomplete="off" spellcheck="false">
-        <button class="ghost-action" type="button" data-pool-step-check data-t="pool-step-check"${list?.loading ? " disabled" : ""}>↻ ${escapeHtml(t("poolStepCheck"))}</button>
+        <button class="ghost-action" type="button" data-pool-step-check data-t="pool-step-check"${list?.loading ? " disabled" : ""}>${CaravanIcon.html("refresh")} ${escapeHtml(t("poolStepCheck"))}</button>
       </div>` : "";
     return `${head}
       <p class="pool-step-note" data-t="pool-step-list-state">${escapeHtml(state)}</p>
@@ -217,7 +221,7 @@ export class PoolStepDialog {
       const line = !m.chat && !other ? `<p class="pool-step-other">${escapeHtml(t("poolStepNotChat"))}</p>` : "";
       if (!m.chat) other = true;
       const on = m.id === f.model && !String(f.custom || "").trim();
-      const window = Number(m.contextLength) > 0 ? `<span class="pool-step-ctx">🪟 ${escapeHtml(String(Math.round(Number(m.contextLength) / 1000)))}K</span>` : "";
+      const window = Number(m.contextLength) > 0 ? `<span class="pool-step-ctx">${CaravanIcon.html("context-window")} ${escapeHtml(String(Math.round(Number(m.contextLength) / 1000)))}K</span>` : "";
       const price = this.price(m.id);
       return `${line}<button type="button" role="radio" aria-checked="${on}" class="pool-step-model-row${on ? " on" : ""}" data-pool-step-model="${escapeHtml(m.id)}" data-t="pool-step-model" data-t-id="${escapeHtml(m.id)}">
           <code>${escapeHtml(m.id)}</code>${window}${price ? `<span class="pool-step-price">${escapeHtml(price)}</span>` : ""}
@@ -285,3 +289,20 @@ export class PoolStepDialog {
     return false;
   }
 }
+
+// "+ Add step" and "+ New pool". Connecting a new account from it opens the provider picker; the
+// account window brings the new account back to it.
+//
+// The lane's one window is built HERE, where its class lives (issue #208). cloud.js used to build
+// it while cloud.js itself evaluated: that read this module's class binding before this module had
+// run, and the graph died when it was entered from this side — the same defect as the board's
+// outage of 2026-11-20. The hooks are closures: they read cloud.js and topology-render.js when
+// they are CALLED, not while this module evaluates, so the cycle between the modules stays
+// harmless. cloud.js re-exports POOL_STEPS under the same name — the page calls it where it always did.
+export const POOL_STEPS = new PoolStepDialog({
+  apply: (top) => drawBoard(top),
+  render: () => renderTopology(),
+  connect: (after) => openCloudPicker(after),
+  icon: (account) => cloudAccountIconHtml(account),
+  price: (model) => cloudPrice(model),
+});

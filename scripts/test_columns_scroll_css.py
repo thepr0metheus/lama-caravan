@@ -19,7 +19,8 @@ below are what the layout stands on, and each is easy to bend without a word:
     body has room for the dot and its ring inside (`--pb-col-room`, as padding) and is that much wider (the same, as a negative
     margin) — so the cards keep their places; the column is that much wider too, so the head stands over the cards' edge; the room is
     read from the dot's own rule, so a dot that is made to stand further out names the columns that have no room for it;
-  - under its last card the body keeps more than the strip is high (`--pb-foot`), so the last card can be lifted clear of the strip;
+  - under its last card the body keeps only its own room (`--pb-foot`, lower than the strip): the strip stands under the columns in
+    the flow (issue #8), nothing hides under it, so the columns do not reserve its height;
   - the head (`.pb-col-head`) is outside what scrolls (the owner, 2026-10-18: "the headings outside the area I scroll, shown always"):
     it does not shrink (`flex: none`), is one height for all four columns (`--pb-head`, so the four titles stand on one line and the
     bodies start on one), and never sticks — nothing passes under it; a line under it shows, in its own border, while the body above is
@@ -39,6 +40,11 @@ below are what the layout stands on, and each is easy to bend without a word:
     nothing passes under it; it does not shrink, it is one height for both columns (`--board-head`, which the board sets and the cables are
     cut at), its line is clear at rest, and a line shows under it while the body above is scrolled; a section title inside a body — the
     cloud providers' — is a `board-sub-title`, not a column's, and scrolls with its section;
+  - the machines' column holds the cloud providers too, and its title names the section its body shows at its top (issue #83: it said
+    "Machines" over the providers' accounts; board-heads.js decides, test_js_board_heads.py pins it): the title names its first section
+    (`data-board-col-heads`) and carries a word for each (`data-board-head-of`), the providers' hidden at rest, the machines' tip with the
+    machines' word; the providers' title in the body is that section's head (`data-board-section-head`); a word the title hides stays
+    hidden whatever display a later rule gives the title's words;
   - the layer of cables is cut at the board's edge and at the head's height, so a cable to a card scrolled up does not run across a title;
   - every one of these rules is for a board that is not a machine's own window (`html:not([data-board-view="machine"])`): that window
     is one column of cards and scrolls as a page, as before;
@@ -142,8 +148,8 @@ class RoutingColumns:
         if "calc(-1 * var(--pb-col-room))" not in body.get("margin", ""):
             bad.append("the body is not that much wider than its track: .pb-col-body's margin is not minus --pb-col-room, so the cards moved")
         foot, height = CssRules.px(col.get("--pb-foot", "")), CssRules.px(dock.get("height", ""))
-        if foot is None or height is None or foot <= height:
-            bad.append("the last card cannot be lifted clear of the strip: --pb-foot is not more than the strip's height")
+        if foot is None or height is None or foot >= height:
+            bad.append("the columns reserve the strip's height again: --pb-foot is not lower than the strip's height (the strip stands under them now, issue #8)")
         # the head stands over the body
         if head.get("flex") != "none":
             bad.append("a head can shrink away when the column is short: .pb-col-head needs flex: none")
@@ -248,7 +254,7 @@ class BoardColumns:
         if unguarded:
             bad.append("a rule of the column scroll is not for the board alone (no data-board-view guard): " + "; ".join(unguarded))
         # the columns carry `board-col`, the body that follows their title carries the scroll mark, the lane that holds windows carries neither
-        title = r'<div class="board-col-title">(?:(?!</div>).)*(?:</h2>)?</div>'
+        title = r'<div class="board-col-title"(?:\s[^>]*)?>(?:(?!</div>).)*(?:</h2>)?</div>'
         clients = re.search(r'<div class="([^"]*)">\s*(?:<!--(?:(?!-->).)*-->\s*)?' + title + r'\s*<div class="([^"]*)"', markup, re.S)
         servers = re.search(r'<section class="([^"]*lane-servers[^"]*)">\s*(?:<!--(?:(?!-->).)*-->\s*)?' + title + r'\s*<div class="([^"]*)"', markup, re.S)
         lane = re.search(r'<div class="topology-lanes[^"]*">\s*<section([^>]*)>', markup)
@@ -287,8 +293,8 @@ class BoardHeads:
         if colour in ("", "transparent"):
             bad.append("a scrolled body shows no line under its title: the rule for a column whose body is `scrolled` is missing or clear")
         # the markup: the title is the first child of its column, over the body; a section title inside a body is not a column's
-        for what, pattern in (("the clients' title", r'<div class="topology-column board-col">\s*(?:<!--(?:(?!-->).)*-->\s*)?<div class="board-col-title">'),
-                              ("the machines' title", r'<section class="lane-servers board-col">\s*(?:<!--(?:(?!-->).)*-->\s*)?<div class="board-col-title">'),
+        for what, pattern in (("the clients' title", r'<div class="topology-column board-col">\s*(?:<!--(?:(?!-->).)*-->\s*)?<div class="board-col-title"(?:\s[^>]*)?>'),
+                              ("the machines' title", r'<section class="lane-servers board-col">\s*(?:<!--(?:(?!-->).)*-->\s*)?<div class="board-col-title"(?:\s[^>]*)?>'),
                               ("the providers' title", r'<div class="board-sub-title providers-title"')):
             if not re.search(pattern, markup, re.S):
                 bad.append(f"{what} is not where it belongs: a column's title is the first child of its column (over the body that scrolls), the providers' is a board-sub-title in the body")
@@ -297,9 +303,39 @@ class BoardHeads:
         return bad
 
 
+class SectionHeads:
+    """The machines' column holds the cloud providers too, and its title names the section its body shows at its top (issue #83, 2026-11-14:
+    it said "Machines" over the providers' accounts). board-heads.js decides by the markup alone, so the markup is what is held here."""
+
+    HIDDEN = ".board-col-title [data-board-head-of][hidden]"
+
+    @classmethod
+    def problems(cls, css, markup):
+        bad = []
+        title = re.search(r'<section class="lane-servers board-col">\s*(?:<!--(?:(?!-->).)*-->\s*)?(<div class="board-col-title"[^>]*>.*?</div>)', markup, re.S)
+        title = title.group(1) if title else ""
+        opening = title.split(">", 1)[0]
+        if 'data-board-col-heads="machines"' not in opening:
+            bad.append("the machines' column title does not name its first section (data-board-col-heads=\"machines\"): board-heads.js has nothing to fall back on")
+        words = {}  # each section's word: the first span that names it (the tip names the machines too, after their word)
+        for before, name, after in re.findall(r'<span\b([^>]*)\bdata-board-head-of="([a-z]+)"([^>]*)>', title):
+            words.setdefault(name, before + after)
+        if 'id="boardMachinesHead"' not in words.get("machines", "") or "hidden" in words.get("machines", ""):
+            bad.append("the machines' word is not the title's shown word (id boardMachinesHead, data-board-head-of=\"machines\", not hidden)")
+        if 'data-i18n="boardProvidersSection"' not in words.get("providers", "") or not re.search(r"\bhidden\b", words.get("providers", "")):
+            bad.append("the title has no word for the cloud providers, or it shows at rest: the providers' word (boardProvidersSection) must be there, hidden")
+        if not re.search(r'<span id="topologyMachinesTip" data-board-head-of="machines"', title):
+            bad.append("the machines' tip does not go with their word: it would stand beside «Cloud providers»")
+        if not re.search(r'<div class="board-sub-title providers-title"[^>]*\bdata-board-section-head="providers"', markup):
+            bad.append("the providers' title in the body is not that section's head (data-board-section-head=\"providers\"): the column title never names them")
+        if declared(css, cls.HIDDEN).get("display") != "none":
+            bad.append(f"a word the title hides could show again: `{cls.HIDDEN}` is not display: none")
+        return bad
+
+
 ROUTING_GOOD = """.pb { position: relative; height: 100%; display: flex; flex-direction: column; overflow-x: auto; overflow-y: hidden; padding: 14px 20px 0; }
 .pb-cols { position: relative; display: grid; flex: 1 1 auto; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); gap: 80px; --pb-head: 28px; }
-.pb-col { --pb-col-room: 14px; --pb-foot: 172px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+.pb-col { --pb-col-room: 14px; --pb-foot: 14px; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
   padding: 0 var(--pb-col-room); margin: 0 calc(-1 * var(--pb-col-room)); }
 .pb-col-head { flex: none; box-sizing: border-box; height: var(--pb-head); border-bottom: 1px solid transparent; }
 .pb-col-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto;
@@ -307,7 +343,7 @@ ROUTING_GOOD = """.pb { position: relative; height: 100%; display: flex; flex-di
 .pb-cables { position: absolute; inset: 0; overflow: hidden; z-index: 2; }
 .pb-live-layer { z-index: 30; overflow: visible; }
 .pb-cables:not(.pb-live-layer) { clip-path: inset(var(--pb-head) 0 0 0); }
-.pb-dock { position: sticky; left: 0; height: 156px; margin: -156px -20px 0; }"""
+.pb-dock { position: sticky; left: 0; height: 156px; margin: 0 -20px; }"""
 
 BOARD_GOOD = """html:not([data-board-view="machine"]):has(.topology-view) { overflow-y: hidden; }
 html:not([data-board-view="machine"]) body:has(.topology-view) { height: 100dvh; display: flex; flex-direction: column; }
@@ -381,7 +417,7 @@ def test_routing():
     check(named("margin: 0 calc(-1 * var(--pb-col-room));", "margin: 0;", "cards moved", "head and the cards moved"), "negative: the column and the body are not wider than their track — the cards moved — named")
     check(named("overflow-y: auto;\n  padding: 10px var(--pb-col-room) var(--pb-foot); margin: 0 calc(-1 * var(--pb-col-room));", "overflow-y: auto;\n  padding: 10px var(--pb-col-room) var(--pb-foot); margin: 0;", "body is not that much wider"),
           "negative: the body is not wider than its track — named")
-    check(named("--pb-foot: 172px;", "--pb-foot: 100px;", "lifted clear of the strip"), "negative: a foot shorter than the strip — named")
+    check(named("--pb-foot: 14px;", "--pb-foot: 172px;", "reserve the strip's height"), "negative: the columns reserve the strip's height again (the old overlay) — named")
     # the head stands over the body
     check(named(".pb-col-head { flex: none;", ".pb-col-head {", "can shrink away"), "negative: a head that can shrink away when the column is short — named")
     check(named("height: var(--pb-head);", "height: auto;", "not one height"), "negative: a head as tall as its content — the titles of the four columns do not stand on one line — named")
@@ -543,10 +579,51 @@ def test_heads():
     check(real == [], "the titles of the main board's columns stand over the bodies that scroll, and nothing sticks" + (f" — {'; '.join(real)}" if real else ""))
 
 
+SECTIONS_CSS = ".board-col-title [data-board-head-of][hidden] { display: none; }"
+SECTIONS_MARKUP = """<section class="lane-servers board-col">
+  <!-- the machines, and the cloud providers under them -->
+  <div class="board-col-title" data-board-col-heads="machines" data-board-section="machines"><h2 class="title-with-tip"><span id="boardMachinesHead" data-board-head-of="machines" data-i18n="topologyMachinesSection">Machines</span><span data-board-head-of="providers" data-i18n="boardProvidersSection" hidden>Cloud providers</span><span id="topologyMachinesTip" data-board-head-of="machines"></span></h2></div>
+  <div class="board-col-body board-scroll">
+    <div class="board-sub-title providers-title" data-board-providers-head data-board-section-head="providers"><h2>Cloud providers</h2></div>
+  </div>
+</section>"""
+
+
+def test_section_heads():
+    print("the machines' column names the section at its top (issue #83) — on samples of its own:")
+    check(SectionHeads.problems(SECTIONS_CSS, SECTIONS_MARKUP) == [],
+          "the title names its first section and has a word for each, the providers' hidden at rest, the tip with the machines; the providers' "
+          "title in the body is their section's head; a hidden word stays hidden — no remarks")
+
+    def named(part, css=SECTIONS_CSS, markup=SECTIONS_MARKUP):
+        got = SectionHeads.problems(css, markup)
+        return any(part in line for line in got)
+
+    check(named("does not name its first section", markup=SECTIONS_MARKUP.replace(' data-board-col-heads="machines"', "")),
+          "negative: a title that does not name its first section — named")
+    check(named("no word for the cloud providers", markup=SECTIONS_MARKUP.replace('<span data-board-head-of="providers" data-i18n="boardProvidersSection" hidden>Cloud providers</span>', "")),
+          "defect-history (issue #83): a title with no word for the providers — it says «Machines» over their accounts — named")
+    check(named("no word for the cloud providers", markup=SECTIONS_MARKUP.replace('data-i18n="boardProvidersSection" hidden>', 'data-i18n="boardProvidersSection">')),
+          "negative: the providers' word shows at rest, beside «Machines» — named")
+    check(named("machines' word is not the title's shown word", markup=SECTIONS_MARKUP.replace('data-i18n="topologyMachinesSection">', 'data-i18n="topologyMachinesSection" hidden>')),
+          "negative: the machines' word hidden at rest — named")
+    check(named("tip does not go with their word", markup=SECTIONS_MARKUP.replace('<span id="topologyMachinesTip" data-board-head-of="machines">', '<span id="topologyMachinesTip">')),
+          "negative: the machines' tip would stay beside «Cloud providers» — named")
+    check(named("not that section's head", markup=SECTIONS_MARKUP.replace(' data-board-section-head="providers"', "")),
+          "negative: the providers' title in the body is no section head — the column title would never name them — named")
+    check(named("could show again", css=SECTIONS_CSS.replace("display: none", "display: inline")),
+          "negative: a hidden word made visible by a rule — named")
+    print("the machines' column (static/css/columns.css, static/index.html):")
+    real = SectionHeads.problems((ROOT / "static" / "css" / "columns.css").read_text(encoding="utf-8"), (ROOT / "static" / "index.html").read_text(encoding="utf-8"))
+    check(real == [], "the machines' column title names the section its body shows at its top: a word for the machines and one for the cloud providers"
+          + (f" — {'; '.join(real)}" if real else ""))
+
+
 test_routing()
 test_fixed_heads()
 test_board()
 test_heads()
+test_section_heads()
 print()
 if _fail:
     print(f"FAILED ({len(_fail)}):")

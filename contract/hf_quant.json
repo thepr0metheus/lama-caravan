@@ -1,5 +1,59 @@
 {
- "why": "the quant read off a file's name: HubMemory::quant_of labels every file of /api/hf/files and names the folder a download lands in, HfQuant.fromName reads the quant off a companion file's name. \"-00003-of-00006\" is no part of a quant: until 1.3.565 every Q… quant read it in, and each part of a split model was a row of its own on /hf and a folder of its own on disk.",
+ "why": "the quant read off a file's name is THIS dictionary's rule (issue #217): `quants` are the base schemes a name may carry, `prefixes` the vendor prefixes that stand before one (UD = Unsloth Dynamic, issue #72), and a label is a base or a prefix joined to a base by a dash. QuantRule (rust/crates/admin/src/models/hf/quant.rs, asked by HubMemory::quant_of) embeds this file and builds its pattern from the two lists; HfQuant.fromName (static/js/hf-repo-view.js) builds the browser's pattern from its word-for-word mirrors, which scripts/check_quant_rule.py holds equal to this file; parseModelName (static/js/model-meta.js) asks HfQuant instead of keeping a third pattern. The pattern used to stand as its own text beside the dictionary and knew no UD- while the dictionary's names did: Q4_K_XL and UD-Q4_K_XL — different quants until a hash proves otherwise (#178, the owner: «Хочу видеть их отдельными», «Всегда сравнивай хэши») — read as one label, and the operator could not tell the two folders apart. A form the dictionary does not know is an absence (\"\"), never a guess. \"-00003-of-00006\" is no part of a quant: until 1.3.565 every Q… quant read it in, and each part of a split model was a row of its own on /hf and a folder of its own on disk.",
+ "prefixes": [
+  "UD"
+ ],
+ "quants": [
+  "IQ1_S",
+  "IQ1_M",
+  "IQ2_XXS",
+  "IQ2_XS",
+  "IQ2_S",
+  "IQ2_M",
+  "Q2_K",
+  "Q2_K_S",
+  "Q2_K_L",
+  "Q2_K_XL",
+  "Q2_K_XXL",
+  "Q2_0",
+  "IQ3_XXS",
+  "IQ3_XS",
+  "IQ3_S",
+  "IQ3_M",
+  "Q3_K_S",
+  "Q3_K_M",
+  "Q3_K_L",
+  "Q3_K_XL",
+  "Q3_K_XXL",
+  "IQ4_XS",
+  "IQ4_NL",
+  "Q4_0",
+  "Q4_1",
+  "Q4_K_S",
+  "Q4_K_M",
+  "Q4_K_L",
+  "Q4_K_XL",
+  "Q4_K_XXL",
+  "Q5_0",
+  "Q5_1",
+  "Q5_K_S",
+  "Q5_K_M",
+  "Q5_K_L",
+  "Q5_K_XL",
+  "Q5_K_XXL",
+  "Q6_K",
+  "Q6_K_L",
+  "Q6_K_XL",
+  "Q8_0",
+  "Q8_K_XL",
+  "PQ2_0",
+  "PTQ1_0",
+  "NVFP4",
+  "MXFP4",
+  "F16",
+  "BF16",
+  "F32"
+ ],
  "cases": [
   {
    "name": "Model-Q4_K_M.gguf",
@@ -11,11 +65,15 @@
   },
   {
    "name": "m-UD-Q4_K_XL.gguf",
-   "quant": "Q4_K_XL"
+   "quant": "UD-Q4_K_XL"
   },
   {
    "name": "m-IQ4_XS.gguf",
    "quant": "IQ4_XS"
+  },
+  {
+   "name": "m-UD-IQ4_XS.gguf",
+   "quant": "UD-IQ4_XS"
   },
   {
    "name": "m-BF16.gguf",
@@ -79,11 +137,11 @@
   },
   {
    "name": "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00003.gguf",
-   "quant": "Q4_K_XL"
+   "quant": "UD-Q4_K_XL"
   },
   {
    "name": "Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf",
-   "quant": "IQ4_XS"
+   "quant": "UD-IQ4_XS"
   },
   {
    "name": "Qwen3.8-Flash-Next-BF16-00001-of-00008.gguf",
@@ -115,11 +173,23 @@
   },
   {
    "name": "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
-   "quant": "Q4_K_XL"
+   "quant": "UD-Q4_K_XL"
   },
   {
    "name": "Qwen3.8-Flash-Next-UD-Q4_K_XL-00004-of-00004.gguf",
+   "quant": "UD-Q4_K_XL"
+  },
+  {
+   "name": "Qwen3.8-Flash-Next-Q4_K_XL-00001-of-00004.gguf",
    "quant": "Q4_K_XL"
+  },
+  {
+   "name": "Qwen3.8-Flash-Next-IQ4_XS-00001-of-00004.gguf",
+   "quant": "IQ4_XS"
+  },
+  {
+   "name": "Qwen3.6-35B-A3B-UD-Q5_K_XL.gguf",
+   "quant": "UD-Q5_K_XL"
   },
   {
    "name": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
@@ -148,6 +218,18 @@
   {
    "name": "m-00001-of-00002.gguf",
    "quant": ""
+  },
+  {
+   "name": "m-Q9_K_XL.gguf",
+   "quant": ""
+  },
+  {
+   "name": "m-UD-Q9_K_XL.gguf",
+   "quant": ""
+  },
+  {
+   "name": "m-XX-Q4_K_XL.gguf",
+   "quant": "Q4_K_XL"
   }
  ]
 }

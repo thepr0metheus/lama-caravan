@@ -1,0 +1,13 @@
+{
+ "about": "Where moonshine's files land in the library and where its cell reads them (#352), from the library's root. The controller's import (rust/crates/admin/src/models/agent_downloads/moonshine/tests.rs) and the cell server (scripts/test_moonshine_library.py) are both held to this one table: a place changed for one of them turns the other's test red.",
+ "recognizers": {
+  "en": "medium-streaming-en/moonshine-ai/quantized_26_11_02",
+  "uk": "base-uk/moonshine-ai/quantized"
+ },
+ "voices": "moonshine-tts/moonshine-ai/default",
+ "voice files": {
+  "kokoro/voices/af_heart.kokorovoice": "moonshine-tts/moonshine-ai/default/kokoro/voices/af_heart.kokorovoice",
+  "kokoro/config.json": "moonshine-tts/moonshine-ai/default/kokoro/config.json",
+  "en_us/dict_filtered_heteronyms.tsv": "moonshine-tts/moonshine-ai/default/en_us/dict_filtered_heteronyms.tsv"
+ }
+}

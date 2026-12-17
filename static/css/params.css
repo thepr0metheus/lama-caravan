@@ -1,0 +1,162 @@
+/* The frame /engines shares with this sheet: the page's width, its margins and its type (engines.html loads it). */
+.engines-page { max-width: 1600px; margin: var(--ui-s4) auto; padding: 0 var(--ui-s4); color: var(--ui-text); font: var(--ui-fs-body)/1.5 var(--ui-font); }
+
+/* /params as the owner drew it in mockup a5 (#649, 2026-12-12): the list at the left takes one third of the width, the editor of the alias
+   at the right two thirds. The list keeps its place while the editor scrolls, and scrolls by itself when it is longer than the window; every
+   row is one height, so the column does not dance. scripts/test_params_layout_css.py holds these rules; every value is a ui.css token. */
+.params-page { max-width: 1600px; margin: var(--ui-s4) auto; padding: 0 var(--ui-s4); color: var(--ui-text); font: var(--ui-fs-body)/1.5 var(--ui-font); }
+.params-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--ui-s4); align-items: start; }
+.params-unread { margin: 0 0 var(--ui-s3); padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-busy); border-radius: var(--ui-r2); color: var(--ui-text); }
+.params-page-note { color: var(--ui-muted); }
+
+/* ── the engine IDs, in a strip over the page ── */
+.params-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s3); margin-bottom: var(--ui-s3); padding: var(--ui-s2) var(--ui-s3);
+  border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: var(--ui-surface); }
+.params-strip-title { color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
+.params-eid { display: inline-flex; align-items: baseline; gap: var(--ui-s1); padding: 0 var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
+.params-eid small { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.params-strip-link { margin-left: auto; color: var(--ui-act-strong); font-size: var(--ui-fs-fact); }
+.eid-number { font-weight: 650; }
+.eid-name { color: var(--ui-text-dim); }
+
+/* ── the list ── */
+.params-list { position: sticky; top: 76px; max-height: calc(100dvh - 92px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--ui-s2);
+  min-width: 0; padding: 2px 2px var(--ui-s2); }
+.params-list > * { flex-shrink: 0; }
+.params-list-head { display: flex; flex-direction: column; gap: var(--ui-s2); }
+.params-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
+.params-search { box-sizing: border-box; width: 100%; height: var(--ui-h-plain); padding: 0 var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2);
+  background: var(--ui-well); color: var(--ui-text); font: 500 var(--ui-fs-body)/1 var(--ui-font); }
+.params-search:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.params-list-rows { display: flex; flex-direction: column; gap: var(--ui-s1); }
+.params-list-note { margin: var(--ui-s1) 0; color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.params-section { border-radius: var(--ui-r2); }
+.params-group-head { display: flex; align-items: center; gap: var(--ui-s1); margin: var(--ui-s2) 0 0; }
+.params-group-head[draggable="true"] { cursor: grab; }
+.params-section-fold { display: flex; flex: 1; align-items: baseline; gap: var(--ui-s1); min-width: 0; padding: var(--ui-s1) 0; border: 0; background: transparent;
+  color: var(--ui-muted); text-align: start; font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
+.params-page .params-section-fold { border: 0; background: transparent; }
+.params-section-fold small { margin-left: auto; font-weight: 500; }
+.params-page .params-section-act { min-height: 0; padding: 0 var(--ui-s2); font-size: var(--ui-fs-fact); line-height: 1.6; }
+.params-group-menu { position: relative; margin-left: auto; }
+.params-group-menu summary { cursor: pointer; padding: 0 var(--ui-s1); color: var(--ui-muted); list-style: none; }
+.params-group-menu > div { position: absolute; right: 0; z-index: 3; display: grid; gap: var(--ui-s1); padding: var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r2);
+  background: var(--ui-surface); box-shadow: var(--ui-shadow-pop); }
+.params-drop { outline: 2px solid var(--ui-act); border-radius: var(--ui-r2); }
+.params-rows { margin: 0; padding: 0; list-style: none; }
+/* A row is one height in every group, so the column never dances: the type and the name, the ID, the engines written for. */
+.params-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--ui-s2); min-height: 28px; padding: 0 var(--ui-s1);
+  border-radius: var(--ui-r2); }
+.params-row[draggable="true"] { cursor: grab; }
+.params-row:hover { background: var(--ui-well); }
+.params-row[data-t-state="selected"] { background: color-mix(in srgb, var(--ui-build-params) 14%, transparent); }
+.params-page .params-row-pick { min-height: 0; display: flex; align-items: center; gap: var(--ui-s2); overflow: hidden; padding: 0; border: 0; background: transparent; color: var(--ui-text);
+  text-align: start; white-space: nowrap; }
+.params-row-pick[aria-current="true"] { font-weight: 650; }
+.params-row-name { min-width: 5em; overflow: hidden; text-overflow: ellipsis; }     /* the name keeps room whatever stands beside it (#666) */
+.params-type { flex: none; min-width: 2.2em; color: var(--ui-muted); font: 600 var(--ui-fs-fact)/1 var(--ui-mono); text-align: center; }
+.params-system { flex: none; padding: 0 var(--ui-s1); border: 1px solid var(--ui-build-params); border-radius: var(--ui-r2); color: var(--ui-build-params-ink); font-size: var(--ui-fs-caption); }
+.params-page .params-id { display: inline-flex; align-items: center; gap: var(--ui-s1); box-sizing: border-box; width: 6.4rem; height: 22px; min-height: 0; padding: 0 var(--ui-s1); border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-muted); font-size: var(--ui-fs-caption); line-height: 1; }
+.params-id code { font-family: var(--ui-mono); }
+.params-engines-mark { display: inline-flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: var(--ui-s1); min-width: 3.6rem; color: var(--ui-muted); }
+.params-more { flex: none; padding: 0 var(--ui-s1); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); font: 600 var(--ui-fs-caption)/1.4 var(--ui-mono); cursor: help; }
+.params-mark sub { font-size: var(--ui-fs-caption); }
+.params-role-head { margin: var(--ui-s2) 0 0; color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
+.params-role-free { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); min-height: 28px; padding: 0 var(--ui-s1); border: 1px dashed var(--ui-line); border-radius: var(--ui-r2); }
+.params-role-free small { color: var(--ui-muted); }
+.params-role-acts { display: flex; gap: var(--ui-s1); margin-left: auto; }
+
+/* launch-settings.css paints every button of the page (`.params-page button`) with the plain look, and that is more specific than the looks of
+   ui.css. The buttons of the page lean on that rule (the chips, the tiles, the ID frame), so it stays and the page draws the looks of
+   `ui-btn` again here: the main button stands out, the quiet one has no frame, the dangerous one is red («Remove E2», «Delete alias»). */
+.params-page .ui-btn--main { padding: 0 18px; border-color: color-mix(in srgb, var(--ui-act) 60%, var(--ui-line)); background: color-mix(in srgb, var(--ui-act) 26%, var(--ui-surface)); font-weight: 650; }
+.params-page .ui-btn--main:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-act) 34%, var(--ui-surface)); }
+.params-page .ui-btn--quiet { padding: 0 10px; border-color: transparent; background: transparent; color: var(--ui-text-dim); }
+.params-page .ui-btn--quiet:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-text) 6%, transparent); }
+.params-page .ui-btn--danger { border-color: color-mix(in srgb, var(--ui-bad) 45%, var(--ui-line)); background: color-mix(in srgb, var(--ui-bad) 10%, transparent); color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }
+.params-page .ui-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-bad) 16%, transparent); }
+
+/* ── the editor ── */
+.params-card { min-width: 0; }
+.params-card-empty { padding: var(--ui-s5); border: 1px dashed var(--ui-line); border-radius: var(--ui-r3); color: var(--ui-muted); }
+.params-ready-list { margin: 0 0 var(--ui-s3); padding-left: var(--ui-s4); color: var(--ui-text); }
+.params-card-empty h2 { margin: 0 0 var(--ui-s2); color: var(--ui-text); font: 650 var(--ui-fs-section)/1.3 var(--ui-font); }
+.alias-editor { display: flex; flex-direction: column; gap: var(--ui-s3); min-width: 0; padding: var(--ui-s4); border: 1px solid var(--ui-line); border-radius: var(--ui-r3);
+  background: var(--ui-surface); }
+.alias-editor[data-t-state="dirty"], .alias-editor[data-t-state="new"] { border-color: var(--ui-act); }
+.alias-editor label { display: grid; gap: var(--ui-s1); min-width: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.alias-editor input:not([type=checkbox]), .alias-editor select, .alias-editor textarea { box-sizing: border-box; width: 100%; padding: var(--ui-s1) var(--ui-s2); border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: var(--ui-fs-body)/1.4 var(--ui-font); }
+.alias-editor textarea { resize: vertical; }
+.alias-editor input:disabled, .alias-editor select:disabled, .alias-editor textarea:disabled { opacity: .7; }
+.alias-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 14rem); align-items: end; gap: var(--ui-s3); }
+/* The frame of the ID is one button: a press anywhere in it copies the ID. */
+.alias-id-frame { display: inline-flex; align-items: center; gap: var(--ui-s2); min-height: 0; padding: var(--ui-s1) var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r2);
+  background: var(--ui-well); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+button.alias-id-frame { cursor: pointer; }
+button.alias-id-frame:hover { border-color: var(--ui-act); color: var(--ui-text); }
+button.alias-id-frame:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.alias-id-frame code { font-family: var(--ui-mono); }
+.alias-comment-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--ui-s3); align-items: start; }
+.alias-role { display: grid; gap: var(--ui-s1); }
+.alias-role-does, .alias-hint { margin: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.alias-block { display: flex; flex-direction: column; gap: var(--ui-s2); padding-top: var(--ui-s3); border-top: 1px solid var(--ui-line); }
+.alias-block > h3 { margin: 0; color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
+/* The five tiles of the value type (mockup a5): the chosen one is lit, one a role has closed is dim and does not answer a press. */
+.alias-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--ui-s2); }
+.alias-editor .alias-tile { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ui-s1); min-height: 0; padding: var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r2);
+  background: var(--ui-well); color: var(--ui-text); text-align: start; cursor: pointer; }
+.alias-tile-name { font-weight: 650; }
+.alias-tile-name b { padding: 0 var(--ui-s1); border-radius: var(--ui-r1); background: color-mix(in srgb, var(--ui-text) 10%, transparent); font: 600 var(--ui-fs-caption)/1.5 var(--ui-mono); }
+.alias-tile small { color: var(--ui-muted); font-size: var(--ui-fs-caption); line-height: 1.3; }
+.alias-editor .alias-tile:hover:not(:disabled) { border-color: var(--ui-act); }
+.alias-editor .alias-tile.is-on { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 18%, transparent); box-shadow: inset 0 -3px 0 var(--ui-act); }
+.alias-editor .alias-tile.is-closed:disabled { opacity: .35; cursor: default; }
+.alias-editor .alias-tile.is-on:disabled { opacity: 1; cursor: default; }
+.alias-template { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--ui-s2); align-items: end; }
+.alias-editor label.alias-check { display: flex; align-items: center; gap: var(--ui-s2); }
+.alias-tabs { flex-wrap: wrap; }
+.alias-panel { display: flex; flex-direction: column; gap: var(--ui-s2); padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
+.alias-lead { margin: 0; }
+.alias-insert { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
+.alias-notes { margin: 0; padding-left: var(--ui-s4); color: var(--ui-text); font-size: var(--ui-fs-fact); }
+.alias-example { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--ui-s2) var(--ui-s3); font-size: var(--ui-fs-fact); color: var(--ui-muted); }
+.alias-example-line { display: grid; gap: var(--ui-s1); padding: var(--ui-s1) var(--ui-s2); border-radius: var(--ui-r2); background: var(--ui-surface); }
+.alias-example code, .alias-editor code { overflow-wrap: anywhere; color: var(--ui-text); font-family: var(--ui-mono); }
+.alias-copy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.alias-chip { padding: 0 var(--ui-s2); }
+.alias-chip small { margin-left: var(--ui-s1); color: var(--ui-busy); }
+.alias-panel-acts { display: flex; justify-content: flex-end; }
+.alias-message { padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-well); }
+.alias-refusal, .alias-editor .alias-bad { margin: 0; color: var(--ui-bad); }
+/* The foot keeps the bottom of the window while the editor is longer than it: «Save», «Undo» and «Delete» are always in reach (mockup a5). */
+.alias-foot { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ui-s2);
+  margin: 0 calc(-1 * var(--ui-s4)) calc(-1 * var(--ui-s4)); padding: var(--ui-s3) var(--ui-s4); border-top: 1px solid var(--ui-line); border-radius: 0 0 var(--ui-r3) var(--ui-r3); background: var(--ui-surface); }
+.alias-tabs .ui-tab { height: auto; padding: var(--ui-s1) var(--ui-s3); }
+.alias-state { margin-right: auto; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+
+/* ── the windows (the engine tab's «＋», the role) ── */
+.alias-window { width: min(640px, calc(100vw - 32px)); }
+.alias-window-body { display: grid; gap: var(--ui-s3); }
+.alias-slots { display: grid; gap: var(--ui-s1); }
+.alias-slot { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; align-items: center; gap: var(--ui-s2); text-align: start; }
+.alias-slot[aria-pressed="true"] { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-build-params) 14%, transparent); }
+.alias-slot .rn { white-space: nowrap; }
+.param-group-editor { width: min(480px, calc(100vw - 32px)); }
+.param-group-editor form > label { display: grid; gap: var(--ui-s2); }
+
+@media (max-width: 900px) {
+  .params-layout { grid-template-columns: minmax(0, 1fr); }
+  .params-list { position: static; max-height: none; }
+}
+@media (max-width: 760px) {
+  .params-page { padding: 0 var(--ui-s3); }
+}
+
+.alias-editor .alias-part-toggle { display: flex; align-items: center; gap: var(--ui-s2); color: inherit; font-weight: 600; }
+.alias-masks, .alias-check { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: var(--ui-s2); align-items: start; }
+.alias-check { align-items: end; }
+.alias-check output { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.alias-masks textarea, .alias-command code { font-family: var(--ui-mono); overflow-wrap: anywhere; }
+.alias-command code:empty { display: none; }

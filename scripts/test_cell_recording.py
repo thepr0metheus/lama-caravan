@@ -13,7 +13,7 @@ WAV of other samples, and a broken one) through ffmpeg with the exact arguments,
 ffmpeg — 415 with the reason; ffmpeg's own refusal — 400 with its words; an empty recording — 400; the cell base
 answers a Refusal with its status and words and any other exception with 500; a recording is written back as the
 same bytes (×32768, rounded, clipped); transcribe.cpp and moonshine hand a
-compressed recording to their engines as samples; no cell of cells/ reads audio but through the reader.
+compressed recording to their engines as samples; no cell file (of cells/ or of a package's folder) reads audio but through the reader.
 
 ffmpeg is a stand-in (a script) that writes down its arguments and its input and answers known samples: the machine's
 own ffmpeg is never asked, so the answer is the same on every machine.
@@ -36,8 +36,13 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CELLS = ROOT / "cells"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
+
+CELLS = CellFiles.CELLS
 sys.path.insert(0, str(CELLS))
+# A server is imported by its name wherever the repository keeps it: cells/, or its package's folder (#229).
+CellFiles.importable()
 
 import cell_base  # noqa: E402
 from cell_base import CellServer, Recording, Refusal  # noqa: E402
@@ -339,8 +344,8 @@ READERS = re.compile(r'soundfile\.read|librosa\.load|torchaudio\.load|wave\.open
 
 
 def section_one_reader():
-    print("one reader in cells/:")
-    found = {p.name: READERS.findall(p.read_text(encoding="utf-8")) for p in sorted(CELLS.glob("*.py")) if p.name != "cell_base.py"}
+    print("one reader in the cells' files (cells/ and the packages' folders):")
+    found = {p.name: READERS.findall(p.read_text(encoding="utf-8")) for p in CellFiles.all(".py") if p.name != "cell_base.py"}
     readers = {name: hits for name, hits in found.items() if hits}
     check(readers == {}, f"no cell reads a recording but through cell_base.Recording: {readers}")
     check(bool(READERS.findall((CELLS / "cell_base.py").read_text(encoding="utf-8"))),
@@ -348,7 +353,7 @@ def section_one_reader():
     planted = 'wav, rate = soundfile.read(io.BytesIO(raw))\nproc = subprocess.run(["ffmpeg", "-i", "pipe:0"])\nwave.open(b, "rb")'
     check(len(READERS.findall(planted)) == 3, "negative: the three ways a reader came back are seen (soundfile, ffmpeg, wave)")
     hearing = ("transcribe_server.py", "moonshine_server.py", "seamless_server.py", "lfm_audio_server.py")
-    check(all("Recording.decode(" in (CELLS / name).read_text(encoding="utf-8") for name in hearing),
+    check(all("Recording.decode(" in CellFiles.named(name).read_text(encoding="utf-8") for name in hearing),
           f"the four cells that hear a recording read it with Recording.decode: {hearing}")
 
 

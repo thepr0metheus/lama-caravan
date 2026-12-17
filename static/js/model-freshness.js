@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Our copy of a file against the one on Hugging Face.
 //
 // The browser's copy of rust/crates/admin/src/common/freshness.rs — one rule, three readers: the
@@ -44,9 +45,9 @@ export function dayFromEpoch(mtime) {
 // nothing to compare against.
 export function freshMark(fresh) {
   const state = (fresh || {}).state;
-  if (state === "size" || state === "date") return "⇪";
-  if (state === "unknown") return "?";
-  return "✓";
+  if (state === "size" || state === "date") return CaravanIcon.html("newer");
+  if (state === "unknown") return CaravanIcon.html("unknown");
+  return CaravanIcon.html("installed");
 }
 
 // Repository rollup. A zero in `differs` means "checked, and matches" — not

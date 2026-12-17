@@ -26,6 +26,9 @@ sys.path.insert(0, str(ROOT))
 
 from _rust_source import RustSource  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
+
 CELLS = ROOT / "cells"
 #: What every cell must say; the rest of what travels to the board is optional.
 REQUIRED = ("status", "engine", "model", "source")
@@ -85,7 +88,7 @@ def defines(path, member):
 def main():
     errors = []
 
-    servers = sorted(CELLS.glob("*_server.py"))
+    servers = CellFiles.servers()
     if not servers:
         print("cell health contract: FAILED — no cell servers found", file=sys.stderr)
         return 1

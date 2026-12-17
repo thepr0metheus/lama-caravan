@@ -187,6 +187,23 @@
    "word": "text",
    "answer": "takes",
    "why": "the negative case: a text row takes text, and the rule must not refuse the work the row exists for"
+  },
+  {
+   "rows": [
+    {"kind": {"jobs": ["llm"], "inputs": []}}
+   ],
+   "word": "image",
+   "answer": "unsaid",
+   "why": "issue #297: a chat that named its job but no inputs (the server was silent about modalities) leaves the picture unsaid — it keeps serving chats, but its silence is not a promise that it reads text alone"
+  },
+  {
+   "rows": [
+    {"kind": {"jobs": ["llm"], "inputs": ["text"]}},
+    {"kind": {"jobs": ["llm"], "inputs": []}}
+   ],
+   "word": "image",
+   "answer": "unsaid",
+   "why": "the negative of the case above: the text row said no to the picture, but the silent row beside it said nothing, and one unsaid row is enough to leave the picture to the provider"
   }
  ]
 }

@@ -230,6 +230,11 @@ impl EntryModels {
     /// the door that writes the key and the reading that reads it cannot name it differently.
     pub const READER_FIELD: &'static str = "reader";
 
+    /// The key the board keeps the reader's bypass under (issue #283): whether the board actually sends a picture to the
+    /// reader for a row that cannot read it. `false` keeps the name but stops the reading, so a picture request to a row that
+    /// cannot read it is refused rather than captioned. Absent reads as `true`: the bypass is what the board has always done.
+    pub const READER_BYPASS_FIELD: &'static str = "readerBypass";
+
     /// The board's reader, as its facts say it, for the pool `for_pool` the request is for. `None` is the reading with no
     /// pool in front of it — the save door names a name, not a pool — and that is what keeps `itself` out of the board's row.
     pub fn wired(&self, deny: &ClientDeny, for_pool: Option<&str>) -> Wired {
@@ -286,7 +291,11 @@ impl EntryModels {
             return MediaAnswer::Goes;
         }
         let wired = self.wired(deny, Some(&pool.name));
-        if let Some(reader) = wired.reads(Self::READER_WORD) {
+        // The bypass (issue #283): with it off the board keeps the reader's name but reads nothing for a row that cannot read
+        // the picture — the request is refused the same way a board with no reader refuses it, not captioned. Only the reading
+        // decision changes; the name stays for the block, so turning the bypass back on needs no re-naming.
+        let reading_wired = if self.reader_bypass() { wired.clone() } else { Wired::Nothing };
+        if let Some(reader) = reading_wired.reads(Self::READER_WORD) {
             return MediaAnswer::Readable(Reading::of(payload, reader.clone(), &pool.name));
         }
         let rows: Vec<RowKind> = pool.rows.iter().filter(|row| row.enabled).map(|row| self.row_kind(row)).collect();
@@ -298,9 +307,8 @@ impl EntryModels {
             MayRead::Takes | MayRead::Unsaid | MayRead::NoRow => MediaAnswer::Goes,
             // Every row that may serve said it cannot read the part, so the wiring answers here — and the words come from the
             // answer the rule gave, never from a state named by hand.
-            MayRead::Cannot => {
-                EntryRefusal::media(&pool.name, &carried.verdict(serving, &wired)).map_or(MediaAnswer::Goes, MediaAnswer::Refused)
-            }
+            MayRead::Cannot => EntryRefusal::media(&pool.name, &carried.verdict(serving, &reading_wired))
+                .map_or(MediaAnswer::Goes, MediaAnswer::Refused),
         }
     }
 }

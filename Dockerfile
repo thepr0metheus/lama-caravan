@@ -17,6 +17,10 @@ RUN apt-get update \
 
 WORKDIR /src/rust
 COPY rust/ ./
+# Beside rust/, as in the repository: the tables the programs compile in (include_str! of contract/) and the engines' catalog the
+# controller compiles in (engines/, crates/admin/build.rs).
+COPY contract/ /src/contract/
+COPY engines/ /src/engines/
 # The scout links statically, so that it runs on any Linux machine on x86_64, whatever C library it has.
 RUN rustup target add x86_64-unknown-linux-musl
 ENV CC_x86_64_unknown_linux_musl=musl-gcc
@@ -58,6 +62,9 @@ COPY --from=build /bundle/ ./
 COPY static/ static/
 COPY cells/ cells/
 COPY VERSION ./
+# The caravan's licence and the notices of the third-party code built into its programs: whoever has the programs has them too.
+COPY LICENSE ./
+COPY THIRD-PARTY-NOTICES.md ./
 
 USER caravan
 # All state lives here: settings, accounts, journals, downloaded models. Bind it or use a named volume (docker-compose.yml does).

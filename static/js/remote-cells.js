@@ -1,17 +1,21 @@
+import { CaravanIcon } from "./caravan-icons.js";
+import { NewCellDefaults } from "./cell-defaults.js";
 // Remote cell lifecycle: reserve/start/stop, tr- edit form, remote backups.
 import { CARD_FOLD } from "./card-fold.js";
-import { CellDraft } from "./cell-plan.js";
+import { CellFields } from "./cell-plan.js";
+import { CellStop } from "./cell-stop.js";
+import { dirtyOptionalToggles, optionalToggleFields } from "./constants.js";
 import { appConfirm, appConfirmTyped, appPrompt } from "./dialogs.js";
-import { DraftFile } from "./draft-file.js";
 import { refreshFavoritesPanel } from "./favorites.js";
 import { KvCache } from "./kv-cache.js";
+import { AliasRoles } from "./alias-roles.js";
+import { AliasCatalog } from "./alias-catalog.js";
+import { AliasCatalogReader, BuildAliasValues } from "./build-values.js";
 import {
   badge,
+  FormSpeculation,
   hoistExtraArgs,
   maybeAutofillModelHelpersPfx,
-  mcAwaitPick,
-  mcOpen,
-  modelsByPath,
   modelWindowFor,
   readConfigForm,
   renderChatTemplateHint,
@@ -22,19 +26,23 @@ import {
   syncConfigTabs,
   syncToggleLabel,
 } from "./form.js";
-import { t } from "./i18n.js";
+import { errorWords, t } from "./i18n.js";
 import { saveRouters } from "./routers.js";
 import {
   applyConfigToForm,
+  chooseRunner,
   effectiveRunnerId,
   renderCellPreviews,
   runnerContextField,
+  runnerChoiceWrites,
   runnerRegistry,
+  SavedCommand,
   usesLlamaConfig,
   setEditCurrentCommand,
   suggestedSnapshotName,
   wireCellKindToggle,
 } from "./llama-edit.js";
+import { MachinePlanStart } from "./machine-plan.js";
 import { cellHolds, machineGpuLabel, mountPlacementMap, refreshComputeTarget } from "./memory.js";
 import { startMonitor } from "./polling.js";
 import { setTopology, state, topology, ui } from "./state.js";
@@ -45,11 +53,10 @@ import {
 import { markTopologyRenderPending, refreshTopology, renderTopology, topologyInteractionActive } from "./topology-render.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
 import { TalkCell, TalkWindow } from "./voice-talk.js";
+import { cellRunnerId } from "./model-jobs.js";
 import { LiveCell, LiveWindow } from "./voice-live.js";
+import { PackageFields } from "./package-fields.js";
 
-export let _trCachedModels = new Set(); // relative paths of .gguf files cached on the current remote host
-// The config this form was opened on. Null while no form was opened.
-let _trFormConfig = null;
 // The machine a scout reports, by its id: GPUs, CPU, address, liveness. Its
 // own record (topology.hosts) — not the client that may share the id, which
 // is the operator's and carries agents, no hardware (docs/scout-split.md).
@@ -118,11 +125,19 @@ export class CellButton {
     return this.name || this.cellId;
   }
 
-  /** The question a start asks. `loadsModel`: the cell starts by loading its model (llama.cpp's, an engine's), not by running a
-   *  command — for a command cell the shown name is its command line, so the model's words would promise a load that is not. */
+  /** What the start has to know before its question (`data-node-cell-warn`): the error the last load of its file met with its engine on
+   *  its machine (issue #155, library-lack.js LibraryLack.asked); "" for none. */
+  get warning() {
+    return String(this.el?.dataset?.nodeCellWarn || "");
+  }
+
+  /** The question a start asks, once: what its file's last load met first, where it failed (`warning`), then the start itself.
+   *  `loadsModel`: the cell starts by loading its model (llama.cpp's, an engine's), not by running a command — for a command cell the shown
+   *  name is its command line, so the model's words would promise a load that is not. */
   startQuestion(loadsModel) {
-    if (!loadsModel) return t("dlgStartCommand", { cell: this.shown });
-    return this.name ? t("dlgStartModel", { model: this.name }) : t("dlgStartCell", { cell: this.cellId });
+    const asked = !loadsModel ? t("dlgStartCommand", { cell: this.shown })
+      : this.name ? t("dlgStartModel", { model: this.name }) : t("dlgStartCell", { cell: this.cellId });
+    return this.warning ? `${this.warning} ${asked}` : asked;
   }
 
   stopQuestion() {
@@ -134,13 +149,89 @@ export class CellButton {
   }
 }
 
+/**
+ * A stop asked of a cell holds the board's word that the cell is stopping (`_stoppingCells`, `_pendingCellActions`) until the topology
+ * says it let go of its memory — stopped, failed, a reserved place, or gone from the board (machine-plan.js MachinePlanStart.letGo) — and
+ * its machine's readings say that memory is free (issue #124, cell-stop.js CellStop: "stopped" came ~4 s before the card let go of 31 GB),
+ * not a fixed beat after the controller answered. That beat was 1.2 s: the topology then still said "running" for ~7 s, and every switch of
+ * the cell flipped back on before it went off (issue #87, seen live 2026-11-14). The topology is read anew every TICK_MS while it waits
+ * (the plan's own beat), and the hold lets go after WAIT_MS whatever the topology says: a stop the scout never reports must not keep the
+ * cell "stopping" for good. What each cell held when its stop was asked is kept (`stops`) for the machine's page, which draws the machine
+ * as the stops leave it (`over`); each record leaves on every way out — done, timed out, refused, failed. Everything it touches is handed
+ * in, so a test drives it without a page or a clock.
+ */
+export class CellStopHold {
+  /** @param refresh () → the topology read anew; @param phaseOf (cellId) → the cell's phase as the board holds it, "" for a cell it does
+   *  not hold; @param nodeOf (cellId) → the machine the board holds the cell on, null for none; @param pause (ms) → a wait; @param now () → ms */
+  constructor({ refresh, phaseOf, nodeOf = () => null, pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }), now = () => Date.now() } = {}) {
+    Object.assign(this, { refresh, phaseOf, nodeOf, pause, now });
+    this.stops = new Map();
+  }
+
+  /** A stop about to be asked of `cellId`: what the cell holds is taken now, before its process goes and its figures with it. */
+  begin(cellId) {
+    const id = String(cellId);
+    this.stops.set(id, CellStop.taken(this.nodeOf(id), id));
+  }
+
+  /** A stop that was refused, or never reached its machine: nothing stops, nothing is held. */
+  end(cellId) {
+    this.stops.delete(String(cellId));
+  }
+
+  /** Until the topology says the cell let go and its machine's readings say its memory is free, or the time is up. True when they said so;
+   *  false when the time ran out. A stop asked without `begin` is taken at the first reading. */
+  async until(cellId) {
+    const id = String(cellId);
+    const end = this.now() + MachinePlanStart.WAIT_MS;
+    try {
+      for (;;) {
+        try { await this.refresh(); } catch { /* a reading that failed says nothing of the cell: the next one is asked */ }
+        const node = this.nodeOf(id);
+        const stop = (this.stops.get(id) || CellStop.taken(node, id)).moved(node);
+        this.stops.set(id, stop);
+        const gone = MachinePlanStart.letGo(this.phaseOf(id));
+        if (gone && stop.freed(node, { gone })) return true;
+        if (this.now() >= end) return false;
+        await this.pause(MachinePlanStart.TICK_MS);
+      }
+    } finally {
+      this.stops.delete(id);
+    }
+  }
+
+  /** Machine `node` as the stops under way leave it (CellStop.over): what the machine's page reads. */
+  over(node, how = {}) {
+    return CellStop.over(node, this.stops, how);
+  }
+}
+
+// The phase of cell `cellId` as the board holds it — its row on its machine's card, read as the card reads it — or "" for a cell no
+// machine's row names any more.
+function boardPhase(cellId) {
+  const row = boardCell(cellId);
+  return row ? String(row.phase || row.status?.phase || "stopped") : "";
+}
+
+// The machine whose row names cell `cellId` on the board, null for a cell no machine names.
+function boardNode(cellId) {
+  const id = String(cellId || "");
+  return (id && (topology?.nodes || []).find((node) => (node.servers || []).some((s) => String(s.cellId || "") === id))) || null;
+}
+
+export const CELL_STOP_HOLD = new CellStopHold({ refresh: () => refreshTopology(), phaseOf: boardPhase, nodeOf: boardNode });
+
 // 0 ms feedback without waiting for a render: disable the card's action row
 // and put a spinner on the clicked button. The next full render recreates the
-// buttons from _pendingCellActions, so the state carries over.
+// buttons from _pendingCellActions, so the state carries over. Only a card's
+// own action button (`.node-action-btn`): a switch that carries the same
+// attributes — a cell's folded line, the machine page's power switch — draws
+// its own "stopping" from the same word, and a spinner written into it wiped
+// its lever until the next drawing (issue #87).
 function _patchCellButtonsBusy(cellId, actionName) {
   const attr = actionName === "stop" ? "data-node-cell-stop"
     : actionName === "start" ? "data-node-cell-launch" : "data-node-cell-boot";
-  const btn = document.querySelector(CellButton.selector(attr, cellId));
+  const btn = document.querySelector(`.node-action-btn${CellButton.selector(attr, cellId)}`);
   if (!btn) return;
   const row = btn.parentElement;
   row?.querySelectorAll("button").forEach((b) => { b.disabled = true; b.classList.add("muted"); b.classList.remove("ok", "warn", "del"); });
@@ -149,11 +240,12 @@ function _patchCellButtonsBusy(cellId, actionName) {
 }
 export let _remoteStartWatchTimer = null;
 
-// True while a scout reports a cell coming up: resolving, downloading or loading.
+// True while a scout reports a cell coming up: resolving, downloading or loading. The cells are read on their machines, where
+// each stands once (issue #85: `server.llamaServers` carried them all a second time, and is gone).
 export function remoteStartupInFlight() {
   const startup = ["resolving", "downloading", "loading"];
-  return (topology?.server?.llamaServers || [])
-    .some((s) => s.isRemote && startup.includes(s.phase));
+  return (topology?.nodes || []).flatMap((n) => n.servers || [])
+    .some((s) => startup.includes(s.phase));
 }
 
 export function startRemoteStartWatch() {
@@ -171,39 +263,58 @@ export function startRemoteStartWatch() {
   }, 2000);
 }
 
-// The dialog of the cell held under `key` (CellForm). The cell window may keep edits of a cell's settings not applied
-// (cell-settings.js): that cell's dialog shows them as they stand, and the form is filled for another cell — or this one
-// afresh — only when the operator lets them go.
-export async function openCellForm(key, { pickModel = false } = {}) {
-  if (!pickModel && CELL_FORM.keeps(key)) {
-    CELL_FORM.show();
-    return;
-  }
-  if (!(await CELL_FORM.mayFill(key))) return;
-  CELL_FORM.fill(key, { pickModel });
-}
-
 /**
- * The cell editor's form, for the cell window's Settings and Memory tabs (cell-settings.js). The window edits the very inputs
- * the dialog edits — filled without the dialog (`fill`), read as the dialog's Apply reads them (`read`), written as its own
- * handlers write them (`set`), saved by its Apply (`save`) — so the checks, the placement map and the command previews stay
- * the dialog's, in one place. One form, one cell at a time: `holds` says whose inputs it has. What is done to the form by other
- * hands — filled for a cell, saved, its dialog closed — is heard by `on`.
+ * The cell editor's form — the one editor of a cell's settings, standing in the Settings tab of its block
+ * (cell-settings.js). The tab edits the very inputs the form holds — filled for the cell (`fill`), read (`read`),
+ * written as typing (`set`), saved by the tab's Apply (`save`) — so the checks, the placement map and the command
+ * previews stay the form's, in one place. One form, one cell at a time: `holds` says whose inputs it has. What is
+ * done to the form by other hands — filled for a cell, saved, its editor moved — is heard by `on`.
  *
- * A cell is held under its key: its id (cellId), or `new:<machine>` (`CellForm.newKey`) for a cell not made yet — the new-cell
- * wizard's (add-model.js). A cell has no id until its first save: the controller makes it and names it in its answer, and the
- * form holds it by that id from then on (`cellId`), so a second Apply saves the same cell rather than making another.
+ * A cell is held under its key: its id (cellId), or `new:<machine>` (`CellForm.newKey`) for a cell not made yet.
+ * A cell has no id until its first save: the controller makes it and names it in its answer, and the form holds it
+ * by that id from then on (`cellId`), so a second Apply saves the same cell rather than making another.
  */
 export class CellForm {
-  static EVENTS = ["filled", "saved", "hidden"];
+  /** "moved" carries the host the editor came to and the one it left — a tab that lost it redraws its button at once
+   *  (cell-settings.js), not at the next drawing of the board. */
+  static EVENTS = ["filled", "saved", "moved"];
   /** What the key of a cell not made yet begins with; the machine's id follows. */
   static NEW = "new:";
 
   constructor() {
     this.listeners = Object.fromEntries(CellForm.EVENTS.map((kind) => [kind, []]));
-    // Who keeps edits of the form outside its dialog — the cell window: {keeps(key), leave(key)}.
-    this.keeper = null;
-    this.watching = false;
+    // What the form holds, and what it was opened on. Fields of the object, not of the module: two hands fill this one
+    // form — the cell's Settings tab (cell-settings.js) and its own Discard — and module state outlives what the form
+    // forgets, so one cell's figure could be read as another's. `held.gpus` and `held.cpu` are what the machine's last
+    // report said when the form was filled; empty means it said nothing, which is not the same as a machine of no cards.
+    this.held = { cellId: "", hostId: "", gpuName: "", gpus: [], cpu: {}, startRefusal: null };
+    // `held.startRefusal` is the wait of a build the controller could not restore (`buildAdoptRefused`, with its `version`), as the board's row said it
+    // at the filling — null for any other filling. The Settings tab asks it (cell-settings.js), `saveRecovery` returns its condition to the controller.
+    // The engine ID the build is kept on (#650 step 4: a build picks an engine ID, not an engine), with the runner it was kept or picked
+    // for: the board's row says it at a filling, the Settings tab's picker changes it. "" is no ID said: the controller keeps the build's
+    // or gives the engine's first (EngineIds::resolve_for_slot).
+    this.engine = { number: "", runner: "" };
+    // The build's values by alias ID as the form holds them (#651 step 5, the coordinator's variant 1: the form works only on values): the
+    // board's at a filling (`slotValues`), edited by the Settings tab, saved as they are. null is none held — a build whose engine starts
+    // from its fields, a build still on its fields until its draft is read (cell-settings.js), a cell not made yet —, and Apply sends none.
+    this.values = null;
+    // What the form's own advice wrote into those values, by alias ID: a value still equal to it is the form's to write again — the depth
+    // of another draft —, any other is the operator's and stays (on a build on fields the field's `data-auto-advice` says the same).
+    this.advised = {};
+    this.openedOn = null;
+    // renderFields and the runner tabs are wired once for the page, not once per cell.
+    this.wired = false;
+    // The model files the machine keeps on its disk, as its answer named them; empty until it answers.
+    this.cachedModels = new Set();
+    // A cache purge in flight: Apply is refused while it runs.
+    this.purging = false;
+    // Where the editor's DOM stands (the id of the element that holds `#cellEditor`). The Settings tab holds it
+    // while it shows the fields, and `mount` is the only hand that places it; "" is the absence named — nothing
+    // has said where it stands, which is not the same as its hidden home being that place.
+    this.host = "";
+    // The node itself, held from the first place: a drawing of the lanes can replace the host around it, and a
+    // detached node is no longer findable by id while it is one node, moved, never copied (cell-settings.js `mounted`).
+    this.node = null;
   }
 
   /** The key a cell not made yet on machine `hostId` is held under. */
@@ -221,8 +332,8 @@ export class CellForm {
 
   /** The key of the cell the form holds; "" while it was filled for none. */
   key() {
-    if (_trCellId) return _trCellId;
-    return _trHostId ? CellForm.newKey(_trHostId) : "";
+    if (this.held.cellId) return this.held.cellId;
+    return this.held.hostId ? CellForm.newKey(this.held.hostId) : "";
   }
 
   holds(key) {
@@ -230,44 +341,153 @@ export class CellForm {
     return !!mine && mine === String(key ?? "");
   }
 
-  /** The id of the cell the form holds; "" while it holds one not made yet. After the first save of a new cell, the new id. */
-  cellId() {
-    return _trCellId;
+  /** The engine ID the form saves the build on: the one kept or picked while the form's runner is still the one it was for; "" when no
+   *  ID is said — a new build, or a runner changed by another hand —, and then the controller decides. */
+  engineId() {
+    return this.engine.number && this.engine.runner === this.runner() ? this.engine.number : "";
   }
 
-  /** The form filled with the cell's saved config — a new cell's with the form's defaults; `hidden`: without its dialog (the cell
-   *  window's own filling, the wizard's). False for a key of no cell the board shows: the form is left as it was. */
-  fill(key, { pickModel = false, hidden = false } = {}) {
-    const { cellId, hostId } = CellForm.place(key);
-    if (!hostId) return false;
-    const host = topologyHost(hostId) || {};
-    openLlamaRemoteEdit(hostId, (host.gpus && host.gpus[0] && host.gpus[0].name) || "", host.gpus || [], cellId, { pickModel, hidden });
+  /** The build put on engine ID `number` of engine `runner`: the form's runner follows the ID's engine (its fields, its tabs, its
+   *  previews), and the next Apply saves the ID. */
+  pick(number, runner) {
+    const engine = String(runner || "");
+    if (!number || !engine) return false;
+    if (this.runner() !== engine) chooseRunner("tr-", engine);
+    this.engine = { number: String(number), runner: engine };
+    this.element()?.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   }
 
-  keepBy(keeper) {
-    this.keeper = keeper;
+  /** The id of the cell the form holds; "" while it holds one not made yet. After the first save of a new cell, the new id. */
+  cellId() {
+    return this.held.cellId;
   }
 
-  /** True when the edits kept outside the dialog are this cell's, and the form holds them. */
-  keeps(key) {
-    return !!this.keeper?.keeps?.(key) && this.holds(key);
-  }
-
-  /** May the form be filled for the cell of `key` now? Its keeper asks the operator about edits not applied; with no keeper, yes. */
-  async mayFill(key) {
-    return this.keeper?.leave ? !!(await this.keeper.leave(key)) : true;
+  /** The form filled with the cell's saved config — a new cell's with the form's defaults. The filling shows no screen of
+   *  its own (issue #195): the editor stands where `mount` places it, in the Settings tab. False for a key of no cell the
+   *  board shows: the form is left as it was. */
+  fill(key) {
+    const { cellId, hostId } = CellForm.place(key);
+    if (!hostId) return false;
+    const host = topologyHost(hostId) || {};
+    fillCellForm(hostId, (host.gpus && host.gpus[0] && host.gpus[0].name) || "", host.gpus || [], cellId);
+    return true;
   }
 
   read() {
     return readConfigForm("tr-");
   }
 
+  /** The values the form holds, a copy; null where it holds none. */
+  valuesNow() {
+    return this.values ? { ...this.values } : null;
+  }
+
+  /** The values the form holds from now on (`next`, by alias ID; null: none), and the form's own listeners told, as an edit of a field
+   *  tells them: the previews, the estimate and the Settings tab read the values again. */
+  putValues(next) {
+    this.values = next && typeof next === "object" && !Array.isArray(next) ? { ...next } : null;
+    this.element()?.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  /** The engine ID whose aliases the values are for: the one the form saves the build on, else its engine's first — the one the controller
+   *  gives a build that says none (AliasCatalog.buildId). "" while the aliases are not read, or the engine has no ID. */
+  aliasesId(catalog) {
+    return catalog?.buildId(this.engineId(), this.runner()) || "";
+  }
+
+  /** The aliases the values the form holds are read by (`rolesOf`), asked where the page has not read them, and the form's listeners told
+   *  when the answer comes or does not (`change`, as `putValues` tells them): the estimate, the previews and the Settings tab read the
+   *  roles again, or say that the aliases did not come. Nothing is asked for a form that holds no values, or once the aliases are read. */
+  readAliases() {
+    if (!this.values || AliasCatalogReader.PAGE.data) return false;
+    const told = () => { this.element()?.dispatchEvent(new Event("change", { bubbles: true })); };
+    AliasCatalogReader.PAGE.read().then(told, told);
+    return true;
+  }
+
+  /** `config` with the role words of the values the form holds laid over it (AliasRoles.laidOf, the controller's `words_of`): every reader
+   *  of a role reads the build the form holds as it reads a saved build on values. `config` as it is where the form holds no values; null
+   *  where it holds values and the aliases are not read: no role can be said then. */
+  rolesOf(config) {
+    if (!this.values) return config;
+    const catalog = this.catalog();
+    if (!catalog) return null;
+    return { ...config, [AliasRoles.KEY]: AliasRoles.laidOf(catalog, this.aliasesId(catalog), this.values) };
+  }
+
+  /** The page's one reading of the aliases as a catalog; null while it holds none, or a reading that makes none. */
+  catalog() {
+    const data = AliasCatalogReader.PAGE.data;
+    if (!data) return null;
+    try { return new AliasCatalog(data); } catch { return null; }
+  }
+
+  /** Where role words `roles` (role ID → word; "" takes the value away) go in the values the form holds, on the build's engine ID: the
+   *  one placing of a role's word (BuildAliasValues.placeRoles) — `{ writes, unheld, refused, id }`. Null while the aliases are not read:
+   *  no role can be placed. */
+  placeRoles(roles, catalog = this.catalog()) {
+    return catalog ? new BuildAliasValues(catalog, this.aliasesId(catalog)).placeRoles(roles) : null;
+  }
+
+  /** The word the values the form holds give `role`, as every reader of a role reads a build on values (`rolesOf`, AliasRoles): "" where
+   *  they give none or no alias holds the role on the build's engine ID; null while the aliases are not read, and for a form that holds no
+   *  values — its role is in a field. */
+  roleWord(role) {
+    const laid = this.values ? this.rolesOf({}) : null;
+    return laid ? AliasRoles.of(null, laid).word(role) : null;
+  }
+
+  /** Whether an alias holds `role` on the engine ID of the build the form holds; false while the aliases are not read. */
+  holdsRole(role) {
+    const catalog = this.catalog();
+    return !!catalog && !!AliasRoles.holderOf(catalog, this.aliasesId(catalog), role);
+  }
+
+  /** A writer's words put into the values the form holds, the form's listeners told once (`putValues`): `roles` where `placeRoles` puts
+   *  them, `values` (alias ID → value) as they come — `advised` when the form's own advice wrote them. "" takes a value away. Nothing goes
+   *  into a field: the fields a build on values keeps are its way back. `{ unread, unheld, refused, id }`: what was not written, on engine
+   *  ID `id`, for the writer to name (`unwrittenWords`). Null where the form holds no values: its writer writes the fields of a build on
+   *  fields. `unread` where the aliases are not read: no role can be placed, and nothing is written. */
+  write({ roles = {}, values = {}, advised = false } = {}) {
+    if (!this.values) return null;
+    const placed = this.placeRoles(roles);
+    if (!placed) return { unread: true, unheld: [], refused: [] };
+    const next = BuildAliasValues.written(BuildAliasValues.written(this.values, placed.writes), values);
+    if (advised) Object.assign(this.advised, values);
+    this.putValues(next);
+    return { unread: false, unheld: placed.unheld, refused: placed.refused, id: placed.id };
+  }
+
+  /** What a write into the values (`write`'s answer `said`) left unwritten, in the reader's words, for its writer to say: the aliases being
+   *  read or not come (`unread`), the roles no alias holds on the engine ID the write placed them on and the words their holder refuses
+   *  (AliasRoles.unwritten). The one saying of the form's writers — the switch of the speculation, the split tile, the compute tiles, the
+   *  map of the cards (memory.js PlacementForm). "" where everything was written, or there was no write. */
+  unwrittenWords(said) {
+    if (said?.unread) return AliasCatalogReader.PAGE.unreadWords();
+    return AliasRoles.unwritten(said, said?.id ?? "", t).map((one) => one.words).join(" ");
+  }
+
+  /** The config `read` gives after `pick` puts the form on engine `runner`, said before the pick (the build settings' trial asks the save's
+   *  basis on it, note 18165): the form's own for its runner, and for another the fields the runner's choice writes over it; null when
+   *  that choice writes what the fields cannot say before it (`runnerChoiceWrites`), or no runner is named. */
+  readAs(runner) {
+    const engine = String(runner || "");
+    if (!engine) return null;
+    if (engine === this.runner()) return this.read();
+    const writes = runnerChoiceWrites("tr-", engine);
+    return writes ? readConfigForm("tr-", writes) : null;
+  }
+
   /** Writes `value` into a field as typing would (a box as "1"/"0"), and lets the form's own listeners draw again what reads it
-   *  — the placement map, the previews, the optional toggle marked as stated. False for a field the form has not. */
+   *  — the placement map, the previews, the optional toggle marked as stated. An empty value is no value (`unstate`): written as an
+   *  unticked box it was read back "0", and a set taken from an assembly whose switches the engine decided started with them off
+   *  (issue #122). False for a field the form has not. */
   set(field, value) {
-    const el = $(`tr-${field}`);
+    const el = PackageFields.at("tr-")?.input(field) ?? $(`tr-${field}`);
     if (!el) return false;
+    if (el.type === "checkbox" && String(value ?? "").trim() === "") return this.unstate(field, el);
     if (el.type === "checkbox") el.checked = String(value) === "1";
     else el.value = String(value ?? "");
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -275,18 +495,50 @@ export class CellForm {
     return true;
   }
 
+  /** The projector's switch is the one optional switch the page holds in its own markup (index.html) rather than draws (form.js renderField), so
+   *  its listener is bound here and does what the drawn ones do: a press states the switch (`dirtyOptionalToggles`, else the box ticked again is read
+   *  as «» and the command is built --no-mmproj-offload under a ticked box), turns the label, and the muting of the projector's list. `CellForm.set`
+   *  reaches it by the same `change`. */
+  bindOffload() {
+    $("tr-OFFLOAD_MMPROJ")?.addEventListener("change", (e) => {
+      if (optionalToggleFields.includes("OFFLOAD_MMPROJ")) dirtyOptionalToggles.add("OFFLOAD_MMPROJ");
+      syncToggleLabel(e.target);
+      syncCompanionMuting("tr-");
+    });
+  }
+
+  /** A box written no value (`set`) says nothing of it. An optional toggle is left unstated: unmarked, drawn as the form draws one its
+   *  config does not state, read back as "" — the engine decides; the previews are drawn again, and no `change` is sent, which marks a
+   *  toggle stated as a press does. Any other box keeps what the form put there: the form states it itself. */
+  unstate(field, el) {
+    if (!this.unsettable(field)) return true;
+    dirtyOptionalToggles.delete(field);
+    el.checked = CellFields.toggle(field, {});
+    syncToggleLabel(el);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }
+
+  /** Whether `field` can say no value, «not set»: a box the form states itself — a toggle that is not optional — reads "1" or "0"
+   *  whatever is written (`unstate` leaves it), so it cannot. False for a field the form has not. */
+  unsettable(field) {
+    const el = PackageFields.at("tr-")?.input(field) ?? $(`tr-${field}`);
+    return !!el && (el.type !== "checkbox" || optionalToggleFields.includes(field));
+  }
+
   /** The box as the form draws it: an optional toggle its config does not state shows the server's default. */
   checked(field) {
-    return !!$(`tr-${field}`)?.checked;
+    const input = PackageFields.at("tr-")?.input(field);
+    return input ? input.value === "1" : !!$(`tr-${field}`)?.checked;
   }
 
   /** A field the form does not let be typed in now: read-only or switched off (a health path while its check is off). */
   locked(field) {
-    const el = $(`tr-${field}`);
+    const el = PackageFields.at("tr-")?.input(field) ?? $(`tr-${field}`);
     return !!(el && (el.readOnly || el.disabled));
   }
 
-  /** What leaving a field does in the dialog: EXTRA_ARGS hands the flags that have fields of their own to those fields. */
+  /** What leaving a field does in the editor: EXTRA_ARGS hands the flags that have fields of their own to those fields. */
   settle(field) {
     return field === "EXTRA_ARGS" ? hoistExtraArgs("tr-") : Promise.resolve();
   }
@@ -301,21 +553,25 @@ export class CellForm {
     return modelWindowFor("tr-");
   }
 
-  /** The dialog's Apply. `confirmed`: the question Apply asks was answered by the button that called it (the new-cell
-   *  wizard's Create), and is not asked twice. */
+  /** The editor's Apply (the Settings tab's foot). `confirmed`: the question Apply asks was answered by the button that
+   *  called it, and is not asked twice. */
   save({ confirmed = false } = {}) {
     return submitRemoteLlamaStart({ confirmed });
   }
 
-  /** The dialog over the board, with the form as it stands. */
-  show() {
-    const ov = $("llamaRemoteEditOverlay");
-    if (!ov) return;
-    ov.hidden = false;
-    if (!ov.hasAttribute("tabindex")) ov.tabIndex = -1;
-    ov.focus({ preventScroll: true });
-    // The tab bar's overflow is measured on screen, and a filling without the dialog measured nothing.
-    setTimeout(() => syncConfigTabs("tr-"), 0);
+  /** The Apply of a build the controller could not restore (#651 step 5.5): the save the Settings tab holds for it, its condition `{ id, hostId,
+   *  version }` — the cell, its machine and the version of the wait the filling said — sent whole as `cellId`, so a controller that does not know
+   *  the condition refuses the body instead of saving it plainly. A condition that is not the filled build's is refused on the page, in the words of
+   *  a build that changed, and nothing is sent. True only where the controller saved. */
+  async saveRecovery(condition, { confirmed = false } = {}) {
+    const one = (word) => typeof word === "string" && word !== "";
+    const mine = !!condition && typeof condition === "object" && one(condition.version) && one(condition.id) && one(condition.hostId)
+      && condition.id === this.held.cellId && condition.hostId === this.held.hostId;
+    if (!mine) {
+      toast(t("buildRecoveryChanged"));
+      return false;
+    }
+    return submitRemoteLlamaStart({ confirmed, recovery: { id: condition.id, hostId: condition.hostId, version: condition.version } });
   }
 
   /** The map of the cards and RAM drawn from the form in `box` (memory.js); false for a cell that has none. */
@@ -323,29 +579,62 @@ export class CellForm {
     return mountPlacementMap("tr-", box);
   }
 
+  /** The board was read again (`refreshTopology`): what the editor's aside says of the cell's SAVED command — the «Current command» and the history
+   *  of its commands, and the llama.cpp panel «Command (on client)» with the baseline of «New command (on client)» — is drawn from the cell's row
+   *  as it stands now (llama-edit.js `SavedCommand.follow`), and not as it stood when a field was last typed in or the form opened. Until #377 only
+   *  a typed field drew the first two, and until #388 only the open drew the third: after an Apply they kept the old line until the page was
+   *  reloaded. False, and nothing drawn, for a form that holds no kept cell and for a cell the board shows no row of: a row that is not shown is not
+   *  a command that was never saved, so the aside keeps what it says. */
+  followBoard() {
+    if (!formCell("tr-")) return false;
+    new SavedCommand("tr-").follow();
+    return true;
+  }
+
   /** The form itself, for a listener of its edits. */
   element() {
     return $("llamaRemoteEditForm");
   }
 
+  /** The id of the element that holds the editor's DOM; "" while nothing has placed it. */
+  hostId() {
+    return this.host;
+  }
+
+  /** Places the editor's DOM (`#cellEditor`) in the element of `hostId`, taking it from wherever it stood;
+   *  false with nothing moved when there is no editor or no host to hold it.
+   *
+   *  One node, several hosts, moved rather than copied: copied into two tabs it would be two live editors of
+   *  one cell — two sets of `tr-` fields with the same ids, and `wired` wires only the one it met first. A node
+   *  moved within the DOM keeps the listeners it was given, so the fields, the runner tabs and the previews
+   *  come along. */
+  mount(hostId) {
+    const node = $("cellEditor") || this.node;
+    const host = $(hostId);
+    if (!node || !host) return false;
+    this.node = node;
+    const left = this.host;
+    if (node.parentElement !== host) host.appendChild(node);
+    this.host = hostId;
+    // The host the editor left is empty now and shows its own way to ask for it again; the hearing is immediate,
+    // because a tab taking the editor is not followed by a drawing of the board.
+    if (left !== hostId) this.emit("moved", hostId, left);
+    return true;
+  }
+
+  /** The runner this config is written for: whose carriers of the dictionary a meaning layer must read when the form,
+   *  not the board, is the authority on what the cell is (cell-settings.js). */
+  runner() {
+    return effectiveRunnerId("tr-");
+  }
+
   on(kind, fn) {
     this.listeners[kind]?.push(fn);
-    if (kind === "hidden") this.watch();
   }
 
-  /** "filled" and "hidden" carry nothing; "saved" carries the config sent. */
+  /** "filled" carries nothing; "saved" carries the config sent; "moved" the host the editor came to and the one it left. */
   emit(kind, ...args) {
     for (const fn of this.listeners[kind] || []) fn(...args);
-  }
-
-  /** The dialog is closed by many hands — its ✕, Escape, its backdrop, a save — and each only sets `hidden`: that is heard here. */
-  watch() {
-    const ov = $("llamaRemoteEditOverlay");
-    if (this.watching || !ov || typeof MutationObserver === "undefined") return;
-    this.watching = true;
-    new MutationObserver(() => {
-      if (ov.hidden) this.emit("hidden");
-    }).observe(ov, { attributes: true, attributeFilter: ["hidden"] });
   }
 }
 
@@ -356,55 +645,58 @@ export const CELL_FORM = new CellForm();
 // engine and the model already, so nothing is asked. The cell has no port
 // until it starts — its scout leases one then. One reserve at a time on a
 // machine: a second "+" before the first cell came back would make a second cell.
-export async function reserveEngineCell(hostId, kind, model) {
+export async function reserveEngineCell(hostId, kind, model, hooks = {}) {
   const hostKey = String(hostId || "");
   if (!hostKey || !kind || !model || _reservingCells.has(hostKey)) return;
-  await postReserve(hostKey, { engine: String(kind), model: String(model) });
+  await postReserve(hostKey, { engine: String(kind), model: String(model) }, hooks);
 }
 
 // The "+" on a model's line, as its markup says it (shelfLineHtml in
-// topology-nodes.js).
-export function reserveEngineButton(btn) {
+// topology-nodes.js). `hooks`: the page the line stands on draws and reads itself
+// after the answer — the board by default, /engines its own section (machine-engines.js).
+export function reserveEngineButton(btn, hooks) {
   const d = btn.dataset;
-  return reserveEngineCell(d.engineReserve, d.engineKind, d.engineModel);
+  return reserveEngineCell(d.engineReserve, d.engineKind, d.engineModel, hooks);
 }
 
 // A cell just made or saved pulses on the board for `ms`, so the eye lands where it is. By its id: an answer that names
 // no cell has nothing to pulse, and none is made up for it.
-function flashCell(cellId, ms) {
+function flashCell(cellId, ms, draw = renderTopology) {
   const id = String(cellId || "");
   if (!id) return;
   _newReservedCells.add(id);
   setTimeout(() => {
     _newReservedCells.delete(id);
-    if (!topologyInteractionActive()) renderTopology();
+    if (!topologyInteractionActive()) draw();
   }, ms);
 }
 
 // What a reserve sends and shows, once for every way into it: the machine's
 // spinner until the new cell is on the board, the new cell's flash, and the
-// controller's refusal in its own words.
-async function postReserve(hostId, plan) {
+// controller's refusal in its own words. `draw`/`read`: the page's own drawing and
+// reading of the picture — the board's by default; /engines hands in its own, for
+// it has no board to render (machine-engines.js).
+async function postReserve(hostId, plan, { draw = renderTopology, read = refreshTopology } = {}) {
   _reservingCells.set(hostId, { startedAt: Date.now() });
-  renderTopology();
+  draw();
   try {
     const result = await api("/api/topology/server-slot/add", {
       method: "POST",
       body: JSON.stringify({ hostId, ...plan }),
     });
     // The new cell, by the id the controller gave it ({ok, slot, cell: {id, hostId, …}}).
-    flashCell(result?.cell?.id, 1400);
+    flashCell(result?.cell?.id, 1400, draw);
     // Keep the spinner up until the new cell is actually ON the board —
     // clearing it on the API reply left a dead gap while the heavier
     // /api/topology refetch was still in flight ("the UI hung").
     try {
-      await refreshTopology();
+      await read();
     } catch { /* poll will catch up */ }
     _reservingCells.delete(hostId);
-    if (!topologyInteractionActive()) renderTopology();
+    if (!topologyInteractionActive()) draw();
   } catch (e) {
     _reservingCells.delete(hostId);
-    renderTopology();
+    draw();
     toast(String(e));
   }
 }
@@ -418,12 +710,14 @@ export async function cellServiceAction(cellId, actionName, { force = false } = 
   const cellKey = String(cellId || "");
   // A button that names no cell is a board drawn wrong: nothing is sent for it, and the operator hears that nothing was done.
   if (!cellKey) {
-    toast(`⚠️ ${t("cellActionFailed")}`);
+    toast(t("cellActionFailed"), "warn");
     return false;
   }
   _pendingCellActions.set(cellKey, actionName);
   _patchCellButtonsBusy(cellKey, actionName);
   if (actionName === "stop") {
+    // What it holds is taken before the stop is asked: its figures leave the topology before its memory does (issue #124).
+    CELL_STOP_HOLD.begin(cellKey);
     _stoppingCells.add(cellKey);
     if (!topologyInteractionActive()) renderTopology();
   }
@@ -455,16 +749,19 @@ export async function cellServiceAction(cellId, actionName, { force = false } = 
     if (refused) {
       const raw = String((res.result && res.result.error) || res.error || t("cellActionFailed"));
       const busy = /already|in progress|already running/i.test(raw);
-      toast(busy
-        ? `⚠️ ${raw} — ${t("cellSlotBusyHint")}`
-        : `⚠️ ${raw}`);
+      toast(busy ? `${raw} — ${t("cellSlotBusyHint")}` : raw, "warn");
     }
     if (actionName === "stop") {
-      setTimeout(() => {
+      // Refused, nothing stops: the word goes at once. Asked, it stays until the topology says the cell let go and its memory is free
+      // (CellStopHold), so the cell's switches go off once and do not flip back on while the scout is still stopping it. Not awaited: the
+      // stop is asked now.
+      if (refused) CELL_STOP_HOLD.end(cellKey);
+      (refused ? Promise.resolve(true) : CELL_STOP_HOLD.until(cellKey)).then(() => {
         _stoppingCells.delete(cellKey);
-        _pendingCellActions.delete(cellKey);
-        refreshTopology().catch(() => {});
-      }, 1200);
+        if (_pendingCellActions.get(cellKey) === "stop") _pendingCellActions.delete(cellKey);
+        if (topologyInteractionActive()) markTopologyRenderPending();
+        else renderTopology();
+      });
     } else {
       _pendingCellActions.delete(cellKey);
       refreshTopology().catch(() => {});
@@ -472,9 +769,13 @@ export async function cellServiceAction(cellId, actionName, { force = false } = 
     return !refused;
   } catch (e) {
     _stoppingCells.delete(cellKey);
+    if (actionName === "stop") CELL_STOP_HOLD.end(cellKey);
     _pendingCellActions.delete(cellKey);
     if (!topologyInteractionActive()) renderTopology();
-    toast(String(e));
+    // A start the controller refuses never reaches the scout (issue #167: the operator pressed ▶ and got the controller's English
+    // sentence in a toast): a refusal the answer names by a key the page has words for is said in the reader's language, and everything
+    // else — a gateway's page, a 500 with no answer — as it was said, without the "Error:" of the plumbing in front of it.
+    toast(errorWords(e), "warn");
     return false;
   }
 }
@@ -728,10 +1029,11 @@ function bindVramHoverOnce() {
 export function bindServerSlotControls(root) {
   if (!root) return;
   bindVramHoverOnce();
-  // ⚙ the cell's form, filled for it (its machine is its row's on the board).
+  // ⚙ the cell's settings: the machine's page with the Settings node of this assembly (issue #195) — there the tab
+  // is the full editor; the dialog these buttons used to open is gone.
   root.querySelectorAll("[data-node-cell-start]").forEach((b) =>
     b.addEventListener("click", () => {
-      openCellForm(new CellButton(b).cellId);
+      openNodeServerDetail(new CellButton(b).cellId);
     }));
   // Launch a configured cell directly (no modal — model already set)
   root.querySelectorAll("[data-node-cell-launch]").forEach((b) =>
@@ -747,7 +1049,7 @@ export function bindServerSlotControls(root) {
       // was ignored once those cells moved to it — step 6.9.)
       // A cell in an engine starts by loading its model into the engine: a
       // model's start, as llama's is, not a command's.
-      const runner = b.dataset.nodeCellRunner || "llama-server";
+      const runner = b.dataset.nodeCellRunner || cellRunnerId({});
       const loadsModel = usesLlamaConfig(runner)
         || runnerRegistry().some((r) => r.id === runner && r.engineCell === true);
       if (!(await appConfirm(cell.startQuestion(loadsModel), { danger: false, confirmLabel: t("dlgStartLabel"), scene: "start" }))) return;
@@ -794,7 +1096,7 @@ export function bindServerSlotControls(root) {
 // its loaded models go with it; a start is not: it takes memory only when a
 // model loads. The server answers with the board as it is now, the engine
 // already marked as starting or stopping.
-export async function serveEngine(hostId, kind, label, machine, op) {
+export async function serveEngine(hostId, kind, label, machine, op, draw = renderTopology) {
   if (op === "stop" && !(await appConfirm(t("nodeEngineStopConfirm", { engine: label, machine }),
     { confirmLabel: t("nodeEngineStop"), scene: "stop" }))) {
     return;
@@ -802,24 +1104,25 @@ export async function serveEngine(hostId, kind, label, machine, op) {
   try {
     const res = await api(`/api/engines/${op}`, { method: "POST", body: JSON.stringify({ hostId, kind }) });
     if (res.topology) setTopology(res.topology);
-    renderTopology();
+    draw();
   } catch (err) {
     toast(err.message);
   }
 }
 
 // The switch on an engine's strip, as its markup says it (engineLeverHtml in
-// topology-nodes.js).
-export function serveEngineButton(btn) {
+// topology-nodes.js). `draw`: the page the strip stands on draws itself after the
+// answer — the board by default, /engines its own section (machine-engines.js).
+export function serveEngineButton(btn, draw) {
   const d = btn.dataset;
-  return serveEngine(d.engineHost, d.engineKind, d.engineLabel, d.engineMachine, d.engineServe);
+  return serveEngine(d.engineHost, d.engineKind, d.engineLabel, d.engineMachine, d.engineServe, draw);
 }
 
 // An unload or delete on a model's line, as its markup says it (shelfActsHtml
 // in topology-nodes.js): which machine, engine and model, and the act.
-export function actOnEngineButton(btn) {
+export function actOnEngineButton(btn, draw) {
   const d = btn.dataset;
-  return actOnEngineModel(d.engineHost, d.engineKind, d.engineLabel, d.engineModel, d.engineAct, d.engineMachine);
+  return actOnEngineModel(d.engineHost, d.engineKind, d.engineLabel, d.engineModel, d.engineAct, d.engineMachine, draw);
 }
 
 // Unload a model of an engine next to a machine's cells, or delete its files
@@ -828,7 +1131,7 @@ export function actOnEngineButton(btn) {
 // model is reached through a cell in its engine, which loads it when the cell
 // starts (2026-09-26); any other act is not sent. The server answers with the
 // board as it is now — the model already marked as being acted on.
-export async function actOnEngineModel(hostId, kind, label, model, op, machine = "") {
+export async function actOnEngineModel(hostId, kind, label, model, op, machine = "", draw = renderTopology) {
   if (op === "delete") {
     // Its files go from the disk: the danger look, and the machine named.
     if (!(await appConfirm(t("nodeEngineDeleteConfirm", { model, engine: label, machine: machine || hostId }),
@@ -846,7 +1149,7 @@ export async function actOnEngineModel(hostId, kind, label, model, op, machine =
   try {
     const res = await api(`/api/engines/${op}`, { method: "POST", body: JSON.stringify({ hostId, kind, model }) });
     if (res.topology) setTopology(res.topology);
-    renderTopology();
+    draw();
   } catch (err) {
     toast(err.message);
   }
@@ -934,22 +1237,12 @@ export function renderNvidiaSmiSourceButtons() {
   });
 }
 
-// ── Remote llama server — full edit modal (tr- prefix, mirrors the controller form) ──
-export let _trFormReady = false;
-export let _trHostId = "";
-export let _trGpuName = "";
-export let _trClientGpus = [];
-export let _trClientCpu = {};
-export let _trPurging = false; // true while cache purge is in flight → blocks Start
-// The id of the kept cell the form is filled for; "" for a cell not made yet (the new-cell wizard's), which gets its id at its
-// first save. The form carries no port: a cell has one only while it runs, the one its scout leased for that run.
-export let _trCellId = "";
-
+// ── Remote llama server — the cell editor's form (tr- prefix) ──
 // The board's row of the kept cell the form `pfx` holds — its saved config, schedule, phase, saved command and history; null for
 // a cell not made yet, one the board keeps no record of, and a form of no cell (only the tr- form edits cells).
 export function formCell(pfx) {
-  if (pfx !== "tr-" || !_trCellId) return null;
-  const row = boardCell(_trCellId);
+  if (pfx !== "tr-" || !CELL_FORM.held.cellId) return null;
+  const row = boardCell(CELL_FORM.held.cellId);
   return row?.isSlot ? row : null;
 }
 
@@ -963,12 +1256,12 @@ export function formCell(pfx) {
 // this form; before, the controller's own form (te-) offered them, and holding
 // them back here left that machine's seamless and vLLM cells uneditable.
 export function formOnControllerMachine(pfx) {
-  return pfx === "tr-" && isControllerMachine(_trHostId);
+  return pfx === "tr-" && isControllerMachine(CELL_FORM.held.hostId);
 }
 
 // What an empty model field of this form stands for (form.js modelChoiceOf): the config it was opened on; null for a form that has none.
 export function formConfigOf(pfx) {
-  return pfx === "tr-" ? _trFormConfig : null;
+  return pfx === "tr-" ? CELL_FORM.openedOn : null;
 }
 
 // ── Per-cell schedule panel (right rail of the cell editor) ──────────────────
@@ -1118,45 +1411,59 @@ export function cellFormMachine(hostId, gpus, fallbackName = "") {
   return `${hostId}${cards ? " · " + cards : ""}`;
 }
 
+// The machine the form with this prefix plans on, "" where it names none. What a cell will take of the machine's memory, what of it
+// stays off the cards, and what ceiling the machine will hold it to are the machine's answers, so the form's questions carry this id
+// (issue #181).
+export function formMachine(pfx = "") {
+  return pfx === "tr-" ? String(CELL_FORM.held.hostId || "") : "";
+}
+
+// The engine ID and the values of the build the form `pfx` holds (#651 step 5): what the controller builds its line from with its fields.
+// Only the tr- form holds a build; any other says neither.
+export function formBuild(pfx = "") {
+  if (pfx !== "tr-") return {};
+  const engineId = CELL_FORM.engineId();
+  const values = CELL_FORM.valuesNow();
+  return { ...(engineId ? { engineId } : {}), ...(values ? { values } : {}) };
+}
+
 // `cell`: what names the configured cell — its model as the board shows it, else its id; never a port, which a cell has only
 // while it runs. A cell that is not configured yet — not made, or kept with no model — is a new cell's form.
 export function cellFormTitle(host, cell, existing) {
   return existing && cell ? t("remoteCellTitle", { cell, host }) : t("remoteNewCellTitle", { host });
 }
 
-export function openLlamaRemoteEdit(hostId, gpuName, clientGpus, cellId = "", { pickModel = false, hidden = false } = {}) {
-  _trHostId = hostId;
-  _trClientGpus = Array.isArray(clientGpus) ? clientGpus : [];
-  _trGpuName = String(gpuName || _trClientGpus[0]?.name || "");
-  _trClientCpu = (topologyHost(hostId) || {}).cpu || {};
-  _trCellId = cellId ? String(cellId) : "";
-  // Same as the controller editor: the tab bar's overflow state is only
-  // measurable once this modal is actually on screen.
+/** Fills the cell editor's form for a machine and a cell ("" — a cell not made yet): the machine's figures, the saved
+ *  config over the defaults, the selects, the previews, the schedule, the backups. Shows no screen of its own (issue #195):
+ *  the editor's node stands where `CellForm.mount` places it — the Settings tab of the cell's block. */
+export function fillCellForm(hostId, gpuName, clientGpus, cellId = "") {
+  CELL_FORM.held.hostId = hostId;
+  CELL_FORM.held.gpus = Array.isArray(clientGpus) ? clientGpus : [];
+  CELL_FORM.held.gpuName = String(gpuName || CELL_FORM.held.gpus[0]?.name || "");
+  CELL_FORM.held.cpu = (topologyHost(hostId) || {}).cpu || {};
+  CELL_FORM.held.cellId = cellId ? String(cellId) : "";
+  CELL_FORM.held.startRefusal = null;
+  // The tab bar's overflow state is only measurable once the editor is actually on screen; a filling for a tab
+  // not yet shown measures nothing, and the showing measures again.
   setTimeout(() => syncConfigTabs("tr-"), 0);
 
   // One-time form field injection
-  if (!_trFormReady) {
+  if (!CELL_FORM.wired) {
     renderFields("tr-");
     wireCellKindToggle("tr-");
     // MODEL_FILE change: auto-fill mmproj + refresh insight + preview
     $("tr-MODEL_FILE")?.addEventListener("change", () => {
       maybeAutofillModelHelpersPfx("tr-", { aliasFollow: true });
     });
-    $("tr-OFFLOAD_MMPROJ")?.addEventListener("change", (e) => {
-      syncToggleLabel(e.target);
-      syncCompanionMuting("tr-");
-    });
+    CELL_FORM.bindOffload();
     $("tr-SPEC_ENABLED")?.addEventListener("change", (e) => {
-      const selected = modelsByPath().get($("tr-MODEL_FILE")?.value || "");
-      const specTypeEl = $("tr-SPEC_TYPE");
-      // On: the type the draft file is for, as picking the model writes it. The
-      // family's type alone went over a DFlash sidecar, which then starts as an
-      // MTP head and drafts nothing. Off: the builder's "none" (CellDraft.OFF),
-      // the draft file kept for the switch turned on again. Off wrote an empty
-      // type until 2026-11-07, and the builder launches a file named with no
-      // type by the file's own: a switched-off draft still loaded.
-      if (specTypeEl) specTypeEl.value = e.target.checked
-        ? DraftFile.cellType($("tr-SPEC_DRAFT_MODEL_FILE")?.value || "", selected?.familyDefaults?.SPEC_TYPE) : CellDraft.OFF;
+      // The type goes where the build keeps the role `draft-type`, as the pick writes it (form.js FormSpeculation.switch): the value of its
+      // alias on a build on values, its field on a build on fields. A build on values whose aliases are not read takes no type: the switch
+      // goes back and says why; a type no alias of the build's engine ID takes is named.
+      const said = FormSpeculation.switch("tr-", e.target.checked);
+      if (said?.unread) e.target.checked = !e.target.checked;
+      const unwritten = CELL_FORM.unwrittenWords(said);
+      if (unwritten) toast(unwritten);
       syncToggleLabel(e.target);
       syncCompanionMuting("tr-");
     });
@@ -1164,7 +1471,10 @@ export function openLlamaRemoteEdit(hostId, gpuName, clientGpus, cellId = "", { 
     $("llamaRemoteEditForm")?.addEventListener("change", (e) => {
       if (e.target.id === "tr-MODEL_FILE") return; // handled above
       const bareId = (e.target?.id || "").replace(/^tr-/, "");
-      if (["N_GPU_LAYERS", "DEVICE", "THREADS", "TENSOR_PARALLEL", "ENV"].includes(bareId)) refreshComputeTarget("tr-");
+      // A change of the whole build is told on the form itself — its values put by the Settings tab, the aliases they are read by come
+      // (CellForm.putValues, readAliases; #651 step 5): the compute target reads the build's split and its share of the cards from them.
+      const whole = e.target === e.currentTarget;
+      if (whole || ["N_GPU_LAYERS", "DEVICE", "THREADS", "TENSOR_PARALLEL", "ENV"].includes(bareId)) refreshComputeTarget("tr-");
       renderModelInsight("tr-");
       renderCellPreviews("tr-");
       renderChatTemplateHint("tr-");
@@ -1176,96 +1486,66 @@ export function openLlamaRemoteEdit(hostId, gpuName, clientGpus, cellId = "", { 
     $("llamaRemoteEditForm")?.addEventListener("input", () => {
       renderCellPreviews("tr-");
     });
-    _trFormReady = true;
+    CELL_FORM.wired = true;
   }
 
   // The kept cell's row on the board: what it saved, and its schedule. None for a cell not made yet.
   const slot = formCell("tr-");
-  renderSchedulePanel("tr", _trCellId, slot?.schedule);
+  renderSchedulePanel("tr", CELL_FORM.held.cellId, slot?.schedule);
 
   // Populate model dropdowns (same models as the controller since admin serves them)
-  _trCachedModels = new Set(); // reset until the async fetch arrives
-  // A pick awaited by an earlier "+ Add model" is not this opening's.
-  if ($("tr-MODEL_FILE")?.dataset) delete $("tr-MODEL_FILE").dataset.pickPending;
+  CELL_FORM.cachedModels = new Set(); // reset until the async fetch arrives
   renderModelSelects("tr-");
 
-  // B: clean-slate defaults — only carry the params that make sense cross-host.
-  // Optional toggles (KV_OFFLOAD, MMAP, FIT, CACHE_PROMPT, ENABLE_SLOTS…) are
-  // intentionally omitted so defaultOnOptionalToggles alone governs them,
-  // avoiding silent carry-over of the controller-specific flags to a different GPU.
-  const skynetCfg = state?.config || {};
-  const remoteDefaults = {
-    MODEL_FILE:           skynetCfg.MODEL_FILE       || "",
-    MMPROJ_FILE:          skynetCfg.MMPROJ_FILE      || "",
-    CHAT_TEMPLATE_FILE:   "",
-    // Empty: the cell starts with the window its model was trained for (AskedWindow) — the owner, 2026-10-26: "if the context
-    // size was not entered by hand, put in exactly the largest the model was trained on". It said 4096 here, and every cell
-    // made since the controller moved to the NAS (its config has no CTX_SIZE) kept a 4096 nobody typed.
-    CTX_SIZE:             skynetCfg.CTX_SIZE         || "",
-    N_GPU_LAYERS:         skynetCfg.N_GPU_LAYERS     || "999",
-    CACHE_TYPE_K:         skynetCfg.CACHE_TYPE_K     || "q8_0",
-    CACHE_TYPE_V:         skynetCfg.CACHE_TYPE_V     || "q8_0",
-    // ON for a new cell, with the q8_0 caches above: that is the pair every family's recommendation
-    // sets, and the other one — flash attention off with a quantized V cache — is the pair llama.cpp
-    // stops at ("quantized V cache requires flash_attn to be enabled"): a new cell was offered it
-    // and crashed four times on its first start (2026-10-14).
-    ENABLE_FLASH_ATTN:    skynetCfg.ENABLE_FLASH_ATTN    || "1",
-    ENABLE_CONT_BATCHING: skynetCfg.ENABLE_CONT_BATCHING || "",
-    OFFLOAD_MMPROJ:       skynetCfg.OFFLOAD_MMPROJ   || "",
-    // ON for a new cell too: llama.cpp reads chat templates with Jinja by default since b10357, and the builder says OFF out loud
-    // (--no-jinja) for a box left empty. A gemma-4 cell made by the wizard answered its first question with 500 "this custom
-    // template is not supported, try using --jinja" (2026-10-26); the owner had turned it on by hand on every chat cell.
-    // An embedding cell gets --no-jinja from the builder whatever this says.
-    ENABLE_JINJA:         skynetCfg.ENABLE_JINJA     || "1",
-    PARALLEL:             "1",
-    THREADS:              "1",
-    THREADS_BATCH:        "1",
-    BATCH_SIZE:           "1024",
-    UBATCH_SIZE:          "1024",
-    ENABLE_WEBUI:         "1",
-    LLAMA_MODELS_DIR:     "",
-  };
+  const remoteDefaults = NewCellDefaults.opening(state?.config || {}, slot?.slotConfig);
 
   // 4: for an existing cell, the authoritative config is the slotConfig the
-  // controller persisted for this cell — overlay it so the form shows what
-  // the cell was actually configured with, not the cross-host defaults above.
+  // controller persisted for this cell — the form opens on it alone (NewCellDefaults.opening), so it shows what
+  // the cell was actually configured with, not the defaults of a new one (#667).
   // This is the single source of truth (serverSlots on the controller); we no
   // longer keep a per-host localStorage copy that could drift from it.
-  let _trSlotHasConfig = false;
-  let _trSlotCache = false;
+  let slotHasConfig = false;
+  let slotCache = false;
   if (slot?.slotConfig && Object.keys(slot.slotConfig).length) {
-    Object.assign(remoteDefaults, slot.slotConfig);
-    _trSlotHasConfig = true;
-    _trSlotCache = slot.cacheModels === true;
+    slotHasConfig = true;
+    slotCache = slot.cacheModels === true;
   }
   // The cache switch shows the cell's own value. It opened checked for every
   // cell, a saved "off" included, and the next Apply turned the cache back on:
   // the form's default presented as the cell's setting. A new cell keeps the
   // models (the owner, 2026-10-13: written once, not at every start).
   const cacheEl = $("tr-cacheModels");
-  if (cacheEl) cacheEl.checked = _trSlotHasConfig ? !!_trSlotCache : true;
+  if (cacheEl) cacheEl.checked = slotHasConfig ? !!slotCache : NewCellDefaults.CACHE_MODELS;
 
-  _trFormConfig = remoteDefaults;
+  // The engine ID the board says the build is kept on, for the runner the filling writes into the form (CellForm.engineId; `cellRunnerId`
+  // is the rule `effectiveRunnerId` reads the written fields by), and the values it keeps — held before anything of the form is drawn:
+  // every reader of a role reads the build by them (CellForm.rolesOf, #651 step 5), the estimate the filling draws among them. The aliases
+  // they are read by are asked for here where the page has not read them yet (CellForm.readAliases).
+  //
+  // A build the controller could not restore (#651 step 5.5) is filled with the wait the row says and with no pick of its own: not the engine ID its
+  // pending request named, no model, no value — the operator picks them in the Settings tab, and Apply sends what they picked.
+  const waiting = slot?.startRefusal?.key === "buildAdoptRefused" ? { ...slot.startRefusal } : null;
+  CELL_FORM.held.startRefusal = waiting;
+  CELL_FORM.engine = { number: waiting ? "" : String(slot?.engineId || ""), runner: cellRunnerId(remoteDefaults) };
+  const kept = waiting ? null : slot?.slotValues;
+  CELL_FORM.values = kept && typeof kept === "object" && !Array.isArray(kept) ? { ...kept } : null;
+  CELL_FORM.advised = {};
+  CELL_FORM.readAliases();
+
+  CELL_FORM.openedOn = remoteDefaults;
   applyConfigToForm(remoteDefaults, "tr-");
 
   // Set hidden LLAMA_MODELS_DIR so command preview shows ~remote path
   const trMdEl = $("tr-LLAMA_MODELS_DIR");
-  if (trMdEl) trMdEl.value = "~/llama-model-cache";
+  if (trMdEl) trMdEl.value = NewCellDefaults.REMOTE_MODELS_DIR;
 
   // Auto-correct mmproj on form open: localStorage may have a stale/wrong mmproj
   // from a previous host config. Re-run autofill so the right projector is selected
   // for the current MODEL_FILE (same logic as when the user changes the model).
   maybeAutofillModelHelpersPfx("tr-");
-  // "+ Add model": the model is the operator's to pick (2026-09-27, the
-  // operator's word) — no default stands in the field, so a list closed
-  // without a pick does not Apply as a cell of whatever model was last used.
-  // Its change listeners clear the projector and the draft that came with it,
-  // and it stays empty when the machine's cached list redraws the selects.
-  if (pickModel) mcAwaitPick($("tr-MODEL_FILE"));
 
-  // Current command + New-command diff baseline (mirrors the controller modal):
-  // an existing remote cell shows its own current command; a brand-new add has none.
-  const existingCell = !!(_trCellId && _trSlotHasConfig);
+  // Current command + New-command diff baseline: an existing cell shows its own current command; a cell not made yet has none.
+  const existingCell = !!(CELL_FORM.held.cellId && slotHasConfig);
   setEditCurrentCommand("tr-", existingCell ? "cell" : "new");
   renderModelInsight("tr-");
   renderChatTemplateHint("tr-");
@@ -1281,7 +1561,7 @@ export function openLlamaRemoteEdit(hostId, gpuName, clientGpus, cellId = "", { 
   api(`/api/topology/client-llama/list-cache?hostId=${encodeURIComponent(hostId)}`)
     .then((res) => {
       if (res?.models?.length) {
-        _trCachedModels = new Set(res.models.map((m) => m.path));
+        CELL_FORM.cachedModels = new Set(res.models.map((m) => m.path));
         renderModelSelects("tr-"); // re-render with ✓ cached labels
       }
       if (cacheListEl) {
@@ -1309,24 +1589,7 @@ export function openLlamaRemoteEdit(hostId, gpuName, clientGpus, cellId = "", { 
 
   const remTitleEl = $("llamaRemoteEditTitle");
   if (remTitleEl) {
-    remTitleEl.textContent = cellFormTitle(cellFormMachine(hostId, _trClientGpus, gpuName), slot?.model || _trCellId, existingCell);
-    if (!remTitleEl.parentElement.querySelector(".topo-edit-mode-badge")) {
-      const b = document.createElement("span");
-      b.className = "topo-edit-mode-badge remote";
-      b.textContent = t("badgeRemote");
-      remTitleEl.after(b);
-    }
-  }
-  // `hidden`: the cell window fills the form for its Settings and Memory tabs (cell-settings.js) and shows no dialog.
-  if (!hidden) {
-    const _ov = $("llamaRemoteEditOverlay");
-    _ov.hidden = false;
-    // Focus into the dialog — same reason as the controller editor.
-    if (!_ov.hasAttribute("tabindex")) _ov.tabIndex = -1;
-    _ov.focus({ preventScroll: true });
-    // "+ Add model": the model is the first thing to pick — its list opens on
-    // the dialog now on screen (its search takes the focus from there).
-    if (pickModel) mcOpen($("tr-MODEL_FILE"));
+    remTitleEl.textContent = cellFormTitle(cellFormMachine(hostId, CELL_FORM.held.gpus, gpuName), slot?.model || CELL_FORM.held.cellId, existingCell);
   }
   CELL_FORM.emit("filled");
 
@@ -1336,41 +1599,58 @@ export function openLlamaRemoteEdit(hostId, gpuName, clientGpus, cellId = "", { 
 
 // What a config the form holds is saved as, or why it is not: the rules the
 // form's Apply says before it asks anything — a command needs its command, a
-// model server its model (vLLM's is the model picked, `picked`), llama.cpp a
-// pair of cache types it starts with. One reading for the Apply and for a launch
+// model server its model (an engine the shared picker aims at — its package's
+// `shared_picker = "aim"`, vLLM's — takes the model picked, `picked`, into its
+// own model field), llama.cpp a pair of cache types it starts with. One reading for the Apply and for a launch
 // built on a machine's page (machine-build.js), which is saved as the form
 // would save it. {config, refused}: `refused` the words, "" when nothing stops it.
-export function cellConfigChecked(config, picked = "") {
+export function cellConfigChecked(config, picked = "", roles = config) {
   // Command-path runners (custom/vllm/whisper) carry no MODEL_FILE — their
   // artifact lives in COMMAND/VLLM_MODEL/WHISPER_MODEL respectively.
-  const runnerId = (config.RUNNER || "").trim() || (config.CELL_KIND === "command" ? "custom" : "llama-server");
+  const runnerId = (config.RUNNER || "").trim() || cellRunnerId({ CELL_KIND: config.CELL_KIND });
   const isCommandPath = !usesLlamaConfig(runnerId);
   if (runnerId === "custom") return { config, refused: (config.COMMAND || "").trim() ? "" : t("enterCommand") };
-  if (runnerId === "vllm") {
+  const row = runnerRegistry().find((r) => r.id === runnerId.toLowerCase());
+  if (row?.sharedPicker === "aim" && row.modelField) {
     // A model picked in the list names its place among the controller's models, on any machine: only with nothing picked is there nothing to serve.
-    if ((config.VLLM_MODEL || "").trim()) return { config, refused: "" };
+    const field = row.modelField;
+    if (String(config[field] || "").trim()) return { config, refused: "" };
     const model = String(picked || "").trim();
-    return model ? { config: { ...config, VLLM_MODEL: model }, refused: "" } : { config, refused: t("selectModel") };
+    return model ? { config: { ...config, [field]: model }, refused: "" } : { config, refused: t("selectModel") };
   }
   if (!isCommandPath && !(config.MODEL_FILE || "").trim()) return { config, refused: t("selectModel") };
   // A pair llama.cpp does not start with is said now, with the way out — not after the cell
   // has crashed four times and given up (the fields of the llama form mean nothing to the others).
-  const kv = isCommandPath ? "" : KvCache.refusedType(config);
-  return { config, refused: kv ? t("kvCacheNeedsFlash", { type: kv }) : "" };
+  // The draft's V cache is held to the same rule (issue #202), and its refusal names the draft's
+  // cache: the way out is that cache's to take, not the model's own V cache. The build is read by
+  // role (#650 step 3): the fields its row names for each role, or the role words laid on it — `roles`, the config with the role words of
+  // the values the form holds laid over it (CellForm.rolesOf, #651 step 5); the config itself for a build read from its fields.
+  const said = AliasRoles.of(row, roles);
+  const kv = isCommandPath ? "" : KvCache.refusedType(said);
+  const kvRole = isCommandPath ? "" : KvCache.refusedRole(said);
+  const kvRefusal = kvRole === AliasRoles.DRAFT_KV_CACHE ? t("kvDraftCacheNeedsFlash", { type: kv }) : t("kvCacheNeedsFlash", { type: kv });
+  return { config, refused: kv ? kvRefusal : "" };
 }
 
 /** Apply: the cell's config saved — true when it was; a refusal said before asking, a confirm declined and a failed save are
- *  false, and the cell window and the new-cell wizard wait on that answer (cell-settings.js, add-model.js). The Apply only
- *  saves: the start is the cell's own ▶. A kept cell is saved by its id; a cell not made yet by its machine — the controller
- *  makes it and names it in its answer, and the form holds it by that id from then on (CellForm.cellId). Neither carries a
- *  port: a cell's scout leases one at each start. */
-export async function submitRemoteLlamaStart({ confirmed = false } = {}) {
-  if (_trPurging) { toast(t("topologyPurgeCacheBlocksStart")); return false; }
+ *  false, and the Settings tab waits on that answer (cell-settings.js). The Apply only saves: the start is the cell's own ▶.
+ *  A kept cell is saved by its id; a cell not made yet by its machine — the controller makes it and names it in its answer,
+ *  and the form holds it by that id from then on (CellForm.cellId). Neither carries a port: a cell's scout leases one at each
+ *  start. The busy signal while the save is on its way is the tab's foot's (its buttons disabled, cell-settings.js `apply`). */
+export async function submitRemoteLlamaStart({ confirmed = false, recovery = null } = {}) {
+  if (CELL_FORM.purging) { toast(t("topologyPurgeCacheBlocksStart")); return false; }
   const cacheModels = !!$("tr-cacheModels")?.checked;
   // What is missing is said before anything is asked: "Apply?" and then
   // "select a model" was two dialogs for nothing (an empty model is what
   // "+ Add model" opens with).
-  const { config, refused } = cellConfigChecked(readConfigForm("tr-"), $("tr-MODEL_FILE")?.value || "");
+  const read = readConfigForm("tr-");
+  // The values the form holds are read by role as a saved build's are: the aliases are read for it first, and without them the build's
+  // roles cannot be said — the check is not skipped, the Apply is refused with why.
+  const values = CELL_FORM.valuesNow();
+  if (values && !AliasCatalogReader.PAGE.data) await AliasCatalogReader.PAGE.read().catch(() => null);
+  const roles = CELL_FORM.rolesOf(read);
+  if (!roles) { toast(t("bvCatalogUnread")); return false; }
+  const { config, refused } = cellConfigChecked(read, $("tr-MODEL_FILE")?.value || "", roles);
   if (refused) { toast(refused); return false; }
   // An Apply only saves the config, so it must not promise a start — it used to
   // ask "Start the server on :N?" and then just save, which reads as a failed start.
@@ -1378,84 +1658,82 @@ export async function submitRemoteLlamaStart({ confirmed = false } = {}) {
 
   let saved = false;
   const held = cellHolds("tr-");        // does the cell run? — asked before the request, while the form still names it
-  const btn = $("llamaRemoteEditStart");
-  const orig = btn.textContent;
-  btn.textContent = t("savingConfig");
-  btn.disabled = true;
-  btn.classList.add("btn-busy");
   try {
     const res = await api("/api/topology/server-cell/save-config", {
       method: "POST",
-      body: JSON.stringify(_trCellId ? { cellId: _trCellId, config, cacheModels } : { hostId: _trHostId, config, cacheModels }),
+      body: JSON.stringify({
+        // A recovery names the build by its whole condition and no machine beside it (CellForm.saveRecovery); any other save, by the cell's id.
+        ...(recovery ? { cellId: recovery } : CELL_FORM.held.cellId ? { cellId: CELL_FORM.held.cellId } : { hostId: CELL_FORM.held.hostId }),
+        config, cacheModels,
+        // The engine ID picked in the Settings tab (#650 step 4); none said, the controller keeps the build's or gives the engine's first.
+        ...(CELL_FORM.engineId() ? { engineId: CELL_FORM.engineId() } : {}),
+        // The values the form holds, as they are (#651 step 5): the controller keeps them and writes none of the fields from them.
+        ...(values ? { values } : {}),
+      }),
     });
     // A new cell is held by the id the controller gave it: the next Apply saves it again rather than making another.
-    if (!_trCellId && res?.cellId) _trCellId = String(res.cellId);
-    $("llamaRemoteEditOverlay").hidden = true;
-    // Saved is not applied: a running cell keeps the settings it started with until it restarts, and the window used to
+    if (!CELL_FORM.held.cellId && res?.cellId) CELL_FORM.held.cellId = String(res.cellId);
+    // Saved is not applied: a running cell keeps the settings it started with until it restarts, and the editor used to
     // close on "Saved." as if the change had landed (2026-10-17: a split mode picked on the running 70B, nothing happened).
     toast(held.live ? t("savedKeepsRunning") : t("saved"));
     // A cell this editor saves is the caravan's: a chip that hides the
     // caravan's cells gives way, or a cell just made from a shelf's "+" would
     // be saved out of sight.
-    CARD_FOLD.reveal(_trHostId, "caravan");
+    CARD_FOLD.reveal(CELL_FORM.held.hostId, "caravan");
     // Pulse the cell card so the eye lands where the chip flips to CONFIGURED.
-    flashCell(_trCellId, 2600);
+    flashCell(CELL_FORM.held.cellId, 2600);
     refreshTopology().catch(() => {});
     saved = true;
-    CELL_FORM.emit("saved", config);
+    // What the controller saved is no longer waiting for a recovery: the next filling says what the row says then.
+    CELL_FORM.held.startRefusal = null;
+    CELL_FORM.emit("saved", config, values);
   } catch (e) {
-    toast(String(e));
-  } finally {
-    btn.textContent = orig;
-    btn.disabled = false;
-    btn.classList.remove("btn-busy");
+    // A refusal that has a key (a build that changed, values that are missing) is said in the reader's language, as every page says one.
+    toast(e?.data?.key ? errorWords(e) : String(e));
   }
   return saved;
 }
 
 export async function purgeRemoteModelCache() {
-  if (!_trHostId) return;
-  if (!(await appConfirm(t("topologyPurgeCacheConfirm", { host: _trHostId })))) return;
+  if (!CELL_FORM.held.hostId) return;
+  if (!(await appConfirm(t("topologyPurgeCacheConfirm", { host: CELL_FORM.held.hostId })))) return;
   const btn = $("tr-purgeCache");
   const info = $("tr-purgeCacheStatus");
-  const startBtn = $("llamaRemoteEditStart");
 
-  // Block Start button and show indeterminate progress while purging
-  _trPurging = true;
+  // Block Apply (the purging flag refuses it with its own words) and show indeterminate progress while purging
+  CELL_FORM.purging = true;
   if (btn) { btn.disabled = true; btn.textContent = t("topologyPurgeCacheProgress"); }
-  if (startBtn) { startBtn.disabled = true; startBtn.title = t("topologyPurgeCacheBlocksStart"); }
   if (info) info.innerHTML = `<span class="topology-spinner" aria-hidden="true"></span> ${escapeHtml(t("topologyPurgeCacheDeleting"))}`;
 
   try {
     const res = await api("/api/topology/client-llama/purge-cache", {
       method: "POST",
-      body: JSON.stringify({ hostId: _trHostId }),
+      body: JSON.stringify({ hostId: CELL_FORM.held.hostId }),
     });
     const r = res?.result || {};
     const freedGb = (Number(r.freedBytes || 0) / 1e9).toFixed(2);
-    const msg = `✓ ${t("topologyPurgeCacheDone")}: ${t("topologyPurgeCacheResult", { n: r.removed || 0, gb: freedGb })}`;
-    if (info) info.textContent = msg;
-    toast(msg);
+    const msg = `${t("topologyPurgeCacheDone")}: ${t("topologyPurgeCacheResult", { n: r.removed || 0, gb: freedGb })}`;
+    if (info) CaravanIcon.paint(info, "done", msg);
+    toast(msg, "done");
     // Refresh cache list to show it's now empty
     const cacheListEl = $("tr-cacheList");
     if (cacheListEl) cacheListEl.innerHTML = `<span class="topology-muted" style="font-size:11px">${t("cacheEmpty")}</span>`;
-    _trCachedModels = new Set();
+    CELL_FORM.cachedModels = new Set();
     renderModelSelects("tr-");
   } catch (e) {
-    if (info) info.textContent = `⚠ ${String(e)}`;
+    if (info) CaravanIcon.paint(info, "warn", String(e));
     toast(String(e));
   } finally {
-    _trPurging = false;
+    CELL_FORM.purging = false;
     if (btn) { btn.disabled = false; btn.textContent = t("topologyPurgeCacheBtn"); }
-    if (startBtn) { startBtn.disabled = false; startBtn.title = ""; }
   }
 }
 
 // ── Remote llama-node config backups ─────────────────────────────────────────
 
 // Save the current tr- form config as a named backup for this host, stored on the
-// controller under <host>/<gpu-or-CPU>/ — mirrors the controller's "Save current
-// config" so the client Add-Llama modal works the same.
+// controller under <host>/<gpu-or-CPU>/. The list, the save, the restore and the
+// delete stand in the editor's Backups panel (tr-backups), which the Settings tab mounts.
 export async function snapshotRemoteConfig(hostId) {
   const name = await appPrompt(t("snapshotNamePrompt"), { value: suggestedSnapshotName("tr-"), confirmLabel: t("save"), scene: "create" });
   if (name === null) return;
@@ -1472,7 +1750,7 @@ export async function snapshotRemoteConfig(hostId) {
       method: "POST",
       body: JSON.stringify({
         hostId,
-        gpuName: _trGpuName,
+        gpuName: CELL_FORM.held.gpuName,
         name: trimmed,
         config: readConfigForm("tr-"),
       }),
@@ -1516,7 +1794,7 @@ export async function fetchAndRenderRemoteBackups(hostId) {
           </button>
           <button class="backup-delete" type="button"
             data-remote-backup-delete="${escapeHtml(cfg.filename)}"
-            aria-label="${escapeHtml(t("deleteBackup"))}">×</button>
+            aria-label="${escapeHtml(t("deleteBackup"))}">${CaravanIcon.html("close")}</button>
         </div>`;
     }).join("");
 

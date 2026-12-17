@@ -95,18 +95,22 @@ pub enum Shape {
     /// A name: a word, and the absence of a word is not a value. `CloudFileKeys::read` keeps only a named one, so a key
     /// written as `""` is not kept — it is the operator not having named anything.
     Word,
+    /// A switch: `true` or `false`, both kept (issue #283). A switch off is a decision, not an absence, so unlike `Word` it
+    /// survives `read` even when false; only a non-boolean is dropped.
+    Flag,
 }
 
 impl CloudFileKeys {
     /// The board's reader is named by the rule (`EntryModels::READER_FIELD`), so the table that writes the key and the
     /// reading that reads it say one word.
-    const KEPT: [(&'static str, Shape); 6] = [
+    const KEPT: [(&'static str, Shape); 7] = [
         ("levels", Shape::Map),
         ("addedModels", Shape::Map),
         ("boardProviders", Shape::List),
         ("schedules", Shape::Map),
         ("modelJobs", Shape::Map),
         (rules::EntryModels::READER_FIELD, Shape::Word),
+        (rules::EntryModels::READER_BYPASS_FIELD, Shape::Flag),
     ];
 
     /// The kept keys a parsed file holds, each only when it has the right shape and is not empty.
@@ -117,8 +121,10 @@ impl CloudFileKeys {
                 Shape::Map => said.is_object(),
                 Shape::List => said.is_array(),
                 Shape::Word => !Coerce::word(Some(*said)).is_empty(),
+                Shape::Flag => said.is_boolean(),
             });
-            if let Some(said) = said.filter(|said| Coerce::truthy(Some(*said))) {
+            // A switch off is a decision and is kept; every other shape keeps only a truthy value.
+            if let Some(said) = said.filter(|said| matches!(shape, Shape::Flag) || Coerce::truthy(Some(*said))) {
                 out.insert(key.to_string(), said.clone());
             }
         }
@@ -337,6 +343,17 @@ mod tests {
         // A reader named as an empty string is not a value: it is the operator not having named anything, and keeping it
         // would make "no reader" and "a reader named nothing" the same fact.
         assert_eq!(CloudFileKeys::read(Some(&json!({"reader": ""}))), Map::new());
+        // The bypass switch (issue #283): off is a decision, not an absence, so `false` survives — unlike every other shape,
+        // which keeps only a truthy value. A non-boolean is not a switch and is dropped.
+        assert_eq!(
+            CloudFileKeys::read(Some(&json!({"readerBypass": false}))),
+            Map::from_iter([("readerBypass".to_string(), json!(false))])
+        );
+        assert_eq!(
+            CloudFileKeys::read(Some(&json!({"readerBypass": true}))),
+            Map::from_iter([("readerBypass".to_string(), json!(true))])
+        );
+        assert_eq!(CloudFileKeys::read(Some(&json!({"readerBypass": "false"}))), Map::new());
     }
 
     #[test]

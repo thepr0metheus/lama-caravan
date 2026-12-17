@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // The consumers of the entry on the board: a name and its own key (the owner, 2026-10-11: the caravan
 // speaks the OpenAI API as a company's gateway does; 2026-10-12: one cable goes on from a client to
 // Routing).
@@ -78,13 +79,13 @@ export class ConsumerCards {
       <span class="topology-handle output consumer-out" data-topology-proxy-output="1" data-proxy-id="${id}" aria-hidden="true"></span>
       <div class="consumer-head">
         <strong class="consumer-name">${name}</strong>
-        <span class="consumer-key" data-t="consumer-key" title="${escapeHtml(t("consumerKeyTitle"))}">🔑 …${escapeHtml(tail)}</span>${this.access.seenHtml(p.lastRequestAt)}
+        <span class="consumer-key" data-t="consumer-key" title="${escapeHtml(t("consumerKeyTitle"))}">${CaravanIcon.html("key")} …${escapeHtml(tail)}</span>${this.access.seenHtml(p.lastRequestAt)}
         <span class="consumer-acts">
           <button class="consumer-act quiet" type="button" data-consumer-key="${id}" data-t="consumer-new-key">${escapeHtml(t("consumerNewKey"))}</button>
           <button class="consumer-act quiet" type="button" data-consumer-rename="${id}" data-t="consumer-rename"
-            title="${escapeHtml(t("consumerRename"))}" aria-label="${escapeHtml(t("consumerRename"))}">✎</button>
+            title="${escapeHtml(t("consumerRename"))}" aria-label="${escapeHtml(t("consumerRename"))}">${CaravanIcon.html("edit")}</button>
           <button class="consumer-act quiet consumer-del" type="button" data-consumer-delete="${id}" data-t="consumer-delete"
-            title="${escapeHtml(t("consumerDelete"))}" aria-label="${escapeHtml(t("consumerDelete"))}">✕</button>
+            title="${escapeHtml(t("consumerDelete"))}" aria-label="${escapeHtml(t("consumerDelete"))}">${CaravanIcon.html("close")}</button>
         </span>
       </div>
       ${this.activityHtml(p)}
@@ -110,7 +111,7 @@ export class ConsumerCards {
     const own = all.filter((p) => EntryClients.builtin(p)), rest = all.filter((p) => !EntryClients.builtin(p));
     const entry = `<div class="consumer-entry">${this.access.entryHtml(top?.entry, { stays: own.length > 0 })}</div>`;
     if (!own.length) return entry + rest.map((p) => this.cardHtml(p)).join("");
-    const empty = rest.length || others ? "" : `<p class="consumer-empty" data-t="consumer-others-none">${escapeHtml(t("consumerOthersNone"))}</p>`;
+    const empty = rest.length || others ? "" : `<p class="consumer-empty" data-t="consumer-others-none">${t("consumerOthersNone", {}, true)}</p>`;
     const blocks = Object.keys(EntryClients.KINDS).map((kind) => this.blockHtml(kind, own.filter((p) => EntryClients.kind(p) === kind), top));
     return entry + blocks.join("")
       + `<div class="consumer-divider" role="separator" data-t="consumer-divider"><span>${escapeHtml(t("consumerOthers"))}</span></div>`
@@ -150,13 +151,13 @@ export class ConsumerCards {
       <span class="topology-handle output consumer-out" data-topology-proxy-output="1" data-proxy-id="${id}" aria-hidden="true"></span>
       <div class="consumer-head">
         <strong class="consumer-name">${escapeHtml(String(p.label || ""))}</strong>
-        <span class="consumer-key" data-t="consumer-key" title="${escapeHtml(t("consumerKeyTitle"))}">🔑 …${escapeHtml(String(p.keyTail || ""))}</span>${this.access.seenHtml(p.lastRequestAt)}
+        <span class="consumer-key" data-t="consumer-key" title="${escapeHtml(t("consumerKeyTitle"))}">${CaravanIcon.html("key")} …${escapeHtml(String(p.keyTail || ""))}</span>${this.access.seenHtml(p.lastRequestAt)}
         <span class="consumer-acts">
           <button class="consumer-act quiet" type="button" data-consumer-key="${id}" data-t="consumer-new-key">${escapeHtml(t("consumerNewKey"))}</button>
           <button class="consumer-act quiet" type="button" data-consumer-rename="${id}" data-t="consumer-rename"
-            title="${escapeHtml(t("consumerRename"))}" aria-label="${escapeHtml(t("consumerRename"))}">✎</button>${sole ? "" : `
+            title="${escapeHtml(t("consumerRename"))}" aria-label="${escapeHtml(t("consumerRename"))}">${CaravanIcon.html("edit")}</button>${sole ? "" : `
           <button class="consumer-act quiet consumer-del" type="button" data-consumer-delete="${id}" data-t="consumer-delete"
-            title="${escapeHtml(t("consumerDelete"))}" aria-label="${escapeHtml(t("consumerDelete"))}">✕</button>`}
+            title="${escapeHtml(t("consumerDelete"))}" aria-label="${escapeHtml(t("consumerDelete"))}">${CaravanIcon.html("close")}</button>`}
         </span>
       </div>
       ${live ? `<div class="consumer-line" data-t="consumer-live" data-t-state="${sees}">${ConsumerCards.liveHtml(p, top?.entryModels)}</div>` : ""}
@@ -176,7 +177,7 @@ export class ConsumerCards {
     const oneLive = new Set(clients.map((p) => ConsumerCards.seesText(p, all))).size === 1;
     const file = config ? this.blockFile(clients, top?.entry) : { html: "", rows: false };
     const add = many ? `<button class="consumer-act consumer-block-add" type="button" data-client-add-kind="${escapeHtml(kind)}" data-t="client-add-kind" data-t-id="${escapeHtml(kind)}"`
-      + ` title="${escapeHtml(t("consumerAddOpencode"))}" aria-label="${escapeHtml(t("consumerAddOpencode"))}">＋</button>` : "";
+      + ` title="${escapeHtml(t("consumerAddOpencode"))}" aria-label="${escapeHtml(t("consumerAddOpencode"))}">${CaravanIcon.html("add")}</button>` : "";
     return `<section class="consumer-block" data-t="consumer-block" data-t-id="${escapeHtml(kind)}">
       <div class="consumer-block-head">
         <strong class="consumer-block-name">${escapeHtml(name)}</strong>
@@ -197,7 +198,7 @@ export class ConsumerCards {
     if (lists.size > 1 || !String(entry?.url || "") || !Array.isArray(p.offer)) return { html: "", rows: true };
     const words = `${t("consumerOcConfigCopy")} · ${t("consumerOcConfigModels", { n: String(p.offer.length) })} · ${t("consumerOcConfigWhere")}`;
     return { rows: false, html: `<button class="consumer-act" type="button" data-consumer-oc-config="${escapeHtml(String(p.id || ""))}" data-t="consumer-oc-config"`
-      + ` title="${escapeHtml(words)}">⧉ opencode.json</button>` };
+      + ` title="${escapeHtml(words)}">${CaravanIcon.html("copy")} opencode.json</button>` };
   }
 
   // How many models the built-in client sees (EntryClients.sees), as Routing's card says it: "Sees all 20", "Sees 17 of 20". Not
@@ -233,7 +234,7 @@ export class ConsumerCards {
       + `<span class="consumer-step-note">${escapeHtml(t("consumerConnectOnce"))}</span>`;
     return `<div class="consumer-connect" data-t="consumer-connect">
       <b>${escapeHtml(t("consumerConnectTitle"))}</b>
-      <ol class="consumer-steps">${step(1, escapeHtml(t("consumerConnectWhere")))}${step(2, address)}${step(3, key)}</ol>
+      <ol class="consumer-steps">${step(1, t("consumerConnectWhere", {}, true))}${step(2, address)}${step(3, key)}</ol>
       <small class="consumer-step-note">${escapeHtml(t("consumerConnectVoice"))}</small>
     </div>`;
   }

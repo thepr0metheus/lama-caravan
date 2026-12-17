@@ -1,0 +1,59 @@
+{
+ "say": "Носитель модели и совместимость с движками из строки библиотеки — так, как его читают вкладки формы сборки (static/js/llama-edit.js: artifactKind, runnerAvailability) и пробный запуск движка (#223, rust/crates/admin/src/domain/trial_models.rs, ModelKinds::of_row). Реестр — раннеры, как их отдаёт контроллер (contract/controller.json). Пробный запуск берёт самую маленькую модель вида, который называет пакет движка (models.artifacts). Файл формата, который заявил пакет (models.formats: окончание без точки, #435), — вид этого пакета: программа окончаний не пишет, кроме своего GGUF. Папка размера whisper и папка репозитория NLLB в библиотеке — вид их пакета (whisper-size, nllb-repo, #228): пробный запуск кладёт в поле раннера размер или репозиторий, не путь. Кэш хаба — строка вида hf-cache (кэши whisper/ и translate/ прежней раскладки среди них, #436) — не пробная модель: kind null. Папки языков Moonshine проверяет тест планирования пробного запуска по таблице пакета (#351).",
+ "testEngines": ["strata", "llama-server", "inferssd", "strata-ds", "transcribe", "seamless", "qwen3-omni"],
+ "cases": [
+  {"name": "gguf_llm", "row": {"path": "Qwen3-0.6B-GGUF/unsloth/Q4_K_M/Qwen3-0.6B-Q4_K_M.gguf", "kind": "model", "ggufMeta": {"architecture": "qwen3"}}, "kind": "llm-gguf", "wildcardRefusal": null, "why": "обычный GGUF — модель llama.cpp: архитектуру qwen3 не заявляет ни один раннер"},
+  {"name": "gguf_no_meta", "row": {"path": "m/a/q.gguf", "kind": "model"}, "kind": "llm-gguf", "why": "boundary: заголовок не прочитан — общий вид GGUF, а не пустота"},
+  {"name": "gguf_asr", "row": {"path": "m/gigaam.gguf", "kind": "model", "ggufMeta": {"sttVariant": "gigaam-rnnt", "architecture": "gigaam"}}, "kind": "asr-gguf", "engines": ["transcribe"], "preferred": [], "why": "positive: заголовок stt.* — распознавание, а не чат: расширение их не различает"},
+  {"name": "gguf_asr_with_claim", "row": {"path": "m/gigaam.gguf", "kind": "model", "ggufMeta": {"sttVariant": "gigaam-rnnt", "architecture": "qwen4exp"}}, "kind": "asr-gguf", "engines": ["transcribe"], "preferred": [], "why": "речевой заголовок имеет приоритет даже при совпадении архитектуры с заявкой Strata"},
+  {"name": "gguf_strata", "row": {"path": "Qwen3.8-Flash-Next-GGUF/x/IQ2_M/model.gguf", "kind": "model", "ggufMeta": {"architecture": "qwen4exp"}}, "kind": "llm-gguf", "engines": ["strata", "llama-server"], "preferred": ["strata"], "wildcardRefusal": "runnerNoGgufSupport", "why": "qwen4exp доступен Strata и llama.cpp, заявка Strata повышает её приоритет"},
+  {"name": "gguf_strata_shape", "row": {"path": "Qwen3.8-Flash-Next-GGUF/x/IQ2_M/model.gguf", "kind": "model", "ggufMeta": {"architecture": "qwen4exp", "blockCount": 48, "embeddingLength": 2560, "expertCount": 512}}, "kind": "llm-gguf", "engines": ["strata", "llama-server"], "preferred": ["strata"], "why": "positive: заголовок Flash-Next говорит ту форму, под которую собраны ядра Strata (embedding_length 2560): заявка Strata стоит (#546)"},
+  {"name": "gguf_qwen4_unsloth", "row": {"path": "Qwen4-35B-A3B-GGUF/unsloth/Q4_K_M/Qwen4-35B-A3B-Q4_K_M.gguf", "kind": "model", "ggufMeta": {"architecture": "qwen4exp", "blockCount": 41, "embeddingLength": 2048, "expertCount": 256}}, "kind": "llm-gguf", "engines": ["llama-server"], "preferred": [], "wildcardRefusal": "runnerNoGgufSupport", "why": "negative: Unsloth GGUF Qwen4-35B-A3B тоже говорит qwen4exp, но его embedding_length 2048, а ядра Strata собраны под форму Flash-Next, 2560 (engine/cmake/strata_geometry.cmake:11 и include/strata/core/geometry.hpp:24 на коммите e654c315): Strata его не берёт, его берёт llama.cpp (#546)"},
+  {"name": "gguf_deepseek", "row": {"path": "DeepSeek-V4.1-Flash/x/IQ1_M/a-00001-of-00006.gguf", "kind": "model", "ggufMeta": {"architecture": "deepseek41"}}, "kind": "llm-gguf", "engines": ["inferssd", "strata-ds", "llama-server"], "preferred": ["inferssd", "strata-ds"], "why": "оба заявителя deepseek41 идут по идентификатору перед llama.cpp"},
+  {"name": "basalt_pack", "row": {"path": "Qwen3.8-Flash-Next/x/Q4/pack.basalt", "kind": "model", "format": "basalt"}, "kind": "basalt", "why": "positive: окончание basalt заявил пакет basalt (models.formats) — вид, который этот пакет называет первым (models.artifacts), а не слово программы (#435)"},
+  {"name": "basalt_upper", "row": {"path": "m/a/q/PACK.BASALT", "kind": "model"}, "kind": "basalt", "why": "boundary: заявленное окончание в любом регистре"},
+  {"name": "st_seamless", "row": {"path": "seamless-m4t-v2-large/facebook/BF16", "kind": "safetensors", "arch": "seamless_m4t_v2"}, "kind": "safetensors", "engines": ["seamless"], "preferred": ["seamless"], "why": "seamless_m4t_v2 сохраняет носитель safetensors и подходит SeamlessM4T"},
+  {"name": "st_omni", "row": {"path": "Qwen3-Omni-30B-A3B/Qwen/BF16", "kind": "safetensors", "arch": "qwen3_omni_moe"}, "kind": "safetensors", "engines": ["qwen3-omni"], "preferred": ["qwen3-omni"], "why": "Qwen3-Omni заявляет поддержку чекпоинта safetensors"},
+  {"name": "st_plain", "row": {"path": "Qwen3-8B/Qwen/BF16", "kind": "safetensors", "arch": "qwen3"}, "kind": "safetensors", "why": "negative: обычный чекпойнт — общий вид, его берёт vLLM"},
+  {"name": "st_no_arch", "row": {"path": "x/y/z", "kind": "safetensors"}, "kind": "safetensors", "why": "boundary: model_type не прочитан — общий вид"},
+  {"name": "whisper_folder", "row": {"path": "faster-whisper-small/Systran/default", "kind": "table"}, "kind": "whisper-size", "why": "positive: папка размера whisper в библиотеке (contract/whisper_models.json) — вид пакета whisper (#228)"},
+  {"name": "nllb_folder", "row": {"path": "nllb-200-distilled-600M/facebook/default", "kind": "table"}, "kind": "nllb-repo", "why": "positive: папка репозитория NLLB в библиотеке (contract/nllb_models.json) — вид пакета translate (#228)"}
+ ],
+ "notTrialModels": [
+  {"name": "whisper_cache", "row": {"path": "whisper/models--Systran--faster-whisper-small", "kind": "hf-cache"}, "why": "кэш whisper прежней раскладки — кэш хаба: его не читает никто, старт не отдаёт его скауту, пробный запуск его не берёт (#228, #436)"},
+  {"name": "translate_cache", "row": {"path": "translate/models--facebook--nllb-200-distilled-600M", "kind": "hf-cache"}, "why": "кэш NLLB прежней раскладки — кэш хаба: его не читает никто, старт не отдаёт его скауту, пробный запуск его не берёт (#228, #436)"},
+  {"name": "hub_cache", "row": {"path": "hub/models--Qwen--Qwen3-0.6B", "kind": "hf-cache"}, "why": "кэш хаба под любой верхней папкой — одна модель библиотеки, ничья (#436)"},
+  {"name": "undeclared_ending", "row": {"path": "m/a/q/model.pack", "kind": "model", "format": "pack"}, "why": "negative: окончание pack не заявил ни один пакет каталога (models.formats) — у файла нет вида, что бы ни сказала строка (#435)"},
+  {"name": "strata_mtp_file", "row": {"path": "Qwen4-35B-A3B-Strata/strata-engine/apart/Qwen4-35B-A3B-MTP.strata", "kind": "model"}, "why": "negative: черновик MTP сборок Qwen4 — файл .strata; окончание strata не заявил ни один пакет (models.formats), такой файл не модель, и пробный запуск его не берёт (#529)"},
+  {"name": "strata_vision_file", "row": {"path": "Qwen4-35B-A3B-Strata/strata-engine/apart/Qwen4-35B-A3B-Vision.strata", "kind": "model"}, "why": "negative: кодировщик картинок сборок Qwen4 — файл .strata вне таблицы engines/strata/qwen4_files.json, не модель; пробный запуск его не берёт (#529)"},
+  {"name": "strata_qwen4_build", "row": {"path": "Qwen4-35B-A3B-Strata/strata-engine/compact/Qwen4-35B-A3B-Compact.strata", "kind": "model", "format": "strata", "runner": "strata", "word": "compact"}, "why": "negative: целая сборка Qwen4 из таблицы engines/strata/qwen4_files.json — строка модели библиотеки по своему файлу .strata, со своим runner и word (#554). Пробный запуск её не берёт: окончание strata не заявил ни один пакет. Версия Strata без программы Qwen4 провалила бы пробу и закрыла бы версию и для Flash-Next (эпик #527)"},
+  {"name": "mmproj", "row": {"path": "m/a/mmproj-F16.gguf", "kind": "mmproj"}, "why": "проектор не запускают один"},
+  {"name": "draft", "row": {"path": "m/a/draft.gguf", "kind": "draft"}, "why": "черновик не запускают один"}
+ ],
+ "smallestCompatibleCarrier": {
+  "rows": [
+   {"path": "big/a/q.gguf", "kind": "model", "size": 9000, "ggufMeta": {"architecture": "qwen3"}},
+   {"path": "small/a/q.gguf", "kind": "model", "size": 300, "ggufMeta": {"architecture": "qwen3"}},
+   {"path": "nosize/a/q.gguf", "kind": "model", "ggufMeta": {"architecture": "qwen3"}},
+   {"path": "strata/a/q.gguf", "kind": "model", "size": 100, "ggufMeta": {"architecture": "qwen4exp"}},
+   {"path": "m/a/mmproj.gguf", "kind": "mmproj", "size": 10},
+   {"path": "faster-whisper-large-v3/Systran/default", "kind": "table", "size": 3000},
+   {"path": "faster-whisper-small/Systran/default", "kind": "table", "size": 500},
+   {"path": "whisper/models--Systran--faster-whisper-tiny", "kind": "hf-cache", "size": 70},
+   {"path": "nllb-200-3.3B/facebook/default", "kind": "table", "size": 7000},
+   {"path": "nllb-200-distilled-600M/facebook/default", "kind": "table", "size": 2400},
+   {"path": "translate/models--facebook--nllb-200-distilled-1.3B", "kind": "hf-cache", "size": 50},
+   {"path": "Qwen3.8-Flash-Next/x/Q4/big.basalt", "kind": "model", "format": "basalt", "size": 6000},
+   {"path": "Qwen3.8-Flash-Next/x/IQ1/small.basalt", "kind": "model", "format": "basalt", "size": 2000}
+  ],
+  "asks": [
+   {"engine": "llama-server", "kinds": ["llm-gguf"], "path": "strata/a/q.gguf", "why": "совместимость по носителю включает самый маленький GGUF; пробный запуск отдельно проверяет поддержку версии"},
+   {"engine": "strata", "kinds": ["strata-gguf"], "path": "strata/a/q.gguf", "why": "Strata берёт подходящий GGUF по своей заявке"},
+   {"engine": "transcribe", "kinds": ["asr-gguf"], "path": null, "why": "negative: модели вида нет — пробной модели нет, null"},
+   {"engine": "whisper", "kinds": ["whisper-size"], "path": "faster-whisper-small/Systran/default", "why": "самая маленькая папка whisper в библиотеке; кэш прежней раскладки меньше, но его не берут (#228)"},
+   {"engine": "translate", "kinds": ["nllb-repo"], "path": "nllb-200-distilled-600M/facebook/default", "why": "самая маленькая папка NLLB; кэш прежней раскладки не берут (#228)"},
+   {"engine": "moonshine", "kinds": ["moonshine-lang"], "path": null, "why": "negative: в этом наборе нет папки модели Moonshine"},
+   {"engine": "basalt", "kinds": ["basalt"], "path": "Qwen3.8-Flash-Next/x/IQ1/small.basalt", "why": "самый маленький файл заявленного формата: его вид называет пакет, который заявил окончание (#435)"}
+  ]
+ }
+}

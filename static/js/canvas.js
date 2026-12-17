@@ -1,8 +1,10 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Router node canvas: nodes, connectors, pan/zoom, schedule grid painting.
 import { CONSUMER_ACCESS } from "./consumer-access.js";
 import { appConfirm, appPrompt } from "./dialogs.js";
 import { option } from "./form.js";
-import { helpTip, t } from "./i18n.js";
+import { helpTip, lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { closeConfirmModal } from "./llama-edit.js";
 import {
   renderServersBlockHtml,
@@ -32,7 +34,6 @@ import {
 } from "./topology-proxies.js";
 import { refreshTopology, renderTopology, topologyStructureFingerprint } from "./topology-render.js";
 import { $, copyText, escapeHtml, toast } from "./utils.js";
-
 export let _cvQueueHistOpen = {};                 // nodeId -> bool: history pane open?
 export let _cvQueueHistData = {};                 // nodeId -> { rows, ts } cached log data
 export let _cvSchedHistOpen = {};                 // nodeId -> bool: schedule history pane open?
@@ -127,6 +128,14 @@ export class History {
       .then((data) => { cache[nodeId] = { rows: data.rows || [], ts: Date.now() }; renderTopology(); })
       .catch(() => { cache[nodeId] = { rows: [], ts: Date.now(), err: true }; renderTopology(); });
   }
+  static reason(item) { return item.errorKind ? escapeHtml(item.errorKind.replace(/_/g, " ")) : ""; }
+  static statusHtml(item) {
+    const ok = !item.errorKind && (item.status || 200) < 500;
+    const words = t(ok ? "cvRequestOk" : "cvRequestFailed");
+    return `<span class="${ok ? "cv-q-hist-ok" : "cv-q-hist-err"}" title="${History.reason(item) || escapeHtml(words)}">`
+      + CaravanIcon.html(ok ? "done" : "error")
+      + `<span class="sr-only">${escapeHtml(words)}</span></span>`;
+  }
   static queueHtml(nodeId) {
     const cache = _cvQueueHistData[nodeId];
     if (!cache) return `<div class="cv-q-hist-loading">${t("loadingEllipsis")}</div>`;
@@ -158,22 +167,18 @@ export class History {
 
     const rows = batch.map((raw, idx) => {
       const item = raw.item || {};
-      const ok = !item.errorKind && (item.status || 200) < 500;
       const route = escapeHtml(History.route(raw));
       const startTime = item.startedAt
-        ? new Date(item.startedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+        ? Dating.of(lang).time(item.startedAt)
         : "—";
       const waitMs = item.queue?.queuedMs ?? 0;
       const procMs = procMsList[idx];
       const barPct = Math.round((procMs / maxProc) * 100);
       const model = History.model(item);
-      const statusCls = ok ? "cv-q-hist-ok" : "cv-q-hist-err";
-      const statusGlyph = ok ? "✓" : "✗";
-      const errTitle = item.errorKind ? item.errorKind.replace(/_/g, " ") : "";
       const waitHtml = waitMs > 0
         ? `<span class="cv-q-hist-wait" title="queued ${History.fmt(waitMs)}">W:${History.fmt(waitMs)}</span>`
         : `<span class="cv-q-hist-wait muted">—</span>`;
-      return `<div class="cv-q-hist-row" title="${escapeHtml(item.route || "")}${errTitle ? " · " + errTitle : ""}">
+      return `<div class="cv-q-hist-row" title="${escapeHtml(item.route || "")}${item.errorKind ? " · " + History.reason(item) : ""}">
         <span class="cv-q-hist-route">${route}</span>
         <span class="cv-q-hist-time">${startTime}</span>
         ${waitHtml}
@@ -181,13 +186,13 @@ export class History {
           <span class="cv-q-hist-track"><span class="cv-q-hist-fill" style="width:${barPct}%"></span></span>
           <span class="cv-q-hist-dur">${History.fmt(procMs)}</span>
         </span>
-        <span class="cv-q-hist-model${model.overflow ? " overflow" : ""}" title="${escapeHtml(model.text)}">${model.overflow ? "↗ " : ""}${escapeHtml(model.text)}</span>
-        <span class="${statusCls}" title="${errTitle}">${statusGlyph}</span>
+        <span class="cv-q-hist-model${model.overflow ? " overflow" : ""}" title="${escapeHtml(model.text)}">${model.overflow ? `${CaravanIcon.html("to-cloud")} ` : ""}${escapeHtml(model.text)}</span>
+        ${History.statusHtml(item)}
       </div>`;
     }).join("");
 
     const age = Math.round((Date.now() - cache.ts) / 1000);
-    return rows + `<div class="cv-q-hist-age">${age}s ago · <button class="cv-q-hist-refresh" type="button" data-cv-q-hist-refresh="${escapeHtml(nodeId)}">↻ refresh</button></div>`;
+    return rows + `<div class="cv-q-hist-age">${age}s ago · <button class="cv-q-hist-refresh" type="button" data-cv-q-hist-refresh="${escapeHtml(nodeId)}">${CaravanIcon.html("refresh")} refresh</button></div>`;
   }
   // Render schedule history: only requests from ports wired into this schedule node.
   static scheduleHtml(nodeId, outputs, grid, inputPorts) {
@@ -209,7 +214,6 @@ export class History {
 
     const rows = filtered.map((raw) => {
       const item = raw.item || {};
-      const ok = !item.errorKind && (item.status || 200) < 500;
       const ts = item.startedAt ? new Date(item.startedAt * 1000) : null;
       const d = ts ? (ts.getDay() + 6) % 7 : -1;   // Mon=0
       const h = ts ? ts.getHours() : -1;
@@ -227,23 +231,22 @@ export class History {
         outColor = activeOut ? ScheduleNode.color(outputs, activeOut.id) : "";
       }
       const dayLabel = d >= 0 ? CV_SCHED_DAY_LABELS[d] : "?";
-      const timeStr = ts ? ts.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
+      const timeStr = ts ? Dating.of(lang).time(ts) : "—";
       const route = escapeHtml(History.route(raw));
       const model = History.model(item);
-      const statusCls = ok ? "cv-q-hist-ok" : "cv-q-hist-err";
       const dotStyle = outColor ? `background:${outColor}` : "background:var(--muted)";
-      return `<div class="cv-sched-hist-row" title="${dayLabel} ${h >= 0 ? h + ":00" : "?"} → ${escapeHtml(outName)}${item.errorKind ? " · " + item.errorKind.replace(/_/g, " ") : ""}">
+      return `<div class="cv-sched-hist-row" title="${dayLabel} ${h >= 0 ? h + ":00" : "?"} → ${escapeHtml(outName)}${item.errorKind ? " · " + History.reason(item) : ""}">
         <span class="cv-q-hist-route">${route}</span>
         <span class="cv-q-hist-time">${timeStr}</span>
         <span class="cv-sched-hist-out"><i class="cv-sched-dot" style="${dotStyle}"></i>${escapeHtml(outName)}</span>
         <span class="cv-sched-hist-when">${dayLabel} ${h >= 0 ? h + "h" : "?"}</span>
-        <span class="cv-q-hist-model${model.overflow ? " overflow" : ""}" title="${escapeHtml(model.text)}">${model.overflow ? "↗ " : ""}${escapeHtml(model.text)}</span>
-        <span class="${statusCls}">${ok ? "✓" : "✗"}</span>
+        <span class="cv-q-hist-model${model.overflow ? " overflow" : ""}" title="${escapeHtml(model.text)}">${model.overflow ? `${CaravanIcon.html("to-cloud")} ` : ""}${escapeHtml(model.text)}</span>
+        ${History.statusHtml(item)}
       </div>`;
     }).join("");
 
     const age = Math.round((Date.now() - cache.ts) / 1000);
-    return rows + `<div class="cv-q-hist-age">${age}s ago · <button class="cv-q-hist-refresh" type="button" data-cv-sched-hist-refresh="${escapeHtml(nodeId)}">↻ refresh</button></div>`;
+    return rows + `<div class="cv-q-hist-age">${age}s ago · <button class="cv-q-hist-refresh" type="button" data-cv-sched-hist-refresh="${escapeHtml(nodeId)}">${CaravanIcon.html("refresh")} refresh</button></div>`;
   }
 }
 
@@ -269,36 +272,38 @@ export class RuleNode {
   get cls() { return ""; }
   // Cards that carry their OWN out-ports inside the body skip the generic one.
   get ownPorts() { return false; }
-  get glyph() { return NODE_GLYPH[this.type] || "•"; }
+  get glyph() { return NODE_GLYPH[this.type] || CaravanIcon.html("unchanged"); }
   get label() { return RuleNode.typeLabel(this.type); }
   get fixed() { return { x: this.rec.x || 0, y: this.rec.y || 0 }; }
   summary() { return ""; }
   // Setup control in the head: a gear opens the ⚙ panel; cards with inline fields
   // show a ? tooltip instead.
-  cfgControl() { return `<button class="cv-act cv-rule-cfg" type="button" data-cv-cfgnode="${escapeHtml(this.id)}" title="${escapeHtml(t("cvConfigureNode"))}">⚙</button>`; }
+  cfgControl() { return `<button class="cv-act cv-rule-cfg" type="button" data-cv-cfgnode="${escapeHtml(this.id)}" title="${escapeHtml(t("cvConfigureNode"))}">${CaravanIcon.html("settings")}</button>`; }
   head() {
     return `<span class="cv-rule-head"><strong>${this.glyph} ${escapeHtml(this.label)}</strong>`
       + `<span class="cv-rule-btns">${this.cfgControl()}`
-      + `<button class="cv-act cv-rule-del" type="button" data-cv-delnode="${escapeHtml(this.id)}" title="${escapeHtml(t("cvTitleDeleteNode"))}">×</button></span></span>`;
+      + `<button class="cv-act cv-rule-del" type="button" data-cv-delnode="${escapeHtml(this.id)}" title="${escapeHtml(t("cvTitleDeleteNode"))}">${CaravanIcon.html("delete")}</button></span></span>`;
   }
   body() { return `<span class="cv-sub">${escapeHtml(this.summary())}</span>`; }
   cardHtml() { return this.head() + this.body() + cvPortIn() + (this.ownPorts ? "" : cvPortOut()); }
   descriptor() { return { id: `rule:${this.id}`, type: "rule", cls: this.cls, fixed: this.fixed, html: this.cardHtml() }; }
-  targetLabel(edge) { return edge ? Edge.targetLabel(this.router, edge) : "drag a cable →"; }
-  // A destination row of the card: coloured dot, name, target, and the row's OWN
-  // out-port (drag a cable from it). Unwired ports pulse so you know they must be
-  // connected. portAttr names the port for the edge plumbing — data-cv-qrole for a
-  // role cable, data-cv-sched-port for a tagged one.
-  // `lead` goes before the role dot, `extra` after the target label: the backup
-  // node puts its ▶ and its health dot there; queue rows pass neither.
-  destRow({ cls, name, label, wired, portAttr, hint, lead = "", extra = "" }) {
-    return `<div class="cv-q-dest ${cls}${wired ? "" : " unset"}">`
+  target(edge) { return edge ? Edge.target(this.router, edge) : { label: "drag a cable →" }; }
+  targetHtml({ label, ruleType }) {
+    const glyph = ruleType ? NODE_GLYPH[ruleType] || CaravanIcon.html("unknown-node") : "";
+    return (glyph ? glyph + " " : "") + escapeHtml(label);
+  }
+  // Each destination has its own port, tagged by role or schedule. Unwired ports pulse.
+  // The backup node adds a pointer before the role dot and health after the target.
+  destRow({ cls, name, edge, via, portAttr, hint, lead = "", extra = "" }) {
+    const target = this.target(edge);
+    if (via) target.label += ` → ${via}`;
+    return `<div class="cv-q-dest ${cls}${edge ? "" : " unset"}">`
       + lead
       + `<span class="cv-q-dot ${cls}"></span>`
       + `<span class="cv-q-dl">${name}</span>`
-      + `<span class="cv-q-dt" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`
+      + `<span class="cv-q-dt" title="${escapeHtml(target.label)}">${this.targetHtml(target)}</span>`
       + extra
-      + `<span class="cv-port out${wired ? "" : " unset"}" data-cv-port="out" ${portAttr} title="${escapeHtml(hint)}"></span>`
+      + `<span class="cv-port out${edge ? "" : " unset"}" data-cv-port="out" ${portAttr} title="${escapeHtml(hint)}"></span>`
       + `</div>`;
   }
   // ⚙ panel body; nothing to configure until a cable leaves the node.
@@ -312,7 +317,8 @@ export class WeightedNode extends RuleNode {
     return `<div class="rw-cfg-hint">${t("cvHintWeighted")}</div>`
       + edges.map((e) => {
         const w = (this.config.weights || []).find((x) => x.edge === e.id);
-        return `<label class="rw-cfg-row"><span class="rw-cfg-tgt" title="${escapeHtml(this.targetLabel(e))}">${escapeHtml(this.targetLabel(e))}</span><input class="rw-cfg-in rw-cfg-num" type="number" min="0" max="100" data-cfg-weight="${escapeHtml(e.id)}" value="${w ? w.pct : 0}"><span class="rw-cfg-unit">%</span></label>`;
+        const target = this.target(e);
+        return `<label class="rw-cfg-row"><span class="rw-cfg-tgt" title="${escapeHtml(target.label)}">${this.targetHtml(target)}</span><input class="rw-cfg-in rw-cfg-num" type="number" min="0" max="100" data-cfg-weight="${escapeHtml(e.id)}" value="${w ? w.pct : 0}"><span class="rw-cfg-unit">%</span></label>`;
       }).join("");
   }
 }
@@ -325,7 +331,11 @@ export class FailoverNode extends RuleNode {
     return `<div class="rw-cfg-hint">${t("cvHintFailover")}</div><ol class="rw-cfg-order">`
       + order.map((id, i) => {
         const e = edges.find((x) => x.id === id);
-        return `<li data-cfg-ord-id="${escapeHtml(id)}"><span class="rw-cfg-tgt">${escapeHtml(this.targetLabel(e))}</span><span class="rw-cfg-ord"><button class="icon-action compact" type="button" data-cfg-up="${escapeHtml(id)}" ${i === 0 ? "disabled" : ""}>↑</button><button class="icon-action compact" type="button" data-cfg-down="${escapeHtml(id)}" ${i === order.length - 1 ? "disabled" : ""}>↓</button></span></li>`;
+        const target = this.target(e);
+        const move = (key) => escapeHtml(t(key, { name: target.label }));
+        return `<li data-cfg-ord-id="${escapeHtml(id)}"><span class="rw-cfg-tgt">${this.targetHtml(target)}</span>`
+          + `<span class="rw-cfg-ord"><button class="icon-action compact" type="button" data-cfg-up="${escapeHtml(id)}" aria-label="${move("serverOrderUp")}" ${i === 0 ? "disabled" : ""}>${CaravanIcon.html("move-up")}</button>`
+          + `<button class="icon-action compact" type="button" data-cfg-down="${escapeHtml(id)}" aria-label="${move("serverOrderDown")}" ${i === order.length - 1 ? "disabled" : ""}>${CaravanIcon.html("move-down")}</button></span></li>`;
       }).join("") + `</ol>`;
   }
 }
@@ -441,8 +451,8 @@ export class ScheduleNode extends RuleNode {
   const { d: nowD, h: nowH, timeStr: nowTimeStr } = ScheduleNode.now();
   const activeNowId = grid[nowD]?.[nowH] || null;   // null → "default" is active
 
-  const toggleBtn = `<button class="cv-act cv-sched-toggle" type="button" data-cv-sched-toggle="${escapeHtml(nid)}" title="${escapeHtml(collapsed ? t("expand") : t("collapse"))}">${collapsed ? "+" : "−"}</button>`;
-  const head = `<span class="cv-rule-head"><strong>⏱ ${escapeHtml(t("cvNodeSchedule"))}</strong><span class="cv-sched-now-clock" data-cv-sched-clock="${escapeHtml(nid)}">${nowTimeStr}</span><span class="cv-rule-btns">${toggleBtn}<button class="cv-act cv-rule-del" type="button" data-cv-delnode="${escapeHtml(nid)}" title="${escapeHtml(t("cvTitleDeleteNode"))}">×</button></span></span>`;
+  const toggleBtn = `<button class="cv-act cv-sched-toggle" type="button" data-cv-sched-toggle="${escapeHtml(nid)}" title="${escapeHtml(collapsed ? t("expand") : t("collapse"))}">${collapsed ? CaravanIcon.html("add") : CaravanIcon.html("minus")}</button>`;
+  const head = `<span class="cv-rule-head"><strong>${CaravanIcon.html("schedule")} ${escapeHtml(t("cvNodeSchedule"))}</strong><span class="cv-sched-now-clock" data-cv-sched-clock="${escapeHtml(nid)}">${nowTimeStr}</span><span class="cv-rule-btns">${toggleBtn}<button class="cv-act cv-rule-del" type="button" data-cv-delnode="${escapeHtml(nid)}" title="${escapeHtml(t("cvTitleDeleteNode"))}">${CaravanIcon.html("delete")}</button></span></span>`;
 
   if (collapsed) {
     const activeName = activeNowId ? (outputs.find((o) => o.id === activeNowId)?.name || t("cvLabelOutput")) : (cfg.defaultName || "default");
@@ -463,7 +473,7 @@ export class ScheduleNode extends RuleNode {
       return `<div class="cv-sched-row${active ? " cv-sched-row--active" : ""}${nowActive ? " cv-sched-row--now-active" : ""}" data-cv-sched-chip="${escapeHtml(nid)}:${escapeHtml(o.id)}">`
         + `<i class="cv-sched-dot" style="background:${color}"></i>`
         + `<span class="cv-sched-name" data-cv-sched-rename="${escapeHtml(nid)}:${escapeHtml(o.id)}" spellcheck="false" aria-label="${escapeHtml(t("a11yScheduleOutputName"))}">${escapeHtml(o.name)}</span>`
-        + `<button class="cv-sched-rm" type="button" data-cv-sched-rmout="${escapeHtml(nid)}:${escapeHtml(o.id)}" title="${escapeHtml(t("cvTitleRemove"))}">×</button>`
+        + `<button class="cv-sched-rm" type="button" data-cv-sched-rmout="${escapeHtml(nid)}:${escapeHtml(o.id)}" title="${escapeHtml(t("cvTitleRemove"))}">${CaravanIcon.html("delete")}</button>`
         + `<span class="cv-port out" data-cv-port="out" data-cv-sched-port="${escapeHtml(o.id)}" title="${escapeHtml(t("cvDragConnect"))}"></span>`
         + `</div>`;
     }),
@@ -472,7 +482,7 @@ export class ScheduleNode extends RuleNode {
       + `<span class="cv-sched-name" data-cv-sched-rename-default="${escapeHtml(nid)}" spellcheck="false" aria-label="${escapeHtml(t("a11yDefaultBranchName"))}">${escapeHtml(cfg.defaultName || "default")}</span>`
       + `<span class="cv-port out" data-cv-port="out" data-cv-sched-port="__default__" title="${escapeHtml(t("cvDragConnect"))}"></span>`
       + `</div>`,
-    `<button class="cv-sched-addrow" type="button" data-cv-sched-addout="${escapeHtml(nid)}">+ output</button>`,
+    `<button class="cv-sched-addrow" type="button" data-cv-sched-addout="${escapeHtml(nid)}">${CaravanIcon.html("add")} output</button>`,
   ].join("");
 
   // ── GCal grid: hours as rows (0→23), days as columns (Mon→Sun) ────────────
@@ -502,7 +512,7 @@ export class ScheduleNode extends RuleNode {
   }
   const histSection = `<div class="cv-q-hist${histOpen ? " open" : ""}">
     <button class="cv-act cv-q-hist-toggle" type="button" data-cv-sched-hist-toggle="${escapeHtml(nid)}">
-      🕐 history ${histOpen ? "▴" : "▾"}
+      ${CaravanIcon.html("history")} history ${histOpen ? CaravanIcon.html("up") : CaravanIcon.html("down")}
     </button>
     ${histOpen ? `<div class="cv-q-hist-body">${History.scheduleHtml(nid, outputs, grid, inputPorts)}</div>` : ""}
   </div>`;
@@ -522,10 +532,6 @@ export class QueueNode extends RuleNode {
   get ownPorts() { return true; }
   // Inline config fields live on the card — a ? tooltip instead of a gear.
   cfgControl() { return helpTip("cvTipQueueNode"); }
-  mainRow(edge, label) {
-    return this.destRow({ cls: "admit", name: "main", label, wired: !!edge,
-      portAttr: 'data-cv-qrole="admit"', hint: t("cvDragToMain") });
-  }
   // Re-patch the live region of every canvas queue node card on the background tick.
   // Queue node cards are only (re)built by a full renderTopology(); steady traffic
   // doesn't change topologyStructureFingerprint(), so without this the now-processing /
@@ -686,8 +692,8 @@ export class QueueNode extends RuleNode {
     ? allRunning.map(({ it, isCloud }) => {
         const el = topologyFormatDuration(it.elapsedMs || topologyDurationMs(it.startedAt));
         const routeTag = isCloud
-          ? `<span class="cv-q-route cloud" title="${escapeHtml(it.model || t("cvTitleCloudOverflow"))}">↗ cloud</span>`
-          : `<span class="cv-q-route main" title="${escapeHtml(t("cvTitleMainUpstream"))}">→ main</span>`;
+          ? `<span class="cv-q-route cloud" title="${escapeHtml(it.model || t("cvTitleCloudOverflow"))}">${CaravanIcon.html("to-cloud")} cloud</span>`
+          : `<span class="cv-q-route main" title="${escapeHtml(t("cvTitleMainUpstream"))}">${CaravanIcon.html("next")} main</span>`;
         return `<div class="cv-q-now-row running">${chevrons}<span class="cv-q-cli">${escapeHtml(QueueNode.clientName(it))}</span>${routeTag}<span class="cv-q-elapsed">${escapeHtml(el)}</span></div>`;
       }).join("")
     : `<div class="cv-q-empty">— ${t("cvQNoActive")} —</div>`;
@@ -700,7 +706,7 @@ export class QueueNode extends RuleNode {
     const remMs = Math.max(0, anim.durationMs - (Date.now() - anim.startMs));
     const startPct = anim.durationMs > 0 ? (remMs / anim.durationMs) * 100 : 0;
     reserveRow = `<div class="cv-q-reserve">`
-      + `<span class="cv-q-rlabel">⏱ ${escapeHtml(t("cvQChannelReserved"))} · <span data-sticky-secs>${Math.ceil(remMs / 1000)}s</span></span>`
+      + `<span class="cv-q-rlabel">${CaravanIcon.html("schedule")} ${escapeHtml(t("cvQChannelReserved"))} · <span data-sticky-secs>${Math.ceil(remMs / 1000)}s</span></span>`
       + `<span class="topology-sticky-bar" data-sticky-group="${escapeHtml(group)}" aria-hidden="true"><i style="clip-path:inset(0 ${(100 - startPct).toFixed(3)}% 0 0)"></i></span>`
     + `</div>`;
   }
@@ -716,7 +722,7 @@ export class QueueNode extends RuleNode {
     const overflowInMs = rt.cloudAt > 0 ? Math.max(0, rt.cloudAt * 1000 - rt.queuedMs) : null;
     const switchLine = spillEdge && overflowInMs !== null
       ? `<div class="cv-q-wait-sub${overflowInMs === 0 ? " now" : ""}">`
-          + (overflowInMs > 0 ? `↗ ${escapeHtml(t("cvQSwitchIn", { t: topologyFormatDuration(overflowInMs) }))}` : `↗ ${escapeHtml(t("cvQSwitchingNow"))}`)
+          + (overflowInMs > 0 ? `${CaravanIcon.html("to-cloud")} ${escapeHtml(t("cvQSwitchIn", { t: topologyFormatDuration(overflowInMs) }))}` : `${CaravanIcon.html("to-cloud")} ${escapeHtml(t("cvQSwitchingNow"))}`)
         + `</div>`
       : `<div class="cv-q-wait-sub muted">—</div>`;
     return `<div class="cv-q-wait-row">`
@@ -738,7 +744,7 @@ export class QueueNode extends RuleNode {
   const state = waitingItems.length ? "waiting" : allRunning.length ? "running" : "idle";
   // The chip at the meter's end says who waits, or that nobody does AND nothing runs —
   // "idle" beside a request that is running would call a busy model idle.
-  const chip = state === "waiting" ? `<span class="cv-q-qd waiting">⏳ ${waitingItems.length}</span>`
+  const chip = state === "waiting" ? `<span class="cv-q-qd waiting">${CaravanIcon.html("queue")} ${waitingItems.length}</span>`
     : state === "idle" ? `<span class="cv-q-qd idle">${t("cvQIdle")}</span>` : "";
   return {
     state,
@@ -763,7 +769,7 @@ export class QueueNode extends RuleNode {
   }
   return `<div class="cv-q-hist${histOpen ? " open" : ""}">
     <button class="cv-act cv-q-hist-toggle" type="button" data-cv-q-hist-toggle="${escapeHtml(nid)}">
-      🕐 history ${histOpen ? "▴" : "▾"}
+      ${CaravanIcon.html("history")} history ${histOpen ? CaravanIcon.html("up") : CaravanIcon.html("down")}
     </button>
     ${histOpen ? `<div class="cv-q-hist-body">${History.queueHtml(nid)}</div>` : ""}
   </div>`;
@@ -788,7 +794,7 @@ export class QueueNode extends RuleNode {
   }
   issueRow(name, edge) {
     const issue = edge ? this.targetIssue(edge) : "";
-    return issue ? `<div class="cv-q-warn">⚠ ${name}: ${escapeHtml(issue)}</div>` : "";
+    return issue ? `<div class="cv-q-warn">${CaravanIcon.html("warn")} ${name}: ${escapeHtml(issue)}</div>` : "";
   }
   body() {
   const n = this.rec, cfg = this.config;
@@ -796,13 +802,10 @@ export class QueueNode extends RuleNode {
   const spillEdge = edges.find((e) => e.id === cfg.spillEdge);
   // admit falls back to the first non-spill edge (matches the engine + heals old graphs).
   const admitEdge = edges.find((e) => e.id === cfg.admitEdge) || edges.find((e) => e.id !== cfg.spillEdge);
-  const admitLabel = this.targetLabel(admitEdge), spillLabel = this.targetLabel(spillEdge);
-  // main (admit) / overflow (spill) destination rows, each with its own out-port —
   // role = internal data role (admit/spill); the visible label is main / overflow.
   return `<div class="cv-q-body">`
-    // routing first: main / overflow destinations (point 4 — above the live lists)
-    + this.mainRow(admitEdge, admitLabel)
-    + this.destRow({ cls: "spill", name: "overflow", label: spillLabel, wired: !!spillEdge, portAttr: 'data-cv-qrole="spill"', hint: t("cvDragToOverflow") })
+    + this.destRow({ cls: "admit", name: "main", edge: admitEdge, portAttr: 'data-cv-qrole="admit"', hint: t("cvDragToMain") })
+    + this.destRow({ cls: "spill", name: "overflow", edge: spillEdge, portAttr: 'data-cv-qrole="spill"', hint: t("cvDragToOverflow") })
     + this.issueRow("main", admitEdge)
     + this.issueRow("overflow", spillEdge)
     // live state below — wrapped in a stable container so QueueNode.syncLive() can
@@ -856,7 +859,7 @@ export class ModelQueueNode extends QueueNode {
     const open = ModelQueueNode.open.has(this.id);
     const parts = this.liveParts();
     const spillEdge = this.outEdges.find((e) => e.id === this.config.spillEdge);
-    const label = this.targetLabel(spillEdge);
+    const target = this.target(spillEdge);
     const issue = spillEdge ? this.targetIssue(spillEdge) : "";
     return `<section class="cv-model-queue${open ? " open" : ""}" data-t="routing-model-queue"`
       + ` data-t-id="${out}" data-t-state="${parts.state}" data-cv-model-queue="${out}" data-cv-node="rule:${nid}">`
@@ -865,9 +868,9 @@ export class ModelQueueNode extends QueueNode {
       + ` title="${escapeHtml(t("cvTipModelQueue"))}"><span class="cv-mq-caret" aria-hidden="true"></span>`
       + `<span class="cv-mq-meter" data-cv-mq-state="${nid}">${parts.meter}</span></button>`
       + `<span class="cv-mq-ov${spillEdge ? "" : " unset"}">`
-      + (issue ? `<span class="cv-mq-warn" title="${escapeHtml(issue)}">⚠</span>` : "")
-      + `<span class="cv-mq-arrow" aria-hidden="true">↗</span>`
-      + `<span class="cv-q-dt" title="${escapeHtml(label)}">${escapeHtml(label)}</span>`
+      + (issue ? `<span class="cv-mq-warn" title="${escapeHtml(issue)}">${CaravanIcon.html("warn")}</span>` : "")
+      + `<span class="cv-mq-arrow" aria-hidden="true">${CaravanIcon.html("to-cloud")}</span>`
+      + `<span class="cv-q-dt" title="${escapeHtml(target.label)}">${this.targetHtml(target)}</span>`
       + `</span></div>`
       + `<div class="cv-mq-detail">${this.issueRow("overflow", spillEdge)}`
       + `<div class="cv-mq-activity" data-cv-mq-activity="${nid}">${parts.activity}</div>${this.historyHtml()}</div>`
@@ -902,13 +905,11 @@ export class OnErrorNode extends RuleNode {
     live.mainVia = this.viaName(live.nx, "main");
     live.backupVia = this.viaName(live.nx, "backup");
     OnErrorNode.ensureTicker();
-    return this.destRow({ cls: "admit", name: "main", wired: !!mainEdge,
-                          label: OnErrorNode.exitLabel(this.targetLabel(mainEdge), live.mainVia),
+    return this.destRow({ cls: "admit", name: "main", edge: mainEdge, via: live.mainVia,
                           portAttr: 'data-cv-qrole="main"', hint: t("cvDragToMain"),
                           lead: OnErrorNode.nextHtml(live.next === "main"),
                           extra: OnErrorNode.stateHtml(live.main) + OnErrorNode.countdownHtml(live.main) })
-      + this.destRow({ cls: "spill", name: "backup", wired: !!rescueEdge,
-                       label: OnErrorNode.exitLabel(this.targetLabel(rescueEdge), live.backupVia),
+      + this.destRow({ cls: "spill", name: "backup", edge: rescueEdge, via: live.backupVia,
                        portAttr: 'data-cv-qrole="rescue"', hint: t("cvDragToRescue"),
                        lead: OnErrorNode.nextHtml(live.next === "backup"),
                        extra: OnErrorNode.stateHtml(live.backup) + OnErrorNode.countdownHtml(live.backup) })
@@ -923,7 +924,7 @@ export class OnErrorNode extends RuleNode {
     if (!mainEdge || !rescueEdge) return "";
     const end = (side, edge) => (nx && nx[side]) || OnErrorNode.outputIdOf(edge);
     const one = mainEdge === rescueEdge || (end("main", mainEdge) !== "" && end("main", mainEdge) === end("backup", rescueEdge));
-    return one ? `<div class="cv-q-warn" data-t="routing-onerror-same" title="${escapeHtml(t("cvOnErrSameTip"))}">⚠ ${escapeHtml(t("cvOnErrSame"))}</div>` : "";
+    return one ? `<div class="cv-q-warn" data-t="routing-onerror-same" title="${escapeHtml(t("cvOnErrSameTip"))}">${CaravanIcon.html("warn")} ${escapeHtml(t("cvOnErrSame"))}</div>` : "";
   }
   // When this exit's verdict expires — checkedAt plus the TTL, which the
   // snapshot carries as age + time-to-retry — the idle probe asks it again
@@ -998,9 +999,6 @@ export class OnErrorNode extends RuleNode {
     const out = ((this.router || {}).outputs || []).find((o) => o && o.id === id);
     return out ? topologyRouterOutputLabel(out) : String((nx && nx[`${side}Name`]) || id);
   }
-  static exitLabel(label, via) {
-    return via ? `${label} → ${via}` : label;
-  }
   static ago(sec) {
     const n = Math.max(0, Math.round(Number(sec) || 0));
     if (n < 60) return `${n}s`;
@@ -1028,7 +1026,7 @@ export class OnErrorNode extends RuleNode {
   }
   static nextHtml(isNext) {
     return isNext
-      ? `<span class="cv-oe-next" title="${escapeHtml(t("cvOeNextTip"))}">▶</span>`
+      ? `<span class="cv-oe-next" title="${escapeHtml(t("cvOeNextTip"))}">${CaravanIcon.html("active")}</span>`
       : `<span class="cv-oe-next off"></span>`;
   }
   // Re-patch every backup node's rows on the monitor tick — same contract as
@@ -1074,8 +1072,8 @@ export class RequestTypeNode extends RuleNode {
     const globalNote = globalEmbed
       ? `<div class="cv-q-note">${escapeHtml(t("cvReqTypeGlobalNote"))}</div>` : "";
     return `<div class="cv-q-body">` + globalNote
-      + this.destRow({ cls: "spill", name: "embeddings", label: this.targetLabel(embedEdge), wired: !!embedEdge, portAttr: 'data-cv-sched-port="embed"', hint: t("cvDragEmbedTarget") })
-      + this.destRow({ cls: "admit", name: "default", label: this.targetLabel(defaultEdge), wired: !!defaultEdge, portAttr: 'data-cv-sched-port="__default__"', hint: t("cvDragDefaultTarget") })
+      + this.destRow({ cls: "spill", name: "embeddings", edge: embedEdge, portAttr: 'data-cv-sched-port="embed"', hint: t("cvDragEmbedTarget") })
+      + this.destRow({ cls: "admit", name: "default", edge: defaultEdge, portAttr: 'data-cv-sched-port="__default__"', hint: t("cvDragDefaultTarget") })
       + `</div>`;
   }
 }
@@ -1101,8 +1099,8 @@ export class RequestSizeNode extends RuleNode {
       + `</div>`;
     return `<div class="cv-q-body">`
       + thrRow
-      + this.destRow({ cls: "spill", name: "small", label: this.targetLabel(smallEdge), wired: !!smallEdge, portAttr: 'data-cv-sched-port="small"', hint: t("cvDragSmallTarget") })
-      + this.destRow({ cls: "admit", name: "default", label: this.targetLabel(defaultEdge), wired: !!defaultEdge, portAttr: 'data-cv-sched-port="__default__"', hint: t("cvDragDefaultTarget") })
+      + this.destRow({ cls: "spill", name: "small", edge: smallEdge, portAttr: 'data-cv-sched-port="small"', hint: t("cvDragSmallTarget") })
+      + this.destRow({ cls: "admit", name: "default", edge: defaultEdge, portAttr: 'data-cv-sched-port="__default__"', hint: t("cvDragDefaultTarget") })
       + `</div>`;
   }
 }
@@ -1253,7 +1251,7 @@ export class InputsBlock {
     <div class="cv-in-row ${role}${wired ? "" : " unwired"}" data-cv-in-row="in:${escapeHtml(p.id)}">
       <span class="cv-in-role">${role === "primary" ? "P" : "F"}</span>
       ${CONSUMER_ACCESS.lineHtml(p)}
-      ${role === "fallback" && !wired ? `<span class="cv-in-follow">↳ ${escapeHtml(t("cvInFollows"))}</span>` : ""}
+      ${role === "fallback" && !wired ? `<span class="cv-in-follow">${CaravanIcon.html("follows")} ${escapeHtml(t("cvInFollows"))}</span>` : ""}
     </div>` : "";
   }
   // The wait budget is a REFERENCE here. It is edited on the client card of the
@@ -1266,7 +1264,7 @@ export class InputsBlock {
     if (!shown) return "";
     return `<span class="cv-in-wait${override ? " own" : ""}" title="${escapeHtml(t("cvTitleWaitBudget"))}"`
       + ` data-t="routing-input-wait" data-t-id="${escapeHtml(p.id)}">`
-      + `${escapeHtml(t("routeWaitLabel", { sec: String(shown) }))}</span>`;
+      + `${CaravanIcon.html("queue")} ${escapeHtml(t("routeWaitLabel", { sec: String(shown) }))}</span>`;
   }
   clientRow(c) {
     const wired = this.wiredProxyIds;
@@ -1312,10 +1310,10 @@ export class InputsBlock {
     const called = Number(topology?.embeddingsCalledAt || 0);
     const quiet = !embedOut && !called;
     const tip = embedOut ? "" : called
-      ? t("cvEmbedCalledTitle", { time: new Date(called * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) })
+      ? t("cvEmbedCalledTitle", { time: Dating.of(lang).moment(called) })
       : t("cvEmbedQuietTitle");
     return `<div class="cv-embed-slot ${embedOut ? "assigned" : "unassigned"}${quiet ? " quiet" : ""}"${tip ? ` title="${escapeHtml(tip)}"` : ""}>`
-      + `<div class="cv-embed-head">🧬 embeddings ${helpTip("cvTipEmbeddings")}</div>`
+      + `<div class="cv-embed-head">${CaravanIcon.html("embedding")} embeddings ${helpTip("cvTipEmbeddings")}</div>`
       + `<select class="cv-embed-select" data-cv-embed-out aria-label="${escapeHtml(t("a11yEmbeddingsTarget"))}"><option value="">— ${escapeHtml(t("cvNotAssigned"))} —</option>${embedOpts}</select>`
       + `<div class="cv-embed-note">${embedOut ? escapeHtml(t("cvEmbedAllTo", { name: topologyRouterOutputLabel(embedOut) })) : t("cvEmbedNotSet")}</div>`
       + `</div>`;
@@ -1447,7 +1445,7 @@ export function _newId(prefix) { return prefix + Date.now().toString(36) + Math.
 
 // One glyph per rule-node type, shared by the palette cards, the ⚙ panel and
 // edge labels — a queue target reads "⏳ queue", not a generic "▢ queue" box.
-export const NODE_GLYPH = { schedule: "⏱", weighted: "⚖", roundRobin: "🔁", failover: "⚡", queue: "⏳", requestType: "🔀", requestSize: "📏", onError: "🛟" };
+export const NODE_GLYPH = { schedule: CaravanIcon.html("schedule"), weighted: CaravanIcon.html("weighted"), roundRobin: CaravanIcon.html("round-robin"), failover: CaravanIcon.html("failover"), queue: CaravanIcon.html("queue"), requestType: CaravanIcon.html("by-type"), requestSize: CaravanIcon.html("by-size"), onError: CaravanIcon.html("on-error") };
 
 // A cable of the graph. Refs: "in:<proxyId>" — a client port, which may have only ONE
 // outgoing connection (a fresh wire replaces its existing one); "rule:<nodeId>" — a
@@ -1456,19 +1454,19 @@ export const NODE_GLYPH = { schedule: "⏱", weighted: "⚖", roundRobin: "🔁"
 export class Edge {
   static isSingleOut(ref) { return String(ref).startsWith("in:"); }
 
-  // What the cable points at, for a card row: an output's label, a node's glyph +
-  // type, or the bare id when the target vanished.
-  static targetLabel(router, edge) {
+  // Labels are also titles and accessible names. Only the card renderer adds SVG.
+  static targetLabel(router, edge) { return Edge.target(router, edge).label; }
+  static target(router, edge) {
     const to = String(edge.to || "");
     if (to.startsWith("out:")) {
       const o = (router.outputs || []).find((x) => x.id === to.slice(4));
-      return o ? topologyRouterOutputLabel(o) : to.slice(4);
+      return { label: o ? topologyRouterOutputLabel(o) : to.slice(4) };
     }
     if (to.startsWith("rule:")) {
       const n = new Graph(router).node(to.slice(5));
-      return n ? `${NODE_GLYPH[n.type] || "▢"} ${n.type}` : to.slice(5);
+      return n ? { label: n.type, ruleType: n.type } : { label: to.slice(5) };
     }
-    return to;
+    return { label: to };
   }
 }
 
@@ -1776,7 +1774,7 @@ export class Board {
       : node.panelBody(edges);
     return `
       <div class="rw-node-cfg" data-rw-node-cfg>
-        <div class="rw-node-cfg-head"><strong>${node.glyph} ${escapeHtml(node.label)}</strong><button class="icon-action compact" type="button" data-cfg-close aria-label="Close">×</button></div>
+        <div class="rw-node-cfg-head"><strong>${node.glyph} ${escapeHtml(node.label)}</strong><button class="icon-action compact" type="button" data-cfg-close aria-label="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button></div>
         <div class="rw-node-cfg-body">${body}</div>
       </div>`;
   }

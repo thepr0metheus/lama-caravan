@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 # i18n.js reaches the whole page through form.js; the modules that close the circle back to the
 # Routing are stubs, as in scripts/test_js_pool_board.py — the window is loaded on its own.
@@ -36,6 +37,8 @@ STUBS = ("dialogs,topology-render,consumer-access,polling,remote-cells,topology-
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const ms = await import(pathToFileURL(process.env.JS_ROOT + "/model-schedule.js").href);
 const en = (await import(pathToFileURL(process.env.JS_ROOT + "/i18n/en.js").href)).default;
@@ -93,11 +96,11 @@ PINS = [
      ' const of = (h) => [(h.match(/data-t-state="([^"]*)"/) || [])[1], (h.match(/>([^<]*)<\\/button>/) || [])[1], (h.match(/ title="([^"]*)"/) || [])[1]];',
      '[of(chip("acc:or/meta/llama")), of(chip("out:srv:22011")), of(chip("acc:or/off")), of(chip("acc:or/always")), of(chip("acc:or/none")),'
      ' chip("acc:or/meta/llama").includes(\'data-ms-open="acc:or/meta/llama" data-ms-title="Llama"\'), chip("acc:or/meta/llama").includes(\'data-t="pb-model-schedule"\')]',
-     '[["open","⏱ until 19:00","When the model is open: no schedule, so at any time. Click to set one."],'
-     '["closed","⏱ closed until 19:00","When the model is open: no schedule, so at any time. Click to set one."],'
-     '["off","⏱","The schedule is off: the model is open at any time."],'
-     '["open","⏱ always open","When the model is open: no schedule, so at any time. Click to set one."],'
-     '["none","⏱","When the model is open: no schedule, so at any time. Click to set one."],true,true]',
+     '[["open","⟦schedule⟧ until 19:00","When the model is open: no schedule, so at any time. Click to set one."],'
+     '["closed","⟦schedule⟧ closed until 19:00","When the model is open: no schedule, so at any time. Click to set one."],'
+     '["off","⟦schedule⟧","The schedule is off: the model is open at any time."],'
+     '["open","⟦schedule⟧ always open","When the model is open: no schedule, so at any time. Click to set one."],'
+     '["none","⟦schedule⟧","When the model is open: no schedule, so at any time. Click to set one."],true,true]',
      "⏱ модели: открыта до…, закрыта до…, выключено — тихий ⏱ (открыта всегда), открыта всегда, нет расписания — тихий ⏱; "
      "кнопка знает модель и её имя"),
     ("pool_row_word",
@@ -210,7 +213,7 @@ def main():
 
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_model_schedule.tmp.mjs"
     path.write_text(probe)

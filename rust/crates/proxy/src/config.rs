@@ -1,5 +1,6 @@
 //! Where the proxy listens and where its files are.
 
+use rules::EntrySocket;
 use std::path::PathBuf;
 
 /// The proxy's settings from the environment, read once at the start.
@@ -29,14 +30,13 @@ pub struct ProxyConfig {
     pub state_file: PathBuf,
     /// The commit it was built from, said at the build, for the board's word on what runs: this file comes apart from the image.
     pub commit: String,
-    /// The file it runs from, watched for a new version; `None` when it cannot say.
-    pub program: Option<PathBuf>,
     /// The process that keeps it: `CARAVAN_PROXY_KEEPER`, the controller's word. `None`: started by hand, with nobody to lose.
     pub keeper: Option<u32>,
+    /// The number of the entry's socket the controller handed it open (rules::EntrySocket); `None`: it binds the entry's address itself.
+    pub handed: Option<i32>,
 }
 
 impl ProxyConfig {
-    const DEFAULT_HOST: &'static str = "0.0.0.0";
     const DEFAULT_KEPT_DAYS: i64 = 30;
 
     /// The settings `lookup` finds: the environment, or a test's table. Without a port it does not start: it has no default to guess, and
@@ -60,8 +60,17 @@ impl ProxyConfig {
         let keeper = said("CARAVAN_PROXY_KEEPER");
         let keeper =
             keeper.map(|pid| pid.parse::<u32>().map_err(|_| format!("CARAVAN_PROXY_KEEPER is no process: {pid}"))).transpose()?;
+        let handed = said(EntrySocket::VARIABLE)
+            .map(|number| {
+                number
+                    .parse::<i32>()
+                    .ok()
+                    .filter(|number| *number >= 0)
+                    .ok_or_else(|| format!("{} is no descriptor: {number}", EntrySocket::VARIABLE))
+            })
+            .transpose()?;
         Ok(Self {
-            host: said("AGENT_PROXY_HOST").unwrap_or_else(|| Self::DEFAULT_HOST.to_string()),
+            host: EntrySocket::host(said(EntrySocket::HOST_VARIABLE).as_deref()),
             port,
             proxies_file: path("AGENT_PROXY_CONFIG_FILE", "config/agent-proxies.json"),
             cloud_file: path("CLOUD_PROVIDERS_FILE", "config/cloud-providers.json"),
@@ -74,8 +83,8 @@ impl ProxyConfig {
             state_file: path("AGENT_PROXY_STATE_FILE", "state/agent-proxy-state.json"),
             // absent-ok: "" is "not known" in the state file's `sourceCommit`, as in `StartRecord`: never a guess.
             commit: option_env!("CARAVAN_BUILD_COMMIT").unwrap_or_default().to_string(),
-            program: None,
             keeper,
+            handed,
         })
     }
 }
@@ -135,5 +144,18 @@ mod tests {
         assert_eq!(with("").unwrap().keeper, None);
         assert_eq!(config(&[("CARAVAN_RUST_ENTRY_PORT", "23998"), ("CARAVAN_DATA_DIR", "/data")]).unwrap().keeper, None);
         assert!(with("me").unwrap_err().contains("CARAVAN_PROXY_KEEPER"), "a word that is no process is not taken for nobody");
+    }
+
+    #[test]
+    fn the_controller_names_the_socket_it_handed_and_a_proxy_started_by_hand_binds_its_own() {
+        let with = |number: &str| {
+            config(&[("CARAVAN_RUST_ENTRY_PORT", "23998"), ("CARAVAN_DATA_DIR", "/data"), ("CARAVAN_ENTRY_FD", number)])
+        };
+        assert_eq!(with("3").unwrap().handed, Some(3));
+        assert_eq!(with("").unwrap().handed, None);
+        assert_eq!(config(&[("CARAVAN_RUST_ENTRY_PORT", "23998"), ("CARAVAN_DATA_DIR", "/data")]).unwrap().handed, None);
+        assert!(with("three").unwrap_err().contains("CARAVAN_ENTRY_FD"), "a word that is no number is not taken for no socket");
+        assert!(with("-1").unwrap_err().contains("no descriptor"));
+        assert_eq!(config(&[("CARAVAN_RUST_ENTRY_PORT", "23998"), ("CARAVAN_DATA_DIR", "/data")]).unwrap().host, "0.0.0.0");
     }
 }

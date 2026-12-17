@@ -1,0 +1,18 @@
+.model-import-dialog { width: min(960px, calc(100vw - 40px)); max-height: calc(100vh - 60px); overflow: auto; border: 1px solid var(--ui-line); border-radius: var(--ui-r3); padding: var(--ui-s4); background: var(--ui-surface); color: var(--ui-text); }
+.model-import-dialog::backdrop { background: color-mix(in srgb, var(--ui-ground) 75%, transparent); backdrop-filter: blur(4px); }
+.model-import-dialog form { display: grid; gap: var(--ui-s3); }
+.model-import-dialog header, .model-import-dialog footer { display: flex; align-items: center; gap: var(--ui-s2); }
+.model-import-dialog header h2 { margin: 0; font: 700 var(--ui-fs-section)/1.2 var(--ui-font); flex: 1; }
+.model-import-dialog footer > span { flex: 1; }
+.model-import-tabs { display: flex; gap: var(--ui-s2); }
+.model-import-tabs [aria-pressed="true"] { border-color: var(--ui-act); color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 12%, var(--ui-well)); }
+.model-import-destination { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--ui-s2); }
+.model-import-dialog label { display: grid; gap: var(--ui-s1); font-size: var(--ui-fs-fact); color: var(--ui-muted); }
+.model-import-dialog input, .model-import-dialog textarea { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--ui-line); border-radius: var(--ui-r1); padding: var(--ui-s2); background: var(--ui-well); color: var(--ui-text); font: var(--ui-fs-body)/1.4 var(--ui-font); }
+.model-import-dialog input[type="file"] { padding: var(--ui-s3); }
+.model-import-preview { display: grid; gap: var(--ui-s1); padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
+.model-import-preview code { display: block; overflow-wrap: anywhere; font-size: var(--ui-fs-fact); }
+.model-import-preview [data-import-files] { max-height: 24vh; overflow: auto; color: var(--ui-muted); }
+.model-import-message { margin: 0; overflow-wrap: anywhere; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.model-import-dialog progress { width: 100%; accent-color: var(--ui-act); }
+@media (max-width: 640px) { .model-import-destination { grid-template-columns: 1fr; } }

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """CI guard: the text of the cell editor is shown, and translated.
 
-The cell editor's markup (`#llamaRemoteEditOverlay` in static/index.html) is static HTML that
+The cell editor's markup (`#cellEditor` in static/index.html — the one node the Settings tab of a cell's block
+holds, issue #195; it waits in its hidden home `#cellEditorHome` between mounts) is static HTML that
 applyLanguage() (static/js/i18n.js) rewrites from its [data-i18n*] attributes, and that
 static/css/monitor.css and applyCellKindUI() (static/js/llama-edit.js) show or hide. Three things
 have gone wrong between the markup and the screen, and nothing else could see any of them:
@@ -44,7 +45,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HTML = ROOT / "static" / "index.html"
 CSS = ROOT / "static" / "css" / "monitor.css"
 EDITOR_JS = ROOT / "static" / "js" / "llama-edit.js"
-FORM = "llamaRemoteEditOverlay"
+FORM = "cellEditor"  # the editor's own node; its home (`#cellEditorHome`) only holds it hidden between mounts
 
 #: Untranslated prose that is still there, by the id of the nearest element, and why. None today: the last
 #: one, the note of the model-cache panel (rewritten by purgeRemoteModelCache with English fragments of its

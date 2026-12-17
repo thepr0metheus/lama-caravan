@@ -13,45 +13,49 @@ impl<'app> FleetReads<'app> {
         if port_meta.is_empty() {
             return Ok(false);
         }
-        let config = ProxiesConfig::of(self.app);
-        let mut payload = config.read_payload();
-        let mut changed = false;
-        let auto_keys = ["contextLength", "contextAuto", "modelName", "modelNameAuto"];
-        for route in payload.get_mut("routes").and_then(Value::as_array_mut).into_iter().flatten() {
-            let Some(port) = route.get("port").and_then(Coerce::int) else {
-                continue;
-            };
-            let meta = port_meta.get(&port);
-            if contested.contains(&port) || meta.is_none() {
-                for key in auto_keys {
-                    changed = Coerce::take(route, key).is_some() || changed;
-                }
-                continue;
+        ProxiesConfig::of(self.app).change(|payload| {
+            let mut changed = false;
+            for route in payload.get_mut("routes").and_then(Value::as_array_mut).into_iter().flatten() {
+                changed = Self::route_meta(route, &port_meta, &contested) || changed;
             }
-            let Some(meta) = meta.filter(|meta| Coerce::truthy(meta.get("name"))) else {
-                continue;
-            };
-            for key in ["clientId", "role"] {
-                if Coerce::text(route.get(key)) != Coerce::text(meta.get(key)) {
-                    Coerce::put(route, key, meta.get(key).cloned().unwrap_or(Value::Null));
+            Ok(changed)
+        })
+    }
+
+    /// One proxy route's words as the assignments say them; whether they changed.
+    fn route_meta(route: &mut Value, port_meta: &BTreeMap<i64, Value>, contested: &BTreeSet<i64>) -> bool {
+        const AUTO_KEYS: [&str; 4] = ["contextLength", "contextAuto", "modelName", "modelNameAuto"];
+        let Some(port) = route.get("port").and_then(Coerce::int) else {
+            return false;
+        };
+        let meta = port_meta.get(&port);
+        let mut changed = false;
+        if contested.contains(&port) || meta.is_none() {
+            for key in AUTO_KEYS {
+                changed = Coerce::take(route, key).is_some() || changed;
+            }
+            return changed;
+        }
+        let Some(meta) = meta.filter(|meta| Coerce::truthy(meta.get("name"))) else {
+            return false;
+        };
+        for key in ["clientId", "role"] {
+            if Coerce::text(route.get(key)) != Coerce::text(meta.get(key)) {
+                Coerce::put(route, key, meta.get(key).cloned().unwrap_or(Value::Null));
+                changed = true;
+            }
+        }
+        for key in AUTO_KEYS {
+            match meta.get(key).filter(|want| !want.is_null()) {
+                None => changed = Coerce::take(route, key).is_some() || changed,
+                Some(want) if route.get(key) != Some(want) => {
+                    Coerce::put(route, key, want.clone());
                     changed = true;
                 }
-            }
-            for key in auto_keys {
-                match meta.get(key).filter(|want| !want.is_null()) {
-                    None => changed = Coerce::take(route, key).is_some() || changed,
-                    Some(want) if route.get(key) != Some(want) => {
-                        Coerce::put(route, key, want.clone());
-                        changed = true;
-                    }
-                    Some(_) => {}
-                }
+                Some(_) => {}
             }
         }
-        if changed {
-            config.write_payload(payload)?;
-        }
-        Ok(changed)
+        changed
     }
 
     pub(super) fn port_meta(

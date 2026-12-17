@@ -9,7 +9,8 @@
 //
 // "Not read" is its own state. A credit with no spend reading — or one made for another figure than the account's now — draws the
 // figure alone and says the spend is not read: never "all of it left", which is what an empty reading would look like.
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { Money } from "./money.js";
 import { limitTone } from "./usage-stats.js";
 import { escapeHtml } from "./utils.js";
@@ -48,7 +49,7 @@ export class CreditLeft {
   }
 
   static day(seconds) {
-    return new Date(Number(seconds) * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return Dating.of(lang).day(Number(seconds));
   }
 
   // The meter of the credit left — the bar of the subscription limits, its words said in full — and what must be said beside it.

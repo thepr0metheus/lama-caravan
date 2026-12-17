@@ -65,17 +65,18 @@ impl<'app> MoveRunner<'app> {
         job.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts a move: its plan or a refusal.
+    /// Starts a move: its plan or a refusal. `rename`: the new path of the one path asked for, for a move inside one store.
     pub fn start(
         &self,
         paths: &[Value],
         target_id: &str,
         source_id: Option<&str>,
         then: Option<&Value>,
+        rename: Option<&str>,
     ) -> Result<Value, MoveRefused> {
         let busy: BTreeSet<String> =
             self.shared_jobs().iter().filter(|job| !Self::read(job).finished()).flat_map(|job| Self::read(job).paths()).collect();
-        let mut job = MovePlanner::of(self.app).plan(paths, target_id, &busy, source_id)?;
+        let mut job = MovePlanner::of(self.app).plan(paths, target_id, &busy, source_id, rename)?;
         job.then = then.filter(|then| Coerce::truthy(Some(*then))).cloned().unwrap_or_else(|| json!({}));
         // Accepted means on disk, before the first byte: a job a restart forgets leaves its part in the library with nobody to finish it.
         self.written(&job)

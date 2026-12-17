@@ -17,7 +17,7 @@ use crate::http_client::HttpClient;
 use crate::log::Log;
 use net::Sha256;
 use os::clock::Clock;
-use rules::ReleasePatience;
+use rules::{ReleasePatience, ScoutPlatform};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ pub struct OwnRelease {
 
 impl OwnRelease {
     const PROGRAM: &'static str = "caravan-scout";
-    /// The file the controller hands out.
+    /// The file the controller hands out: the bundle of the platform asked for (`bundle_target`).
     pub const BUNDLE_PATH: &'static str = "/scout/bundle.tar.gz";
     /// Releases left on the disk: the running one and those before it, for a way back by hand.
     const KEEP: usize = 3;
@@ -61,6 +61,18 @@ impl OwnRelease {
         &self.commit
     }
 
+    /// The platform this program was built for: the bundle it asks its controller for, and what it reports. `None` for a build no release is
+    /// made for, which has nothing to replace itself by.
+    pub fn platform() -> Option<ScoutPlatform> {
+        ScoutPlatform::of_build(std::env::consts::OS, std::env::consts::ARCH)
+    }
+
+    /// What is asked of the controller for the bundle of `platform`. A controller of before 2026-11-15 does not read the question and hands
+    /// out its one bundle, the scout for Linux on x86_64: a scout of another platform finds it does not run here, and nothing changes.
+    pub fn bundle_target(platform: ScoutPlatform) -> String {
+        format!("{}?platform={}", Self::BUNDLE_PATH, platform.word())
+    }
+
     /// A commit is a word of hexadecimal digits: it becomes a folder's name here.
     pub fn is_commit(word: &str) -> bool {
         (4..=40).contains(&word.len()) && word.bytes().all(|letter| letter.is_ascii_digit() || (b'a'..=b'f').contains(&letter))
@@ -70,17 +82,19 @@ impl OwnRelease {
         self.home.join("releases").join(name)
     }
 
-    /// Fetches the bundle from `controller`, checks it against `sha256` and that its program runs on this machine, and moves the link to it. A failure on the way leaves the running release named.
+    /// Fetches the bundle of `platform` from `controller`, checks it against `sha256` and that its program runs on this machine, and moves the
+    /// link to it. A failure on the way leaves the running release named.
     pub fn take_new(
         &self,
         http: &HttpClient,
         commands: &dyn Commands,
         controller: &str,
+        platform: ScoutPlatform,
         commit: &str,
         sha256: &str,
     ) -> Result<(), AppError> {
         let failed = |error: String| AppError::with_status(error, 502);
-        let url = format!("{}{}", controller.trim_end_matches('/'), Self::BUNDLE_PATH);
+        let url = format!("{}{}", controller.trim_end_matches('/'), Self::bundle_target(platform));
         let answer =
             http.ask("GET", &url, &[], &[], Self::FETCH).map_err(|error| failed(format!("the bundle did not come: {error}")))?;
         let bytes = answer.text(Self::BUNDLE_MOST).map_err(|error| failed(format!("the bundle did not come whole: {error}")))?;
@@ -212,6 +226,8 @@ struct Taken {
 /// finish it after the end. Meanwhile everything is answered as before: a new request is served, not refused, and is waited for too.
 pub struct OwnUpdate {
     running: Option<OwnRelease>,
+    /// What this program was built for: `OwnRelease::platform`, a parameter for the tests.
+    platform: Option<ScoutPlatform>,
     http: Arc<HttpClient>,
     commands: Arc<dyn Commands>,
     config: Arc<ScoutConfig>,
@@ -227,7 +243,15 @@ impl OwnUpdate {
 
     /// The door of the running program.
     pub fn new(http: Arc<HttpClient>, commands: Arc<dyn Commands>, config: Arc<ScoutConfig>, clock: Arc<dyn Clock>) -> Self {
-        Self { running: OwnRelease::running(), http, commands, config, clock, taken: Mutex::new(None) }
+        Self {
+            running: OwnRelease::running(),
+            platform: OwnRelease::platform(),
+            http,
+            commands,
+            config,
+            clock,
+            taken: Mutex::new(None),
+        }
     }
 
     /// What a restart of this process would cut of its own work, in words: a cell on its way up, whose copy runs inside it, a job of its own,
@@ -259,6 +283,13 @@ impl OwnUpdate {
         if !OwnRelease::is_commit(commit) || sha256.is_empty() {
             return Err(AppError::new("commit and sha256 are required"));
         }
+        let platform = self.platform.ok_or_else(|| {
+            let machine = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+            AppError::with_status(
+                format!("no release carries a scout for this machine ({machine}): there is nothing to take"),
+                409,
+            )
+        })?;
         if release.commit() == commit {
             return Ok(json!({"ok": true, "commit": commit, "restarting": false}));
         }
@@ -273,7 +304,7 @@ impl OwnUpdate {
         if !running.work.is_empty() {
             return Err(AppError::with_status(format!("not now: {}. Nothing was changed", running.work.join(", ")), 409));
         }
-        release.take_new(&self.http, self.commands.as_ref(), &controller, commit, sha256)?;
+        release.take_new(&self.http, self.commands.as_ref(), &controller, platform, commit, sha256)?;
         // absent-ok: a first release starts the wait now; a later one keeps the moment the wait began.
         let at = taken.as_ref().map_or_else(|| self.clock.monotonic(), |before| before.at);
         *taken = Some(Taken { commit: commit.to_string(), at });
@@ -403,7 +434,8 @@ mod tests {
         fs::write(&path, json!({"controllerUrl": controller}).to_string()).unwrap();
         let config = Arc::new(ScoutConfig::load(&path).unwrap());
         let (http, commands) = (Arc::new(HttpClient::new()), Arc::new(SystemCommands));
-        (OwnUpdate { running, http, commands, config, clock, taken: Mutex::new(None) }, folder)
+        let platform = Some(ScoutPlatform::DARWIN_ARM64);
+        (OwnUpdate { running, platform, http, commands, config, clock, taken: Mutex::new(None) }, folder)
     }
 
     fn working(work: &[&str]) -> Running {
@@ -529,7 +561,12 @@ mod tests {
         assert_eq!(fs::read_link(release.home.join("current")).unwrap(), Path::new("releases/bbbb"), "in place while they run");
         let again = update.take("bbbb", &sum, &working(&["c22001 is loading"])).unwrap();
         assert_eq!(again["waitsFor"]["words"], json!(["c22001 is loading"]), "work begun since is waited for, not refused");
-        assert_eq!(controller.targets(), [OwnRelease::BUNDLE_PATH], "negative: the release in place was fetched again");
+        let asked = OwnRelease::bundle_target(ScoutPlatform::DARWIN_ARM64);
+        assert_eq!(
+            controller.targets(),
+            [asked.as_str()],
+            "the bundle of its platform, and negative: the release in place was not fetched again"
+        );
         let quiet = update.take("bbbb", &sum, &Running::default()).unwrap();
         assert_eq!(quiet, json!({"ok": true, "commit": "bbbb", "restarting": true}), "nothing to wait for, no `waitsFor`");
         let refused = update.take("cccc", &sum, &working(&["c22001 is loading"])).unwrap_err();

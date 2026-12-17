@@ -52,6 +52,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 
 def _english():
@@ -85,6 +86,8 @@ STUBS = ("dialogs,dialog-llamas,polling,canvas,topology-dnd,topology-render,char
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/model-stores.js").href);
 const cls = () => { const s = new Set(); return { add: (...c) => c.forEach((x) => s.add(x)), remove: (...c) => c.forEach((x) => s.delete(x)), has: (c) => s.has(c) } };
@@ -102,7 +105,7 @@ const STORES = () => [
   // a second time here, and a pin that passes only because the number is
   // absent would not notice the rule breaking.
   { id: "local", name: "", path: "/home/x/llama.cpp/models", role: "local", builtin: true, state: "ok", detail: "", checkedAt: 1, free: 67 * GB, total: 915 * GB, files: 75, size: 490 * GB },
-  { id: "lib-a", name: "lama-caravan-models", path: "/mnt/lama-caravan-models", role: "library", builtin: false, state: "ok", detail: "", checkedAt: 1,
+  { id: "lib-a", name: "lama-caravan-models", path: "/mnt/lama-caravan/models", role: "library", builtin: false, state: "ok", detail: "", checkedAt: 1,
     free: 5400 * GB, total: 7000 * GB, files: 3, size: 60 * GB, folders: [{ name: "Qwen3.8-27B-GGUF", bytes: 40 * GB, files: 2 }, { name: "gemma", bytes: 20 * GB, files: 1 }], more: 0 },
 ];
 const HELD = () => ({ files: 58, size: 481 * GB, families: { all: 24, local: 20, "lib-a": 2 } });
@@ -155,7 +158,7 @@ PINS = [
        const { p, sum } = await mount(s); p.choose("lib-a"); const bad = sum();
        p.choose("local"); const good = sum();
        return [bad.includes('data-t="models-store-why" data-t-id="lib-a"'), bad.includes("nas.lan"),
-               bad.includes('data-t="models-store-why-command"'), bad.includes("sudo umount -l /mnt/lama-caravan-models"),
+               bad.includes('data-t="models-store-why-command"'), bad.includes("sudo umount -l /mnt/lama-caravan/models"),
                good.includes('data-t="models-store-why"')]; })()""",
      '[true,true,true,true,false]',
      "строка «почему» рисуется там, где сервер прислал факты о монтировании (а он шлёт их только неотвечающему месту), с готовой командой; у здорового места фактов нет — и строки нет"),
@@ -167,7 +170,7 @@ PINS = [
        const editing = sum(); globalThis.__repathBox.value = "  /mnt/new-place  ";
        globalThis.__fetchReply["/api/model-stores/repath"] = { ok: true, store: { id: "lib-a", name: "lama-caravan-models", path: "/mnt/new-place" } };
        click(summary, "[data-repath-save]", globalThis.__repathBtn); await settle();
-       return [before, editing.includes('data-t="models-store-repath-input"'), editing.includes('value="/mnt/lama-caravan-models"'),
+       return [before, editing.includes('data-t="models-store-repath-input"'), editing.includes('value="/mnt/lama-caravan/models"'),
                globalThis.__repathBox.focused, calls().filter((c) => c.path.includes("repath")), p.repathing]; })()""",
      '[true,true,true,1,[{"path":"/api/model-stores/repath","method":"POST","body":{"id":"lib-a","path":"/mnt/new-place"}}],""]',
      "✎ у библиотеки открывает поле с её нынешним путём и ставит в него курсор; сохранение шлёт id и путь без пробелов и закрывает поле"),
@@ -237,23 +240,24 @@ PINS = [
      'до первого ответа — «…» и в списке, и в сводке, а не пустота: «ещё не знаем» и «ничего нет» — разные вещи'),
     ("the_first_load_reuses_the_servers_memory", '',
      'await (async () => { globalThis.__fetchReply["/api/model-stores"] = { ok: true, stores: STORES() }; const root = mkRoot(); m.StoresPanel.mount(root); await settle(); return calls().map((c) => c.path); })()',
-     '["/api/model-stores"]',
-     'первая загрузка не заставляет сервер мерить заново — force только после действий'),
+     '["/api/model-stores","/api/model-places"]',
+     'первая загрузка не заставляет сервер мерить заново — force только после действий; вторым читается то, что машины сами '
+     'прислали о своих полках, — тот же блок, и это ничего не мерит'),
     ("add_sends_the_trimmed_path_and_measures_again", '',
      'await (async () => { const { root } = await mount(); globalThis.__input.value = "  /mnt/x  "; globalThis.__fetchReply["/api/model-stores/add"] = { ok: true, store: { id: "lib-x" } }; '
      'globalThis.__fetchReply["/api/model-stores?force=1"] = { ok: true, stores: STORES() }; await clickAdd(root); await settle(); return [calls(), globalThis.__addBtn.disabled, globalThis.__input.value]; })()',
-     '[[{"path":"/api/model-stores/add","method":"POST","body":{"path":"/mnt/x","force":false}},{"path":"/api/model-stores?force=1","method":"GET","body":null}],false,""]',
+     '[[{"path":"/api/model-stores/add","method":"POST","body":{"path":"/mnt/x","force":false}},{"path":"/api/model-stores?force=1","method":"GET","body":null},{"path":"/api/model-places","method":"GET","body":null}],false,""]',
      'добавить: путь без пробелов по краям, без force; потом перечитываем с force — новый замер, а не память; кнопка снова доступна, поле пустое'),
     ("add_with_an_empty_path_sends_nothing", '',
      'await (async () => { const { root } = await mount(); globalThis.__input.value = "   "; await clickAdd(root); await settle(); return calls().length; })()',
      '0',
      'negative: пустой путь — ни одного запроса'),
     ("a_bare_directory_is_asked_about_once", '',
-     'await (async () => { const { root } = await mount(); globalThis.__input.value = "/mnt/lama-caravan-models"; '
+     'await (async () => { const { root } = await mount(); globalThis.__input.value = "/mnt/lama-caravan/models"; '
      'globalThis.__fetchReply["/api/model-stores/add"] = { ok: false, code: "not-a-mount", error: "not a mount point" }; globalThis.__fetchReply["/api/model-stores?force=1"] = { ok: true, stores: STORES() }; '
      'globalThis.__stubReturns["dialogs.appConfirm"] = async (msg) => { globalThis.__confirms.push(msg); globalThis.__fetchReply["/api/model-stores/add"] = { ok: true, store: { id: "lib-x" } }; return true; }; '
-     'await clickAdd(root); await settle(); return [calls().map((c) => [c.path, c.body && c.body.force]), globalThis.__confirms.length, globalThis.__confirms[0].includes("/mnt/lama-caravan-models"), globalThis.__fields.toast.textContent]; })()',
-     '[[["/api/model-stores/add",false],["/api/model-stores/add",true],["/api/model-stores?force=1",null]],1,true,""]',
+     'await clickAdd(root); await settle(); return [calls().map((c) => [c.path, c.body && c.body.force]), globalThis.__confirms.length, globalThis.__confirms[0].includes("/mnt/lama-caravan/models"), globalThis.__fields.toast.textContent]; })()',
+     '[[["/api/model-stores/add",false],["/api/model-stores/add",true],["/api/model-stores?force=1",null],["/api/model-places",null]],1,true,""]',
      'голая папка — сервер отказал, страница СПРАШИВАЕТ один раз, с путём в вопросе, и только после «да» шлёт тот же путь с force'),
     ("a_declined_bare_directory_stays_unmarked", '',
      'await (async () => { const { root } = await mount(); globalThis.__input.value = "/mnt/x"; globalThis.__fetchReply["/api/model-stores/add"] = { ok: false, code: "not-a-mount", error: "not a mount point" }; '
@@ -268,16 +272,16 @@ PINS = [
     ("remove_asks_then_posts", '',
      'await (async () => { const { root } = await mount(); globalThis.__fetchReply["/api/model-stores/remove"] = { ok: true, removed: "lib-a" }; globalThis.__fetchReply["/api/model-stores?force=1"] = { ok: true, stores: STORES().slice(0, 1) }; '
      'const rm = { dataset: { storeRemove: "lib-a" }, disabled: false }; await clickRemove(root, rm); await settle(); return [globalThis.__confirms[0], calls(), (root.innerHTML.match(/data-t="models-store"/g) || []).length]; })()',
-     '["Remove lama-caravan-models from the list? Its files and its mark stay where they are.",[{"path":"/api/model-stores/remove","method":"POST","body":{"id":"lib-a"}},{"path":"/api/model-stores?force=1","method":"GET","body":null}],1]',
+     '["Remove lama-caravan-models from the list? Its files and its mark stay where they are.",[{"path":"/api/model-stores/remove","method":"POST","body":{"id":"lib-a"}},{"path":"/api/model-stores?force=1","method":"GET","body":null},{"path":"/api/model-places","method":"GET","body":null}],1]',
      'убрать: вопрос с именем и обещанием, что файлы и метка останутся; потом запрос по id и новый замер — место ушло из списка'),
     ("a_declined_remove_sends_nothing", '',
      'await (async () => { const { root } = await mount(); globalThis.__confirmAnswer = false; const rm = { dataset: { storeRemove: "lib-a" }, disabled: false }; await clickRemove(root, rm); await settle(); return [calls().length, rm.disabled]; })()',
      '[0,false]',
      'negative: «нет» на вопросе — ни одного запроса'),
     ("a_refused_remove_is_a_toast_and_the_button_returns", '',
-     'await (async () => { const { root } = await mount(); globalThis.__fetchReply["/api/model-stores/remove"] = { ok: false, code: "builtin", error: "changed with ✎, not removed" }; '
+     'await (async () => { const { root } = await mount(); globalThis.__fetchReply["/api/model-stores/remove"] = { ok: false, code: "builtin", error: "changed with ⟦edit⟧, not removed" }; '
      'const rm = { dataset: { storeRemove: "lib-a" }, disabled: false }; await clickRemove(root, rm); await settle(); return [globalThis.__fields.toast.textContent, rm.disabled, calls().length]; })()',
-     '["changed with ✎, not removed",false,1]',
+     '["changed with ⟦edit⟧, not removed",false,1]',
      'negative: сервер отказал — причина тостом, кнопка снова доступна, перечитывать нечего'),
     ("enter_in_the_path_field_adds", '',
      'await (async () => { const { root } = await mount(); globalThis.__input.value = "/mnt/y"; globalThis.__fetchReply["/api/model-stores/add"] = { ok: true, store: { id: "lib-y" } }; '
@@ -320,7 +324,7 @@ PINS = [
        const empty = STORES(); empty[1] = { ...empty[1], files: 0, size: 0, folders: [] }; const e = await mount(empty); e.p.holds(HELD()); const eh = e.sum();
        const none = await mount(empty); none.p.holds({ files: 0, size: 0 });
        return [h.includes('<i class="here" style="width:88.91%"></i><i class="lib0" style="width:11.09%"></i>'),
-               h.includes(`🏠 This controller&#39;s disk <b>481 GB</b> · ${FILES58}`), h.includes(`📚 lama-caravan-models <b>60.0 GB</b> · ${FILES3}`),
+               h.includes(`⟦home⟧ This controller&#39;s disk <b>481 GB</b> · ${FILES58}`), h.includes(`⟦library⟧ lama-caravan-models <b>60.0 GB</b> · ${FILES3}`),
                h.includes(`data-t="models-summary-facts">${FACTS}<`),
                eh.includes('<i class="here" style="width:100.00%"></i></div>'), eh.includes('class="lib0"'), eh.includes('data-t="models-place-card" data-t-id="lib-a"'),
                none.sum().includes("models-summary-bar")]; })()""",
@@ -331,7 +335,7 @@ PINS = [
      r"""await (async () => { const s = STORES(); s[1] = { ...s[1], state: "low-space", detail: "12.0 GB free" }; const { p, sum } = await mount(s); p.holds(HELD());
        const loc = cardOf(sum(), "local"), lib = cardOf(sum(), "lib-a");
        return [loc.includes("<b>67.0 GB</b><span>free of 915 GB</span>"), loc.includes('<div class="mdl-full">93% full</div>'),
-               loc.includes('data-scope="local" data-t="models-place-open" data-t-id="local">Open ›</button>'), loc.includes("mdl-store-state"), loc.includes("files:"),
+               loc.includes('data-scope="local" data-t="models-place-open" data-t-id="local">Open ⟦forward⟧</button>'), loc.includes("mdl-store-state"), loc.includes("files:"),
                lib.includes('<span class="mdl-store-state warn" title="12.0 GB free">low on space</span>'), lib.includes('mdl-store-bar low')]; })()""",
      '[true,true,true,false,false,true,true]',
      'карточка места в сводке «Все модели» — его запас: свободно крупно, «из» сколько, полоса и «занято N%», и путь внутрь; что место держит, '
@@ -339,7 +343,7 @@ PINS = [
     ("a_place_summary_carries_path_state_facts_and_room", '',
      r"""await (async () => { const { p, sum } = await mount(); p.holds(HELD()); p.choose("local"); const loc = sum(); p.choose("lib-a"); const lib = sum();
        return [loc.includes('This controller&#39;s disk <span class="mdl-store-state good">available</span>'), loc.includes('data-t="models-path-value" title="/home/x/llama.cpp/models"'),
-               loc.includes('data-t="models-path-edit">✎</button>'), loc.includes(`data-t="models-summary-facts">${LOCAL_FACTS}<`), loc.includes("93% full"),
+               loc.includes('data-t="models-path-edit">⟦edit⟧</button>'), loc.includes(`data-t="models-summary-facts">${LOCAL_FACTS}<`), loc.includes("93% full"),
                loc.includes("data-store-remove"), loc.includes("models-store-files"),
                lib.includes('data-store-remove="lib-a" data-t="models-store-remove">remove</button>'), lib.includes(`data-t="models-summary-facts">${LIB_FACTS}<`),
                lib.includes('<code title="Qwen3.8-27B-GGUF">Qwen3.8-27B-GGUF</code><span class="meta">40.0 GB · 2</span>'), lib.includes("data-dir-edit")]; })()""",
@@ -433,7 +437,7 @@ def main():
     # give the same values.
     probe = (PREAMBLE + words + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_model_stores.tmp.mjs"
     path.write_text(probe)

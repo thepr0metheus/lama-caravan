@@ -23,11 +23,94 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ],
+    "parallel": [
+     "PARALLEL"
+    ],
+    "jinja": [
+     "ENABLE_JINJA"
+    ],
+    "kv-cache": [
+     "CACHE_TYPE_K",
+     "CACHE_TYPE_V"
+    ],
+    "expert-layers-in-ram": [
+     "N_CPU_MOE"
+    ],
+    "all-experts-in-ram": [
+     "CPU_MOE"
+    ],
+    "lazy-mode": [
+     "LAZY_MODE"
+    ],
+    "cache-ram": [
+     "CACHE_RAM"
+    ],
+    "batch": [
+     "BATCH_SIZE"
+    ],
+    "ubatch": [
+     "UBATCH_SIZE"
+    ],
+    "swa-full": [
+     "SWA_FULL"
+    ],
+    "unified-cache": [
+     "KV_UNIFIED"
+    ],
+    "flash-attention": [
+     "ENABLE_FLASH_ATTN"
+    ],
+    "load-mode": [
+     "LOAD_MODE"
+    ],
+    "draft-type": [
+     "SPEC_TYPE"
+    ],
+    "draft-layers": [
+     "SPEC_DRAFT_N_GPU_LAYERS"
+    ],
+    "draft-experts-in-ram": [
+     "CPU_MOE_DRAFT"
+    ],
+    "draft-kv-cache": [
+     "SPEC_DRAFT_CACHE_TYPE_K",
+     "SPEC_DRAFT_CACHE_TYPE_V"
+    ],
+    "primary-gpu": [
+     "MAIN_GPU"
+    ],
+    "gpu-split-mode": [
+     "SPLIT_MODE"
+    ],
+    "gpu-split-proportions": [
+     "TENSOR_SPLIT"
+    ],
+    "kv-offload": [
+     "KV_OFFLOAD"
+    ],
+    "threads": [
+     "THREADS"
+    ],
+    "batch-threads": [
+     "THREADS_BATCH"
+    ],
+    "embedding-mode": [
+     "ENABLE_EMBEDDINGS"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerLlamaMinus",
    "needsKey": "runnerNeedsLlmGguf",
+   "modelFiles": [
+    "MODEL_FILE",
+    "MMPROJ_FILE",
+    "SPEC_DRAFT_MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "heard-chat",
@@ -36,7 +119,10 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "jobs": [
+    "llm"
+   ]
   },
   {
    "id": "prism",
@@ -61,11 +147,94 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ],
+    "parallel": [
+     "PARALLEL"
+    ],
+    "jinja": [
+     "ENABLE_JINJA"
+    ],
+    "kv-cache": [
+     "CACHE_TYPE_K",
+     "CACHE_TYPE_V"
+    ],
+    "expert-layers-in-ram": [
+     "N_CPU_MOE"
+    ],
+    "all-experts-in-ram": [
+     "CPU_MOE"
+    ],
+    "lazy-mode": [
+     "LAZY_MODE"
+    ],
+    "cache-ram": [
+     "CACHE_RAM"
+    ],
+    "batch": [
+     "BATCH_SIZE"
+    ],
+    "ubatch": [
+     "UBATCH_SIZE"
+    ],
+    "swa-full": [
+     "SWA_FULL"
+    ],
+    "unified-cache": [
+     "KV_UNIFIED"
+    ],
+    "flash-attention": [
+     "ENABLE_FLASH_ATTN"
+    ],
+    "load-mode": [
+     "LOAD_MODE"
+    ],
+    "draft-type": [
+     "SPEC_TYPE"
+    ],
+    "draft-layers": [
+     "SPEC_DRAFT_N_GPU_LAYERS"
+    ],
+    "draft-experts-in-ram": [
+     "CPU_MOE_DRAFT"
+    ],
+    "draft-kv-cache": [
+     "SPEC_DRAFT_CACHE_TYPE_K",
+     "SPEC_DRAFT_CACHE_TYPE_V"
+    ],
+    "primary-gpu": [
+     "MAIN_GPU"
+    ],
+    "gpu-split-mode": [
+     "SPLIT_MODE"
+    ],
+    "gpu-split-proportions": [
+     "TENSOR_SPLIT"
+    ],
+    "kv-offload": [
+     "KV_OFFLOAD"
+    ],
+    "threads": [
+     "THREADS"
+    ],
+    "batch-threads": [
+     "THREADS_BATCH"
+    ],
+    "embedding-mode": [
+     "ENABLE_EMBEDDINGS"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerPrismMinus",
    "needsKey": "runnerNeedsLlmGguf",
+   "modelFiles": [
+    "MODEL_FILE",
+    "MMPROJ_FILE",
+    "SPEC_DRAFT_MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "heard-chat",
@@ -74,7 +243,10 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "jobs": [
+    "llm"
+   ]
   },
   {
    "id": "vllm",
@@ -99,10 +271,35 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "MAX_MODEL_LEN",
-   "vramPlan": null,
+   "roleFields": {
+    "context": [
+     "MAX_MODEL_LEN"
+    ],
+    "parallel": [
+     "MAX_NUM_SEQS"
+    ],
+    "kv-cache": [
+     "KV_CACHE_DTYPE"
+    ],
+    "gpu-memory": [
+     "GPU_MEMORY_UTILIZATION"
+    ],
+    "cpu-offload": [
+     "CPU_OFFLOAD_GB"
+    ],
+    "tensor-parallel": [
+     "TENSOR_PARALLEL"
+    ],
+    "trust-model-code": [
+     "TRUST_REMOTE_CODE"
+    ]
+   },
+   "vramPlan": {
+    "share": 0.9
+   },
    "keepsRam": true,
    "minusKey": "runnerVllmMinus",
+   "gpuOnly": true,
    "formatRequirements": {
     "nvfp4": 10.0,
     "fp8": 8.9
@@ -114,7 +311,10 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "jobs": [
+    "llm"
+   ]
   },
   {
    "id": "strata",
@@ -141,7 +341,26 @@
     "qwen4exp"
    ],
    "stArchs": [],
-   "contextField": "STRATA_CONTEXT",
+   "roleFields": {
+    "context": [
+     "STRATA_CONTEXT"
+    ],
+    "kv-cache": [
+     "STRATA_KV"
+    ],
+    "vram-reserve": [
+     "STRATA_VRAM_RESERVE_MIB"
+    ],
+    "loop": [
+     "STRATA_LOOP"
+    ],
+    "draft-language": [
+     "STRATA_DRAFT_VOCAB"
+    ],
+    "cache-ram": [
+     "CACHE_RAM"
+    ]
+   },
    "vramPlan": {
     "takesFree": true,
     "floorMiB": 6144,
@@ -153,6 +372,10 @@
    "gpuOnly": true,
    "oneCard": true,
    "workFolder": true,
+   "modelFiles": [
+    "MODEL_FILE",
+    "SPEC_DRAFT_MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "text-chat"
@@ -160,7 +383,13 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "ggufShape": {
+    "embeddingLength": 2560
+   },
+   "jobs": [
+    "llm"
+   ]
   },
   {
    "id": "strata-ds",
@@ -187,10 +416,18 @@
     "deepseek41"
    ],
    "stArchs": [],
-   "contextField": "STRATA_CONTEXT",
+   "roleFields": {
+    "context": [
+     "STRATA_CONTEXT"
+    ],
+    "cache-ram": [
+     "CACHE_RAM"
+    ]
+   },
    "vramPlan": {
     "takesFree": true,
-    "everyCard": true
+    "everyCard": true,
+    "deviceField": "STRATA_DEVICES"
    },
    "keepsRam": true,
    "minusKey": "runnerStrataDsMinus",
@@ -203,6 +440,13 @@
     "SPEC_DRAFT_MODEL_FILE",
     "MMPROJ_FILE"
    ],
+   "modelFiles": [
+    "MODEL_FILE",
+    "STRATA_ENGRAM_FILE",
+    "STRATA_META_FILE",
+    "SPEC_DRAFT_MODEL_FILE",
+    "MMPROJ_FILE"
+   ],
    "talk": {
     "modes": [
      "text-chat"
@@ -210,7 +454,10 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "jobs": [
+    "llm"
+   ]
   },
   {
    "id": "inferssd",
@@ -228,7 +475,7 @@
    "health": "/health",
    "api": "openai",
    "minCompute": null,
-   "tokenContext": false,
+   "tokenContext": true,
    "commandPath": true,
    "llamaConfig": false,
    "editorTab": true,
@@ -237,16 +484,34 @@
     "deepseek41"
    ],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ],
+    "batch": [
+     "BATCH_SIZE"
+    ],
+    "ubatch": [
+     "UBATCH_SIZE"
+    ]
+   },
    "vramPlan": {
     "fixedMiB": 31744
    },
-   "keepsRam": false,
+   "keepsRam": true,
+   "ramPlan": {
+    "takesFree": true,
+    "reserveMiB": 512,
+    "floorMiB": 512
+   },
    "minusKey": "runnerInferssdMinus",
    "needsKey": "runnerNeedsInferssdGguf",
    "gpuOnly": true,
    "oneCard": true,
    "workFolder": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "text-chat"
@@ -255,13 +520,105 @@
     "voices": {},
     "turns": 8
    },
+   "start": {
+    "fields": [
+     "BATCH_SIZE",
+     "UBATCH_SIZE"
+    ],
+    "extra": false
+   },
    "launcher": "run_inferssd.sh",
    "launcherArgs": [
     "--context",
     "32768",
+    "--batch",
+    "{BATCH_SIZE=1024}",
+    "--ubatch",
+    "{UBATCH_SIZE=1024}",
     "{model}"
    ],
-   "folderRule": "picked"
+   "folderRule": "picked",
+   "noteKey": "runnerInferssdNote",
+   "jobs": [
+    "llm"
+   ]
+  },
+  {
+   "id": "basalt",
+   "sharedPicker": "source",
+   "modelField": "MODEL_FILE",
+   "icon": "🌋",
+   "labelKey": "runnerBasalt",
+   "benefitsKey": "runnerBasaltBenefits",
+   "formats": [
+    "basalt"
+   ],
+   "artifacts": [
+    "basalt"
+   ],
+   "health": "/health",
+   "api": "openai",
+   "minCompute": null,
+   "tokenContext": true,
+   "commandPath": true,
+   "llamaConfig": false,
+   "editorTab": true,
+   "engineCell": false,
+   "ggufArchs": [],
+   "stArchs": [],
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ],
+    "parallel": [
+     "PARALLEL"
+    ],
+    "kv-cache": [
+     "KV_CACHE_DTYPE"
+    ],
+    "experts-in-ram-gib": [
+     "BASALT_RESIDENT_GIB"
+    ],
+    "cache-ram": [
+     "CACHE_RAM"
+    ]
+   },
+   "vramPlan": {
+    "takesFree": true,
+    "floorMiB": 256,
+    "reserveMiB": 256
+   },
+   "keepsRam": true,
+   "minusKey": "runnerBasaltMinus",
+   "needsKey": "runnerNeedsBasalt",
+   "gpuOnly": true,
+   "workFolder": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
+   "talk": {
+    "modes": [
+     "text-chat"
+    ],
+    "system": "",
+    "voices": {},
+    "turns": 8
+   },
+   "start": {
+    "fields": [
+     "CTX_SIZE",
+     "PARALLEL",
+     "KV_CACHE_DTYPE",
+     "BASALT_VISION",
+     "BASALT_RESIDENT_GIB",
+     "CACHE_RAM"
+    ],
+    "extra": false,
+    "builtInForm": true
+   },
+   "jobs": [
+    "llm"
+   ]
   },
   {
    "id": "gr00t",
@@ -288,22 +645,41 @@
    "stArchs": [
     "Gr00tN1d7"
    ],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": {
     "fixedMiB": 7680
    },
    "keepsRam": false,
    "minusKey": "runnerGr00tMinus",
-   "needsKey": "runnerNeedsGr00tSt",
    "gpuOnly": true,
-   "oneCard": true
+   "oneCard": true,
+   "modelFiles": [
+    "MODEL_FILE",
+    "GR00T_BACKBONE"
+   ],
+   "start": {
+    "fields": [
+     "GR00T_BACKBONE",
+     "GR00T_EMBODIMENT",
+     "GR00T_DENOISING_STEPS"
+    ],
+    "extra": false,
+    "builtInForm": true
+   },
+   "jobs": [
+    "robot-policy"
+   ]
   },
   {
    "id": "whisper",
    "sharedPicker": "carrier",
    "modelField": "WHISPER_MODEL",
    "icon": "🎙️",
-   "labelKey": "runnerWhisper",
+   "labelKey": "",
    "benefitsKey": "runnerWhisperBenefits",
    "formats": [
     "*"
@@ -321,11 +697,16 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerWhisperMinus",
    "needsKey": "runnerNeedsWhisperSize",
+   "gpuOnly": true,
    "oneCard": true,
    "talk": {
     "modes": [
@@ -334,14 +715,78 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "table": {
+    "name": "Whisper",
+    "default": "large-v3",
+    "anyCase": false,
+    "rows": [
+     {
+      "word": "tiny",
+      "label": "tiny",
+      "path": "faster-whisper-tiny/Systran/default",
+      "repo": "Systran/faster-whisper-tiny"
+     },
+     {
+      "word": "base",
+      "label": "base",
+      "path": "faster-whisper-base/Systran/default",
+      "repo": "Systran/faster-whisper-base"
+     },
+     {
+      "word": "small",
+      "label": "small",
+      "path": "faster-whisper-small/Systran/default",
+      "repo": "Systran/faster-whisper-small"
+     },
+     {
+      "word": "medium",
+      "label": "medium",
+      "path": "faster-whisper-medium/Systran/default",
+      "repo": "Systran/faster-whisper-medium"
+     },
+     {
+      "word": "large-v3",
+      "label": "large-v3",
+      "path": "faster-whisper-large-v3/Systran/default",
+      "repo": "Systran/faster-whisper-large-v3"
+     },
+     {
+      "word": "large-v3-turbo",
+      "label": "large-v3-turbo",
+      "path": "faster-whisper-large-v3-turbo/mobiuslabsgmbh/default",
+      "repo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+     },
+     {
+      "word": "distil-large-v3",
+      "label": "distil-large-v3",
+      "path": "faster-distil-whisper-large-v3/Systran/default",
+      "repo": "Systran/faster-distil-whisper-large-v3"
+     }
+    ]
+   },
+   "start": {
+    "fields": [
+     "WHISPER_MODEL"
+    ],
+    "extra": false,
+    "builtInForm": true
+   },
+   "words": {
+    "name": {
+     "en": "whisper"
+    }
+   },
+   "jobs": [
+    "asr"
+   ]
   },
   {
    "id": "moonshine",
    "sharedPicker": "carrier",
    "modelField": "MOONSHINE_MODEL",
    "icon": "🌙",
-   "labelKey": "runnerMoonshine",
+   "labelKey": "",
    "benefitsKey": "runnerMoonshineBenefits",
    "formats": [
     "*"
@@ -359,11 +804,16 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerMoonshineMinus",
    "needsKey": "runnerNeedsMoonshineLang",
+   "cpuOnly": true,
    "talk": {
     "modes": [
      "transcription"
@@ -371,14 +821,77 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "table": {
+    "name": "Moonshine",
+    "default": "en",
+    "anyCase": true,
+    "rows": [
+     {
+      "word": "en",
+      "label": "en",
+      "path": "medium-streaming-en/moonshine-ai/quantized_26_11_02"
+     },
+     {
+      "word": "es",
+      "label": "es",
+      "path": "small-streaming-es/moonshine-ai/quantized_26_08_24"
+     },
+     {
+      "word": "zh",
+      "label": "zh",
+      "path": "tiny-streaming-zh/moonshine-ai/quantized_26_08_24"
+     },
+     {
+      "word": "ja",
+      "label": "ja",
+      "path": "small-streaming-ja/moonshine-ai/quantized_26_08_23"
+     },
+     {
+      "word": "ko",
+      "label": "ko",
+      "path": "tiny-ko/moonshine-ai/quantized"
+     },
+     {
+      "word": "vi",
+      "label": "vi",
+      "path": "tiny-streaming-vi/moonshine-ai/quantized_26_08_24"
+     },
+     {
+      "word": "uk",
+      "label": "uk",
+      "path": "base-uk/moonshine-ai/quantized"
+     },
+     {
+      "word": "ar",
+      "label": "ar",
+      "path": "tiny-streaming-ar/moonshine-ai/quantized_26_08_24"
+     }
+    ]
+   },
+   "start": {
+    "fields": [
+     "MOONSHINE_MODEL"
+    ],
+    "extra": false,
+    "builtInForm": true
+   },
+   "words": {
+    "name": {
+     "en": "moonshine"
+    }
+   },
+   "jobs": [
+    "asr",
+    "tts"
+   ]
   },
   {
    "id": "transcribe",
    "sharedPicker": "source",
    "modelField": "MODEL_FILE",
    "icon": "📝",
-   "labelKey": "runnerTranscribe",
+   "labelKey": "",
    "benefitsKey": "runnerTranscribeBenefits",
    "formats": [
     "gguf"
@@ -396,11 +909,18 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerTranscribeMinus",
    "needsKey": "runnerNeedsAsrGguf",
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "transcription"
@@ -408,7 +928,20 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "start": {
+    "fields": [],
+    "extra": false,
+    "builtInForm": true
+   },
+   "words": {
+    "name": {
+     "en": "transcribe.cpp"
+    }
+   },
+   "jobs": [
+    "asr"
+   ]
   },
   {
    "id": "seamless",
@@ -436,12 +969,21 @@
     "seamless_m4t",
     "seamless_m4t_v2"
    ],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ],
+    "target-language": [
+     "SEAMLESS_TGT_LANG"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerSeamlessMinus",
-   "needsKey": "runnerNeedsSeamlessSt",
    "oneCard": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "speech-translation"
@@ -449,7 +991,17 @@
     "system": "",
     "voices": {},
     "turns": 8
-   }
+   },
+   "start": {
+    "fields": [
+     "SEAMLESS_TGT_LANG"
+    ],
+    "extra": false,
+    "builtInForm": true
+   },
+   "jobs": [
+    "speech-translate"
+   ]
   },
   {
    "id": "translate",
@@ -474,11 +1026,61 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ],
+    "target-language": [
+     "TRANSLATE_TGT_LANG"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerTranslateMinus",
-   "needsKey": "runnerNeedsNllbRepo"
+   "needsKey": "runnerNeedsNllbRepo",
+   "table": {
+    "name": "NLLB",
+    "default": "facebook/nllb-200-distilled-600M",
+    "anyCase": false,
+    "rows": [
+     {
+      "word": "facebook/nllb-200-distilled-600M",
+      "label": "600M distilled",
+      "path": "nllb-200-distilled-600M/facebook/default",
+      "repo": "facebook/nllb-200-distilled-600M"
+     },
+     {
+      "word": "facebook/nllb-200-distilled-1.3B",
+      "label": "1.3B distilled",
+      "path": "nllb-200-distilled-1.3B/facebook/default",
+      "repo": "facebook/nllb-200-distilled-1.3B"
+     },
+     {
+      "word": "facebook/nllb-200-1.3B",
+      "label": "1.3B",
+      "path": "nllb-200-1.3B/facebook/default",
+      "repo": "facebook/nllb-200-1.3B"
+     },
+     {
+      "word": "facebook/nllb-200-3.3B",
+      "label": "3.3B",
+      "path": "nllb-200-3.3B/facebook/default",
+      "repo": "facebook/nllb-200-3.3B"
+     }
+    ],
+    "unlistedVariant": "default"
+   },
+   "start": {
+    "fields": [
+     "TRANSLATE_SRC_LANG",
+     "TRANSLATE_TGT_LANG"
+    ],
+    "extra": false,
+    "builtInForm": true
+   },
+   "jobs": [
+    "translate"
+   ]
   },
   {
    "id": "personaplex",
@@ -505,24 +1107,37 @@
    "stArchs": [
     "personaplex"
    ],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": {
     "fixedMiB": 20480
    },
    "keepsRam": false,
    "minusKey": "runnerPersonaplexMinus",
-   "needsKey": "runnerNeedsPersonaplexSt",
    "gpuOnly": true,
    "oneCard": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "page": {
     "field": "PAGE_URL",
     "pattern": "https://(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?::[0-9]{1,5})?(?:/[!-~]*)?"
+   },
+   "start": {
+    "fields": [],
+    "extra": false
    },
    "launcher": "run_personaplex.sh",
    "launcherArgs": [
     "{model}"
    ],
-   "folderRule": "picked"
+   "folderRule": "picked",
+   "jobs": [
+    "voice-chat"
+   ]
   },
   {
    "id": "lfm-audio",
@@ -549,15 +1164,21 @@
    "stArchs": [
     "Lfm2AudioForConditionalGeneration"
    ],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": {
     "fixedMiB": 7168
    },
    "keepsRam": false,
    "minusKey": "runnerLfmAudioMinus",
-   "needsKey": "runnerNeedsLfmAudioSt",
    "gpuOnly": true,
    "oneCard": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "spoken-chat",
@@ -574,11 +1195,18 @@
     },
     "turns": 1
    },
+   "start": {
+    "fields": [],
+    "extra": false
+   },
    "launcher": "run_lfm_audio.sh",
    "launcherArgs": [
     "{model}"
    ],
-   "folderRule": "picked"
+   "folderRule": "picked",
+   "jobs": [
+    "tts"
+   ]
   },
   {
    "id": "step-audio2",
@@ -605,15 +1233,21 @@
    "stArchs": [
     "step_audio_2"
    ],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": {
     "fixedMiB": 25600
    },
    "keepsRam": false,
    "minusKey": "runnerStepAudio2Minus",
-   "needsKey": "runnerNeedsStepAudio2St",
    "gpuOnly": true,
    "oneCard": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "spoken-chat"
@@ -622,12 +1256,20 @@
     "voices": {},
     "turns": 8
    },
+   "start": {
+    "fields": [],
+    "extra": false
+   },
    "launcher": "run_vllm_omni.sh",
    "launcherArgs": [
     "step-audio2",
     "{model}"
    ],
-   "folderRule": "picked"
+   "folderRule": "picked",
+   "jobs": [
+    "llm",
+    "voice-chat"
+   ]
   },
   {
    "id": "qwen3-omni",
@@ -654,15 +1296,21 @@
    "stArchs": [
     "qwen3_omni_moe"
    ],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": {
     "fixedMiB": 31744
    },
    "keepsRam": false,
    "minusKey": "runnerQwen3OmniMinus",
-   "needsKey": "runnerNeedsQwen3OmniSt",
    "gpuOnly": true,
    "oneCard": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "spoken-chat"
@@ -677,12 +1325,20 @@
     },
     "turns": 8
    },
+   "start": {
+    "fields": [],
+    "extra": false
+   },
    "launcher": "run_vllm_omni.sh",
    "launcherArgs": [
     "qwen3-omni",
     "{model}"
    ],
-   "folderRule": "picked"
+   "folderRule": "picked",
+   "jobs": [
+    "llm",
+    "voice-chat"
+   ]
   },
   {
    "id": "qwen3-tts",
@@ -709,15 +1365,21 @@
    "stArchs": [
     "qwen3_tts"
    ],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": {
     "fixedMiB": 9216
    },
    "keepsRam": false,
    "minusKey": "runnerQwen3TtsMinus",
-   "needsKey": "runnerNeedsQwen3TtsSt",
    "gpuOnly": true,
    "oneCard": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "talk": {
     "modes": [
      "speech"
@@ -729,12 +1391,19 @@
     "voiceName": "[A-Za-z0-9_.-]{1,64}",
     "clone": true
    },
+   "start": {
+    "fields": [],
+    "extra": false
+   },
    "launcher": "run_vllm_omni.sh",
    "launcherArgs": [
     "qwen3-tts",
     "{model}"
    ],
-   "folderRule": "picked"
+   "folderRule": "picked",
+   "jobs": [
+    "tts"
+   ]
   },
   {
    "id": "voice-clone",
@@ -759,7 +1428,11 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerVoiceCloneMinus",
@@ -775,7 +1448,42 @@
     "asksVoices": true,
     "voiceName": "[A-Za-z0-9_.-]{1,64}",
     "clone": true
-   }
+   },
+   "table": {
+    "name": "Voice clone",
+    "default": "xtts",
+    "anyCase": false,
+    "rows": [
+     {
+      "word": "xtts",
+      "label": "XTTS-v2",
+      "path": "XTTS-v2/coqui/default",
+      "repo": "coqui/XTTS-v2"
+     },
+     {
+      "word": "cosyvoice",
+      "label": "CosyVoice2-0.5B",
+      "path": "CosyVoice2-0.5B/FunAudioLLM/default",
+      "repo": "FunAudioLLM/CosyVoice2-0.5B"
+     },
+     {
+      "word": "f5",
+      "label": "F5-TTS",
+      "path": "F5-TTS/SWivid/default",
+      "repo": "SWivid/F5-TTS"
+     }
+    ]
+   },
+   "start": {
+    "fields": [
+     "TTS_ENGINE"
+    ],
+    "extra": false,
+    "builtInForm": true
+   },
+   "jobs": [
+    "tts"
+   ]
   },
   {
    "id": "minicpm-omni",
@@ -800,7 +1508,11 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": {
     "fixedMiB": 12800
    },
@@ -809,14 +1521,24 @@
    "needsKey": "runnerNeedsMinicpmOmniGguf",
    "gpuOnly": true,
    "oneCard": true,
+   "modelFiles": [
+    "MODEL_FILE"
+   ],
    "live": {
     "protocol": "minicpm-omni"
+   },
+   "start": {
+    "fields": [],
+    "extra": false
    },
    "launcher": "run_minicpm_omni.sh",
    "launcherArgs": [
     "{model}"
    ],
-   "folderRule": "entry"
+   "folderRule": "entry",
+   "jobs": [
+    "voice-chat"
+   ]
   },
   {
    "id": "custom",
@@ -841,7 +1563,11 @@
    "engineCell": false,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "minusKey": "runnerCustomMinus",
@@ -870,7 +1596,11 @@
    "engineCell": true,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "talk": {
@@ -905,7 +1635,11 @@
    "engineCell": true,
    "ggufArchs": [],
    "stArchs": [],
-   "contextField": "CTX_SIZE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   },
    "vramPlan": null,
    "keepsRam": false,
    "talk": {

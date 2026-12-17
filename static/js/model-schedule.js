@@ -1,5 +1,6 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // When a model is open: the ⏱ on each model of Routing's right column and the window it opens
-// (the owner, 2026-10-12, visumap scheme caravan-model-schedule). A schedule is the model's, the
+// (the owner, 2026-10-12, Papyrus scheme caravan-model-schedule). A schedule is the model's, the
 // same in every pool whose row names it; a pool passes over the row of a model closed now.
 //
 // The window paints a week of hours on a grid, as the old Routing's schedule node did, and lists the
@@ -8,7 +9,9 @@
 // (`modelSchedules.zone`) — not this browser's: a browser in another zone draws the hours the proxy
 // keeps to. What a model is now (open until…, closed until…) is the controller's word, read where
 // it was saved; the page says it, and never works it out of its own.
+import { BOARD_CLOCK } from "./board-clock.js";
 import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { WeekWindows } from "./week-windows.js";
 import { escapeHtml } from "./utils.js";
 
@@ -20,7 +23,8 @@ export class ScheduleClock {
   }
 
   // The zone Intl reads the time in, and how far an epoch is moved first: by name when the
-  // controller knows its zone, else by the offset it stated.
+  // controller knows its zone, else by the offset it stated. The en-US probe here is technical — it only
+  // tests whether the browser knows the zone, it writes nothing to the page (check_page_lang_formats allowlist).
   frame() {
     if (this.zone.known && this.zone.name) {
       try {
@@ -44,10 +48,10 @@ export class ScheduleClock {
     return { day, hour: Number(got.hour) % 24, minute: Number(got.minute), date: `${got.year}-${got.month}-${got.day}` };
   }
 
-  // A weekday by its Monday-based number, short, in the board's language.
+  // A weekday by its Monday-based number, short, in the board's language (the one rule, i18n-data.js Dating).
   dayName(day) {
     try {
-      return new Intl.DateTimeFormat(this.language, { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + day)));
+      return Dating.of(this.language).weekday(new Date(Date.UTC(2024, 0, 1 + day)), "UTC");
     } catch {
       return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][day] || "";
     }
@@ -69,7 +73,8 @@ export class ScheduleClock {
 }
 
 export class ModelScheduleEditor {
-  constructor({ call, notify, apply = () => {}, redraw = () => {}, now = () => Date.now() / 1000 } = {}) {
+  // `now`: the controller's moment as the page counts it (board-clock.js) — the schedules say no moment of their own since issue #85.
+  constructor({ call, notify, apply = () => {}, redraw = () => {}, now = () => BOARD_CLOCK.now() } = {}) {
     this.call = call;
     this.notify = notify;
     this.apply = apply;      // the controller's answer → the board
@@ -105,29 +110,29 @@ export class ModelScheduleEditor {
   chipHtml(key, title) {
     const entry = this.entry(key);
     const clock = this.clock();
-    const now = Number(this.schedules().now || this.now());
+    const now = Number(this.now());
     let look = "none";
-    let text = "⏱";
+    let text = "";
     let hint = t("pbSchedChip");
     if (entry && !entry.enabled) {
       look = "off";
       hint = t("pbSchedOff");
     } else if (entry?.open) {
       look = "open";
-      text = `⏱ ${entry.until ? t("pbSchedOpenUntil", { time: clock.when(entry.until, now) }) : t("pbSchedAlways")}`;
+      text = entry.until ? t("pbSchedOpenUntil", { time: clock.when(entry.until, now) }) : t("pbSchedAlways");
     } else if (entry) {
       look = "closed";
-      text = `⏱ ${entry.opensAt ? t("pbSchedClosedUntil", { time: clock.when(entry.opensAt, now) }) : t("pbSchedClosed")}`;
+      text = entry.opensAt ? t("pbSchedClosedUntil", { time: clock.when(entry.opensAt, now) }) : t("pbSchedClosed");
     }
     return `<button class="pb-sched ${look}" type="button" data-ms-open="${escapeHtml(key)}" data-ms-title="${escapeHtml(title)}"`
-      + ` data-t="pb-model-schedule" data-t-id="${escapeHtml(key)}" data-t-state="${look}" title="${escapeHtml(hint)}">${escapeHtml(text)}</button>`;
+      + ` data-t="pb-model-schedule" data-t-id="${escapeHtml(key)}" data-t-state="${look}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(text || hint)}">${CaravanIcon.html("schedule")}${text ? " " + escapeHtml(text) : ""}</button>`;
   }
 
   // A pool's row of a model closed now: what its pill says, or null while the model may serve.
   closedWord(key) {
     const entry = this.entry(key);
     if (!entry?.enabled || entry.open !== false) return null;
-    const now = Number(this.schedules().now || this.now());
+    const now = Number(this.now());
     return entry.opensAt ? t("pbSchedClosedUntil", { time: this.clock().when(entry.opensAt, now) }) : t("pbSchedClosed");
   }
 
@@ -157,7 +162,7 @@ export class ModelScheduleEditor {
     const zone = this.schedules().zone;
     const now = this.now();
     const here = clock.parts(now);
-    const close = `<button class="pb-tool" type="button" data-ms-close data-t="pb-schedule-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">✕</button>`;
+    const close = `<button class="pb-tool" type="button" data-ms-close data-t="pb-schedule-close" title="${escapeHtml(t("topologyClose"))}" aria-label="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>`;
     const nowText = `${clock.dayName(here.day)} ${String(here.hour).padStart(2, "0")}:${String(here.minute).padStart(2, "0")}`;
     const zoneLine = zone?.known
       ? t("pbSchedZone", { zone: String(zone.name), offset: clock.offsetText(), now: nowText })
@@ -165,7 +170,7 @@ export class ModelScheduleEditor {
     const ready = !f.enabled || f.windows.length > 0;
     return `<div class="pb-probe ms" role="dialog" aria-modal="true" data-ms data-t="pb-schedule" data-t-id="${escapeHtml(f.key)}" data-t-state="${f.enabled ? "on" : "off"}">
       <div class="pb-probe-box ms-box">
-        <header class="pb-probe-head"><b>⏱ ${escapeHtml(t("pbSchedTitle", { model: f.title }))}</b>${close}</header>
+        <header class="pb-probe-head"><b>${CaravanIcon.html("schedule")} ${escapeHtml(t("pbSchedTitle", { model: f.title }))}</b>${close}</header>
         <label class="ms-switch"><input type="checkbox" data-ms-enabled data-t="pb-schedule-enabled"${f.enabled ? " checked" : ""}> ${escapeHtml(t("pbSchedEnabled"))}</label>
         <p class="ms-zone${zone?.known ? "" : " bad"}" data-t="pb-schedule-zone">${escapeHtml(zoneLine)}</p>
         ${this.savedHtml()}
@@ -173,7 +178,7 @@ export class ModelScheduleEditor {
         <p class="ms-hint">${escapeHtml(t("pbSchedHint"))}</p>
         <h4>${escapeHtml(t("pbSchedWindows"))}</h4>
         ${this.windowsHtml(clock)}
-        <button class="pb-add ms-add" type="button" data-ms-add data-t="pb-schedule-add">＋ ${escapeHtml(t("pbSchedAddWindow"))}</button>
+        <button class="pb-add ms-add" type="button" data-ms-add data-t="pb-schedule-add">${CaravanIcon.html("add")} ${escapeHtml(t("pbSchedAddWindow"))}</button>
         ${f.cell ? `<p class="ms-note" data-t="pb-schedule-cell-note">${escapeHtml(t("pbSchedCellNote"))}</p>` : ""}
         ${ready ? "" : `<p class="ms-note bad" data-t="pb-schedule-needs-window">${escapeHtml(t("pbSchedNeedsWindow"))}</p>`}
         <footer class="ms-foot">
@@ -188,7 +193,7 @@ export class ModelScheduleEditor {
   savedHtml() {
     const entry = this.entry(this.form.key);
     if (!entry) return "";
-    const now = Number(this.schedules().now || this.now());
+    const now = Number(this.now());
     const clock = this.clock();
     let word;
     if (!entry.enabled) word = t("pbSchedOff");
@@ -229,7 +234,7 @@ export class ModelScheduleEditor {
         <input class="ms-time" type="time" step="60" data-ms-from="${i}" value="${escapeHtml(String(w.from))}" aria-label="${escapeHtml(t("pbSchedFrom"))}">
         <span aria-hidden="true">–</span>
         <input class="ms-time" type="time" step="60" data-ms-to="${i}" value="${escapeHtml(String(w.to))}" aria-label="${escapeHtml(t("pbSchedTo"))}">
-        <button class="pb-tool del" type="button" data-ms-remove="${i}" title="${escapeHtml(t("pbSchedRemoveWindow"))}" aria-label="${escapeHtml(t("pbSchedRemoveWindow"))}">✕</button>
+        <button class="pb-tool del" type="button" data-ms-remove="${i}" title="${escapeHtml(t("pbSchedRemoveWindow"))}" aria-label="${escapeHtml(t("pbSchedRemoveWindow"))}">${CaravanIcon.html("delete")}</button>
       </li>`;
     }).join("");
     return `<ul class="ms-windows">${rows}</ul>`;

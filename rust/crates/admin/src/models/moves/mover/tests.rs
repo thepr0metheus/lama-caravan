@@ -1,7 +1,9 @@
 //! A job run to its end on real folders, by value: every rule that stands between a model and its loss, each with its opposite.
 
 use crate::models::moves::job::{MoveFile, MoveItem, MoveJob};
+use crate::models::moves::planner::MovePlanner;
 use crate::models::moves::tests::{LIBRARY, Rig, blob};
+use crate::models::stores::StoreRegistry;
 use net::Sha256;
 use serde_json::json;
 use std::fs;
@@ -460,6 +462,89 @@ fn a_cell_that_reads_another_part_of_the_group_keeps_them_all() {
     assert_eq!(rig.local_files().len(), 2);
 }
 
+/// Issue #237: the mover's own last word before the source goes finds a running cell of today — no port in its slot, reported by its id
+/// with the port its scout leased — and keeps both copies, the job planned before the cell started.
+#[test]
+fn a_running_cell_with_no_port_in_its_slot_keeps_both_copies() {
+    let rig = Rig::new("mover-in-use-by-id");
+    rig.put_library("M/m.gguf", &blob(100, 1));
+    let job = rig.job_back(&["M/m.gguf"]);
+    rig.a_running_cell_reads("M/m.gguf");
+    let done = rig.run(job);
+    assert_eq!((done.items[0].state.as_str(), done.items[0].note.as_str()), ("skipped", "in-use"));
+    assert_eq!(rig.library_files(), ["M/m.gguf"], "the copy it reads stays");
+    assert_eq!(rig.local_files(), ["M/m.gguf"], "and the new one too");
+}
+
+#[test]
+fn a_cell_that_starts_reading_the_folder_during_the_move_keeps_its_source_whole() {
+    let rig = Rig::new("mover-folder-in-use");
+    let folder = "whisper/models--x";
+    let files = [("whisper/models--x/blobs/one", b"one"), ("whisper/models--x/blobs/two", b"two")];
+    for (path, data) in files {
+        rig.put_library(path, data);
+    }
+    StoreRegistry::of(&rig.app).add(&rig.lib.to_string_lossy(), "", false).map_err(|refused| refused.code).unwrap();
+    let job = MovePlanner::of(&rig.app)
+        .plan(&[json!(folder)], "local", &Default::default(), Some(LIBRARY), None)
+        .map_err(|refused| refused.code)
+        .unwrap();
+    let done = rig.run_watching(job, |job| {
+        let item = &job.items[0];
+        if item.state == "pending" && item.files.last().is_some_and(|file| file.phase == "proven") {
+            rig.a_running_cell_reads(folder);
+        }
+    });
+    let summary = done.summary(9999.0);
+    assert_eq!(summary["files"][0]["item"], "skipped");
+    assert_eq!(summary["files"][0]["note"], "in-use");
+    assert!(rig.lib.join(folder).is_dir());
+    for (path, data) in files {
+        assert_eq!(fs::read(rig.lib.join(path)).unwrap(), data);
+        assert_eq!(fs::read(rig.local.join(path)).unwrap(), data);
+    }
+}
+
+#[test]
+fn whisper_turbo_paths_are_protected_at_planning_and_before_source_removal() {
+    let (folder, file) = ("faster-whisper-large-v3-turbo/mobiuslabsgmbh/default", "model.bin");
+    let rig = Rig::new("mover-whisper-turbo");
+    let blob = format!("{folder}/{file}");
+    rig.put_library(&blob, b"model");
+    StoreRegistry::of(&rig.app).add(&rig.lib.to_string_lossy(), "", false).map_err(|refused| refused.code).unwrap();
+    let plan = || MovePlanner::of(&rig.app).plan(&[json!(folder)], "local", &Default::default(), Some(LIBRARY), None);
+    let job = plan().map_err(|refused| refused.code).unwrap();
+    rig.a_running_cell_with(json!({"RUNNER": "whisper", "WHISPER_MODEL": "large-v3-turbo"}));
+    let refused = plan().expect_err("a running Whisper cell holds its model");
+    assert_eq!(refused.code, "in-use");
+    assert!(refused.error.message.contains(Rig::CELL));
+
+    let done = rig.run(job);
+    assert_eq!((done.items[0].state.as_str(), done.items[0].note.as_str()), ("skipped", "in-use"));
+    assert_eq!(fs::read(rig.lib.join(&blob)).unwrap(), b"model");
+    assert_eq!(fs::read(rig.local.join(&blob)).unwrap(), b"model");
+}
+
+/// Issue #436: the cache of before of a running Whisper cell's size is no model the cell reads — it reads its folder of the library —, so
+/// the cache moves as any folder nobody holds does.
+#[test]
+fn a_running_whisper_cell_does_not_hold_its_cache_of_before() {
+    let folder = "whisper/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo";
+    let rig = Rig::new("mover-whisper-cache");
+    let blob = format!("{folder}/blobs/one");
+    rig.put_library(&blob, b"model");
+    StoreRegistry::of(&rig.app).add(&rig.lib.to_string_lossy(), "", false).map_err(|refused| refused.code).unwrap();
+    rig.a_running_cell_with(json!({"RUNNER": "whisper", "WHISPER_MODEL": "large-v3-turbo"}));
+    let job = MovePlanner::of(&rig.app)
+        .plan(&[json!(folder)], "local", &Default::default(), Some(LIBRARY), None)
+        .map_err(|refused| refused.code)
+        .unwrap();
+    let done = rig.run(job);
+    assert_eq!((done.items[0].state.as_str(), done.items[0].note.as_str()), ("done", ""));
+    assert_eq!(fs::read(rig.local.join(&blob)).unwrap(), b"model");
+    assert!(!rig.lib.join(folder).exists(), "negative: not held, it leaves the library");
+}
+
 #[test]
 fn a_stopped_cell_s_model_travels() {
     let rig = Rig::new("mover-stopped");
@@ -469,7 +554,7 @@ fn a_stopped_cell_s_model_travels() {
     rig.app.admin.saving(|doc| {
         doc.insert(
             "topology".to_string(),
-            json!({"serverSlots": {"box:22001": {"hostId": "box", "port": 22001, "config": {"MODEL_FILE": "M/m.gguf"}}},
+            json!({"serverSlots": {"c22001": {"id": "c22001", "hostId": "box", "config": {"MODEL_FILE": "M/m.gguf"}}},
                    "hosts": {"box": {"lastSeen": now, "llamaNodes": []}}}),
         );
     });

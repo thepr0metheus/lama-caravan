@@ -89,6 +89,7 @@ impl RequestSummary {
         summary.insert("maxTokens".into(), first_of(["max_tokens", "max_completion_tokens", "n_predict"]).unwrap_or(Value::Null));
         summary.insert("temperature".into(), plain("temperature"));
         summary.insert("topP".into(), plain("top_p"));
+        summary.insert("reasoning".into(), crate::Reasoning::of(payload));
         summary.insert("messages".into(), json!(messages.len()));
         summary.insert("roles".into(), json!(fold.roles));
         summary.insert("promptTextChars".into(), json!(fold.text_chars));

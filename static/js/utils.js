@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // DOM/format/HTTP helpers with zero app-state and zero i18n dependencies
 // (the /hf modules import from here — keep this module free of i18n-data).
 
@@ -5,14 +6,8 @@ export function $(id) {
   return document.getElementById(id);
 }
 
-export function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+import { HtmlText } from "./escape-html.js";
+export const escapeHtml = HtmlText.escape;
 
 /** Fill the header's version chip from /health.
  *
@@ -75,6 +70,9 @@ export async function api(path, options = {}) {
     headers: { "Content-Type": "application/json" },
     ...encoded,
   });
+  // 304: what the caller holds under the tag it asked with (`If-None-Match`) is what there is — no body, nothing new: null.
+  // Only a caller that sends a tag gets one (the board's read of its picture, issue #85).
+  if (response.status === 304) return null;
   const text = await response.text();
   let data;
   try {
@@ -112,9 +110,10 @@ export function isStaleCopy(err) {
   return err?.status === 409 && err.data?.stale === true && !!err.data.topology;
 }
 
-export function toast(message) {
+export function toast(message, icon = "") {
   const el = $("toast");
-  el.textContent = message;
+  if (icon) CaravanIcon.paint(el, icon, message);
+  else el.textContent = message;
   el.classList.add("show");
   setTimeout(() => el.classList.remove("show"), 3200);
 }
@@ -123,9 +122,9 @@ export function toast(message) {
 // decimal from 10, two below. One copy for the models page and its stores
 // panel — two copies of a format drift apart, and then one number reads
 // differently in two places on the same screen.
-export function fmtGb(bytes) {
+export function fmtGb(bytes, unit = "GB") {
   const gb = bytes / 2 ** 30;
-  return gb >= 100 ? `${Math.round(gb)} GB` : `${gb.toFixed(gb >= 10 ? 1 : 2)} GB`;
+  return gb >= 100 ? `${Math.round(gb)} ${unit}` : `${gb.toFixed(gb >= 10 ? 1 : 2)} ${unit}`;
 }
 
 // A whole store's capacity, where models are measured in gigabytes but the
@@ -172,16 +171,16 @@ export function formatBytesMiB(value) {
 }
 
 /** A size in GB as the cell form says it: one decimal from 10 GB, two under; "n/a" for none. */
-export function formatSizeGb(value) {
+export function formatSizeGb(value, unit = "GB") {
   const n = Number(value || 0);
   if (!Number.isFinite(n) || n <= 0) return "n/a";
-  return `${n.toFixed(n >= 10 ? 1 : 2)} GB`;
+  return `${n.toFixed(n >= 10 ? 1 : 2)} ${unit}`;
 }
 
-export function formatMemoryMiB(value) {
+export function formatMemoryMiB(value, unit = "GB") {
   const n = Number(value);
   if (!Number.isFinite(n)) return value || "";
-  if (n >= 1024) return `${(n / 1024).toFixed(n >= 10240 ? 1 : 2)} GB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(n >= 10240 ? 1 : 2)} ${unit}`;
   return `${Math.round(n)} MiB`;
 }
 

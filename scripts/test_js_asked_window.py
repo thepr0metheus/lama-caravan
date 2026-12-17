@@ -2,7 +2,7 @@
 """Snapshot of static/js/asked-window.js — the browser's copy of "an empty context field asks for the trained window".
 
 The rule is the program's (rust/crates/rules/src/cell_config.rs AskedWindow) and the browser counts by it: the form's memory
-estimate, the cell window's plan and the add-model wizard size the KV cache of the window the start will ask for. The
+estimate and the cell window's plan size the KV cache of the window the start will ask for. The
 two copies run ONE table of cases, contract/asked_window.json; a case they would answer differently turns
 this red or rust/crates/admin/tests/contract.rs red.
 

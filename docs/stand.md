@@ -20,7 +20,7 @@ The stand stays in the foreground until it gets SIGTERM, and then ends everythin
 | The way they talk | real: pairing, pulses, a start with its command line |
 | GGUF headers | real format, read by the controller's own reader and by `scripts/stand/gguf_reader.py` for the fake engine |
 | The cards | `scripts/stand/bin/nvidia-smi`: two cards (24 and 32 GB) and a folder of who holds what |
-| The engines | `scripts/stand/bin/llama-server` and `bin/vllm`: take the real command line and compute nothing |
+| The engines | `scripts/stand/bin/llama-server` and `bin/vllm`: take the real command line and compute nothing; each stands as the version its package pins (below) |
 | The machine's RAM and address | the scout's config (`standRam`, `standAddress`): 60.5 GB, and 127.0.0.1 |
 | The weights | none: a model is its header and a hole |
 
@@ -30,6 +30,17 @@ and keeping each `--fit-target` free, `--tensor-split`, `-ngl`, and what does no
 reserves its `--gpu-memory-utilization` of a card, keeps `--cpu-offload-gb` of the weights in RAM, and dies in vLLM's words when
 the weights leave no room for its cache.
 
+A start of an engine of a package runs only on a version of the package the machine has whole (#424), and the stand's scout installs
+nothing. So the stand lays out the version each of its engines' packages pins, `engines/llama-server` and `engines/vllm`, under its
+HOME, in the places the scout's installer leaves one: `~/engines/<engine>/<version>`, the installer's mark with the state `installed`
+(the source and the commit an installer writes the stand has not), and the engine as a link to the fake one (a copy would not find
+the fake's modules): llama.cpp's `build/bin/llama-server`, vLLM's `venv/bin/vllm`. vLLM's venv holds `python3` too, a link to the
+Python that runs the stand: a start runs vLLM in a login shell, which rebuilds the PATH, and puts the venv's folder first in it, so the
+fake runs on that Python, whatever the PATH holds past it. The controller reads those versions as installed whole, and starts of
+llama.cpp and of vLLM run on them, as on a machine (#571, #585). The scout's config still names the fake llama.cpp as the build of
+before (`llamaServerBin`), and the stand still makes vLLM's venv of before (`~/vllm-venv`): a start runs neither while a version is in
+use. Reading the packages takes Python 3.11 or newer (`tomllib`).
+
 ## What it checks
 
 What a stand-in in a unit test cannot: that the page, the controller and the scout agree. What a start would have run on a real
@@ -37,6 +48,10 @@ machine is written word for word to `<folder>/launches/<port>.json`, with the en
 
 It found three defects in the machine page's dragging (1.3.695) that every pin had passed, because the pins stood in for exactly
 the part that was wrong: `scripts/test_js_machine_plan.py` had `stop` and `act` of its own. See `CHANGELOG.md`, 1.3.696.
+
+`scripts/test_stand_whole.py` runs the stand itself, on the programs of the tree, and starts an assembly of llama.cpp and one of vLLM
+from its bench. From #424 every such start on a stand was refused, 409, of llama.cpp until #571 and of vLLM until #585, and no test said
+so: none ran the stand, and then none started vLLM on it.
 
 ## What it does not check
 

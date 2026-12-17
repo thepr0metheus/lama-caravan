@@ -1,0 +1,139 @@
+//! What a start of a cell starts from (issue #344): the one place every start of a cell takes its body, the board's and its machine's
+//! own alike, and the one place the on-demand groups let a start through — and the rule of a start on a version of its package (#424).
+
+use super::CellOps;
+use crate::config::text::ConfigText;
+use crate::domain::aliases::{AliasRoles, BuildRoles, BuildValues};
+use crate::domain::build_fields::Field;
+use crate::domain::engine_ids::EngineIds;
+use crate::fleet::on_demand::OnDemandGroups;
+use crate::fleet::server_cells::KeptCells;
+use crate::fleet::start::ScoutStart;
+use crate::paths::HostIds;
+use crate::store::topology::Topology;
+use rules::{AliasRole, AppError, Coerce};
+use serde_json::{Value, json};
+
+/// Why a cell does not start now.
+pub enum NoStart {
+    /// The on-demand groups refuse the start (issues #333, #344), or it would run on no version of its engine's package (#424): no path
+    /// starts it — the request its machine kept for its boot neither, which may run what the machine ran before the package.
+    Refused(AppError),
+    /// Its settings make no start as they stand: its machine may go by the request it kept.
+    Unmade(AppError),
+}
+
+impl From<NoStart> for AppError {
+    fn from(why: NoStart) -> Self {
+        match why {
+            NoStart::Refused(error) | NoStart::Unmade(error) => error,
+        }
+    }
+}
+
+impl CellOps<'_> {
+    /// What a machine asks before it starts a cell by itself, its watchdog or its boot: the request of the cell's settings as they are saved now, for the settings are this controller's (the owner, 2026-11-02).
+    /// `request` null: no such cell here. Not ok: the cell cannot be started as it stands, and the machine goes by what it has — unless
+    /// the answer says `refused`: the on-demand groups refuse its start (issue #344), or no version of its package is in use there (#424),
+    /// and the machine starts nothing, its kept request neither, and says the words in its journal.
+    pub fn start_request(&self, host_id: &str, id: &str) -> Value {
+        let (slot, deleted) = self.app.admin.change(|doc| {
+            let mut topology = Topology::of(doc);
+            (topology.find_slot(id).cloned(), topology.deleted(id))
+        });
+        let Some(slot) = slot else {
+            return if deleted { rules::AutostartRecovery::forget() } else { json!({"ok": true, "request": null}) };
+        };
+        let owner = HostIds::canonical(&Coerce::text(slot.get("hostId")));
+        let host = HostIds::canonical(host_id);
+        if host.is_empty() || owner.is_empty() {
+            return json!({"ok": false, "refused": true, "error": "The cell's machine is unknown."});
+        }
+        if owner != host {
+            return rules::AutostartRecovery::forget();
+        }
+        // A watchdog's start and a boot's go on the card the group put the assembly on, as the switch's own (issue #317).
+        let slot = OnDemandGroups::of(self.app).placed_slot(id, &slot);
+        let made = self.start_body(host_id, id, &slot);
+        match made.and_then(|body| ScoutStart::of(self.app).payload(&body).map_err(NoStart::Unmade)) {
+            Ok(request) => json!({"ok": true, "request": request}),
+            Err(NoStart::Refused(error)) => json!({"ok": false, "refused": true, "error": error.message}),
+            Err(NoStart::Unmade(error)) => json!({"ok": false, "error": error.message}),
+        }
+    }
+
+    /// What a start of cell `id` of `host_id` starts from now, its slot as the start reads it (issue #344): none of a cell whose record
+    /// waits with the reason it was not taken (`KeptCells::refusal`); the start let through by the on-demand groups
+    /// (`OnDemandGroups::lets_start`) and by the version of its package in use on the machine (`ScoutStart::cell_on_a_version`,
+    /// #424) — both before its settings are read, so that a cell its settings cannot start is still refused, and its machine starts nothing
+    /// of before in its place —, then the body its settings make (`scout_start_body`). Every start of a cell
+    /// takes its body here — the board's button, the switch, a schedule (`action`), and the start its machine asks for before its
+    /// watchdog's restart and at its boot (`start_request`) —, so no path of a start passes by the cards of a group switched on: a
+    /// new path that builds its body anywhere else is the bug of #344 again. An autostart turned on starts nothing, and is no start.
+    pub(super) fn start_body(&self, host_id: &str, id: &str, slot: &Value) -> Result<Value, NoStart> {
+        // A cell whose record its scout keeps waits with the reason it was not taken (the reader's B on !1149): no guess starts it, and
+        // its machine keeps the request it has.
+        if let Some(waits) = KeptCells::refusal(slot) {
+            return Err(NoStart::Refused(waits));
+        }
+        OnDemandGroups::of(self.app).lets_start(id, slot).map_err(NoStart::Refused)?;
+        ScoutStart::of(self.app).check_kept_start(host_id, slot).map_err(NoStart::Refused)?;
+        self.scout_start_body(host_id, id, slot, true).map_err(|error| {
+            if crate::fleet::ram_plan::train::Train::checked(self.app, slot) {
+                NoStart::Refused(error)
+            } else {
+                NoStart::Unmade(error)
+            }
+        })
+    }
+
+    /// What starts a scout's cell, from its saved slot: for a start and for its autostart alike. It names the cell and no port: the
+    /// scout leases one in the range given here (`ports`).
+    pub fn scout_start_body(&self, host_id: &str, id: &str, slot: &Value, check: bool) -> Result<Value, AppError> {
+        if check && crate::fleet::ram_plan::train::Train::checked(self.app, slot) {
+            crate::fleet::ram_plan::train::Train::prepare(self.app, slot, host_id)?;
+        } else if check {
+            crate::fleet::ram_plan::train::Train::check_pack_words(self.app, slot)?;
+        }
+        let fields = self.app.admin.read(|doc| EngineIds::slot_config(doc, &self.app.runners, slot));
+        let roles = BuildRoles::of(self.app.runners.for_config(&fields).row(), &fields);
+        let ctx = match roles.word(AliasRole::Context) {
+            Some(said) => Coerce::int(&json!(said)).ok_or_else(|| {
+                AppError::with_status(format!("{} is no number: {said}", roles.said_as(AliasRole::Context)), 500)
+            })?,
+            None => 4096,
+        };
+        // The scout is handed the build's fields: its role words are the controller's view of its values (#650 step 2).
+        let mut sent = fields.clone();
+        AliasRoles::unlay(sent.as_map_mut());
+        let config = Value::Object(sent.into_map());
+        let model = {
+            let said = Coerce::stripped(slot.get("model"));
+            if said.is_empty() { Coerce::stripped(Field::MODEL_FILE.in_value(&config)) } else { said }
+        };
+        if check {
+            let runner = self.app.runners.for_config(&fields);
+            if runner.row().command_path {
+                runner.preflight_start(&fields, &model)?;
+            } else if model.is_empty() {
+                return Err(AppError::new("cell has no saved model — configure it first"));
+            }
+        }
+        let mut out = json!({
+            "hostId": host_id, "cellId": id, "modelPath": model,
+            "gpuLayers": ConfigText::gpu_layers_int(Field::N_GPU_LAYERS.in_value(&config), 999), "ctxSize": ctx,
+            "cacheModels": Coerce::truthy(slot.get("cacheModels")), "config": config,
+        });
+        if let Some(eng_id) = slot.get("engineId").filter(|v| !v.is_null()) {
+            Coerce::put(&mut out, "engineId", eng_id.clone());
+        }
+        // A build on values goes with its values: the controller builds its line from them (`ScoutStart::server_part`, #651).
+        let runner = self.app.runners.for_config(&fields);
+        if runner.starts_from_commands()
+            && let Some(values) = BuildValues::stored(slot)?
+        {
+            Coerce::put(&mut out, BuildValues::KEY, values.json());
+        }
+        Ok(out)
+    }
+}

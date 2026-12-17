@@ -1,0 +1,23 @@
+{
+  "about": "Where the files of a Qwen4-35B-A3B build land in the library (#529, the agreement of epic #527 between its tasks): one folder a build, <model>/<author>/<build>, and in it the build's .strata file, the PLE table Qwen4-35B-A3B-PLE-Q4.gguf, the Loop file Qwen4-35B-A3B-Loop.safetensors and the tokenizer's folder tokenizer/, beside one another, where Strata finds them beside the model. An agent's import puts each file there (rust/crates/admin/src/models/agent_downloads/weights/tests.rs holds it to this table); the start of a build that reads them is to be held to the same table.",
+  "sets": {
+    "compact": [
+      "Qwen4-35B-A3B-Strata/strata-engine/compact/Qwen4-35B-A3B-Compact.strata",
+      "Qwen4-35B-A3B-Strata/strata-engine/compact/Qwen4-35B-A3B-PLE-Q4.gguf",
+      "Qwen4-35B-A3B-Strata/strata-engine/compact/Qwen4-35B-A3B-Loop.safetensors",
+      "Qwen4-35B-A3B-Strata/strata-engine/compact/tokenizer/tokenizer.json",
+      "Qwen4-35B-A3B-Strata/strata-engine/compact/tokenizer/tokenizer_config.json",
+      "Qwen4-35B-A3B-Strata/strata-engine/compact/tokenizer/chat_template.jinja",
+      "Qwen4-35B-A3B-Strata/strata-engine/compact/tokenizer/generation_config.json"
+    ],
+    "balanced": [
+      "Qwen4-35B-A3B-Strata/strata-engine/balanced/Qwen4-35B-A3B-Balanced.strata",
+      "Qwen4-35B-A3B-Strata/strata-engine/balanced/Qwen4-35B-A3B-PLE-Q4.gguf",
+      "Qwen4-35B-A3B-Strata/strata-engine/balanced/Qwen4-35B-A3B-Loop.safetensors",
+      "Qwen4-35B-A3B-Strata/strata-engine/balanced/tokenizer/tokenizer.json",
+      "Qwen4-35B-A3B-Strata/strata-engine/balanced/tokenizer/tokenizer_config.json",
+      "Qwen4-35B-A3B-Strata/strata-engine/balanced/tokenizer/chat_template.jinja",
+      "Qwen4-35B-A3B-Strata/strata-engine/balanced/tokenizer/generation_config.json"
+    ]
+  }
+}

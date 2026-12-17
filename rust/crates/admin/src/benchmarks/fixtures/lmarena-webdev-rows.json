@@ -1,0 +1,41 @@
+[
+ {
+  "model_name": "Claude Opus 5.5 (Max)",
+  "organization": "anthropic",
+  "license": "Proprietary",
+  "rating": 1820.352133915408,
+  "rating_lower": 1809.6186057496352,
+  "rating_upper": 1831.085662081181,
+  "variance": 29.990853023024943,
+  "vote_count": 5121,
+  "rank": 2,
+  "category": "overall",
+  "leaderboard_publish_date": "2026-11-23"
+ },
+ {
+  "model_name": "Gemini 4 Carbon (High)",
+  "organization": "google",
+  "license": "Proprietary",
+  "rating": 1768.9772706074991,
+  "rating_lower": 1753.5672603134308,
+  "rating_upper": 1784.3872809015675,
+  "variance": 61.81724921377185,
+  "vote_count": 2091,
+  "rank": 4,
+  "category": "overall",
+  "leaderboard_publish_date": "2026-11-23"
+ },
+ {
+  "model_name": "Qwen3.8-Flash-Next",
+  "organization": "alibaba",
+  "license": "qwen-community-1.0",
+  "rating": 1625.8388451198834,
+  "rating_lower": 1619.0589546108413,
+  "rating_upper": 1632.6187356289252,
+  "variance": 11.966004963262934,
+  "vote_count": 12662,
+  "rank": 32,
+  "category": "overall",
+  "leaderboard_publish_date": "2026-11-23"
+ }
+]

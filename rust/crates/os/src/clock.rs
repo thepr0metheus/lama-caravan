@@ -1,7 +1,7 @@
 //! The clocks a program reads: a parameter everywhere else, so that a test drives them, and read here alone.
 
 use crate::ThreadCpu;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The clocks a request reads. A test drives them.
 pub trait Clock: Send + Sync {
@@ -11,6 +11,10 @@ pub trait Clock: Send + Sync {
     fn monotonic(&self) -> f64;
     /// Processor seconds of the calling thread; `None` when the system does not say.
     fn thread_cpu(&self) -> Option<f64>;
+    /// Waits on the machine's clock by default. A clock driven by a test can advance without blocking.
+    fn sleep(&self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
 }
 
 /// The machine's clocks.

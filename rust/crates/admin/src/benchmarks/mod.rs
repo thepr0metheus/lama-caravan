@@ -1,20 +1,35 @@
 //! Model quality metadata. Scores from the hub's model cards, the Open LLM Leaderboard, Chatbot Arena and Artificial Analysis; what cannot be fetched is left out, never guessed.
 
+pub mod arena;
+pub mod benches;
+pub mod catalog;
+pub mod coding;
+pub mod livebench;
+pub mod osworld;
+pub mod page;
 pub mod quality;
+mod shelf;
+pub mod sources;
+pub mod swebench;
 pub mod tables;
+pub mod tau;
+pub mod terminal;
 
 use crate::app::App;
 use crate::models::hf::HubBrowser;
 use files::AtomicFile;
 use plumbing::Log;
 use quality::{BenchMemory, OpenLeaderboard, QualityIndex};
-use regex::Regex;
 use rules::{Coerce, PythonJson};
 use serde_json::{Map, Value, json};
+use shelf::BenchShelf;
 use std::path::PathBuf;
 use std::time::Duration;
 use tables::BenchTables;
 use wire::Percent;
+
+#[cfg(test)]
+mod tests;
 
 /// The readings.
 pub struct Benchmarks<'app> {
@@ -24,7 +39,7 @@ pub struct Benchmarks<'app> {
 impl<'app> Benchmarks<'app> {
     const RESULT_TTL: f64 = 90.0 * 86400.0;
     const INLINE_SHOWN: usize = 3;
-    const USER_AGENT: &'static str = "lama-caravan/1.0";
+    pub(super) const USER_AGENT: &'static str = "lama-caravan/1.0";
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -145,47 +160,36 @@ impl<'app> Benchmarks<'app> {
         }
     }
 
-    /// `re.sub(r'[-_]+', '-', s)`.
-    fn squeezed(text: &str, run: &Regex) -> String {
-        run.replace_all(text, "-").into_owned()
+    /// The cached readings, listed once; None when their folder cannot be read.
+    fn shelf(&self) -> Option<BenchShelf<'app>> {
+        BenchShelf::of(&self.app.paths.bench_cache_dir, &self.memory().dash_run)
     }
 
     /// Cached scores of a locally-running model, by a fuzzy match of its name.
     pub fn search(&self, query: &str) -> Value {
         let wanted = Coerce::strip(query).to_lowercase();
-        if wanted.chars().count() < 3 {
+        if wanted.chars().count() < BenchShelf::LEAST {
             return json!({"ok": false, "error": "query too short"});
         }
-        let Ok(folder) = std::fs::read_dir(&self.app.paths.bench_cache_dir) else {
-            return json!({"ok": false});
-        };
-        let run = &self.memory().dash_run;
-        let squeezed = Self::squeezed(&wanted, run);
-        let mut files: Vec<PathBuf> = folder
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
-            .collect();
-        files.sort();
-        for path in files {
-            let stem = path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().to_lowercase());
-            if !stem.contains(&wanted) && !Self::squeezed(&stem, run).contains(&squeezed) {
-                continue;
+        self.shelf().and_then(|shelf| shelf.first(&wanted)).unwrap_or_else(|| json!({"ok": false}))
+    }
+
+    /// `search` for every name of `queries` over one listing of the folder: `{"ok": true, "found": {name: what `search` answers when it
+    /// finds, or null}}`. A name too short, or one no reading matches, is null: no scores, never made-up ones. The first
+    /// BenchShelf::MOST different names are looked up; a name past them is not in `found`, so the page asks again rather than read none.
+    pub fn search_many(&self, queries: &[String]) -> Value {
+        let shelf = self.shelf();
+        let mut found = Map::new();
+        for asked in queries.iter().map(|query| Coerce::strip(query)) {
+            if found.len() == BenchShelf::MOST {
+                break;
             }
-            let Some(parsed) = std::fs::read(&path).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok()) else {
-                continue;
-            };
-            let data = parsed.get("data");
-            if Coerce::truthy(data.and_then(|data| data.get("scores"))) {
-                let mut out = Map::new();
-                out.insert("ok".to_string(), json!(true));
-                for (key, said) in Coerce::fields(data.unwrap_or(&Value::Null)) {
-                    out.insert(key, said);
-                }
-                return Value::Object(out);
-            }
+            let wanted = asked.to_lowercase();
+            let long = wanted.chars().count() >= BenchShelf::LEAST;
+            let hit = shelf.as_ref().filter(|_| long).and_then(|shelf| shelf.first(&wanted));
+            found.insert(asked.to_string(), hit.unwrap_or(Value::Null));
         }
-        json!({"ok": false})
+        json!({"ok": true, "found": found})
     }
 
     fn infer_base_models(&self, repo_id: &str) -> Vec<String> {

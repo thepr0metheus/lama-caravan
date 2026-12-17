@@ -374,6 +374,50 @@ mod tests {
     }
 
     #[test]
+    fn a_router_with_no_outputs_sends_nothing_anywhere_and_its_client_hears_why() {
+        // The board's router as the controller keeps it with no outputs since issue #114: none, not a made-up «llama :8080» on
+        // 127.0.0.1:8080, which this process took for a server of the controller's own and asked for its places every 10 s.
+        let read = |outputs: Value| {
+            let proxies = json!({
+                "routes": [{"label": "client", "id": "client-client", "kind": "consumer", "apiKey": "client-key"}],
+                "routers": [{"id": "router:default", "outputs": outputs, "rules": {"default": ""}}],
+            });
+            Settings::read(Documents { proxies: Some(&proxies), cloud: Some(&json!({})), ..Documents::default() })
+        };
+        let asked = |settings: &Settings| -> Vec<(String, u16)> {
+            settings.models.callable_outputs().map(|output| (output.upstream_host.clone(), output.upstream_port)).collect()
+        };
+        let none = read(json!([]));
+        assert_eq!(asked(&none), Vec::<(String, u16)>::new(), "no address to ask: the places' watch knocks on no port");
+        let route = none.routes[0].clone();
+        match Front::with_body(&none, &route, &chat("client-key", ""), br#"{"model":"llama"}"#, BodyFor::Model) {
+            WithBody::Refuse(refusal) => assert_eq!(
+                (refusal.reason, refusal.error.status, refusal.error.message.contains("has no model to call now")),
+                ("entry:no-pool", 404, true),
+                "the client hears that its key has nothing to call, not an answer of a made-up server: {}",
+                refusal.error.message
+            ),
+            other => panic!("not refused: {other:?}"),
+        }
+        let running = read(json!([
+            {"id": "mm:a", "upstreamType": "machine", "upstreamModel": "gemma", "upstreamHost": "10.0.0.1", "upstreamPort": 8092, "copyPorts": [22001]},
+        ]));
+        assert_eq!(
+            asked(&running),
+            [("10.0.0.1".to_string(), 8092)],
+            "negative: an output of a running model is asked at its address"
+        );
+        let route = running.routes[0].clone();
+        assert!(
+            matches!(
+                Front::with_body(&running, &route, &chat("client-key", ""), br#"{"model":"gemma"}"#, BodyFor::Model),
+                WithBody::Serve(_)
+            ),
+            "negative: and a request that names it goes"
+        );
+    }
+
+    #[test]
     fn the_body_names_the_model_and_says_whether_it_streams() {
         match with_body(r#"{"model":"gemma","stream":true}"#) {
             WithBody::Serve(Serving { pool, streaming, .. }) => assert_eq!((pool.id.as_str(), streaming), ("live:mm:a", true)),
@@ -416,8 +460,9 @@ mod tests {
         assert_eq!(reason(asked("text-only", picture)), "entry:media-unsupported");
         // The negative case, the same picture: what the model promised is not refused.
         assert!(matches!(asked("takes-pictures", picture), WithBody::Serve(_)));
-        // What a chat takes because it is a chat is still a promise: a row that named no inputs promises text.
-        assert_eq!(reason(asked("names-no-inputs", picture)), "entry:media-unsupported");
+        // A chat that named its job but no inputs left them unsaid (issue #297): the server's silence about modalities is
+        // not a promise that it reads text alone, so the picture goes to the provider, as for a row that says nothing.
+        assert!(matches!(asked("names-no-inputs", picture), WithBody::Serve(_)));
         // A row that says nothing of itself has no promise to refuse against; that absence is the operator's to name on the board.
         assert!(matches!(asked("says-nothing", picture), WithBody::Serve(_)));
         // And text is never refused by this rule.

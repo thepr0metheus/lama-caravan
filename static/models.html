@@ -7,6 +7,8 @@
   <link rel="icon" href="/favicon.svg?v=4" type="image/svg+xml">
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/ui.css">
+  <link rel="stylesheet" href="/css/model-import.css">
+  <link rel="stylesheet" href="/css/model-rename.css">
   <link rel="stylesheet" href="/css/topology-board.css">
   <link rel="stylesheet" href="/css/canvas.css">
   <link rel="stylesheet" href="/css/modals.css">
@@ -15,6 +17,7 @@
   <link rel="stylesheet" href="/css/monitor.css">
   <link rel="stylesheet" href="/css/nodes.css">
   <link rel="stylesheet" href="/css/onboarding.css">
+  <link rel="stylesheet" href="/css/store-card.css">
   <link rel="stylesheet" href="/css/river.css">
   <style>
     body {
@@ -88,6 +91,23 @@
     .mdl-filter:disabled { opacity: .45; cursor: default; }
     .mdl-filter .c.warn { color: var(--warn); }
     .mdl-filter .c.mv { color: var(--move); }
+    /* The machines' shelves under the places (issue #252): the same question — where models lie —
+       answered by the machines that keep a cache. They are NOT scopes of this list: the page has no
+       files of a machine to show, so these rows draw no button. A row that looks like a button and
+       does nothing is a lie about the page. */
+    .mdl-places-machines { margin-top: 4px; }
+    .mdl-machine { padding: 4px 10px 0; font-size: 12px; min-width: 0; }
+    .mdl-machine-name { display: block; color: var(--faint); font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; }
+    /* One shelf is two lines: its folder alone (a path is read left to right, whatever the page's language), and under it the
+       shelf's word and its figures — the word left, the numbers right, so that two shelves read as a column of figures. */
+    .mdl-shelf-row {
+      display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); column-gap: 8px; row-gap: 1px;
+      align-items: baseline; min-width: 0; padding: 4px 0 4px 12px;
+    }
+    .mdl-shelf-path { grid-column: 1 / -1; display: block; font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mdl-shelf-name { font-size: 10.5px; color: var(--faint); }
+    .mdl-shelf-row .c { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+    .mdl-shelf-made { grid-column: 1 / -1; font-size: 10.5px; color: var(--muted); }
     /* The side column is narrow: the path gets a line of its own, the
        buttons go under it. */
     .mdl-store-add { flex-wrap: wrap; padding: 4px 4px 0; }
@@ -141,19 +161,8 @@
     .mdl-stack .lib1 { background: color-mix(in srgb, var(--lib) 50%, var(--move)); }
     .mdl-stack .lib2 { background: color-mix(in srgb, var(--lib) 45%, var(--bg)); }
     .mdl-cards { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: 10px; }
-    .mdl-card {
-      width: 230px; display: grid; gap: 7px; padding: 10px 12px; border-radius: 12px;
-      border: 1px solid var(--line-soft); background: color-mix(in srgb, var(--bg) 55%, transparent);
-    }
-    .mdl-card-h { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12.5px; font-weight: 650; }
-    .mdl-card-h .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .mdl-card .mdl-store-bar { width: auto; height: 5px; }
-    .mdl-card .mdl-full { font-size: 11.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
     .mdl-open { padding: 0; border: 0; background: transparent; color: var(--accent-strong); font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
     .mdl-open:hover { text-decoration: underline; }
-    .mdl-free { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
-    .mdl-free b { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
-    .mdl-free span { font-size: 11.5px; color: var(--muted); }
     .mdl-sum-space { flex: 0 1 300px; display: grid; gap: 8px; min-width: 240px; }
     .mdl-sum-space .mdl-free { justify-content: flex-end; }
     .mdl-sum-space .mdl-free b { font-size: 24px; letter-spacing: -.02em; }
@@ -215,8 +224,8 @@
     .mdl-tree summary::-webkit-details-marker { display: none; }
     .mdl-tree summary:hover, .mdl-tree .mdl-file:hover { background: color-mix(in srgb, var(--line) 26%, transparent); }
     .mdl-tree .tw { width: 12px; flex: none; text-align: center; font-size: 10px; color: var(--muted); }
-    .mdl-tree details[open] > summary .tw::before { content: "▾"; }
-    .mdl-tree details:not([open]) > summary .tw::before { content: "▸"; }
+    .mdl-tree details[open] > summary .tw::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-down) center / contain no-repeat; pointer-events: none; }
+    .mdl-tree details:not([open]) > summary .tw::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-right) center / contain no-repeat; pointer-events: none; }
     .mdl-name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mdl-file code { font-size: 11.5px; color: color-mix(in srgb, var(--text) 88%, var(--muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mdl-nobox { width: 14px; flex: none; }
@@ -230,8 +239,8 @@
       .mdl-head, .mdl-c-age, .mdl-c-job, .mdl-c-window { display: none; }
       .mdl-c-status { grid-column: 1 / -1; grid-row: 2; padding: 0 0 6px calc(var(--lvl, 0) * 18px + 20px); }
       .mdl-c-status:empty { display: none; }
-      .mdl-tree:not(.one) .mdl-c-size.here::before { content: "🏠 "; }
-      .mdl-tree:not(.one) .mdl-c-size.lib::before { content: "📚 "; }
+      .mdl-tree:not(.one) .mdl-c-size.here::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-home) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
+      .mdl-tree:not(.one) .mdl-c-size.lib::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-library) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
     }
 
     .mdl-used {
@@ -249,6 +258,12 @@
     .mdl-fresh { font-size: 11px; font-weight: 700; line-height: 1; cursor: help; }
     .mdl-fresh.newer { color: #ffb74d; }
     .mdl-fresh.unknown { color: #90a4ae; }
+    /* A library file whose tensors nobody has checked (issue #173): the header
+       has not been read, or it says nothing. The same quiet grey as "nothing to
+       compare with" — it is a question, not a verdict: the file starts as any
+       other, and a file nobody checked is deliberately NOT drawn like the one
+       cut short, which is red. */
+    .mdl-unchecked { font-size: 11px; font-weight: 700; line-height: 1; cursor: help; color: #90a4ae; margin-left: 4px; }
     /* Buttons on a file's row. "Update" is dim: it's a suggestion, not a
        call to action — the decision to replace the weights is the
        operator's. */
@@ -326,6 +341,15 @@
     /* Files in a library: the 📚 says where; a file that is ONLY there is
        dimmer, because it is not on this disk. */
     .mdl-lib { font-size: 10px; color: var(--lib, #b39ddb); white-space: nowrap; cursor: default; }
+    /* Where else this very file lies: 🖥 and the machine whose shelf keeps a copy of it (issue #252).
+       The tooltip carries the folder and the bytes; the mark itself stays one word, because the row
+       already has three columns of numbers. A grey ⌗ means the answer was cut short and is not the
+       whole story — that is a different fact from "these machines, and only these". */
+    .mdl-shelf {
+      font-size: 10px; color: var(--accent, #6ea8fe); white-space: nowrap; cursor: help;
+      max-width: 150px; overflow: hidden; text-overflow: ellipsis;
+    }
+    .mdl-shelf--doubt { color: var(--faint); }
     /* 🤗 beside a model or author name: to that model on /hf. Quiet until the row is looked at. */
     /* A class of its own: .mdl-hf is the Hugging Face box in the side column, and a tree link that borrowed its name
        restyled it. The name cell's gap spaces it. */
@@ -333,6 +357,13 @@
     .mdl-row:hover .mdl-tree-hf, .mdl-tree-hf:focus-visible { opacity: 1; }
     .mdl-kind { font-size: 10px; cursor: default; flex: none; }
     .mdl-file-lib code { opacity: .7; }
+    /* A model on its way (issue #47): the file is not on disk yet, so the row is
+       grey and inactive — no checkbox, no buttons — and the ⬇ word names the
+       absence beside the name. The bar in the status column is the download's
+       own (.mdl-dl). The row becomes a normal one when the file arrives. */
+    .mdl-file-incoming { background: color-mix(in srgb, var(--line) 14%, transparent); }
+    .mdl-file-incoming code { opacity: .6; }
+    .mdl-incoming-word { font-size: 10px; color: var(--muted); white-space: nowrap; cursor: default; flex: none; }
 
     /* The comment on a model, one for all its quants: a 💬 on the folded row, and on the opened model a block above its authors. It sits
        where the authors' names begin, so the model's own words and its branches read as one column. */
@@ -343,6 +374,7 @@
     .mdl-note-head { order: -1; flex: 0 0 100%; color: var(--muted); font-size: 11.5px; }
     .mdl-note-foot { align-items: center; }
     .mdl-rate { display: inline-flex; gap: 2px; margin-left: auto; }
+    .mdl-engines { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-left: 8px; }
     .mdl-note-text { flex: 1 1 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: color-mix(in srgb, var(--text) 84%, var(--muted)); }
     .mdl-note.editing { flex-direction: column; align-items: stretch; }
     .mdl-note-input {
@@ -361,19 +393,6 @@
     }
     /* How FULL the store is, not how empty: a glance answers "is there room"
        without reading two numbers and dividing one by the other. */
-    .mdl-store-bar {
-      display: block; width: 84px; height: 5px; border-radius: 999px; overflow: hidden;
-      background: color-mix(in srgb, var(--line) 80%, transparent);
-    }
-    .mdl-store-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
-    .mdl-store-bar.low i { background: var(--warn, #e0a03f); }
-    .mdl-store-state {
-      font-size: 10px; font-weight: 500; padding: 1px 7px; border-radius: 999px; white-space: nowrap; cursor: default;
-      border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-    }
-    .mdl-store-state.good { color: var(--ok, #4fc38a); }
-    .mdl-store-state.warn { color: var(--warn, #e0a03f); }
-    .mdl-store-state.bad { color: #ef5350; }
     /* Why a place does not answer, under its name: what it is mounted from,
        whether that machine replies, and the one command that takes the next
        step. Wraps — the command is meant to be read and copied, not clipped. */
@@ -398,8 +417,8 @@
     }
     .mdl-store-files > summary::-webkit-details-marker { display: none; }
     .mdl-store-files > summary .tw { width: 10px; font-size: 10px; }
-    .mdl-store-files[open] > summary .tw::before { content: "▾"; }
-    .mdl-store-files:not([open]) > summary .tw::before { content: "▸"; }
+    .mdl-store-files[open] > summary .tw::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-down) center / contain no-repeat; pointer-events: none; }
+    .mdl-store-files:not([open]) > summary .tw::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-right) center / contain no-repeat; pointer-events: none; }
     .mdl-inside { display: grid; gap: 2px; margin-top: 6px; max-height: 220px; overflow: auto; }
     .mdl-inside-row { display: flex; align-items: center; gap: 10px; padding: 2px 4px; font-size: 11.5px; }
     .mdl-inside-row code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -514,7 +533,7 @@
   <!-- header:begin — made by scripts/gen_header.py from its template; change the template, never one page -->
   <header class="topbar" data-t="header">
     <div class="topbar-brand">
-      <a class="sys-back topbar-back" data-t="header-back" href="/board"><span aria-hidden="true">←</span> <span data-i18n="boardPageName">Main board</span></a>
+      <a class="sys-back topbar-back" data-t="header-back" href="/board"><svg class="caravan-icon" data-icon="back" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H4M10 5L3 12L10 19"/></svg> <span data-i18n="boardPageName">Main board</span></a>
       <div class="brand-title">
         <img src="/favicon.svg?v=4" alt="" aria-hidden="true">
         <span class="brand-name-wrap">
@@ -526,17 +545,30 @@
     <h1 class="page-title" data-t="header-page-title" data-i18n="modelsPage">Models on disk</h1>
     <div class="actions">
       <nav id="headerPages" class="topbar-pages" data-t="header-pages" data-i18n-aria="headerPagesLabel" aria-label="Pages">
-        <a id="headerModelsLink" class="topbar-page" href="/models" data-t="header-models" data-title-i18n="modelsPageSub" aria-current="page"><span aria-hidden="true">📦</span> <span class="topbar-page-label" data-i18n="topologyModelsLabel">Models</span></a>
-        <a id="headerHfLink" class="topbar-page" href="/hf" data-t="header-hf" data-title-i18n="hfBrowserTitle"><span aria-hidden="true">🤗</span> <span class="topbar-page-label">Hugging Face</span></a>
-        <a id="headerRoutingLink" class="topbar-page" href="/routing" data-t="header-routing" data-title-i18n="headerRoutingTitle"><span aria-hidden="true">🔀</span> <span class="topbar-page-label" data-i18n="topologyRouterTitle">Routing</span></a>
         <div class="topbar-machines" id="headerMachines" data-t="header-machines">
-          <button id="headerMachinesBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" data-t="header-machines-open" data-title-i18n="headerMachinesTitle"><span aria-hidden="true">🖥</span> <span class="topbar-page-label" data-i18n="topologyMachinesSection">Machines</span><span class="lang-caret" aria-hidden="true">▾</span></button>
+          <button id="headerMachinesBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Machines" data-t="header-machines-open" data-title-i18n="topologyMachinesSection headerMachinesTitle"><svg class="caravan-icon" data-icon="machines" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H16V15H3ZM8 19H12M10 15V19M19 7H21V18H16M6 7H10"/></svg> <span class="topbar-page-label" data-i18n="topologyMachinesSection">Machines</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span></button>
           <div id="headerMachinesMenu" class="topbar-machines-menu" role="menu" hidden data-t="header-machines-menu"></div>
         </div>
+        <div class="topbar-machines" id="headerHardware" data-t="header-hardware">
+          <a id="headerHardwareLink" class="topbar-page" data-t="header-hardware-link" aria-label="Hardware map" data-title-i18n="hardwarePageTitle headerHardwareThisTitle" hidden><svg class="caravan-icon" data-icon="hardware" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V20H3ZM7 8H12V13H7ZM16 8H17V13H16M7 17H14"/></svg> <span class="topbar-page-label" data-i18n="hardwarePageTitle">Hardware map</span></a>
+          <button id="headerHardwareBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Hardware map" data-t="header-hardware-open" data-title-i18n="hardwarePageTitle headerHardwareTitle"><svg class="caravan-icon" data-icon="hardware" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V20H3ZM7 8H12V13H7ZM16 8H17V13H16M7 17H14"/></svg> <span class="topbar-page-label" data-i18n="hardwarePageTitle">Hardware map</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span></button>
+          <div id="headerHardwareMenu" class="topbar-machines-menu" role="menu" hidden data-t="header-hardware-menu"></div>
+        </div>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerModelsLink" class="topbar-page" href="/models" data-t="header-models" data-title-i18n="topologyModelsLabel modelsPageSub" aria-label="Models" aria-current="page"><svg class="caravan-icon" data-icon="models" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9L6 4H18L21 9V19H3ZM3 10H21M9 14H15"/></svg> <span class="topbar-page-label" data-i18n="topologyModelsLabel">Models</span></a>
+        <a id="headerHfLink" class="topbar-page" href="/hf" data-t="header-hf" data-title-i18n="hfBrowserTitle" aria-label="Hugging Face"><svg class="caravan-icon" data-icon="hf" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5V19M10 5V19M3 12H10M15 19V5H22M15 12H20"/></svg> <span class="topbar-page-label">Hugging Face</span></a>
+        <a id="headerQuantsLink" class="topbar-page" href="/quants" data-t="header-quants" data-title-i18n="quantsPageTitle quantsPageSub" aria-label="Quants &amp; formats"><svg class="caravan-icon" data-icon="quants" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V11H3ZM9 4V11M15 4V11M3 15H21V20H3ZM12 15V20"/></svg> <span class="topbar-page-label" data-i18n="quantsPageTitle">Quants &amp; formats</span></a>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerEnginesLink" class="topbar-page" href="/engines" data-t="header-engines" data-title-i18n="engineCatalogTitle enginesPageSub" aria-label="Engines"><svg class="caravan-icon" data-icon="engines" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5H21V19H3ZM10 8.5L15.5 12L10 15.5Z"/></svg> <span class="topbar-page-label" data-i18n="engineCatalogTitle">Engines</span></a>
+        <a id="headerParamsLink" class="topbar-page" href="/params" data-t="header-params" data-title-i18n="launchParamsPage" aria-label="Engine launch parameters"><svg class="caravan-icon" data-icon="params" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3V7M6 12V21M4 7H8V12H4ZM17 3V12M17 17V21M15 12H19V17H15Z"/></svg> <span class="topbar-page-label" data-i18n="launchParamsPage">Engine launch parameters</span></a>
+        <a id="headerRoutingLink" class="topbar-page" href="/routing" data-t="header-routing" data-title-i18n="topologyRouterTitle headerRoutingTitle" aria-label="Routing"><svg class="caravan-icon" data-icon="routing" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12H7Q10 12 10 9T13 6H21M7 12Q10 12 10 15T13 18H21M18 3L21 6L18 9M18 15L21 18L18 21"/></svg> <span class="topbar-page-label" data-i18n="topologyRouterTitle">Routing</span></a>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerBenchmarksLink" class="topbar-page" href="/benchmarks" data-t="header-benchmarks" data-title-i18n="benchmarksPageTitle benchmarksPageSub" aria-label="Benchmarks"><svg class="caravan-icon" data-icon="benchmarks" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3V20H21M7 15L12 9L15 12L21 5M17 5H21V9"/></svg> <span class="topbar-page-label" data-i18n="benchmarksPageTitle">Benchmarks</span></a>
+        <a id="headerTokensLink" class="topbar-page" href="/tokens" data-t="header-tokens" data-title-i18n="tokensPageTitle tokensPageSub" aria-label="Token counters"><svg class="caravan-icon" data-icon="tokens" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5H21V19H3ZM9 9V15M6 11L9 9M13 10Q15 7 18 10L13 15H18"/></svg> <span class="topbar-page-label" data-i18n="tokensPageTitle">Token counters</span></a>
       </nav>
       <div class="user-chip" id="userChip" hidden data-t="header-user-chip">
         <button id="userChipBtn" type="button" aria-haspopup="menu" aria-expanded="false" data-t="header-user-menu-open">
-          <span class="user-chip-ico">👤</span><span id="userChipName" data-t="header-user-name"></span><span class="lang-caret" aria-hidden="true">▾</span>
+          <svg class="caravan-icon" data-icon="profile" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2M12 6A3 3 0 1 0 12 12A3 3 0 1 0 12 6M5 19Q12 10 19 19"/></svg><span id="userChipName" data-t="header-user-name"></span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span>
         </button>
         <div id="userMenu" class="user-menu" hidden data-t="header-user-menu">
           <button id="userMenuLogout" type="button" data-i18n="authLogout" data-t="header-user-logout">Log out</button>
@@ -544,7 +576,7 @@
       </div>
       <div class="lang-select" id="langSelect">
         <button id="langTrigger" class="lang-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="a11yInterfaceLanguage" aria-label="Interface language" data-t="header-lang-open">
-          <span class="lang-emoji" id="langTriggerEmoji">☕</span><span class="lang-code" id="langTriggerCode" data-t="header-lang-current">EN</span><span class="lang-caret" aria-hidden="true">▾</span>
+          <span id="langTriggerEmoji"><svg class="caravan-icon" data-icon="language" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 4H22V17H13L8 21V17H2ZM7 13L10 7L13 13M8 11H12M16 8H19M16 12H18"/></svg></span><span class="lang-code" id="langTriggerCode" data-t="header-lang-current">EN</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span>
         </button>
         <ul class="lang-menu" id="langMenu" role="listbox" tabindex="-1" hidden data-t="header-lang-menu" data-i18n-aria="a11yInterfaceLanguage" aria-label="Interface language"></ul>
       </div>
@@ -623,12 +655,15 @@
            much is lying unused) and the button that picks exactly those, then
            everything on its way; on the right the name filter. -->
       <div class="mdl-strip">
+        <button type="button" class="ui-btn" id="mdlImport" data-i18n="modelImportTitle" data-t="models-import">Import models</button>
         <span class="mdl-unused" id="mdlUnused" data-t="models-unused-summary"></span>
         <button class="mini-link" type="button" id="mdlSelectAll" data-i18n="gcSelectAll" data-t="models-unused-select-all">Select all unused</button>
         <!-- Everything on its way to a library, in one line: the rows carry the
              details, and the line shows just those rows. Its words are drawn by
              static/js/model-moves.js, hidden while nothing moves. -->
         <span class="mdl-moves-sum" id="mdlMovesSum" data-t="models-moves-summary" role="button" tabindex="0" hidden></span>
+        <!-- What the quant codes mean: the page that reads them aloud (issue #17). -->
+        <a class="mini-link" href="/quants" data-i18n="quantsHelpLink" data-t="models-quants-help">What do these mean?</a>
         <span class="mdl-strip-gap"></span>
         <input type="search" id="mdlSearch" class="mdl-search" data-t="models-search" autocomplete="off" spellcheck="false"
                placeholder="Filter by name…" data-i18n-placeholder="mdlSearchPlaceholder"

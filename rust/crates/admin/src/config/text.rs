@@ -1,7 +1,9 @@
 //! The launch-config contract: the config block of a start script, as text.
 
 use super::fields::ConfigFields;
-use crate::domain::runner::{Config, RunnerRegistry};
+use crate::domain::build_fields::BuildFields;
+use crate::domain::build_fields::Field;
+use crate::domain::runner::RunnerRegistry;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 
@@ -14,10 +16,11 @@ impl ConfigText {
     /// Where it ends.
     pub const END: &'static str = "# END LLAMA CONFIG";
 
-    const NUMERIC: [&'static str; 22] = [
+    const NUMERIC: [&'static str; 23] = [
         "CTX_SIZE",
         "THREADS",
         "THREADS_BATCH",
+        "PLACE_THREADS",
         "BATCH_SIZE",
         "UBATCH_SIZE",
         "PARALLEL",
@@ -56,6 +59,7 @@ impl ConfigText {
             "CTX_SIZE",
             "THREADS",
             "THREADS_BATCH",
+            "PLACE_THREADS",
             "BATCH_SIZE",
             "UBATCH_SIZE",
             "PARALLEL",
@@ -166,10 +170,10 @@ impl ConfigText {
     }
 
     /// The config of a text: every field there, those not said empty, the models folder at least the default.
-    pub fn parse(text: &str, source: &str, default_models_dir: &str) -> Result<Config, AppError> {
+    pub fn parse(text: &str, source: &str, default_models_dir: &str) -> Result<BuildFields, AppError> {
         let (_, block, _) =
             Self::split(text, source).map_err(|_| AppError::new(format!("Config markers not found in {source}")))?;
-        let mut config = Config::new();
+        let mut config = BuildFields::new();
         for line in block.lines() {
             let line = Coerce::strip(line);
             if line.is_empty() || line.starts_with('#') {
@@ -180,14 +184,16 @@ impl ConfigText {
             };
             let key = Coerce::strip(key);
             if ConfigFields::holds(key) {
-                config.insert(key.to_string(), json!(Self::parse_value(value)));
+                config.put_named(key.to_string(), json!(Self::parse_value(value)));
             }
         }
         for key in ConfigFields::ALL {
-            config.entry(key.to_string()).or_insert_with(|| json!(""));
+            if !config.has_named(key) {
+                config.put_named(key.to_string(), json!(""));
+            }
         }
-        if !Coerce::truthy(config.get("LLAMA_MODELS_DIR")) {
-            config.insert("LLAMA_MODELS_DIR".to_string(), json!(default_models_dir));
+        if !Coerce::truthy(config.get(Field::LLAMA_MODELS_DIR)) {
+            config.put(Field::LLAMA_MODELS_DIR, json!(default_models_dir));
         }
         Ok(config)
     }
@@ -198,11 +204,16 @@ impl ConfigText {
     }
 
     /// `{key: str(config.get(key, "")).strip()}`: every field, as text.
-    pub fn merged(config: &Config) -> Config {
-        ConfigFields::ALL
+    pub fn merged(config: &BuildFields) -> BuildFields {
+        let mut merged: BuildFields = ConfigFields::ALL
             .iter()
-            .map(|key| ((*key).to_string(), json!(Coerce::strip(&Coerce::str_of(config.get(*key))))))
-            .collect()
+            .map(|key| ((*key).to_string(), json!(Coerce::strip(&Coerce::str_of(config.get_named(key))))))
+            .collect();
+        let key = crate::domain::build_fields::CompanionCards::KEY;
+        if let Some(value) = config.get(key) {
+            merged.put(key, value.clone());
+        }
+        merged
     }
 
     fn is_int(text: &str) -> bool {
@@ -211,10 +222,10 @@ impl ConfigText {
     }
 
     /// The block of a config: its fields checked, in their groups.
-    pub fn build_block(config: &Config, runners: &RunnerRegistry) -> Result<String, AppError> {
+    pub fn build_block(config: &BuildFields, runners: &RunnerRegistry) -> Result<String, AppError> {
         let merged = Self::merged(config);
         // absent-ok: a field the merged config does not hold is empty.
-        let word = |key: &str| merged.get(key).and_then(Value::as_str).unwrap_or_default();
+        let word = |key: &str| merged.get_named(key).and_then(Value::as_str).unwrap_or_default();
         if word("MODEL_FILE").is_empty() {
             return Err(AppError::new("MODEL_FILE is required"));
         }
@@ -234,7 +245,7 @@ impl ConfigText {
         }
         let mut lines = vec![Self::BEGIN.to_string()];
         let runner = runners.for_config(&merged);
-        if !word("RUNNER").is_empty() && runner.row().llama_config && runner.row().id != "llama-server" {
+        if !word("RUNNER").is_empty() && runner.row().llama_config && runner.row().id != RunnerRegistry::DEFAULT {
             lines.push(format!("RUNNER={}", Self::quote_shell_value(word("RUNNER"))));
         }
         let listed: Vec<&str> = Self::GROUPS.iter().flat_map(|group| group.iter().copied()).collect();
@@ -262,11 +273,11 @@ mod tests {
         assert!(block.ends_with("# END LLAMA CONFIG\n"));
         assert_eq!(after, "rest\n");
         let config = ConfigText::parse(text, "x", "/models").unwrap();
-        assert_eq!(config.get("PORT"), Some(&json!("8080")));
-        assert_eq!(config.get("MODEL_FILE"), Some(&json!("a b.gguf")));
-        assert_eq!(config.get("LLAMA_MODELS_DIR"), Some(&json!("/models")));
-        assert_eq!(config.get("CTX_SIZE"), Some(&json!("")));
-        assert!(config.get("NOPE").is_none());
+        assert_eq!(config.get_named("PORT"), Some(&json!("8080")));
+        assert_eq!(config.get_named("MODEL_FILE"), Some(&json!("a b.gguf")));
+        assert_eq!(config.get_named("LLAMA_MODELS_DIR"), Some(&json!("/models")));
+        assert_eq!(config.get_named("CTX_SIZE"), Some(&json!("")));
+        assert!(config.get_named("NOPE").is_none());
         assert_eq!(ConfigText::parse("x", "the file", "/m").unwrap_err().message, "Config markers not found in the file");
     }
 

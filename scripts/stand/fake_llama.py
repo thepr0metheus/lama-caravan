@@ -160,6 +160,9 @@ class Placement:
 
 class FakeServer:
     LOAD_SECONDS = 2.0
+    #: The flags this stand-in reads; every other flag it takes and ignores.
+    HELP_FLAGS = ("--model", "--alias", "--host", "--port", "--ctx-size", "--parallel", "--n-gpu-layers", "--gpu-layers", "--device",
+                  "--fit", "--fit-target", "--tensor-split", "--version")
 
     def __init__(self, argv, env, cards):
         self.argv, self.env, self.cards = list(argv), dict(env), cards
@@ -288,6 +291,10 @@ def main():
         print("built with the caravan's stand: no engine inside")
         return
     if "--help" in argv or "-h" in argv:
+        # The flags it reads, one to a line as llama.cpp lists them: a scout reads a help of no flags as a failed reading, and an
+        # agent's plan on the stand would wait on an engine nobody could tell was there (issue #290).
         print("usage: llama-server (the caravan's stand: takes every flag, computes nothing)")
+        for flag in FakeServer.HELP_FLAGS:
+            print(f"  {flag}")
         return
     sys.exit(FakeServer(argv, os.environ, StandCards.from_env()).run(os.environ[StandCards.ROOT_VAR]))

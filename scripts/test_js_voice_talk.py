@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_args, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 from _contract import Contract  # noqa: E402
 
 _fail = []
@@ -44,6 +45,8 @@ def check(cond, msg):
 
 PROBE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
 const REG = JSON.parse(process.env.TALK_REGISTRY);
@@ -425,8 +428,7 @@ const sampleFacts = (html) => {
   unnamed.close();
 }
 out.heads = heads;
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 
 def main():
@@ -436,7 +438,7 @@ def main():
         return 1
     en = json.loads(subprocess.run(
         node_args(node, "--input-type=module", "-e",
-                  f"const m = await import({json.dumps((ROOT / 'static/js/i18n/en.js').as_uri())}); console.log(JSON.stringify(m.default));"),
+                  f"const m = await import({json.dumps((ROOT / 'static/js/i18n/en.js').as_uri())});" + emit("m.default")),
         capture_output=True, text=True, check=True, timeout=60).stdout)
     tables = Contract.table("controller")
     reg, modes = tables["runners"], tables["talkModes"]
@@ -491,14 +493,14 @@ def main():
     b = o["btn"]
     check(b["running"] == {"t": "cell-talk", "id": "c22022", "cell": "c22022", "port": None, "runner": "lfm-audio", "hears": "",
                            "name": "LFM &lt;one&gt;", "title": en["talkOpenTitle"], "disabled": False},
-          f"a running cell of a talking runner: the 🎙 with its cell's id as its address and data-t-id; negative: no port beside it: {b['running']}")
+          f"a running cell of a talking runner: the ⟦audio⟧ with its cell's id as its address and data-t-id; negative: no port beside it: {b['running']}")
     check(b["stopped"] == {"t": None, "id": None, "cell": None, "port": None, "runner": None, "hears": None, "name": None,
                            "title": en["talkOpenStopped"], "disabled": True},
-          f"a stopped one: the 🎙 shut, saying why, and no hook to press: {b['stopped']}")
+          f"a stopped one: the ⟦audio⟧ shut, saying why, and no hook to press: {b['stopped']}")
     check(b["llamaHears"]["hears"] == "true" and b["llamaHears"]["t"] == "cell-talk", "a llama.cpp cell that hears gets it")
     check(b["llamaDeaf"] == "" and b["llamaStopped"] == "", "a deaf or a stopped llama.cpp cell gets none (negative)")
     check(m["vllm"] == [] and b["vllm"] == "" and b["vllmStopped"] == "",
-          "negative (1.3.624): a runner whose only talk is a text chat (vLLM) gets no 🎙 — its chat is the cell window's Talk tab")
+          "negative (1.3.624): a runner whose only talk is a text chat (vLLM) gets no ⟦audio⟧ — its chat is the cell window's Talk tab")
     check(dict(o["voiced"]) == {"spoken-chat": True, "heard-chat": True, "text-chat": False, "speech": True,
                                   "transcription": True, "speech-translation": True},
           "this window's modes are those with a voice in them: a recording asked or a voice answered; negative: text-chat is not")
@@ -516,10 +518,10 @@ def main():
     check(q["memory"] == en["talkMemory"].replace("{n}", "8"), f"what it remembers: {q['memory']}")
     check(q["system"] == qsys.replace("'", "&#39;").replace('"', "&quot;") or q["system"] == qsys,
           "the runner's system prompt filled in")
-    check(q["record"] == ["false", en["talkRecord"]] and q["empty"] == en["talkHintVoice"] and q["clearOff"] is True,
+    check(q["record"] == ["false", "⟦record⟧ " + en["talkRecord"]] and q["empty"] == en["talkHintVoice"] and q["clearOff"] is True,
           "ready to record, a hint for an empty talk, nothing to clear")
     check(o["qMounted"] == [1, ["keydown"], True], f"its own element on the page, Escape heard, the one open: {o['qMounted']}")
-    check(o["qStart"] is True and o["qRecording"]["state"][1] == "recording" and o["qRecording"]["record"] == ["true", en["talkStopSend"]],
+    check(o["qStart"] is True and o["qRecording"]["state"][1] == "recording" and o["qRecording"]["record"] == ["true", "⟦stop⟧ " + en["talkStopSend"]],
           "recording: the button stops and sends")
     check(o["qPickBusy"] is False, "no mode is picked while recording (negative)")
     call = o["qCall"]
@@ -570,14 +572,14 @@ def main():
     check(sf["voicesSaid"] == [] and [html.unescape(g) for g in sf["groups"]] == [en["talkVoicesKept"]]
           and opts == ["grandpa*"] and voice == "grandpa",
           f"a cell with no voices of its own (Base): the voices kept on it, the first picked: {opts}")
-    check(sf["present"] and sf["state"] == "none" and sf["record"] == ["false", None, en["talkSampleRecord"]] and sf["sampleAudio"] == []
+    check(sf["present"] and sf["state"] == "none" and sf["record"] == ["false", None, "⟦record⟧ " + en["talkSampleRecord"]] and sf["sampleAudio"] == []
           and not sf["forget"] and sf["use"] == [] and sf["consent"] is False and sf["keep"] == [" disabled", en["save"]],
           f"and the sample's part: nothing recorded, nothing to keep: {sf}")
     check(sf["pattern"] == voice_name, f"the name field takes the controller's rule of a voice's name: {sf['pattern']}")
     check(o["tPlain"] == ["/api/cell-talk", {"cellId": "c5e01d7aa", "mode": "speech", "text": "Привет.", "history": [], "voice": "grandpa"}],
           f"a text without a sample goes in the voice picked, with no sample's fields: {o['tPlain']}")
     sf, state, _ = o["tSampling"]
-    check(o["tSampleStart"] is True and sf["state"] == "recording" and sf["record"] == ["true", None, "■ " + en["stop"]]
+    check(o["tSampleStart"] is True and sf["state"] == "recording" and sf["record"] == ["true", None, "⟦stop⟧ " + en["stop"]]
           and state == "recording" and sf["sayShut"] is True,
           f"recording a sample: its button stops it, the window records, nothing is said meanwhile: {sf['record']}")
     check(o["tTalkWhileSampling"] == [None, None, 0, True, 2],
@@ -655,7 +657,7 @@ def main():
           "negative: no request of the window names a machine or a port — the controller knows the port the cell's run leased")
     check(len(o["heads"]) == 3 and all("talk-port" not in h and not re.search(r":\d{2,5}\b", h) for h in o["heads"]),
           "negative: no window's head draws a port after the name")
-    check(f'🎙 {en["talkTitle"].replace("{name}", "c22022")}' in o["unnamedHead"],
+    check(f'⟦audio⟧ {en["talkTitle"].replace("{name}", "c22022")}' in o["unnamedHead"],
           "a cell the card names nothing: the window is titled by its id")
 
     print()

@@ -2,15 +2,17 @@
 //! command on this host; only the trusted admin can reach this endpoint. Until 2.31 all of it ran on the request, the download too: the controller waits 10 s for the answer, so a model of any size answered "timed out".
 
 use crate::cells::Cells;
+use crate::cells::logs::CellLogs;
 use crate::cells::records::NewRecord;
 use crate::cells::table::Cell;
-use crate::entry::names::ModelName;
 use crate::errors::AppError;
 use crate::log::Log;
-use crate::models::{CacheKeeper, Fetch, ModelFetcher};
+use crate::models::cache_off::LibraryFinder;
+use crate::models::{CacheKeeper, ModelFetcher};
 use crate::starts::StartRequest;
 use crate::starts::assets::CellAssets;
-use rules::Coerce;
+use crate::starts::models_root::ModelsRoot;
+use rules::{Coerce, ModelName, ScopeSizing};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -43,6 +45,18 @@ impl CommandStart {
         Ok((command, shell_line))
     }
 
+    /// Why this start cannot go: the cell is busy, or the machine holds too little of its cards or of its memory for what the start
+    /// asks, or the need of it stands above the bound the machine draws around one more of its cells. All four are said before a
+    /// port is leased, so a refusal leaves the cell holding nothing.
+    fn refusal(&self, cell: &Arc<Cell>) -> Option<Value> {
+        let start = &self.start;
+        start
+            .busy(cell)
+            .or_else(|| start.short_of_vram(&cell.id))
+            .or_else(|| start.short_of_ram(&cell.id))
+            .or_else(|| start.above_bound(cell))
+    }
+
     fn answer(mut self) -> Result<Value, AppError> {
         // Every refusal that needs no port comes before the lease: a refusal leaves the cell holding nothing.
         self.lines()?;
@@ -50,11 +64,8 @@ impl CommandStart {
         self.start.process_env()?;
         let id = self.start.cell_id()?;
         let cell = self.start.cells.table.at(&id);
-        {
-            let start = &self.start;
-            if let Some(refusal) = start.busy(&cell).or_else(|| start.short_of_vram(&id)).or_else(|| start.short_of_ram(&id)) {
-                return Ok(refusal);
-            }
+        if let Some(refusal) = self.refusal(&cell) {
+            return Ok(refusal);
         }
         let (models, keeper) = self.start.shelf()?;
         let (models, keeper) = (Arc::clone(models), Arc::clone(keeper));
@@ -62,7 +73,8 @@ impl CommandStart {
         // The line, its command and its environment as they are with the port filled in.
         let (command, shell_line) = self.lines()?;
         let environment = self.start.process_env()?;
-        let ram_mib = self.ram_mib();
+        let ram_mib = self.start.promised_ram();
+        let sizing = self.start.scope_sizing();
         let start = &self.start;
         let model_path = StartRequest::word_of(&start.payload, "modelPath");
         let name = ModelName::of(Some(&Value::Object(start.config.clone())), &model_path, &id);
@@ -71,6 +83,7 @@ impl CommandStart {
         {
             let mut facts = cell.facts();
             facts.ram_mib = ram_mib;
+            facts.ram_sizing = sizing;
             facts.name.clone_from(&name);
             facts.cache_models = cache_models;
         }
@@ -97,6 +110,7 @@ impl CommandStart {
             name,
             health_path,
             ram_mib,
+            sizing,
         };
         start.in_background(&id, move || launch.run());
         Ok(json!({"ok": true, "status": "starting", "phase": "resolving", "cellId": id, "port": port}))
@@ -111,32 +125,10 @@ impl CommandStart {
         }
     }
 
-    /// The memory this start promises to keep resident, as it said it: 0 for none.
-    fn ram_mib(&self) -> i64 {
-        let said = self
-            .start
-            .payload
-            .get("ram")
-            .filter(|want| want.is_object())
-            .and_then(|want| want.get("reserveMiB"))
-            .filter(|said| Coerce::truthy(Some(*said)));
-        // absent-ok: no promise, or one that does not read, is none: the check on the request has its own say.
-        said.and_then(Coerce::float).map_or(0, |mib| (mib.trunc() as i64).max(0))
-    }
-
-    /// The model files the command reads, as the controller names them: `modelFiles`. An older controller sends none, and `MODEL_FILE` is then the one file.
+    /// The model files the command reads: the start's own answer (`StartRequest::files`), which is the same list the shelf is asked to
+    /// hold for an assembly of an on-demand group before its first start (issue #303).
     fn model_files(&self) -> Result<Vec<String>, AppError> {
-        let Some(sent) = self.start.payload.get("modelFiles").filter(|sent| !sent.is_null()) else {
-            let one = StartRequest::word_of(&self.start.config, "MODEL_FILE");
-            return Ok(if one.is_empty() { Vec::new() } else { vec![one] });
-        };
-        let names = sent.as_array().map(|names| {
-            names
-                .iter()
-                .map(|name| name.as_str().map(Coerce::strip).filter(|name| !name.is_empty()).map(str::to_string))
-                .collect::<Option<Vec<String>>>()
-        });
-        names.flatten().ok_or_else(|| AppError::new("modelFiles must be a list of model paths"))
+        self.start.command_files()
     }
 }
 
@@ -161,6 +153,8 @@ struct CommandLaunch {
     name: String,
     health_path: String,
     ram_mib: i64,
+    /// What the scope above this launch is sized by, as the request said it: the need and the operator's ceiling (issue #192).
+    sizing: ScopeSizing,
 }
 
 impl CommandLaunch {
@@ -175,17 +169,10 @@ impl CommandLaunch {
     }
 
     /// Each model file where this machine reads it: in place, in the cache, or downloaded now. Without the download the failure was quiet: the cell came up on its port and said "model file not found" only in its own log.
+    /// The progress is the WHOLE volume the start brings, as a llama cell's is (issue #262): a Strata cell is a command cell, and its bar used to
+    /// say each file's own size, falling back at every part's turn.
     fn fetch(&self) -> Result<Vec<String>, AppError> {
-        let count = self.files.len();
-        let mut held = Vec::with_capacity(count);
-        for (at, raw) in self.files.iter().enumerate() {
-            let short = Path::new(raw).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-            let label = if count > 1 { format!("{short} ({}/{count})", at + 1) } else { String::new() };
-            let hint = self.hints.as_ref().and_then(|hints| hints.get(raw)).cloned();
-            let fetch = Fetch { report: true, label, use_cache: self.cache_models, cell: self.id.clone(), hint };
-            held.push(self.models.ensure(raw, &fetch)?.display().to_string());
-        }
-        Ok(held)
+        self.models.fetch_all(&self.files, self.cache_models, &self.id, self.hints.as_ref())
     }
 
     /// The controller owns the cell servers: its current copy is picked up before the launcher this command names runs. Never fatal.
@@ -211,6 +198,24 @@ impl CommandLaunch {
         let scratch = self.models.scratch(&self.id);
         std::fs::create_dir_all(&scratch)?;
         Ok(scratch.display().to_string())
+    }
+
+    /// What the process starts with beside the scout's own environment: the controller's, where its line finds the models, said by this
+    /// scout (`ModelsRoot`: the folder its file came to, or for a start of no file the library of this machine), and its scratch folder.
+    /// Nothing of the hub: a line says its own switches off the network, and so do whisper's and NLLB's launchers and servers whatever
+    /// line started them — until #436 this scout added them to those two launchers, for a line saved before #228 that read a hub cache.
+    fn environment_of(&self, held: &[String], scratch: String) -> Map<String, Value> {
+        let mut environment = self.environment.clone();
+        let library = self.models.off.library();
+        let root = ModelsRoot::of(&self.files, held.first().map(String::as_str), library.as_deref(), LibraryFinder::carries_mark);
+        if let Some(words) = root.said(&self.id) {
+            Log::line(&words);
+        }
+        if let Some(word) = root.word() {
+            environment.insert(ModelsRoot::VARIABLE.to_string(), json!(word));
+        }
+        environment.insert(StartRequest::SCRATCH_ENV.to_string(), json!(scratch));
+        environment
     }
 
     fn run(&self) {
@@ -247,7 +252,7 @@ impl CommandLaunch {
         let now = self.cells.clock.epoch() as i64;
         let shown = Coerce::first_letters(&self.command, 80);
         self.cells.table.say(&id, &json!({"phase": "loading", "modelPath": shown, "downloadedBytes": 0, "totalBytes": 0, "error": "", "startedAt": now, "modelBytes": weight}));
-        let log_path = self.cells.logs.path("command-cell", &id);
+        let log_path = self.cells.logs.path(CellLogs::COMMAND, &id);
         self.sync_assets();
         let scratch = match self.scratch() {
             Ok(scratch) => scratch,
@@ -256,18 +261,15 @@ impl CommandLaunch {
                 return;
             }
         };
-        let mut environment = self.environment.clone();
-        let model_raw = self.files.first().map_or("", String::as_str);
-        if let Some(root) = StartRequest::models_root(model_raw, &model_abs) {
-            environment.insert("LLAMA_MODELS_DIR".to_string(), json!(root));
-        }
-        environment.insert(StartRequest::SCRATCH_ENV.to_string(), json!(scratch));
+        let environment = self.environment_of(&held, scratch);
         let result = self.cell.process.start_command(
             &self.shell_line,
             runtime.clone(),
             Some(log_path.clone()),
             &environment,
-            self.ram_mib as f64,
+            &self.sizing,
+            // what the machine's other cells promise right now bounds the scope this start lifts (issue #203)
+            self.cells.promises_of_others(&self.id),
         );
         self.settle(runtime, &result, &log_path);
     }
@@ -302,8 +304,9 @@ impl CommandLaunch {
             launch: self.cell.process.launch_spec(),
             name: self.name.clone(),
             ram_mib: self.ram_mib,
+            ram_need: self.sizing.need,
         };
-        self.cells.records.add(id, record);
+        self.cells.records.launched(&self.cell, record);
         if self.cache_models {
             self.keeper.commit(id);
         }
@@ -311,13 +314,4 @@ impl CommandLaunch {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exec_goes_only_when_it_is_the_first_word() {
-        assert_eq!(CommandStart::without_exec("  exec  python3 x.py "), "python3 x.py");
-        assert_eq!(CommandStart::without_exec("execute y"), "execute y");
-        assert_eq!(CommandStart::without_exec("exec"), "exec");
-    }
-}
+mod tests;

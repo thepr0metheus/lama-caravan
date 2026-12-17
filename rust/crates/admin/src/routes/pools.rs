@@ -120,7 +120,12 @@ impl PoolRoutes {
     }
 
     fn add_row(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let pool = PoolDesk::of(app).add_row(&Asked::said(&body, "poolId"), body.get("target"), body.get("nameAfter"))?;
+        let pool = PoolDesk::of(app).add_row(
+            &Asked::said(&body, "poolId"),
+            body.get("target"),
+            body.get("nameAfter"),
+            body.get("at"),
+        )?;
         Asked::send_with_board(app, h, json!({"ok": true, "pool": pool}))
     }
 

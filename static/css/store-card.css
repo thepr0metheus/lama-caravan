@@ -1,0 +1,30 @@
+/* One place's disk as a card (static/js/store-card.js): the name and state,
+   the room left and the bar of how full. /models draws it in the summary over
+   the list, /hf in its side column (issue #25) — one block, one stylesheet,
+   so the two screens cannot disagree about one disk. */
+
+.mdl-store-bar {
+  display: block; width: 84px; height: 5px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--line) 80%, transparent);
+}
+.mdl-store-bar i { display: block; height: 100%; background: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
+.mdl-store-bar.low i { background: var(--warn, #e0a03f); }
+.mdl-store-state {
+  font-size: 10px; font-weight: 500; padding: 1px 7px; border-radius: 999px; white-space: nowrap; cursor: default;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+}
+.mdl-store-state.good { color: var(--ok, #4fc38a); }
+.mdl-store-state.warn { color: var(--warn, #e0a03f); }
+.mdl-store-state.bad { color: #ef5350; }
+
+.mdl-card {
+  width: 230px; display: grid; gap: 7px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--line-soft); background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+.mdl-card-h { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12.5px; font-weight: 650; }
+.mdl-card-h .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdl-card .mdl-store-bar { width: auto; height: 5px; }
+.mdl-card .mdl-full { font-size: 11.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.mdl-free { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.mdl-free b { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.mdl-free span { font-size: 11.5px; color: var(--muted); }

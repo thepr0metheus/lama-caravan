@@ -12,6 +12,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 pub struct ScoutState {
     path: PathBuf,
     doc: Mutex<Map<String, Value>>,
+    /// How many times the document was held since the load: how a test says how many readings one decision took (the review's I5 on
+    /// 03f2ef762). Two readings of one decision can take the list of one answer and the mark of the next, and nothing but their count
+    /// tells them apart without a race of time.
+    #[cfg(test)]
+    holds: std::sync::atomic::AtomicUsize,
 }
 
 impl ScoutState {
@@ -33,7 +38,12 @@ impl ScoutState {
         for key in &stale {
             doc.remove(*key);
         }
-        let state = Self { path: path.to_path_buf(), doc: Mutex::new(doc) };
+        let state = Self {
+            path: path.to_path_buf(),
+            doc: Mutex::new(doc),
+            #[cfg(test)]
+            holds: std::sync::atomic::AtomicUsize::new(0),
+        };
         if !stale.is_empty() {
             Log::line(&format!("[state] dropped what 1.x kept about agents: {}", stale.join(", ")));
             state.save(&state.doc());
@@ -42,7 +52,15 @@ impl ScoutState {
     }
 
     fn doc(&self) -> MutexGuard<'_, Map<String, Value>> {
+        #[cfg(test)]
+        self.holds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.doc.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How many times the document was held since the load (`holds`).
+    #[cfg(test)]
+    pub(crate) fn holds(&self) -> usize {
+        self.holds.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Where it is kept: what stands beside it (the saved configs, the engines' logs) is found from here.

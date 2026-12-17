@@ -1,7 +1,11 @@
+import { MachineSize } from "./machine-size.js";
+import { CaravanIcon } from "./caravan-icons.js";
 // Canvas chart rendering: metric charts, GPU/token history, chart modals.
+import { RackFace } from "./rack-face.js";
 import { CardFigures } from "./card-figures.js";
 import { CellSpeed } from "./cell-speed.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { formatTps } from "./polling.js";
 import { state, topology, ui } from "./state.js";
 import {
@@ -13,19 +17,103 @@ import {
 import { ConsumerCards } from "./consumers.js";
 import { OutputCells } from "./output-cells.js";
 import { agentIsIdle, canvasBoardClients, feedsRouters, isEntryClient } from "./topology-proxies.js";
-import { $, escapeHtml, formatMemoryMiB } from "./utils.js";
-
+import { $, escapeHtml } from "./utils.js";
 export function formatRate(bytesPerSecond) {
   const n = Number(bytesPerSecond || 0);
   if (!Number.isFinite(n)) return "0 B/s";
-  if (n >= 1024 ** 3) return `${(n / (1024 ** 3)).toFixed(2)} GB/s`;
-  if (n >= 1024 ** 2) return `${(n / (1024 ** 2)).toFixed(2)} MB/s`;
+  if (n >= 1024 ** 3) return `${(n / (1024 ** 3)).toFixed(2)} ${MachineSize.pageUnit}/s`;
+  if (n >= 1024 ** 2) return `${(n / (1024 ** 2)).toFixed(2)} ${MachineSize.smallUnit}/s`;
   if (n >= 1024) return `${(n / 1024).toFixed(1)} KB/s`;
   return `${Math.round(n)} B/s`;
 }
 
 export function systemSamples(data) {
   return Array.isArray(data?.samples) ? data.samples : [];
+}
+
+/**
+ * How much of the time line a sample of the monitor stands for (issue #105): one of the monitor's own seconds; the ten seconds a point
+ * of the history kept on disk stands for (`covers`); or a stretch nobody recorded while the controller was down or ended without
+ * saving (`lost`, as long as it was). The charts lay their samples out by it: an hour kept at a point per ten seconds is drawn an hour
+ * wide, not squeezed into six minutes, and a stretch nobody recorded is drawn empty and said in words, not joined over as if the
+ * history never broke.
+ */
+export class SampleSpan {
+  /** How many of the monitor's seconds `sample` stands for. */
+  static units(sample) {
+    const covers = Number(sample?.covers);
+    return Number.isFinite(covers) && covers >= 1 ? Math.round(covers) : 1;
+  }
+
+  /** Whether `sample` is a stretch nobody recorded. */
+  static lost(sample) {
+    return typeof sample?.lost === "string";
+  }
+
+  /** The newest samples that stand for `units` seconds together: what `slice(-units)` meant while every sample stood for one. A stretch
+   *  nobody recorded is cut to what the window has left for it. */
+  static last(samples, units) {
+    const out = [];
+    let total = 0;
+    for (let at = samples.length - 1; at >= 0 && total < units; at -= 1) {
+      const sample = samples[at];
+      const span = SampleSpan.units(sample);
+      out.push(SampleSpan.lost(sample) && total + span > units ? { ...sample, covers: units - total } : sample);
+      total += span;
+    }
+    return out.reverse();
+  }
+
+  /** The samples dealt into at most `columns` buckets by the time each stands for: a point wider than a bucket stands in every bucket it
+   *  covers, and a bucket holds the samples whose time falls in it. Each bucket's stretches nobody recorded are left out of it: a bucket
+   *  of nothing else is empty, and a chart draws nothing there. `lost` lists each run of such buckets, with the stretch that made it. */
+  static buckets(samples, columns) {
+    const total = samples.reduce((sum, sample) => sum + SampleSpan.units(sample), 0);
+    const per = Math.max(1, Math.ceil(total / Math.max(1, columns)));
+    const buckets = Array.from({ length: Math.ceil(total / per) }, () => []);
+    const lost = [];
+    let at = 0;
+    for (const sample of samples) {
+      const span = SampleSpan.units(sample);
+      const first = Math.floor(at / per), end = Math.floor((at + span - 1) / per);
+      if (SampleSpan.lost(sample)) lost.push({ first, end, sample });
+      else for (let index = first; index <= end; index += 1) buckets[index]?.push(sample);
+      at += span;
+    }
+    return { buckets, lost };
+  }
+
+  /** What a stretch nobody recorded says over its run: from when to when, and why. */
+  static lostWords(sample) {
+    const time = (seconds) => Dating.of(lang).time(Number(seconds));
+    const key = sample?.lost === "crash" ? "monitorLostCrash" : "monitorLostRestart";
+    return t(key, { from: time(sample?.from), to: time(sample?.time) });
+  }
+
+  /** Each run of `lost` (from `buckets`) shaded over the plot and, when it is wide enough, said in its words: an empty stretch with no
+   *  words would read as a quiet one. */
+  static drawLost(ctx, lost, { left, top, height, barW, fontSize }) {
+    for (const run of lost) {
+      const x = left + run.first * barW, width = (run.end - run.first + 1) * barW;
+      ctx.fillStyle = "rgba(160, 180, 185, 0.07)";
+      ctx.fillRect(x, top, width, height);
+      if (width < fontSize * 8) continue;
+      let words = SampleSpan.lostWords(run.sample);
+      // Too long for the stretch: cut at a word, or by letters where a language writes none apart; each cut is shorter by two at least.
+      while (words.length > 12 && ctx.measureText(words).width > width - 8) {
+        const space = words.lastIndexOf(" ", words.length - 3);
+        words = `${words.slice(0, space > 8 ? space : words.length - 3)}…`;
+      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, top, width, height);
+      ctx.clip();
+      ctx.fillStyle = "rgba(220, 233, 233, 0.62)";
+      ctx.textAlign = "center";
+      ctx.fillText(words, x + width / 2, top + height / 2);
+      ctx.restore();
+    }
+  }
 }
 
 // `minHeight` is the floor of the drawing's height in device pixels. A strip of rows sets its own
@@ -120,13 +208,15 @@ export function drawMetricChart(canvas, samples, series, options = {}) {
   ctx.textAlign = "left";
 
   if (!samples.length) return;
-  const columns = Math.max(1, Math.floor(plotW));
-  const bucketSize = Math.max(1, Math.ceil(samples.length / columns));
-  const visible = [];
-  for (let i = 0; i < samples.length; i += bucketSize) {
-    visible.push(samples.slice(i, i + bucketSize));
-  }
-  const barW = Math.max(1, plotW / visible.length);
+  // Laid out by the time each sample stands for (SampleSpan): a stretch nobody recorded leaves its buckets empty, and they are drawn so.
+  const { buckets: visible, lost } = SampleSpan.buckets(samples, Math.max(1, Math.floor(plotW)));
+  const barW = Math.max(1, plotW / Math.max(1, visible.length));
+  // A bucket's figures for `row`. With `gaps` a sample that measured nothing (null) is left out, and a bucket of nothing else is a gap:
+  // the line breaks there and no bar stands (issue #137: the Server card drew a memory nobody read as 0 % used). Without it a missing
+  // figure counts as 0.
+  const figures = (row, bucket) => (options.gaps
+    ? bucket.map((sample) => row.value(sample)).filter((v) => v != null && Number.isFinite(Number(v))).map(Number)
+    : bucket.map((sample) => Number(row.value(sample) || 0)));
   series.forEach((row, rowIndex) => {
     ctx.fillStyle = row.color;
     ctx.strokeStyle = row.color;
@@ -141,11 +231,9 @@ export function drawMetricChart(canvas, samples, series, options = {}) {
       const pts = [];
       let connected = false;
       visible.forEach((bucket, index) => {
-        const measured = options.gaps
-          ? bucket.map(row.value).filter((v) => v != null && Number.isFinite(Number(v))).map(Number) : [];
-        if (options.gaps && !measured.length) { connected = false; return; }
-        const avg = options.gaps ? measured.reduce((sum, v) => sum + v, 0) / measured.length
-          : bucket.reduce((sum, sample) => sum + Number(row.value(sample) || 0), 0) / bucket.length;
+        const measured = figures(row, bucket);
+        if (!measured.length) { connected = false; return; }
+        const avg = measured.reduce((sum, v) => sum + v, 0) / measured.length;
         const value = Math.max(0, Math.min(smax, avg));
         const x = pad.left + index * barW + barW / 2;
         const y = pad.top + plotH - (value / smax) * plotH;
@@ -168,13 +256,16 @@ export function drawMetricChart(canvas, samples, series, options = {}) {
       return;
     }
     visible.forEach((bucket, index) => {
-      const value = Math.max(0, Math.min(max, Math.max(...bucket.map((sample) => Number(row.value(sample) || 0)))));
+      const measured = figures(row, bucket);
+      if (!measured.length) return;
+      const value = Math.max(0, Math.min(max, Math.max(...measured)));
       const x = pad.left + index * barW + offset;
       const h = Math.max(value > 0 ? 2 : 0, (value / max) * plotH);
       const y = pad.top + plotH - h;
       ctx.fillRect(x, y, actualBarW, h);
     });
   });
+  SampleSpan.drawLost(ctx, lost, { left: pad.left, top: pad.top, height: plotH, barW, fontSize });
 }
 
 export function drawTopologyGpuHistoryOnCanvas(samples, canvas) {
@@ -207,13 +298,11 @@ export function drawTopologyGpuHistoryOnCanvas(samples, canvas) {
   ctx.fillText("now", width - 8, height - 4);
   if (!samples.length) return;
   const columns = Math.max(1, Math.min(Math.floor(plotW), 600));
-  const bucketSize = Math.max(1, Math.ceil(samples.length / columns));
-  const buckets = [];
-  for (let i = 0; i < samples.length; i += bucketSize) {
-    buckets.push(samples.slice(i, i + bucketSize));
-  }
-  const barW = Math.max(1, plotW / buckets.length);
+  const { buckets, lost } = SampleSpan.buckets(samples, columns);
+  const barW = Math.max(1, plotW / Math.max(1, buckets.length));
+  SampleSpan.drawLost(ctx, lost, { left: pad.left, top: pad.top, height: plotH, barW, fontSize: Math.max(9, Math.round(width / 120)) });
   buckets.forEach((bucket, index) => {
+    if (!bucket.length) return;
     const gpuValue = Math.max(...bucket.map((sample) => Number(sample.gpu?.utilPct || 0)));
     const x = pad.left + index * barW;
     const h = Math.max(gpuValue > 0 ? 2 : 0, (Math.min(gpuValue, 100) / 100) * plotH);
@@ -229,7 +318,7 @@ export function drawTopologyGpuHistoryOnCanvas(samples, canvas) {
 // own GPU/token/VRAM/power widget went with its cells in step 6.9: its machine
 // is a node like any other, with the same telemetry rows.
 export function drawTopologyGpuHistory() {
-  const samples = systemSamples(ui.latestSystemMonitor).slice(-600);
+  const samples = SampleSpan.last(systemSamples(ui.latestSystemMonitor), 600);
   drawRouteActivityModal();
   drawChartModal();
   drawTopologyServerStats(samples);
@@ -332,7 +421,7 @@ export function clientActivityLabels(top = topology) {
 export function drawClientActivity(root = document) {
   const canvases = [...(root?.querySelectorAll?.("canvas[data-consumer-activity]") || [])];
   if (!canvases.length) return 0;
-  const samples = systemSamples(ui.latestSystemMonitor).slice(-600);
+  const samples = SampleSpan.last(systemSamples(ui.latestSystemMonitor), 600);
   const span = samples.length > 1 ? Number(samples.at(-1).time || 0) - Number(samples[0].time || 0) : 0;
   const idle = t("consumerActivityNone", { min: String(Math.max(1, Math.round(span / 60))) });
   for (const canvas of canvases) {
@@ -371,9 +460,8 @@ export function _routeBuckets(samples, canvas) {
   const cssW = canvas.offsetWidth || canvas.width || 320;
   const dpr = window.devicePixelRatio || 1;
   const columns = Math.max(1, Math.min(600, Math.floor(cssW)));
-  const bucketSize = Math.max(1, Math.ceil((samples.length || 1) / columns));
-  const buckets = [];
-  for (let i = 0; i < samples.length; i += bucketSize) buckets.push(samples.slice(i, i + bucketSize));
+  // By the time each sample stands for (SampleSpan): a stretch nobody recorded is a run of empty buckets.
+  const { buckets } = SampleSpan.buckets(samples, columns);
   const barW = Math.max(1, (cssW * dpr - 16) / Math.max(1, buckets.length));
   return { buckets, barW };
 }
@@ -406,7 +494,7 @@ export function nodeTelemetryRowsHtml(n, { cards: cardRows = true } = {}) {
       }).join("")}</div>`;
   const metric = (key, label, descriptor, chartCls, h, withCards = false) => `
     <div class="gpu-metric" title="${escapeHtml(`${label} · ${descriptor}`)}">
-      <div class="topology-history-subhead topology-history-subhead--expand" ${oc(key)}>${escapeHtml(label)} <span class="topology-expand-hint">⤢</span></div>
+      <div class="topology-history-subhead topology-history-subhead--expand" ${oc(key)}>${escapeHtml(label)} <span class="topology-expand-hint">${CaravanIcon.html("expand")}</span></div>
       <div class="topology-card-head compact">
         <span class="topology-history-meta">${escapeHtml(descriptor)}</span>
         ${val(key)}${spark(key)}
@@ -414,7 +502,7 @@ export function nodeTelemetryRowsHtml(n, { cards: cardRows = true } = {}) {
       ${cv(key, chartCls, h)}${withCards ? perCard(key) : ""}
     </div>`;
   const routeBlock = hasRoutes ? `
-    <div class="topology-history-subhead topology-history-subhead--expand" data-open-route-activity data-route-node="${escapeHtml(id)}">${escapeHtml(t("topologyRouteActivity"))} <span class="topology-expand-hint">⤢</span></div>
+    <div class="topology-history-subhead topology-history-subhead--expand" data-open-route-activity data-route-node="${escapeHtml(id)}">${escapeHtml(t("topologyRouteActivity"))} <span class="topology-expand-hint">${CaravanIcon.html("expand")}</span></div>
     <canvas class="topology-route-history-chart" data-node-route-canvas="${escapeHtml(id)}" data-open-route-activity data-route-node="${escapeHtml(id)}" width="320" height="74"></canvas>` : "";
   return `<div class="node-ctrl-gpu-telemetry node-telemetry">
     ${g0 ? metric("gpu", t("topologyGpuHistoryHead"), t("util"), "topology-gpu-history-chart", 86, true) : ""}
@@ -513,7 +601,7 @@ export class NodeGpuTelemetry {
     const gb = (mib) => (Number(mib || 0) / 1024).toFixed(1);
     const part = {
       gpu: (c) => (NodeGpuTelemetry.number(c.utilizationGpuPct) == null ? "—" : `${Math.round(Number(c.utilizationGpuPct))}%`),
-      vram: (c) => `${NodeGpuTelemetry.number(c.memoryUsedMiB) == null ? "—" : gb(c.memoryUsedMiB)} / ${gb(c.memoryTotalMiB)} GB`,
+      vram: (c) => `${NodeGpuTelemetry.number(c.memoryUsedMiB) == null ? "—" : gb(c.memoryUsedMiB)} / ${gb(c.memoryTotalMiB)} ${MachineSize.pageUnit}`,
       power: (c) => (NodeGpuTelemetry.number(c.powerDrawW) == null ? "—" : `${Number(c.powerDrawW).toFixed(1)} W`),
     }[key];
     return part ? this.cards.map((c, i) => `GPU${NodeGpuTelemetry.index(c, i)} ${part(c)}`).join(" · ") : "";
@@ -527,8 +615,9 @@ export class NodeGpuTelemetry {
   }
 
   sample(util, used, total, power) {
+    // The share of a memory nobody measured is missing, not 0 % (issue #150): the charts draw it as a gap.
     return { utilPct: util ?? undefined, memoryUsedMiB: used ?? undefined, memoryTotalMiB: total,
-             memoryPct: total && used != null ? (used / total * 100) : 0, powerW: power ?? undefined };
+             memoryPct: total && used != null ? (used / total * 100) : undefined, powerW: power ?? undefined };
   }
 
   fromRow(row) {
@@ -544,8 +633,7 @@ export class NodeGpuTelemetry {
     if (this.cards.length <= 1) {
       const card = this.cards[0] || {};
       const total = Number(card.memoryTotalMiB || 0);
-      return (card.history || []).map((r) => ({ gpu: { utilPct: r[2], memoryUsedMiB: r[1], memoryTotalMiB: total,
-        memoryPct: total ? (r[1] / total * 100) : 0, powerW: r[3] } }));
+      return (card.history || []).map((r) => ({ gpu: this.sample(r[2], r[1], total, r[3]) }));
     }
     const at = new Map();
     this.cards.forEach((c) => (c.history || []).forEach((r) => {
@@ -653,11 +741,9 @@ export function drawNodeTelemetry() {
   (topology?.nodes || []).forEach((n) => {
     const id = String(n.id);
     const cv = (key) => document.querySelector(`[data-node-canvas="${CSS.escape(`${id}:${key}`)}"]`);
-    const setVal = (key, txt, title = "") => {
+    const setVal = (key, txt, title = "", rack = null) => {
       const e = document.querySelector(`[data-node-metric-val="${CSS.escape(`${id}:${key}`)}"]`);
-      if (!e) return;
-      if (e.textContent !== txt) e.textContent = txt;
-      if (e.title !== title) e.title = title;
+      if (e) RackFace.writeMetric(e, txt, title, rack);
     };
     const setSpark = (key, values, color, max) => {
       const e = document.querySelector(`[data-node-metric-spark="${CSS.escape(`${id}:${key}`)}"]`);
@@ -673,35 +759,35 @@ export function drawNodeTelemetry() {
       const gb = (mib) => (Number(mib || 0) / 1024).toFixed(1);
       setVal("gpu", now.utilPct == null ? "—" : `${Math.round(now.utilPct)}%`, gpuT.breakdown("gpu"));
       setSpark("gpu", gpuS.map((s) => s.gpu.utilPct), "rgba(105, 208, 144, 0.9)", 100);
-      setVal("vram", `${now.usedMiB == null ? "—" : gb(now.usedMiB)} / ${gb(now.totalMiB)} GB`, gpuT.breakdown("vram"));
+      setVal("vram", `${now.usedMiB == null ? "—" : gb(now.usedMiB)} / ${gb(now.totalMiB)} ${MachineSize.pageUnit}`, gpuT.breakdown("vram"));
       setSpark("vram", gpuS.map((s) => s.gpu.memoryUsedMiB), "rgba(125, 211, 252, 0.9)", now.totalMiB || 1);
       const pw = gpuS.map((s) => s.gpu.powerW);
       setVal("power", now.powerW == null ? "—" : `${now.powerW.toFixed(1)} W`, gpuT.breakdown("power"));
       setSpark("power", pw, "rgba(45, 212, 191, 0.9)", Math.max(50, ...pw));
       // The cards one by one: under the combined lines on the board's card (nodeTelemetryRowsHtml draws their rows for two cards or
-      // more), on each card's own row on the machine's page (`mem`: its unit is in the column's head). Whichever is drawn takes its keys.
+      // more), on each card's own row on the machine's page (`mem`: the share of the card's memory that is used, CardFigures.memory). Whichever is drawn takes its keys.
       gpuT.cards.forEach((c, i) => {
         const index = NodeGpuTelemetry.index(c, i);
         const own = gpuT.cardSamples(i);
         const one = gpuT.cardCurrent(i);
         const memory = own.map((x) => x.gpu.memoryUsedMiB);
-        setVal(`gpu:${index}`, CardFigures.load(one.utilPct));
+        setVal(`gpu:${index}`, CardFigures.load(one.utilPct), "", RackFace.percent(one.utilPct));
         setSpark(`gpu:${index}`, own.map((x) => x.gpu.utilPct), "rgba(105, 208, 144, 0.9)", 100);
-        setVal(`vram:${index}`, `${one.usedMiB == null ? "—" : gb(one.usedMiB)} / ${gb(one.totalMiB)} GB`);
+        setVal(`vram:${index}`, `${one.usedMiB == null ? "—" : gb(one.usedMiB)} / ${gb(one.totalMiB)} ${MachineSize.pageUnit}`);
         setSpark(`vram:${index}`, memory, "rgba(125, 211, 252, 0.9)", one.totalMiB || 1);
-        setVal(`mem:${index}`, CardFigures.memory(one.usedMiB == null ? null : one.usedMiB / 1024, one.totalMiB / 1024));
+        setVal(`mem:${index}`, present => CardFigures.memory(one.usedMiB, one.totalMiB, present));
         setSpark(`mem:${index}`, memory, "rgba(125, 211, 252, 0.9)", one.totalMiB || 1);
         const watts = own.map((x) => x.gpu.powerW).filter((v) => Number.isFinite(v));
-        setVal(`power:${index}`, CardFigures.power(one.powerW));
+        setVal(`power:${index}`, CardFigures.power(one.powerW), "", RackFace.power(one.powerW));
         setSpark(`power:${index}`, own.map((x) => x.gpu.powerW), "rgba(45, 212, 191, 0.9)", Math.max(50, ...watts));
       });
     }
     // The RAM's row on the machine's page: the processor's load and what is used, as the scout samples them second by second.
     const host = ui.latestSystemMonitor?.hosts?.[id] || [];
     const said = NodeGpuTelemetry.number;
-    setVal("cpu", CardFigures.load(said(n.cpu?.loadPct)));
+    setVal("cpu", CardFigures.load(said(n.cpu?.loadPct)), "", RackFace.percent(said(n.cpu?.loadPct)));
     setSpark("cpu", host.map((row) => said(row.cpuPct)).filter((v) => v != null), "rgba(105, 208, 144, 0.9)", 100);
-    setVal("ram", CardFigures.memory(said(n.cpu?.ram?.usedGb), said(n.cpu?.ram?.totalGb)));
+    setVal("ram", present => CardFigures.memory(said(n.cpu?.ram?.usedGb), said(n.cpu?.ram?.totalGb), present));
     setSpark("ram", host.map((row) => said(row.ram?.usedGb)).filter((v) => v != null), "rgba(125, 211, 252, 0.9)", said(n.cpu?.ram?.totalGb) || 1);
     if (NodeTokenTelemetry.drawn(n)) {
       const telemetry = new NodeTokenTelemetry(n);
@@ -716,7 +802,7 @@ export function drawNodeTelemetry() {
     const routeCv = document.querySelector(`[data-node-route-canvas="${CSS.escape(id)}"]`);
     if (routeCv) {
       const labels = nodeRouteLabels(id);
-      const sm = systemSamples(ui.latestSystemMonitor).slice(-600);
+      const sm = SampleSpan.last(systemSamples(ui.latestSystemMonitor), 600);
       const { buckets, barW } = _routeBuckets(sm, routeCv);
       drawTopologyRouteHistory(sm, buckets, barW, routeCv, { routes: labels, filter: nodeActivityFilter(id) });
     }
@@ -790,7 +876,7 @@ export function attachTokenChartHover(canvas, samples, getInfo) {
       `<b style="color:rgba(96,165,250,0.95)">prompt</b> ${NodeTokenTelemetry.format(info.promptTps)} t/s · ${info.promptTokens || 0} tok · ${_fmtMs(info.promptMs)}`,
       info.cacheTokens ? `<span style="opacity:0.6">cache ${info.cacheTokens} tok reused</span>` : "",
       finishLine,
-      info.time ? `<span style="opacity:0.6">${new Date(info.time * 1000).toLocaleTimeString()}</span>` : "",
+      info.time ? `<span style="opacity:0.6">${Dating.of(lang).clock(info.time)}</span>` : "",
     ].filter(Boolean).join("<br>");
     tip.style.display = "block";
     // Keep the tooltip on-screen: flip to the other side of the cursor when it
@@ -849,14 +935,14 @@ export function drawTopologyVramHistory(samples, overrideCanvas) {
   if (!canvas) return;
   const meta = overrideCanvas ? null : $("topologyVramMeta");
   drawMetricChart(canvas, samples, [
-    { value: (s) => s.gpu?.memoryPct || s.gpu?.memoryUtilPct || 0, color: "rgba(125, 211, 252, 0.85)", mode: "line" },
-  ], { max: 100, maxLabel: "100%" });
+    { value: ServerFigures.vram, color: "rgba(125, 211, 252, 0.85)", mode: "line" },
+  ], { max: 100, maxLabel: "100%", gaps: true });
   const latest = samples[samples.length - 1] || {};
   if (meta) {
     const used = latest.gpu?.memoryUsedMiB;
     const total = latest.gpu?.memoryTotalMiB;
-    const pct = latest.gpu?.memoryPct ?? latest.gpu?.memoryUtilPct;
-    meta.textContent = used != null ? `${formatMemoryMiB(used)} / ${formatMemoryMiB(total)}` : (pct != null ? `${pct}%` : "—");
+    const pct = ServerFigures.vram(latest);
+    meta.textContent = used != null ? `${MachineSize.pageMiB(used)} / ${MachineSize.pageMiB(total)}` : (pct != null ? `${pct}%` : "—");
   }
 }
 
@@ -864,12 +950,52 @@ export function drawTopologyPowerHistory(samples, overrideCanvas) {
   const canvas = overrideCanvas || $("topologyPowerChart");
   if (!canvas) return;
   const meta = overrideCanvas ? null : $("topologyPowerMeta");
-  const maxPower = Math.max(50, ...samples.map((s) => Number(s.gpu?.powerW || 0)));
+  // The scale stands on measured watts alone: a gap is not a 0 W reading, and a figure no card named is not a number (issue #150).
+  const maxPower = Math.max(50, ...samples.map(ServerFigures.power).filter((v) => v != null));
   drawMetricChart(canvas, samples, [
-    { value: (s) => s.gpu?.powerW || 0, color: "rgba(45, 212, 191, 0.85)", mode: "line" },
-  ], { max: maxPower, gridLabels: true, gridLabelSuffix: "W", gridDivisions: 6 });
+    { value: ServerFigures.power, color: "rgba(45, 212, 191, 0.85)", mode: "line" },
+  ], { max: maxPower, gridLabels: true, gridLabelSuffix: "W", gridDivisions: 6, gaps: true });
   const latest = samples[samples.length - 1] || {};
-  if (meta) meta.textContent = latest.gpu?.powerW != null ? `${Number(latest.gpu.powerW).toFixed(1)} W` : "—";
+  const power = ServerFigures.power(latest);
+  if (meta) meta.textContent = power == null ? "—" : `${power.toFixed(1)} W`;
+}
+
+/**
+ * What a sample of a machine measured, for the board's figures (issues #137, #150): the figure, or null where nothing was measured —
+ * a memory the controller could not read (`memory.ok` false) or whose total it does not know, a processor share or a rate that two
+ * readings did not give (the first sample after a start; a Mac, which has no /proc), a card's VRAM share or watts that no card
+ * reported (the scout's rows say null; a machine without cards reports none). The value over each chart and the chart's own line read
+ * the figure here, and so they say one thing: the value said «—» while the line drew 0, an unmeasured machine drawn as an idle one.
+ * A measured 0 stays 0; null is a gap in the chart and «—» in the value.
+ */
+export class ServerFigures {
+  /** A figure the machine measured: a number of 0 or more, else null (the rule of NodeTokenTelemetry, one for the board's figures). */
+  static number(value) { return NodeTokenTelemetry.number(value); }
+
+  /** The processor's share busy, %. */
+  static cpu(sample) { return ServerFigures.number(sample?.cpu?.total); }
+
+  /** The memory's share used, %: none from a memory that was not read. */
+  static memory(sample) { return sample?.memory?.ok ? ServerFigures.number(sample.memory.usedPct) : null; }
+
+  /** The network's bytes a second in, and out. */
+  static received(sample) { return ServerFigures.number(sample?.net?.rxBytesPerSec); }
+
+  static sent(sample) { return ServerFigures.number(sample?.net?.txBytesPerSec); }
+
+  /** The disks' bytes a second read, and written. */
+  static read(sample) { return ServerFigures.number(sample?.disk?.readBytesPerSec); }
+
+  static written(sample) { return ServerFigures.number(sample?.disk?.writeBytesPerSec); }
+
+  /** The cards' share of VRAM used, %: `memoryPct`, or the older name `memoryUtilPct`; none where no card measured it (issue #150). */
+  static vram(sample) { return ServerFigures.number(sample?.gpu?.memoryPct ?? sample?.gpu?.memoryUtilPct); }
+
+  /** The cards' power draw, W: none where no card measured it (issue #150). */
+  static power(sample) { return ServerFigures.number(sample?.gpu?.powerW); }
+
+  /** A rate as its value says it: «—» where it was not measured. */
+  static rateWords(value) { return value == null ? "—" : formatRate(value); }
 }
 
 export function drawTopologyServerStats(samples) {
@@ -878,41 +1004,38 @@ export function drawTopologyServerStats(samples) {
 
   // CPU
   const cpuEl = $("topologyCpuValue");
-  if (cpuEl) cpuEl.textContent = latest.cpu?.total != null ? `${latest.cpu.total}%` : "—";
+  const cpu = ServerFigures.cpu(latest);
+  if (cpuEl) cpuEl.textContent = cpu == null ? "—" : `${cpu}%`;
   drawMetricChart($("topologyCpuChart"), samples, [
-    { value: (s) => s.cpu?.total || 0, color: "rgba(244, 191, 79, 0.85)" },
-  ], { max: 100, maxLabel: "100%" });
+    { value: ServerFigures.cpu, color: "rgba(244, 191, 79, 0.85)" },
+  ], { max: 100, maxLabel: "100%", gaps: true });
 
   // RAM
   const memEl = $("topologyMemValue");
-  if (memEl) memEl.textContent = latest.memory?.ok
-    ? `${latest.memory.usedPct || 0}% · ${formatMemoryMiB(latest.memory.availableMiB)} free`
-    : "—";
+  const memory = ServerFigures.memory(latest);
+  if (memEl) memEl.textContent = memory == null ? "—" : `${memory}% · ${MachineSize.pageMiB(latest.memory.availableMiB)} free`;
   drawMetricChart($("topologyMemChart"), samples, [
-    { value: (s) => s.memory?.usedPct || 0, color: "rgba(251, 146, 60, 0.85)", mode: "line" },
-  ], { max: 100, maxLabel: "100%" });
+    { value: ServerFigures.memory, color: "rgba(251, 146, 60, 0.85)", mode: "line" },
+  ], { max: 100, maxLabel: "100%", gaps: true });
 
   // Network
-  const rx = latest.net?.rxBytesPerSec || 0;
-  const tx = latest.net?.txBytesPerSec || 0;
+  const words = ServerFigures.rateWords;
   const netEl = $("topologyNetValue");
-  if (netEl) netEl.textContent = `↓ ${formatRate(rx)} / ↑ ${formatRate(tx)}`;
-  const maxNet = Math.max(1024, ...samples.flatMap((s) => [s.net?.rxBytesPerSec || 0, s.net?.txBytesPerSec || 0]));
+  if (netEl) netEl.textContent = `↓ ${words(ServerFigures.received(latest))} / ↑ ${words(ServerFigures.sent(latest))}`;
+  const maxNet = Math.max(1024, ...samples.flatMap((s) => [ServerFigures.received(s), ServerFigures.sent(s)]).filter((v) => v != null));
   drawMetricChart($("topologyNetChart"), samples, [
-    { value: (s) => s.net?.rxBytesPerSec || 0, color: "rgba(139, 140, 246, 0.85)" },
-    { value: (s) => s.net?.txBytesPerSec || 0, color: "rgba(217, 133, 216, 0.85)" },
-  ], { max: maxNet, maxLabel: formatRate(maxNet) });
+    { value: ServerFigures.received, color: "rgba(139, 140, 246, 0.85)" },
+    { value: ServerFigures.sent, color: "rgba(217, 133, 216, 0.85)" },
+  ], { max: maxNet, maxLabel: formatRate(maxNet), gaps: true });
 
   // Disk
-  const read = latest.disk?.readBytesPerSec || 0;
-  const write = latest.disk?.writeBytesPerSec || 0;
   const diskEl = $("topologyDiskValue");
-  if (diskEl) diskEl.textContent = `R ${formatRate(read)} / W ${formatRate(write)}`;
-  const maxDisk = Math.max(1024, ...samples.flatMap((s) => [s.disk?.readBytesPerSec || 0, s.disk?.writeBytesPerSec || 0]));
+  if (diskEl) diskEl.textContent = `R ${words(ServerFigures.read(latest))} / W ${words(ServerFigures.written(latest))}`;
+  const maxDisk = Math.max(1024, ...samples.flatMap((s) => [ServerFigures.read(s), ServerFigures.written(s)]).filter((v) => v != null));
   drawMetricChart($("topologyDiskChart"), samples, [
-    { value: (s) => s.disk?.readBytesPerSec || 0, color: "rgba(163, 230, 53, 0.85)" },
-    { value: (s) => s.disk?.writeBytesPerSec || 0, color: "rgba(255, 133, 133, 0.85)" },
-  ], { max: maxDisk, maxLabel: formatRate(maxDisk) });
+    { value: ServerFigures.read, color: "rgba(163, 230, 53, 0.85)" },
+    { value: ServerFigures.written, color: "rgba(255, 133, 133, 0.85)" },
+  ], { max: maxDisk, maxLabel: formatRate(maxDisk), gaps: true });
 
   // Processes
   const procEl = $("topologyProcessValue");
@@ -926,7 +1049,7 @@ export function drawTopologyServerStats(samples) {
         <span>${escapeHtml(row.name || "")}</span>
         <code>${escapeHtml(String(row.pid || ""))}</code>
         <strong>${Number(row.cpuPct || 0).toFixed(1)}%</strong>
-        <span>${formatMemoryMiB(row.rssMiB)}</span>
+        <span>${MachineSize.pageMiB(row.rssMiB)}</span>
       </div>
     `).join("") || `<div class="topology-muted" style="padding:6px 0">${t("chNoData")}</div>`;
   }
@@ -937,22 +1060,74 @@ export function drawTopologyServerStats(samples) {
 }
 
 
+// The incidents panel's rows, the newest first and at most LIMIT of them: one row per incident the operator can tell
+// apart (issue #78). A kept record comes under its key — the controller's log names each once — so a key seen twice is
+// one incident however it came; requests the panel would draw alike (the same moment, words and way) are one row that
+// says how many, "×2". The count on the board's button counts these rows.
+export class IncidentRows {
+  static LIMIT = 8;
+
+  // The moment a row says: when its request ended, else when it began, else when the monitor kept it.
+  static moment(item) {
+    return Number(item.finishedAt || item.startedAt || item.time || 0);
+  }
+
+  // Omit the query string (it may carry a key). Old exits stay literal, even if a name starts with a cloud.
+  static detailHtml(item) {
+    const cloud = item.upstreamType === "cloud" && item.exit
+      ? CaravanIcon.html("cloud") + `<span class="sr-only">${escapeHtml(t("tokensKindCloud"))}</span> ` : "";
+    const at = IncidentRows.moment(item);
+    const path = String(item.path || "").split("?")[0];
+    return [
+      at ? escapeHtml(Dating.of(lang).clock(at)) : "",
+      escapeHtml(item.client || ""),
+      item.method && path ? escapeHtml(`${item.method} ${path}`) : "",
+      item.status ? escapeHtml(`status ${item.status}`) : "",
+      item.exit ? `→ ${cloud}${escapeHtml(item.exit)}` : "",
+      escapeHtml(item.correlation || ""),
+    ].filter(Boolean).join(" · ");
+  }
+
+  // The rows of `items`, each with its `incident`: the newest first, a key once, rows drawn alike as one with `times`.
+  static of(items) {
+    const keys = new Set();
+    const alike = new Map();
+    const rows = [];
+    for (const item of [...items].sort((a, b) => IncidentRows.moment(b) - IncidentRows.moment(a))) {
+      if (item.key) {
+        if (keys.has(item.key)) continue;
+        keys.add(item.key);
+      }
+      const { kind, title, summary, cause } = item.incident;
+      const face = JSON.stringify([kind, title, summary, cause || "", IncidentRows.detailHtml(item)]);
+      const same = alike.get(face);
+      if (same) {
+        same.times += 1;
+        continue;
+      }
+      const row = { ...item, times: 1 };
+      alike.set(face, row);
+      rows.push(row);
+    }
+    return rows.slice(0, IncidentRows.LIMIT);
+  }
+}
+
 export function topologyIncidentItems(samples) {
   const persisted = Array.isArray(ui.latestSystemMonitor?.incidents) ? ui.latestSystemMonitor.incidents : [];
   if (persisted.length) {
     const cutoff = Date.now() / 1000 - 86400;
-    return persisted
+    return IncidentRows.of(persisted
       .filter((row) => row.kind !== "fallback_active" && (row.time || row.finishedAt || row.startedAt || 0) >= cutoff)
-      .slice(0, 8)
       .map((row) => ({
-      ...row,
-      incident: {
-        kind: row.kind || "incident",
-        title: row.title || "route incident",
-        summary: row.summary || "",
-        cause: row.cause || topologyIncidentCause(row, row.kind || "incident"),
-      },
-    }));
+        ...row,
+        incident: {
+          kind: row.kind || "incident",
+          title: row.title || "route incident",
+          summary: row.summary || "",
+          cause: row.cause || topologyIncidentCause(row, row.kind || "incident"),
+        },
+      })));
   }
   const items = [];
   const seen = new Set();
@@ -965,14 +1140,12 @@ export function topologyIncidentItems(samples) {
     seen.add(key);
     items.push({ ...item, incident });
   };
-  samples.slice(-600).forEach((sample) => {
+  SampleSpan.last(samples, 600).forEach((sample) => {
     const correlated = sample.correlatedActivity || {};
     (correlated.activeRequests || []).forEach(add);
     (correlated.recentRequests || []).slice(0, 10).forEach(add);
   });
-  return items
-    .sort((a, b) => Number(b.finishedAt || b.startedAt || 0) - Number(a.finishedAt || a.startedAt || 0))
-    .slice(0, 8);
+  return IncidentRows.of(items);
 }
 
 export function renderTopologyIncidents(samples = systemSamples(ui.latestSystemMonitor)) {
@@ -994,29 +1167,13 @@ export function renderTopologyIncidents(samples = systemSamples(ui.latestSystemM
   }
   panel.innerHTML = incidents.map((item) => {
     const incident = item.incident;
-    const eventTime = item.finishedAt || item.startedAt || item.time;
-    const time = eventTime
-      ? new Date(Number(eventTime) * 1000).toLocaleTimeString()
-      : "";
-    // What was asked, and the exit it reached — the cell that refused, not only the way in (2026-09-28); a client has no
-    // number to name it by (2026-11-07). The query string stays out — it is the client's, and it can carry a key.
-    const path = String(item.path || "").split("?")[0];
-    const asked = item.method && path ? `${item.method} ${path}` : "";
-    const reached = item.exit ? `→ ${item.exit}` : "";
-    const detail = [
-      time,
-      item.client || "",
-      asked,
-      item.status ? `status ${item.status}` : "",
-      reached,
-      item.correlation || "",
-    ].filter(Boolean).join(" · ");
+    const times = item.times > 1 ? ` ×${item.times}` : "";
     return `
       <div class="topology-incident-row ${["failed", "upstream_timeout"].includes(incident.kind) ? "failed" : ""}">
-        <strong>${escapeHtml(incident.title)}</strong>
+        <strong>${escapeHtml(incident.title)}${times}</strong>
         <span>${escapeHtml(incident.summary)}</span>
         ${incident.cause ? `<span>${escapeHtml(`likely: ${incident.cause}`)}</span>` : ""}
-        <small>${escapeHtml(detail)}</small>
+        <small>${IncidentRows.detailHtml(item)}</small>
       </div>
     `;
   }).join("");
@@ -1063,7 +1220,7 @@ export function initRouteActivityCanvasHover() {
     const stateLabel = t(ROUTE_ACTIVITY_STATE_LABELS[state] || "topologyNoActivity");
     tooltip.innerHTML =
       `<span class="rat-route">${escapeHtml(route)}</span>` +
-      `<span class="rat-state"><i style="background:${color}${border}"></i>${escapeHtml(stateLabel)}</span>` +
+      `<span class="rat-state"><i style="background:${color}${border}"></i>${state === "cloud_active" || state === "cloud_recent" ? CaravanIcon.html("cloud") + " " : ""}${escapeHtml(stateLabel)}</span>` +
       `<span class="rat-time">${escapeHtml(timeLabel)}</span>`;
     tooltip.hidden = false;
     const tx = Math.min(e.clientX + 16, window.innerWidth - 210);
@@ -1077,18 +1234,18 @@ export function initRouteActivityCanvasHover() {
 export function buildRouteActivityLegendHtml() {
   const items = [
     { color: "rgba(37,99,235,0.92)",   label: t("ralRunLocal") },
-    { color: "rgba(186,230,253,0.92)", label: t("ralCloudActive") },
+    { color: "rgba(186,230,253,0.92)", icon: "cloud", label: t("ralCloudActive") },
     { color: "rgba(96,165,250,0.60)",  label: t("ralQueued") },
     { color: "rgba(52,211,153,0.75)",  label: t("ralDoneOk") },
-    { color: "rgba(99,102,241,0.82)",  label: t("ralCloudDone") },
+    { color: "rgba(99,102,241,0.82)",  icon: "cloud", label: t("ralCloudDone") },
     { color: "rgba(45,212,191,0.82)",  label: t("ralSlowOk") },
     { color: "rgba(167,139,250,0.88)", label: t("ralPreempted") },
     { color: "rgba(228,173,83,0.88)",  label: t("ralIncident") },
     { color: "rgba(250,204,21,0.82)",  label: t("ralClientGone") },
     { color: "rgba(255,120,120,0.90)", label: t("ralError") },
   ];
-  return items.map(({ color, label, border }) =>
-    `<span class="ral-item"><i style="background:${color}${border ? `;outline:${border}` : ""}"></i>${escapeHtml(label)}</span>`
+  return items.map(({ color, label, border, icon }) =>
+    `<span class="ral-item"><i style="background:${color}${border ? `;outline:${border}` : ""}"></i>${icon ? CaravanIcon.html(icon) + " " : ""}${escapeHtml(label)}</span>`
   ).join("");
 }
 
@@ -1185,7 +1342,7 @@ export function drawRouteActivityModal() {
   if (!overlay || overlay.hidden) return;
   const canvas = $("routeActivityModalCanvas");
   if (!canvas) return;
-  const samples = systemSamples(ui.latestSystemMonitor).slice(-600);
+  const samples = SampleSpan.last(systemSamples(ui.latestSystemMonitor), 600);
   const cssW = canvas.offsetWidth || 800;
   const dpr = window.devicePixelRatio || 1;
   const columns = Math.max(1, Math.min(600, Math.floor(cssW)));
@@ -1412,7 +1569,7 @@ export function latestSample(samples) {
 export function formatEventTime(value) {
   if (!value) return "";
   if (typeof value === "number") {
-    return new Date(value * 1000).toLocaleString();
+    return Dating.of(lang).dateTime(value);
   }
   return String(value);
 }

@@ -1,20 +1,29 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // The folded line of a board card, the slot that holds the line and the card,
 // and the window a cell's card opens in.
 import { CardFold } from "./card-fold.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Counting, Dating } from "./i18n-data.js";
 import { escapeHtml, formatCtxTokens } from "./utils.js";
 
 /**
  * The window a cell is set to and the most its model was trained for, in tokens: 🪟 set / 🎓 most (the owner, 2026-10-24, for
  * the line: "write the context that is set AND the most the model supports"; 2026-10-26, for a machine's page too).
- * One rule for both, so the line and a cell's row on that page cannot say its context two ways. A window past the training is stretched
- * (YaRN) and says so; a number nobody knows (0) is left out, and with neither there is nothing.
+ * One rule for both, so the line and a cell's row on that page cannot say its context two ways. A window past the training is warned
+ * as such — not as stretched: the caravan stretches no window by itself (#651), YaRN is only where the build holds it; a number nobody
+ * knows (0) is left out, and with neither there is nothing.
+ *
+ * The window is one of two facts, and the words say which (issue #134): the window of one request as the running server says it
+ * (`served`: its /props n_ctx — llama.cpp's server shares its whole window among its parallel requests), else the window its settings
+ * ask for. Until #134 both stood under one «set»: a cell of 5000 for 3 requests read «5k», then «1.8k», under the same word. The
+ * overview's tile asks the same (`tile`), so the tile, the line and the machine's row say it alike.
  */
 export class CellContext {
   constructor(ctx = {}) {
     const whole = (n) => (Number.isFinite(Number(n)) && Number(n) > 0 ? Math.floor(Number(n)) : 0);
     this.set = whole(ctx?.set);
     this.max = whole(ctx?.max);
+    this.served = ctx?.served === true && this.set > 0;
   }
 
   get over() {
@@ -26,20 +35,27 @@ export class CellContext {
   }
 
   text() {
-    return [this.set ? `🪟 ${formatCtxTokens(this.set)}` : "", this.max ? `🎓 ${formatCtxTokens(this.max)}` : ""].filter(Boolean).join(" / ");
+    return [this.set ? `${CaravanIcon.html("context-window")} ${formatCtxTokens(this.set)}` : "", this.max ? `${CaravanIcon.html("trained")} ${formatCtxTokens(this.max)}` : ""].filter(Boolean).join(" / ");
   }
 
   title() {
-    return [this.set ? t("cellRowCtxSet", { n: this.set.toLocaleString("en-US") }) : "",
-      this.max ? t("cellRowCtxMax", { n: this.max.toLocaleString("en-US") }) : "", this.over ? t("cellRowCtxOver") : ""]
+    return [this.set ? t(this.served ? "cellRowCtxServed" : "cellRowCtxSet", { n: this.set }) : "",
+      this.max ? t("cellRowCtxMax", { n: Counting.of(lang).figure(this.max) }) : "", this.over ? t("cellRowCtxOver") : ""]
       .filter(Boolean).join(" · ");
+  }
+
+  /** The overview's tile: the two numbers, a dash for one nobody knows, and under them what the first one is — a request's, as its
+   *  server says it, or the one set. */
+  tile() {
+    const said = (n) => (n ? formatCtxTokens(n) : "—");
+    return { value: `${said(this.set)} / ${said(this.max)}`, sub: t(this.served ? "cwContextServedSub" : "cwContextSub") };
   }
 
   /** The chip: its class, its testability name and its id — none for the line, which its row names. */
   html({ cls = "fr-ctx", name = "cell-row-ctx", id = "" } = {}) {
     if (!this.set && !this.max) return "";
     return `<span class="${cls}${this.over ? " over" : ""}" data-t="${name}"${id ? ` data-t-id="${escapeHtml(id)}"` : ""}`
-      + ` data-t-state="${this.state}" title="${escapeHtml(this.title())}">${escapeHtml(this.text())}</span>`;
+      + ` data-t-state="${this.state}" title="${escapeHtml(this.title())}">${this.text()}</span>`;
   }
 }
 
@@ -64,6 +80,7 @@ export class CellRow {
 
   constructor(f = {}) {
     this.cellId = String(f.cellId || "");
+    this.host = String(f.host || "");
     this.name = String(f.name || "");
     this.title = String(f.title || f.name || "");
     // "running", "parked" (configured, stopped) or "reserved" (no model yet).
@@ -77,6 +94,9 @@ export class CellRow {
     this.stop = f.stop || "";          // the card's ⏹ attributes, empty when it cannot stop
     this.why = String(f.why || "");    // what flipping the switch does now, or why it cannot
     this.warn = !!f.warn;
+    // What the ⚠ is about, in the words of the rule that raised it (issue #204: the squeeze explains itself where its
+    // ⚠ stands). "" when nothing has a word of its own, and the ⚠ then says its generic hover.
+    this.warnHint = String(f.warnHint || "");
     // A failed cell: the line is red and says so; `reason` is what hovering it says (the window holds the whole of it).
     this.failed = !!f.failed;
     this.reason = String(f.reason || "");
@@ -122,7 +142,7 @@ export class CellRow {
   html() {
     const name = this.shownName();
     const warn = this.warn
-      ? `<span class="fr-warn" title="${escapeHtml(t("cellRowWarnTitle"))}">⚠</span>` : "";
+      ? `<span class="fr-warn" title="${escapeHtml(this.warnHint || t("cellRowWarnTitle"))}">${CaravanIcon.html("warn")}</span>` : "";
     const cls = ["fold-row", "cell-row", this.state, this.cpu ? "cpu" : "", this.engine ? `engine-${this.engine}` : "",
       this.busy ? "busy" : "", this.failed ? "failed" : ""]
       .filter(Boolean).join(" ");
@@ -130,7 +150,7 @@ export class CellRow {
       ? `<span class="fr-fail" data-t="cell-row-failed" title="${escapeHtml(this.reason)}">${escapeHtml(t("failed"))}</span>` : "";
     const id = escapeHtml(this.cellId);
     return `<div class="${cls}" role="button" tabindex="0" data-t="cell-row"${this.failed ? ' data-t-state="failed"' : ""}`
-      + ` data-t-id="${id}" data-cell-id="${id}"`
+      + ` data-t-id="${id}" data-cell-id="${id}" data-cell-href="${escapeHtml(`/machine?host=${encodeURIComponent(this.host)}&cell=${encodeURIComponent(this.cellId)}`)}"`
       + ` title="${escapeHtml(this.title)}">${this.anchor}${this.lead()}`
       + `<span class="fr-name">${escapeHtml(name)}</span>${failed}${warn}`
       + `<span class="fr-tps${this.held ? " held" : ""}" data-live-rowtps${this.tpsHint ? ` title="${escapeHtml(this.tpsHint)}"` : ""}>${escapeHtml(this.tps)}</span>`
@@ -162,21 +182,21 @@ export class AgentRow {
     if (!sec) return `<span class="${cls} unseen" title="${escapeHtml(t("agentDotUnseen"))}"></span>`;
     const when = new Date(sec * 1000);
     const text = when.toDateString() === new Date(now).toDateString()
-      ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : when.toLocaleDateString([], { day: "numeric", month: "short" });
+      ? Dating.of(lang).time(when)
+      : Dating.of(lang).day(when);
     return `<span class="${cls}" title="${escapeHtml(t("agentDotSeen", { time: text }))}"></span>`;
   }
 
   route(r) {
-    const face = r.face || { cls: "route-confirmed-tag", glyph: "✓", tip: "" };
+    const face = r.face || { cls: "route-confirmed-tag", icon: "confirmed", tip: "" };
     const facts = [
-      r.model ? `<span class="ar-model">${escapeHtml(r.model)}${r.locked ? " 🔒" : ""}</span>` : "",
-      r.waitSec ? `<span class="ar-meta">${escapeHtml(t("routeWaitLabel", { sec: String(r.waitSec) }))}</span>` : "",
-      r.limit ? `<span class="ar-meta">${escapeHtml(t("routeCtxLimit", { value: String(r.limit) }))}</span>` : "",
+      r.model ? `<span class="ar-model">${escapeHtml(r.model)}${r.locked ? ` ${CaravanIcon.html("locked")}` : ""}</span>` : "",
+      r.waitSec ? `<span class="ar-meta">${CaravanIcon.html("queue")} ${escapeHtml(t("routeWaitLabel", { sec: String(r.waitSec) }))}</span>` : "",
+      r.limit ? `<span class="ar-meta">${CaravanIcon.html("context-limit")} ${escapeHtml(t("routeCtxLimit", { value: String(r.limit) }))}</span>` : "",
     ].join("");
     return `<div class="ar-route ${escapeHtml(r.role)}">${r.anchor || ""}`
-      + `<span class="${face.cls}" title="${escapeHtml(face.tip ? t(face.tip) : "")}">${face.glyph}</span>`
-      + `<span class="ar-role" title="${escapeHtml(r.address || "")}">${r.role === "fallback" ? "↪ " : ""}${escapeHtml(String(r.role))}</span>`
+      + `<span class="${face.cls}" title="${escapeHtml(face.tip ? t(face.tip) : "")}">${CaravanIcon.html(face.icon)}</span>`
+      + `<span class="ar-role" title="${escapeHtml(r.address || "")}">${r.role === "fallback" ? `${CaravanIcon.html("failover")} ` : ""}${escapeHtml(String(r.role))}</span>`
       + `${facts}${r.errBadge || ""}</div>`;
   }
 
@@ -193,9 +213,6 @@ export class AgentRow {
  * running are hidden, and it says how many — hidden is named, not silent.
  */
 export class CellEye {
-  static OPEN = '<path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"></path><circle cx="8" cy="8" r="2"></circle>';
-  static SHUT = `${CellEye.OPEN}<path d="M2.5 13.5l11-11"></path>`;
-
   constructor({ hostId, on = false, hidden = 0 } = {}) {
     this.hostId = String(hostId || "");
     this.on = !!on;
@@ -208,8 +225,7 @@ export class CellEye {
     const count = this.on ? `<span class="node-eye-count">${this.hidden}</span>` : "";
     return `<button type="button" class="node-eye" data-cell-eye="${id}" data-t="node-hide-idle" data-t-id="${id}"`
       + ` aria-pressed="${this.on}" title="${words}" aria-label="${words}">`
-      + `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"`
-      + ` stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${this.on ? CellEye.SHUT : CellEye.OPEN}</svg>`
+      + CaravanIcon.html(this.on ? "hidden" : "vision", 14)
       + `${count}</button>`;
   }
 }
@@ -322,7 +338,7 @@ export class ShelfLine {
   html() {
     const why = escapeHtml(this.why);
     const plus = `<button type="button" class="sl-plus" data-t="engine-model-reserve" data-t-id="${escapeHtml(this.key)}"`
-      + ` ${this.reserve || "disabled"} title="${why}" aria-label="${why}">+</button>`;
+      + ` ${this.reserve || "disabled"} title="${why}" aria-label="${why}">${CaravanIcon.html("add")}</button>`;
     const params = this.params ? `<span class="sl-params">${escapeHtml(this.params)}</span>` : "";
     return `<div class="shelf-line${this.engine ? ` engine-${this.engine}` : ""}${this.loaded ? " loaded" : ""}"`
       + ` data-t="engine-model" data-t-id="${escapeHtml(this.key)}">${plus}`
@@ -350,13 +366,13 @@ export class FoldSlot {
   }
 
   /** Whether this lane pins cards in place — not one whose cards open in a window. */
-  pins() { return CardFold.OPENS[this.lane] !== "window"; }
+  pins() { return CardFold.OPENS[this.lane] === "float"; }
 
   control() {
     const pinned = this.mode === "pinned";
     return `<button type="button" class="fold-pin" data-fold-pin="1" data-t="${pinned ? "fold-unpin" : "fold-pin"}"`
       + ` data-t-id="${escapeHtml(this.key)}" title="${escapeHtml(t(pinned ? "foldUnpinTitle" : "foldPinTitle"))}">`
-      + `${pinned ? "▴" : "📌"}</button>`;
+      + `${pinned ? CaravanIcon.html("up") : CaravanIcon.html("pin")}</button>`;
   }
 
   html() {

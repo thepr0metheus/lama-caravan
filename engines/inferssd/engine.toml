@@ -1,0 +1,152 @@
+# InferSSD (wici-ai/inferssd, Apache-2.0): llama.cpp's server forked to read a MoE model's experts from an SSD with io_uring and keep the
+# most used ones in RAM and on the card (Papyrus caravan-big-models-ssd, step 10; the owner gave its go on 2026-11-03). One card, as its
+# documentation describes; DeepSeek-V4.1-Flash, the other server of the model beside Strata · DeepSeek. Its model sits on the machine's
+# fast disk: the SSD cache, where the scout copies every part of a split GGUF before the start. The format: docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "inferssd"
+jobs = ["llm"]
+icon = "\U0001F4BD"  # minidisc
+repository = "https://github.com/wici-ai/inferssd"
+
+[words]
+label_key = "runnerInferssd"
+benefits_key = "runnerInferssdBenefits"
+minus_key = "runnerInferssdMinus"
+needs_key = "runnerNeedsInferssdGguf"
+# What it needs and what to expect, from its trial run of 2026-11-16 (issue #143), until the owner writes his own note on it.
+note_key = "runnerInferssdNote"
+
+[models]
+# One kind for it and Strata's DeepSeek cell, named after the model: a DeepSeek-V4.1 GGUF opens both tabs, and llama.cpp's stays grey.
+artifacts = ["deepseek41-gguf"]
+formats = ["gguf"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE"]
+gguf_archs = ["deepseek41"]
+# How the start hands it its model (#228): the first GGUF part of the library; run_inferssd.sh takes nothing else
+# and finds the other parts beside it.
+give = "file"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+api = "openai"
+# A server of llama.cpp's that writes text: its window and its speed are counted in tokens, as llama.cpp's are (issue #139).
+token_context = true
+
+[devices]
+gpu_only = true
+one_card = true
+
+[cell]
+needs_models_dir = true
+work_folder = true
+# The scout that copies what a start asks for onto the fast disk (the SSD cache).
+min_scout = "2.44.0"
+
+[talk]
+modes = ["text-chat"]
+
+[start]
+# The window Strata's DeepSeek cell was measured at: the two compared on the same questions (step 11).
+command = "bash $HOME/run_inferssd.sh {port} --context 32768 {commands} {model}"
+folder_rule = "picked"
+display_name = "InferSSD"
+
+# The line of a build still on its fields (#651 step 5): the line of before, word for word. The batch sizes always, with the launcher's
+# own default of 1024 for an empty field; the move writes that 1024 into the field, so the line of values says it too.
+[start.fields_line]
+command = "bash $HOME/run_inferssd.sh {port} --context 32768 --batch {BATCH_SIZE=1024} --ubatch {UBATCH_SIZE=1024} {model}"
+
+[memory]
+rule = "fixed"
+fixed_mib = 31744
+who = "InferSSD"
+why = "it takes the card it is given whole: its expert cache fills what the card admits (vram.budget = auto)"
+ram = "free-less"
+# scripts/test_inferssd_typed.py holds the browser's rule to InferSSDLaunch.HOST_RESERVE.
+ram_reserve_mib = 512
+
+# What a scout fetches before a cell starts: the launcher and the wrapper of InferSSD's typed launch, beside this file, and the rule of
+# an engine's home from the caravan's cells/.
+[assets]
+files = ["run_inferssd.sh", "engine_home.sh", "inferssd_launch.py"]
+
+# v0.1.1 of 2026-10-31, an annotated tag on this commit: the build the machines run since 2026-11-03, which run_inferssd.sh made at a
+# cell's first start until this package. The scout fetches the tag alone and checks it out only at this commit; the version's folder is
+# the checkout, and every step below works in it.
+[source.git]
+url = "https://github.com/wici-ai/inferssd.git"
+tag = "v0.1.1"
+commit = "d326616c257585fd8e9176de1fc36fcd823c09f7"
+
+[license]
+spdx = "Apache-2.0"
+models = """\
+  DeepSeek-V4.1-Flash's weights (deepseek-ai/DeepSeek-V4.1-Flash-1017) and mrfakename's GGUFs of them, the ones a cell runs, are under \
+  MIT, as their model cards on Hugging Face say (read 2026-11-23). The engine's own source keeps the MIT notices of llama.cpp and ggml \
+  (its NOTICE and engine/LICENSE)"""
+
+# What its own scripts/install.sh does at this tag, and run_inferssd.sh did before this package, in the folder of the version: a venv,
+# the framework with cmake and ninja, the CUDA build of the server and its three probes, the engine's descriptor, the commands checked.
+# Nothing of it asks for root: a compiler or headers the machine lacks stop the install, named.
+[[install]]
+run = "python3 -m venv .venv"
+say = "InferSSD's own Python, .venv of the checkout, which its .gitignore leaves out"
+
+# cmake and ninja at the versions the machine's build of 2026-11-03 took (its venv's pip freeze), and the framework of this checkout.
+# Without the framework's extra `hf` (huggingface_hub, unpinned there): it serves only `inferssd serve -hf`, the engine's own download,
+# which a cell never calls — the model is the library's, and a cell starts `inferssd launch --model <its first part>`. The framework
+# itself depends on nothing (its pyproject.toml).
+[[install]]
+run = ".venv/bin/python -m pip install --no-input --disable-pip-version-check cmake==4.4.4 ninja==1.13.2 ./framework"
+say = "its framework, and the cmake and ninja it is built with"
+
+# Its SSD reader is built against liburing: CMake would stop on it later, in words that do not say what to install.
+[[install]]
+run = """printf '#include <liburing.h>\\n' | cc -E - > /dev/null 2>&1 || { echo "liburing's headers are missing: the machine's owner installs them (on Debian and Ubuntu, the package liburing-dev)" >&2; exit 1; }"""
+say = "liburing's headers, which its SSD reader is built against"
+
+# The preset of its own: CUDA on, the SSD store, the server. GGML_NATIVE compiles for the cards the machine has at the install, with the
+# compiler the scout finds first on its PATH (it puts /usr/local/cuda/bin first), as CUDACXX tells CMake.
+[[install]]
+run = """PATH="$PWD/.venv/bin:$PATH" CUDACXX="$(command -v nvcc)" .venv/bin/cmake --preset linux-cuda"""
+say = "the build configured with CUDA, by its preset linux-cuda"
+
+[[install]]
+run = """PATH="$PWD/.venv/bin:$PATH" .venv/bin/cmake --build build-linux-cuda --parallel 4 --target inferssd-server inferssd-cpuprobe inferssd-ssdprobe inferssd-memprobe"""
+say = "the server and its three probes compiled: 2 to 12 minutes"
+
+# The descriptor names the server, its chat templates and its probes by their paths in this folder: a cell's launch reads it.
+[[install]]
+run = ".venv/bin/python scripts/engine-resources.py --build build-linux-cuda --output engine-resources.json"
+say = "the engine's descriptor, which a cell's launch reads"
+
+[[install]]
+run = ".venv/bin/inferssd launch --help > /dev/null && .venv/bin/inferssd serve --help > /dev/null"
+say = "its commands load: launch, which a cell runs, and serve"
+
+[needs]
+tools = ["nvcc", "cc", "c++"]
+# The CUDA its own CI compiles with, 13.0.2 and 13.4.3 (.github/workflows/cuda.yml at this tag); the machines' build took 13.2.86.
+cuda = "13.0"
+python = "3.9"  # its framework's own requires-python
+notes = """\
+  Linux with NVIDIA cards and the CUDA toolkit 13 (nvcc, first on the scout's PATH or in /usr/local/cuda/bin); a C and a C++ compiler; \
+  liburing's development headers (on Debian and Ubuntu, the package liburing-dev); python3 with venv (on Debian, the python3-venv \
+  package). cmake and ninja come from pip into the version's venv. The engine is compiled for the cards the machine has at the install: \
+  a card added later needs the version installed again. A cell runs in a systemd scope of its own, so the machine needs systemd, the \
+  cgroup v2 hierarchy and, for a user that is not root, a user manager with the memory controller delegated to it"""
+
+# The newest release on 2026-11-23. Not taken: from v0.1.2 on, InferSSD has only the commands serve, cli and profile — the typed
+# `inferssd launch` that inferssd_launch.py runs is gone (its notes of v0.1.2, #121) — so a move needs that wrapper made anew first, and
+# the owner's check (docs/engine-packages.md, «[[newer]]»).
+[[newer]]
+version = "261122.341"
+date = 2026-11-22
+notes = """\
+  releases named by day and build number since 261119.309; v0.1.2 to v0.1.5 came between (2026-11-03 to 2026-11-18). Since v0.1.2 the \
+  commands are serve, cli and profile, and the typed launch a cell's wrapper runs is gone. On Linux it is still built from its source"""

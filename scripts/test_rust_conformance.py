@@ -18,6 +18,7 @@ Run: cargo build --release -p proxy (in rust/), then python3 scripts/test_rust_c
      python3 scripts/test_rust_conformance.py --only stream-ok   (one scenario)
      python3 scripts/test_rust_conformance.py --slow             (with what takes a keepalive's turn; the CI job runs this)
      python3 scripts/test_rust_conformance.py --write            (keeps what the program says now: its diff is what changed)
+     PYTHONPATH=scripts python3 -m unittest test_rust_conformance.SpeechChunkComparison  (no binary needed)
 """
 import argparse
 import base64
@@ -34,6 +35,7 @@ import sys
 import tempfile
 import threading
 import time
+import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
@@ -413,6 +415,9 @@ class FakeMachine:
     #: A row that reads text alone, as every model of this world does unless it says otherwise: its answer is the plain one.
     answer_text_reads = answer_whole_ok
 
+    #: The silent chat (issue #297): it answers plainly, and what it was sent — the picture as it came — is the scenario's question.
+    answer_quiet_one = answer_whole_ok
+
     #: What the board's reader says of a picture. A picture whose bytes begin `RkFJT` ("FAI…" in base64) is one it cannot read.
     CAPTION = "A red bicycle beside a tree."
 
@@ -679,6 +684,22 @@ class Differences:
             out["response"] = {key: value for key, value in item["response"].items() if key != "id"}
         return out
 
+    @staticmethod
+    def comparison_part(said, part):
+        value = said.get(part)
+        content_type = said.get("fields", {}).get("content-type") or ""
+        if part == "records" and value is not None and content_type.startswith("audio/"):
+            return [Differences.speech_record(record) for record in value]
+        return value
+
+    @staticmethod
+    def speech_record(record):
+        # The byte relay counts socket reads, whose boundaries can move even with exactly the same audio (#241).
+        if record.get("method") == "POST" and record.get("path") == "/v1/audio/speech" and "chunks" in record:
+            chunks = record["chunks"]
+            return {**record, "chunks": type(chunks) is int and chunks > 0}
+        return record
+
 
 class Data:
     """The temporary data folder: the settings both proxies read, and the journal both write."""
@@ -712,11 +733,15 @@ class Data:
         return self.closed_ports[-1]
 
     def output(self, name, **over):
+        # The chats of this world are known text models, so they say their inputs: a chat that names no inputs is silent
+        # about them (issue #297), and that silence is a fact of its own, named by `quiet-one` below.
         return {"id": f"mm:{name}", "upstreamType": "machine", "upstreamModel": name, "name": name, "hostId": "box",
                 "upstreamHost": "127.0.0.1", "upstreamPort": self.machine.port, "copyPorts": [self.machine.port], "jobs": ["llm"],
-                **over}
+                "inputs": ["text"], **over}
 
     def outputs(self):
+        silent = self.output("quiet-one")
+        del silent["inputs"]
         return [self.output(name) for name in self.MODELS] + [
             # The machine's entry refuses, as while its scout restarts, and takes connections a moment later (LateEntry).
             self.output("entry-late", upstreamPort=self.late_port),
@@ -737,6 +762,9 @@ class Data:
             self.output("closed-one"),
             # The board's reader: the one model of this world that says it reads pictures.
             self.output("eyes", inputs=["text", "image"]),
+            # A chat whose server said nothing of its inputs (issue #297): the job is named, the inputs are absent,
+            # and the absence is kept — a picture goes to it as it came, the reader is not spent on it.
+            silent,
         ]
 
     def settings(self):
@@ -842,6 +870,8 @@ class Data:
             # A pool whose row reads text alone, and one whose row reads pictures: the board's reader reads for the first only.
             one("pool-reads", on_machine("r1", "text-reads")),
             one("pool-sees", on_machine("r1", "eyes")),
+            # A pool whose row said nothing of its inputs: the picture is left to it, not read for it (issue #297).
+            one("pool-unsaid", on_machine("r1", "quiet-one")),
         ]
         pools += [one("over-tls", account_row("r1", "over-tls", "key-ok")), one("over-tls-streams", account_row("r1", "over-tls", "key-stream")),
                   one("over-tls-keeps", account_row("r1", "over-tls-kept", "key-keeps")), one("over-tls-a-stranger", account_row("r1", "tls-stranger", "key-ok")),
@@ -970,6 +1000,45 @@ class Canon:
         return value
 
 
+class SpeechChunkComparison(unittest.TestCase):
+    def test_socket_pieces(self):
+        kept = self.speech([b"RIFF", b"WAVEdata"])
+        for pieces in ([b"RIFFWAVEdata"], [b"RIFF", b"WAVEdata"], [b"RIF", b"FWAVE", b"data"]):
+            with self.subTest(pieces=pieces):
+                self.assertEqual(self.parts(kept), self.parts(self.speech(pieces)))
+
+        for bad_count in (0, -1, True, None):
+            with self.subTest(bad_count=bad_count):
+                broken = self.speech([b"RIFFWAVEdata"])
+                if bad_count is None:
+                    del broken["records"][0]["chunks"]
+                else:
+                    broken["records"][0]["chunks"] = bad_count
+                self.assertNotEqual(self.parts(kept), self.parts(broken))
+
+        self.assertNotEqual(self.parts(kept), self.parts(self.speech([b"RIFFWAVEdATA"])))
+        wrong_bytes = self.speech([b"RIFFWAVEdata"])
+        wrong_bytes["records"][0]["bytes"] -= 1
+        self.assertNotEqual(self.parts(kept), self.parts(wrong_bytes))
+
+        for path, kind in (("/v1/audio/transcriptions", "audio/wav"), ("/v1/audio/speech", "text/event-stream")):
+            with self.subTest(path=path, kind=kind):
+                self.assertNotEqual(self.parts(self.speech([b"RIFF", b"WAVEdata"], path, kind)),
+                                    self.parts(self.speech([b"RIFFWAVEdata"], path, kind)))
+
+    @staticmethod
+    def speech(pieces, path="/v1/audio/speech", kind="audio/wav"):
+        body = b"".join(pieces)
+        answer = Answer(200, {"content-type": kind}, body)
+        row = {"event": "finished", "item": {"method": "POST", "path": path, "status": 200,
+                                            "bytes": len(body), "chunks": len(pieces)}}
+        return Canon.of(Observed(answer, [], [row], None).compared())
+
+    @staticmethod
+    def parts(said):
+        return {part: Differences.comparison_part(said, part) for part in said}
+
+
 class LateEntry:
     """A machine's entry that takes connections only a moment after a request came, as while its scout restarts: its port is
     drawn at the start and bound only by `open_soon`, so the request finds it refusing first (proxy/src/entry_wait.rs)."""
@@ -1028,14 +1097,24 @@ class Harness:
         return env
 
     def start(self):
-        log = open(self.data.folder / "processes.log", "ab")
+        # The entry's socket, held here as the controller holds it and handed to each proxy (rules::EntrySocket): one proxy replaces
+        # another on it, and the entry never closes between them.
+        self.door_socket = socket.socket()
+        self.door_socket.bind(("127.0.0.1", self.entry_port))
+        self.door_socket.listen(128)
         # A copy: a new version comes as another file over this one, as on the machine that runs it.
         self.program = self.data.folder / "bin" / "caravan-proxy"
         self.program.parent.mkdir()
         shutil.copy2(self.binary, self.program)
-        self.processes.append(subprocess.Popen([str(self.program)], env=self.env(), stdout=log, stderr=log, cwd=str(self.data.folder)))
-        log.close()
+        self.processes.append(self.started())
         self.wait_port(self.entry_port)
+
+    def started(self):
+        """A proxy of the program's file, handed the entry's socket as the controller hands it."""
+        env = self.env()
+        env["CARAVAN_ENTRY_FD"] = str(self.door_socket.fileno())
+        with open(self.data.folder / "processes.log", "ab") as log:
+            return subprocess.Popen([str(self.program)], env=env, stdout=log, stderr=log, cwd=str(self.data.folder), pass_fds=(self.door_socket.fileno(),))
 
     def wait_port(self, port):
         deadline = time.time() + 20
@@ -1056,6 +1135,7 @@ class Harness:
                 process.wait(5)
             except subprocess.TimeoutExpired:
                 process.kill()
+        self.door_socket.close()
 
     def door(self):
         return Door(self.entry_port)
@@ -1107,7 +1187,7 @@ class Harness:
             return
         for part in now:
             self.compared += 1
-            left, right = kept.get(part), now[part]
+            left, right = Differences.comparison_part(kept, part), Differences.comparison_part(now, part)
             if part in scenario.any_order:
                 left, right = sorted(left), sorted(right)
             if left != right:
@@ -1505,15 +1585,16 @@ def read_then_served(kept):
     return check
 
 
-def seen_as_it_came(side):
-    """A row that reads pictures is sent the picture as it came, and nobody reads for it."""
+def seen_as_it_came(side, model="eyes"):
+    """A row is sent the picture as it came, and nobody reads for it: the row that reads pictures itself (`eyes`), or the
+    silent chat whose inputs were never said (`quiet-one`, issue #297) — the absence of a promise is not a refusal."""
     problems = []
-    if [one["body"].get("model") for one in side.asked] != ["eyes"]:
+    if [one["body"].get("model") for one in side.asked] != [model]:
         problems.append(f"the models asked were {[one['body'].get('model') for one in side.asked]}")
     elif "image_url" not in json.dumps(side.asked[0]["body"]):
-        problems.append("the row that reads pictures was not sent the picture")
+        problems.append(f"the row {model} was not sent the picture")
     if any(record.get("readerName") or record.get("readerFor") for record in records_of(side)):
-        problems.append("a reader is said to have read for a row that reads pictures itself")
+        problems.append(f"a reader is said to have read for a row that was sent the picture itself ({model})")
     return problems
 
 
@@ -1818,6 +1899,10 @@ def scenarios():
         Read("a-picture-read-before-is-not-read-again", body=a_picture("pool reads", "WWVsbG93"), twice=True, check=read_then_served(kept=1)),
         Read("a-picture-is-read-in-a-stream", body=a_picture("pool reads", "Qmx1ZQ==", stream=True), check=read_then_served(kept=0)),
         Read("a-row-that-reads-gets-the-picture-as-it-came", body=a_picture("pool sees", "R3JlZW4="), finished=1, check=seen_as_it_came),
+        # Issue #297: the row named its chat but no inputs — the server was silent about modalities. The picture goes to it
+        # as it came even with the board's reader wired: silence is not a promise that it reads text alone.
+        Read("a-picture-for-a-silent-chat-goes-as-it-came", body=a_picture("pool unsaid", "T3Jhbmdl"), finished=1,
+             check=lambda side: seen_as_it_came(side, "quiet-one")),
         Read("a-picture-behind-a-link-is-refused-before-the-reader", body=a_picture("pool reads", None), finished=1,
              check=refused_as("media_reader_link", 400)),
         Read("a-reader-that-fails-ends-the-request", body=a_picture("pool reads", "RkFJTA=="), check=refused_as("media_reader_failed", 502)),
@@ -1990,8 +2075,9 @@ def strip_created(value):
 
 
 def check_a_new_version(harness):
-    """A new version replaces the file, and the controller starts it. A stream through the old one goes on to its last byte, the new one takes
-    the port and the state file, and the old one ends by itself."""
+    """A new version replaces the file, and the controller starts it on the entry's socket it holds and tells the old one to leave (SIGTERM).
+    A stream through the old one goes on to its last byte, the new one takes from the same socket and takes the state file, no knock on the
+    entry is refused between the two, and the old one ends once its stream is answered."""
     door = harness.door()
     harness.machine.forget()
     answers = []
@@ -2008,10 +2094,22 @@ def check_a_new_version(harness):
     with replacement.open("ab") as handle:
         handle.write(b"\0")
     replacement.replace(harness.program)
-    log = open(harness.data.folder / "processes.log", "ab")
-    new = subprocess.Popen([str(harness.program)], env=harness.env(), stdout=log, stderr=log, cwd=str(harness.data.folder))
-    log.close()
+    refused = []
+    knocking = threading.Event()
+
+    def knock():
+        while not knocking.is_set():
+            try:
+                socket.create_connection(("127.0.0.1", harness.entry_port), timeout=5).close()
+            except OSError as error:
+                refused.append(repr(error))
+            time.sleep(0.02)
+
+    knocker = threading.Thread(target=knock, daemon=True)
+    knocker.start()
+    new = harness.started()
     harness.processes.append(new)
+    old.send_signal(signal.SIGTERM)
     problems = []
     rows_before = len(harness.data.journal_rows())
     deadline = time.time() + 6
@@ -2044,6 +2142,10 @@ def check_a_new_version(harness):
             problems.append(f"the old version ended with code {code}")
     except subprocess.TimeoutExpired:
         problems.append("the old version did not end after its last request")
+    knocking.set()
+    knocker.join(10)
+    if refused:
+        problems.append(f"the entry refused {len(refused)} knocks while one version replaced the other: {refused[:3]}")
     harness.failures.extend(f"a new version: {problem}" for problem in problems)
 
 
@@ -2110,6 +2212,7 @@ def main():
     args = parser.parse_args()
     if args.write and args.only:
         raise SystemExit("--write keeps a whole run, not one scenario")
+    SpeechChunkComparison("test_socket_pieces").debug()
     binary = Binary.find()
     if binary is None or not binary.exists():
         words = "rust conformance: no binary (cargo build --release -p proxy in rust/, or CARAVAN_RUST_PROXY_BIN)"

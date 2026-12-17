@@ -3,7 +3,8 @@
 It stands where the caravan looks for vLLM, in its venv under the stand's HOME, and is started by the real shell line of a real
 command cell. vLLM reserves its share of a card up front (--gpu-memory-utilization of the card, the smallest card's when
 tensor-parallel), and dies at load when the weights leave it no room for the cache; --cpu-offload-gb takes that many GiB of the
-weights of each card off it and keeps them in RAM (vllm/config/offload.py, 0.30.0).
+weights of each card off it and keeps them in RAM (vllm/config/offload.py, 0.30.0). Asked `vllm serve --help`, the scout's look at
+the build, it lists the flags it reads and ends, holding nothing.
 """
 import json
 import os
@@ -18,7 +19,7 @@ from fake_llama import FakeServer, Flags
 
 
 class VllmPlacement:
-    #: What a card keeps for the activations and the CUDA graphs: the caravan's VllmPlacement.MARGIN_GB, as measured.
+    #: What a card keeps for the activations and the CUDA graphs: the caravan's CardShare.MARGIN_GB, as measured.
     MARGIN_MIB = 1024
 
     def __init__(self, flags, env, totals, weights_mib):
@@ -54,6 +55,13 @@ class VllmPlacement:
 
 
 class FakeVllm(FakeServer):
+    #: What its `vllm serve --help` lists: the flags it reads off a start line of the stand's assemblies, in argparse's form as vLLM
+    #: prints them. The scout reads a build's flags off that page (rust/crates/scout/src/runtimes/build_flags.rs), and a start's settings
+    #: are checked against them: a flag it takes and passes over stays unlisted, or the check would call known what the stand computes
+    #: nothing of. --host it takes as every engine of the stand does: whatever it says, it listens on 127.0.0.1, the address a start gives.
+    HELP_FLAGS = ("--host", "--port", "--served-model-name", "--max-model-len", "--gpu-memory-utilization", "--tensor-parallel-size",
+                  "--cpu-offload-gb")
+
     def __init__(self, argv, env, cards):
         super().__init__(argv, env, cards)
         # `vllm serve <model> --flags`
@@ -114,4 +122,12 @@ class FakeVllm(FakeServer):
 
 def main():
     argv = sys.argv[1:]
+    if argv[:1] == ["serve"] and ("--help" in argv or "-h" in argv):
+        # The scout's look at the build, not a start: the flags, and an end. Taken for a start, it held 0.9 of card 0 until the scout
+        # stopped waiting for it and killed it, and a start on that card in the meantime died of no room (#570).
+        options = "\n".join(f"  {flag} {flag[2:].upper().replace('-', '_')}" for flag in FakeVllm.HELP_FLAGS)
+        print("usage: vllm serve [model_tag] [options]\n\nThe caravan's stand: it takes the real line and computes nothing. It follows the flags"
+              " below and passes over the rest, and listens on 127.0.0.1 whatever host the line names.\n\n"
+              f"options:\n  -h, --help            show this help message and exit\n{options}")
+        return
     sys.exit(FakeVllm(argv, os.environ, StandCards.from_env()).run(os.environ[StandCards.ROOT_VAR]))

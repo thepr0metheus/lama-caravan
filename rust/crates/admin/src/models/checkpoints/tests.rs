@@ -304,6 +304,164 @@ fn a_rows_experts_are_said_only_when_its_config_was_read() {
     );
 }
 
+/// Issue #154: openbmb/MiniCPM-o-4_5-awq names the classes of its own Python code under `auto_map`, and the page learns it before a start
+/// from both lists that carry a checkpoint's facts — `/api/state`'s rows and the listing's — by the one rule of `CheckpointConfig`.
+#[test]
+fn a_rows_own_code_is_said_only_when_the_files_that_name_it_were_read() {
+    let folder = TestFolder::new("checkpoint-own-code");
+    let app = TestApp::over(&folder.path, &[]);
+    let place = |name: &str, config: Option<String>| {
+        let at = app.models_dir().join(name);
+        fs::create_dir_all(&at).unwrap();
+        fs::write(at.join("model.safetensors"), b"w").unwrap();
+        if let Some(text) = config {
+            fs::write(at.join("config.json"), text).unwrap();
+        }
+        at
+    };
+    let minicpm = json!({"model_type": "minicpmo", "auto_map": {"AutoConfig": "configuration_minicpmo.MiniCPMOConfig"}});
+    let minicpm = place("MiniCPM-o-4_5-awq/openbmb/AWQ", Some(minicpm.to_string()));
+    let qwen = place("Qwen/nvidia/NVFP4", Some(json!({"model_type": "qwen3"}).to_string()));
+    let bare = place("Bare/x/BF16", None);
+    let broken = place("Broken/x/BF16", Some("{not json".to_string()));
+    let checkpoints = ModelCheckpoints::of(&app);
+    let said = |at: &Path| checkpoints.facts(at).get("customCode").cloned();
+    assert_eq!(said(&minicpm), Some(json!(true)), "auto_map names the model's own code");
+    assert_eq!(said(&qwen), Some(json!(false)), "a config.json that names none");
+    assert_eq!(said(&bare), None, "no config.json: not known — not false, which would say it needs none");
+    assert_eq!(said(&broken), None, "a config.json that cannot be read says nothing either");
+    let rows = checkpoints.st_artifacts(&BuildFields::new());
+    let row = |path: &str| rows.iter().find(|row| row["path"] == path).and_then(|row| row.get("customCode")).cloned();
+    assert_eq!(
+        [row("MiniCPM-o-4_5-awq/openbmb/AWQ"), row("Qwen/nvidia/NVFP4"), row("Bare/x/BF16")],
+        [Some(json!(true)), Some(json!(false)), None],
+        "the rows of /api/state say the same, and a row whose config.json was not read says nothing of it"
+    );
+}
+
+/// Issue #172, the case #154 was blind to: MiniCPM-o names `AutoProcessor` in `preprocessor_config.json` and its `config.json` says nothing of
+/// its own code. The row is the page's only word about the trust a start needs, so the row carries what the folder's files say together — and
+/// a file of those that gave no answer keeps the row silent rather than letting it say «none».
+#[test]
+fn a_row_names_the_own_code_a_tokenizers_or_a_processors_file_named() {
+    let folder = TestFolder::new("checkpoint-own-code-files");
+    let app = TestApp::over(&folder.path, &[]);
+    let at = |name: &str, files: &[(&str, &str)]| {
+        let place = app.models_dir().join(name);
+        fs::create_dir_all(&place).unwrap();
+        fs::write(place.join("model.safetensors"), b"w").unwrap();
+        for (file, text) in files {
+            fs::write(place.join(file), text).unwrap();
+        }
+        place
+    };
+    let quiet = json!({"model_type": "minicpmo"}).to_string();
+    let tokenizer = json!({"auto_map": {"AutoTokenizer": "tokenization_minicpmo_fast.MiniCPMTokenizer"}}).to_string();
+    let processor = json!({"auto_map": {"AutoProcessor": "processing_minicpmo.MiniCPMProcessor"}}).to_string();
+    let named = at("named/x/AWQ", &[("config.json", &quiet), ("tokenizer_config.json", &tokenizer)]);
+    let processor_named = at("processor/x/AWQ", &[("config.json", &quiet), ("preprocessor_config.json", &processor)]);
+    let unread = at("unread/x/AWQ", &[("config.json", &quiet), ("processor_config.json", "{not json")]);
+    let nested = at("nested/x/AWQ", &[("config.json", &quiet)]);
+    fs::create_dir_all(nested.join("snapshots")).unwrap();
+    fs::write(nested.join("snapshots/tokenizer_config.json"), &tokenizer).unwrap();
+    let checkpoints = ModelCheckpoints::of(&app);
+    let said = |place: &Path| checkpoints.facts(place).get("customCode").cloned();
+    assert_eq!(said(&named), Some(json!(true)), "the tokenizer's file names the classes the config does not");
+    assert_eq!(said(&processor_named), Some(json!(true)), "...and so does the processor's file");
+    assert_eq!(
+        said(&unread),
+        None,
+        "a file that gave no answer keeps the row silent: not known, which is no word about the trust"
+    );
+    assert_eq!(said(&nested), Some(json!(false)), "a file of a subfolder is not this checkpoint's");
+    let rows = checkpoints.st_artifacts(&BuildFields::new());
+    let row = |path: &str| rows.iter().find(|row| row["path"] == path).and_then(|row| row.get("customCode")).cloned();
+    assert_eq!(
+        [row("named/x/AWQ"), row("processor/x/AWQ"), row("unread/x/AWQ")],
+        [Some(json!(true)), Some(json!(true)), None],
+        "and the rows the Settings step reads carry the same words"
+    );
+}
+
+/// Issue #168, the shelf of the machine page: this list was a walk of its own, grouping by every folder that named a
+/// `.safetensors` — so each snapshot of a cache was a row, and so was the folder of the empty marker files `.no_exist`
+/// (a 404 named `model.safetensors` leaves one). The page drew "snapshots" and ".no_exist" as two quants of the model and
+/// assembled a launch of them; the start died reading a magic number out of a marker, or handed the path on as a repo id.
+/// Now the shelf asks the mover's and the collector's one rule (`ModelArtifacts::dirs`): a cache is ONE model, and its housekeeping is no
+/// file anyone can launch. Since #436 a cache is no row of this list at all, under the whisper/ and translate/ of before as under any
+/// other folder: no start hands one to a cell. The clean-up lists it whole (`ModelGc::list_unused`).
+#[test]
+fn a_cache_is_no_row_and_its_housekeeping_is_no_file() {
+    let folder = TestFolder::new("cache-one-row");
+    let app = TestApp::over(&folder.path, &[]);
+    let hash = "6b33edc9";
+    let config_text = json!({"model_type": "nllb-200", "max_position_embeddings": 1024}).to_string();
+    for rel in ["translate/models--facebook--nllb-200-distilled-600M", "hub/models--Qwen--Qwen3-0.6B"] {
+        let cache = app.models_dir().join(rel);
+        fs::create_dir_all(cache.join("refs")).unwrap();
+        fs::write(cache.join("refs/main"), format!("{hash}\n")).unwrap();
+        fs::create_dir_all(cache.join("blobs")).unwrap();
+        fs::write(cache.join("blobs/oid1"), vec![b'w'; 2048]).unwrap();
+        fs::create_dir_all(cache.join(format!("snapshots/{hash}"))).unwrap();
+        std::os::unix::fs::symlink("../../blobs/oid1", cache.join(format!("snapshots/{hash}/model.safetensors"))).unwrap();
+        fs::write(cache.join(format!("snapshots/{hash}/config.json")), config_text.clone()).unwrap();
+        fs::create_dir_all(cache.join(format!(".no_exist/{hash}"))).unwrap();
+        fs::write(cache.join(format!(".no_exist/{hash}/model.safetensors")), "").unwrap();
+    }
+    let whisper = app.models_dir().join("whisper/models--Systran--faster-whisper-large-v3");
+    fs::create_dir_all(whisper.join("snapshots/h1")).unwrap();
+    fs::write(whisper.join("snapshots/h1/model.bin"), vec![b'w'; 4096]).unwrap();
+    let checkpoint = app.models_dir().join("Qwen3-0.6B/Qwen/BF16");
+    fs::create_dir_all(&checkpoint).unwrap();
+    fs::write(checkpoint.join("model.safetensors"), vec![b'w'; 512]).unwrap();
+    let qwen = json!({"model_type": "qwen3"}).to_string();
+    fs::write(checkpoint.join("config.json"), &qwen).unwrap();
+
+    let rows = ModelCheckpoints::of(&app).st_artifacts(&BuildFields::new());
+    let paths: Vec<&str> = rows.iter().map(|row| row["path"].as_str().unwrap_or_default()).collect();
+    assert_eq!(
+        paths,
+        ["Qwen3-0.6B/Qwen/BF16"],
+        "the checkpoint beside them; negative: no cache, and nothing inside one — `snapshots`, `.no_exist`, `refs`, `blobs` are no files \
+         to launch"
+    );
+    let size = 512 + i64::try_from(qwen.len()).unwrap_or_default();
+    assert_eq!((&rows[0]["kind"], &rows[0]["arch"], &rows[0]["size"]), (&json!("safetensors"), &json!("qwen3"), &json!(size)));
+}
+
+/// Issue #228: the folder /hf downloads an NLLB checkpoint into is one row of the translator's, its format its weights', as the folder
+/// loads them; a folder that is not whole says the format the path gives it, as any other folder does. Its kind is `table`, the one word
+/// of every table's folder, and its row says the runner (#438): until then the kind was the runner's id.
+#[test]
+fn an_nllb_library_folder_is_one_row_with_its_weights_format() {
+    let folder = TestFolder::new("checkpoints-nllb-folder");
+    let app = TestApp::over(&folder.path, &[]);
+    let whole = app.models_dir().join("nllb-200-3.3B/facebook/default");
+    let short = app.models_dir().join("nllb-200-1.3B/facebook/default");
+    for (at, names) in [
+        (&whole, &["config.json", "tokenizer_config.json", "tokenizer.json", "pytorch_model.bin"][..]),
+        (&short, &["config.json"][..]),
+    ] {
+        fs::create_dir_all(at).unwrap();
+        for name in names {
+            fs::write(at.join(name), json!({"model_type": "m2m_100", "max_position_embeddings": 1024}).to_string()).unwrap();
+        }
+    }
+    let rows = ModelCheckpoints::of(&app).st_artifacts(&BuildFields::new());
+    let row = |path: &str| rows.iter().find(|one| one["path"] == path).cloned().unwrap_or(Value::Null);
+    let said = row("nllb-200-3.3B/facebook/default");
+    assert_eq!(
+        (said["kind"].as_str(), said["runner"].as_str(), said["format"].as_str(), said["name"].as_str()),
+        (Some("table"), Some("translate"), Some("PyTorch"), Some("nllb-200-3.3B"))
+    );
+    assert_eq!(said["contextLength"], json!(1024), "what its config.json says");
+    assert_eq!(
+        row("nllb-200-1.3B/facebook/default")["format"],
+        json!("ST"),
+        "negative: a folder short of its files loads no weights"
+    );
+}
+
 #[test]
 fn a_cells_model_gets_a_short_name() {
     assert_eq!(ModelCheckpoints::display_name("Q/a/b/x.GGUF"), "x.GGUF");
@@ -346,6 +504,8 @@ fn a_part_of_a_file_is_given_as_it_is_asked() {
     assert_eq!((tail.status, tail.body), (206, (250..=255u8).collect::<Vec<u8>>()));
     let first = ranged("a/part.gguf", "bytes=0-0");
     assert_eq!((first.status, first.body), (206, vec![0u8]));
+    let validator = first.head.lines().find(|line| line.starts_with("X-Caravan-Source: ")).unwrap();
+    assert!(some.head.contains(validator));
     let over = ranged("a/part.gguf", "bytes=250-999");
     assert!(over.head.contains("Content-Range: bytes 250-255/256"), "{}", over.head);
     let past = ranged("a/part.gguf", "bytes=256-");
@@ -359,6 +519,48 @@ fn a_part_of_a_file_is_given_as_it_is_asked() {
     assert!(!plain.head.contains("Content-Range"), "{}", plain.head);
     let whole = served(&app, "a/part.gguf");
     assert_eq!((whole.status, whole.body.len()), (200, 256), "no span: what a copy has always been given");
+    assert!(whole.head.contains(validator));
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, [1u8; 256]).unwrap();
+    assert!(!served(&app, "a/part.gguf").head.contains(validator));
     assert_eq!(ranged("a/none.gguf", "bytes=0-0").status, 404);
     assert_eq!(ranged("../part.gguf", "bytes=0-0").status, 403, "a span opens no door");
+}
+
+/// Issue #529: a Qwen4-35B-A3B build's folder is no checkpoint the form offers or a trial takes, though its Loop file is a safetensors:
+/// it is one model of Strata by the table Strata's runner carries (`engines/strata/qwen4_files.json`), a folder of listed files, which
+/// a page would take for a checkpoint: it knows a table's folder only by the `table` of its runner's row (#440), and this table is in
+/// none. The clean-up lists it whole, as Strata's build `compact`,
+/// and no file of it alone: its PLE table is a GGUF, which the clean-up would have offered to delete apart from the build. A GGUF
+/// outside a table's folder keeps its row.
+#[test]
+fn a_qwen4_build_s_folder_is_no_checkpoint_and_the_clean_up_lists_it_as_strata_s_build() {
+    let folder = TestFolder::new("checkpoints-qwen4-build");
+    let app = TestApp::over(&folder.path, &[]);
+    let rel = "Qwen4-35B-A3B-Strata/strata-engine/compact";
+    let build = app.models_dir().join(rel);
+    fs::create_dir_all(build.join("tokenizer")).unwrap();
+    let own = [
+        "Qwen4-35B-A3B-Compact.strata",
+        "Qwen4-35B-A3B-PLE-Q4.gguf",
+        "Qwen4-35B-A3B-Loop.safetensors",
+        "tokenizer/tokenizer.json",
+    ];
+    for name in own {
+        fs::write(build.join(name), vec![b'w'; 64]).unwrap();
+    }
+    let apart = "Qwen4-35B-A3B-Strata/strata-engine/Qwen4-35B-A3B-PLE-Q8_0.gguf";
+    fs::write(app.models_dir().join(apart), vec![b'w'; 32]).unwrap();
+    let rows = ModelCheckpoints::of(&app).st_artifacts(&BuildFields::new());
+    assert_eq!(rows, Vec::<Value>::new(), "negative: no checkpoint of its Loop file");
+    let listing = crate::models::gc::ModelGc::of(&app).list_unused();
+    let files = listing["files"].as_array().unwrap();
+    let row = files.iter().find(|row| row["path"] == rel).cloned().unwrap_or(Value::Null);
+    assert_eq!(
+        (&row["kind"], &row["runner"], &row["word"], &row["sizeBytes"]),
+        (&json!("table"), &json!("strata"), &json!("compact"), &json!(256)),
+        "one folder, its four files weighed: {listing}"
+    );
+    let paths: Vec<&Value> = files.iter().map(|row| &row["path"]).collect();
+    assert_eq!(paths, [&json!(apart), &json!(rel)], "nothing in the build's folder is a row of its own: {listing}");
 }

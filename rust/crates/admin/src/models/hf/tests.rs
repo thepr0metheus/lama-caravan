@@ -4,6 +4,7 @@ use super::super::hub::tests::{RouteCall, Row, TestHub};
 use super::*;
 use crate::routes::hf::HfRoutes;
 use crate::tests::{StandIn, TestApp, TestFolder};
+use rules::WeightFormats;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -36,6 +37,13 @@ fn by_path(rows: Option<&Value>) -> BTreeMap<String, Value> {
 
 fn names(rows: &BTreeMap<String, Value>) -> Vec<&str> {
     rows.keys().map(String::as_str).collect()
+}
+
+/// The one row of the table that lists the repository, under the answer's `table` (#437).
+fn table_row(got: &Value) -> &Value {
+    let rows = got["table"].as_array().unwrap_or_else(|| panic!("no table lists it: {got}"));
+    assert_eq!(rows.len(), 1, "one table lists it once: {got}");
+    &rows[0]
 }
 
 /// What the hub says of a file's bytes, as a listing's row carries it.
@@ -105,6 +113,10 @@ fn what_is_not_downloaded_by_design_is_grey_and_a_folder_is_neither() {
         !plan.contains_key("experiment_cfg") && !other.contains_key("experiment_cfg"),
         "a folder's entry is no file of either"
     );
+    assert!(
+        got.get("otherWeights").is_none(),
+        "#483: beside safetensors weights a .pt and a .bin are copies of them, grey — no weight of another format is offered"
+    );
 }
 
 #[test]
@@ -143,12 +155,332 @@ fn the_grey_list_goes_by_the_name_in_any_case_and_in_its_order() {
         "sorted by the name's lower case, a folder's file by its own name"
     );
     assert_eq!(names(&by_path(got["safetensors"].get("files"))), ["generation_config.json", "model.SAFETENSORS"]);
+    assert!(got.get("otherWeights").is_none(), "#483: the copies of the weights stay grey beside a checkpoint");
 }
 
 #[test]
 fn the_plans_size_is_the_sum_of_the_plans_files() {
     let got = robot_listing("total");
     assert_eq!(got["safetensors"]["totalSize"], json!(4_990_519_232_i64 + 1_564_431 + 104_985 + 31159 + 2071));
+}
+
+#[test]
+fn whisper_bundle_contains_only_complete_model_files_and_names_the_actual_owner() {
+    let repo = "mobiuslabsgmbh/faster-whisper-large-v3-turbo";
+    let mut tree = vec![
+        TestHub::lfs("model.bin", 100, &sha(1)),
+        TestHub::plain("config.json", 10, &git(1)),
+        TestHub::plain("tokenizer.json", 20, &git(2)),
+        TestHub::plain("vocabulary.txt", 30, &git(3)),
+        TestHub::plain("preprocessor_config.json", 40, &git(4)),
+        TestHub::plain("README.md", 50, &git(5)),
+    ];
+    let (_folder, _hub, app) = stand("whisper-bundle", vec![TestHub::tree(repo, tree.clone())]);
+    let got = HubBrowser::of(&app).list_files(repo);
+    let checkpoint = table_row(&got);
+    assert_eq!(checkpoint["folder"], "faster-whisper-large-v3-turbo/mobiuslabsgmbh/default");
+    assert_eq!(checkpoint["totalSize"], 200);
+    assert_eq!(
+        names(&by_path(checkpoint.get("files"))),
+        ["config.json", "model.bin", "preprocessor_config.json", "tokenizer.json", "vocabulary.txt"]
+    );
+    assert!(got.get("otherWeights").is_none(), "#483: its model.bin is the bundle's, never offered alone");
+    tree.retain(|row| row["path"] != "tokenizer.json");
+    tree.push(TestHub::plain("extra/tokenizer.json", 8, &git(6)));
+    let (_folder, _hub, app) = stand("whisper-incomplete", vec![TestHub::tree(repo, tree)]);
+    let got = HubBrowser::of(&app).list_files(repo);
+    assert!(table_row(&got).get("error").is_some());
+    assert!(table_row(&got).get("files").is_none());
+    assert!(
+        got.get("otherWeights").is_none(),
+        "#483: nor when the bundle is incomplete — alone in the folder the library reads as whisper's, it would be half a model"
+    );
+}
+
+/// The files of an NLLB-200 repository as the hub lists them (issue #228): the weights are PyTorch's, no safetensors.
+fn nllb_tree(weights: Vec<Value>) -> Vec<Value> {
+    let mut tree = vec![
+        TestHub::plain(".gitattributes", 1_477, &git(1)),
+        TestHub::plain("README.md", 21_000, &git(2)),
+        TestHub::plain("config.json", 846, &git(3)),
+        TestHub::plain("generation_config.json", 189, &git(4)),
+        TestHub::lfs("sentencepiece.bpe.model", 4_852_054, &sha(1)),
+        TestHub::plain("special_tokens_map.json", 3_548, &git(5)),
+        TestHub::lfs("tokenizer.json", 17_331_176, &sha(2)),
+        TestHub::plain("tokenizer_config.json", 564, &git(6)),
+    ];
+    tree.extend(weights);
+    tree
+}
+
+#[test]
+fn an_nllb_checkpoint_is_one_folder_of_the_files_it_reads_and_names_its_owner() {
+    let repo = "facebook/nllb-200-distilled-600M";
+    let tree = nllb_tree(vec![TestHub::lfs("pytorch_model.bin", 2_460_457_927, &sha(3))]);
+    let (_folder, _hub, app) = stand("nllb-600m", vec![TestHub::tree(repo, tree.clone())]);
+    let got = HubBrowser::of(&app).list_files(repo);
+    let checkpoint = table_row(&got);
+    assert_eq!(
+        (checkpoint["folder"].as_str(), checkpoint["format"].as_str()),
+        (Some("nllb-200-distilled-600M/facebook/default"), Some("PyTorch"))
+    );
+    let files = by_path(checkpoint.get("files"));
+    assert_eq!(
+        names(&files),
+        [
+            "config.json",
+            "generation_config.json",
+            "pytorch_model.bin",
+            "sentencepiece.bpe.model",
+            "special_tokens_map.json",
+            "tokenizer.json",
+            "tokenizer_config.json"
+        ],
+        "every file it reads, and not the docs"
+    );
+    let total: i64 = files.values().map(|row| Coerce::whole(row.get("size"))).sum();
+    assert_eq!(checkpoint["totalSize"], json!(total));
+    assert!(got.get("safetensors").is_none(), "no weights of vLLM's: no other checkpoint beside it");
+    assert!(got.get("otherWeights").is_none(), "#483: its pytorch_model.bin is the bundle's, never offered alone");
+    let mut short = tree;
+    short.retain(|row| row["path"] != "tokenizer_config.json");
+    let (_folder, _hub, app) = stand("nllb-short", vec![TestHub::tree(repo, short)]);
+    let got = HubBrowser::of(&app).list_files(repo);
+    assert_eq!(table_row(&got)["error"], "Not one whole NLLB checkpoint: missing tokenizer_config.json");
+    assert_eq!(table_row(&got)["folder"], "nllb-200-distilled-600M/facebook/default", "the folder it would have gone to");
+    assert!(table_row(&got).get("files").is_none(), "negative: nothing to download");
+    assert!(
+        got.get("otherWeights").is_none(),
+        "#483: nor alone: in that folder the library would take half a checkpoint for the translator's model"
+    );
+    let (_folder, _hub, app) = stand("nllb-other", vec![TestHub::tree("someone/nllb-finetune", nllb_tree(vec![]))]);
+    assert!(HubBrowser::of(&app).list_files("someone/nllb-finetune").get("table").is_none(), "negative: a repository not listed");
+}
+
+/// #437: a repository a package's table of models lists stands under `table`, a row for each place a table gives it, with the runner
+/// and the word of its model field — and only there (#438): until then the row stood again, without the two, under a key of the table's
+/// rule (`ctranslate2`, `translate`). A repository no table lists has no `table`.
+#[test]
+fn a_repository_a_table_lists_stands_under_table_with_its_runner_and_word() {
+    let (whisper, nllb, other) = ("Systran/faster-whisper-small", "facebook/nllb-200-distilled-600M", "someone/nllb-finetune");
+    let small = vec![
+        TestHub::lfs("model.bin", 100, &sha(1)),
+        TestHub::plain("config.json", 10, &git(1)),
+        TestHub::plain("tokenizer.json", 20, &git(2)),
+        TestHub::plain("vocabulary.txt", 30, &git(3)),
+    ];
+    let checkpoint = nllb_tree(vec![TestHub::lfs("pytorch_model.bin", 2_460_457_927, &sha(3))]);
+    let trees = vec![TestHub::tree(whisper, small), TestHub::tree(nllb, checkpoint), TestHub::tree(other, nllb_tree(vec![]))];
+    let (_folder, _hub, app) = stand("table-rows", trees);
+    for (repo, runner, word) in [(whisper, "whisper", "small"), (nllb, "translate", nllb)] {
+        let mut got = HubBrowser::of(&app).list_files(repo);
+        let row = table_row(&got).clone();
+        assert_eq!((&row["runner"], &row["word"]), (&json!(runner), &json!(word)), "{repo}");
+        assert!(row["files"].as_array().is_some_and(|files| !files.is_empty()), "{repo}: a whole model, its files: {got}");
+        let folder = row["folder"].as_str().unwrap().to_string();
+        got.as_object_mut().unwrap().remove("table");
+        assert!(!got.to_string().contains(&folder), "{repo}: no other key of the answer names its folder {folder}: {got}");
+    }
+    assert!(HubBrowser::of(&app).list_files(other).get("table").is_none(), "negative: a repository no table lists");
+}
+
+/// The tree of the Qwen4-35B-A3B builds' repository as the hub lists it, its builds' files by the numbers of the table Strata's runner
+/// carries — in Git LFS where the table says SHA-256 —, beside the files no build of the table reads; the Loop file of `loop_bytes`.
+fn qwen4_tree(loop_bytes: i64) -> Vec<Value> {
+    let table = crate::tests::PackageTable::weights("strata");
+    let mut tree = vec![TestHub::folder("tokenizer"), TestHub::plain("README.md", 9897, &git(1))];
+    let mut listed: Vec<String> = Vec::new();
+    for file in table["rows"].as_array().unwrap().iter().flat_map(|row| row["files"].as_array().unwrap()) {
+        let name = file["name"].as_str().unwrap();
+        if listed.iter().any(|seen| seen == name) {
+            continue;
+        }
+        listed.push(name.to_string());
+        let bytes = if name.ends_with("-Loop.safetensors") { loop_bytes } else { file["bytes"].as_i64().unwrap() };
+        let sum = file["checksum"]["value"].as_str().unwrap();
+        let sha256 = file["checksum"]["algorithm"] == "sha256";
+        tree.push(if sha256 { TestHub::lfs(name, bytes, sum) } else { TestHub::plain(name, bytes, sum) });
+    }
+    for (at, (name, bytes)) in [
+        ("Qwen4-35B-A3B-Ultra.strata", 28_078_309_376),
+        ("Qwen4-35B-A3B-MTP.strata", 375_226_368),
+        ("Qwen4-35B-A3B-Vision.strata", 893_190_144),
+        ("Qwen4-35B-A3B-PLE-Q8_0.gguf", 21_760_423_792),
+        ("tokenizer/tiktoken.model", 4_827_458),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        tree.push(TestHub::lfs(name, bytes, &sha(20 + u32::try_from(at).unwrap())));
+    }
+    tree
+}
+
+/// Issue #529: the repository of the Qwen4-35B-A3B builds stands under `table` as the two builds of the table Strata's runner carries
+/// (`engines/strata/qwen4_files.json`), each with its runner, its word and its folder, and the seven files it downloads there: the
+/// build's `.strata`, the PLE table, the Loop file and four files of the tokenizer. Ultra, the MTP draft, the picture encoder, the
+/// other PLE and the tokenizer's tiktoken stay out of both, grey; there is no plan of a checkpoint, and no GGUF offered alone — the
+/// other PLE is no quant of a model, though its name reads like one. A Loop file of another size is no build's.
+#[test]
+fn the_qwen4_repository_stands_under_table_as_strata_s_two_builds() {
+    let repo = "strata-engine/Qwen4-35B-A3B-Strata";
+    let (_folder, _hub, app) = stand("qwen4-builds", vec![TestHub::tree(repo, qwen4_tree(147_355_424))]);
+    let got = HubBrowser::of(&app).list_files(repo);
+    let rows = got["table"].as_array().unwrap();
+    let said: Vec<(&Value, &Value, &Value)> = rows.iter().map(|row| (&row["runner"], &row["word"], &row["folder"])).collect();
+    let builds = [
+        (json!("strata"), json!("compact"), json!("Qwen4-35B-A3B-Strata/strata-engine/compact")),
+        (json!("strata"), json!("balanced"), json!("Qwen4-35B-A3B-Strata/strata-engine/balanced")),
+    ];
+    assert_eq!(said, builds.iter().map(|(runner, word, folder)| (runner, word, folder)).collect::<Vec<_>>(), "{got}");
+    for (row, build) in rows.iter().zip(["Qwen4-35B-A3B-Compact.strata", "Qwen4-35B-A3B-Balanced.strata"]) {
+        let mut wanted = vec![
+            build,
+            "Qwen4-35B-A3B-PLE-Q4.gguf",
+            "Qwen4-35B-A3B-Loop.safetensors",
+            "tokenizer/tokenizer.json",
+            "tokenizer/tokenizer_config.json",
+            "tokenizer/chat_template.jinja",
+            "tokenizer/generation_config.json",
+        ];
+        wanted.sort_unstable();
+        assert_eq!(names(&by_path(row.get("files"))), wanted, "{build}: its seven files, and no other");
+    }
+    assert!(
+        got.get("safetensors").is_none(),
+        "no plan of a checkpoint: the Loop file is the builds', not a checkpoint's weights"
+    );
+    assert_eq!(
+        names(&by_path(got.get("otherFiles"))),
+        [
+            "Qwen4-35B-A3B-MTP.strata",
+            "Qwen4-35B-A3B-PLE-Q8_0.gguf",
+            "Qwen4-35B-A3B-Ultra.strata",
+            "Qwen4-35B-A3B-Vision.strata",
+            "README.md",
+            "tokenizer/tiktoken.model"
+        ],
+        "grey: what no build downloads, and no file of a build (#507)"
+    );
+    assert_eq!(
+        by_path(got.get("files")),
+        BTreeMap::new(),
+        "no GGUF offered one by one: the builds' PLE table stands in their rows (#507), the other is grey (#483)"
+    );
+    let (_other, _hub, app) = stand("qwen4-loop-short", vec![TestHub::tree(repo, qwen4_tree(147_355_000))]);
+    let got = HubBrowser::of(&app).list_files(repo);
+    assert_eq!(
+        got["table"][0]["error"],
+        "Not the files Qwen4-35B-A3B lists for its folder: Qwen4-35B-A3B-Loop.safetensors must be a file of 147355424 bytes",
+        "negative: {got}"
+    );
+    assert!(
+        got.get("safetensors").is_none(),
+        "negative: no build whole, and still no plan, which would lay every build and the Loop file into one checkpoint folder"
+    );
+    let grey = by_path(got.get("otherFiles"));
+    assert!(
+        by_path(got.get("files")).is_empty() && grey.contains_key("Qwen4-35B-A3B-PLE-Q4.gguf"),
+        "negative: a row that names no file takes no GGUF out of the grey list, nor offers one alone: {got}"
+    );
+}
+
+/// The 3.3B is sharded: its index names the shards, and /hf reads the index off the hub to know them — the same reading the cell's
+/// server and the controller's start make of the index once it is on the disk.
+#[test]
+fn a_sharded_nllb_checkpoint_downloads_the_shards_its_index_names() {
+    let repo = "facebook/nllb-200-3.3B";
+    let shard = |at: u32| format!("pytorch_model-0000{at}-of-00003.bin");
+    let weights: Vec<Value> = (1..=3)
+        .map(|at| TestHub::lfs(&shard(at), 6_000_000_000, &sha(10 + at)))
+        .chain([TestHub::plain("pytorch_model.bin.index.json", 90_000, &git(9))])
+        .collect();
+    let index = |count: u32| json!({"metadata": {}, "weight_map": (1..=count).map(|at| (format!("w{at}"), json!(shard(at)))).collect::<Map<String, Value>>()});
+    let listing = |count: u32| {
+        let rows = vec![
+            TestHub::tree(repo, nllb_tree(weights.clone())),
+            TestHub::json(&format!("/{repo}/resolve/main/pytorch_model.bin.index.json"), &index(count)),
+        ];
+        let (_folder, _hub, app) = stand(&format!("nllb-shards-{count}"), rows);
+        HubBrowser::of(&app).list_files(repo)
+    };
+    let got = listing(3);
+    let files = by_path(table_row(&got).get("files"));
+    assert!(files.contains_key("pytorch_model.bin.index.json"), "{got}");
+    assert!((1..=3).all(|at| files.contains_key(&shard(at))), "{got}");
+    let got = listing(4);
+    assert_eq!(
+        table_row(&got)["error"],
+        "Not one whole NLLB checkpoint: missing pytorch_model-00004-of-00003.bin",
+        "negative: an index that names a shard the repository has not"
+    );
+}
+
+/// Issue #507: in a repository a bundle's table lists, a file stands in one place of the card — in the bundle's row when the row
+/// downloads it into its engine's folder, in the grey list when the caravan does not download it. The grey list used to repeat the
+/// row's files, and the card said of the same files both "these go to the folder" and "these are not downloaded". A file the row does
+/// not take stays grey, never offered alone (#483): a file of the same name in another folder, and every file of a repository that is
+/// no whole checkpoint, whose row names none.
+#[test]
+fn a_bundles_row_and_the_grey_list_never_name_the_same_file() {
+    let listing = |name: &str, repo: &str, tree: Vec<Value>| {
+        let (_folder, _hub, app) = stand(name, vec![TestHub::tree(repo, tree)]);
+        HubBrowser::of(&app).list_files(repo)
+    };
+    let twice = |got: &Value| -> Vec<String> {
+        let grey = by_path(got.get("otherFiles"));
+        by_path(table_row(got).get("files")).into_keys().filter(|path| grey.contains_key(path)).collect()
+    };
+    let whisper = "mobiuslabsgmbh/faster-whisper-large-v3-turbo";
+    let tree = vec![
+        TestHub::plain(".gitattributes", 1_519, &git(1)),
+        TestHub::plain("README.md", 1_957, &git(2)),
+        TestHub::plain("config.json", 2_394, &git(3)),
+        TestHub::lfs("model.bin", 1_617_824_864, &sha(1)),
+        TestHub::plain("preprocessor_config.json", 340, &git(4)),
+        TestHub::plain("tokenizer.json", 2_480_617, &git(5)),
+        TestHub::plain("vocabulary.json", 1_068_114, &git(6)),
+        TestHub::plain("extra/tokenizer.json", 8, &git(7)),
+    ];
+    let got = listing("whisper-once", whisper, tree.clone());
+    let both = twice(&got);
+    assert!(both.is_empty(), "{} files stand both in the row and in `otherFiles`: {both:?}", both.len());
+    assert_eq!(by_path(table_row(&got).get("files")).len(), 5, "{got}");
+    assert_eq!(
+        names(&by_path(got.get("otherFiles"))),
+        [".gitattributes", "README.md", "extra/tokenizer.json"],
+        "grey: what the caravan does not download, a file of the row's name in another folder among it"
+    );
+    assert!(got.get("otherWeights").is_none(), "#483: no file of a bundle's repository is offered alone");
+
+    let nllb = "facebook/nllb-200-distilled-600M";
+    let got = listing("nllb-once", nllb, nllb_tree(vec![TestHub::lfs("pytorch_model.bin", 2_460_457_927, &sha(3))]));
+    let both = twice(&got);
+    assert!(both.is_empty(), "{} files stand both in the row and in `otherFiles`: {both:?}", both.len());
+    assert_eq!(by_path(table_row(&got).get("files")).len(), 7, "{got}");
+    assert_eq!(names(&by_path(got.get("otherFiles"))), [".gitattributes", "README.md"]);
+
+    let mut short = tree;
+    short.retain(|row| row["path"] != "tokenizer.json");
+    let got = listing("whisper-short", whisper, short);
+    assert!(table_row(&got).get("files").is_none(), "negative: no whole checkpoint, no file in the row");
+    assert_eq!(
+        names(&by_path(got.get("otherFiles"))),
+        [
+            ".gitattributes",
+            "README.md",
+            "config.json",
+            "extra/tokenizer.json",
+            "model.bin",
+            "preprocessor_config.json",
+            "vocabulary.json"
+        ],
+        "negative: a row that names no file takes none out of the grey list"
+    );
+    assert!(
+        got.get("otherWeights").is_none(),
+        "#483: nor alone — half a checkpoint in the folder the library reads as whisper's"
+    );
 }
 
 #[test]
@@ -224,20 +556,75 @@ fn a_gguf_file_keeps_its_hash_its_kind_and_its_quant() {
     assert_eq!(digest(&files["Model-Q8_0.gguf"]), (String::new(), String::new(), false), "no hash given is not called hidden");
     assert!(got.get("safetensors").is_none(), "a GGUF-only repository has no plan");
     assert_eq!(by_path(got.get("otherFiles")).len(), 1);
+    assert!(got.get("otherWeights").is_none(), "#483: a README is no weight, and nothing else is left");
     assert!(hub.targets().iter().all(|target| !target.contains("config.json")), "and no config to read");
 }
 
 #[test]
-fn the_kinds_of_a_gguf_go_by_its_name_in_any_case() {
-    for (name, kind) in [
+fn the_kinds_of_a_gguf_go_by_the_libraries_rule_in_any_case() {
+    // #169: this page used to carry a copy of the rule, reading names alone, and it had drifted from the library's. Now it asks the same
+    // `ModelListing::gguf_kind` (whose own table is `listing/tests.rs`), in the words the page draws: a draft head is the board's ⚡ mtp.
+    for (path, kind) in [
         ("MMPROJ-x.gguf", "mmproj"),
         ("a-mm-proj.gguf", "mmproj"),
         ("x-Projector-f16.gguf", "mmproj"),
         ("mtp-x.gguf", "mtp"),
+        ("gemma-4-31B-it-GGUF/unsloth/mtp/mtp-head.gguf", "mtp"),
         ("ggml-vocab-x.gguf", "vocab"),
+        ("vocabs/gemma-4-x.gguf", "vocab"),
+        // The file the issue names: here it stood as a model with a Q8_0 badge, in the library it has been hidden since #146.
+        ("tokenizer-LFM2.5-Audio-1.5B-Q8_0.gguf", "tokenizer"),
+        ("vocoder-LFM2.5-Audio-1.5B-Q8_0.gguf", "vocoder"),
+        // Issue #272: the n-gram table Strata reads beside a set — its own word here too, never a quant of the model.
+        ("DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf", "engram"),
         ("x-Q4_K_M.gguf", "model"),
+        // A word inside a name is not the first word: the rule the library reads that way, and this page reads it the same now. Unsloth's
+        // MTP repository's OWN model file (the case `contract/draft_file.json` keeps) used to stand here as a draft companion, its quant
+        // hidden; the head beside it is the one named `mtp-…`.
+        ("Qwen3.6-27B-MTP-GGUF/unsloth/Q4_K_M/Qwen3.6-27B-MTP-Q4_K_M.gguf", "model"),
     ] {
-        assert_eq!(HubBrowser::classify_gguf(name), kind, "{name}");
+        assert_eq!(HubBrowser::classify_gguf(path), kind, "{path}");
+    }
+}
+
+#[test]
+fn a_tokenizer_and_a_vocoder_are_companions_and_never_a_quant_of_the_model() {
+    // Issue #169, the file the operator met: LFM2.5-Audio's tokenizer carries Q8_0 in its name, and /hf put a Q8_0 badge on it as a second
+    // model of the repository to pick. It and the vocoder are the model's companions: no quant of theirs is ever said.
+    let tree = vec![
+        TestHub::lfs("LFM2.5-Audio-1.5B-Q8_0.gguf", 4000, &sha(1)),
+        TestHub::lfs("tokenizer-LFM2.5-Audio-1.5B-Q8_0.gguf", 300, &sha(2)),
+        TestHub::lfs("vocoder-LFM2.5-Audio-1.5B-Q8_0.gguf", 400, &sha(3)),
+    ];
+    let (_folder, _hub, app) = stand("besides", vec![TestHub::tree("LiquidAI/LFM2.5-Audio-1.5B-GGUF", tree)]);
+    let files = by_path(HubBrowser::of(&app).list_files("LiquidAI/LFM2.5-Audio-1.5B-GGUF").get("files"));
+    for (name, kind, quant) in [
+        ("LFM2.5-Audio-1.5B-Q8_0.gguf", "model", "Q8_0"),
+        ("tokenizer-LFM2.5-Audio-1.5B-Q8_0.gguf", "tokenizer", ""),
+        ("vocoder-LFM2.5-Audio-1.5B-Q8_0.gguf", "vocoder", ""),
+    ] {
+        assert_eq!((&files[name]["kind"], &files[name]["quant"]), (&json!(kind), &json!(quant)), "{name}");
+    }
+}
+
+#[test]
+fn the_engram_is_a_companion_and_never_a_quant_of_the_model() {
+    // Issue #272, the file the operator met: the Engram carries IQ4_NL in its name, and /hf called it a model with an IQ4_NL badge — the
+    // quant carousel then offered IQ4_NL for download while the file lay on the disk. It is the n-gram table every set of the model reads
+    // beside its own parts: a companion, no quant of its own ever said. A model named Engram itself stays a model with its quant.
+    let tree = vec![
+        TestHub::lfs("DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00001-of-00006.gguf", 5000, &sha(1)),
+        TestHub::lfs("DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf", 6000, &sha(2)),
+        TestHub::lfs("Engram-7B-Q4_K_M.gguf", 700, &sha(3)),
+    ];
+    let (_folder, _hub, app) = stand("engram", vec![TestHub::tree("ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF", tree)]);
+    let files = by_path(HubBrowser::of(&app).list_files("ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF").get("files"));
+    for (name, kind, quant) in [
+        ("DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00001-of-00006.gguf", "model", "IQ2_XS"),
+        ("DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf", "engram", ""),
+        ("Engram-7B-Q4_K_M.gguf", "model", "Q4_K_M"),
+    ] {
+        assert_eq!((&files[name]["kind"], &files[name]["quant"]), (&json!(kind), &json!(quant)), "{name}");
     }
 }
 
@@ -263,13 +650,50 @@ fn every_part_of_a_split_model_reads_the_quant_of_the_model_and_keeps_its_own_ha
     }
     assert_eq!(
         quants.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["BF16", "Q4_K_M", "Q4_K_XL", "Q8_0"],
-        "four quants, not one per part"
+        ["BF16", "Q4_K_M", "Q8_0", "UD-Q4_K_XL"],
+        "four quants, not one per part; the UD- variant is a label of its own (issue #217), not the plain scheme's"
     );
     assert_eq!(quants["Q8_0"], parts[..3], "the parts of a model share one row and one folder");
+    assert_eq!(quants["UD-Q4_K_XL"], parts[3..5], "the UD- parts share their own row, apart from any plain Q4_K_XL");
     for (name, at) in parts.iter().zip(1_u32..) {
         assert_eq!(digest(&files[*name]).0, sha(at), "{name}: the verify compares every part against the hub");
     }
+}
+
+#[test]
+fn a_ud_quant_and_its_plain_scheme_are_two_labels_and_an_unknown_one_is_absent() {
+    // Issue #217, the folders measured on the library: `…/unsloth/Q4_K_XL` and `…/unsloth/UD-Q4_K_XL` (and the IQ4_XS pair)
+    // are different quants until a hash proves otherwise (#178, the owner: «Всегда сравнивай хэши»). The pattern knew no UD-,
+    // and both folders' files read as one label — the operator could not tell them apart. The dictionary is the rule now.
+    let memory = HubMemory::new().unwrap();
+    for (name, quant) in [
+        ("Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf", "UD-Q4_K_XL"),
+        ("Qwen3.8-Flash-Next-Q4_K_XL-00001-of-00004.gguf", "Q4_K_XL"),
+        ("Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf", "UD-IQ4_XS"),
+        ("Qwen3.8-Flash-Next-IQ4_XS-00001-of-00004.gguf", "IQ4_XS"),
+        ("Qwen3.6-35B-A3B-UD-Q5_K_XL.gguf", "UD-Q5_K_XL"),
+        // A form the dictionary does not know is an absence, not an invention — with a known prefix or without one.
+        ("m-Q9_K_XL.gguf", ""),
+        ("m-UD-Q9_K_XL.gguf", ""),
+        // An unknown prefix does not erase the known base the name carries.
+        ("m-XX-Q4_K_XL.gguf", "Q4_K_XL"),
+    ] {
+        assert_eq!(memory.quant_of(name), quant, "{name}");
+    }
+    assert_ne!(
+        memory.quant_of("Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"),
+        memory.quant_of("Qwen3.8-Flash-Next-Q4_K_XL-00001-of-00004.gguf"),
+        "the two folders of the measurement are two labels"
+    );
+    assert_ne!(
+        memory.quant_of("Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf"),
+        memory.quant_of("Qwen3.8-Flash-Next-IQ4_XS-00001-of-00004.gguf"),
+        "the IQ4_XS pair too"
+    );
+    assert!(
+        !memory.quant_of("Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf").contains("00001"),
+        "the parts' tail is no part of the quant"
+    );
 }
 
 #[test]
@@ -287,13 +711,16 @@ fn a_repository_with_both_kinds_has_one_listing_and_no_file_in_both() {
     assert_eq!(got["safetensors"]["format"], json!("FP16"));
 }
 
+/// Issue #483 turned this rule over: a repository with no safetensors weights put every file that was no GGUF in the grey list, its
+/// weights among them, and the page offered no way to download them. Its weights of another format stand apart now; its config is grey.
 #[test]
-fn without_safetensors_weights_everything_is_grey_and_there_is_no_plan() {
+fn without_safetensors_weights_the_weights_of_another_format_stand_apart_the_rest_is_grey_and_there_is_no_plan() {
     let tree = vec![TestHub::lfs("model.onnx", 100, &sha(1)), TestHub::plain("config.json", 5, &git(1))];
     let (_folder, hub, app) = stand("onnx", vec![TestHub::tree("acme/Onnx-Only", tree)]);
     let got = HubBrowser::of(&app).list_files("acme/Onnx-Only");
     assert!(got.get("safetensors").is_none());
-    assert_eq!(names(&by_path(got.get("otherFiles"))), ["config.json", "model.onnx"]);
+    assert_eq!(names(&by_path(got.get("otherWeights"))), ["model.onnx"]);
+    assert_eq!(names(&by_path(got.get("otherFiles"))), ["config.json"]);
     assert_eq!(hub.targets().len(), 1, "nothing to label, so no config is asked for");
 }
 
@@ -664,6 +1091,51 @@ fn a_failed_search_is_a_refusal_with_its_reason_and_an_empty_query_asks_nobody()
 }
 
 #[test]
+fn a_percent_wildcard_searches_the_prefix_and_never_opens_a_repository() {
+    let rows = vec![TestHub::json(
+        "/api/models?author=",
+        &json!([
+            {"id": "Qwen/Qwen2.5-7B-Instruct-GGUF", "downloads": 10},
+            {"id": "Qwen/Qwen3-8B-GGUF", "downloads": 20},
+            {"id": "Qwen/Llama-3-8B-GGUF", "downloads": 5},
+            {"id": "other/Qwen2.5-7B-GGUF", "downloads": 3}
+        ]),
+    )];
+    let (_folder, hub, app) = stand("search-wildcard", rows);
+    let got = HubBrowser::of(&app).search("qwen/qwen%", 20);
+    assert_eq!(
+        hub.targets(),
+        ["/api/models?author=qwen&search=qwen&filter=gguf&limit=20&sort=downloads&direction=-1"],
+        "the wildcard searches the author's models by the repo's start — never a repository's page opened as an exact id"
+    );
+    let ids: Vec<&str> = got["repos"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        ids,
+        ["Qwen/Qwen2.5-7B-Instruct-GGUF", "Qwen/Qwen3-8B-GGUF"],
+        "only the repositories starting qwen/qwen, case aside: the author's other model and another author's do not come"
+    );
+}
+
+#[test]
+fn a_bare_wildcard_searches_the_word_and_holds_the_results_to_the_prefix() {
+    let rows = vec![TestHub::json(
+        "/api/models?search=",
+        &json!([
+            {"id": "qwen/Qwen2.5-7B-GGUF"}, {"id": "qwenxyz/other"}, {"id": "acme/qwen-thing"}
+        ]),
+    )];
+    let (_folder, hub, app) = stand("search-wildcard-bare", rows);
+    let got = HubBrowser::of(&app).search("qwen%", 20);
+    assert_eq!(hub.targets(), ["/api/models?search=qwen&filter=gguf&limit=20&sort=downloads&direction=-1"]);
+    let ids: Vec<&str> = got["repos"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        ids,
+        ["qwen/Qwen2.5-7B-GGUF", "qwenxyz/other"],
+        "the prefix holds, case aside; a name that only contains the word does not come"
+    );
+}
+
+#[test]
 fn a_search_is_read_one_page_and_a_tree_to_its_end() {
     let (_folder, hub, app) =
         stand("search-page", vec![TestHub::json("/api/models?search=", &json!([])), TestHub::tree("o/m", Vec::new())]);
@@ -701,6 +1173,47 @@ fn the_ggufs_of_a_repositorys_folder_are_read_by_name() {
     let row = &got["localFiles"]["mtp-gemma-4-31B-it.gguf"];
     let path = app.models_dir().join("gemma-4-31B-it-GGUF/unsloth/default/mtp-gemma-4-31B-it.gguf");
     assert_eq!(row, &json!({"size": 267, "mtime": 1_780_100_000, "path": path.to_string_lossy()}));
+}
+
+#[test]
+fn local_files_name_shelf_copies_by_library_path_even_after_a_machine_goes_offline() {
+    let folder = TestFolder::new("hf-local-shelves");
+    let now = 8_640_000;
+    let clock = crate::tests::HandClock::at(now);
+    let app = TestApp::with_clock(&folder.path, &[], clock.clone());
+    let part = "M/a/Q8/x-00001-of-00002.gguf";
+    put(&app, part, 20, 1_780_200_000);
+    put(&app, "M/a/Q4/x-00001-of-00002.gguf", 10, 1_780_000_000);
+    put(&app, "M/a/Q80/other.gguf", 4, 1_780_200_000);
+    app.admin.saving(|doc| {
+        doc.insert(
+            "topology".into(),
+            json!({"hosts": {"sky": {
+                "id": "sky", "name": "Sirius", "lastSeen": now,
+                "modelCache": {"dir": "/cache", "copies": {"files": ["M/a/Q4/x-00001-of-00002.gguf"], "more": true},
+                               "work": {"dir": "/ssd", "chosen": true, "inventory": [
+                               {"name": "M/a/Q8", "bytes": 40, "files": [part], "complete": true, "inUse": false}
+                               ]}}
+            }}}),
+        );
+    });
+    let browser = HubBrowser::of(&app);
+    let want = json!({
+        "x-00001-of-00002.gguf": {"size": 20, "mtime": 1_780_200_000, "path": app.models_dir().join(part),
+            "alsoOn": [{"hostId": "sky", "host": "Sirius", "shelf": "work", "dir": "/ssd", "name": "M/a/Q8",
+                        "bytes": 40, "complete": true, "inUse": false}], "alsoCut": true},
+        "other.gguf": {"size": 4, "mtime": 1_780_200_000, "path": app.models_dir().join("M/a/Q80/other.gguf"),
+            "alsoOn": [], "alsoCut": true}
+    });
+    assert_eq!(browser.local_check("a/M")["localFiles"], want);
+    clock.pass(86_400);
+    let places = crate::fleet::model_cache::ShelfReader::of(&app).places();
+    assert_eq!((&places[0]["online"], &places[0]["waiting"]), (&json!(false), &json!(false)));
+    assert_eq!(browser.local_check("a/M")["localFiles"], want);
+    assert_eq!(
+        browser.local_check("a/Remote"),
+        json!({"ok": true, "localNames": [], "localFiles": {}, "libraryFiles": {}, "checkpointFolders": []})
+    );
 }
 
 #[test]
@@ -826,7 +1339,7 @@ fn libraries_say_this_repositorys_ggufs_with_one_entry_per_library_that_holds_it
         ),
     ];
     let locations = Locations::new(&libraries, "/h");
-    let found = HubBrowser::library_files(&locations, "gemma-4-31B-it-GGUF/unsloth/");
+    let found = HubBrowser::library_files(&locations, "gemma-4-31B-it-GGUF/unsloth/", &WeightFormats::own());
     let keys: Vec<&String> = found.as_object().unwrap().keys().collect();
     assert_eq!(
         keys,
@@ -840,7 +1353,7 @@ fn libraries_say_this_repositorys_ggufs_with_one_entry_per_library_that_holds_it
     let shelves: Vec<&Value> =
         found["gemma-4-31B-it-Q8_0.gguf"].as_array().unwrap().iter().map(|copy| &copy["store"]["name"]).collect();
     assert_eq!(shelves, [&json!("lama-caravan-models"), &json!("second-shelf")], "a read-only library reads too");
-    let solo = HubBrowser::library_files(&locations, "solo-model/");
+    let solo = HubBrowser::library_files(&locations, "solo-model/", &WeightFormats::own());
     assert_eq!(
         solo.as_object().unwrap().keys().collect::<Vec<_>>(),
         ["solo-Q4_K_M.gguf"],
@@ -969,4 +1482,365 @@ fn a_tree_rows_badge_goes_by_its_library_and_tags_before_its_name() {
     ] {
         assert_eq!(HubBrowser::tree_item_format(&item), want, "{item}");
     }
+}
+
+#[test]
+fn basalt_packs_are_downloadable_model_quants_instead_of_safetensors_sidecars() {
+    let repo = "jesdga/Qwen3.8-Basalt";
+    let (_folder, _hub, app) =
+        stand("basalt", vec![TestHub::tree(repo, vec![TestHub::lfs("Qwen3.8-FN-UD-IQ1_S.basalt", 70, &sha(1))])]);
+    let answer = HubBrowser::of(&app).list_files(repo);
+    let files = answer["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["kind"], json!("model"));
+    // The pack's name carries the UD- variant: the label keeps it (issue #217) — UD-IQ1_S and IQ1_S are different quants.
+    assert_eq!(files[0]["quant"], json!("UD-IQ1_S"));
+}
+
+#[test]
+fn a_downloaded_basalt_is_on_disk_the_same_as_a_gguf() {
+    let (_folder, app) = local_stand("basalt");
+    put(&app, "Qwen3.8-FN/jesdga/IQ1_S/Qwen3.8-FN-UD-IQ1_S.basalt", 700, 1_780_100_000);
+    put(&app, "Qwen3.8-FN/jesdga/Q4_K_M/Qwen3.8-FN-Q4_K_M.gguf", 900, 1_780_000_000);
+    put(&app, "Qwen3.8-FN/jesdga/IQ1_S/notes.txt", 3, 1_780_000_000);
+    let got = HubBrowser::of(&app).local_check("jesdga/Qwen3.8-FN");
+    assert_eq!(
+        got["localNames"],
+        json!(["Qwen3.8-FN-Q4_K_M.gguf", "Qwen3.8-FN-UD-IQ1_S.basalt"]),
+        "the basalt is named beside the gguf; a text file is not a weight"
+    );
+    let row = &got["localFiles"]["Qwen3.8-FN-UD-IQ1_S.basalt"];
+    assert_eq!(row["size"], json!(700));
+    assert_eq!(row["mtime"], json!(1_780_100_000));
+}
+
+#[test]
+fn local_delete_takes_a_basalt_and_leaves_other_files() {
+    let (_folder, app) = local_stand("basalt-delete");
+    put(&app, "M/a/IQ1_S/x.basalt", 7, 1_780_000_000);
+    put(&app, "M/a/IQ1_S/notes.txt", 3, 1_780_000_000);
+    let browser = HubBrowser::of(&app);
+    assert_eq!(browser.local_delete("a/M", "x.basalt"), json!({"ok": true}));
+    assert!(!app.models_dir().join("M/a/IQ1_S/x.basalt").exists());
+    assert!(app.models_dir().join("M/a/IQ1_S/notes.txt").exists(), "a text file is not a weight to delete");
+    assert_eq!(browser.local_delete("a/M", "notes.txt"), json!({"ok": false, "error": "file not found"}));
+}
+
+#[test]
+fn libraries_say_a_basalt_copy_the_same_as_a_gguf() {
+    let libraries = [json!({"id": "lib-a", "name": "shelf", "state": "ok", "path": "/mnt/lib-a", "files": [
+        {"path": "M/a/IQ1_S/x.basalt", "size": 7, "mtime": 1_780_000_000},
+        {"path": "M/a/Q4/x.gguf", "size": 9, "mtime": 1_780_000_001},
+        {"path": "M/a/IQ1_S/notes.txt", "size": 3, "mtime": 1_780_000_002}
+    ]})];
+    let locations = Locations::new(&libraries, "/h");
+    let found = HubBrowser::library_files(&locations, "M/a/", &catalog_formats());
+    let keys: Vec<&String> = found.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["x.basalt", "x.gguf"], "the basalt copy is said beside the gguf; a text file is not");
+    let told_none = HubBrowser::library_files(&locations, "M/a/", &WeightFormats::own());
+    assert_eq!(
+        told_none.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["x.gguf"],
+        "negative (#435): the ending is the package's word, not the program's — with none declared, a pack is no weight file"
+    );
+}
+
+/// The formats of one weight file the catalog's packages declare (#435): basalt's pack among them.
+fn catalog_formats() -> WeightFormats {
+    let defaults = crate::domain::runner::RunnerDefaults { models_dir: "/m".into(), home: "/home/u".into() };
+    crate::domain::runner::RunnerRegistry::new(&defaults).unwrap().weight_formats()
+}
+
+/// Step-Audio-2-mini's repository as the hub lists it (issue #338): the thinker's safetensors, and its second stage, Token2Wav, in
+/// `token2wav/` — `.pt` and `.onnx` — beside a `.bin` copy of the weights at the top and a folder that only begins with the same word.
+fn step_audio_tree() -> Vec<Value> {
+    vec![
+        TestHub::folder("token2wav"),
+        TestHub::plain("config.json", 3000, &git(1)),
+        TestHub::plain("README.md", 9000, &git(2)),
+        TestHub::lfs("model-00001-of-00002.safetensors", 5_000_000_000, &sha(1)),
+        TestHub::lfs("model-00002-of-00002.safetensors", 4_000_000_000, &sha(2)),
+        TestHub::plain("model.safetensors.index.json", 60_000, &git(3)),
+        TestHub::lfs("pytorch_model.bin", 9_000_000_000, &sha(3)),
+        TestHub::lfs("token2wav/campplus.onnx", 28_000_000, &sha(4)),
+        TestHub::lfs("token2wav/flow.pt", 450_000_000, &sha(5)),
+        TestHub::plain("token2wav/flow.yaml", 2000, &git(4)),
+        TestHub::lfs("token2wav/hift.pt", 83_000_000, &sha(6)),
+        TestHub::lfs("token2wav/speech_tokenizer_v2_25hz.onnx", 500_000_000, &sha(7)),
+        TestHub::plain("token2wav/README.md", 700, &git(5)),
+        TestHub::lfs("token2wav/assets/default_male.wav", 300_000, &sha(8)),
+        TestHub::lfs("token2wav_old/hift.pt", 83_000_000, &sha(9)),
+    ]
+}
+
+/// The listing of that repository, its config.json saying `model_type` (none: the hub has no config.json to give).
+fn step_audio_listing(name: &str, model_type: Option<&str>) -> Value {
+    let repo = "stepfun-ai/Step-Audio-2-mini";
+    let mut rows = vec![TestHub::tree(repo, step_audio_tree())];
+    if let Some(model_type) = model_type {
+        rows.push(TestHub::config(repo, &json!({"model_type": model_type, "torch_dtype": "bfloat16"})));
+    }
+    let (_folder, _hub, app) = stand(name, rows);
+    HubBrowser::of(&app).list_files(repo)
+}
+
+const STEP_AUDIO_FOLDER: [&str; 7] = [
+    "token2wav/README.md",
+    "token2wav/assets/default_male.wav",
+    "token2wav/campplus.onnx",
+    "token2wav/flow.pt",
+    "token2wav/flow.yaml",
+    "token2wav/hift.pt",
+    "token2wav/speech_tokenizer_v2_25hz.onnx",
+];
+
+#[test]
+fn the_plan_takes_whole_the_folders_the_checkpoints_engine_reads_beside_its_weights() {
+    let got = step_audio_listing("token2wav", Some("step_audio_2"));
+    let (plan, other) = (by_path(got["safetensors"].get("files")), by_path(got.get("otherFiles")));
+    for path in STEP_AUDIO_FOLDER {
+        assert!(plan.contains_key(path), "{path}: the package of step_audio_2 names token2wav/, and the plan takes it whole");
+        assert!(!other.contains_key(path), "{path}: in the plan, so never grey too");
+    }
+    assert_eq!(
+        names(&other),
+        ["README.md", "pytorch_model.bin", "token2wav_old/hift.pt"],
+        "out of the named folder the rule is as before: a .bin beside safetensors is a copy of the weights, and a folder that only \
+         begins with the name is another folder"
+    );
+    assert!(got.get("otherWeights").is_none(), "#483: beside a checkpoint the rule of its folders and its copies is as before");
+    let folder_size: i64 = STEP_AUDIO_FOLDER.iter().map(|path| Coerce::whole(plan[*path].get("size"))).sum();
+    assert_eq!(
+        got["safetensors"]["totalSize"],
+        json!(5_000_000_000_i64 + 4_000_000_000 + 60_000 + 3000 + folder_size),
+        "the plan's size counts the folder"
+    );
+    assert_eq!(got["safetensors"]["format"], json!("BF16"), "the config read for the folders is the one the badge reads");
+}
+
+#[test]
+fn a_checkpoint_whose_engine_names_no_folder_or_no_engine_or_no_config_keeps_the_plan_it_had() {
+    let before = [
+        "config.json",
+        "model-00001-of-00002.safetensors",
+        "model-00002-of-00002.safetensors",
+        "model.safetensors.index.json",
+        "token2wav/assets/default_male.wav",
+        "token2wav/flow.yaml",
+    ];
+    for (name, model_type, whose) in [
+        ("token2wav-qwen", Some("qwen3_omni_moe"), "a package that says no checkpoint_folders"),
+        ("token2wav-nobody", Some("llama"), "a model_type no package claims"),
+        ("token2wav-noconfig", None, "a config.json the hub does not give"),
+    ] {
+        let got = step_audio_listing(name, model_type);
+        assert_eq!(names(&by_path(got["safetensors"].get("files"))), before, "{whose}: the plan of before the field");
+        let other = by_path(got.get("otherFiles"));
+        for path in ["token2wav/campplus.onnx", "token2wav/flow.pt", "token2wav/README.md"] {
+            assert!(other.contains_key(path), "{whose}: {path} is grey, as before");
+        }
+    }
+}
+
+#[test]
+fn a_checkpoint_plan_reads_the_folders_its_packages_declare() {
+    let (_folder, app) = local_stand("checkpoint-folders");
+    assert_eq!(app.runners.checkpoint_folders_for("step_audio_2"), ["token2wav"]);
+    assert!(app.runners.checkpoint_folders_for("qwen3_omni_moe").is_empty());
+    assert!(app.runners.checkpoint_folders_for("llama").is_empty(), "a type nobody claims adds no folders");
+    assert!(app.runners.checkpoint_folders_for("").is_empty(), "no type said adds no folders");
+}
+
+#[test]
+fn a_folder_inside_a_checkpoint_is_no_model_of_the_library() {
+    let (_folder, app) = local_stand("token2wav");
+    for rel in [
+        "Step-Audio-2-mini/stepfun-ai/SAFETENSORS/config.json",
+        "Step-Audio-2-mini/stepfun-ai/SAFETENSORS/model-00001-of-00002.safetensors",
+        "Step-Audio-2-mini/stepfun-ai/SAFETENSORS/token2wav/flow.pt",
+        "Step-Audio-2-mini/stepfun-ai/SAFETENSORS/token2wav/campplus.onnx",
+        "Step-Audio-2-mini/stepfun-ai/SAFETENSORS/token2wav/flow.yaml",
+    ] {
+        put(&app, rel, 4, 1_780_000_000);
+    }
+    let dirs = ModelArtifacts::dirs(&app.models_dir(), &rules::TableFolders::none());
+    assert_eq!(
+        dirs,
+        [("Step-Audio-2-mini/stepfun-ai/SAFETENSORS".to_string(), "safetensors".to_string())],
+        "one model, its folder outermost"
+    );
+    assert_eq!(HubBrowser::of(&app).local_check("stepfun-ai/Step-Audio-2-mini")["checkpointFolders"], json!(["SAFETENSORS"]));
+}
+
+/// The repository of the live acceptance of #483 (unsloth/Qwen4-35B-A3B-GGUF, its tree on the hub on 2026-12-06), cut to one quant of
+/// its models: beside its GGUF files it keeps the Engram tables a set reads, each a GGUF named `.gguf_file` so that nothing takes it for
+/// a model, and the importance matrix of its quants the same way. The ten files that are no GGUF weigh 89 991 224 168 bytes: the page
+/// drew them as «Прочие файлы · 10 · 83.8 GB», the Engram tables folded away with the licence.
+fn engram_tree() -> Vec<Value> {
+    vec![
+        TestHub::folder("UD-Q4_K_M"),
+        TestHub::folder("engram"),
+        TestHub::plain(".gitattributes", 9239, &git(1)),
+        TestHub::plain("LICENSE", 11544, &git(2)),
+        TestHub::lfs("MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf", 2_006_805_984, &sha(1)),
+        TestHub::plain("README.md", 16223, &git(3)),
+        TestHub::lfs("UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", 23_664_328_800, &sha(2)),
+        TestHub::lfs("UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", 11_520_258_240, &sha(3)),
+        TestHub::lfs("engram/Qwen4-35B-A3B-engram-BF16.gguf_file", 40_960_917_696, &sha(4)),
+        TestHub::lfs("engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file", 11_520_258_240, &sha(5)),
+        TestHub::lfs("engram/Qwen4-35B-A3B-engram-Q5_1.gguf_file", 15_360_344_256, &sha(6)),
+        TestHub::lfs("engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file", 21_760_487_616, &sha(7)),
+        TestHub::plain("engram/README.md", 5020, &git(4)),
+        TestHub::plain("engram/set_split.py", 350, &git(5)),
+        TestHub::lfs("imatrix_unsloth.gguf_file", 389_173_984, &sha(8)),
+    ]
+}
+
+/// A listing's rows by path, in the order the answer gives them.
+fn order(rows: Option<&Value>) -> Vec<String> {
+    rows.and_then(Value::as_array).into_iter().flatten().map(|row| Coerce::text(row.get("path"))).collect()
+}
+
+/// Issue #483, the repository of the live acceptance: its Engram tables and its importance matrix are weights of a format the caravan does
+/// not read, and they stand on the card to be downloaded — the folded grey list kept them with the licence, without a box to tick. What
+/// the caravan reads is what it was: the same GGUF rows, and no file of another format among them.
+#[test]
+fn the_engram_tables_of_the_live_repository_stand_to_be_downloaded_and_only_the_repositorys_own_files_stay_grey() {
+    let repo = "unsloth/Qwen4-35B-A3B-GGUF";
+    let (_folder, hub, app) = stand("engram-tables", vec![TestHub::tree(repo, engram_tree())]);
+    let got = HubBrowser::of(&app).list_files(repo);
+    assert_eq!(
+        names(&by_path(got.get("files"))),
+        [
+            "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
+            "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+            "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+        ],
+        "the files the caravan reads are the GGUF ones, as before"
+    );
+    assert_eq!(
+        order(got.get("otherWeights")),
+        [
+            "imatrix_unsloth.gguf_file",
+            "engram/Qwen4-35B-A3B-engram-BF16.gguf_file",
+            "engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file",
+            "engram/Qwen4-35B-A3B-engram-Q5_1.gguf_file",
+            "engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file"
+        ],
+        "the weights of another format, by the name's lower case, as the grey list goes"
+    );
+    assert_eq!(
+        order(got.get("otherFiles")),
+        [".gitattributes", "LICENSE", "README.md", "engram/README.md", "engram/set_split.py"],
+        "the repository's own files, its documents and its script stay grey"
+    );
+    let weights = by_path(got.get("otherWeights"));
+    let table = &weights["engram/Qwen4-35B-A3B-engram-BF16.gguf_file"];
+    assert_eq!(
+        (&table["name"], &table["size"]),
+        (&json!("Qwen4-35B-A3B-engram-BF16.gguf_file"), &json!(40_960_917_696_i64)),
+        "a row says its name apart from its path, and its size"
+    );
+    assert_eq!(digest(table), (sha(4), String::new(), false), "and the hub's sha256, which a check compares");
+    let weighed: i64 =
+        weights.values().chain(by_path(got.get("otherFiles")).values()).map(|row| Coerce::whole(row.get("size"))).sum();
+    assert_eq!(weighed, 89_991_224_168, "the ten files of the grey group of before, every one in one place");
+    assert!(got.get("safetensors").is_none(), "no checkpoint");
+    assert!(hub.targets().iter().all(|target| !target.contains("config.json")), "and no config to read");
+}
+
+/// Issue #483, the rule: a weight of another format is named by a format's word as the ending of its name — a framework's with a tail or
+/// without one, the caravan's own only with a tail, since as it stands the caravan reads it. A word inside a longer ending is another
+/// word, and a format no list knows names no weight.
+#[test]
+fn a_weight_of_another_format_is_named_by_the_ending_of_its_name_and_a_word_inside_another_ending_is_none() {
+    let weights = OtherWeights::of(&WeightFormats::of(["gguf", "pack"]));
+    for name in [
+        "Qwen4-35B-A3B-engram-BF16.gguf_file",
+        "IMATRIX_UNSLOTH.GGUF_FILE",
+        "model.Q8_0.gguf-split-a",
+        "model.onnx",
+        "model.onnx_data",
+        "pytorch_model.bin",
+        "flow.pt",
+        "consolidated.pth",
+        "tf_model.h5",
+        "flax_model.msgpack",
+        "last.ckpt",
+        "model.tflite",
+        "model.safetensors_old",
+        "model.pack_file",
+    ] {
+        assert!(weights.holds(name), "{name}");
+    }
+    for (name, why) in [
+        ("model.gguf", "the caravan reads it: a row of `files`"),
+        ("model.pack", "a package declares it: a row of `files`"),
+        ("model.safetensors", "a checkpoint's weights: its plan"),
+        ("kernel.ptx", "a word inside a longer ending"),
+        ("x.binary", "a word inside a longer ending"),
+        ("x.ggufx", "a word inside a longer ending"),
+        ("x.gguf.part", "the last ending is the one read"),
+        ("Qwen4-35B-A3B-Balanced.strata", "a format no list knows"),
+        ("table.ninfer", "a format no list knows"),
+        ("demo.mp4", "no weight"),
+        ("llama-ubuntu-x64.zip", "no weight"),
+        ("imatrix.dat", "no weight"),
+        ("config.json", "no weight"),
+        ("set_split.py", "no weight"),
+        ("gguf_file", "no ending at all"),
+        (".bin", "a dotfile, no file of a format"),
+    ] {
+        assert!(!weights.holds(name), "negative: {name}: {why}");
+    }
+    let told_none = OtherWeights::of(&WeightFormats::own());
+    assert!(!told_none.holds("model.pack_file"), "negative: a word no package declares is no format of the caravan's");
+}
+
+/// Issue #483: what stays grey in a repository of GGUF files — its own files, its pictures and documents, its config and tokenizer, its
+/// demo and its archives, and a file of a format no list knows. Nothing of it is offered as a weight.
+#[test]
+fn the_repositorys_own_files_its_documents_and_files_of_no_known_format_stay_grey_and_no_weight_is_offered() {
+    let tree = vec![
+        TestHub::plain(".gitattributes", 1600, &git(1)),
+        TestHub::plain("LICENSE", 10_596, &git(2)),
+        TestHub::plain("README.md", 2913, &git(3)),
+        TestHub::lfs("assets/banner.png", 309_501, &sha(1)),
+        TestHub::plain("config.json", 700, &git(4)),
+        TestHub::lfs("tokenizer.json", 13_305_274, &sha(2)),
+        TestHub::lfs("demo.mp4", 3_941_647, &sha(3)),
+        TestHub::lfs("runners/llama-ubuntu-x64.zip", 13_241_089, &sha(4)),
+        TestHub::lfs("Model-Compact.strata", 11_487_232_000, &sha(5)),
+        TestHub::lfs("Model-Q4_K_M.gguf", 4000, &sha(6)),
+    ];
+    let (_folder, _hub, app) = stand("own-files", vec![TestHub::tree("acme/Model-GGUF", tree)]);
+    let got = HubBrowser::of(&app).list_files("acme/Model-GGUF");
+    assert_eq!(names(&by_path(got.get("files"))), ["Model-Q4_K_M.gguf"]);
+    assert_eq!(
+        order(got.get("otherFiles")),
+        [
+            ".gitattributes",
+            "assets/banner.png",
+            "config.json",
+            "demo.mp4",
+            "LICENSE",
+            "runners/llama-ubuntu-x64.zip",
+            "Model-Compact.strata",
+            "README.md",
+            "tokenizer.json"
+        ],
+        "every one grey, by the name's lower case"
+    );
+    assert!(got.get("otherWeights").is_none(), "no weight of another format: no key, and the page draws no group");
+}
+
+/// Issue #483, an empty group: a repository whose every file the caravan reads has no grey list and no weights of another format — no
+/// key for either, as there was no grey key before, so the page draws neither group.
+#[test]
+fn a_repository_of_gguf_files_alone_has_neither_a_grey_list_nor_weights_of_another_format() {
+    let tree = vec![TestHub::lfs("Model-Q4_K_M.gguf", 4000, &sha(1)), TestHub::lfs("mmproj-Model-f16.gguf", 900, &sha(2))];
+    let (_folder, _hub, app) = stand("gguf-alone", vec![TestHub::tree("acme/Model-GGUF", tree)]);
+    let got = HubBrowser::of(&app).list_files("acme/Model-GGUF");
+    assert_eq!(by_path(got.get("files")).len(), 2);
+    assert!(got.get("otherFiles").is_none() && got.get("otherWeights").is_none(), "{got}");
 }

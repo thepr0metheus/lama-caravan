@@ -11,7 +11,7 @@ OpenAI's API has no path for this, so the path is the caravan's own:
 what the key may call.
 
 The cell runs NVIDIA's own runtime, Isaac-GR00T, in process
-(`cells/gr00t_server.py`): the same policy class as NVIDIA's ZMQ server, the
+(`engines/gr00t/gr00t_server.py`): the same policy class as NVIDIA's ZMQ server, the
 same normalization and the same conversion of relative actions to absolute
 targets. The cell adds HTTP, JSON and checks that name what is wrong with a
 request.
@@ -193,9 +193,10 @@ steps, on one RTX 5090, the DROID sample of Isaac-GR00T:
 
 ## Running a GR00T cell
 
-1. Install the runtime on the GPU machine once: `bash scripts/install-gr00t.sh`
-   (Linux x86_64, Python 3.12, ffmpeg older than 8; it pins Isaac-GR00T's
-   commit and uv by checksum and checks that torch sees CUDA).
+1. Install the runtime on the GPU machine once: the package `gr00t` on the
+   `/engines` page (`engines/gr00t/engine.toml`, issue #229; Linux x86_64,
+   Python 3.12, FFmpeg 4 to 7; it pins Isaac-GR00T's commit and uv by checksum
+   and checks that torch sees CUDA).
 2. Put both folders into the library: the checkpoint (`nvidia/GR00T-N1.7-3B`)
    and the backbone its `config.json` names (`nvidia/Cosmos-Reason2-2B`, a
    gated repository: accept its terms on Hugging Face once).

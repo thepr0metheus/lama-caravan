@@ -28,3 +28,7 @@ logs/
 .bench_cache/
 var/
 rust/target
+# The probe a JS pin runs: scripts/.probe_<pin>.tmp.mjs, written and swept in a finally.
+# It lies in the tree while the run goes — and a `git add -A` in that moment pulled one
+# into a commit (#293, 2026-11-28: .probe_launch_path.tmp.mjs rode along on the #283 landing).
+scripts/.probe_*.tmp.mjs

@@ -76,10 +76,25 @@
 .cable-flow.fading { animation-name: cableFlow, cableFlowOut; animation-iteration-count: infinite, 1; animation-timing-function: linear, ease-in; animation-fill-mode: none, forwards; }
 .cable-flow.back.rising, .cable-flow.back.fading { animation-direction: reverse, normal; }
 .cable-flow-stop { stop-color: var(--accent-strong, var(--accent)); }
+/* The stage rim (issue #45): a wider dash under the light drops, the same line and clock so the drops do not jump; blue while the cell
+   prefills, green while it decodes, the light drop on top reading on green blocks and dark cables alike. The colour eases between stages. */
+.cable-flow-rim {
+  --flow-period: 26px;
+  fill: none; pointer-events: none; stroke-width: 7.5px; stroke-linecap: round;
+  stroke-dasharray: 1px calc(var(--flow-period) - 1px);
+  animation-name: cableFlow; animation-timing-function: linear; animation-iteration-count: infinite;
+}
+.cable-flow-rim.back { animation-direction: reverse; }
+.cable-flow-rim.rising { animation-name: cableFlow, cableFlowIn; animation-iteration-count: infinite, 1; animation-timing-function: linear, ease-out; }
+.cable-flow-rim.fading { animation-name: cableFlow, cableFlowOut; animation-iteration-count: infinite, 1; animation-timing-function: linear, ease-in; animation-fill-mode: none, forwards; }
+.cable-flow-rim.back.rising, .cable-flow-rim.back.fading { animation-direction: reverse, normal; }
+.cable-flow-rim-stop { transition: stop-color .4s ease; }
+.cable-flow-rim-stop.prefill { stop-color: var(--stage-prefill, #60a5fa); }
+.cable-flow-rim-stop.decode { stop-color: var(--stage-decode, #69d090); }
 /* Still, the drops stand along the cable: it is as plain that it carries a request, only not moving; and a cable that stopped has none. */
 @media (prefers-reduced-motion: reduce) {
-  .cable-flow, .cable-flow.rising, .cable-flow.fading { animation: none; }
-  .cable-flow.fading { display: none; }
+  .cable-flow, .cable-flow.rising, .cable-flow.fading, .cable-flow-rim, .cable-flow-rim.rising, .cable-flow-rim.fading { animation: none; }
+  .cable-flow.fading, .cable-flow-rim.fading { display: none; }
 }
 .cable-flow.muted-by-hover { opacity: 0.16; }
 .pb-cables g:hover .cable-flow { display: none; }

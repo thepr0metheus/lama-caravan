@@ -793,6 +793,9 @@ details.topology-server-stats-card > .topology-processes-details {
 .topology-card.router-card:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 .router-card .topology-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .router-meta { font-size: 10px; color: var(--muted); white-space: nowrap; }
+/* A router with no outputs says so in words (issue #114, routers.js routerOutputsState): longer than the counts in some languages,
+   they wrap on a narrow card rather than run past its edge. The counts keep their one line. */
+.router-meta.no-outputs { white-space: normal; text-align: right; min-width: 0; }
 .router-default-chip {
   font-size: 9px;
   text-transform: uppercase;
@@ -865,10 +868,17 @@ details.topology-server-stats-card > .topology-processes-details {
 body:has(.topology-view) .topbar {
   min-width: calc(var(--board-min) + 48px);   /* 48 = main's 24px padding, both sides */
 }
-/* So the main board's bar always has room for its three groups on one line: it keeps the grid where the bar of a narrow page
-   folds (cards.css), centred title and all, and folds with the board, on a phone (the end of this file). */
-@media (min-width: 721px) {
+/* The main board's bar keeps the grid where its three groups fit on one line WITH the brand's one line (issue #10): from 1430 px
+   up, centred title and all. Below that the line no longer fits beside the actions (measured: the compact bar needs 1378 px in
+   the widest language), so the bar folds like a narrower page's — the brand and the title on the first row, the actions at the
+   end of their own. The fold stops where the phone begins (720, cards.css): the phone keeps its tighter gap. A machine's window
+   has no brand line (below) and keeps the narrower page's fold below 1280. */
+@media (min-width: 1430px) {
   html:not([data-board-view="machine"]) body:has(.topology-view) .topbar { display: grid; }
+}
+@media (min-width: 721px) and (max-width: 1429px) {
+  html:not([data-board-view="machine"]) body:has(.topology-view) .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+  html:not([data-board-view="machine"]) body:has(.topology-view) .topbar .actions { margin-inline-start: auto; }
 }
 
 /* ＋ Add scout, under the Machines head: the one way a machine that lends its GPU
@@ -967,6 +977,8 @@ body:has(.topology-view) .topbar {
 .scout-add .scout-install-copy:hover { border-color: var(--accent); }
 .scout-add .scout-install-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .scout-install-note { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.scout-install-platforms { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.scout-install-platforms[hidden] { display: none; }
 .scout-install-note:empty { display: none; }
 .scout-install[data-t-state="copied"] .scout-install-note { color: var(--ok); }
 .scout-install[data-t-state="error"] .scout-install-note { color: var(--bad); }
@@ -1024,18 +1036,21 @@ body:has(.topology-view) .topbar {
    ✕ at its right. */
 .machine-glance .node-head { flex-wrap: wrap; row-gap: 4px; }
 /* The machine at a glance, compact (the owner, 2026-10-12: smaller and nicer, nothing lost; the history
-   charts stay): its head on one line, no "Compute" title, the CPU's load and RAM on one line over its
-   bar, a card's model without its maker's words, and each history chart on one line — its name, its
+   charts stay): its head on one line, no "Compute" title, the processor's load on its line with the cells
+   that run on it, the RAM's own line under it — its word, its bar, its figures (issue #82, 2026-11-14:
+   the RAM's figures stood on the processor's line and its bar under both, and read as the processor's
+   load) — a card's model without its maker's words, and each history chart on one line — its name, its
    value, its sparkline — opening under it on hover and whole on a click, as before. The chart's
    descriptor ("Util", "used / total") is the row's hover word (charts.js nodeTelemetryRowsHtml). */
 .machine-glance .node-head { padding: 8px 12px; }
 .machine-glance .node-subtitle { display: none; }
 .machine-glance .node-gpu-row { padding: 6px 12px; }
-.machine-glance .node-gpu-row .node-ram-bar, .machine-glance .node-gpu-row .node-vram-bar { height: 4px; margin: 4px 0; }
+.machine-glance .node-gpu-row .node-vram-bar { height: 4px; margin: 4px 0; }
+.machine-glance .node-gpu-row .node-ram-bar { height: 4px; }
 .machine-glance .node-cpu-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
 .machine-glance .node-cpu-row > .node-gpu-head { grid-column: 1; grid-row: 1; }
-.machine-glance .node-cpu-row > .node-gpu-meta { grid-column: 2; grid-row: 1; justify-content: flex-end; }
-.machine-glance .node-cpu-row > .node-ram-bar { grid-column: 1 / -1; grid-row: 2; }
+.machine-glance .node-cpu-row > .node-gpu-meta { grid-column: 2; grid-row: 1; justify-content: flex-end; margin-top: 0; }
+.machine-glance .node-cpu-row > .node-ram-line { grid-column: 1 / -1; grid-row: 2; margin-top: 4px; }
 .machine-glance .node-gpu-maker, .machine-glance [data-live-gpuspark] { display: none; }
 .machine-glance .node-telemetry { padding: 4px 12px 8px; }
 /* A metric a line — its name, its value, its sparkline — on the main board's glance and in the activity of a machine's own page

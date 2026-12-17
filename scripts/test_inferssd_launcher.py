@@ -1,36 +1,43 @@
 #!/usr/bin/env python3
-"""Value snapshot: the launcher of InferSSD's cells (cells/run_inferssd.sh).
+"""Value snapshot: the launcher of InferSSD's cells (engines/inferssd/run_inferssd.sh), and the install steps of its package it reads.
 
-The launcher builds wici-ai's engine once, from its source at one commit, then becomes the server (exec). A build takes
-minutes and needs CUDA, so every tool around it is a stand-in here: `git`, `python3`, the venv's `python` and `inferssd`,
-`cmake`, `cc` and `nvcc` are scripts that write down what they were asked and make the files the launcher looks for
-afterwards. The launcher sees NO other tool of the machine (the PATH is a folder of links to the plain utilities), so a
-tool installed here cannot answer for a stand-in.
+The scout installs InferSSD from its package (engines/inferssd/engine.toml) into the folder of its version, and a start names that
+folder (CARAVAN_ENGINE_HOME). The launcher installs nothing: it runs that version, else the build it made itself before the package
+(releases/<commit> of the engine's home of before), else refuses. Every tool around it is a stand-in here: the venv's `python` runs the
+real inferssd_launch.py, and the venv's `inferssd` is a script that checks the typed launch as v0.1.1 checks it and writes down what it
+was asked. The launcher sees NO other tool of the machine (the PATH is a folder of links to the plain utilities), so a tool installed
+here cannot answer for a stand-in.
 
 Pinned, each claim with the answer that would pass it wrongly:
-  * a start that cannot serve says so before anything is built: no model, not a GGUF, a missing file, a part other
-    than the first, a part of the model missing beside the first;
-  * liburing's headers missing: the words the owner acts on, and nothing fetched;
-  * the source is fetched at the pinned tag and checked against the pinned commit; another commit stops the build;
-  * the build runs once: the second start fetches, installs and compiles nothing;
-  * a build that stopped halfway is made again from the start by the next one, not taken for an installed engine;
-  * `--install-only` ends the run before the server starts, wherever it stands; `--context` reaches the server;
-  * the server gets the machine's loopback (LLAMA_SERVER_HOST, where every cell listens), a scope named after the cell, the prompt cache on the model's
-    disk only when the scout says where that is, and a VRAM reserve only when the cell is pinned to one card.
+  * a start that cannot serve says so before anything runs: no model, not a GGUF, a missing file, a part other than the first, a part
+    of the model missing beside the first, a window or batches that are no counts, a port that is no number;
+  * a start runs on the version its package installed: its .venv and its descriptor, engine-resources.json, as the package's steps make
+    them — the version the start names wins over a build of before beside it;
+  * a start that names no version runs the build its launcher made before the package, and only one it marked finished;
+  * nothing is installed: where no build stands the start refuses, names the package, runs nothing and makes no folder; a version
+    without its descriptor or its venv is refused by its place; ~/engines/inferssd holding a package's versions makes no home of before;
+  * the owned launch receives a typed policy, cache and receipts on the cell's disk; the window, the batches and the pinned card reach
+    it; retired environment aliases are refused by the engine stand-in, not accepted as a successful start;
+  * the package's liburing step stops an install without the headers, in words that name what to install.
 
 Run: python3 scripts/test_inferssd_launcher.py
 """
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LAUNCHER = ROOT / "cells" / "run_inferssd.sh"
-PIN = "d326616c257585fd8e9176de1fc36fcd823c09f7"
-UTILITIES = ("rm", "mkdir", "touch", "cat", "basename", "dirname", "cp", "chmod", "env")
+PACKAGE = ROOT / "engines" / "inferssd"
+LAUNCHER = PACKAGE / "run_inferssd.sh"
+#: The commit of tag v0.1.1: the build the launcher made at a cell's first start before the package, under releases/<commit>.
+BEFORE = "d326616c257585fd8e9176de1fc36fcd823c09f7"
+UTILITIES = ("basename", "dirname", "cat", "env")
 
 _fail = []
 
@@ -41,65 +48,82 @@ def check(cond, msg):
         _fail.append(msg)
 
 
-# The stand-ins write one line per call to $LOG. $GIT_SHA is the commit a clone lands on; $CMAKE_FAIL fails the build.
-GIT = r'''#!/bin/bash
-echo "git $*" >> "$LOG"
-dir=""
-if [ "$1" = "-C" ]; then dir="$2"; shift 2; fi
-case "$1" in
-  clone)     dest="${@: -1}"; mkdir -p "$dest/.git" "$dest/framework" "$dest/scripts"; echo "${GIT_SHA:-}" > "$dest/.git/SHA" ;;
-  rev-parse) cat "$dir/.git/SHA" ;;
-esac
-'''
-
-# python3 of the machine: `-c` is the version check ($PY_OLD makes it fail), `-m venv DIR` makes the venv.
-PYTHON3 = r'''#!/bin/bash
-echo "python3 $*" >> "$LOG"
-if [ "$1" = "-c" ]; then [ -z "${PY_OLD:-}" ]; exit $?; fi
-if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
-  mkdir -p "$3/bin"
-  cp "$STUB_VENV_PYTHON" "$3/bin/python"; cp "$STUB_INFERSSD" "$3/bin/inferssd"; cp "$STUB_CMAKE" "$3/bin/cmake"
-  chmod +x "$3/bin/python" "$3/bin/inferssd" "$3/bin/cmake"
-fi
-'''
-
-# The venv's python: pip, and the script that writes the engine's resources file.
+# The venv's python: the cell's wrapper is run for real, with the machine's memory read from a file of the test's.
 VENV_PYTHON = r'''#!/bin/bash
-echo "venv-python $*" >> "$LOG"
-if [ "$1" = "scripts/engine-resources.py" ]; then
-  out=""; prev=""
-  for a in "$@"; do [ "$prev" = "--output" ] && out="$a"; prev="$a"; done
-  echo '{}' > "$out"
+echo "venv-python $0 $*" >> "$LOG"
+if [[ "$1" == */inferssd_launch.py ]]; then
+  exec "$REAL_PYTHON" "$STUB_LAUNCH" "$@"
 fi
 '''
 
-CMAKE = r'''#!/bin/bash
-echo "cmake $*" >> "$LOG"
-if [ "$1" = "--build" ] && [ -n "${CMAKE_FAIL:-}" ]; then exit 5; fi
+# The venv's inferssd: the typed launch v0.1.1 runs, held to what it refuses; anything else is written down and refused.
+INFERSSD = r'''#!@PYTHON@
+import argparse, json, os, sys
+from pathlib import Path
+for name in ("LAUNCH_SCOPE", "LLAMA_SERVER_HOST", "PROMPT_CACHE_DIR", "VRAM_RESERVE_MIB"):
+    if name in os.environ: raise SystemExit("retired environment variable " + name)
+p=argparse.ArgumentParser()
+sub=p.add_subparsers(dest="command", required=True)
+launch=sub.add_parser("launch")
+launch.add_argument("--execute", action="store_true", required=True)
+for key in ("resources", "runtime-policy", "model", "port", "context", "batch", "ubatch", "prompt-cache", "output-dir"):
+    launch.add_argument("--"+key, required=True)
+launch.add_argument("--set", action="append", default=[])
+# v0.1.1 launch/typed_command.py: what follows "--" is the server's own, handed to its llama-server after the typed options;
+# launch/typed.py _resolve refuses there an option the typed launch owns (a few of its list here).
+launch.add_argument("extra", nargs=argparse.REMAINDER)
+a=p.parse_args()
+extra=a.extra[1:] if a.extra[:1]==["--"] else a.extra
+for word in extra:
+    name=word.split("=",1)[0]
+    name=name.replace("_","-") if name.startswith("--") else name
+    if name in ("--model","--host","--port","--parallel","--ctx-size","--batch-size","--cache-disk") or name.startswith(("--ssd-","-m","-np","-c","-b")):
+        raise SystemExit("model, listener and SSD settings use explicit typed launch options")
+assert int(a.ubatch) <= int(a.batch) and int(a.ubatch) > 0
+# v0.1.1 configuration/settings.py::parse cross-field contract. Omitting
+# margin leaves the registry's 64 MiB, which cannot cover a 256 MiB reserve.
+settings=dict(word.split("=",1) for word in a.set)
+if int(settings.get("vram.margin_mib","64")) < int(settings.get("vram.reserve_mib","0")) + 64:
+    raise SystemExit("VRAM margin must exceed reserve by 64 MiB")
+policy=json.loads(Path(a.runtime_policy).read_text())
+assert policy["platform"]=="linux" and policy["memory_budget_bytes"]>0
+assert not Path(a.output_dir).exists()
+with open(os.environ["LOG"], "a") as out:
+    out.write("SERVER " + sys.argv[0] + " " + " ".join(sys.argv[1:]) + "\n")
+    out.write("LAUNCH " + json.dumps({**vars(a), "extra":extra, "policy":policy, "cuda":os.environ.get("CUDA_VISIBLE_DEVICES")}) + "\n")
 '''
 
-# The venv's inferssd: `serve --help` is the install's own check; any other call is the server being started.
-INFERSSD = r'''#!/bin/bash
-if [ "${*: -1}" = "--help" ]; then echo "inferssd $*" >> "$LOG"; exit 0; fi
-{
-  echo "SERVER $*"
-  echo "ENV HOST=${LLAMA_SERVER_HOST-<unset>} SCOPE=${LAUNCH_SCOPE-<unset>} CACHE=${PROMPT_CACHE_DIR-<unset>} RESERVE=${VRAM_RESERVE_MIB-<unset>}"
-  echo "HOME ${INFERSSD_HOME-<unset>} RESOURCES ${INFERSSD_RESOURCES-<unset>}"
-} >> "$LOG"
+LAUNCH = '''import os, runpy, sys
+module = runpy.run_path(sys.argv.pop(1))
+module["InferSSDLaunch"].main(memory_info=os.environ["MEMINFO"])
 '''
 
-# cc -E reads `#include <liburing.h>` from stdin: $NO_URING is the machine without the headers.
-CC = r'''#!/bin/bash
-echo "cc $*" >> "$LOG"
-cat > /dev/null
-[ -z "${NO_URING:-}" ]
-'''
-NOP = "#!/bin/bash\nexit 0\n"
-NVCC = "#!/bin/bash\necho 'nvcc stand-in'\n"
+
+class Package:
+    """What the package's steps leave in the folder of its version, read off engine.toml: the venv its first step makes and the
+    descriptor its engine-resources.py step writes. The launcher reads the same two places; a step that moved either is a start that
+    finds nothing."""
+
+    STEPS = tomllib.loads((PACKAGE / "engine.toml").read_text(encoding="utf-8"))["install"]
+
+    @classmethod
+    def venv(cls):
+        made = re.fullmatch(r"python3 -m venv (\S+)", cls.STEPS[0]["run"])
+        return made.group(1) if made else None
+
+    @classmethod
+    def descriptor(cls):
+        said = [re.search(r"engine-resources\.py .*--output (\S+)", step["run"]) for step in cls.STEPS]
+        found = [match.group(1) for match in said if match]
+        return found[0] if len(found) == 1 else None
+
+    @classmethod
+    def step(cls, needle):
+        return next(step["run"] for step in cls.STEPS if needle in step["run"])
 
 
 class Sandbox:
-    """A home folder with the stand-in tools first on the PATH, and a library of one split model."""
+    """A home folder with the stand-in tools, and a library of one split model on its fast disk."""
 
     def __init__(self):
         self.dir = Path(tempfile.mkdtemp(prefix="caravan-inferssd-")).resolve()
@@ -107,14 +131,15 @@ class Sandbox:
         self.bin = self.dir / "bin"
         self.bin.mkdir(parents=True)
         self.home.mkdir()
+        # The scout lays the shared rule of an engine's home in $HOME; the launcher runs from its package's folder.
+        shutil.copy(ROOT / "cells" / "engine_home.sh", self.home / "engine_home.sh")
         self.log = self.dir / "calls.log"
         self.log.write_text("")
         for name in UTILITIES:
             os.symlink(shutil.which(name), self.bin / name)
-        for name, body in (("git", GIT), ("python3", PYTHON3), ("cc", CC), ("c++", NOP), ("nvcc", NVCC)):
-            self.tool(name, body)
         self.stubs = {}
-        for name, body in (("STUB_VENV_PYTHON", VENV_PYTHON), ("STUB_CMAKE", CMAKE), ("STUB_INFERSSD", INFERSSD)):
+        for name, body in (("STUB_VENV_PYTHON", VENV_PYTHON), ("STUB_INFERSSD", INFERSSD.replace("@PYTHON@", sys.executable)),
+                           ("STUB_LAUNCH", LAUNCH)):
             path = self.dir / name.lower()
             path.write_text(body)
             path.chmod(0o755)
@@ -123,24 +148,50 @@ class Sandbox:
         self.library.mkdir(parents=True)
         for part in range(1, 4):
             self.part(part).write_bytes(b"x")
-        self.release = self.home / "inferssd" / "releases" / PIN
+        self.version = self.home / "engines" / "inferssd" / "v0.1.1"
+        self.before = self.home / "inferssd" / "releases" / BEFORE
+        self.meminfo = self.dir / "meminfo"
+        self.meminfo.write_text("MemTotal: 16777216 kB\nMemAvailable: 10485760 kB\n")
 
     def part(self, index):
         return self.library / f"DeepSeek-V4.1-Flash-1017-Q8_0-{index:05d}-of-00003.gguf"
 
-    def tool(self, name, body):
-        path = self.bin / name
-        path.write_text(body)
-        path.chmod(0o755)
+    def venv(self, folder):
+        for name, stub in (("python", "STUB_VENV_PYTHON"), ("inferssd", "STUB_INFERSSD")):
+            path = folder / "bin" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(self.stubs[stub], path)
+            path.chmod(0o755)
+
+    def install_version(self):
+        """The version as the scout's install of the package leaves it: the checkout, its venv, its descriptor, the installer's mark."""
+        self.venv(self.version / Package.venv())
+        (self.version / Package.descriptor()).write_text("{}")
+        (self.version / ".caravan-engine.json").write_text("{}")
+        return self.version
+
+    def build_before(self, mark=True):
+        """The build run_inferssd.sh made itself before the package: releases/<commit> with its venv beside the source."""
+        self.venv(self.before / "venv")
+        (self.before / "source").mkdir(parents=True, exist_ok=True)
+        (self.before / "engine-resources.json").write_text("{}")
+        if mark:
+            (self.before / ".caravan-installed").write_text("")
+        return self.before
 
     def run(self, *args, env=None):
-        full = {"HOME": str(self.home), "PATH": str(self.bin), "LOG": str(self.log), "GIT_SHA": PIN, **self.stubs}
+        full = {"HOME": str(self.home), "PATH": str(self.bin), "LOG": str(self.log), "REAL_PYTHON": sys.executable,
+                "MEMINFO": str(self.meminfo), **self.stubs}
         full.update(env or {})
         return subprocess.run(["/bin/bash", str(LAUNCHER), *args], env=full, capture_output=True, text=True,
                               cwd=str(self.dir), timeout=60)
 
     def calls(self):
         return [line for line in self.log.read_text().splitlines() if line]
+
+    def launch(self):
+        said = [line[7:] for line in self.calls() if line.startswith("LAUNCH ")]
+        return json.loads(said[-1]) if said else None
 
     def forget(self):
         self.log.write_text("")
@@ -149,9 +200,11 @@ class Sandbox:
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
-def refusals_before_the_build():
+def refusals_before_anything_runs():
     box = Sandbox()
     try:
+        box.install_version()
+        named = {"CARAVAN_ENGINE_HOME": str(box.version)}
         first = str(box.part(1))
         cases = (
             ((), "no model given"),
@@ -161,124 +214,144 @@ def refusals_before_the_build():
             ((str(box.part(2)),), "is not the first part of its model: pick the part DeepSeek-V4.1-Flash-1017-Q8_0-00001-of-00003.gguf"),
         )
         for args, words in cases:
-            r = box.run("22032", *args)
-            check(r.returncode == 1 and words in r.stderr and box.calls() == [], f"{list(args) or 'no model'}: refused ({words!r}), nothing fetched or built")
+            r = box.run("22032", *args, env=named)
+            check(r.returncode == 1 and words in r.stderr and box.calls() == [], f"{list(args) or 'no model'}: refused ({words!r}), nothing run")
         box.part(3).unlink()
-        r = box.run("22032", first)
+        r = box.run("22032", first, env=named)
         check(r.returncode == 1 and "-00003-of-00003.gguf is missing: the model is 3 files" in r.stderr and box.calls() == [],
-              "a part of the model missing beside the first: refused before the build, the part named")
+              "a part of the model missing beside the first: refused, the part named")
         box.part(3).write_bytes(b"x")
-        r = box.run("22032", "--context", "lots", first)
+        r = box.run("22032", "--context", "lots", first, env=named)
         check(r.returncode == 1 and "--context must be a positive number of tokens, not 'lots'" in r.stderr, "a window that is no number: refused")
-        r = box.run("port", first)
+        for flags in (("--batch", "lots"), ("--ubatch", "0"), ("--batch", "512", "--ubatch", "1024")):
+            r = box.run("22032", *flags, first, env=named)
+            check(r.returncode == 1 and ("positive token counts" in r.stderr or "must not exceed" in r.stderr) and box.calls() == [],
+                  f"invalid prefill sizes {flags}: refused before anything runs")
+        r = box.run("port", first, env=named)
         check(r.returncode == 1 and "the port must be a number" in r.stderr, "a port that is no number: refused")
     finally:
         box.close()
-    # What the build needs is asked of a machine that has built nothing yet: each in a sandbox of its own, as a start that went on would leave an engine behind.
-    for env, words, what in (({"NO_URING": "1"}, "sudo apt install liburing-dev", "no liburing headers: the owner's command"),
-                             ({"PY_OLD": "1"}, "Python 3.9 or newer", "an old Python: refused")):
-        box = Sandbox()
-        try:
-            r = box.run("22032", str(box.part(1)), env=env)
-            check(r.returncode == 1 and words in r.stderr and not any(c.startswith("git") for c in box.calls()), f"{what}, and nothing fetched")
-        finally:
-            box.close()
 
 
-def the_build_once_and_the_server():
+def a_start_runs_on_the_version_its_package_installed():
     box = Sandbox()
     try:
+        version = box.install_version()
+        venv = version / Package.venv()
         first = str(box.part(1))
-        r = box.run("22032", first)
+        r = box.run("22032", first, env={"CARAVAN_ENGINE_HOME": str(version)})
+        check(r.returncode == 0, f"the start serves on the version it names: {r.stderr[-300:]}")
         calls = box.calls()
-        kinds = [line.split()[0] + (" " + line.split()[1] if line.split()[0] in ("cmake", "venv-python") else "") for line in calls]
-        check(r.returncode == 0, f"the first start builds and serves: {r.stderr[-300:]}")
-        check(f"git clone -q --depth 1 --branch v0.1.1 https://github.com/wici-ai/inferssd.git {box.release}/source" in calls,
-              "the source at the pinned tag, one commit deep, into the release of the pinned commit")
-        clone = next(i for i, c in enumerate(calls) if c.startswith("git clone"))
-        check(calls[clone + 1] == f"git -C {box.release}/source rev-parse HEAD", f"the clone, then its commit checked: {calls[clone:clone + 2]}")
-        check(any(c == "cmake --preset linux-cuda" for c in calls)
-              and any(c.startswith("cmake --build build-linux-cuda --parallel 4 --target inferssd-server inferssd-cpuprobe inferssd-ssdprobe inferssd-memprobe") for c in calls),
-              "the CUDA preset, and the server and its three probes built")
-        check(any("pip install -q cmake>=3.24,<5 ninja" in c and c.endswith("source/framework[hf]") for c in calls), "the framework with cmake and ninja into the venv")
-        check((box.release / ".caravan-installed").is_file() and (box.release / "engine-resources.json").is_file(), "the install is marked done, beside its resources file")
-        server = [c for c in calls if c.startswith("SERVER")]
-        check(server == [f"SERVER serve -m {first} --port 22032 --context 32768"], f"the server: the first part, the cell's port, the window by default: {server}")
-        env = next(c for c in calls if c.startswith("ENV"))
-        check(env == "ENV HOST=127.0.0.1 SCOPE=caravan-cell-22032 CACHE=<unset> RESERVE=<unset>",
-              f"on the machine's loopback, a scope of the cell's name; negative: no cache folder nor reserve unless told: {env}")
-        check(next(c for c in calls if c.startswith("HOME")) == f"HOME {box.home}/inferssd RESOURCES {box.release}/engine-resources.json",
-              "the engine's home and its resources: the pinned release")
-        check(kinds.index("cmake --preset") < kinds.index("cmake --build") < kinds.index("venv-python scripts/engine-resources.py") < kinds.index("SERVER"),
-              f"the steps in their order: {kinds}")
+        launch = box.launch()
+        check(any(c.startswith(f"venv-python {venv}/bin/python ") and c.split()[2] == str(PACKAGE / "inferssd_launch.py") for c in calls),
+              f"the version's own Python runs the wrapper beside the launcher: {calls[:1]}")
+        check(launch is not None and launch["resources"] == str(version / Package.descriptor()),
+              "the descriptor the package's step writes, in the version's folder")
+        check(any(c.startswith(f"SERVER {venv}/bin/inferssd launch ") for c in calls), "the version's own inferssd runs the typed launch")
+        check(launch is not None and launch["command"] == "launch" and launch["execute"] and launch["model"] == first
+              and launch["port"] == "22032" and launch["context"] == "32768", "the typed server start: complete local model, port and context")
+        check(launch is not None and (launch["batch"], launch["ubatch"]) == ("1024", "1024"), "default prefill uses bounded chunks, not the whole 32k context")
+        check(launch is not None and launch["extra"] == ["--metrics"], "issue #139: the server keeps its metrics, whose speed the board reads as llama.cpp's")
+        check(launch is not None and not launch["set"], "no invented GPU reserve for an unpinned cell")
+        check(launch is not None and launch["policy"]["memory_budget_bytes"] == 10485760 * 1024 - 512 * 1024**2,
+              "an explicit available-RAM envelope, not the model's size or all physical memory")
+
+        # A build of before stands beside it: the version the start names wins.
+        before = box.build_before()
+        box.forget()
+        r = box.run("22032", first, env={"CARAVAN_ENGINE_HOME": str(version)})
+        check(r.returncode == 0 and str(before) not in "\n".join(box.calls()) and box.launch()["resources"].startswith(str(version)),
+              "negative: the version named, not the build of before beside it")
 
         box.forget()
-        fast = box.dir / "fast"
-        r = box.run("22032", "--context", "65536", first, env={"LLAMA_MODELS_DIR": str(fast), "CUDA_VISIBLE_DEVICES": "1", "LLAMA_SERVER_HOST": "10.0.0.5"})
-        calls = box.calls()
-        check(r.returncode == 0 and not [c for c in calls if c.split()[0] in ("git", "python3", "cmake", "venv-python", "cc")],
-              f"the second start fetches, checks and builds nothing: {calls[:3]}")
-        check([c for c in calls if c.startswith("SERVER")] == [f"SERVER serve -m {first} --port 22032 --context 65536"], "the window given reaches the server")
-        env = next(c for c in calls if c.startswith("ENV"))
-        check(env == f"ENV HOST=127.0.0.1 SCOPE=caravan-cell-22032 CACHE={fast}/.cells/22032/prompt-cache RESERVE=256",
-              f"negative (2026-11-08): a host the environment says does not win — a cell listens on its machine's loopback; "
-              f"the prompt cache on the model's disk; a reserve on a pinned card: {env}")
-        check((fast / ".cells" / "22032").is_dir(), "the cell's folder made beside its model")
-
-        box.forget()
-        r = box.run("--install-only", "22032", first)
-        check(r.returncode == 0 and "ready (install-only)" in r.stdout and not [c for c in box.calls() if c.startswith("SERVER")],
-              "--install-only before the port: no server")
-        r = box.run("22032", "--install-only")
-        check(r.returncode == 0 and not [c for c in box.calls() if c.startswith("SERVER")], "--install-only with no model: the build alone, no refusal, no server")
+        scratch = box.dir / "fast" / "cell-scratch"
+        r = box.run("22032", "--context", "65536", "--batch", "4096", "--ubatch", "256", first,
+                    env={"CARAVAN_ENGINE_HOME": str(version), "CARAVAN_CELL_SCRATCH": str(scratch), "CUDA_VISIBLE_DEVICES": "1",
+                         "LLAMA_SERVER_HOST": "10.0.0.5", "LAUNCH_SCOPE": "obsolete"})
+        launch = box.launch()
+        check(r.returncode == 0 and launch is not None and launch["context"] == "65536" and launch["cuda"] == "1",
+              f"the window and the selected card reach the engine: {r.stderr[-200:]}")
+        check(launch is not None and (launch["batch"], launch["ubatch"]) == ("4096", "256"), "configured logical and physical prefill batches reach typed launch")
+        check(launch is not None and launch["extra"] == ["--metrics"], "issue #139: a pinned card's start keeps the metrics too")
+        check(launch is not None and launch["set"] == ["vram.reserve_mib=256", "vram.margin_mib=320"]
+              and launch["prompt_cache"] == f"{scratch}/inferssd/prompt-cache",
+              "typed reserve and prompt cache on the cell's disk; obsolete listener and scope aliases removed")
+        check((scratch / "inferssd").is_dir(), "the cell's runtime folder made beside its model")
     finally:
         box.close()
 
 
-def a_broken_build_is_made_again():
+def a_start_that_names_no_version_runs_the_build_of_before():
     box = Sandbox()
     try:
-        first = str(box.part(1))
-        r = box.run("22032", first, env={"CMAKE_FAIL": "1"})
-        check(r.returncode != 0 and not (box.release / ".caravan-installed").exists() and not [c for c in box.calls() if c.startswith("SERVER")],
-              "a build that fails: no mark, no server")
-        (box.release / "half-made").write_text("x")
-        box.forget()
-        r = box.run("22032", first)
-        check(r.returncode == 0 and any(c.startswith("git clone") for c in box.calls()) and not (box.release / "half-made").exists(),
-              "the next start makes the release again from the start")
-        box.forget()
-        r = box.run("22032", first, env={"GIT_SHA": "another"})
-        check(r.returncode == 0 and not any(c.startswith("git") for c in box.calls()), "negative: an installed release is not fetched again")
-    finally:
-        box.close()
-    box = Sandbox()
-    try:
-        r = box.run("22032", str(box.part(1)), env={"GIT_SHA": "0" * 40})
-        check(r.returncode == 1 and f"no longer names {PIN}" in r.stderr and not any(c.startswith("cmake") for c in box.calls())
-              and not (box.release / ".caravan-installed").exists(), "a tag that moved to another commit: no build, no mark")
-    finally:
-        box.close()
-
-
-def no_cuda():
-    if Path("/usr/local/cuda/bin/nvcc").exists():
-        print("  --  no CUDA: this machine has /usr/local/cuda, the refusal is not reachable here")
-        return
-    box = Sandbox()
-    try:
-        (box.bin / "nvcc").unlink()
+        before = box.build_before()
         r = box.run("22032", str(box.part(1)))
-        check(r.returncode == 1 and "the CUDA toolkit is missing" in r.stderr and not any(c.startswith("git") for c in box.calls()),
-              "no nvcc: refused before the clone")
-        r = box.run("22032", str(box.part(1)), env={"CUDACXX": "/opt/cuda/bin/nvcc"})
-        check(r.returncode == 0, "negative: CUDACXX names the compiler, and the build goes on")
+        launch = box.launch()
+        check(r.returncode == 0 and launch is not None and launch["resources"] == str(before / "engine-resources.json")
+              and any(c.startswith(f"SERVER {before}/venv/bin/inferssd launch ") for c in box.calls()),
+              f"the build its launcher made before the package, under releases/{BEFORE[:8]}: {r.stderr[-200:]}")
     finally:
         box.close()
+
+
+def nothing_is_installed():
+    box = Sandbox()
+    try:
+        first = str(box.part(1))
+        r = box.run("22032", first)
+        check(r.returncode == 1 and "install the package inferssd on this machine" in r.stderr and box.calls() == [],
+              "no build anywhere: refused, the package named, nothing run")
+        check(not (box.home / "engines").exists() and not (box.home / "inferssd").exists(), "and nothing was made")
+        box.build_before(mark=False)
+        r = box.run("22032", first)
+        check(r.returncode == 1 and "install the package inferssd" in r.stderr and box.calls() == [],
+              "a build of before its launcher never marked finished is none")
+        shutil.rmtree(box.home / "inferssd")
+
+        box.version.mkdir(parents=True)
+        (box.version / ".caravan-engine.json").write_text("{}")
+        r = box.run("22032", first, env={"CARAVAN_ENGINE_HOME": str(box.version)})
+        check(r.returncode == 1 and f"no InferSSD build in the package's version at {box.version} — install it again" in r.stderr
+              and box.calls() == [], "a version with no descriptor: refused by its place, nothing run")
+        (box.version / Package.descriptor()).write_text("{}")
+        r = box.run("22032", first, env={"CARAVAN_ENGINE_HOME": str(box.version)})
+        check(r.returncode == 1 and "has no" in r.stderr and "bin/inferssd — install it again" in r.stderr and box.calls() == [],
+              "a version whose install stopped before its venv: refused, nothing run")
+
+        # ~/engines/inferssd holds a package's version, and the start names none: no home of before is made among the versions.
+        r = box.run("22032", first)
+        check(r.returncode != 0 and "holds the versions of a package" in r.stderr and box.calls() == [],
+              "a start that names no version where versions stand: refused by the rule of an engine's home, nothing run")
+    finally:
+        box.close()
+
+
+def the_package_s_steps_are_what_the_launcher_reads():
+    check(Package.venv() == ".venv", f"the first step makes the venv the launcher runs, .venv of the checkout: {Package.venv()!r}")
+    check(Package.descriptor() == "engine-resources.json", f"one step writes the descriptor the launcher reads: {Package.descriptor()!r}")
+    launcher = LAUNCHER.read_text(encoding="utf-8")
+    check(f'VENV="$ENGINE_HOME/{Package.venv()}"' in launcher and f'RESOURCES="$ENGINE_HOME/{Package.descriptor()}"' in launcher,
+          "negative: the launcher reads the same two places the steps make")
+    # The liburing step, run as the scout runs a step (sh -c in the version's folder), on a compiler that has the headers and one that has not.
+    step = Package.step("liburing.h")
+    with tempfile.TemporaryDirectory(prefix="caravan-inferssd-step-") as tmp:
+        tools = Path(tmp) / "bin"
+        tools.mkdir()
+        cc = tools / "cc"
+        for has, words in ((True, ""), (False, "liburing-dev")):
+            cc.write_text("#!/bin/sh\ncat > /dev/null\n" + ("exit 0\n" if has else "echo 'fatal error: liburing.h' >&2; exit 1\n"))
+            cc.chmod(0o755)
+            r = subprocess.run(["/bin/sh", "-c", step], cwd=tmp, env={"PATH": f"{tools}:/usr/bin:/bin"}, capture_output=True, text=True, timeout=30)
+            if has:
+                check(r.returncode == 0 and r.stderr == "", "the headers there: the step passes, silent")
+            else:
+                check(r.returncode == 1 and words in r.stderr and "fatal error" not in r.stderr,
+                      "no headers: the install stops, in words that name the package to install")
 
 
 if __name__ == "__main__":
-    for test in (refusals_before_the_build, the_build_once_and_the_server, a_broken_build_is_made_again, no_cuda):
+    for test in (refusals_before_anything_runs, a_start_runs_on_the_version_its_package_installed,
+                 a_start_that_names_no_version_runs_the_build_of_before, nothing_is_installed, the_package_s_steps_are_what_the_launcher_reads):
         print(test.__name__)
         test()
     print(f"\n{'FAILED: ' + str(len(_fail)) if _fail else 'all ok'}")

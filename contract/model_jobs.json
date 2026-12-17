@@ -167,6 +167,17 @@
    "why": "negative: обычный Qwen3 MoE (без речи) остаётся чатом — голос только у архитектур с хозяином"
   },
   {
+   "name": "safetensors_arch_no_package_claims",
+   "kind": "st",
+   "sttVariant": "",
+   "arch": "Gr00tN1d6",
+   "family": "",
+   "jobs": [
+    "llm"
+   ],
+   "why": "negative: архитектуру не назвал ни один пакет в st_archs — папка чата (vLLM), с чего бы ни начиналось её имя: работа — слово хозяина, вкладки раннеров читают тот же список (#363)"
+  },
+  {
    "name": "whisper_size",
    "kind": "whisper",
    "sttVariant": "",
@@ -227,7 +238,7 @@
    "jobs": [
     "llm"
    ],
-   "why": "раннер без живого отчёта — работа из таблицы раннеров"
+   "why": "раннер без живого отчёта — работа из engine.jobs его пакета"
   },
   {
    "name": "vllm_cell",
@@ -272,7 +283,7 @@
    "jobs": [
     "robot-policy"
    ],
-   "why": "GR00T без живого отчёта — действия робота по таблице раннеров"
+   "why": "GR00T без живого отчёта — действия робота по engine.jobs его пакета"
   },
   {
    "name": "gr00t_cell_dotted_kind",
@@ -304,7 +315,7 @@
    "jobs": [
     "voice-chat"
    ],
-   "why": "positive: PersonaPlex без живого отчёта (его сервер — не наш, отчёта нет) — голос по таблице раннеров"
+   "why": "positive: PersonaPlex без живого отчёта (его сервер — не наш, отчёта нет) — голос по engine.jobs его пакета"
   },
   {
    "name": "minicpm_omni_cell",
@@ -336,7 +347,7 @@
    "why": "positive: ячейка Qwen3-Omni — чат и голос"
   },
   {
-   "name": "lfm_audio_cell_table",
+   "name": "lfm_audio_cell_package",
    "runner": "lfm-audio",
    "kinds": [],
    "jobs": [
@@ -363,16 +374,16 @@
    "jobs": [
     "tts"
    ],
-   "why": "positive: ячейка Qwen3-TTS — «говорит» по таблице раннеров (её сервер — не наш)"
+   "why": "positive: ячейка Qwen3-TTS — «говорит» по engine.jobs её пакета (её сервер — не наш)"
   },
   {
-   "name": "voice_clone_cell_table",
+   "name": "voice_clone_cell_package",
    "runner": "voice-clone",
    "kinds": [],
    "jobs": [
     "tts"
    ],
-   "why": "positive: клон голоса (1.3.611) без живого отчёта — «говорит» по таблице раннеров, как командные ячейки TTS до него не могли"
+   "why": "positive: клон голоса (1.3.611) без живого отчёта — «говорит» по engine.jobs его пакета, как командные ячейки TTS до него не могли"
   },
   {
    "name": "voice_clone_cell_live",
@@ -471,7 +482,7 @@
    "why": "negative: командная ячейка молчит — работы не выдумываем: команду печатал человек, раннер про неё не знает"
   },
   {
-   "name": "live_kinds_outrank_the_table",
+   "name": "live_kinds_outrank_the_package",
    "runner": "whisper",
    "kinds": [
     "tts"
@@ -479,7 +490,7 @@
    "jobs": [
     "tts"
    ],
-   "why": "живой отчёт ПЕРЕВЕШИВАЕТ таблицу: ячейка знает про себя больше, чем ожидание от раннера"
+   "why": "живой отчёт ПЕРЕВЕШИВАЕТ engine.jobs пакета: ячейка знает про себя больше, чем пакет её движка"
   },
   {
    "name": "unknown_kinds_fall_back_to_runner",
@@ -490,7 +501,7 @@
    "jobs": [
     "asr"
    ],
-   "why": "boundary: непонятное слово в kinds — не отчёт; падаем на таблицу раннера, а не показываем пусто"
+   "why": "boundary: непонятное слово в kinds — не отчёт; падаем на engine.jobs пакета раннера, а не показываем пусто"
   },
   {
    "name": "unknown_runner_silent",
@@ -511,6 +522,15 @@
     "tts"
    ],
    "why": "порядок чипов задан словарём, а не порядком в отчёте: две ячейки с теми же работами рисуются одинаково"
+  },
+  {
+   "name": "basalt_cell",
+   "runner": "basalt",
+   "kinds": [],
+   "jobs": [
+    "llm"
+   ],
+   "why": "Basalt serves a single-file MoE language model"
   }
  ],
  "records": [
@@ -625,6 +645,49 @@
     "speech-translate"
    ],
    "why": "seamless — перевод речи, а не распознавание"
+  },
+  {
+   "name": "embedding_on_values",
+   "config": {
+    "ENABLE_EMBEDDINGS": "0",
+    "roleWords": {
+     "embedding-mode": "true"
+    }
+   },
+   "meta": {},
+   "runner": "llama-server",
+   "jobs": [
+    "embed"
+   ],
+   "why": "сборка на значениях (#651, шаг 5): роль эмбеддингов — слово её значений; поле ENABLE_EMBEDDINGS=0, что оставил перенос, не читается"
+  },
+  {
+   "name": "embedding_unset_on_values",
+   "config": {
+    "ENABLE_EMBEDDINGS": "1",
+    "roleWords": {
+     "embedding-mode": null
+    }
+   },
+   "meta": {},
+   "runner": "llama-server",
+   "jobs": [
+    "llm"
+   ],
+   "why": "negative: роль эмбеддингов в значениях пуста — чат, хотя поле переноса ENABLE_EMBEDDINGS=1"
+  },
+  {
+   "name": "embedding_unheld_on_values",
+   "config": {
+    "ENABLE_EMBEDDINGS": "1",
+    "roleWords": {}
+   },
+   "meta": {},
+   "runner": "llama-server",
+   "jobs": [
+    "llm"
+   ],
+   "why": "negative: роль эмбеддингов не держит ни один алиас — чат, поле переноса не стоит за ней"
   }
  ]
 }

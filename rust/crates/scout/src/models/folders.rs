@@ -47,3 +47,12 @@ impl Folders {
         }
     }
 }
+
+impl Folders {
+    pub(super) fn choose(&self, cache: &Path, work: &Path) {
+        self.cache.state.change(|doc| {
+            doc.insert(self.cache.key.into(), json!(cache));
+            doc.insert(self.work.key.into(), json!(work));
+        });
+    }
+}

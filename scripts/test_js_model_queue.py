@@ -10,11 +10,16 @@ Pinned by value, each claim with its negative, with the real modules in node and
   * the requests of one model from two pools gather in ONE queue — served and waiting, the waiting in the proxy's order; one
     still being routed, or on another model, or gone on to a subscription's row, is in none;
   * the model's line: "1 of 1 · 2 waiting"; nothing while it serves none and none waits; a slot count nobody said is "?";
-  * a waiting request on its scale: waited, left, the bar's share, the ticks and labels of round steps, the mark of its end —
-    the pool's next row by its number, or 503; one with no leave said: "no limit", no bar, no end;
+  * a waiting request on its scale: waited, left, the bar's share, the ticks and labels of round steps, and the caption of WHOSE
+    time it is (issue #199) — its own deadline to the pool's next row by its number, or to 503, never the queue's common limit;
+    a served one's scale is captioned as its client's timeout; one with no leave said: "no limit", no bar, no caption, no end;
+    a leave time with no destination the board accepts keeps its scale (the number was said) but gets no caption — a destination
+    nobody said is not drawn;
   * a pool's row whose request waits: how long until it leaves;
   * the settings, one for all models: their twin of the proxy's table (names, defaults, bounds), the button's words, the two
-    in words, the fields in their units (the limit in minutes), a value saved in seconds, a wrong one refused before it is sent.
+    in words, the fields in their units (the limit in minutes), a value saved in seconds, a wrong one refused before it is sent;
+    the cases of the cap rule are handed to the browser from this test and held to that same table, and one of them must ask
+    patience LONGER than the limit, for only such a case shows the browser cutting it.
 
 Run: python3 scripts/test_js_model_queue.py
 """
@@ -27,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 from _contract import Contract  # noqa: E402
@@ -44,6 +50,10 @@ PROBE = r'''
 import "./_js_globals.mjs";
 const { ModelQueue, QueueScale, QueueTime } = await import("../static/js/model-queue.js");
 const { ModelQueueSettings } = await import("../static/js/model-queue-settings.js");
+// The caption's words as the eye reads them: the renderer escapes HTML (utils.escapeHtml), the pin reads the text back
+// (the same unescape as test_js_machine_build.py).
+const unesc = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const noteOf = (h) => { const m = h.match(/class="pb-queue-scale-note (\w+)"[^>]*>([^<]*)</) || []; return m.length ? [m[1], unesc(m[2])] : []; };
 const NOW = 1800000000000;
 const s = NOW / 1000;
 const herm = { routedOutputId: "mm:herm", upstream: "box/herm" };
@@ -77,6 +87,9 @@ const loose = ModelQueue.of({ "1": { active: [
   { id: "c", route: "agent", phase: "queued", routedOutputId: "srv:9", upstream: "h:9", queue: { since: s - 10, leaveAt: s + 5, leaveTo: "elsewhere", position: 1 } } ] } },
   (item) => "out:" + item.routedOutputId, () => undefined, NOW).get("out:srv:9");
 const looseHtml = loose.html();
+// b said no leave (no scale, no ticks, no caption, "no limit"); c said a leave time but a destination the board does not
+// accept ("elsewhere") — its number was said, so it keeps a scale with ticks, but no caption: a destination nobody said is not drawn.
+const looseWaits = looseHtml.split('<div class="pb-queue-wait"').slice(1);
 const empty = new ModelQueue("out:srv:1", NOW);
 // A slot whose client's deadline the proxy said (received 140 s ago, everyone waits an hour), and one past it.
 const timed = (deadline) => ModelQueue.of({ "1": { active: [{ id: "t", route: "agent", phase: "streaming", routedOutputId: "srv:9", upstream: "h:9",
@@ -88,6 +101,9 @@ const runOf = (deadline, slotAt = s - 130) => { const q = ModelQueue.of({ "1": {
   routedOutputId: "srv:9", upstream: "h:9", startedAt: s - 140, slotAt, clientDeadline: deadline }] } }, (item) => "out:" + item.routedOutputId,
   () => undefined, NOW).get("out:srv:9"); return { span: q.runSpan(q.running[0]), slot: q.html().split('<div class="pb-queue-slot"')[1] || "" }; };
 const runs = [runOf(s - 140 + 3600), runOf(s - 20), runOf(undefined), runOf(s - 140 + 3600, null)];
+// The caption rule itself (issue #199): whose time each scale shows, by the case the proxy said; an unknown case is null.
+const noteRule = ["next", "refuse", "run", "unsaid"].map((look) => ModelQueue.scaleNote(look, look === "next" ? 2 : null));
+const noteNoRow = ModelQueue.scaleNote("next", null);
 
 // The settings: a stand-in controller and toasts.
 const calls = [], notes = [];
@@ -103,11 +119,13 @@ const halfSaver = new ModelQueueSettings({ call: async (path, o) => { halves.pus
 await halfSaver.save(field("queueYieldSec", "1.5"), POLICY);
 await halfSaver.save(field("queueYieldSec", "25"), POLICY);
 await halfSaver.save(field("queueYieldSec", "45"), { queueYieldSec: 90 });
-const CAPS = [[90, 1500], [1800, 600], [1800, 0], [3600, 3600], [99999, 60], [0, 60]];
+// The cases of the cap rule, as (patience, limit): __PAIRS__ is the table of contract/controller.json, which this test
+// compares with its own list, so the browser runs the proxy's cases and not a list the snapshot wrote down for itself.
+const CAPS = __PAIRS__;
 settings.open = true;
 const panel = settings.panelHtml(POLICY);
 
-console.log(JSON.stringify({
+const said = {
   keys: [...queues.keys()].sort(),
   running: hq.running.map((r) => [r.client, r.pool, r.since === s - 130]),
   waiting: hq.waiting.map((w) => [w.id, w.client, w.pool, w.row, w.leaveTo]),
@@ -117,7 +135,7 @@ console.log(JSON.stringify({
   head: hq.waitingHead(),
   html: { state: html.includes('data-t-state="waiting"'), running: html.includes("running 2:10 · end unknown"), waits: waits.length,
     next: [waits[0].includes("next for the slot"), waits[1].includes("next for the slot")],
-    fates: waits.map((w) => (w.match(/class="pb-queue-fate (\w+)"[^>]*>([^<]*)</) || []).slice(1)),
+    notes: waits.map((w) => noteOf(w)),
     fills: waits.map((w) => (w.match(/<i style="width: ([\d.]+)%"><\/i>/) || [])[1]),
     ticks: waits.map((w) => (w.match(/<s style="left: ([\d.]+%)"><\/s>/g) || []).map((x) => x.match(/left: ([\d.]+%)/)[1])),
     labels: waits.map((w) => (w.match(/<span class="(?:start|end|)" style="left: [\d.]+%">[^<]*<\/span>/g) || []).map((x) => x.replace(/<[^>]+>/g, ""))),
@@ -127,7 +145,9 @@ console.log(JSON.stringify({
       return [html.includes("<b>hermes</b> · gpt<"), named.includes("<b>hermes</b> · Standart<"), slot.includes("<b>openwebui</b> · Pool-4<"),
         named.includes("· gpt<") || named.includes("· p4<")]; })() },
   loose: { slots: loose.slotsText, chip: loose.chip().text, rows: loose.rowWait("", ""), leaveTo: loose.waiting.map((w) => w.leaveTo),
-    noBar: looseHtml.includes("pb-queue-scale none"), noFate: !looseHtml.includes("pb-queue-fate"), noLimit: looseHtml.includes("no limit"),
+    noBar: looseWaits[0].includes("pb-queue-scale none"), noNote: !looseHtml.includes("pb-queue-scale-note"),
+    noTicks: !looseWaits[0].includes("pb-queue-ticks"), noLimit: looseWaits[0].includes("no limit"),
+    unsaidTo: [looseWaits[1].includes("pb-queue-ticks"), !looseWaits[1].includes("pb-queue-scale-note")],
     head: loose.waitingHead() },
   empty: { chip: empty.chip(), html: empty.html().includes("Nobody is waiting") && empty.html().includes("Busy: 0 of ?") && empty.html().includes('data-t-state="idle"') },
   scales: [QueueScale.of(1500), QueueScale.of(90), QueueScale.of(10), QueueScale.of(270), QueueScale.of(0)].map((x) => [x.ticks, x.labels.map((l) => l.text)]),
@@ -140,7 +160,9 @@ console.log(JSON.stringify({
     (slot.match(/<span class="pb-queue-bar (\w+)"/) || [])[1] ?? null, (slot.match(/<i style="width: ([\d.]+)%"><\/i>/) || [])[1] ?? null,
     (slot.match(/<i class="ran" style="left: ([\d.]+)%; width: ([\d.]+)%"><\/i>/) || []).slice(1),
     (slot.match(/<span class="(?:start|end|)" style="left: [\d.]+%">[^<]*<\/span>/g) || []).map((x) => x.replace(/<[^>]+>/g, "")),
-    slot.includes('class="pb-queue-run"'), slot.includes('title="The scale is the client'), (slot.match(/aria-label="([^"]*)"/) || [])[1] ?? null]),
+    slot.includes('class="pb-queue-run"'), slot.includes('title="The scale is the client'), (slot.match(/aria-label="([^"]*)"/) || [])[1] ?? null,
+    noteOf(slot)]),
+  noteRule, noteNoRow,
   caps: CAPS.map(([queueYieldSec, queueLimitSec]) => ModelQueueSettings.values({ queueYieldSec, queueLimitSec })),
   halves,
   pills: [ModelQueueSettings.pill({}), ModelQueueSettings.pill(POLICY), ModelQueueSettings.pill({ queueLimitSec: 90 }), ModelQueueSettings.pill({ queueYieldSec: 100 })],
@@ -151,8 +173,8 @@ console.log(JSON.stringify({
     new ModelQueueSettings({}).panelHtml(POLICY),
     (() => { const o = new ModelQueueSettings({}); o.open = true; return o.panelHtml({ queueYieldSec: 90 }).includes('min="0" max="60" step="0.5"'); })()],
   button: [settings.buttonHtml(POLICY).includes(">Queue: 1.5 min · 25 min</button>"), settings.buttonHtml(POLICY).includes('aria-expanded="true"')],
-}));
-'''
+};
+''' + emit("said")
 
 
 def main():
@@ -160,8 +182,15 @@ def main():
     if node is None:
         print("js model queue: SKIPPED — node не найден ни в PATH, ни у менеджеров версий: " + ", ".join(node_search_paths()))
         return 0
+    #: The cases of the cap rule the browser runs, as (терпение, предел) in seconds: the table of
+    #: contract/controller.json typed out here, so that a change of the table is a change of this test too, and handed to
+    #: the probe, so the browser has no list of its own. `over` are the cases that ask patience LONGER than the limit —
+    #: a limit of 0 says «without limit» and cuts nothing — and only those check that the browser cuts it: a table where
+    #: every patience fits its limit leaves the browser's half of the rule unverified (#654, step 8).
+    pairs = [(90, 1500), (1800, 600), (1800, 0), (3600, 3600), (99999, 60), (0, 60)]
+    over = [(patience, limit) for patience, limit in pairs if limit and patience > limit]
     probe = ROOT / "scripts" / ".probe_model_queue.tmp.mjs"
-    probe.write_text(PROBE, encoding="utf-8")
+    probe.write_text(PROBE.replace("__PAIRS__", json.dumps(pairs)), encoding="utf-8")
     try:
         env = {**os.environ, "JS_ROOT": str(ROOT / "static" / "js"), "JS_STUBS": "form", "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "TZ": "UTC"}
         proc = subprocess.run(probe_args(node, ROOT / "scripts" / "_js_harness.mjs", probe), capture_output=True, text=True, cwd=ROOT,
@@ -192,8 +221,13 @@ def main():
     h = got["html"]
     check(h["state"] and h["running"] and h["waits"] == 2, "полоса: состояние «ждут», слот «идёт 2:10 · конец неизвестен», два ждущих")
     check(h["next"] == [True, False], "первый в очереди помечен «следующий в слот»; negative: второй — нет")
-    check(h["fates"] == [["refuse", "→ 503"], ["next", "→ row 2"]],
-          "конец шкалы: уйти некуда — «→ 503»; есть готовая строка — «→ строка 2», по её номеру")
+    check(h["notes"] == [["refuse", "This request's deadline: 25 min → 503. Not the queue's limit."],
+                         ["next", "This request's deadline: 1:30 → row 2. Not the queue's limit."]],
+          "подпись шкалы ждущего (issue #199): чей это дедлайн и куда ведёт конец — «→ 503» или «→ строка 2»; число подписи — то же, "
+          "что у конца самой шкалы (25 мин / 1:30), а не общий предел очереди")
+    check(len(h["notes"]) == 2 and all(h["notes"]) and h["notes"][0][0] == "refuse" and h["notes"][1][0] == "next"
+          and h["notes"][0][1] != h["notes"][1][1] and "503" in h["notes"][0][1] and "row 2" in h["notes"][1][1],
+          "negative: личный дедлайн перехода и дедлайн 503 различены — один текст на оба случая краснеет")
     check(h["fills"] == ["6.7", "72.2"], "закрашено столько, сколько ждёт")
     check(h["ticks"] == [["20%", "40%", "60%", "80%"], ["33.33%", "66.67%"]] and h["labels"] == [["0", "5", "10", "15", "20", "25 min"], ["0", "0:30", "1:00", "1:30"]],
           "деления: 25 мин — по 5 мин, подписи в минутах, у конца — единица; 90 с — по 30 с, подписи часами")
@@ -203,8 +237,12 @@ def main():
           "читался как модель запроса); negative: без имён — id, как сказал прокси; с именами id в полосе не остаётся")
     lo = got["loose"]
     check(lo["slots"] == "?" and lo["chip"] == "1 of ? · 2 waiting", "negative: слотов никто не сказал — «?»")
-    check(lo["leaveTo"] == [None, None] and lo["noBar"] and lo["noFate"] and lo["noLimit"],
-          "negative: запрос без ухода — «без предела», без шкалы и без конца; «куда», которого прокси не говорит, — не принято")
+    check(lo["leaveTo"] == [None, None] and lo["noBar"] and lo["noNote"] and lo["noTicks"] and lo["noLimit"],
+          "negative: запрос без ухода — «без предела», без шкалы, без делений и без подписи; отсутствие названо, "
+          "а не нарисован ноль или чужое число (issue #199)")
+    check(lo["unsaidTo"] == [True, True],
+          "negative: срок ухода сказал, а «куда» — нет («elsewhere» доска не принимает): шкала с делениями есть — число сказано, "
+          "подписи нет — чужое «куда» не выдумано (issue #199)")
     check(lo["rows"] is None, "negative: запросы, пришедшие к модели напрямую, — ничьей строки пула")
     check(lo["head"] == "Waiting: 2 · longest — 0:40 · next leaves in 5 s",
           "ближайший уход — у того, кто его сказал; без предела в него не считается")
@@ -225,7 +263,11 @@ def main():
           "поля браузера — двойник правила прокси (contract/controller.json): имена, умолчания, границы")
     check([f[4] for f in got["fields"]] == [60, 60, 60],
           "1.3.681 (владелец, 2026-10-29: «не в секундах, а минутах»): все три поля вписываются в минутах; negative: терпение больше не в секундах")
-    pairs = [(90, 1500), (1800, 600), (1800, 0), (3600, 3600), (99999, 60), (0, 60)]
+    check([(row["queueYieldSec"], row["queueLimitSec"]) for row in tables["modelQueueCaps"]] == pairs,
+          "браузер прогоняет ровно те пары терпения и предела, что держит договор (contract/controller.json); "
+          "negative: своя пара в снимке, и половина правила проверяется на ней, а не на случае прокси")
+    check(over != [], f"хотя бы одна пара берёт терпение ДОЛЬШЕ предела — сейчас это {over}; negative: договор и снимок "
+                      "правятся согласно, случай исчезает, а браузерная половина правила остаётся зелёной")
     check(got["caps"] == [row["said"] for row in tables["modelQueueCaps"]]
           and [c["queueYieldSec"] for c in got["caps"]] == [90, 600, 1800, 3600, 60, 0],
           "терпение не дольше предела (владелец: «и не больше значения в „wait up to“») — браузер и прокси по одной таблице случаев; "
@@ -240,16 +282,34 @@ def main():
           "срок прошёл — «0 с», а не минус; negative: срока нет — «конец неизвестен», как прежде")
     rs = got["runScale"]
     check(rs[0] == [[3600, 0.3, 3.6], "run", "0.3", ["0.3", "3.6"], ["0", "15", "30", "45", "60 min"], False, True,
-                    "running 2:10 · the client waits 57:40 more"],
+                    "running 2:10 · the client waits 57:40 more", ["run", "The client's timeout for the whole answer: 60 min."]],
           "в слоте — шкала клиента от прихода запроса до его тайм-аута (владелец, 2026-10-27: «почему конец неизвестен? мы знаем, когда "
           "начался запрос, и порог отключения»): янтарное — 10 с в очереди, полосы — 130 с работы, остальное — сколько клиент ещё ждёт; "
-          "деления по 15 мин; negative: полосы без конца нет")
+          "деления по 15 мин; подпись — тайм-аут клиента на весь ответ, число то же, что у конца шкалы (60 мин, issue #199); "
+          "negative: полосы без конца нет")
     check(rs[1][:5] == [[120, 8.3, 91.7], "run", "8.3", ["8.3", "91.7"], ["0", "0:30", "1:00", "1:30", "2:00"]],
           "клиент уже ушёл — шкала полная и не длиннее себя")
-    check(rs[2] == [None, None, None, [], [], True, False, None],
-          "negative: срока клиента прокси не сказал — ни шкалы, ни долей: полосы без конца, как прежде")
+    check(rs[2] == [None, None, None, [], [], True, False, None, []],
+          "negative: срока клиента прокси не сказал — ни шкалы, ни долей, ни подписи: полосы без конца, как прежде; отсутствие названо «конец неизвестен»")
     check(rs[3][:4] == [[3600, 0.0, 3.9], "run", None, ["0", "3.9"]],
           "negative: запрос не ждал в очереди — янтарной доли нет, работа с нуля")
+    check(got["noteRule"] == [{"key": "pbQueueScaleOwn", "title": "pbQueueToNextTitle", "vars": {"fate": "→ row 2"}},
+                              {"key": "pbQueueScaleOwn", "title": "pbQueueTo503Title", "vars": {"fate": "→ 503"}},
+                              {"key": "pbQueueScaleRun", "title": "pbQueueRunScaleTitle"}, None],
+          "правило подписи одно (ModelQueue.scaleNote): переход, 503 и тайм-аут клиента различены; неизвестный случай — null, подписи нет")
+    check(got["noteNoRow"] == {"key": "pbQueueScaleOwn", "title": "pbQueueToNextTitle", "vars": {"fate": "→ on"}},
+          "negative: номер следующей строки доска не сказала — «→ дальше», а не выдуманный номер")
+    # One place (issue #199): the caption is drawn by the scale's own renderer, its number is the scale's own end label, and no
+    # other module keeps a second copy of the caption or its words. A second copy — a number from the policy, a text of its own —
+    # is the defect this pins: it would diverge from the scale the way the queue's two model lists once did.
+    src = (ROOT / "static" / "js" / "model-queue.js").read_text(encoding="utf-8")
+    body = (re.search(r"static scaleHtml\([^\n]*\n([\s\S]*?)\n  \}", src) or [None, ""])[1]
+    check(src.count("pb-queue-scale-note") == 1 and "pb-queue-scale-note" in body and "time: end" in body
+          and "labels[labels.length - 1].text" in body,
+          "подпись рисует только рендер шкалы (scaleHtml), число берёт из её же конца (end label) — один источник, не вторая копия")
+    others = sorted(p.name for p in (ROOT / "static" / "js").glob("*.js") if p.name != "model-queue.js"
+                    and any(s in p.read_text(encoding="utf-8") for s in ("pb-queue-scale-note", "pbQueueScaleOwn", "pbQueueScaleRun")))
+    check(others == [], "negative: второй копии подписи или её слов мимо правила шкалы нет — ни в одном другом модуле доски")
     # 1.3.670: the list is written anew on every reading of the monitor (PoolBoard.paintQueue fills `data-pb-queue-live`), so it
     # cannot be the scroller — its scroll went back to the top each time; and it is not held to 112px over an empty foot.
     css = (ROOT / "static" / "css" / "pool-board.css").read_text(encoding="utf-8")

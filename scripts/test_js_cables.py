@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("topology-dnd,canvas,polling,topology-render,dialogs,charts,cloud,history,favorites,config-locator,"
          "system-panels,onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
@@ -93,7 +94,7 @@ Date.now = () => 1000000;   // 1000000 % 380 = 220: where in its lap a twin made
 const HEAD = (left, top) => { const names = new Set(); return Object.assign(R(left, top), { names,
   classList: { add: (...n) => n.forEach((x) => names.add(x)), remove: (...n) => n.forEach((x) => names.delete(x)),
     toggle: (n, force) => { if (force === undefined ? !names.has(n) : force) names.add(n); else names.delete(n); }, contains: (n) => names.has(n) } }); };
-const twins = () => (svg().innerHTML.match(/<path class="cable-flow[^"]*" d="[^"]*" style="[^"]*"><\/path>/g) || []);
+const twins = () => (svg().innerHTML.match(/<path class="cable-flow [^"]*" d="[^"]*" style="[^"]*"><\/path>/g) || []);
 const GRAD = (id, x1, y1, x2, y2) => `<defs><linearGradient id="cf${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">`
   + '<stop class="cable-flow-stop" offset="0" stop-opacity="0"></stop><stop class="cable-flow-stop" offset="0.16" stop-opacity="1"></stop>'
   + '<stop class="cable-flow-stop" offset="0.84" stop-opacity="1"></stop><stop class="cable-flow-stop" offset="1" stop-opacity="0"></stop></linearGradient></defs>';
@@ -432,7 +433,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_cables.tmp.mjs"
     path.write_text(probe)

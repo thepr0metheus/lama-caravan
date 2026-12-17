@@ -35,10 +35,10 @@
    A scroller cuts what stands out of it, and the cables' dots, the rings of a lit card and the cut-off label stand a few pixels out
    of the cards: so the body has that room inside (--pb-col-room, as padding) and is that much wider (the same, as a negative margin),
    and the cards keep the places they had; the column, which holds the head and the body, is that much wider too, so the head stands
-   over the cards' edge. Under the last card there is the strip's height and a little more, so the last card can be lifted clear of
-   the strip; it is the same room at every scroll, so nothing jumps when the strip goes. */
+   over the cards' edge. Under the last card there is a little room and no more: the strip stands under the columns in the flow
+   (issue #8), nothing hides under it, so the body reserves only the room its own padding asks. */
 .pb-col {
-  --pb-col-room: 14px; --pb-foot: 220px;
+  --pb-col-room: 14px; --pb-foot: 14px;
   position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; z-index: 3;
   padding: 0 var(--pb-col-room); margin: 0 calc(-1 * var(--pb-col-room));
 }
@@ -109,7 +109,7 @@
   display: flex; align-items: center; gap: 6px; flex: 1 0 100%; min-height: 0; height: auto; margin: 2px 0 0; padding: 2px 0;
   border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; text-align: left; cursor: pointer;
 }
-.pb .pb-tests-head::before { content: "▸"; font-size: 10px; transition: transform .15s; }
+.pb .pb-tests-head::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-right) center / contain no-repeat; pointer-events: none; font-size: 10px; transition: transform .15s; }
 .pb .pb-tests-head.open::before { transform: rotate(90deg); }
 .pb .pb-tests-head:hover, .pb .pb-tests-head:focus-visible { color: var(--text); }
 .pb-client-probes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; flex: 1 0 100%; min-width: 0; }
@@ -210,6 +210,8 @@
 .pb-status.serving { color: var(--good, #22c55e); }
 .pb-status.reserve, .pb-status.stop, .pb-status.login, .pb-status.off-cell, .pb-status.closed { color: var(--warn, #f59e0b); }
 .pb-status.missing { color: var(--bad); }
+.pb-row-status { display: contents; }
+.pb-row-status .pb-status.missing { max-width: 22ch; white-space: normal; overflow-wrap: anywhere; }
 .pb .pb-row .pb-tool { flex: none; width: 0; height: 22px; margin-left: -8px; padding: 0; overflow: hidden; }
 .pb .pb-row:hover .pb-tool, .pb .pb-row:focus-within .pb-tool { width: auto; margin-left: 0; padding: 0 4px; }
 @media (hover: none) { .pb .pb-row .pb-tool { width: auto; margin-left: 0; padding: 0 4px; } }
@@ -222,7 +224,7 @@
   display: flex; align-items: center; gap: 6px; width: 100%; min-height: 0; height: auto; margin: 6px 0 0; padding: 4px 2px;
   border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11.5px; text-align: left; cursor: pointer;
 }
-.pb .pb-settings-head::before, .pb .pb-history-toggle::before { content: "▸"; font-size: 10px; transition: transform .15s; }
+.pb .pb-settings-head::before, .pb .pb-history-toggle::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-right) center / contain no-repeat; pointer-events: none; font-size: 10px; transition: transform .15s; }
 .pb .pb-settings-head.open::before, .pb .pb-history-toggle.open::before { transform: rotate(90deg); }
 .pb .pb-settings-head:hover, .pb .pb-settings-head:focus-visible, .pb .pb-history-toggle:hover, .pb .pb-history-toggle:focus-visible { color: var(--text); }
 .pb-settings {
@@ -273,6 +275,12 @@
 .pb-model { position: relative; box-sizing: border-box; height: 24px; margin: 0 -4px 2px; padding: 0 8px 0 12px; border-radius: 7px; font-size: 12.5px; }
 .pb-model > .pb-dot.in { left: -16px; }
 .pb-model-head { display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; }
+/* The proxy's measured speed of the model (issue #30): a quiet line under the name. The row grows only when there is
+   something to say; the cable's socket stays on the name's line, not midway down the taller row. */
+.pb-model.with-speed { height: auto; min-height: 24px; padding-bottom: 3px; }
+.pb-model.with-speed .pb-model-head { height: 24px; }
+.pb-model.with-speed > .pb-dot.in { top: 12px; }
+.pb-model-speed { margin: 0 0 1px; font-size: 10.5px; line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pb-model-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pb-model-name code { padding: 0; background: none; font: inherit; }
 /* What a cell does, in the slot before its name (grey, as the pools' marks are); a cell with none leaves the slot empty, so the names stand in one line. */
@@ -352,6 +360,9 @@
 .pb-cables g:hover .pb-cable { stroke: var(--bad); }
 .pb.dragging-row .pb-model[data-pb-model], .pb.dragging-new-row .pb-model[data-pb-model] { outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: -1px; }
 .pb .pb-drop { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+/* Beside a row the cable is carried to (issue #43): a line at the edge the new row would stand. */
+.pb .pb-row.pb-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.pb .pb-row.pb-drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 
 /* A model's ⏱ (model-schedule.js): a chip like the others while it has a schedule that is on — open (green) or closed now (amber), with
    its time —; while it has none, or one switched off, the model is open at any time and the ⏱ is a tool: quiet until the row is pointed at. */
@@ -408,6 +419,8 @@
    room goes to the name of the model. A row with no cable keeps its dashed place: it is where a cable is to come. */
 .pb .pb-pool.single .pb-row { grid-template-columns: minmax(0, 1fr) auto auto; height: 22px; padding: 0 12px 0 0; border-color: transparent; background: none; }
 .pb .pb-pool.single .pb-row.open { border-color: var(--line); padding: 0 12px 0 10px; }
+.pb .pb-row:has(.pb-row-status .pb-status.missing) { height: auto; min-height: 26px; }
+.pb .pb-pool.single .pb-row:has(.pb-row-status .pb-status.missing) { height: auto; min-height: 22px; }
 .pb-turns { flex: none; padding: 1px 0; color: #c9a24d; font-size: 10.5px; font-weight: 600; white-space: nowrap; cursor: default; }
 .pb-head-tools { display: flex; align-items: center; gap: 6px; }
 
@@ -582,7 +595,13 @@
    scripts/check_media_reader_board.py holds these selectors to the arms of `word()`, so a state invented here goes red. */
 /* 12 px under it too: the first pool card stood flush against it (2026-11-07). */
 .pb-reader-block { margin: 12px 0; padding: 7px 12px; border: 1px dashed var(--line); border-radius: 12px; background: var(--bg); }
-.pb-reader-head { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.pb-reader-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+/* The bypass switch beside the head's title (issue #283, variant B): the word is read as a word, not as the head's caps. */
+.pb-reader-bypass { display: inline-flex; align-items: center; gap: 6px; flex: none; font-weight: 400; letter-spacing: 0; text-transform: none; }
+/* The line under the row that names what each state of the switch does to a picture (issue #283): cause and consequence
+   together, so the toggle needs no explaining beside the board. */
+.pb-reader-note { margin: 6px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.pb-reader-note b { color: var(--text); font-weight: 600; }
 .pb-reader-rows { list-style: none; margin: 0; padding: 0; }
 .pb .pb-reader-row {
   position: relative; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; align-items: center;
@@ -641,18 +660,18 @@
   color: var(--bad); font-size: 11px; font-weight: 600; line-height: 17px; white-space: nowrap; cursor: default;
 }
 
-/* The strip: the last thing in the board's box, over the foot of the columns (pulled up by its own height), flush with the bottom
-   edge; the columns scroll under it. Its height is fixed, so pointing at a card moves nothing and covers no neighbour; sticky only
+/* The strip: the last thing in the board's box, ALWAYS shown (the owner, issue #8, 2026-11-12: "давай этот блок внизу всегда
+   отображать. под ним не должно быть контента" — this overrides the decision of 2026-10-13/14 that pulled it up over the columns'
+   foot and hid it when empty). It stands in the flow under the columns, flush with the bottom edge, and nothing scrolls under it:
+   the columns end above it and scroll inside themselves. Its height is fixed, so pointing at a card moves nothing; sticky only
    across, so a window narrower than the columns keeps it in view. */
 .pb-dock {
   position: sticky; left: 0; z-index: 20; display: flex; flex: none; box-sizing: border-box; height: 204px;
-  margin: -204px -20px 0; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 94%, #000); overflow: hidden;
-  transition: visibility 0s linear 0s;
+  margin: 0 -20px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 94%, #000); overflow: hidden;
 }
-/* Nothing pointed at, nothing pinned: no strip (the owner, 2026-10-14). It is hidden, not removed — it keeps its place at the
-   board's foot, so nothing moves when it shows and a board scrolled to its end does not jump when it goes. It goes a moment
-   late (a delay, not an animation): the pointer crossing the gap between two cards would flash it. */
-.pb-dock[data-t-state="empty"] { visibility: hidden; transition-delay: .25s; }
+/* Nothing pointed at, nothing pinned: the strip stays, and says what to do (pool-dock.js emptyHtml). The mark is kept for the
+   reader and the tests; it hides nothing — a hidden strip here is the old decision #8 replaced. */
+.pb-dock-empty { display: flex; align-items: center; justify-content: center; width: 100%; padding: 12px 20px; color: var(--muted); font-size: 12.5px; text-align: center; }
 .pb-dock-id { flex: none; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; width: 290px; min-width: 0; padding: 12px 16px; }
 /* Its lines keep their height: a model's path has four of them, and with the foot in two lines (Russian) the column was taller than
    the strip — the name and its machine, cut to one line each, shrank to a few pixels (the owner, 2026-10-26: "I see bugs at the bottom"). */
@@ -733,7 +752,8 @@
 
 /* A cell row of a pool whose request waits in the model's queue: how long until it leaves, said in place of the row's state. */
 .pb-state { display: inline-flex; align-items: center; min-width: 0; }
-.pb-state.waiting > .pb-status, .pb-state:not(.waiting) > .pb-wait { display: none; }
+.pb-state.waiting .pb-status:not(.missing), .pb-state:not(.waiting) > .pb-wait,
+.pb-state:has(.pb-status.missing) > .pb-wait { display: none; }
 .pb-wait {
   display: inline-flex; align-items: center; gap: 6px; color: var(--warn, #f59e0b); font-size: 11px; white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -796,6 +816,9 @@
 .pb-queue { display: grid; align-content: start; gap: 5px; min-width: 0; }
 .pb-queue-head { color: var(--muted); font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .pb-queue-head.waiting { color: var(--warn, #f59e0b); }
+/* Why this model's requests wait at all, in one line under the head of those who wait (issue #304): the controller says the
+   reason of an assembly of an on-demand group, the page has the words. The waiting head's own colour: same news, same line. */
+.pb-queue-why { color: var(--warn, #f59e0b); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .pb-queue-slot {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: center; padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--good, #22c55e) 40%, var(--line)); border-radius: 8px;
@@ -816,7 +839,7 @@
   background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--good, #22c55e) 45%, var(--panel)) 0 6px,
     color-mix(in srgb, var(--good, #22c55e) 16%, var(--panel)) 6px 12px);
 }
-.pb-queue-wait { display: grid; grid-template-columns: 18px minmax(110px, 1fr) minmax(140px, 2fr) auto auto; gap: 8px; align-items: center; }
+.pb-queue-wait { display: grid; grid-template-columns: 18px minmax(110px, 1fr) minmax(140px, 2fr) auto; gap: 8px; align-items: center; }
 .pb-queue-pos {
   display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: color-mix(in srgb, var(--warn, #f59e0b) 14%, transparent);
   color: var(--warn, #f59e0b); font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
@@ -826,8 +849,9 @@
   margin-left: 6px; padding: 0 5px; border-radius: 7px; background: color-mix(in srgb, var(--line) 55%, var(--panel));
   color: var(--muted); font-size: 10px; font-style: normal;
 }
-/* A waiting request's scale: how long it waited (amber) out of how long it may, the steps ticked and labelled, and at its end a mark of what comes —
-   red for a 503, the accent for the pool's next row. */
+/* A waiting request's scale: how long it waited (amber) out of how long it may, the steps ticked and labelled, at its end a mark of what comes —
+   red for a 503, the accent for the pool's next row — and under it the caption of WHOSE time the scale is (issue #199): the request's own deadline,
+   not the queue's common limit. The caption took the end-mark pill's words, so the destination is said once, here. */
 .pb-queue-scale { display: grid; gap: 2px; min-width: 0; }
 .pb-queue-bar { position: relative; height: 6px; border-radius: 3px; background: var(--line); }
 .pb-queue-bar > i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px; background: var(--warn, #f59e0b); transition: width .3s linear; }
@@ -843,12 +867,10 @@
 .pb-queue-time { color: var(--muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pb-queue-time b { color: var(--warn, #f59e0b); font-weight: 600; }
 .pb-queue-time.run { color: var(--good, #22c55e); }
-.pb-queue-fate { display: inline-flex; align-items: center; height: 18px; box-sizing: border-box; padding: 0 7px; border-radius: 9px; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
-.pb-queue-fate.refuse { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
-.pb-queue-fate.next {
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent-strong, var(--accent));
-}
+.pb-queue-scale-note { color: var(--muted); font-size: 10px; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
+.pb-queue-scale-note.refuse { color: color-mix(in srgb, var(--bad) 80%, var(--muted)); }
+.pb-queue-scale-note.next { color: color-mix(in srgb, var(--accent-strong, var(--accent)) 80%, var(--muted)); }
+.pb-queue-scale-note.run { color: color-mix(in srgb, var(--good, #22c55e) 80%, var(--muted)); }
 .pb-queue-side { display: grid; align-content: start; gap: 3px; min-width: 0; font-size: 11.5px; line-height: 1.35; }
 /* The title and the door to the fields on one line: under the words and the legend the door was cut off by the strip's foot. */
 .pb-queue-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }

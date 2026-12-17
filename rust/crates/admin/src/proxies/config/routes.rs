@@ -10,14 +10,12 @@ pub(super) struct PatchContext<'read> {
 }
 
 impl<'app> ProxiesConfig<'app> {
-    /// Every port the fleet holds: a cell's, an excluded one, the entry's. A client holds none: it comes in through the entry.
-    pub fn all_taken_ports(&self) -> BTreeSet<i64> {
-        let mut used = self.app.used_cell_ports();
-        if let Ok(config) = self.load() {
-            used.extend(Coerce::int_or_zero(config.get("entry").and_then(|entry| entry.get("port"))));
-        }
-        used.remove(&0);
-        used
+    /// Every port the fleet holds: a cell's (`cells`, an excluded one among them), the entry's as `config` names it. A client holds
+    /// none: it comes in through the entry.
+    pub fn taken_ports(mut cells: BTreeSet<i64>, config: &Value) -> BTreeSet<i64> {
+        cells.extend(Coerce::int_or_zero(config.get("entry").and_then(|entry| entry.get("port"))));
+        cells.remove(&0);
+        cells
     }
 
     /// Whether something already listens here.
@@ -27,15 +25,20 @@ impl<'app> ProxiesConfig<'app> {
 
     /// Deletes one client from the board: its key stops opening the entry in the same write.
     pub fn delete_route(&self, route_id: &str) -> Result<Value, AppError> {
-        let payload = self.load()?;
-        let routes = Coerce::list(payload.get("routes"));
-        let is_it = |route: &Value| ClientIds::of(route) == route_id;
-        let Some(target) = routes.iter().find(|route| is_it(route)).cloned() else {
-            return Err(AppError::with_status(format!("no client has the id {route_id}"), 404));
-        };
-        let kept: Vec<Value> = routes.iter().filter(|route| !is_it(route)).cloned().collect();
-        self.save(Value::Array(kept), payload.get("routers").cloned(), None)?;
-        Ok(json!({"deleted": route_id, "label": Coerce::text(target.get("label"))}))
+        let label = self.change(|payload| {
+            let current = self.load_from(payload)?;
+            let routes = Coerce::list(current.get("routes"));
+            let is_it = |route: &Value| ClientIds::of(route) == route_id;
+            let Some(target) = routes.iter().find(|route| is_it(route)) else {
+                return Err(AppError::with_status(format!("no client has the id {route_id}"), 404));
+            };
+            let label = Coerce::text(target.get("label"));
+            let kept: Vec<Value> = routes.iter().filter(|route| !is_it(route)).cloned().collect();
+            self.put_routes(payload, &Value::Array(kept), current.get("routers").cloned())?;
+            Ok(label)
+        })?;
+        Services::of(self.app).start_proxy();
+        Ok(json!({"deleted": route_id, "label": label}))
     }
 
     /// The proxy's policy.
@@ -47,14 +50,14 @@ impl<'app> ProxiesConfig<'app> {
                 ClientNameWord::LONGEST
             )));
         }
-        let mut payload = self.load()?;
-        let mut merged = Coerce::fields(payload.get("policy").unwrap_or(&Value::Null));
-        merged.extend(Coerce::fields(policy));
-        if let Value::Object(fields) = &mut payload {
-            fields.insert("policy".to_string(), RouterDsl::policy(Some(&Value::Object(merged))));
-        }
-        self.write_payload(payload.clone())?;
-        Ok(payload)
+        self.change_loaded(|payload| {
+            let mut merged = Coerce::fields(payload.get("policy").unwrap_or(&Value::Null));
+            merged.extend(Coerce::fields(policy));
+            if let Value::Object(fields) = payload {
+                fields.insert("policy".to_string(), RouterDsl::policy(Some(&Value::Object(merged))));
+            }
+            Ok(payload.clone())
+        })
     }
 
     /// A consumer's key, given where none was.
@@ -65,31 +68,31 @@ impl<'app> ProxiesConfig<'app> {
 
     /// A client's own settings: `route_id` names it.
     pub fn set_route_policy(&self, route_id: &str, patch: &Value) -> Result<Value, AppError> {
-        let mut payload = self.load()?;
-        let routers: BTreeSet<String> = payload
-            .get("routers")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|router| Coerce::text(router.get("id")))
-            .collect();
-        let others = Coerce::list(payload.get("routes"));
-        let routes = payload
-            .get_mut("routes")
-            .and_then(Value::as_array_mut)
-            .ok_or_else(|| AppError::with_status("proxy route not found", 404))?;
-        let mut found = false;
-        for route in routes.iter_mut().filter(|route| ClientIds::of(route) == route_id) {
-            found = true;
-            let context = PatchContext { routers: &routers, others: &others, target: route_id };
-            self.patch_route(route, patch, &context)?;
-        }
-        if !found {
-            return Err(AppError::with_status("proxy route not found", 404));
-        }
-        KeyAudit::enforce(routes)?;
-        self.write_payload(payload.clone())?;
-        Ok(payload)
+        self.change_loaded(|payload| {
+            let routers: BTreeSet<String> = payload
+                .get("routers")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|router| Coerce::text(router.get("id")))
+                .collect();
+            let others = Coerce::list(payload.get("routes"));
+            let routes = payload
+                .get_mut("routes")
+                .and_then(Value::as_array_mut)
+                .ok_or_else(|| AppError::with_status("proxy route not found", 404))?;
+            let mut found = false;
+            for route in routes.iter_mut().filter(|route| ClientIds::of(route) == route_id) {
+                found = true;
+                let context = PatchContext { routers: &routers, others: &others, target: route_id };
+                self.patch_route(route, patch, &context)?;
+            }
+            if !found {
+                return Err(AppError::with_status("proxy route not found", 404));
+            }
+            KeyAudit::enforce(routes)?;
+            Ok(payload.clone())
+        })
     }
 
     fn patch_label(
@@ -203,20 +206,22 @@ impl<'app> ProxiesConfig<'app> {
         Ok(())
     }
 
-    /// Replaces the router list: the UI sends the full array.
+    /// Replaces the router list: the UI sends the full array. `revision` is checked against the list as the file holds it in the same
+    /// turn as the write, so a list built from an older one is refused, never written over a newer one.
     pub fn set_routers(&self, routers: &Value, revision: Option<&Value>) -> Result<Value, AppError> {
-        let _held = self.locked();
-        self.check_revision("routers", revision)?;
-        let mut payload = self.load()?;
-        let mut routes = payload.get("routes").and_then(Value::as_array).cloned();
-        let normalized = Self::normalize_routers(Some(routers), routes.as_mut())?;
-        if let Value::Object(fields) = &mut payload {
-            fields.insert("routers".to_string(), Value::Array(normalized));
-            if let Some(routes) = routes {
-                fields.insert("routes".to_string(), Value::Array(routes));
+        self.change(|payload| {
+            Self::check_revision(payload, "routers", revision)?;
+            let mut loaded = self.load_from(payload)?;
+            let mut routes = loaded.get("routes").and_then(Value::as_array).cloned();
+            let normalized = Self::normalize_routers(Some(routers), routes.as_mut())?;
+            if let Value::Object(fields) = &mut loaded {
+                fields.insert("routers".to_string(), Value::Array(normalized));
+                if let Some(routes) = routes {
+                    fields.insert("routes".to_string(), Value::Array(routes));
+                }
             }
-        }
-        self.write_payload(payload.clone())?;
-        Ok(payload)
+            payload.clone_from(&loaded);
+            Ok(loaded)
+        })
     }
 }

@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // One editor and one persisted policy for every admission queue. It is a line at
 // the head of the Servers block — "overflow at 5% · reserve 20 s · Loading wait
 // 60 s" — and its pencil opens the three fields in place.
@@ -30,9 +31,9 @@ export class QueueSettings {
     return `<section class="cv-queue-settings${this.editing ? " open" : ""}" data-t="routing-queue-settings" data-cv-queue-settings>`
       + `<button class="cv-qs-line" type="button" data-t="routing-queue-settings-toggle" data-cv-qs-toggle`
       + ` aria-expanded="${this.editing}" title="${escapeHtml(t("cvSharedQueueSettings"))}">`
-      + `<span class="cv-qs-glyph" aria-hidden="true">⏳</span>`
+      + `<span class="cv-qs-glyph" aria-hidden="true">${CaravanIcon.html("queue")}</span>`
       + `<span class="cv-qs-text" data-cv-qs-text>${escapeHtml(this.summary())}</span>`
-      + `<span class="cv-qs-pen" aria-hidden="true">✎</span></button>`
+      + `<span class="cv-qs-pen" aria-hidden="true">${CaravanIcon.html("edit")}</span></button>`
       + `<div class="cv-qs-fields">`
       + QueueSettings.FIELDS.map((f) => `<label class="cv-shared-q-field"><span>${escapeHtml(t(f.label))} ${helpTip(f.tip)}</span>`
         + `<input type="number" min="0" max="${f.max}" value="${values[f.spec]}" data-t="routing-queue-setting"`

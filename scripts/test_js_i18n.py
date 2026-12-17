@@ -3,7 +3,9 @@
 
 What's pinned by value. `t` — the key in the current language, else English,
 else the key itself; substitutions via replaceAll (a placeholder can appear
-twice). `fieldHelp` — by language, then English, then empty. `applyLanguage`
+twice); a count (`{n, plural, …}`, i18n-data.js Counting, issue #135) in the
+figures of the string's language and the form its word takes for the number,
+in all six languages, written only from a number. `fieldHelp` — by language, then English, then empty. `applyLanguage`
 — every family of attributes: data-i18n (text), placeholder, title+aria,
 aria-only, field tooltips IN PLACE (without rebuilding inputs — that would
 lose unsaved edits), then the `caravan:langchange` event for composite text
@@ -27,6 +29,36 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
+
+
+def _table(code):
+    """Every one-string line of a language file — a pin quotes the page's own words, not a copy of them that can drift."""
+    import re
+    out = {}
+    for key, raw in re.findall(r'^  (\w+): (".*"),$', (ROOT / f"static/js/i18n/{code}.js").read_text(encoding="utf-8"), re.M):
+        try:
+            out[key] = json.loads(raw)
+        except ValueError:
+            continue
+    return out
+
+
+def _said(table, key, kw):
+    text = table[key]
+    for name, value in kw.items():
+        text = text.replace("{" + name + "}", str(value))
+    return text
+
+
+def en(key, **kw):
+    return _said(_table("en"), key, kw)
+
+
+def ru(key, **kw):
+    """The same words in Russian: an English literal left in the code says the English words there too."""
+    return _said(_table("ru"), key, kw)
+
 
 STUBS = "form"
 
@@ -39,10 +71,11 @@ globalThis.__q = {}; document.querySelectorAll = (sel) => globalThis.__q[sel] ||
 const docListeners = {}; document.addEventListener = (t, fn) => { (docListeners[t] ||= []).push(fn); };
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/i18n.js").href);
 const D = await import(pathToFileURL(process.env.JS_ROOT + "/i18n-data.js").href);
+const S = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const cls = () => { const s = new Set(); return { add: (...c) => c.forEach((x) => s.add(x)), remove: (...c) => c.forEach((x) => s.delete(x)), toggle: (c, on) => (on ? s.add(c) : s.delete(c)), has: (c) => s.has(c) } };
 const mkEl = (props = {}) => ({ textContent: "", placeholder: "", title: "", innerHTML: "", hidden: true, attrs: {}, dataset: {}, classList: cls(), listeners: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }, querySelector(sel) { return sel === ".tooltip" ? (this.tip ||= mkEl()) : null; }, contains(x) { return x === this; }, ...props });
 const F = () => globalThis.__fields;
-const reset = () => { localStorage.clear(); m.onLangChange(null); globalThis.__events.length = 0; globalThis.__q = {}; globalThis.__fields = {}; document.documentElement = { dataset: {}, lang: "" }; };
+const reset = () => { localStorage.clear(); m.onLangChange(null); globalThis.__events.length = 0; globalThis.__q = {}; globalThis.__fields = {}; document.documentElement = { dataset: {}, lang: "" }; S.setState(null); };
 reset();
 const out = {};
 """
@@ -52,6 +85,55 @@ PINS = [
     ("t_replaces_repeated_placeholder", '', '(s => [(s.match(/ZZQ/g) || []).length, s.includes("{to}")])(m.t("topologyCloudModelChangeWarn", { id: "b", from: "x", to: "ZZQ" }))', '[2,false]', "плейсхолдер, встречающийся дважды, подставляется оба раза"),
     ("t_uses_current_language_with_english_fallback", '', 'await (async () => { await m.setLang("ru"); D.messages.en.__probeKey = "probe-en"; const a = [m.lang, m.t("saved") !== "Saved.", m.t("noSuchKey"), m.t("__probeKey")]; delete D.messages.en.__probeKey; await m.setLang("en"); return [...a, m.t("saved")]; })()', '["ru",true,"noSuchKey","probe-en","Saved."]',
      "на русском — русская строка; ключ, которого нет ни в одной таблице, — сам ключ; ключ только в английской таблице — английский текст (в настоящих таблицах такого нет: гвард полного покрытия, поэтому проба); обратно на английский"),
+    # Issue #167: the controller's refusal of a start reached the operator as a toast of its English sentence. An answer that names its
+    # refusal by a key (rules::AppError::said) is now said by the page in the reader's language — and a key the tables do not hold is still
+    # the sentence it was said with, never the bare key and never nothing.
+    ("error_words_of_a_refusal_the_page_has", '',
+     'await (async () => { const err = { message: "MiniCPM/o loads with its own Python code", data: { error: "MiniCPM/o loads with its own Python code", '
+     'key: "startCodeRefused", params: { model: "MiniCPM/o", field: "TRUST_REMOTE_CODE" } } };'
+     ' const r = [m.errorWords(err)]; await m.setLang("ru"); r.push(m.errorWords(err)); await m.setLang("en"); return r; })()',
+     json.dumps([en("startCodeRefused", model="MiniCPM/o", field="TRUST_REMOTE_CODE"),
+                 ru("startCodeRefused", model="MiniCPM/o", field="TRUST_REMOTE_CODE")], ensure_ascii=False),
+     "issue #167: отказ, названный ключом, для которого у страниц есть слова, — этими словами языка читателя, с params подставленными "
+     "(модель и поле доверия из ответа контроллера)"),
+    ("error_words_of_a_refusal_the_page_lacks", '',
+     '[m.errorWords({ message: "no such cell", data: { error: "no such cell", key: "noSuchKeyAnywhere", params: {} } }),'
+     ' m.errorWords({ message: "no such cell", data: { error: "no such cell" } }), m.errorWords(new Error("gateway said this")),'
+     ' m.errorWords({ error: "said on the wire" }), m.errorWords("a plain word")]',
+     '["no such cell","no such cell","gateway said this","said on the wire","a plain word"]',
+     "negative: ключа нет в таблицах — та фраза, которой отказали (ни голого ключа, ни пустоты вместо причины); отказ без ключа; бросок api() "
+     "без ответа контроллера (страница шлюза); ответ без Error; строка вместо ошибки — всё как было до ключей"),
+    ("has_key_only_for_words_the_tables_hold", '',
+     '[D.hasKey("en", "startCodeRefused"), D.hasKey("ru", "startCodeRefused"), D.hasKey("ru", "saved"), D.hasKey("en", "noSuchKeyAnywhere"),'
+     ' D.hasKey("en", undefined), D.hasKey(undefined, "saved")]',
+     '[true,true,true,false,false,true]',
+     "hasKey — то, по чему errorWords решает: свои слова, английские (как читает translate), чужого языка ключ, ключа нет ни в одной таблице, "
+     "ключа нет вовсе; языка нет — те же английские слова, что и у translate, а не false под его ответом"),
+    # Issue #135: a string that counts is written by the page's language — its figures and the form its word takes for the number — by one
+    # rule (i18n-data.js Counting) every page asks through t(). «Обученное окно: 131,072 токенов» was the browser's figures and no form.
+    ("count_in_the_page_language", '',
+     'await (async () => { const r = []; for (const code of ["en", "zh", "es", "de", "ru", "ar"]) { await m.setLang(code); r.push(m.t("launchTrained", { n: 131072 })); } await m.setLang("en"); return r; })()',
+     '["Trained window: 131,072 tokens","训练窗口：131,072 个词元","Ventana entrenada: 131.072 tokens","Trainiertes Fenster: 131.072 Tokens","Обученное окно: 131\\u00a0072 токена","نافذة التدريب: 131,072 رمزاً"]',
+     "issue #135: окно обучения — цифрами языка страницы (131 072 по-русски, 131.072 по-немецки и по-испански, арабский — латинскими цифрами, как его таблица), "
+     "слово — в форме числа (131 072 — «токена», по-арабски 72 на конце — «رمزاً»); negative: «131,072 токенов» — цифры браузера и одна форма на все числа"),
+    ("count_form_follows_the_number", '',
+     'await (async () => { const tail = (s) => s.slice(s.indexOf(": ") + 2); const run = async (code, ns) => { await m.setLang(code); return ns.map((n) => tail(m.t("launchTrained", { n }))); }; const r = [await run("ru", [1, 2, 5, 11, 21, 22, 111, 1.5]), await run("ar", [0, 1, 2, 3, 11, 100, 102]), await run("en", [1, 2]), await run("es", [1, 1000000])]; await m.setLang("en"); return r; })()',
+     '[["1 токен","2 токена","5 токенов","11 токенов","21 токен","22 токена","111 токенов","1,5 токена"],["0 رمز","رمز واحد","رمزان","3 رموز","11 رمزاً","100 رمز","102 رمز"],["1 token","2 tokens"],["1 token","1.000.000 tokens"]]',
+     "форма слова — по правилу языка для этого числа: по-русски 1 и 21 — «токен», 2 и 22 — «токена», 5, 11 и 111 — «токенов», дробь — «токена»; по-арабски все шесть форм; "
+     "по-испански миллион — своя форма many; negative: число 11 не берёт формы 1, а 111 — формы 11 не по последней цифре"),
+    ("count_needs_a_number", '',
+     '[m.t("launchTrained", { n: "131,072" }), m.t("launchTrained"), m.t("launchTrained", { n: NaN }), m.t("gcFreed", { gb: 1234.5 })]',
+     '["Trained window: {n, plural, one {# token} other {# tokens}}","Trained window: {n, plural, one {# token} other {# tokens}}","Trained window: {n, plural, one {# token} other {# tokens}}","1234.5 GB freed"]',
+     "negative: счёт пишется только из числа — уже отформатированная строка (то, что давал toLocaleString), отсутствующее и NaN оставляют блок как написан, "
+     "ничего не угадано; простая подстановка {gb} числа не форматирует — порты и прочие числа строк не тронуты"),
+    ("count_in_the_strings_own_language", '',
+     'await (async () => { D.messages.en.__probeCount = "{n, plural, one {# thing} other {# things}}"; await m.setLang("ru"); D.messages.ru.__probeOther = "{n, plural, other {# штук}}"; const r = [m.t("__probeCount", { n: 131072 }), m.t("__probeOther", { n: 1 }), D.Counting.of("ar-EG").figure(131072)]; delete D.messages.en.__probeCount; delete D.messages.ru.__probeOther; await m.setLang("en"); return r; })()',
+     '["131,072 things","1 штук","131,072"]',
+     "строка, которой нет на языке страницы, считается по правилам своего языка — английскими цифрами и формами; форма, которую блок не назвал, — other "
+     "(в настоящих таблицах такого нет: гвард check_messages_i18n требует все формы языка); цифры латинские и там, где ICU по умолчанию дал бы арабско-индийские (ar-EG)"),
+    ("count_leaves_no_key_alone", '', '[m.t(undefined) === undefined, m.t(null) === null]', '[true,true]',
+     "negative: ключ, которого не назвали, отвечает как прежде — undefined, без исключения: правило счёта не трогает того, что не строка "
+     "(страница машины зовёт t() с ключом, которого нет, и на это опирается — 11 пинов test_js_topology_nodes.py падали на «includes» у undefined)"),
     ("set_lang_noops", '', 'await (async () => { await m.setLang("zz"); const a = m.lang; await m.setLang(""); await m.setLang("en"); return [a, m.lang, localStorage.getItem("llamacppAdminLang")]; })()', '["en","en",null]', "negative: неизвестный, пустой и тот же код — ничего, в хранилище ничего"),
     ("set_lang_persists_applies_and_calls_hook", '', 'await (async () => { let hooked = 0; m.onLangChange(() => hooked++); await m.setLang("de"); const r = [localStorage.getItem("llamacppAdminLang"), document.documentElement.lang, hooked, [...globalThis.__events]]; await m.setLang("en"); return r; })()', '["de","de",1,["caravan:langchange"]]',
      "смена языка: сохранена, применена к корню, хук страницы вызван, событие для составных текстов отправлено"),
@@ -63,14 +145,54 @@ PINS = [
      "язык — только перевод: арабский применён (lang=ar), а направление страницы не тронуто, и ни у одного языка в LANGS его нет; negative: уход на английский "
      "возвращает lang=en (владелец, 2026-11-07: «пусть просто будет перевод… не надо ломать интерфейс»)"),
     ("field_help_fallbacks", '', '[typeof m.fieldHelp("THREADS"), m.fieldHelp("THREADS").length > 0, m.fieldHelp("NOPE_FIELD")]', '["string",true,""]', "подсказка поля: строка на языке или английская; неизвестное поле — пусто"),
+    # #447: the words a package says of a field it names (`words.fields.<FIELD>`, #443) reach every page through fieldHelp, from the registry
+    # rows the page already holds: the one way the page learns of them is setState, so a pin that sets the state is the pin of the wiring.
+    ("field_help_says_the_package_words_first", '',
+     'await (async () => { S.setState({ runners: [{ id: "x", words: { fields: { THREADS: { en: "The package\'s own words", ru: "Слова пакета" }, NEW_FIELD: { en: "Only the package knows" } } } }] });'
+     ' const r = [m.fieldHelp("THREADS"), m.fieldHelp("NEW_FIELD")]; await m.setLang("ru"); r.push(m.fieldHelp("THREADS"), m.fieldHelp("NEW_FIELD")); await m.setLang("de"); r.push(m.fieldHelp("THREADS")); await m.setLang("en"); return r; })()',
+     '["The package\'s own words","Only the package knows","Слова пакета","Only the package knows","The package\'s own words"]',
+     "#447: подсказка поля — сначала слова пакета (язык страницы, затем английский), потом словарь; поле, которое знает только пакет, имеет подсказку; "
+     "негатив: язык без слов пакета читает английские слова пакета, а не словарную строку"),
+    ("field_help_without_package_words_is_the_dictionary", '',
+     '(() => { const before = [m.fieldHelp("THREADS"), m.fieldHelp("NOPE_FIELD")];'
+     ' S.setState({ runners: [{ id: "x", words: { name: { en: "x" } } }, { id: "y" }] }); const named = [m.fieldHelp("THREADS"), m.fieldHelp("NOPE_FIELD")];'
+     ' S.setState({ runners: [{ id: "x", words: { fields: { THREADS: { en: "gone" } } } }] }); S.setState({ runners: [] }); const gone = [m.fieldHelp("THREADS")];'
+     ' return [before[0].length > 0, before[1], JSON.stringify(named) === JSON.stringify(before), gone[0] === before[0]]; })()',
+     '[true,"",true,true]',
+     "#447 negative: пакеты без слов полей (или без `words` совсем) ничего не меняют — словарная подсказка, неизвестное поле — пусто; "
+     "когда ответ контроллера сменился и слов поля там больше нет, их нет и на странице (реестр заменяется целиком, не копится)"),
+    ("apply_language_note_takes_the_package_words_by_field", '',
+     'await (async () => { const note = () => mkEl({ dataset: { i18n: "saved", wordsField: "NEW_FIELD" } }); const plain = mkEl({ dataset: { i18n: "saved" } });'
+     ' const run = (els) => { globalThis.__q = { "[data-i18n]": els }; m.applyLanguage(); return els.map((e) => e.textContent); };'
+     ' const none = run([note(), plain]); S.setState({ runners: [{ id: "x", words: { fields: { NEW_FIELD: { en: "Said by the package", ru: "Сказано пакетом" } } } }] });'
+     ' const said = run([note(), plain]); await m.setLang("ru"); const ru = run([note()]); await m.setLang("de"); const de = run([note()]); await m.setLang("en"); return [none, said, ru, de]; })()',
+     '[["Saved.","Saved."],["Said by the package","Saved."],["Сказано пакетом"],["Said by the package"]]',
+     "#447: заметка панели, названная полем (`data-words-field`), говорит слова пакета об этом поле, а пока пакет их не сказал — слово словаря, которое называет "
+     "(та же строка, что была); заметка без поля — как прежде; язык без слов пакета — английские слова пакета"),
+    ("apply_language_field_tips_follow_the_package_words", '',
+     '(() => { S.setState({ runners: [{ id: "x", words: { fields: { THREADS: { en: "Package threads" } } } }] }); const fh = mkEl({ dataset: { fieldhelp: "THREADS" } }); const fht = mkEl({ dataset: { fieldhelpText: "THREADS" } });'
+     ' globalThis.__q = { "[data-fieldhelp]": [fh], "[data-fieldhelp-text]": [fht] }; m.applyLanguage(); return [fh.tip.textContent, fh.attrs["aria-label"], fht.textContent, m.labelWithTip("THREADS").includes("Package threads")]; })()',
+     '["Package threads","THREADS: Package threads","Package threads",true]',
+     "#447: уже нарисованные подсказки полей и новая разметка берут слова пакета — одна дорога, fieldHelp"),
+    ("panel_notes_of_a_field_name_that_field_in_the_page", '',
+     'await (async () => { const { readFileSync } = await import("node:fs"); const html = readFileSync(process.env.JS_ROOT + "/../index.html", "utf8");'
+     ' return [...html.matchAll(/data-i18n="(\\w+)" data-words-field="(\\w+)"/g)].map((m) => m.slice(1)); })()',
+     '[["strataDsFilesNote","STRATA_ENGRAM_FILE"],["pmImageInputHelp","BASALT_VISION"],["voiceClonePanelNote","TTS_ENGINE"]]',
+     "#447: три заметки панели ячейки — про поле Strata DS, про ввод картинок Basalt и про движок голосового клона — названы своим полем в index.html, и только они: "
+     "пакет, который скажет слова этого поля (`words.fields`), заменит заметку, а без слов пакета остаётся слово словаря, как было; "
+     "negative: заметка, у которой поле снято из разметки, не читает слова пакета, и пин краснеет"),
     ("label_with_tip_markup", '', '(h => [h.includes(\'<label for="THREADS">THREADS</label>\'), h.includes(\'data-fieldhelp="THREADS"\'), h.includes("aria-label=\\"THREADS: "), h.includes(\'<span class="tooltip" role="tooltip">\')])(m.labelWithTip("THREADS"))', '[true,true,true,true]', "подпись поля с кнопкой-подсказкой и tooltip"),
     ("help_tip_escapes", '', '(h => [h.includes(\'data-i18n-tip="saved"\'), h.includes("aria-label=\\"Saved.\\""), (h.match(/Saved\\./g) || []).length])(m.helpTip("saved"))', '[true,true,2]', "инлайн-подсказка по ключу: текст в aria и в tooltip"),
     ("apply_theme", '', '(() => { const a = mkEl({ dataset: { themeChoice: "dark" } }); const b = mkEl({ dataset: { themeChoice: "light" } }); globalThis.__q["[data-theme-choice]"] = [a, b]; m.applyTheme(); return [document.documentElement.dataset.theme, a.classList.has("active"), b.classList.has("active")]; })()', '["dark",true,false]', "тема: атрибут корня и активная кнопка"),
     ("apply_language_attribute_families", '', '(() => { const el = { i18n: mkEl({ dataset: { i18n: "saved" } }), ph: mkEl({ dataset: { i18nPlaceholder: "saved" } }), title: mkEl({ dataset: { titleI18n: "saved" } }), aria: mkEl({ dataset: { i18nAria: "saved" } }), fh: mkEl({ dataset: { fieldhelp: "THREADS" } }), fht: mkEl({ dataset: { fieldhelpText: "THREADS" } }), tip: mkEl({ dataset: { i18nTip: "saved" } }) }; globalThis.__q = { "[data-i18n]": [el.i18n], "[data-i18n-placeholder]": [el.ph], "[data-title-i18n]": [el.title], "[data-i18n-aria]": [el.aria], "[data-fieldhelp]": [el.fh], "[data-fieldhelp-text]": [el.fht], "[data-i18n-tip]": [el.tip] }; m.applyLanguage(); return [el.i18n.textContent, el.ph.placeholder, el.title.title, el.title.attrs["aria-label"], el.aria.attrs["aria-label"], "title" in el.aria.attrs || el.aria.title !== "", el.fh.tip.textContent === m.fieldHelp("THREADS"), el.fh.attrs["aria-label"].startsWith("THREADS: "), el.fht.textContent === m.fieldHelp("THREADS"), el.tip.tip.textContent, el.tip.attrs["aria-label"], [...globalThis.__events], document.documentElement.lang]; })()',
      '["Saved.","Saved.","Saved.","Saved.","Saved.",false,true,true,true,"Saved.","Saved.",["caravan:langchange"],"en"]',
      "применение языка: текст, placeholder, title+aria, только aria (без title), подсказки полей на месте, i18n-tip, событие, lang корня"),
-    ("render_lang_select", '', '(() => { globalThis.__fields = { langTriggerEmoji: mkEl(), langTriggerCode: mkEl(), langMenu: mkEl() }; m.renderLangSelect(); const h = F().langMenu.innerHTML; return [F().langTriggerCode.textContent, F().langTriggerEmoji.textContent.length > 0, (h.match(/class="lang-option/g) || []).length === D.LANGS.length, h.includes(\'lang-option selected" role="option" data-lang="en" aria-selected="true"\'), (h.match(/aria-selected="true"/g) || []).length]; })()',
-     '["EN",true,true,true,1]', "выпадашка: код и глиф текущего языка, опция на каждый язык, отмечен ровно текущий"),
+    ("apply_language_composite_title", '',
+     '(() => { const two = mkEl({ dataset: { titleI18n: "topologyModelsLabel modelsPageSub" } }); const same = mkEl({ dataset: { titleI18n: "saved saved" } }); globalThis.__q = { "[data-title-i18n]": [two, same] }; m.applyLanguage(); return [two.title, two.attrs["aria-label"], same.title]; })()',
+     '["Models — Everything the controller can serve — sizes, which assemblies use what, and cleanup of the rest.","Models — Everything the controller can serve — sizes, which assemblies use what, and cleanup of the rest.","Saved."]',
+     "issue #76: подсказка из нескольких ключей (через пробел) — подпись страницы, потом зачем она; одно и то же — один раз; имя для чтеца — то же"),
+    ("render_lang_select", '', '(() => { globalThis.__fields = { langTriggerEmoji: mkEl(), langTriggerCode: mkEl(), langMenu: mkEl() }; m.renderLangSelect(); const h = F().langMenu.innerHTML; return [F().langTriggerCode.textContent, F().langTriggerEmoji.textContent === "" && h.split(\'data-icon="language"\').length === 7, (h.match(/class="lang-option/g) || []).length === D.LANGS.length, h.includes(\'lang-option selected" role="option" data-lang="en" aria-selected="true"\'), (h.match(/aria-selected="true"/g) || []).length]; })()',
+     '["EN",true,true,true,1]', "выпадашка: код языка, исходный SVG сохранён, шесть SVG в меню, опция на каждый язык, отмечен ровно текущий"),
     ("render_lang_select_without_menu", '', '(() => { globalThis.__fields = { langTriggerCode: mkEl() }; m.renderLangSelect(); return F().langTriggerCode.textContent; })()', '"EN"', "negative: без меню — только триггер обновлён, без исключения"),
     ("setup_lang_select_open_close_pick", '', 'await (async () => { const root = mkEl({ contains: (x) => x === "inside" }); const trigger = mkEl(); const menu = mkEl(); globalThis.__fields = { langSelect: root, langTrigger: trigger, langMenu: menu, langTriggerCode: mkEl(), langTriggerEmoji: mkEl() }; m.setupLangSelect(); let stopped = 0; trigger.listeners.click[0]({ stopPropagation: () => stopped++ }); const opened = [menu.hidden, trigger.attrs["aria-expanded"]]; docListeners.click.at(-1)({ target: "outside" }); const closedOutside = menu.hidden; trigger.listeners.click[0]({ stopPropagation: () => stopped++ }); docListeners.keydown.at(-1)({ key: "Escape" }); const closedEsc = menu.hidden; trigger.listeners.click[0]({ stopPropagation: () => stopped++ }); menu.listeners.click[0]({ target: { closest: () => ({ dataset: { lang: "de" } }) } }); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); const r = [stopped, ...opened, closedOutside, closedEsc, menu.hidden, m.lang, trigger.attrs["aria-expanded"]]; await m.setLang("en"); return r; })()',
      '[3,false,"true",true,true,true,"de","false"]', "выпадашка: клик открывает (aria-expanded), клик вне и Escape закрывают, выбор опции закрывает и переключает язык"),
@@ -107,7 +229,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_i18n.tmp.mjs"
     path.write_text(probe)

@@ -44,7 +44,7 @@ CLASSIFIER_SAYS = ["Coerce::truthy", "carries_text", 'word == "image"', "Self::T
 READERS = {
     CLASSIFIER: ("the classifier itself", CLASSIFIER_SAYS),
     "rust/crates/rules/src/summaries.rs": ("the journal's count", ["Carried::of", "carried.count("]),
-    "rust/crates/rules/src/media_reader.rs": ("the entry's decision for a pool", ["Carried::of", "ModelKind::may_read(", "carried.verdict(serving, &wired)", "MayRead::Cannot => {", "EntryRefusal::media(&pool.name, &carried.verdict(serving, &wired)).map_or(MediaAnswer::Goes, MediaAnswer::Refused)"]),
+    "rust/crates/rules/src/media_reader.rs": ("the entry's decision for a pool", ["Carried::of", "ModelKind::may_read(", "carried.verdict(serving, &reading_wired)", "MayRead::Cannot => EntryRefusal::media(&pool.name, &carried.verdict(serving, &reading_wired))", ".map_or(MediaAnswer::Goes, MediaAnswer::Refused),"]),
     "rust/crates/rules/src/model_kind.rs": ("the promise a row is refused against", ["MediaParts::WORDS", "fn takes(", "fn may_read(", "RowKind::Said", "MayRead::Cannot"]),
     "rust/crates/proxy/src/pool_steps/rows.rs": ("the row that serves", ["row_kind(", "media_unsupported", "self.sight(ask, step, asked.carried)", "Sight::Blind(reason) => return row.unfit(reason)"]),
     "rust/crates/admin/src/common/model_kinds.rs": ("the board's facts for a cell", ["MediaParts::WORDS"]),
@@ -54,6 +54,9 @@ READERS = {
 EXEMPT_ARRAYS = {
     "rust/crates/rules/src/model_kind.rs": {
         "SUBSCRIPTION_INPUTS": "a plan's choice: two words of the vocabulary, not the vocabulary"
+    },
+    "rust/crates/admin/src/domain/comments/comment.rs": {
+        "OWN": "the fields a kept comment may hold (issue #226): its `text` is the comment's words, no part's modality"
     },
 }
 

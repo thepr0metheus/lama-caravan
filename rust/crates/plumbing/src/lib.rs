@@ -3,9 +3,11 @@
 pub mod commands;
 pub mod http_client;
 pub mod log;
+pub mod log_cap;
 pub mod ticking;
 
 pub use commands::{Commands, NoAnswer, Ran, SystemCommands};
 pub use http_client::{HttpAnswer, HttpClient, HttpError};
 pub use log::{Log, Thousands};
+pub use log_cap::{LogCap, Look};
 pub use ticking::Ticking;

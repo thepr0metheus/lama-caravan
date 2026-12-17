@@ -17,6 +17,11 @@
   --builtin: #8fb4ff;
   --bad: #ff8585;
   --good: #69d090;
+  /* The two stages of a request, for the rim of the drops that run along a cable or a memory block (issue #45): prefill reads the
+     prompt (blue), decode writes the answer (green). Signal colours, kept the same in every theme so a stage reads the same everywhere
+     (--good turns sky-blue in the llm theme, so the stages do not lean on it). */
+  --stage-prefill: #60a5fa;
+  --stage-decode: #69d090;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
   --topbar: rgba(24, 33, 37, 0.94);
   --code-bg: #0b1114;
@@ -64,6 +69,40 @@ body {
   color: var(--text);
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
+
+/* The same 24-unit drawings in the first HTML and in menus built by JS (#693). */
+.caravan-icon {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.caravan-mark {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  background-color: currentColor;
+  mask: var(--mark) center / contain no-repeat;
+  pointer-events: none;
+}
+
+/* A delegated click belongs to the control, even on a path inside it. */
+.caravan-icon *, .caravan-mark { pointer-events: none; }
+:where(button, a, summary, [role="button"]):not(:where(.topbar *)):is(:hover, :focus-visible, [aria-pressed="true"], [aria-selected="true"]):not(:disabled, [aria-disabled="true"]) > :is(.caravan-icon, .caravan-mark) {
+  color: var(--accent-strong);
+}
+:where(button:disabled, [aria-disabled="true"]) :is(.caravan-icon, .caravan-mark) { opacity: .65; }
 
 .topbar {
   position: sticky;
@@ -128,7 +167,9 @@ html:not([data-board-view="machine"]) .topbar-back[data-view-only="machine"] { d
 /* The page's own name, beside the product's. Styled as a chip rather than a
    second big title: the brand stays the loudest thing in the bar, and this
    answers "which page is this" at a glance. It is the page's <h1> — see
-   docs/testability.md; the banner's product name is no longer a heading. */
+   docs/testability.md; the banner's product name is no longer a heading.
+   On one line and whole while the pages' words stand; with their icons it
+   gives way last, with an ellipsis (cards.css, issue #120). */
 .page-title {
   margin: 0;
   font-size: 12px;
@@ -148,21 +189,32 @@ html:not([data-board-view="machine"]) .topbar-back[data-view-only="machine"] { d
   flex: 0 0 auto;
 }
 
+/* «LAMA CARAVAN» stays on one line, and its box does not give way (issue #89): in a full bar the grid gave the brand less than it needs
+   and the two boxes that could give, the name and the version, gave — the name went onto two lines, the version was cut. Unshrinkable, the
+   brand is given its whole width; the version chip says the version alone (system-panels.js), so the brand needs 323 px on a machine's page,
+   and every width measured on the stand keeps it whole with the document no wider than the window. */
 .brand-name-wrap {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 1px;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
-/* It may wrap: a line of 81 letters that could not stood first in the way of the bar's own row, and at 1440 px it pushed the
-   language picker out of the window once Routing and the machines joined the bar (1.3.684). */
+/* One line, always (the owner, issue #10, 2026-11-12: «мне не нравится что этот текст слева - он становится мелкий в 2 строки.
+   всегда в одну»). It used to wrap (1.3.684: a line of 81 letters pushed the language picker out of the window once Routing and
+   the machines joined the bar); now the bar's own stages give it room instead of the wrap: the pages' words go when the bar does
+   not hold them on one line, and the pills compact with them (issue #76, header-fit.js, cards.css), the board's bar folds below
+   1430 px (topology-board.css). Measured on the stand in the six languages: the line is 421 px wide, and the compact board bar fits
+   one line down to 1380 px. */
 .brand-acronym {
   font-size: 10px;
   font-weight: 400;
   line-height: 1.2;
   color: var(--muted);
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .project-git-branch {
@@ -260,7 +312,10 @@ main {
 
 /* The owner's like or dislike of a model (static/js/model-rating.js), wherever it is shown: unset, its buttons are grey and quiet, so the
    mark set is what the eye finds. */
-.model-rating { flex: none; margin: 0 3px; font-size: 12px; line-height: 1; }
+.model-rating { flex: none; display: inline-flex; align-items: baseline; gap: 2px; margin: 0 3px; font-size: 12px; line-height: 1; }
+/* The box of the two buttons, and the number they are presses of (issue #180): one drawing in both readings of a mark, so a list of
+   rows and a card of models put the number the same width from the same glyph. */
+.model-mark-box { flex: none; display: inline-flex; align-items: center; gap: 2px; }
 .model-rate-btn {
   flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
   font-size: 13px; line-height: 1; cursor: pointer; filter: grayscale(1); opacity: .45;
@@ -268,3 +323,43 @@ main {
 .model-rate-btn:hover { opacity: .85; }
 .model-rate-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .model-rate-btn.is-on { filter: none; opacity: 1; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* How deep the mark is (issue #180): its own quiet number, the glyph beside it saying which kind it counts. It is drawn with nothing to
+   say and kept out of sight, so a press writes the number in place instead of adding a node the row was not measured with. */
+.model-mark-count { flex: none; font-size: 11px; line-height: 1; opacity: .85; font-variant-numeric: tabular-nums; }
+.model-mark-count[hidden] { display: none; }
+
+/* The engines a model is marked for (static/js/model-engines.js, issue #23), wherever they are shown: unmarked, its toggles are grey and
+   quiet, so the marks set are what the eye finds. The badges are the marks themselves, one an engine, its name in hover and label. */
+.model-engines { flex: none; display: inline-flex; align-items: center; gap: 1px; margin: 0 3px; font-size: 12px; line-height: 1; }
+.model-engine { flex: none; }
+.model-engine-btn {
+  flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  font-size: 13px; line-height: 1; cursor: pointer; filter: grayscale(1); opacity: .45;
+}
+.model-engine-btn:hover { opacity: .85; }
+.model-engine-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.model-engine-btn.is-on { filter: none; opacity: 1; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* The row of engine toggles, folded (issue #48): the marks set show, or the first few grey ones when none; hover or focus opens the whole
+   row over the layout. A hidden sizer keeps the folded place so nothing shifts when the row opens; the row itself is the overlay. */
+.model-engines-fold { position: relative; display: inline-flex; align-items: center; gap: 1px; vertical-align: middle; }
+.model-engines-sizer { display: inline-flex; align-items: center; gap: inherit; visibility: hidden; }
+.model-engines-sizer .model-engine-btn { display: inline-grid; place-items: center; }
+/* Which edge of the fold the opened line stands at (issue #177, the owner, 2026-11-17: «хочу выбор этих значков не в 3 строки а в одну») belongs to the
+   page's line, not to the toggles, and both ways are said where the room was measured. Here the toggles end the line: on /models the fold's right edge is
+   14 px from the window's (23 toggles are 601,7 px), on the machine's list they stand before the marks column — so the line opens leftward, along the name
+   column. /hf puts them FIRST in the repository's head and says the other way (hf-page.css). Folded, the row holds the same toggles as the sizer, so the
+   edge moves nothing (measured on all three pages: the row's left edge against the sizer, 0 px before and after). One edge, not both: an absolutely
+   positioned box anchored at both is over-constrained, `left` wins quietly — measured with the branch's edge put over the live board's own `left: 0`, the
+   line stayed 512 px past the window. */
+.model-engines-row { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: inherit; z-index: 5; }
+.model-engines-row .model-engine-btn { display: none; }
+.model-engines-row .model-engine-btn.is-shown { display: inline-grid; place-items: center; }
+/* Opened, the choice is ONE line (issue #177): wrapped into three it stood over the columns beside it — measured 264 × 81,9 px, 10 + 10 + 3 toggles —
+   and on /models the window's edge cut 174,1 px of it away, for `.mdl-main` hides what runs past it. Only the window can still be too narrow for the
+   whole set of toggles; then the line scrolls by itself rather than an ancestor hiding some toggles for good, and the line is still one line. */
+.model-engines-fold:hover .model-engines-row, .model-engines-fold:focus-within .model-engines-row {
+  z-index: 40; width: max-content; max-width: calc(100vw - 12px); background: var(--panel); padding: 3px; border-radius: 8px; box-shadow: var(--shadow);
+  flex-wrap: nowrap; overflow-x: auto;
+}
+.model-engines-fold:hover .model-engines-row .model-engine-btn, .model-engines-fold:focus-within .model-engines-row .model-engine-btn { display: inline-grid; place-items: center; }
+@media (prefers-reduced-motion: reduce) { .model-engines-row { transition: none; } }

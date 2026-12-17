@@ -1,15 +1,17 @@
-//! `agent-proxies.json`, read and changed. A write goes through one door: cloud fallback worked out again, routers re-derived from the routes, the graph protected.
+//! `agent-proxies.json`, read and changed. A change is one step in the file's writers' turn (`ProxyStore::change`): the document read,
+//! changed and written at once, so that no change made beside it is written over (issue #107). It goes through one door: a built-in
+//! client kept, the cloud fallback worked out again, the routers re-derived from the routes; the store protects the graph.
 
 use super::client_ids::{ClientIds, FormerPorts};
 use super::dsl::RouterDsl;
 use super::service::{ListeningPorts, Services};
 use crate::app::App;
 use crate::common::entry::{BuiltinClient, ClientNameWord, EntryDoor};
+use crate::store::proxies::ProxyDoor;
 use net::{Randomness, Sha256};
 use rules::{AppError, ClientDeny, Coerce, PythonJson};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod checks;
 pub use checks::KeyAudit;
@@ -21,11 +23,8 @@ mod outputs;
 
 mod routes;
 
-/// The lock a list's check and its write stand under.
-#[derive(Default)]
-pub struct ProxyLock {
-    held: Mutex<()>,
-}
+#[cfg(test)]
+mod tests;
 
 /// The document's view.
 pub struct ProxiesConfig<'app> {
@@ -47,51 +46,39 @@ impl<'app> ProxiesConfig<'app> {
         Self { app }
     }
 
-    fn locked(&self) -> MutexGuard<'_, ()> {
-        self.app.proxy_lock.held.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The document while there is no file, or none that reads.
+    fn empty_document() -> Value {
+        json!({"routes": [], "policy": RouterDsl::policy(None), "routers": [], "stopRequests": []})
     }
 
     /// The document as stored, schema-upgraded.
     pub fn read_payload(&self) -> Value {
-        let default = json!({"routes": [], "policy": RouterDsl::policy(None), "routers": [], "stopRequests": []});
-        self.app.proxies.payload(default, &self.app.stamp())
+        self.app.proxies.payload(Self::empty_document(), &self.app.stamp())
     }
 
-    /// The one door a write goes through.
-    pub fn write_payload(&self, mut payload: Value) -> Result<(), AppError> {
-        if let Some(routes) = payload.get("routes").and_then(Value::as_array) {
-            let stored = self.read_payload();
-            BuiltinClient::audit(stored.get("routes").and_then(Value::as_array).map_or(&[][..], Vec::as_slice), routes)?;
-        }
-        if let Some(routes) = payload.get_mut("routes").and_then(Value::as_array_mut) {
-            RouterDsl::recompute_cloud_fallback(routes);
-        }
-        if payload.get("routers").is_some() || Coerce::truthy(payload.get("routes")) {
-            let mut routes = payload.get("routes").and_then(Value::as_array).cloned();
-            // A router that does not read leaves the routers as they came: the write's safety net is below, and it may not refuse.
-            if let Ok(routers) = Self::normalize_routers(payload.get("routers"), routes.as_mut())
-                && let Value::Object(fields) = &mut payload
-            {
-                fields.insert("routers".to_string(), Value::Array(routers));
-                if let Some(routes) = routes {
-                    fields.insert("routes".to_string(), Value::Array(routes));
-                }
-            }
-        }
-        let protected = self.app.proxies.protect_graph(payload, &self.app.stamp());
-        self.app.proxies.write(&protected).map_err(|error| AppError::with_status(error.to_string(), 500))
+    /// One change of the document, read and written in one turn of its writers: `edit` is given what the file holds now, and the file
+    /// takes what it leaves past this door — unless it changed nothing, or the file holds that text already (`ProxyStore::change`). What
+    /// `edit` needs of the fleet or of another document is read before the change.
+    pub fn change<R>(&self, edit: impl FnOnce(&mut Value) -> Result<R, AppError>) -> Result<R, AppError> {
+        self.app.proxies.change(self, &self.app.stamp(), edit)
     }
 
-    /// The current version of each list.
-    pub fn revisions(&self) -> Value {
-        ProxyRevisions::of(&self.read_payload())
+    /// The same change, made on the document as it reads normalised (`load_from`), which is what the file then takes: where a writer of
+    /// the board's lists starts from.
+    pub fn change_loaded<R>(&self, edit: impl FnOnce(&mut Value) -> Result<R, AppError>) -> Result<R, AppError> {
+        self.change(|payload| {
+            let mut loaded = self.load_from(payload)?;
+            let said = edit(&mut loaded)?;
+            *payload = loaded;
+            Ok(said)
+        })
     }
 
-    fn check_revision(&self, name: &str, seen: Option<&Value>) -> Result<(), AppError> {
+    /// Refuses a save made from an older version of the list `name` than `payload` holds: `seen` is the version the page was shown.
+    fn check_revision(payload: &Value, name: &str, seen: Option<&Value>) -> Result<(), AppError> {
         let seen = seen.filter(|seen| Coerce::truthy(Some(*seen)));
-        if seen
-            .is_some_and(|seen| Some(Coerce::str_of(Some(seen)).as_str()) != self.revisions().get(name).and_then(Value::as_str))
-        {
+        let current = ProxyRevisions::of(payload);
+        if seen.is_some_and(|seen| Some(Coerce::str_of(Some(seen)).as_str()) != current.get(name).and_then(Value::as_str)) {
             return Err(StaleCopy::refusal(name));
         }
         Ok(())
@@ -125,11 +112,10 @@ impl<'app> ProxiesConfig<'app> {
 
     /// Saves the whole list of routes. `revision`: the version the page was shown.
     pub fn save(&self, routes: Value, routers: Option<Value>, revision: Option<&Value>) -> Result<Value, AppError> {
-        let payload = {
-            let _held = self.locked();
-            self.check_revision("routes", revision)?;
-            self.write_routes(&routes, routers)?
-        };
+        let payload = self.change(|payload| {
+            Self::check_revision(payload, "routes", revision)?;
+            self.put_routes(payload, &routes, routers)
+        })?;
         Services::of(self.app).start_proxy();
         Ok(payload)
     }
@@ -159,10 +145,11 @@ impl<'app> ProxiesConfig<'app> {
         Value::Object(out)
     }
 
-    /// The list as the page sends it: the stored clients, changed or left out. A client is made by its own door, which gives it its id
-    /// and its key (`POST /api/consumers/create`): an id the list brings that no stored client has is refused.
-    fn write_routes(&self, routes: &Value, routers: Option<Value>) -> Result<Value, AppError> {
-        let current = self.load()?;
+    /// The list as the page sends it, put into `payload` inside a change (`change`): the stored clients, changed or left out; the routers
+    /// as `routers` says them, or as stored. A client is made by its own door, which gives it its id and its key
+    /// (`POST /api/consumers/create`): an id the list brings that no stored client has is refused. The document as it is put.
+    pub fn put_routes(&self, payload: &mut Value, routes: &Value, routers: Option<Value>) -> Result<Value, AppError> {
+        let current = self.load_from(payload)?;
         let stored = current.get("routes").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let by_id: BTreeMap<String, &Value> = stored.iter().map(|route| (ClientIds::of(route), route)).collect();
         let (mut cleaned, mut seen) = (Vec::new(), BTreeSet::new());
@@ -187,46 +174,38 @@ impl<'app> ProxiesConfig<'app> {
             .filter(|policy| Coerce::truthy(Some(*policy)))
             .cloned()
             .unwrap_or_else(|| RouterDsl::policy(None));
-        let mut payload = json!({"routes": cleaned, "policy": policy, "routers": routers, "stopRequests": current.get("stopRequests"), "entry": current.get("entry")});
-        Self::keep_former_ports(&mut payload, &current);
-        self.write_payload(payload.clone())?;
-        Ok(payload)
+        let mut written = json!({"routes": cleaned, "policy": policy, "routers": routers, "stopRequests": current.get("stopRequests"), "entry": current.get("entry")});
+        Self::keep_former_ports(&mut written, &current);
+        payload.clone_from(&written);
+        Ok(written)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_version_is_of_the_stored_list() {
-        let one = ProxyRevisions::of(&json!({"routes": [{"b": 1, "a": "ю"}], "routers": null}));
-        let same = ProxyRevisions::of(&json!({"routes": [{"a": "ю", "b": 1}]}));
-        assert_eq!(one, same);
-        assert_ne!(one, ProxyRevisions::of(&json!({"routes": []})));
-        assert_eq!(one.get("routes").unwrap().as_str().unwrap().len(), 16);
+impl ProxyDoor for ProxiesConfig<'_> {
+    fn empty(&self) -> Value {
+        Self::empty_document()
     }
 
-    #[test]
-    fn cables_of_a_port_nobody_has_go() {
-        let inputs = PortInputs::new(&[json!({"id": "client-1", "routerId": "r"})]);
-        let router = json!({"graph": {"edges": [{"from": "in:client-1", "to": "out:x"}, {"from": "in:client-2", "to": "out:x"}, {"from": "rule:a", "to": "out:x"}], "inputs": {"client-1": {}, "client-2": {}}}});
-        let cut = inputs.forget_absent(&router);
-        assert_eq!(cut.get("graph").unwrap().get("edges").unwrap().as_array().unwrap().len(), 2);
-        assert_eq!(cut.get("graph").unwrap().get("inputs"), Some(&json!({"client-1": {}})));
-        assert_eq!(inputs.of_router("r"), ["client-1"]);
-    }
-
-    #[test]
-    fn keys_the_entry_cannot_tell_apart_are_refused() {
-        let words = KeyAudit::enforce(&[json!({"apiKey": "abcdef", "label": "b"}), json!({"apiKey": "abcdef", "label": "a"})])
-            .unwrap_err()
-            .message;
-        assert_eq!(words, "clients a, b share one key (…cdef) — the entry could not tell them apart; give each its own");
-        assert_eq!(
-            KeyAudit::enforce(&[json!({"label": "c"})]).unwrap_err().message,
-            "client c has no key — it would have no way in; give it a key first"
-        );
-        assert!(KeyAudit::enforce(&[json!({"apiKey": "k", "label": "a"})]).is_ok());
+    /// A built-in client kept, the cloud fallback worked out again, the routers re-derived from the routes.
+    fn pass(&self, before: &Value, payload: &mut Value) -> Result<(), AppError> {
+        if let Some(routes) = payload.get("routes").and_then(Value::as_array) {
+            BuiltinClient::audit(before.get("routes").and_then(Value::as_array).map_or(&[][..], Vec::as_slice), routes)?;
+        }
+        if let Some(routes) = payload.get_mut("routes").and_then(Value::as_array_mut) {
+            RouterDsl::recompute_cloud_fallback(routes);
+        }
+        if payload.get("routers").is_some() || Coerce::truthy(payload.get("routes")) {
+            let mut routes = payload.get("routes").and_then(Value::as_array).cloned();
+            // A router that does not read leaves the routers as they came: the write's safety net is the store's, and it may not refuse.
+            if let Ok(routers) = Self::normalize_routers(payload.get("routers"), routes.as_mut())
+                && let Value::Object(fields) = payload
+            {
+                fields.insert("routers".to_string(), Value::Array(routers));
+                if let Some(routes) = routes {
+                    fields.insert("routes".to_string(), Value::Array(routes));
+                }
+            }
+        }
+        Ok(())
     }
 }

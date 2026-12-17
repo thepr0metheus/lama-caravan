@@ -1,14 +1,19 @@
-// The /system page sections: controller info, llama.cpp and vLLM builds,
-// diagnostics, the models-disk GC. Renderers null-guard their targets: some
-// ids exist only on the board page, some only on /system. (The controller's
-// own service/runtime/CPU/GPU panels of the classic view went with its cells
-// in step 6.9.)
+import { CaravanIcon } from "./caravan-icons.js";
+// The /system page sections: controller info, the vLLM of before, the GPU
+// driver, security, diagnostics, the models-disk GC — and the window the
+// board's crash banner opens to restore a machine's archived llama.cpp build.
+// Renderers null-guard their targets: some ids exist only on the board page,
+// some only on /system. (The controller's own service/runtime/CPU/GPU panels
+// of the classic view went with its cells in step 6.9, and its own llama.cpp
+// build with #428 and #433: llama.cpp on a machine is its package on /engines.)
+import { AgentAccessPanel } from "./agent-access-panel.js";
 import { appConfirm, settleAppConfirm } from "./dialogs.js";
-import { helpTip, t } from "./i18n.js";
+import { helpTip, lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { setState, state, ui } from "./state.js";
-import { parseLlamaBuildVersion } from "./topology-nodes.js";
+import { EngineGroups } from "./engine-groups.js";
+import { PackageStanding } from "./package-standing.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
-
 // Close the shared confirm dialog (the repair/update flows fill it directly).
 function closeConfirmModal() {
   settleAppConfirm(false);
@@ -17,7 +22,6 @@ function closeConfirmModal() {
 // The state-driven System sections — refreshed after repair/update instead of
 // the board-wide renderAll (this module also runs on /system, no board there).
 function renderSystemSections() {
-  renderLlamaCpp();
   renderKnownProblems();
   renderProjectGitBranch();
 }
@@ -26,9 +30,6 @@ export function renderSectionTips() {
   // Only targets some page still has: the classic view's (service, runtime,
   // config, backups…) and the retired monitor drawer's went with their markup.
   const targets = {
-    llamaCppTip: "llamaCppHelp",
-    checkVersionsTip: "checkVersionsHelp",
-    updateBuildTip: "updateBuildHelp",
     knownProblemsTip: "knownProblemsHelp",
     repairUserServiceTip: "repairUserServiceHelp",
     nvidiaMonitorTip: "nvidiaMonitorHelp",
@@ -117,7 +118,7 @@ export function refreshSecurity() {
 }
 
 function fmtWhen(ts) {
-  return ts ? new Date(ts * 1000).toLocaleString() : "—";
+  return ts ? Dating.of(lang).dateTime(ts) : "—";
 }
 
 export function renderSecurity(sec) {
@@ -140,9 +141,9 @@ export function renderSecurity(sec) {
       <span>${escapeHtml(u.username)}${u.username === sec.user ? " · " + escapeHtml(t("authYou")) : ""}
         <em class="auth-role ${role}">${escapeHtml(role === "viewer" ? t("authRoleViewer") : "admin")}</em></span>
       <strong>
-        <button class="mini-btn" data-auth-role="${escapeHtml(u.username)}:${target}" title="${escapeHtml(t("authToggleRole"))}">→ ${escapeHtml(target)}</button>
+        <button class="mini-btn" data-auth-role="${escapeHtml(u.username)}:${target}" title="${escapeHtml(t("authToggleRole"))}">${CaravanIcon.html("forward")} ${escapeHtml(target)}</button>
         <button class="mini-btn" data-auth-passwd="${escapeHtml(u.username)}">${escapeHtml(t("authSetPassword"))}</button>
-        <button class="mini-btn danger" data-auth-del="${escapeHtml(u.username)}" aria-label="${escapeHtml(t("a11yDeleteUser"))}: ${escapeHtml(u.username)}">✕</button>
+        <button class="mini-btn danger" data-auth-del="${escapeHtml(u.username)}" aria-label="${escapeHtml(t("a11yDeleteUser"))}: ${escapeHtml(u.username)}">${CaravanIcon.html("close")}</button>
       </strong>
     </div>`;
   }).join("");
@@ -151,7 +152,7 @@ export function renderSecurity(sec) {
     <div class="diagnostic-row">
       <span>${escapeHtml(sess.username)} · ${escapeHtml(sess.ip || "?")}</span>
       <strong>${escapeHtml(fmtWhen(sess.lastSeen))}
-        <button class="mini-btn danger" data-auth-revoke="${escapeHtml(sess.id)}" aria-label="${escapeHtml(t("a11yRevokeSession"))}: ${escapeHtml(sess.username)}">✕</button>
+        <button class="mini-btn danger" data-auth-revoke="${escapeHtml(sess.id)}" aria-label="${escapeHtml(t("a11yRevokeSession"))}: ${escapeHtml(sess.username)}">${CaravanIcon.html("close")}</button>
       </strong>
     </div>`).join("")
     + (allSessions.length > 5 ? `<p class="muted">+${allSessions.length - 5}</p>` : "");
@@ -177,7 +178,9 @@ export function renderSecurity(sec) {
       <button id="authShowToken" type="button">${escapeHtml(t("authShowToken"))}</button>
       <button id="authRegenToken" type="button" class="danger">${escapeHtml(t("authRegenToken"))}</button>
     </div>
-    <p id="authTokenOut" class="muted"></p>`;
+    <p id="authTokenOut" class="muted"></p>
+    ${sec.role === "admin" ? '<section id="agentAccessInfo" class="agent-access"></section>' : ""}`;
+  AgentAccessPanel.mount($("agentAccessInfo"));
 
   $("authAddForm").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -269,71 +272,6 @@ export function renderControllerInfo(info) {
 // ── HuggingFace Browser moved to /hf (static/js/hf-page.js) ─────────────────
 
 
-export function renderLlamaCpp() {
-  const el = $("llamaCppSummary");
-  if (!el) return;   // the llama.cpp panel lives on /system only
-  const info = state.llamaCpp || {};
-  const git = info.git || {};
-  const localBuild = parseLlamaBuildVersion(info.version || "");
-  const upstreamBuild = git.upstreamBuild || 0;
-  const upstreamHead = git.upstreamChecked ? (git.upstreamHead || git.upstreamError || "n/a") : "not checked";
-  const upstreamBuildLabel = git.upstreamChecked
-    ? (upstreamBuild > 0 ? `b${upstreamBuild}` : (git.upstreamError || "n/a"))
-    : "not checked";
-  // Local build numbers are clone-local commit counts (shallow clones undercount
-  // hugely), so compare COMMITS with the release tag when both sides are known;
-  // the numeric comparison is only a fallback. Hash abbrevs vary in length →
-  // prefix equality.
-  const sameCommit = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
-  const upstreamNewer = upstreamBuild > 0 && (
-    (git.upstreamBuildCommit && git.head)
-      ? !sameCommit(git.upstreamBuildCommit, git.head)
-      : (localBuild && upstreamBuild > localBuild.build)
-  );
-  $("llamaCppSummary").innerHTML = `
-    <div class="llama-chip"><span>${t("binary")}</span><strong>${escapeHtml(info.binary || "n/a")}</strong></div>
-    <div class="llama-chip"><span>${t("built")}</span><strong>${escapeHtml(info.binaryMtime || "n/a")}</strong></div>
-    <div class="llama-chip"><span>${t("commit")}</span><strong>${escapeHtml(git.head || "n/a")}</strong></div>
-    <div class="llama-chip"><span>${t("branch")}</span><strong>${escapeHtml(git.branch || "n/a")}</strong></div>
-    <div class="llama-chip"><span>${t("upstream")}</span><strong>${escapeHtml(upstreamHead)}</strong></div>
-    <div class="llama-chip ${upstreamNewer ? "warn" : (upstreamBuild > 0 ? "good" : "")}"><span>${t("spUpstreamBuild")}</span><strong>${escapeHtml(upstreamBuildLabel)}</strong></div>
-    <div class="llama-chip"><span>${t("dirty")}</span><strong>${git.dirtyCount || 0}</strong></div>
-    <div class="llama-chip ${git.trackedDirtyCount ? "warn" : "good"}"><span>${t("trackedDirty")}</span><strong>${git.trackedDirtyCount || 0}</strong></div>
-    <div class="llama-chip ${info.supportsChatTemplateFile ? "good" : "warn"}"><span>${t("supportsChatTemplateFile")}</span><strong>${info.supportsChatTemplateFile ? "yes" : "no"}</strong></div>
-  `;
-  $("llamaUpdateLog").textContent = info.version || "";
-  loadLlamaBuilds();
-  loadVllmPanel();
-}
-
-// ── archived llama.cpp builds (one per successful build, kept ≤5) ────────────
-export async function loadLlamaBuilds() {
-  const el = $("llamaBuildsList");
-  if (!el) return;
-  let builds = [];
-  try {
-    builds = (await api("/api/llamacpp/builds")).builds || [];
-  } catch (err) {
-    el.textContent = err.message;
-    return;
-  }
-  if (!builds.length) {
-    el.innerHTML = `<p class="llama-builds-empty">${escapeHtml(t("noArchivedBuilds"))}</p>`;
-    return;
-  }
-  el.innerHTML = builds.map((b) => `
-    <div class="llama-build-row">
-      <span class="llama-build-ver">${escapeHtml(String(b.version || b.commit || b.id).replace("version: ", "b"))}</span>
-      <span class="llama-build-meta">${escapeHtml(b.builtAt ? new Date(b.builtAt * 1000).toLocaleString() : "")} · ${escapeHtml(String(b.sizeMb || "?"))} MB</span>
-      <button type="button" class="llama-build-restore" data-restore-build="${escapeHtml(b.id)}">${escapeHtml(t("restoreBuild"))}</button>
-    </div>`).join("");
-  el.querySelectorAll("[data-restore-build]").forEach((btn) => {
-    const id = btn.getAttribute("data-restore-build") || "";
-    const meta = builds.find((b) => b.id === id) || null;
-    btn.addEventListener("click", () => openRestoreBuildModal(id, meta));
-  });
-}
-
 // ── GPU driver: two versions, one button, and a watchdog that stays quiet ────
 // The card shows RUNNING and INSTALLED separately on purpose: after an install
 // they differ until the machine reboots, and one number would say "updated"
@@ -376,7 +314,7 @@ export async function loadDriverPanel() {
              "warn")
       : "",
     info.auto?.lastCheckAt
-      ? chip(t("driverLastCheck"), new Date(info.auto.lastCheckAt * 1000).toLocaleString()) : "",
+      ? chip(t("driverLastCheck"), Dating.of(lang).dateTime(info.auto.lastCheckAt)) : "",
   ].filter(Boolean).join("");
   const btn = $("driverUpdateBtn");
   if (btn) {
@@ -476,7 +414,12 @@ export async function pollDriverUpdate() {
 // ── vLLM runner: pip-versioned, so PyPI is the archive — a machine's scout
 //    lists the small version history of its venv and installs any pin in a
 //    job of its own. The controller keeps no venv: its machine's vLLM cells
-//    run through that machine's scout like any other's. ──────────────────────
+//    run through that machine's scout like any other's. Since vLLM is a
+//    package (#229) this block is the venv of before's alone: a machine that
+//    holds a version of the package says what its assemblies start on and
+//    sends to /engines, where its versions change — the update job here
+//    refuses there (the scout's vllm.rs); a machine on its venv of before
+//    keeps the block, with the way to the package under it. ──────────────────
 let _vllmPollTimer = null;
 
 export async function loadVllmPanel() {
@@ -498,6 +441,13 @@ export async function loadVllmPanel() {
     return;
   }
   const machine = (info.machines || []).find((mc) => mc.id === info.hostId) || { id: info.hostId, name: info.hostId };
+  const open = `<a href="${escapeHtml(EngineGroups.href("engines", "vllm"))}" data-t="system-vllm-engines">${escapeHtml(t("vllmPackageOpen"))}</a>`;
+  const pkg = PackageStanding.read(info.package);
+  if (pkg) {
+    el.innerHTML = `<p class="llama-builds-empty" data-t="system-vllm-package" data-t-state="${escapeHtml(pkg.state)}">`
+      + `${escapeHtml(pkg.words(t))} ${escapeHtml(t("vllmPackageEngines"))} ${open}</p>`;
+    return;
+  }
   const cur = info.version || "";
   const rows = (info.history || []).filter((r) => r.version !== cur);
   const curRow = info.installed
@@ -505,12 +455,14 @@ export async function loadVllmPanel() {
          <span class="llama-build-meta">${escapeHtml(info.venv || "")}</span>
          <button type="button" class="llama-build-restore" data-vllm-update="">${escapeHtml(t("vllmUpdateLatest"))}</button></div>`
     : `<p class="llama-builds-empty">${escapeHtml(t("vllmNotInstalled").replace("{v}", info.pinnedDefault || ""))}</p>`;
+  const move = info.installed
+    ? `<p class="llama-builds-empty" data-t="system-vllm-move">${escapeHtml(t("vllmPackageMove", { v: info.pinnedDefault || "" }))} ${open}</p>` : "";
   el.innerHTML = curRow + rows.map((r) => `
     <div class="llama-build-row">
       <span class="llama-build-ver">vllm ${escapeHtml(r.version)}</span>
-      <span class="llama-build-meta">${escapeHtml(r.seenAt ? new Date(r.seenAt * 1000).toLocaleString() : "")}</span>
+      <span class="llama-build-meta">${escapeHtml(r.seenAt ? Dating.of(lang).dateTime(r.seenAt) : "")}</span>
       <button type="button" class="llama-build-restore" data-vllm-update="${escapeHtml(r.version)}">${escapeHtml(t("restoreBuild"))}</button>
-    </div>`).join("");
+    </div>`).join("") + move;
   el.querySelectorAll("[data-vllm-update]").forEach((btn) => {
     btn.addEventListener("click", () => openVllmUpdateModal(btn.getAttribute("data-vllm-update") || "", cur, machine));
   });
@@ -592,20 +544,22 @@ export async function pollVllmUpdate(hostId) {
   }
 }
 
-// Shared by the System builds list AND the board's crash-watchdog banner: one
+// The board's crash-watchdog banner (suspect-banner.js) opens it: one
 // confirmation that says what will happen (from → to, cells keep running) and
 // what the escape hatches are if the restored build misbehaves too. `host` —
-// a machine with a scout ({hostId, name, version}): its scout restores the
-// build, and the escape hatches are that machine's.
-export function openRestoreBuildModal(buildId, buildMeta = null, host = null) {
+// the machine with a scout ({hostId, name, version}) whose build it is: its
+// scout restores the build, and the escape hatches are that machine's. A
+// restore always names its machine: the controller keeps no llama.cpp of its
+// own since #428. The window goes with the banner (#431).
+export function openRestoreBuildModal(buildId, buildMeta, host) {
   const fmtVer = (v) => String(v || "").replace("version: ", "b").split("\n")[0];
-  const currentVer = fmtVer(host ? host.version : state.llamaCpp?.version) || "?";
+  const currentVer = fmtVer(host.version) || "?";
   const targetVer = fmtVer(buildMeta?.version || buildMeta?.commit || buildId);
   $("confirmTitle").textContent = t("restoreBuildTitle");
-  $("confirmText").textContent = `${t("restoreBuildText")} ${t(host ? "restoreBuildRecoveryHost" : "restoreBuildRecovery")}`;
+  $("confirmText").textContent = `${t("restoreBuildText")} ${t("restoreBuildRecoveryHost")}`;
   $("confirmMeta").hidden = false;
   $("confirmMeta").innerHTML = [
-    [t("restoreFrom"), host ? `${currentVer} · ${host.name || host.hostId}` : currentVer],
+    [t("restoreFrom"), `${currentVer} · ${host.name || host.hostId}`],
     [t("restoreTo"), targetVer],
   ].map(([label, value]) => `
     <div><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></div>
@@ -615,24 +569,12 @@ export function openRestoreBuildModal(buildId, buildMeta = null, host = null) {
   $("confirmDelete").classList.add("danger");
   ui.pendingConfirm = async () => {
     closeConfirmModal();
-    if (host) {
-      // The machine's scout runs it as its update job: the card's "building…"
-      // chip follows it, and the next report says which build runs.
-      try {
-        await api("/api/fleet/llama-restore", { method: "POST", body: JSON.stringify({ hostId: host.hostId, id: buildId }) });
-        toast(t("llamaSuspectRestoring"));
-      } catch (err) {
-        toast(err.message);
-      }
-      return;
-    }
-    const log = $("llamaUpdateLog");   // absent on the board page — toasts carry it
-    if (log) log.textContent = `Restoring ${buildId}...`;
+    // The machine's scout runs it as its update job: the card's "building…"
+    // chip follows it, and the next report says which build runs.
     try {
-      await api("/api/llamacpp/restore", { method: "POST", body: JSON.stringify({ id: buildId }) });
-      pollLlamaUpdate();
+      await api("/api/fleet/llama-restore", { method: "POST", body: JSON.stringify({ hostId: host.hostId, id: buildId }) });
+      toast(t("llamaSuspectRestoring"));
     } catch (err) {
-      if (log) log.textContent = err.message;
       toast(err.message);
     }
   };
@@ -646,20 +588,19 @@ export function renderProjectGitBranch() {
   el.dataset.fromState = "1";
   const branch = git.branch || "n/a";
   const dirty = Number(git.dirtyCount || 0);
-  const ver = state.appVersion ? `v${state.appVersion} · ` : "";
-  // An image build has no checkout: the chip names its commit (the one /healthz names).
-  if (git.baked) {
-    el.textContent = `${ver}${git.head || "n/a"}`;
-    el.title = t("gitBakedTitle", { head: git.head || "n/a" });
-    el.classList.remove("dirty");
-    return;
-  }
-  const label = `${ver}git: ${branch}${dirty ? ` +${dirty}` : ""}`;
-  el.textContent = label;
-  el.title = git.ok === false
-    ? `Project git branch unavailable: ${git.error || "unknown error"}`
+  // What the build is besides its version: an image's commit (an image has no checkout; the commit /healthz names), or a checkout's branch
+  // and its dirty files.
+  const build = git.baked ? (git.head || "n/a") : `git: ${branch}${dirty ? ` +${dirty}` : ""}`;
+  const about = git.baked ? t("gitBakedTitle", { head: git.head || "n/a" })
+    : git.ok === false ? `Project git branch unavailable: ${git.error || "unknown error"}`
     : `Project branch ${branch}${git.head ? ` @ ${git.head}` : ""}${dirty ? `, ${dirty} dirty file${dirty === 1 ? "" : "s"}` : ""}`;
-  el.classList.toggle("dirty", dirty > 0);
+  // The chip says the version whole and the build in its hover (issue #89: in a full bar a machine's page cut "v2.1.7 · b460eaa3" to
+  // "v2.1.7 · b460eaa…" and wrapped the brand onto two lines). The version changes with every delivery, so it names the build by itself.
+  // With no version known, the chip says the build.
+  const version = state.appVersion ? `v${state.appVersion}` : "";
+  el.textContent = version || build;
+  el.title = version ? `${version} · ${build}\n${about}` : about;
+  el.classList.toggle("dirty", !git.baked && dirty > 0);
 }
 
 export function renderKnownProblems() {
@@ -732,75 +673,6 @@ export function openRepairUserServiceModal() {
     toast(t("repairComplete"));
   };
   $("confirmOverlay").hidden = false;
-}
-
-export async function checkLlamaCpp() {
-  const info = await api("/api/llamacpp");
-  state.llamaCpp = info;
-  renderLlamaCpp();
-  toast(t("reloaded"));
-}
-
-export function openUpdateLlamaModal() {
-  $("confirmTitle").textContent = t("updateBuildTitle");
-  $("confirmText").textContent = t("updateBuildText");
-  const info = state.llamaCpp || {};
-  const git = info.git || {};
-  const meta = [
-    [t("branch"), git.branch || "n/a"],
-    [t("commit"), git.head || "n/a"],
-    [t("trackedDirty"), git.trackedDirtyCount || 0],
-  ];
-  $("confirmMeta").hidden = false;
-  $("confirmMeta").innerHTML = meta.map(([label, value]) => `
-    <div><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></div>
-  `).join("");
-  $("confirmPath").textContent = info.binary || "";
-  $("confirmDelete").textContent = t("updateBuild");
-  $("confirmDelete").classList.add("danger");
-  ui.pendingConfirm = async () => {
-    closeConfirmModal();
-    $("llamaUpdateLog").textContent = "Updating llama.cpp...";
-    try {
-      await api("/api/llamacpp/update", { method: "POST", body: JSON.stringify({}) });
-      pollLlamaUpdate();
-    } catch (err) {
-      $("llamaUpdateLog").textContent = err.message;
-      toast(err.message);
-    }
-  };
-  $("confirmOverlay").hidden = false;
-}
-
-// The update runs install-llama.sh as a background job on the server (a CUDA
-// build takes 10-20 min — no HTTP request survives that); poll its log tail
-// into the same <pre> the old synchronous flow used.
-let _llamaUpdatePollTimer = 0;
-async function pollLlamaUpdate() {
-  clearTimeout(_llamaUpdatePollTimer);
-  let job;
-  try {
-    job = await api("/api/llamacpp/update-status");
-  } catch (err) {
-    toast(err.message);
-    return;
-  }
-  const el = $("llamaUpdateLog");
-  if (el) {
-    el.textContent = (job.lines || []).join("\n") || "...";
-    el.scrollTop = el.scrollHeight;
-  }
-  if (job.running) {
-    _llamaUpdatePollTimer = setTimeout(pollLlamaUpdate, 2000);
-    return;
-  }
-  if (job.done && job.rc === 0) {
-    toast(t("updateComplete"));
-    try { await checkLlamaCpp(); } catch { /* chips refresh is best-effort */ }
-    loadLlamaBuilds();   // a finished build/restore changes the archive list
-  } else if (job.done) {
-    toast(job.error || `update failed (rc=${job.rc})`);
-  }
 }
 
 

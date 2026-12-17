@@ -4,6 +4,7 @@ use super::asked::Asked;
 use crate::app::App;
 use crate::cloud::consumers::ConsumerDesk;
 use crate::fleet::model_card::ModelCard;
+use crate::monitoring::token_counters::{CountersReport, TokenCounters};
 use crate::proxies::as_consumer::AsConsumer;
 use crate::proxies::client_ids::ClientIds;
 use crate::proxies::config::{ProxiesConfig, StaleCopy};
@@ -28,6 +29,7 @@ impl ProxyRoutes {
             ("/api/queue-thresholds", Self::thresholds),
             ("/api/agent-proxies/raw", Self::raw),
             ("/api/token-history", Self::token_history),
+            ("/api/token-counters", Self::token_counters),
             ("/api/agent-proxy-latency", Self::latency),
             ("/api/agent-proxy-entry", Self::entry),
             ("/api/agent-proxy-model-card", Self::model_card),
@@ -90,10 +92,33 @@ impl ProxyRoutes {
         Ok(())
     }
 
+    /// What the caravan generated, over a period the page names: the counters keep their sums by day past every log, so this answers for
+    /// «за всё время» as well, which the proxy's journal cannot (issue #184).
+    fn token_counters(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        let period = Coerce::strip(&h.parsed.param_or("period", "month")).to_string();
+        if !TokenCounters::knows(&period) {
+            return Err(AppError::with_status(
+                format!("unknown period {period}: the counters answer for day, week, month or all"),
+                400,
+            ));
+        }
+        let counters = TokenCounters::of(app);
+        h.ok(&json!({"ok": true, "counters": counters.report(&period, &CountersReport::board_names(app))}));
+        Ok(())
+    }
+
     fn token_history(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let range = Coerce::strip(&h.parsed.param_or("range", "all")).to_string();
-        let samples = TokenHistory::of(app).query(&Asked::word(h, "client"), &range, Self::route_filter(h)?.as_deref());
-        h.ok(&json!({"samples": samples}));
+        let client = Asked::word(h, "client");
+        let route = Self::route_filter(h)?;
+        let history = TokenHistory::of(app);
+        // `group=model`: the same rows gathered per model — the speed the proxy itself measured (issue #30).
+        let answer = if Coerce::strip(&h.parsed.param_or("group", "")) == "model" {
+            json!({"models": history.by_model(&client, &range, route.as_deref())})
+        } else {
+            json!({"samples": history.query(&client, &range, route.as_deref())})
+        };
+        h.ok(&answer);
         Ok(())
     }
 

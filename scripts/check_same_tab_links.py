@@ -6,8 +6,10 @@ this one - remove that". Until then the board's Models and Hugging Face buttons,
 links, Routing card and a machine's page each asked for a tab or a window of their own (the machine's
 page was a popup, one a machine), and the tabs piled up. Asked whether the places that had a reason to stay
 (another site, a raw answer, the cell's form) should stay, the owner said: "remove them too, it must be in
-the same tab". So none stays: a page of the caravan, another site, a raw answer, all go in this tab, and the
-way back is the header's "<- Main board" or the browser's Back.
+the same tab". So none stayed — until the owner's word of issue #32 (2026-11-12) asked for the selected
+model's two jump links (On /models, On Hugging Face) to open a new tab so the machine's page stays, and issue #46
+asked the same of the download row's 🤗 from other pages; each is a line of ALLOWED. A page of the caravan, another
+site, a raw answer, all else go in this tab, and the way back is the header's "<- Main board" or the browser's Back.
 
 Every `target=`, `.target = ` and `window.open(` in the page is a failure. A place that must ask for another tab
 anyway is a line of `ALLOWED` with its reason, and only the owner's word puts one there; a line whose place no
@@ -35,9 +37,16 @@ class NewTabSites:
     SUFFIXES = (".html", ".js")
     HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 
-    #: (file, a text of the line, how many such lines, why this place may ask for another tab) — none, since the
-    #: owner's word of 2026-10-17: everything goes in this tab.
-    ALLOWED = ()
+    #: (file, a text of the line, how many such lines, why this place may ask for another tab) — the owner's word of
+    #: 2026-10-17 put everything in this tab; the owner's word of issue #32 (2026-11-12) takes the selected model's two
+    #: jump links back out: «чтобы при нажатии на эти кнопки - в другой вкладке открывались страницы а не в той же»; the owner's
+    #: word of issue #46 takes the download row's 🤗 out too, from other pages: «чтобы мне на /hf страницу с ней там открывало».
+    ALLOWED = (
+        ("static/js/launch-workspace.js", 'target="_blank" rel="noopener"', 1,
+         "issue #32, the owner 2026-11-12: the On /models and On Hugging Face links of the selected model open a new tab, the machine's page stays"),
+        ("static/js/hf-downloads.js", 'target="_blank" rel="noopener"', 1,
+         "issue #46, the owner: the 🤗 by a downloading model opens its repository on /hf in a new tab from other pages (rule #32); on /hf it opens in place, the strip stays"),
+    )
 
     def __init__(self, root: Path = ROOT):
         self.root = root

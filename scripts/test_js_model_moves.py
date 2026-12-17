@@ -24,7 +24,11 @@ of jobs: what a move says is said on the rows. Pinned by value:
   and posts only files; ⇢ on a row or a branch does the same for its own files
   without folding the branch, straight to the one library or through a short
   list when there are more (the list closes on Escape or a click elsewhere);
-- Stop asks first — and says so when the move carries more than this file.
+- Stop asks first — and says so when the move carries more than this file;
+- a rename inside one store (issue #238) comes back in the same list and is no
+  file on its way: no bar, no count; its rows say it (model-rename.js, pinned in
+  test_js_model_rename.py); its end has the page read the libraries again; its
+  Stop says what stopping leaves; its note opens what followed and hides there.
 
 Timers are caught, not run: a pin fires the poll it wants by hand. Time is a
 clock the pin sets. Long English texts come from static/js/i18n/en.js.
@@ -41,6 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 from pace_cases import expected as eta_expected, inputs_js as eta_inputs  # noqa: E402
 
 # The same neighbours the models page stubs: the real i18n.js and utils.js pull
@@ -64,8 +69,16 @@ def _english():
 EN = _english()
 
 
+PLURAL = re.compile(r"\{(\w+), plural,((?:\s*(?:zero|one|two|few|many|other)\s*\{[^{}]*\})+)\s*\}")
+
+
 def en(key, **kw):
-    text = EN[key]
+    """The English words of `key`; a count written as the page's one rule writes it in English (one, other)."""
+    def count(found):
+        n = int(kw[found.group(1)])
+        forms = dict(re.findall(r"(zero|one|two|few|many|other)\s*\{([^{}]*)\}", found.group(2)))
+        return (forms["one"] if n == 1 else forms["other"]).replace("#", f"{n:,}")
+    text = PLURAL.sub(count, EN[key])
     for k, v in kw.items():
         text = text.replace("{" + k + "}", str(v))
     return text
@@ -76,12 +89,12 @@ Q = "Qwen/unsloth/Q4/q.gguf"
 #: page has escaped it for an attribute or a text node.
 LOCAL_ESC = EN["storeLocalName"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
 ROW_Q = ('<span class="mdl-dl mdl-move-bar" data-t="models-move-progress" data-t-id="%s" data-move-job="mv-1" data-move-path="%s"'
-         ' title="2.50 GB / 10.0 GB"><span class="mdl-dl-bar" style="width:25%%"></span><span class="mdl-dl-text">⇢ NAS · copying 25%%</span></span>'
+         ' title="2.50 GB / 10.0 GB"><span class="mdl-dl-bar" style="width:25%%"></span><span class="mdl-dl-text">⟦moving⟧ NAS · copying 25%%</span></span>'
          '<button class="mdl-mini mdl-move-stop" type="button" data-move-stop="mv-1" data-t="models-move-stop" data-t-id="%s"'
-         ' title="Stop" aria-label="Stop">✕</button>') % (Q, Q, Q)
-STAYED_B = ('<span class="mdl-stayed" data-t="models-move-stayed" data-t-id="b/b.gguf">⚠ %s</span>'
+         ' title="Stop" aria-label="Stop">⟦close⟧</button>') % (Q, Q, Q)
+STAYED_B = ('<span class="mdl-stayed" data-t="models-move-stayed" data-t-id="b/b.gguf">⟦warn⟧ %s</span>'
             '<button class="mdl-mini" type="button" data-move-seen="mv-1" data-move-seen-path="b/b.gguf" data-t="models-move-dismiss"'
-            ' data-t-id="b/b.gguf" title="%s" aria-label="%s">×</button>') % (
+            ' data-t-id="b/b.gguf" title="%s" aria-label="%s">⟦close⟧</button>') % (
     en("movePhaseSkipped", why=EN["moveNoteInUse"]), EN["moveStayedHide"], EN["moveStayedHide"])
 
 
@@ -95,11 +108,13 @@ def go(value, scope, size=None, title="Move to NAS", frm=None, kind=None):
     source = f' data-move-from="{frm}"' if frm else ""
     folder = f' data-kind="{kind}"' if kind else ""
     return (f'<button class="mdl-go" type="button" data-move-open="{value}" data-move-scope="{scope}"{source}{sized}{folder}'
-            f' data-t="models-move-open" data-t-id="{value}" title="{title}" aria-label="{title}">⇢</button>')
+            f' data-t="models-move-open" data-t-id="{value}" title="{title}" aria-label="{title}">⟦moving⟧</button>')
 
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/model-moves.js").href);
 // Timers are caught, not run: a poll firing inside a later pin would add its
@@ -132,16 +147,20 @@ document.addEventListener = (t, fn) => { (docL[t] ||= []).push(fn); };
 document.removeEventListener = (t, fn) => { docL[t] = (docL[t] || []).filter((x) => x !== fn); };
 const mkMenu = () => { const el = mkEl(); el.dataset = {}; el.style = {}; el.attrs = {}; el.removed = 0; el.setAttribute = (k, v) => { el.attrs[k] = v; }; el.remove = () => { el.removed += 1; }; el.contains = (x) => x === el; return el; };
 const reset = () => { globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__fields = { toast: mkEl() }; globalThis.__timers.length = 0;
-  globalThis.__planted = {}; globalThis.__confirms = []; globalThis.__confirmAnswer = true; globalThis.__changes = 0; globalThis.__now = 1000000;
+  globalThis.__planted = {}; globalThis.__confirms = []; globalThis.__confirmAnswer = true; globalThis.__changes = 0; globalThis.__whys = []; globalThis.__now = 1000000;
   for (const k of Object.keys(docL)) delete docL[k];
   document.createElement = () => mkMenu(); document.body = { appended: [], appendChild(el) { this.appended.push(el); } };
   globalThis.__stubReturns = { "dialogs.appConfirm": async (msg, opts) => { globalThis.__confirms.push([msg, opts && opts.confirmLabel, opts && opts.title, opts && opts.scene]); return globalThis.__confirmAnswer !== false; } }; };
 const mount = async (jobs = [JOB()], opts = {}) => { globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs };
   const tree = mkTree(); const summary = mkEl(); const button = mkEl(); const select = mkEl();
   const p = m.MoveTracker.mount({ tree, summary, button, select, picked: opts.picked || (() => []), stores: opts.stores || (() => LIBS()),
-    onChange: () => { globalThis.__changes += 1; }, onReveal: opts.onReveal, now: () => globalThis.__now, storage: "storage" in opts ? opts.storage : mkStorage() });
-  await settle(); const first = globalThis.__changes; globalThis.__changes = 0; globalThis.__fetchCalls.length = 0;
+    onChange: (why) => { globalThis.__changes += 1; globalThis.__whys.push(why ?? null); }, onReveal: opts.onReveal, now: () => globalThis.__now, storage: "storage" in opts ? opts.storage : mkStorage() });
+  await settle(); const first = globalThis.__changes; globalThis.__changes = 0; globalThis.__whys = []; globalThis.__fetchCalls.length = 0;
   return { p, tree, summary, button, select, first }; };
+// A rename inside one store (issue #238), as /api/model-stores/moves lists it: one row that says where the path goes.
+const RENAME = (over = {}, row = {}) => ({ id: "mv-r1", target: { id: "lib-a", name: "NAS" }, status: "running", reason: "", createdAt: 5, finishedAt: 0,
+  totalBytes: 7 * GB, movedBytes: 0, workDone: 0, workTotal: 14 * GB, items: 1, itemsDone: 0,
+  files: [{ path: "M/a/Q4", to: "M/a/Q4_K_M", item: "pending", phase: "", done: 0, size: 7 * GB, note: "", detail: "", removeIn: 0, ...row }], ...over });
 // A click on the tree: the target answers closest() for one selector only.
 const on = (sel, el) => ({ closest: (s) => (s === sel ? el : null) });
 const click = (tree, target) => { let prevented = 0; const r = tree.listeners.click[0]({ target, preventDefault: () => { prevented += 1; } }); return { r, prevented: () => prevented }; };
@@ -154,12 +173,12 @@ const out = {};
 PINS = [
     ("nothing_before_or_without_moves", '',
      r"""await (async () => { const a = await mount([]); const bare = new m.MoveTracker({ summary: mkEl(), storage: mkStorage() });
-       return [a.summary.hidden, a.summary.textContent, a.p.rowHtml("x"), a.p.branchHtml("x"), a.p.shape(), polls().length, bare.rowHtml("x"), bare.summaryText(), a.first]; })()""",
+       return [a.summary.hidden, a.summary.innerHTML, a.p.rowHtml("x"), a.p.branchHtml("x"), a.p.shape(), polls().length, bare.rowHtml("x"), bare.summaryText(), a.first]; })()""",
      '[true,"","","","",0,"","",0]',
      'переносов нет — ни полос, ни строки у кнопки, опрос не запущен; до первого ответа тоже пусто, и странице не о чем сообщать'),
     ("a_travelling_file_carries_its_bar_on_its_row", '',
      r"""await (async () => { const { p } = await mount(); return [p.rowHtml("Qwen/unsloth/Q4/q.gguf"), text(p.rowHtml("gemma/g.gguf")), p.rowHtml("llama/l.gguf"), polls().length]; })()""",
-     json.dumps([ROW_Q, "⇢ NAS · in line", "", 1], ensure_ascii=False),
+     json.dumps([ROW_Q, "⟦moving⟧ NAS · in line", "", 1], ensure_ascii=False),
      'файл в пути несёт полосу НА СВОЕЙ строке: куда, какой проход и сколько, байты — в подсказке, «Остановить» рядом; ждущий очереди так и назван; файлу не в пути — пусто; опрос запущен'),
     ("every_row_has_its_word", '',
      r"""(() => { const j = { id: "x", status: "running" }; const done = { id: "x", status: "done" }; const wait = { id: "x", status: "waiting", reason: "OSError" }; const waitBare = { id: "x", status: "waiting", reason: "" };
@@ -179,39 +198,39 @@ PINS = [
     ("speed_and_time_left_come_from_answers", '',
      r"""await (async () => { const { p, summary } = await mount(); const bar = plant({ moveJob: "mv-1", movePath: "Qwen/unsloth/Q4/q.gguf" }); globalThis.__planted = { "[data-move-path]": [bar] };
        const first = text(p.rowHtml("Qwen/unsloth/Q4/q.gguf"));
-       const step = async (done) => { const j = JOB({ workDone: done * GB }); j.files[0].done = done * GB; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; globalThis.__now += 10000; await tick(); return bar.text.textContent; };
+       const step = async (done) => { const j = JOB({ workDone: done * GB }); j.files[0].done = done * GB; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; globalThis.__now += 10000; await tick(); return bar.text.innerHTML; };
        const second = await step(3.5); const third = await step(5.5);
-       return [first, second, third, summary.textContent, globalThis.__changes]; })()""",
-     json.dumps(["⇢ NAS · copying 25%",
-                 "⇢ NAS · copying 35% · 102 MB/s · " + en("moveEtaMinutes", n=3),
-                 "⇢ NAS · copying 55% · 133 MB/s · " + en("moveEtaMinutes", n=2),
-                 en("movesInFlight", n=2, pct=20) + " · " + en("moveEtaMinutes", n=3), 0], ensure_ascii=False),
+       return [first, second, third, summary.innerHTML, globalThis.__changes]; })()""",
+     json.dumps(["⟦moving⟧ NAS · copying 25%",
+                 "⟦moving⟧ NAS · copying 35% · 102 MB/s · " + en("moveEtaMinutes", n=3),
+                 "⟦moving⟧ NAS · copying 55% · 133 MB/s · " + en("moveEtaMinutes", n=2),
+                 "⟦moving⟧ " + en("movesInFlight", n=2, pct=20) + " · " + en("moveEtaMinutes", n=3), 0], ensure_ascii=False),
      'скорость и остаток — из двух ответов, не из одного: первый — только проход; 1 ГБ за 10 с — 102 МБ/с и ~3 мин на оставшиеся копию и сверку; следующее чтение сглажено (133, не 205); строка у кнопки считает всё в пути'),
     ("a_checked_copy_counts_down_to_its_removal", '',
      r"""await (async () => { const proven = (removeIn) => { const j = JOB({ workDone: 20 * GB, workTotal: 20 * GB, totalBytes: 10 * GB }); j.files = [{ ...j.files[0], phase: "proven", done: 10 * GB, removeIn }]; return j; };
        const a = await mount([proven(95)]); const b = await mount([proven(0)]);
-       return [text(a.p.rowHtml("Qwen/unsloth/Q4/q.gguf")), a.summary.textContent, text(b.p.rowHtml("Qwen/unsloth/Q4/q.gguf")), b.summary.textContent]; })()""",
-     json.dumps(["⇢ NAS · copy checked · " + en("moveEtaMinutes", n=2), en("movesInFlight", n=1, pct=100) + " · " + en("moveEtaMinutes", n=2),
-                 "⇢ NAS · copy checked", en("movesInFlight", n=1, pct=100)], ensure_ascii=False),
+       return [text(a.p.rowHtml("Qwen/unsloth/Q4/q.gguf")), a.summary.innerHTML, text(b.p.rowHtml("Qwen/unsloth/Q4/q.gguf")), b.summary.innerHTML]; })()""",
+     json.dumps(["⟦moving⟧ NAS · copy checked · " + en("moveEtaMinutes", n=2), "⟦moving⟧ " + en("movesInFlight", n=1, pct=100) + " · " + en("moveEtaMinutes", n=2),
+                 "⟦moving⟧ NAS · copy checked", "⟦moving⟧ " + en("movesInFlight", n=1, pct=100)], ensure_ascii=False),
      'сверенная копия ждёт, пока библиотека точно сохранит запись, — строка и строка у кнопки считают это ожидание вниз, а не стоят на «сверено» и «100%» две минуты молча; ждать нечего — ничего и не сказано'),
     ("a_pause_keeps_the_last_speed", '',
      r"""await (async () => { const { summary } = await mount(); const bar = plant({ moveJob: "mv-1", movePath: "Qwen/unsloth/Q4/q.gguf" }); globalThis.__planted = { "[data-move-path]": [bar] };
-       const step = async (done) => { const j = JOB({ workDone: done * GB }); j.files[0].done = done * GB; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; globalThis.__now += 10000; await tick(); return bar.text.textContent; };
-       await step(3.5); const paused = await step(3.5); return [paused, summary.textContent]; })()""",
-     json.dumps(["⇢ NAS · copying 35% · 102 MB/s · " + en("moveEtaMinutes", n=3), en("movesInFlight", n=2, pct=13) + " · " + en("moveEtaMinutes", n=5)], ensure_ascii=False),
+       const step = async (done) => { const j = JOB({ workDone: done * GB }); j.files[0].done = done * GB; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; globalThis.__now += 10000; await tick(); return bar.text.innerHTML; };
+       await step(3.5); const paused = await step(3.5); return [paused, summary.innerHTML]; })()""",
+     json.dumps(["⟦moving⟧ NAS · copying 35% · 102 MB/s · " + en("moveEtaMinutes", n=3), "⟦moving⟧ " + en("movesInFlight", n=2, pct=13) + " · " + en("moveEtaMinutes", n=5)], ensure_ascii=False),
      'пауза в байтах (ожидание после сверки, библиотека держит) — не медленная сеть: скорость держит последнее значение, иначе остаток очереди рос бы без предела (живьём было «~299 ч»)'),
     ("the_wait_and_the_bytes_add_up", '',
      r"""await (async () => { const j = JOB({ workDone: 20 * GB }); j.files[0] = { ...j.files[0], phase: "proven", done: 10 * GB, removeIn: 55 };
-       const { p, summary } = await mount([j]); p.pace.set("mv-1", { t: globalThis.__now, work: 20 * GB, rate: 100 * 2 ** 20 }); p.drawSummary(); return summary.textContent; })()""",
-     json.dumps(en("movesInFlight", n=2, pct=71) + " · " + en("moveEtaMinutes", n=3), ensure_ascii=False),
+       const { p, summary } = await mount([j]); p.pace.set("mv-1", { t: globalThis.__now, work: 20 * GB, rate: 100 * 2 ** 20 }); p.drawSummary(); return summary.innerHTML; })()""",
+     json.dumps("⟦moving⟧ " + en("movesInFlight", n=2, pct=71) + " · " + en("moveEtaMinutes", n=3), ensure_ascii=False),
      'остаток у кнопки — ожидание перед удалением сверенной копии ПЛЮС байты очереди по последней скорости (55 с + 82 с), а не большее из двух: работник берёт их по очереди'),
     ("no_speed_yet_no_time_left", '',
      r"""await (async () => { const proven = JOB({ workDone: 20 * GB }); proven.files[0] = { ...proven.files[0], phase: "proven", done: 10 * GB, removeIn: 19 };
        const queued = JOB({ id: "mv-2", status: "queued" }); queued.files = [{ ...queued.files[0], path: "B/b.gguf", phase: "", done: 0, size: 160 * GB }];
-       const { p, summary } = await mount([proven, queued]); const unknown = summary.textContent;
-       p.pace.set("mv-1", { t: globalThis.__now, work: 20 * GB, rate: 200 * 2 ** 20 }); p.drawSummary(); const known = summary.textContent;
+       const { p, summary } = await mount([proven, queued]); const unknown = summary.innerHTML;
+       p.pace.set("mv-1", { t: globalThis.__now, work: 20 * GB, rate: 200 * 2 ** 20 }); p.drawSummary(); const known = summary.innerHTML;
        return [unknown, known]; })()""",
-     json.dumps([en("movesInFlight", n=3, pct=6), en("movesInFlight", n=3, pct=6) + " · " + en("moveEtaMinutes", n=29)], ensure_ascii=False),
+     json.dumps(["⟦moving⟧ " + en("movesInFlight", n=3, pct=6), "⟦moving⟧ " + en("movesInFlight", n=3, pct=6) + " · " + en("moveEtaMinutes", n=29)], ensure_ascii=False),
      'negative: байты ещё в очереди, а скорость не измерена (страницу только что открыли, работник стоит у сверенной копии) — остатка НЕТ, а не «~20 с»: '
      'живьём так читалось 17 файлов и 324 ГБ работы; как только скорость есть — остаток честный: 19 с ожидания + 328 ГБ работы по 200 МБ/с ≈ 29 мин'),
     ("time_left_and_speed_in_words", '',
@@ -223,8 +242,8 @@ PINS = [
      r"""await (async () => { const { p } = await mount([JOB({ status: "waiting", reason: "OSError: [Errno 5] Input/output error" })]);
        const q = p.rowHtml("Qwen/unsloth/Q4/q.gguf"); const g = p.rowHtml("gemma/g.gguf");
        return [q.startsWith('<span class="mdl-dl mdl-move-bar stalled"'), text(q), g.startsWith('<span class="mdl-dl mdl-move-bar stalled"'), p.branchHtml("Qwen"), p.branchHtml("gemma")]; })()""",
-     json.dumps([True, "⇢ NAS · " + en("moveRowWaiting", why="OSError: [Errno 5] Input/output error"), False,
-                 branch("Qwen", "⇢ 1 · 13%", True), branch("gemma", "⇢ 1 · 0%")], ensure_ascii=False),
+     json.dumps([True, "⟦moving⟧ NAS · " + en("moveRowWaiting", why="OSError: [Errno 5] Input/output error"), False,
+                 branch("Qwen", "⟦moving⟧ 1 · 13%", True), branch("gemma", "⟦moving⟧ 1 · 0%")], ensure_ascii=False),
      'библиотека держит проход — полоса красная и говорит причину, ветка с ним красная; файл, ждущий очереди за ним, и его ветка — нет: он и не начинался'),
     ("a_finished_move_leaves_notes_only_where_it_left_files", '',
      r"""await (async () => { const files = [{ path: "a/a.gguf", item: "done", phase: "removed", done: GB, size: GB, note: "", detail: "" },
@@ -232,22 +251,22 @@ PINS = [
        { path: "c/c.gguf", item: "skipped", phase: "", done: 0, size: GB, note: "unlink-failed", detail: "PermissionError: denied" }];
        const { p, summary } = await mount([JOB({ status: "done", files })]);
        return [p.rowHtml("b/b.gguf"), p.stayedHtml("a/a.gguf"), p.stayedHtml("b/b.gguf"), p.stayedHtml("c/c.gguf").includes('data-t-id="c/c.gguf" title="PermissionError: denied">'), note(p.stayedHtml("c/c.gguf")), summary.hidden, polls().length]; })()""",
-     json.dumps(["", "", STAYED_B, True, "⚠ " + en("movePhaseSkipped", why=EN["moveNoteUnlinkFailed"]), True, 0], ensure_ascii=False),
+     json.dumps(["", "", STAYED_B, True, "⟦warn⟧ " + en("movePhaseSkipped", why=EN["moveNoteUnlinkFailed"]), True, 0], ensure_ascii=False),
      'законченный перенос: пометка — только у файла, который остался здесь, с причиной (подробность — в подсказке) и кнопкой «скрыть»; перенесённый уже в библиотеке; строка у кнопки спрятана, опрос не идёт'),
     ("a_failed_move_gives_its_reason_a_stop_by_hand_says_nothing", '',
      r"""await (async () => { const f = (path, item, phase) => ({ path, item, phase, done: 0, size: GB, note: item === "skipped" ? "in-use" : "", detail: "" });
        const { p } = await mount([JOB({ id: "mv-3", status: "failed", reason: "the library vanished", files: [f("f/f.gguf", "pending", "copying")] }),
                                  JOB({ id: "mv-2", status: "cancelled", files: [f("s/s.gguf", "cancelled", "copying"), f("k/k.gguf", "skipped", "")] })]);
        return [note(p.stayedHtml("f/f.gguf")), p.stayedHtml("s/s.gguf"), note(p.stayedHtml("k/k.gguf"))]; })()""",
-     json.dumps(["⚠ " + en("movePhaseSkipped", why="the library vanished"), "", "⚠ " + en("movePhaseSkipped", why=EN["moveNoteInUse"])], ensure_ascii=False),
+     json.dumps(["⟦warn⟧ " + en("movePhaseSkipped", why="the library vanished"), "", "⟦warn⟧ " + en("movePhaseSkipped", why=EN["moveNoteInUse"])], ensure_ascii=False),
      'упавший перенос называет свою причину на каждом оставленном файле; остановленный руками молчит (оператор знает), но файл, пропущенный ещё до остановки, свою причину сохраняет'),
     ("a_folder_left_behind_says_what_stopped_it", '',
      r"""await (async () => { const f = (path, note) => ({ path, item: "skipped", phase: "", done: 0, size: GB, note, detail: "" });
        const { p } = await mount([JOB({ id: "mv-4", status: "done", files: [f("w/link-out", "link-out"), f("w/odd", "folder-odd"), f("w/changed", "folder-changed")] })]);
        return ["w/link-out", "w/odd", "w/changed"].map((x) => note(p.stayedHtml(x))); })()""",
-     json.dumps(["⚠ " + en("movePhaseSkipped", why=EN["moveNoteLinkOut"]),
-                 "⚠ " + en("movePhaseSkipped", why=EN["moveNoteFolderOdd"]),
-                 "⚠ " + en("movePhaseSkipped", why=EN["moveNoteFolderChanged"])], ensure_ascii=False),
+     json.dumps(["⟦warn⟧ " + en("movePhaseSkipped", why=EN["moveNoteLinkOut"]),
+                 "⟦warn⟧ " + en("movePhaseSkipped", why=EN["moveNoteFolderOdd"]),
+                 "⟦warn⟧ " + en("movePhaseSkipped", why=EN["moveNoteFolderChanged"])], ensure_ascii=False),
      'папка, которую перенос не взял, называет причину словами, а не кодом: ссылка наружу, не-файл внутри, изменилась по дороге — все три на языке страницы'),
     ("the_newest_job_decides", '',
      r"""await (async () => { const b = (over) => ({ path: "b/b.gguf", item: "pending", phase: "copying", done: GB, size: 4 * GB, note: "", detail: "", ...over });
@@ -274,14 +293,14 @@ PINS = [
      'negative: хранилище браузера бросает — пометка скрыта на этот визит, ошибки нет'),
     ("a_folded_branch_says_how_far", '',
      r"""await (async () => { const { p } = await mount(); return ["Qwen", "Qwen/unsloth", "Qwen/unsloth/Q4", "gemma", "llama", "Qwe"].map((b) => p.branchHtml(b)); })()""",
-     json.dumps([branch("Qwen", "⇢ 1 · 13%"), branch("Qwen/unsloth", "⇢ 1 · 13%"), branch("Qwen/unsloth/Q4", "⇢ 1 · 13%"),
-                 branch("gemma", "⇢ 1 · 0%"), "", ""], ensure_ascii=False),
+     json.dumps([branch("Qwen", "⟦moving⟧ 1 · 13%"), branch("Qwen/unsloth", "⟦moving⟧ 1 · 13%"), branch("Qwen/unsloth/Q4", "⟦moving⟧ 1 · 13%"),
+                 branch("gemma", "⟦moving⟧ 1 · 0%"), "", ""], ensure_ascii=False),
      'свёрнутая ветка говорит, сколько её файлов в пути и как далеко (копия и сверка — два прохода) — на каждом уровне; ветка без переносов молчит, и начало имени — не ветка'),
     ("the_line_by_the_button", '',
-     r"""await (async () => { const { summary } = await mount(); const a = [summary.hidden, summary.textContent, summary.title];
+     r"""await (async () => { const { summary } = await mount(); const a = [summary.hidden, summary.innerHTML, summary.title];
        globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [JOB({ status: "done", files: [] })] }; await tick();
-       return [...a, summary.hidden, summary.textContent]; })()""",
-     json.dumps([False, en("movesInFlight", n=2, pct=9), EN["movesInFlightTip"], True, ""], ensure_ascii=False),
+       return [...a, summary.hidden, summary.innerHTML]; })()""",
+     json.dumps([False, "⟦moving⟧ " + en("movesInFlight", n=2, pct=9), EN["movesInFlightTip"], True, ""], ensure_ascii=False),
      'строка у кнопки: сколько файлов в пути и общий процент, подсказка — что по клику; всё закончилось — строка прячется'),
     ("polling_stops_when_nothing_moves", '',
      r"""await (async () => { await mount(); const a = polls().length; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [JOB({ status: "done" })] }; await tick(); return [a, polls().length, calls().map((c) => c.path)]; })()""",
@@ -291,8 +310,8 @@ PINS = [
      r"""await (async () => { const { summary } = await mount(); const bar = plant({ moveJob: "mv-1", movePath: "Qwen/unsloth/Q4/q.gguf" }); const br = plant({ moveBranch: "Qwen" });
        bar.classList.add("stalled"); globalThis.__planted = { "[data-move-path]": [bar], "[data-move-branch]": [br] };
        const j = JOB({ workDone: 5 * GB }); j.files[0].done = 5 * GB; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; await tick();
-       return [bar.bar.style.width, bar.text.textContent, bar.title, bar.classList.has("stalled"), br.textContent, summary.textContent, polls().length, globalThis.__changes]; })()""",
-     json.dumps(["50%", "⇢ NAS · copying 50%", "5.00 GB / 10.0 GB", False, "⇢ 1 · 25%", en("movesInFlight", n=2, pct=18), 2, 0], ensure_ascii=False),
+       return [bar.bar.style.width, bar.text.innerHTML, bar.title, bar.classList.has("stalled"), br.innerHTML, summary.innerHTML, polls().length, globalThis.__changes]; })()""",
+     json.dumps(["50%", "⟦moving⟧ NAS · copying 50%", "5.00 GB / 10.0 GB", False, "⟦moving⟧ 1 · 25%", "⟦moving⟧ " + en("movesInFlight", n=2, pct=18), 2, 0], ensure_ascii=False),
      'сдвинулись только байты — дерево НЕ перерисовывается (свернуло бы ветки и съело клик по «Остановить»): полоса, слово, подсказка, цвет, чип ветки и строка у кнопки меняются на месте; страница не тревожится'),
     ("a_file_arriving_or_staying_tells_the_page", '',
      r"""await (async () => { await mount(); const j = JOB(); j.files[0] = { ...j.files[0], item: "done", phase: "removed", done: 10 * GB }; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] }; await tick(); const arrived = globalThis.__changes;
@@ -422,7 +441,7 @@ PINS = [
     ("a_row_on_its_way_home_says_where_it_goes", '',
      r"""await (async () => { const j = JOB({ target: { id: "local", name: "" } }); const { p } = await mount([j]);
        return [text(p.rowHtml("Qwen/unsloth/Q4/q.gguf")), p.summaryText()]; })()""",
-     json.dumps(["⇢ " + LOCAL_ESC + " · copying 25%", en("movesInFlight", n=2, pct=9)], ensure_ascii=False),
+     json.dumps(["⟦moving⟧ " + LOCAL_ESC + " · copying 25%", en("movesInFlight", n=2, pct=9)], ensure_ascii=False),
      'полоса возврата называет этот диск словами панели хранилищ, а не пустым именем, которое хранилище отдаёт серверу'),
     ("two_libraries_the_arrow_offers_a_list", '',
      r"""await (async () => { const stores = () => [...LIBS(), { id: "lib-c", role: "library", state: "ok", name: "Spare", free: 10 * GB, total: 20 * GB }];
@@ -465,9 +484,9 @@ PINS = [
      '["no such move: mv-1",false]',
      'negative: сервер отказал — причина тостом и кнопка снова доступна'),
     ("a_missed_poll_keeps_the_picture", '',
-     r"""await (async () => { const { p, summary } = await mount(); const before = [p.rowHtml("Qwen/unsloth/Q4/q.gguf"), summary.textContent];
+     r"""await (async () => { const { p, summary } = await mount(); const before = [p.rowHtml("Qwen/unsloth/Q4/q.gguf"), summary.innerHTML];
        globalThis.__fetchReply["/api/model-stores/moves"] = { __status: 502, error: "bad gateway" }; await tick();
-       return [p.rowHtml("Qwen/unsloth/Q4/q.gguf") === before[0], summary.textContent === before[1], summary.hidden, polls().length, globalThis.__changes]; })()""",
+       return [p.rowHtml("Qwen/unsloth/Q4/q.gguf") === before[0], summary.innerHTML === before[1], summary.hidden, polls().length, globalThis.__changes]; })()""",
      '[true,true,false,2,0]',
      'negative: опрос не дошёл — картинка прежняя, не пустая, и следующий опрос назначен'),
     ("the_line_opens_the_branches_its_files_are_in", '',
@@ -491,9 +510,51 @@ PINS = [
      '[["page","open:true","scroll"],["page","open:true","scroll"],[]]',
      'строка «в пути» сначала спрашивает страницу, что показать (все места, фильтр «В пути»), и только потом раскрывает ветки и подводит к '
      'первой полосе: в отфильтрованном или чужом месте полос могло не быть в разметке вовсе; negative: другая клавиша страницу не трогает'),
+    # ── A rename inside one store (issue #238): it comes back in the same list of jobs, and is no file on its way.
+    ("a_rename_is_no_file_on_its_way_but_its_rows_say_it", '',
+     r"""await (async () => { const { p, summary, first } = await mount([RENAME(), JOB({ id: "mv-2", createdAt: 1 })]);
+       return [p.onWay("M/a/Q4"), !!p.renaming("M/a/Q4"), !!p.renaming("M/a/Q4_K_M"), p.renaming("Qwen/unsloth/Q4/q.gguf"), p.renameHtml("M/a/Q4").includes('data-t="models-rename-progress"'),
+               p.branchHtml("M/a"), summary.innerHTML, p.shape().split("|"), first, polls().length]; })()""",
+     json.dumps([None, True, True, None, True, "", "⟦moving⟧ " + en("movesInFlight", n=2, pct=9), [">Qwen/unsloth/Q4/q.gguf", ">gemma/g.gguf", "~M/a/Q4:running", "~M/a/Q4_K_M:running"], 1, 1],
+                ensure_ascii=False),
+     "переименование — не файл в пути: ни полосы, ни счёта у кнопки, ни чипа ветки; но строки старого и нового пути говорят о нём, форма дерева его знает, "
+     "первый ответ с ним будит страницу, опрос идёт, пока оно не кончится"),
+    ("a_rename_that_ends_has_the_libraries_read_again", '',
+     r"""await (async () => { await mount([RENAME({ status: "queued" })]); globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [RENAME()] }; await tick();
+       globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [RENAME({ status: "done" }, { item: "done", done: 7 * GB })] };
+       await tick(); const renamed = [...globalThis.__whys];
+       await mount(); const j = JOB({ status: "done" }); j.files[0] = { ...j.files[0], item: "done", phase: "removed" }; globalThis.__fetchReply["/api/model-stores/moves"] = { ok: true, jobs: [j] };
+       await tick(); return [renamed, globalThis.__whys]; })()""",
+     '[[{"libraries":false},{"libraries":true}],[{"libraries":false}]]',
+     "переименование из очереди пошло — строка перерисована (её слово сменилось); кончилось — странице сказано прочитать библиотеки заново, а не рисовать "
+     "старое имя из их последнего взгляда; кончился перенос — нет"),
+    ("stop_of_a_rename_says_what_stopping_leaves", '',
+     r"""await (async () => { const { tree } = await mount([RENAME({ status: "queued" })]); globalThis.__fetchReply["/api/model-stores/moves/cancel"] = { ok: true, job: {} };
+       const c = click(tree, on("[data-move-stop]", { dataset: { moveStop: "mv-r1" }, disabled: false })); await c.r; await settle();
+       return [globalThis.__confirms[0], calls()[0], c.prevented()]; })()""",
+     json.dumps([[EN["mdlRenameStopConfirm"], "Stop", EN["movesTitle"], "move"], {"path": "/api/model-stores/moves/cancel", "method": "POST", "body": {"id": "mv-r1"}}, 1],
+                ensure_ascii=False),
+     "«Остановить» у переименования спрашивает своими словами (путь, который ещё не сменился, остаётся прежним), потом отменяет задание по id; "
+     "клик на ветке не сворачивает её"),
+    ("a_rename_note_hides_beside_its_x_and_from_its_window", '',
+     r"""await (async () => { const done = RENAME({ status: "done", followed: { cells: [], copies: [{ hostId: "box", ok: true, renamed: 1 }] } }, { item: "done" });
+       globalThis.__fetchReply["/api/machines"] = { machines: [{ id: "box", name: "Box" }] };
+       const store = mkStorage(); const { p, tree } = await mount([done], { storage: store }); const before = p.renameHtml("M/a/Q4_K_M").includes('data-t="models-rename-done"');
+       let removed = 0; const noteEl = { dataset: { t: "models-rename-done" }, remove: () => { removed += 1; } };
+       const hide = { dataset: { moveSeen: "mv-r1", moveSeenPath: "M/a/Q4_K_M" }, previousElementSibling: noteEl, remove: () => { removed += 1; } };
+       globalThis.__confirmAnswer = false; const btn = { dataset: { renameDone: "mv-r1" }, nextElementSibling: hide };
+       let c = click(tree, on("[data-rename-done]", btn)); await c.r; await settle(); const declined = [removed, store.data["mdl.moveSeen"] ?? null];
+       globalThis.__confirmAnswer = true; c = click(tree, on("[data-rename-done]", btn)); await c.r; await settle();
+       const stayed = { dataset: { t: "models-rename-stayed" }, remove: () => { removed += 1; } };
+       p.dismiss({ dataset: { moveSeen: "mv-r1", moveSeenPath: "M/a/Q4" }, previousElementSibling: stayed, remove: () => { removed += 1; } });
+       return [before, declined, globalThis.__confirms.map((x) => [x[0].split("\n").pop(), x[1], x[2], x[3]]), removed, store.data["mdl.moveSeen"], p.renameHtml("M/a/Q4_K_M"), c.prevented()]; })()""",
+     json.dumps([True, [0, None], [[en("mdlRenameResultCopied", host="Box", n=1), EN["moveStayedHide"], EN["mdlRenameDoneTitle"], "move"]] * 2, 4,
+                 '["mv-r1|M/a/Q4_K_M","mv-r1|M/a/Q4"]', "", 1], ensure_ascii=False),
+     "пометка переименования открывает окно «что последовало» с именами машин; «Закрыть» ничего не скрывает, «Скрыть пометку» в окне скрывает её как ×, "
+     "на месте и запомнив в браузере; пометка «не переименовано» скрывается своим × так же"),
     ("render_speaks_the_new_language", '',
-     r"""await (async () => { const { p, summary, button } = await mount(); summary.textContent = "stale"; button.textContent = "stale"; p.render(); return [summary.textContent, button.textContent]; })()""",
-     json.dumps([en("movesInFlight", n=2, pct=9), "Move to NAS"], ensure_ascii=False),
+     r"""await (async () => { const { p, summary, button } = await mount(); summary.innerHTML = "stale"; button.textContent = "stale"; p.render(); return [summary.innerHTML, button.textContent]; })()""",
+     json.dumps(["⟦moving⟧ " + en("movesInFlight", n=2, pct=9), "Move to NAS"], ensure_ascii=False),
      'смена языка перерисовывает строку у кнопки и саму кнопку; дерево страница перерисует сама'),
 ]
 
@@ -522,7 +583,7 @@ def main():
         return 1
     body = [f"try {{ reset(); {setup}\n  out[{json.dumps(pid)}] = {expr}; }} catch (e) {{ out[{json.dumps(pid)}] = {{ __threw: String(e && e.message || e) }}; }}"
             for pid, setup, expr, _exp, _msg in PINS]
-    probe = PREAMBLE + "\n".join(body) + "\nconsole.log(JSON.stringify(out)); process.exit(0);\n"
+    probe = PREAMBLE + "\n".join(body) + emit("out")
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_model_moves.tmp.mjs"
     path.write_text(probe)

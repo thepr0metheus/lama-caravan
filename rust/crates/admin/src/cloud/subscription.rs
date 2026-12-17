@@ -121,7 +121,7 @@ impl<'app> SubscriptionAuth<'app> {
             upstream.json("GET", "https://chatgpt.com/backend-api/wham/usage", &fields, &[], Duration::from_secs(10)).map_err(
                 |error| match error {
                     HttpError::Status(code @ (401 | 403), _) => UpstreamFailure::answered(AppError::with_status(
-                        format!("ChatGPT refused the sign-in (HTTP {code}) — sign in again in the account's ⚙"),
+                        format!("ChatGPT refused the sign-in (HTTP {code}) — sign in again in the account settings"),
                         502,
                     )),
                     HttpError::Status(code, _) => {

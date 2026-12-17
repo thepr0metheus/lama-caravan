@@ -1,0 +1,297 @@
+# vLLM (vllm-project/vllm, Apache-2.0): the server of a Hugging Face checkpoint — safetensors, AWQ, GPTQ, FP8, NVFP4 — on the cards, an
+# OpenAI API in front of it. The format: docs/engine-packages.md. Its line is still the program's (`VllmRunner`, vllm.rs: `vllm serve` with
+# the cell's fields) until the start step (#229) reads [start]. A start runs only on a version of this package the machine holds whole —
+# the one chosen for it, else this package's pin — installed on /engines: the controller asks for that version's folder
+# (`CARAVAN_ENGINE_HOME`) before it asks the scout, and with no version in use it refuses the start in words naming the machine and /engines
+# (#424). A start never goes to the venv of before (~/vllm-venv, else ~/engines/vllm as a venv), and the caravan makes none. Its two fixes
+# of before (ninja, flashinfer-cubin) were steps of a start with no version folder — a start the controller no longer sends — so they never
+# run, and a version's venv is left whole. The update job of before (`vllm-update`) acts on that venv alone, and refuses on a machine that
+# holds a version of this package (docs/engine-packages.md, «vLLM: пакет и venv прежней установки»).
+format = 1
+
+[engine]
+id = "vllm"
+jobs = ["llm"]
+icon = "\u26A1"  # high voltage
+# Where it is made: a link to this repository is this package's (#224), though it installs from PyPI.
+repository = "https://github.com/vllm-project/vllm"
+
+[words]
+label_key = "runnerVllm"
+benefits_key = "runnerVllmBenefits"
+minus_key = "runnerVllmMinus"
+
+[models]
+model_field = "VLLM_MODEL"
+shared_picker = "aim"
+# How the start hands it its model (#228): a checkpoint's folder of the library, which vllm serve reads where it lies.
+give = "folder"
+
+# The compute capability a quant asks of the card: NVFP4 on Blackwell (10.0), FP8 on Ada and newer (8.9).
+[models.format_requirements]
+nvfp4 = 10.0
+fp8 = 8.9
+
+[server]
+health = "/v1/models"
+default_health_path = "/v1/models"
+api = "openai"
+token_context = true
+
+# On the cards alone (#414): the torch of this package is the build of CUDA 13, and vllm serve takes its model to the cards tensor
+# parallel names. A trial with no card that has room would be refused in words, never started on the processor; the page reads the same
+# word off the registry's row (`gpuOnly`) where it names vLLM by its id today. The cards a start lands on are the ones the field of
+# tensor-parallel counts (#411): one — the card the ENV pins, else card 0 —, or the first cards of the machine.
+[devices]
+gpu_only = true
+cards_by = "tensor-parallel"
+
+# vLLM takes its share of each card at its start, whatever its model: the field of gpu-memory, 0.9 of the card where it says none
+# (#411). The weights the field of cpu-offload says stay in the machine's memory, that many GiB of each card it takes.
+[memory]
+rule = "share"
+share = 0.9
+who = "vLLM"
+why = "utilization"
+ram = "offload"
+
+[talk]
+modes = ["text-chat"]
+
+# vLLM 0.30.0 and every package of the venv of before on the GPU machine at its exact version (~/vllm-venv, `pip freeze` read on
+# 2026-11-30: 200 packages, Python 3.12.3), in the order pip freeze gives them, vLLM first: the first pin is the engine and names the
+# folder, ~/engines/vllm/0.30.0. torch is 2.13.0 from PyPI, the wheel the venv holds (its dist-info is torch-2.13.0, no local version), the
+# build of CUDA 13.0 (`torch.__version__` says 2.13.0+cu130). No pin is a local build or a link: every one comes from the index.
+[source.pip]
+packages = [
+  "vllm==0.30.0",
+  "aiohappyeyeballs==2.7.1",
+  "aiohttp==3.14.3",
+  "aiosignal==1.4.0",
+  "annotated-doc==0.0.4",
+  "annotated-types==0.7.0",
+  "anthropic==0.116.0",
+  "anyio==4.15.1",
+  "apache-tvm-ffi==0.1.11",
+  "astor==0.8.1",
+  "attrs==26.1.0",
+  "blake3==1.0.9",
+  "cachetools==7.1.4",
+  "cbor2==6.1.3",
+  "certifi==2026.6.17",
+  "cffi==2.0.0",
+  "charset-normalizer==3.4.7",
+  "click==8.4.2",
+  "cloudpickle==3.1.2",
+  "compressed-tensors==0.17.0",
+  "cryptography==50.0.2",
+  "cuda-bindings==13.3.1",
+  "cuda-core==1.0.1",
+  "cuda-pathfinder==1.5.6",
+  "cuda-python==13.3.1",
+  "cuda-tile==1.6.0",
+  "cuda-toolkit==13.0.3.0",
+  "depyf==0.20.0",
+  "detect-installer==0.1.0",
+  "dill==0.4.1",
+  "diskcache==5.6.3",
+  "distro==1.9.0",
+  "dnspython==2.8.0",
+  "docstring_parser==0.18.0",
+  "einops==0.8.2",
+  "email-validator==2.3.0",
+  "fastapi==0.136.3",
+  "fastapi-cli==0.0.28",
+  "fastapi-cloud-cli==0.22.1",
+  "fastar==0.11.0",
+  "fastsafetensors==0.4.0",
+  "filelock==3.29.5",
+  "flashinfer-python==0.6.18.post1",
+  "frozenlist==1.8.0",
+  "fsspec==2026.6.0",
+  "googleapis-common-protos==1.75.0",
+  "grpcio==1.81.1",
+  "h11==0.16.0",
+  "hf-xet==1.6.0",
+  "httpcore==1.0.9",
+  "httpcore2==2.13.1",
+  "httptools==0.8.0",
+  "httpx==0.28.1",
+  "httpx-sse==0.4.3",
+  "httpx2==2.13.1",
+  "huggingface_hub==1.33.0",
+  "humming-kernels==0.1.12",
+  "idna==3.18",
+  "ijson==3.5.0",
+  "instanttensor==0.2.0",
+  "interegular==0.3.3",
+  "Jinja2==3.1.6",
+  "jiter==0.16.0",
+  "jmespath==1.1.0",
+  "jsonschema==4.26.0",
+  "jsonschema-specifications==2025.9.1",
+  "lark==1.2.2",
+  "llguidance==1.7.6",
+  "llvmlite==0.47.0",
+  "lm-format-enforcer==0.11.3",
+  "loguru==0.7.3",
+  "markdown-it-py==4.2.0",
+  "MarkupSafe==3.0.3",
+  "mcp==2.3.0",
+  "mcp-types==2.3.0",
+  "mdurl==0.1.2",
+  "mistral_common==1.12.0",
+  "ml_dtypes==0.5.4",
+  "model-hosting-container-standards==0.1.16",
+  "mpmath==1.3.0",
+  "msgspec==0.21.1",
+  "multidict==6.7.1",
+  "nccl4py==0.6.0",
+  "networkx==3.6.1",
+  "ninja==1.13.0",
+  "numba==0.65.0",
+  "numpy==2.3.5",
+  "nvidia-cublas==13.1.1.3",
+  "nvidia-cuda-cccl==13.3.3.4.1",
+  "nvidia-cuda-crt==13.3.73",
+  "nvidia-cuda-cupti==13.0.85",
+  "nvidia-cuda-nvcc==13.2.78",
+  "nvidia-cuda-nvdisasm==13.4.92",
+  "nvidia-cuda-nvrtc==13.0.88",
+  "nvidia-cuda-runtime==13.0.96",
+  "nvidia-cuda-tileiras==13.2.78",
+  "nvidia-cudnn-cu13==9.20.0.48",
+  "nvidia-cudnn-frontend==1.25.0",
+  "nvidia-cufft==12.0.0.61",
+  "nvidia-cufile==1.15.1.6",
+  "nvidia-curand==10.4.0.35",
+  "nvidia-cusolver==12.0.4.66",
+  "nvidia-cusparse==12.6.3.3",
+  "nvidia-cusparselt-cu13==0.8.1",
+  "nvidia-cutlass-dsl==4.7.1",
+  "nvidia-cutlass-dsl-libs-base==4.7.1",
+  "nvidia-cutlass-dsl-libs-core==4.7.1",
+  "nvidia-cutlass-dsl-libs-cu12==4.7.1",
+  "nvidia-cutlass-dsl-libs-cu13==4.7.1",
+  "nvidia-ml-py==13.610.43",
+  "nvidia-nccl-cu13==2.29.7",
+  "nvidia-nvjitlink==13.0.88",
+  "nvidia-nvshmem-cu13==3.4.5",
+  "nvidia-nvtx==13.0.85",
+  "nvidia-nvvm==13.2.78",
+  "nvtx==0.2.15",
+  "openai==2.44.0",
+  "openai-harmony==0.0.8",
+  "opencv-python-headless==5.0.0.93",
+  "opentelemetry-api==1.43.0",
+  "opentelemetry-exporter-otlp==1.43.0",
+  "opentelemetry-exporter-otlp-proto-common==1.43.0",
+  "opentelemetry-exporter-otlp-proto-grpc==1.43.0",
+  "opentelemetry-exporter-otlp-proto-http==1.43.0",
+  "opentelemetry-proto==1.43.0",
+  "opentelemetry-sdk==1.43.0",
+  "opentelemetry-semantic-conventions==0.64b0",
+  "opentelemetry-semantic-conventions-ai==0.5.1",
+  "outlines_core==0.2.14",
+  "packaging==26.2",
+  "partial-json-parser==0.2.1.1.post7",
+  "pillow==12.3.0",
+  "prometheus-fastapi-instrumentator==8.0.2",
+  "prometheus_client==0.25.0",
+  "propcache==0.5.2",
+  "protobuf==7.35.1",
+  "psutil==7.2.2",
+  "py-cpuinfo==9.0.0",
+  "pybase64==1.4.3",
+  "pycountry==26.2.16",
+  "pycparser==3.0",
+  "pydantic==2.13.4",
+  "pydantic-extra-types==2.11.1",
+  "pydantic-settings==2.14.2",
+  "pydantic_core==2.46.4",
+  "pyelftools==0.33",
+  "Pygments==2.20.0",
+  "PyJWT==2.15.1",
+  "pynvvideocodec==2.0.4",
+  "python-dotenv==1.2.2",
+  "python-json-logger==4.1.0",
+  "python-multipart==0.0.32",
+  "PyYAML==6.0.3",
+  "pyzmq==27.1.0",
+  "quack-kernels==0.6.5",
+  "referencing==0.37.0",
+  "regex==2026.6.28",
+  "requests==2.34.2",
+  "rich==15.0.0",
+  "rich-toolkit==0.20.1",
+  "rignore==0.7.6",
+  "rpds-py==2026.6.3",
+  "safetensors==0.8.0",
+  "sentencepiece==0.2.1",
+  "sentry-sdk==2.64.0",
+  "setproctitle==1.3.7",
+  "setuptools==80.10.2",
+  "shellingham==1.5.4",
+  "six==1.17.0",
+  "sniffio==1.3.1",
+  "sse-starlette==3.4.5",
+  "starlette==1.3.1",
+  "supervisor==4.3.0",
+  "sympy==1.14.0",
+  "tabulate==0.10.0",
+  "tiktoken==0.13.0",
+  "tilelang==0.1.12",
+  "tokenizers==0.22.2",
+  "tokenspeed-mla==0.1.8",
+  "tokenspeed-triton==3.7.10.post20260531",
+  "torch==2.13.0",
+  "torch_c_dlpack_ext==0.1.5",
+  "torchaudio==2.11.0",
+  "torchcodec==0.17.0",
+  "torchvision==0.28.0",
+  "tqdm==4.68.3",
+  "transformers==5.13.0",
+  "triton==3.7.1",
+  "truststore==0.10.4",
+  "typer==0.26.8",
+  "typing-inspection==0.4.2",
+  "typing_extensions==4.16.0",
+  "urllib3==2.8.0",
+  "uvicorn==0.50.0",
+  "uvloop==0.22.1",
+  "watchfiles==1.2.0",
+  "websockets==16.0",
+  "xgrammar==0.2.3",
+  "yarl==1.24.2",
+  "z3-solver==4.15.4.0",
+]
+
+[license]
+spdx = "Apache-2.0"
+models = """\
+  a checkpoint carries its own model's licence, as its card on Hugging Face says it: vLLM's Apache-2.0 covers the engine alone"""
+
+# The venv the scout made holds every pin; the steps check that the engine loads with the torch of CUDA 13 and that its command answers.
+[[install]]
+run = '''venv/bin/python -c "import torch, vllm; assert torch.version.cuda and torch.version.cuda.startswith('13.'), torch.version.cuda; print('vllm', vllm.__version__, 'torch', torch.__version__)"'''
+say = "vLLM loads, with the torch built for CUDA 13"
+
+[[install]]
+run = "venv/bin/vllm --help > /dev/null"
+say = "its command answers"
+
+[needs]
+# The pins are the venv's of Python 3.12: another Python may lack their wheels. vLLM 0.30.0 itself asks 3.10 to 3.14.
+python = "3.12"
+# The torch of CUDA 13.0 needs a driver of CUDA 13.0 or newer.
+cuda = "13.0"
+notes = """\
+  Linux x86-64 with NVIDIA cards and a driver of CUDA 13.0 or newer; python3 3.12 with venv (on Debian, the python3-venv package). The \
+  toolkit is not needed: the CUDA libraries come as wheels. The venv takes about 8 GB. torch-inductor compiles kernels with ninja, which \
+  is among the pins"""
+
+# No version «for the future» on 2026-11-30: vLLM 0.31.0 to 0.34.0 came out, and each asks another version of a pin above, exactly
+# (PyPI's requires_dist): 0.31.0 and 0.32.0 flashinfer-python 0.7.0.post1; 0.33.0 and 0.34.0 torch 2.14.0, torchvision 0.29.0 and a
+# newer flashinfer-python (0.34.0 also xgrammar 0.2.8, transformers below 5.23). A [[newer]] of a pip package moves the first pin alone,
+# and the other 199 would hold the old ones: pip would refuse such a set. A new version of this package is a new caravan release with all
+# its pins (docs/engine-packages.md, «Другая версия»).

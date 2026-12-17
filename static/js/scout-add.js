@@ -1,6 +1,7 @@
 // Adding a machine's scout from the board: the one way a machine that lends
 // its GPU or CPU joins the fleet.
 import { t } from "./i18n.js";
+import { ScoutPlatformNames } from "./scout-platforms.js";
 import { refreshTopology } from "./topology-render.js";
 import { $, api, copyText, escapeHtml } from "./utils.js";
 
@@ -8,6 +9,8 @@ import { $, api, copyText, escapeHtml } from "./utils.js";
  * The one command that puts a scout on a new machine (the owner, 2026-11-02). The controller
  * names it (GET /api/fleet/scout-release): it knows the address a machine reaches it at and whether
  * its release carries a scout at all. One that does not says so rather than showing a command that fails.
+ * Beside it, the kinds of machine the command works on (`platforms`): Linux x86_64, and a Mac with
+ * Apple Silicon when the release carries its scout. A controller that does not say them says none here.
  *
  * Its state is on it (data-t-state: idle | loading | ready | copied | none | error).
  */
@@ -19,6 +22,7 @@ export class ScoutInstallLine {
     this.command = root.querySelector("[data-scout-install-command]");
     this.copyButton = root.querySelector("[data-scout-install-copy]");
     this.note = root.querySelector("[data-scout-install-note]");
+    this.platforms = root.querySelector("[data-scout-install-platforms]");
   }
 
   bind() {
@@ -37,13 +41,23 @@ export class ScoutInstallLine {
     this.copyButton.hidden = !command;
   }
 
+  /** The kinds of machine the command works on, where the page has the line; nothing said, nothing shown. */
+  showPlatforms(words) {
+    if (!this.platforms) return;
+    const names = ScoutPlatformNames.list(words);
+    this.platforms.textContent = names ? t("scoutInstallPlatforms", { platforms: names }) : "";
+    this.platforms.hidden = !names;
+  }
+
   async load() {
     this.show("");
+    this.showPlatforms([]);
     this.say("loading", t("scoutInstallLoading"));
     try {
       const said = await this.call("/api/fleet/scout-release");
       const command = String(said?.installCommand || "");
       this.show(command);
+      this.showPlatforms(command ? said?.platforms : []);
       if (command) this.say("ready", command.includes("https://") ? t("scoutInstallTrust") : "");
       else this.say("none", t("scoutInstallNone"));
     } catch (error) {

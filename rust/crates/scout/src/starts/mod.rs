@@ -9,17 +9,17 @@ pub mod artifacts;
 pub mod assets;
 mod command;
 mod llama;
+pub(crate) mod models_root;
 mod room;
 
 use crate::cells::Cells;
 use crate::cells::lease::PortLease;
 use crate::cells::table::{Cell, CellTable};
 use crate::errors::AppError;
-use crate::models::{CacheKeeper, ModelFetcher};
+use crate::models::{CacheKeeper, ModelFetcher, Shelf};
 use crate::process::HostProcesses;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
-use std::path::Path;
 use std::sync::Arc;
 
 /// How a kind of cell takes its request.
@@ -54,15 +54,50 @@ impl StartRequest {
 
     /// Answers it.
     pub fn run(self) -> Result<Value, AppError> {
-        let said = Self::word_of(&self.payload, "cellKind");
-        let kind = if said.is_empty() { Self::word_of(&self.config, "CELL_KIND") } else { said }.to_lowercase();
+        let kind = self.kind();
         match Self::KINDS.iter().find(|(name, _)| *name == kind) {
             Some((_, run)) => run(self),
             None => llama::LlamaStart::run(self),
         }
     }
 
-    /// Whether its files stay when it stops: as the controller asks, else as this machine's settings say. A start that keeps them in the folder for Strata's files always keeps them: that folder
+    /// What kind of cell this request starts: the word the controller puts on the request, or in its settings. A request that says none
+    /// starts a llama cell, as it did before the kinds had names.
+    fn kind(&self) -> String {
+        let said = Self::word_of(&self.payload, "cellKind");
+        if said.is_empty() { Self::word_of(&self.config, "CELL_KIND") } else { said }.to_lowercase()
+    }
+
+    /// The model files this start reads, each by the name the controller sends it under: what a command cell's line reads, or the model of
+    /// a llama cell with the projector and the draft its command loads. One answer per kind, said beside the start that reads them: the
+    /// shelf asked to hold an assembly's copies before its first start is asked for what its own start will read, and not for a list the
+    /// controller keeps of its own (issue #303).
+    pub(crate) fn files(&self) -> Result<Vec<String>, AppError> {
+        if self.kind() == "command" {
+            return self.command_files();
+        }
+        let (model, mmproj, spec) = llama::sent_args::SentArgs::wanted_files(&self.payload, &self.config);
+        Ok([model, mmproj, spec].into_iter().filter(|file| !file.is_empty()).collect())
+    }
+
+    /// The model files a command cell's start reads, as the controller names them: `modelFiles`. An older controller sends none, and
+    /// `MODEL_FILE` is then the one file. A list that is not a list of names is refused: a start of half the files it reads would run on
+    /// files nobody asked for.
+    fn command_files(&self) -> Result<Vec<String>, AppError> {
+        let Some(sent) = self.payload.get("modelFiles").filter(|sent| !sent.is_null()) else {
+            let one = StartRequest::word_of(&self.config, "MODEL_FILE");
+            return Ok(if one.is_empty() { Vec::new() } else { vec![one] });
+        };
+        let names = sent.as_array().map(|names| {
+            names
+                .iter()
+                .map(|name| name.as_str().map(Coerce::strip).filter(|name| !name.is_empty()).map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+        });
+        names.flatten().ok_or_else(|| AppError::new("modelFiles must be a list of model paths"))
+    }
+
+    /// Whether its files stay when it stops: as the controller asks, else as this machine's settings say. A start that keeps them in the SSD cache always keeps them: that folder
     /// keeps copies by its own size (shelf.rs), so that a start does not write the model again.
     pub(crate) fn cache_models(&self) -> bool {
         if self.work_folder() {
@@ -74,18 +109,18 @@ impl StartRequest {
         }
     }
 
-    /// Whether the controller asks for this start's models in the folder for Strata's files: its runner needs a fast disk of the operator's choosing (`workFolder`).
+    /// Whether the controller asks for this start's models in the SSD cache: its runner needs a fast disk of the operator's choosing (`workFolder`).
     pub(crate) fn work_folder(&self) -> bool {
         Coerce::truthy(self.payload.get("workFolder"))
     }
 
-    /// The shelf this start keeps its models on, or the refusal of a start that needs the folder for Strata's files where none is chosen: the controller says so before it asks, and an older one
+    /// The shelf this start keeps its models on, or the refusal of a start that needs the SSD cache where none is chosen: the controller says so before it asks, and an older one
     /// that does not is answered the same here.
     pub(crate) fn shelf(&self) -> Result<(&Arc<ModelFetcher>, &Arc<CacheKeeper>), AppError> {
         let work = self.work_folder();
         if work && !self.cells.work_models.folder_chosen() {
             return Err(AppError::with_status(
-                "this cell keeps its models in the folder for Strata's files, and none is chosen on this machine: open the machine's page, Model disk → Strata files → Choose…",
+                format!("this cell keeps its models in the SSD cache, and {}", Shelf::UNCHOSEN_WORK),
                 409,
             ));
         }
@@ -115,18 +150,6 @@ impl StartRequest {
     /// Where the controller reads each model file, keyed by the path this scout is sent.
     pub(crate) fn hints(&self) -> Option<Value> {
         self.payload.get("inPlace").filter(|hints| hints.is_object()).cloned()
-    }
-
-    /// `LLAMA_MODELS_DIR` for a command that names its model as `${LLAMA_MODELS_DIR:-…}/<path>`: the folder the model really sits under here. The command used to fall back to `~/llama.cpp/models` while the download went to the
-    /// cache, and the two never met. A value the operator set is exported by the start line itself and wins.
-    pub(crate) fn models_root(model_raw: &str, model_abs: &str) -> Option<String> {
-        let raw = Coerce::strip(model_raw).trim_matches('/');
-        if raw.is_empty() || model_abs.is_empty() || Path::new(model_raw).is_absolute() {
-            return None;
-        }
-        let path = model_abs.trim_end_matches('/');
-        let root = path.strip_suffix(raw)?.strip_suffix('/')?;
-        Some(if root.is_empty() { "/".to_string() } else { root.to_string() })
     }
 
     /// The cell it starts: the name the controller gives it (`cellId`). A request that names none is refused: a cell is not its port any more.
@@ -213,19 +236,5 @@ impl StartRequest {
         if let Err(error) = started {
             self.cells.table.say(id, &json!({"phase": "error", "error": error.to_string()}));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_models_root_is_the_folder_the_model_sits_under() {
-        assert_eq!(StartRequest::models_root("a/b.gguf", "/cache/a/b.gguf").as_deref(), Some("/cache"));
-        assert_eq!(StartRequest::models_root("a/b.gguf", "/a/b.gguf").as_deref(), Some("/"));
-        assert_eq!(StartRequest::models_root("/abs/b.gguf", "/abs/b.gguf"), None);
-        assert_eq!(StartRequest::models_root("a/b.gguf", "/elsewhere/c.gguf"), None);
-        assert_eq!(StartRequest::models_root("", "/x"), None);
     }
 }

@@ -156,7 +156,11 @@ impl PoolSteps {
         let rows = self.rows(ask, now);
         let waits = |row: &RowState| policy.queue.yield_sec > 0 && row.eligible && row.reason == "busy";
         let first_ready = rows.iter().find(|row| row.eligible && (row.reason == "ready" || waits(row)));
-        let chosen = first_ready.or_else(|| rows.iter().find(|row| row.eligible));
+        // A probe is the pool's last resort: a row that may serve now goes first, and a fresh-dead output is re-checked only when
+        // nothing else fits — no request is spent on a doubtful cell while a sound one can answer (issue #209).
+        let chosen = first_ready
+            .or_else(|| rows.iter().find(|row| row.eligible && row.reason != "probe"))
+            .or_else(|| rows.iter().find(|row| row.eligible));
         let event = self.remember(ask.pool, &rows, chosen.map(|row| row.step_id.as_str()), now);
         let Some(chosen) = chosen else {
             let said: Vec<Value> = rows.iter().map(RowState::as_json).collect();

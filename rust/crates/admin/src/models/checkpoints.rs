@@ -1,11 +1,15 @@
-//! What else is on the models disk: safetensors checkpoints, whisper and translate caches, chat templates.
+//! What else is on the models disk: safetensors checkpoints, the folders of the packages' tables of models (#437), chat templates.
 
+use super::model_code::ModelCode;
+use super::model_tables::ModelTables;
 use super::walk::{RelPath, Walker};
 use crate::app::App;
-use crate::domain::runner::Config;
-use rules::Coerce;
+use crate::common::artifacts::ModelArtifacts;
+use crate::domain::build_fields::BuildFields;
+use rules::whole_folder::WholeRule;
+use rules::{Coerce, ModelFiles};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -28,6 +32,28 @@ pub struct CheckpointConfig {
     /// The experts a layer routes among: 0 for a model with none, which reads all its weights for every token; none when no config.json was read, which says
     /// neither.
     pub experts: Option<i64>,
+    /// Whether the model loads with its own Python code, which any of the files `transformers` reads `auto_map` from may name (issue #154: vLLM
+    /// refuses such a model unless told to trust it, `domain::own_code`; issue #172: the tokenizer's and the processor's files name it too, and
+    /// the answer is `models::model_code`'s, not this file's). None when one of those files gave no answer — not known, which is never "it needs none".
+    pub custom_code: Option<bool>,
+}
+
+impl CheckpointConfig {
+    /// Puts what it states on a row the pages read, each fact only when it is known: a window, the weight of a token of KV cache, the experts, the own code.
+    pub fn facts_into(&self, row: &mut Map<String, Value>) {
+        if self.window != 0 {
+            row.insert("contextLength".to_string(), json!(self.window));
+        }
+        if let Some(bytes) = self.kv_per_token {
+            row.insert("kvPerToken".to_string(), json!(bytes));
+        }
+        if let Some(experts) = self.experts {
+            row.insert("expertCount".to_string(), json!(experts));
+        }
+        if let Some(code) = self.custom_code {
+            row.insert("customCode".to_string(), json!(code));
+        }
+    }
 }
 
 /// The view.
@@ -39,7 +65,9 @@ impl<'app> ModelCheckpoints<'app> {
     /// The words a quantization's folder is told by.
     pub const FORMAT_HINTS: [&'static str; 12] =
         ["NVFP4", "MXFP4", "AWQ", "GPTQ", "AUTOROUND", "FP8", "INT4", "W4A16", "BNB", "BF16", "FP16", "FP32"];
-    const CONFIG_MOST_BYTES: i64 = 16 * 1024 * 1024;
+    /// How big a file the config reader will take for a config: a folder's `config.json` is small, and a file of another kind that found its way
+    /// under that name is not read at all (`models::model_code` caps its files by this same figure).
+    pub(crate) const CONFIG_MOST_BYTES: i64 = 16 * 1024 * 1024;
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
@@ -103,8 +131,32 @@ impl<'app> ModelCheckpoints<'app> {
         Some(2 * layers * kv_heads * head * bytes)
     }
 
-    /// What a checkpoint's config.json says of it, kept by (path, mtime, size).
+    /// What a parsed config.json says of its checkpoint. Its own Python code is not among what this one file states: the classes may be named
+    /// by the tokenizer's or the processor's file instead, so the answer comes from the folder (`models::model_code`), and `config_of` puts it
+    /// on the config it returns (issue #172).
+    pub fn said(doc: &Value) -> CheckpointConfig {
+        let first_arch = doc.get("architectures").and_then(Value::as_array).and_then(|list| list.first());
+        let kind =
+            if Coerce::truthy(doc.get("model_type")) { Coerce::text(doc.get("model_type")) } else { Coerce::text(first_arch) };
+        CheckpointConfig {
+            kind,
+            window: Self::window_of(doc),
+            kv_per_token: Self::kv_per_token(doc),
+            experts: Some(Self::experts_of(doc)),
+            ..CheckpointConfig::default()
+        }
+    }
+
+    /// What a checkpoint's folder says of it: what its config.json states, and whether the model loads with code of its own, which the
+    /// folder's files answer together (`models::model_code`, issue #172).
     pub fn config_of(&self, directory: &Path) -> CheckpointConfig {
+        let mut config = self.config_json(directory);
+        config.custom_code = ModelCode::of(self.app).need(directory);
+        config
+    }
+
+    /// What a checkpoint's config.json says of it, kept by its (mtime, size).
+    fn config_json(&self, directory: &Path) -> CheckpointConfig {
         let file = directory.join("config.json");
         let Ok(meta) = std::fs::metadata(&file) else {
             return CheckpointConfig::default();
@@ -128,15 +180,7 @@ impl<'app> ModelCheckpoints<'app> {
         else {
             return CheckpointConfig::default();
         };
-        let first_arch = doc.get("architectures").and_then(Value::as_array).and_then(|list| list.first());
-        let kind =
-            if Coerce::truthy(doc.get("model_type")) { Coerce::text(doc.get("model_type")) } else { Coerce::text(first_arch) };
-        CheckpointConfig {
-            kind,
-            window: Self::window_of(&doc),
-            kv_per_token: Self::kv_per_token(&doc),
-            experts: Some(Self::experts_of(&doc)),
-        }
+        Self::said(&doc)
     }
 
     /// The snapshot an HF cache's `refs/main` names, or none.
@@ -150,25 +194,22 @@ impl<'app> ModelCheckpoints<'app> {
         snapshot.is_dir().then_some(snapshot)
     }
 
-    /// What a model folder's config.json says, for the rows that list it.
-    pub fn facts(&self, directory: &Path) -> Map<String, Value> {
-        let config = match Self::snapshot_of(directory) {
+    /// What a model folder's config.json says: the folder's own, or that of the snapshot an HF cache's `refs/main` names.
+    pub fn checkpoint(&self, directory: &Path) -> CheckpointConfig {
+        match Self::snapshot_of(directory) {
             Some(snapshot) => self.config_of(&snapshot),
             None => self.config_of(directory),
-        };
+        }
+    }
+
+    /// What a model folder's config.json says, for the rows that list it.
+    pub fn facts(&self, directory: &Path) -> Map<String, Value> {
+        let config = self.checkpoint(directory);
         let mut out = Map::new();
         if !config.kind.is_empty() {
             out.insert("arch".to_string(), json!(config.kind));
         }
-        if config.window != 0 {
-            out.insert("contextLength".to_string(), json!(config.window));
-        }
-        if let Some(bytes) = config.kv_per_token {
-            out.insert("kvPerToken".to_string(), json!(bytes));
-        }
-        if let Some(experts) = config.experts {
-            out.insert("expertCount".to_string(), json!(experts));
-        }
+        config.facts_into(&mut out);
         out
     }
 
@@ -204,48 +245,45 @@ impl<'app> ModelCheckpoints<'app> {
         parts.first().copied().unwrap_or_default().to_string()
     }
 
-    /// Safetensors checkpoints in the models tree.
-    pub fn st_artifacts(&self, config: &Config) -> Vec<Value> {
+    /// Safetensors checkpoints and the folders of the packages' tables of models in the models tree: a row per model folder a start can
+    /// hand a cell, outermost first (`ModelArtifacts::dirs` — the rule the mover, the collector and the library's look read by, where a cache and the
+    /// snapshots inside it are ONE model). Until issue #168 this was a walk of its own, grouping by every folder naming a `.safetensors`: each
+    /// snapshot of a cache became a row of its own, and so did the empty marker files of `.no_exist` — the shelf of the machine page offered
+    /// both as quants of the model ("snapshots", ".no_exist"), the carrier assembled a launch of them, and the start died in the loader. A hub
+    /// cache is no row here since #436 (`ModelFiles::HUB_CACHE`): no start hands one to a cell, so the model picker does not offer it; the
+    /// clean-up lists it whole (`ModelGc::list_unused`). What a row weighs is what the folder would weigh as a copy (`folder_weight`).
+    ///
+    /// A folder a table names says its runner and the word of its field that reads it (`runner`, `word`, #437); its kind is `table`
+    /// (`ModelTables::KIND`, #438), not the runner's id it was until then. A folder of a table of listed files is no row here (Moonshine's languages, the voice clone's engines,
+    /// Strata's Qwen4 builds): a page knows a table's folder only by the `table` of its runner's row (#440), and the table of Strata's
+    /// builds, the one its runner carries beside its package's (#529), is in no row — listed, such a build would be offered to vLLM as a
+    /// safetensors checkpoint. The clean-up lists those folders (`ModelGc::list_unused`).
+    pub fn st_artifacts(&self, config: &BuildFields) -> Vec<Value> {
         let models_dir = self.app.models_dir_of(config);
         if !models_dir.exists() {
             return Vec::new();
         }
-        let mut by_dir: BTreeMap<PathBuf, (i64, i64, i64)> = BTreeMap::new();
-        for path in Walker::ending_in(&models_dir, ".safetensors") {
-            let Ok(meta) = std::fs::metadata(&path) else {
-                continue;
-            };
-            let (Some(parent), true) = (path.parent(), meta.is_file()) else {
-                continue;
-            };
-            let entry = by_dir.entry(parent.to_path_buf()).or_default();
-            entry.0 += meta.size() as i64;
-            entry.1 += 1;
-            entry.2 = entry.2.max(meta.mtime());
-        }
         let mut rows = Vec::new();
-        for (folder, (size, files, mtime)) in by_dir {
-            // absent-ok: what lies outside the folder has no path from it, and is left out by the name.
-            let rel = Walker::relative(&folder, &models_dir).unwrap_or_default();
+        let tables = ModelTables::new(&self.app.runners);
+        for (rel, kind) in tables.dirs(&models_dir) {
+            let table = tables.at(&rel);
+            if kind == ModelFiles::HUB_CACHE || table.as_ref().is_some_and(|table| table.rule() == WholeRule::Files) {
+                continue;
+            }
+            let folder = models_dir.join(&rel);
             let parts: Vec<&str> = rel.split('/').filter(|part| !part.is_empty()).collect();
-            let format = Self::format_of(&rel, &parts);
-            let config = self.config_of(&folder);
-            let mut row = Map::new();
-            row.insert("path".to_string(), json!(if rel.is_empty() { "." } else { rel.as_str() }));
-            row.insert("name".to_string(), json!(parts.first().copied().unwrap_or(rel.as_str())));
-            row.insert("kind".to_string(), json!("safetensors"));
-            row.insert("arch".to_string(), json!(config.kind));
-            if config.window != 0 {
-                row.insert("contextLength".to_string(), json!(config.window));
+            let (size, mtime) = ModelArtifacts::folder_weight(&folder);
+            let mut row = self.facts(&folder);
+            row.insert("path".to_string(), json!(rel));
+            // absent-ok: the name is the folder's first part; a model that IS the models folder has no part and no name of its own.
+            row.insert("name".to_string(), json!(parts.first().copied().unwrap_or_default()));
+            row.insert("kind".to_string(), json!(kind));
+            if let Some(table) = &table {
+                row.insert("runner".to_string(), json!(table.row.id));
+                row.insert("word".to_string(), json!(table.word()));
             }
-            if let Some(bytes) = config.kv_per_token {
-                row.insert("kvPerToken".to_string(), json!(bytes));
-            }
-            if let Some(experts) = config.experts {
-                row.insert("expertCount".to_string(), json!(experts));
-            }
+            let format = table.and_then(|table| table.format(&models_dir)).unwrap_or_else(|| Self::format_of(&rel, &parts));
             row.insert("format".to_string(), json!(format));
-            row.insert("files".to_string(), json!(files));
             row.insert("size".to_string(), json!(size));
             row.insert("sizeGb".to_string(), json!(Coerce::rounded(size as f64 / 1_073_741_824.0, 2)));
             row.insert("mtime".to_string(), json!(mtime));
@@ -262,44 +300,8 @@ impl<'app> ModelCheckpoints<'app> {
         Self::FORMAT_HINTS.iter().find(|hint| upper.contains(**hint)).map_or_else(|| "ST".to_string(), |hint| (*hint).to_string())
     }
 
-    fn dirs_starting(folder: &Path, start: &str) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(folder)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|entry| entry.path().is_dir())
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.starts_with(start))
-            .collect();
-        names.sort();
-        names
-    }
-
-    /// Which faster-whisper sizes are already on disk: dir names only, no file reads.
-    pub fn whisper_sizes(&self, config: &Config) -> Vec<String> {
-        let root = self.app.models_dir_of(config).join("whisper");
-        Self::dirs_starting(&root, "models--")
-            .into_iter()
-            .filter(|name| name.contains("faster-whisper-"))
-            .filter_map(|name| name.rsplit_once("faster-whisper-").map(|(_, size)| size.to_string()))
-            .collect()
-    }
-
-    /// NLLB checkpoints already downloaded, as repo ids.
-    pub fn translate_models(&self, config: &Config) -> Vec<String> {
-        let root = self.app.models_dir_of(config).join("translate");
-        let mut out = Vec::new();
-        for name in Self::dirs_starting(&root, "models--") {
-            let parts: Vec<&str> = name.split("--").collect();
-            if let (Some(author), Some(rest)) = (parts.get(1), parts.get(2..).filter(|rest| !rest.is_empty())) {
-                out.push(format!("{author}/{}", rest.join("--")));
-            }
-        }
-        out
-    }
-
     /// The chat templates of `llama.cpp`'s folder and of the models folder.
-    pub fn chat_templates(&self, config: &Config) -> Vec<Value> {
+    pub fn chat_templates(&self, config: &BuildFields) -> Vec<Value> {
         let roots = [self.app.paths.llama_home.join("templates"), self.app.models_dir_of(config).join("templates")];
         let mut rows: Vec<Value> = Vec::new();
         for root in roots {

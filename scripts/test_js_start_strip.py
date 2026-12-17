@@ -92,7 +92,7 @@ const FILE = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf (1/2)";
     "a pace not measured is null on the copy, not a number: none, 0, negative, NaN, infinity, a word; a measured one is kept");
   const noTotal = ModelCopy.line(ModelCopy.said(1.5 * GB, 0, 50 * MIB), "x.gguf");
   pin(noTotal === "x.gguf · 1.5 GB · 50 MB/s", "a copy that does not know its total says what it has, its speed and no time left");
-  const of = ModelCopy.of({ downloadedBytes: 2 * GB, totalBytes: 8 * GB, downloadingFile: "m.gguf", downloadBytesPerSec: 2 * GB }, []);
+  const of = ModelCopy.of({ downloadedBytes: 2 * GB, totalBytes: 8 * GB, downloadingFile: "m.gguf", downloadBytesPerSec: 2 * GB });
   pin(of.rate === 2 * GB && ModelCopy.line(of, "m.gguf").includes(" · 2.0 GB/s · "),
     "the scout's downloadBytesPerSec reaches the copy (ModelCopy.of), and a fast copy is said in GB/s");
 }
@@ -116,10 +116,25 @@ const FILE = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf (1/2)";
     "the reading is capped at the whole: what its libraries took is not more of the model");
   pin([cell({}), cell({ readBytes: 0, readBytesPerSec: 5 }), cell({ readBytes: -5, readBytesPerSec: 5 }), cell({ readBytes: "x" })]
       .every((c) => ModelLoad.now(c) === null), "negative: nothing read, zero, negative, junk — no load, never a figure");
+  const stateModule = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
+  const warming = (runner) => ModelLoad.label(cell({ slotConfig: { RUNNER: runner } }), "warming");
+  pin(warming("moonshine") === "loading model into VRAM…" && warming("Moonshine") === "loading model into VRAM…",
+    "negative: before the page has the registry (state is null), no runner's name says it is on the processor — the card does not guess from the id");
+  stateModule.setState({ runners: [{ id: "moonshine", cpuOnly: true }, { id: "whisper", gpuOnly: true }, { id: "x-cpu", cpuOnly: true },
+                                   { id: "x-gpu", gpuOnly: true }, { id: "llama-server" }] });
   pin(ModelLoad.label(cell({ slotConfig: { N_GPU_LAYERS: " 0 " } }), "warming") === "loading model into RAM…"
       && ModelLoad.label(cell({ slotConfig: { RUNNER: "Moonshine" } }), "warming") === "loading model into RAM…"
       && ModelLoad.label(cell({ slotConfig: { N_GPU_LAYERS: "1" } }), "warming") === "loading model into VRAM…",
     "a CPU cell loads into RAM — by its config, as the card always said; a cell with layers on a card into VRAM");
+  pin(warming("x-cpu") === "loading model into RAM…" && warming("X-CPU") === "loading model into RAM…",
+    "an engine whose row says cpuOnly loads into RAM whatever it is called (#416): the page reads the row, not the id");
+  pin(warming("x-gpu") === "loading model into VRAM…" && warming("whisper") === "loading model into VRAM…" && warming("nonsense") === "loading model into VRAM…"
+      && warming("") === "loading model into VRAM…" && ModelLoad.label(cell({}), "warming") === "loading model into VRAM…",
+    "negative: gpuOnly, a runner the registry does not list and a cell that names none load into VRAM — only cpuOnly, or no layer on a card, says RAM");
+  stateModule.setState({ runners: [{ id: "moonshine" }] });
+  pin(warming("moonshine") === "loading model into VRAM…",
+    "negative: a row named moonshine that does not say cpuOnly is no processor engine — the name alone says nothing (the old id test said RAM)");
+  stateModule.setState(null);
   pin(ModelLoad.label(cell({ status: { progressNote: "compiling 3/9" } }), "loading") === "loading model · compiling 3/9"
       && ModelLoad.label(cell({}), "starting") === "starting",
     "loading and starting say their words, a start's log note after them");

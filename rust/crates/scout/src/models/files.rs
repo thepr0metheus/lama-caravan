@@ -1,6 +1,7 @@
 //! What is this scout's in its cache, and what files a model is.
 
 use regex::{Regex, RegexBuilder};
+use rules::StorePath;
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::fs;
@@ -182,14 +183,27 @@ impl DownloadedFiles {
         }
     }
 
+    /// What was written down as `old` is written down as `new`: a copy renamed, still this scout's (issue #216). One writing of the record.
+    pub fn renamed(&self, old: &Path, new: &Path) {
+        if let (Some(old), Some(new)) = (self.key(old), self.key(new)) {
+            let _held = self.locked();
+            let mut names = self.read();
+            if names.remove(&old) {
+                names.insert(new);
+                self.write(&names);
+            }
+        }
+    }
+
     /// Whether `path` is written down.
     pub fn has(&self, path: &Path) -> bool {
         self.key(path).is_some_and(|key| self.read().contains(&key))
     }
 
-    /// Whether the file at `rel` is this scout's: written down itself, or under a folder that is. The one rule of ownership.
+    /// Whether the file at `rel` is this scout's: written down itself, or under a folder that is. The one rule of ownership, by the one rule
+    /// of what lies in a place (`rules::StorePath`) that a rename of the library follows too.
     pub fn covers(names: &BTreeSet<String>, rel: &str) -> bool {
-        names.contains(rel) || names.iter().any(|entry| rel.starts_with(&format!("{entry}/")))
+        names.contains(rel) || names.iter().any(|entry| StorePath::lies_in(rel, entry))
     }
 
     /// The files under `folder` this scout did not download: every file, hidden ones too, for a folder of them is written into.
@@ -211,7 +225,8 @@ impl DownloadedFiles {
         if let Some(key) = self.key(folder) {
             let _held = self.locked();
             let names = self.read();
-            let kept: BTreeSet<String> = names.iter().filter(|name| !name.starts_with(&format!("{key}/"))).cloned().collect();
+            let kept: BTreeSet<String> =
+                names.iter().filter(|name| **name == key || !StorePath::lies_in(name, &key)).cloned().collect();
             if kept != names {
                 self.write(&kept);
             }
@@ -239,6 +254,19 @@ impl SplitGguf {
     /// The rule. Its pattern is this program's own text.
     pub fn new() -> Result<Self, regex::Error> {
         Ok(Self { part: RegexBuilder::new(r"^(.+)-(\d{5})(-of-)(\d{5})(\.gguf)$").case_insensitive(true).build()? })
+    }
+
+    /// Whether the file `name` is a later part of a set, the second or after: what counts the models of a folder counts the set once, by its first part.
+    pub fn later_part(&self, name: &str) -> bool {
+        let name = name.rsplit_once('/').map_or(name, |(_, name)| name);
+        let index = self.part.captures(name).and_then(|found| found.get(2)).and_then(|index| index.as_str().parse::<u32>().ok());
+        index.is_some_and(|index| index > 1)
+    }
+
+    /// The name the parts of a set share: `qwen-Q8-00001-of-00002.gguf` and its second part are both of `qwen-Q8`; a file that is not a part keeps its name. An engine loads the first part and opens the rest by name, so a set is one model to read about.
+    pub fn stem<'a>(&self, name: &'a str) -> &'a str {
+        let name = name.rsplit_once('/').map_or(name, |(_, name)| name);
+        self.part.captures(name).and_then(|found| found.get(1)).and_then(|stem| name.get(stem.range())).unwrap_or(name)
     }
 
     /// Every part, the first first, when `path` names the first of several; `path` alone otherwise: a later part named by itself is a file like any other.

@@ -8,8 +8,9 @@ is not fetched — it is in the document. That is the entire point of it: when
 would set `error` is the code that never came.
 
 Being inline means it is copied per page, and copies drift. This check is the
-thing that stops the drift: five identical blocks or CI fails. If you change the
-guard, change it in all five — the diff will tell you which one you missed.
+thing that stops the drift: every page under static/ has to carry the same block
+or CI fails. If you change the guard, change it in all of them — the diff will
+tell you which one you missed.
 
 The guard also says where a page that did not boot stood still (1.3.542): the step the boot
 last reported, `window.__bootWaiting`. Two files must agree on that name — the guard reads it,
@@ -25,8 +26,13 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGES = ["static/index.html", "static/routing.html", "static/models.html",
-         "static/hf.html", "static/system.html"]
+#: A page is whatever is served out of static/, so the list is the folder, not a list somebody
+#: keeps up: it was written by hand and went stale. benchmarks.html and hardware.html arrived
+#: 2026-11-27, and for a month this guard read nine pages and reported nine, while eleven carried
+#: the block — the guard could come off those two pages and the check stayed green. The same walk
+#: is what check_header.py, check_i18n_calls.py and check_tour_i18n.py read their pages from.
+PAGES = sorted("static/" + name for name in os.listdir(os.path.join(ROOT, "static"))
+               if name.endswith(".html"))
 GUARD = re.compile(r"<script>\s*/\* Inline ON PURPOSE.*?</script>", re.S)
 MAIN = "static/js/main.js"
 BOOT_STEP = "static/js/boot-step.js"
@@ -62,12 +68,14 @@ def step_problems():
 
 def main():
     problems, digests = [], {}
+    if not PAGES:
+        # The list is the folder, so an empty one means the folder is gone or this file is stood
+        # somewhere else. Printing "0 pages carry the same guard" as green would be the guard
+        # reporting that it checked everything after checking nothing.
+        print(f"boot guard: no page under {os.path.join(ROOT, 'static')} — nothing was read", file=sys.stderr)
+        return 1
     for rel in PAGES:
-        path = os.path.join(ROOT, rel)
-        if not os.path.isfile(path):
-            problems.append(f"{rel}: page is gone — drop it from PAGES or restore it")
-            continue
-        html = io.open(path, encoding="utf-8").read()
+        html = io.open(os.path.join(ROOT, rel), encoding="utf-8").read()
         if 'data-t-state="loading"' not in html:
             problems.append(f"{rel}: no data-t-state=\"loading\" on <body>")
         m = GUARD.search(html)

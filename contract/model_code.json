@@ -1,0 +1,40 @@
+{
+  "why": "A model that loads with its own Python code — classes named under `auto_map` — starts only on an engine the assembly tells to trust that code (issue #154: openbmb/MiniCPM-o-4_5-awq on vLLM failed in the cell's log, «contains custom code which must be executed to correctly load the model»). `files` is the reading of a checkpoint's folder: `ModelCode::table` answers what `models/model_code.rs` reads there, and `customCode` is the word the rows of the library carry it under. A file is asked by its name in the row: a JSON object is a file that was read and holds that document, \"unread\" is a file that is there and gave no answer, and a name the row does not write is a file the folder does not have. `transformers` reads `auto_map` from all of `ModelCode::FILES` — the model's own config, the tokenizer's config, and the processor's two files (issue #172: MiniCPM-o names `AutoProcessor` in `preprocessor_config.json`, so the config.json alone said «no code of its own» about a model vLLM then refused). A folder with no config.json is a model nobody has looked at, and its answer is neither yes nor no. `start` is the start's rule in its two copies: rust/crates/admin/src/domain/own_code.rs OwnCode::refused, by which the controller refuses the start before the scout is asked, and static/js/model-code.js ModelCode, by which the machine page says so at the Settings step and refuses its Power before anything is saved. customCode null is not known, and nothing is refused on a guess. The trust is the field of the meaning trust-model-code its runner carries, read as a switch is read: 1, true, yes, on, any case, spaces trimmed.",
+  "files": [
+    {"say": "the issue's model: its config.json names its own configuration and model classes", "files": {"config.json": {"model_type": "minicpmo", "architectures": ["MiniCPMO"], "auto_map": {"AutoConfig": "configuration_minicpmo.MiniCPMOConfig", "AutoModel": "modeling_minicpmo.MiniCPMO"}}}, "customCode": true},
+    {"say": "a class of another repository is code all the same", "files": {"config.json": {"auto_map": {"AutoConfig": "org/base--configuration_base.BaseConfig"}}}, "customCode": true},
+    {"say": "a config.json that names no auto_map, and no other file that could name it: the engine's own code", "files": {"config.json": {"model_type": "qwen3", "architectures": ["Qwen3ForCausalLM"]}}, "customCode": false},
+    {"say": "an auto_map that names nothing names no code", "files": {"config.json": {"model_type": "qwen3", "auto_map": {}}}, "customCode": false},
+    {"say": "...nor does one of null", "files": {"config.json": {"auto_map": null}}, "customCode": false},
+    {"say": "auto_map is read at the top of the file, where transformers reads it: a nested config's is not", "files": {"config.json": {"text_config": {"auto_map": {"AutoConfig": "x.Y"}}}}, "customCode": false},
+    {"say": "an empty config.json names none", "files": {"config.json": {}}, "customCode": false},
+    {"say": "#172: the tokenizer's file names the classes the config does not: that is the model's own code", "files": {"config.json": {"model_type": "minicpmo"}, "tokenizer_config.json": {"auto_map": {"AutoTokenizer": "tokenization_minicpmo_fast.MiniCPMTokenizer"}}}, "customCode": true},
+    {"say": "...and so does the processor's file, which is where MiniCPM-o-4_5 named it and escaped the check of #154", "files": {"config.json": {"model_type": "minicpmo"}, "tokenizer_config.json": {"model_type": "minicpmo"}, "preprocessor_config.json": {"auto_map": {"AutoProcessor": "processing_minicpmo.MiniCPMProcessor"}}}, "customCode": true},
+    {"say": "either of the processor's two files is asked", "files": {"config.json": {"model_type": "qwen3"}, "processor_config.json": {"auto_map": {"AutoProcessor": "x.Y"}}}, "customCode": true},
+    {"say": "every file that could name code was read, and every one of them named none", "files": {"config.json": {"model_type": "qwen3"}, "tokenizer_config.json": {"model_type": "qwen3"}, "preprocessor_config.json": {}, "processor_config.json": {"auto_map": {}}}, "customCode": false},
+    {"say": "a file that is there and was not read keeps the question open: not known, and no start is refused on it", "files": {"config.json": {"model_type": "qwen3"}, "tokenizer_config.json": "unread"}, "customCode": null},
+    {"say": "an answer given is not reopened by another file staying unread", "files": {"config.json": {"auto_map": {"AutoConfig": "x.Y"}}, "processor_config.json": "unread"}, "customCode": true},
+    {"say": "a folder with no config.json is a model nobody has looked at: the tokenizer's file unread or not", "files": {"tokenizer_config.json": "unread"}, "customCode": null},
+    {"say": "...and the same folder with a tokenizer's file that named nothing: still not known, for a checkpoint always has a config.json", "files": {"tokenizer_config.json": {"model_type": "qwen3"}}, "customCode": null}
+  ],
+  "start": [
+    {"say": "the issue's start: vLLM, a model of its own code, the trust never turned on", "runner": "vllm", "customCode": true, "config": {"VLLM_MODEL": "MiniCPM-o-4_5-awq/openbmb/AWQ"}, "refused": true},
+    {"say": "an empty field is not on", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": ""}, "refused": true},
+    {"say": "the form's off", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": "0"}, "refused": true},
+    {"say": "no and false are off", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": "no"}, "refused": true},
+    {"say": "...false too", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": "false"}, "refused": true},
+    {"say": "a JSON false is off", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": false}, "refused": true},
+    {"say": "any other word is no yes: the list of yes is closed", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": "trust"}, "refused": true},
+    {"say": "turned on, it starts", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": "1"}, "refused": false},
+    {"say": "on in another spelling, any case, spaces trimmed", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": " Yes "}, "refused": false},
+    {"say": "...true and ON", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": "true"}, "refused": false},
+    {"say": "...ON", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": "ON"}, "refused": false},
+    {"say": "a JSON true is on", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": true}, "refused": false},
+    {"say": "a JSON 1 is on", "runner": "vllm", "customCode": true, "config": {"TRUST_REMOTE_CODE": 1}, "refused": false},
+    {"say": "a model that names no code of its own starts without the trust", "runner": "vllm", "customCode": false, "config": {}, "refused": false},
+    {"say": "...and with it", "runner": "vllm", "customCode": false, "config": {"TRUST_REMOTE_CODE": "1"}, "refused": false},
+    {"say": "not known refuses nothing: no start is refused on a guess", "runner": "vllm", "customCode": null, "config": {}, "refused": false},
+    {"say": "an engine that carries no trust runs no model's code: nothing to refuse", "runner": "llama-server", "customCode": true, "config": {}, "refused": false},
+    {"say": "a launcher that says the word itself carries no field either", "runner": "minicpm-omni", "customCode": true, "config": {}, "refused": false}
+  ]
+}

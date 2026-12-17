@@ -13,7 +13,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = ("rust/crates/scout/install.sh", "rust/crates/scout/scripts/*.sh", "scripts/*.sh", "cells/*.sh")
+#: The launchers of the engines' packages (engines/<id>/, [assets]) run on the machines as the cells' own do.
+SCRIPTS = ("rust/crates/scout/install.sh", "rust/crates/scout/scripts/*.sh", "scripts/*.sh", "cells/*.sh", "engines/*/*.sh")
 PIPE_TO_QUIET_GREP = re.compile(r"\|\s*grep\s+-[A-Za-z]*q")
 ECHOED = re.compile(r"\becho\b[^|]*\|\s*grep\s+-[A-Za-z]*q")
 

@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_args, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 from _contract import Contract  # noqa: E402
 
 _fail = []
@@ -44,6 +45,8 @@ def check(cond, msg):
 
 PROBE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
 const REG = JSON.parse(process.env.LIVE_REGISTRY);
@@ -54,7 +57,8 @@ const L = await import(pathToFileURL(root + "/voice-live.js").href);
 const { PcmCodec, MicStream, VoiceQueue, LiveCell, MiniCpmOmniTalk, LiveWindow, LIVE_PROTOCOLS } = L;
 const out = {};
 const r3 = (xs) => Array.from(xs).map((x) => Math.round(x * 1000) / 1000);
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+// The harness unrefs timers (_js_globals.mjs), so awaiting one alone can make Node exit with code 13.
+const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 // ── the samples ──
 {
@@ -362,8 +366,7 @@ const status = (w) => (w.statusText() || "");
   listeners.keydown({ key: "Escape" });
   out.closed = [LiveWindow.current, removed, typeof listeners.keydown, w.voice.closes];
 }
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 
 def main():
@@ -373,7 +376,7 @@ def main():
         return 1
     en = json.loads(subprocess.run(
         node_args(node, "--input-type=module", "-e",
-                  f"const m = await import({json.dumps((ROOT / 'static/js/i18n/en.js').as_uri())}); console.log(JSON.stringify(m.default));"),
+                  f"const m = await import({json.dumps((ROOT / 'static/js/i18n/en.js').as_uri())});" + emit("m.default")),
         capture_output=True, text=True, check=True, timeout=60).stdout)
     reg = Contract.table("controller")["runners"]
     harness = ROOT / "scripts" / "_js_harness.mjs"
@@ -430,7 +433,7 @@ def main():
     print("which cells the card offers the window to:")
     check(o["btnRunning"] == {"t": "cell-live", "id": "c3f9a02b1", "cell": "c3f9a02b1", "port": None, "runner": "minicpm-omni",
                               "name": "MiniCPM-o", "disabled": False, "title": w("liveOpenTitle")},
-          f"a running MiniCPM-o cell: 📞, naming its cell by its id and its runner; negative: no port beside it ({o['btnRunning']})")
+          f"a running MiniCPM-o cell: ⟦call⟧, naming its cell by its id and its runner; negative: no port beside it ({o['btnRunning']})")
     check(o["btnStopped"]["disabled"] is True and o["btnStopped"]["title"] == w("liveOpenStopped") and o["btnStopped"]["t"] is None,
           "negative: stopped, the button is shut and says why, with nothing to press")
     check(o["btnOther"] == "" and o["spec"] == [{"protocol": "minicpm-omni"}, None],
@@ -445,8 +448,8 @@ def main():
           f"negative: a button of the old shape gives no port and no machine — the window asks by the id alone ({o['fromOld']})")
     check(o["title"] == ["c22024", "MiniCPM-o"], "a cell the card gives no name is called by its id; a named one by its name")
     hn, hu, hid, hlabel = o["heads"]
-    check(f'📞 {w("liveTitle", name="MiniCPM-o")}' in hn and hid == "c3f9a02b1"
-          and f'📞 {w("liveTitle", name="c22024")}' in hu and hlabel == w("liveTitle", name="c22024"),
+    check(f'⟦call⟧ {w("liveTitle", name="MiniCPM-o")}' in hn and hid == "c3f9a02b1"
+          and f'⟦call⟧ {w("liveTitle", name="c22024")}' in hu and hlabel == w("liveTitle", name="c22024"),
           "the window's head and label: the card's name, or the cell's id when it gives none; its data-t-id the cell's id")
     check(all("talk-port" not in h and not re.search(r":\d{2,5}\b", h) for h in (hn, hu)),
           "negative: no port after the window's name — a cell holds one only while it runs")

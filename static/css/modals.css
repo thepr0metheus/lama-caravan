@@ -596,14 +596,11 @@ button.topology-detail-action.danger:focus {
   width: 15px;
   height: 15px;
   fill: none;
-  stroke: var(--muted);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  color: var(--muted);
 }
 
 .model-line:not(.projector) .model-ico {
-  stroke: var(--accent);
+  color: var(--accent);
 }
 
 .model-chips {
@@ -659,7 +656,7 @@ button.topology-detail-action.danger:focus {
 /* Two jobs on one row (moonshine both recognizes and speaks) must not push the
    name off; the pair stays tight and the second chip keeps its own edge. */
 .mbadge-job + .mbadge-job { margin-left: -2px; }
-/* picker rows for artifacts not on disk yet (whisper sizes that download on first start) */
+/* picker rows for models the controller has yet to stage */
 .mc-item.mc-dim { opacity: .45; }
 /* runner icons left of the model name in the picker: 🦙 native, ⚡ vLLM (dimmed = experimental) */
 .mc-runners { flex: 0 0 auto; font-size: 11px; margin-right: 4px; letter-spacing: 1px; }
@@ -680,6 +677,13 @@ button.topology-detail-action.danger:focus {
 .mbadge-ram-est { background: color-mix(in srgb, #4593ff 7%, transparent); color: color-mix(in srgb, #4593ff 65%, var(--fg,#e6edf3)); border: 1px dashed color-mix(in srgb, #4593ff 38%, transparent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .mbadge-mem-zero { background: transparent; color: var(--muted,#8b949e); border: 1px solid color-mix(in srgb, var(--muted,#888) 38%, transparent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .mbadge-mem-unknown { background: transparent; color: var(--muted,#8b949e); border: 1px dashed color-mix(in srgb, var(--muted,#888) 38%, transparent); font-weight: 600; }
+/* What a cell holds of the machine's memory, against the ceiling its own scope set it (cell-memory.js, #183). Said for every
+   cell that runs — how near the ceiling it is, is the thing to see before the slowdown, not after it — so while there is room
+   the chip wears the muted family: a figure to read, not a warning. */
+.mbadge-mem-limit { background: transparent; color: var(--muted,#8b949e); border: 1px solid color-mix(in srgb, var(--muted,#888) 30%, transparent); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The charge has passed the soft ceiling: the kernel takes the cell's pages back while it works, and the model runs many times
+   slower. Amber, like the chips that say "look here" without saying "this is broken" (.mbadge-stale-src). */
+.mbadge-mem-squeezed { background: color-mix(in srgb, #f59e0b 22%, transparent); color: #fcd34d; border-color: color-mix(in srgb, #f59e0b 55%, transparent); }
 
 /* 📚 files only a library holds — on a picker row and a cell card; the same
    lavender the /models tree uses for them. */
@@ -822,7 +826,7 @@ button.topology-detail-action.danger:focus {
 .topology-slot-crown .crown-icon {
   width: 11px;
   height: 11px;
-  fill: var(--priority, #e8b84b);
+  color: var(--priority, #e8b84b);
   opacity: 0.9;
 }
 
@@ -1013,6 +1017,8 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
 .pool-step-model code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 11.5px; }
 .pool-step-model .pool-step-mail { display: inline; margin: 0; }
 .pool-step-price { font-variant-numeric: tabular-nums; }
+/* The proxy's measured speed of the step's model (issue #30): a quiet line under the name, never a zero for what was not measured. */
+.pool-step-speed { margin-top: 2px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pool-step-unlisted { color: #d9a441; cursor: help; }
 .pool-step-gone { flex: 1; min-width: 0; }
 .pool-step.missing { display: flex; align-items: center; gap: 8px; }
@@ -1119,6 +1125,14 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
   border: 1px solid color-mix(in srgb, #ef5f5f 45%, transparent); color: #f5a3a3; }
 .sub-usage-banner-keeps { font-weight: 500; margin-top: 3px; color: var(--text); }
 .sub-usage-banner-own { font-weight: 400; margin-top: 3px; color: var(--muted); font-size: 11px; }
+/* The red plan-limit banner is compact by default and unfolds on click (issue #24): the title is a full-width button
+   that keeps the banner's own colour and size, the keeps and the provider's words stand under it once unfolded.
+   min-height: 0 — the global `button { min-height: 34px }` (cards.css) made the folded line two lines tall: the text
+   took one, the rest stood empty under it (the owner, issue #54: "лишняя строка пустая вторая идет"). */
+.sub-usage-banner-title { display: flex; align-items: baseline; gap: 5px; width: 100%; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sub-usage-banner-title:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.sub-usage-banner-caret { font-size: 10px; }
+.sub-usage-banner.blocked .sub-usage-banner-keeps { margin-top: 6px; }
 
 .sub-usage-head {
   display: flex;
@@ -1355,10 +1369,13 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
 /* "30 days via the caravan": one line, the account's total; each step's model
    has its share in the step's head. */
 .spend-panel { padding: 0; }
-.spend-line { display: flex; align-items: baseline; gap: 8px; width: 100%; cursor: help;
+.spend-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; width: 100%; cursor: help;
   padding: 6px 10px; font-size: 11.5px; color: var(--fg, #dde); }
 .spend-line-count { color: var(--muted); white-space: nowrap; }
 .spend-line-cost { margin-left: auto; white-space: nowrap; font-weight: 600; }
+/* A model the price table does not know (issue #79): named in the warning colour where a "$0" stood, and free to wrap —
+   a model's name is longer than a sum. */
+.spend-line-cost.unpriced { white-space: normal; text-align: right; font-weight: 500; color: var(--warn, #f59e0b); }
 
 /* A key account's credit left (credit-left.js; the owner, 2026-10-17): the limits' meter with its words said in full — what is left in
    the label, of how much after the bar — and one muted line under it that says it is an estimate and from when. */
@@ -1371,6 +1388,30 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
 .credit-note { margin-top: 2px; font-size: 10.5px; color: var(--muted); }
 .credit-note.warn { color: var(--warn, #f59e0b); }
 .credit-line { font-size: 11.5px; color: var(--muted); }
+
+/* The QwenCloud night discounts (usage-stats.js, qwenNightHtml): each model its own row — its percent, its window in the
+   provider's time, and a countdown that ticks on its own node once a second (the lane is not redrawn for it). An active
+   discount's countdown is green; the rest wait in muted words. */
+.night-panel { padding: 6px 10px; }
+.night-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.night-title { font-size: 11.5px; font-weight: 600; color: var(--text); }
+.night-tz { font-size: 10.5px; color: var(--muted); }
+.night-stale { font-size: 10.5px; color: var(--warn, #f59e0b); margin-bottom: 4px; }
+.night-rows { display: flex; flex-direction: column; gap: 3px; }
+.night-row { display: flex; align-items: baseline; gap: 6px; font-size: 11px; min-width: 0; }
+.night-model-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.night-model-pct { flex: none; font-weight: 600; color: #4ade80; font-variant-numeric: tabular-nums; }
+.night-model-window { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.night-model-when { flex: none; color: var(--muted); }
+.night-countdown { flex: none; white-space: nowrap; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.night-row.active .night-countdown { color: #4ade80; }
+
+/* The cabinet's paste fallback: the Cookie header goes in as text, several lines of it. */
+.cloud-cabinet-paste {
+  width: 100%; margin-top: 6px; padding: 6px 8px; resize: vertical; min-height: 64px;
+  font-family: var(--mono, monospace); font-size: 11px; color: var(--text);
+  background: color-mix(in srgb, var(--line) 30%, transparent); border: 1px solid var(--line); border-radius: 6px;
+}
 
 /* One cable handle per pool, on its card. */
 .cloud-account-card { position: relative; }
@@ -2052,7 +2093,10 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
 /* A pool's delete preflight: multi-line "used by" list in the confirm dialog. */
 #confirmPath { white-space: pre-line; }
 
-/* "API issues" panel under a pool's step: breaker-tripped endpoints + retry. */
+/* Two panels share this box: the breaker-tripped endpoints above a pool's step (cloud.js, red, with a retry), and the 24h
+   data-plane errors on an account's card (usage-stats.js upstreamErrorsHtml). The second is compact and unfolds on click
+   (the owner, issue #9, 2026-11-12: "сделать разворачиваемыми, компактными... желтым если были ошибки... если ошибок нет -
+   то пусть как сейчас зеленые"): one line by default, the list under it once unfolded. */
 .cloud-api-issues {
   margin-top: 6px;
   padding: 6px 8px;
@@ -2085,15 +2129,30 @@ body.step-carrying, body.step-carrying * { cursor: grabbing !important; -webkit-
 
 .cloud-api-issue.off .cloud-api-issue-state { color: var(--bad); }
 
-/* A resolved incident stays on the card for the rest of its 24h window — it is
-   history, not an alarm, so the panel stops shouting once every row recovered. */
-.cloud-api-issues.all-resolved {
-  border-color: color-mix(in srgb, var(--muted) 30%, transparent);
-  background: color-mix(in srgb, var(--muted) 6%, transparent);
+/* A resolved incident stays on the card for the rest of its 24h window — it is history, not an alarm. The 24h block says so
+   in its colour (issue #9): yellow while any error is still unrecovered, green once every row recovered. The breaker panel
+   keeps its red — it has no recovered state. */
+.cloud-api-issues.upstream {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
 }
-.cloud-api-issues.all-resolved .cloud-api-issues-title { color: var(--muted); }
+.cloud-api-issues.upstream .cloud-api-issues-title { color: var(--warn); }
+.cloud-api-issues.upstream.all-resolved {
+  border-color: color-mix(in srgb, var(--good) 45%, transparent);
+  background: color-mix(in srgb, var(--good) 8%, transparent);
+}
+.cloud-api-issues.upstream.all-resolved .cloud-api-issues-title { color: var(--good); }
+/* The compact line is a button: it unfolds the list. It keeps the title's look (the class gives the size and the letters),
+   spans the block, and takes the pointer; the room under it stands only while the list does. min-height: 0 — the global
+   `button { min-height: 34px }` (cards.css) reserved a second, empty line under the folded text (issue #54). */
+button.cloud-api-issues-title {
+  display: flex; align-items: baseline; gap: 5px; width: 100%; min-height: 0; margin-bottom: 0; padding: 0; border: 0;
+  background: none; font-family: inherit; text-align: left; cursor: pointer;
+}
+button.cloud-api-issues-title[aria-expanded="true"] { margin-bottom: 3px; }
+.cloud-api-issues-caret { font-size: 9px; }
 .cloud-api-issue.is-resolved { opacity: .62; }
-.cloud-api-issue.is-resolved-note { color: var(--ok, var(--muted)); opacity: .9; }
+.cloud-api-issue.is-resolved-note { color: var(--good); opacity: .9; }
 
 /* The reason is said whole (the owner, 2026-10-18: on a card narrower than the row it ran off to the right, past the screen, and took
    "retry" with it). It stands beside the name while there is room for about 30 characters, else on a line of its own under it, "retry"

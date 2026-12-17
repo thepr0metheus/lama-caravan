@@ -15,17 +15,19 @@ impl PoolPortsRetired {
 
     /// Every pool's own port leaves the file; those that left, or `None` when none was there.
     pub fn migrate(app: &App) -> Result<Option<Value>, rules::AppError> {
-        let config = ProxiesConfig::of(app);
-        let mut payload = config.read_payload();
-        let Some(routes) = payload.get("routes").and_then(Value::as_array).cloned() else {
-            return Ok(None);
-        };
-        let (gone, kept): (Vec<Value>, Vec<Value>) = routes.into_iter().partition(Self::is_pool_port);
+        let gone = ProxiesConfig::of(app).change(|payload| {
+            let Some(routes) = payload.get("routes").and_then(Value::as_array).cloned() else {
+                return Ok(Vec::new());
+            };
+            let (gone, kept): (Vec<Value>, Vec<Value>) = routes.into_iter().partition(Self::is_pool_port);
+            if !gone.is_empty() {
+                Coerce::put(payload, "routes", Value::Array(kept));
+            }
+            Ok(gone)
+        })?;
         if gone.is_empty() {
             return Ok(None);
         }
-        Coerce::put(&mut payload, "routes", Value::Array(kept));
-        config.write_payload(payload)?;
         let rows: Vec<Value> = gone
             .iter()
             // absent-ok: `int(route.get("port") or 0)`, with 0 for what is no number: the row only reports what left.

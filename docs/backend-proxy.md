@@ -589,19 +589,24 @@ engine like a cell's, with the model's name in the body (`model_named`).
 
 ## `listener.rs`, `drain.rs`
 
-The entry's one socket: `Listener::bind` takes the port from the controller's word (`CARAVAN_RUST_ENTRY_PORT`), waiting up to
-15 s when it is in use (it is the old version's until that one sees this one), and `serve` starts a thread for each
-connection. `Drain` looks every 2 s at the program's own file and at its parent: when the file changes, or the process
-named by `CARAVAN_PROXY_KEEPER` is its parent no more, this process stops taking connections,
-lets the port go and answers what it has to the last byte, for two hours at the most, or until its container ends
-([operations.md](operations.md#deploy)). Started by hand, with no keeper named, it has nobody to lose. The controller moves or closes the entry by replacing this process. The `portClosed` of a route means nothing here: no route has a port.
+The entry's one socket: `Listener::open` takes the socket the controller holds and hands it under descriptor 3
+(`CARAVAN_ENTRY_FD`, `rules::EntrySocket`), checked to listen on the entry's port (`CARAVAN_RUST_ENTRY_PORT`); started
+without one — by hand, or by a controller of before — it binds the port itself, waiting up to 15 s when it is in use.
+Many proxies may take from one socket, so `serve` waits for a connection 200 ms at a time and takes it without
+waiting (another may have taken it first), and starts a thread for each. `Drain` says when to leave: the
+controller's SIGTERM, which `main` holds back in every thread for one that waits for it (`leave_when_told`), or a
+parent other than the process named by `CARAVAN_PROXY_KEEPER`, looked at every 2 s. Then this process takes no new
+connection, lets its hold of the socket go — the controller's stays open for the next proxy — and answers what it
+has to the last byte, for two hours at the most ([operations.md](operations.md#deploy)). Started by hand, with no
+keeper named, it has nobody to lose. The controller moves or closes the entry by replacing this process. The
+`portClosed` of a route means nothing here: no route has a port.
 
-- Owns: the socket, the count of open connections.
-- Key names: `Listener` (`bind`, `serve`), `Drain` (`why_leave`, `kept_by`, `program_changed`, `begin`, `connection`).
+- Owns: its hold of the socket, the count of open connections.
+- Key names: `Listener` (`open`, `serve`), `Drain` (`why_leave`, `kept_by`, `leave`, `leave_when_told`, `connection`).
 
 ## `front.rs`, `connection.rs`, `rust/crates/rules/src/entry_models.rs`
 
-The one entry for consumers with keys (visumap `caravan-single-entry`): one port
+The one entry for consumers with keys (Papyrus `caravan-single-entry`): one port
 behind the DSM proxy, `caravan-api.example.org`, instead of a port per agent.
 `Front::before_body` reads the presented key (`Authorization: Bearer`, else
 `x-api-key`) and finds the route that carries it as `apiKey`
@@ -674,7 +679,11 @@ consumer's name once it is known (`rust/crates/rules/src/entry_refusal.rs`).
   of says nothing). A pool of known kind refuses a request for other work before
   sending it, 400 `unsupported`; an unknown or mixed pool leaves it to its
   rows. A pool's window counts its cells' (`CloudPools.window` with the
-  outputs' `contextLength`).
+  outputs' `contextLength`). Since issue #297 a cell's silence about its modalities is kept as
+  silence: its facts name `inputs` only when its server said them, and a chat that named its job
+  but no inputs keeps the job — it serves chats and refuses other paths — while its input promise
+  is absent (`ModelKind`'s `unsaid`): no `inputs` and no `architecture` are published for it, and
+  a picture goes to it as it came, not through the board's reader (`docs/vision-describe.md`).
   One more question is answered (since 1.3.495): Ollama's `POST /api/show`,
   which Hermes asks for a model's window — the consumer's pool in Ollama's
   shape, the window under `model_info` `caravan.context_length` and as

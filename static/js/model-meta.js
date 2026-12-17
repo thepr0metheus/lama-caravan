@@ -1,6 +1,8 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Model name parsing, bench/AA-score caches, pricing and daily stats fetches.
 import { renderTopologyCloudProviders } from "./cloud.js";
 import { renderModelSelects } from "./form.js";
+import { HfQuant } from "./hf-repo-view.js";
 import { t } from "./i18n.js";
 import { topology, ui } from "./state.js";
 import { _topologyRenderPending, markTopologyRenderPending, renderTopology, topologyInteractionActive } from "./topology-render.js";
@@ -9,30 +11,106 @@ import { $, api } from "./utils.js";
 export let proxyDailyStats = {};  // route label -> { total, failed }
 export let modelPricing = {};    // model name -> { inputPer1M, outputPer1M, provider }
 export let aaScores = {};        // model name -> Artificial Analysis Intelligence Index (best-effort)
-export const serverBenchCache = new Map(); // modelLabel → bench data | null
-export const _serverBenchPending = new Set();
+
+/**
+ * The cached benchmark scores of models, asked of the controller in batches. A drawing of the board asks for the model of every cell it
+ * draws, and each ask was a request of its own: a machine's page with 51 cells sent 29 GET /api/hf/bench-search at once when it opened
+ * (issue #94). Now every name a drawing asks for waits until the drawing's task ends and goes in one GET /api/hf/bench-search-many, CHUNK
+ * names a request. `cache` holds each answer — the scores, or null for none — and is what the board's chips and the picker read;
+ * `pending` holds the names asked and not answered yet; `waiting` what to draw again once a name's scores come. A failed request keeps
+ * its names as none, as the single ask did, so a failing controller is not asked again at every drawing; a name the controller left out
+ * of its answer (past its most) is kept as nothing and asked again by the next drawing. Every exit takes its names out of `pending`.
+ */
+export class BenchSearch {
+  /** Names a request carries: its address stays far under what a proxy takes (8 KB), and under the 100 the controller looks up at once. */
+  static CHUNK = 40;
+
+  /** `ask` (names) → the controller's answer, {ok, found: {name: scores or null}}; `later` (run) runs `run` when the task asking ends. */
+  constructor({ ask = BenchSearch.request, later = (run) => queueMicrotask(run) } = {}) {
+    this.cache = new Map();
+    this.pending = new Set();
+    this.waiting = new Map();
+    this.queued = [];
+    this.ask = ask;
+    this.later = later;
+  }
+
+  static request(names) {
+    return fetch(`/api/hf/bench-search-many?${names.map((name) => `q=${encodeURIComponent(name)}`).join("&")}`).then((r) => r.json());
+  }
+
+  /** The scores of `key` wanted: asked with the others of this task unless its answer is kept or on its way. `drawn` runs when an answer
+   *  brings it scores — once for all the names of one answer that want the same drawing, which `as` names (the function itself unless
+   *  told). Says whether the name went into a request. */
+  want(key, drawn = () => {}, as = drawn) {
+    if (!key || this.cache.has(key)) return false;
+    if (!this.waiting.has(key)) this.waiting.set(key, new Map());
+    this.waiting.get(key).set(as, drawn);
+    if (this.pending.has(key)) return false;
+    this.pending.add(key);
+    this.queued.push(key);
+    if (this.queued.length === 1) this.later(() => this.flush());
+    return true;
+  }
+
+  /** The names queued, asked CHUNK at a time. */
+  flush() {
+    const names = this.queued.splice(0);
+    const asks = [];
+    for (let at = 0; at < names.length; at += BenchSearch.CHUNK) asks.push(this.answer(names.slice(at, at + BenchSearch.CHUNK)));
+    return Promise.all(asks);
+  }
+
+  /** One request for `names`, and what its answer says of each. */
+  async answer(names) {
+    let found = null;
+    try {
+      const said = await this.ask(names);
+      found = said?.ok === true && said.found && typeof said.found === "object" ? said.found : null;
+    } catch {
+      found = null;
+    }
+    const redraws = new Map();
+    for (const name of names) {
+      this.pending.delete(name);
+      const told = found !== null && Object.hasOwn(found, name);
+      // Refused or failed: none, as the single ask kept it. Left out of an answer: nothing kept, the next drawing asks again.
+      if (found === null || told) this.cache.set(name, told && found[name]?.ok ? found[name] : null);
+      if (told && found[name]?.ok) for (const [as, drawn] of this.waiting.get(name) || []) redraws.set(as, drawn);
+      this.waiting.delete(name);
+    }
+    for (const drawn of redraws.values()) drawn();
+  }
+}
+
+export const BENCH_SEARCH = new BenchSearch();
+export const serverBenchCache = BENCH_SEARCH.cache; // modelLabel → bench data | null
+export const _serverBenchPending = BENCH_SEARCH.pending;
+
 export function topologyCrownSvg(className = "") {
-  return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5h16l1.1-9.2-5.1 3.4L12 4.5 8 11.7 2.9 8.3z"/><rect x="4" y="18.5" width="16" height="2" rx="0.7"/></svg>`;
+  return CaravanIcon.html("priority", 0, className);
 }
 
 export function topologyModelIcon() {
-  return `<svg class="model-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg>`;
+  return CaravanIcon.html("models", 0, "model-ico");
 }
 
 export function topologyProjectorIcon() {
-  return `<svg class="model-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  return CaravanIcon.html("projector", 0, "model-ico");
 }
 
 export function parseModelName(path) {
   const file = String(path || "").split("/").pop().replace(/\.gguf$/i, "");
   if (!file) return null;
-  const quant = file.match(/\b(PQ2_0|PTQ1_0|NVFP4|MXFP4|IQ\d+(?:_[A-Z0-9]+)*|Q\d+(?:_[A-Z0-9]+)*|BF16|F16|F32)\b/i)?.[0] || "";
+  // The quant is the dictionary's rule (HfQuant.fromName, contract/hf_quant.json — issue #217): this file kept a third
+  // pattern of its own, and it had drifted (it read a bare Q4 the /hf rule never read, and lost the UD- prefix as the
+  // server's did). The label is cut at the quant case-insensitively: the rule answers uppercase, the name may not.
+  const quant = HfQuant.fromName(file);
   const size = file.match(/\b\d+(?:\.\d+)?x?\d*B\b/i)?.[0] || "";
   // Detect instruction-tuned / chat variant from common suffixes
   const variantMatch = file.match(/[_-](it|instruct|chat|instruction)(?:[_-]|$)/i);
   const variant = variantMatch ? variantMatch[1].toLowerCase() : "";
-  let label = file;
-  if (quant) label = label.split(quant)[0];
+  let label = quant ? file.slice(0, file.toLowerCase().indexOf(quant.toLowerCase())) : file;
   label = label.replace(/[-_\s]+$/, "").replace(/_/g, " ").trim() || file;
   return { file, label, quant, size, variant };
 }
@@ -56,48 +134,30 @@ export function _modelBenchKey(modelPath) {
   const parsed = parseModelName(modelPath);
   if (!parsed?.file) return null;
   let key = parsed.file;
-  if (parsed.quant) key = key.split(parsed.quant)[0];
+  // The quant's cut is case-insensitive: the dictionary's rule answers uppercase (issue #217), the name may not.
+  if (parsed.quant) key = key.slice(0, key.toLowerCase().indexOf(parsed.quant.toLowerCase()));
   key = key.replace(/[-_\s]+$/, "").toLowerCase();
   // Drop quant-pack markers that sit between the base name and the quant
-  // (unsloth "UD" dynamic quants, mradermacher "i1"/imatrix). Without this,
-  // "Qwen3.6-35B-A3B-UD-Q4_K_S" keys as "…-a3b-ud" and fails to match the base
+  // (mradermacher "i1"/imatrix; a bare "UD" with no quant the rule could read). Without this,
+  // "Qwen3.6-35B-A3B-UD-Q4_K_S" keyed as "…-a3b-ud" and failed to match the base
   // model's cached benchmarks, so different quants of the same model would
-  // inconsistently show a rating.
+  // inconsistently show a rating. A UD- quant the rule reads carries its prefix away whole.
   key = key.replace(/[-_](ud|i1|imat|imatrix)$/i, "").replace(/[-_\s]+$/, "");
   return key;
 }
 
+// A cell's card asks for its model's scores (topology-nodes.js): the board is drawn again once, when an answer brings any.
 export function fetchServerBenchIfNeeded(modelPath) {
-  const key = _modelBenchKey(modelPath);
-  if (!key) return;
-  if (serverBenchCache.has(key) || _serverBenchPending.has(key)) return;
-  _serverBenchPending.add(key);
-  fetch(`/api/hf/bench-search?q=${encodeURIComponent(key)}`)
-    .then(r => r.json())
-    .then(data => {
-      serverBenchCache.set(key, data.ok ? data : null);
-      _serverBenchPending.delete(key);
-      if (data.ok) renderTopology();
-    })
-    .catch(() => { serverBenchCache.set(key, null); _serverBenchPending.delete(key); });
+  BENCH_SEARCH.want(_modelBenchKey(modelPath), renderTopology);
 }
 
+// The picker's rows ask for their models' scores (form.js): its form is drawn again once however many rows got scores in one answer. A
+// name too short to look up is the controller's to refuse, and it answers none.
 export function fetchPickerBenchBatch(items, pfx) {
-  items.forEach(item => {
-    if (!item.value || item.kind !== "model") return;
-    const key = _modelBenchKey(item.value);
-    if (!key || key.length < 3) return;
-    if (serverBenchCache.has(key) || _serverBenchPending.has(key)) return;
-    _serverBenchPending.add(key);
-    fetch(`/api/hf/bench-search?q=${encodeURIComponent(key)}`)
-      .then(r => r.json())
-      .then(data => {
-        serverBenchCache.set(key, data.ok ? data : null);
-        _serverBenchPending.delete(key);
-        if (data.ok) renderModelSelects(pfx);
-      })
-      .catch(() => { serverBenchCache.set(key, null); _serverBenchPending.delete(key); });
-  });
+  const drawn = () => renderModelSelects(pfx);
+  for (const item of items) {
+    if (item.value && item.kind === "model") BENCH_SEARCH.want(_modelBenchKey(item.value), drawn, `picker:${pfx}`);
+  }
 }
 
 
@@ -108,9 +168,9 @@ export function modalitiesText(llama, tx) {
   const m = llama?.modalities;
   if (m && typeof m === "object") {
     const on = [];
-    if (m.vision) on.push("👁 vision");
-    if (m.audio) on.push("🎙 audio");
-    if (m.video) on.push("🎬 video");
+    if (m.vision) on.push(`${CaravanIcon.html("vision")} vision`);
+    if (m.audio) on.push(`${CaravanIcon.html("audio")} audio`);
+    if (m.video) on.push(`${CaravanIcon.html("video")} video`);
     return on.length ? on.join(" · ") : (tx ? tx("topologyTextOnly") : "text only");
   }
   return llama?.mmproj
@@ -211,8 +271,8 @@ export async function _aaPump() {
 export function aaBadgeHtml(model) {
   if (!model) return "";
   const v = aaScores[model];
-  if (v != null) return `<span class="router-prov-model-aa" title="Artificial Analysis Intelligence Index — higher = smarter">★ ${v}</span>`;
+  if (v != null) return `<span class="router-prov-model-aa" title="Artificial Analysis Intelligence Index — higher = smarter">${CaravanIcon.html("score")} ${v}</span>`;
   if (_aaBad.has(model)) return "";
-  return `<span class="router-prov-model-aa is-pending" title="Loading rating…">★</span>`;
+  return `<span class="router-prov-model-aa is-pending" title="Loading rating…">${CaravanIcon.html("score")}</span>`;
 }
 

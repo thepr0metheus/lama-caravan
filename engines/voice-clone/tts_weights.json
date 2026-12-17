@@ -1,0 +1,238 @@
+{
+ "about": "The weights each engine of the voice-clone cell reads (#310), as a package's table of models says them (#437, docs/engine-packages.md «Таблица моделей»), declared by the package (`[models] table`, #518): each engine (`word`, the cell's TTS_ENGINE) is a set, its repository's folder of the library, <name>/<author>/default, with F5-TTS's vocoder a companion folder; each file is listed by its path there, with the size and the checksum Hugging Face gives for it at the commit its place pins (`revision`): sha256 (its lfs.oid) for a file in Git LFS, git-blob-sha1 (its oid) for any other. The cell reads the folders by this table and fetches nothing; an agent's import of a set fetches each file at that commit and puts it into the library once its bytes read to both numbers. CosyVoice2's folder CosyVoice-BlankEN is its six files.",
+ "name": "Voice clone",
+ "word_names": "model",
+ "whole": "files",
+ "default": "xtts",
+ "sources": {
+  "coqui/XTTS-v2": {
+   "date": "2026-12-06",
+   "from": "https://huggingface.co/coqui/XTTS-v2/resolve/6c2b0d75eae4b7047358e3b6bd9325f857d43f77",
+   "how": "HEAD of each file's address under `from`, no redirect followed and no file downloaded: x-linked-size is its size, x-linked-etag its SHA-256 for a file in Git LFS (answered 302, to the hub's store) or its Git blob id for any other (answered 307, to the hub's cache), x-repo-commit the commit it answered at — the numbers the hub's tree API gives at that commit too (lfs.oid, oid)."
+  },
+  "FunAudioLLM/CosyVoice2-0.5B": {
+   "date": "2026-12-06",
+   "from": "https://huggingface.co/FunAudioLLM/CosyVoice2-0.5B/resolve/eec1ae6c79877dbd9379285cf8789c9e0879293d",
+   "how": "HEAD of each file's address under `from`, no redirect followed and no file downloaded: x-linked-size is its size, x-linked-etag its SHA-256 for a file in Git LFS (answered 302, to the hub's store) or its Git blob id for any other (answered 307, to the hub's cache), x-repo-commit the commit it answered at — the numbers the hub's tree API gives at that commit too (lfs.oid, oid)."
+  },
+  "SWivid/F5-TTS": {
+   "date": "2026-12-06",
+   "from": "https://huggingface.co/SWivid/F5-TTS/resolve/84e5a410d9cead4de2f847e7c9369a6440bdfaca",
+   "how": "HEAD of each file's address under `from`, no redirect followed and no file downloaded: x-linked-size is its size, x-linked-etag its SHA-256 for a file in Git LFS (answered 302, to the hub's store) or its Git blob id for any other (answered 307, to the hub's cache), x-repo-commit the commit it answered at — the numbers the hub's tree API gives at that commit too (lfs.oid, oid)."
+  },
+  "charactr/vocos-mel-24khz": {
+   "date": "2026-12-06",
+   "from": "https://huggingface.co/charactr/vocos-mel-24khz/resolve/0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21",
+   "how": "HEAD of each file's address under `from`, no redirect followed and no file downloaded: x-linked-size is its size, x-linked-etag its SHA-256 for a file in Git LFS (answered 302, to the hub's store) or its Git blob id for any other (answered 307, to the hub's cache), x-repo-commit the commit it answered at — the numbers the hub's tree API gives at that commit too (lfs.oid, oid)."
+  }
+ },
+ "rows": [
+  {
+   "word": "xtts",
+   "label": "XTTS-v2",
+   "repo": "coqui/XTTS-v2",
+   "variant": "default",
+   "revision": "6c2b0d75eae4b7047358e3b6bd9325f857d43f77",
+   "files": [
+    {
+     "name": "config.json",
+     "bytes": 4368,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "3224e97bddc5facc012f8c7668b47c8f2dc30065"
+     },
+     "source": "coqui/XTTS-v2"
+    },
+    {
+     "name": "model.pth",
+     "bytes": 1867929118,
+     "checksum": {
+      "algorithm": "sha256",
+      "value": "c7ea20001c6a0a841c77e252d8409f6a74fb423e79b3206a0771ba5989776187"
+     },
+     "source": "coqui/XTTS-v2"
+    },
+    {
+     "name": "vocab.json",
+     "bytes": 361219,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "77b4748525aad284e548729ef7af162b929b0fff"
+     },
+     "source": "coqui/XTTS-v2"
+    }
+   ]
+  },
+  {
+   "word": "cosyvoice",
+   "label": "CosyVoice2-0.5B",
+   "repo": "FunAudioLLM/CosyVoice2-0.5B",
+   "variant": "default",
+   "revision": "eec1ae6c79877dbd9379285cf8789c9e0879293d",
+   "files": [
+    {
+     "name": "cosyvoice2.yaml",
+     "bytes": 7330,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "bc19267bbfd373c9a760b7667a74349ddd487db1"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "llm.pt",
+     "bytes": 2023316821,
+     "checksum": {
+      "algorithm": "sha256",
+      "value": "b144ef55b51ce8cfb79a73c90dbba0bdaba4e451c0ebcfab20f769264f84a608"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "flow.pt",
+     "bytes": 450575567,
+     "checksum": {
+      "algorithm": "sha256",
+      "value": "ff4c2f867674411e0a08cee702996df13fa67c1cd864c06108da88d16d088541"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "hift.pt",
+     "bytes": 83390254,
+     "checksum": {
+      "algorithm": "sha256",
+      "value": "3386cc880324d4e98e05987b99107f49e40ed925b8ecc87c1f4939432d429879"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "campplus.onnx",
+     "bytes": 28303423,
+     "checksum": {
+      "algorithm": "sha256",
+      "value": "a6ac6a63997761ae2997373e2ee1c47040854b4b759ea41ec48e4e42df0f4d73"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "speech_tokenizer_v2.onnx",
+     "bytes": 496082973,
+     "checksum": {
+      "algorithm": "sha256",
+      "value": "d43342aa12163a80bf07bffb94c9de2e120a8df2f9917cd2f642e7f4219c6f71"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "CosyVoice-BlankEN/config.json",
+     "bytes": 659,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "463b055262b6c66c4629a74a4b300bfe2ed31d3c"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "CosyVoice-BlankEN/generation_config.json",
+     "bytes": 242,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "dfc11073787daf1b0f9c0f1499487ab5f4c93738"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "CosyVoice-BlankEN/merges.txt",
+     "bytes": 1402109,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "90d3d82d027eadcc6a5e77c38eb82d43fc51b53b"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "CosyVoice-BlankEN/model.safetensors",
+     "bytes": 988097824,
+     "checksum": {
+      "algorithm": "sha256",
+      "value": "130282af0dfa9fe5840737cc49a0d339d06075f83c5a315c3372c9a0740d0b96"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "CosyVoice-BlankEN/tokenizer_config.json",
+     "bytes": 1287,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "ff55d7b9eb1384e5d4d7e75dc0f564c1a8833d6e"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    },
+    {
+     "name": "CosyVoice-BlankEN/vocab.json",
+     "bytes": 2776833,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "4783fe10ac3adce15ac8f358ef5462739852c569"
+     },
+     "source": "FunAudioLLM/CosyVoice2-0.5B"
+    }
+   ]
+  },
+  {
+   "word": "f5",
+   "label": "F5-TTS",
+   "repo": "SWivid/F5-TTS",
+   "variant": "default",
+   "revision": "84e5a410d9cead4de2f847e7c9369a6440bdfaca",
+   "files": [
+    {
+     "name": "F5TTS_v1_Base/model_1250000.safetensors",
+     "bytes": 1348435761,
+     "checksum": {
+      "algorithm": "sha256",
+      "value": "670900fd14e6c458b95da6e9ed317cdb20dbaf7a1c02ac06a05475a9d32b6a38"
+     },
+     "source": "SWivid/F5-TTS"
+    },
+    {
+     "name": "F5TTS_v1_Base/vocab.txt",
+     "bytes": 13800,
+     "checksum": {
+      "algorithm": "git-blob-sha1",
+      "value": "cd934390e8f4b3ce98eb319ae618c084d01504b5"
+     },
+     "source": "SWivid/F5-TTS"
+    }
+   ],
+   "companions": [
+    {
+     "repo": "charactr/vocos-mel-24khz",
+     "variant": "default",
+     "revision": "0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21",
+     "files": [
+      {
+       "name": "config.yaml",
+       "bytes": 461,
+       "checksum": {
+        "algorithm": "git-blob-sha1",
+        "value": "538262138a8b43863802f279909f26ec31c766b3"
+       },
+       "source": "charactr/vocos-mel-24khz"
+      },
+      {
+       "name": "pytorch_model.bin",
+       "bytes": 54365991,
+       "checksum": {
+        "algorithm": "sha256",
+        "value": "97ec976ad1fd67a33ab2682d29c0ac7df85234fae875aefcc5fb215681a91b2a"
+       },
+       "source": "charactr/vocos-mel-24khz"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

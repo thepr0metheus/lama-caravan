@@ -264,6 +264,17 @@ impl<'app> ModelCatalog<'app> {
         data.get("accounts").and_then(|accounts| accounts.get(account_id)).filter(|entry| entry.is_object()).cloned()
     }
 
+    /// The QwenCloud night discounts, as the last read left them.
+    pub fn qwen_night(&self) -> Option<Value> {
+        let data = self.read_locked();
+        data.get("qwenNight").filter(|row| row.is_object()).cloned()
+    }
+
+    /// The night discounts kept for the readings that follow.
+    pub fn store_qwen_night(&self, reading: &Value) {
+        self.mutate(|data| Coerce::put(data, "qwenNight", reading.clone()));
+    }
+
     /// The ids of an account's models; `None` when no list that names one is kept.
     pub fn cached_model_ids(&self, account_id: &str) -> Option<BTreeSet<String>> {
         let entry = self.cached_models_entry(account_id).filter(|entry| Coerce::truthy(Some(entry)))?;

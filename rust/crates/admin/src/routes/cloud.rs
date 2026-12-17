@@ -3,6 +3,7 @@
 use super::asked::Asked;
 use crate::app::App;
 use crate::cloud::api::CloudApi;
+use crate::cloud::cabinet::{Cabinet, CabinetCredits, NightDiscounts};
 use crate::cloud::catalog::ModelCatalog;
 use crate::cloud::data::CloudData;
 use crate::cloud::oauth::{SignIn, SignOut};
@@ -35,6 +36,9 @@ impl CloudRoutes {
             ("/api/cloud-accounts/models", Self::models),
             ("/api/cloud-accounts/subscription-models", Self::subscription_models),
             ("/api/cloud-accounts/subscription-usage", Self::subscription_usage),
+            ("/api/cloud-accounts/cabinet-credits", Self::cabinet_credits),
+            ("/api/cloud-accounts/qwen-night", Self::qwen_night),
+            ("/api/cloud-accounts/cabinet-pair-status", Self::cabinet_pair_status),
             ("/api/cloud-accounts/subscription-resets", Self::subscription_resets),
             ("/api/cloud-accounts/api-costs", Self::api_costs),
             ("/api/cloud-accounts/openrouter-limits", Self::openrouter_limits),
@@ -58,6 +62,10 @@ impl CloudRoutes {
             ("/api/cloud-accounts/key", Self::key),
             ("/api/cloud-accounts/key-delete", Self::key_delete),
             ("/api/cloud-accounts/oauth/device-start", Self::device_start),
+            ("/api/cloud-accounts/cabinet-session", Self::cabinet_session),
+            ("/api/cloud-accounts/cabinet-session-delete", Self::cabinet_session_delete),
+            ("/api/cloud-accounts/cabinet-pair", Self::cabinet_pair),
+            ("/api/cabinet-bridge/session", Self::cabinet_bridge),
             ("/api/cloud-api-health/retry", Self::health_retry),
         ],
         delete: &[],
@@ -86,6 +94,25 @@ impl CloudRoutes {
 
     fn subscription_usage(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         h.ok(&SubscriptionAuth::of(app).usage(&Asked::word(h, "id"))?);
+        Ok(())
+    }
+
+    fn cabinet_credits(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        h.ok(&CabinetCredits::of(app).read(&Asked::word(h, "id"))?);
+        Ok(())
+    }
+
+    fn qwen_night(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        h.ok(&NightDiscounts::of(app).read()?);
+        Ok(())
+    }
+
+    fn cabinet_pair_status(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        let mut status = Cabinet::of(app).pair_status(&Asked::word(h, "state"));
+        if Coerce::text(status.get("state")) == "done" {
+            Coerce::put(&mut status, "topology", Asked::board(app)?);
+        }
+        h.ok(&status);
         Ok(())
     }
 
@@ -255,7 +282,7 @@ impl CloudRoutes {
         sign_in.end_pending_of_removed(&account_id);
         let mut out = Map::new();
         out.insert("ok".to_string(), json!(true));
-        let topology = Asked::board(app)?;
+        let topology = Asked::board_after_write(app)?;
         let leaving = SignOut::of(app, account.as_ref(), removed.as_ref());
         out.insert("topology".to_string(), topology);
         if let Some(leaving) = leaving {
@@ -281,6 +308,28 @@ impl CloudRoutes {
 
     fn device_start(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         h.ok(&Asked::ok_with(SignIn::of(app).start_device_login(&Coerce::text(body.get("id")))?));
+        Ok(())
+    }
+
+    fn cabinet_session(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        let result =
+            Cabinet::of(app).take_session(&Coerce::stripped(body.get("id")), &Coerce::stripped(body.get("cookie")), "paste")?;
+        Asked::send_with_board(app, h, result)
+    }
+
+    fn cabinet_session_delete(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        let result = Cabinet::of(app).sign_out(&Coerce::stripped(body.get("id")))?;
+        Asked::send_with_board(app, h, result)
+    }
+
+    fn cabinet_pair(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        h.ok(&Asked::ok_with(Cabinet::of(app).pair_start(&Coerce::stripped(body.get("id")))?));
+        Ok(())
+    }
+
+    /// The browser bridge's own call: it holds no session of the board, only the pairing code or the token it was minted.
+    fn cabinet_bridge(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        h.ok(&Cabinet::of(app).bridge(&body)?);
         Ok(())
     }
 

@@ -1,6 +1,6 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Which cards on the board fold into a line, and how a folded one opens.
 import { t } from "./i18n.js";
-import { copyText } from "./utils.js";
 
 /**
  * The board's two long lanes — model cells and client agents — drew every card
@@ -28,7 +28,7 @@ export class CardFold {
   // (2026-09-25, the operator's choice: the card that floated open on hover,
   // and could be pinned in place, is gone for cells). An agent still floats
   // over its lane on hover and pins with a click.
-  static OPENS = { cells: "window", clients: "float" };
+  static OPENS = { cells: "machine", clients: "float" };
 
   constructor({ storage = CardFold.defaultStorage(), automated = !!globalThis.navigator?.webdriver } = {}) {
     this.storage = storage;
@@ -45,12 +45,6 @@ export class CardFold {
     // the board repaints its lanes wholesale, and a float that vanished with
     // every repaint would flicker shut under a resting pointer.
     this.peekKey = "";
-    // The cell whose window is open now — here for the same reason: the
-    // window is drawn inside its lane, and a repaint redraws the lane.
-    this.openKey = "";
-    // The tab each cell's window shows, chosen in this visit (cell-window.js) — kept here so a repaint of the lane
-    // draws the window on the tab the operator left it on. Not stored: the next visit opens on the overview.
-    this.windowTabs = new Map();
     // The cards the operator is setting up in this visit — a client just added, an agent just
     // given a port: drawn open in place (as if pinned) until folded by hand or the page
     // reloads. A new card folded into a line the moment its first port came, and the fallback
@@ -61,11 +55,6 @@ export class CardFold {
     // a lane with none shows no fold switch. Null until a paint has counted.
     this.counts = null;
   }
-
-  /** The tab the window of cell `key` shows: the one chosen in this visit, "" before any was. */
-  windowTab(key) { return this.windowTabs.get(String(key)) || ""; }
-
-  chooseWindowTab(key, tab) { this.windowTabs.set(String(key), String(tab || "")); }
 
   /** The key of an agent's card; with no agent, the prefix of every card of the client. */
   static agentKey(hostId, agentId = "") { return `agent:${hostId}:${agentId}`; }
@@ -153,8 +142,8 @@ export class CardFold {
     return chosen && chosen !== String(launcher || "") ? this.setLauncher(hostId, launcher) : chosen;
   }
 
-  /** Whether a folded card of `lane` opens in a window (not floating over the lane). */
-  opensInWindow(lane) { return CardFold.OPENS[lane] === "window"; }
+  /** Whether a cell row navigates to its machine workspace. */
+  opensOnMachine(lane) { return CardFold.OPENS[lane] === "machine"; }
 
   togglePin(key) {
     const k = String(key);
@@ -181,7 +170,7 @@ export class CardFold {
     if (!quiet || !this.folds(lane)) return "full";
     // A lane whose cards open in a window keeps none pinned in place: a pin this
     // browser saved before the window came is ignored, not drawn.
-    if (this.opensInWindow(lane)) return "line";
+    if (this.opensOnMachine(lane)) return "line";
     return this.isPinned(key) || this.holdOf(key) ? "pinned" : "line";
   }
 
@@ -198,10 +187,10 @@ export class CardFold {
       btn.setAttribute("aria-pressed", String(compact));
       // Each lane says how ITS lines open: telling the cells lane to rest the
       // pointer on a line would describe a float that is no longer there.
-      const compactKey = this.opensInWindow(lane) ? "densityCompactWindowTitle" : "densityCompactTitle";
+      const compactKey = this.opensOnMachine(lane) ? "densityCompactWindowTitle" : "densityCompactTitle";
       btn.title = t(compact ? compactKey : "densityFullTitle");
       btn.setAttribute("aria-label", btn.title);
-      btn.textContent = compact ? "⊟" : "⊞";
+      btn.innerHTML = compact ? CaravanIcon.html("rows") : CaravanIcon.html("compact");
     }
   }
 
@@ -269,32 +258,31 @@ export class FoldPeek {
    *  enough that crossing the lane does not flash every card on the way, short
    *  enough that looking at one does not feel like waiting. */
   static DELAY_MS = 300;
-  /** What stands over a cell's window: a confirm, the launch command, the cell editor, a talk window — and an open "⋯" menu of
-   *  the parts (ui-menus.js), which Escape closes first. */
-  static LAYERS = ".modal-overlay, .topology-llama-edit-overlay, .history-detail-overlay, .talk-overlay, .ui-menu-list";
+  /** What stands over a cell's window: a confirm, the launch command, a talk window — and an open "⋯" menu of
+   *  the parts (ui-menus.js), which Escape closes first. (The cell editor's own dialog layer went with the
+   *  dialog, issue #195: the editor stands in the Settings tab now, not over the page.) */
+  static LAYERS = ".modal-overlay, .history-detail-overlay, .talk-overlay, .ui-menu-list";
 
   /** True while one of them is shown: Escape is that dialog's then, not the window's under it. */
   static layerAbove(doc) {
     return [...(doc?.querySelectorAll?.(FoldPeek.LAYERS) || [])].some((el) => !el.hidden && (el.getClientRects?.().length ?? 1) > 0);
   }
 
-  constructor(fold, { busy = () => false, changed = () => {} } = {}) {
+  constructor(fold, { busy = () => false, changed = () => {}, go = href => globalThis.location.assign(href) } = {}) {
     this.fold = fold;
     this.busy = busy;
     this.changed = changed;
+    this.go = go;
     this.timer = 0;
-    this.copyTimer = 0;
     this.bound = false;
-    // The button a window was opened by from outside its line — the panel of a cell chosen on the machine's map
-    // (machine-head.js): Escape gives it the keyboard back.
-    this.returnTo = null;
+
   }
 
   slotOf(node) { return node?.closest?.('.fold-slot[data-fold-mode="line"]') || null; }
 
   /** Whether a slot's card floats over its lane — as opposed to opening in a
    *  window, which a resting pointer or a passing focus never does. */
-  floats(slot) { return !this.fold.opensInWindow(slot?.dataset?.foldLane); }
+  floats(slot) { return !this.fold.opensOnMachine(slot?.dataset?.foldLane); }
 
   open(slot) {
     clearTimeout(this.timer);
@@ -311,44 +299,6 @@ export class FoldPeek {
     const open = slot ? [slot] : [...(doc?.querySelectorAll(".fold-slot.peek") || [])];
     for (const s of open) s.classList.remove("peek");
     this.fold.peekKey = "";
-  }
-
-  /** A cell's window over the board. The window is already in its slot
-   *  (cell-window.js CellWindow); opening it is a class, and openKey keeps
-   *  it open through a repaint of the lane. */
-  openWindow(slot) {
-    if (!slot || this.busy()) return;
-    this.closeWindow(slot.ownerDocument);
-    slot.classList.add("open");
-    this.fold.openKey = slot.dataset.foldKey || "";
-    // The keyboard lands in the window, on its way out: on the ✕ itself — the
-    // dimmed board carries the same close mark and cannot take focus.
-    slot.querySelector?.("button[data-cell-window-close]")?.focus?.();
-  }
-
-  /** The folded line of the card under `key`, in `doc`. */
-  lineOf(key, doc = globalThis.document) {
-    const k = String(key).replace(/["\\]/g, "\\$&");
-    return doc?.querySelector?.(`.fold-slot[data-fold-key="${k}"] > .fold-row`) || null;
-  }
-
-  /** Closes the open window, if any; returns the key it had. */
-  closeWindow(doc = globalThis.document) {
-    for (const s of doc?.querySelectorAll?.(".fold-slot.open") || []) s.classList.remove("open");
-    const was = this.fold.openKey;
-    this.fold.openKey = "";
-    return was;
-  }
-
-  /** The window of cell `key` opened by a button outside its line: the panel of a cell chosen on the machine's map. The window is
-   *  in its slot; a cell whose slot the page does not hold has none to open. */
-  openFrom(button, key, doc = globalThis.document) {
-    const k = String(key || "").replace(/["\\]/g, "\\$&");
-    const slot = k ? doc?.querySelector?.(`.fold-slot[data-fold-key="${k}"]`) : null;
-    if (!slot) return false;
-    this.openWindow(slot);
-    this.returnTo = button || null;
-    return true;
   }
 
   bind(doc = globalThis.document) {
@@ -398,19 +348,6 @@ export class FoldPeek {
       this.changed();
       return;
     }
-    // ✕ and the dimmed board around a window close it.
-    if (target.closest("[data-cell-window-close]")) {
-      e.preventDefault();
-      this.closeWindow(target.ownerDocument);
-      return;
-    }
-    const opener = target.closest("[data-cell-window-open]");
-    if (opener) {
-      e.preventDefault();
-      this.openFrom(opener, opener.dataset.cellWindowOpen, target.ownerDocument);
-      return;
-    }
-    if (this.onWindowClick(e, target)) return;
     const pin = target.closest?.("[data-fold-pin]");
     const line = pin ? null : target.closest?.(".fold-row");
     // The line's own controls (▶ start) and the cable's handle keep their jobs.
@@ -420,95 +357,18 @@ export class FoldPeek {
     if (!key) return;
     e.preventDefault();
     if (line && !this.floats(slot)) {
-      this.openWindow(slot);
+      const href = line.dataset.cellHref;
+      if (href) this.go(href);
       return;
     }
     this.fold.togglePin(key);
     this.changed();
   }
 
-  /** A click in a cell's window that is the window's own business — a tab, the "⋯", the address — changes what it shows,
-   *  not the board: no repaint. True when it was one. Any other click in the window shuts its open menu, after the item's
-   *  own handler (bound on the item by the lane) has run. */
-  onWindowClick(e, target) {
-    const win = target.closest(".cell-window");
-    if (!win) return false;
-    const tab = target.closest("[data-cell-window-tab]");
-    if (tab) {
-      e.preventDefault();
-      this.showTab(win, tab.dataset.cellWindowTab || "");
-      this.closeMenu(win);
-      return true;
-    }
-    if (target.closest("[data-cell-window-more]")) {
-      e.preventDefault();
-      this.toggleMenu(win);
-      return true;
-    }
-    const copy = target.closest("[data-cell-window-copy]");
-    if (copy) {
-      e.preventDefault();
-      this.copy(win, copy.dataset.cellWindowCopy || "");
-    }
-    this.closeMenu(win);
-    return !!copy;
-  }
-
-  /** Shows tab `tab` of window `win` and remembers it for the repaints to come. The band's "Log" leads to a tab and is
-   *  none itself: only the tab buttons change their look. */
-  showTab(win, tab) {
-    this.fold.chooseWindowTab(win.dataset.tId || "", tab);
-    for (const b of win.querySelectorAll('[role="tab"][data-cell-window-tab]')) {
-      const on = b.dataset.cellWindowTab === tab;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-selected", String(on));
-    }
-    for (const p of win.querySelectorAll("[data-cell-window-panel]")) p.hidden = p.dataset.cellWindowPanel !== tab;
-  }
-
-  toggleMenu(win) {
-    const menu = win.querySelector(".cwh-menu");
-    if (!menu) return;
-    const open = menu.hidden;
-    menu.hidden = !open;
-    win.querySelector("[data-cell-window-more]")?.setAttribute("aria-expanded", String(open));
-    if (open) menu.querySelector("button:not([disabled])")?.focus?.();
-  }
-
-  /** Shuts the "⋯" of window `win`; true when it was open. */
-  closeMenu(win) {
-    const menu = win?.querySelector?.(".cwh-menu");
-    if (!menu || menu.hidden) return false;
-    menu.hidden = true;
-    win.querySelector("[data-cell-window-more]")?.setAttribute("aria-expanded", "false");
-    return true;
-  }
-
-  /** Copies the address and says so where it is written, for a moment: copied, or that the copy did not land. */
-  async copy(win, text, copy = copyText) {
-    const shown = win.querySelector("[data-cell-window-copied]");
-    const ok = await copy(text);
-    if (!shown) return ok;
-    shown.textContent = t(ok ? "cwCopied" : "cwCopyFailed");
-    clearTimeout(this.copyTimer);
-    this.copyTimer = setTimeout(() => { shown.textContent = text; }, 1600);
-    return ok;
-  }
-
   onKey(e) {
     if (e.key === "Escape") {
-      // A dialog over the window takes its own Escape: the window under it closed with it — under the window's own Apply
-      // question too — and the launch command was left over the bare board.
       if (FoldPeek.layerAbove(globalThis.document)) return;
-      // A menu open in the window shuts first; the window itself on the next Escape.
-      const open = this.fold.openKey ? globalThis.document?.querySelector?.(".fold-slot.open > .cell-window") : null;
-      if (open && this.closeMenu(open)) return;
       this.close();
-      const was = this.closeWindow();
-      // Back to the button the window was opened by, else to the line whose window it was — not to the top of the page.
-      const back = this.returnTo?.isConnected ? this.returnTo : null;
-      this.returnTo = null;
-      if (was) (back || this.lineOf(was))?.focus?.();
       return;
     }
     if ((e.key === "Enter" || e.key === " ") && e.target?.matches?.(".fold-row")) {

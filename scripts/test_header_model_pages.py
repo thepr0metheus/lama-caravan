@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_header import AppHeader  # noqa: E402
+from _css_rules import CssRules  # noqa: E402
 
 STATIC = ROOT / "static"
 
@@ -123,7 +124,7 @@ class ModelPagesInBar:
     #: The word the shared dictionary says for the Models page, and the one /hf's own table says.
     SHARED = re.compile(r'^  topologyModelsLabel: ("(?:[^"\\]|\\.)*"),$', re.M)
     HF_BLOCK = re.compile(r"^  ([a-z]{2}): \{$", re.M)
-    HF_WORD = re.compile(r'^    modelsLink: ("(?:[^"\\]|\\.)*"),$', re.M)
+    HF_WORD = re.compile(r'^    topologyModelsLabel: ("(?:[^"\\]|\\.)*"),$', re.M)
 
     @classmethod
     def words(cls, shared_files, hf_text):
@@ -137,6 +138,98 @@ class ModelPagesInBar:
             word = cls.HF_WORD.search(block)
             hf[mark.group(1)] = json.loads(word.group(1)) if word else None
         return {lang: (shared.get(lang), hf.get(lang)) for lang in sorted(set(shared) | set(hf))}
+
+
+class HardwareInBar:
+    """The way to a machine's hardware map in the bar (issue #117, the owner: «его надо было куда-то в этот ряд, а не второй строкой»): a link
+    and a list of which the page's script shows one (static/js/header-machines.js). What the markup must hold so that neither can lead nowhere:
+    the link has no address and is hidden until a machine's page gives it its machine's — /hardware with no machine named only says so — and
+    the list is a button that opens a closed menu. Each says in its hover the page's name, then what it is for."""
+
+    ENTRY = re.compile(r'<div class="topbar-machines" id="headerHardware" data-t="header-hardware">(?P<body>.*?)\n\s*</div>\n', re.S)
+    LINK = re.compile(r'<a id="headerHardwareLink" class="topbar-page"(?P<attrs>[^>]*)>(?P<inner>.*?)</a>', re.S)
+    BUTTON = re.compile(r'<button id="headerHardwareBtn" class="topbar-page"(?P<attrs>[^>]*)>(?P<inner>.*?)</button>\s*'
+                        r'<div id="headerHardwareMenu"(?P<menu>[^>]*)>', re.S)
+    HOVER = re.compile(r'data-title-i18n="([^"]*)"')
+    #: Each one's hover: the page's name (its label's key), then what it is for.
+    HOVERS = {"link": "hardwarePageTitle headerHardwareThisTitle", "button": "hardwarePageTitle headerHardwareTitle"}
+
+    @classmethod
+    def problems(cls, html):
+        bar = ModelPagesInBar.BAR.search(html)
+        nav = ModelPagesInBar.NAV.search(bar.group("body")) if bar else None
+        entry = cls.ENTRY.search(nav.group("body")) if nav else None
+        if not entry:
+            return ["no way to the hardware map in the bar's row of pages"]
+        bad = []
+        body, row = entry.group("body"), nav.group("body")
+        if not (row.index('id="headerMachines"') < row.index('id="headerHardware"') < row.index('id="headerModelsLink"')):
+            bad.append("the machines' group is not first in the row: their list, then the way to a machine's map, then the pages (issue #277)")
+        link, button = cls.LINK.search(body), cls.BUTTON.search(body)
+        if not link:
+            bad.append("no link to a machine's map (#headerHardwareLink) in the entry")
+        else:
+            if "href=" in link.group("attrs"):
+                bad.append("the link to a machine's map has an address in the markup: before the page names its machine it leads to "
+                           "/hardware with none, a dead end")
+            if not re.search(r"\shidden(?=[\s>]|$)", link.group("attrs")):
+                bad.append("the link to a machine's map is shown before the page gives it its machine")
+            if 'data-t="header-hardware-link"' not in link.group("attrs"):
+                bad.append("the link to a machine's map has no hook header-hardware-link")
+        if not button:
+            bad.append("no list of the machines to their maps (#headerHardwareBtn with its menu) in the entry")
+        else:
+            if 'aria-haspopup="menu"' not in button.group("attrs") or 'data-t="header-hardware-open"' not in button.group("attrs"):
+                bad.append("the list of the machines to their maps is not a button that opens a menu (aria-haspopup, header-hardware-open)")
+            if not re.search(r"\shidden(?=[\s>]|$)", button.group("menu")) or 'data-t="header-hardware-menu"' not in button.group("menu"):
+                bad.append("the menu of the machines to their maps is not closed until its button is pressed")
+        for name, found in (("link", link), ("button", button)):
+            if found and 'data-icon="hardware"' not in found.group("inner"):
+                bad.append(f"the {name} to the hardware map has no hardware icon")
+            hover = cls.HOVER.search(found.group("attrs")) if found else None
+            if found and (not hover or hover.group(1) != cls.HOVERS[name]):
+                bad.append(f"the {name} to the hardware map does not say the page's name, then what it is for, in its hover ({cls.HOVERS[name]})")
+            if found and 'class="topbar-page-label" data-i18n="hardwarePageTitle"' not in found.group("inner"):
+                bad.append(f"the {name} to the hardware map has no label of the page's name (it goes when the bar is tight, header-fit.js)")
+        if 'href="/hardware' in row:
+            bad.append("the bar's row links /hardware itself: a map with no machine named only says so")
+        return bad
+
+
+def test_hardware_in_bar():
+    print("карта железа — значком в ряду страниц (issue #117):")
+    board = AppHeader.render("board")
+    check(HardwareInBar.problems(board) == [], "на образце шапки: ссылка без адреса и скрытая, список машин — кнопка с закрытым меню, у обоих подпись и подсказка")
+    mach = re.search(r'        <div class="topbar-machines" id="headerMachines".*?\n        </div>\n', board, re.S).group(0)
+    hw = re.search(r'        <div class="topbar-machines" id="headerHardware".*?\n        </div>\n', board, re.S).group(0)
+    swapped = board.replace(mach, "§M§").replace(hw, mach).replace("§M§", hw)
+    cases = (
+        (board.replace('data-icon="hardware"', 'data-icon="machines"', 1), "link to the hardware map has no hardware icon",
+         "negative: значок списка машин вместо карты в ссылке обнаружен"),
+        (swapped, "the machines' group is not first",
+         "negative: карта железа стоит перед списком машин — порядок варианта 3 назван местом, где он сломан"),
+        (board.replace(' data-t="header-hardware-link"', ' data-t="header-hardware-link" href="/hardware"'), "dead end",
+         "negative: у ссылки адрес /hardware без машины — тупик, названо"),
+        (board.replace('headerHardwareThisTitle" hidden', 'headerHardwareThisTitle"'), "shown before",
+         "negative: ссылка видна до того, как страница машины дала ей адрес, — названо"),
+        (board.replace('data-title-i18n="hardwarePageTitle headerHardwareTitle"', 'data-title-i18n="headerHardwareTitle"'), "button to the hardware map does not say",
+         "negative: подсказка списка без имени страницы — названо"),
+        (board.replace('data-title-i18n="hardwarePageTitle headerHardwareThisTitle"', 'data-title-i18n="hardwarePageTitle"'), "link to the hardware map does not say",
+         "negative: подсказка ссылки без того, зачем страница, — названо"),
+        (board.replace('role="menu" hidden data-t="header-hardware-menu"', 'role="menu" data-t="header-hardware-menu"'), "not closed",
+         "negative: меню машин к их картам открыто само — названо"),
+        (re.sub(r'\s*<div class="topbar-machines" id="headerHardware".*?\n\s*</div>\n', "\n", board, flags=re.S), "no way to the hardware map",
+         "negative: карты железа в ряду нет совсем — сказано, а не принято за «всё хорошо»"),
+    )
+    for html, words, said in cases:
+        got = HardwareInBar.problems(html)
+        check(bool(got) and any(words in line for line in got), said + (f" (получено {got})" if not any(words in line for line in got) else ""))
+    for name, page in AppHeader.PAGES.items():
+        bad = HardwareInBar.problems((STATIC / page.file).read_text(encoding="utf-8"))
+        check(bad == [], f"{page.file}: путь к карте железа — в ряду страниц, ссылкой и списком" + (f" — {'; '.join(bad)}" if bad else ""))
+    head = (STATIC / "js" / "machine-head.js").read_text(encoding="utf-8")
+    check("/hardware?" not in head and "machine-hardware-link" not in head,
+          "negative: в шапке страницы машины пути к карте железа нет — из-за него она уходила во вторую строку")
 
 
 def test_the_rule():
@@ -173,7 +266,7 @@ def test_the_rule():
     routing = AppHeader.render("routing")
     check(ModelPagesInBar.problems(routing, "routing") == [] and ModelPagesInBar.problems(routing, "board") == ["the link to /routing says it is the page it stands on, on board"],
           "на /routing её ссылка горит; negative: «эта страница» не на своей странице — названо")
-    check(ModelPagesInBar.problems(board.replace(' data-title-i18n="headerMachinesTitle"', ""), "board") == ["no list of machines in the bar"],
+    check(ModelPagesInBar.problems(board.replace(' data-title-i18n="topologyMachinesSection headerMachinesTitle"', ""), "board") == ["no list of machines in the bar"],
           "negative: кнопка машин без подсказки — списка как нет")
     check(ModelPagesInBar.problems(board.replace('role="menu" hidden ', 'role="menu" '), "board") == ["no list of machines in the bar"],
           "negative: меню машин открыто само — списка как нет")
@@ -195,10 +288,10 @@ def test_the_rule():
           "negative: ссылка на полосе каравана или ряд «Machines» — названы")
 
     good = ModelPagesInBar.words({"en": '  topologyModelsLabel: "Models",\n', "ru": '  topologyModelsLabel: "Модели",\n'},
-                                 'const HFS = {\n  en: {\n    modelsLink: "Models",\n  },\n  ru: {\n    modelsLink: "Модели",\n  },\n};')
+                                 'const HFS = {\n  en: {\n    topologyModelsLabel: "Models",\n  },\n  ru: {\n    topologyModelsLabel: "Модели",\n  },\n};')
     check(good == {"en": ("Models", "Models"), "ru": ("Модели", "Модели")}, "слово /hf и общего словаря читаются по языкам")
     bad = ModelPagesInBar.words({"en": '  topologyModelsLabel: "Models",\n', "ru": '  topologyModelsLabel: "Модели",\n'},
-                                'const HFS = {\n  en: {\n    modelsLink: "Models",\n  },\n  ru: {\n    onDisk: "на диске",\n  },\n};')
+                                'const HFS = {\n  en: {\n    topologyModelsLabel: "Models",\n  },\n  ru: {\n    onDisk: "на диске",\n  },\n};')
     check(bad["ru"] == ("Модели", None), "negative: у языка /hf слова нет — None, а не чужое слово")
 
 
@@ -207,7 +300,7 @@ def test_the_pages():
     for name, page in AppHeader.PAGES.items():
         html = (STATIC / page.file).read_text(encoding="utf-8")
         bad = ModelPagesInBar.problems(html, name)
-        check(bad == [], f"{page.file}: «📦 Models», «🤗 Hugging Face», «🔀 Routing» и список машин — в строке шапки и только там" + (f" — {'; '.join(bad)}" if bad else ""))
+        check(bad == [], f"{page.file}: Models, Hugging Face, Routing и список машин — в строке шапки и только там" + (f" — {'; '.join(bad)}" if bad else ""))
     files = {path.name: path.read_text(encoding="utf-8")
              for pattern in ("js/*.js", "css/*.css", "*.html") for path in sorted(STATIC.glob(pattern))}
     drawn = ModelPagesInBar.drawn_elsewhere(files)
@@ -226,16 +319,31 @@ def test_the_pages():
 
 
 def test_the_row_fits():
-    print("строка шапки влезает (замерено на 6 видах страниц в 20 языках: 1430 px вмещает слова, ниже остаются значки):")
+    print("строка шапки влезает (issue #10: бренд всегда в одну строку, место освобождают ступени панели; замерено на стенде в 6 языках):")
     cards = (STATIC / "css" / "cards.css").read_text(encoding="utf-8")
     base = (STATIC / "css" / "base.css").read_text(encoding="utf-8")
-    check("@media (max-width: 1429px) { .topbar-page-label { display: none; } }" in cards, "подписи кнопок уходят ниже 1430 px, значки и подсказки остаются")
     acronym = re.search(r"\.brand-acronym \{(.*?)\}", base, re.S)
-    check(acronym is not None and "nowrap" not in acronym.group(1),
-          "negative: расшифровка под названием может переноситься: строкой в 81 букву она выталкивала выбор языка за окно на главной доске")
+    check(acronym is not None and "white-space: nowrap" in acronym.group(1),
+          "расшифровка под названием всегда в одну строку (владелец: «всегда в одну»); место ей освобождают ступени панели, а не перенос")
+    # Issue #76: the words stand only while the bar holds them on one line (static/js/header-fit.js says so: data-pages="words"); a width
+    # fixed once for them (1900 px, issue #10) was out of date with the next page — the bar stood up to 186 px wider than the window.
+    rest, blocks = CssRules.split(cards, "media")
+    state = {}
+    for sel, decl in CssRules.rules(rest):
+        state.setdefault(sel, {}).update(decl)
+    icons = '.topbar:not([data-pages="words"])'
+    check(state.get(f"{icons} .topbar-page-label", {}).get("display") == "none" and not [q for q, _ in blocks if "1899px" in q],
+          "подписи кнопок уходят, пока полосе не сказали, что слова в одну строку влезают (issue #76); negative: порога ширины для них больше нет")
+    pill = state.get(f"{icons} .topbar-page", {})
+    check(pill.get("padding") == "5px 8px" and pill.get("font-size") == "12px",
+          f"вместе со значками кнопки компактнее: паддинг и 12 px (получено {pill})")
+    check(all(f"{icons} {sel}" in state for sel in (".river-toggle", ".ob-btn-head", ".user-chip button#userChipBtn")),
+          "компакт-ступень называет кнопки с .topbar: river.css, onboarding.css и form.css грузятся после cards.css и без него перебили бы её")
+    check(state.get(".topbar-page", {}).get("padding") == "6px 12px",
+          f"negative: со словами кнопки полного размера — компакт не течёт на полосу, где слова влезли (получено {state.get('.topbar-page', {}).get('padding')!r})")
 
 
-for fn in (test_the_rule, test_the_pages, test_the_row_fits):
+for fn in (test_the_rule, test_the_pages, test_the_row_fits, test_hardware_in_bar):
     fn()
 
 print()

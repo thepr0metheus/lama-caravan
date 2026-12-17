@@ -2,6 +2,7 @@
 
 use super::listing::ModelListing;
 use super::locator::Locations;
+use super::part_index::CatalogParts;
 use super::stores::StoreRegistry;
 use crate::app::App;
 use net::Sha1;
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 #[derive(Default)]
 pub struct ModelListMemory {
     rows: Mutex<Option<(Arc<Vec<Value>>, f64)>>,
-    walking: Mutex<()>,
+    walking: Mutex<CatalogParts>,
 }
 
 /// The list.
@@ -34,10 +35,12 @@ impl<'app> ModelList<'app> {
         Locations::new(&StoreRegistry::of(app).library_files(false, wait), &app.env.home().to_string_lossy())
     }
 
-    fn walk(&self) -> Arc<Vec<Value>> {
+    fn walk(&self, catalog: &mut CatalogParts) -> Arc<Vec<Value>> {
         // absent-ok: a launch config that does not read names the default folder.
         let config = self.app.parse_config().unwrap_or_default();
-        let rows = Arc::new(ModelListing::of(self.app).rows(&config, &Self::locations(self.app, false)));
+        let mut rows = ModelListing::of(self.app).rows(&config, &Self::locations(self.app, false));
+        catalog.refresh(self.app, &mut rows);
+        let rows = Arc::new(rows);
         *self.app.model_list.rows.lock().unwrap_or_else(PoisonError::into_inner) = Some((Arc::clone(&rows), self.app.now()));
         rows
     }
@@ -52,17 +55,23 @@ impl<'app> ModelList<'app> {
         match self.held() {
             Some((rows, at)) if self.app.now() - at < Self::TTL => rows,
             None => {
-                let _walking = memory.walking.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut walking = memory.walking.lock().unwrap_or_else(PoisonError::into_inner);
                 match self.held() {
                     Some((rows, _)) => rows,
-                    None => self.walk(),
+                    None => self.walk(&mut walking),
                 }
             }
             Some((rows, _)) => match memory.walking.try_lock() {
-                Ok(_walking) => self.walk(),
+                Ok(mut walking) => self.walk(&mut walking),
                 Err(_) => rows,
             },
         }
+    }
+
+    /// The rows of the last walk, however old; none before the first one. What a machine's report reads (fleet/load_failures.rs): a scout's
+    /// heartbeat never waits for a walk of the library.
+    pub fn last(&self) -> Option<Arc<Vec<Value>>> {
+        self.held().map(|(rows, _)| rows)
     }
 
     /// The rows and their stamp, of the same list.
@@ -90,8 +99,20 @@ impl<'app> ModelList<'app> {
             })
             .collect();
         facts.sort();
-        let list: Vec<Value> =
+        let mut list: Vec<Value> =
             facts.into_iter().map(|(path, kind, size, mtime, library)| json!([path, kind, size, mtime, library])).collect();
+        // Editing a mask can move a part between sisters without changing any file.
+        let mut sizes: Vec<_> = rows
+            .iter()
+            .filter_map(|row| {
+                let roles = row.get("ggufMeta")?.get("partSizes")?;
+                Some((row.get("path")?.as_str()?, roles, row.get("splitParts")))
+            })
+            .collect();
+        sizes.sort_by_key(|entry| entry.0);
+        if !sizes.is_empty() {
+            list.push(json!(sizes));
+        }
         Coerce::first_letters(&Sha1::of(PythonJson::spaced(&Value::Array(list)).as_bytes()), 16).to_string()
     }
 }

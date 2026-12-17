@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Starred launch-form fields: the Favorites tab mirror + drag reorder.
 import { readConfigForm, syncToggleLabel } from "./form.js";
 import { fieldHelp, t } from "./i18n.js";
@@ -39,7 +40,7 @@ export function attachFavStar(div, field, pfx, alwaysOn = false) {
   star.type = "button";
   star.className = "fav-star" + ((alwaysOn || isFav(field)) ? " is-fav" : "");
   star.dataset.favField = field;
-  star.textContent = "★";
+  star.innerHTML = CaravanIcon.html("favorite");
   star.title = t("favStarTip");
   star.addEventListener("click", (e) => {
     e.preventDefault();
@@ -71,8 +72,8 @@ export function renderFavoriteMirror(field, pfx = "") {
   div.dataset.favField = field;  // drop-target identity for drag-reorder
   const help = fieldHelp(field);
   const favId = pfx + "fav-" + field;
-  const dragHandle = `<button class="fav-drag-handle" type="button" draggable="true" title="${escapeHtml(t("fvTitleDragReorder"))}" aria-label="${escapeHtml(t("fvTitleDragReorder"))}">⠿</button>`;
-  const labelRow = `<div class="label-row">${dragHandle}<label for="${favId}">${field}</label><button class="tip-trigger" type="button" data-fieldhelp="${field}" aria-label="${field}: ${escapeHtml(help)}">?<span class="tooltip" role="tooltip">${escapeHtml(help)}</span></button></div>`;
+  const dragHandle = `<button class="fav-drag-handle" type="button" draggable="true" title="${escapeHtml(t("fvTitleDragReorder"))}" aria-label="${escapeHtml(t("fvTitleDragReorder"))}">${CaravanIcon.html("grip")}</button>`;
+  const labelRow = `<div class="label-row">${dragHandle}<label for="${favId}">${field}</label><button class="tip-trigger" type="button" data-fieldhelp="${field}" aria-label="${field}: ${escapeHtml(help)}">${CaravanIcon.html("help")}<span class="tooltip" role="tooltip">${escapeHtml(help)}</span></button></div>`;
   if (!canonical) {
     div.innerHTML = labelRow;
     attachFavStar(div, field, pfx, true);
@@ -89,7 +90,9 @@ export function renderFavoriteMirror(field, pfx = "") {
       syncToggleLabel(inp);
     });
   } else {
-    div.innerHTML = `${labelRow}<input id="${favId}" value="${escapeHtml(canonical.value)}"><p>${help}</p>`;
+    // The copy says a secret as its field does: by dots.
+    const secret = canonical.type === "password" ? ` type="password" autocomplete="off" spellcheck="false"` : "";
+    div.innerHTML = `${labelRow}<input id="${favId}"${secret} value="${escapeHtml(canonical.value)}"><p>${help}</p>`;
     const inp = div.querySelector("input");
     inp.addEventListener("input", () => {
       canonical.value = inp.value;
@@ -111,7 +114,7 @@ export function refreshFavoritesPanel(pfx = "") {
   mirrors.innerHTML = "";
   const favs = getFavFields().filter((f) => f !== "EXTRA_ARGS" && $(pfx + f));
   if (!favs.length) {
-    mirrors.innerHTML = `<div class="fav-empty">${escapeHtml(t("favEmptyHint"))}</div>`;
+    mirrors.innerHTML = `<div class="fav-empty">${t("favEmptyHint", {}, true)}</div>`;
     return;
   }
   const grid = document.createElement("div");

@@ -21,6 +21,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
+
 CELLS = ROOT / "cells"
 BASE = "cell_base.py"
 COPIES = {"_extract_file", "_boundary", "_fields", "_field"}
@@ -42,7 +45,8 @@ def problems_of(path):
 
 
 def main():
-    files = sorted(p for p in CELLS.glob("*.py") if p.name != BASE)
+    # cells/ and the packages' folders: a server that moved into its package (#229) is read where it is.
+    files = [p for p in CellFiles.all(".py") if p.name != BASE]
     if not (CELLS / BASE).is_file() or not any(f.name.endswith("_server.py") for f in files):
         print("check_cell_forms: FAILED — no cells/cell_base.py or no cell server to read: nothing was checked")
         return 1

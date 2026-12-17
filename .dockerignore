@@ -1,9 +1,14 @@
 # The image carries what the Dockerfile copies and nothing else: live state and the repository's history stay out by default.
 *
 !rust/
+# The build reads these beside rust/: the tables compiled in, and the engines' catalog the controller compiles in.
+!contract/
+!engines/
 !static/
 !cells/
 !VERSION
+!LICENSE
+!THIRD-PARTY-NOTICES.md
 rust/target/
 **/__pycache__/
 **/*.pyc

@@ -1,0 +1,103 @@
+/* A comment feed (comment-feed-view.js CommentFeedView, issue #226): one look for every subject a feed is kept on — an engine's card on
+   /engines now (issue #227, part 2), a model's later by the owner's word. The form of a new comment, the words of a refused write, the
+   comments — the pinned first — each with its author, its moment, its labels and its acts; and the pinned ones apart, where the subject is
+   acted on. On the parts' tokens only (scripts/check_ui_tokens.py lists this sheet). */
+.comment-feed { display: flex; flex-direction: column; gap: var(--ui-s3); min-width: 0; color: var(--ui-text); font: 400 var(--ui-fs-body)/1.45 var(--ui-font); }
+.comment-feed-note { margin: 0; color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.comment-feed-note--bad { color: var(--ui-bad); }
+.comment-feed-refusal { margin: 0; color: var(--ui-bad); font: 600 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.comment-feed-refusal:empty { display: none; }
+/* A feed with nothing in it (issue #298, variant А «Лента первой, форма по кнопке»): the emptiness is named in the middle of the tab, which
+   is what the tab is for, and the way to write stands under it behind its button. */
+.comment-none { display: flex; flex-direction: column; align-items: center; gap: var(--ui-s2); padding: var(--ui-s5) var(--ui-s3);
+  border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r3); text-align: center; }
+.comment-none-ico { color: var(--ui-muted); font: 400 var(--ui-fs-figure)/1 var(--ui-font); }
+.comment-none-words { margin: 0; font: 600 var(--ui-fs-row)/1.3 var(--ui-font); }
+.comment-form-fold { display: flex; }
+.comment-form-fold .ui-btn { margin-inline-start: auto; }
+
+/* The form: the words over one line of the version, the machine and the button that sends it. */
+.comment-form { display: flex; flex-direction: column; gap: var(--ui-s2); padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: var(--ui-raised); }
+.comment-field { display: flex; flex-direction: column; gap: var(--ui-s1); min-width: 0; color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
+.comment-field textarea, .comment-field input, .comment-field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--ui-s2) var(--ui-s3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r2);
+  background: var(--ui-well);
+  color: var(--ui-text);
+  font: 400 var(--ui-fs-body)/1.4 var(--ui-font);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.comment-field textarea { min-height: 64px; resize: vertical; }
+.comment-field textarea:focus-visible, .comment-field input:focus-visible, .comment-field select:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.comment-form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ui-s2); }
+.comment-field--version, .comment-field--machine { flex: 1 1 180px; }
+.comment-form-acts { display: flex; gap: var(--ui-s2); margin-left: auto; }
+
+/* The comments: a box each, the pinned framed in the colour of a word to heed. */
+.comment-list { display: flex; flex-direction: column; gap: var(--ui-s2); margin: 0; padding: 0; list-style: none; }
+.comment-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-s1);
+  padding: var(--ui-s2) var(--ui-s3);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r3);
+  background: color-mix(in srgb, var(--ui-surface) 45%, var(--ui-ground));
+}
+.comment-item--pinned { border-color: color-mix(in srgb, var(--ui-busy) 40%, var(--ui-line)); }
+.comment-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s2); min-height: var(--ui-h-quiet); }
+.comment-author { font: 650 var(--ui-fs-body)/1.3 var(--ui-font); }
+.comment-when, .comment-edited { color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); font-variant-numeric: tabular-nums; }
+.comment-tags { display: flex; flex-wrap: wrap; gap: var(--ui-s1); }
+.comment-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--ui-s2);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r1);
+  background: var(--ui-well);
+  color: var(--ui-text-dim);
+  font: 600 var(--ui-fs-label)/1 var(--ui-font);
+  white-space: nowrap;
+}
+.comment-tag--pin {
+  border-color: color-mix(in srgb, var(--ui-busy) 45%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-busy) 12%, transparent);
+  color: color-mix(in srgb, var(--ui-busy) 70%, var(--ui-text));
+}
+.comment-acts { display: flex; gap: 2px; margin-left: auto; }
+.comment-acts .ui-btn { height: 28px; padding: 0 var(--ui-s2); }
+.comment-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The pinned, apart: where the subject is acted on — over an engine's machines and versions. A long one shows its first lines, and all of
+   it in its hover. */
+.comment-pinned-list { display: flex; flex-direction: column; gap: var(--ui-s2); }
+.comment-pinned {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-s3);
+  padding: var(--ui-s2) var(--ui-s3);
+  border: 1px solid color-mix(in srgb, var(--ui-busy) 40%, var(--ui-line));
+  border-radius: var(--ui-r2);
+  background: color-mix(in srgb, var(--ui-busy) 8%, transparent);
+}
+.comment-pinned-label { flex: none; color: color-mix(in srgb, var(--ui-busy) 75%, var(--ui-text)); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
+.comment-pinned-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.comment-pinned-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  font: 500 var(--ui-fs-body)/1.45 var(--ui-font);
+}
+.comment-pinned-meta { color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); }

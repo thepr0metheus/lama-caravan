@@ -78,7 +78,7 @@ impl Activity {
                 .filter(|at| Coerce::truthy(Some(*at)))
                 .or_else(|| item.get("startedAt"))
                 .and_then(Coerce::float)
-                // absent-ok: a figure not said is none.
+                // absent-ok: 0 is the order's oldest place, not a moment measured or drawn: this figure only sorts, nothing reads it.
                 .unwrap_or(0.0)
         };
         recent.sort_by(|left, right| moment(right).total_cmp(&moment(left)));
@@ -96,12 +96,15 @@ impl Activity {
                 "activeRoutes": Self::sorted_words(active.iter().filter(not_cloud), "label"),
             },
             "gpu": {
+                // The counts are a measured 0: the proxy's records say nothing is in flight, not that nobody looked.
                 "activeRequestCount": active.len(),
                 "activeClients": Self::sorted_words(active.iter(), "client"),
                 "activeRoutes": Self::sorted_words(active.iter().filter(not_cloud), "label"),
                 "cloudActiveRoutes": Self::sorted_words(active.iter().filter(is_cloud), "label"),
-                "utilPct": gpu_at("utilPct").unwrap_or_else(|| json!(0)),
-                "memoryPct": gpu_at("memoryPct").unwrap_or_else(|| json!(0)),
+                // The card's figures pass as the sample names them, one rule for all six: a figure nobody measured is null,
+                // never a 0 (issue #211) — utilPct and memoryPct were drawn as 0 here, an unread card shown idle.
+                "utilPct": gpu_at("utilPct"),
+                "memoryPct": gpu_at("memoryPct"),
                 "memoryUsedMiB": gpu_at("memoryUsedMiB"),
                 "memoryTotalMiB": gpu_at("memoryTotalMiB"),
                 "temperatureC": gpu_at("temperatureC"),
@@ -128,5 +131,28 @@ mod tests {
         assert_eq!(shown["gpu"]["utilPct"], 7);
         assert_eq!(shown["byProxy"]["L"]["last"]["id"], "a");
         assert_eq!(shown["byProxy"]["L"]["routeId"], "c1");
+    }
+
+    #[test]
+    fn a_card_figure_the_sample_does_not_name_stays_absent() {
+        // Issue #211: the correlation drew utilPct and memoryPct as 0 where the sample named none — an unread card shown idle.
+        // The figures pass as the sample names them; the counts are a measured 0 (the records say nothing is in flight).
+        let refused =
+            Activity::correlate(&json!({"time": 5, "gpu": {"ok": false, "error": "no GPU on the controller's machine"}}));
+        for key in ["utilPct", "memoryPct", "memoryUsedMiB", "memoryTotalMiB", "temperatureC", "powerW"] {
+            assert_eq!(refused["gpu"][key], Value::Null, "{key}");
+        }
+        let no_gpu = Activity::correlate(&json!({"time": 5}));
+        assert_eq!(no_gpu["gpu"]["utilPct"], Value::Null, "a sample without a gpu part");
+        assert_eq!(no_gpu["gpu"]["memoryPct"], Value::Null);
+        assert_eq!(no_gpu["gpu"]["activeRequestCount"], 0, "negative: nothing in flight is a measured 0, not an absence");
+        assert_eq!(no_gpu["llamaServer"]["activeRequestCount"], 0);
+        // Negative: a measured 0 stays 0, and a named figure passes as it was said.
+        let measured =
+            Activity::correlate(&json!({"time": 5, "gpu": {"ok": true, "utilPct": 0, "memoryPct": 0.0, "powerW": 12.5}}));
+        assert_eq!(measured["gpu"]["utilPct"], 0);
+        assert_eq!(measured["gpu"]["memoryPct"], 0.0);
+        assert_eq!(measured["gpu"]["powerW"], 12.5);
+        assert_eq!(measured["gpu"]["temperatureC"], Value::Null, "a figure this sample does not name stays absent");
     }
 }

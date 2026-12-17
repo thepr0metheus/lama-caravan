@@ -1,0 +1,188 @@
+{
+  "ok": true,
+  "system": "macos",
+  "takenAt": 2000.0,
+  "board": {
+    "name": "Mac mini",
+    "version": "Macmini9,1",
+    "firmware": {
+      "version": "20457.41.3"
+    }
+  },
+  "processor": {
+    "model": "Apple M1",
+    "cores": 8,
+    "threads": 8,
+    "performanceCores": 4,
+    "efficiencyCores": 4,
+    "gpuCores": 8
+  },
+  "memory": {
+    "unified": true,
+    "kind": "LPDDR4",
+    "maker": "Hynix",
+    "totalBytes": 17179869184
+  },
+  "pci": [
+    {
+      "address": "pci-bridge0",
+      "classCode": "0x060400",
+      "vendorId": "0x106b",
+      "deviceId": "0x100c",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 16.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "wlan",
+      "parent": "pci-bridge0",
+      "classCode": "0x028000",
+      "vendorId": "0x14e4",
+      "deviceId": "0x4425",
+      "link": {
+        "gts": 5.0,
+        "width": 1,
+        "maxGts": 5.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "bluetooth-pcie",
+      "parent": "pci-bridge0",
+      "classCode": "0x028000",
+      "vendorId": "0x14e4",
+      "deviceId": "0x5f69",
+      "link": {
+        "gts": 5.0,
+        "width": 1,
+        "maxGts": 5.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "pci-bridge1",
+      "classCode": "0x060400",
+      "vendorId": "0x106b",
+      "deviceId": "0x100c",
+      "link": {
+        "gts": 5.0,
+        "width": 1,
+        "maxGts": 16.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "pcie-xhci",
+      "parent": "pci-bridge1",
+      "classCode": "0x0c0330",
+      "vendorId": "0x1b73",
+      "deviceId": "0x1100",
+      "link": {
+        "gts": 5.0,
+        "width": 1,
+        "maxGts": 5.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "pci-bridge2",
+      "classCode": "0x060400",
+      "vendorId": "0x106b",
+      "deviceId": "0x100c",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 16.0,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "lan-1gb",
+      "parent": "pci-bridge2",
+      "classCode": "0x020000",
+      "vendorId": "0x14e4",
+      "deviceId": "0x1682",
+      "device": "Broadcom 57762-A0",
+      "link": {
+        "gts": 2.5,
+        "width": 1,
+        "maxGts": 2.5,
+        "maxWidth": 1
+      }
+    },
+    {
+      "address": "pcic0-bridge",
+      "classCode": "0x060400",
+      "vendorId": "0x106b",
+      "deviceId": "0x1010"
+    },
+    {
+      "address": "pcic1-bridge",
+      "classCode": "0x060400",
+      "vendorId": "0x106b",
+      "deviceId": "0x1010"
+    }
+  ],
+  "storage": {
+    "disks": [
+      {
+        "name": "disk0",
+        "bus": "fabric",
+        "model": "APPLE SSD AP0256Q",
+        "sizeBytes": 251000193024,
+        "rotational": false,
+        "partitions": [
+          "disk0s1",
+          "disk0s2",
+          "disk0s3"
+        ]
+      }
+    ],
+    "arrays": [],
+    "mounts": [
+      {
+        "device": "disk0",
+        "path": "/System/Volumes/Data",
+        "fstype": "APFS"
+      },
+      {
+        "device": "disk0",
+        "path": "/",
+        "fstype": "APFS"
+      }
+    ]
+  },
+  "network": [
+    {
+      "name": "en0",
+      "controller": "lan-1gb",
+      "speedMbps": 1000,
+      "mostMbps": 1000,
+      "state": "up",
+      "wireless": false
+    },
+    {
+      "name": "en1",
+      "controller": "wlan",
+      "state": "down",
+      "wireless": true
+    }
+  ],
+  "ports": [
+    {
+      "kind": "thunderbolt",
+      "port": "1",
+      "gbps": 40,
+      "connected": false
+    },
+    {
+      "kind": "thunderbolt",
+      "port": "2",
+      "gbps": 40,
+      "connected": false
+    }
+  ]
+}

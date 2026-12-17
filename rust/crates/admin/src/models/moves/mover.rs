@@ -1,6 +1,6 @@
 //! Runs one job to its end: copy, prove the copy by reading it back past this host's cache, let it settle on the library's disk, and only then take the source away.
 
-use super::job::{MoveFile, MoveJob, SETTLE_S};
+use super::job::{MoveFile, MoveItem, MoveJob, SETTLE_S};
 use crate::app::App;
 use crate::models::gc::ModelGc;
 use crate::models::headers::ModelHeader;
@@ -21,6 +21,8 @@ mod scan;
 mod copy;
 
 mod finish;
+
+mod rename;
 
 #[cfg(test)]
 mod tests;
@@ -111,8 +113,9 @@ impl<'app> Mover<'app> {
             });
             let count = self.locked().items.len();
             for item in 0..count {
-                if self.locked().items.get(item).is_some_and(|row| !row.is_final()) {
-                    result = self.item(item);
+                let open = self.locked().items.get(item).filter(|row| !row.is_final()).map(MoveItem::is_rename);
+                if let Some(rename) = open {
+                    result = if rename { self.rename(item) } else { self.item(item) };
                     if result.is_err() {
                         break;
                     }

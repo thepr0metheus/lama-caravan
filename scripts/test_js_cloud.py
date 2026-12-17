@@ -12,10 +12,12 @@ the step's own switch levels, the step's model share of the spend in its head, a
 slider or a rung is in the operator's hand; it redraws when the proxy's word changes, but not for
 the second a choice was made.
 
-The module is loaded FOR REAL (scripts/_js_harness.mjs). `usage-stats`, `pools` and
-`pool-step-dialog` are real too: they export Map caches and classes, and the harness's stub
-turns any export into a function. DOM-heavy neighbours are stubbed: polling, remote-cells,
-topology-render, dialogs (`appConfirm`), canvas, and others.
+The module is loaded FOR REAL (scripts/_js_harness.mjs). `usage-stats`, `pools`,
+`pool-step-dialog` and `subscription-resets` are real too: they export Map caches and classes, and
+the harness's stub turns any export into a function. Since issue #208 the lane's singletons
+(POOL_STEPS, POOL_CARDS, RESET_CARDS) are built in those owner modules, not here; cloud.js imports
+them and re-exports POOL_STEPS / POOL_CARDS under the same names. DOM-heavy neighbours are stubbed:
+polling, remote-cells, topology-render, dialogs (`appConfirm`), canvas, and others.
 
 Run: python3 scripts/test_js_cloud.py
 """
@@ -28,6 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("polling,remote-cells,topology-render,dialogs,topology-dnd,canvas,charts,cables,history,favorites,"
          "config-locator,system-panels,onboarding,onboarding-tours,dialog-llamas,models-page,system-page,memory,"
@@ -35,6 +38,8 @@ STUBS = ("polling,remote-cells,topology-render,dialogs,topology-dnd,canvas,chart
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
@@ -50,7 +55,7 @@ document.querySelector = (s) => (Object.prototype.hasOwnProperty.call(globalThis
 globalThis.__opened = []; globalThis.open = (u) => { globalThis.__opened.push(String(u)); };
 // Таймеры записываются с меткой источника: повторный опрос OAuth отличим от
 // таймера тоста, который ставит utils.toast.
-globalThis.__timers = []; globalThis.setTimeout = (fn, ms) => { globalThis.__timers.push((String(fn).includes("pollCloudOauth") ? "poll:" : "other:") + (Number(ms) || 0)); return 0; };
+globalThis.__timers = []; globalThis.setTimeout = (fn, ms) => { const s = String(fn); globalThis.__timers.push((s.includes("pollCloudOauth") ? "poll:" : s.includes("pollCloudCabinetPair") ? "cpoll:" : "other:") + (Number(ms) || 0)); return 0; };
 const toastEl = () => ({ textContent: "", classList: { add() {}, remove() {} } });
 const toastText = () => globalThis.__fields.toast.textContent;
 const laneEl = () => ({ innerHTML: "", dataset: {}, addEventListener() {}, querySelector: () => null });
@@ -90,7 +95,7 @@ const reset = () => {
   m.closeCloudProviderModal(); m.ACCOUNT_RETURN.after = null; m.POOL_STEPS.form = null;
   m.POOL_CARDS.open.clear(); m.POOL_CARDS.shown.clear(); if (m.POOL_CARDS.carry) m.POOL_CARDS.carry.phase = "idle";
   us.switchDrag.active = false; us.switchDrag.deferred = false;
-  us.subscriptionUsageCache.clear(); us.apiCostsCache.clear(); us.openrouterLimitsCache.clear(); us.deepseekBalanceCache.clear();
+  us.subscriptionUsageCache.clear(); us.apiCostsCache.clear(); us.openrouterLimitsCache.clear(); us.deepseekBalanceCache.clear(); us.cabinetCreditsCache.clear();
   st.ui._lastCloudProvidersKey = "";
   globalThis.__fields = { toast: toastEl(), topologyCloudProviders: laneEl() }; globalThis.__q = {};
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; globalThis.__opened.length = 0; globalThis.__timers.length = 0;
@@ -101,13 +106,22 @@ reset();
 // подменён и даёт настоящий макротик, за который всё это оседает.
 const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
 const polls = () => globalThis.__timers.filter((x) => x.startsWith("poll:"));
+const cpolls = () => globalThis.__timers.filter((x) => x.startsWith("cpoll:"));
+// The QwenCloud cabinet: an account that has one, its credits reading and the public night listing. ONE night fixture for
+// every cabinet pin: the listing is asked at most once a minute and its reading outlives reset(), so every pin must
+// answer it the same — then the order the pins run in cannot change what is drawn.
+const QWEN = (extra = {}) => ({ id: "qwen", type: "qwen-token", name: "QwenCloud Token Plan", baseUrl: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1", authMode: "apiKey", hasCredential: true, plan: true, cabinet: true, cabinetSignedIn: false, usedIn: [], ...extra });
+const CABINET_READING = { ok: true, limits: [{ label: "Monthly credits", remainingPct: 99.71, remaining: 199420, total: 200000, resetsAt: "2026-12-11T16:00:00Z" }], session: { email: "owner@icloud.com", expiresAt: 1800000600 } };
+const NIGHT = { ok: true, tzOffsetHours: 8, models: [{ id: "qwen3.8-max", name: "Qwen3.8-Max", percent: 50, allDay: false, window: { start: 1320, end: 480 } }, { id: "qwen3-coder", name: "Qwen3-Coder", percent: 80, allDay: true }] };
+const cabReply = () => { globalThis.__fetchReply["/api/cloud-accounts/cabinet-credits?id=qwen"] = CABINET_READING; globalThis.__fetchReply["/api/cloud-accounts/qwen-night"] = NIGHT; };
+const cabFigures = (h) => h.includes("199,420 / 200,000") || h.includes("199420 / 200000");
 // Строки для ожиданий — из настоящей языковой таблицы, не по памяти.
 const en = (await import(pathToFileURL(process.env.JS_ROOT + "/i18n/en.js").href)).default;
 const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (_, k) => v[k]);
 const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-// The saved resets live in cloud.js's own card (not exported) and outlive a pin: a pin that
-// reads them uses an account of its own. The proxy's spend is read once per 30 s: a pin draws
-// once, so the record exists, and then fills it.
+// The saved resets live in subscription-resets.js's own card (RESET_CARDS, which cloud.js imports)
+// and outlive a pin: a pin that reads them uses an account of its own. The proxy's spend is read
+// once per 30 s: a pin draws once, so the record exists, and then fills it.
 const SUB = (id) => ({ ...ACCOUNTS()[0], id, name: `Plus ${id}`, usedIn: [] });
 const withSub = (id, extra = {}) => TOPO({ cloudAccounts: [...ACCOUNTS(), SUB(id)],
   pools: [{ ...POOLS()[0], steps: [STEP(id, id, "gpt-5.6-terra", { switchAt: { "18000": 10 }, usageAccountId: id }), STEP("ollama", "ollama", "deepseek-v4-flash")] }], ...extra });
@@ -189,7 +203,7 @@ PINS = [
      '["connect",true,true,false,false,false,false]', "подписка до входа: «Подключить», одна кнопка входа через ChatGPT; negative: ни ключа, ни адреса, ни Save, ни localhost"),
     ("window_key_account_with_key",
      'm.openCloudAccountModal("ollama");',
-     '(h => [m.cloudAccountWindowState(st.ui.topologyCloudForm, st.topology.cloudAccounts[1]), h.includes("<strong>Ollama cloud</strong>"), h.includes("✓ " + fill(en.cloudKeyShort, { last4: "ab12" })), h.includes("data-cloud-delete-account"), h.includes(\'data-cloud-field="apiKey"\'), h.includes(\'data-cloud-field="baseUrl"\'), h.includes("data-cloud-picker-change")])(m.renderTopologyCloudAccountModal())',
+     '(h => [m.cloudAccountWindowState(st.ui.topologyCloudForm, st.topology.cloudAccounts[1]), h.includes("<strong>Ollama cloud</strong>"), h.includes("⟦done⟧ " + fill(en.cloudKeyShort, { last4: "ab12" })), h.includes("data-cloud-delete-account"), h.includes(\'data-cloud-field="apiKey"\'), h.includes(\'data-cloud-field="baseUrl"\'), h.includes("data-cloud-picker-change")])(m.renderTopologyCloudAccountModal())',
      '["keyAccount",true,true,true,true,true,false]', "учётка с ключом: имя в заголовке, «✓ Ключ ••••ab12», удаление, поле нового ключа, адрес у Ollama; negative: смены типа нет"),
     ("window_key_account_without_key",
      'm.openCloudAccountModal("bare");',
@@ -197,7 +211,7 @@ PINS = [
      '[true,true]', "учётка без ключа: «Ключа пока нет», предупреждением"),
     ("window_subscription_signed_in",
      'm.openCloudAccountModal("openai-subscription");',
-     '(h => [m.cloudAccountWindowState(st.ui.topologyCloudForm, st.topology.cloudAccounts[0]), h.includes("✓ " + en.cloudSignedIn), h.includes(">" + en.cloudSignInAgain + "<"), h.includes(\'data-cloud-field="apiKey"\'), h.includes("needs key"), h.includes("data-cloud-delete-account")])(m.renderTopologyCloudAccountModal())',
+     '(h => [m.cloudAccountWindowState(st.ui.topologyCloudForm, st.topology.cloudAccounts[0]), h.includes("⟦done⟧ " + en.cloudSignedIn), h.includes(">" + en.cloudSignInAgain + "<"), h.includes(\'data-cloud-field="apiKey"\'), h.includes("needs key"), h.includes("data-cloud-delete-account")])(m.renderTopologyCloudAccountModal())',
      '["subscription",true,true,false,false,true]', "подписка со входом: «✓ Вход выполнен», «Войти заново»; negative: ни поля ключа, ни «needs key»"),
     ("window_subscription_signed_out",
      'st.setTopology(TOPO({ cloudAccounts: ACCOUNTS().map((a) => a.id === "openai-subscription" ? { ...a, hasCredential: false } : a) })); m.openCloudAccountModal("openai-subscription");',
@@ -303,7 +317,7 @@ PINS = [
      ' globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r1"] = { availableCount: 3, credits: [], pending: [] };'
      ' await spendOf({ r1: { total: 809, requests: 8200, promptTokens: 6, completionTokens: 1, windowDays: 30, byModel: [{ model: "GPT-5.6-terra", cost: 700, requests: 8000 }, { model: "other", cost: 109, requests: 200 }] } });'
      ' const h = await drawn(); const sub = stepOf(h, "work", "r1"); const fold = sub.indexOf(`class="pool-step-more"`);'
-     ' return [headOf(sub).includes("↺ " + fill(en.resetCount, { count: "3" })), headOf(sub).includes("≈ " + esc(fill(en.cloudModelSpend, { cost: "$700", days: "30" }))), headOf(sub).includes("$809"),'
+     ' return [headOf(sub).includes("⟦undo⟧ " + fill(en.resetCount, { count: "3" })), headOf(sub).includes("≈ " + esc(fill(en.cloudModelSpend, { cost: "$700", days: "30" }))), headOf(sub).includes("$809"),'
      ' !sub.includes("subscription-resets") && !sub.includes("data-reset-use"), sub.indexOf("spend-line") > fold, sub.indexOf("$809") > fold]; })()',
      '[true,true,false,true,true,true]',
      "голова ступени — только числа: ↺ сбросов и доля ЕЁ модели в расходе (имя модели без учёта регистра, $700, а не $809 всей учётки); списка сбросов под сгибом нет — их выбирают в окне по ↺ (1.3.464); строка всей учётки — под сгибом"),
@@ -313,7 +327,7 @@ PINS = [
      ' globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r2"] = { availableCount: 2, credits: [], pending: [] };'
      ' await spendOf({ "r2-test": { total: 120, requests: 90, windowDays: 30, byModel: [{ model: "gpt-5.6-terra", cost: 120, requests: 90 }] } });'
      ' const h = await drawn(); const head = headOf(stepOf(h, "work", "r2-test"));'
-     ' return [head.includes("↺ " + fill(en.resetCount, { count: "2" })), head.includes("$120"), h.includes(`data-pool-edit-account="r2"`), h.includes(`data-pool-resets="r2"`), h.includes(`data-pool-edit-account="r2-test"`)]; })()',
+     ' return [head.includes("⟦undo⟧ " + fill(en.resetCount, { count: "2" })), head.includes("$120"), h.includes(`data-pool-edit-account="r2"`), h.includes(`data-pool-resets="r2"`), h.includes(`data-pool-edit-account="r2-test"`)]; })()',
      '[true,true,true,true,false]', "тестовый шаг берёт сбросы и ⚙ у исходной подписки, а расход — свой; negative: ⚙ на сам псевдоним не ведёт"),
     ("lane_uncertain_reset_warns_in_its_head", '',
      'await (async () => { liveLane(); st.setTopology(withSub("r3")); globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r3"] = { availableCount: 2, credits: [], pending: [{ creditId: "c1", idempotencyKey: "k1" }] };'
@@ -323,7 +337,7 @@ PINS = [
     ("lane_unread_resets_say_so", '',
      'await (async () => { liveLane(); st.setTopology(withSub("r5")); globalThis.__fetchReply["/api/cloud-accounts/subscription-resets?id=r5"] = { __status: 500, error: "boom" };'
      ' const h = await drawn(); const head = headOf(stepOf(h, "work", "r5"));'
-     ' return [head.includes(`<span class="pool-resets none" title="${esc(en.resetUnavailable)}">↺ ?</span>`), head.includes("data-pool-resets=")]; })()',
+     ' return [head.includes(`<span class="pool-resets none" title="${esc(en.resetUnavailable)}">⟦undo⟧ ?</span>`), head.includes("data-pool-resets=")]; })()',
      '[true,false]', "сбросы прочитать не удалось — в голове ступени «↺ ?» с причиной, а не пустота; кнопки выбора нет"),
     ("lane_drawn_alone_marks_the_ends_of_the_list", '',
      'await (async () => { const btn = () => ({ disabled: false }); const card = (key) => { const c = { dataset: { serverCard: key }, style: { order: "" }, up: btn(), down: btn() };'
@@ -393,8 +407,8 @@ PINS = [
      ' const glm = window("glm-coding"), qwen = window("qwen-token"), key = window("openai"); const note = \'data-t="cloud-provider-note"\';'
      ' return [glm.includes(note) && glm.includes(esc(en.cloudNoteGlm)), glm.indexOf(note) < glm.indexOf(\'data-cloud-field="apiKey"\'), glm.includes(\'href="https://z.ai/manage-apikey/subscription">\'), glm.includes(\'data-cloud-field="baseUrl"\'),'
      ' qwen.includes(note), qwen.includes(\'data-cloud-field="baseUrl"\'), key.includes(note)]; })()',
-     '[true,true,true,true,true,false,false]',
-     "условия плана и ссылка на его страницу сказаны в окне до ключа; у плана с адресом для Китая адрес можно поправить; negative: у Qwen адрес один, а обычный ключ условий не несёт"),
+     '[true,true,true,true,true,true,false]',
+     "условия плана сказаны до ключа; адрес QwenCloud или прежнего Token Plan можно сохранить и поправить; negative: обычный ключ условий плана не несёт"),
     ("a_plan_has_no_dollar_credit",
      'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), { id: "kimi", type: "kimi-code", name: "Kimi", baseUrl: "https://api.kimi.ai/coding/v1", authMode: "apiKey", hasCredential: true, credentialKind: "apiKey", keyLast4: "ab12", plan: true, usedIn: [] },'
      ' { id: "pay", type: "deepseek", name: "Pay", baseUrl: "https://api.deepseek.com", authMode: "apiKey", hasCredential: true, credentialKind: "apiKey", keyLast4: "cd34", plan: false, usedIn: [] }] }));',
@@ -436,6 +450,34 @@ PINS = [
      ' await settle(); return [lane.handlers.length, sp, calls().map((c) => c.path)]; })()',
      '[1,4,["/api/cloud-accounts/subscription-usage?id=openai-subscription","/api/cloud-accounts/api-costs?id=ollama","/api/cloud-accounts/openrouter-limits?id=bare","/api/cloud-accounts/deepseek-balance?id=whale"]]',
      "defect-history: три перерисовки — один делегат на лейне, один ↻ после первых чтений — один запрос своего вида (было: делегат на каждой перерисовке, K запросов в chatgpt.com); щелчок мимо кнопок — ничего"),
+    ("upstream_fold_unfolds_the_list",
+     '',
+     'await (async () => { const l = liveLane(); st.ui.upstreamErrorsOpen.clear();'
+     ' m.renderTopologyCloudProviders(); await settle(); l.innerHTML = "WIPED";'
+     ' let sp = 0; const before = st.ui.upstreamErrorsOpen.has("ollama");'
+     ' const ev = { stopPropagation: () => sp++, target: { closest: (s) => (s === "[data-upstream-fold]" ? { dataset: { upstreamFold: "ollama" } } : null) } };'
+     ' for (const h of (l.handlers.click || [])) await h(ev);'
+     ' const opened = st.ui.upstreamErrorsOpen.has("ollama"); const redrawn = l.innerHTML !== "WIPED";'
+     ' for (const h of (l.handlers.click || [])) await h(ev);'
+     ' const closed = st.ui.upstreamErrorsOpen.has("ollama");'
+     ' return [before, opened, closed, redrawn, sp, (l.handlers.click || []).length]; })()',
+     '[false,true,false,true,2,1]',
+     "щелчок по строке ошибок облака за 24ч (issue #9) доходит до складки: список разворачивается, лейна перерисовывается, второй щелчок складывает обратно; "
+     "один делегат на лейне, событие остановлено; negative: до щелчка складки нет — строка сложена по умолчанию"),
+    ("sub_banner_fold_unfolds_the_details",
+     '',
+     'await (async () => { const l = liveLane(); st.ui.subBannerOpen.clear();'
+     ' m.renderTopologyCloudProviders(); await settle(); l.innerHTML = "WIPED";'
+     ' let sp = 0; const before = st.ui.subBannerOpen.has("ollama");'
+     ' const ev = { stopPropagation: () => sp++, target: { closest: (s) => (s === "[data-sub-banner-fold]" ? { dataset: { subBannerFold: "ollama" } } : null) } };'
+     ' for (const h of (l.handlers.click || [])) await h(ev);'
+     ' const opened = st.ui.subBannerOpen.has("ollama"); const redrawn = l.innerHTML !== "WIPED";'
+     ' for (const h of (l.handlers.click || [])) await h(ev);'
+     ' const closed = st.ui.subBannerOpen.has("ollama");'
+     ' return [before, opened, closed, redrawn, sp, (l.handlers.click || []).length]; })()',
+     '[false,true,false,true,2,1]',
+     "щелчок по красному баннеру подписки (issue #24) доходит до складки: детали разворачиваются, лейна перерисовывается, второй щелчок складывает обратно; "
+     "один делегат на лейне, событие остановлено; negative: до щелчка складки нет — баннер компактный по умолчанию"),
     ("lane_memoised_by_key", '',
      'await (async () => { m.renderTopologyCloudProviders(); await settle(); m.renderTopologyCloudProviders(); globalThis.__fields.topologyCloudProviders.innerHTML = "WIPED"; m.renderTopologyCloudProviders(); const a = lane();'
      ' st.ui._lastCloudProvidersKey = ""; m.renderTopologyCloudProviders(); return [a, lane().includes("pool-card")]; })()',
@@ -589,7 +631,7 @@ PINS = [
      '[["/api/cloud-accounts/oauth/device-start"],"device sign-in failed",null,0]', "negative: ответ без кода — тост, опроса нет"),
     ("window_waiting_shows_code_and_one_way_on",
      'm.selectCloudProviderType("openai-subscription"); Object.assign(st.ui.topologyCloudForm, { isNew: false, connecting: true, accountId: "openai-subscription", deviceLogin: { state: "d1", userCode: "ABCD-12345", verifyUrl: "https://auth.openai.com/codex/device", expiresAt: 1800000600 } });',
-     '(h => [m.cloudAccountWindowState(st.ui.topologyCloudForm, null), h.includes(">" + fill(en.cloudConnectTitle, { name: en.cloudNameSubscription }) + "<"), h.includes(`<code class="cloud-device-code" role="button" tabindex="0" title="${en.cloudCodeCopyTip}" data-cloud-device-code data-t="cloud-device-code">ABCD-12345</code>`), h.includes(`<a class="primary-mini-action cloud-open" href="https://auth.openai.com/codex/device" data-cloud-device-open data-t="cloud-device-open">${en.cloudCopyAndOpen}</a>`), /<a [^>]*cloud-open[^>]*target=/.test(h), /↗/.test(h), h.includes(fill(en.cloudWaitingUntil, { time: "08:10 AM" })), h.includes(">" + en.cloudNewCode + "<"), h.includes("Device code authorization"), h.includes(en.cloudSignInChatgpt), h.includes("data-cloud-save")])(m.renderTopologyCloudAccountModal())',
+     '(h => [m.cloudAccountWindowState(st.ui.topologyCloudForm, null), h.includes(">" + fill(en.cloudConnectTitle, { name: en.cloudNameSubscription }) + "<"), h.includes(`<code class="cloud-device-code" role="button" tabindex="0" title="${en.cloudCodeCopyTip}" data-cloud-device-code data-t="cloud-device-code">ABCD-12345</code>`), h.includes(`<a class="primary-mini-action cloud-open" href="https://auth.openai.com/codex/device" data-cloud-device-open data-t="cloud-device-open">${en.cloudCopyAndOpen}</a>`), /<a [^>]*cloud-open[^>]*target=/.test(h), /⟦external⟧/.test(h), h.includes(fill(en.cloudWaitingUntil, { time: "08:10 AM" })), h.includes(">" + en.cloudNewCode + "<"), h.includes("Device code authorization"), h.includes(en.cloudSignInChatgpt), h.includes("data-cloud-save")])(m.renderTopologyCloudAccountModal())',
      '["waiting",true,true,true,false,false,true,true,true,false,false]', "ждём код: заголовок «Подключить» не сменился на правку; код — кнопка «скопировать» с подсказкой, одна кнопка «скопировать и открыть» — обычная ссылка на страницу OpenAI, срок по часам, ссылка «новый код»; negative: у ссылки нет target и нет стрелки ↗ (страница идёт в этой же вкладке, 2026-10-17), ни второй кнопки входа, ни Save"),
     ("window_endings_say_why",
      'm.openCloudAccountModal("openai-subscription");',
@@ -665,6 +707,117 @@ PINS = [
      'globalThis.__fields.toast.textContent = ""; results.push(await m.copyCloudDeviceCode()); said.push(toastText()); } '
      'Object.assign(document, doc); return [results, said[0] === en.deviceLoginCopied, said[1] === en.cloudCodeNotCopied, said[2] === en.deviceLoginCopied]; })()',
      '[[true,false,true],true,true,true]', "тост говорит, чем кончилось копирование: скопирован; буфер отказал — «код не скопирован, выделите и нажмите Ctrl+C» (раньше молчал, и оператор вставлял старое содержимое буфера); запасной путь для http скопировал — «скопирован»"),
+    # ── the QwenCloud cabinet: the sign-in the plan's credits need, and the night discounts that need none ──
+    ("cabinet_modal_signed_out",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); cabReply();',
+     'await (async () => { m.renderTopologyCloudAccountModal(); await settle(); const h = m.renderTopologyCloudAccountModal(); return ['
+     'h.includes(\'data-t="cabinet-status" data-t-state="signed-out"\'), h.includes(esc(en.cabinetNotSignedIn)),'
+     'h.includes(\'data-cloud-cabinet-pair data-t="cabinet-pair-start"\'), h.includes(">" + esc(en.cabinetPairButton) + "<"),'
+     'h.includes(\'data-t="cabinet-paste"\'), h.includes(\'data-cloud-field="cabinetPaste"\'), h.includes("data-cloud-cabinet-paste-submit"),'
+     'h.includes("data-cloud-cabinet-signout"), h.includes(\'data-cloud-field="creditUsd"\'),'
+     'h.includes(\'data-t="cloud-provider-word"\'), h.includes(\'data-t="sub-meters"\') && cabFigures(h),'
+     'h.includes(\'data-t="qwen-night"\') && h.includes("−50%")]; })()',
+     '[true,true,true,true,true,true,true,false,false,true,true,true]',
+     "окно кабинета: вход не выполнен — сказано, кнопка входа и запасная вставка куки на месте, выхода нет; кредиты плана рисуются цифрами провайдера, ночные скидки — рядом; поле «свой кредит» не показывается: план не считает кредит вручную"),
+    ("cabinet_modal_signed_in",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN({ cabinetSignedIn: true, cabinetEmail: "owner@icloud.com" })] })); m.openCloudAccountModal("qwen"); cabReply();',
+     'await (async () => { m.renderTopologyCloudAccountModal(); await settle(); const h = m.renderTopologyCloudAccountModal(); return ['
+     'h.includes(\'data-t="cabinet-status" data-t-state="signed-in"\'), h.includes(esc(fill(en.cabinetSignedInAs, { email: "owner@icloud.com" }))),'
+     'h.includes("data-cloud-cabinet-signout"), h.includes(">" + esc(en.cabinetSignOut) + "<"),'
+     'h.includes(\'class="ghost-action" type="button" data-cloud-cabinet-pair\')]; })()',
+     '[true,true,true,true,true]',
+     "вход выполнен: почта названа, выход есть, повторный вход — тихая кнопка, не главная"),
+    ("cabinet_modal_no_flag_no_block",
+     'm.openCloudAccountModal("ollama");',
+     '(h => [h.includes("data-cloud-cabinet-pair"), h.includes(\'data-t="cabinet-paste"\'), h.includes(\'data-t="cabinet-status"\')])(m.renderTopologyCloudAccountModal())',
+     '[false,false,false]', "negative: учётка без кабинета — блока кабинета нет"),
+    ("cabinet_pair_start",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); cabReply(); globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair"] = { ok: true, state: "C-123", expiresAt: 1800000600 }; globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair-status?state=C-123"] = { state: "pending" };',
+     'await (async () => { await m.startCloudCabinetPair(); await settle(); const f = st.ui.topologyCloudForm; const c = calls(); const h = m.renderTopologyCloudAccountModal(); return ['
+     'c.filter((x) => x.path.startsWith("/api/cloud-accounts/cabinet-")).map((x) => [x.path, x.method, x.body]),'
+     'f.cabinetPair, f.cabinetEnded || null,'
+     'h.includes(\'data-cloud-cabinet-code data-t="cabinet-code">C-123</code>\'),'
+     'h.includes(esc(fill(en.cabinetPairWaiting, { time: "08:10 AM" }))),'
+     'h.includes(`href="${m.CLOUD_PICKER_META["qwen-token"].console}" data-t="cabinet-open"`),'
+     '/<a [^>]*data-t="cabinet-open"[^>]*target=/.test(h),'
+     'h.includes(">" + esc(en.cabinetPairStepExtension) + "<"), h.includes(">" + esc(en.cabinetPairStepSignIn) + "<"), h.includes(">" + esc(en.cabinetPairStepBack) + "<"),'
+     'h.includes(\'data-cloud-cabinet-pair data-t="cabinet-new-code"\'), cpolls()]; })()',
+     '[[["/api/cloud-accounts/cabinet-pair","POST",{"id":"qwen"}],["/api/cloud-accounts/cabinet-pair-status?state=C-123","GET",null]],{"state":"C-123","expiresAt":1800000600},null,true,true,true,false,true,true,true,true,["cpoll:2000"]]',
+     "вход в кабинет: код запрошен у контроллера, окно ждёт с кодом (копируется кликом), шагами и ссылкой на QwenCloud В ЭТОЙ вкладке; опрос каждые 2 с"),
+    ("cabinet_pair_poll_done",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); cabReply(); st.ui.topologyCloudForm.cabinetPair = { state: "C-1", expiresAt: 1800000600 }; globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair-status?state=C-1"] = { state: "done", email: "owner@icloud.com", topology: TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN({ cabinetSignedIn: true, cabinetEmail: "owner@icloud.com" })] }) };',
+     'await (async () => { m.pollCloudCabinetPair("C-1"); await settle(); const f = st.ui.topologyCloudForm; const acct = st.topology.cloudAccounts.find((a) => a.id === "qwen"); return ['
+     'f.cabinetPair || null, f.cabinetEnded || null, acct.cabinetSignedIn,'
+     'toastText() === fill(en.cabinetPairOk, { email: "owner@icloud.com" }), cpolls().length,'
+     'calls().some((x) => x.path === "/api/cloud-accounts/cabinet-credits?id=qwen")]; })()',
+     '[null,null,true,true,0,true]',
+     "мост забрал код: топология обновлена, ожидание снято, тост с почтой; кредиты перечитаны сразу — чтение до входа ничего не считает"),
+    ("cabinet_pair_poll_pending",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); st.ui.topologyCloudForm.cabinetPair = { state: "C-1", expiresAt: 1800000600 }; globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair-status?state=C-1"] = { state: "pending" };',
+     'await (async () => { m.pollCloudCabinetPair("C-1"); await settle(); return [st.ui.topologyCloudForm.cabinetPair, cpolls()]; })()',
+     '[{"state":"C-1","expiresAt":1800000600},["cpoll:2000"]]',
+     "код ещё ждут: опрос переназначен через 2 с"),
+    ("cabinet_pair_poll_unknown_expired",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); cabReply(); st.ui.topologyCloudForm.cabinetPair = { state: "C-1", expiresAt: 1 }; globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair-status?state=C-1"] = { state: "unknown" };',
+     'await (async () => { m.pollCloudCabinetPair("C-1"); await settle(); const f = st.ui.topologyCloudForm; const h = m.renderTopologyCloudAccountModal(); return ['
+     'f.cabinetPair || null, f.cabinetEnded, cpolls().length,'
+     'h.includes(\'data-t="cabinet-pair-ended" data-t-state="expired"\'), h.includes(esc(en.cabinetPairExpired)), h.includes(">" + esc(en.cabinetNewCode) + "<")]; })()',
+     '[null,{"reason":"expired"},0,true,true,true]',
+     "код истёк (срок вышел): ожидание снято, сказано «истёк», один путь дальше — новый код"),
+    ("cabinet_pair_poll_unknown_restart",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); cabReply(); st.ui.topologyCloudForm.cabinetPair = { state: "C-1", expiresAt: 1800000600 }; globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair-status?state=C-1"] = { state: "unknown" };',
+     'await (async () => { m.pollCloudCabinetPair("C-1"); await settle(); const f = st.ui.topologyCloudForm; const h = m.renderTopologyCloudAccountModal(); return ['
+     'f.cabinetPair || null, f.cabinetEnded, cpolls().length,'
+     'h.includes(\'data-t="cabinet-pair-ended" data-t-state="unknown"\'), h.includes(esc(en.cabinetPairUnknown)), h.includes(">" + esc(en.cabinetNewCode) + "<")]; })()',
+     '[null,{"reason":"unknown"},0,true,true,true]',
+     "срок кода ещё не вышел, а контроллер его не знает — он перезапустился; слова другие, чем у истёкшего"),
+    ("cabinet_pair_poll_stale_stops",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); st.ui.topologyCloudForm.cabinetPair = { state: "C-2", expiresAt: 1800000600 }; globalThis.__fetchReply["/api/cloud-accounts/cabinet-pair-status?state=C-1"] = { state: "done", email: "x@y", topology: TOPO() };',
+     'await (async () => { m.pollCloudCabinetPair("C-1"); await settle(); return [calls().length, cpolls().length, st.ui.topologyCloudForm.cabinetPair.state]; })()',
+     '[0,0,"C-2"]',
+     "negative: новый код взял место старого в этом окне — ответы старого не наши: ни запроса, ни опроса"),
+    ("cabinet_pair_poll_closed", '',
+     '(() => { m.pollCloudCabinetPair("C-1"); return calls().length; })()', '0',
+     "negative: окно закрыто — опроса нет"),
+    ("cabinet_pair_poll_limit",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); st.ui.topologyCloudForm.cabinetPair = { state: "C-1", expiresAt: 1800000600 };',
+     'await (async () => { m.pollCloudCabinetPair("C-1", m.CABINET_PAIR_POLLS + 1); await settle(); return [m.CABINET_PAIR_POLLS, st.ui.topologyCloudForm.cabinetPair || null, st.ui.topologyCloudForm.cabinetEnded, calls().length]; })()',
+     '[320,null,{"reason":"expired"},0]',
+     "boundary: опросов больше предела — ожидание снято как истёкшее, запроса нет"),
+    ("cabinet_paste_submit",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); cabReply(); st.ui.topologyCloudForm.cabinetPaste = "login_aliyunid_ticket=abc; cna=xyz"; globalThis.__fetchReply["/api/cloud-accounts/cabinet-session"] = { ok: true, email: "owner@icloud.com", topology: TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN({ cabinetSignedIn: true, cabinetEmail: "owner@icloud.com" })] }) };',
+     'await (async () => { await m.submitCloudCabinetPaste(); await settle(); const f = st.ui.topologyCloudForm; const sent = calls().find((x) => x.path === "/api/cloud-accounts/cabinet-session"); const acct = st.topology.cloudAccounts.find((a) => a.id === "qwen"); return ['
+     'sent && [sent.method, sent.body], f.cabinetPaste, acct.cabinetSignedIn,'
+     'toastText() === fill(en.cabinetPasteOk, { email: "owner@icloud.com" }), calls().some((x) => x.path === "/api/cloud-accounts/cabinet-credits?id=qwen")]; })()',
+     '[["POST",{"id":"qwen","cookie":"login_aliyunid_ticket=abc; cna=xyz"}],"",true,true,true]',
+     "запасной путь: куки ушли на контроллер как есть, поле очищено, топология обновлена, кредиты перечитаны"),
+    ("cabinet_paste_empty_noop",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); st.ui.topologyCloudForm.cabinetPaste = "   ";',
+     'await (async () => { await m.submitCloudCabinetPaste(); return calls().length; })()', '0',
+     "negative: пустая вставка (одни пробелы) — запроса нет"),
+    ("cabinet_signout",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN({ cabinetSignedIn: true, cabinetEmail: "owner@icloud.com" })] })); m.openCloudAccountModal("qwen"); cabReply(); us.cabinetCreditsCache.set("qwen", { data: { ok: true, limits: [] }, fetchedAt: 1 }); globalThis.__fetchReply["/api/cloud-accounts/cabinet-session-delete"] = { ok: true, topology: TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] }) };',
+     'await (async () => { await m.signOutCloudCabinet(); await settle(); const acct = st.topology.cloudAccounts.find((a) => a.id === "qwen"); const sent = calls().find((x) => x.path === "/api/cloud-accounts/cabinet-session-delete"); return ['
+     'sent && [sent.method, sent.body], us.cabinetCreditsCache.has("qwen"), acct.cabinetSignedIn, toastText() === en.cabinetSignedOut]; })()',
+     '[["POST",{"id":"qwen"}],false,false,true]',
+     "выход из кабинета: сессия удалена на контроллере, кэш кредитов сброшен, учётка и ключ остаются"),
+    ("cabinet_copy_code",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN()] })); m.openCloudAccountModal("qwen"); st.ui.topologyCloudForm.cabinetPair = { state: "C-9", expiresAt: 1800000600 }; globalThis.__copied = []; Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: async (s) => { globalThis.__copied.push(s); } }, configurable: true });',
+     'await (async () => { const ok = await m.copyCloudCabinetCode(); const said = toastText(); st.ui.topologyCloudForm.cabinetPair = null; const none = await m.copyCloudCabinetCode(); return [ok, [...globalThis.__copied], none, said === en.deviceLoginCopied]; })()',
+     '[true,["C-9"],false,true]',
+     "код копируется кликом (как код устройства); кода нет — нечего копировать"),
+    ("cabinet_report_without_key",
+     'st.setTopology(TOPO({ cloudAccounts: [...ACCOUNTS(), QWEN({ hasCredential: false })] })); m.openCloudAccountModal("qwen"); cabReply();',
+     'await (async () => { m.renderTopologyCloudAccountModal(); await settle(); const h = m.renderTopologyCloudAccountModal(); return ['
+     'h.includes(\'data-t="cloud-provider-word"\'), h.includes(\'data-t="sub-meters"\') && cabFigures(h),'
+     'h.includes(\'data-t="qwen-night"\') && h.includes("−50%"), h.includes(\'data-t-state="no-key"\')]; })()',
+     '[true,true,true,true]',
+     "кредиты кабинета читаются и без API-ключа: вход в кабинет — не ключ; скидки стоят рядом"),
+    ("cabinet_no_report_without_key_for_others",
+     'st.setTopology(TOPO({ cloudAccounts: ACCOUNTS().map((a) => a.id === "ollama" ? { ...a, hasCredential: false } : a) })); m.openCloudAccountModal("ollama");',
+     'await (async () => { m.renderTopologyCloudAccountModal(); await settle(); return m.renderTopologyCloudAccountModal().includes(\'data-t="cloud-provider-word"\'); })()',
+     'false',
+     "negative: остальным провайдерам без ключа отчёт не читается — как и раньше"),
 ]
 
 
@@ -695,7 +848,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_cloud.tmp.mjs"
     path.write_text(probe)

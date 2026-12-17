@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 # The module's own neighbours (dialogs, the board's render) and the heavy modules the
 # i18n chain would pull in through form.js (the canvas wires a MutationObserver at import).
@@ -32,6 +33,8 @@ STUBS = ("dialogs,topology-render,polling,remote-cells,topology-dnd,canvas,chart
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/consumer-access.js").href);
@@ -70,19 +73,19 @@ PINS = [
     ("line_without_a_key",
      '',
      '(() => { const [d] = desk(); const h = d.lineHtml(st.topology.proxies[2]); return [h.includes(en.consumerNoKey), h.includes(\'data-t-state="none"\'),'
-     ' h.includes("cv-in-port-num"), h.includes(":23009"), h.includes("<button"), h.includes("🔑")]; })()',
+     ' h.includes("cv-in-port-num"), h.includes(":23009"), h.includes("<button"), h.includes("⟦key⟧")]; })()',
      '[true,true,false,false,false,false]',
      "без ключа: «нет ключа»; negative: номера нет — у клиента его нет с 2026-11-07; ни значка ключа, ни кнопки: своего порта и выдачи ключа ему больше нет"),
     ("line_entry_only",
      '',
-     '(() => { const [d] = desk(); const h = d.lineHtml(st.topology.proxies[0]); return [h.includes("🔑 …a1b2"), h.includes(\'data-t-state="entry"\'), h.includes(">" + en.consumerEntryOnly + "<"),'
+     '(() => { const [d] = desk(); const h = d.lineHtml(st.topology.proxies[0]); return [h.includes("⟦key⟧ …a1b2"), h.includes(\'data-t-state="entry"\'), h.includes(">" + en.consumerEntryOnly + "<"),'
      ' h.includes("<button"), h.includes("cv-in-port-num")]; })()',
      '[true,true,true,false,false]',
      "последние 4 знака ключа и «только вход»; negative: ни кнопок порта, ни его номера"),
     ("line_of_an_old_open_flag_says_the_same",
      '',
      '(() => { const [d] = desk(); const open = d.lineHtml(st.topology.proxies[1]);'
-     ' return [open.includes("🔑 …9f3c"), open.includes(">" + en.consumerEntryOnly + "<"), open.includes(\'data-t-state="entry"\'), open.includes("<button"), open.includes("8022")]; })()',
+     ' return [open.includes("⟦key⟧ …9f3c"), open.includes(">" + en.consumerEntryOnly + "<"), open.includes(\'data-t-state="entry"\'), open.includes("<button"), open.includes("8022")]; })()',
      '[true,true,true,false,false]',
      "ключ есть, а в файле порт ещё числится открытым: строка та же, «только вход», порта никто не слушает; negative: номера порта и кнопок нет"),
     ("seen_today_another_day_never",
@@ -201,7 +204,7 @@ def main():
 
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_consumer_access.tmp.mjs"
     path.write_text(probe)

@@ -361,6 +361,8 @@ impl<'app> CloudData<'app> {
             let credit = AccountCredit::kept(account.get("credit"));
             let credit_at = |key: &str| credit.as_ref().and_then(|credit| credit.get(key)).cloned().unwrap_or(Value::Null);
             let mode = Coerce::text(account.get("authMode"));
+            let cabinet =
+                self.secret_entry(id).get("cabinet").filter(|said| said.is_object()).cloned().unwrap_or_else(|| json!({}));
             let mut row = json!({
                 "id": account.get("id"), "type": account.get("type"), "name": account.get("name"),
                 "baseUrl": account.get("baseUrl"), "authMode": if mode.is_empty() { "apiKey".to_string() } else { mode },
@@ -373,6 +375,10 @@ impl<'app> CloudData<'app> {
                 "keyLast4": summary.get("last4"),
                 "oauthEmail": summary.get("oauthEmail"),
                 "deviceLogin": self.app.presets.device_login_spec(account).is_some_and(|spec| Coerce::truthy(Some(&spec))),
+                "cabinet": self.app.presets.cabinet_preset(&Coerce::text(account.get("type"))).is_some(),
+                "cabinetSignedIn": Coerce::truthy(cabinet.get("cookie")),
+                "cabinetEmail": Coerce::text(cabinet.get("email")),
+                "cabinetSessionExpiresAt": Coerce::whole(cabinet.get("sessionExpiresAt")),
                 "signOutOnDelete": SignOut::of(self.app, Some(account), own.get(id)).is_some(),
                 // absent-ok: an account nothing was charged to has spent nothing.
                 "usedIn": used.remove(id).unwrap_or_default(),

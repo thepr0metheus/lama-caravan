@@ -1,0 +1,256 @@
+{
+ "about": "What makes a folder one NLLB-200 checkpoint (contract/nllb_models.json, the rule NllbCatalog::checkpoint): each case is a folder's files with what each holds, and the weights a cell loads from it, or why it loads none. The program (rust/crates/admin/tests/contract.rs, TranslateFiles::checkpoint) and the cell's server (scripts/test_nllb_library.py, NllbFiles.weights) read the same cases, the words included.",
+ "folders": [
+  {
+   "say": "the distilled 600M as /hf lays it: every file of its repository but the docs",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "generation_config.json": "x",
+    "special_tokens_map.json": "x",
+    "sentencepiece.bpe.model": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": [
+    "pytorch_model.bin"
+   ]
+  },
+  {
+   "say": "the least a checkpoint loads with: its config, its tokenizer's config, one tokenizer and its weights",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": [
+    "pytorch_model.bin"
+   ]
+  },
+  {
+   "say": "the sentencepiece model alone is a tokenizer too: transformers builds the fast one from it",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "sentencepiece.bpe.model": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": [
+    "pytorch_model.bin"
+   ]
+  },
+  {
+   "say": "the 3.3B: its index and every shard the index names, each once, a shard named twice among them",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin.index.json": "{\"metadata\": {\"total_size\": 4}, \"weight_map\": {\"model.layers.0.weight\": \"pytorch_model-00001-of-00003.bin\", \"model.layers.1.weight\": \"pytorch_model-00002-of-00003.bin\", \"model.layers.2.weight\": \"pytorch_model-00003-of-00003.bin\", \"model.layers.3.weight\": \"pytorch_model-00001-of-00003.bin\"}}",
+    "pytorch_model-00001-of-00003.bin": "x",
+    "pytorch_model-00002-of-00003.bin": "x",
+    "pytorch_model-00003-of-00003.bin": "x"
+   },
+   "loads": [
+    "pytorch_model.bin.index.json",
+    "pytorch_model-00001-of-00003.bin",
+    "pytorch_model-00002-of-00003.bin",
+    "pytorch_model-00003-of-00003.bin"
+   ]
+  },
+  {
+   "say": "model.safetensors is read before pytorch_model.bin, as transformers reads them",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "model.safetensors": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": [
+    "model.safetensors"
+   ]
+  },
+  {
+   "say": "a safetensors index with its shards",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "model.safetensors.index.json": "{\"metadata\": {\"total_size\": 2}, \"weight_map\": {\"model.layers.0.weight\": \"model-00001-of-00002.safetensors\", \"model.layers.1.weight\": \"model-00002-of-00002.safetensors\"}}",
+    "model-00001-of-00002.safetensors": "x",
+    "model-00002-of-00002.safetensors": "x"
+   },
+   "loads": [
+    "model.safetensors.index.json",
+    "model-00001-of-00002.safetensors",
+    "model-00002-of-00002.safetensors"
+   ]
+  },
+  {
+   "say": "the first weights transformers meets decide: a safetensors index short of a shard is not saved by a whole pytorch_model.bin",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "model.safetensors.index.json": "{\"metadata\": {\"total_size\": 2}, \"weight_map\": {\"model.layers.0.weight\": \"model-00001-of-00002.safetensors\", \"model.layers.1.weight\": \"model-00002-of-00002.safetensors\"}}",
+    "model-00001-of-00002.safetensors": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": null,
+   "why": "missing model-00002-of-00002.safetensors"
+  },
+  {
+   "say": "no config: no model to build",
+   "files": {
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": null,
+   "why": "missing config.json"
+  },
+  {
+   "say": "no tokenizer's config: AutoTokenizer would build M2M100's tokenizer out of config.json, not NLLB's",
+   "files": {
+    "config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": null,
+   "why": "missing tokenizer_config.json"
+  },
+  {
+   "say": "no tokenizer at all",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": null,
+   "why": "no tokenizer: tokenizer.json or sentencepiece.bpe.model"
+  },
+  {
+   "say": "an empty tokenizer.json beside a whole sentencepiece model: transformers reads tokenizer.json first",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "",
+    "sentencepiece.bpe.model": "x",
+    "pytorch_model.bin": "x"
+   },
+   "loads": null,
+   "why": "empty tokenizer.json"
+  },
+  {
+   "say": "no weights",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x"
+   },
+   "loads": null,
+   "why": "no weights: model.safetensors or pytorch_model.bin"
+  },
+  {
+   "say": "an empty pytorch_model.bin: a download cut at its start",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin": ""
+   },
+   "loads": null,
+   "why": "empty pytorch_model.bin"
+  },
+  {
+   "say": "an index that names a shard the folder lacks",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin.index.json": "{\"metadata\": {\"total_size\": 3}, \"weight_map\": {\"model.layers.0.weight\": \"pytorch_model-00001-of-00003.bin\", \"model.layers.1.weight\": \"pytorch_model-00002-of-00003.bin\", \"model.layers.2.weight\": \"pytorch_model-00003-of-00003.bin\"}}",
+    "pytorch_model-00001-of-00003.bin": "x",
+    "pytorch_model-00003-of-00003.bin": "x"
+   },
+   "loads": null,
+   "why": "missing pytorch_model-00002-of-00003.bin"
+  },
+  {
+   "say": "an empty shard",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin.index.json": "{\"metadata\": {\"total_size\": 3}, \"weight_map\": {\"model.layers.0.weight\": \"pytorch_model-00001-of-00003.bin\", \"model.layers.1.weight\": \"pytorch_model-00002-of-00003.bin\", \"model.layers.2.weight\": \"pytorch_model-00003-of-00003.bin\"}}",
+    "pytorch_model-00001-of-00003.bin": "x",
+    "pytorch_model-00002-of-00003.bin": "",
+    "pytorch_model-00003-of-00003.bin": "x"
+   },
+   "loads": null,
+   "why": "empty pytorch_model-00002-of-00003.bin"
+  },
+  {
+   "say": "an index that is no JSON",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin.index.json": "not json",
+    "pytorch_model-00001-of-00003.bin": "x"
+   },
+   "loads": null,
+   "why": "pytorch_model.bin.index.json names no shards"
+  },
+  {
+   "say": "an index with no weight_map",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin.index.json": "{\"metadata\": {}}",
+    "pytorch_model-00001-of-00003.bin": "x"
+   },
+   "loads": null,
+   "why": "pytorch_model.bin.index.json names no shards"
+  },
+  {
+   "say": "an index that names a file outside its folder",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin.index.json": "{\"metadata\": {\"total_size\": 2}, \"weight_map\": {\"model.layers.0.weight\": \"pytorch_model-00001-of-00003.bin\", \"model.layers.1.weight\": \"../elsewhere.bin\"}}",
+    "pytorch_model-00001-of-00003.bin": "x"
+   },
+   "loads": null,
+   "why": "pytorch_model.bin.index.json names no shards"
+  },
+  {
+   "say": "an empty file it reads when it is there: generation_config.json",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "generation_config.json": "",
+    "pytorch_model.bin": "x"
+   },
+   "loads": null,
+   "why": "empty generation_config.json"
+  },
+  {
+   "say": "a file of the repository the checkpoint does not read is not asked for",
+   "files": {
+    "config.json": "x",
+    "tokenizer_config.json": "x",
+    "tokenizer.json": "x",
+    "pytorch_model.bin": "x",
+    "README.md": "",
+    "flax_model.msgpack": ""
+   },
+   "loads": [
+    "pytorch_model.bin"
+   ]
+  }
+ ]
+}

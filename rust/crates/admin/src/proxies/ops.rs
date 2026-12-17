@@ -20,10 +20,11 @@ impl<'app> ProxyStops<'app> {
         Self { app }
     }
 
-    /// One request stopped, or every request of one client (`route_id`).
+    /// One request stopped, or every request of one client (`route_id`). What to stop is read before the change, the proxy's state with
+    /// it; the change adds the stops to those the file holds then.
     pub fn stop(&self, route_id: Option<&str>, request_id: &str) -> Result<Value, AppError> {
         let config = ProxiesConfig::of(self.app);
-        let mut payload = config.load()?;
+        let payload = config.load()?;
         let routes = Coerce::list(payload.get("routes"));
         let route = match route_id {
             Some(route_id) => Some(
@@ -62,13 +63,15 @@ impl<'app> ProxyStops<'app> {
             .iter()
             .map(|(id, route, route_id)| json!({"id": id, "scope": "request", "route": route, "routeId": route_id, "reason": "manual stop", "requestedAt": now}))
             .collect();
-        let held = Coerce::list(payload.get("stopRequests"));
-        let mut stops: Vec<Value> =
-            held.into_iter().filter(|row| !targets.iter().any(|(id, _, _)| *id == Coerce::text(row.get("id")))).collect();
-        stops.extend(stop_rows.iter().cloned());
-        let kept = stops.split_off(stops.len().saturating_sub(Self::KEPT));
-        Coerce::put(&mut payload, "stopRequests", Value::Array(kept));
-        config.write_payload(payload)?;
+        config.change_loaded(|payload| {
+            let held = Coerce::list(payload.get("stopRequests"));
+            let mut stops: Vec<Value> =
+                held.into_iter().filter(|row| !targets.iter().any(|(id, _, _)| *id == Coerce::text(row.get("id")))).collect();
+            stops.extend(stop_rows.iter().cloned());
+            let kept = stops.split_off(stops.len().saturating_sub(Self::KEPT));
+            Coerce::put(payload, "stopRequests", Value::Array(kept));
+            Ok(())
+        })?;
         Ok(json!({"stopped": stop_rows}))
     }
 }

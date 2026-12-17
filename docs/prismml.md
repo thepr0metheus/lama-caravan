@@ -12,24 +12,51 @@ starting the stock binary. Selecting a file named PQ2_0/PTQ1_0 selects PrismML i
 the editor; a stock runner refuses these filenames with a specific explanation.
 Renamed GGUF files may need manual runner selection.
 
-On first start the scout installs the pinned official release
-`prism-b10743-adfffbe` under `~/.local/share/caravan/prismml/`. It checks the
-release asset's SHA-256, extracts into a temporary directory, verifies the
-binary and publishes the installation only after success. Download progress
-appears on the cell. Subsequent starts reuse the runtime. The process and its
-saved start.sh name the versioned binary and its own library directories;
-ordinary llama.cpp cells keep their configured `llamaServerBin`.
+A PrismML cell runs on the version of PrismML's package in use on its machine —
+the one chosen for it, else the package's pin — where the machine holds it whole
+(`engineHome`, the version's folder under `~/engines/prism/`); the runtime of
+before is not a start's place, and a cell with no version in use is refused in
+words naming the machine and `/engines` (#424). Its process and its saved
+start.sh name that version's server and the libraries lying beside it. The
+runtime of before is the official release `prism-b10743-adfffbe` — this
+package's pin — which the scout used to install itself under
+`~/.local/share/caravan/prismml/` at the first start: it checks the release
+asset's SHA-256, unpacks into a temporary directory, verifies the binary and
+publishes the installation only after success, and shows the download's progress
+on the cell. A scout still does this for a start that names no version folder —
+a start the controller no longer sends — and the owner kept that branch on
+2026-12-07, when #425 was closed as not needed.
+An ordinary llama.cpp cell runs on the version of llama.cpp's package in use on
+its machine — the one chosen for it, else the package's pin — where the machine
+holds it whole (`engineHome`); the build of before its `llamaServerBin` names is
+not a start's place, and a cell with no version in use is refused in words
+(#424).
 
-Managed platforms: Linux x86_64 CPU/CUDA, Linux arm64 CPU, macOS arm64/x86_64.
-CUDA selection uses the driver's supported CUDA version: >=13.3 chooses 13.3,
->=12.8 chooses 12.8, >=12.4 chooses 12.4. A CPU-only cell hides CUDA devices.
-Linux x86_64 Vulkan/ROCm require explicit scout configuration and matching host
-drivers. Windows is not currently a managed Prism runtime in the scout.
+The platforms listed below and the release chosen from the driver's supported
+CUDA version are the runtime of before's. That runtime is never a start's place
+(#424). A cell starts on the package's version, and a machine receives that
+version only on Linux x86_64 with a driver supporting CUDA 13.3 or newer: the
+package names a single archive, built for exactly that. On any other platform —
+macOS, Linux arm64, a driver below 13.3, CPU, Vulkan or ROCm — a start needs a
+package naming that platform's archive. No package does, and no task asks for
+one: on 2026-12-01 the owner decided against a field naming archives by
+platform (#423). There the install refuses, and the controller's refusal of the
+start names the machine (#424).
 
-The scout's optional config.json fields are `prismRuntimeDir`, `prismBackend`
-(`auto`, `cpu`, `cuda`, `vulkan`, `rocm`) and `prismServerBin` (an already installed
-Prism server with matching libraries beside it). The default installs on demand;
-no separate server service is needed; there is no command to install it ahead of time.
+Managed platforms of the runtime of before: Linux x86_64 CPU/CUDA, Linux arm64
+CPU, macOS arm64/x86_64. Its CUDA selection uses the driver's supported CUDA
+version: >=13.3 chooses 13.3, >=12.8 chooses 12.8, >=12.4 chooses 12.4. A CPU-only
+cell hides CUDA devices. Linux x86_64 Vulkan/ROCm require explicit scout
+configuration and matching host drivers. Windows is not currently a managed Prism
+runtime in the scout.
+
+The scout's optional config.json fields belong to the runtime of before:
+`prismRuntimeDir` is the folder it installs into, `prismBackend` (`auto`, `cpu`,
+`cuda`, `vulkan`, `rocm`) chooses which of the release's archives to fetch, and
+`prismServerBin` names an already installed Prism server with matching libraries
+beside it. The controller chooses none of them, and none is a cell's start's
+place (#424). A start runs on a version of the package the operator installs on
+`/engines`, «Machines and versions»; no separate server service is needed.
 
 A Prism release can lag upstream flags. The scout checks the generated options
 against the selected binary's --help and names unsupported options before

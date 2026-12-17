@@ -93,7 +93,7 @@ impl Stand {
     fn with_policy(rows: Value, policy: Value) -> Self {
         let output = |name: &str, stopped: bool| {
             json!({"id": format!("mm:{name}"), "upstreamType": "machine", "upstreamModel": name, "name": name, "hostId": "box",
-                   "upstreamHost": "box", "upstreamPort": 1, "jobs": ["llm"], "stopped": stopped})
+                   "upstreamHost": "box", "upstreamPort": 1, "jobs": ["llm"], "inputs": ["text"], "stopped": stopped})
         };
         // A model that promised pictures, and one that says nothing of its inputs: the row that serves a picture is chosen
         // between them, and a row that said it cannot read it is no candidate.
@@ -101,8 +101,15 @@ impl Stand {
                           "upstreamHost": "box", "upstreamPort": 1, "jobs": ["llm"], "inputs": ["text", "image"]});
         let quiet = json!({"id": "mm:quiet", "upstreamType": "machine", "upstreamModel": "quiet", "name": "quiet", "hostId": "box",
                            "upstreamHost": "box", "upstreamPort": 1});
+        // A chat that named its job but no inputs: the server was silent about modalities (issue #297). It serves a chat,
+        // but its input promise is absent — a picture is left to it, not captioned for it.
+        let unsaid = json!({"id": "mm:unsaid", "upstreamType": "machine", "upstreamModel": "unsaid", "name": "unsaid", "hostId": "box",
+                            "upstreamHost": "box", "upstreamPort": 1, "jobs": ["llm"]});
+        // An assembly of an on-demand group, off the card: it stands, and its requests wait for its turn (issue #302).
+        let mut parked = output("parked", true);
+        parked["onDemand"] = json!({"group": "g1", "state": "held"});
         let proxies = json!({"routes": [], "policy": policy, "routers": [{"id": "router:default",
-            "outputs": [output("free", false), output("full", false), output("still", true), seer, quiet]}]});
+            "outputs": [output("free", false), output("full", false), output("still", true), seer, quiet, unsaid, parked]}]});
         let cloud = json!({
             "accounts": [account("key", "custom"), account("other", "custom"), account("out", "custom"), account("listed", "custom"),
                          account("api", "openai"), account("sub", "openai-subscription")],
@@ -278,6 +285,30 @@ fn a_picture_is_read_for_the_row_that_serves_when_the_board_s_reader_reads() {
     // Negative: without the board's reader the same row is no candidate (`a_picture_goes_to_the_row_that_reads_it`).
     stand.reads = false;
     assert!(matches!(stand.resolve_on(CHAT, picture, &[]).0, RowChoice::Refused(_)));
+}
+
+#[test]
+fn a_silent_chat_is_not_read_for_even_when_the_board_s_reader_reads() {
+    // Issue #297: a cell whose server was silent about modalities named its chat but no inputs. Its input promise is absent,
+    // so the picture is left to it as it came — the board's reader is not spent on a row that never said it cannot see.
+    let picture =
+        br#"{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]}]}"#;
+    let mut stand = Stand::new(json!([on_machine("unsaid", "unsaid")]));
+    stand.reads = true;
+    let RowChoice::Machine(row) = stand.resolve_on(CHAT, picture, &[]).0 else { panic!("the silent row serves") };
+    assert_eq!((row.row_id.as_str(), row.read_first), ("unsaid", false));
+    assert!(stand.rows_said()[0].get("readFirst").is_none(), "{}", stand.rows_said()[0]);
+    // Without the reader it is still a candidate: an unknown promise is not a refusal, the provider decides.
+    stand.reads = false;
+    let RowChoice::Machine(row) = stand.resolve_on(CHAT, picture, &[]).0 else {
+        panic!("the silent row serves without a reader")
+    };
+    assert_eq!(row.row_id, "unsaid");
+    // A stated text-only row beside it is still read for: the silence of one row is not the promise of the other.
+    let mut stand = Stand::new(json!([on_machine("text", "free"), on_machine("unsaid", "unsaid")]));
+    stand.reads = true;
+    let RowChoice::Machine(row) = stand.resolve_on(CHAT, picture, &[]).0 else { panic!("a row serves") };
+    assert_eq!((row.row_id.as_str(), row.read_first), ("text", true));
 }
 
 #[test]
@@ -593,4 +624,104 @@ fn a_refusal_names_the_pool_and_each_row() {
     assert_eq!(refusal.status, 503);
     assert_eq!(refusal.message, "Pool the pool has no step that fits now: open (not_connected); r (credential_missing)");
     assert!(refusal.journal_body.contains(r#""pool_id": "p""#), "{}", refusal.journal_body);
+}
+
+#[test]
+fn a_back_cell_is_probed_before_the_quarantine_is_over() {
+    // issue #209: the cell failed a request while it was stopping, came back loaded, and the proxy kept refusing for the whole five
+    // minutes — nothing but a successful request could revive the verdict, and no request was let through.
+    let stand = Stand::new(json!([on_machine("r", "free")]));
+    stand.steps.health.note_error("mm:free", None, "connect", "refused", NOW);
+    assert_eq!(stand.first_reason(&[]), "unavailable", "the fresh verdict holds at first");
+    stand.clock.set(NOW + 30.0);
+    assert_eq!(stand.served(&[]), "r", "the turn's probe goes to the cell instead of a refusal");
+    assert_eq!(stand.rows_said()[0]["reason"], json!("probe"));
+    assert_eq!(stand.rows_said()[0]["eligible"], json!(true));
+    // The probe answered: the output is alive again, four and a half minutes before the verdict would have expired.
+    stand.steps.health.note_ok("mm:free", NOW + 31.0);
+    assert_eq!(stand.first_reason(&[]), "ready");
+    assert!(!stand.steps.health.is_dead("mm:free", NOW + 31.0));
+}
+
+#[test]
+fn a_dead_cell_is_probed_once_a_turn_and_refused_between() {
+    let stand = Stand::new(json!([on_machine("r", "free")]));
+    stand.steps.health.note_error("mm:free", None, "connect", "refused", NOW);
+    for at in [1.0, 15.0, 29.0] {
+        stand.clock.set(NOW + at);
+        assert_eq!(stand.first_reason(&[]), "unavailable", "between turns the quarantine holds, at +{at}");
+    }
+    stand.clock.set(NOW + 30.0);
+    assert_eq!(stand.served(&[]), "r", "the turn's probe");
+    // The probe failed: the verdict is new, and the next turn is counted from it.
+    stand.steps.health.note_error("mm:free", None, "connect", "refused", NOW + 30.0);
+    stand.clock.set(NOW + 59.0);
+    assert_eq!(stand.first_reason(&[]), "unavailable");
+    stand.clock.set(NOW + 60.0);
+    assert_eq!(stand.served(&[]), "r");
+    // The quarantine's own end is unchanged: an expired verdict is a memory, and the row goes as normal.
+    stand.clock.set(NOW + 330.0);
+    assert_eq!(stand.first_reason(&[]), "ready");
+}
+
+#[test]
+fn a_stopped_cell_is_not_probed() {
+    let stand = Stand::new(json!([on_machine("r", "still")]));
+    stand.steps.health.note_error("mm:still", None, "connect", "refused", NOW);
+    stand.clock.set(NOW + 60.0);
+    assert_eq!(stand.first_reason(&[]), "stopped", "the board's word that the cell stands still comes before any probe");
+}
+
+#[test]
+fn a_request_s_own_400_leaves_the_output_alive() {
+    let stand = Stand::new(json!([on_machine("r", "free")]));
+    stand.steps.health.note_status("mm:free", 400, "the context is too long", NOW);
+    assert_eq!(stand.first_reason(&[]), "ready", "a 400 is the request's problem, not the cell's");
+    assert!(!stand.steps.health.is_dead("mm:free", NOW + 299.0));
+}
+
+#[test]
+fn a_probe_goes_only_when_no_other_row_fits() {
+    let stand = Stand::new(json!([on_machine("first", "free"), on_machine("second", "full")]));
+    stand.steps.health.note_error("mm:free", None, "connect", "refused", NOW);
+    stand.clock.set(NOW + 30.0);
+    assert_eq!(stand.served(&[]), "second", "a sound row serves; the doubtful one's probe is not spent");
+    assert_eq!(stand.rows_said()[0]["reason"], json!("probe"));
+    assert_eq!(stand.served(&["row:second"]), "first", "with nothing else fit, the probe goes");
+    // A busy row that does not give way still goes before a probe.
+    let mut busy =
+        Stand::with_policy(json!([on_machine("first", "free"), on_machine("second", "full")]), json!({"queueYieldSec": 0}));
+    busy.busy = vec!["full"];
+    busy.steps.health.note_error("mm:free", None, "connect", "refused", NOW);
+    busy.clock.set(NOW + 30.0);
+    assert_eq!(busy.served(&[]), "second");
+}
+
+#[test]
+fn a_probe_is_a_way_on_but_not_a_ready_row() {
+    let stand = Stand::new(json!([on_machine("r", "free")]));
+    stand.steps.health.note_error("mm:free", None, "connect", "refused", NOW);
+    stand.clock.set(NOW + 30.0);
+    assert!(stand.can_go_on(false), "the probe can still serve the request");
+    assert!(!stand.can_go_on(true), "but it is not known ready");
+}
+
+#[test]
+fn an_output_nothing_is_known_of_is_ready_not_a_probe() {
+    let stand = Stand::new(json!([on_machine("r", "free")]));
+    assert_eq!(stand.first_reason(&[]), "ready", "no verdict is unknown, not dead: the request goes as normal");
+    assert!(!stand.steps.health.probe_due("mm:free", NOW));
+    assert!(!stand.steps.health.claim_probe("mm:free", NOW));
+}
+
+#[test]
+fn an_assembly_of_an_on_demand_group_is_a_row_while_another_has_the_card() {
+    let mut stand = Stand::new(json!([on_machine("r", "parked")]));
+    stand.busy.push("parked");
+    assert_eq!(stand.first_reason(&[]), "busy", "it stands, and a request waits in its queue: no refusal for a stop");
+    assert_eq!(stand.served(&[]), "r");
+    stand.steps.health.note_error("mm:parked", Some(503), "", "model_not_running", NOW);
+    assert_eq!(stand.first_reason(&[]), "busy", "negative: a 503 of its turn away is no verdict on it");
+    let still = Stand::new(json!([on_machine("r", "still")]));
+    assert_eq!(still.first_reason(&[]), "stopped", "negative: an assembly of no group that stands is refused, as it was");
 }

@@ -28,7 +28,7 @@ fn rig(name: &str) -> Rig {
 fn plan(rig: &Rig, paths: &[&str], to: &str, from: Option<&str>, busy: &[&str]) -> Result<MoveJob, MoveRefused> {
     let paths: Vec<Value> = paths.iter().map(|path| json!(path)).collect();
     let busy: BTreeSet<String> = busy.iter().map(|path| (*path).to_string()).collect();
-    MovePlanner::of(&rig.app).plan(&paths, to, &busy, from)
+    MovePlanner::of(&rig.app).plan(&paths, to, &busy, from, None)
 }
 
 fn refusal(rig: &Rig, paths: &[&str], to: &str, from: Option<&str>, busy: &[&str]) -> String {
@@ -115,7 +115,7 @@ fn a_running_cell_holds_its_file_its_group_and_its_file_in_a_library_and_says_wh
     rig.a_cell_names("A/a.gguf");
     let refused = plan(&rig, &["A/a.gguf"], LIBRARY, None, &[]).err().unwrap();
     assert_eq!(refused.code, "in-use");
-    assert!(refused.error.message.contains("box:22001"), "{}", refused.error.message);
+    assert!(refused.error.message.contains("box:c22001"), "{}", refused.error.message);
     rig.a_cell_names("B/b-00002-of-00002.gguf");
     assert_eq!(refusal(&rig, &["B/b-00001-of-00002.gguf"], LIBRARY, None, &[]), "in-use", "the group goes whole");
     rig.a_cell_names("K/k.gguf");
@@ -123,6 +123,28 @@ fn a_running_cell_holds_its_file_its_group_and_its_file_in_a_library_and_says_wh
     rig.a_cell_names("whisper/models--x");
     assert_eq!(refusal(&rig, &["whisper/models--x"], LIBRARY, None, &[]), "in-use");
     assert_eq!(refusal(&rig, &["A/a.gguf"], LIBRARY, None, &[]), "planned", "the one no cell names any more goes");
+}
+
+/// Issue #237, the negative self-check: a cell of today keeps no port in its slot, and its machine reports it by its id, with the port
+/// its scout leased for this run. A running one holds what it reads — a move between stores is refused `in-use` and names it — and a stopped
+/// one holds nothing. The GC looked for a cell's node by the port of its slot, found none since the slots keep none, and let a running
+/// cell's file travel.
+#[test]
+fn a_running_cell_with_no_port_in_its_slot_holds_its_file_and_a_stopped_one_does_not() {
+    let rig = rig("plan-in-use-by-id");
+    rig.a_running_cell_reads("A/a.gguf");
+    let refused = plan(&rig, &["A/a.gguf"], LIBRARY, None, &[]).err().unwrap();
+    assert_eq!(refused.code, "in-use");
+    assert!(refused.error.message.contains("box:c3f9a02b1"), "named by its machine and its id: {}", refused.error.message);
+    assert_eq!(refusal(&rig, &["K/k.gguf"], "local", Some(LIBRARY), &[]), "planned", "what it does not read travels");
+    rig.a_running_cell_reads("K/k.gguf");
+    assert_eq!(refusal(&rig, &["K/k.gguf"], "local", Some(LIBRARY), &[]), "in-use", "out of a library too");
+    rig.a_stopped_cell_names("K/k.gguf");
+    assert_eq!(
+        refusal(&rig, &["K/k.gguf"], "local", Some(LIBRARY), &[]),
+        "planned",
+        "named, and stopped: its start brings it back"
+    );
 }
 
 #[test]
@@ -133,7 +155,7 @@ fn a_stopped_cell_holds_nothing() {
     rig.app.admin.saving(|doc| {
         doc.insert(
             "topology".to_string(),
-            json!({"serverSlots": {"box:22001": {"hostId": "box", "port": 22001, "config": {"MODEL_FILE": "A/a.gguf"}}},
+            json!({"serverSlots": {"c22001": {"id": "c22001", "hostId": "box", "config": {"MODEL_FILE": "A/a.gguf"}}},
                    "hosts": {"box": {"lastSeen": now, "llamaNodes": []}}}),
         );
     });

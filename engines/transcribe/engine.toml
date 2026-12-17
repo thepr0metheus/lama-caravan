@@ -1,0 +1,110 @@
+# transcribe.cpp speech-to-text on the ggml runtime: the llama.cpp of ASR. It takes a GGUF of the library, because one build runs
+# sixteen model families picked by the file. The format: docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "transcribe"
+jobs = ["asr"]
+icon = "\U0001F4DD"  # memo
+repository = "https://github.com/handy-computer/transcribe.cpp"
+
+[words]
+benefits_key = "runnerTranscribeBenefits"
+minus_key = "runnerTranscribeMinus"
+needs_key = "runnerNeedsAsrGguf"
+
+[words.name]
+en = "transcribe.cpp"
+
+[models]
+artifacts = ["asr-gguf"]
+formats = ["gguf"]
+model_field = "MODEL_FILE"
+model_files = ["MODEL_FILE"]
+shared_picker = "source"
+# How the start hands it its model (#228): one GGUF file of the library; the file picks the model family.
+give = "file"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+
+[cell]
+needs_models_dir = true
+
+[talk]
+modes = ["transcription"]
+
+[start]
+command = "bash $HOME/run_transcribe.sh {port} {model}"
+
+# What a scout fetches before a cell starts: the launcher and the server, beside this file, and the rule of an engine's home and the base
+# of every cell server, from the caravan's cells/.
+[assets]
+files = ["run_transcribe.sh", "engine_home.sh", "cell_base.py", "transcribe_server.py"]
+
+# The commit the machine's build of before stands at (~/transcribe.cpp, read with git on 2026-11-23 and 2026-11-30): b6a6aca of 2026-07-22,
+# eleven commits before the tag v0.2.0 — its header already says 0.2.0 — and no tag names it. So the source is GitHub's archive of that
+# commit, pinned by its SHA-256 (two downloads on 2026-11-30 hashed to it), as PersonaPlex's package pins its commit, and the version that
+# names the folder is the commit's short name, ~/engines/transcribe/b6a6aca. It unpacks into one top folder, transcribe.cpp-<commit>; the
+# library is built from there into build/ of the version's folder and the binding goes into its .venv/, where run_transcribe.sh looks.
+[source.archive]
+url = "https://github.com/handy-computer/transcribe.cpp/archive/b6a6acad4f42bacdab00519c3f5cd73ff03ce40d.tar.gz"
+sha256 = "4ce64d3da7c760601b2573979af8dae1a411969244fbb2a28b0abc7c107f54c3"
+version = "b6a6aca"
+
+[license]
+spdx = "MIT"
+models = """\
+  each model carries its own terms: GigaAM-v3 (the Russian one) is under MIT, and some ASR weights are under CC-BY-NC — check the model's \
+  card before commercial use"""
+
+# What scripts/install-transcribe.sh did before this package, in the folder of the version: libtranscribe built as a shared library
+# (the binding is a ctypes layer over it), with CUDA where the scout finds nvcc first on its PATH (it puts /usr/local/cuda/bin first),
+# for the cards the machine has at the install (ggml's GGML_NATIVE); then the binding in a venv of its own. Each step finds the source in
+# the archive's one top folder, as the steps of a newer version find its own. Nothing of it asks for root.
+[[install]]
+run = '''if command -v nvcc > /dev/null; then CUDA=ON; else CUDA=OFF; fi; cd transcribe.cpp-* && cmake -S . -B ../build -DCMAKE_BUILD_TYPE=Release -DTRANSCRIBE_BUILD_SHARED=ON -DTRANSCRIBE_CUDA="$CUDA"'''
+say = "the build configured beside the source: a shared libtranscribe, with CUDA where nvcc is found"
+
+[[install]]
+run = "cmake --build build --parallel 4"
+say = "libtranscribe compiled: a few minutes with CUDA"
+
+[[install]]
+run = "test -f build/src/libtranscribe.so"
+say = "the library stands where run_transcribe.sh looks for it"
+
+[[install]]
+run = "python3 -m venv .venv"
+say = "the binding's own Python, .venv of the version's folder"
+
+# --no-deps, as the script did: the binding asks for transcribe-cpp-native, a wheel of libraries built elsewhere, and the library is the
+# one just built for this machine's cards (run_transcribe.sh points the binding at it: TRANSCRIBE_LIBRARY).
+[[install]]
+run = ".venv/bin/python -m pip install --no-input --disable-pip-version-check --no-deps ./transcribe.cpp-*/bindings/python"
+say = "the Python binding of this source, without the prebuilt libraries it would pull"
+
+# The binding loads the library as it is imported and holds it to the ABI of its own headers: one source makes both, and this says so.
+[[install]]
+run = '''TRANSCRIBE_LIBRARY="$PWD/build/src/libtranscribe.so" .venv/bin/python -c "import transcribe_cpp"'''
+say = "the binding loads the library built here"
+
+[needs]
+tools = ["cmake", "cc", "c++"]
+python = "3.9"  # the binding's own requires-python
+notes = """\
+  Linux; CMake 3.18 or newer, a C and a C++ compiler; for the CUDA build, the CUDA toolkit (nvcc first on the scout's PATH or in \
+  /usr/local/cuda/bin) — without it the library is built for the CPU; python3 with venv (on Debian, the python3-venv package). \
+  OpenBLAS (on Debian and Ubuntu, libopenblas-dev) is worth having: without it the decoder on the host runs 10-15 times slower. The \
+  library is compiled for the cards the machine has at the install: a card added later needs the version installed again"""
+
+# The newest release on 2026-11-30, by GitHub's archive of its tag and that archive's SHA-256 (two downloads on 2026-11-30 hashed to it):
+# offered on /engines beside the pin («Update…»), not taken — the pin is the build the machine runs, and a move is the owner's check of
+# its own (docs/engine-packages.md, «[[newer]]»). Its archive unpacks into transcribe.cpp-0.5.2, which the same steps build.
+[[newer]]
+version = "v0.5.2"
+date = 2026-11-29
+notes = "v0.2.0 to v0.5.1 came between (2026-08-17 to 2026-11-27); the binding is 0.5.2, still a ctypes layer over the library built here"
+url = "https://github.com/handy-computer/transcribe.cpp/archive/refs/tags/v0.5.2.tar.gz"
+sha256 = "b517cac583e86ace2c98c0998aecd7e24c883d0967c0bcd2c0bfaa17df02fa38"

@@ -1,0 +1,41 @@
+[
+ {
+  "model_name": "Gemini 4 Carbon (High)",
+  "organization": "google",
+  "license": "Proprietary",
+  "rating": 1538.2768191996465,
+  "rating_lower": 1528.7370720137392,
+  "rating_upper": 1547.8165663855534,
+  "variance": 23.69068122786196,
+  "vote_count": 4282.0,
+  "rank": 1.0,
+  "category": "overall",
+  "leaderboard_publish_date": "2026-11-09"
+ },
+ {
+  "model_name": "Gemini 4 Argon (High)",
+  "organization": "google",
+  "license": "Proprietary",
+  "rating": 1530.160034009476,
+  "rating_lower": 1524.7221345271455,
+  "rating_upper": 1535.597933491806,
+  "variance": 7.697791948368228,
+  "vote_count": 19787.0,
+  "rank": 2.0,
+  "category": "overall",
+  "leaderboard_publish_date": "2026-11-09"
+ },
+ {
+  "model_name": "Claude Opus 5.5 (High)",
+  "organization": "anthropic",
+  "license": "Proprietary",
+  "rating": 1513.0021399366474,
+  "rating_lower": 1506.9620396922915,
+  "rating_upper": 1519.0422401810033,
+  "variance": 9.49712405228298,
+  "vote_count": 15249.0,
+  "rank": 3.0,
+  "category": "overall",
+  "leaderboard_publish_date": "2026-11-09"
+ }
+]

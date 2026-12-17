@@ -3,7 +3,9 @@
 
 use super::super::gguf_header::GgufHeader;
 use super::*;
+use crate::domain::trial_models::ModelKinds;
 use crate::tests::{TestApp, TestFolder};
+use rules::model_table::TableModel;
 use std::sync::Arc;
 
 const Q4: &str = "gemma4-12b-it-GGUF/unsloth/Q4_K_M/gemma4-12b-it-Q4_K_M.gguf";
@@ -13,7 +15,7 @@ const DRAFT: &str = "gemma4-12b-it-GGUF/unsloth/default/mtp-gemma4-12b-it.gguf";
 const EMBED: &str = "bge-small-embed/x/Q8_0/bge-small-embed-Q8_0.gguf";
 const Q6: &str = "gemma4-12b-it-GGUF/unsloth/Q6_K/gemma4-12b-it-Q6_K.gguf";
 const KEYS: &str = GgufHeader::KEYS;
-const EXPERTS: &str = GgufHeader::EXPERT_BYTES;
+const SIZES: &str = GgufHeader::PART_SIZES;
 
 struct Stand {
     _folder: TestFolder,
@@ -37,7 +39,7 @@ impl Stand {
     }
 
     fn rows(&self, libraries: &[Value]) -> Rows {
-        let rows = ModelListing::of(&self.app).rows(&Config::new(), &Locations::new(libraries, "/h"));
+        let rows = ModelListing::of(&self.app).rows(&BuildFields::new(), &Locations::new(libraries, "/h"));
         Rows {
             order: rows.iter().map(|row| Coerce::text(row.get("path"))).collect(),
             by: rows.iter().map(|row| (Coerce::text(row.get("path")), row.clone())).collect(),
@@ -67,6 +69,12 @@ fn library(files: Value) -> Value {
 
 fn gemma(context: i64) -> Value {
     json!({"general.architecture": "gemma3", "gemma3.context_length": context, "gemma3.block_count": 48})
+}
+
+/// A header of the architecture Strata's runner claims, `qwen4exp`, at the width `width`, with its window: a Flash-Next pack's at 2560,
+/// Unsloth's GGUF of Qwen4-35B-A3B at 2048 (#546).
+fn qwen4exp(width: i64) -> Value {
+    json!({"general.architecture": "qwen4exp", "qwen4exp.embedding_length": width, "qwen4exp.context_length": 262_144, KEYS: 30})
 }
 
 /// The picker's folder of the old table.
@@ -120,9 +128,11 @@ fn a_row_says_its_family_its_window_its_freshness_and_its_size() {
     stand.app.admin.saving(|doc| doc.insert("modelFreshness".to_string(), report));
     let got = stand.rows(&[]);
     let q4 = &got.by[Q4];
-    assert_eq!(
-        (&q4["detectedFamily"], &q4["familyDefaults"]["SPEC_TYPE"], &q4["hasMtpBuiltin"]),
-        (&json!("gemma4"), &json!("draft-mtp"), &json!(false))
+    assert_eq!((&q4["detectedFamily"], &q4["hasMtpBuiltin"]), (&json!("gemma4"), &json!(false)));
+    assert!(
+        q4["advice"].as_array().unwrap().contains(&json!(["--cache-type-k", "q8_0"])),
+        "the family's advice, in flags (#651): {}",
+        q4["advice"]
     );
     assert_eq!(
         (&q4["fresh"], &q4["ggufMeta"]["contextLength"], &q4["ggufMeta"]["architecture"], &q4["size"]),
@@ -140,8 +150,8 @@ fn an_embedding_model_is_known_by_its_name_or_its_pooling_and_a_speech_model_by_
         (&json!("embedding_likely"), &json!("embedding"))
     );
     assert_eq!(
-        (&got.by[EMBED]["familyDefaults"]["POOLING"], &got.by[EMBED]["familyDefaults"]["CTX_SIZE"]),
-        (&json!("mean"), &json!("512")),
+        got.by[EMBED]["advice"],
+        json!([["--embeddings"], ["--pooling", "mean"], ["--ctx-size", "512"]]),
         "the pooling its header says, the window it was trained for"
     );
     let stand = Stand::new("speech");
@@ -156,16 +166,16 @@ fn an_embedding_model_is_known_by_its_name_or_its_pooling_and_a_speech_model_by_
     let got = stand.rows(&[]);
     assert_eq!(got.by["Named-embed/x/Q8/named.gguf"]["capability"], json!("embedding_likely"));
     assert_eq!(
-        (&got.by["Pooled/x/Q8/p.gguf"]["capability"], &got.by["Pooled/x/Q8/p.gguf"]["familyDefaults"]["POOLING"]),
-        (&json!("embedding_likely"), &json!("last"))
+        (&got.by["Pooled/x/Q8/p.gguf"]["capability"], &got.by["Pooled/x/Q8/p.gguf"]["advice"][1]),
+        (&json!("embedding_likely"), &json!(["--pooling", "last"]))
     );
     assert_eq!(
         (
             &got.by["Giga-GGUF/x/Q8_0/giga-Q8_0.gguf"]["capability"],
             &got.by["Giga-GGUF/x/Q8_0/giga-Q8_0.gguf"]["detectedFamily"],
-            &got.by["Giga-GGUF/x/Q8_0/giga-Q8_0.gguf"]["familyDefaults"]
+            &got.by["Giga-GGUF/x/Q8_0/giga-Q8_0.gguf"]["advice"]
         ),
-        (&json!("asr"), &json!("asr"), &json!({}))
+        (&json!("asr"), &json!("asr"), &json!([]))
     );
     assert_eq!(got.by["Plain/x/Q8/embedded-Q8.gguf"]["capability"], json!("text"), "a word that only begins like it is no hint");
 }
@@ -342,6 +352,36 @@ fn a_draft_pairs_with_no_model_of_another_architecture_or_of_none_at_all() {
     );
 }
 
+#[test]
+fn strata_drafts_require_packed_tensors_and_the_models_architecture() {
+    let stand = Stand::new("strata-draft-format");
+    let model = "Qwen3.8-Flash-Next-GGUF/unsloth/Q4_K_XL/Flash-Next-Q4_K_XL.gguf";
+    let own = "Qwen3.8-Flash-Next-GGUF/unsloth/Q4_K_XL/mtp-not-packed.gguf";
+    let default = "Qwen3.8-Flash-Next-GGUF/unsloth/default/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf";
+    let sibling = "Qwen3.8-Flash-Next-GGUF/unsloth/Q8_0/mtp-q2_0.gguf";
+    let packed = "Original/ista/IQ2_XS/packed-layer.gguf";
+    let exp = json!({"general.architecture": "qwen4exp"});
+    let exp_mtp = json!({"general.architecture": "qwen4exp-mtp"});
+    stand.put(model, 10, &exp);
+    stand.put(own, 10, &exp_mtp);
+    stand.put(default, 10, &json!({"general.architecture": "qwen35"}));
+    stand.put(sibling, 10, &json!({"general.architecture": "other-mtp", "caravan.strata_packed_mtp": true}));
+    stand.put(
+        ORIG_MTP,
+        10,
+        &json!({"general.architecture": "qwen4exp-mtp", "caravan.strata_packed_mtp": true, "caravan.fits": false}),
+    );
+    stand.put(SWIFT_MTP, 10, &exp_mtp);
+    let without = stand.rows(&[]);
+    assert_eq!(without.by[model]["compatibleDrafts"], json!([own, default, sibling, ORIG_MTP, SWIFT_MTP]));
+    assert!(without.by[model].get("compatibleStrataDrafts").is_none());
+
+    stand.told_of_a_library(packed, 8, &json!({"architecture": "qwen4exp-mtp", "strataPackedMtp": true}));
+    let with = stand.rows(&[library(json!([{"path": packed, "size": 8, "mtime": 5}]))]);
+    assert_eq!(with.by[model]["compatibleStrataDrafts"], json!([packed]));
+    assert_eq!(with.by[packed]["kind"], json!("draft"));
+}
+
 fn library_rows(name: &str, models_dir_there: bool) -> Rows {
     let stand = picker_folder(name);
     stand.told_of_a_library(Q6, 6000, &json!({"architecture": "gemma3", "contextLength": 131_072}));
@@ -488,19 +528,84 @@ fn a_part_in_a_library_counts_and_the_model_is_whole() {
     assert_eq!(facts(&got, "Mixed-GGUF/x/Q4/Mixed-Q4-00001-of-00003.gguf"), (json!(2300), Some(json!(3)), Some(json!(3))));
 }
 
+/// The ISTA-DASLab set of the issue #213 measurement: its name says six parts, the library holds the five the runner brings.
+fn runner_rule_stand(name: &str, parts: &[u32]) -> Stand {
+    let stand = Stand::new(name);
+    for index in parts {
+        stand.put(
+            &format!("DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/ISTA-DASLab/IQ2_XS/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-{index:05}-of-00006.gguf"),
+            100,
+            &json!({}),
+        );
+    }
+    stand
+}
+
+const SIX_NAMED: &str =
+    "DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/ISTA-DASLab/IQ2_XS/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00001-of-00006.gguf";
+
+#[test]
+fn a_set_is_whole_by_the_runners_rule_not_by_the_name_and_short_of_the_rule_is_short() {
+    // Issue #213: five parts of a set named six is the WHOLE set — the sixth does not exist (the Engram, named apart), and the
+    // runner knows it (`strata-ds` parts_brought, the rule a start reads). The listing counted the name alone and drew «?» on
+    // the whole set forever; the count is the runner's answer now, not a table of the listing's own.
+    let stand = runner_rule_stand("split-runner-whole", &[1, 2, 3, 4, 5]);
+    let got = stand.rows(&[]);
+    assert_eq!(stand.app.runners.get("strata-ds").parts_brought("MODEL_FILE", SIX_NAMED), Some(5), "the rule the listing asks");
+    assert_eq!(facts(&got, SIX_NAMED), (json!(500), Some(json!(5)), Some(json!(5))), "whole by the rule: its size, five of five");
+    let short = runner_rule_stand("split-runner-short", &[1, 2, 3, 4]).rows(&[]);
+    assert_eq!(facts(&short, SIX_NAMED), (json!(400), Some(json!(5)), Some(json!(4))), "four of the five the rule brings: short");
+    let hole = runner_rule_stand("split-runner-hole", &[1, 2, 3, 4, 6]).rows(&[]);
+    assert_eq!(
+        facts(&hole, SIX_NAMED),
+        (json!(500), Some(json!(5)), Some(json!(4))),
+        "a sister beyond the rule is no part of it: parts one to four and six lack the fifth the start brings"
+    );
+}
+
+#[test]
+fn a_set_no_runner_has_a_rule_for_is_counted_by_its_name_as_before() {
+    let stand = Stand::new("split-no-rule");
+    // The honest part of nine of the same measurement: strata-ds reads this file as the set's METADATA (one part, a companion),
+    // but as a model of its own no runner's rule answers for it — the «?» of the undownloaded eight stays.
+    let unsloth = "DeepSeek-V4.1-Flash-1017-GGUF/unsloth/Q8_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf";
+    stand.put(unsloth, 5_780_589, &json!({}));
+    for index in 1..=4 {
+        stand.put(
+            &format!("DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/ISTA-DASLab/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-{index:05}-of-00004.gguf"),
+            100,
+            &json!({}),
+        );
+    }
+    let got = stand.rows(&[]);
+    assert_eq!(facts(&got, unsloth), (json!(5_780_589), Some(json!(9)), Some(json!(1))), "the honest part of nine stays short");
+    assert_eq!(
+        facts(
+            &got,
+            "DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/ISTA-DASLab/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00004.gguf"
+        ),
+        (json!(400), Some(json!(4)), Some(json!(4))),
+        "the four-part layout brings every part: no rule, the name's count"
+    );
+}
+
 fn experts_stand(name: &str) -> (Stand, Vec<Value>) {
     let stand = Stand::new(name);
-    let moe = |bytes: i64| json!({"general.architecture": "qwen3moe", "qwen3moe.expert_count": 128, EXPERTS: bytes});
+    let moe = |bytes: i64| json!({"general.architecture": "qwen3moe", "qwen3moe.expert_count": 128, SIZES: {"expert-layers-in-ram":bytes}});
     stand.put("Moe-GGUF/x/Q4/Moe-Q4-00001-of-00003.gguf", 10, &moe(100));
-    stand.put("Moe-GGUF/x/Q4/Moe-Q4-00002-of-00003.gguf", 20, &json!({"split.no": 1, EXPERTS: 2000}));
-    stand.put("Moe-GGUF/x/Q4/Moe-Q4-00003-of-00003.gguf", 30, &json!({"split.no": 2}));
+    stand.put("Moe-GGUF/x/Q4/Moe-Q4-00002-of-00003.gguf", 20, &json!({"split.no": 1, SIZES: {"expert-layers-in-ram":2000}}));
+    stand.put("Moe-GGUF/x/Q4/Moe-Q4-00003-of-00003.gguf", 30, &json!({"split.no": 2, SIZES: {"expert-layers-in-ram":0}}));
     stand.put("Gap-GGUF/x/Q4/Gap-Q4-00001-of-00002.gguf", 10, &moe(100));
     stand.put("Blind-GGUF/x/Q4/Blind-Q4-00001-of-00002.gguf", 10, &moe(100));
     stand.put("Blind-GGUF/x/Q4/Blind-Q4-00002-of-00002.gguf", 20, &json!({}));
     stand.put("Lib-GGUF/x/Q4/Lib-Q4-00001-of-00002.gguf", 10, &moe(10));
     stand.put("Old-GGUF/x/Q4/Old-Q4-00001-of-00002.gguf", 10, &moe(10));
     stand.put("Solo-GGUF/x/Q4/Solo-Q4.gguf", 50, &moe(777));
-    stand.told_of_a_library("Lib-GGUF/x/Q4/Lib-Q4-00002-of-00002.gguf", 20, &json!({"architecture": "", "expertBytes": 990}));
+    stand.told_of_a_library(
+        "Lib-GGUF/x/Q4/Lib-Q4-00002-of-00002.gguf",
+        20,
+        &json!({"architecture": "", "partSizes":{"expert-layers-in-ram":990}}),
+    );
     stand.told_of_a_library("Old-GGUF/x/Q4/Old-Q4-00002-of-00002.gguf", 20, &json!({"architecture": ""}));
     let libraries = vec![library(json!([
         {"path": "Lib-GGUF/x/Q4/Lib-Q4-00002-of-00002.gguf", "size": 20, "mtime": 1},
@@ -513,27 +618,145 @@ fn experts_stand(name: &str) -> (Stand, Vec<Value>) {
 fn the_first_part_says_the_experts_of_all_the_parts_a_part_that_holds_none_counting_as_none() {
     let (stand, libraries) = experts_stand("experts-sum");
     let got = stand.rows(&libraries);
-    assert_eq!(got.by["Moe-GGUF/x/Q4/Moe-Q4-00001-of-00003.gguf"]["ggufMeta"]["expertBytes"], json!(2100), "100 + 2000 + 0");
     assert_eq!(
-        got.by["Lib-GGUF/x/Q4/Lib-Q4-00001-of-00002.gguf"]["ggufMeta"]["expertBytes"],
+        got.by["Moe-GGUF/x/Q4/Moe-Q4-00001-of-00003.gguf"]["ggufMeta"]["partSizes"]["expert-layers-in-ram"],
+        json!(2100),
+        "100 + 2000 + 0"
+    );
+    assert_eq!(
+        got.by["Lib-GGUF/x/Q4/Lib-Q4-00001-of-00002.gguf"]["ggufMeta"]["partSizes"]["expert-layers-in-ram"],
         json!(1000),
         "a part in a library by what is remembered: 10 here and 990 there"
     );
-    assert_eq!(got.by["Solo-GGUF/x/Q4/Solo-Q4.gguf"]["ggufMeta"]["expertBytes"], json!(777), "a whole file says its own");
+    assert_eq!(
+        got.by["Solo-GGUF/x/Q4/Solo-Q4.gguf"]["ggufMeta"]["partSizes"]["expert-layers-in-ram"],
+        json!(777),
+        "a whole file says its own"
+    );
+}
+
+#[test]
+fn part_rows_say_which_file_holds_the_experts_and_the_ngram_table() {
+    let stand = Stand::new("split-tensor-classes");
+    let first = "Qwen-GGUF/x/Q4/Qwen-Q4-00001-of-00002.gguf";
+    let second = "Qwen-GGUF/x/Q4/Qwen-Q4-00002-of-00002.gguf";
+    let solo = "Solo-GGUF/x/Q4/Solo-Q4.gguf";
+    stand.put(first, 1000, &json!({SIZES: {"expert-layers-in-ram":100}}));
+    stand.put(second, 2000, &json!({SIZES: {"expert-layers-in-ram":0,"lazy-mode":500}}));
+    stand.put(solo, 3000, &json!({SIZES: {"lazy-mode":700}}));
+
+    let got = stand.rows(&[]);
+    assert_eq!(
+        got.by[first]["splitParts"],
+        json!([
+            {"index": 1, "bytes": 1000, "partSizes":{"expert-layers-in-ram":100,"lazy-mode":null}},
+            {"index": 2, "bytes": 2000, "partSizes":{"expert-layers-in-ram":0,"lazy-mode":500}},
+        ])
+    );
+    assert_eq!(got.by[solo]["ggufMeta"]["partSizes"]["lazy-mode"], 700);
+    assert!(got.by[solo].get("splitParts").is_none());
 }
 
 #[test]
 fn experts_are_unknown_unless_every_part_is_here_and_said_what_it_holds() {
     let (stand, libraries) = experts_stand("experts-unknown");
     let got = stand.rows(&libraries);
-    let experts = |rel: &str| got.by[rel]["ggufMeta"]["expertBytes"].clone();
-    assert_eq!(experts("Gap-GGUF/x/Q4/Gap-Q4-00001-of-00002.gguf"), json!(0), "a part short: not the first part's weight");
-    assert_eq!(experts("Blind-GGUF/x/Q4/Blind-Q4-00001-of-00002.gguf"), json!(0), "the second part's header said nothing");
+    let experts = |rel: &str| got.by[rel]["ggufMeta"]["partSizes"]["expert-layers-in-ram"].clone();
+    assert_eq!(experts("Gap-GGUF/x/Q4/Gap-Q4-00001-of-00002.gguf"), Value::Null, "a part short: not the first part's weight");
+    assert_eq!(experts("Blind-GGUF/x/Q4/Blind-Q4-00001-of-00002.gguf"), Value::Null, "the second part's header said nothing");
     assert_eq!(
         experts("Old-GGUF/x/Q4/Old-Q4-00001-of-00002.gguf"),
-        json!(0),
+        Value::Null,
         "remembered before these bytes were: unknown, and not no experts"
     );
+}
+
+/// Issue #529: the PLE table of a Qwen4-35B-A3B build — a GGUF of one tensor and seven keys, the architecture `strata-ple` no package
+/// claims, no window of its own, as the hub serves it at the revision `engines/strata/qwen4_files.json` pins — is a file its build reads
+/// and no engine starts alone: no row of the listing, in its build's folder as anywhere.
+#[test]
+fn the_ple_table_of_a_qwen4_build_is_no_model_to_launch() {
+    let stand = Stand::new("qwen4-ple");
+    let ple = json!({"general.architecture": "strata-ple", "general.name": "Qwen4-35B-A3B PLE (IQ4_NL)", KEYS: 7});
+    stand.put("Qwen4-35B-A3B-Strata/strata-engine/compact/Qwen4-35B-A3B-PLE-Q4.gguf", 4096, &ple);
+    stand.put("Qwen4-PLE/x/Q4/Qwen4-35B-A3B-PLE-Q4.gguf", 4096, &ple);
+    stand.put(Q4, 4000, &gemma(131_072));
+    assert_eq!(stand.rows(&[]).order, [Q4], "negative: the PLE table is no row, wherever it lies");
+}
+
+/// A Qwen4-35B-A3B build of the table Strata's runner carries (`engines/strata/qwen4_files.json`, #529), laid out whole in the stand's
+/// library as that table says it: each file of the row `word` in the row's folder, sparse, at the size the table gives it, and no
+/// header told — as on a stand of holes, or in a library whose look read none. The table's files, not a list of this test's own (#554).
+fn put_build(stand: &Stand, word: &str) -> &'static TableModel {
+    let table = stand.app.runners.get("strata").library_table().expect("Strata's runner carries the table of its builds");
+    let model = table.rows.iter().find(|model| model.word == word).unwrap_or_else(|| panic!("{word}: no build of the table"));
+    for file in &model.place.files {
+        let path = stand.app.models_dir().join(&model.place.folder).join(&file.name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::File::create(&path).unwrap().set_len(file.bytes.expect("the table gives each file's size")).unwrap();
+    }
+    model
+}
+
+/// Issue #554: the form did not pick a Qwen4-35B-A3B build. A Strata cell names its build by the build's `.strata` file (#546), an
+/// ending no package declares: the walk of the library never found it, and the form's model field said «⚠ not found» of a saved
+/// build. Its PLE table, a GGUF of the build's folder, stood in the list as a model of its own wherever its header was not read. The
+/// build is one model of the listing, by the file its runner's field names, with its runner and its word, sized by its folder; no
+/// projector or draft goes with it, since a start of a build refuses a draft layer. A trial still takes no build: a version of Strata
+/// without the Qwen4 program would fail it, and the caravan would close that version for Flash-Next too (epic #527).
+#[test]
+fn a_whole_qwen4_build_is_one_model_of_the_listing_by_the_file_its_field_names() {
+    let stand = Stand::new("qwen4-build");
+    let compact = put_build(&stand, "compact");
+    let file = format!("{}/Qwen4-35B-A3B-Compact.strata", compact.place.folder);
+    let got = stand.rows(&[]);
+    let inside = format!("{}/", compact.place.folder);
+    let rows: Vec<&String> = got.order.iter().filter(|path| path.starts_with(&inside)).collect();
+    assert_eq!(rows, [&file], "one row of the build's folder, its .strata file: the PLE table is no model of its own");
+    let row = &got.by[&file];
+    let bytes: u64 = compact.place.files.iter().filter_map(|file| file.bytes).sum();
+    assert_eq!(
+        (&row["kind"], &row["runner"], &row["word"], &row["format"], &row["size"]),
+        (&json!("model"), &json!("strata"), &json!("compact"), &json!("strata"), &json!(bytes)),
+        "the build of Strata's word, its own format, weighed whole: {row}"
+    );
+    assert_eq!(
+        (&row["compatibleDrafts"], &row["suggestedDraft"], &row["compatibleMmprojs"], &row["suggestedMmproj"]),
+        (&json!([]), &json!(""), &json!([]), &json!("")),
+        "nothing goes with a build"
+    );
+    assert_eq!(row["capability"], json!("text"));
+    assert_eq!(ModelKinds::of(&stand.app.runners).of_row(row), None, "negative: a trial takes no build");
+}
+
+/// Issue #554, the other side: the listing names a build only whole, and nothing else changes. A build a file short is no model (its
+/// start would refuse it) and its PLE table is none either, on this disk or a library's; a `.strata` file of no build of the table —
+/// Ultra, the MTP draft, the picture encoder — is none; a Flash-Next pack Strata reads, Unsloth's GGUF of Qwen4-35B-A3B and any other
+/// GGUF stand as before, of no runner's table.
+#[test]
+fn a_build_not_whole_and_a_strata_file_of_no_build_are_no_model_and_the_ggufs_stay() {
+    let stand = Stand::new("qwen4-build-short");
+    let balanced = put_build(&stand, "balanced");
+    let last = balanced.place.files.last().unwrap();
+    std::fs::remove_file(stand.app.models_dir().join(&balanced.place.folder).join(&last.name)).unwrap();
+    let apart = "Qwen4-35B-A3B-Strata/strata-engine/apart";
+    for name in ["Qwen4-35B-A3B-Ultra.strata", "Qwen4-35B-A3B-MTP.strata", "Qwen4-35B-A3B-Vision.strata"] {
+        stand.put(&format!("{apart}/{name}"), 64, &json!({}));
+    }
+    let flash = "Qwen3.8-Flash-Next-GGUF/x/IQ2_M/Qwen3.8-Flash-Next-IQ2_M.gguf";
+    stand.put(flash, 70, &qwen4exp(2560));
+    let unsloth = "Qwen4-35B-A3B-GGUF/unsloth/Q4_K_M/Qwen4-35B-A3B-Q4_K_M.gguf";
+    stand.put(unsloth, 60, &qwen4exp(2048));
+    stand.put(Q4, 4000, &gemma(131_072));
+    let compact = "Qwen4-35B-A3B-Strata/strata-engine/compact/Qwen4-35B-A3B-PLE-Q4.gguf";
+    let libraries = vec![library(json!([{"path": compact, "size": 11_520_226_288_i64, "mtime": 1}]))];
+    let got = stand.rows(&libraries);
+    assert_eq!(got.order, [flash, unsloth, Q4], "the GGUFs alone: no build a file short, no file of it, no .strata of no build");
+    for path in &got.order {
+        let row = &got.by[path];
+        assert_eq!((&row["kind"], &row["format"]), (&json!("model"), &json!("gguf")), "{path}");
+        assert!(row.get("runner").is_none() && row.get("word").is_none(), "negative: {path} is of no runner's table");
+    }
 }
 
 fn loads_alone_stand(name: &str) -> (Stand, Vec<Value>) {
@@ -582,7 +805,9 @@ fn loads_alone_stand(name: &str) -> (Stand, Vec<Value>) {
     let libraries = vec![library(json!([
         {"path": "Lib-GGUF/x/default/lib.imatrix.gguf", "size": 6, "mtime": 1},
         {"path": "Lib-GGUF/x/Q4/lib-Q4.gguf", "size": 60, "mtime": 1},
-        {"path": "Lib-GGUF/x/Q4/lib-unread-Q4.gguf", "size": 61, "mtime": 1}
+        {"path": "Lib-GGUF/x/Q4/lib-unread-Q4.gguf", "size": 61, "mtime": 1},
+        {"path": "Lib-GGUF/x/Q8_0/tokenizer-lib-Q8_0.gguf", "size": 5, "mtime": 1},
+        {"path": "Lib-GGUF/x/Q8_0/vocoder-lib-Q8_0.gguf", "size": 9, "mtime": 1}
     ]))];
     (stand, libraries)
 }
@@ -609,7 +834,6 @@ fn a_model_that_names_its_window_a_later_part_a_speech_model_and_a_claimed_archi
     let got = stand.rows(&libraries);
     for rel in [
         "LFM-Audio-GGUF/x/Q8_0/lfm-Q8_0.gguf",
-        "LFM-Audio-GGUF/x/Q8_0/tokenizer-lfm-Q8_0.gguf",
         "Big-GGUF/x/Q4/Big-Q4-00002-of-00002.gguf",
         "Giga-GGUF/x/Q8_0/giga-Q8_0.gguf",
         "Strata-GGUF/x/IQ2/strata-IQ2.gguf",
@@ -618,6 +842,28 @@ fn a_model_that_names_its_window_a_later_part_a_speech_model_and_a_claimed_archi
         assert_eq!(got.by[rel]["kind"], json!("model"), "{rel}");
     }
     assert_eq!(got.by["Big-GGUF/x/Q4/Big-Q4-00001-of-00002.gguf"]["parts"], json!(2), "the parts are counted");
+}
+
+#[test]
+fn a_tokenizer_and_a_vocoder_load_beside_a_model_and_are_never_offered_as_one() {
+    // Issue #146: LFM2.5-Audio's tokenizer names lfm2 and a window in its header, as its model does, and was offered as a second Q8_0 to
+    // launch; its vocoder was refused only once its header was read. By their names, neither is a row, read or not.
+    let (stand, libraries) = loads_alone_stand("loads-beside");
+    let got = stand.rows(&libraries);
+    for rel in [
+        "LFM-Audio-GGUF/x/Q8_0/tokenizer-lfm-Q8_0.gguf",
+        "LFM-Audio-GGUF/x/Q8_0/vocoder-lfm-Q8_0.gguf",
+        "Lib-GGUF/x/Q8_0/tokenizer-lib-Q8_0.gguf",
+        "Lib-GGUF/x/Q8_0/vocoder-lib-Q8_0.gguf",
+    ] {
+        assert!(!got.by.contains_key(rel), "{rel}: it loads beside a model, and was offered as a model to launch");
+    }
+    assert_eq!(got.by["LFM-Audio-GGUF/x/Q8_0/lfm-Q8_0.gguf"]["kind"], json!("model"), "negative: the model beside them stays");
+    assert_eq!(
+        got.by["Lib-GGUF/x/Q4/lib-unread-Q4.gguf"]["kind"],
+        json!("model"),
+        "negative: an unread file of another name stays"
+    );
 }
 
 #[test]
@@ -701,20 +947,110 @@ fn a_family_is_read_from_the_top_folder() {
 
 #[test]
 fn a_file_says_its_role() {
-    assert_eq!(ModelListing::gguf_kind("a/ggml-vocab.gguf", ""), None);
-    assert_eq!(ModelListing::gguf_kind("vocabs/a.gguf", ""), None);
+    // The words are the page's too: /hf answers with these (#169), and only the library picks from them the ones it lists (`ROWS`).
+    assert_eq!(ModelListing::gguf_kind("a/ggml-vocab.gguf", ""), Some("vocab"));
+    assert_eq!(ModelListing::gguf_kind("vocabs/a.gguf", ""), Some("vocab"));
     assert_eq!(ModelListing::gguf_kind("a/mtp-q.gguf", ""), Some("draft"));
     assert_eq!(ModelListing::gguf_kind("a/mmproj-x.gguf", ""), Some("mmproj"));
     assert_eq!(ModelListing::gguf_kind("a/x.gguf", "clip"), Some("mmproj"));
     assert_eq!(ModelListing::gguf_kind("a/projector.gguf", ""), Some("mmproj"));
     assert_eq!(ModelListing::gguf_kind("a/projector.gguf", "other"), None);
     assert_eq!(ModelListing::gguf_kind("a/x.gguf", ""), Some("model"));
+    // Issue #146: a file that only loads beside a model is no model to launch, whatever its header names — and it is named by its own word.
+    for (rel, architecture, word) in [
+        ("LFM2.5-Audio-1.5B-GGUF/LiquidAI/Q8_0/tokenizer-LFM2.5-Audio-1.5B-Q8_0.gguf", "lfm2", "tokenizer"),
+        ("LFM2.5-Audio-1.5B-GGUF/LiquidAI/Q8_0/tokenizer-LFM2.5-Audio-1.5B-Q8_0.gguf", "", "tokenizer"),
+        ("LFM2.5-Audio-1.5B-GGUF/LiquidAI/Q8_0/vocoder-LFM2.5-Audio-1.5B-Q8_0.gguf", "", "vocoder"),
+        ("OuteTTS-GGUF/x/F16/WavTokenizer-Large-75-F16.gguf", "wavtokenizer-dec", "tokenizer"),
+    ] {
+        assert_eq!(ModelListing::gguf_kind(rel, architecture), Some(word), "{rel} ({architecture}): it loads beside a model");
+    }
+    assert_eq!(
+        ModelListing::gguf_kind("LFM2.5-Audio-1.5B-GGUF/LiquidAI/Q8_0/LFM2.5-Audio-1.5B-Q8_0.gguf", "lfm2"),
+        Some("model"),
+        "negative: the model beside them is a model"
+    );
+    // Issue #272: the n-gram table Strata reads beside a set is named with «-Engram-» between the model's name and its quant — its own
+    // word, never a quant of the set. The library hides it (not in ROWS); /hf shows it by what it is.
+    for (rel, architecture, word) in [
+        ("DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/ISTA-DASLab/IQ4_NL/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf", "", "engram"),
+        (
+            "DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/ISTA-DASLab/IQ4_NL/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf",
+            "deepseek41",
+            "engram",
+        ),
+        ("x/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf", "", "engram"),
+    ] {
+        assert_eq!(ModelListing::gguf_kind(rel, architecture), Some(word), "{rel} ({architecture}): the table is no quant");
+    }
+    assert_eq!(
+        ModelListing::gguf_kind("Engram-7B-GGUF/x/Q4_K_M/Engram-7B-Q4_K_M.gguf", ""),
+        Some("model"),
+        "negative: a model named Engram itself (the word first, no leading dash) is a model, as the MTP rule keeps"
+    );
+    assert_eq!(
+        ModelListing::gguf_kind("Token-7B-GGUF/x/Q4/token-7b-Q4_K_M.gguf", ""),
+        Some("model"),
+        "negative: a token is no tokenizer"
+    );
+}
+
+/// Issue #435: the ending of a weight file is a package's word. A format a package added by link declares is walked for, here and in a
+/// library, listed as a model and said as the row's format; before the package came, the same files were no models of the library. Every
+/// row says its format, a GGUF's and a projector's too.
+#[test]
+fn a_file_of_a_format_a_package_declares_is_a_model_and_every_row_says_its_format() {
+    let stand = picker_folder("declared-format");
+    let (here, there) = ("Tile-Model/owner/Q4/model.tile", "Tile-Model/owner/Q8/model.tile");
+    stand.put(here, 70, &json!({"general.architecture": "llama", "llama.context_length": 4096}));
+    let libraries = [library(json!([{"path": there, "size": 90, "mtime": 1_780_000_000}]))];
+    let before = stand.rows(&libraries);
+    assert!(!before.by.contains_key(here) && !before.by.contains_key(there), "negative: no package declares the ending yet");
+    let fork = crate::domain::runner::LINKED_FORK.replace("formats = [\"gguf\"]", "formats = [\"gguf\", \"tile\"]");
+    stand.app.runners.linked(vec![("sierra-fork".to_string(), fork)]);
+    let rows = stand.rows(&libraries);
+    for rel in [here, there] {
+        assert_eq!((&rows.by[rel]["kind"], &rows.by[rel]["format"]), (&json!("model"), &json!("tile")), "{rel}");
+    }
+    assert_eq!(rows.by[here]["ggufMeta"]["contextLength"], json!(4096), "the facts of its header come with it");
+    assert_eq!(
+        (&rows.by[Q4]["format"], &rows.by[MMPROJ]["format"]),
+        (&json!("gguf"), &json!("gguf")),
+        "a GGUF's row says it too"
+    );
+    stand.app.runners.linked(Vec::new());
 }
 
 #[test]
-fn an_embedding_model_says_its_pooling() {
-    assert_eq!(ModelListing::embedding_family_defaults("x", 1, 10).get("POOLING"), Some(&json!("mean")));
-    assert_eq!(ModelListing::embedding_family_defaults("bge m3", -1, 0).get("POOLING"), Some(&json!("cls")));
-    assert_eq!(ModelListing::embedding_family_defaults("nomic", -1, 0).get("POOLING"), Some(&json!("mean")));
-    assert_eq!(ModelListing::embedding_family_defaults("x", -1, 10).get("CTX_SIZE"), Some(&json!("10")));
+fn basalt_packs_are_library_models_even_when_their_metadata_has_no_gguf_runner() {
+    let stand = Stand::new("basalt");
+    let rel = "Qwen3.8/owner/IQ1_S/model.basalt";
+    stand.put(rel, 50, &json!({"general.architecture":"qwen4exp","qwen4exp.context_length":262144}));
+    let rows = stand.rows(&[]);
+    assert_eq!(rows.by[rel]["format"], json!("basalt"));
+    assert_eq!(rows.by[rel]["kind"], json!("model"));
+    assert_eq!(rows.by[rel]["ggufMeta"]["contextLength"], json!(262144));
+    assert!(!rows.by.contains_key("model.basalt.part"));
+}
+
+/// Issue #504: a pack's row names its sections with their bytes, as the pack's own table says them, so the machine page lists an
+/// assembly's parts by them; a GGUF's row and a pack whose table does not read name none — never an empty table drawn as known.
+#[test]
+fn a_packs_row_names_its_sections_and_a_file_that_is_no_pack_names_none() {
+    let stand = Stand::new("basalt-sections");
+    let rel = "Qwen3.8/owner/IQ1_S/model.basalt";
+    let kv = json!({"general.architecture": "qwen4exp", "qwen4exp.block_count": 48});
+    let path = stand.app.models_dir().join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, crate::tests::basalt_pack(&kv, &[("gguf", 4000), ("experts", 2000), ("dense", 100)])).unwrap();
+    stand.put(Q4, 147, &json!({}));
+    let rows = stand.rows(&[]);
+    let sections = &rows.by[rel]["sections"];
+    assert_eq!(sections["experts"], json!(2000));
+    assert_eq!(sections["gguf"], json!(4000));
+    assert_eq!(sections["dense"], json!(100));
+    assert!(sections.get("meta").is_some(), "the table's metadata entry is a section like any other");
+    assert!(rows.by[Q4].get("sections").is_none(), "negative: a GGUF is no pack");
+    std::fs::write(&path, b"not a pack at all").unwrap();
+    assert!(stand.rows(&[]).by[rel].get("sections").is_none(), "negative: a table that does not read says nothing");
 }

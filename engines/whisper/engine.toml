@@ -1,0 +1,124 @@
+# faster-whisper speech-to-text (SYSTRAN, MIT). A saved size names a CTranslate2 folder of the library (whisper_models.json).
+# The request names the language. The format: docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "whisper"
+jobs = ["asr"]
+icon = "\U0001F399️"  # studio microphone
+# Where it is made, as PyPI names faster-whisper 1.2.1's repository: a link to it is this package's (#224), though it installs by pip.
+repository = "https://github.com/SYSTRAN/faster-whisper"
+
+[words]
+benefits_key = "runnerWhisperBenefits"
+minus_key = "runnerWhisperMinus"
+needs_key = "runnerNeedsWhisperSize"
+
+[words.name]
+en = "whisper"
+
+[models]
+# The sizes the model field takes and their CTranslate2 folders in the library, by the ctranslate2 rule (#437).
+table = "whisper_models.json"
+artifacts = ["whisper-size"]
+model_field = "WHISPER_MODEL"
+shared_picker = "carrier"
+# How the start hands it its model (#228): a size's CTranslate2 folder of the library, <model>/<author>/default
+# (whisper_models.json), which whisper_server.py opens whole.
+give = "folder"
+
+[start]
+command = "bash \"$HOME/run_whisper.sh\" {port} {WHISPER_MODEL} {model}"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+
+# On one card alone (#414): whisper_server.py loads its model on CUDA (`device="cuda"`) and has no processor's way. A trial with no card
+# that has room is refused in words, never started on the processor, where it failed on CUDA's error.
+[devices]
+gpu_only = true
+one_card = true
+
+[cell]
+needs_models_dir = true
+
+[talk]
+modes = ["transcription"]
+
+# What a scout fetches before a cell starts: the launcher and the server, beside this file; the rule of an engine's home and the base of
+# every cell server, from the caravan's cells/; and the table of sizes the server finds its model by, the one the controller reads too
+# (`models.table`, #437), so the two never differ.
+[assets]
+files = ["run_whisper.sh", "engine_home.sh", "cell_base.py", "whisper_models.json", "whisper_server.py"]
+
+# What ~/wsr, the venv whisper ran in before this package, holds on the machine (its packages, read 2026-11-23 and again 2026-11-30):
+# faster-whisper 1.2.1, PyPI's newest (2025-10-31), and every package under it at the version it has there, faster-whisper first — it names
+# the folder, ~/engines/whisper/1.2.1. pip is left out: the venv brings its own. nvidia-cudnn-cu12 and nvidia-cublas-cu12 are the cuDNN and
+# cuBLAS CTranslate2 opens on a card: run_whisper.sh puts their lib/ on the library path. They are NVIDIA's, under NVIDIA's own licence
+# (LicenseRef-NVIDIA-Proprietary on PyPI), which license.spdx, the engine's, does not say: the format has no field for the licences of the
+# packages installed beside an engine.
+[source.pip]
+packages = [
+  "faster-whisper==1.2.1",
+  "annotated-doc==0.0.4",
+  "anyio==4.15.1",
+  "av==17.1.0",
+  "certifi==2026.6.17",
+  "click==8.4.2",
+  "ctranslate2==4.8.0",
+  "filelock==3.29.4",
+  "flatbuffers==25.12.19",
+  "fsspec==2026.6.0",
+  "h11==0.16.0",
+  "hf-xet==1.5.1",
+  "httpcore==1.0.9",
+  "httpx==0.28.1",
+  "huggingface-hub==1.21.0",
+  "idna==3.18",
+  "markdown-it-py==4.2.0",
+  "mdurl==0.1.2",
+  "numpy==2.5.0",
+  "nvidia-cublas-cu12==12.9.2.10",
+  "nvidia-cuda-nvrtc-cu12==12.9.86",
+  "nvidia-cudnn-cu12==9.24.0.43",
+  "onnxruntime==1.27.0",
+  "packaging==26.2",
+  "protobuf==7.35.1",
+  "pygments==2.20.0",
+  "pyyaml==6.0.3",
+  "rich==15.0.0",
+  "setuptools==84.0.0",
+  "shellingham==1.5.4",
+  "tokenizers==0.23.1",
+  "tqdm==4.68.3",
+  "typer==0.25.1",
+  "typing-extensions==4.16.0",
+]
+
+[license]
+spdx = "MIT"
+models = """\
+  the CTranslate2 conversions its sizes name (Systran/faster-whisper-*, Systran/faster-distil-whisper-large-v3, the large-v3-turbo of \
+  mobiuslabsgmbh, now dropbox-dash) are under MIT, as are OpenAI's Whisper weights they are made of, as their model cards on Hugging \
+  Face say (read 2026-11-30)"""
+
+# The engine and the two libraries of NVIDIA's it needs on a card load in its own Python: what ~/wsr's setup checked by starting a cell.
+[[install]]
+run = "venv/bin/python -c 'import faster_whisper, ctranslate2'"
+say = "faster-whisper and CTranslate2 load in the engine's own Python"
+
+[[install]]
+run = '''SITE="$(venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" && test -d "$SITE/nvidia/cudnn/lib" && test -d "$SITE/nvidia/cublas/lib"'''
+say = "cuDNN and cuBLAS stand where run_whisper.sh puts them on the library path"
+
+[needs]
+# numpy 2.5.0's own requires-python; faster-whisper's is 3.9.
+python = "3.12"
+# The CUDA 12 builds of CTranslate2, cuDNN 9 and cuBLAS: the driver of the machine has to run CUDA 12 (its R525 branch or newer; a driver
+# of CUDA 13 runs them too). The toolkit is not needed: the libraries come as wheels.
+cuda = "12.0"
+notes = """\
+  Linux x86-64 with glibc 2.28 or newer (the wheels are manylinux_2_27 and 2_28) and an NVIDIA card whose driver runs CUDA 12 or newer: \
+  cuDNN and cuBLAS come as NVIDIA's wheels into the version's venv, so no CUDA toolkit is needed; python3 with venv (on Debian, the \
+  python3-venv package)"""

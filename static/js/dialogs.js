@@ -22,8 +22,90 @@ let _fields = null;
 // opens, read by the box's typing, by Enter and by the settle itself: the gate is in one place, so a click, a key
 // or a call of `ui.pendingConfirm` cannot get past it.
 let _must = null;
+// The gate of a prompt (PromptGate) or null for a prompt with none and for any other dialog: reset by every dialog that opens, read by the
+// box's typing, by Enter and by the settle itself — as _must is — so a click, a key or a call of `ui.pendingConfirm` cannot get past it.
+let _gate = null;
 
 const typedMatches = (value) => _must !== null && String(value).trim() === _must;
+
+// A prompt whose box may not go back empty, or whose words its caller asks about before the dialog settles (issue #119: an empty box went
+// on, the placeholder read as the path chosen, and that the folder was not there came only after the last question). Its state is its own,
+// and the dialog writes it on the page (syncGate): the confirm button off while the box cannot go back, the box read-only while its words
+// are asked about, and a line beside the box that says why.
+class PromptGate {
+  /** opts.needed: why the box may not go back empty, said beside it while it is. opts.check(value): what the caller says of the words before
+   *  the dialog settles — {ok: true} lets them go; {ok: false, words, detail} keeps the dialog open, the words beside the box until they
+   *  change and the detail in their hover (a rename's refusal: the server's own sentence, with the names it gives). opts.checking: what
+   *  stands there while the caller is asked. */
+  constructor(opts) {
+    this.needed = String(opts.needed || "");
+    this.check = typeof opts.check === "function" ? opts.check : null;
+    this.checking = String(opts.checking || "");
+    this.asking = false;
+    this.passed = null;
+    this.refused = { value: null, words: "", detail: "" };
+  }
+
+  /** The gate a prompt's options ask for, or null when they ask for none. */
+  static of(opts) {
+    return opts.needed || typeof opts.check === "function" ? new PromptGate(opts) : null;
+  }
+
+  /** Whether the box's words cannot go back now: empty while they are needed, or while the caller is asked about them. */
+  holds(value) {
+    return this.asking || (!!this.needed && !String(value).trim());
+  }
+
+  /** Whether the caller is to be asked about these words before they go back: it was not, or it was about others. */
+  asks(value) {
+    return !!this.check && this.passed !== value;
+  }
+
+  /** What stands beside the box, its tone and its hover: the check under way, why the box cannot go back empty, the caller's refusal of
+   *  these words with its detail, or nothing. */
+  line(value) {
+    if (this.asking) return { words: this.checking, tone: "checking", detail: "" };
+    if (this.needed && !String(value).trim()) return { words: this.needed, tone: "needed", detail: "" };
+    if (this.refused.value === value && this.refused.words) return { words: this.refused.words, tone: "refused", detail: this.refused.detail };
+    return { words: "", tone: "", detail: "" };
+  }
+}
+
+// The gate on the page: the confirm button, the box and the line beside it. With no gate the line is hidden, the box can be typed in, and
+// the button is left to its dialog.
+function syncGate() {
+  const why = $("confirmInputWhy");
+  const input = $("confirmInput");
+  if (!_gate) {
+    if (why) { why.hidden = true; why.textContent = ""; why.title = ""; }
+    input.readOnly = false;
+    return;
+  }
+  $("confirmDelete").disabled = _gate.holds(input.value);
+  input.readOnly = _gate.asking;
+  const line = _gate.line(input.value);
+  if (why) { why.textContent = line.words; why.hidden = !line.words; why.dataset.tone = line.tone; why.title = line.detail; }
+}
+
+// The caller asked about the box's words: the dialog settles when it lets them go, and stays open with its words when it does not. An answer
+// that comes after the dialog closed, or after another one opened, is about a dialog that is gone, and is dropped.
+function askGate(value) {
+  const gate = _gate;
+  gate.asking = true;
+  syncGate();
+  const answered = (said) => {
+    if (_gate !== gate) return;
+    gate.asking = false;
+    if (said?.ok === true) {
+      gate.passed = value;
+      settleAppConfirm(true);
+      return;
+    }
+    gate.refused = { value, words: String(said?.words || ""), detail: String(said?.detail || "") };
+    syncGate();
+  };
+  Promise.resolve().then(() => gate.check(value)).then(answered, (error) => answered({ ok: false, words: String(error?.message || error || "") }));
+}
 
 function openDialog(message, opts, mode) {
   return new Promise((resolve) => {
@@ -35,6 +117,7 @@ function openDialog(message, opts, mode) {
     _must = mode === "confirm-typed" ? String(opts.must ?? "") : null;
     // A prompt asks for text; a "confirm-choice" offers choices instead.
     const asks = mode === "prompt";
+    _gate = asks ? PromptGate.of(opts) : null;
     const dlg = $("confirmOverlay").querySelector(".modal");
     dlg.dataset.tone = asks || opts.danger === false ? "ask" : "danger";
     // Scene hint for the animated llama (dialog-llamas.js); falls back by tone.
@@ -55,6 +138,8 @@ function openDialog(message, opts, mode) {
     input.hidden = !(asks || _must !== null);
     const hint = $("confirmInputHint");
     if (hint) hint.hidden = true;
+    // The line beside the box and the box's read-only state, for every dialog: one opened over a prompt that was being checked takes neither.
+    syncGate();
     if (_must !== null) {
       // Not a password, and no suggestion to Tab into: the words are TYPED. They stand above the box (opts.detail,
       // set by the caller); the box asks for them, and the confirm button stays off until they are there.
@@ -79,10 +164,13 @@ function openDialog(message, opts, mode) {
       // The placeholder is a suggestion, and Tab takes it: an empty box (or a
       // typed prefix of the suggestion) fills with it and keeps the caret; a box
       // that already holds it, or something else, tabs on as usual. The keycap
-      // under the box shows only while the suggestion is on offer.
-      const offered = () => !!input.placeholder && input.value !== input.placeholder
+      // under the box shows only while the suggestion is on offer. opts.example
+      // says the placeholder is only an example ("/Volumes/…"): nothing to take,
+      // and no keycap — a path taken from a placeholder read as the path chosen
+      // (issue #119).
+      const offered = () => !opts.example && !!input.placeholder && input.value !== input.placeholder
         && input.placeholder.startsWith(input.value);
-      const syncHint = () => { if (hint) { hint.hidden = !offered(); hint.title = t("promptTabHint"); } };
+      const syncHint = () => { if (hint) { hint.hidden = !offered(); hint.title = t("promptTabHint"); } syncGate(); };
       input.oninput = syncHint;
       input.onkeydown = (e) => {
         if (e.key === "Enter") { e.preventDefault(); settleAppConfirm(true); return; }
@@ -105,11 +193,19 @@ function openDialog(message, opts, mode) {
     ui.pendingConfirm = () => settleAppConfirm(true);
     $("confirmOverlay").hidden = false;
     // Move focus into the dialog: the input for prompts, Cancel for dangerous
-    // confirms (safe default), the confirm button otherwise.
+    // confirms (safe default), the confirm button otherwise. A prompt's
+    // opts.select ([start, end]) chooses part of its words instead of all of
+    // them: a rename's box chooses the last name, so typing over it keeps the
+    // folders and the file's ending.
+    const range = asks && Array.isArray(opts.select) ? opts.select : null;
     requestAnimationFrame(() => {
       const field = _fields ? Object.values(_fields)[0] : null;
       if (field) field.focus();
-      else if (asks || _must !== null) { input.focus(); input.select(); }
+      else if (asks || _must !== null) {
+        input.focus();
+        if (range && typeof input.setSelectionRange === "function") input.setSelectionRange(range[0], range[1]);
+        else input.select();
+      }
       else if (dlg.dataset.tone === "danger") $("confirmCancel").focus();
       else btn.focus();
     });
@@ -237,6 +333,10 @@ export function appConfirmChecks(message, opts = {}) {
 // window.prompt() replacement: resolves the entered string, or null on cancel.
 // The message becomes the dialog title (native prompts have no separate body);
 // opts.value prefills the input, opts.placeholder/text are optional extras.
+// opts.example: the placeholder is an example, which Tab does not take.
+// opts.needed: the confirm stays off while the box is empty, these words beside it.
+// opts.check(value) → {ok, words}: asked before the dialog settles, opts.checking
+// beside the box meanwhile; a "no" keeps it open with its words (PromptGate).
 export function appPrompt(message, opts = {}) {
   return openDialog(message, opts, "prompt");
 }
@@ -263,6 +363,13 @@ export function settleAppConfirm(ok) {
   // A confirm that waits for typed words is not confirmed by anything else: the call comes back as "a dialog is
   // pending" and the dialog stays open.
   if (ok && _must !== null && _resolve && !typedMatches($("confirmInput").value)) return true;
+  // A prompt's gate, the same way: an empty box that is needed, or words being asked about, stay; words not asked about yet are asked first,
+  // and the answer settles the dialog or keeps it open.
+  if (ok && _gate && _resolve && _mode === "prompt") {
+    const typed = $("confirmInput").value;
+    if (_gate.holds(typed)) return true;
+    if (_gate.asks(typed)) { askGate(typed); return true; }
+  }
   const resolve = _resolve;
   _resolve = null;
   const value = _mode === "prompt" ? (ok ? $("confirmInput").value : null)
@@ -273,6 +380,8 @@ export function settleAppConfirm(ok) {
   _mode = "confirm";
   _must = null;
   _fields = null;
+  _gate = null;
+  syncGate();
   $("confirmOverlay").hidden = true;
   $("confirmInput").hidden = true;
   $("confirmDelete").disabled = false;

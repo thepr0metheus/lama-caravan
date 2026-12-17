@@ -1,15 +1,42 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Language + theme: t(), applyLanguage/applyTheme, the language dropdown.
+import { AliasRoles } from "./alias-roles.js";
 import { option } from "./form.js";
-import { LANG_KEY, LANGS, loadLanguage, messages, storedLanguage, translate } from "./i18n-data.js";
+import { LANG_KEY, LANGS, hasKey, loadLanguage, messages, storedLanguage, translate } from "./i18n-data.js";
 import { $, escapeHtml } from "./utils.js";
+import { HeaderLanguage, PageTheme } from "./header-preferences.js";
+import { TitleWords } from "./title-words.js";
+import { fieldWords } from "./engine-words.js";
 
-// Language options for the dropdown. `emoji` is a country-flavoured glyph
-// (not a flag) — swap these freely; add a new entry to support more languages.
-// Strings without a translation in `messages` fall back to English (see t()).
-// Order: the 20 most-spoken languages worldwide.
 export let lang = storedLanguage();
-export let theme = localStorage.getItem("llamacppAdminTheme") || "dark";
-export function t(key, vars = {}) { return translate(lang, key, vars); }
+export let theme = PageTheme.stored(localStorage);
+export function t(key, vars = {}, rich = false) { return translate(lang, key, vars, rich); }
+
+/**
+ * The words to show the operator for a refusal the controller answered with (issue #167: a start the controller refused arrived as a
+ * toast of its English sentence). The controller names a refusal it expects a page to translate by a `key` and its `params` beside the
+ * English `error` (rules::AppError::answer); a page that has those words says them in the reader's language, and one that does not, or a
+ * failure that came from a gateway and has no answer at all, shows the sentence it was given — which is what every page did before.
+ * @param error an Error thrown by api() (its `data` is the controller's whole answer), or that answer itself
+ */
+export function errorWords(error) {
+  const said = error?.data ?? error;
+  // No words for the key, or no key at all: the sentence the controller said in English, which is all any page showed before an answer
+  // carried a key. An Error first (api() puts the answer's `error` there), then a bare answer read from the wire.
+  // A role the refusal names by its ID (#650) is said by its name in the reader's language.
+  if (!said || !hasKey(lang, said.key)) return String(error?.message ?? said?.error ?? error);
+  const params = { ...AliasRoles.namedIn(said.params, t) };
+  if (said.key.startsWith("train")) {
+    if (params.kind === "projector") params.kind = t("partProjector");
+    if (params.kind === "draft") params.kind = t("partDraft");
+    if (params.place === "card") params.place = "GPU";
+    if (params.place === "ram") params.place = t("partPlaceRam");
+    if (params.place === "ssd") params.place = "SSD";
+  }
+  const words = t(said.key, params);
+  if (params.inputAlias) return `${params.inputAlias} · ${words}`;
+  return params.keepGroup ? `${words} ${t("trainKeep", { group: params.keepGroup })}` : words;
+}
 
 // What a page wants repainted after its language changes, beyond the
 // attribute pass that applyLanguage() does everywhere.
@@ -49,8 +76,10 @@ export async function initLanguage() {
   return lang;
 }
 
+/** What a field means: the words of the package that names it (#447: in the page's language, else English), else the dictionary's. A field
+ *  has one home — the package's or the dictionary's (scripts/check_engine_packages.py) — so the order loses no word. Empty when nobody says. */
 export function fieldHelp(field) {
-  return messages[lang]?.fieldHelp?.[field] || messages.en.fieldHelp[field] || "";
+  return fieldWords.of(field, lang) || messages[lang]?.fieldHelp?.[field] || messages.en.fieldHelp[field] || "";
 }
 
 export function labelWithTip(field) {
@@ -75,17 +104,23 @@ export function applyTheme() {
 
 export function applyLanguage() {
   document.documentElement.lang = lang;
+  // A note of a panel that is about one field (`data-words-field`) says what the package of that field says of it (#447), and while no package
+  // has said it, the word its `data-i18n` names — the sentence the panel had before the package took it over.
   document.querySelectorAll("[data-i18n]").forEach((el) => {
-    el.textContent = t(el.dataset.i18n);
+    const key = el.dataset.i18n;
+    const word = fieldWords.of(el.dataset.wordsField, lang);
+    const icon = { scoutAddTitle: "add", scoutFindButton: "search", topologyAddCloud: "add", tabFavorites: "favorite" }[key];
+    if (word != null) el.textContent = word;
+    else if (icon) CaravanIcon.paint(el, icon, t(key));
+    else if (key === "pagePanelNote") el.innerHTML = t(key, {}, true);
+    else el.textContent = t(key);
   });
   document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
     el.placeholder = t(el.dataset.i18nPlaceholder);
   });
-  document.querySelectorAll("[data-title-i18n]").forEach((el) => {
-    const text = t(el.dataset.titleI18n);
-    el.title = text;
-    el.setAttribute("aria-label", text);
-  });
+  // A hover may be made of several keys, apart by a space (issue #76): the icon of a page in the bar names its page, then says what the
+  // page is for — with the bar tight, the icon is all that stands of it. One rule for the join, the one /hf's own table uses too.
+  document.querySelectorAll("[data-title-i18n]").forEach((el) => TitleWords.apply(el, t));
   // Name only, no hover tooltip — for a control that needs a name for assistive
   // technology but has no visible label to borrow one from. [data-title-i18n]
   // would also plant a title, which on a text field is just noise. Same
@@ -124,54 +159,13 @@ export function applyLanguage() {
 
 // Build/refresh the language dropdown to reflect the current `lang`.
 export function renderLangSelect() {
-  const current = LANGS.find((l) => l.code === lang) || LANGS[0];
-  const emoji = document.getElementById("langTriggerEmoji");
-  const code = document.getElementById("langTriggerCode");
-  if (emoji) emoji.textContent = current.emoji;
-  if (code) code.textContent = current.code.toUpperCase();
-  const menu = document.getElementById("langMenu");
-  if (!menu) return;
-  menu.innerHTML = LANGS.map((l) => {
-    const selected = l.code === lang;
-    return `<li class="lang-option${selected ? " selected" : ""}" role="option"`
-      + ` data-lang="${l.code}" aria-selected="${selected}">`
-      + `<span class="lang-emoji">${l.emoji}</span>`
-      + `<span class="lang-name">${l.label}</span></li>`;
-  }).join("");
+  new HeaderLanguage(document).render(LANGS, lang);
 }
 
-// Wire up the language dropdown: open/close, pick an option, dismiss on
-// outside-click or Escape.
 export function setupLangSelect() {
-  const root = document.getElementById("langSelect");
-  const trigger = document.getElementById("langTrigger");
-  const menu = document.getElementById("langMenu");
-  if (!root || !trigger || !menu) return;
-  const close = () => {
-    menu.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-  };
-  const open = () => {
-    menu.hidden = false;
-    trigger.setAttribute("aria-expanded", "true");
-  };
-  trigger.addEventListener("click", (e) => {
-    e.stopPropagation();
-    menu.hidden ? open() : close();
-  });
-  menu.addEventListener("click", (e) => {
-    const option = e.target.closest(".lang-option");
-    if (!option) return;
-    close();
-    setLang(option.dataset.lang);
-  });
-  document.addEventListener("click", (e) => {
-    if (!menu.hidden && !root.contains(e.target)) close();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !menu.hidden) close();
-  });
-  renderLangSelect();
+  const picker = new HeaderLanguage(document);
+  picker.bind(setLang);
+  picker.render(LANGS, lang);
 }
 
 export function helpTip(key) {

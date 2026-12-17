@@ -3,21 +3,23 @@
 // own header — its <arch>.context_length, and the stt.* and pooling facts its job is told by — through the rows the cell
 // editor's picker gets (/api/models/rows), a checkpoint folder's config.json through the page's own listing (model_gc.py:
 // `arch`, `contextLength`), and the job by the picker's rule (model-jobs.js jobsForArtifact), so a model is said to do here
-// what the editor says it does — a translator's HF cache by its folder, as one model. A model whose window nothing states
-// says so ("not known"); a job that takes no window in tokens — a recognizer, a voice — says that instead; a file that is no
-// model (a projector, a draft, an importance matrix: models.py LoadsAlone keeps it out of the rows) says nothing. A later part
-// of a split GGUF says what its first part says: its own header names nothing, and it read "LLM · not known" on fifteen rows of
-// the live page (2026-10-26).
-import { t } from "./i18n.js";
+// what the editor says it does — a folder a package's table of models names by what the runner of its row does (#441), as
+// one model. A model whose window nothing states says so ("not known"); a job that takes no window in tokens — a recognizer,
+// a voice — says that instead; a file that is no model (a projector, a draft, an importance matrix: models.py LoadsAlone
+// keeps it out of the rows) says nothing. A later part of a split GGUF says what its first part says: its own header names
+// nothing, and it read "LLM · not known" on fifteen rows of the live page (2026-10-26).
+import { lang, t } from "./i18n.js";
+import { Counting } from "./i18n-data.js";
 import { ModelCopy } from "./model-copy.js";
-import { JOBS, JOB_LABELS, JOB_MARKS, jobsForArtifact } from "./model-jobs.js";
+import { JOBS, JOB_LABELS, JOB_MARKS, JOB_WINDOWS, jobsForArtifact, jobsOfRunner } from "./model-jobs.js";
 import { escapeHtml } from "./utils.js";
 
 export class ModelFacts {
   /** The windows the side column narrows the list to: a long context, a very long one, a million tokens. */
   static WINDOWS = [131072, 262144, 1048576];
-  /** The jobs whose models take a context in tokens: a model of these with no window stated has one nobody named. */
-  static TOKEN_JOBS = new Set(["llm", "embed", "translate"]);
+  /** The jobs whose models take a context in tokens, by the vocabulary's window of each job (model-jobs.js JOB_WINDOWS) — the one the
+   *  board draws a cell's window by: a model of these with no window stated has one nobody named. */
+  static TOKEN_JOBS = new Set(JOBS.filter((job) => JOB_WINDOWS[job] === "tokens"));
   /** The data-t names of the side column's filters and the tree's two columns (docs/testability.md). */
   static HOOKS = { job: "models-job-filter", window: "models-window-filter", jobs: "models-row-jobs", ctx: "models-row-window" };
 
@@ -31,8 +33,10 @@ export class ModelFacts {
   }
 
   /** The facts of every model the page lists: the editor's rows (`{models}`, or null when they did not come) for the GGUF
-   *  files here and in the libraries, the page's own listing for the folders. */
-  static of(rows, files = []) {
+   *  files here and in the libraries, the page's own listing for the folders, and the runners' rows (`runners`: the
+   *  /api/model-notes rows, each with its package's jobs and the architectures it claims; null when they did not come) for
+   *  what a folder does — its runner's package says it (#363), and without the rows a folder's job is not known. */
+  static of(rows, files = [], runners = null) {
     const byPath = new Map();
     const models = ((rows && rows.models) || []).filter((row) => row && row.kind === "model" && row.path);
     const later = (path) => (ModelCopy.part(path)?.index || 0) > 1;
@@ -49,12 +53,12 @@ export class ModelFacts {
     for (const f of files || []) {
       if (!f || byPath.has(f.path)) continue;
       if (f.kind === "safetensors") {
-        byPath.set(f.path, { jobs: jobsForArtifact("st", "", f.arch || ""), window: ModelFacts.positive(f.contextLength) });
-      } else if (f.kind === "translate") {
-        // A translator's HF cache, whole (model_artifacts.py): its window is what its main snapshot's config says.
-        byPath.set(f.path, { jobs: jobsForArtifact("translate"), window: ModelFacts.positive(f.contextLength) });
-      } else if (f.kind === "whisper") {
-        byPath.set(f.path, { jobs: jobsForArtifact("whisper"), window: null });
+        byPath.set(f.path, { jobs: jobsForArtifact("st", "", f.arch || "", "", runners), window: ModelFacts.positive(f.contextLength) });
+      } else if (f.runner) {
+        // A folder of a package's table of models (#437, issue #441) — a Whisper size, an NLLB checkpoint, a Moonshine language,
+        // a Qwen4 build of Strata's — does what the runner its row names does, whatever word its kind says; its window is what
+        // its config.json says, where the listing read one (a transformers checkpoint), and not known otherwise.
+        byPath.set(f.path, { jobs: jobsOfRunner(f.runner, runners), window: ModelFacts.positive(f.contextLength) });
       }
     }
     return new ModelFacts(byPath);
@@ -104,7 +108,7 @@ export class ModelFacts {
   }
 
   static number(n) {
-    return Number(n).toLocaleString("en-US");
+    return Counting.of(lang).figure(Number(n));
   }
 
   /** The "What for" cell of a row: the jobs of its models, in the vocabulary's order. */

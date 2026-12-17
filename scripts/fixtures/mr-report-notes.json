@@ -1,0 +1,6 @@
+[
+  {
+    "system": false,
+    "body": "## Красный прогон\n- Команда: `python3 scripts/test_mr_report_check.py`\n- Тест: `test_missing_pipeline_iid`\n\n## Пайплайны\n- id 2430 / iid 2142\n- id 2431 / iid 2143\n\n## Скиллы\n- `gitlab-code`\n- `patterns`"
+  }
+]

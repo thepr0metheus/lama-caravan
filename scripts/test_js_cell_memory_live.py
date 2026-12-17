@@ -54,7 +54,7 @@ const m = await import(pathToFileURL(process.env.JS_ROOT + "/topology-render.js"
 const cf = await import(pathToFileURL(process.env.JS_ROOT + "/card-fold.js").href);
 const reset = () => { st.setState(STATE()); st.setTopology(TOPO());
   cf.CARD_FOLD.pinned.clear(); cf.CARD_FOLD.densities = {}; cf.CARD_FOLD.peekKey = ""; cf.CARD_FOLD.openKey = ""; cf.CARD_FOLD.hideIdle.clear();
-  cf.CARD_FOLD.launchers = {}; cf.CARD_FOLD.windowTabs.clear();
+  cf.CARD_FOLD.launchers = {};
   for (const c of [rc._stoppingHosts, rc._stoppingCells, rc._deletingSlots, rc._newReservedCells, rc._pendingCellActions, rc._reservingCells]) c.clear(); };
 
 // ── a small DOM, read back out of the builder's markup ──
@@ -134,7 +134,14 @@ const CELL = (extra) => ({ cellId: "c22001", port: 22001, isSlot: true, model: "
 // What the live board saw (2026-11-07): the first seconds of the start, and a minute later.
 const EARLY = { gpuIndexes: [0], gpuMem: { "0": 307 }, ramBytes: 3_970_000_000 };
 const LATER = { gpuIndexes: [0], gpuMem: { "0": 2434 }, ramBytes: 5_860_118_528 };
-const draw = (server, fold = true, node = NODE) => nodes.nodeServerCardHtml(node, server, { fold });
+// The launch block of the machine's page showing the cell (issue #104, stage 2): its shell carries the cell's live figures, its Power node the
+// overview with the memory's two tiles — the window that held them before is gone.
+const block = (details) => (details ? `<section data-cell-details-live data-cell-id="${details.key}">${details.panel("overview")}</section>` : "");
+const draw = (server, fold = true, node = NODE) => {
+  const picks = fold ? new Map() : null;
+  const line = nodes.nodeServerCardHtml(node, server, {fold, picks});
+  return line + block(picks?.get(server.cellId)?.details);
+};
 // One tick of the board over a page drawn earlier: the machine's next report, the number of writes it made.
 const tick = (page, server, node = NODE) => {
   const keep = document.querySelector;
@@ -187,8 +194,8 @@ PINS = [
      "",
      '(() => { const r = follow(CELL({ phase: "running", ...EARLY }), CELL({ phase: "running", ...LATER }));'
      ' return { same: r.same, badges: r.now.badges.slice(2).map(words), tiles: r.now.tiles, cards: r.now.cards }; })()',
-     json.dumps({"same": True, "badges": ["RAM 5.5G", "GPU 2.4G"], "tiles": [["gpu", "2.4G", HELD], ["ram", "5.5G", HELD]],
-                 "cards": ["2.4 GB"]}, ensure_ascii=False),
+     json.dumps({"same": True, "badges": [], "tiles": [["gpu", "2.4G", HELD], ["ram", "5.5G", HELD]],
+                 "cards": []}, ensure_ascii=False),
      "positive: the folded cell's window says the same figures — its Memory tab's badges and its card's figure (GPU0: 2.4 GB), its "
      "Overview's two tiles — not the ones of the drawing: a window that said 0.3G under a line that says 2.4G would tell two stories"),
     ("full_card_follows_the_report",
@@ -224,7 +231,7 @@ PINS = [
      "",
      '(() => { const r = follow(CELL({ phase: "running", ...LATER }), CELL({ phase: "running", gpuIndexes: [0], gpuMem: {}, ramBytes: 5_860_118_528 }));'
      ' return { same: r.same, gpu: [words(r.now.badges[1]), stateOf(r.now.badges[1])], tile: r.now.tiles.find((x) => x[0] === "gpu"), cards: r.now.cards }; })()',
-     json.dumps({"same": True, "gpu": ["GPU 0", "none"], "tile": ["gpu", "0", NONE], "cards": ["—"]}, ensure_ascii=False),
+     json.dumps({"same": True, "gpu": ["GPU 0", "none"], "tile": ["gpu", "0", NONE], "cards": []}, ensure_ascii=False),
      "negative: the card's reading lists the cell on GPU0 with nothing held there — the badge says the measured 0, the card's figure "
      "the dash, as the builder draws them; not the 2.4 GB of the tick before"),
     ("only_a_process_that_holds_memory_is_patched",

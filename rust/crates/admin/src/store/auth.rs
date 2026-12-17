@@ -15,6 +15,7 @@ use rules::{AppError, Coerce, PythonJson};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod document;
@@ -30,11 +31,21 @@ pub struct SessionInfo {
     pub role: String,
 }
 
+impl SessionInfo {
+    /// Whether the account is an admin: the role that may change what anyone wrote (issue #226), not only its own.
+    pub fn is_admin(&self) -> bool {
+        self.role == "admin"
+    }
+}
+
 /// The accounts document, its rate limiter.
 pub struct AuthStore {
     path: PathBuf,
     doc: Mutex<Result<Map<String, Value>, String>>,
     login_fails: Mutex<HashMap<String, (i64, f64)>>,
+    /// Whether a session's last sight came that the file does not hold: it is kept in memory, and written with the accounts' next write
+    /// or on the way out (`save_seen`). Once in ten minutes it rewrote the file for every open board, on the NAS's disks (issue #105).
+    unsaved_seen: AtomicBool,
 }
 
 impl AuthStore {
@@ -46,9 +57,6 @@ impl AuthStore {
     const MAX_FAILS: i64 = 5;
     const LOCKOUT_SECONDS: f64 = 60.0;
     const SESSION_ID_LENGTH: usize = 12;
-    /// Seconds between two writes of a session's `lastSeen`: what the sessions list shows, its grain, not its life (that is `expiresAt`). Once a
-    /// minute it rewrote the accounts' file for every open board, on the NAS's disks (2026-11-03; the owner: «write less»).
-    const SEEN_EVERY: f64 = 600.0;
     /// The cookie's name.
     pub const SESSION_COOKIE: &'static str = "caravan_session";
     const UNAVAILABLE: &'static str = "the sign-in store did not answer, try again in a moment";
@@ -60,7 +68,7 @@ impl AuthStore {
         if let Err(error) = &doc {
             plumbing::Log::line(&format!("auth: the accounts did not read, every request is answered 503: {error}"));
         }
-        Self { path, doc: Mutex::new(doc), login_fails: Mutex::new(HashMap::new()) }
+        Self { path, doc: Mutex::new(doc), login_fails: Mutex::new(HashMap::new()), unsaved_seen: AtomicBool::new(false) }
     }
 
     fn locked(&self) -> MutexGuard<'_, Result<Map<String, Value>, String>> {
@@ -73,11 +81,13 @@ impl AuthStore {
         work(doc)
     }
 
-    /// A change, saved. A file that does not take it fails the request: an account that exists only in memory is gone at the next start.
+    /// A change, saved, with the sessions' last sights kept in memory. A file that does not take it fails the request: an account that
+    /// exists only in memory is gone at the next start.
     fn changing<R>(&self, work: impl FnOnce(&mut Map<String, Value>) -> Result<R, AppError>) -> Result<R, AppError> {
         self.with(|doc| {
             let out = work(doc)?;
             Self::write(&self.path, doc).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+            self.unsaved_seen.store(false, Ordering::SeqCst);
             Ok(out)
         })
     }
@@ -99,6 +109,7 @@ impl AuthStore {
     pub fn replace_document(&self, document: Map<String, Value>) -> Result<(), AppError> {
         Self::write(&self.path, &document).map_err(|error| AppError::with_status(error.to_string(), 500))?;
         *self.locked() = Ok(document);
+        self.unsaved_seen.store(false, Ordering::SeqCst);
         self.login_fails.lock().unwrap_or_else(PoisonError::into_inner).clear();
         Ok(())
     }
@@ -270,6 +281,10 @@ mod tests {
         );
         assert_eq!(store.validate_session("other", 100.0).unwrap(), None);
         assert_eq!(store.validate_session(&token, 100.0 + 31.0 * 86400.0).unwrap(), None);
+        // A session lives to its end, the last second of it included.
+        let end = 100.0 + AuthStore::SESSION_TTL as f64;
+        assert!(store.validate_session(&token, end).unwrap().is_some());
+        assert!(store.validate_session(&token, end + 1.0).unwrap().is_none(), "negative: and not a second past it");
         let listed = store.list_sessions(100).unwrap();
         assert_eq!(listed.first().and_then(|row| row.get("id")).and_then(Value::as_str).map(str::len), Some(12));
         store.delete_session(&token).unwrap();
@@ -278,19 +293,34 @@ mod tests {
     }
 
     #[test]
-    fn a_session_s_last_sight_is_written_once_in_its_grain() {
+    fn a_session_s_last_sight_is_kept_in_memory_and_written_on_the_way_out() {
         let root = folder("seen");
         let store = AuthStore::open(&root.join("auth.db"), "s");
         store.create_user("me", "password1", "", 1).unwrap();
         let (id, _) = store.verify_login("me", "password1", "ip", 1.0).unwrap();
         let token = store.create_session(id, "ip", "ua", 100).unwrap();
         let file = || std::fs::read(root.join("auth.json")).unwrap();
+        let on_disk = || -> Value { serde_json::from_slice(&file()).unwrap() };
         let seen = || store.list_sessions(100).unwrap().first().and_then(|row| row.get("lastSeen")).cloned();
         let before = file();
-        assert!(store.validate_session(&token, 100.0 + AuthStore::SEEN_EVERY).unwrap().is_some());
-        assert_eq!((seen(), file() == before), (Some(json!(100)), true), "negative: a sight within its grain is not written");
-        assert!(store.validate_session(&token, 101.0 + AuthStore::SEEN_EVERY).unwrap().is_some());
-        assert_eq!((seen(), file() == before), (Some(json!(701)), false), "a sight after it is");
+        assert!(!store.save_seen().unwrap(), "negative: no sight yet, nothing to write");
+        for at in [700.0, 4_000.5, 90_000.0] {
+            assert!(store.validate_session(&token, at).unwrap().is_some());
+        }
+        assert_eq!(
+            (seen(), file() == before),
+            (Some(json!(90_000)), true),
+            "the list reads the last sight; the file is not written"
+        );
+        assert!(store.save_seen().unwrap(), "on the way out, it is");
+        assert_eq!(on_disk()["sessions"][0]["lastSeen"], json!(90_000));
+        assert!(!store.save_seen().unwrap(), "negative: once");
+        assert!(store.validate_session(&token, 90_010.0).unwrap().is_some());
+        store.set_role("me", "admin").unwrap();
+        assert_eq!(on_disk()["sessions"][0]["lastSeen"], json!(90_010), "a write of the accounts takes the sight with it");
+        assert!(!store.save_seen().unwrap(), "negative: and nothing waits after it");
+        assert!(store.validate_session("other", 90_020.0).unwrap().is_none());
+        assert!(!store.save_seen().unwrap(), "negative: a token that is no session is no sight");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -330,6 +360,17 @@ mod tests {
         assert!(!store.fleet_token_verify("caravan-").unwrap());
         assert_ne!(store.fleet_token_regenerate().unwrap(), token);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Only the admin's role changes what anyone wrote (issue #226): a viewer is no admin, and neither is a role the caravan does not
+    /// have yet — the one the author's half of that rule waits for. Mutants found nothing else that could tell (2026-11-21).
+    #[test]
+    fn a_session_is_an_admin_s_by_its_role_alone() {
+        let session = |role: &str| SessionInfo { user: "admin".to_string(), role: role.to_string() };
+        assert!(session("admin").is_admin());
+        for role in ["viewer", "member", "Admin", ""] {
+            assert!(!session(role).is_admin(), "negative: {role:?} is no admin, whatever the account is called");
+        }
     }
 }
 

@@ -1,47 +1,8 @@
-//! The scouts' state, pulled off the board's request path.
+//! Work run in the background when kicked: the routers' outputs following the cells (`CellsFollow`).
 
 use crate::app::App;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
-
-/// Starts background pulls, never more than one at a time and never more often than its pause.
-#[derive(Default)]
-pub struct ScoutPoller {
-    state: Mutex<PollerState>,
-}
-
-#[derive(Default)]
-struct PollerState {
-    running: bool,
-    last_start: Option<f64>,
-}
-
-impl ScoutPoller {
-    const MIN_INTERVAL: f64 = 5.0;
-
-    /// A pull started, unless one is running or one started a moment ago; whether it was. `pick` finds this poller on the app its thread holds.
-    pub fn kick(&self, app: &Arc<App>, pick: fn(&App) -> &ScoutPoller, pull: fn(&App)) -> bool {
-        let now = app.clock.monotonic();
-        {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            if state.running || state.last_start.is_some_and(|last| now - last < Self::MIN_INTERVAL) {
-                return false;
-            }
-            state.running = true;
-            state.last_start = Some(now);
-        }
-        let held = Arc::clone(app);
-        let started = std::thread::Builder::new().name("scout-poll".to_string()).spawn(move || {
-            pull(&held);
-            pick(&held).state.lock().unwrap_or_else(PoisonError::into_inner).running = false;
-        });
-        if started.is_err() {
-            self.state.lock().unwrap_or_else(PoisonError::into_inner).running = false;
-            return false;
-        }
-        true
-    }
-}
 
 /// Runs work in the background when kicked, once more after the run in flight when kicked meanwhile.
 #[derive(Default)]

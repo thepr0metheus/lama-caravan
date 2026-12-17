@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""The editor's command preview must agree with the command that gets run.
+"""The editor displays the controller's launch preview and has no shell builder.
 
-Two builders render a cell's launch line: the program's runners, which write start.sh, and _buildCommandExecPreview() in JS, which draws the "NEW COMMAND" pane so the
-operator can read it before pressing Apply. They are separate on purpose — the preview updates on every keystroke without a round trip — and separate things drift.
+The board's side panel shows the controller's line of a llama.cpp build too (#651, build-values.js CellLines): the board builds no line
+of its own — its copy of the builder drew, after #651 step 1, a line no start runs. A flag of llama.cpp written as a word of the board's
+module is that copy coming back.
 
-They did. HUGGINGFACE_HUB_CACHE was added to the translate builder so the weights land in the models tree; the JS mirror kept showing the line without it, so the pane
-promised one command and Apply wrote another. contract/runner_lines.json holds the whole lines; this checks the part that actually drifted, over every runner of the
-program: every cache root a builder pins must appear verbatim in the mirror.
+The board's format vocabulary also stays aligned with the controller.
 """
 import re
 import sys
@@ -15,32 +14,30 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _rust_source import RustSource  # noqa: E402
+from _board_source import BoardSource  # noqa: E402
 
-MIRROR = ROOT / "static/js/llama-edit.js"
-BUILDERS = "admin/src/domain/runner"
+EDITOR = ("static/js/llama-edit.js", "static/js/command-preview.js")
+SHELL_WORDS = re.compile(r"--host\b|VLLM_VENV|`exec\s|`export PORT=")
+# A flag of a line, written as a word of the board: quoted, as a builder pushes it.
+BOARD_FLAGS = re.compile(r"""["'`]--[a-z][a-z-]+["'`\s]""")
 
 
 def main():
-    builders = "\n".join("\n".join(lines) for _rel, lines in RustSource.files(BUILDERS))
-    js = MIRROR.read_text(encoding="utf-8")
     errors = []
+    for path in EDITOR:
+        for number, line in enumerate((ROOT / path).read_text(encoding="utf-8").splitlines(), 1):
+            if SHELL_WORDS.search(line):
+                errors.append(f"{path}:{number}: the cell editor must display the controller's launch preview")
 
-    # HUGGINGFACE_HUB_CACHE=\"${{LLAMA_MODELS_DIR:-$HOME/llama-model-cache}}/<dir>\"
-    roots = re.findall(r"""LLAMA_MODELS_DIR:-\$HOME/llama-model-cache\}\}/(\w+)""", builders)
-    if not roots:
-        errors.append(f"no HUGGINGFACE_HUB_CACHE roots found in rust/crates/{BUILDERS} — check this pattern")
-    for root in roots:
-        needle = f'llama-model-cache}}/{root}"'
-        if needle not in js:
-            errors.append(
-                f"the program's builder pins the {root} cache under the models tree, but the\n"
-                f"        preview in llama-edit.js does not mention it. The pane would show a\n"
-                f"        command that differs from the one Apply writes.")
+    for rel in BoardSource.FILES:
+        for number, line in enumerate((ROOT / rel).read_text(encoding="utf-8").splitlines(), 1):
+            if BOARD_FLAGS.search(line):
+                errors.append(f"{rel}:{number}: the board shows the controller's line (build-values.js CellLines), it writes no flag itself")
 
     # The safetensors format list is mirrored into the board's JS so a card can read <Model>/<author>/<FORMAT> without a round trip. It drifted: the mirror carried "ST",
     # which is the badge the program shows when it recognises NO format, never a directory. A folder named ST would have been stripped by the browser and kept by the
     # program, so the two disagreed about the model's own name.
-    board = (ROOT / "static/js/topology-nodes.js").read_text(encoding="utf-8")
+    board = BoardSource.of("static/js/cell-name.js")
     js_hints = re.search(r"_ST_FMT\s*=\s*new Set\(\[([^\]]*)\]\)", board)
     program_set = set(RustSource.words("admin/src/models/checkpoints.rs", "FORMAT_HINTS"))
     if not js_hints:
@@ -60,7 +57,7 @@ def main():
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print(f"command mirrors OK: {len(roots)} pinned cache roots present in the preview")
+    print("command mirrors OK: the cell editor and the board have no launch builder; board formats agree")
     return 0
 
 

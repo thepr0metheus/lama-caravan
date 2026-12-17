@@ -17,11 +17,21 @@ indistinguishable from a cell that said nothing, which is how "seamless is a
 recognizer" survived — it claimed "asr" while its own docstring said it never
 produces a transcript.
 
+A server in an engine's package folder (`engines/<id>/`) says once more what its
+package says: what the engine does is `engine.jobs` of the package (issue #363),
+and its `kinds` repeat it for the consumers that choose a cell by job. The jobs
+its kinds say (the word before a dot, an alias as its job: "stt" is "asr") are
+the package's jobs, no more and no fewer (issue #451): two answers of one engine
+would draw the board's chip by the cell's word and /engines and the entry's kind
+by the package's, and neither side would look wrong. A server of cells/ has no
+package, and no such rule.
+
 Output is Russian on purpose: it is read by the operator running the guards.
 """
 import ast
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,13 +39,58 @@ sys.path.insert(0, str(ROOT))
 
 from _contract import Contract  # noqa: E402
 
-JOBS = Contract.table("model_jobs")["jobs"]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
 
-CELLS = ROOT / "cells"
+JOBS = Contract.table("model_jobs")["jobs"]
 
 #: Dotted refinements are engine names under a job prefix. The prefix must be a
 #: job word or its alias, so "stt.whisper" is legal and "magic.whisper" is not.
 PREFIX_ALIASES = {"stt": "asr"}
+
+
+class PackageJobs:
+    """What the package of a cell server says its engine does (`engine.jobs` of `engines/<id>/engine.toml`, docs/engine-packages.md),
+    held against what the server says of itself in `kinds`. A class for its one fact, the package beside a server: the folder rule,
+    the reading of the description and the words of a parting live here, and nowhere else."""
+
+    def __init__(self, server):
+        self.server = server
+        self.description = server.parent / CellFiles.DESCRIPTION
+
+    def applies(self):
+        """A server in a package's folder; a server of cells/ has no package."""
+        return self.server.parent.parent == CellFiles.ENGINES
+
+    @staticmethod
+    def of_kinds(kinds):
+        """The jobs `kinds` say, a set: the word before a dot, an alias read as its job ("stt.whisper" is "asr")."""
+        return {PREFIX_ALIASES.get(kind.split(".")[0], kind.split(".")[0]) for kind in kinds}
+
+    @staticmethod
+    def said(jobs):
+        """A set of jobs as the vocabulary orders them, for the words of a parting; a word outside it is the vocabulary rule's to name."""
+        return ", ".join([job for job in JOBS if job in jobs] + sorted(jobs - set(JOBS))) or "ничего"
+
+    def problems(self, kinds):
+        """Why the server's `kinds` and its package's `engine.jobs` part, in words; none where they say the same jobs."""
+        rel = self.server.relative_to(ROOT)
+        description = self.description.relative_to(ROOT)
+        try:
+            package = tomllib.loads(self.description.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return [f"{rel}: сервер в папке пакета, а описания пакета ({description}) нет — "
+                    f"что делает движок, сказать некому"]
+        except tomllib.TOMLDecodeError as error:
+            return [f"{description}: описание пакета не читается ({error}) — kinds сервера {rel} не с чем сверить"]
+        jobs = package.get("engine", {}).get("jobs", [])
+        if not isinstance(jobs, list) or not all(isinstance(job, str) for job in jobs):
+            return [f"{description}: engine.jobs — не список слов ({jobs!r}): kinds сервера {rel} не с чем сверить"]
+        said, server = set(jobs), self.of_kinds(kinds)
+        if said == server:
+            return []
+        return [f"{rel}: kinds говорит работы «{self.said(server)}», а engine.jobs пакета ({description}) — "
+                f"«{self.said(said)}»: что делает движок, говорит пакет, сервер повторяет те же работы"]
 
 
 def _as_text(node):
@@ -92,7 +147,8 @@ def declared_kinds(path):
 def main() -> int:
     problems = []
     checked = 0
-    for path in sorted(CELLS.glob("*_server.py")):
+    packaged = 0
+    for path in CellFiles.servers():
         kinds = declared_kinds(path)
         rel = path.relative_to(ROOT)
         if kinds is None:
@@ -115,15 +171,21 @@ def main() -> int:
         if not any(PREFIX_ALIASES.get(k, k) in JOBS for k in bare):
             problems.append(f"{rel}: нет ни одного ГОЛОГО слова работы "
                             f"(есть только {kinds}) — по работе ячейку не выбрать")
+        package = PackageJobs(path)
+        if package.applies():
+            packaged += 1
+            problems.extend(package.problems(kinds))
 
     for p in problems:
         print(f"  - {p}", file=sys.stderr)
     if problems:
         print(f"\nсловарь работ живёт в rust/crates/admin/src/common/model_jobs.rs (JOBS); "
-              f"голое слово — то, по чему ячейку выбирают, точечное — уточнение движка",
+              f"голое слово — то, по чему ячейку выбирают, точечное — уточнение движка; "
+              f"у сервера в папке пакета работы kinds — это engine.jobs его engine.toml",
               file=sys.stderr)
         return 1
-    print(f"cell kinds OK: {checked} ячеек называют работу словами из одного словаря")
+    print(f"cell kinds OK: {checked} ячеек называют работу словами из одного словаря, "
+          f"у {packaged} серверов пакетов это работы engine.jobs их пакета")
     return 0
 
 

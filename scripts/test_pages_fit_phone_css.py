@@ -11,28 +11,39 @@ and a negative pin:
 
   the bar (static/css/base.css, cards.css, form.css; the pages' own styles in models.html and system.html)
   - at rest it is the desktop's bar: a grid of `1fr auto 1fr`, its actions on one line;
-  - from 1180 px down it folds into a row that wraps, the actions pushed to the end by a logical margin; 1180 is above the
-    widest bar measured below 1430 px (1107 px: Spanish, /hf and a machine's page);
+  - the bar folds before the compact SVG row runs out of room, with the actions at the end by a logical margin;
+    below the fold even the actions alone may need a second line (#693);
   - on a phone (720 px and down) the actions wrap among themselves at the end of their lines, the brand may wrap, the long name
     under it goes, and the bar does not stick; no page's own style makes it stick again, and no rule of form.css (loaded after
     cards.css) names the bar: its old rule there was dead on the grid and turned the folded bar into a column;
-  - the bar's three menus hang from logical sides: the language's and the account's from the end of their buttons, the
-    machines' from the start of its own and, on a phone, from its end; in Arabic the language's opened 45 px off the screen;
+  - every menu of the bar — whatever a button of the template with `aria-haspopup` opens — hangs from the end of its button,
+    toward the page's middle, at every width, and from a logical side: in Arabic the language's opened 45 px off the screen, and
+    the two lists of machines hung from their start until issue #120 — at the end of the bar they ran off the window, on the
+    hardware map at 1280 px by 33 and 80 px, by 67 and 114 with a machine of 31 letters (measured on the stand);
   - no rule of the fold says left or right: a page written right to left folds the same way.
 
   the main board (static/css/topology-board.css)
   - at rest the board keeps its width (`--board-min: 1148px`) and is a window whose page does not scroll; its bar is a grid from
-    721 px up, so it keeps one line, its title in the middle, where the bar of a narrower page folds;
+    1430 px up — the brand's one line (issue #10) fits beside the actions only from there — and folds like a narrower page's
+    from 721 to 1429 px, the actions at the end of their own row;
   - on a phone the board has no width to keep, it is one column, the page scrolls and no column scrolls by itself, and the
     monitor's drawer goes;
-  - one phone width for the bar and the board: the bar's phone block, the board's fold and the board bar's grid (720 + 1).
+  - one phone width for the bar and the board: the bar's phone block and the board's fold (720); the board bar's own fold starts
+    at 720 + 1 and its grid at 1430, where the one-line brand fits.
 
   a machine's page (static/css/machine.css, ui.css)
   - the 250 px its head keeps for the board's tools stand only where the page has two panes (`min-width: 1101px`): at rest
     they would make a phone's page 250 px wider;
   - on a narrow rack (its container 780 px and less: a phone) a device's words keep clear of its free room: the row's two
     columns stand apart, where "45 °C" ran into "31.8 free" on the live page; at rest the lanes have no gap, their columns
-    stand under the heads' (live check of 2026-11-07).
+    stand under the heads' (live check of 2026-11-07);
+  - the models list folds on a phone (its container 479 px and less, issue #280): the fixed tracks of a row leave the name
+    100 px at least in a 320 px window (the container 260), where the narrow fold of 719 still summed past it — the page
+    scrolled sideways by 14 px at a 390 px window (374 px of tracks in a 330 px box). The fold's structure — the engines and
+    the marks under the name, the head in two rows — is pinned in test_js_machine_models.py;
+  - an offline machine's scout band folds with the head (1100 px and less, issue #282): its title wraps and its text may
+    shrink, where at rest the title is one line and only the wide head (1101 px up) cuts it with an ellipsis — a phone has
+    no hover to read an ellipsized message, and the one line stood 354 px in a 390 px window, the page 434 px wide.
 
 Run: python3 scripts/test_pages_fit_phone_css.py
 """
@@ -42,6 +53,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _css_rules import CssRules  # noqa: E402
+from gen_header import AppHeader  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 _fail = []
@@ -111,9 +123,8 @@ class Sheet:
 class PhoneFit:
     """The claims, read from the stylesheets of this tree."""
 
-    #: The widest bar measured on the stand below 1430 px (the pages' words gone), 2026-11-07: Spanish, /hf and a machine's page,
-    #: an account of five letters. The bar folds above it.
-    WIDEST_BAR = 1107
+    #: The Spanish machine bar with SVG reached 1197 px at a width of 1181, plus 24 px of end padding (#693).
+    WIDEST_BAR = 1197 + 24
     PHONE = "(max-width: 720px)"
     #: Where a lane of the machine page's rack is too short for one row (ui.css): its words over its bar.
     NARROW_RACK = "rack (max-width: 780px)"
@@ -123,6 +134,7 @@ class PhoneFit:
         css = root / "static" / "css"
         self.base, self.cards, self.form = Sheet.of(css / "base.css"), Sheet.of(css / "cards.css"), Sheet.of(css / "form.css")
         self.board, self.machine = Sheet.of(css / "topology-board.css"), Sheet.of(css / "machine.css")
+        self.machine_models = Sheet.of(css / "machine.css", at="container")
         self.ui = Sheet.of(css / "ui.css", at="container")
         self.pages = {name: Sheet.inline(root / "static" / name) for name in ("models.html", "system.html")}
         #: The block in which the bar folds, read from cards.css: the one where it is a row of flex. None for none, or for two.
@@ -145,6 +157,9 @@ class PhoneFit:
               f"сложенная полоса — строка, которая переносится (получено {folded})")
         check(self.cards.under(fold, ".topbar .actions").get("margin-inline-start") == "auto",
               "действия прижаты к концу строки логическим полем: справа, а на странице справа налево — слева")
+        compact = self.cards.under(fold, '.topbar:not([data-pages="words"]) .actions')
+        check(compact.get("flex-wrap") == "wrap" and compact.get("max-width") == "100%",
+              "даже выше 720 пикселей действия могут перенестись, не выталкивая язык за край шапки")
         phone = self.cards.under(self.PHONE, ".topbar")
         check(phone.get("position") == "static" and phone.get("padding") == "14px",
               f"на телефоне полоса не липнет: в три-четыре строки она закрыла бы пятую часть экрана (получено {phone})")
@@ -154,6 +169,20 @@ class PhoneFit:
         check(all(self.cards.under(self.PHONE, sel).get("flex-wrap") == "wrap" for sel in (".topbar-brand", ".brand-title"))
               and self.cards.under(self.PHONE, ".topbar .brand-acronym").get("display") == "none",
               "на телефоне бренд переносится, а длинное имя под ним уходит, как в окне машины")
+        pages_phone = self.cards.under(self.PHONE, ".topbar-pages")
+        check(pages_phone.get("flex-wrap") == "wrap" and pages_phone.get("position") == "relative",
+              f"на телефоне ряд страниц переносится и служит якорем спискам машин: десять значков с линиями семей шире окна 390 px "
+              f"(issue #277; и без линий были шире — 381.8 px против 376 места, замер на живой доске) (получено {pages_phone})")
+        row_line = self.cards.under(self.PHONE, ".topbar .actions > .topbar-pages")
+        check(row_line.get("flex-basis") == "100%" and row_line.get("flex-shrink") == "1" and row_line.get("min-width") == "0",
+              f"negative: на телефоне ряд страниц занимает свою строку и может сжиматься — иначе правило «действия не сжимаются» "
+              f"держит его шире окна, а flex-end действий выталкивает его за левый край (замер: −36 px) (получено {row_line})")
+        check(self.cards.under(self.PHONE, ".topbar-machines").get("position") == "static",
+              "negative: на телефоне коробка списка не якорь — меню висит от начала ряда, а не от кнопки, справа от которой окна может не быть")
+        check(self.cards.under(self.PHONE, ".topbar-machines-menu").get("max-width") == "calc(100vw - 28px)",
+              "список машин на телефоне не шире окна без обеих полей полосы (14+14): от начала ряда он тогда всегда в окне")
+        check(self.cards.under(self.PHONE, ".topbar-machine").get("overflow-wrap") == "anywhere",
+              "negative: имя машины длиннее списка переносится, а не толкает список за окно")
         print("полосу не трогают те, кто грузится после:")
         check(".topbar" not in self.form.selectors(),
               "negative: form.css (после cards.css) не называет полосу — его старое правило ставило сложенную полосу столбцом")
@@ -162,19 +191,62 @@ class PhoneFit:
             check(own.get("z-index") == "30" and "position" not in own and "top" not in own,
                   f"negative: {name} не держит полосу липкой своим стилем: на телефоне она ушла бы вверх со страницей только там (получено {own})")
 
+    #: Which side of its button each menu hangs from, and why (issue #277, the owner's «Вариант 3 — Машины у имени машины»):
+    #: the two lists of machines stand at the HEAD of the row since #277, so their menus hang from the button's start, toward
+    #: the page's middle — at the head there is room to the right at every width the bar stands one line. On a phone the row
+    #: wraps and the lists hang from the ROW's start, capped to the window (the phone block of cards.css, pinned in bar()).
+    #: The account and the language stand at the TAIL and hang from their end for the mirror reason (issue #120): hung from
+    #: their start there they ran off the window — the machines' lists by 33 and 80 px at 1280, the language's right-to-left
+    #: by 45. A menu that joins the bar is a change of this table too: its place in the row decides its side.
+    MENU_ANCHOR = {".topbar-machines-menu": "inset-inline-start", ".user-menu": "inset-inline-end", ".lang-menu": "inset-inline-end"}
+    #: What a menu's box may NOT say of its sides: the other anchor, and nothing physical that would hang it from anywhere else.
+    OTHER = {"inset-inline-start": ("inset-inline-end", "left", "right", "inset", "inset-inline"),
+             "inset-inline-end": ("inset-inline-start", "left", "right", "inset", "inset-inline")}
+
+    #: The bar's buttons that open a menu, and the menu each opens — typed out here, so that a menu joining the bar or leaving it is a
+    #: change of this test too.
+    MENU_BUTTONS = {"headerHardwareBtn": ".topbar-machines-menu", "headerMachinesBtn": ".topbar-machines-menu", "userChipBtn": ".user-menu",
+                    "langTrigger": ".lang-menu"}
+
+    @staticmethod
+    def bar_menus():
+        """{a button's id: the class of what it opens} for each button of the bar with `aria-haspopup` — what it opens is the element after
+        it — on the bar of every page of the template (scripts/gen_header.py)."""
+        opens = re.compile(r'<button\b[^>]*\bid="([^"]+)"[^>]*\baria-haspopup="[^"]+"[^>]*>.*?</button>\s*<\w+\b[^>]*\bclass="([^"]+)"', re.S)
+        return {button: "." + found.split()[0] for name in AppHeader.PAGES for button, found in opens.findall(AppHeader.render(name))}
+
+    def menu_rules(self, menu):
+        """(where, selector, its declarations) of every rule about `menu` in the bar's sheets, at rest and in each block: a rule whose
+        subject is the menu, under whatever ancestors."""
+        found = []
+        for name, sheet in (("base.css", self.base), ("cards.css", self.cards), ("form.css", self.form), ("topology-board.css", self.board)):
+            for query, rules in [("", sheet.rest)] + list(sheet.blocks):
+                for selector, declarations in rules:
+                    if re.search(re.escape(menu) + r"(?![\w-])", CssRules.subject(selector)):
+                        found.append((f"{name} {query}".strip(), selector, declarations))
+        return found
+
     def menus(self):
         print("меню полосы:")
-        for sheet, selector, side in ((self.cards, ".lang-menu", "inset-inline-end"), (self.form, ".user-menu", "inset-inline-end"),
-                                      (self.cards, ".topbar-machines-menu", "inset-inline-start")):
-            rule = sheet.at_rest(selector)
-            check(rule.get(side) == "0", f"{selector} висит от {'конца' if side.endswith('end') else 'начала'} своей кнопки ({side}: 0)")
-            physical = {name: value for name, value in rule.items() if name in ("left", "right")}
-            check(physical == {}, f"negative: {selector} не говорит left/right: на странице справа налево такое меню "
-                                  f"открывается за край экрана, как меню языка на 45 px (получено {physical})")
-        phone = self.cards.under(self.PHONE, ".topbar-machines-menu")
-        check(phone.get("inset-inline-start") == "auto" and phone.get("inset-inline-end") == "0",
-              f"на телефоне меню машин висит от конца кнопки: от начала оно уходило за край на 9 px (получено {phone})")
-        sides = self.cards.sides(self.fold) + self.cards.sides(self.PHONE) + self.board.sides(self.PHONE)
+        found = self.bar_menus()
+        check(found == self.MENU_BUTTONS,
+              f"меню полосы найдены по шаблону — всё, что открывает кнопка с aria-haspopup: два списка машин, учётки, языка; negative: "
+              f"кнопка меню, что не говорит о нём, и меню, которого здесь нет, не прошли бы молча (получено {found})")
+        for menu in sorted(set(found.values()) | set(self.MENU_BUTTONS.values())):
+            rest = {}
+            for sheet in (self.base, self.cards, self.form):
+                rest.update(sheet.at_rest(menu))
+            anchor = self.MENU_ANCHOR[menu]
+            check(rest.get("position") == "absolute" and rest.get(anchor) == "0",
+                  f"{menu} висит от {'начала' if anchor == 'inset-inline-start' else 'конца'} своей кнопки, к середине страницы "
+                  f"({anchor}: 0; получено {rest.get(anchor)!r})")
+            elsewhere = [(where, selector, {k: v for k, v in declarations.items() if k in self.OTHER[anchor] and v != "auto"})
+                         for where, selector, declarations in self.menu_rules(menu)]
+            elsewhere = [row for row in elsewhere if row[2]]
+            check(elsewhere == [],
+                  f"negative: {menu} ни в покое, ни на какой ширине не висит от другой стороны кнопки и не говорит left/right: "
+                  f"списки машин у головы ряда висят от начала (#277), учётка и язык у хвоста — от конца (#120) (получено {elsewhere})")
+        sides =self.cards.sides(self.fold) + self.cards.sides(self.PHONE) + self.board.sides(self.PHONE)
         check(sides == [], f"negative: ни одно правило складывания не говорит left/right (получено {sides})")
 
     def main_board(self):
@@ -184,9 +256,15 @@ class PhoneFit:
               "negative: в покое доска держит свою ширину: окно уже доски листается вбок, а доска цела (решение владельца)")
         window = self.board.at_rest(f"{self.BOARD}:has(.topology-view)").get("overflow-y")
         check(window == "hidden", f"negative: в покое доска — окно: страница не листается, колонки листаются сами (получено {window!r})")
-        grid = self.board.under("(min-width: 721px)", f"{self.BOARD} body:has(.topology-view) .topbar")
+        grid = self.board.under("(min-width: 1430px)", f"{self.BOARD} body:has(.topology-view) .topbar")
         check(grid.get("display") == "grid",
-              "полоса главной доски — сетка от 721 px: шириной с доску, она в одну строку с названием посередине")
+              "полоса главной доски — сетка от 1430 px: с однострочным брендом (issue #10) три группы в одну строку помещаются только отсюда")
+        board_fold = "(min-width: 721px) and (max-width: 1429px)"
+        folded_bar = self.board.under(board_fold, f"{self.BOARD} body:has(.topology-view) .topbar")
+        check(folded_bar.get("display") == "flex" and folded_bar.get("flex-wrap") == "wrap" and folded_bar.get("gap") == "8px 24px",
+              f"ниже 1430 полоса доски складывается, как у узкой страницы: однострочный бренд не влезает рядом с действиями (получено {folded_bar})")
+        check(self.board.under(board_fold, f"{self.BOARD} body:has(.topology-view) .topbar .actions").get("margin-inline-start") == "auto",
+              "действия сложенной полосы доски прижаты к концу строки логическим полем")
         check(self.board.under(self.PHONE, ":root").get("--board-min") == "0px", "на телефоне доске нечего держать: --board-min 0px")
         folded = self.board.under(self.PHONE, f"{self.BOARD} .topology-view > .topology-board")
         check(folded.get("grid-template-columns") == "minmax(0, 1fr)" and folded.get("grid-template-rows") == "none",
@@ -208,8 +286,9 @@ class PhoneFit:
         phone = Sheet.width(bar[0]) if len(bar) == 1 and bar[0].startswith("(max-width") else None
         check(phone is not None and board == bar,
               f"полоса и доска складываются на одной ширине телефона (получено {bar}, {board})")
-        check(phone is not None and len(grid) == 1 and grid[0] == f"(min-width: {phone + 1}px)",
-              f"полоса доски — сетка ровно до ширины телефона: шириной с доску, она не складывается (получено {grid})")
+        check(phone is not None and len(grid) == 1 and grid[0] == "(min-width: 1430px)"
+              and self.board.query_where(f"{self.BOARD} body:has(.topology-view) .topbar", "display", "flex") == [f"(min-width: {phone + 1}px) and (max-width: 1429px)"],
+              f"полоса доски: сетка от 1430 px, складывание от телефона+1 до 1429 — ниже однострочный бренд не влезает (получено {grid})")
         check(phone is not None and self.fold is not None and Sheet.width(self.fold) > phone, "полоса складывается раньше, чем начинается телефон")
 
     def machine_page(self):
@@ -229,6 +308,50 @@ class PhoneFit:
         lane, heads = self.ui.at_rest(".ui-lane--rack"), self.ui.at_rest(".ui-lane-heads")
         check(lane.get("gap") == "0" and "column-gap" not in lane and not {"gap", "column-gap"} & set(heads),
               f"negative: в покое у дорожек нет зазора: их колонки стоят под колонками заголовков, у которых его тоже нет (получено {lane.get('gap')!r})")
+        self.models_list()
+
+    #: The row's box in a 320 px window: 260 px. Measured on the live page at 390: the row 330 — the page's fields take 28
+    #: (14+14) and the list's own 32 (16+16, .machine-models). The row's fixed cost: its padding 8 (0 var(--ui-s1), 4+4)
+    #: and one 8 px gap (--ui-s2) between each pair of tracks.
+    SMALLEST_ROW = 260
+
+    def models_list(self):
+        print("список моделей на телефоне:")
+        phone = self.machine_models.under("models (max-width: 479px)", ".machine-models-heads")
+        tracks = phone.get("--machine-models-cols", "")
+        fixed = [int(v) for v in re.findall(r"(\d+)px", tracks)]
+        room = self.SMALLEST_ROW - sum(fixed) - 8 * len(fixed) - 8 if fixed else 0
+        check(tracks == "minmax(0, 1fr) 64px 68px" and room >= 100,
+              f"телефонное сложение списка (issue #280): имя, окно и размер — движки и оценки под именем; постоянные дорожки "
+              f"оставляют имени {room} px в окне 320 px (не меньше 100), страница не листается вбок "
+              f"(листалась: 374 px дорожек в коробке 330, страница 404 px при окне 390; получено {tracks!r})")
+        narrow = self.machine_models.under("models (max-width: 719px)", ".machine-models-heads")
+        narrow_fixed = [int(v) for v in re.findall(r"(\d+)px", narrow.get("--machine-models-cols", ""))]
+        narrow_room = self.SMALLEST_ROW - sum(narrow_fixed) - 8 * len(narrow_fixed) - 8 if narrow_fixed else 0
+        check(narrow_room < 100,
+              f"negative: узкое сложение 719 px телефону не годится — его дорожки оставляют имени {narrow_room} px в окне 320 "
+              f"(получено {narrow.get('--machine-models-cols')!r}): потому у списка есть и телефонный блок 479")
+        self.offline_band()
+
+    #: The head's fold of the passport and the scout's band: one width, 1100 px — the same block folds the head-key onto its
+    #: own line and lets the band's title wrap (issue #282).
+    HEAD_FOLD = "(max-width: 1100px)"
+
+    def offline_band(self):
+        print("баннер скаута на телефоне:")
+        title = self.machine.under(self.HEAD_FOLD, ".machine-tools .ui-band-title")
+        text = self.machine.under(self.HEAD_FOLD, ".machine-tools .ui-band-text")
+        band = self.machine.under(self.HEAD_FOLD, ".machine-tools .ui-band")
+        check(title.get("white-space") == "normal" and text.get("flex") == "0 1 auto"
+              and text.get("min-width") == "0" and band.get("min-width") == "0",
+              f"на телефоне баннер скаута уступает вместе с шапкой (issue #282): заголовок переносится, текст баннера может "
+              f"сжиматься — страница офлайн-машины не листается вбок (листалась: 434 px при окне 390, заголовок 354 px одной "
+              f"строкой; получено {title}, {text}, {band})")
+        rest = self.machine.at_rest(".machine-tools .ui-band-title")
+        wide = self.machine.under("(min-width: 1101px)", ".machine-tools .ui-band-title")
+        check(rest.get("white-space") == "nowrap" and wide.get("text-overflow") == "ellipsis" and wide.get("overflow") == "hidden",
+              f"negative: в покое заголовок баннера — одна строка, а режет его многоточием только широкая шапка (от 1101 px): "
+              f"телефонное перенесение не трогает десктоп (получено {rest}, {wide})")
 
     def run(self):
         for claim in (self.bar, self.menus, self.main_board, self.one_phone, self.machine_page):

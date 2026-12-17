@@ -77,7 +77,7 @@
   "method": "GET",
   "path": "/api/state",
   "summary": "The machine as a whole: hardware, cells, engines, llama.cpp build, driver",
-  "description": "The machine: host identity/IP, GPUs, CPU/RAM, compute apps (`[{gpuUuid, pid, name, usedMiB}]` — `name` is the process's executable, \"\" when nvidia-smi cannot name it, 2.12+), `engines` — the model engines on this machine that are not its cells (2.12+, below), heartbeat status, llama.cpp build and update status (`llamaUpdate`), the scout's own version (`scoutVersion`), per-cell `llamaNodes` — each by its cell's name, `id`, with `port` the one its run leased, null while none (2.46+) — (a running cell's `promptTps`, `genTps` and `requestsProcessing` from its /metrics, or `noMetrics: true` when its server answers it keeps none — 404, 501: llama.cpp started without --metrics, 2.41+ — llama.cpp/Prism speeds from gauges or token/compute-time counters, retained while idle (2.23.2+); a vLLM cell's also `requestsWaiting`, and its rates from its token counters, 2.7+; a Strata cell's, asked for Prometheus text, the running request's own speeds while it works and the last measured ones while it idles, with `requestsWaiting` and `ctxUsed`, 2.35.1+; a cell copying its model says `downloadedBytes` of `totalBytes` of `downloadingFile`, and `downloadBytesPerSec` — how fast, over the copy's last seconds, null while not measured, 2.42+; a running cell says `readBytes` — what its processes have read, the larger of rchar and read_bytes of each, summed — `readBytesPerSec` over the run's last seconds and `modelBytes`, what its files weigh, measured by its start; null each while not known, 2.43+; `listening` — whether a running cell's port listens on this machine yet, and while it does not, `startingTail`, the last lines of its log, 2.7+; `launchDiskNewer` — the roles (`model`, `mmproj`, `draft`) of the files a running cell holds that changed on disk after it started, so a restart would pick them up (a folder by its newest file), 2.11+; `ramBytes` — the memory a running cell's processes hold in RAM, their RSS in bytes (the server and everything it started), `null` when ps did not answer, 2.35+; a cell that crashed since it was last started by hand carries `crash: {count, at, reason, tail?, gaveUp?}`, 2.5+; `tail` — the last 8 lines of the crashed run's log, keys scrubbed, 2.6+), `autostart` — the cells that start with the machine, stopped ones too, by their names (2.4+; by their ports before 2.46), `autostartRequests` — the start request kept for each of them by its name, `{config, modelPath, cacheModels}`, so a controller that did not start a cell keeps a record of it (2.26+), `entryModels` — the machine's models as `GET /v1/models` lists them, null when not known (2.28+), `driver` — the NVIDIA driver as the next boot will meet it (2.19+, below), and `llamaSuspect` — `{suspect: false}` or the incident of cells crashing after a fresh llama.cpp build: `crashes15m`, `builtAt`, `currentCommit`, `firstSeenAt`, `lastSeenAt`, `restoreCandidate` (the archived build to offer, or null) (2.6+). The heartbeat pushes the same facts under the same names.",
+  "description": "The machine: host identity/IP, GPUs, CPU/RAM, how hot each part is (`temperatures`, 2.68+: `[{sensor, part, tempC}]`, each part once, from the kernel's `/sys/class/hwmon` and the cards of `nvidia-smi`; `[]` where nothing reads, as on a Mac), compute apps (`[{gpuUuid, pid, name, usedMiB}]` — `name` is the process's executable, \"\" when nvidia-smi cannot name it, 2.12+), `engines` — the model engines on this machine that are not its cells (2.12+, below), heartbeat status, llama.cpp build and update status (`llamaUpdate`), the scout's own version (`scoutVersion`), per-cell `llamaNodes` — each by its cell's name, `id`, with `port` the one its run leased, null while none (2.46+) — (a running cell's `promptTps`, `genTps` and `requestsProcessing` from its /metrics, or `noMetrics: true` when its server answers it keeps none — 404, 501: llama.cpp started without --metrics, 2.41+ — llama.cpp/Prism speeds from gauges or token/compute-time counters, retained while idle (2.23.2+); a vLLM cell's also `requestsWaiting`, and its rates from its token counters, 2.7+; a Strata cell's, asked for Prometheus text, the running request's own speeds while it works and the last measured ones while it idles, with `requestsWaiting` and `ctxUsed`, 2.35.1+; a cell copying its model says `downloadedBytes` of `totalBytes` of `downloadingFile`, and `downloadBytesPerSec` — how fast, over the copy's last seconds, null while not measured, 2.42+; a running cell says `readBytes` — what its processes have read, the larger of rchar and read_bytes of each, summed — `readBytesPerSec` over the run's last seconds and `modelBytes`, what its files weigh, measured by its start; null each while not known, 2.43+; `mappedFiles` — each file in the folders of its model files its processes map, by its path as the kernel names it: `[{path, mappedBytes, residentBytes}]`, what they map of it (`Size` of `/proc/<pid>/smaps`, a file two processes map said once, by the larger) and how much of that is in memory now (`Rss`): the rest is read from the disk as it works, as llama.cpp reads its table of n-grams; a file they do not map is not in the list, `[]` where they map none; read at most every 30 s, null where nothing could be looked at, 2.74+ (2.72 and 2.73 said the sums over the cell alone, `mappedBytes` and `residentFileBytes`); `expertCells` and `expertCellsOnDisk` — of a Basalt cell, the number of cells of its experts map (one sampled expert each, 640 of a 24576-expert model) and how many of them lie in the model file, as the engine says it in `experts_map.tier` (code 3, `serve/engine/console.py`): whole numbers that move with the length of the request, and no key at all where the server says no map — every other engine, a Basalt that has not loaded, a model without experts — never a nought for «none on the disk», 2.76+; `listening` — whether a running cell's port listens on this machine yet, and while it does not, `startingTail`, the last lines of its log, 2.7+; `launchDiskNewer` — the roles (`model`, `mmproj`, `draft`) of the files a running cell holds that changed on disk after it started, so a restart would pick them up (a folder by its newest file), 2.11+; `ramBytes` — the memory a running cell's processes hold in RAM, their RSS in bytes (the server and everything it started), `null` when ps did not answer, 2.35+; `memory` — what a running cell's own memory scope says of the machine's memory, `null` for a cell that runs in no scope of its own: `chargeBytes` what the group holds (`memory.current`, more than the RSS — the pages of a mapped model count here and are the ones the kernel takes back), `highBytes` its soft ceiling and `maxBytes` its hard one (`null` where the system sets none, which says `max`), `highEvents` how many times the charge crossed the soft ceiling and `stallMicros` how long the kernel held the group waiting on memory, both counted since the scope was made (`null` where the system does not say), 2.50+ — above the soft ceiling the kernel reclaims the cell's pages while it runs, which a 42.4 GiB cell under a 42.3 GiB ceiling paid for with twenty to fifty times slower generation, silently (#183); a cell that crashed since it was last started by hand carries `crash: {count, at, reason, tail?, gaveUp?}`, 2.5+; `tail` — the last 8 lines of the crashed run's log, keys scrubbed, 2.6+; a run of this boot whose process was gone when the scout started again is such a crash too, with phase error and gaveUp, not forgotten — issue #153), `autostart` — the cells that start with the machine, stopped ones too, by their names (2.4+; by their ports before 2.46), `autostartRequests` — the start request kept for each of them by its name, `{config, modelPath, cacheModels}`, and the build's `engineId` and its `values` by alias ID where the request was sent with them (2.75+, #651), so a controller that did not start a cell keeps a record of it, the build's own (2.26+), `autostartRefused` — the autostart cells this boot did not start because their start is refused, by name: the words why — the controller's, or, while it does not answer, its last word kept from its answers to the heartbeat (`startRefused` of each cell; issues #344, #355) (2.69+), `entryModels` — the machine's models as `GET /v1/models` lists them, null when not known (2.28+), `driver` — the NVIDIA driver as the next boot will meet it (2.19+, below), `homesBefore` — the homes of before that still stand on this machine, `[{engine, path}]`: the places where the caravan's code names an engine installed before it had a package (contract/homes_before.json), a home under the user's home while it is a folder, one under `~/engines` while something in it is no version of a package; `[]` where none stands (2.71+, #422), and `llamaSuspect` — `{suspect: false}` or the incident of cells crashing after a fresh llama.cpp build: `crashes15m`, `builtAt`, `currentCommit`, `firstSeenAt`, `lastSeenAt`, `restoreCandidate` (the archived build to offer, or null) (2.6+). The heartbeat pushes the same facts under the same names.",
   "tag": "machine"
  },
  {
@@ -154,6 +154,27 @@
  },
  {
   "method": "GET",
+  "path": "/api/host/hardware",
+  "summary": "What this machine is made of and how its parts are wired",
+  "description": "`{ok, system, takenAt, board, processor, memory, pci, cards, storage, network, ports}` — for the page of the machine's hardware, which works the speeds out (issue #109). `pci`: every device with its parent bridge and the link it trained to (`link: {gts, width, maxGts, maxWidth}`); `cards`: `nvidia-smi`'s generations of each card's link and the path between two cards; `memory`: the modules in their slots (`udevadm`); `storage`: disks with their bus and SATA speed, arrays (`md`, `dm`) with their members, mounts; `network`: each card's link now and the most it takes (`ethtool`). On macOS the same shape from `system_profiler`, `sysctl`, `ioreg` and `ifconfig`: the chip's cores and graphics cores, `memory.unified` (one memory the whole chip reads), the PCI devices on the chip's own lanes named by their node (`wlan`), the SSD inside the chip (`bus: fabric`), each network card by the device its interface hangs inside, Wi-Fi at the rate it is linked at, `ports` (Thunderbolt: `{kind, port, gbps, connected}`); no serial number, UUID, address or network name. Read without root, kept a minute. A part the machine does not tell is left out, never zero. Elsewhere `{ok: false, system, takenAt, error}`.",
+  "tag": "machine"
+ },
+ {
+  "method": "GET",
+  "path": "/api/host/hardware/measure",
+  "summary": "The last measurement of this machine's links, each step where it stands",
+  "description": "`{ok, state: idle | running | done, startedAt, finishedAt, steps}` — for the hardware page's «Замерить» (issue #109). A step: `{kind: disk | memory | card | network, target, mount, fileBytes, name, threads, seconds, state: waiting | running | done | skipped, bytes, took, gbs, fromCardGbs, interface, reason}`: a disk or an array by its name, the memory by the threads that copied it, an NVIDIA card by its PCI address (`gbs` the machine's memory to the card, `fromCardGbs` back), the network by the card the way to the controller leaves by. Kept in memory: a restart forgets it.",
+  "tag": "machine"
+ },
+ {
+  "method": "POST",
+  "path": "/api/host/hardware/measure",
+  "summary": "Measure this machine's links while it is quiet",
+  "description": "Each disk and array mounted here read past the cache by the biggest model file of the scout's on it (5 s), the memory copied by every core (2 s), each NVIDIA card no program computes on copied to and from by the card gauge the delivery lays beside the scout (a second each way; a card a program computes on, or whose state `nvidia-smi` cannot say, is skipped with why), the network pulled from the controller's `/api/fleet/speed` (5 s). Answers at once, the steps waiting; `GET` follows them as they go. 409 while one runs, and while the machine is busy — a request answered through its entry, a model loading, the scout's own work — said in words. A step that cannot measure says why; the machine getting busy skips what is left.",
+  "tag": "machine"
+ },
+ {
+  "method": "GET",
   "path": "/api/llama-node/configs",
   "summary": "Launch configs saved on this machine",
   "description": "Stored in `llama-node-configs/`.",
@@ -194,8 +215,19 @@
   "method": "GET",
   "path": "/api/llama-node/cache",
   "summary": "The model cache: the setting, what it holds, what the disk has left",
-  "description": "(2.34+) `{ok, keep, budgetBytes, dir, managedBytes, foreign: {files, bytes, folders: [{folder, files, bytes}]}, disk: {totalBytes, freeBytes} | null}`. `keep` is how many of the last started models the cache keeps (1 to 5, 1 until set); `budgetBytes` (2.38+) how much its models may take in all, null until set — then `keep` rules; `dir` (2.38+) the folder the cache is in; `managedBytes` is what this scout downloaded and still holds; `foreign` is what lies in the cache folder that it did not download — counted, never deleted by itself. `dirChosen` whether the operator chose that folder, `dirOwn` (2026-11-03) the folder it lies in by itself, where it goes back to when the chosen one is removed. `managedBytes` counts what the cache's cells made from its models (`.cells` there) as well. `work` (2026-11-03): the folder for Strata's files, a shelf of its own — `{dir, chosen, budgetBytes, budgetChosen}`, and while a folder is chosen `{bytes, modelsBytes, madeBytes, models: [{name, bytes}], disk: {totalBytes, freeBytes} | null, rotational}`: where it lies (`.strata` in the cache's folder while none is chosen, where nothing is written), whether the operator chose it, its limit — what its copies may take in all, 300 GiB until the operator chooses — the copies it keeps and what the cells made from them, up to eight copies biggest first, its disk, and whether that disk spins (an HDD), said only where the system says it. `moving` (2026-11-03) `{what: cache|work, to, doneBytes, totalBytes}` while a folder's files move, `moveError` the words of the last move that failed, until the next one. The same object rides both reports as `modelCache`.",
+  "description": "The modelCache report. reserveBytes signals joint disk selection and a single 20 GiB reserve per file system. The cache and work each report dir, modelsBytes, madeBytes, inventory and disk (totalBytes, freeBytes, mount?, device?) when known. managedBytes and work.bytes include madeBytes. engineData.dirs can report separate disks. The active work path requires work.chosen=true. Otherwise work.dir is the legacy .strata fallback, not a selected destination. Legacy keep and budget fields have no effect on admission. Each inventory row reports name, files, bytes, completeFiles, totalFiles, progressParts, complete, loading, inUse and held. managedBytes and work.bytes include .cells data. foreign lists unowned files by count, bytes and largest folders. dirChosen and dirOwn describe the cache choice and fallback. moving reports what, to, totalBytes and doneBytes during a legacy relocation, moveError the last failure. The scout checks the entire transfer and reclaims only verified, inactive and unpromised copies, oldest use first. A refusal names the deficit in bytes.",
   "tag": "cells"
+ },
+ {
+  "method": "GET",
+  "path": "/api/llama-node/cache/library",
+  "summary": "Look at a folder before it is named the library: whether it is there, and what it holds",
+  "description": "(2026-11-15, issue #119) `path` — the folder, as `POST /api/llama-node/cache/off` takes it (`~` is the home). `{ok, path, state}`: `state` is `folder`, `missing` (nothing there), `file` (something that is no folder), `relative` (not a full path) — the cache-off refuses all but `folder` — or `silent`, a folder that did not answer in 5 s (a share that is gone: its look is left to it). A folder also says `marked` — whether the caravan's mark `.caravan-store.json` lies at its top, as on a library the controller keeps — `name`, the library's name its mark gives (\"\" for none), and `models`: the weight files under it (a set in parts once, by its first part) and the folders that are one model each, as the controller's library walk counts them, hidden names left out; `more` when the count stopped at its bounds (5000 entries, 6 levels down), and then there are at least `models`. `formats` (issue #435) — the formats of one weight file the controller's engine packages declare (`models.formats`), by commas: a file of GGUF or of one of them is a model; without it, from a controller of before, GGUF alone, and a file of a format only a package names is not counted. Reads only; 400 without `path`.",
+  "tag": "cells",
+  "query": [
+   "path",
+   "formats"
+  ]
  },
  {
   "method": "GET",
@@ -258,7 +290,7 @@
   "method": "POST",
   "path": "/api/llama-node/start",
   "summary": "Start a server cell: llama.cpp, vLLM or a command cell",
-  "description": "A llama cell needs `cellId` — the cell's own name — the controller-built `args` (with `{{MODEL_PATH}}`-style placeholders), model file references to download and `cacheModels`. Since 2.46 the controller sends no port: the scout leases one at the start from `ports` — `{base, upper}`, 22001–22999 when not said — the lowest that no other cell of this scout holds, no record of a cell that may still run names, and nothing on the machine listens on, and gives it back when the cell stops or its start fails. `{{PORT}}` in `args`, in a command cell's `shellLine` and in an `env` value is the leased port; the answer says it, `{ok, status, phase, cellId, port}`, and so do the reports from then on. No free port in the range: 409. A command cell (`cellKind=command`) needs `shellLine` — the complete `bash -lc` sentence — plus `healthPath`, which is stored with the cell so re-adoption after a scout restart probes the right endpoint (a vLLM cell answers on `/v1/models`, not `/health`). Missing `args` or `shellLine` is refused with a version hint: this scout never assembles its own. `inPlace` (optional, 2.3+) maps each model path the cell is sent to where the controller reads that file — `{path, size}` for a file, `{path, dir: true}` for a folder, `library` when it is a library's: a file this machine has at that path with that size is read there (no copy, never deleted); a library's file it lacks is refused (409) naming what is missing, since a download cannot bring it; a folder it lacks is fetched file by file through the controller's `GET /api/models/folder` and `GET /api/models/download` (2.30+, before that refused). `vram` (optional, 2.7+) — `{device, reserveMiB, who, why, lower}`, what the cell reserves on a card the moment it starts (the controller's rule: vLLM takes utilization × the card): a command cell whose card has less free right now is refused before it runs, naming what holds THAT card and how much (2.33: the cells with a process on it, and any other process by its executable; not the cells of the other card), saying so when the card is too small for the reserve, and naming another card with the room when there is one. `ram` (optional, 2.32+) — `{reserveMiB, who, why}`, the memory a command cell keeps resident (Strata holds every expert in RAM): a start the machine's memory cannot hold — what the kernel says is available, and what the cells already up or still loading promised — is refused before it runs, naming the cells to stop. Since 2.32 a start of a cell this scout lost track of (found by the mark in its environment, `CARAVAN_SCOUT_CELL` — the cell's name since 2.46, its port before) holds that cell again and answers that a server already runs there, instead of starting a second copy beside it. `env` (optional, 2.8.1+) — `{NAME: value}` a llama cell's server starts with, over the scout's own environment: a CPU-only cell (`N_GPU_LAYERS` 0) gets `CUDA_VISIBLE_DEVICES=\"\"`, the environment the controller's start.sh exports; it is written into the cell's start.sh and kept for a restart after a crash. A name that is not a shell variable name, or a value that is not a string, is refused (400) before anything starts. Since 2.20 a command cell takes `env` too (it was dropped), and `env` may not name `CARAVAN_SCOUT_CELL` (400): the scout sets that marker itself, last. `modelFiles` (optional, 2.31+) — the model paths a command cell reads, as the controller's runner names them; without it, the config's `MODEL_FILE` alone. The first part of a split GGUF (`…-00001-of-00002.gguf`) brings its other parts, in the cache beside it or found beside it where it is read in place (409 when one is missing there). A command cell gets `CARAVAN_CELL_SCRATCH`, a folder for what it makes from its model: kept with its models, emptied at its start and removed at its stop when they are not kept (`cacheModels`, which a command cell obeys since 2.31). Async, a command cell's start too since 2.31 (it ran on the request, download included): returns `{status: \"starting\", phase: \"resolving\"}` immediately; progress is visible in `/api/llama-node/status` and the fast heartbeats. A first part of a split GGUF brings every part its name counts, unless its `inPlace` hint says how many of the first (`parts`, since 2.44): an IST-DAS DeepSeek set brings five of six (the sixth is the Engram, named apart) and Unsloth's metadata part comes alone; a number that is not 1 to the split's count refuses the start before a byte is fetched.",
+  "description": "A llama cell needs `cellId` — the cell's own name — the controller-built `args` (with `{{MODEL_PATH}}`-style placeholders), model file references to download and `cacheModels`. Since 2.46 the controller sends no port: the scout leases one at the start from `ports` — `{base, upper}`, 22001–22999 when not said — the lowest that no other cell of this scout holds, no record of a cell that may still run names, and nothing on the machine listens on, and gives it back when the cell stops or its start fails. `{{PORT}}` in `args`, in a command cell's `shellLine` and in an `env` value is the leased port; the answer says it, `{ok, status, phase, cellId, port}`, and so do the reports from then on. No free port in the range: 409. A command cell (`cellKind=command`) needs `shellLine` — the complete `bash -lc` sentence — plus `healthPath`, which is stored with the cell so re-adoption after a scout restart probes the right endpoint (a vLLM cell answers on `/v1/models`, not `/health`). Missing `args` or `shellLine` is refused with a version hint: this scout never assembles its own. `inPlace` (optional, 2.3+) maps each model path the cell is sent to where the controller reads that file — `{path, size}` for a file, `{path, dir: true}` for a folder, `library` when it is a library's: a file this machine has at that path with that size is read there (no copy, never deleted); a library's file it lacks is refused (409) naming what is missing, since a download cannot bring it; a folder it lacks is fetched file by file through the controller's `GET /api/models/folder` and `GET /api/models/download` (2.30+, before that refused). `vram` (optional, 2.7+) — `{device, reserveMiB, who, why, lower}`, what the cell reserves on a card the moment it starts (the controller's rule: vLLM takes utilization × the card): a command cell whose card has less free right now is refused before it runs, naming what holds THAT card and how much (2.33: the cells with a process on it, and any other process by its executable; not the cells of the other card), saying so when the card is too small for the reserve, and naming another card with the room when there is one. `ram` (optional, 2.32+) — `{reserveMiB, who, why}`, the memory a command cell keeps resident (Strata holds every expert in RAM): a start the machine's memory cannot hold — what the kernel says is available, and what the cells already up or still loading promised — is refused before it runs, naming the cells to stop. A start that promises no memory (no `ram`) is held to a cell's plain shares where the machine has that much free beside what runs there and the cells still loading, else to what is free less 2 GiB, and refused before it runs with less than a GiB free (2.65+, #316): started past what was free, such an engine woke the kernel's OOM killer, which killed the largest cell beside it. Since 2.32 a start of a cell this scout lost track of (found by the mark in its environment, `CARAVAN_SCOUT_CELL` — the cell's name since 2.46, its port before) holds that cell again and answers that a server already runs there, instead of starting a second copy beside it. `env` (optional, 2.8.1+) — `{NAME: value}` a llama cell's server starts with, over the scout's own environment: a CPU-only cell (`N_GPU_LAYERS` 0) gets `CUDA_VISIBLE_DEVICES=\"\"`, the environment the controller's start.sh exports; it is written into the cell's start.sh and kept for a restart after a crash. A name that is not a shell variable name, or a value that is not a string, is refused (400) before anything starts. Since 2.20 a command cell takes `env` too (it was dropped), and `env` may not name `CARAVAN_SCOUT_CELL` (400): the scout sets that marker itself, last. `modelFiles` (optional, 2.31+) — the model paths a command cell reads, as the controller's runner names them; without it, the config's `MODEL_FILE` alone. The first part of a split GGUF (`…-00001-of-00002.gguf`) brings its other parts, in the cache beside it or found beside it where it is read in place (409 when one is missing there). A command cell gets `CARAVAN_CELL_SCRATCH`, a folder for what it makes from its model: kept with its models, emptied at its start and removed at its stop when they are not kept (`cacheModels`, which a command cell obeys since 2.31). Async, a command cell's start too since 2.31 (it ran on the request, download included): returns `{status: \"starting\", phase: \"resolving\"}` immediately; progress is visible in `/api/llama-node/status` and the fast heartbeats. A first part of a split GGUF brings every part its name counts, unless its `inPlace` hint says how many of the first (`parts`, since 2.44): an IST-DAS DeepSeek set brings five of six (the sixth is the Engram, named apart) and Unsloth's metadata part comes alone; a number that is not 1 to the split's count refuses the start before a byte is fetched. A llama.cpp cell's `engineHome` (2.62+, #229) names the folder of the version of llama.cpp's package the cell runs, `~/engines/llama-server/<version>`: the scout runs `build/bin/llama-server` of it, and refuses in words a folder that is no version installed whole here — never the build of before in its place; without it, the build of before (`llamaServerBin`), which a machine that holds versions of the package the start does not name refuses in words. A PrismML cell's `engineHome` (2.63+) names a version of PrismML's package, `~/engines/prism/<release>`: the scout runs the release's `llama-server` in its one top folder with its own libraries, refused in words likewise; without it, the runtime the scout downloads itself, as before. (2.66+, #322) A cell of a fork of llama.cpp added by link — `RUNNER` names its package — runs `build/bin/llama-server` of the version folder its `engineHome` names, a version of that package installed whole here: a fork has no build of before, and a start that names none, a folder that is no such version, or an id that names no folder is refused in words.",
   "tag": "cells",
   "body_more": true,
   "body": [
@@ -326,7 +358,7 @@
   "method": "POST",
   "path": "/api/llama-node/update",
   "summary": "Start the llama.cpp update job (empty tag: the latest release)",
-  "description": "`{tag?}` — empty is the latest release; a commit works too. With `restoreId` in the body the same job restores an archived build instead of building. 409 while one runs.",
+  "description": "`{tag?}` — empty is the latest release; a commit works too. With `restoreId` in the body the same job restores an archived build instead of building. 409 while one runs. It builds the build of before (`llamaServerBin`, `~/llama.cpp`) alone: on a machine that holds a version of llama.cpp's package installed whole (2.62+, #229) it is refused, 409 in words naming the versions — versions are installed, chosen and deleted on /engines.",
   "tag": "llama.cpp",
   "body": [
    "tag",
@@ -337,7 +369,7 @@
   "method": "POST",
   "path": "/api/vllm/update",
   "summary": "Install another vLLM version into the machine's venv",
-  "description": "(2.9+) Into `~/vllm-venv`: `{version?}` — empty is the latest release (`pip install --upgrade vllm`), a version pins it (`vllm==X`; a rollback is an older pin). The current version goes into the history first. Its own background job, apart from the llama.cpp build's: 409 while one runs; 400 for a version that is not one, or when the venv does not exist yet (the first vLLM cell start provisions it). Running cells keep their vLLM until restarted.",
+  "description": "(2.9+) Into `~/vllm-venv`: `{version?}` — empty is the latest release (`pip install --upgrade vllm`), a version pins it (`vllm==X`; a rollback is an older pin). The current version goes into the history first. Its own background job, apart from the llama.cpp build's: 409 while one runs; 400 for a version that is not one, or when there is no venv of before. Running cells keep their vLLM until restarted. On a machine that holds a version of vLLM's package whole (2.64+, #229) it is refused, 409 in words that name the versions and /engines, where they are installed, chosen and deleted; with no venv of before it says to install the package there, as a start makes no venv any more.",
   "tag": "vllm",
   "body": [
    "version"
@@ -347,7 +379,7 @@
   "method": "POST",
   "path": "/api/llama-node/restore",
   "summary": "Restore an archived llama.cpp build",
-  "description": "`{id}` — `restoreId` is read as an alias, and `id` wins when both are given. 400 \"build id is required\" without one: the update job would read an empty id as no restore and build the latest release instead. The same job as the update, so 409 while one runs.",
+  "description": "`{id}` — `restoreId` is read as an alias, and `id` wins when both are given. 400 \"build id is required\" without one: the update job would read an empty id as no restore and build the latest release instead. The same job as the update, so 409 while one runs, and 409 in words on a machine that holds a version of llama.cpp's package installed whole (2.62+, #229).",
   "tag": "llama.cpp",
   "body": [
    "id",
@@ -370,8 +402,8 @@
  {
   "method": "POST",
   "path": "/api/llama-node/cache/keep",
-  "summary": "Set how many of the last started models the cache keeps, and trim it to that now",
-  "description": "(2.34+) `{keep}`, a whole number from 1 to 5 (400 for anything else) → `{ok, keep, removed, freedBytes, waiting}`. The cache keeps the files of the `keep` models that ran most recently, and of every cell that is starting or running whatever its age; the rest of what this scout downloaded is deleted — now, and after each start that reaches a running process. `waiting: true`: the scout knows no model that ran yet (it has just learned this), so nothing was deleted; the first start after that begins the trimming. The setting is kept in `state.json`.",
+  "summary": "Save the legacy keep preference",
+  "description": "Legacy keep setting. Scouts reporting reserveBytes validate and store the preference without trimming or limiting downloads. Earlier scouts may immediately remove copies under their old limits.",
   "tag": "cells",
   "body": [
    "keep"
@@ -380,8 +412,8 @@
  {
   "method": "POST",
   "path": "/api/llama-node/cache/budget",
-  "summary": "Set how much the cache's models may take in all, and trim it to that now",
-  "description": "(2.38+) `{budgetBytes}`, a whole number of bytes from 1 GiB up, or null to take it off (400 for anything else) → `{ok, budgetBytes, removed, freedBytes, waiting}`. The cache keeps the files of every cell that is starting or running, then the models that ran, newest first, as many as fit in the budget together with them; the rest of what this scout downloaded is deleted — now, and after each start that reaches a running process. Without a budget the cache keeps the last `keep` models. The setting is kept in `state.json`.",
+  "summary": "Save the legacy budgetBytes preference",
+  "description": "Legacy budgetBytes setting. Scouts reporting reserveBytes validate and store the preference without trimming or limiting downloads. Earlier scouts may immediately remove copies under their old limits.",
   "tag": "cells",
   "body": [
    "budgetBytes"
@@ -401,22 +433,35 @@
  {
   "method": "POST",
   "path": "/api/llama-node/cache/work",
-  "summary": "Move the folder for Strata's files, or remove it",
-  "description": "(2026-11-03) `{path, how}`: an absolute folder, or none to remove the one chosen → `{ok, dir, chosen, removed, freedBytes}`, or `{ok, moving, dir, totalBytes, files}` for a move. It is a shelf of its own: a start the controller marks `workFolder` (Strata) keeps its models there — copied from the controller whether the cache is on or off, never read where the controller has them, kept after the stop up to the folder's limit (see `/api/llama-node/cache/work/budget`) — and gets `CARAVAN_CELL_SCRATCH` in `.cells` there: Strata's pack, its draft layer and its engine's log. `how` \"move\": the copies, their record and what the stopped cells made go with it, as the cache's files go (see `/api/llama-node/cache/dir`); \"delete\", none, and always when the folder is removed: they are deleted — a copy is the controller's file, and a start makes the rest again — and the scout's `.cells` there goes when nothing else lies in it; the folder itself and anything else in it stay. With none chosen a start marked `workFolder` is refused (409), and the controller starts no Strata cell. The setting is kept in `state.json`. 400: no absolute path, a folder in the cache's folder (its count would take the files for foreign ones), one that cannot be made or written to, removing when none is chosen, choosing the one chosen, a `how` that is neither word. 409 while a cell is bringing its model, a move is under way, or a running cell keeps its files or reads its model in the folder it leaves, the cells named.",
+  "summary": "Select a model disk or manage the SSD cache folder",
+  "description": "With how=\"preview\", path is the reported mount. Send shelf (\"cache\" or \"work\"), needBytes (additional bytes) and files (all requested relative names, including shared files). No settings or files change. Returns ok, disk, reserveBytes, needBytes, requiredBytes, possible, candidates (shelf, file, bytes, lastRun), candidateBytes, removeCount, missingBytes and remainingBytes (null if impossible). A busy or unknown disk returns 409. With how=\"disk\", path is an existing mount point. Requires reserveBytes support. Sets both destinations for future downloads without moving or deleting files. Returns dir, workDir, removed=0 and freedBytes=0. Legacy folder operations follow. (2026-11-03) `{path, how}`: an absolute folder, or none to remove the one chosen → `{ok, dir, chosen, removed, freedBytes}`, or `{ok, moving, dir, totalBytes, files}` for a move. It is a shelf of its own: a start the controller marks `workFolder` (Strata, InferSSD, Basalt) keeps its models there — copied from the controller whether the cache is on or off, never read where the controller has them, kept after the stop without a folder limit (see `/api/llama-node/cache/work/budget`) — and gets `CARAVAN_CELL_SCRATCH` in `.cells` there: the engine's pack, its draft layer and its log. `how` \"move\": the copies, their record and what the stopped cells made go with it, as the cache's files go (see `/api/llama-node/cache/dir`); \"delete\", none, and always when the folder is removed: they are deleted — a copy is the controller's file, and a start makes the rest again — and the scout's `.cells` there goes when nothing else lies in it; the folder itself and anything else in it stay. With none chosen a start marked `workFolder` is refused (409), and the controller starts no cell that needs it. The setting is kept in `state.json`. 400: no absolute path, a folder in the cache's folder (its count would take the files for foreign ones), one that cannot be made or written to, removing when none is chosen, choosing the one chosen, a `how` that is neither word. 409 while a cell is bringing its model, a move is under way, or a running cell keeps its files or reads its model in the folder it leaves, the cells named.",
   "tag": "cells",
   "body": [
    "path",
-   "how"
+   "how",
+   "shelf",
+   "needBytes",
+   "files"
   ]
  },
  {
   "method": "POST",
   "path": "/api/llama-node/cache/work/budget",
-  "summary": "Set how much the models in the folder for Strata's files may take in all",
-  "description": "(2026-11-03) `{budgetBytes}`, a whole number of bytes from 1 GiB up, or null for the folder's own 300 GiB (400 for anything else) → `{ok, budgetBytes, removed, freedBytes, waiting}`. The folder keeps the models of every Strata cell that is starting or running, then the models that ran, newest first, as many as fit in the limit together with them; the rest of what this scout copied there goes — now, and after each start that reaches a running process — with what the cells made from them. A copy that would take the folder over its limit makes room from the copies no cell uses, those not used for longest first; one that still does not fit is refused before a byte is copied, in words that name its size, the limit and what running cells hold. The setting is kept in `state.json`.",
+  "summary": "Save the legacy budgetBytes preference",
+  "description": "Legacy budgetBytes setting. Scouts reporting reserveBytes validate and store the preference without trimming or limiting downloads. Earlier scouts may immediately remove copies under their old limits.",
   "tag": "cells",
   "body": [
    "budgetBytes"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/api/llama-node/engine-data",
+  "summary": "Name the engine's own data folders on this machine",
+  "description": "(2026-11-25, #258) `{dirs}`: a list of absolute folders where an engine keeps its own data outside the library — Strata's `Strata-data` with its draft layer and packs — or an empty list to forget them → `{ok, dirs}`. The scout only looks: it walks each folder, weighs it and counts its files, and says so in the cache's report under `engineData` (`{dirs: [{dir, exists, bytes?, files?}], bytes?, files?}`); a folder that is gone is named as gone (`exists: false`), never weighed as zero. Nothing is made, moved or deleted — the folders are the engine's own, the caravan shows them so the disk's weight is explained. Where the data lies is the machine's knowledge, not the engine's rule: a home moves and the data stays, so the operator names the folders. The setting is kept in `state.json`. 400: not a list of paths, a relative path, a folder inside the model cache's or the chosen SSD cache's folder or holding one of them — its files would be counted twice.",
+  "tag": "cells",
+  "body": [
+   "dirs"
   ]
  },
  {
@@ -427,7 +472,7 @@
   ],
   "path": "/api/llama-node/cache/off",
   "summary": "Turn the model cache off or on on this machine",
-  "description": "`{off, library}`. Off, a model is read where the library lies on this machine, nothing lands on its disk, and what this scout downloaded goes, but for what a running cell holds: `library` names that folder, once; it may be named with the cache on too. Answers `{ok, off, library, removed, freedBytes}`. A start whose model is not there is refused in words. 400 for a folder that is not there, 409 while a cell is bringing its model."
+  "description": "`{off, library}`. Off, a model is read where the library lies on this machine, nothing lands on its disk, and what this scout downloaded goes, but for what a running cell holds: `library` names that folder, once; it may be named with the cache on too. Answers `{ok, off, library, removed, freedBytes}`. A start whose model is not there is refused in words. 400 for a folder that is not there, 409 while a cell is bringing its model. (2.56.1+) The folder stays the library while the caravan's mark `.caravan-store.json` stands at its top, or, named with no mark there, while it is there; one that goes is forgotten, the scout looks for the one mount with the mark again, and `modelCache.library` says the folder it found, or nothing, never the folder left. The switch and the way a model is read stay as they were. (2026-11-23, issue #245) `fromFolder: true` with no `library` is that way chosen without a folder to name — the setting a controller gives a scout back when it does not know where the library lies on this machine: the cache goes off, the way stays «from the folder», and the scout looks for the one mount that carries the mark, as it looks while nobody named a folder. No `library` without `fromFolder` is the long way, through the controller, as it was."
  },
  {
   "method": "POST",
@@ -502,6 +547,148 @@
   "tag": "engines",
   "body": [
    "kind"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/api/engines/install",
+  "summary": "Install a version of an engine from its package, as the scout's own user",
+  "description": "(2.56+) `{plan}` — the engine's package as the controller reads it (`rules::EnginePlan`): `{engine, source, fetch?, install?, needs?}` under the package's names (docs/engine-packages.md). The version lands in `~/engines/<engine>/<version>`: the source's tag, the archive's `version`, the first pip package's version. Refused before anything runs: a plan that does not read (400, the field by its place: a commit, a checksum or a pin not of its form, a step with `sudo`); a machine that lacks what it needs (409, each missing thing named: a tool not on the PATH, CUDA older than the package says by `nvidia-smi`, Python by `python3 --version`, a python3 that makes no venv; its owner installs that, the scout does not); another install running, the version installed already, its folder taken by what is not the installer's (409). A folder an install left unfinished goes first. Answered at once with the job's status; the job runs on its own: a repository fetched at its tag and checked out only at the pinned commit, an archive unpacked by `tar` only under its pinned SHA-256 and when no member leaves the folder, pip packages into `{home}/venv`; then (2.59+) each `fetch` file into the folder under its `name`, kept only at its pinned SHA-256 and never over a file of the source; then each `install` step by `sh -c` in the folder. The folder carries `.caravan-engine.json`: `installing` while the job runs, `installed` or `failed` with its words when it ends. (2.61+) With `trial` — the trial of the same version as the controller plans it (`rules::TrialPlan`, as `/api/engines/trial` takes it) — the trial starts as soon as the version is installed whole; a trial that does not read or tries another version is 400, and an install while a trial runs is 409. (#321) Each step runs inside a memory scope, as a cell of no promise is held (#316): a cell's plain shares where the machine has that much free beside what runs there and the cells still loading, else what is free less 2 GiB; the step is told its ceiling in `CARAVAN_MEMORY_MAX_MIB`, and a machine with less than a GiB free refuses the step in words, and nothing ran.",
+  "tag": "engines",
+  "body": [
+   "plan",
+   "trial"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/api/engines/uninstall",
+  "summary": "Remove one installed version of an engine: its folder and nothing else",
+  "description": "(2.56+) `{engine, version}` — the folder `~/engines/<engine>/<version>`, only when it carries the installer's mark. Refused: words that name no folder (400), no such install (404), a folder that is not the installer's, its install running, its trial running (2.61+), a running cell whose command line names a path in it (409, the cell by its name and its model's file). Answers `{ok, engine, version, removed, installed}`, `installed` the shelf looked at again.",
+  "tag": "engines",
+  "body": [
+   "engine",
+   "version"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/api/engines/trial",
+  "summary": "Try an installed version of an engine: start it, ask it once, weigh it, stop it",
+  "description": "(2.61+) `{trial}` — the trial as the controller plans it (`rules::TrialPlan`, docs/engine-packages.md «Пробный запуск»): `{engine, version, job, model, talkModel, start: {shellLine, command, env, healthPath, files, inPlace, ram}, needMiB, gpuOnly, cpuOnly?, healthSeconds, askSeconds, choice, heldCards?}` — `choice` the controller's words of how its model was chosen, said in the job's lines (2.65+); `heldCards` `[{card, group}]` the cards on-demand groups switched on hold (2.70+, #345), not said where none is held; `cpuOnly` true for an engine its package says computes on the processor alone (2.73+, #414), not said otherwise, and never beside a true `gpuOnly`. Refused before anything runs: no trial, one that does not read (400, the field by its place); an engine install running, another trial running (409). Answered at once with the job's status; the job runs on its own. The version must be installed whole here and its model read where the machine has it, in place or in this scout's cache — a trial copies no model; the processor, no card looked at, for a plan that says `cpuOnly`, whatever room the cards have (2.73+); else the card is the one with the most room of those with `needMiB` free (none said: a card nobody computes on), or the processor for an engine not `gpuOnly` — never a card of `heldCards`, whatever its room: where it alone has the room, the trial is refused in words that name the card and its group; with none of these the trial is refused in words, and nothing ran. The machine's memory is weighed as a cell's start weighs it, by what such a start promises (`start.ram`, the cell start's `ram`): what the kernel says is available beside the cells' promises (`MemoryLedger`), and the bound the machine draws beside its residents and promises (`rules::ScopeBound`, issue #203); short of either, the trial is refused in the cell's words, and nothing ran. A trial whose start promises nothing has no need to weigh: it is held as a cell of no promise is (2.65+, #316) — to a cell's plain shares where the machine has that much free beside what runs there and the cells still loading, else to what is free less 2 GiB, its scope's `MemoryMax`, `MemoryHigh` a tenth below —, and refused with less than a GiB free; an engine killed inside that ceiling (SIGKILL the trial did not send) fails the trial: «the engine was killed at its memory ceiling of N GiB». Then the launcher's files from the controller, the caches outside the library weighed (each folder at the top of `$XDG_CACHE_HOME` or `~/.cache`, and `$HF_HOME`, `$TORCH_HOME` where they lie elsewhere), the engine started by `bash -lc` on the start line, inside its memory scope (a cell's of that need, as above) where the machine's user systemd makes one, with its port and the version's folder filled in, on a free port of the loopback, in a process group of its own, shown its card alone (`CUDA_VISIBLE_DEVICES`), its output into `~/engines/.caravan-trial.log` and the job's lines; its health waited for up to `healthSeconds`; the request of its job asked once (`rules::TrialAsk`: a chat, embeddings, a transcription of a one-second tone, speech, a translation) and its answer read — a chat is asked the capital of France and passes only when its answer says «Paris», whatever its case (2.65+, #315); its memory read every second of both waits — the card's by `nvidia-smi`, the machine's by `ps`, its whole tree, at their peak; its group ended (SIGTERM, SIGKILL past 15 s); the caches weighed again: a model the engine downloaded by itself — a cache of models (Hugging Face's, ModelScope's, torch's hub, whisper's, llama.cpp's, sentence-transformers', and those `$HF_HOME`, `$HF_HUB_CACHE`, `$MODELSCOPE_CACHE`, `$TORCH_HOME` name) grown by a MiB or more, or files of model weights (`.safetensors`, `.gguf`, `.bin`, `.pt`, `.pth`, `.onnx`, `.ckpt`, 4 MiB or more) come to any other — fails the trial in words that name it; any other cache's growth (a compiler's kernels, pip's wheels) is said and allowed. A trial left running by a scout that stopped is ended by the next scout's start.",
+  "tag": "engines",
+  "body": [
+   "trial"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/api/engines/inspect",
+  "summary": "Look at a repository before its engine is added: tags, its own package, licence, README",
+  "description": "(2.58+) `{url, tag?}` — the repository at `url` looked at, at `tag` or at its newest tag (by the numbers in the tags' names, a pre-release before its release). Nothing of it runs and nothing of it is written where it could: `git ls-remote --tags`, then the tag cloned with no checkout, no blobs and no hook (`--no-checkout --depth 1 --filter=blob:none`, `core.hooksPath=/dev/null`), each file read as git keeps it (`cat-file`), the clone removed on every way out (a look that stopped half-way is removed by the next). Git asks for no password and ssh neither (`GIT_TERMINAL_PROMPT=0`, `BatchMode=yes`): a private repository is read with the ssh key of the scout's own user, or not at all. Answers `{ok, url, tag, commit, tags: [{tag, commit}] (the newest 100, an annotated tag by the commit it peels to), moreTags, files (the names of the root's files), package, license, readme}`, each of the last three `{file, text, whole}` — `caravan-engine.toml`, the first file whose name starts with LICENSE, LICENCE or COPYING, the first README, their first 64, 32 and 6 KiB — or null. When the manifest names an image, optional iconFile contains {name, data}, the base64 of the regular file next to the package at that commit, up to 64 KiB. Refused: an address or a tag that is no word or would be read as an option (400), no git on the machine, a repository git cannot read — in git's own words —, a repository with no tag, a tag that moved while it was looked at (409), no such tag (404).",
+  "tag": "engines",
+  "body": [
+   "url",
+   "tag"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/api/engines/install-status",
+  "summary": "The engine install job: running, result, its lines after a count",
+  "description": "(2.56+) `since` — how many of the job's lines the reader has (0 when not said). `{running, startedAt, tag, done, rc, error, lines, next, dropped}`: the lines after the first `since`, `next` the count to ask from next time, `dropped` how many lines between `since` and the oldest kept the ring of 500 let go. A new job counts from 0 again, under another `startedAt`. 400 for a `since` that is no count.",
+  "tag": "engines",
+  "query": [
+   "since"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/api/engines/trial-status",
+  "summary": "The trial job: running, its verdict, its lines after a count",
+  "description": "(2.61+) `since` — how many of the job's lines the reader has (0 when not said). `{running, startedAt, tag, done, rc, error, lines, next, dropped, on, verdict}`, as `/api/engines/install-status` says its job; `on` where the trial that runs now runs, once it chose (#362): `{card, name}` or `{cpu: true}`, as its verdict will say it — null before it chose and while none runs, and no field at all from a scout before #362; `verdict` once the trial ended, else null — `{engine, version, tag, job, model, state, why, startedAt, endedAt, on, figures, caches, answer, log}` (`rules::TrialVerdict`): `state` `passed`, `failed` or `refused`, `why` the words of the two last; `on` `{card, name}` or `{cpu: true}`, null for a trial refused before it ran; `figures` `{healthSeconds, askSeconds, vramMiB: [{card, mib}], ramMiB}`, each null where it was not weighed — never 0 for it; `caches` the folders that grew by a MiB or more or took model weights, or could not be weighed — `{folder, grewBytes, download, said}`: `grewBytes` null for one not weighed, `download` whether it is a model the engine downloaded by itself, `said` what it is in words; `log` the last 40 lines. The heartbeat carries the same, slim, as `engineTrial`, `on` with it. 400 for a `since` that is no count.",
+  "tag": "engines",
+  "query": [
+   "since"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/api/engines/copy",
+  "summary": "Make the pieces of a version's copy that need git and pip, for the controller to take",
+  "description": "(2.60+) `{plan}` — the version, as `/api/engines/install` takes it. Made in `~/engines/.caravan-copy`, emptied first: a repository's snapshot — the tag fetched and checked out at the pinned commit as an install does it, its submodules beside it, packed whole with its `.git` (`source.tar.gz`) — and the version's wheels (`wheels.tar`): those its venvs hold when it is installed whole on this machine — each package as the venv's own Python reads it (`importlib.metadata`: a venv uv made has no pip, 2.67+, #323), downloaded at its exact version by a pip made from that Python, `--no-deps`, from the index its uv project's lock names, else the machine's own, and a package installed from an address from that address —, else, for a source of pip packages, what pip downloads for its pins. What pip finds nowhere is named and the rest kept; a venv none of whose packages pip finds ends the job. The pieces a SHA-256 pins in the package are the controller's to fetch, and none is made here. Refused before anything runs: a plan that does not read (400), a copy being made, a machine that lacks git, tar or python3 for it (409). Answered at once with the job's status; follow it with `/api/engines/copy-status`.",
+  "tag": "engines",
+  "body": [
+   "plan"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/api/engines/copy-status",
+  "summary": "The job that makes a copy's pieces: running, result, its lines after a count, the pieces",
+  "description": "(2.60+) `since` — how many of the job's lines the reader has (0 when not said). `{running, startedAt, tag, done, rc, error, lines, next, dropped, pieces}`, as `/api/engines/install-status` says its job; `pieces` once the job ended whole — `{kind, name, sha256, bytes}` each, `commit` of a snapshot, `python` and `count` of the wheels —, else null; `wheels` with them (2.67+, #323), what the copy holds of the version's Python packages: `{state: \"held\", left: [{name, why}]}` — the packages its wheels do not hold —, `{state: \"none\", why}` — the version installed whole here holds no venv —, `{state: \"unsaid\", why}` — nothing here says which it takes —, else null. 400 for a `since` that is no count.",
+  "tag": "engines",
+  "query": [
+   "since"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/api/engines/copy-piece",
+  "summary": "One piece of the copy made here, as its bytes",
+  "description": "(2.60+) `name` — a piece the last job said it made. Answers its bytes, `application/octet-stream` with their length. 404 for a name it did not make, 409 while a copy is being made.",
+  "tag": "engines",
+  "query": [
+   "name"
+  ],
+  "file": true
+ },
+ {
+  "method": "POST",
+  "path": "/api/engines/copy-done",
+  "summary": "Let the copy's folder go once the controller has its pieces",
+  "description": "(2.60+) `~/engines/.caravan-copy` removed. `{ok, removed}`; 409 while a copy is being made.",
+  "tag": "engines"
+ },
+ {
+  "method": "POST",
+  "path": "/api/llama-node/cache/work/delete",
+  "summary": "Delete one confirmed cached quant",
+  "description": "Deletes only the owned files of name after expectBytes and expectFiles match the current snapshot. Refuses group copies, live readers, active downloads, folder moves and stale snapshots (409). Foreign files and cell scratch are untouched.",
+  "tag": "cells",
+  "body": [
+   "name",
+   "expectBytes",
+   "expectFiles"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/api/llama-node/cache/work/hold",
+  "summary": "Hold an assembly's copies on the SSD cache and bring them now",
+  "description": "(2026-12-01, issue #303) the body is a start's own payload — `cellId`, the cell's `config`, its model references, `inPlace`, `workFolder` — sent to no start: which files an assembly reads is its start's answer (`modelFiles` for a command cell, the model with its projector and draft for a llama one), and the shelf is asked for those, not for a second list the controller might disagree about. The SSD cache is asked to hold the copies of `cellId` — an assembly of an on-demand group — and to bring them now, before any start of it, so that the first change of assemblies does not wait on a copy; `workFolder` not true asks the model cache, which keeps no such word and says so. What the shelf lacks is weighed and asked of the disk and of the limit before a byte is written: a shelf that has no place for them answers 409 in the words a refused copy answers a start, and nothing is copied. What is accepted is kept in `state.json` (`workHeld`), by the assembly's name: those files, and what a cell made of them, are never what a trim or another copy gives its place up to, whatever the log of starts remembers — the log holds twenty starts, and a group's copy is not held for twenty starts. → `{ok, cellId, needBytes, files}`, `needBytes` what the shelf still has to bring. 400: the assembly reads no model file of this machine. 409: no SSD cache folder is chosen, its folder is moving, the copies do not fit.",
+  "tag": "cells",
+  "body_more": true
+ },
+ {
+  "method": "POST",
+  "path": "/api/llama-node/cache/work/let-go",
+  "summary": "Stop holding an assembly's copies, and delete nothing",
+  "description": "(2026-12-01, issue #303) `{cellId}`: the word the SSD cache was given to hold the copies of `cellId` is taken back — the assembly left its group — and nothing is deleted: the files it left on the shelf stay there, and from this moment they are an ordinary copy of the shelf, which a trim that needs the place may take. → `{ok, cellId, held}`, `held` saying whether the shelf held such a word at all.",
+  "tag": "cells",
+  "body": [
+   "cellId"
+  ]
+ },
+ {
+  "method": "POST",
+  "path": "/api/llama-node/cache/rename",
+  "summary": "Rename this machine's copies of a path the library renamed",
+  "description": "(2.55+) `{from, to}`: two paths inside the library. The controller renamed `from` to `to` inside a store (issue #216), and a shelf keeps a copy under its file's path from the library's root, so every copy this machine keeps of what lay at `from` follows it — on the model cache and on the SSD cache, each in one rename on its own disk, with the record of downloads, the log of starts and the measured lengths. Answers `{ok, shelves}`: a row per shelf, `{shelf, renamed: [{from, to}]}`, or `{shelf, error}` for one that refused — while its folder moves or a cell brings its model, while a running cell reads one of its copies, or when the new path is taken there; the other shelf goes on. Only what this scout downloaded is touched. 400 without two paths, or with one inside the other.",
+  "tag": "cells",
+  "body": [
+   "from",
+   "to"
   ]
  }
 ]

@@ -1,9 +1,12 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Request history modal: tables, filters, detail popup.
 import { option } from "./form.js";
 import { topology } from "./state.js";
 import { renderTopologyLogDetail, topologyLogSummary } from "./topology-modals.js";
 import { $, api, escapeHtml, pill, toast } from "./utils.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { RequestReasoning } from "./request-reasoning.js";
 
 // ── Request History modal ──────────────────────────────────────────────────
 export let historyRows = [];          // finished events (Requests tab)
@@ -25,7 +28,7 @@ export function openRequestHistory() {
       <div class="topology-policy-modal history-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("requestHistoryTitle"))}">
         <div class="topology-card-head history-modal-head">
           <strong>${escapeHtml(t("requestHistoryTitle"))}</strong>
-          <button class="icon-action compact" type="button" id="historyCloseBtn" aria-label="${escapeHtml(t("close"))}" title="${escapeHtml(t("close"))}">×</button>
+          <button class="icon-action compact" type="button" id="historyCloseBtn" aria-label="${escapeHtml(t("close"))}" title="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button>
         </div>
         <div class="history-filters">
           <select id="historyDateSelect" class="history-date-select" aria-label="${escapeHtml(t("a11yFilterByDate"))}"></select>
@@ -35,8 +38,8 @@ export function openRequestHistory() {
             <option value="">${escapeHtml(t("hsViaAll"))}</option>
             <option value="llama">llama</option>
             <option value="cloud">cloud</option>
-            <option value="rescued">🛟 ${escapeHtml(t("hsViaRescued"))}</option>
-            <option value="refused">⛔ ${escapeHtml(t("hsViaRefused"))}</option>
+            <option value="rescued"> ${escapeHtml(t("hsViaRescued"))}</option>
+            <option value="refused"> ${escapeHtml(t("hsViaRefused"))}</option>
           </select>
           <select id="historyStatusSelect" class="history-date-select" aria-label="${escapeHtml(t("a11yFilterByStatus"))}">
             <option value="">${escapeHtml(t("hsStatusAll"))}</option>
@@ -181,7 +184,7 @@ export function renderHistoryTable() {
       : ago < 3600 ? `${Math.round(ago / 60)}m ago`
       : ago < 86400 ? `${Math.round(ago / 3600)}h ago`
       : `${Math.round(ago / 86400)}d ago`;
-    const timeStr = new Date(startedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const timeStr = Dating.of(lang).timeSec(startedAt);
 
     const route = item.route || r.route || "—";
     const clientRaw = item.client || "";
@@ -195,7 +198,7 @@ export function renderHistoryTable() {
     const via = historyVia(r);
     const refusal = String(item.reason || item.errorKind || item.error || "");
     const handlerTag = via === "refused"
-      ? `<span class="history-tag history-tag-refused" title="${escapeHtml(refusal)}">⛔ ${escapeHtml(t("hsViaRefused"))}</span>`
+      ? `<span class="history-tag history-tag-refused" title="${escapeHtml(refusal)}">${CaravanIcon.html("blocked")} ${escapeHtml(t("hsViaRefused"))}</span>`
       : via === "cloud"
         ? `<span class="history-tag history-tag-cloud">cloud</span>`
         : `<span class="history-tag history-tag-llama">llama</span>`;
@@ -203,7 +206,7 @@ export function renderHistoryTable() {
     // exits it failed on first, each by its output's id (trail in the tooltip: "mm:3f9a02b1c4d5 (400) → …").
     const rescued = item.rescued && Number(item.rescued.hops) > 0 ? item.rescued : null;
     const rescueTag = rescued
-      ? `<span class="history-tag history-tag-rescued" title="${escapeHtml(t("hsRescuedTip") + " " + (rescued.trail || []).map((h) => `${h.from} (${h.status})`).join(" → "))}">🛟 ${escapeHtml(t("hsViaRescued"))}</span>`
+      ? `<span class="history-tag history-tag-rescued" title="${escapeHtml(t("hsRescuedTip") + " " + (rescued.trail || []).map((h) => `${h.from} (${h.status})`).join(" → "))}">${CaravanIcon.html("rescued")} ${escapeHtml(t("hsViaRescued"))}</span>`
       : "";
 
     // A refusal at the door took no time worth a number: "—", not "0ms" as if it had run.
@@ -232,9 +235,10 @@ export function renderHistoryTable() {
     const rowClass = error ? " history-row-error" : "";
 
     return `<tr class="history-data-row${rowClass}" data-history-row-idx="${idx}">
-      <td class="history-td-time" title="${escapeHtml(new Date(startedAt * 1000).toLocaleString())}">${escapeHtml(timeStr)}<br><span class="history-sub">${escapeHtml(agoStr)}</span></td>
+      <td class="history-td-time" title="${escapeHtml(Dating.of(lang).dateTime(startedAt))}">${escapeHtml(timeStr)}<br><span class="history-sub">${escapeHtml(agoStr)}</span></td>
       <td class="history-td-client"><b>${escapeHtml(route)}</b>${clientSub}</td>
       <td class="history-td-model" title="${escapeHtml(model)}">${escapeHtml(modelShort || "—")}</td>
+      <td class="history-td-reasoning">${RequestReasoning.badge(item)}</td>
       <td class="history-td-handler">${handlerTag}${rescueTag}</td>
       <td class="history-td-dur">${escapeHtml(durationStr)}</td>
       <td class="history-td-tok"${tokTitle}>${escapeHtml(tokStr)}</td>
@@ -246,7 +250,7 @@ export function renderHistoryTable() {
   wrap.innerHTML = `
     <table class="history-table">
       <thead><tr>
-        <th>Time</th><th>Client</th><th>Model</th><th>Via</th>
+        <th>Time</th><th>Client</th><th>Model</th><th>${escapeHtml(t("reasoningControls"))}</th><th>Via</th>
         <th>Duration</th><th>Tokens</th><th>TPS</th><th>Status</th>
       </tr></thead>
       <tbody>${tableRows}</tbody>
@@ -276,8 +280,8 @@ export function openHistoryDetailPopup(row) {
       <div class="topology-card-head history-detail-popup-head">
         <span class="history-detail-popup-title">${escapeHtml(topologyLogSummary(row))}</span>
         <button class="icon-action compact history-curl-btn" id="historyDetailCurlBtn"
-                title="${escapeHtml(t("hsTitleCurl"))}">⧉ curl</button>
-        <button class="icon-action compact" id="historyDetailCloseBtn" aria-label="${escapeHtml(t("close"))}" title="${escapeHtml(t("close"))}">×</button>
+                title="${escapeHtml(t("hsTitleCurl"))}">${CaravanIcon.html("copy")} curl</button>
+        <button class="icon-action compact" id="historyDetailCloseBtn" aria-label="${escapeHtml(t("close"))}" title="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button>
       </div>
       <div class="history-detail-popup-body">
         ${renderHistoryDetailFull(row)}
@@ -322,6 +326,7 @@ export function renderHistoryDetailFull(row) {
   // Like renderTopologyLogDetail but with Raw JSON always expanded
   const item = row.item || {};
   const sections = [];
+  sections.push(RequestReasoning.details(item));
 
   const errBody = row.upstreamErrorBody;
   if (errBody) {

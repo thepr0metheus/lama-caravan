@@ -23,9 +23,33 @@
   --ui-bad: var(--bad);
   --ui-act: var(--accent);
   --ui-act-strong: var(--accent-strong);
+  /* The launch builder's three categories, distinct from a bright red manual block. */
+  --ui-safety-red: #b7434e;
+  --ui-safety-white: #f2f1ed;
+  --ui-build-engine: #527fb5;
+  --ui-build-quant: #b99c35;
+  --ui-build-params: #5e9c70;
+  --ui-build-engine-ink: color-mix(in srgb, var(--ui-build-engine) 55%, var(--ui-text));
+  --ui-build-quant-ink: color-mix(in srgb, var(--ui-build-quant) 65%, var(--ui-text));
+  --ui-build-params-ink: color-mix(in srgb, var(--ui-build-params) 55%, var(--ui-text));
+  /* A quality band of a quant (issue #210): the five bands the /quants page's scale, the step beside the launch's
+     files and a card's chip all wear the same colour — one band must not look two ways depending on the window that
+     drew it. The colours are the ones the chip had on its own since issue #73: what loses much is the colour of
+     waiting, the usual balance is the quant's own colour, the two bands that keep quality are the good colour
+     (alike on purpose: the page says the difference in words), the reference is the action's. */
+  --ui-band-low: var(--ui-busy);
+  --ui-band-mid: var(--ui-build-quant);
+  --ui-band-high: var(--ui-good);
+  --ui-band-top: var(--ui-good);
+  --ui-band-ref: var(--ui-act);
   /* A thing the owner marked as liked — a cell's star (1.3.680): a mark of its own, not the colour of a state. */
   /* A meter's other processes (hatched) and the cells that hold memory in it, one colour each. */
   --ui-hatch: repeating-linear-gradient(135deg, color-mix(in srgb, var(--line) 86%, var(--text)) 0 4px, var(--field) 4px 8px);
+  /* A cell's RAM that is not its weights — its files, its cache, its buffers (issue #175): hatched over the colour of its own series, so a
+     hatched part in a cell's colour says «this cell, and not its weights», while a grey hatch alone stays the system's and other processes'. */
+  --ui-hatch-service: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ui-well) 62%, transparent) 0 4px, transparent 4px 8px);
+  /* The stripes across a piece of a cell that is on its way (issue #98): its own colour, and not yet the whole of what it will hold. */
+  --ui-stripes-loading: repeating-linear-gradient(-45deg, transparent 0 5px, color-mix(in srgb, var(--ui-well) 45%, transparent) 5px 9px);
   --ui-series-1: #4da392;
   --ui-series-2: #6f8fcf;
   --ui-series-3: #d9a54a;
@@ -35,10 +59,12 @@
   /* The words written on a block of a series' colour (a cell's block on a lane of the memory map): dark on every theme, the
      colours being the same on every theme. */
   --ui-on-series: #0f1416;
+  /* The drops that run along such a block while its cell answers a request (machine.css .machine-rack-flow): light, for the same reason. */
+  --ui-flow-ink: #f2fbf8;
   /* What pops over the page — a menu — and the shadow it casts. */
   --ui-shadow-pop: 0 18px 40px rgba(0, 0, 0, 0.5);
   /* Type: 28 a page's name, 21 a window's, 20 a figure, 16 a section and a status, 14 a row, 13 the body, 12 the facts,
-     11 the labels. */
+     11 the labels, 10 a caption over a part's name (a place of the launch builder; the owner, 2026-11-08). */
   --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ui-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --ui-fs-page: 28px;
@@ -49,6 +75,7 @@
   --ui-fs-body: 13px;
   --ui-fs-fact: 12px;
   --ui-fs-label: 11px;
+  --ui-fs-caption: 10px;
   /* Space, radii and the three heights of a button. */
   --ui-s1: 4px;
   --ui-s2: 8px;
@@ -266,6 +293,7 @@ button.ui-row-name:focus-visible { outline: 2px solid var(--ui-act-strong); outl
 .ui-row-note { font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); color: var(--ui-muted); }
 .ui-row-note--busy { color: color-mix(in srgb, var(--ui-busy) 72%, var(--ui-text)); }
 .ui-row-note--bad { color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }
+.ui-row-note--act { color: color-mix(in srgb, var(--ui-act) 80%, var(--ui-text)); }
 .ui-row-tail { display: flex; justify-content: flex-end; gap: var(--ui-s2); min-width: 0; }
 
 /* ── the meter ── how full a card, the RAM or a disk is, and who holds it: a colour per cell, hatching for the other
@@ -292,6 +320,9 @@ button.ui-row-name:focus-visible { outline: 2px solid var(--ui-act-strong); outl
 .ui-meter-seg--s5 { background: var(--ui-series-5); }
 .ui-meter-seg--s6 { background: var(--ui-series-6); }
 .ui-meter-seg--other { background: var(--ui-hatch); }
+.ui-meter-seg--copy { background: color-mix(in srgb, var(--ui-muted) 70%, var(--ui-ground)); }
+/* The same hatched RAM of a cell in the meter beside the rack (ui-parts.js Meter.KINDS "service", issue #175). */
+.ui-meter-seg--service { background-image: var(--ui-hatch-service); }
 .ui-meter-seg--estimate {
   box-sizing: border-box;
   border: 2px dashed var(--ui-act);
@@ -313,7 +344,29 @@ button.ui-row-name:focus-visible { outline: 2px solid var(--ui-act-strong); outl
 .ui-lane-label { font: 650 var(--ui-fs-body)/1.2 var(--ui-font); color: var(--ui-text); }
 .ui-lane-side { font: 500 var(--ui-fs-fact)/1.2 var(--ui-font); color: var(--ui-muted); }
 .ui-lane-free { margin-left: auto; font: 500 var(--ui-fs-fact)/1.2 var(--ui-mono); color: var(--ui-text-dim); font-variant-numeric: tabular-nums; }
-.ui-lane-bar { display: flex; height: 58px; border-radius: var(--ui-r3); border: 1px solid var(--ui-line); background: var(--ui-well); overflow: hidden; }
+.ui-lane-bar { position: relative; display: flex; height: 58px; border-radius: var(--ui-r3); border: 1px solid var(--ui-line); background: var(--ui-well); overflow: hidden; }
+.ui-lane-overlay { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.ui-lane-limit {
+  position: absolute;
+  inset-inline-start: var(--limit-from);
+  inline-size: calc(var(--limit-to) - var(--limit-from));
+  block-size: 0;
+  border-block-start: 2px solid var(--ui-text);
+  filter: drop-shadow(0 0 1px var(--ui-well));
+}
+.ui-lane-limit::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -1px;
+  inline-size: 2px;
+  block-size: 7px;
+  background: var(--ui-text);
+}
+.ui-lane-limit--soft { inset-block-start: 2px; border-block-start-style: dashed; }
+.ui-lane-limit--soft::after { inset-block-start: -2px; }
+.ui-lane-limit--hard { inset-block-end: 2px; }
+.ui-lane-limit--hard::after { inset-block-end: 0; }
+.ui-lane-limit.is-off-scale::after { content: none; }
 .ui-lane-blk {
   box-sizing: border-box;
   flex: none;
@@ -329,22 +382,45 @@ button.ui-row-name:focus-visible { outline: 2px solid var(--ui-act-strong); outl
   border: 0;
   border-right: 2px solid var(--ui-well);
   border-radius: 0;
-  background: var(--ui-series-1);
+  /* The colour of the cell whose piece this is (ui-parts.js Meter.looks says which class carries it): solid while the cell holds that
+     memory, hatched while a plan only promises it (issue #185). */
+  --lane-blk: var(--ui-series-1);
+  background: var(--lane-blk);
   color: var(--ui-on-series);
   text-align: left;
   overflow: hidden;
   font: inherit;
 }
-.ui-lane-blk--s2 { background: var(--ui-series-2); }
-.ui-lane-blk--s3 { background: var(--ui-series-3); }
-.ui-lane-blk--s4 { background: var(--ui-series-4); }
-.ui-lane-blk--s5 { background: var(--ui-series-5); }
-.ui-lane-blk--s6 { background: var(--ui-series-6); }
+/* A piece of one of the six series' cells, or of the first: two class names, so the cell's colour wins over the one a dashed piece
+   takes for itself below — a plan's piece wears both, hatched in the colour of the assembly it stands for (issue #185). */
+.ui-lane-blk.ui-lane-blk--s1 { --lane-blk: var(--ui-series-1); }
+.ui-lane-blk.ui-lane-blk--s2 { --lane-blk: var(--ui-series-2); }
+.ui-lane-blk.ui-lane-blk--s3 { --lane-blk: var(--ui-series-3); }
+.ui-lane-blk.ui-lane-blk--s4 { --lane-blk: var(--ui-series-4); }
+.ui-lane-blk.ui-lane-blk--s5 { --lane-blk: var(--ui-series-5); }
+.ui-lane-blk.ui-lane-blk--s6 { --lane-blk: var(--ui-series-6); }
 .ui-lane-blk--other { background: var(--ui-hatch); color: var(--ui-text-dim); }
-.ui-lane-blk--estimate { border: 2px dashed var(--ui-act); background: color-mix(in srgb, var(--ui-act) 12%, transparent); color: var(--ui-act-strong); }
+/* A copy of a model on a shelf of a machine's disk (machine-head.js ShelfLanes, issue #504): a file, no cell's memory, so none of the cells'
+   colours — solid in the quiet ink, so it reads apart from the hatched "other on the disk". */
+.ui-lane-blk--copy { background: color-mix(in srgb, var(--ui-muted) 70%, var(--ui-ground)); color: var(--ui-ground); }
+/* RAM a cell holds here that is not its weights (issue #175, machine-plan.js CellRam.lane): the cell's own colour, hatched — the lane says
+   whose memory this is and that it is not weights, in one look. The dashes of a plan (below) say a piece only promised; this one is held. */
+.ui-lane-blk--service { background-image: var(--ui-hatch-service); }
+/* A plan's piece: dashes say it is a plan, and the stripes are the colour of the assembly they are planned for — the same one its block
+   will be when it runs (issue #185, the owner: «уже хотел чтобы полосатой частью заштриховывалось в нужном цвете та часть куда планируем
+   запустить модель»). A piece of nobody's, with no assembly named, keeps the accent for its dashes and its stripes. */
+.ui-lane-blk--estimate {
+  --lane-blk: var(--ui-act);
+  border: 2px dashed var(--lane-blk);
+  background: color-mix(in srgb, var(--lane-blk) 12%, transparent);
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--lane-blk) 55%, transparent) 0 4px, transparent 4px 8px);
+  color: color-mix(in srgb, var(--lane-blk) 60%, var(--ui-text));
+}
 .ui-lane-blk--estimate-cache {
-  border: 2px dotted color-mix(in srgb, var(--ui-act) 70%, transparent);
-  background: color-mix(in srgb, var(--ui-act) 5%, transparent);
+  --lane-blk: var(--ui-act);
+  border: 2px dotted color-mix(in srgb, var(--lane-blk) 70%, transparent);
+  background: color-mix(in srgb, var(--lane-blk) 5%, transparent);
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--lane-blk) 22%, transparent) 0 4px, transparent 4px 8px);
   color: var(--ui-text-dim);
 }
 .ui-lane-blk strong { font: 700 var(--ui-fs-fact)/1.15 var(--ui-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -353,10 +429,19 @@ button.ui-lane-blk { cursor: pointer; }
 button.ui-lane-blk:hover { filter: brightness(1.08); }
 button.ui-lane-blk:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }
 .ui-lane-blk.is-on { box-shadow: inset 0 0 0 2px var(--ui-text); }
+/* A piece of a cell on its way that holds memory already (issue #98, machine-head.js MachineMap.loading): its own colour, striped across —
+   it grows, and it is not yet what the cell will hold. Other processes are hatched grey, with no colour of a cell. */
+.ui-lane-blk.is-loading { background-image: var(--ui-stripes-loading); }
+/* A piece of a cell on its way that is RAM and not weights: both sayings at once, the hatch of its kind under the stripes of its start. */
+.ui-lane-blk--service.is-loading { background-image: var(--ui-hatch-service), var(--ui-stripes-loading); }
+/* What a cell being stopped still holds (issue #124, machine-head.js MachineMap.held, cell-stop.js): its own colour, faded and ringed with
+   dashes — it is going, and it is still its own, never other processes, until its machine frees it. */
+.ui-lane-blk.is-freeing { opacity: .6; outline: 2px dashed var(--ui-text); outline-offset: -3px; }
 .ui-lane-foot { font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); }
 /* A lane on a rack (machine-head.js MachineRack, the owner's choice Д1, 2026-11-02): one thin row — its name, how much is free, its bar on
    the rack's one scale, and the lines that sew one cell's pieces together. A row of a set height keeps the bar's middle at --lane-mid,
-   where a cell's line meets its piece. --lane-who and --lane-room are the rack's own columns (machine.css). */
+   where a cell's line meets its piece. Its columns are the rack's (`.ui-lanes` below); --lane-who and --lane-room are the rack's own
+   (machine.css). */
 .ui-lane-c { --lane-c: var(--ui-series-1); }
 .ui-lane-c--s2 { --lane-c: var(--ui-series-2); }
 .ui-lane-c--s3 { --lane-c: var(--ui-series-3); }
@@ -370,28 +455,71 @@ button.ui-lane-blk:focus-visible { outline: 2px solid var(--ui-act-strong); outl
   --lane-gap: 5px;
   --lane-mid: calc(var(--lane-height) / 2);
   display: grid;
-  grid-template-columns: var(--lane-who, 222px) var(--lane-room, 80px) minmax(0, 1fr) calc(10px + var(--lane-slots) * 6px) var(--lane-metrics, 390px);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   grid-template-rows: var(--lane-height) auto;
   gap: 0;
 }
 /* A device's own figures at the end of its row: its load, its memory and its power, each a value and a little chart; the heads over them
-   stand in the same grid. A press on one opens the machine's chart of it. */
-.ui-lane-heads { display: grid; grid-template-columns: var(--lane-who, 222px) var(--lane-room, 80px) minmax(0, 1fr) calc(10px + var(--lane-slots) * 6px) var(--lane-metrics, 390px); height: 15px; }
-.ui-lane-heads > .ui-lane-metrics { grid-column: 5; height: 15px; font: 650 var(--ui-fs-label)/15px var(--ui-font); letter-spacing: .05em; color: var(--ui-muted); white-space: nowrap; }
-.ui-lane--rack > .ui-lane-metrics { grid-column: 5; grid-row: 1; }
-.ui-lane-metrics { display: grid; grid-template-columns: 104px 148px 118px; column-gap: 10px; align-items: center; min-width: 0; }
-.ui-lane-metric { display: flex; align-items: center; gap: var(--ui-s1); min-width: 0; font: 500 var(--ui-fs-fact)/1.2 var(--ui-mono); font-variant-numeric: tabular-nums; }
+   stand on the same tracks. A press on one opens the machine's chart of it. A size smaller than the lane's words, the heads smaller still,
+   the charts 44×12, each column as wide as its longest figure and its chart — «100%», «48.8 / 60.5», «575.0 W», `--lane-fig-*` (the owner,
+   2026-11-08: «можно им всем шрифт и размер уменьшить»; they were 390 px of the row, 104, 148 and 118 at 12 px, and the 80 px went to the
+   bars).
+   The rack's column of lanes is one grid (`.ui-lanes`, on machine.css `.machine-rack-lanes`): its heads and every lane stand on its tracks
+   (subgrid), and a column of figures is as wide as its longest figure, never less, or as its head in the page's language where the head is
+   wider — so a head stands over its own figures on every row (issue #129). Each lane was a grid of its own, its columns fixed to the
+   English words: «ЗАГРУЗКА» (58.7 px at 10 px) stood in the 32 px of «LOAD» and ran into the next head, «ЗАГРУЗКАМЯТЬ, ГБ», «МОЩНОСТЬ»
+   (68.8 px) in 48, and «SPEICHER, GB», «LEISTUNG», «CARGA», «MEMORIA, GB», «POTENCIA» past theirs. A subgrid's own gap stands at each of its
+   inner lines as half a gap of margin on the items there (CSS Grid 2), so a track is its figure and its share of the gap. A figure itself
+   never widens its column (`contain: inline-size` on a lane's cell): it changes while the page is open, and the RAM's «100.2 / 125.4» that
+   gains a digit would move every bar; it stays in its width as before, cut where it is longer. */
+.ui-lanes {
+  --lane-fig-load: 76px;
+  --lane-fig-memory: 122px;
+  --lane-fig-power: 96px;
+  display: grid;
+  grid-template-columns: var(--lane-who, 222px) var(--lane-room, 80px) minmax(0, 1fr) auto
+    minmax(calc(var(--lane-fig-load) + var(--ui-s2) / 2), max-content) minmax(calc(var(--lane-fig-memory) + var(--ui-s2)), max-content)
+    minmax(calc(var(--lane-fig-power) + var(--ui-s2) / 2), max-content);
+}
+.ui-lane-heads { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; height: 15px; }
+.ui-lane-heads > .ui-lane-metrics { grid-column: 5 / -1; height: 15px; font: 650 var(--ui-fs-caption)/15px var(--ui-font); letter-spacing: .05em; color: var(--ui-muted); white-space: nowrap; }
+.ui-lane--rack > .ui-lane-metrics { grid-column: 5 / -1; grid-row: 1; }
+.ui-lane-metrics { display: grid; grid-template-columns: subgrid; column-gap: var(--ui-s2); align-items: center; min-width: 0; }
+.ui-lane-metric { display: flex; align-items: center; gap: var(--ui-s1); min-width: 0; font: 500 var(--ui-fs-label)/1.2 var(--ui-mono); font-variant-numeric: tabular-nums; }
 .ui-lane-heads .ui-lane-metric { display: block; font: inherit; text-align: left; }
+.ui-lane--rack .ui-lane-metric { contain: inline-size; }
 .ui-lane-metric[data-machine-chart] { cursor: pointer; }
 .ui-lane-metric[data-machine-chart]:hover .ui-lane-metric-val { color: var(--ui-act-strong); }
 .ui-lane-metric-val { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--ui-text); text-align: right; white-space: nowrap; }
-.ui-lane-metric-spark { flex: none; display: inline-flex; align-items: center; width: 60px; height: 16px; }
-.ui-lane-metric-spark svg { display: block; width: 60px; height: 14px; }
-.ui-lane--rack > .ui-lane-head { grid-column: 1; grid-row: 1; align-items: center; flex-wrap: nowrap; min-width: 0; overflow: hidden; white-space: nowrap; }
-.ui-lane--rack .ui-lane-label { flex: none; }
-.ui-lane--rack .ui-lane-side { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ui-lane--rack > .ui-lane-free { grid-column: 2; grid-row: 1; align-self: center; margin-left: 0; padding-right: var(--ui-s2); text-align: right; white-space: nowrap; }
+.ui-lane-metric-spark { flex: none; display: inline-flex; align-items: center; width: 44px; height: 12px; }
+.ui-lane-metric-spark svg { display: block; width: 44px; height: 12px; }
+/* One word over a lane's figures on a rack (Lane `say`; the machine page while a part of a model is carried: whether the lane takes it, issue
+   #504, the mock-up's 3Б·1). It stands in the figures' columns and they step back under it; its head is one word over the three columns, so
+   no column widens while a part is in hand. Its tone is the verdict's — taken, where the part lies now, refused —, the caravan's advice a ★
+   before its words, which are cut where the columns are narrow and said whole in its hover. */
+.ui-lane-heads .ui-lane-metric--whole { grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-lane--rack > .ui-lane-say { grid-column: 5 / -1; grid-row: 1; align-self: center; justify-self: start; display: inline-flex; align-items: center; gap: var(--ui-s2);
+  max-width: 100%; min-width: 0; box-sizing: border-box; padding: 2px var(--ui-s2); border-radius: var(--ui-r1); font: 600 var(--ui-fs-fact)/1.3 var(--ui-font); white-space: nowrap; }
+.ui-lane--rack.has-say > .ui-lane-metrics { visibility: hidden; }
+.ui-lane-say-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-lane-say--ok { color: var(--ui-act-strong); box-shadow: inset 0 0 0 1px var(--ui-act); background: color-mix(in srgb, var(--ui-act) 12%, transparent); }
+.ui-lane-say--here { color: var(--ui-text-dim); box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
+.ui-lane-say--no { color: color-mix(in srgb, var(--ui-bad) 78%, var(--ui-text)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-bad) 50%, transparent); }
+.ui-lane-say-star { color: var(--ui-busy); font-weight: 700; padding-inline-end: var(--ui-s2); border-inline-end: 1px solid var(--ui-line-strong); }
+.ui-lane-say--ok > .ui-lane-say-words::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-done) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
+.ui-lane-say--here > .ui-lane-say-words::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-active) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
+.ui-lane-say--no > .ui-lane-say-words::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-blocked) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
+/* Its words are a size under a lane's, and close together (the owner, 2026-11-08: their room went to the bars): the name of the device in the
+   facts' size, what it is and how much is free in the labels'. */
+.ui-lane--rack > .ui-lane-head { grid-column: 1; grid-row: 1; align-items: center; flex-wrap: nowrap; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.ui-lane--rack .ui-lane-label { flex: none; font-size: var(--ui-fs-fact); }
+.ui-lane--rack .ui-lane-side { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--ui-fs-label); }
+.ui-lane--rack > .ui-lane-free { grid-column: 2; grid-row: 1; align-self: center; margin-left: 0; padding-right: var(--ui-s2); text-align: right; white-space: nowrap; font-size: var(--ui-fs-label); }
 .ui-lane--rack > .ui-lane-foot { grid-column: 1 / 4; grid-row: 2; }
+/* A lane caption may carry its caller's series. The badge in its foot stays in the usual colour. */
+.ui-lane-head.ui-lane-c > :is(.ui-lane-label, .ui-lane-side) { color: var(--lane-c); }
+.ui-lane-foot--marked { display: flex; align-items: center; gap: var(--ui-s2); }
 .ui-lane-line { grid-column: 3; grid-row: 1; position: relative; min-width: 0; }
 .ui-lane--rack .ui-lane-bar { width: var(--lane-bar); height: 100%; box-sizing: border-box; border-radius: var(--ui-r2); }
 .ui-lane--rack .ui-lane-blk { position: relative; z-index: 2; flex-direction: row; align-items: center; gap: var(--ui-s1); padding: 0 var(--ui-s1); }
@@ -408,7 +536,8 @@ button.ui-lane-blk:focus-visible { outline: 2px solid var(--ui-act-strong); outl
   pointer-events: none;
 }
 .ui-lane-lead.ui-lane-c--estimate { border-top-style: dashed; }
-.ui-lane-spine { grid-column: 4; grid-row: 1 / -1; position: relative; min-width: 0; pointer-events: none; }
+/* The spine is as wide as the lines that run down it: the rack's track for it (`auto`) is its width, the same on every lane. */
+.ui-lane-spine { grid-column: 4; grid-row: 1 / -1; position: relative; width: calc(10px + var(--lane-slots) * 6px); pointer-events: none; }
 .ui-lane-link {
   position: absolute;
   left: calc(4px + var(--lane-slot) * 6px);
@@ -452,11 +581,14 @@ button.ui-lane-blk:focus-visible { outline: 2px solid var(--ui-act-strong); outl
 }
 .ui-lane-grip.is-on { background: var(--ui-text); }
 .ui-lane-grip:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
-/* The list beside the lanes: every holder once, largest first, what is planned on top of them. */
+/* The list beside the lanes: every holder once, largest first, what is planned on top of them; a row opens under itself, over the page. */
 .ui-legend { display: flex; flex-direction: column; min-width: 0; }
+/* The list scrolls: shrinking a row paints its text over the following row. */
+.ui-legend > * { flex: none; }
+/* A row: its dot, its name, what it holds right after the name (issue #92, the owner: «GB рядом со своими числами» — the figure stood in a
+   column at the far right, under a head of its own), and the mark of a row that opens at its end. A long name is cut, its figure never. */
 .ui-legend-row {
-  display: grid;
-  grid-template-columns: 9px minmax(0, 1fr) 40px 66px 100px;
+  display: flex;
   align-items: center;
   gap: 0 var(--ui-s2);
   width: 100%;
@@ -482,38 +614,123 @@ button.ui-legend-row:focus-visible { outline: 2px solid var(--ui-act-strong); ou
   border: 1px dashed var(--lane-c);
   background: color-mix(in srgb, var(--lane-c) 10%, transparent);
 }
-.ui-lane-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--lane-c); }
+/* A model on its way in (issue #39): the row fills with its colour up to the share already copied (--fill), live; the rest stays the faint
+   estimate tint. Done, the class goes and the row reads normal again. */
+.ui-legend-row.is-filling {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lane-c) 32%, transparent) 0 var(--fill, 0%), color-mix(in srgb, var(--lane-c) 8%, transparent) var(--fill, 0%) 100%);
+}
+.ui-lane-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--lane-c); }
 .ui-lane-c--estimate > .ui-lane-dot { box-sizing: border-box; border: 1.5px dashed var(--lane-c); background: none; }
 .ui-lane-c--other > .ui-lane-dot { background: var(--ui-hatch); }
-.ui-legend-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
+/* A row whose cell answers a request now (machine-head.js, cell-call.js; the owner's pick B, 2026-11-08): its dot wears the ring of a cable's
+   dot that carries one (cables.css `.flowing`: 4 px, a fifth of its colour), in the cell's own colour, coming up over 600 ms and going down over
+   900 ms as the drops do; and under the row its line — how many requests, how many wait, what stage the answer is in and how fast it moves there,
+   and while it reads the sizes it reads in (the hover spells those out, issue #182) — in the cell's colour, grown and gone the same
+   way. Its words start under the name. It is one line of mono and is cut with an ellipsis: the exact figures stand in the cell's window.
+   Still under prefers-reduced-motion. */
+.ui-legend-row > .ui-lane-dot { transition: box-shadow 900ms ease-in; }
+.ui-legend-row.is-calling > .ui-lane-dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--lane-c) 22%, transparent); transition: box-shadow 600ms ease-out; }
+.ui-legend-call {
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  padding: 0 var(--ui-s1) 0 calc(var(--ui-s1) + 9px + var(--ui-s2));
+  color: color-mix(in srgb, var(--lane-c) 62%, var(--ui-text));
+  font: 500 var(--ui-fs-label)/16px var(--ui-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: height 900ms ease-in, opacity 900ms ease-in;
+}
+.ui-legend-call.is-on { height: 16px; opacity: 1; transition: height 600ms ease-out, opacity 600ms ease-out; }
+/* A mark between a row's dot and its name (issue #156: the engine its assembly runs on, or was made with): one box of one width, so every name
+   of the list starts at one place; a neutral one — an engine with no icon of its own — in the quiet ink. The line under such a row starts
+   under its name, past the mark too. */
+.ui-legend-mark { flex: none; width: 14px; text-align: center; font: 400 var(--ui-fs-label)/1 var(--ui-font); }
+.ui-legend-mark.is-neutral { color: var(--ui-muted); }
+.ui-legend-call.has-mark { padding-left: calc(var(--ui-s1) + 9px + var(--ui-s2) + 14px + var(--ui-s2)); }
+/* A moment after a row's figure (issue #158: when a stopped assembly last stopped), quiet; it keeps its words whole and the name gives way. */
+.ui-legend-when { flex: none; font: 500 var(--ui-fs-label)/1.35 var(--ui-font); color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .ui-legend-row > .ui-lane-dot, .ui-legend-call { transition: none; }
+}
+.ui-legend-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
 .ui-lane-c--other > .ui-legend-name { font-weight: 500; color: var(--ui-muted); }
-.ui-legend-figure { text-align: right; font: 500 var(--ui-fs-fact)/1.35 var(--ui-mono); color: var(--ui-text-dim); font-variant-numeric: tabular-nums; }
-.ui-legend-where { overflow: hidden; text-overflow: ellipsis; color: var(--ui-muted); }
-.ui-legend-doing { overflow: hidden; text-overflow: ellipsis; font: 500 var(--ui-fs-fact)/1.35 var(--ui-mono); color: var(--ui-good); font-variant-numeric: tabular-nums; }
-.ui-legend-row.ui-legend-heads { height: 15px; font: 650 var(--ui-fs-label)/15px var(--ui-font); letter-spacing: .05em; color: var(--ui-muted); }
-.ui-legend-heads .ui-legend-figure, .ui-legend-heads .ui-legend-doing { font: inherit; color: inherit; }
+.ui-legend-figure { flex: none; font: 500 var(--ui-fs-fact)/1.35 var(--ui-mono); color: var(--ui-text-dim); font-variant-numeric: tabular-nums; }
 .ui-legend-empty { margin: 0; padding: var(--ui-s1); font: 500 var(--ui-fs-fact)/1.35 var(--ui-font); color: var(--ui-muted); }
+/* A row that opens says which way with its mark, at the row's end; a row that stands (a stopped cell) wears a hollow dot and quiet words. */
+.ui-legend-chev { flex: none; width: 12px; margin-inline-start: auto; text-align: center; font: 500 var(--ui-fs-label)/1 var(--ui-font); color: var(--ui-muted); }
+.ui-legend-row[aria-expanded="false"] > .ui-legend-chev::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-down) center / contain no-repeat; pointer-events: none; }
+.ui-legend-row[aria-expanded="true"] > .ui-legend-chev::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-up) center / contain no-repeat; pointer-events: none; color: var(--ui-text); }
+.ui-legend-row.is-idle, .ui-legend-more.is-idle { --lane-c: var(--ui-line-strong); }
+.is-idle > .ui-lane-dot { box-sizing: border-box; border: 1.5px solid var(--ui-muted); background: none; }
+button.ui-legend-row.is-idle:hover { background: color-mix(in srgb, var(--ui-text) 7%, transparent); }
+.ui-legend-row.is-idle.is-on { background: color-mix(in srgb, var(--ui-text) 10%, transparent); }
+/* The grip of a row that may be carried where only a pointer takes it (issue #456: into an on-demand group and out of it). A mouse takes the
+   row by any place on it; a finger takes it by its grip in any direction, where the rest of the row lets a finger that moves up or down scroll
+   the list. Shown under the pointer, as the mockup of #453 draws it, and always where nothing hovers. */
+.ui-legend-grip { flex: none; display: none; width: 10px; margin-inline-end: -2px; color: var(--ui-text-dim); font: 500 var(--ui-fs-label)/1 var(--ui-font);
+  text-align: center; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+button.ui-legend-row:hover > .ui-legend-grip { display: block; }
+@media (hover: none) { .ui-legend-grip { display: block; } }
+/* The row being carried stands where it stood, faint, until the drop. */
+.ui-legend-row.is-carried { opacity: .42; outline: 1.5px dashed var(--ui-act); outline-offset: -1px; }
+/* A caption over a group of rows, and the one that folds its rows: a label's words, the model's name brighter. */
+.ui-legend-cap { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 0; margin: var(--ui-s2) 0 2px; padding: 0 var(--ui-s1); overflow: hidden;
+  border: 0; border-radius: var(--ui-r1); background: none; color: var(--ui-muted); font: 650 var(--ui-fs-label)/1.4 var(--ui-font); letter-spacing: .05em;
+  text-align: left; text-transform: uppercase; white-space: nowrap; }
+.ui-legend-cap b { overflow: hidden; text-overflow: ellipsis; font-weight: 650; color: var(--ui-text-dim); text-transform: none; letter-spacing: 0; }
+button.ui-legend-cap { cursor: pointer; }
+button.ui-legend-cap:hover { color: var(--ui-text); }
+button.ui-legend-cap:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }
+.ui-legend-cap[aria-expanded="false"] > .ui-legend-fold::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-right) center / contain no-repeat; pointer-events: none; }
+.ui-legend-cap[aria-expanded="true"] > .ui-legend-fold::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-down) center / contain no-repeat; pointer-events: none; }
+/* A row opened: what it says and does lies over the page under it, and nothing under the list moves (the owner's choice, 2026-11-08). */
+.ui-legend-item { position: relative; min-width: 0; }
+.ui-legend-item.is-open { z-index: 2; }
+.ui-legend-more {
+  position: absolute;
+  z-index: 30;
+  top: 100%;
+  left: var(--ui-s1);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--lane-c);
+  border-radius: 0 var(--ui-r1) var(--ui-r1) 0;
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-pop);
+  color: var(--ui-text);
+  font: 500 var(--ui-fs-fact)/1.4 var(--ui-font);
+  white-space: normal;
+}
 /* A pointer on a holder, in the list or on a block: its pieces and its line stay, the rest step back (MachinePick.light). */
 .is-lighting .ui-lane-blk:not(.is-lit), .is-lighting .ui-legend-row:not(.is-lit) { opacity: .35; }
 /* Narrower, the little charts go, the figures stay; the list goes under the lanes (machine.css); too narrow for a row, the bar under its
-   name and the figures under the bar, on no lines. The little charts take 176 px of a row, so they stay only where the bar keeps 240 px with
-   them beside the list: from a rack of 1366 px. At 1180 px they came while the bar was 144 px wide (2026-11-07). Under 780 px a row is too
+   name and the figures under the bar, on no lines. The little charts take 140 px of a row (176 until 2026-11-08), so they stay only where the
+   bar keeps 240 px with them beside the list: from a rack of 1366 px. At 1180 px they came while the bar was 144 px wide (2026-11-07). Without
+   them a column is as wide as its longest figure, or as its head where the head is wider: «LOAD» fits the 32 px of «100%», «ЗАГРУЗКА» takes
+   its 58.7 (issue #129). Under 780 px a row is too
    short for its words, its room, a bar and its figures at once; its free room is then only as wide as its figure, and the words cut short ran
    into it ("45 °C31.8 free" on a phone, 2026-11-07): the two columns stand apart there. Not at rest: a gap there would move the lanes'
-   columns off the heads' over them. */
+   columns off the heads' over them. There the heads go, each lane is a grid of its own again, and its figures stand in their own widths. */
 @container rack (max-width: 1365px) {
-  .ui-lane--rack, .ui-lane-heads { --lane-metrics: 214px; }
-  .ui-lane-metrics { grid-template-columns: 44px 84px 62px; column-gap: var(--ui-s2); }
+  .ui-lanes { --lane-fig-load: 32px; --lane-fig-memory: 74px; --lane-fig-power: 48px; }
   .ui-lane-metric-spark { display: none; }
 }
 @container rack (max-width: 780px) {
+  .ui-lanes { grid-template-columns: minmax(0, 1fr); }
   .ui-lane-heads { display: none; }
   .ui-lane--rack { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto var(--lane-height) auto auto; row-gap: var(--ui-s1); column-gap: var(--ui-s2); }
   .ui-lane--rack > .ui-lane-head { grid-column: 1; grid-row: 1; }
   .ui-lane--rack > .ui-lane-free { grid-column: 2; grid-row: 1; padding-right: 0; }
   .ui-lane-line { grid-column: 1 / -1; grid-row: 2; }
   .ui-lane--rack > .ui-lane-foot { grid-column: 1 / -1; grid-row: 3; }
-  .ui-lane--rack > .ui-lane-metrics { grid-column: 1 / -1; grid-row: 4; }
+  .ui-lane--rack > .ui-lane-metrics { grid-column: 1 / -1; grid-row: 4; grid-template-columns: var(--lane-fig-load) var(--lane-fig-memory) var(--lane-fig-power); }
+  .ui-lane--rack > .ui-lane-say { grid-column: 1 / -1; grid-row: 4; }
   .ui-lane-spine, .ui-lane-lead { display: none; }
 }
 
@@ -546,6 +763,8 @@ button.ui-legend-row:focus-visible { outline: 2px solid var(--ui-act-strong); ou
 .ui-tab:hover { color: var(--ui-text); }
 .ui-tab[aria-selected="true"] { color: var(--ui-text); border-bottom-color: var(--ui-act); }
 .ui-tab:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }
+.ui-tab-two { display: grid; gap: 2px; text-align: start; }
+.ui-tab-sub { color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.2 var(--ui-font); }
 .ui-tab-count {
   padding: 3px 6px;
   border-radius: var(--ui-r1);
@@ -553,6 +772,42 @@ button.ui-legend-row:focus-visible { outline: 2px solid var(--ui-act-strong); ou
   color: var(--ui-muted);
   font: 600 var(--ui-fs-label)/1 var(--ui-font);
   font-variant-numeric: tabular-nums;
+}
+
+/* ── the strip ── parts in one row that scrolls sideways (ui-parts.js Strip, issue #115). Nothing in it wraps, so it is as high whatever its
+   words say. No scrollbar takes room under it: an edge fades while more lies past it, and only then — an edge that always faded would lie
+   about where the row ends. The fades follow the scroll itself (a scroll-driven animation, as the routing board's queue does): the left one
+   comes in over the first 18px scrolled, the right one goes over the last 18px; a strip whose parts all fit has no scroll to follow and no
+   fade, and a browser without such animations scrolls with no fade. The wheel turns a strip sideways (ui-strips.js), and a sideways swipe at
+   its end stays in it rather than turn the page back. A part brought into sight by the keyboard stops clear of the fade, and the 4px of
+   room round the parts, outside the strip's place, keep their focus rings from being cut by the scroll's edge. */
+@property --strip-back { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --strip-more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes ui-strip-back { from { --strip-back: 0px; } to { --strip-back: 18px; } }
+@keyframes ui-strip-more { from { --strip-more: 18px; } to { --strip-more: 0px; } }
+.ui-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--ui-s1);
+  min-width: 0;
+  margin: -4px;
+  padding: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 18px;
+  scrollbar-width: none;
+}
+.ui-strip::-webkit-scrollbar { display: none; }
+.ui-strip > * { flex: none; }
+@supports (animation-timeline: scroll()) {
+  .ui-strip {
+    mask-image: linear-gradient(to right, transparent, var(--ui-ground) var(--strip-back), var(--ui-ground) calc(100% - var(--strip-more)), transparent);
+    animation: ui-strip-back linear both, ui-strip-more linear both;
+    animation-timeline: scroll(self inline), scroll(self inline);
+    animation-range: 0 18px, calc(100% - 18px) 100%;
+  }
 }
 
 /* ── the window frame ── the passport (name, facts, address, tools), the band, the tabs, the body and the foot that says
@@ -571,6 +826,10 @@ button.ui-legend-row:focus-visible { outline: 2px solid var(--ui-act-strong); ou
 .ui-win-title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .ui-win-title { font: 700 var(--ui-fs-window)/1.2 var(--ui-font); letter-spacing: -.01em; color: var(--ui-text); overflow-wrap: anywhere; }
 .ui-win-facts { font: 500 var(--ui-fs-body)/1.35 var(--ui-font); color: var(--ui-muted); }
+/* The object's glyph before its name (an engine's icon, issue #227) and what is said of it under the name (an engine's notes): the
+   glyph as large as the name, the words of a fact, kept on the lines their author broke them on. */
+.ui-win-mark { flex: none; align-self: center; font: 400 var(--ui-fs-window)/1 var(--ui-font); }
+.ui-win-about { font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); color: var(--ui-text-dim); white-space: pre-line; overflow-wrap: anywhere; }
 .ui-win-band { padding: 12px 20px 0; }
 .ui-win-tabs { margin-top: 8px; }
 .ui-win-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
@@ -628,6 +887,11 @@ button.ui-legend-row:focus-visible { outline: 2px solid var(--ui-act-strong); ou
 .ui-menu-item:focus-visible { outline: 2px solid var(--ui-act); outline-offset: -2px; }
 .ui-menu-item--danger { color: color-mix(in srgb, var(--ui-bad) 72%, var(--ui-text)); }
 .ui-menu-item[disabled] { opacity: .5; cursor: default; }
+.ui-menu-item--detailed { flex-direction: column; align-items: start; justify-content: center; padding-block: var(--ui-s1); }
+.ui-menu-item--detailed[disabled] { color: var(--ui-muted); opacity: 1; }
+.ui-menu-item--detailed small { margin-top: var(--ui-s1); color: var(--ui-text-dim); }
+.ui-menu-note { margin: var(--ui-s1) var(--ui-s2); color: var(--ui-text-dim); font-size: var(--ui-fs-fact); overflow-wrap: anywhere; }
+.ui-menu-note--error { color: var(--ui-bad); }
 .ui-menu-sep { height: 1px; margin: 4px 6px; background: var(--ui-line); }
 .ui-addr {
   display: inline-flex;
@@ -643,3 +907,11 @@ button.ui-legend-row:focus-visible { outline: 2px solid var(--ui-act-strong); ou
   font: 550 var(--ui-fs-fact)/1 var(--ui-mono);
 }
 .ui-label { font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; color: var(--ui-muted); }
+
+.engine-mark-image {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  object-fit: contain;
+  vertical-align: -0.12em;
+}

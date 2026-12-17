@@ -64,7 +64,8 @@ export class OutputCells {
       return OutputCells.ENGINE[String(engine?.state || "")] || "unknown";
     }
     if (type === "machine") return OutputCells.MACHINE[String(this.modelOf(out)?.state || "")] || "unknown";
-    // An output of no kind the board draws (the controller's out-of-the-box one): nothing says what stands behind it.
+    // An output of no kind the board draws — a cell's own of before 2026-11-07, or one a hand wrote: nothing says what stands
+    // behind it. (The controller made one up for a router with none, «llama :8080», until issue #114; it keeps none now.)
     return "unknown";
   }
 

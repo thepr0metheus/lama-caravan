@@ -8,12 +8,18 @@ if the memory is taken out.
 
 The kernel is a stand-in here: a socket that answers from a script, so "the same port twice" is a fact of the test, not a matter of luck.
 
+A block of ports (PortBlock) is held against other processes: two runs of test_rust_whole.py at once leased one cell port of the fleet's
+range (2026-11-08). Its choice is pinned on a stand-in kernel, and what it rests on, that a held port is no other socket's and no other
+process's, on the real one.
+
 Run: python3 scripts/test_ports.py
 """
 import socket
+import subprocess
 import sys
+from pathlib import Path
 
-from _ports import PORTS, PortPool, free_port
+from _ports import PORTS, PortBlock, PortPool, free_port
 
 _fail = []
 
@@ -49,6 +55,91 @@ class ScriptedKernel:
             def close(self):
                 kernel.closed += 1
         return Sock()
+
+
+class BlockKernel:
+    """A socket factory for blocks: a bind to a port that is held (`held`, another process's or a block's of this one) is refused, as the
+    kernel refuses it; a socket that listens holds its port until it is closed. It counts what was opened and closed."""
+
+    def __init__(self, held=()):
+        self.held = set(held)
+        self.opened = 0
+        self.closed = 0
+
+    def __call__(self):
+        kernel = self
+        kernel.opened += 1
+
+        class Sock:
+            port = None
+
+            def bind(self, address):
+                if address[1] in kernel.held:
+                    raise OSError(48, "Address already in use")
+                self.port = address[1]
+
+            def listen(self, backlog):
+                kernel.held.add(self.port)
+
+            def close(self):
+                kernel.closed += 1
+                kernel.held.discard(self.port)
+        return Sock()
+
+
+def blocks():
+    print("a block of ports:")
+    kernel = BlockKernel(held={PortBlock.FIRST})
+    block = PortBlock.take(kernel)
+    check(block.first == PortBlock.FIRST + PortBlock.SIZE and (block.base, block.upper) == (block.first + 1, block.first + PortBlock.SIZE - 1),
+          f"another process holds the first block: the next one is taken, its range the ports after the held one (got {block.first}: {block.base}–{block.upper})")
+    check(kernel.opened == 2 and kernel.closed == 1, "the refused socket is closed, the held one stays open")
+    check(not block.holds(block.first) and block.holds(block.base) and block.holds(block.upper) and not block.holds(block.upper + 1),
+          "the held port is not of the range: no cell is leased the port that holds the block")
+    other = PortBlock.take(kernel)
+    check(other.first == block.first + PortBlock.SIZE and not any(block.holds(port) for port in range(other.first, other.upper + 1)),
+          "a second block of the same process is the next one: two ranges never share a port")
+    block.release()
+    check(PortBlock.take(kernel).first == block.first, "a block let go of is taken again")
+
+    print("every block held:")
+    full = BlockKernel(held=range(PortBlock.FIRST, PortBlock.LAST + 1))
+    try:
+        PortBlock.take(full)
+        said = None
+    except RuntimeError as exc:
+        said = str(exc)
+    check(said is not None and "held by another process" in said, f"negative: no free block is said, not guessed (got {said!r})")
+    check(full.opened == full.closed, f"and every refused socket is closed (opened {full.opened}, closed {full.closed})")
+
+    print("the controller's rule:")
+    last = list(range(PortBlock.FIRST, PortBlock.LAST + 1, PortBlock.SIZE))[-1]
+    check(PortBlock.SIZE - 2 >= 10 and last + PortBlock.SIZE - 1 < 30000 and last + 1 + 1998 < 30000 and PortBlock.FIRST > 23999,
+          "every block's range is one the controller takes (check_port_ranges: ten ports at least, the cells and the proxies at the cells' "
+          "base + 1000 … + 1998 below 30000), above the fleet's own 22001–23999")
+
+    print("the real kernel's blocks:")
+    one, two = PortBlock.take(), PortBlock.take()
+    probe = socket.socket()
+    try:
+        probe.bind(("127.0.0.1", one.first))
+        bound = True
+    except OSError:
+        bound = False
+    finally:
+        probe.close()
+    check(one.first != two.first and not bound, "two blocks of one process differ, and a held port is no other socket's")
+    with socket.socket() as knock:
+        knock.settimeout(2)
+        answered = knock.connect_ex(("127.0.0.1", one.first)) == 0
+    check(answered, "a held port listens: a scout's lease, which goes by what listens (ss, lsof), passes it by")
+    child = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from _ports import PortBlock; print(PortBlock.take().first)",
+                            str(Path(__file__).resolve().parent)], capture_output=True, text=True, timeout=30)
+    said = child.stdout.strip()
+    check(child.returncode == 0 and said.isdigit() and int(said) not in (one.first, two.first),
+          f"another process, asking while this one holds two blocks, is given a third (got {said or child.stderr[-300:]!r})")
+    one.release()
+    two.release()
 
 
 def main():
@@ -112,6 +203,8 @@ def main():
     finally:
         probe.close()
     check(free_now, "and a port the pool gave is free to bind (the pool hands out numbers, it does not hold them)")
+
+    blocks()
 
     if _fail:
         print(f"\nFAILED ({len(_fail)}):")

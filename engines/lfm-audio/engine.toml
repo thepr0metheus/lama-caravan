@@ -1,0 +1,113 @@
+# LFM2.5-Audio (Liquid4All/liquid-audio, Liquid AI's own licence): Liquid AI's 1.5B audio model on its PyTorch package, behind the cell
+# server of this folder — text to speech, a spoken answer to a spoken or written question, speech to text; English only. 6.8 GB of a
+# card. The format: docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "lfm-audio"
+jobs = ["tts"]
+icon = "\U0001F50A"  # speaker with three sound waves
+
+[words]
+label_key = "runnerLfmAudio"
+benefits_key = "runnerLfmAudioBenefits"
+minus_key = "runnerLfmAudioMinus"
+
+[models]
+artifacts = ["lfm-audio-st"]
+st_archs = ["Lfm2AudioForConditionalGeneration"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE"]
+# How the start hands it its model (#228): the model's folder of the library, which lfm_audio_server.py loads as
+# a path, never from the hub.
+give = "folder"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+
+[devices]
+gpu_only = true
+one_card = true
+
+[cell]
+needs_models_dir = true
+# The scout that brings the model a launcher's line names and starts the line in the background (2.31.0).
+min_scout = "2.31.0"
+
+# Its chat answers the LAST user message only: one message a request, no memory of the talk.
+[talk]
+modes = ["spoken-chat", "speech"]
+turns = 1
+
+[talk.voices]
+speech = ["us_female", "us_male", "uk_female", "uk_male"]
+
+[start]
+command = "bash $HOME/run_lfm_audio.sh {port} {model}"
+folder_rule = "picked"
+display_name = "LFM2.5-Audio"
+
+[memory]
+rule = "fixed"
+fixed_mib = 7168
+who = "LFM2.5-Audio"
+why = "the model took 6.8 GB on an RTX 5090"
+ram = "nothing"
+
+# What a scout fetches before a cell starts: the launcher and the cell server, beside this file, and from the caravan's cells/ the rule
+# of an engine's home and the base the server is built on.
+[assets]
+files = ["run_lfm_audio.sh", "engine_home.sh", "cell_base.py", "lfm_audio_server.py"]
+
+# The tag the machines run (~/lfm25/liquid-audio, read with git on 2026-11-30), v1.3.0 of 2026-06-05: an annotated tag, pinned by the
+# commit it points to. It is the newest tag, and the authors' main stands on it (read the same day). The version's folder is the checkout,
+# ~/engines/lfm-audio/v1.3.0, and its venv is .venv in it, where the package's lock puts it.
+[source.git]
+url = "https://github.com/Liquid4All/liquid-audio.git"
+tag = "v1.3.0"
+commit = "19e65845923a7f136442c95137884ec61eb386aa"
+
+# The package installs from its own lock (uv.lock: torch and torchaudio 2.8.0 of CUDA 12.8, transformers 4.56.1), which pip cannot read.
+# uv itself is no tool of the machine's (the scout's PATH has none): the release the lock was installed with before, 0.13.0, is fetched
+# beside the source, pinned by its SHA-256 (GR00T's package pins the same file, and the archive downloaded on 2026-11-30 hashed to
+# it), and removed once the lock is installed.
+[[fetch]]
+url = "https://github.com/astral-sh/uv/releases/download/0.13.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "1468ebd5a5541121837c5a2817b9972ba6090fa6caa3d142620850a47fb75154"
+name = "uv-x86_64-unknown-linux-gnu.tar.gz"
+say = "uv 0.13.0, which installs the package's own lock"
+
+[license]
+spdx = "LicenseRef-LFM-Open-License-v1.0"
+models = """\
+  LFM2.5-Audio-1.5B's weights are under the LFM Open License v1.0 (lfm1.0), as its model card says: commercial use only for an \
+  organisation under $10M of revenue a year; the code of liquid-audio is under the same licence"""
+
+[[install]]
+run = "tar -xzf uv-x86_64-unknown-linux-gnu.tar.gz"
+say = "uv, unpacked beside the source"
+
+# The lock as it is (--frozen), without its dev group; the [demo] extra stays out: its locked `av` builds from source and needs ffmpeg
+# and opus headers. The machine's own Python of the project's .python-version (3.12), never one uv would download, and no cache: the
+# venv is all the install leaves, in the version's folder.
+[[install]]
+run = "UV_PYTHON_DOWNLOADS=never UV_PYTHON_PREFERENCE=only-system uv-x86_64-unknown-linux-gnu/uv sync --frozen --no-dev --no-cache"
+say = "the package and its locked dependencies, in .venv"
+
+[[install]]
+run = "rm -r uv-x86_64-unknown-linux-gnu uv-x86_64-unknown-linux-gnu.tar.gz"
+say = "uv goes: a start does not need it"
+
+[[install]]
+run = ".venv/bin/python -c 'from liquid_audio import ChatState, LFM2AudioModel, LFM2AudioProcessor; import torch, torchaudio'"
+say = "what the cell server imports loads in its Python"
+
+[needs]
+python = "3.12"
+cuda = "12.8"
+notes = """\
+  Linux x86-64 (the uv release fetched is x86-64's) with an NVIDIA card and a driver for CUDA 12.8: the locked torch 2.8.0 wheels \
+  carry CUDA 12.8's libraries, and their kernels cover the RTX 50 series; python3.12 on the PATH (the project's .python-version): uv \
+  takes the machine's own and downloads none; about 7 GB of disk for the venv"""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Value snapshot: the LFM2.5-Audio cell (cells/lfm_audio_server.py).
+"""Value snapshot: the LFM2.5-Audio cell (engines/lfm-audio/lfm_audio_server.py, its package's file since #229).
 
 The cell speaks: text to speech, a spoken answer to a spoken question, speech to text. The model needs torch and
 Liquid's package, so the model side is a stand-in here (`voice`), and what is pinned is everything around it:
@@ -27,7 +27,10 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True  # the server lives in its package's folder, which holds no Python cache of a test's
+# Side by side, as a scout lays them: the server of its package's folder, and cell_base of cells/.
 sys.path.insert(0, str(ROOT / "cells"))
+sys.path.insert(0, str(ROOT / "engines" / "lfm-audio"))
 
 import lfm_audio_server as lfm  # noqa: E402
 

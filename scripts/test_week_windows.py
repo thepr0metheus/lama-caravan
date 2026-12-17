@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _contract import Contract  # noqa: E402
 from _node import find_node, node_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -69,7 +70,7 @@ def section_js():
         "  shares: [WeekWindows.share(half, 0, 9), WeekWindows.share(half, 0, 10), WeekWindows.share(week, 1, 12), WeekWindows.share(week, 2, 12)],\n"
         "  words: [WeekWindows.minutes('9:05'), WeekWindows.minutes('24:00'), WeekWindows.minutes(''), WeekWindows.hhmm(1439), WeekWindows.hhmm(1440)],\n"
         "};\n"
-        "console.log(JSON.stringify(out));\n"
+        + emit("out")
     )
     env = {**os.environ, "JS_FILE": str(ROOT / "static" / "js" / "week-windows.js")}
     run = subprocess.run(node_args(node, "--input-type=module", "-e", probe), capture_output=True, text=True, env=env, timeout=60)

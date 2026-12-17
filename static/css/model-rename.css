@@ -1,0 +1,56 @@
+/* Renaming a model's folder or file inside the place it lies in (issue #238, static/js/model-rename.js): the ✎ beside a name, a rename on
+   its way, and the note it leaves on the new path. A rename's question is the shared confirm window (modals.css), and a rename left where
+   it was says why in the move's own note (.mdl-stayed, models.html). Colours, sizes and radii are the parts' tokens (ui.css), as
+   scripts/check_ui_tokens.py holds every sheet it lists. */
+
+/* ✎ beside a name: quiet until its row is looked at, as the 🤗 and the ⇢ are — fifty of them must not shout. */
+.mdl-rename {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ui-r1);
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: var(--ui-fs-fact);
+  line-height: 1;
+  cursor: pointer;
+  opacity: .35;
+}
+.mdl-row:hover .mdl-rename, .mdl-rename:focus-visible { opacity: 1; }
+.mdl-rename:hover { color: var(--ui-text); border-color: var(--ui-line-strong); }
+.mdl-rename:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+
+/* A rename on its way: where the path goes and how far, in the colour of a thing on its way; red while its place holds it up. */
+.mdl-rename-way {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-fs-caption);
+  color: var(--ui-busy);
+  cursor: default;
+}
+.mdl-rename-way.stalled { color: var(--ui-bad); }
+
+/* The note a rename leaves on the new path: a button, since what followed — machine by machine — opens on a click; amber when a machine
+   kept its copies under the old path. */
+.mdl-renamed {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--ui-fs-caption);
+  color: var(--ui-good);
+  text-align: left;
+  cursor: pointer;
+}
+.mdl-renamed.kept { color: var(--ui-busy); }
+.mdl-renamed:hover { text-decoration: underline; }
+.mdl-renamed:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }

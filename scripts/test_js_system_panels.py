@@ -2,23 +2,24 @@
 """Snapshot of static/js/system-panels.js — the panels on the System page.
 
 What's pinned by value. (The controller's own service, runtime and CPU/GPU
-summaries of the classic view went with its cells in step 6.9 — pinned as
-gone.) Controller: good/warn service chips, cells, git with a warn on dirty
+summaries of the classic view went with its cells in step 6.9, and its own
+llama.cpp block — the build's chips, its archive, the check and the update
+window — with #433, after #428 took its routes: both pinned as gone.)
+Controller: good/warn service chips, cells, git with a warn on dirty
 files, disk with a warn below 50 GB or with an error, models; inside
-a container the user-service repair button is removed. llama.cpp: "upstream
-is newer" is decided by COMMIT when both sides are known, and by build number
-only as a fallback; "not checked". The archived-builds list and the vLLM
-panel (the current version kept separate, history without it). Security:
+a container the user-service repair button is removed. The vLLM panel (the
+current version kept separate, history without it). Security:
 auth off → the first-account form; on → users with roles, sessions (capped
 at five, +N), the fleet token. Known issues: legacy checks collapse into
 details, a how-to-fix hint appears only when there's a red/amber. Modals
 through the shared confirm: from/to fields and a path, `ui.pendingConfirm`
-does the POST; polling an llama.cpp update — running → again after 2s, done
-rc=0 → a toast and a re-read, rc≠0 → an error toast; the GPU driver install
-is polled on its own path (the scout of the controller's machine runs it),
-and a silent scout's words replace the log. The model garbage
-collector: the unused list sorted largest-first, "nothing to clean up",
-deletion only of what's selected and only after confirmation.
+does the POST; the restore window of the board's crash banner names its
+machine and sends the restore to its scout; polling a vLLM install — running
+→ again after 2s, done rc=0 → a toast and a re-read, rc≠0 → an error toast;
+the GPU driver install is polled on its own path (the scout of the
+controller's machine runs it), and a silent scout's words replace the log.
+The model garbage collector: the unused list sorted largest-first, "nothing
+to clean up", deletion only of what's selected and only after confirmation.
 
 The DOM is the `globalThis.__fields` dict (elements with
 innerHTML/textContent/hidden/classList/listeners, and innerHTML parsed into
@@ -35,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("polling,dialogs,topology-nodes,canvas,topology-dnd,topology-render,charts,cables,cloud,history,favorites,"
          "config-locator,onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,llama-edit,"
@@ -55,7 +57,7 @@ const mkEl = (tag = "div") => { const e = { tag, textContent: "", hidden: false,
   querySelectorAll(sel) { const mm = sel.match(/^\[data-([a-z-]+)\]$/); if (!mm) throw new Error("selector not modelled: " + sel); const key = mm[1]; return this.children.filter((c) => key in c.attrs); }, querySelector() { return null; } };
   Object.defineProperty(e, "innerHTML", { get() { return this._html || ""; }, set(v) { this._html = v; this.children = []; for (const idm of v.matchAll(/ id="([A-Za-z0-9_-]+)"/g)) { if (!globalThis.__fields[idm[1]]) globalThis.__fields[idm[1]] = mkEl(); } for (const h of v.matchAll(/data-([a-z-]+)="([^"]*)"/g)) { const b = mkEl("button"); b.attrs = { [h[1]]: h[2] }; b.getAttribute = (k) => (k === "data-" + h[1] ? h[2] : null); b.dataset = { [h[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase())]: h[2] }; this.children.push(b); } } });
   e.attrs = {}; return e; };
-const IDS = ["serviceSummary", "cmdline", "runtimeSummary", "cpuSummary", "gpuSummary", "controllerInfo", "repairUserServiceBtn", "llamaCppSummary", "llamaUpdateLog", "llamaBuildsList", "vllmSummary", "vllmHost", "projectGitBranch", "knownProblems", "securityInfo", "authLogoutBtn", "confirmTitle", "confirmText", "confirmMeta", "confirmPath", "confirmDelete", "confirmOverlay", "modelGcOverlay", "modelGcList", "modelGcSummary", "modelGcSelected", "modelGcDelete", "toast",
+const IDS = ["serviceSummary", "cmdline", "runtimeSummary", "cpuSummary", "gpuSummary", "controllerInfo", "repairUserServiceBtn", "llamaUpdateLog", "vllmSummary", "vllmHost", "projectGitBranch", "knownProblems", "securityInfo", "authLogoutBtn", "confirmTitle", "confirmText", "confirmMeta", "confirmPath", "confirmDelete", "confirmOverlay", "modelGcOverlay", "modelGcList", "modelGcSummary", "modelGcSelected", "modelGcDelete", "toast",
   "driverSummary", "driverUpdateBtn", "driverAutoCheck", "driverAutoInstall", "driverUpdateLog"];
 globalThis.__checked = []; document.querySelectorAll = (sel) => (sel === "[data-gc-file]:checked" ? globalThis.__checked : []);
 const F = () => globalThis.__fields;
@@ -70,7 +72,7 @@ const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((r) =
 const reset = () => { st.setState({ config: {}, paths: { service: "llamacpp-current.service" }, time: 0 }); st.ui.pendingConfirm = null;
   globalThis.__fields = Object.fromEntries(IDS.map((id) => [id, mkEl()])); globalThis.__checked = []; globalThis.__timers.length = 0;
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {};
-  globalThis.__stubReturns = { "polling.formatTps": P.formatTps, "polling.metricNumber": P.metricNumber, "dialogs.appConfirm": async () => true, "dialogs.settleAppConfirm": () => true, "form.modelsByPath": () => new Map(), "topology-nodes.parseLlamaBuildVersion": (v) => { const n = Number(String(v || "").replace(/\D/g, "")); return n ? { build: n } : null; } }; };
+  globalThis.__stubReturns = { "polling.formatTps": P.formatTps, "polling.metricNumber": P.metricNumber, "dialogs.appConfirm": async () => true, "dialogs.settleAppConfirm": () => true, "form.modelsByPath": () => new Map() }; };
 reset();
 const out = {};
 """
@@ -79,27 +81,14 @@ PINS = [
     # ── summaries ──
     ("classic_panels_gone", '', '["renderService", "renderRuntime", "renderCpu", "renderGpu", "revertLatest"].filter((k) => k in m)', '[]',
      "negative: сводок одиночного сервера контроллера (служба, рантайм, CPU, GPU) и отката его start-server.sh больше нет — классический вид ушёл с ячейками контроллера в шаге 6.9"),
+    ("own_llama_block_gone", '', '["renderLlamaCpp", "loadLlamaBuilds", "checkLlamaCpp", "openUpdateLlamaModal"].filter((k) => k in m)', '[]',
+     "negative: блока своей llama.cpp контроллера больше нет — ни сводки сборки, ни архива, ни проверки версий, ни окна обновления: своей сборки и её маршрутов у контроллера нет с #428 (#433)"),
     # ── controller ──
     ("controller_info_chips", '', '(() => { m.renderControllerInfo({ services: [{ unit: "caravan.service", ok: true, active: "active", sub: "running", pid: "77" }, { unit: "proxies.service", ok: false }], cells: { running: 3, total: 5 }, projectGit: { branch: "main", head: "abc1234", dirtyCount: 2 }, disk: { path: "/models", totalGb: 900, freeGb: 20 }, models: { count: 12, totalGb: 340 } }); const h = html("controllerInfo"); return [h.includes("llama-chip good\\"><span>caravan.service</span><strong>active / running · PID 77"), h.includes("llama-chip warn\\"><span>proxies.service</span><strong>n/a"), h.includes("3 / 5"), h.includes("llama-chip warn\\"><span>app git</span><strong>main @ abc1234"), h.includes("Python"), h.includes("llama-chip warn\\"><span>models disk</span><strong>20 GB free / 900 GB"), h.includes("<strong>12 · 340 GB</strong>"), F().repairUserServiceBtn.removed]; })()',
      '[true,true,false,true,false,true,true,null]', "чипы контроллера: сервис good с PID и warn без данных; negative: чипа ячеек нет, даже если старый контроллер прислал cells (своих ячеек у него нет с шага 6.9); git warn при грязных файлах; negative: чипа Python нет; диск warn ниже 50 GB, модели; кнопка починки на месте"),
     ("controller_info_container_and_disk_error", '', '(() => { m.renderControllerInfo({ container: true, projectGit: {}, disk: { path: "/models", error: "not mounted" } }); const h = html("controllerInfo"); return [F().repairUserServiceBtn.removed, h.includes("llama-chip warn\\"><span>models disk</span><strong>/models: not mounted"), h.includes("llama-chip good\\"><span>app git</span><strong>n/a</strong>"), h.includes("server cells")]; })()',
      '[true,true,true,false]', "контейнер: кнопка починки user-сервиса убрана; диск с ошибкой — warn; negative: чипа ячеек нет"),
     ("controller_info_missing", '', '(() => { m.renderControllerInfo(null); return html("controllerInfo"); })()', '""', "negative: без данных — ничего"),
-    # ── llama.cpp ──
-    ("llamacpp_upstream_newer_by_commit", 'st.setState({ ...st.state, llamaCpp: { binary: "/opt/llama-server", version: "version: 9947 (abc)", git: { head: "abc1234", branch: "master", upstreamChecked: true, upstreamHead: "def5678", upstreamBuild: 9900, upstreamBuildCommit: "def5678", dirtyCount: 0, trackedDirtyCount: 0 }, supportsChatTemplateFile: true } });',
-     '(() => { m.renderLlamaCpp(); const h = html("llamaCppSummary"); return [h.includes("llama-chip warn\\"><span>upstream build</span><strong>b9900"), h.includes("<strong>abc1234</strong>"), h.includes("<strong>def5678</strong>"), h.includes("llama-chip good\\"><span>Tracked dirty</span><strong>0"), F().llamaUpdateLog.textContent, calls().map((c) => c.path)]; })()',
-     '[true,true,true,true,"version: 9947 (abc)",["/api/llamacpp/builds","/api/fleet/vllm?hostId="]]',
-     "upstream новее решается по КОММИТУ: локальный номер сборки больше, но коммит другой — warn; лог обновления показывает версию; тянутся сборки и vLLM машины контроллера (машина не названа)"),
-    ("llamacpp_same_commit_is_good", 'st.setState({ ...st.state, llamaCpp: { version: "version: 9947 (abc)", git: { head: "abc1234", upstreamChecked: true, upstreamBuild: 9947, upstreamBuildCommit: "abc12", trackedDirtyCount: 1 } } });',
-     '(() => { m.renderLlamaCpp(); const h = html("llamaCppSummary"); return [h.includes("llama-chip good\\"><span>upstream build</span><strong>b9947"), h.includes("llama-chip warn\\"><span>Tracked dirty</span><strong>1")]; })()',
-     '[true,true]', "тот же коммит (по префиксу) — good; грязные отслеживаемые файлы — warn"),
-    ("llamacpp_number_fallback_and_not_checked", '', '(() => { st.setState({ ...st.state, llamaCpp: { version: "version: 9900", git: { upstreamChecked: true, upstreamBuild: 9947 } } }); m.renderLlamaCpp(); const a = html("llamaCppSummary").includes("llama-chip warn\\"><span>upstream build</span><strong>b9947"); st.setState({ ...st.state, llamaCpp: { git: {} } }); m.renderLlamaCpp(); const h = html("llamaCppSummary"); return [a, h.includes("<strong>not checked</strong>"), h.includes("llama-chip \\"><span>upstream build</span><strong>not checked")]; })()',
-     '[true,true,true]', "без коммитов — сравнение номеров сборок; без проверки — «not checked» без окраски"),
-    ("llama_builds_list", 'globalThis.__fetchReply["/api/llamacpp/builds"] = { builds: [{ id: "b1", version: "version: 9947 (abc)", builtAt: 1700000000, sizeMb: 120 }, { id: "b2", commit: "def" }] };',
-     'await (async () => { await m.loadLlamaBuilds(); const h = html("llamaBuildsList"); return [(h.match(/llama-build-row/g) || []).length, h.includes("llama-build-ver\\">b9947 (abc)"), h.includes("120 MB"), h.includes(\'data-restore-build="b2"\'), F().llamaBuildsList.children.length, !!F().llamaBuildsList.children[0].listeners.click]; })()',
-     '[2,true,true,true,2,true]', "архив сборок: строка на сборку с версией и размером, кнопка Restore привязана"),
-    ("llama_builds_empty_and_error", '', 'await (async () => { globalThis.__fetchReply["/api/llamacpp/builds"] = { builds: [] }; await m.loadLlamaBuilds(); const a = html("llamaBuildsList").includes("No archived builds yet"); globalThis.__fetchReply["/api/llamacpp/builds"] = { __status: 500, error: "boom" }; await m.loadLlamaBuilds(); return [a, F().llamaBuildsList.textContent]; })()',
-     '[true,"boom"]', "negative: пустой архив — подсказка; отказ — текст ошибки"),
     ("driver_panel_two_versions",
      'globalThis.__fetchReply["/api/gpu-driver"] = { running: "595.84", installed: { package: "nvidia-driver-595-open", version: "595.84-0ubuntu0.24.04.1" }, newest: { package: "nvidia-driver-610-open", version: "610.43.02-0ubuntu0.24.04.1" }, updateAvailable: true, rebootRequired: false, auto: { check: false, install: false } };',
      'await (async () => { await m.loadDriverPanel(); const h = html("driverSummary"); return [h.includes("<strong>595.84</strong>"), h.includes("running now"), h.includes("nvidia-driver-610-open"), !F().driverUpdateBtn.disabled]; })()',
@@ -143,8 +132,17 @@ PINS = [
      '[2,true,true,true,true,false,"<option value=\\"box-a\\" selected>Box A</option><option value=\\"box-b\\">Box B · offline</option>","box-a",false,false,["/api/fleet/vllm?hostId="]]',
      "vLLM машины: текущая версия отдельной строкой с «Update to latest», история без текущей, у прошлых — Restore; выбор машины — все машины, выбранная отмечена, не на связи — подписано"),
     ("vllm_panel_not_installed", 'vllmReply({ ok: true, machines: MACHINES.slice(0, 1), hostId: "box-a", installed: false, pinnedDefault: "0.24.0", history: [] });',
-     'await (async () => { await m.loadVllmPanel(); return [html("vllmSummary").includes("pinned to 0.24.0"), F().vllmHost.disabled]; })()', '[true,true]',
+     'await (async () => { await m.loadVllmPanel(); return [html("vllmSummary").includes("install 0.24.0 on /engines"), F().vllmHost.disabled]; })()', '[true,true]',
      "negative: не установлен — подсказка с пином провижининга; машина одна — выбирать не из чего"),
+    # vLLM from its package (#229): a machine that holds a version of it says what its assemblies start on and sends to /engines — no
+    # update and no rollback of the venv of before beside the package's versions; a machine on its venv of before keeps them, with the way
+    # to the package under them.
+    ("vllm_panel_package", 'vllmReply({ ok: true, machines: MACHINES, hostId: "box-a", installed: true, version: "0.30.0", pinnedDefault: "0.30.0", history: [{ version: "0.29.0" }], package: { versions: ["0.30.0"], use: { state: "pin", version: "0.30.0", chosen: null }, pin: "0.30.0" } });',
+     'await (async () => { await m.loadVllmPanel(); const h = html("vllmSummary"); return [h.includes(\'data-t="system-vllm-package" data-t-state="pin"\'), h.includes("0.30.0 from its package"), h.includes(\'href="/engines?engine=vllm"\'), h.includes("data-vllm-update"), h.includes("llama-build-row")]; })()',
+     '[true,true,true,false,false]', "машина в руках пакета vLLM: строка о версии в работе и ссылка на /engines; negative: ни обновления, ни отката venv прежней установки"),
+    ("vllm_panel_move", 'vllmReply({ ok: true, machines: MACHINES, hostId: "box-a", installed: true, version: "0.30.0", pinnedDefault: "0.30.0", history: [], package: null });',
+     'await (async () => { await m.loadVllmPanel(); const h = html("vllmSummary"); return [h.includes(\'data-t="system-vllm-move"\'), h.includes("puts 0.30.0 beside this venv"), h.includes(\'data-vllm-update=""\')]; })()',
+     '[true,true,true]', "машина на venv прежней установки: блок как был, обновление на месте, и под ним путь к пакету"),
     ("vllm_panel_refused", 'vllmReply({ ok: false, error: "old-c: its scout 2.8.2 is older than 2.9.0, the first to answer for vLLM on its machine — update the scout", machines: MACHINES, hostId: "old-c" });',
      'await (async () => { await m.loadVllmPanel(); return [html("vllmSummary"), F().vllmHost.innerHTML.includes("Box A")]; })()',
      '["<p class=\\"llama-builds-empty\\">old-c: its scout 2.8.2 is older than 2.9.0, the first to answer for vLLM on its machine — update the scout</p>",true]',
@@ -183,35 +181,25 @@ PINS = [
      'await (async () => { await m.pollDriverUpdate(); await settle(); return [F().driverUpdateLog.textContent, polls().length]; })()',
      '["own-box unreachable: timed out",0]',
      "negative: скаут не ответил — его слова в логе, а не «...»; опрос не повторяется"),
-    # ── llama.cpp modals ──
-    ("restore_build_modal", 'st.setState({ ...st.state, llamaCpp: { version: "version: 9947 (abc)\\nextra" } }); globalThis.__fetchReply["/api/llamacpp/update-status"] = { done: true, rc: 1, error: "build failed" };',
-     'await (async () => { m.openRestoreBuildModal("b2", { version: "version: 9900 (def)" }); const a = [F().confirmTitle.textContent, F().confirmMeta.innerHTML.includes("<strong>b9947 (abc)</strong>"), F().confirmMeta.innerHTML.includes("<strong>b9900 (def)</strong>"), F().confirmPath.textContent, F().confirmOverlay.hidden]; await st.ui.pendingConfirm(); await settle(); return [...a, calls().map((c) => [c.path, c.body]), toastText(), polls()]; })()',
-     '["Restore an archived build?",true,true,"b2",false,[["/api/llamacpp/restore",{"id":"b2"}],["/api/llamacpp/update-status",null]],"build failed",[]]',
-     "восстановление сборки: from/to из версий, POST id; статус done с rc≠0 — тост ошибки, опроса дальше нет"),
-    ("restore_build_modal_on_a_machine", 'st.setState({ ...st.state, llamaCpp: { version: "version: 9999 (ctl)" } });',
+    # ── the restore window of the board's crash banner: always a machine's build, never the controller's own (#428) ──
+    ("restore_build_modal_on_a_machine",'st.setState({ ...st.state, llamaCpp: { version: "version: 9999 (ctl)" } });',
      'await (async () => { m.openRestoreBuildModal("b2", { version: "version: 9900 (def)" }, { hostId: "box-a", name: "Box A", version: "version: 9947 (abc)" }); const a = [F().confirmText.textContent, F().confirmMeta.innerHTML.includes("<strong>b9947 (abc) · Box A</strong>"), F().confirmMeta.innerHTML.includes("<strong>b9900 (def)</strong>"), F().confirmMeta.innerHTML.includes("9999"), F().confirmPath.textContent]; await st.ui.pendingConfirm(); await settle(); return [...a, calls().map((c) => [c.path, c.body]), toastText(), polls()]; })()',
-     "[\"Copies the archived llama-server build back into place and checks the clone out at its commit. Running model servers keep their current binary until restarted. If this build misbehaves too: the one you are replacing stays in the machine's archive (restore it back the same way), a build can be made again with ⇪ on the machine's card, and as a last resort the same restore works over ssh, in the scout's folder: bash scripts/update-llama.sh --restore <id>.\", true, true, false, \"b2\", [[\"/api/fleet/llama-restore\", {\"hostId\": \"box-a\", \"id\": \"b2\"}]], \"Restoring the previous build — running cells keep their binary until restarted.\", []]",
+     "[\"Copies the archived llama-server build back into place and checks the clone out at its commit. Running model servers keep their current binary until restarted. If this build misbehaves too: the one you are replacing stays in the machine's archive (restore it back the same way), a build can be made again with Update on the machine's card, and as a last resort the same restore works over ssh, in the scout's folder: bash scripts/update-llama.sh --restore <id>.\", true, true, false, \"b2\", [[\"/api/fleet/llama-restore\", {\"hostId\": \"box-a\", \"id\": \"b2\"}]], \"Restoring the previous build — running assemblies keep their binary until restarted.\", []]",
      "откат на машине со скаутом: «было» — сборка той машины с её именем (не контроллера), свои пути спасения; подтверждение — POST её скауту через контроллер, тост; опроса обновления контроллера нет — ход сборки показывает карточка машины"),
     ("restore_build_modal_on_a_machine_refused", 'globalThis.__fetchReply["/api/fleet/llama-restore"] = { __status: 502, error: "scout at 10.0.0.5 did not answer" };',
      'await (async () => { m.openRestoreBuildModal("b2", null, { hostId: "box-a", name: "Box A", version: "" }); const from = F().confirmMeta.innerHTML.includes("<strong>? · Box A</strong>"); await st.ui.pendingConfirm(); await settle(); return [from, calls().length, toastText()]; })()',
      '[true,1,"scout at 10.0.0.5 did not answer"]',
      "negative: скаут не ответил — тост с причиной, повторов нет; версии машины не знаем — «?», а не версия контроллера"),
-    ("update_modal_success_path", 'st.setState({ ...st.state, llamaCpp: { binary: "/opt/llama-server", git: { branch: "master", head: "abc", trackedDirtyCount: 0 } } }); globalThis.__fetchReply["/api/llamacpp/update-status"] = { done: true, rc: 0, lines: ["ok"] }; globalThis.__fetchReply["/api/llamacpp"] = { version: "version: 9950" }; globalThis.__fetchReply["/api/llamacpp/builds"] = { builds: [] }; globalThis.__fetchReply["/api/vllm"] = { installed: false, history: [] };',
-     'await (async () => { m.openUpdateLlamaModal(); const a = [F().confirmTitle.textContent, F().confirmMeta.innerHTML.includes("<strong>master</strong>"), F().confirmPath.textContent]; await st.ui.pendingConfirm(); await settle(); const paths = calls().map((c) => c.path); return [...a, paths.slice(0, 3), paths.filter((x) => x === "/api/llamacpp/builds").length, paths.filter((x) => x.startsWith("/api/fleet/vllm")).length, paths.length, st.state.llamaCpp.version, F().llamaUpdateLog.textContent]; })()',
-     '["Update llama.cpp build?",true,"/opt/llama-server",["/api/llamacpp/update","/api/llamacpp/update-status","/api/llamacpp"],2,1,6,"version: 9950","version: 9950"]',
-     "обновление: POST, статус done rc=0 → перечитаны llama.cpp, архив и vLLM (as-is: архив перечитывается дважды — из renderLlamaCpp и из опроса; vLLM — один раз: сборка llama.cpp его версию не меняет); лог после перечитывания показывает новую версию (строки джобы перекрыты — as-is)"),
-    ("update_post_failure", 'globalThis.__fetchReply["/api/llamacpp/update"] = { __status: 409, error: "job running" };', 'await (async () => { m.openUpdateLlamaModal(); await st.ui.pendingConfirm(); await settle(); return [calls().map((c) => c.path), F().llamaUpdateLog.textContent, toastText()]; })()',
-     '[["/api/llamacpp/update"],"job running","job running"]', "negative: отказ старта обновления — ошибка в логе и в тосте, опроса нет"),
     ("repair_user_service_modal", 'st.setState({ ...st.state, service: { MainPID: 0 } }); globalThis.__fetchReply["/api/repair/user-service"] = { state: { config: {}, paths: { service: "x.service" }, service: { MainPID: 9 } } };',
      'await (async () => { m.openRepairUserServiceModal(); const a = [F().confirmTitle.textContent, F().confirmMeta.innerHTML.includes("<strong>llamacpp-current.service</strong>"), F().confirmPath.textContent]; await st.ui.pendingConfirm(); await settle(); return [...a, calls()[0].path, st.state.service.MainPID, toastText()]; })()',
      '["Repair user service?",true,"llamacpp-current.service","/api/repair/user-service",9,"User service repaired."]', "починка user-сервиса: модал с юнитом, POST, новое состояние применено, тост"),
-    ("check_llamacpp", 'globalThis.__fetchReply["/api/llamacpp"] = { version: "version: 1" };', 'await (async () => { await m.checkLlamaCpp(); return [st.state.llamaCpp.version, toastText(), F().llamaUpdateLog.textContent]; })()', '["version: 1","Reloaded.","version: 1"]', "проверка версии: GET, состояние, панель перерисована, тост"),
     # ── git badge and known issues ──
-    ("project_git_image_build_names_its_commit", '', 'await (async () => { const en = (await import(pathToFileURL(process.env.JS_ROOT + "/i18n/en.js").href)).default; st.setState({ ...st.state, appVersion: "1.3.458", projectGit: { branch: "", baked: true, head: "018d9695", dirtyCount: 0, ok: true } }); m.renderProjectGitBranch(); const el = F().projectGitBranch; return [el.textContent, el.title === en.gitBakedTitle.replace("{head}", "018d9695"), el.textContent.includes("git:"), el.dataset.fromState]; })()',
-     '["v1.3.458 · 018d9695",true,false,"1"]',
-     "сборка образа (нет git-копии): чип называет коммит — тот, что в /healthz, — а не «git: docker»; чип помечен как написанный из state, /health его не перепишет"),
+    ("project_git_image_build_names_its_commit", '', 'await (async () => { const en = (await import(pathToFileURL(process.env.JS_ROOT + "/i18n/en.js").href)).default; st.setState({ ...st.state, appVersion: "1.3.458", projectGit: { branch: "", baked: true, head: "018d9695", dirtyCount: 0, ok: true } }); m.renderProjectGitBranch(); const el = F().projectGitBranch; return [el.textContent, el.title === "v1.3.458 · 018d9695\\n" + en.gitBakedTitle.replace("{head}", "018d9695"), el.textContent.includes("git:"), el.dataset.fromState, el.classList.has("dirty")]; })()',
+     '["v1.3.458",true,false,"1",false]',
+     "issue #89: образ — в чипе версия целиком, а коммит (тот, что в /healthz, не «git: docker») в подсказке вместе с объяснением; чип помечен как написанный из state, /health его не перепишет"),
     ("project_git_branch", '', '(() => { st.setState({ ...st.state, appVersion: "1.3.200", projectGit: { branch: "main", head: "abc", dirtyCount: 2 } }); m.renderProjectGitBranch(); const a = [F().projectGitBranch.textContent, F().projectGitBranch.title, F().projectGitBranch.classList.has("dirty")]; st.setState({ ...st.state, appVersion: "", projectGit: { ok: false, error: "no git" } }); m.renderProjectGitBranch(); return [...a, F().projectGitBranch.textContent, F().projectGitBranch.title, F().projectGitBranch.classList.has("dirty")]; })()',
-     '["v1.3.200 · git: main +2","Project branch main @ abc, 2 dirty files",true,"git: n/a","Project git branch unavailable: no git",false]', "бейдж git: версия, ветка, счётчик грязных с классом; недоступен — причина в подсказке"),
+     '["v1.3.200","v1.3.200 · git: main +2\\nProject branch main @ abc, 2 dirty files",true,"git: n/a","Project git branch unavailable: no git",false]',
+     "issue #89: копия git — в чипе версия, ветка и счётчик грязных — в подсказке, класс dirty остаётся; без версии чип говорит сборку, недоступен — причина в подсказке"),
     ("known_problems_healthy_collapses_legacy", 'st.setState({ ...st.state, diagnostics: { summary: "S", fix: "F", checks: [{ kind: "good", title: "proxy", detail: "ok" }, { kind: "bad", title: "Legacy unit", detail: "inactive" }] } });',
      '(() => { m.renderKnownProblems(); const h = html("knownProblems"); return [h.includes("diagnostic-row good"), h.includes("<details class=\\"legacy-details\\">"), h.includes("diagnostic-row bad"), h.includes("<p>S</p>")]; })()',
      '[true,true,true,false]', "всё зелёное: легаси-проверки свёрнуты в details, подсказки-как-чинить нет"),
@@ -264,7 +252,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_system_panels.tmp.mjs"
     path.write_text(probe)

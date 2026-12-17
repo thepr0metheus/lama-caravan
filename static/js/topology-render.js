@@ -1,12 +1,13 @@
+import { MachineSize } from "./machine-size.js";
+import { CaravanIcon } from "./caravan-icons.js";
 // Render orchestration: renderAll/renderTopology, structure fingerprint, live sync.
-import { ADD_MODEL } from "./add-model.js";
 import { BOARD_VIEW } from "./board-view.js";
 import { CARD_FOLD } from "./card-fold.js";
 import { CellMemory } from "./cell-memory.js";
 import { CellSpeed } from "./cell-speed.js";
 import { CELL_LOG } from "./cell-log.js";
 import { CELL_SETTINGS } from "./cell-settings.js";
-import { CellWindow } from "./cell-window.js";
+import { CellDetails } from "./cell-details.js";
 import { ClientLlamaUpdate } from "./client-llama-update.js";
 import { drawTopologyCables, topologyAccentStyle } from "./cables.js";
 import { _cvDrag, bindCanvasInteractions, drawCanvasConnectors } from "./canvas.js";
@@ -19,11 +20,15 @@ import {
 } from "./cloud.js";
 import { CONSUMER_CARDS, ConsumerCards } from "./consumers.js";
 import { appConfirmTyped } from "./dialogs.js";
-import { applyLanguage, applyTheme, t } from "./i18n.js";
+import { applyLanguage, applyTheme, lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { CellNote } from "./cell-note.js";
 import { ModelCacheLine } from "./model-cache.js";
 import { ModelDisk } from "./model-disk.js";
 import { ScoutRelease } from "./scout-release.js";
+import { MachineCpu } from "./machine-cpu.js";
+import { MachineHeat } from "./machine-heat.js";
+import { TopologyAsk } from "./topology-ask.js";
 import { MACHINE_HEAD_LIVE, MachinePanes } from "./machine-head.js";
 import { MACHINE_MODELS } from "./machine-models.js";
 import { MACHINE_BUILD } from "./machine-build.js";
@@ -38,6 +43,7 @@ import {
   stopTopologyMonitor,
 } from "./polling.js";
 import {
+  CELL_FORM,
   editRouteContext,
   _pendingCellActions,
   _stoppingCells,
@@ -64,7 +70,6 @@ import { state, topology, TOPOLOGY_READINGS, ui } from "./state.js";
 import { SUSPECT_BANNER } from "./suspect-banner.js";
 import {
   renderKnownProblems,
-  renderLlamaCpp,
   renderProjectGitBranch,
   renderSectionTips,
 } from "./system-panels.js";
@@ -117,15 +122,13 @@ import {
   clientIsLive,
 } from "./topology-proxies.js";
 import { renderUsageStatsModal } from "./usage-stats.js";
-import { $, api, escapeHtml, formatMemoryMiB, markPageState, toast } from "./utils.js";
-
+import { $, api, escapeHtml, markPageState, toast } from "./utils.js";
 export let activeView = "topology";  // Classic retired — Topology is the only view
 // Live-render bookkeeping: a full renderTopology() rebuilds the whole DOM (and
 // resets animations / drops an in-progress drag), so background refreshes only
 // do it when the *structure* changes. Otherwise syncTopologyLive() patches the
 // volatile numbers in place. Renders are deferred while the user is interacting.
 export let _topologyRenderPending = false;
-
 // Foreign modules defer a render during user interaction through this setter
 // (rebinding an imported let throws).
 export function markTopologyRenderPending() {
@@ -181,7 +184,7 @@ export function renderTopology() {
   // Park live stat/chart elements back home before any innerHTML rebuild so we
   // never destroy them (they're re-mounted into the controller node below).
   parkLaneStats();
-  const updated = topology.time ? new Date(topology.time * 1000).toLocaleTimeString() : "";
+  const updated = topology.time ? Dating.of(lang).clock(topology.time) : "";
   const updatedEl = $("topologyUpdated");
   if (updatedEl) updatedEl.textContent = updated ? `${t("topologyUpdatedLabel")} ${updated}` : "";
 
@@ -204,7 +207,7 @@ export function renderTopology() {
       <div class="client-caption" data-t="board-client-caption" data-t-id="${escapeHtml(client.id || "")}">
         <strong>${escapeHtml(displayName)}</strong>
         <button class="client-rename-btn" type="button" title="${escapeHtml(t("trTitleSetName"))}"
-          data-client-rename="${escapeHtml(client.id)}" data-client-name="${escapeHtml(displayName)}">✎</button>
+          data-client-rename="${escapeHtml(client.id)}" data-client-name="${escapeHtml(displayName)}">${CaravanIcon.html("edit")}</button>
       </div>` : "";
     if (caption) laneCards.push({ live: clientIsLive(client), name: displayName, html: caption });
     clientLaneAgentCards(client, assignments).forEach((card) => laneCards.push({ live: !card.idle, name: card.name, html: `
@@ -221,7 +224,7 @@ export function renderTopology() {
     const old = clients.length ? sortedLaneCards(laneCards).map((card) => card.html).join("") : "";
     const none = !old && !ConsumerCards.of(topology).length;
     clientsEl.innerHTML = CONSUMER_CARDS.laneHtml(topology, { others: Boolean(old) }) + (none
-      ? `<article class="topology-card"><div class="topology-muted">${escapeHtml(t("topologyClientsWaiting"))}</div></article>` : old);
+      ? `<article class="topology-card"><div class="topology-muted">${t("topologyClientsWaiting", {}, true)}</div></article>` : old);
     CONSUMER_CARDS.bind(clientsEl);
   }
 
@@ -248,11 +251,17 @@ export function renderTopology() {
   // (board-view.js; the owner, 2026-10-11).
   const llamaServersEl = $("topologyLlamaServers");
   if (llamaServersEl) MachinePanes.replace(llamaServersEl, BOARD_VIEW.isMachine ? nodesLaneHtml(BOARD_VIEW.machine) : machinesLaneHtml());
+  // One engine editor stands in a cell window's Settings tab while that tab holds it (cell-settings.js, issue #197): the
+  // drawing above may have replaced the host around it, and the node — one, moved, never copied — outlived that outside
+  // the page. Where the form says it stands, it goes back.
+  CELL_SETTINGS.mounted(document);
   if (BOARD_VIEW.isMachine) {
     MACHINE_MODELS.readOnce();
     // The launch builder's saved sets: read once a page, as the texts of the list are; its shelf where it was swiped to, its ends said.
     MACHINE_BUILD.readOnce();
     MACHINE_BUILD.mounted(document);
+    // The row of a model picked off the list — an assembly pressed on the rack, a link — in the list's sight, its pane alone (issue #152).
+    MACHINE_MODELS.mounted(document);
     // The rack's figures and little charts come with the drawing, not with the next tick of the monitor.
     drawNodeTelemetry();
   }
@@ -339,8 +348,8 @@ export function renderTopology() {
     if (host.state !== "online") continue;
     for (const gpu of (host.gpus || [])) {
       if (!gpu.name) continue;
-      const used  = formatMemoryMiB(gpu.memoryUsedMiB);
-      const total = formatMemoryMiB(gpu.memoryTotalMiB);
+      const used  = MachineSize.pageMiB(gpu.memoryUsedMiB);
+      const total = MachineSize.pageMiB(gpu.memoryTotalMiB);
       const util  = gpu.utilizationGpuPct ?? 0;
       const temp  = gpu.temperatureC ?? "n/a";
       const cname = escapeHtml(host.name || host.id || "");
@@ -397,14 +406,6 @@ export function renderTopology() {
       event.stopPropagation();
       CARD_FOLD.reveal(btn.dataset.engineReserve, btn.dataset.engineKind);
       reserveEngineButton(btn);
-    });
-  });
-  // "+ Add model" on a machine's card and page: the new-cell wizard on the next free port (add-model.js, 1.3.638) —
-  // what the model is for, which, how it runs, where it goes; Create makes the cell.
-  $("topologyLlamaServers")?.querySelectorAll("[data-caravan-add]").forEach((btn) => {
-    btn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      ADD_MODEL.open(btn.dataset.caravanAdd);
     });
   });
   // A model of an engine with no cell: unload it or delete its files (step 3).
@@ -515,7 +516,6 @@ export function renderTopology() {
   // Stopped-slot Start / remove controls (both classic + node lane)
   bindServerSlotControls($("topologyLlamaServers"));
   // The placement map of the cell whose settings its window edits, drawn from the form into the new Memory tab (cell-settings.js).
-  CELL_SETTINGS.remount(document);
 
   // Refresh source buttons whenever topology re-renders
   renderNvidiaSmiSourceButtons();
@@ -541,9 +541,10 @@ let _boardRenderedOnce = false;
 
 export async function refreshTopology() {
   const number = TOPOLOGY_READINGS.setOut();
-  const reading = await api("/api/topology");
+  const held = topology;
+  const reading = await api(TopologyAsk.path(held), TopologyAsk.options(held));
   // What the page holds is newer and has drawn itself already.
-  if (!TOPOLOGY_READINGS.land(number, reading)) return;
+  if (!TOPOLOGY_READINGS.land(number, TopologyAsk.landed(held, reading))) return;
   // The caravan's shelf lists the models the page holds: a moved stamp brings
   // them in before the render that would draw the old ones.
   await MODEL_LIST.follow(topology?.modelsStamp);
@@ -554,6 +555,11 @@ export async function refreshTopology() {
     _boardRenderedOnce = true;
     markPageState("ready");
   }
+  // The cell editor's aside says what its cell has SAVED from the cell's row of this reading, and the board's drawing does not reach it: the editor is one
+  // node that stands in a window's Settings tab, not part of the lanes. So the editor's form follows every reading that landed — drawn at once or held back (a
+  // focused field of the editor holds the drawing back, and «Apply» is the moment the hands are there). Without it «Current command» kept the line a cell had
+  // before its Apply until the page was reloaded (issue #377). After the board's own drawing: nothing of the board waits on it.
+  CELL_FORM.followBoard();
   // Daily spend is a DAILY aggregate and it rode this tick — which fires every
   // 1.5-5s, so the board asked for yesterday's totals up to forty times a
   // minute. main.js owns it on a 60s timer; that is the right cadence for a
@@ -572,7 +578,7 @@ export function machinePageNode() {
 export function patchMachinePage() {
   const n = machinePageNode();
   const el = document.querySelector(".node-card.machine-page");
-  if (n && el) MACHINE_HEAD_LIVE.patch(el, machineHeadOf(n));
+  if (n && el) MACHINE_HEAD_LIVE.patch(el, machineHeadOf(n), bindServerSlotControls);
 }
 
 export function topologyInteractionActive() {
@@ -615,7 +621,6 @@ export function topologyStructureFingerprint() {
 // missing, so every part after clients was printed under its neighbour's name.
 export function topologyStructureParts() {
   if (!topology) return {};
-  const server = topology.server || {};
   // Agents and the SETTINGS on their routes go into the fingerprint on equal
   // footing with the assignments themselves: anything missing here doesn't
   // appear on the board until the page reloads — and reads as "didn't save".
@@ -664,10 +669,8 @@ export function topologyStructureParts() {
   // queue its card's slots panel is drawn for is: it is its machine's model's
   // (topologyServerGroup), and a model listing the cell later — or another —
   // moves the panel to that queue.
-  const classicSrv = (server.llamaServers || [])
-    .map((s) => `${s.id}:${s.model || ""}:${topologyServerPhase(s)}`
-                + `:${s.bootEnabled ? 1 : 0}${s.bootSupported ? 1 : 0}`)
-    .sort().join(",");
+  // Each cell once, on its machine: the copy of every cell in `server.llamaServers` (and its own part here, `classicSrv`) went with
+  // issue #85 — the topology carried 51 cells twice, 209 KB a read on the live board.
   const nodeSrv = (topology.nodes || [])
     .flatMap((n) => (n.servers || []).map((s) =>
       `${n.id}/${s.cellId}>${topologyServerGroup(s)}:${s.model || ""}:${topologyServerPhase(s)}`
@@ -687,7 +690,7 @@ export function topologyStructureParts() {
       + `${e.serverAction?.op || ""}${e.serverError?.at || ""}${e.downloading?.model || ""}${e.downloadError?.at || ""}:`
       + (Array.isArray(e.models) ? e.models : [])
         .map((m) => `${m.name}${m.loaded === true ? "+" : m.loaded === false ? "-" : "?"}${m.contextLength ?? ""}@${m.expiresAt || ""}${m.exposed === true ? "#" : ""}`
-          + `${m.action?.op || ""}${m.actionError?.at || ""}${m.staysLoaded === true ? "∞" : ""}`)
+          + `${m.action?.op || ""}${m.actionError?.at || ""}${m.staysLoaded === true ? CaravanIcon.html("resident") : ""}`)
         .join("|")))
     .sort().join(",");
   // Routing a port feeds is structure too: binding a port from the "unassigned" list
@@ -735,9 +738,11 @@ export function topologyStructureParts() {
     : "";
   // llama.cpp build state per node: the client-update job flipping running
   // on/off and a finished build changing the binary version/mtime must
-  // re-render the version chip (building indicator, stale badge, ⇪ button).
+  // re-render the version chip (building indicator, stale badge, ⇪ button),
+  // and so must the machine's standing with llama.cpp's package (#229): a
+  // version installed, chosen or deleted moves the chip and /engines' panel.
   const llamaVer = (topology.nodes || [])
-    .map((n) => `${n.id}:${(n.llamaBinaryVersion || "").slice(0, 40)}:${(n.llamaBinaryMtime || "").slice(0, 19)}:${n.llamaUpdate?.running ? 1 : 0}:${(n.powerSchedule || {}).enabled ? (n.powerSchedule.at || "") : ""}`)
+    .map((n) => `${n.id}:${(n.llamaBinaryVersion || "").slice(0, 40)}:${(n.llamaBinaryMtime || "").slice(0, 19)}:${n.llamaUpdate?.running ? 1 : 0}:${(n.powerSchedule || {}).enabled ? (n.powerSchedule.at || "") : ""}:${JSON.stringify(n.enginePackages ?? null)}`)
     .sort().join(",");
   // The words on the cells' cards: a cell's own note and the comment on its model, and the star on it (1.3.680). One written on
   // another page — a model's comment on /models, a star from another tab — is on the card at the next answer, and does not wait for
@@ -747,6 +752,11 @@ export function topologyStructureParts() {
   // The models the page holds (model-list.js): the caravan's shelf on each
   // card lists them, so a new list rebuilds the cards.
   const models = state?.modelsStamp || "";
+  // The loads that failed on each machine (issue #155): one remembered or lifted dims a quant card and a cell's Quant node, or lets them go,
+  // and a lift by a run that loaded changes no phase of the board — the cards are rebuilt for it.
+  const loads = (topology.nodes || [])
+    .map((n) => `${n.id}:${(n.loadFailures || []).map((f) => `${f.file}@${f.runner}=${f.at}`).join("+")}`)
+    .sort().join(",");
   const view = `${topologyNodesViewOn ? 1 : 0}:${[..._collapsedNodes].sort().join("+")}`;
   // In-flight cell actions are structural: adding/clearing one must re-render
   // the card even when the server-side topology has not moved yet.
@@ -755,7 +765,7 @@ export function topologyStructureParts() {
   // The order of the server cards: Routing's Servers panel is built in that
   // order, and a new order — from this page or another — rebuilds it (server-order.js).
   const order = SERVER_ORDER.current().join(",");
-  return { clients, hosts, classicSrv, nodeSrv, gpus, engines, prox, entry, cloud, levels, providers, decided, llamaVer, notes, models, view, pendingCells, modals, order };
+  return { clients, hosts, nodeSrv, gpus, engines, prox, entry, cloud, levels, providers, decided, llamaVer, notes, models, loads, view, pendingCells, modals, order };
 }
 
 // Decide between a full structural rebuild and a cheap in-place live patch —
@@ -822,7 +832,7 @@ export function syncTopologyLive() {
 
   const updatedEl = $("topologyUpdated");
   if (updatedEl && topology.time) {
-    updatedEl.textContent = `${t("topologyUpdatedLabel")} ${new Date(topology.time * 1000).toLocaleTimeString()}`;
+    updatedEl.textContent = `${t("topologyUpdatedLabel")} ${Dating.of(lang).clock(topology.time)}`;
   }
 
   (topology.nodes || []).forEach((n) => {
@@ -838,21 +848,12 @@ export function syncTopologyLive() {
     // The machine's page draws the same disk as a bar, and a move's progress: patched as the figures are.
     ModelDisk.patch(nodeEl, n);
 
-    // Header now carries only the platform. Live CPU load% and RAM moved into
-    // the CPU block below the GPUs, mirroring a GPU row's util/VRAM.
-    const cpu = n.cpu || {}, ram = cpu.ram || {};
+    // The header carries only the platform. The processor's load and the RAM's line are the Compute panel's first row, written
+    // again by the class that drew it (machine-cpu.js), so the tick cannot say it another way.
     _liveSet(nodeEl, "[data-live-nodemeta]", n.platform || "");
-    _liveSet(nodeEl, "[data-live-cpuload]", cpu.loadPct != null ? `${cpu.loadPct}%` : "");
-    _liveSet(nodeEl, "[data-live-cpuram]", ram.usedGb != null ? `RAM ${ram.usedGb}/${ram.totalGb} GB`
-      : (ram.totalGb != null ? `RAM ${ram.totalGb} GB` : ""));
-    const ramBar = nodeEl.querySelector("[data-live-cpurambar]");
-    if (ramBar) {
-      const rt = Number(ram.totalGb || 0), ru = Number(ram.usedGb || 0);
-      const rp = rt > 0 ? Math.min(100, Math.round((ru / rt) * 100)) : 0;
-      ramBar.title = `${ru.toFixed(1)} / ${rt.toFixed(1)} GB`;
-      const sp = ramBar.querySelector("span");
-      if (sp) sp.style.width = `${rp}%`;
-    }
+    MachineCpu.of(n).patch(nodeEl);
+    // The hottest sensor in the head: written only when what it says changed (machine-heat.js); the scout's report comes every 60 s.
+    MachineHeat.of(n).patch(nodeEl);
     // An engine's memory moves between reports; what it has loaded and how
     // it answers are structure (the fingerprint) and rebuild its strip — drawn
     // only while its chip is pressed.
@@ -874,8 +875,7 @@ export function syncTopologyLive() {
       // A folded cell's window holds its live figures where the full card held them (cell-window.js): the slots' panel, the
       // copy's line, and its own speed on the band and in the overview.
       const card = nodeEl.querySelector(`.node-server[data-cell-id="${at}"]`)
-        || nodeEl.querySelector(`[data-cell-window-live][data-cell-id="${at}"]`);
-      if (!card) return;
+        || nodeEl.querySelector(`[data-cell-details-live][data-cell-id="${at}"]`);
       const running = topologyServerPhase(s) === "running";
       // A folded cell's line carries the one live number it shows — generation
       // speed — and breathes while the cell answers a request; the card behind
@@ -908,15 +908,16 @@ export function syncTopologyLive() {
       // cannot disagree. A cell in an engine keeps what it was drawn with: its figures are the engine's, told when the engine loads
       // the model (Ollama's size and size_vram), and a load is structure — the engines' part of the fingerprint.
       if (!engineRunnerOf(s)) {
-        const memory = CellMemory.of({ live: CellMemory.holds(topologyServerPhase(s)), ...CellMemory.measured(s, n) });
+        const memory = CellMemory.of({ live: CellMemory.holds(topologyServerPhase(s)), phase: topologyServerPhase(s), ...CellMemory.measured(s, n) });
         memory.patch(line);
         memory.patch(card);
       }
+      if (!card) return;
       if (running) {
         const cellSpeed = new CellSpeed(s, running);
         _liveSet(card, "[data-live-cwtps]", cellSpeed.words(formatTps) || "—");
-        _liveSet(card, "[data-live-cwband]", CellWindow.speedWords(cellSpeed, formatTps));
-        _liveSet(card, "[data-live-cwtpssub]", CellWindow.speedSub(cellSpeed, s.promptTps, formatTps));
+        _liveSet(card, "[data-live-cwband]", CellDetails.speedWords(cellSpeed, formatTps));
+        _liveSet(card, "[data-live-cwtpssub]", CellDetails.speedSub(cellSpeed, s.promptTps, formatTps));
       } else if (topologyServerPhase(s) === "downloading") {
         const copy = ModelCopy.now(s);
         // The bar of the card's status line is `.msl-bar` (the old `.remote-dl-bar` is the progress panel's): the words moved live
@@ -931,7 +932,7 @@ export function syncTopologyLive() {
     });
 
     // A machine's page: the map of its memory and the words of its band (machine-head.js).
-    if (nodeEl.matches?.(".machine-page")) MACHINE_HEAD_LIVE.patch(nodeEl, machineHeadOf(n));
+    if (nodeEl.matches?.(".machine-page")) MACHINE_HEAD_LIVE.patch(nodeEl, machineHeadOf(n), bindServerSlotControls);
 
     // GPU rows: utilisation/temp/power, VRAM bar + text, sparkline.
     (n.gpus || []).forEach((g) => {
@@ -942,10 +943,10 @@ export function syncTopologyLive() {
       const usedGb = (used / 1024).toFixed(1), totalGb = (total / 1024).toFixed(1);
       const util = g.utilizationGpuPct ?? "?", temp = g.temperatureC ?? "?", power = g.powerDrawW ?? "?";
       _liveSet(row, "[data-live-gpuutil]", `${util}% · ${temp}°C · ${power}W`);
-      _liveSet(row, "[data-live-gpuvram]", `VRAM ${usedGb} / ${totalGb} GB`);
+      _liveSet(row, "[data-live-gpuvram]", `VRAM ${usedGb} / ${totalGb} ${MachineSize.pageUnit}`);
       const barWrap = row.querySelector("[data-live-gpuvrambar]");
       if (barWrap) {
-        barWrap.title = `${usedGb} / ${totalGb} GB`;
+        barWrap.title = `${usedGb} / ${totalGb} ${MachineSize.pageUnit}`;
         const bar = barWrap.querySelector("span");
         if (bar) bar.style.width = `${pct}%`;
         // The outside owners' bands — the same function as the first render.
@@ -984,7 +985,6 @@ export function renderAll() {
   applyTheme();
   renderProjectGitBranch();
   renderSectionTips();
-  renderLlamaCpp();
   renderKnownProblems();
   renderTopology();
 }

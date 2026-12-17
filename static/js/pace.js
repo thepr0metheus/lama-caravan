@@ -5,9 +5,9 @@ import { t } from "./i18n.js";
 import { PaceRule } from "./pace-rule.js";
 
 export class Pace {
-  static speed(bps) {
+  static speed(bps, unit = "GB") {
     if (!(bps > 0)) return "";
-    return bps >= 2 ** 30 ? `${(bps / 2 ** 30).toFixed(1)} GB/s` : `${Math.max(1, Math.round(bps / 2 ** 20))} MB/s`;
+    return bps >= 2 ** 30 ? `${(bps / 2 ** 30).toFixed(1)} ${unit}/s` : `${Math.max(1, Math.round(bps / 2 ** 20))} MB/s`;
   }
 
   // Time left in words read at a glance; nothing while it is not known — a

@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 /**
  * The live window: talk with a running cell that talks live — a stream both ways at once over the cell's own
  * WebSocket (MiniCPM-o) — from its card. The page sends the microphone as it records, and plays the cell's voice and
@@ -12,7 +13,6 @@ import { t } from "./i18n.js";
 import { runnerRegistry } from "./llama-edit.js";
 import { api, escapeHtml } from "./utils.js";
 import { TalkError } from "./voice-talk.js";
-
 /** Float samples as a stream carries them: little-endian 32-bit floats, in base64 — and back. */
 export class PcmCodec {
   static toBase64(samples) {
@@ -205,7 +205,7 @@ export class LiveCell {
    *  otherwise. `running` is the card's own word. */
   buttonHtml(running) {
     if (!this.spec) return "";
-    const label = `📞<span class="nab-lbl">${escapeHtml(t("liveOpen"))}</span>`;
+    const label = `${CaravanIcon.html("call")}<span class="nab-lbl">${escapeHtml(t("liveOpen"))}</span>`;
     if (!running) {
       return `<button class="node-action-btn muted" type="button" disabled title="${escapeHtml(t("liveOpenStopped"))}">${label}</button>`;
     }
@@ -217,8 +217,8 @@ export class LiveCell {
 }
 
 /**
- * MiniCPM-o's talk on its WebSocket (llama.cpp-omni's `/backend`), as its server at the launcher's commit reads and
- * writes it (cells/run_minicpm_omni.sh):
+ * MiniCPM-o's talk on its WebSocket (llama.cpp-omni's `/backend`), as its server at the package's commit reads and
+ * writes it (engines/minicpm-omni/engine.toml):
  *  - the first message is `session.init` with the mode. The models load then — 30 to 90 seconds the first time, with
  *    no word on the way — and `session.created` says the talk has begun;
  *  - the voice goes in as base64 float32 little-endian at 16 kHz: in full duplex a second at a time, and silence too,
@@ -553,8 +553,8 @@ export class LiveWindow {
     const name = this.cell.title;
     const close = escapeHtml(t("close"));
     const active = ["checking", "connecting", "loading", "live"].includes(this.phase);
-    const head = `<div class="talk-head"><strong class="talk-name">📞 ${escapeHtml(t("liveTitle", { name }))}</strong>`
-      + `<button type="button" class="talk-close" data-live-close="1" data-t="live-close" title="${close}" aria-label="${close}">✕</button></div>`;
+    const head = `<div class="talk-head"><strong class="talk-name">${CaravanIcon.html("call")} ${escapeHtml(t("liveTitle", { name }))}</strong>`
+      + `<button type="button" class="talk-close" data-live-close="1" data-t="live-close" title="${close}" aria-label="${close}">${CaravanIcon.html("close")}</button></div>`;
     const modeKey = { full_duplex: "liveModeDuplex", turn_based: "liveModeTurns" };
     const modes = `<div class="talk-modes" role="group">${this.modes.map((m) => `<button type="button" class="talk-mode" data-live-mode="${escapeHtml(m)}"`
       + ` data-t="live-mode" data-t-id="${escapeHtml(m)}" aria-pressed="${m === this.mode}"${active ? " disabled" : ""}>${escapeHtml(t(modeKey[m] || m))}</button>`).join("")}</div>`;
@@ -577,7 +577,7 @@ export class LiveWindow {
     } else if (this.mode === "turn_based") {
       const can = this.phase === "live" && !this.waiting;
       controls = `<button type="button" class="talk-go${this.utterance ? " recording" : ""}" data-live-speak="1" data-t="live-speak"`
-        + ` aria-pressed="${!!this.utterance}"${can ? "" : " disabled"}>${escapeHtml(t(this.utterance ? "liveSend" : "liveSpeak"))}</button>`;
+        + ` aria-pressed="${!!this.utterance}"${can ? "" : " disabled"}>${CaravanIcon.html(this.utterance ? "send" : "record")} ${escapeHtml(t(this.utterance ? "liveSend" : "liveSpeak"))}</button>`;
     } else {
       controls = `<button type="button" class="talk-go${this.muted ? " recording" : ""}" data-live-mute="1" data-t="live-mute"`
         + ` aria-pressed="${this.muted}"${this.phase === "live" ? "" : " disabled"}>${escapeHtml(t(this.muted ? "liveUnmute" : "liveMute"))}</button>`;

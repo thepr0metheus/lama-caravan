@@ -1,0 +1,204 @@
+// What the plan's Start does with the launch built under the map (machine-build.js): the config a start keeps of it, and the controller's
+// word on which saved assembly that config is (issue #110, #122). The decision is here; the cell form, the controller and the words to the
+// operator are handed in.
+import { PlannedBuild } from "./build-values.js";
+import { t } from "./i18n.js";
+import { MachineMap } from "./machine-head.js";
+import { OnDemand } from "./on-demand.js";
+import { MachinePlanStart } from "./machine-plan.js";
+
+/**
+ * A machine keeps one copy of an assembly (issue #110). Whether the launch built under the map is one it keeps is the controller's to say —
+ * by the one rule its save refuses a second copy with (ServerCells::same_assembly, contract/assembly.json) — of the very config a start
+ * keeps of it (MachineBuild.kept). The page held a copy of that rule and compared the config the hidden cell form made, switches the set
+ * never had written "0" into it, and started another assembly than the card showed (issue #122); it holds none now. The answer decides:
+ *   - no kept cell: a new assembly is made on the machine, after the plan's own question;
+ *   - a kept cell that stands: that cell starts where the plan lays the launch, and none is made — the question says which, by its record
+ *     number, and why;
+ *   - a kept cell that works or is on its way, or still stops as the page reads it (issue #124): said by its number, and nothing starts;
+ *   - no answer, or a kept cell this page does not show: said, and nothing starts — never a second copy made on a guess.
+ * Before any of it, a launch whose start the controller would refuse for its model's own code (issue #154: MachineBuild.refusal) is said
+ * and nothing is saved: a refused start made a stopped assembly nobody asked for.
+ */
+export class LaunchTarget {
+  /**
+   * @param launch () → the launch built under the map (MachineBuild.launch), null while it is not whole
+   * @param config (launch) → {config, cacheModels, values, build}: what a start keeps of it — the cell form's config, its exact settings
+   *   kept, the form's checks passed (main.js `launchConfig`) —, the values by alias ID it is saved with where its engine ID starts from
+   *   them, null else, and the build the plan's Start saves (build-values.js PlannedBuild.made, #651 step 5.4c); or null; a refusal is
+   *   thrown in words
+   * @param same (hostId, config, values) → the controller's answer (POST /api/topology/server-cell/same-assembly): `{cellId}`, the cell of
+   *   that machine that keeps the assembly of the config with those values — the one rule its save keeps by —, or null for none; thrown
+   *   when it cannot be had. Asked of the build the save sends, the plan laid over it (`of`)
+   * @param map (plan) → the machine's map with the launch laid on it (machine-head.js MachineMap): its cells, its names, its questions
+   * @param seen (cellId) → that cell of the machine as its page reads it (topology-nodes.js machinePageView: one whose stop is under way
+   *   is "stopping" until its machine frees its memory, issue #124), or null when the page shows none
+   * @param notify (words) → said to the operator
+   * @param refused (config) → why a start of the launch with this config is refused before anything is saved, in words; "" for none
+   * @param build (server, cellId) → the kept cell as the plan's Start saves it (build-values.js PlannedBuild, #651 step 5: its values kept,
+   *   the plan's roles placed in them), at once or as a promise; its `refusal` is said, and nothing starts
+   */
+  constructor({ launch, config, same, map, seen, notify, refused = () => "", build = null }) {
+    Object.assign(this, { launch, config, same, map, seen, notify, refused, build });
+  }
+
+  /** The controller determines assembly identity. Keep the inputs and saved state of that reading only to
+   *  invalidate a question if either side changed while it was open. */
+  async match(plan, notify = this.notify) {
+    const launch = this.launch();
+    if (!launch) return null;
+    let filled;
+    try { filled = await this.config(launch); } catch (error) { notify(String(error?.message || error)); return null; }
+    if (!filled) return null;
+    // A launch on values is refused by its values (the trust of its model's code): read in the role words laid on its config (`view`).
+    const refused = String(this.refused(filled.view || filled.config) || "");
+    if (refused) { notify(refused); return null; }
+    const made = filled.build || null;
+    if (made?.refusal) { notify(made.refusal); return null; }
+    // The controller is asked of the very build the save sends: the plan's fields laid over it, its roles placed in its values
+    // (PlannedBuild.laid, as MachinePlanStart.run lays them). Asked of the build before the plan, a copy kept on the plan's card went
+    // unnamed, a neighbour was stopped for nothing, and the save met 409 (the reader's Important 1 on !1149).
+    let laid;
+    try { laid = (made || PlannedBuild.onFields(filled.config)).laid({ ...plan.fields }); } catch (error) {
+      notify(String(error?.message || error));
+      return null;
+    }
+    const answer = await this.asked(launch.host, laid.config, laid.values, notify);
+    if (answer === null) return null;
+    const sameId = String(answer.cellId ?? "").trim();
+    const kept = sameId ? this.seen(sameId) : null;
+    const matchKey = JSON.stringify([laid.config, laid.values, launch.set, filled.cacheModels,
+      kept && [MachineMap.phase(kept), kept.slotConfig, kept.slotValues, kept.engineId, kept.cacheModels]]);
+    return { launch, filled, sameId, kept, matchKey };
+  }
+
+  /** What the plan's Start needs (MachinePlanStart.bind `target`): {makeOn, config, build | reuse, build; cacheModels, setProvenance,
+   *  room, question}, or null when nothing starts, the reason said. The launch made on the machine goes with the build the builder placed
+   *  its values in (#651 step 5.4c), the plan's roles laid in them as in a kept one's, and what the plan leaves unwritten said before the
+   *  question; a launch on fields with its config alone. The kept cell started instead keeps its own values.
+   *  `setProvenance` is the mark of the set the launch is taken from (issue #205), kept beside the cell's config by the save — on a reuse
+   *  too: the operator launched from this set now, and the cell keeps the last set launched from, whatever set its config was saved with
+   *  before. null when the launch is from no saved set: the save keeps the mark already there. */
+  async of(plan) {
+    const match = await this.match(plan);
+    if (!match) return null;
+    const { launch, filled, sameId, kept } = match;
+    const made = filled.build || null;
+    const where = this.map(plan);
+    const setProvenance = launch.set || null;
+    if (!sameId) {
+      const question = where.planQuestion(where.launch);
+      return { makeOn: launch.host, matchKey: match.matchKey, build: made, config: filled.config, cacheModels: filled.cacheModels, setProvenance, room: where.node,
+               question: made ? made.asked(plan.fields, question) : question };
+    }
+    if (!kept) { this.notify(t("machineBuildSameUnseen", { id: sameId })); return null; }
+    if (!MachinePlanStart.letGo(MachineMap.phase(kept))) { this.notify(where.sameRuns(sameId)); return null; }
+    let build;
+    try { build = await this.build(kept, sameId); } catch (error) { this.notify(String(error?.message || error)); return null; }
+    if (build.refusal) { this.notify(build.refusal); return null; }
+    return { reuse: sameId, matchKey: match.matchKey, host: launch.host, where: where.planWhere?.(where.fit(where.launch)), build, cacheModels: kept.cacheModels, setProvenance, room: where.node,
+             question: build.asked(plan.fields, where.sameQuestion(where.launch, sameId)) };
+  }
+
+  /** The controller's answer, or null when there is none to go by — said. An answer that names no `cellId` at all is not the controller's
+   *  "none" (which is null): it is no answer. `values`: the launch's by alias ID, null for a launch on fields. */
+  async asked(hostId, config, values = null, notify = this.notify) {
+    let answer;
+    try { answer = await this.same(hostId, config, values ?? null); } catch (error) {
+      notify(t("machineBuildSameUnread", { error: String(error?.message || error) }));
+      return null;
+    }
+    if (answer && answer.ok !== false && (answer.cellId === null || (typeof answer.cellId === "string" && answer.cellId.trim()))
+        && (answer.hostId == null || OnDemand.hostKey(answer.hostId) === OnDemand.hostKey(hostId))) return answer;
+    notify(t("machineBuildSameUnread", { error: t("machineBuildSameNoWord") }));
+    return null;
+  }
+}
+
+/** The draft has no cell ID until same-assembly answers. Only its preview is cached.
+ * A press reads the match again. Enabling the group never falls through to save/start. */
+export class LaunchGroup {
+  constructor({ demand, match, confirm, redraw }) {
+    Object.assign(this, { demand, match, confirm, redraw });
+  }
+
+  status({ host, reuse, where }) {
+    if (!reuse) return null;
+    const unknown = { words: t("onDemandListSwitchUnknown"), label: t("unknown") };
+    const rows = this.demand.read()?.answer?.groups;
+    if (!Array.isArray(rows) || rows.some(row => !row?.hostId || row.unreadable)) return unknown;
+    const groups = this.demand.groups().forHost(host);
+    if (groups.some(group => !group.launchKey)) return unknown;
+    const owners = groups.filter(group => group.member(reuse));
+    if (!owners.length) return null;
+    const [group] = owners;
+    if (owners.length !== 1 || group.member(reuse).gone) return unknown;
+    const key = group.launchKey;
+    if (group.on) return { key, off: false };
+    const why = t("onDemandStartGroupOff", { cell: reuse, group: group.id });
+    return { key, id: group.id, off: true, words: [group.cardWords || where, why].filter(Boolean).join(" · "),
+             label: t("pathEnableGroup"), refusal: this.demand.switchRefusal(group.id) };
+  }
+
+  preview(plan, launch, where) {
+    this.where = where;
+    const key = JSON.stringify([plan.key(), launch]);
+    if (this.previewKey !== key) {
+      this.previewKey = key;
+      this.current = null;
+      this.reason = t("loading");
+      const request = this.match(plan, (words) => { if (this.request === request) this.reason = words; });
+      this.request = request;
+      request.then((match) => {
+        if (request !== this.request) return;
+        this.current = match;
+        this.redraw();
+      });
+    }
+    if (!this.current) return { words: this.reason, label: t("unknown"), retry: true };
+    const status = this.status({ host: launch.host, reuse: this.current.sameId, where });
+    return status?.off === false ? null : status;
+  }
+
+  async enable(plan, id) {
+    if (!plan?.on || plan.busy || !this.current || this.asking) return;
+    this.asking = true;
+    try {
+      const target = { host: this.current.launch.host, reuse: this.current.sameId, matchKey: this.current.matchKey, where: this.where };
+      if (this.status(target)?.id === id) await this.allow(plan, target);
+    } finally {
+      this.asking = false;
+    }
+  }
+
+  /** Re-read the controller's match after either question, including a proposed new assembly. If a copy
+   *  appeared, a group changed or a reading failed, the old question no longer authorizes any write. */
+  async verify(plan, target, expected, key) {
+    if (key !== plan.key() || !this.demand.admin()) return false;
+    const match = await this.match(plan);
+    const fresh = !target.reuse || await this.demand.refresh();
+    const now = this.status(target);
+    if (key !== plan.key() || !fresh || !this.demand.admin() || !match || match.launch.host !== (target.host || target.makeOn)
+        || match.sameId !== (target.reuse || "") || match.matchKey !== target.matchKey
+        || (now && !now.key) || now?.key !== expected?.key) {
+      this.previewKey = null;
+      this.redraw();
+      return false;
+    }
+    if (!now?.off) return true;
+    await this.demand.switchGroup(now.id, "switch", "", true);
+    this.redraw();
+    return false;
+  }
+
+  async allow(plan, target) {
+    if (!this.demand.admin()) return null;
+    const group = this.status(target);
+    if (group && !group.key) return null;
+    const key = plan.key();
+    const verify = () => this.verify(plan, target, group, key);
+    if (!group?.off) return { ...target, verify };
+    if (await this.confirm(group.words)) await verify();
+    return null;
+  }
+}

@@ -32,15 +32,15 @@ export function topologyCablePath(from, to) {
 // The classes of a cable that things find it by: the hovered handle lights the cables of its route or of its proxy.
 const CABLE_KIN = /^(proxy|route)-/;
 
-export function topologySvgPath(from, to, className, title = "", key = "") {
+export function topologySvgPath(from, to, className, title = "", key = "", stage = "") {
   if (!from || !to) return "";
   const d = topologyCablePath(from, to);
   const cable = `<path class="${className}" d="${d}">${title ? `<title>${escapeHtml(title)}</title>` : ""}</path>`;
   // A cable that carries a request now has its drops over it, both ways (cable-flow.js, cables.css). `key` names the cable, the same at every
-  // drawing, so its drops come up when it begins to carry a request and go down when it stops.
+  // drawing, so its drops come up when it begins to carry a request and go down when it stops. `stage`: the rim's colour (issue #45).
   const classes = String(className).split(/\s+/);
   return classes.includes("activity-active")
-    ? cable + CableFlow.twin(d, classes.filter((c) => CABLE_KIN.test(c)).join(" "), Date.now(), { key: key ? `main:${key}` : "", from, to })
+    ? cable + CableFlow.twin(d, classes.filter((c) => CABLE_KIN.test(c)).join(" "), Date.now(), { key: key ? `main:${key}` : "", from, to, stage })
     : cable;
 }
 
@@ -166,7 +166,7 @@ export function drawTopologyCables() {
   // The clients and Routing's node are in the page, hidden — a cable to them would start at
   // the corner of the board.
   if (BOARD_VIEW.isMachine) { CableEnds.mark([]); return; }
-  CableFlow.round();    // the drops of a cable this drawing does not carry go down, not off (cable-flow.js)
+  CableFlow.round("main:");    // the drops of a cable this drawing does not carry go down, not off (cable-flow.js); its own keys only
   // Segment 1: client route handle (the proxy entry point, now on the client card)
   // → router input. The proxy is identified by route.proxyId; its router
   // (proxy.routerId) is the cable target. Muted/inactive roles draw a faint cable.
@@ -193,6 +193,7 @@ export function drawTopologyCables() {
           `topology-cable ${escapeHtml(role)} ${unverified ? "unverified" : ""} ${idle ? "idle" : ""} ${Number(proxy?.priority || 0) > 0 ? "priority" : ""} ${topologyStateHealthClasses(activity)} ${topologyProxyClass(route.proxyId)} ${topologyRouteClass(client.id, assignment.agentId, role)}`,
           unverified ? t("taTitleUnverifiedRoute") : "",
           `route:${client.id}/${assignment.agentId}/${role}`,
+          activity.stage || "",
         );
         if (!cable) {
           noteCableDrop(`${client.id}/${assignment.agentId} ${role} -> router`, {
@@ -218,7 +219,7 @@ export function drawTopologyCables() {
     const source = document.querySelector(`[data-topology-proxy-output][data-proxy-id="${CSS.escape(p.id)}"]`);
     const activity = topologyItemsActivity((it, id) => id === String(p.id));
     const cable = topologySvgPath(topologyPointFor(source, "center"), topologyPointFor(Routing, "center"),
-      `topology-cable consumer ${activity.state === "idle" ? "idle" : topologyStateHealthClasses(activity)} ${topologyProxyClass(p.id)}`, "", `consumer:${p.id}`);
+      `topology-cable consumer ${activity.state === "idle" ? "idle" : topologyStateHealthClasses(activity)} ${topologyProxyClass(p.id)}`, "", `consumer:${p.id}`, activity.stage || "");
     if (!cable) noteCableDrop(`client ${p.label || p.id} -> routing`, { handleFound: !!source, routingFound: !!Routing });
     paths.push(cable);
   });
@@ -240,7 +241,7 @@ export function drawTopologyCables() {
   const ends = [];
   const towards = (target, activity, what) => {
     const cable = topologySvgPath(topologyPointFor(out, "center"), topologyPointFor(target, "left"),
-      `topology-cable router ${activity.state === "idle" ? "idle" : topologyStateHealthClasses(activity)}`, "", `router:${what}`);
+      `topology-cable router ${activity.state === "idle" ? "idle" : topologyStateHealthClasses(activity)}`, "", `router:${what}`, activity.stage || "");
     if (!cable) noteCableDrop(`routing -> ${what}`, { routingOutputFound: !!out, targetFound: !!target });
     else ends.push({ el: target, lit: activity.state === "active" });
     paths.push(cable);
@@ -256,7 +257,7 @@ export function drawTopologyCables() {
     document.querySelector(`[data-board-provider="${CSS.escape(id)}"] > .node-head`),
     topologyItemsActivity((it) => String(it.cloudAccountId || "") === id),
     `provider ${id}`));
-  svg.innerHTML = paths.filter(Boolean).join("") + CableFlow.ghosts();
+  svg.innerHTML = paths.filter(Boolean).join("") + CableFlow.ghosts(Date.now(), "main:");
   CableEnds.mark(ends);
 }
 

@@ -26,20 +26,20 @@ holds the clock, the machine's tools and the environment, and a test says each.
 | `main.rs`, `startup.rs` | The program's start: what it refuses to start without, then what it does before it listens. |
 | `app.rs` | `App`: the controller's parts, made once and handed to every route. |
 | `paths.rs` | Every path and port, read from the environment once. |
-| `routes/` | What the controller answers, by topic: `auth`, `cells`, `cloud`, `fleet`, `health`, `hf`, `models`, `pages`, `pools`, `proxies`, `system`, `topology`. `openapi.json` describes it. |
+| `routes/` | What the controller answers, by topic: `auth`, `cells`, `cloud`, `comments`, `fleet`, `health`, `hf`, `models`, `pages`, `pools`, `proxies`, `system`, `topology`. `openapi.json` describes it. |
 | `web/` | The board's server: `server.rs` (listener, sign-in guard), `table.rs` (route tables), `exchange.rs` (one request and its answer), `access.rs` (who may call what), `parsed.rs`, `gzip.rs`, the two pages of the sign-in. |
 | `store/` | The documents on disk: `admin.rs`, `topology.rs`, `cell_ids.rs` (the slots keyed by their cells' ids, moved once by content), `auth.rs` and `auth/`, `proxies.rs`, `cached.rs`, `base.rs`, `sqlite.rs`. |
-| `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
+| `domain/` | What the records are: `runner/` (a runner as an object, one file per family), `comments/` (the feeds of comments on a subject), `client.rs`, `client_proxy.rs`, `host.rs`, `engine.rs`, `driver_outlook.rs`. |
 | `config/` | A cell's launch config: `fields.rs`, `text.rs`, `builder.rs`, `args.rs` and `args/`, `extra.rs`, `shell.rs`, `draft_file.rs`. |
-| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_schedule.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs`, `model_card.rs`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
-| `models/` | What is on the disk and in the libraries, what the headers say, where models come from: `listing.rs`, `model_list.rs`, `headers.rs`, `gguf_header.rs`, `memory.rs`, `locator.rs`, `stores.rs` and `stores/`, `store_probe.rs`, `moves/`, `gc.rs`, `folder.rs`, `checkpoints.rs`, `walk.rs`, `hf.rs` and `hf/`, `hub.rs`, `downloads.rs` and `downloads/`, `verify.rs` and `verify/`, `staging.rs`, `watch.rs`, `notes.rs`. |
+| `fleet/` | The machines with a scout and their cells: `scout.rs`, `scout_pairing.rs`, `scout_poll.rs`, `scout_scan.rs`, `scout_bundle.rs`, `reports.rs` and `reports/`, `clients.rs`, `server_cells.rs` and `server_cells/`, `start.rs`, `launch.rs`, `launch_files.rs`, `cell_ops.rs`, `cell_outputs.rs`, `cell_schedule.rs`, `cell_assets.rs`, `cell_talk.rs` and `cell_talk/`, `cell_doorway.rs`, `cell_live.rs`, `cell_page.rs`, `both_ways.rs`, `cell_words.rs`, `remote_cells.rs`, `llama_metrics.rs`, `llama_node.rs`, `machine_cells.rs`, `machine_models.rs`, `machine_rows.rs`, `machine_scout.rs`, `controller_machine.rs`, `model_cache.rs` and `model_cache/`, `model_card.rs`, `engine_actions.rs`, `engine_cells.rs`, `engine_outputs.rs`, `gpu_driver.rs`, `host_power.rs`, `host_telemetry.rs`, `default_cells_retired.rs`, `listen_address_retired.rs`, `backups.rs`, `terminal.rs`. |
+| `models/` | What is on the disk and in the libraries, what the headers say, where models come from: `listing.rs`, `model_list.rs`, `headers.rs`, `gguf_header.rs`, `memory.rs`, `library_headers.rs`, `locator.rs`, `stores.rs` and `stores/`, `store_probe.rs` and `store_probe/`, `moves/`, `gc.rs`, `model_code.rs`, `folder.rs`, `checkpoints.rs`, `model_tables.rs` and `model_tables/`, `walk.rs`, `hf.rs` and `hf/`, `hub.rs`, `downloads.rs` and `downloads/`, `verify.rs` and `verify/`, `staging.rs`, `watch.rs`, `notes.rs`. |
 | `cloud/` | The cloud accounts, their pools and clients: `data.rs`, `presets.rs`, `oauth.rs` and `oauth/`, `api.rs`, `call.rs`, `catalog.rs`, `subscription.rs`, `reports.rs`, `pricing.rs`, `spend.rs`, `usage_stats.rs`, `upstream_errors.rs`, `resets.rs`, `pools.rs`, `pool_edits.rs` and `pool_edits/`, `pool_state.rs`, `pool_ports.rs`, `refs.rs`, `schedules.rs`, `consumers.rs`, `entry_move.rs`, `misses.rs`, `board_providers.rs`. |
 | `proxies/` | The proxy's document and the proxy itself: `config.rs` and `config/`, `dsl.rs` and `dsl/`, `output_refs.rs`, `queues.rs`, `queue_thresholds.rs`, `entry_settings.rs`, `as_consumer.rs`, `ops.rs`, `stats.rs` and `stats/`, `latency.rs`, `token_history.rs`, `service.rs` and `service/`. |
 | `topology/` | The board's picture of the fleet: `mod.rs`, `nodes.rs`, `server.rs` and `server/`, `assignments.rs`, `board_proxy.rs`, `windows.rs`. |
 | `monitoring/` | The system monitor: `sampler.rs`, `machine.rs`, `activity.rs`, `incidents.rs`. |
 | `benchmarks/` | Model quality metadata: `mod.rs`, `quality.rs`, `tables.rs`. |
 | `common/` | The rules the controller reads and the proxy does not need: `account_credit.rs`, `artifacts.rs`, `checkout.rs`, `cloud_file.rs` and `cloud_file/`, `cloud_pools.rs`, `cloud_sources.rs`, `daytime.rs`, `draft.rs`, `entry.rs`, `freshness.rs`, `misc.rs`, `model_jobs.rs`, `model_kinds.rs`, `model_prices.rs`, `window.rs`, `zone.rs`. |
-| `board_layout.rs`, `data_tree.rs`, `metrics.rs`, `packages.rs`, `settings.rs` and `settings/`, `status.rs` and `status/` | The order of the board's cards; the data folder's subfolders; `/metrics`; `/api/packages`; the settings file, out and in; `/api/state` and llama.cpp's own version. |
+| `board_layout.rs`, `data_tree.rs`, `metrics.rs`, `packages.rs`, `settings.rs` and `settings/`, `status.rs` | The order of the board's cards; the data folder's subfolders; `/metrics`; `/api/packages`; the settings file, out and in; `/api/state` and the Controller card. |
 
 Below it stand the library crates, `rules`, `files`, `net`, `plumbing`, `wire` and `os`: [architecture.md](architecture.md#components).
 
@@ -52,12 +52,12 @@ Below it stand the library crates, `rules`, `files`, `net`, `plumbing`, `wire` a
 | `rust/crates/files/src/atomic.rs` | A file replaced whole: a temporary file beside the target (`name.<pid>.tmp`), then a rename, so readers never see a partial file. Optional 0600 from the first byte. | `AtomicFile` (`write`, `write_private`, `narrow`) |
 | `rust/crates/plumbing/src/http_client.rs` | A program asking over HTTP: the controller, a scout, a cell, an engine, the hub. One request on one connection. | `HttpClient`, `HttpError` |
 | `rust/crates/rules/src/python_json.rs` | A JSON value as Python's `json.dumps` writes it, to the byte: the files stay as they were, and the arguments of a tool call go inside a string a model reads. | `PythonJson` |
-| `common/artifacts.rs` | Which folders are models in their own right — a whisper or translator (NLLB) HF cache, a safetensors checkpoint. Outermost only: a snapshot directory inside a cache matches the rule too, but naming it as well would let one move carry half a model off. What a COPY weighs counts real files once, links never (a cache holds every blob under a link as well). A store's look (`models/store_probe.rs`) is this same program as a child process, so the models disk and a library are walked by the same lines. | `ModelArtifacts` |
+| `common/artifacts.rs` | Which folders are models in their own right — a hub cache (`hf-cache`), a safetensors checkpoint, a folder a package's table of models names (#437, of the kind `table` since #438: the row says its runner). Outermost only: a snapshot directory inside a cache matches the rule too, but naming it as well would let one move carry half a model off. What a COPY weighs counts real files once, links never (a cache holds every blob under a link as well). A store's look (`models/store_probe.rs`) is this same program as a child process, so the models disk and a library are walked by the same lines. `/api/state`'s checkpoint rows (`models/checkpoints.rs` `st_artifacts`) are this same walk since issue #168: before that they were a walk of their own, grouping by every folder naming a `.safetensors`, and each snapshot of a cache — and the folder of the empty marker files `.no_exist` — came to the board as a file of its own to launch. | `ModelArtifacts` (`dirs`, `folder_weight`, `hidden`, `kind`) |
 | `common/checkout.rs` | Which commit a checkout's code is: `git rev-parse` of the checkout, else the commit an image build baked into `CARAVAN_GIT_HEAD`, else the commit `git archive` wrote into `VERSION` (a release's one witness), else `""` — never a guessed number. The admin's `/health` and version chip read it. | `CheckoutCommit` (`commit`, `from_git`, `baked`, `error`) |
 | `common/zone.rs` | What a container must be told before it starts. In a container (`CARAVAN_CONTAINER=1`) the controller refuses to start, with exit code 2 and the reason, unless `TZ` names a time zone (by name AND by effect: the C library's offset must equal the zone's, or the image has no zone data) and `LLAMA_TOPOLOGY_SERVER_IP` is an address the fleet reaches (not loopback, not `0.0.0.0`). Natively nothing is asked: the machine knows both. | `ContainerPreflight` (`problems`, `in_container`) |
 | `common/misc.rs` | When the admin stops trusting the proxy's state file (30 s). The proxy rewrites it every 5 s whatever happened, and at once when something did (`rust/crates/proxy/src/proxy.rs`). It used to be written on requests only: a cloud-only controller probed no cells, and its pool card fell back to "Not measured yet" 30 s after each (2026-10-08). | `ProxyHeartbeat` (`STALE_SECONDS`, `fresh`) |
 | `common/draft.rs`, `config/draft_file.rs` | Which speculative type a draft file is for, from its path: the first word of its name (`mtp`, `dflash`, `dspark`, `eagle3`, followed by `-`, `_` or `.`, any case), else `draft-mtp` for a file under a folder named `mtp` (the layout before upstream's `mtp-` names), else no sidecar (`""`) — launched as `draft-simple`. The model scanner files exactly the sidecars as drafts, and the builder launches a cell with an empty type by it. Twin of `static/js/draft-file.js`, both run against one table (`contract/draft_file.json`): until 2026-10-11 the rule was read five ways, and a head in a model's `mtp/` folder was offered with the model and launched as `draft-simple`. | `DraftFile` (`sidecar_type`, `launch_type`) |
-| `rust/crates/rules/src/cell_config.rs` (`KvCache`) | Which pair of flash attention and V cache type llama.cpp starts with: a quantized V cache (q8_0, q4_0 …) needs flash attention ON, and with it stated OFF the server exits at once with `quantized V cache requires flash_attn to be enabled` (a new cell's form offered that pair, 2026-10-14: four crashes in ten minutes). `KvCache.refused_type(config)` is the quantized type the pair is refused for, `""` when it starts — flash attention left unstated is not refused (llama.cpp decides), nor is a K cache, the draft's cache types (saved, not passed) or a V cache of plain numbers (`f32`, `f16`, `bf16`). `KvCache.check` raises the refusal, with the cause and both ways out, from `preflight_start` of the llama.cpp and PrismML runners. Twin of `static/js/kv-cache.js`, both run against one table (`contract/kv_cache.json`). | `KvCache` (`refused_type`, `check`) |
+| `rust/crates/rules/src/cell_config.rs` (`KvCache`) | Which pair of flash attention and V cache type llama.cpp starts with: a quantized V cache (q8_0, q4_0 …) needs flash attention ON, and with it stated OFF the server exits at once with `quantized V cache requires flash_attn to be enabled` (a new cell's form offered that pair, 2026-10-14: four crashes in ten minutes). The draft model's V cache is held to the same rule (issue #202): the engine's check stands in the context constructor, and the draft context takes the draft's cache types beside the same flash-attn switch. `KvCache.refused_type(config)` is the quantized type the pair is refused for, `""` when it starts, and `KvCache.refused_field(config)` names the field refused (`CACHE_TYPE_V` first, then `SPEC_DRAFT_CACHE_TYPE_V`) — flash attention left unstated is not refused (llama.cpp decides), nor is a K cache of either model (the engine checks the V type only) or a V cache of plain numbers (`f32`, `f16`, `bf16`). `KvCache.check` raises the refusal, with the cause and both ways out named for the field it read, from `preflight_start` of the llama.cpp and PrismML runners. Twin of `static/js/kv-cache.js`, both run against one table (`contract/kv_cache.json`); `scripts/check_kv_cache_rule.py` holds the rule to one home per language. | `KvCache` (`refused_type`, `refused_field`, `check`) |
 | `rust/crates/rules/src/cell_config.rs` (`AskedWindow`) | The window a cell is started with: the number its context field says (`CTX_SIZE`, vLLM's `MAX_MODEL_LEN`, Strata's `STRATA_CONTEXT`), and for a field left empty — or `"0"`, llama.cpp's own "from the model" — the window its model was trained for (the owner, 2026-10-26: "if the context size was not entered by hand, put in exactly the largest the model was trained on"). `AskedWindow.of(field, trained)` is that number, `None` when neither is known or the field is not a number; `AskedWindow.empty(field)` says whether the field asks for the trained one. The llama.cpp builder passes it as `--ctx-size` (left unset, llama.cpp's `--fit` shrinks the window to fit the cards), the Strata runner as `--context`, the board shows it as a stored cell's window; the trained window of a file is read in one place, `config_builder.model_trained_window`. Twin of `static/js/asked-window.js`, both run against one table (`contract/asked_window.json`). | `AskedWindow` (`of`, `empty`) |
 | `common/misc.rs` (`TtlCache`) | `(timestamp, value)` TTL cache with an internal lock. A falsy value is cacheable. No single-flight by design: concurrent misses may both fetch. | `TtlCache` |
 
@@ -105,14 +105,23 @@ gives it back at the stop (Papyrus `caravan-scout-port-lease`, step 2). `store/c
 it is opened: a slot under `<host>:<port>` goes under `c<port>` without its port and its config's `PORT`, and so do the machines'
 `autostart` and `autostartRequests`; the scout comes to the same names on its own (`cells/migration.rs`). On load it drops, once, what scout reports and
 adoption left in the document (`AdminStore.SCOUT_WORDS`, the `deletedAgents` tombstones).
-A change is saved by its caller: `saving` saves at once; `save_later` marks a change that can wait — a scout's
-report, live in memory at once — and the file takes it with the next save of anything or once it has waited
-`FleetReads::REPORT_SAVE_WITHIN` (300 s), which every report and the `admin-save-later` tick (a minute) check
-(`save_if_waited`); a release saves what waits before its process ends. Until 2026-11-03 every heartbeat rewrote the
-whole file, 526 KB, 11 times a minute, on the NAS's disks.
+The file keeps what must outlive a restart and is written only when that changed (issue #105). Every change is live in
+memory at once (`change`, `saving` — the second name marks an operator's action or a migration where it is made); the
+writer (`admin-save`, every `AdminStore::WRITE_EVERY`, 5 s) writes the document when its text differs from what the file
+holds, so the changes of those seconds go in one write and a pass that finds nothing new writes nothing (`Store::keep`
+compares the text). A machine's record goes to the file without its figures (`HostFigures`, `domain/host_figures.rs`):
+what a report measures — a card's load and heat, the processor's load, a cell's speed and its requests, a download's
+bytes, the report's moment — lives in memory alone, and the scout says it again within seconds; what the machine is and
+what runs on it — its cards, its cells and their phases, its entry's models, its engines, its cache's settings, its scout —
+is written when it changes, because the controller decides from it before the machine's first report after a restart.
+A process writes what waits on its way out (`leaving.rs`: a delivery, and a SIGTERM — Docker's stop, the NAS's shutdown);
+a crash loses at most the last `WRITE_EVERY`. A settings export writes the document first, an import replaces the file and
+the document in one turn of the writers (`AdminStore::import`), and is not read again after it: the machines' figures, which the file does not keep, stay in memory. Until 2026-11-14 the whole file, 737 KB, was rewritten every
+5 minutes on the NAS's disks for the figures alone (11 times a minute until 2026-11-03).
 Owns: `admin_state` (in-memory), `admin.json` on disk.
-Key names: `AdminStore` (`open`, `read`, `change`, `save`, `saving`, `save_later`, `save_if_waited`), `Store`,
-`Unreadable` (a file that cannot be used is copied aside once before anything overwrites it), `Topology`.
+Key names: `AdminStore` (`open`, `read`, `change`, `saving`, `save`, `save_if_touched`, `waiting`, `import`), `Store`
+(`keep`, `touched`, `replace`), `HostFigures`, `Unreadable` (a file that cannot be used is copied aside once before
+anything overwrites it), `Topology`.
 
 ## `board_layout.rs`
 
@@ -157,8 +166,9 @@ Then every route needs a session except the login and setup pages, the auth boot
 the machine endpoints (heartbeats, `/metrics`), which take the **fleet token** — a shared machine
 secret scouts carry in their config. Passwords are PBKDF2 (per-user salt, constant-time compare with
 a timing pad on unknown users, per-IP lockout after 5 failures); sessions are random tokens stored
-as SHA-256 hashes with a TTL; the last sight the panel lists is written at most once in 10 minutes (`SEEN_EVERY`;
-once a minute until 2026-11-03, the whole file for every open board). There is no command line any more: `POST /api/auth/users`
+as SHA-256 hashes with a TTL; the last sight the panel lists is kept in memory and written with the accounts' next write, or on the
+controller's way out (`save_seen`; once in 10 minutes until 2026-11-14, once a minute until 2026-11-03, the whole file for every open
+board). There is no command line any more: `POST /api/auth/users`
 (the System page's Security panel) makes an account, changes its role or its password, and deletes it,
 and `POST /api/auth/fleet-token` gives or regenerates the token. The panel lists a session
 under the first 12 characters of its hash and ends one by exactly that id: an empty
@@ -208,8 +218,9 @@ same flag: llama.cpp took `--mmap`, `--no-mmap` and `--mlock` away.
 Owns: `CONFIG_FIELDS`/`FIELD_HELP` and the config-block markers.
 Key functions: `parse_config` (read start-server.sh), `parse_config_from_text`/`split_config`,
 `build_config_block` (validates MODEL_FILE/PORT/numerics), `build_llama_args`,
-`build_remote_llama_args` (placeholders, no host-local flags; the auto-YaRN recipe from the header
-of the copy this controller has — `header_path`), `build_local_llama_command` (absolute
+`build_remote_llama_args` (placeholders, no host-local flags; for a build still on its fields — transitional until B11 — the
+auto-YaRN recipe from the header of the copy this controller has, `header_path`; a build on its values says YaRN only by its
+aliases, #651), `build_local_llama_command` (absolute
 paths + binary), `model_paths` (the three files and a runner's own model folder — vLLM's `VLLM_MODEL` under the models root, or named by its place among the models), `placed_model` (that place when it is found there: the scout brings it, and an HF repo id of the same shape stays vLLM's to fetch), `run_config` (a start's config with that folder where it is now), `no_mmap_mode`, `parse_extra_args`, `is_command_cell`,
 `models_dir_from_config`.
 
@@ -219,7 +230,7 @@ Runner registry: which inference engines a cell can launch and which model forma
 The cell config carries the flavour in `RUNNER` (`llama-server` 🦙 / `vllm` ⚡ / `whisper` 🎙 /
 `custom` 🛠); legacy configs predate the field and map from `CELL_KIND` (`command` → custom, else
 llama-server) so every saved config/snapshot/backup keeps working. Non-llama runners resolve to the
-command path: `build_vllm_command` (self-provisioned `~/vllm-venv`, format gates like
+command path: `build_vllm_command` (the venv of the version in use, else `~/vllm-venv` — a start provisions none since #229; format gates like
 nvfp4 ≥ CC 10.0 / fp8 ≥ 8.9 against the host GPU) and `build_whisper_command` render the managed
 command a cell runs; `effective_command`/`effective_health_path` are what launch/probing consume.
 The runners themselves are objects in `domain/runner/` (`RunnerRegistry`, `mod.rs`). Two of them,
@@ -229,9 +240,63 @@ the model as the engine names it in `ENGINE_MODEL` and the engine's loopback por
 (its own 11434 / 1234 when empty; a non-port is refused, 0 included), and launch
 `bash $HOME/run_engine.sh "$PORT" <engine> <port> <model>` with the model quoted for the shell. They have no tab in the cell editor (`editor_tab = False`, sent as `editorTab`): an engine
 cell is made on the reserve step, choosing the engine and its model.
+A line finds the library of models by one shell word, `MODELS_ROOT` (`mod.rs`): `"${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}"/`.
+The scout sets `LLAMA_MODELS_DIR` to the folder a cell's model file came to on its machine; a cell with no file — whisper and translate
+when the controller holds no folder of theirs to bring — is given the library of its machine (issue #228: the scout's own word on where
+the library lies, `modelCache.library` of its report), so they read the model's folder in that library. One rule for every start that
+names no file, in the scout (`starts/models_root.rs`, `ModelsRoot`). A machine that knows no library, or whose library carries
+no mark at its top at the start (a share not mounted), exports nothing, the scout's log says which, and the line keeps the folder after
+`:-`, where the scout's installer keeps its downloads. Whisper's and NLLB's lines are offline (issue #228): a start hands the scout the
+model's library folder when the controller holds it whole, and without it the cell reads the model's folder under the library this rule
+gives it; a model not there is a cell that refuses in words, never a download. Until #436 the cell read its cache of before
+(`whisper/`, `translate/`) while that folder was not there.
+The page has one copy of the word (`NewCellDefaults.MODELS_ROOT`, `static/js/cell-defaults.js`) for its command previews, and
+`scripts/check_models_root.py` holds the two equal and holds that no other line of the controller or of the page says the root itself
+(issue #214: lines with a file said `~/llama.cpp/models` there, whisper and translate `~/llama-model-cache`).
 Owns: the runner table and format requirements.
 Key functions: `runner_id`, `uses_command_path`, `build_vllm_command`, `build_whisper_command`,
 `effective_command`, `effective_health_path`.
+
+## `domain/comments/`, `routes/comments.rs`
+
+Comments on the caravan's subjects (issue #226, epic #220): a feed per subject — who wrote it, when, the words, what it is about,
+a pin. One part for every kind of subject: `SubjectKind` has one variant now, `engine`; a model's feed joins it later as a second
+variant, by the owner's word, with the same store, routes and rights. The engine's own note (`engineCatalog.groups.<id>.note`,
+issue #52) stays what it was, the admin's short caption; the feed stands beside it.
+
+Where: the admin document, `comments.<kind>.<subject id>`, a list oldest first, each comment
+`{id, author, createdAt, editedAt?, text, version?, machine?, pinned}`. Not a file of its own, because the owner's other texts live
+in that document (`topology.modelNotes`, `modelComments`, the engine notes), a settings export carries them together, and the
+document already goes to its file whole through a temporary one (`Store::keep`, `AtomicFile`): a write is never half done, it comes
+with the writer's pass (5 s) and on the way out like every operator's change. A comment is a few hundred bytes against a document of
+737 KB, and the limits bound what one subject can add: `Comment::LIMIT`, 4000 characters (the longest owner text the caravan keeps,
+a model's recommended launch parameters: room for a command line or a few lines of a log), and `CommentFeeds::MOST`, 100 comments a
+feed. Should the section ever weigh as much as the rest of the document, it moves to a file of its own beside it: the rule of
+writing to the NAS's disks keeps rare and frequent changes apart.
+
+The key is the subject's permanent id, read by its kind's own rule (`EngineCatalog::identity`), and nothing that removes or
+reinstalls an engine touches the section. An engine taken out of the catalog keeps its comments: its feed reads them with
+`known: false`, refuses a new one (404) and lets their authors and the admins change or take away the kept ones; back in the
+catalog under the same id, the engine has its feed whole again.
+
+Who: any account reads a feed; every account but a viewer writes — the guard's rule, `RouteAccess::role_may`, which the guard asks
+of every request and the feed asks to tell its reader whether it may (`mayAdd`, and `mayChange` on each comment); a comment is
+changed, pinned or taken away by its author or an admin (`Reader`). With today's two roles every account that writes is an admin, so
+the author's half of the rule waits for a third role. The author is the session's account; a body's `author` is never read.
+
+Absence is said, not drawn: a comment never edited has no `editedAt`, a label not said is no key, an emptied feed is no key (an
+emptied section goes with it), and a subject the caravan does not know reads as `known: false` with no comments, not as an engine
+nobody wrote about. A feed this version cannot read whole — a field it does not know, a moment that is not whole, words with edges,
+one id twice — refuses every reading and write of that feed with 500, so nothing rewrites it without what it could not read; the
+other feeds stay readable. Only a change is an edit: the same words and labels set no new `editedAt`, and a pin is no edit.
+
+Routes: `GET /api/comments?kind=&subject=`, `POST /api/comments/add`, `/edit`, `/remove`, `/pin`; each write answers the feed as
+the GET does, with `comment`, the id it touched. Tests: `domain/comments/tests.rs`; `routes/comments_tests.rs`, through the whole
+server with real sessions of an admin and a viewer (`web::server::ServedOnce`); `tests/contract.rs`, which holds the roles
+`/openapi.json` names to `RouteAccess`.
+Owns: `comments` in `admin.json`.
+Key names: `SubjectKind`, `Subject`, `Comment`, `CommentLabels`, `LabelsAsked`, `CommentId`, `CommentFeeds`, `Reader`,
+`CommentRoutes`, `RouteAccess::role_may`.
 
 ## `fleet/launch.rs`
 
@@ -261,7 +326,7 @@ WORKDIR`), and `render_command_cell_shell_line` renders that same cell as one `b
 — how a scout runs it, as a child process — shipped as `payload["shellLine"]`. The two share
 `command_cell_env_exports`: the agent used to parse `ENV`
 itself and had already lost `set -euo pipefail`, so one config behaved differently per host. They
-share the runner's bootstrap too (`runner.bootstrap_lines`, vLLM's venv provisioning): the script
+share the runner's bootstrap too (`runner.bootstrap_lines`, vLLM's choice of venv): the script
 has it as lines, the sentence as the same lines joined by `one_line_statements`. vLLM once had a
 one-line copy of its own — it installed an unpinned vLLM, and the `exec` meant for the command stood
 in front of the whole chain, so bash was replaced by `[` and a vLLM cell on a scout never served
@@ -271,7 +336,10 @@ install left it behind when vLLM moved to 0.30.0; FlashInfer then refuses to sta
 version … does not match flashinfer version …", on every model that reaches it) is uninstalled before the
 start, and FlashInfer fetches the kernels it needs. A vLLM cell also takes `TRUST_REMOTE_CODE` (`"1"`:
 `--trust-remote-code`, for models that ship their own Python code, MiniCPM-o and Nemotron Omni among
-them), the three flags a model's recipe asks for — `MAX_NUM_SEQS` (`--max-num-seqs`), `KV_CACHE_DTYPE`
+them; a model whose files name its code under `auto_map` — `models/model_code.rs`, and the rows' `customCode`
+(`CheckpointConfig::custom_code`) — is refused at its start while the field is off, before the scout is asked, by `domain::own_code`
+`OwnCode`, with the reason and where to turn it on, issue #154; the refusal names itself by the key `startCodeRefused` with its params, so a page
+says it in the reader's language rather than toasting the English (issue #167, `AppError::said`, `web/server.rs` `fail`); nothing turns it on but the operator), the three flags a model's recipe asks for — `MAX_NUM_SEQS` (`--max-num-seqs`), `KV_CACHE_DTYPE`
 (`--kv-cache-dtype`; empty or `auto`: no flag) and `REASONING_PARSER` (`--reasoning-parser`) — and exports its
 `ENV` like any command cell: the form shows the ENV block for vLLM as for a custom command. Only the SHAPE of
 the three values is checked (`VllmRunner.flag_value`: a number from 1 to 999999, a type name, a parser name; anything else is refused
@@ -302,8 +370,12 @@ for it; `extract_runtime_meta` normalizes it (pooling read presence-aware since 
 one item for each layer — Gemma 4's KV heads, 8 or 1 — stands as its widest layer in `headCountKv` and whole in
 `headCountKvLayers`, beside the window and the flags of the windowed layers, which the form's estimate of the cache
 reads). `list_models`
-scans the models dir, classifies files (model / mmproj / draft — a draft by `DraftFile`, the rule its
-type is read by; vocab skipped; a projector by the header's architecture first, `_gguf_kind`: `clip` is one
+scans the models dir, classifies files by one rule, `gguf_kind` — `model`, or the piece of a model the file is:
+`mmproj`, a `draft` by `DraftFile` (the rule its type is read by), the model's `vocab`, a `tokenizer`'s or a `vocoder`'s
+file (the words `ModelListing::BESIDE`); a row is made of the first three (`ROWS`), and the rest is skipped — no engine
+starts a model's vocabulary or a tokenizer's file (issue #146: LFM2.5-Audio's tokenizer names lfm2 and a window in its header, and the machine page offered it
+as a second Q8_0 to launch; #169: the same rule now answers for /hf, which shows the kinds it hides, by what each is);
+a projector by the header's architecture first, `_gguf_kind`: `clip` is one
 whatever the name, a file named `…projector…` whose header says another architecture is none — MiniCPM-o's
 speech `…-projector-F16.gguf` was offered as the mmproj and its cell died on "Failed to load CLIP model",
 while its real `…-vision-F16.gguf` (`clip`) was a "model", 2026-10-17 — and the name alone judges a file
@@ -318,27 +390,46 @@ library keeps it: `DraftPairing` reads the draft's header, whose architecture is
 (Strata's one draft layer, `qwen4exp-mtp`, serves every `qwen4exp` pack, and no repository of the Coder's, Swift's or
 Unsloth's ships it); `compatibleMmprojs` and `compatibleDrafts` hold up to five each, the first is
 `suggestedMmproj` / `suggestedDraft`, and the cell form offers exactly those lists), detects the
-family (`gemma-4-…` → `gemma4`) and applies `FAMILY_DEFAULTS`; embedding models (name hints or a
-GGUF pooling type) get `embedding_family_defaults` instead — `--embeddings`, the right `--pooling`,
-chat-only flags cleared, CTX right-sized to the trained context. `serve_model_file` streams a GGUF
+family (`gemma-4-…` → `gemma4`) and adds its advice to the model's (`FamilyAdvice`, `models/family_advice.rs`, #651: in
+llama.cpp's flags, as `advice` of the row — no `familyDefaults` any more); embedding models (name hints or a GGUF pooling type)
+are advised `--embeddings`, the right `--pooling` and `--ctx-size` of the trained context instead. What the family cleared (the
+draft, the cache's types, the template engine beside embeddings) is no advice in flags: a new build says nothing for them. `serve_model_file` streams a GGUF
 over HTTP (traversal-guarded) — this is what client route-agents download models from. It and
 `list_gguf_models` read the CONFIGURED models directory (`models_dir_from_config`, the one the picker
 lists), so that every row offered can be downloaded; they once read `LLAMA_HOME/models`, which a
 container does not fill. `scripts/check_models_dir_source.py` keeps the directory derived in one place.
-Owns: `FAMILY_DEFAULTS`.
+Owns: the family's advice (`FamilyAdvice`).
 Key functions: `read_gguf_metadata`, `extract_runtime_meta`, `detect_family`,
-`embedding_family_defaults`, `list_models`, `list_chat_templates`, `serve_model_file` (GET
+`FamilyAdvice::embedding`, `list_models`, `list_chat_templates`, `serve_model_file` (GET
 `/api/models/download`), `list_gguf_models` (grouped listing for remote start).
 `list_models` also lists the files only a usable library holds (`models/locator.rs`), in their places
 and marked `libraryOnly` with their `store`; their header facts come from `LibraryMeta` (`models/memory.rs`), never
-from reading the NAS.
+from reading the NAS. A library's own listing (`/api/model-stores/files`, `StoreRegistry.library_files`) says of each of its
+GGUF files whether anybody has read its header at all: `unchecked` is `unread` (nobody has read it; the pass of
+`models/library_headers.rs` is reading it behind this answer) or `noheader` (it was read and says nothing about the tensors —
+no GGUF the reader knows, or a tensor of a kind `tensor_bytes` does not size); a file whose header said whether its tensors fit
+carries no such word, and neither does a `.basalt` (not a GGUF) nor a model folder (not a file). The /models page puts a ✱ with
+the reason beside such a file's name; the cards of the build step are deliberately unchanged — #155 pinned that a file nobody
+checked is not drawn like one cut short (issue #173).
+Each of its files and model folders also says who names it, `referencedBy`: host:cell of the saved cells, by the one reading
+`/api/models/unused` names a file of this disk by (`ModelGc::name_libraries`, `models/gc/owners.rs`) — a part of a split model by
+the cells that name its model, an empty list when no saved cell names it. The models page's question before a rename names the
+assemblies that follow the new path by it (issue #238).
 The FIRST part of a split model (`…-00001-of-00003.gguf`, `Locations.split_part`) is the row the picker
 offers for the whole model, so its `size` / `sizeGb` is the size of all the parts the list finds (here or in a
-library), plus `parts` (how many the name says) and `partsFound` (how many were found); the later parts keep
+library), plus `parts` (the count the build is whole at: the runner's rule where one answers — `runner_parts`
+asks `parts_brought`, the same question a start asks; ISTA-DASLab's set names six parts and brings five, the
+sixth is the Engram named apart, issue #213 — else how many the name says) and `partsFound` (how many of the
+parts the rule brings were found); the later parts keep
 their own sizes and no such fields, and a whole file has neither. Until 1.3.565 the row said the first part's
 own size — `0.01 GB` for a 93 GB model whose first part holds the header only, so the form's estimate said it
 fits anywhere — against the rule the models page and the ≈VRAM badge follow. The header lookup of a library
 file still keys on the file's own size.
+A pack of a format a package declares (a Basalt `.basalt`) read from this machine's own disk says `sections`: its
+table's sections, name to bytes, as `models/basalt_header.rs` reads them (issue #504: the machine page lists an
+assembly's parts by them). A library's pack, read elsewhere, a GGUF and a file whose table does not read say no
+`sections` at all, never an empty table. The runner rows say `modelFiles` beside them — the fields whose files the
+engine reads (its package's `models.model_files`) — so a file a config keeps in a field its engine never reads is no part.
 `ModelList` (one instance, `MODEL_LIST`) is the list the board follows: `/api/state`'s `models`,
 `/api/models/rows` and the topology's `modelsStamp` all read it. It keeps `list_models()` for 5 s
 (a beat per open board asks for the stamp; the walk is 4 ms warm on the controller) and
@@ -375,11 +466,50 @@ the refusals are Add's.
 
 ## `models/memory.rs`: `LibraryMeta`
 
-A GGUF header's runtime facts for the files that live in a library: read from the local copy just
-before a move deletes it (`models/moves/` → `remember_header`) and kept in
-`state/library-meta.json` by library, path and size — a different size under the same name is
-another file and gets nothing.
-Key functions: `LibraryMeta.lookup`, `LibraryMeta.remember_file`, `library_meta`.
+What the headers of a library's files said, in `state/library-meta.json` (`library_meta_file`), by
+library, path and size: `lookup(store, rel, size)` answers `None` for a file nobody has read and
+`Some({})` for one whose header was read and said nothing — the second is an answer, and it is what
+keeps the same junk file from being read again. A different size under the same name is another
+file and gets nothing. Two write it: the mover, of the local copy just before it carries it away
+(`models/moves/mover/copy.rs` → `remember`), and the pass of `models/library_headers.rs`, of the
+files that had lain in the library longer (`remember_many`, one writing for a whole chunk). It is
+kept under `GgufHeader::FACTS_FORMAT` (6), the same number the models folder's `HeaderMemory` keeps
+its readings under — both hold a reading of the same files and must go stale together. The file
+before it said anything about tensors was flat and has no format, so it reads as no memory: on the
+day the header learned to tell a whole file from one cut short, a library's files are read again
+(issue #155, and #173 for the ones no move would bring back).
+Key functions: `LibraryMeta.lookup`, `LibraryMeta.remember`, `LibraryMeta.remember_many`,
+`LibraryMeta.forget`, `library_meta`.
+
+## `models/library_headers.rs`
+
+The reading a library's file cannot do for itself. A file of the models folder is read by whoever
+lists it (`models/headers.rs`), and its reading goes stale together with the rest
+(`GgufHeader::FACTS_FORMAT`). A file of a library is not: this process never opens a file of a
+share — a dead NFS server makes `stat()` wait for minutes and a page must not wait with it; that is
+why a store's look is a child with a deadline (`models/store_probe.rs`). So until #173 a library's
+file had its header read at one moment only: the mover's, of the local copy on its way out. Every
+file that had lain in the library longer said nothing about its tensors, and stayed «не проверено»
+until somebody moved it again — which is how a file already in the library, cut short by an
+interrupted download, escaped the check of #155 altogether.
+
+`LibraryHeaders.read_behind(rows)` is called at the end of `StoreRegistry.library_files`, behind the
+answer that showed the files: it takes the stores whose look came back, and for each asks its
+child — `StoreProbe.headers(root, [[rel, size]])`, its own `HEADERS_TIMEOUT` of 25 s, not the 8 s a
+page's look has; the child's side is `store_probe/headers.rs` — for the files whose row says `unread`. The child reads headers only, never the
+tensors, `CHUNK` (25) files at a time and `PER_PASS` (100) files a pass, one pass at a time
+(`LibraryPass.running`), on a thread of its own; what a chunk answered is written at once, so a
+share that stops mid-pass leaves what it gave. A file whose header said nothing is kept as having
+said nothing. A file the disk shows at another size than the look listed is `other` and is not read
+at all: the listing notices, and asks again by its own size. A path that climbs out of the store is
+`refused` — a listing never writes `..`. A share that refused the whole chunk is left alone for
+`COOLDOWN` (300 s), said once in the log: a file that cannot be read is not read at from head to
+tail every few seconds. The facts are kept under the size the listing knows the file by, which is
+what its row shows and what `StoreRegistry.unchecked` asks `LibraryMeta` by — the one place that
+word is worked out; the pass takes its work from the row, so the page and the pass cannot disagree
+about which files are left.
+Key functions: `LibraryHeaders.read_behind`, `LibraryHeaders.read`, `LibraryHeaders.work`,
+`LibraryPass` (`running`, `cooled`).
 
 ## `models/gguf_header.rs`
 
@@ -394,13 +524,21 @@ the NAS; 7–9 s now, 0 files that say anything different, 16 MB the longest hea
 in blocks of `BLOCK` and never mapped: a mapped file that is cut short while it is read kills the process (SIGBUS),
 and a download or a move may do exactly that. A header cut short, a version below 2, a file that is no GGUF, a
 length no header has (past `LIMIT`) all say `{}`; a half-read header says nothing rather than half of it.
+After the keys, the list of tensors (up to `TENSORS`) gives the bytes of the expert tensors (`caravan.expert_bytes`) and whether the
+tensors lie within the file (`caravan.fits`, issue #155), with no byte of the data read: a tensor that starts or ends past the file's
+end — a download that stopped — is false; every tensor of a kind `tensor_bytes` sizes (ggml's block of values and its bytes) within it
+is true; a kind it does not size, with none past the end, says nothing: the file is not checked, never taken for whole. The row's
+`ggufMeta.fits` carries it; the page's one verdict on a file (`MachineModels.build` `lack`, worded by library-lack.js) refuses a file
+cut short as it does a build of parts missing (#136) and a file the library lacks (#149). Both memories of a header (`HeaderMemory`, `LibraryMeta`)
+keep their readings under `GgufHeader::FACTS_FORMAT` — 6 since — so after the update both are read again: the models folder
+by its next walk, the libraries by the pass of `models/library_headers.rs` (issue #173).
 `contract/gguf_meta.json` holds what it reads.
-Key functions: `GgufHeader.read`, `GgufHeader.facts`, `GgufHeader.skip_strings`.
+Key functions: `GgufHeader.read`, `GgufHeader.facts`, `GgufHeader.tensors`, `GgufHeader.fits`, `GgufHeader.skip_strings`.
 
 ## `models/memory.rs`: `HeaderMemory`
 
 What the headers of GGUF files said, kept in the process and across starts: `HeaderMemory.recall(path, mtime,
-size)` and `remember(...)`, written by `flush()` to `state/gguf-headers.json` (`gguf_headers_file`, `{"format": 5,
+size)` and `remember(...)`, written by `flush()` to `state/gguf-headers.json` (`gguf_headers_file`, `{"format": 6,
 "files": {path: {mtime, size, meta}}}`). A file counts as the same only when its second and size are the same.
 A header that said nothing is kept in the process but never written: the next start reads it again, and by then
 it may say something. A file the code did not write (another format, wrong shapes) is read as no file — the format moves when
@@ -421,26 +559,109 @@ different facts: `holders` answers the second (only the cells that name the very
 are questioned, and a client's cell counts as reading — it cannot be asked from here), and a move
 goes by it, because a stopped cell's model may travel and its start brings it back. Deletion keeps
 going by the first. Each listed file carries both: `referencedBy` and `readBy`.
+A cell is named `host:cell` — its machine and the id its slot is kept under — and `running_owners` finds it in its
+machine's report by that id (`ServerCells::node_cell`), never by a port: a slot keeps none since 2026-11-07, and the
+port a running cell holds is the one its scout leased for this run. Until issue #237 the GC named a cell by its slot's
+port, every cell was `host:?`, and a running cell on a machine that reports was never found reading — a move and a
+rename went ahead under it.
+How a saved slot names its files is read in one place, `named_paths`: the slot's own `model`, the files its runner
+declares and the path its runner's model field names (any package's field since #437; vLLM's alone before). The folders
+of the library its runner's table names for the word its field holds count as named too (`add_slot` by `ModelTables::of`, #437):
+a runner of a closed set of words read no table before, and the folders of its weights looked unused. The GC counts references by it, and a rename inside a store rewrites by it
+(`rename_references`, issue #216): every stopped cell that names something at the old path names it at the new one,
+each field written back as the cell wrote it. `holders_in(place)` asks who reads anything at a place — what lies in it,
+or a folder a cell reads whole that holds it.
 Owns: —.
-Key functions: `list_unused_models`, `delete_models`, `holders`, `running_owners`.
+Key functions: `list_unused_models`, `delete_models`, `holders`, `holders_in`, `running_owners`, `rename_references`.
+
+## `models/moves/`
+
+Moves between stores and renames inside one, as jobs with a manifest each (`state/store-moves/<id>.json`, rewritten
+after every step, so a restart continues a move instead of forgetting it), one at a time in the order they were asked
+for (`runner.rs`). A move between two stores copies a file, proves the copy by reading it back past this host's page
+cache, waits for a library's disk to settle and only then deletes the source (`mover.rs`, `mover/`); every path stays
+what it was. A move inside one store is a rename (issue #216): `as` names the new path of the one path asked for, a
+folder whole or one file, and the planner (`planner/rename.rs`) checks from the listing alone that the path is a model,
+stays inside its model's folder (the owner's notes, ratings and marks are kept by its name), is no hub cache and no
+single part of a split model, that nothing takes the new path, and that no other move, download, running cell or other
+store has a hand in either path — a machine keeps a copy by its path alone, whichever store the controller served it
+from, so two stores at one path would make following its copies a guess. The mover renames in one `rename(2)` on the
+store's own disk and then follows (`follow.rs`): the saved cells (`ModelGc::rename_references`), a library's header
+memory (`LibraryMeta::follow`) and every machine's copies (`ModelCache::rename_copies`). What followed is kept with the
+job (`followed`); a restart that finds the path already changed follows again. What a copy is keyed by is one rule,
+`rules::StorePath`: the controller's deletion of the copies a library deletion takes, its rename and the scout's
+renaming of its copies all read it.
+Key functions: `MovePlanner.plan`, `MovePlanner.plan_rename`, `Mover.run`, `Mover.rename`, `MoveFollow.all`,
+`MoveRunner.start`.
+
+## `models/checkpoints.rs`
+
+What else the models disk holds besides the single-file weights, as rows the board is told. `st_artifacts` is `/api/state`'s `artifacts`:
+the launch builder's shelf and the cell form read it. It walks by the one rule of the models disk (`ModelArtifacts::dirs`, the mover's, the
+collector's and a store's look): a folder that is a model in its own right is a row — a safetensors checkpoint, a folder of the library a package's
+table of models names (#437) — and it is a row ONCE, the outermost folder, because a checkpoint's subfolders can match the rule too and
+naming those as well put a part of a model beside the model. A hub cache (`<top>/models--<author>--<name>`, kind `hf-cache`) is one model of
+that rule and no row here since issue #436: no start hands one to a cell; the collector lists it whole. Until issue #168 this list was a walk of its own, grouping by every folder that named a
+`.safetensors`: each snapshot became a row, and so did the folder of the empty marker files `.no_exist` (a 404 named `model.safetensors` leaves
+one), so the shelf drew «snapshots» and «.no_exist» as two quants of the model, the carrier made a launch of them, and the start died reading a
+magic number out of a marker or handed a housekeeping path on as a repository id. `kind` is the folder's, from that same rule (`safetensors`,
+or `table` for a folder a runner's table names — such a row says whose by `runner` and `word`; until #438 the kind was the runner's id;
+a folder of a table of listed files is no row: a page knows a table's folder only by the `table` of its runner's row, #440,
+and the table of Strata's Qwen4 builds, the one its runner carries beside its package's, is in no row — listed, such a build would be
+offered to vLLM as a checkpoint); the row weighs what a copy of the folder weighs (`folder_weight`: every
+blob once — a cache holds it under a link as well — with the files lying beside it), and the config it is read from is the main snapshot's, found
+through `refs/main` (`checkpoint`) — the same read the cell's own facts come from, so the shelf and the cell cannot state two windows. A folder
+whose `config.json` was not read says nothing: `arch`, `contextLength`, `customCode` are left out, which is not «none of it» (`CheckpointConfig`).
+`customCode` alone is not this file's answer: it is what the folder's files say together, and `models/model_code.rs` is where they are asked
+(issue #172).
+What of a package's table of models is on the disk comes from `models/model_tables.rs` (`ModelTables`, issue #437): a word
+whose every folder is whole in the library by its table's rule (`rules::model_table`, `rules::whole_folder`); a cache of before counts
+for nothing since #436. The same module checks the folders before a start hands them to a scout, and `/hf`'s plan checks a
+repository's files by the same rule (`models/hf/bundles.rs`). Until #437 whisper and NLLB had a module each
+(`models/whisper.rs`, `models/translate.rs`) with a copy of that rule.
+Owns: —.
+Key functions: `st_artifacts`, `checkpoint`, `facts`, `chat_templates`, `gguf_models`.
+
+## `models/model_code.rs`
+
+Whether a checkpoint loads with Python code of its own, asked of every file `transformers` reads `auto_map`
+from. Issue #154 asked it of `config.json` alone and so missed the models whose author wrote the classes
+elsewhere: openbmb/MiniCPM-o-4_5 names `AutoProcessor` in `preprocessor_config.json`, the caravan said «no
+code of its own», the start went ahead, and vLLM refused the model the way #154 had described it — the
+reason visible only in the cell's log (issue #172). `FILES` is the list: `config.json`,
+`tokenizer_config.json`, `preprocessor_config.json`, `processor_config.json`. The answer is threefold and
+the third of the three is said out loud: `Some(true)` — a file names classes; `Some(false)` — every file that
+could name them was read and none of them did; `None` — a file that could name them is there and gave no
+answer (no bytes to be had, no JSON), or is missing where every checkpoint has one: a folder without its
+`config.json` is a model nobody has looked at. The last is never the second — `domain::own_code`
+`OwnCode::refused` refuses no start on it, and a row that carries no `customCode` is the page's word for «not
+known». `need` reads a folder and keeps what its files answered by what they looked like together (name,
+time and size of each that is there), so a folder is read once, and a model rewritten under the same name or a
+download that has not brought the tokenizer's file yet is seen. `table` answers the same rule from the table of
+cases, `contract/model_code.json`, which the start's rule runs by too — which is why the reading, the start and
+the page cannot state three different things about one model.
+Owns: —.
+Key functions: `ModelCode::need`, `ModelCode::table`, `ModelCode::FILES` (`Looked`), `ModelCodeMemory`.
 
 ## `models/defaults.rs`
 
-What a model's maker stated once, kept as a table a guard can read: 12 folders, 34 values. `modelParams` is prose
+What a model's maker stated once, kept as a table a guard can read: 17 folders, each value as llama.cpp's flag (#651). `modelParams` is prose
 for a person, and 28 of the 59 cards name a value twice — once for the mode with reasoning, once without, or as the
 model's trained context and once as an example in a command — so a number read out of prose is a choice, not a fact.
 Only what a card states once, in a sentence that names no mode or use, is here; `contract/model_defaults.json` keeps
 the sentence each value came from, and `scripts/check_model_defaults.py` reads every number back out of its own
-sentence, holds the field to the name the program gives it (`ConfigFields::ALL` and the flag in `config/args.rs`), and
+sentence, holds the flag to the ones the table may hold (`ModelDefaults::FLAGS`, `scripts/check_llama_flags.py`), and
 refuses a sentence that names a mode or a use ("для текста", "картинка") without saying the value holds for all of
 them — the word is read at the start of a word, so that "Контекст" is not a sentence about a use. A penalty is not a
 row: the cards name presence_penalty and repetition_penalty, but the caravan writes no flag for a penalty, so a cell
-cannot say it; and the port, a key, a path and a runner are the cell's facts, not the model's. `answer()` sends the
-table to the page under the key `defaults` (the model texts) and to the launch builder under `makers`
-(`RunnerPresets::list`): the preset a model's default cell became on 2026-11-07. `values(model)` is what the retirement
-of the default cells holds a slot to (`fleet/default_cells_retired.rs`).
+cannot say it; and the port, a key, a path and a runner are the cell's facts, not the model's. `advice(model)` is a
+folder's flags as advice groups: the model's advice (`models/advice.rs`, with its family's) and the maker's sets of the
+launch sets (`MakerSets`, `domain/launch_sets/makers.rs`) place them on the aliases of an engine ID by the one rule of
+advice (`AdvicePlaces`). The page's `defaults` of the model texts and the launch builder's `makers` are gone with #651:
+nothing read them. The retirement of the default cells holds a slot to the numbers the cells were made of, kept there as
+history (`MadeOf`, `fleet/default_cells_retired.rs`).
 Owns: the maker's numbers. The sentences are the other half of the same fact, in the contract file.
-Key functions: `ModelDefaults::TABLE`, `ModelDefaults::FIELDS`, `ModelDefaults::values`, `ModelDefaults::answer`, `ModelDefaults::rows`.
+Key functions: `ModelDefaults::TABLE`, `ModelDefaults::FLAGS`, `ModelDefaults::advice`, `ModelDefaults::folders`.
 
 ## `proxies/service.rs`, `proxies/service/units.rs`
 
@@ -461,7 +682,7 @@ Key names: `Services` (`systemctl`, `service_status`, `unit_brief`, `diagnostics
 ## `proxies/entry_settings.rs`, `proxies/as_consumer.rs`, `common/entry.rs`
 
 `EntrySettings` — where the entry for keys listens and the address consumers are given
-(`rust/crates/proxy/src/front.rs`, visumap `caravan-single-entry`). `write` takes `{port, publicUrl}`:
+(`rust/crates/proxy/src/front.rs`, Papyrus `caravan-single-entry`). `write` takes `{port, publicUrl}`:
 the port must be nobody's — not a route's, a cell's or an excluded one (`_all_taken_ports`),
 and nothing else may listen there (409); null or 0 closes the entry, refused while any
 route's port is closed, since its agent would have no way in. A client of the entry
@@ -602,16 +823,56 @@ Key names: `ListeningPorts` (`known`, `busy`, `owner`, `ports`).
 
 ## `fleet/cell_words.rs`
 
-`CellWords` — one vocabulary for the words a cell writes, whoever carries them to the board: why
-it would not start (`failure_kind`: exec, oom, model, port — or crash), where its start is
+`CellWords` — one vocabulary for the words a cell writes, whoever carries them to the board: where its start is
 (`progress_note`, from the last line that names a stage), and what killed it (`crash_kind`:
 gpu-hang, gpu-oom, assert, killed — or crash). A scout carries the words (the crash note with its
 last lines, the lines written while the port did not listen yet); the tables are matched in order,
 the first hit wins, and every entry says why it stands where it does. It read the journal of the
 controller's own cells too, until those moved to its machine's scout — which is why it outlived
 `systemd_ctl`'s cell half.
+What a start died of is not here. A fourth table (`FAILURE`) used to bucket it — exec, oom, model, port, crash — and the controller
+sent the bucket to the board, where one fixed sentence of the page stood behind each: every load that failed fell into «model», and
+the operator was told to re-download a whole file whose architecture llama.cpp did not know (issue #161). The board carries the
+log's own lines now, and the page words them in the reader's language (`static/js/topology-nodes.js`, `classifyLlamaError`): a
+bucket is a guess the page cannot correct with the line in front of it, and a guess made in another language cannot be corrected at
+all. The crash kinds stay, because the board shows them as they are said, not as a sentence about them.
 Owns: —.
-Key functions: `CellWords.failure_kind`, `CellWords.progress_note`, `CellWords.crash_kind`.
+Key functions: `CellWords.progress_note`, `CellWords.crash_kind`.
+
+## `fleet/load_errors.rs`, `fleet/load_failures.rs`
+
+Issue #155, part 2: a file whole by its header that still does not load (the owner's MiniCPM-o-4_5 F16 on llama.cpp, «done_getting_tensors:
+wrong number of tensors») is told by a start alone, and a start tells it once — so the controller remembers it for the next one.
+`LoadErrors` reads llama.cpp's load-error lines in one place: whatever stops its loader ends in `llama_model_load: error loading model:
+<cause>`, and a table (`CAUSES`) names the causes that are the file's as a build reads it — wrong number of tensors, a missing or
+misshapen tensor, an architecture, a vocabulary or a key the build does not know, data past the file's end, a duplicated tensor, an end
+of file met early. The start's causes (memory to put the model in: «unable to allocate CUDA0 buffer»; a path the machine could not open),
+a cause the table does not know and another engine's log name nothing: what is not known is not guessed. Read from what the scout
+already reports of a failed start: the crash note's last lines first, then its reason and the cell's `lastError` (a run that died unseen,
+#153, says its last words there too).
+`LoadFailures` is the memory, `topology.loadFailures` of the admin store: `{host: {file: {runner: {version, error, line, at, size,
+mtime}}}}` — the machine, the library's file, the engine, what the engine ran as on that machine, the cause in the table's words, the
+log's own line, this controller's moment, and the file as the library last listed it. What an engine runs as (`RunsAs`, #383 step B2,
+issue #421) is the version of its package in use on the machine — the one chosen for it, else the one its package pins, where the
+machine reports it installed whole: `EngineUse`, as a start reads it. On a machine of no version, and on a scout older than 2.63.0
+(`ScoutStart::RUNS_VERSIONS`), which runs its build of before whatever the start names, it is the line the machine says of llama.cpp's
+build of before (`llamaBinaryVersion`), until #383's step B7 takes the build of before away; a record kept before B2 says that line as
+`build`, and is read by it. `FleetReads::record` hands it each report (`follow`, with the whole document: the versions chosen for the
+machine and the engines added by link are read beside the topology): a cell that failed and did not before — or failed again with
+other words or another crash note — is read, and remembered when its log names a cause of the file, what its engine runs as is known
+and the library lists the file; a run of the same file with the same engine on the same machine that loaded it (its server said its
+window, which llama.cpp's says only once its model is loaded) lifts the record, and so does another version in use — one chosen for the
+machine, the version taken off it, another build of before —, and a listing of the file with another size or date. What is not known
+keeps nothing and lifts nothing: a version chosen for the machine that it lacks whole, an engine of no version whose machine says no
+build of it from before (PrismML's runtime of before names no build it changes with), stored choices or engines added by link that do
+not read, a file not listed. Every runner whose cells are llama.cpp's is covered (`covered`, the row's `llama_config`: llama.cpp's own
+server, PrismML's fork, a fork added by link, #322), for their loader writes the lines `LoadErrors` reads; the other engines write no
+such line — they remember nothing. A report of a running cell makes no memory where none is kept. The topology's machine row says the
+records that stand (`standing`, with what its engines run as now and the library's rows of the read) as `loadFailures`:
+`[{file, runner, version, error, line, at}]`, only where there is one. The engine is its runner's id, not a name: the rule knows no name
+of a fork, and the page holds every runner's row. The page words them as its library's verdicts (library-lack.js).
+Owns: the `loadFailures` section of the topology.
+Key functions: `LoadErrors::of`, `LoadFailures::follow`, `LoadFailures::standing`.
 
 ## `fleet/llama_metrics.rs`
 
@@ -625,7 +886,7 @@ filled: no page read it.)
 Owns: —.
 Key functions: `parse_llamacpp_metrics`, `runtime_metrics_sample`.
 
-## `models/hf.rs`, `models/hf/local.rs`
+## `models/hf.rs`, `models/hf/local.rs`, `models/hf/bundles.rs`
 
 HuggingFace REST browser over the public API, with a 5-minute `TtlCache` and optional bearer auth
 from `admin_state["hfToken"]` (token participates in the cache key). Every read of the hub takes its
@@ -633,11 +894,20 @@ headers from `_hf_headers`, `config.json` of a repository (`_fetch_repo_config`,
 from it) included: a gated repository refuses any file to a request with no token whose owner has the terms. `hf_search` returns
 GGUF-filtered repos sorted by downloads with modality hints (pipeline_tag/tags) straight from the
 search response; a query containing `/` is treated as a direct repo id. `hf_list_files` lists a repo
-tree (read to its end, page by page: `HubPages`), classifying `.gguf` files (model/mmproj/mtp/vocab) and extracting the quant from the filename (the
+tree (read to its end, page by page: `HubPages`), classifying `.gguf` files by the one rule the library
+reads (`ModelListing::gguf_kind`; its words here: `model`, `mmproj`, `mtp` for the library's `draft`, `vocab`,
+`tokenizer`, `vocoder` — issue #169: this page kept a copy of the rule, reading names alone, and the copies had
+drifted apart, so LFM2.5-Audio's tokenizer, hidden in the library since #146, stood here as a model with a Q8_0 badge;
+the hub sends no header, so the architecture the rule may ask for is empty, and what the library hides as no model of
+its own this page shows, as a companion of the model it belongs to) and extracting the quant from the filename (the
 `-00003-of-00006` tail of a split model's parts is cut off first: the parts of one model share one quant, and the quant names the folder a download lands in);
 the rest of a repo with safetensors weights is the `safetensors` plan the page downloads as one
 artifact (the weights, configs, tokenizer, a repository folder kept as a folder — not the README,
-pictures, licences or the weights again as `.bin`/`.pt`). Every file entry, GGUF or not, carries what
+pictures, licences or the weights again as `.bin`/`.pt`). Beside it, one row for each place a package's table of
+models gives the repository, stand its folders under `table` (#437): the runner and the word, the folder, and the files its cell reads,
+by the table's rule over the hub's listing (`WholeFolder::check` on `HubListing`), a sharded checkpoint's index read off the hub with
+every shard it names — `models/hf/bundles.rs` makes them. A row stands there once: the keys of before, `ctranslate2` for the Whisper
+table and `translate` for the NLLB-200 table (#228), left the answer with #438. Every file entry, GGUF or not, carries what
 the hub says of its bytes, read once by `HubHash`: `oid` (the LFS sha256, empty when none),
 `gitOid` (the git blob id of an ordinary file) and `hashHidden` (a gated repo's mask).
 `hf_local_check` / `hf_local_delete` inspect and remove local GGUF copies under
@@ -764,8 +1034,20 @@ Key functions: `terminal_frame_to_html`, `terminal_frame_to_text`.
 
 Router/graph normalization — pure validation, no file I/O. The proxy decides by no graph since
 2026-11-02: the routes keep theirs, for the board and for a way back, and a client's pool's rows decide. Defines the default router
-(`router:default`) that always exists and the default output (the controller's llama-server at
-`127.0.0.1:8080`). `normalize_router` validates outputs (llama or cloud; cloud outputs carry
+(`router:default`) that always exists. A router with no outputs keeps none and falls to none (`rules.default` empty; issue #114):
+until then it was given a made-up one, `o1` «llama :8080» on `127.0.0.1:8080`, that nothing stood behind — the file held it,
+every save answered with it, and the proxy took it for a server of the controller's own and asked it for `/slots` every 10 s.
+`OutputPlaceholderRetired` (`proxies/output_placeholder_retired.rs`) takes it out of a file written before, at the start before the
+proxy starts (`startup.rs`, `proxy_migrations`), in the file's writers' turn; the board's card says the absence in words
+(`routerOutputsState`, routers.js). No address is made up either (issue #126): an output needs its id, one a request is sent to —
+a machine's model, an engine's, a cell's of before — needs its host and its port, and one without them is refused with the reason
+(`RouterDsl::output`; an empty id was named `o1`, a missing address was 127.0.0.1:8080); a pool's output (`cloud`) has no address
+and says none. A client's record keeps no address (`RouterDsl::route`): a client calls a pool or a model by its name, and the
+127.0.0.1:8080 every record was given went into the journal as where its requests had gone. `MadeUpAddressesRetired`
+(`proxies/made_up_addresses_retired.rs`) clears a file written before, beside the placeholder's step: a client's record loses the
+address it held and keeps everything else, a pool's output loses the address it never had, and an output the normalizer refuses
+leaves with its reason in the log.
+`normalize_router` validates outputs (llama or cloud; cloud outputs carry
 `accountId` and have unlimited concurrency), legacy rules (`default`, `schedule`, `bySource`,
 `failover` chain, fleet-wide `audioOutput`/`embeddingsOutput` short-circuits) and the optional
 n8n-style DAG (node types byModel / schedule / weighted / roundRobin / failover / queue /
@@ -856,7 +1138,7 @@ Key functions: `EngineOutputs.output_id`, `set`, `outputs`, `annotate`;
 ## `fleet/machine_models.rs`
 
 The models of a machine as its scout's entry lists them, and the router outputs
-they become (1.3.506; step 2 of visumap caravan-scout-openai: the machine is a
+they become (1.3.506; step 2 of Papyrus caravan-scout-openai: the machine is a
 provider, a pool's row names "machine + model"). The scout serves the machine's
 models at one address by OpenAI's API (scout 2.27); both its reports carry the
 list, `entryModels` (scout 2.28), with each model's places (scout 2.29).
@@ -871,7 +1153,7 @@ OpenAI's wrapper of each model (`object`, `created`, `owned_by`) is not kept.
 (machine, model name): no `:` or `/` of a name in an id read by prefix, and no
 port — a cell moved to another port, or a copy added, touches no pool row that
 names the model. The output's address is the machine's entry, its scout's
-`agentUrl`; `upstreamType: "machine"`, `upstreamModel` the model's name, which
+`agentUrl` — one with no port, or port 0, is no address, and its models get no output (issue #126); `upstreamType: "machine"`, `upstreamModel` the model's name, which
 the proxy puts into every request, `hostId` its machine. What the model does and
 the window it serves are its copies' (`ModelKind.cell_facts` of the cells the
 controller knows by their ids): the first copy's jobs and inputs, the
@@ -925,24 +1207,113 @@ controller. The scout names the models itself (its `entry.ModelName`), so the ru
 reserved. The board draws `stopped` vs `reserved` by the same rule (`topology/server.rs`), so a cell is configured in one place.
 Key functions: `SlotModel.path`, `command`, `configured`; `MachineCells.of`.
 
-## `fleet/model_cache.rs`
+## `fleet/model_cache.rs` and `fleet/model_cache/facts.rs`
 
-A machine's model cache as its scout reports it, and what the board asks of it (1.3.576; the owner,
-2026-10-18, when a disk was 94 % full of model copies and a start died with "No space left on device": keep the
-last models only, 1 to 5, 1 by default, the setting in a noticeable place, the older ones deleted by themselves).
-The scout (2.34+, `rust/crates/scout/src/models/keeper.rs`) does the keeping and owns the rules; both its reports carry
-`modelCache`.
+Model disk (#695). The scout reports `modelCache.reserveBytes` (20 GiB, 21,474,836,480 bytes).
+Without this field keep the legacy controls and do not offer a joint selection.
+`POST /api/topology/client-llama/cache-work` with `{hostId, how: "disk", path: mount}` checks the scout's
+capability and sends `{how: "disk", path: mount}` to `POST /api/llama-node/cache/work`.
+The mount must exist. The scout keeps both current folders already there. For a new location it uses
+`caravan/llama-model-cache` and `caravan/engine-model-cache` under the mount. The selection switches
+destinations together and leaves files where they are. It refuses when busy or when it would leave group copies behind.
+Manual folder operations keep their existing semantics. The old count and budget requests remain readable and
+writable for compatibility. On a scout with `reserveBytes` they cause no eviction. The legacy `waiting`
+flag stays true during relocation and when the shelf has no qualifying launch history.
+
+Use the same controller POST with `{hostId, how: "preview", path: mount, shelf: "cache"|"work", needBytes, files}`
+only for a selected model. Send the additional bytes and every required relative file name, including existing shared parts.
+The controller checks support with a live GET and forwards the request without persisting a report.
+The scout returns the estimate directly, without a `result` wrapper. It makes no reservation, removal or settings change.
+The fields are `ok`, `disk`, `reserveBytes`, `needBytes`, `requiredBytes` before cleanup, `possible`, `candidates`
+(ordered `shelf`, `file`, `bytes`, `lastRun` in Unix seconds or null), `candidateBytes`, `removeCount`,
+`missingBytes` after those candidates and `remainingBytes` after a successful download. If insufficient,
+`removeCount` is zero and `remainingBytes` is null. Only those first `removeCount` files would be removed.
+A zero-byte hit needs no cleanup. Without reliable file names, additional bytes or mount, omit the estimate.
+A busy transfer or unknown mount returns 409. Never infer eligibility from inventory or submit a list for deletion.
+The download plans again using current files, protection and free space.
+
+The Disk drawer reads the current assembly or the launch builder’s effective config. It expands the runner’s
+`modelFiles` through `AssemblyParts`, counts a pack once and deduplicates shared paths. Only exact library bytes
+enter the request. A reusable hit needs a matching completed one-file ledger entry on the target shelf.
+The aggregate weight of a group cannot establish an individual file’s size. A path in `copies` alone proves
+no ownership. Incomplete, ungrouped or ambiguous required parts suppress the estimate. Search and ordinary
+reports do not call preview. A 409 offers a manual retry. A different host, assembly, destination or inventory
+invalidates a pending result. Read-only viewers get no check button, disk chooser or maintenance actions.
+
+Each group in `modelCache.inventory` and `modelCache.work.inventory` may carry `fileFacts`.
+Match by shelf and exact relative `file` from `files`. Each entry gives its own `bytes`, boolean `inUse`
+and `lastRun` in Unix seconds or null. The latest successful launch across assemblies naming the file
+counts, including the parts of a split model. For older successful records without `lastRun`, the scout
+reads `at`. An explicit null stays unknown. Neither a failed attempt nor a file timestamp dates a launch.
+The controller preserves legacy rows without this array. Never substitute group figures for missing
+measurements. Only an absolute path reported by a running process sets the file's `inUse`. The group's
+`inUse` also protects relative requests during startup, which can cover both shelves. A reservation
+alone does not imply use. The list grants no permission to remove files.
+
+Inventory is per shelf, keyed by shelf and group name. A positive difference between `modelsBytes` and the
+sum of inventory bytes is model data without a breakdown. Never add `managedBytes` or `work.bytes` to the
+corresponding model and support figures. Conflicting totals have no stacked bar. The separate engine directory
+measurements do not add to reported usage. Disk selection reads the machine’s mounts via
+`GET /api/fleet/hardware?hostId=…` on demand, then asks for confirmation before the disk POST.
+
+Each shelf reports `modelsBytes`, `madeBytes`, `inventory` and `disk`. The cache's `managedBytes` and
+the work shelf's `bytes` already include made files. Engine data rows have independent optional `disk` readings.
+Use the free bytes once per confirmed mount, never infer identity from size. An absent measurement means unknown.
+A full and a ranged model response carry the same `X-Caravan-Source` validator for one file version.
+On pressure the scout checks that validator, range, size, local file identity and protection before eviction.
+A controller without a validator leaves the copy ineligible. Concurrent starts and group requests reserve
+outstanding bytes in memory. A refusal includes `missing N bytes` after eligible copies.
+
+A file must have a direct entry in the corresponding download ledger. A saved `modelDownloadSources`
+entry must match both the local instance and source version. Without that entry (older scouts or a completed
+resume), the scout compares the whole file with a versioned GET in 1 MiB chunks. It validates the source
+before and after that read and again before removal. It checks the open file and its path using device, inode,
+length, link count and nanosecond change and modification times. The range probe alone never establishes
+equality. Either a changed receipt or a failed comparison keeps the file. An old folder entry also requires the
+exact completion marker and controller listing. Every regular member must pass separately. Extra files,
+unexpected directories, incomplete paths and links exclude the folder. Only verified members and the marker
+can be unlinked. The scout removes directories only when empty.
+
+Both shelves share one comparison worker. The scout reads candidates in eviction order and stops when
+enough bytes qualify. Launch, report and upgrade alone need no comparison. The scout caches up to 4096
+results in memory for unchanged local instances, URLs and source versions. Preview writes no receipts.
+A preview or group admission waits up to 60 seconds for comparisons. On timeout it returns 409.
+The current comparison can finish in memory for a retry, with no deferred reservation or deletion.
+Starts and background comparisons have a three-hour budget with a 30-second stream read timeout.
+An actual admission checks reservations, protection, source versions and disk space again.
 
 `ModelCacheFacts.clean` keeps it on the machine's record: the setting `keep`, what the scout holds
 (`managedBytes`), the files of the cache folder that it did not download (`foreign`: `files`, `bytes` and
-the eight biggest `folders`) and the disk (`disk`: `totalBytes`, `freeBytes`). None when the scout does not
+the eight biggest `folders`), the disk (`disk`: `totalBytes`, `freeBytes`), and since scout 2.49 which library
+models the machine holds a copy of (`copies`: `files`, the library-relative names, and `more` when the cache holds more
+names than one report carries — the flag travels with the names, because a name missing from a list that was cut short
+says nothing, and the board is told so rather than handed an absence nobody measured; one shape either way, so the page
+never reads the absence of a key as a second kind of answer). The board's one rule on an assembly's model reads them
+(#170: `MachineModels.lack`, worded by `library-lack.js` — a file the library lacks while the cell's machine keeps it is
+started from that copy and says so, and is refused only when the file is nowhere). None when the scout does not
 say (older than 2.34) or says a setting that is no setting; a part it said in a form that cannot be read
 is None inside — never a made-up zero (a disk with 0 bytes free and a disk nobody measured are two different
 things on a screen). A folder row that cannot be read is dropped and does not take a place of the eight.
 The pull (`/api/state`) and the heartbeat carry the same block, so the record does not blink between them.
 
+Since 2026-11-25 (#258) the block also says the engine's own data folders the operator named (`engineData`:
+`dirs`, each `{dir, exists, bytes?, files?}`, and the totals `bytes`, `files` over the folders that stand).
+An engine writes its own data outside the library too — Strata's `Strata-data` with its draft layer and packs,
+made by its own setup, which no start of the caravan names — and the disk's weight did not add up to the
+library's. Where the data lies is the machine's knowledge, not the engine's rule (a home moves, the data
+stays), so the operator names the folders: `ModelCache.engine_data(host, dirs)` →
+`POST /api/topology/client-llama/engine-data` → the scout's `POST /api/llama-node/engine-data` (the list in
+its `state.json`, an empty list forgets). The scout only looks — walks, weighs, counts; a folder that is gone
+is named as gone (`exists: false`), never weighed as zero; nothing is made, moved or deleted. A folder inside
+the model cache's or the chosen SSD cache's folder, or holding one of them, is refused: its files would be
+counted twice. `ModelCacheFacts::engine_data` keeps the block as the scout says it; `HostFigures` strips the
+weights from the file (the paths are the operator's setting and stay), and `MachineSettings` gives the list
+back to a scout paired anew (`engineDataDirs`). The machine page draws it as a card of its own under the SSD
+cache's (`ModelDisk.engineDataCard`, `node-engine-data`): the paths whole, their weight, a gone folder in red,
+one button that names the list — no move, no delete.
+
 `ModelCache` carries the operator's word to the scout: `keep(host, n)` →
-`POST /api/topology/client-llama/cache-keep` (the scout trims at once) and `delete_foreign(host, bytes)` →
+`POST /api/topology/client-llama/cache-keep` (legacy preference) and `delete_foreign(host, bytes)` →
 `POST /api/topology/client-llama/cache-delete-foreign` (the scout deletes the files it did not download, only
 when their size is still the size the operator was shown; it refuses with 409 otherwise, and nothing is
 deleted). The number is checked here (a whole number), nothing else: the range and the refusals are the
@@ -950,25 +1321,55 @@ scout's, and its words reach the caller unchanged (`Scout.post`). After an answe
 asked again and stored in its record, so a board read a moment later shows them and does not wait for the next
 report. `topology_nodes` gives each node its `modelCache` (`static/js/model-cache.js` draws it).
 
-Since scout 2.38 (1.3.649; the owner, 2026-10-26: «in GB, not in models», and «a folder of my choosing — an
-HDD, not the SSD's writes») the block also says the budget (`budgetBytes`: bytes, or null while none is
-chosen) and the folder (`dir`). The record keeps `budgetBytes` only when the scout said it — an older scout
-says nothing, and "this scout cannot" stays apart from "none chosen" — and `dir` only as an absolute path.
+For legacy clients `budgetBytes` and `budgetMaxBytes` retain the previous validation rules.
 `off(host, off, library)` → `POST /api/topology/client-llama/cache-off` (the owner, 2026-11-02: no copies on this machine's disk; a model is read where
 `library` lies there, a start that cannot read it so is refused in words, and a cell started there is not mapped, as any read over the network) and
 `clear(host)` → `POST /api/topology/client-llama/cache-clear` (the copies go, but for what a running cell holds).
+`look_at_library(host, path)` → `GET /api/topology/client-llama/cache-library` (issue #119: the folder looked at by the scout's
+`GET /api/llama-node/cache/library` before the board's last question — there or not, the library's mark, how many models; `look` is
+null from a scout older than the look, which `ScoutCall::read_if_known` tells from a failure by its 404. The scout reads no package: the
+ask tells it the formats of one weight file the packages declare, `formats` by commas (#435), and it counts GGUF and those).
 `budget(host, bytes)` → `POST /api/topology/client-llama/cache-budget` (a whole number of bytes, or None to
-take it off; the scout trims at once) and `move(host, path)` → `POST /api/topology/client-llama/cache-dir`
+take it off; legacy preference) and `move(host, path)` → `POST /api/topology/client-llama/cache-dir`
 (the scout deletes what it downloaded into the folder it leaves — this controller's copies, which a start
 brings into the new folder — and refuses while a cell is bringing its model; 300 s for a long deletion).
-Key functions: `ModelCacheFacts.clean`, `foreign`, `disk`; `ModelCache.keep`, `budget`, `move`, `delete_foreign`, `refresh`.
+A path renamed inside a store (`models/moves/`, issue #216) is followed on every machine that reports a cache:
+`rename_copies(from, to)` → `POST /api/llama-node/cache/rename` (scout 2.55.0), and the scout renames its copies on both
+shelves with their records; a scout older than that, one whose shelf refuses (a running cell reads the copy, the new path
+is taken, a start is bringing its model) and one that does not answer are said so in the job, and the rename stands.
+
+Since 2026-12-01 (#303, epic #299) the shelf of an on-demand group's machine is also told what to keep for assemblies that are not its own.
+`hold_work(host, request)` → `POST /api/llama-node/cache/work/hold` asks it to hold one assembly's copies and bring them now, and the body is
+that assembly's own start request: which files an assembly reads is its start's answer (`StartRequest::files`), and a list of files kept
+beside the start is a second fact that would one day disagree with the first. The body is built by the same builder as the start,
+`ScoutStart::of_group` — the whole story, 2026-12-01: the ask goes before the assembly is written into the group, so a payload built from the
+document goes without `workFolder`, and the shelf answers for the model cache, in the words of a shelf that keeps no such word. `let_work_go(host, cell)` →
+`POST /api/llama-node/cache/work/let-go` takes the word back. Neither deletes anything. The ask comes when the assembly joins the group
+(`OnDemandGroups::hold_copies`, before anything of the change is written) and is taken back when it leaves, so the operator hears «this disk
+has no place for them» at the add, in the shelf's words (409, the group left exactly as it stood), and not at the first request that waited
+minutes for a copy. A group of no assembly asks nothing of a disk: the ask comes with the first assembly put in it. The shelf keeps the word
+in its `state.json` (`workHeld`), by the assembly's name, and **not** in the log of starts — that log holds twenty starts, and a group's copy
+is not held for twenty starts — so the files of an assembly of a group, and what a cell was made from them, are never what a trim or another
+copy gives its place up to, whether the log remembers the assembly or forgot it entirely. `ModelCacheFacts::held` keeps the shelf's report of
+it on the machine's record: `held.assemblies` how many it holds files for, `held.cells` a page of them by name, `heldMore` when the page was
+cut short. A shelf that is never asked says `assemblies: null` — «asked, and nothing to hold» and «this shelf is never asked» are two answers,
+and only the first is a zero. An assembly taken out of a group loses the word and nothing else: its files stay on the shelf and become ordinary
+copies of it, which a trim that needs the place may take; deleting them is no one's call here.
+Key functions: `ModelCacheFacts.clean`, `foreign`, `disk`, `engine_data`, `held`; `ModelCache.keep`, `budget`, `move`, `delete_foreign`,
+`look_at_library`, `refresh`, `delete_work_copies`, `rename_copies`, `engine_data`, `hold_work`, `let_work_go`.
 
 ## `proxies/config.rs`, `proxies/config/`, `store/proxies.rs`
 
 `agent-proxies.json` I/O and mutation — routes, routers, policy. The controller **owns** this file; the
-proxy only reads it (by its stamp, on each request). Every write funnels through `write_agent_proxy_payload`,
-the single choke point: it recomputes cloud-fallback eligibility, re-normalizes routers against the
-routes, and enforces graph protection — whenever the on-disk file has router-graph nodes it
+proxy only reads it (by its stamp, on each request). Every change funnels through `ProxiesConfig::change`
+(or `change_loaded`, the same on the normalised reading), the single choke point: one read-modify-write in the
+file's writers' turn (`ProxyStore::change`), given what the file holds then, not a copy read before — a report's
+or the board tick's save of the outputs wrote its copy over a router saved in the same moment (issue #107). What
+a change needs of the fleet or another document is read before its turn; a change asked inside another is
+refused, not left to wait for itself. A change that changes nothing, or whose text the file holds already,
+writes nothing and keeps no copy; a file that is there and does not read is refused, not written over. The
+door recomputes cloud-fallback eligibility, re-normalizes routers against the routes and keeps a built-in
+client; the store enforces graph protection — whenever the on-disk file has router-graph nodes it
 snapshots an autobackup (`agent-proxies.json.bak-graph-<stamp>`) before every write, and if the
 incoming payload would lose a non-empty graph it restores the old graph into the new payload. The
 newest 20 of those copies are kept (`ProxyStore.backups_kept`) and older ones are removed on the
@@ -983,8 +1384,10 @@ carries what its model does (1.3.502, `ModelKind.cell_facts`, common/model_kinds
 cell's `inputs` by llama.cpp's own `/props`, the `languages` and `maxAudioMs` it says on its health
 path, the `contextLength` it serves — each only when known, kept by `normalize_router_output`
 through `ModelKind.clean_facts`. Until 2026-11-07 a cell that stood still carried `stopped: true` (`STANDING_PHASES`, 1.3.645) and a
-pool passed its row by; a cell is no output now, and a machine's model none of whose copies runs says so by its state. The outputs are rewritten by every board read
-(`topology.RouterOutputs.sync`) and, with no board open, by a machine's report — heartbeat or pull — that changed
+pool passed its row by; a cell is no output now, and a machine's model none of whose copies runs says so by its state. A read of the board shows the outputs
+as they follow the board and saves nothing (issue #85, `topology.RouterOutputs.shown`). They are saved
+(`RouterOutputs.follow`) by a write that shows the board (`Asked.send_with_board`), by the board's tick while one is
+watched (`BoardWatch`), at the controller's start, and by a machine's report — heartbeat or pull — that changed
 what its cells do (`fleet_clients.CellsFollow`, 1.3.647): in the background, one rewrite at a time and one more for a
 report that came during it (`scout_poll.Rerun`), so a cell its machine started by itself loses its mark within a
 report. The proxy tells the entry's clients a model's kind from them, and
@@ -998,10 +1401,11 @@ runs ufw: the operator opens the range once (`check_firewall_untouched.py`). The
 (`_next_agent_port`, `next_free_proxy_port`) stop at the range's ceiling with a 500 that names it. `set_routers` and the policy setters write the same way.
 `ProxyRevisions` names the version of `routes` and `routers` as stored (a digest per list, read
 by `topology_state` from the same reading it draws from, `proxyRevisions` in `/api/topology`).
-`save_agent_proxy_config(..., revision)` and `set_routers(..., revision)` check it under one lock
-with the write and refuse a list built from an older version (`StaleCopy`, 409): a tab left open
+`save_agent_proxy_config(..., revision)` and `set_routers(..., revision)` check it in the same turn
+as the write and refuse a list built from an older version (`StaleCopy`, 409): a tab left open
 since the morning saved its copy over the afternoon's and put back a deleted port's cable on the
-NAS (2026-10-08). No version given — a script's save — passes; background writers take no lock.
+NAS (2026-10-08). No version given — a script's save — passes; every writer, a background one too,
+takes the same turn (issue #107).
 Owns: `agent-proxies.json` and its `.bak-graph-*` autobackups; `DEFAULT_AGENT_PROXY_ROUTES`.
 Key functions: `read_agent_proxy_payload`, `write_agent_proxy_payload`, `load_agent_proxy_config`,
 `save_agent_proxy_config`, `normalize_routers` (default router always exists, orphan routes
@@ -1041,6 +1445,9 @@ code — token, client and revoke addresses — openai, ollama, anthropic, openr
 auth header/prefix and test path. Only a plan that signs in by code may use OAuth
 (`device_login_preset(accountType)`): the first subscriptions were made as type `openai` with
 accountType `openai-subscription` and keep it, while a new `openai` account takes a key.
+The `qwen-token` preset uses QwenCloud's dedicated Token Plan gateway for new accounts; existing accounts keep their saved
+base URL. Its form permits editing that address for legacy keys and links to the Individual usage console. Model calls use
+the plan API key, not the OAuth token of a QwenCloud console login.
 `account_auth_headers` builds request headers from either an API key or the stored OAuth access
 token. An account stands in no pool by itself: a pool's step names it (`upsert_cloud_account` keeps
 no reserve of its own any more — the levels are the steps'). `delete_cloud_account` takes every step
@@ -1077,7 +1484,10 @@ Key functions: `load_token_history`, `save_token_history`, `record_token_history
 Read-only views over the **proxy's** artifacts: `state/agent-proxy-state.json` and
 `logs/proxy-events/*.jsonl`. The controller never writes these — the proxy owns them.
 `agent_proxy_sample` loads the live state file; `summarize_proxy_item` normalizes an active/recent
-request record (upstream host/port recovery, usage tokens, phase) for the dashboard.
+request record (upstream host/port recovery, usage tokens, phase) for the dashboard. An address nothing says is null, never
+127.0.0.1:8080, and a provider's leg, a pool's own answer or a refused request (`upstreamType` `cloud`) names none: what a proxy
+before issue #126 wrote there was its client's record's made-up address. `RecordPlace` is that rule, on the monitor and on the rows
+of the journal's thirty days alike (`load_agent_proxy_logs`).
 `load_agent_proxy_logs` reads one date's JSONL (filterable, capped at 2000 rows; `event` names one event or several, comma-separated — the history's Requests tab reads `finished,blocked`);
 `proxy_daily_stats` folds a day's `received`/`blocked`/`finished` events into per-route
 total/failed/paused counts (paused = blocked by route mode, not a real failure). (Matching the
@@ -1114,15 +1524,29 @@ one sample per second (`MONITOR_SAMPLE_INTERVAL`): CPU from `/proc/stat` deltas,
 last sample of the machine's scout — `gpu_sample` maps it to the names the charts draw), the proxy
 state file and config (recording token history as a side effect), memory, disk/net rates, and the
 busiest processes (listed by the scout); `correlate_activity` then groups the proxy's active and recent
-requests by route and counts the local and cloud ones in flight. (Until step 6.9 the sample also
+requests by route and counts the local and cloud ones in flight. A figure measured between two readings — the processor's share
+(`cpu.total`, each core), the disk and network rates — is `null` where the two do not give one: the first sample after a start, a
+machine without `/proc` (macOS: its counters are `{}`), a counter that went back; the memory's used share (`usedPct`) is `null`
+where its total is not known. Never a made-up 0: the board's Server card drew such a figure as an idle processor, an empty machine
+and 0 B/s (issue #137), and now draws a gap with «—» over it. A card's figures (`gpu_sample` → `card_figures`: utilisation, memory,
+temperature, power) are `null` where the card did not report them — the scout names its refusals null, and the controller drew them
+as 0, an unread card shown idle; `memoryPct` is `null` where the card's memory used part or total is not said, or the total is
+nothing, and `correlate_activity` passes all six figures as the sample names them (issue #211). A measured 0 stays 0; the counts of
+requests in flight are a measured 0 — the proxy's records say nothing is in flight, not that nobody looked. (Until step 6.9 the sample also
 carried the controller's own single server — its connected clients via `ss`, its slots and journal,
 its token counters — and `correlate_activity` matched requests to its busy slots and, by time, to
 its journal timings, whichever server had served them.) `append_incidents_from_sample` derives incidents (failed / client_disconnected /
 upstream_timeout / slow first byte ≥30s / slow request ≥120s, each with a cause) and appends deduped
-records to `state/incident-log.jsonl` (30-day retention). The sample ring is trimmed to the configurable
-retention and persisted to `state/monitor-history.json` at most every 10 min (`PERSIST_EVERY`; every 10 s until
-2026-11-03, an hour of samples, 420 KB, each time) and when a release ends the process (`persist_now`), reloaded on
-startup: a restart that is no release starts without the last minutes. Also hosts
+records to `state/incident-log.jsonl` (30-day retention). The cause follows what answered (`IncidentCause`, `incidents.rs`): a cloud
+provider, a model server on a machine, or — when the record names neither — no guess at all; the board's copy answers the same cases
+(`contract/incident_cause.json`). A record is kept at its sample's moment, and `/api/system-monitor` says an incident once: in the
+first answer whose `newestSample` is as new as it (the board drew one record twice, issue #78). The sample ring is trimmed to the configurable
+retention; `state/monitor-history.json` keeps it at a point per ten seconds (`HistoryFile`, `monitoring/history_file.rs`: a point
+stands for its seconds, `covers`, and keeps the requests any of them saw), written when the process ends (`persist_now`: a delivery,
+a SIGTERM) and once in half an hour against a crash (`HistoryFile::CHECKPOINT_EVERY`); every 10 min until 2026-11-14, an hour of
+samples a second, 6.1 MB, each time. On startup the points of the retention are read back, and the stretch between the newest and
+the start is a point of its own, `lost` (`restart` after a write on the way out, `crash` after a checkpoint): the board's charts lay
+samples out by the time each stands for (`SampleSpan`, `charts.js`) and draw that stretch empty, with its words. Also hosts
 the dashboard hardware state (`gpu_state`: the cards its scout last reported, with the reason when
 there are none) and on-demand `monitor_snapshot` (taken by the scout: nvidia-smi, or a btop frame
 rendered here via `fleet/terminal.rs` with the scout's `top` as the fallback).
@@ -1159,15 +1583,39 @@ Key functions: `QueueThresholds.compute`, `latest`, `refresh_forever`; `compute_
 
 ## `fleet/scout_poll.rs`
 
-`ScoutPoller` pulls the scouts' state off the board's request path. `GET /api/topology` only kicks
-it: at most one pull runs at a time, at most one starts per `MIN_INTERVAL` (5 s), and the read
-returns what the store already holds — the next read sees what the pull brought. It used to be a
-synchronous loop inside the read, two seconds of timeout per scout, so one machine switched off
-added two seconds to every board poll.
 `Rerun` runs work off the request path that may not drop a kick: one run at a time, and a kick during a
-run makes one more run after it (1.3.647) — the routers' outputs rewritten when a report changed a cell.
-Owns: its memory in `App` — the running flag and the last start.
-Key functions: `ScoutPoller.kick`, `Rerun.kick`.
+run makes one more run after it (1.3.647) — the routers' outputs saved when a report changed a cell, and once
+at the controller's start (`RouterOutputs.follow_soon`). `idle(timeout)` waits until no run is in flight.
+Until issue #85 (stage 4, 2026-11-15) `ScoutPoller` here pulled the scouts' state when a read of the board
+kicked it; the board's watch does that now (`topology/watch.rs`).
+Owns: its memory in `App` — the running flag and the one more run.
+Key functions: `Rerun.kick`, `Rerun.idle`.
+
+## `topology/watch.rs`
+
+`BoardWatch`: whether a board is being watched — a read of `/api/topology` within `WINDOW` (30 s) — and
+the controller's tick that keeps its picture fresh while one is: every `board_tick` (5 s,
+`CARAVAN_BOARD_TICK`) it pulls each scout's `/api/state` (`FleetReads.refresh_from_scouts`) and saves the
+routers' outputs as they follow the board (`RouterOutputs.follow`). A read only says a board is watched
+(`seen`): until issue #85 each read kicked a pull and saved the outputs, so every open tab made the fleet
+report faster, and a read wrote. With no board open the heartbeats, the writes and `CellsFollow` keep the
+record and the outputs as they did.
+Owns: the moment of the last read (`App.board_watch`).
+Key functions: `BoardWatch.seen`, `watched`, `pass`.
+
+## `topology/version.rs`, `topology/changes.rs`
+
+`BoardVersion` is the board's version: this run's epoch (its start to the microsecond, and the process)
+and a count of the different pictures it answered — the same while the picture says the same, its moment
+aside, and the read's weak `ETag`, so `If-None-Match` gets a 304 (issue #85, stage 3). It keeps the item
+sums of the last 16 pictures (`KEPT`): a read that names one of them in `since` is answered with what
+changed since (`changes`, stage 4), any other version with the whole picture. `PictureItems` reads a
+picture by its items — each machine without its cells, each cell of a machine (by `cellId`; a machine's
+cells are one item when one of them has none), each scout's report and each other part of the answer —,
+sums each, and answers the items that changed, the parts that went and the order of what there is; the
+page lays them over its copy in one place (`TopologyMerge`, static/js/topology-merge.js).
+Owns: the epoch, the count and the kept sums (`App.board_version`).
+Key functions: `BoardVersion.of`, `changes`, `tag`, `asked`; `PictureItems.sums`, `whole`, `changes`.
 
 ## `cloud/oauth.rs`, `cloud/oauth/device.rs`
 
@@ -1327,7 +1775,7 @@ Key names: `CloudModelRefs`, `CloudModelRewire`.
 A pool's own ports are gone (the owner, 2026-10-12: every client comes in through one address with its
 own key). Such a port was a route of kind `service`, open without a key, straight into one pool; its
 "+ port" button went with the main board's pools column in 1.3.486. `PoolPortsRetired().migrate()`
-runs first among the start-up steps (`startup.rs`): it takes every such route out of
+runs among the start-up steps on the proxy's document, before the proxy starts (`startup.rs`, `proxy_migrations`): it takes every such route out of
 `agent-proxies.json` and answers `[{port, label, pool}]` for the log line, or None when there was none
 (nothing is written then). The controller refuses the kind on a save (`router_dsl`, 400 — an old tab
 cannot bring one back) and passes it by on a reading; the proxy reads no route of that kind
@@ -1382,13 +1830,19 @@ of its report; `unknown` when the scout could not read its listeners), and `cell
 this controller holds no settings for says it is: engine, model, kinds — and since 1.3.502 its
 `langs`, `maxAudioMs` and `targetLang`, which the entry tells its clients of an ear, 30s). A 401 or 403 on a health path is
 `broken` — "the cell refuses the caravan": a server started with a key of its own, which the
-proxy's requests meet as well — not the `ok` any answer below 500 used to be (2026-09-26). The three history rings —
-`_gpu_history` (mem/util/power per `node:gpuIndex`), `_cpu_history` (load/RAM per node),
-`_tps_history` (prompt/gen t/s per `node:port`) — are appended on every topology build, same-second
-samples collapsed, 600s retention / 300 rows kept / 150 emitted, all guarded by `_history_lock`. A cell that says it answers no
+proxy's requests meet as well — not the `ok` any answer below 500 used to be (2026-09-26). A 503 that says «Loading model» is
+`loading`, not `broken`: llama.cpp's server, and InferSSD's fork of it, listens before it loads its model and answers so meanwhile, and
+every InferSSD start read «does not answer» for those seconds (issue #141). One rule for it, `rules::LoadingModel`, which the proxy
+waits on too; a 503 with other words, or none, is still a server that does not answer. The history rings —
+`gpu` (mem/util/power per `node:gpuIndex`) and `tps` (prompt/gen t/s per `node:cell`) — take one sample a scout report, at
+that report's moment, on the controller's own tick (`sample_reports`, every `HISTORY_TICK`, 2 s): a read of the board takes
+none. Until issue #85 (2026-11-14) every topology build appended a sample — each open tab made the histories run faster, and a
+read changed what the next one said. The tick also drops what is older than 600 s, so a machine gone quiet keeps no samples
+standing; 300 rows kept / 150 shown (`gpu_history`, `tps_history`). A cell none of whose samples measured a speed has no
+`tpsHistory` on the board at all (the stopped cells sent 150 rows of nulls), and the processor's ring went: nothing drew it. A cell that says it answers no
 request (`requestsProcessing` 0 on its entry) records zeros in `_tps_history`, not the rates its scout keeps while it is idle (`TokenRates`, 1.3.590):
 a cell that says no count is recorded as it reports.
-Owns: the three probe caches, the three history rings, `_history_lock`. (The TCP probe of a cell's port from here,
+Owns: the three probe caches, the two history rings and what report each machine's were last taken from. (The TCP probe of a cell's port from here,
 `probe_port`, and the "closed long enough to say so" memory behind `reachable`, `port_answers.rs`, went 2026-11-08 with the
 direct way.)
 Key functions: `llama_health`, `command_cell_health`, `llama_modalities`, `cell_about`, the `_record_*_history` feeders used by
@@ -1424,18 +1878,21 @@ the server would never reach the machine. Runners `ollama` and `lmstudio` get th
 `cell_base.py` and this.
 
 The voice models — the ones that ANSWER IN A VOICE (1.3.551 as custom commands with presets; 1.3.553 as runners) —
-are runners of their own: `personaplex`, `lfm-audio`, `step-audio2`, `qwen3-omni` and `minicpm-omni`
-(`LauncherCellMixin`, `domain/runner/launcher.rs`), and their files are the groups of `RUNNER_ASSETS` named after the runner's id.
+have their own tabs. Their packages declare the command in `[start]` and `PackageRunner` builds the launch line (#399).
 `lfm-audio` carries `run_lfm_audio.sh`, `cell_base.py` and `lfm_audio_server.py`, the one cell server of the five: the
-HTTP front of LFM2.5-Audio. The others are the launcher alone: NVIDIA's `moshi.server`, `vllm serve --omni` (one launcher
-under both vLLM-Omni runners, each with its recipe) and `llama-omni-server` (built by its launcher) serve themselves. A
+HTTP front of LFM2.5-Audio. The groups of `personaplex`, `lfm-audio` and `qwen3-omni` are their packages' (`[assets]`, #229): the
+launcher and the server lie in `engines/<id>/`, and `cell_base.py`, `engine_home.sh` stay in `cells/`, named by the package; the
+packages `step-audio2` and `qwen3-tts` keep no file of their own, and their cells take the group of `qwen3-omni` by the launcher
+their line names. The others are the launcher alone: NVIDIA's `moshi.server`, `vllm serve --omni` (one launcher
+under both vLLM-Omni runners, each with its recipe) and `llama-omni-server` (built by its package's install) serve themselves. A
 scout asks the manifest which group the cell's runner names and fetches it, so a new voice server needs no scout release;
 `group_for_command` reads the launcher out of a command and still serves a custom command that names one of these
 launchers (the cells made from the 1.3.551 presets). The board's ⇪ stale-source check (`cell_source_state`) compares the
 cell's stamp with the group of ITS launcher, not with the runner id `custom`, which stands for the TTS server alone; a cell
-that serves itself reports no stamp, and its state is "unknown", never "stale". Each launcher installs its engine into a
-folder of its own at the first start and writes a completion marker only when the install is DONE: a start that stopped
-halfway is finished by the next one. `scripts/test_voice_launchers.py` runs the four launchers against stand-in `uv`, `git`,
+that serves itself reports no stamp, and its state is "unknown", never "stale". A launcher whose engine has no package yet
+installs it into a folder of its own at the first start and writes a completion marker only when the install is DONE: a start
+that stopped halfway is finished by the next one; the launcher of an engine with a package installs nothing and runs on the
+version the scout installed (docs/engine-packages.md). `scripts/test_voice_launchers.py` runs the four launchers against stand-in `uv`, `git`,
 `cmake` and `python`; `contract/runner_lines.json` and `contract/runner_cards.json` hold the runners (the line a start runs, what
 the board's cards are told). How a server is added:
 [adding-a-runner.md](adding-a-runner.md).
@@ -1469,10 +1926,39 @@ cells, and each went off the board as it was stopped, with its switch and Routin
 The scout reports the start request it keeps for each autostart cell (`autostartRequests`, scout
 2.26); `adopt(host, requests)` — run on every report, the heartbeat's and the pull's
 (`record_host_report`) — makes a slot from each it lacks, the settings whole (an empty value too), the
-model and the cache switch, marked `adoptedFrom: "scout"`. A slot that exists is never touched. A port
+model and the cache switch, marked `adoptedFrom: "scout"`. A build goes into the request with its engine ID and its values by alias ID
+(`ScoutStart::payload`), and the scout reports them back (`Autostart::requests`, 2.75.0): the slot is the build's own, its window of 16384 and not
+the 8192 its fields would make again, on the engine ID it was put on (the reader's Important 4 on !1149). A request of before says
+neither, and the slot is read by its fields on its engine's first ID, as before. A slot that exists is never touched. Each request
+is taken on its own (the reader's B on !1149): one this controller cannot take — an engine ID it has no row for, a value of an alias
+it does not have — stops no other. Its cell waits with the reason, `adoptRefused` (`KeptCells::REFUSED`: `{reason, at, request}`, the
+request as the scout sent it), and no field, ID or value of the request is read into it: no first engine ID, no alias left out, no
+move onto the fields. A start of it is refused by the reason (`CellOps::start_body`: 409 to a start from the board, `refused: true`
+to its scout's question), so its scout keeps the request and starts nothing in its place. The request is tried again at each report, and the
+cell is made once it can be; the same reason and request write nothing again. Settings saved for the cell take the reason away.
+Settings beside a reason are the cell's record all the same (`KeptCells::waits`): the release before, which knows no `adoptRefused`,
+saves them and leaves the reason there, and no report takes such a record again, nor does the reason refuse its start. The log names
+the cell and the reason. A record that waits is its machine's, the one whose scout keeps its request (its `hostId`; the review's finding
+3 on !1149): another machine's report of the same cell neither takes it nor writes over it, and the log names both machines — said
+by the report that makes the claim, the one whose machine's record before did not list the cell among those its scout starts
+(`KeptCells::claim`), not by each report after it: a machine reports every minute. The answer to its machine's report says the cell,
+`startRefused` in the words its start hears (`MachineCells::of`, finding 2), so that its scout holds the refusal while the
+controller is silent. The scout keeps the first 500 cells of the list (`KnownCells::MAX`, a bounded `state.json`), and marks a longer
+list as cut: a cell past the cut has no last word there, and is not started while the controller is silent either (the review's I2 on
+!1149). The cells of its machine do not move while it waits (`move_host_cells`: 409, each such cell named with its
+reason), and no on-demand group takes it (`GroupRules::admit`, finding 4). A port
 another slot holds, or one no cell may take (the controller's own, an excluded one), makes none — it
 would point one cell's cables at another server — and the log says so. `KEPT_CELLS` is the reports'
 instance.
+
+`AssemblyRuns` (issue #158, `fleet/server_cells/runs.rs`) keeps in each slot when its last run ended, as the machine's reports say it:
+`FleetReads::record` hands it the record before and the report, and a run the report no longer names running or on its way —
+a stop from the board, a crash, a start that failed, a machine that went down — ended. The slot's `runs` says what was last heard:
+`state` running, stopped (with `stoppedAt`, this controller's clock at that report) or lost (it ended while the machine was not
+heard steadily, `HostRecord::liveness`, or while the controller did not run: no moment is made up for it); `since` marks a slot made
+here (`upsert_slot`), whose runs were all this controller's to hear, and a slot adopted from a scout has none. A parked row of the
+topology says it as `lastStop` (`known` with `at`, `never`, `unknown`). A run heard to begin (running or on its way, not failed) also
+erases the slot's last refusal of a start (`StartRefusal::erase`, issue #346): one place for every start, the machine's own watchdog's too.
 
 ## `fleet/cell_outputs.rs`
 
@@ -1491,7 +1977,7 @@ Key names: `CellOutputs` (`dropped`).
 
 ## `cloud/schedules.rs`
 
-When each model is open (1.3.498, step 1 of the visumap scheme caravan-model-schedule; the owner,
+When each model is open (1.3.498, step 1 of the Papyrus scheme caravan-model-schedule; the owner,
 2026-10-12: the schedule is the model's, not a pool's or a set's). `ModelScheduleDesk.set(key,
 {enabled, windows})` is the door Routing's ⏱ calls (`POST /api/models/schedule`): the key is the
 Routing's — `acc:<account>/<model>`, `out:mm:<hash>` (a machine's model) or `out:eng:<id>` (`ModelKey`; an `out:srv:<port>`
@@ -1528,29 +2014,36 @@ Key functions: `normalize_schedule`, `set_cell_schedule`, `in_window`, `minutes_
 
 Client fleet management over the route-agent HTTP API. `client_llama_start` implements Variant 2 —
 the controller is the single command builder: it ships the resolved `build_remote_llama_args` list
-(path placeholders substituted by the agent after download; YaRN flags when the controller can read
-the model's header) with the engine's environment (`env`), or, for command cells, the raw command +
+(path placeholders substituted by the agent after download; for a build still on its fields, YaRN flags when the controller
+can read the model's header) with the engine's environment (`env`), or, for command cells, the raw command +
 health path; slot moves/reservations happen first. A machine is two records under one id
 (`HostRecord`, since 2026-09-24): its HOST record in `topology.hosts` is what its scout reports —
 GPUs, compute apps (with the process's name, scout 2.12+), the engines next to its cells (Ollama,
 LM Studio — `EngineReport` in `domain/engine.rs` keeps them typed, and None for a scout
 that cannot look, never "none"), CPU/RAM, cells, build versions, address, and its NVIDIA driver as
-the next boot will meet it (`driver`, scout 2.19+, kept in its own shapes by `DriverOutlook.clean`) —
+the next boot will meet it (`driver`, scout 2.19+, kept in its own shapes by `DriverOutlook.clean`), and, for each cell that runs, what the
+cell's own memory scope holds and against what ceilings it holds it (`memory`, scout 2.50+: `ScopeMemory` in
+`scout/src/process/scope_memory.rs` reads the cell's cgroup, `HostReport::scope_memory` in `fleet/reports/record.rs` keeps the figures it can
+weigh and drops the rest — no figure is guessed where the scout said none, and `CellMemory.scopeOf` on the board is the one place that calls a
+charge squeezed; a squeeze of a cell is a state of that cell, not an incident, so it joins no ⚠ of the board's own) —
 and `record_host_report` /
-`host_from_report` replace it with each report — in memory at once; the file takes a machine first heard of and a
-change of its settings (`MachineSettings::remember` says) at once, and the rest within `REPORT_SAVE_WITHIN`
-(`AdminStore::save_later`); its CLIENT record in `topology.clients` is the
+`host_from_report` replace it with each report — in memory at once; the file takes it without its figures
+(`HostFigures`), when that changed: a machine first heard of, a cell that started, a change of its settings; its CLIENT record in `topology.clients` is the
 operator's — name, agents — and no report touches it (old scouts still send agents; they are not
 read). `topology_hosts` computes a host's liveness on read (`online` within `HOST_REPORT_TTL`,
-180 s — three scout heartbeats — else `stale`; never stored) and returns the machines in the
+180 s — three scout heartbeats — else `stale`; `waiting` for a record read from the file, with no report since the controller
+started — the board says so and draws none of its figures, its cards carry no derived figure either (`fleetUsedMiB`,
+`nonFleetUsedMiB`, `outside`: `TopologyNodes.bind_servers`, `measured`), and its page says under each lane that the figures come
+with the first report; never stored). The controller asks every scout at once when it starts
+(`FleetReads::refresh_from_scouts` on a thread of its own), so a machine that answers waits a moment at most; it returns the machines in the
 board's order, by address as a number (`HostRecord.board_order`; a silent machine keeps its place,
 one without an IP goes last); `topology_clients` has none — a
 client's agents' traffic shows whether it works. `client_vllm` / `client_vllm_update` answer the System
 page's vLLM section per machine through its scout (2.9+): the machines, this controller's own by
 default (`ControllerMachine`), and a legible refusal for an older scout.
 `refresh_hosts_from_scouts` pulls each scout's
-`/api/state` so the board stays current between heartbeats; it runs in the background
-(`ScoutPoller`, `fleet/scout_poll.rs`), never inside a board read, and `scout_payload_from_state`
+`/api/state` so the board stays current between heartbeats; it runs on the board's tick while a board
+is watched (`BoardWatch`, `topology/watch.rs`), never inside a board read, and `scout_payload_from_state`
 turns what it reads into the shape of a heartbeat. The pull refreshes only the machines the board
 holds (`record_host_report(..., only_known=True)` makes none) and skips a scout that holds no
 controller: a ✕ on the NAS board was undone by a pull in flight, and the scout, let go and open to
@@ -1630,12 +2123,23 @@ Secure Boot will refuse (`unsigned`, `untrusted-key` — signed by the DKMS key 
 know), with the `linux-modules-nvidia-<branch>[-open]-<kernel>` package that fixes it when the driver
 package is known; `rebootForDriver` when the driver installed is not the one loaded. It says
 nothing it cannot tell: Secure Boot unknown, a signer it does not know, a key whose enrolment is
-unknown, the same kernel booting next. `topology_state`
-pulls it together: refreshes clients from their agents (skippable via `refresh_clients=False`),
+unknown, the same kernel booting next. A node carries its machine's `temperatures` (#340) when its scout
+says them (2.68.0+): `[{sensor, part, tempC}]`, each part once, as `rules::Temperatures` keeps a report's list (the rule and
+the decision of which sensors count are in `rules/src/machine_temperatures.rs`, its cases in
+`contract/machine_temperatures.json`); a scout that sends no list at all (before 2.68.0) gives the node no field, an empty
+list `[]` is kept and passed on, and the list is a figure
+(`HostFigures`): the file keeps none, so a machine read from it has none until its next report. Beside an empty list the node carries
+`temperaturesUnread` (#371), the scout's word for why it read nothing (`rules::TemperaturesUnread`: `no-sensors`, `no-hwmon`, `root-only`,
+`no-reader`): kept only as a word the rule knows, so an empty list from a scout before the word has none, which the page says as such. A node
+carries the inventory of before (#422, `domain/before_inventory.rs`): `homesBefore`, the homes of before its scout says still stand on the
+machine (`ReportedHomes`, scout 2.71.0; `[]` for none, no field from a scout before), and `cellsWithoutVersion`, the assemblies saved for the
+machine whose start names no version of their package (`VersionlessCells`, `EngineUse::Before`), only where there is one. `topology_state`
+pulls it together and writes nothing (issue #85): it says a board is watched (`refresh_hosts`, `BoardWatch`),
 resolves each proxy's *actual*
 upstream through its router's default output (the route's own upstreamPort is a legacy placeholder),
-auto-syncs router outputs to the available providers (persisting once, via a fresh read-modify-write
-to avoid clobbering concurrent edits), and returns servers, nodes, proxies, routers, policy,
+shows the router outputs as they follow the available providers (`RouterOutputs.shown`; `RouterOutputs.sync`
+saves them once, via a fresh read-modify-write to avoid clobbering concurrent edits, from a write, a report,
+the start and the watched board's tick), and returns servers, nodes, proxies, routers, policy,
 clients, assignments, aliases, layout and cloud state.
 `apply_topology_assignments` validates and stores agent→proxy assignments; nothing is sent to the
 machine (the scout's apply went with its word about agents — an agent is pointed at its port by hand).
@@ -1663,7 +2167,7 @@ sizes, roles) and asks through the cell's machine's scout (`cell_doorway.rs`), t
 as an answer (`status`, its words in `error`); no answer at all is 502.
 
 A cell that keeps voices (Qwen3-TTS, 1.3.608; the voice-clone runner's, 1.3.611, which speaks vLLM-Omni's
-requests for it — `cells/tts_server.py`) says so in its `TalkSpec`: where its server lists them
+requests for it — `engines/voice-clone/tts_server.py`) says so in its `TalkSpec`: where its server lists them
 (`voices_path`, vLLM-Omni's `GET /v1/audio/voices`) and that it speaks in the voice of a sample
 (`clone`). `speech` then takes a sample (`sample`, a wav in base64, and `sampleText`, its words) and
 asks with vLLM-Omni's `ref_audio` (a data URL) and `ref_text` — or `x_vector_only_mode` without
@@ -1705,12 +2209,37 @@ window does (`CellTalk.cell`: running, with a config), opens its WebSocket throu
 the key, the version, the extensions and the protocol go on; the page's Origin and the board's cookie do not), checks
 the 101 and its accept (`CellAnswer`; anything else is 502 with the cell's line) and hands that answer to the browser.
 From then on it passes the bytes both ways, unparsed — the client's masked frames one way, the server's frames the
-other — until a side ends or both are silent for five minutes (`relay`: the bytes each way, and what ended it, go to
-the log). A plain GET of the path answers what a talk would reach and the cell's answer to its health, so the window
+other — until a side ends or both are silent for five minutes (`BothWays`, `fleet/both_ways.rs`, which a cell's page passes its
+bytes with too: the bytes each way, and what ended it, go to the log). A plain GET of the path answers what a talk would reach and the cell's answer to its health, so the window
 can tell a door that drops WebSocket from a cell that is down. Admins only (`RouteAccess.ADMIN_GET`): a talk sets the
 model talking, as the voice window's POST does; the session cookie is SameSite=Lax, which a browser does not send with
 a WebSocket another site opens.
 Key classes: `LiveAsk`, `CellAnswer`, `CellLive`.
+
+## `fleet/cell_page.rs`
+
+A cell's own page, reached by its name through the controller (the owner's choice of 2026-11-08, Papyrus
+`caravan-duplex-https`). PersonaPlex serves its page from the root of its server and finds its files and its WebSocket
+(`/api/chat`) from the root of the name it is opened at; a browser gives a microphone to a secure page alone. So the page has
+an https name of its own on the reverse proxy — the cell's `PAGE_URL` — and the proxy leads that name to the controller, as it
+leads the board's, passing the browser's `Host`, `Upgrade` and `Connection` on as they came (DSM's rule does:
+`proxy_set_header Host $http_host`). Before every rule of the board's, the server asks `CellPages::asked(head)` (`web/server.rs`
+`Connection::one`): a request that came over https through a reverse proxy (`X-Forwarded-Proto: https`, its first scheme)
+and whose `Host` is the name of a cell's page (`PageName`: the host of the address, in small letters, the port cut off — the
+same name a browser puts in `Host`; held to `contract/cell_page.json`, column `name`) goes to that cell whole, whatever its
+path, the WebSocket too. Of the cells the board keeps a config of, those whose runner serves a page (`PageSpec`) and whose
+address has the name; of those, the one that runs (`CellTalk.cell`). None runs: its refusal (409 «cell … is not running …»), or
+all their words; two run: 409, naming both, and nothing is guessed. `PageAsk::answer` opens a connection of its own to the
+cell's machine's scout (`CellDoorway::dial`), writes the head for the scout's door (`/api/cell/<cell><path>`, the scout's
+address, the fleet token; the browser's `Host` and any token it sent stay here, every other field goes on), then the body's
+first bytes, and passes the bytes both ways (`BothWays`) until a side ends; the connection ends with it, as the scout's door
+ends its own. A WebSocket's talk is in the log, its start and its end (`cell-page <cell> (<name>) /api/chat … opened`, `… ended
+(cell): N B up, M B down, S s`); a page's files are not, a refusal is. The page is open to whoever reaches its name, as it was
+while the proxy led to the cell's own port: the board's session stays with the board's name, as its host-only cookie does. A
+request that did not come over https through a reverse proxy is no page's — the page needs https for its microphone anyway —
+so a scout, the proxy or a client that asks the controller at an address some page names by mistake is answered as before, and
+the board stays reachable at its plain address even if a page took its https name.
+Key classes: `CellPages`, `PageAsk`; `PageName`, `PageSpec` (`domain/runner/specs.rs`), `BothWays` (`fleet/both_ways.rs`).
 
 ## `fleet/model_card.rs`
 
@@ -1738,16 +2267,21 @@ Key functions: `stop_agent_proxy_route`.
 ## `proxies/service.rs`: the proxy, its child
 
 The proxy is a child process of the controller, wherever the controller runs: there is no unit of its
-own. `start_proxy` starts it at the controller's start, with a watchdog that looks every 500 ms
-(`proxy_tick`): a dead child is respawned; a closed entry has no child; an entry that moved kills the old
-child, so that its port is free now and not when its last request ends; a new file of the program
-(`<root>/bin/caravan-proxy`, by its time and size) starts beside the running one, which sees its own file
-change, lets the port go and finishes what it has (`rust/crates/proxy/src/drain.rs`). The child's output
-goes to `logs/rust-proxy.log`, and it runs in a session of its own, so it is told who keeps it
-(`CARAVAN_PROXY_KEEPER`, this process's id) and leaves when that one is gone. `proxy_status` is the System
-modal's word on it.
-Owns: the child process handle + watchdog thread.
-Key names: `Services` (`start_proxy`, `proxy_status`, `proxy_brief`), `ServiceChildren`.
+own. The controller holds the entry's socket (`service/door.rs`, `ProxyDoor`) and starts each proxy with
+it under descriptor 3 (`CARAVAN_ENTRY_FD`, `rules::EntrySocket`), so the entry never closes while one
+proxy replaces another. A proxy file of before, which does not carry that word, binds the port itself, and
+the controller holds no socket for it then. `start_proxy` starts it at the controller's start, with a
+watchdog that looks every 500 ms (`proxy_tick`): a dead child is respawned on the same socket; a closed
+entry has no child and no socket; an entry that moved kills the old child, so that its port is free now
+and not when its last request ends; a new file of the program (`<root>/bin/caravan-proxy`, by its time and
+size) starts beside the running one, on the same socket, and the old one is told to leave (SIGTERM): it
+takes no new connection and finishes what it has (`rust/crates/proxy/src/drain.rs`). The proxies the
+program before handed over (`hand_over.rs`) are told the same once this program's proxy runs, and are
+reaped by their ids. The child's output goes to `logs/rust-proxy.log`, and it runs in a session of its
+own, so it is told who keeps it (`CARAVAN_PROXY_KEEPER`, this process's id) and leaves when that one is
+gone. `proxy_status` is the System modal's word on it.
+Owns: the entry's socket, the child process handle + watchdog thread.
+Key names: `Services` (`start_proxy`, `proxy_status`, `proxy_brief`, `held_for_hand_over`), `ServiceChildren`, `ProxyDoor`, `Leaving`.
 
 ## `fleet/controller_machine.rs`
 
@@ -1760,38 +2294,58 @@ machine when no scout reports from it (a scout reports the same name). It replac
 controller's own display name (`LLAMA_TOPOLOGY_SERVER_NAME`, no longer read), which Routing
 had put over that machine's cells.
 
-## `status.rs`, `status/llama_build.rs`
+## `status.rs`
 
 The composite dashboard state. `state()` is the `/api/state` payload: parsed config + field
 metadata, paths, model catalog, chat templates, the legacy single server's service status and
-diagnostics (`legacy_port_props` is the probe of its port, asked only while its unit is active),
-CPU/GPU/memory, llama.cpp build info and the project's own git info. That server's journal tail and
+diagnostics (`legacy_port_props` is the probe of its port, asked only while its unit is active; a config that names no PORT is
+answered "unknown", not asked on 8080),
+CPU/GPU/memory and the project's own git info. That server's journal tail and
 runtime summaries left the payload in 1.3.485: no page showed them, and each page load ran journalctl
 and four HTTP probes for them. (Starting and
 stopping `llamacpp-current.service` and its start-server.sh backups went with the controller's own
-cells in step 6.9.) `llama_cpp_info` reports the binary
-version and feature support plus the llama.cpp checkout's git state (optionally checking upstream
-for the newest `bNNNN` build tag); `update_llama_cpp` refuses when tracked files are dirty, then
-fetch + ff-only merge + cmake-builds `llama-server`. `project_git_info` of an image build (no
+cells in step 6.9.) A llama.cpp build on the controller's machine left with #428: `status/llama_build.rs`
+(its reading, `llamaCpp` in the payload, and the background job that rebuilt or restored it with
+`scripts/install-llama.sh`) and the five `/api/llamacpp*` routes. The container on the NAS had no such
+build, and llama.cpp is the package `engines/llama-server` a machine installs from /engines.
+`project_git_info` of an image build (no
 checkout) has no branch: `branch` is empty, `baked` true, `head` the baked commit — it named the
 branch "docker", and the board's chip read "git: docker".
 Owns: —.
-Key functions: `state`, `legacy_port_props`, `llama_cpp_info`, `update_llama_cpp`, `llama_server_path`,
-`project_git_info`.
+Key functions: `state`, `legacy_port_props`, `project_git_info`.
 
 ## `fleet/cell_ops.rs`
 
 Server-cell lifecycle actions, each through the scout of the cell's machine; sits above `status`
 because its handlers return the composite `state()`. `client_server_slot_add` declares a persistent
 slot (reserving the next free port when none is given); `client_server_slot_delete` removes the slot
-and also tells the scout to stop/clear the node — otherwise the cell keeps coming back with the next
-report. `CellAutostart` (1.3.504) keeps a cell's autostart with its slot: the scout's kept request
+and asks the scout to stop the node. The same document write records the deleted id in
+`topology.deletedCellIds` (#680). Both adoption and the write of a waiting record check this marker under the document lock.
+A missing slot without a marker is recovered automatically, including historical deletions or lost markers after a rollback.
+
+A boot query can precede the first heartbeat. A scout sends `X-Caravan-Autostart-Recovery: 1` on both requests.
+A plain null keeps the request for the report and blocks offline fallback for that entry even across reboots.
+Only an explicit deletion or move discards it, signalled by `forgetAutostart: true` on a null reply
+or by `forgetAutostartIds` on a heartbeat, even before the boot query. Local entry revisions prevent an old
+answer from deleting a replacement. The watchdog never relaunches a previous command on a null reply, including a
+legacy controller's reply. A confirmed deletion or move also revokes the old run's restart, even when a retry
+is due or waiting for the controller. The scout keeps `restartRevoked` on that process's record for re-adoption.
+Registering a new launch replaces that record. Editing autostart alone never authorizes the old command again.
+Without a refusal, an unreachable controller still leaves the previous offline rules in effect.
+A legacy scout gets a refusal for an unknown slot.
+When a heartbeat acknowledges recovery support and lists the reported cell on this machine with no refusal,
+the scout asks once more for the current start request. A legacy controller cannot trigger that retry.
+Explicit start, stop or autostart changes cancel queued and pending attempts. An ordinary stop keeps the next boot enabled. A retry never falls back to cached settings. `CellAutostart` (1.3.504) keeps a cell's autostart with its slot: the scout's kept request
 makes a slot again where the controller lacks one (`KeptCells`), so a deletion takes the request away
 first (`forget`). A request is kept by the cell's id since 2026-11-07 (scout 2.46.0), and there is no port move or swap
 to follow any more. A scout out of reach keeps its request, and the answer says so (`autostart: {ok, error?}`). `server_cell_save_config` saves without starting (and refreshes the request the scout keeps
 for an autostart cell); a cell whose runner serves a page of its own (`PageSpec`, PersonaPlex's `PAGE_URL`) has the
 page's address checked for its form first — https, a name, a port and a path or none — and is refused whole otherwise
-(1.3.613): the form hears why, and a start never reads the address. `server_cell_action` forwards start/restart (from the saved slot config;
+(1.3.613): the form hears why, and a start never reads the address. An address whose name is the one the save came by — the
+board's own (`PageSpec::checked_beside_board`, the save's `Host`) — is refused too: while the cell ran, the board's requests by
+that name would go to the cell's page (`fleet/cell_page.rs`). A save taken from a saved set carries its mark (`setProvenance`:
+the set's id and name), kept beside the cell's config and stamped with the moment of the save — only the last set is kept, and a
+save that names none keeps the mark already there (issue #205, `fleet/set_provenance.rs`). `server_cell_action` forwards start/restart (from the saved slot config;
 command cells must have a COMMAND, llama cells a model), stop, and enable/disable (the scout's
 autostart) to the scout; the controller's own host id is refused — it runs no cells since step 6.8.
 `bring_home` brings a scheduled cell's model home from a library before its window opens, when there
@@ -1801,15 +2355,40 @@ Owns: —.
 Key functions: `client_server_slot_add`, `client_server_slot_delete`, `server_cell_save_config`,
 `server_cell_action`, `bring_home`, `script_preview`; `CellAutostart` (`CELL_AUTOSTART`: `forget`, `moved`).
 
+## `fleet/set_provenance.rs`
+
+The mark of the last set a cell was launched from (issue #205, the owner's variant B of 2026-11-20): `{id, name, takenAt}`,
+the cell record's metadata beside its config — never a launch field, for the command, the ENV and the assembly rule read the
+config, and a mark among them would be a setting. `asked` reads the mark a save carries and stamps it with the controller's
+moment; `kept` reads a slot's mark for the board's row, null when none is kept. Only the last set is kept: a launch from
+another set overwrites the mark, a launch not from a set keeps it. The id is the fact — the board names the set by the live
+set's own name, so a rename survives; a deleted set leaves the mark unresolved, and the line above the meanings then says
+nothing of the set, never «the config does not keep».
+Owns: the `setProvenance` key of a cell's slot and of the board's server rows.
+Key functions: `SetProvenance::asked`, `SetProvenance::kept`.
+
+## `fleet/start_refusal.rs`
+
+The last refusal of an assembly's start (issue #346): the refusal's own answer `{error, key, params}` (`AppError::answer`) and `at`,
+the controller's moment, kept in the assembly's slot as `startRefusal` — in the admin document, so it outlives a restart, and one per
+assembly, never a list. Before it the refusal of an on-demand group's start rule lived in one popup line, and the row of the assembly
+had no reason to show. `OnDemandGroups::lets_start` keeps it — every start the controller asks passes there: the board's, a schedule's,
+an agent's, the group's own; a new refusal replaces it; a run heard to begin erases it (`AssemblyRuns::follow`); the slot deleted takes
+it along. Switching the group off does not erase it: the record says what was refused and when, the page reads the group beside it.
+The board's server rows say it as `startRefusal`, null for none.
+Owns: the `startRefusal` key of a cell's slot and of the board's server rows.
+Key functions: `StartRefusal::keep`, `StartRefusal::erase`, `StartRefusal::kept`.
+
 ## `fleet/default_cells_retired.rs`
 
 The default cells of 2026-11-05, retired on 2026-11-07 (Papyrus `caravan-scout-port-lease`, step 1). From 2026-11-05 every
 folder of the library got a cell on every machine at each start: a slot with a reserved port and one more fact,
 `defaultFor`. On 2026-11-07 that was 51 of the 85 ports of the big machine, none ever started, and one took an `mmproj` file
 for its model. The owner chose: a cell holds a port only while it runs, and a default cell becomes a preset — the
-maker's numbers, offered by the launch builder as the model's own set (`makers` of `RunnerPresets::list`), with no slot
-and no port until a launch of them is started. A step of the start's migrations looks at each marked slot once: one the
-preset gives back whole — its config is `ModelDefaults::values` of its folder with at most a file, the names the pass
+maker's numbers, offered by the launch builder as the model's own set (the maker's sets of `GET /api/launch-sets`), with no
+slot and no port until a launch of them is started. A step of the start's migrations looks at each marked slot once: one the
+preset gives back whole — its config is the numbers of its folder the cells were made of (`MadeOf`: the table as commit
+8ce68ebad left it, kept as history since #651 says the table in flags) with at most a file, the names the pass
 gave it, no note, schedule or command history — goes, kept as it was under `topology.defaultCellsRetired` (`at`,
 `slots` by key) and its cables taken away as a deletion takes them (`CellOutputs::dropped`); one that holds more is the
 operator's cell now and only loses the mark. `cacheModels` is not the operator's here: a start asks it again, and the
@@ -1830,7 +2409,8 @@ files answer 304) and `read_body`. `AdminServer` serves HTTP/1.1 with connection
 connection; a panic ends the one request it is in. One DELETE route (`/api/hf/local-file`); static pages `/hf`,
 `/board` (`/` redirects here), `/machine`, `/routing` (`/router` redirects), `/models` and `/system` come from
 `static/`, and `/login` and `/setup` from the program's own files (`web/page_shell.html` and the two forms).
-`Guard` (`web/server.rs`) lets a request through by `RouteAccess`.
+`Guard` (`web/server.rs`) lets a request through by `RouteAccess`. Before the routes and the `Guard`, a request for a
+cell's own page — over https through a reverse proxy, its `Host` a page's name — is the cell's, whole (`fleet/cell_page.rs`).
 Owns: the route tables.
 Key names: `AllRoutes`, `Routes`, `RouteTable`, `AdminServer`, `Exchange`, `Guard`.
 
@@ -1838,7 +2418,7 @@ Key names: `AllRoutes`, `Routes`, `RouteTable`, `AdminServer`, `Exchange`, `Guar
 
 `RouteAccess` — who may call a route: open (`/health`, `/api/health`, `/healthz`, `/openapi.json`, `/api/packages`,
 the login and setup pages and their POSTs, `/api/auth/me`, the favicons, and the two files a new machine
-takes, `/scout/install.sh` and `/scout/bundle.tar.gz`), the machine endpoints on
+takes, `/scout/install.sh` and `/scout/bundle.tar.gz` — the bundle of the kind of machine `?platform=` names), the machine endpoints on
 the fleet token
 (`X-Caravan-Token`), `/metrics` on the fleet token as a header or a Bearer token or a session, and a
 session for everything else — a viewer account may call every GET but `ADMIN_GET` (the raw routes
@@ -1858,14 +2438,14 @@ marked "may read more" (`x-caravan-query-complete` / `x-caravan-fields-complete:
 "reads nothing"; field types and answer shapes are said to be not described yet (level 1).
 `scripts/check_api_spec.py --write` renders the same document into [http-api.md](http-api.md) between two
 markers. `info.version` is the commit `/healthz` names — the home network's deploy check compares the two
-(visumap apps-openapi.md) — the controller's version when none is known, and `info.x-release` the controller's
+(Papyrus apps-openapi.md) — the controller's version when none is known, and `info.x-release` the controller's
 version.
 Owns: nothing mutable.
 
 ## `packages.rs`
 
 `GET /api/packages` (open, like `/healthz`): what the running controller is made of, named as osv.dev
-names it, for the vulnerability check of the home network (visumap apps-packages.md) —
+names it, for the vulnerability check of the home network (Papyrus apps-packages.md) —
 `{version, runtime, os, packages}`, each package `{ecosystem, name, version}`, `version` the commit
 `/healthz` names. The list is the crates the programs were built with (`crates.io`, from
 `bin/rust-packages.txt`, which the release's build writes with `cargo tree`) and, in the image, Debian's
@@ -1878,9 +2458,10 @@ Key names: `InstalledPackages` (`listing`, `system`, `crates`, `debian`).
 
 ## `main.rs`, `startup.rs`
 
-Entry point. `Program::run` refuses a container without its two settings and a bad set of port ranges, makes
-`App`, reads the route tables, runs `Startup::run` and only then binds `LLAMACPP_ADMIN_HOST:PORT` and serves
-forever. Two flags are their own programs: `--health`, the container's check of itself (the image has no other
+Entry point. `Program::run` refuses a container without its two settings and a bad set of port ranges, opens
+the board's socket on `LLAMACPP_ADMIN_HOST:PORT` (or takes the one the program before handed over, `hand_over.rs`),
+makes `App`, reads the route tables, runs `Startup::run` and serves forever: what comes during the start waits in
+the socket's queue. Two flags are their own programs: `--health`, the container's check of itself (the image has no other
 tool to ask with), and `StoreProbe::CHILD_FLAG`, a look inside a store as a child process.
 `Startup::run`: a data folder this process cannot write stops the start; then the proxy and its watchdog, the
 one-shot migrations (a step that fails says so and the rest go on; the last retires the models' default cells,
@@ -1889,8 +2470,12 @@ journal, the monitor sampler loop (1s cadence), a one-shot bootstrap that recomp
 from current graph connections (writing `agent-proxies.json` only when something changed), the 6-hour threshold
 refresh loop, a minute's giving back of freed memory, the release watch, the GPU driver's watch and the cells'
 schedule; last, moves of models left unfinished go on.
-The release watch: when `CARAVAN_ROOT` is a link and comes to name another folder, the process ends once the
-proxy's state file shows no request running, ten minutes at the most, and the container's restart starts the new one.
+The release watch (`release_watch.rs`): when `CARAVAN_ROOT` is a link and comes to name another folder, the process
+starts the new release in its own place (`InPlace::restart`, `hand_over.rs`): the children the container's restart used to end
+with it are ended (all but the proxies), and `exec` starts the program it was started as, handed the entry's
+socket, the board's and the proxies that run (`CARAVAN_HAND_OVER`). A release whose controller does not carry that
+word is started the old way: the process ends once the proxy's state file shows no request running, ten minutes
+at the most, and the container's restart starts it.
 Owns: thread startup order.
 Key names: `Program`, `Startup`.
 
@@ -1904,8 +2489,9 @@ Key names: `Program`, `Startup`.
   file + a rename); never write shared JSON files directly.
 - **Paths.** Every path and env-driven constant comes from `AdminPaths` (`paths.rs`), read once.
 - **File ownership.** The controller writes `agent-proxies.json` — always through
-  `ProxiesConfig::write_payload` (normalizes, protects the router graph, fires the `.bak-graph`
-  autobackup). It only *reads* `state/agent-proxy-state.json` and `logs/proxy-events/*.jsonl`; the
+  `ProxiesConfig::change`, one read-modify-write in the file's writers' turn (normalizes, protects the
+  router graph, fires the `.bak-graph` autobackup, writes nothing when the text did not change); a
+  settings import replaces it in the same turn (`ProxyStore::replace`). It only *reads* `state/agent-proxy-state.json` and `logs/proxy-events/*.jsonl`; the
   proxy owns those. The credential document has one writer in both programs,
   `files::CredentialVault`.
 - **Routes.** A route is a row of a `Routes` table; a path twice stops the start. Only

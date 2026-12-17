@@ -1,0 +1,128 @@
+# GR00T (NVIDIA/Isaac-GR00T, Apache-2.0): NVIDIA's GR00T N1.7 robot policy behind the HTTP of the cell server of this folder — camera
+# frames, the robot's state and an instruction in, a chunk of actions out (docs/robot-policy-api.md). 7.0 GB of a card. The format:
+# docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "gr00t"
+jobs = ["robot-policy"]
+icon = "\U0001F9BE"  # mechanical arm
+# Where it is made: a link to this repository is this package's (#224), though it installs from an archive of one of its commits.
+repository = "https://github.com/NVIDIA/Isaac-GR00T"
+
+[words]
+label_key = "runnerGr00t"
+benefits_key = "runnerGr00tBenefits"
+minus_key = "runnerGr00tMinus"
+
+# Its model is two folders of the library: the checkpoint and the backbone that checkpoint names.
+[models]
+artifacts = ["gr00t-st"]
+st_archs = ["Gr00tN1d7"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE", "GR00T_BACKBONE"]
+# How the start hands it its model (#228): two folders of the library, the checkpoint's and the backbone's.
+give = "folder"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+
+[devices]
+gpu_only = true
+one_card = true
+
+[cell]
+needs_models_dir = true
+# The scout that brings the model a command names and starts the line in the background (2.31.0).
+min_scout = "2.31.0"
+
+[start]
+command = "bash $HOME/run_gr00t.sh {port} {model} --backbone {GR00T_BACKBONE=Cosmos-Reason2-2B/nvidia/BF16} {commands}"
+display_name = "GR00T"
+
+[[start.args]]
+words = ["--name", "{name}"]
+
+# The line of a build still on its fields (#651 step 5): the line of before, word for word. The robot's profile always, with the server's
+# own default for an empty field; the steps of denoising where the field says them.
+[start.fields_line]
+command = "bash $HOME/run_gr00t.sh {port} {model} --backbone {GR00T_BACKBONE=Cosmos-Reason2-2B/nvidia/BF16} --embodiment {GR00T_EMBODIMENT=OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT}"
+
+[[start.fields_line.args]]
+words = ["--denoising-steps", "{GR00T_DENOISING_STEPS}"]
+
+[[start.fields_line.args]]
+words = ["--name", "{name}"]
+
+[memory]
+rule = "fixed"
+# The policy took 7030 MiB on an RTX 5090 on 2026-10-13.
+fixed_mib = 7680
+who = "GR00T"
+why = "the policy took 7.0 GB on an RTX 5090"
+ram = "nothing"
+
+# What a scout fetches before a cell starts: the launcher and the cell server, beside this file, and from the caravan's cells/ the rule
+# of an engine's home and the base the server is built on.
+[assets]
+files = ["run_gr00t.sh", "engine_home.sh", "cell_base.py", "gr00t_server.py"]
+
+# The commit the machines run (~/Isaac-GR00T, read with git on 2026-11-30): d2b7e75b of 2026-10-07, 19 commits past the tag n1.7-release
+# — no tag stands on it. The source is GitHub's archive of that commit, pinned by its SHA-256 (two downloads on 2026-11-30 hashed to
+# it), and the version that names the folder is what git says of it, ~/engines/gr00t/n1.7-release-19-gd2b7e75. It unpacks into one top
+# folder, Isaac-GR00T-d2b7e75b937e3ec9aa5dbc798f08b89692c49734, which names the commit; its demo data are Git LFS pointers, and its
+# four submodules (external_dependencies/) are empty — the cell needs neither, as the install of before did not. The authors' main
+# went on (708617f5 on 2026-11-30): no release, and not offered here.
+[source.archive]
+url = "https://github.com/NVIDIA/Isaac-GR00T/archive/d2b7e75b937e3ec9aa5dbc798f08b89692c49734.tar.gz"
+sha256 = "46672c91df2343b2f125f70e99d7596f4d7c25a8c501970ec89057806d0ca1ef"
+version = "n1.7-release-19-gd2b7e75"
+
+# The project installs from its own lock (uv.lock: torch 2.9.0+cu128 from PyTorch's index, transformers 4.57.3, flash-attn 2.8.3 as
+# a wheel by its address), which pip cannot read; uv itself is no tool of the machine's. The release the lock was installed with
+# before, 0.13.0, is fetched beside the source by its SHA-256 (LFM2.5-Audio's package pins the same), and removed once the lock is in.
+[[fetch]]
+url = "https://github.com/astral-sh/uv/releases/download/0.13.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "1468ebd5a5541121837c5a2817b9972ba6090fa6caa3d142620850a47fb75154"
+name = "uv-x86_64-unknown-linux-gnu.tar.gz"
+say = "uv 0.13.0, which installs the project's own lock"
+
+[license]
+spdx = "Apache-2.0"
+models = """\
+  GR00T-N1.7-3B's weights are under the NVIDIA Open Model License; its backbone, nvidia/Cosmos-Reason2-2B, is a gated repository \
+  under NVIDIA's own licence, whose terms are accepted once on its page"""
+
+# torchcodec 0.8, which reads the cameras' video, loads FFmpeg 4 to 7 and not 8: a machine with FFmpeg 8 is told before the lock comes.
+[[install]]
+run = '''major="$(ffmpeg -version | head -n 1 | sed -E 's/^ffmpeg version n?([0-9]+).*/\1/')" && [ "$major" -ge 4 ] && [ "$major" -le 7 ]'''
+say = "FFmpeg of release 4 to 7, which torchcodec 0.8 loads"
+
+[[install]]
+run = "tar -xzf uv-x86_64-unknown-linux-gnu.tar.gz"
+say = "uv, unpacked beside the source"
+
+# The lock as it is (--frozen), on the machine's own Python 3.12 (the project wants 3.12 and no newer), never one uv would download, and
+# no cache: the venv, .venv in the archive's one top folder, is all the install leaves.
+[[install]]
+run = 'cd Isaac-GR00T-* && UV_PYTHON_DOWNLOADS=never ../uv-x86_64-unknown-linux-gnu/uv sync --frozen --python "$(command -v python3.12)" --no-cache'
+say = "Isaac-GR00T and its locked dependencies, in .venv (several GB)"
+
+[[install]]
+run = "rm -r uv-x86_64-unknown-linux-gnu uv-x86_64-unknown-linux-gnu.tar.gz"
+say = "uv goes: a start does not need it"
+
+[[install]]
+run = "cd Isaac-GR00T-* && .venv/bin/python -c 'import torch, gr00t; assert torch.cuda.is_available(), \"torch sees no CUDA device\"'"
+say = "the runtime loads, and its torch sees the cards"
+
+[needs]
+tools = ["ffmpeg", "python3.12"]
+python = "3.12"
+cuda = "12.8"
+notes = """\
+  Linux x86-64 (the locked environment is that platform's) with an NVIDIA card and a driver for CUDA 12.8: the locked torch \
+  2.9.0+cu128 and flash-attn 2.8.3 carry their kernels; python3.12 (the project takes 3.12 and no newer); FFmpeg of release 4 to 7 with \
+  its libraries; about 15 GB of disk. The checkpoint and its backbone are the library's folders"""

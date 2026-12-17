@@ -20,9 +20,9 @@ DECISIONS = {
     "monitoring/machine.rs": "sysctl, vm_stat: macOS only, the memory reading of a Mac; a Linux container reads /proc/meminfo",
     "proxies/service.rs": "the proxy, its child; systemctl only outside a container: `paths.is_container` is asked first",
     "status.rs": "git over the checkout it asks of, for a controller that has one: it answers for a container itself",
-    "status/llama_build.rs": "a llama.cpp build on this machine: asked of a controller outside a container only",
     "models/moves/mover/copy.rs": "dd: coreutils is in the image; the verifying read of a model move reads the folders the container has mounted",
     "models/store_probe.rs": "this very program, as the child that probes a store",
+    "hand_over.rs": "this very program's new release, by exec in its own place: the command the container itself starts, so the same in a container as outside",
 }
 RUNS = re.compile(r"commands\.run\(|Command::new\(")
 

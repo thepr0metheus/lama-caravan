@@ -181,10 +181,9 @@ impl ExtraFlags {
         table.iter().find(|(flag, _)| *flag == token).map(|(_, field)| *field)
     }
 
-    /// Splits a raw EXTRA_ARGS into recognized form fields and leftover flags.
-    pub fn parse(text: &str) -> Value {
-        let tokens = ShellSplit::words(text);
-        let (mut recognized, mut remaining) = (Map::new(), Vec::new());
+    /// The words of a raw EXTRA_ARGS by the tables, already split as a shell splits them: every field a flag names, in the order said.
+    pub fn said(tokens: &[String]) -> ExtraSaid {
+        let mut said = ExtraSaid { fields: Vec::new(), rest: Vec::new() };
         let mut at = 0;
         while let Some(token) = tokens.get(at) {
             let next = tokens.get(at + 1);
@@ -193,32 +192,54 @@ impl ExtraFlags {
                 && let Some(field) = Self::field_of(&Self::VALUE_FLAGS, token)
                 && let Some(value) = next.filter(|value| !value.starts_with('-'))
             {
-                recognized.insert(field.to_string(), json!(value));
+                said.fields.push((field, value.clone()));
                 at += 2;
             } else if let Some(field) = Self::field_of(&Self::ON_OFF_FLAGS, token) {
                 let word = next.map(|value| value.to_lowercase());
                 let on = word.as_deref().is_some_and(|word| Self::ON_WORDS.contains(&word));
                 let off = word.as_deref().is_some_and(|word| Self::OFF_WORDS.contains(&word));
-                recognized.insert(field.to_string(), json!(if off { "0" } else { "1" }));
+                said.fields.push((field, if off { "0" } else { "1" }.to_string()));
                 at += if on || off { 2 } else { 1 };
             } else if let Some((_, field, value)) = Self::pair_bools().find(|(flag, _, _)| *flag == token) {
-                recognized.insert((*field).to_string(), json!(value));
+                said.fields.push((field, (*value).to_string()));
                 at += 1;
             } else if let Some(field) =
                 Self::field_of(&Self::FLAG_ON, token).or(if token == "-cmoed" { Some("CPU_MOE_DRAFT") } else { None })
             {
-                recognized.insert(field.to_string(), json!("1"));
+                said.fields.push((field, "1".to_string()));
                 at += 1;
             } else if token == "--tools" && next.is_some_and(|value| value == "all") {
-                recognized.insert("ENABLE_TOOLS".to_string(), json!("1"));
+                said.fields.push(("ENABLE_TOOLS", "1".to_string()));
                 at += 2;
             } else {
-                remaining.push(if token.contains([' ', '"', '\'']) { ShellWord::quote(token) } else { token.to_string() });
+                said.rest.push(token.to_string());
                 at += 1;
             }
         }
+        said
+    }
+
+    /// Splits a raw EXTRA_ARGS into recognized form fields and leftover flags: a field said twice keeps its last value, and a leftover
+    /// word with a space or a quote in it is quoted back.
+    pub fn parse(text: &str) -> Value {
+        let said = Self::said(&ShellSplit::words(text));
+        let recognized: Map<String, Value> =
+            said.fields.into_iter().map(|(field, value)| (field.to_string(), json!(value))).collect();
+        let remaining: Vec<String> = said
+            .rest
+            .iter()
+            .map(|token| if token.contains([' ', '"', '\'']) { ShellWord::quote(token) } else { token.clone() })
+            .collect();
         json!({"recognized": recognized, "remaining": remaining.join(" ")})
     }
+}
+
+/// What a raw EXTRA_ARGS says by the tables (`ExtraFlags::said`). The form keeps the last value of a repeated field.
+pub struct ExtraSaid {
+    /// Each field a flag of the tables names, with the value said for it, in the order said.
+    pub fields: Vec<(&'static str, String)>,
+    /// The words no table names, each as the shell split it.
+    pub rest: Vec<String>,
 }
 
 #[cfg(test)]
@@ -233,6 +254,29 @@ mod tests {
             &json!({"CTX_SIZE": "4096", "FIT": "0", "MMAP": "0", "ENABLE_METRICS": "1", "ENABLE_TOOLS": "1", "ENABLE_FLASH_ATTN": "1"})
         );
         assert_eq!(said.get("remaining").unwrap(), &json!("--other 'a b' -t -5"));
+    }
+
+    /// Issue #498: the words come apart in the order said, a field said twice stands twice, and a leftover word is as the shell split it.
+    #[test]
+    fn a_field_said_twice_stands_twice() {
+        let words: Vec<String> =
+            ["-c", "4096", "--jinja", "--other", "a b", "--ctx-size", "8192", "--no-jinja"].map(String::from).to_vec();
+        let said = ExtraFlags::said(&words);
+        assert_eq!(
+            said.fields,
+            [("CTX_SIZE", "4096"), ("ENABLE_JINJA", "1"), ("CTX_SIZE", "8192"), ("ENABLE_JINJA", "0")]
+                .map(|(field, value)| (field, value.to_string()))
+                .to_vec(),
+            "every saying, in order: a reader tells two values from one"
+        );
+        assert_eq!(said.rest, ["--other", "a b"].map(String::from).to_vec(), "a leftover word is not quoted back here");
+        let parsed = ExtraFlags::parse("-c 4096 --jinja --other 'a b' --ctx-size 8192 --no-jinja");
+        assert_eq!(
+            parsed.get("recognized").unwrap(),
+            &json!({"CTX_SIZE": "8192", "ENABLE_JINJA": "0"}),
+            "the form's split keeps the last value of a field, as before"
+        );
+        assert_eq!(parsed.get("remaining").unwrap(), &json!("--other 'a b'"));
     }
 
     #[test]

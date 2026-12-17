@@ -11,7 +11,10 @@ llama.cpp (common/fit.cpp, b1141), и пишет поля ячейки, когд
     а если карта его не держит — заполнение с ПОСЛЕДНЕЙ карты назад;
   - что останавливает подгонку (FIT выключен, -ngl, --tensor-split, эксперты
     вручную) — тогда ячейка грузится как записано;
-  - какие поля пишет каждая раскладка и каких НЕ трогает;
+  - какие поля пишет каждая раскладка и каких НЕ трогает: всё, что пишут план и плитки, стоит в группе place
+    таблицы contract/assembly.json, потоки — в своём поле PLACE_THREADS, а THREADS и THREADS_BATCH — настройки
+    оператора, которых место не пишет (issue #127: перенос делал сборку другой); потоки старта — по таблице
+    contract/place_threads.json, той же, по которой контроллер строит команду;
   - неизвестное (число слоёв, RAM машины) названо, а не нарисовано нулём;
   - черновик спекуляции (2026-11-07) — поверх того, что модель берёт от карты: llama-server грузит его
     после модели, и подгонка модели о нём не знает; его часть в RAM — в RAM, и дорожки его называют.
@@ -29,7 +32,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _contract import Contract  # noqa: E402
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -44,7 +49,10 @@ PROBE = r"""
 import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
 const root = process.env.JS_ROOT;
-const { PlacementPlan, PlacementPanel } = await import(pathToFileURL(root + "/placement.js").href);
+const { ComputeFields, LaunchThreads, PlacementPlan, PlacementPanel } = await import(pathToFileURL(root + "/placement.js").href);
+// The tables the controller is held to as well (rust/crates/admin/tests/contract.rs): where a model lies, and whose threads a start takes.
+const PLACE = new Set(__ASSEMBLY__.fields.place);
+const THREADS_TABLE = __PLACE_THREADS__;
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
 const fill = (s, args) => s.replace(/\{(\w+)\}/g, (m, k) => (k in args ? String(args[k]) : m));
 // An element's text as the page shows it: what escapeHtml wrote, read back.
@@ -67,6 +75,7 @@ const brief = (p) => {
 };
 const out = {};
 
+out.noBatch = brief(plan({ model: { ...hermes, batchGb: null, batchUnknown: "batchSizeUnknown" } }));
 out.known = {
   whole: plan().known, noLayers: plan({ model: { ...hermes, layers: 0 } }).known,
   noWeights: plan({ model: { ...hermes, weightsGb: 0 } }).known, noCards: plan({ cards: [] }).known,
@@ -139,6 +148,16 @@ out.fields = {
   heldMoe: plan({ held: "moe" }).fields(),
 };
 
+// Issue #127: a place writes where it lies and nothing else — its threads too, in its own field, never the operator's THREADS.
+out.computeFields = { cpu: ComputeFields.cpu(16), cards: ComputeFields.cards([1], [0, 1]), every: ComputeFields.cards([], [0, 1]) };
+out.placeOnly = Object.fromEntries(Object.entries({ ...out.fields, ...out.computeFields })
+  .map(([name, fields]) => [name, Object.keys(fields).filter((key) => !PLACE.has(key))]));
+out.placeHasThreads = ["THREADS", "THREADS_BATCH"].filter((key) => PLACE.has(key));
+out.launchThreads = THREADS_TABLE.cases.map((row) => {
+  const said = LaunchThreads.of((key) => row.config[key]);
+  return { say: row.say, got: { threads: said.threads, batch: said.batch }, want: { threads: row.threads, batch: row.batch } };
+});
+
 out.margins = {
   default: plan().margins(),
   dragged: plan({ limits: [13.5, limitsOf()[1]] }).margins(),
@@ -188,7 +207,7 @@ out.html = {
              code: h.includes("<code>TENSOR_SPLIT</code>"),
              verdict: attrs(h, H.verdict), pill: shown((h.match(/data-t-state="over">([^<]*)</) || [])[1] ?? null),
              flags: (h.match(/data-place-flags>([^<]*)</) || [])[1] ?? null }; })(),
-  heldMoe: (() => { const h = html({ ...base, N_CPU_MOE: "20" });
+  heldMoe: (() => { const h = html({ ...base, N_CPU_MOE: "20" }, facts({ model: { ...hermes, experts: null } }));
     return { state: attrs(h, H.panel), held: attrs(h, H.held), lanes: hooks(h).filter((x) => x === H.card).length,
              verdict: hooks(h).includes(H.verdict), legend: h.includes("place-legend") }; })(),
   ramNotReported: (() => { const h = html({ ...base }, facts({ ramFreeGb: null }));
@@ -231,13 +250,26 @@ out.over = (() => {
            heldFlags999: PlacementPanel.flags(plan({ held: "layers", fixedLayers: 80 }), "999"), heldFlagsNone: PlacementPanel.flags(plan({ held: "layers", fixedLayers: 60 })) };
 })();
 
-// The threads the RAM lane says are the cell's own (THREADS), not the machine's cores.
+// The threads the RAM lane says are those the cell starts with (LaunchThreads: the operator's THREADS, else the place's PLACE_THREADS),
+// not the machine's cores.
 out.threads = (() => {
   const ramText = (h) => { const lane = h.slice(h.indexOf(`data-t="${H.ram}"`)); return shown((lane.match(/data-place-text>([^<]*)</) || [])[1] ?? null); };
-  const draw = (THREADS, f = facts()) => { const h = html({ ...base, THREADS }, f); return { text: ramText(h), button: h.includes(`data-t="${H.threads}"`) }; };
-  return { one: draw("1"), all: draw("16"), none: draw(""), fits: draw("1", facts({ model: small })) };
+  const draw = (THREADS, f = facts(), PLACE_THREADS = "") => { const h = html({ ...base, THREADS, PLACE_THREADS }, f); return { text: ramText(h), button: h.includes(`data-t="${H.threads}"`) }; };
+  return { one: draw("1"), all: draw("16"), none: draw(""), fits: draw("1", facts({ model: small })),
+           placeOne: draw("", facts(), "1"), placeAll: draw("", facts(), "16"), ownOverPlace: draw("4", facts(), "16") };
 })();
-out.threadsWrite = act({ ...base, THREADS: "1", THREADS_BATCH: "1" }, facts(), (p) => p.setThreads(16));
+out.threadsWrite = act({ ...base, THREADS: "1", THREADS_BATCH: "1", PLACE_THREADS: "1" }, facts(), (p) => p.setThreads(16));
+// A handle being dragged: the RAM lane says the threads after the release — the place's the release writes, under what the operator set.
+// The 3090 dragged to 13.5 GB leaves the 70B a part in RAM, while the place's threads written before are those of a model on the cards.
+out.threadsPreview = (() => {
+  const ram = { innerHTML: "" };
+  const box = { querySelector: (selector) => (selector === '[data-place-lane="ram"]' ? ram : null) };
+  const drag = (fields) => {
+    panelOf({ ...base, ...fields }, facts()).panel.preview(box, 0, 13.5);
+    return { text: shown((ram.innerHTML.match(/data-place-text>([^<]*)</) || [])[1] ?? null), button: ram.innerHTML.includes(`data-t="${H.threads}"`) };
+  };
+  return { place: drag({ PLACE_THREADS: "1" }), own: drag({ THREADS: "4", PLACE_THREADS: "1" }) };
+})();
 
 out.flags = {
   fitted: PlacementPanel.flags(plan()), fittedKvRam: PlacementPanel.flags(plan({ kvOnCards: false })),
@@ -268,6 +300,10 @@ out.moe = {
   known: [plan({ model: next }).expertsKnown, plan({ model: { ...next, expertsGb: 0 } }).expertsKnown,
           plan({ model: { ...next, experts: 0 } }).expertsKnown, plan({ model: { ...next, expertsGb: 46.2 } }).expertsKnown],
 };
+out.manualExperts = ["0", "1"].map((word) => briefMoe(PlacementPlan.from({
+  facts: facts({ model: next, cards: [{ index: 0, name: "3090", freeGb: 24 }] }),
+  get: (key) => ({ ...base, FIT: "0", CPU_MOE: word })[key],
+})));
 // What the map says of it: the RAM lane and the verdict, drawn by the panel for the plan.
 const moeText = (p) => {
   const panel = panelOf({ ...base }, facts({ model: p.model })).panel;
@@ -306,7 +342,7 @@ out.enMoe = { experts: en.placeRamExperts, layersExperts: en.placeRamLayersExper
     // The 3090 left out of the model by its handle: what is left of each card is not what each had free.
     twoLeftOut: withDraft(plan({ model: { ...small, draftCardsGb: 2 }, limits: [0, limitsOf()[1]] })),
     ram: withDraft(onFive({ ...small, draftRamGb: 1.28 })), ramShort: withDraft(onFive({ ...small, draftRamGb: 1.28 }, { ramFreeGb: 1 })),
-    threads: [onFive({ ...small, draftRamGb: 1.28 }).fields().THREADS, onFive(small).fields().THREADS],
+    threads: [onFive({ ...small, draftRamGb: 1.28 }).fields().PLACE_THREADS, onFive(small).fields().PLACE_THREADS],
     unknown: onFive({ ...small, layers: 0, draftCardsGb: 1.28 }).placed().ram.draftGb,
   };
   // The panel: a handle moved keeps the draft; the lanes and the verdict say it.
@@ -324,6 +360,27 @@ out.enMoe = { experts: en.placeRamExperts, layersExperts: en.placeRamLayersExper
       return shown((panelOf({ ...base }, draftFacts(p.model)).panel.verdictHtml(p, p.placed()).match(/data-t-state="[a-zA-Z]+">([^<]*)</) || [])[1] ?? null); })(),
     noDraft: (() => { const h = html({ ...base }, draftFacts(small)); return h.includes(en.draftSize) || h.includes(fill(en.placeDraft, { gb: "" }).trim()); })(),
   };
+  // The verdict of the card the draft overfills (issue #176, the owner: «вердикт советует „Подогнать по ручкам“, но кнопки нет:
+  // подогнанный план, карту переполняет черновик»): the plan is already fitted by the handles, so these words must name the draft
+  // and the handle that stands on the panel — and must not send the operator to a button the panel does not draw.
+  const verdictOf = (fields, model) => {
+    const h = html(fields, draftFacts(model));
+    const m = h.match(/class="place-pill ([a-z]+)"[^>]*>([^<]*)</) || [];
+    return { state: m[1] ?? null, pill: shown(m[2] ?? null), fit: hooks(h).includes(H.fit) };
+  };
+  {
+    const over = onFive({ ...filling, draftCardsGb: 1.28 });
+    // How far the card is past its room, written here without the panel's rule: its free memory, less the 256 MiB floor.
+    const past = r2(over.placed().cards[0].totalGb - (five[0].freeGb - 256 / 1024));
+    out.draftVerdict = {
+      past,
+      draft: { ...verdictOf({ ...base }, { ...filling, draftCardsGb: 1.28 }),
+               expected: fill(en.placeOverDraft, { over: PlacementPanel.gb(past), upTo: en.placeUpTo }) },
+      held: verdictOf({ ...base, FIT: "0" }, { ...filling, draftCardsGb: 1.28 }),
+      noDraft: verdictOf({ ...base }, filling),
+      lowered: verdictOf({ ...base, FIT_TARGET: "3072" }, { ...filling, draftCardsGb: 1.28 }),
+    };
+  }
   out.enDraft = { size: en.draftSize, part: en.placeDraft, spillLayers: en.placeSpillLayers, none: en.placeRamNone, cpu: en.placeCpuThreads,
                   weights: en.placeWeights, kv: en.placeKvPart, buffers: en.placeBuffers, layers: en.placeCardLayers };
 }
@@ -332,11 +389,10 @@ out.en = {
   placeOver: fill(en.placeOver, { layer: en.splitLayer }), placeOverHeld: fill(en.placeOverHeld, { fit: en.placeFitByLimits }),
   placeUnknown: en.placeUnknown, placeHeldSplit: fill(en.placeHeldSplit, { split: "23.4,31.1" }), placeRamNotReported: en.placeRamNotReported,
   placeRamTensor: en.placeRamTensor,
-  cpuFew: fill(en.placeCpuFew, { n: 1, cores: 16 }), cpuAll: fill(en.placeCpuThreads, { n: 16 }), ramNone: en.placeRamNone,
+  cpuFew: fill(en.placeCpuFew, { n: 1, cores: 16 }), cpuFewTpl: en.placeCpuFew, cpuAll: fill(en.placeCpuThreads, { n: 16 }), ramNone: en.placeRamNone,
   placeLegendOthers: en.placeLegendOthers, placeLegendWeights: en.placeLegendWeights, placeLegendBuffers: en.placeLegendBuffers,
 };
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 node = find_node()
 if node is None:
@@ -344,7 +400,8 @@ if node is None:
           + ", ".join(node_search_paths()))
     sys.exit(0)
 probe = ROOT / "scripts" / ".probe_placement.tmp.mjs"
-probe.write_text(PROBE, encoding="utf-8")
+probe.write_text(PROBE.replace("__ASSEMBLY__", json.dumps(Contract.table("assembly")))
+                 .replace("__PLACE_THREADS__", json.dumps(Contract.table("place_threads"))), encoding="utf-8")
 try:
     env = {"JS_ROOT": str(ROOT / "static" / "js"), "PATH": "/usr/bin:/bin",
            "JS_STUBS": "command-preview,favorites,llama-edit,form,remote-cells,cloud,topology-render,polling"}
@@ -361,6 +418,10 @@ en = got["en"]
 
 print("MoE: в RAM — эксперты, а не целые слои (1.3.620):")
 mo, mt, em = got["moe"], got["moeText"], got["enMoe"]
+none, every = got["manualExperts"]
+check(none["verdict"] == "over" and every["verdict"] == "spill"
+      and every["weights"][0] < none["weights"][0] / 4 and every["expertLayers"] == 48,
+      "all_experts_free_vram: с тем же числом слоёв 3090 вмещает модель, когда все эксперты в RAM")
 
 
 def fill_py(text, **kw):
@@ -403,6 +464,8 @@ check(mt["fits"]["ram"].startswith(em["none"]) and mt["fits"]["verdict"] == fill
       "всё на картах: «ничего от модели» в RAM и вердикт «помещается»")
 
 print("есть ли что раскладывать:")
+check(got["noBatch"]["verdict"] == "unknown" and got["noBatch"]["layers"] == [],
+      "#679: карта без оценки буферов не распределяет слои и не обещает, что памяти хватит")
 kn = got["known"]
 check(kn["whole"] and kn["countedFitted"], "модель с числом слоёв и карта — план есть, и его можно сосчитать")
 check(not kn["noLayers"] and not kn["noWeights"] and not kn["noCards"],
@@ -488,26 +551,42 @@ check(hp["moe"]["verdict"] == "unknown" and hp["moe"]["layers"] == [] and hp["mo
 
 print("какие поля пишет раскладка — и каких не трогает:")
 fd = got["fields"]
-check(fd["fitted"] == {"KV_OFFLOAD": "1", "THREADS": "16", "THREADS_BATCH": "16", "N_CPU_MOE": "", "CPU_MOE": "0", "FIT": "1",
+check(fd["fitted"] == {"KV_OFFLOAD": "1", "PLACE_THREADS": "16", "N_CPU_MOE": "", "CPU_MOE": "0", "FIT": "1",
                        "SPLIT_MODE": "layer", "TENSOR_SPLIT": "", "N_GPU_LAYERS": "auto", "FIT_TARGET": "1024,1024"},
-      f"подгонка: число слоёв и доли — пустые (llama.cpp подгоняет только незаданное), запасы карт в --fit-target, потоки — все ядра, раз в RAM есть слои (получено {fd['fitted']})")
-check(fd["fittedFits"]["THREADS"] == "1" and fd["fittedFits"]["THREADS_BATCH"] == "1",
-      "negative: всё на картах — один поток, как у плитки GPU")
+      f"подгонка: число слоёв и доли — пустые (llama.cpp подгоняет только незаданное), запасы карт в --fit-target, потоки места — все ядра, раз в RAM есть слои (получено {fd['fitted']})")
+check(fd["fittedFits"].get("PLACE_THREADS") == "1",
+      "negative: всё на картах — один поток места, как у плитки GPU")
 check(fd["fittedOneCard"]["SPLIT_MODE"] == "" and fd["fittedOneCard"]["FIT_TARGET"] == "1024",
       "одна карта — режим деления не пишется, один запас")
 check(fd["tensor"]["SPLIT_MODE"] == "tensor" and fd["tensor"]["TENSOR_SPLIT"] == "23.4,31.1" and fd["tensor"]["FIT_TARGET"] == ""
       and fd["tensor"]["N_GPU_LAYERS"] == "auto",
       f"тензор: доли — ГБ каждой карты, с десятыми, не больше её потолка (24,32 → 23.4,31.1), запасов нет (получено {fd['tensor']['TENSOR_SPLIT']})")
 check(fd["tensorTiny"]["TENSOR_SPLIT"].startswith("1,"), "доля меньше 1 ГБ поднимается до 1: ноль llama.cpp не режет, а карту убирают фишками карт")
-check(sorted(fd["heldLayers"]) == ["KV_OFFLOAD", "N_GPU_LAYERS", "THREADS", "THREADS_BATCH"] and fd["heldLayers"]["N_GPU_LAYERS"] == "60",
-      "-ngl вручную: пишутся только кэш, потоки и то же -ngl 60")
+check(sorted(fd["heldLayers"]) == ["KV_OFFLOAD", "N_GPU_LAYERS", "PLACE_THREADS"] and fd["heldLayers"]["N_GPU_LAYERS"] == "60",
+      "-ngl вручную: пишутся только кэш, потоки места и то же -ngl 60")
 check(not {"FIT_TARGET", "TENSOR_SPLIT", "N_CPU_MOE", "SPLIT_MODE"} & set(fd["heldLayers"]),
       "negative: удержанный план не трогает ни запасы, ни доли, ни экспертов — переключатель кэша не снимает ручной -ngl (был дефект)")
-check(sorted(fd["heldSplit"]) == ["KV_OFFLOAD", "THREADS", "THREADS_BATCH"] and sorted(fd["heldOff"]) == ["KV_OFFLOAD", "THREADS", "THREADS_BATCH"]
+check(sorted(fd["heldSplit"]) == ["KV_OFFLOAD", "PLACE_THREADS"] and sorted(fd["heldOff"]) == ["KV_OFFLOAD", "PLACE_THREADS"]
       and fd["heldOff"]["KV_OFFLOAD"] == "0",
-      "доли или выключенный FIT: только кэш и потоки, причину снимает лишь «Подогнать по ручкам» или сдвинутая ручка")
+      "доли или выключенный FIT: только кэш и потоки места, причину снимает лишь «Подогнать по ручкам» или сдвинутая ручка")
 check(fd["heldMoe"] == {"KV_OFFLOAD": "1"},
       "negative: эксперты вручную — только кэш: потоки шли бы за частью в RAM, которую план не знает")
+
+print("место пишет только место (issue #127): потоки — свои, настройки оператора не трогает:")
+cf, po = got["computeFields"], got["placeOnly"]
+check(cf["cpu"] == {"N_GPU_LAYERS": "0", "DEVICE": "", "SPLIT_MODE": "", "TENSOR_SPLIT": "", "MAIN_GPU": "", "PLACE_THREADS": "16"},
+      f"плитка CPU: всё в RAM, потоки места — ядра машины (получено {cf['cpu']})")
+check(cf["cards"].get("PLACE_THREADS") == "1" and cf["cards"].get("DEVICE") == "CUDA1" and cf["every"].get("PLACE_THREADS") == "1",
+      "плитка карт: один поток места, пока план не сказал, что в RAM")
+check(all(keys == [] for keys in po.values()) and len(po) == 12,
+      f"каждое поле, которое пишут план и плитки, стоит в группе place таблицы contract/assembly.json — перенос сборку не меняет (получено {po})")
+check(got["placeHasThreads"] == [] and not any("THREADS" in fields or "THREADS_BATCH" in fields for fields in {**fd, **cf}.values()),
+      "negative: THREADS и THREADS_BATCH — настройки (их нет в группе place), и ни один план, ни одна плитка их не пишет: "
+      "до issue #127 писали, и сборка, перенесённая в RAM или обратно, становилась другой")
+lt = got["launchThreads"]
+check(len(lt) >= 8 and all(row["got"] == row["want"] for row in lt),
+      "потоки старта — по таблице contract/place_threads.json, по которой контроллер строит команду: заданные оператором, иначе места; "
+      f"ничего — ни флага (расхождения: {[row for row in lt if row['got'] != row['want']]})")
 
 print("запасы (--fit-target) и пределы:")
 mg = got["margins"]
@@ -613,7 +692,7 @@ check(ov["heldFlags999"] == "--n-gpu-layers 999" and ov["heldFlagsNone"] == "--n
 print("потоки, которыми считается часть в RAM:")
 th = got["threads"]
 check(th["one"]["text"].endswith(en["cpuFew"]) and th["one"]["button"] is True,
-      "THREADS 1 (так пишет плитка GPU), а 16 слоёв в RAM: строка говорит «только 1 из 16 потоков» и предлагает кнопку «Взять 16» — "
+      "THREADS 1 оператора, а 16 слоёв в RAM: строка говорит «только 1 из 16 потоков» и предлагает кнопку «Взять 16» — "
       "на живой доске она писала «8 потоков», пока ячейка считала RAM одним (2026-10-24)")
 check(th["all"]["text"].endswith(en["cpuAll"]) and th["all"]["button"] is False,
       "negative: THREADS 16 из 16 — обычная строка, кнопки нет")
@@ -621,9 +700,22 @@ check(th["none"]["text"].endswith(en["cpuAll"]) and th["none"]["button"] is Fals
       "THREADS не задан — llama.cpp берёт ядра машины, так и сказано, кнопки нет")
 check(th["fits"]["text"] == en["ramNone"] and th["fits"]["button"] is False,
       "negative: в RAM ничего — о процессоре ни слова, и THREADS 1 не беда")
+check(th["placeAll"]["text"].endswith(en["cpuAll"]) and th["placeAll"]["button"] is False,
+      "THREADS не задан, потоки места 16 — так и сказано, кнопки нет")
+check(th["placeOne"]["text"].endswith(en["cpuFew"]) and th["placeOne"]["button"] is True,
+      "negative: потоки места 1 при слоях в RAM — «только 1 из 16» и кнопка: строка читает то, с чем ячейка стартует")
+check(th["ownOverPlace"]["text"].endswith(fill_py(en["cpuFewTpl"], n=4, cores=16)) and th["ownOverPlace"]["button"] is True,
+      "THREADS 4 оператора над потоками места 16 — старт берёт 4, строка так и говорит")
 tw = got["threadsWrite"]
-check(tw["writes"] == ["THREADS", "THREADS_BATCH"] and tw["fields"]["THREADS"] == "16" and tw["fields"]["THREADS_BATCH"] == "16" and tw["changed"] == 1,
-      "кнопка пишет ровно THREADS и THREADS_BATCH = ядрам машины, остальное не трогает")
+check(tw["writes"] == ["PLACE_THREADS", "THREADS", "THREADS_BATCH"] and tw["fields"].get("PLACE_THREADS") == "16"
+      and tw["fields"]["THREADS"] == "" and tw["fields"]["THREADS_BATCH"] == "" and tw["changed"] == 1,
+      "«Взять 16»: потоки места — ядра машины, а THREADS и THREADS_BATCH, которые держали меньше, пусты — потоки снова места "
+      "и идут за следующим переносом; остальное не трогает")
+tp = got["threadsPreview"]
+check(tp["place"]["text"].endswith(en["cpuAll"]) and tp["place"]["button"] is False,
+      "ручку тянут так, что часть уходит в RAM: строка говорит потоки после отпускания — места, все 16 (а не записанный сейчас 1)")
+check(tp["own"]["text"].endswith(fill_py(en["cpuFewTpl"], n=4, cores=16)) and tp["own"]["button"] is True,
+      "negative: при THREADS 4 оператора — 4 из 16: потоки места их не перекрывают")
 
 print("команда:")
 fl = got["flags"]
@@ -680,7 +772,7 @@ check(dr["ram"]["ramDraft"] == 1.28 and dr["ram"]["ramTotal"] == 1.28 and dr["ra
       "черновик в RAM — его держит RAM, на карте его нет; вердикт — модели: она вся на карте")
 check(dr["ramShort"]["verdict"] == "ramShort" and dr["ramShort"]["ram"]["short"] is True,
       "в RAM свободно 1 ГБ, черновику там нужно 1.28 — RAM не хватает")
-check(dr["threads"] == ["16", "1"], "черновик в RAM считает процессор — ему все ядра; negative: без него — один поток GPU-плитки")
+check(dr["threads"] == ["16", "1"], "черновик в RAM считает процессор — потокам места все ядра; negative: без него — один поток GPU-плитки")
 check(dr["unknown"] == 0, "negative: план, который не посчитать (слоёв не знаем), черновика никуда не кладёт")
 check(dp["kept"] == 1.28, "ручку двинули — черновик остался в плане")
 check(dp["card"]["text"] == fill_py(ed["layers"], n=40, gb="24.3 GB") + " — " + " · ".join([
@@ -692,6 +784,16 @@ check(dp["ram"]["text"] == " · ".join([ed["none"], fill_py(ed["part"], gb="1.3 
 check(dp["spill"] == fill_py(ed["spillLayers"], n=12, total=40, gb="12.0 GB"),
       f"вердикт говорит о слоях модели и их ГБ (12.0), черновик в RAM — слова дорожки (got {dp['spill']!r})")
 check(dp["noDraft"] is False, "negative: без черновика панель о нём молчит")
+dv = got["draftVerdict"]
+check(dv["draft"]["state"] == "over" and dv["draft"]["pill"] == dv["draft"]["expected"] and dv["draft"]["fit"] is False and dv["past"] == 0.53,
+      f"issue #176 (слова владельца: «вердикт советует „Подогнать по ручкам“, но кнопки нет: подогнанный план, карту переполняет черновик»): "
+      f"план уже подогнан ручками — вердикт называет черновик и ручку «Брать до» с цифрой на {dv['past']} ГБ сверх карты, а не кнопку, "
+      f"которой панель не рисует (got {dv['draft']['pill']!r})")
+check(dv["held"]["state"] == "over" and dv["held"]["pill"] == en["placeOverHeld"] and dv["held"]["fit"] is True,
+      "negative: «Нажмите „Подогнать по ручкам“» — только там, где план удержан полями и у панели есть эта кнопка")
+check(dv["noDraft"]["state"] == "spill" and dv["lowered"]["state"] == "spill",
+      f"negative: та же модель без черновика, и с ручкой на 2 ГБ ниже, — уже не «не влезет»: и слов про черновик вердикт не говорит "
+      f"(got {dv['noDraft']['state']}, {dv['lowered']['state']})")
 
 print()
 if _fail:

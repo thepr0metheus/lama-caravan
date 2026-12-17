@@ -1,4 +1,10 @@
 //! How a cell's own words are read. One vocabulary for the words a cell writes, whoever carries them to the board.
+//!
+//! What a start died of is NOT here (issue #161). It used to be: four buckets by needle, a `kind` sent to the board, and one fixed sentence
+//! of the page per bucket — so every load that failed fell into «model» and was told to the operator as «model file missing or unreadable,
+//! re-download it», an architecture this llama.cpp does not know included. The board carries the log's lines now, and
+//! `static/js/topology-nodes.js classifyLlamaError` says what they name, in the reader's language. A bucket is a guess the page cannot
+//! correct with the line in front of it; the crash kinds and the progress stages stay, because those the page shows as they are said.
 
 /// The vocabulary.
 pub struct CellWords;
@@ -6,35 +12,6 @@ pub struct CellWords;
 type Needles = (&'static str, &'static [&'static str]);
 
 impl CellWords {
-    const FAILURE: [Needles; 4] = [
-        ("exec", &["status=203", "203/exec", "failed to locate executable", "permission denied"]),
-        (
-            "oom",
-            &[
-                "out of memory",
-                "cudamalloc",
-                "failed to allocate",
-                "unable to allocate",
-                "erroroutofdevicememory",
-                "not enough memory",
-                "insufficient memory",
-            ],
-        ),
-        (
-            "model",
-            &[
-                "gguf_init_from_file",
-                "error loading model",
-                "failed to load model",
-                "no such file or directory",
-                "model not found",
-                "mmproj not found",
-                "spec draft not found",
-                "library not mounted",
-            ],
-        ),
-        ("port", &["address already in use", "couldn't bind", "failed to bind"]),
-    ];
     const PROGRESS: [Needles; 7] = [
         ("starting API", &["starting vllm api server", "uvicorn running", "application startup complete"]),
         ("capturing CUDA graphs", &["capturing cuda graph", "cudagraph", "graph capturing finished"]),
@@ -56,11 +33,6 @@ impl CellWords {
         table.iter().find(|(_, needles)| needles.iter().any(|needle| low.contains(needle))).map(|(name, _)| *name)
     }
 
-    /// exec, oom, model, port; or "crash" when no word says which.
-    pub fn failure_kind(text: &str) -> &'static str {
-        Self::first_named(&Self::FAILURE, text).unwrap_or("crash")
-    }
-
     /// The latest stage its lines name; empty for none.
     pub fn progress_note(text: &str) -> &'static str {
         text.lines().rev().find_map(|line| Self::first_named(&Self::PROGRESS, line)).unwrap_or("")
@@ -78,9 +50,6 @@ mod tests {
 
     #[test]
     fn a_cell_s_words_name_what_happened() {
-        assert_eq!(CellWords::failure_kind("Failed to Load Model x"), "model");
-        assert_eq!(CellWords::failure_kind("Address already in use"), "port");
-        assert_eq!(CellWords::failure_kind("nothing known"), "crash");
         assert_eq!(CellWords::crash_kind("GGML_ASSERT failed"), "assert");
         assert_eq!(CellWords::crash_kind("x"), "crash");
         assert_eq!(CellWords::progress_note("Loading weights\nwarming up\nnothing"), "warming up");

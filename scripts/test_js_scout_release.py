@@ -2,8 +2,8 @@
 """Снимок static/js/scout-release.js — пункт «Обновить скаута» в меню машины.
 
 Пинится значениями: какой из исходов следует из ответа контроллера (выпуска нет,
-скаут не умеет заменять себя, уже этот выпуск, та же программа под другим коммитом,
-новый), что сказано оператору в
+в выпуске нет скаута для такой машины — например, Мака, скаут не умеет заменять себя,
+уже этот выпуск, та же программа под другим коммитом, новый), что сказано оператору в
 каждом, что без согласия на провод ничего не уходит, что «взял» и «работает» —
 разные слова: второе говорит только следующий отчёт машины, что скаут, который
 ждёт запросы, идущие через него, так и назван и за ним следят столько, сколько
@@ -69,6 +69,8 @@ SAME = {"release": {"commit": "new1", "sha256": "ff", "bytes": 9}, "running": "n
 NO_BUNDLE = {"release": None, "running": "old1"}
 NO_WORD = {"release": {"commit": "new1", "sha256": "ff", "bytes": 9}, "running": None}
 ONE_PROGRAM = {**OLD, "sameScout": True}
+#: A Mac whose kind the release carries no scout for: the delivery could not build it.
+NOT_FOR_A_MAC = {"release": None, "running": "old1", "platform": "darwin-arm64", "platforms": ["linux-x86_64"]}
 WAITING = {"ok": True, "commit": "new1", "restarting": False, "waiting": {"words": "box 1: not now: :22001 is loading", "retrySec": 120, "tries": 15}}
 WAITS = {"ok": True, "commit": "new1", "restarting": True, "waitsFor": {"words": ["2 requests through the machine's entry"], "requests": 2, "mostSec": 600}}
 TRIES = 30
@@ -91,6 +93,20 @@ PINS = [
                  {"kind": "new", "commit": "new1", "running": "old1"}, {"kind": "new", "commit": "new1", "running": "old1"}]),
      "пять исходов из значений; negative: пустой ответ и его отсутствие — «выпуска нет», а не «новый»; "
      "negative: контроллер не может сравнить (null) или программы разные — «новый», а не «та же»"),
+    ("offer_for_a_kind_of_machine_the_release_has_no_scout_for",
+     "",
+     "[" + ", ".join(f"sr.ScoutRelease.offer({json.dumps(x)})" for x in (
+         NOT_FOR_A_MAC, {**NOT_FOR_A_MAC, "platforms": []}, {**NOT_FOR_A_MAC, "platform": None},
+         {**OLD, "platform": "darwin-arm64", "platforms": ["linux-x86_64", "darwin-arm64"]})) + "]",
+     json.dumps([{"kind": "no-release-here", "platform": "darwin-arm64", "platforms": ["linux-x86_64"]}, {"kind": "no-release"}, {"kind": "no-release"},
+                 {"kind": "new", "commit": "new1", "running": "old1"}]),
+     "выпуск со скаутами, но не для этой машины — свой исход; negative: контроллер без скаутов и ответ без платформы — «выпуска нет»; "
+     "negative: Мак, для которого скаут есть, — обычный «новый»"),
+    ("a_mac_the_release_has_no_scout_for_is_told_so",
+     "",
+     f"await pressed({{ answers: [{json.dumps(NOT_FOR_A_MAC)}] }})",
+     only_said(en("scoutUpdateNoReleaseHere", host="box 1", platform="macOS · Apple Silicon", platforms="Linux x86_64"), "no-release-here"),
+     "negative: для Мака в выпуске нет скаута — сказано, какой машине и что есть, вопроса нет, на провод ничего"),
     ("no_release_says_so_and_sends_nothing",
      "",
      f"await pressed({{ answers: [{json.dumps(NO_BUNDLE)}] }})",
@@ -99,7 +115,7 @@ PINS = [
     ("a_scout_without_a_release_cannot",
      "",
      f"await pressed({{ answers: [{json.dumps(NO_WORD)}] }})",
-     only_said(en("scoutUpdateCannot", host="box 1"), "cannot"),
+     only_said(en("scoutUpdateCannot", host="box 1").replace("[[add|+]]", "+"), "cannot"),
      "negative: скаут не говорит свой выпуск — он не умеет заменять себя, сказано что делать, на провод ничего"),
     ("the_same_release_is_not_taken_again",
      "",

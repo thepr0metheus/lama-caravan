@@ -1,0 +1,106 @@
+/* /benchmarks — the caravan's models against the public benchmarks (issue #31). Every colour, font
+   size and radius is a token of ui.css, as the other pages take them; this file is not on the
+   UI_CSS list (the page draws its own tables and charts, not the shared parts), but it keeps the
+   same language so the page reads as the board's own. */
+/* The page takes the window's width as the other pages do (issue #59, the owner: «зачем то слева большой пустой промежуток… скролится
+   вся страница вбок хотя должен был скролится только контент таблицы»): one column that cannot outgrow the page (minmax(0, 1fr)), the
+   params page's 1600px, and every section may shrink (min-width: 0) — a section whose content is wider than the page carried the whole
+   page sideways, the table's own scroll never reached. */
+.benchmarks-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s4); max-width: 1600px; margin: var(--ui-s4) auto; padding: 0 var(--ui-s4); color: var(--ui-text); font: var(--ui-fs-body)/1.5 var(--ui-font); }
+.bench-sect { min-width: 0; padding: var(--ui-s4); border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: var(--ui-surface); }
+.bench-sect h2 { margin: 0 0 var(--ui-s2); font-size: var(--ui-fs-section); }
+.bench-sect h3 { margin: var(--ui-s3) 0 var(--ui-s2); font-size: var(--ui-fs-row); }
+.bench-sect h4 { margin: 0 0 var(--ui-s1); font-size: var(--ui-fs-row); }
+.bench-sect p { margin: var(--ui-s2) 0; }
+.bench-rule { color: var(--ui-text-dim); }
+.bench-muted { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.bench-empty { padding: var(--ui-s4); color: var(--ui-muted); text-align: center; }
+.bench-intro-tools { display: flex; align-items: center; gap: var(--ui-s3); margin-top: var(--ui-s3); }
+.bench-btn { padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-raised); color: var(--ui-text); font-size: var(--ui-fs-body); cursor: pointer; }
+.bench-btn:hover { border-color: var(--ui-act); }
+
+/* The sources' strip: one chip per source, its state in the chip's colour. */
+.bench-src-list { display: flex; flex-wrap: wrap; gap: var(--ui-s2); }
+.bench-src-chip { display: inline-flex; align-items: baseline; gap: var(--ui-s1); padding: var(--ui-s1) var(--ui-s2); border: 1px solid var(--ui-line); border-radius: 999px; background: var(--ui-well); font-size: var(--ui-fs-fact); }
+.bench-src-chip a { color: var(--ui-text); text-decoration: none; }
+.bench-src-chip small { color: var(--ui-muted); }
+.bench-src-chip.is-ready small { color: var(--ui-good); }
+.bench-src-chip.is-loading small { color: var(--ui-busy); }
+.bench-src-chip.is-error small { color: var(--ui-bad); }
+
+/* The kinds of work under a benchmark's name, and their legend (issue #332): small quiet words, the sentence on hover. A kind the
+   vocabulary does not name is drawn dashed and in the bad colour — a defect shown, not hidden. */
+.bench-kinds { display: flex; flex-wrap: wrap; gap: var(--ui-s1); margin-top: var(--ui-s1); }
+.bench-kind { display: inline-block; padding: 0 var(--ui-s2); border: 1px solid var(--ui-line); border-radius: 999px; background: var(--ui-well); color: var(--ui-text-dim); font-size: var(--ui-fs-label); font-weight: 400; white-space: nowrap; cursor: help; }
+.bench-kind.is-unknown { border-style: dashed; color: var(--ui-bad); }
+.bench-kinds-table th { min-width: 140px; }
+.bench-kind-none { color: var(--ui-muted); font-style: italic; }
+
+/* The source switch. */
+.bench-tabs { display: flex; flex-wrap: wrap; gap: var(--ui-s1); }
+.bench-tab { padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-surface); color: var(--ui-text-dim); font-size: var(--ui-fs-body); cursor: pointer; }
+.bench-tab.is-on { border-color: var(--ui-act); color: var(--ui-text); background: color-mix(in srgb, var(--ui-act) 12%, var(--ui-surface)); }
+
+/* The center picker and the groups' tables. */
+.bench-center { display: flex; align-items: center; gap: var(--ui-s2); margin-bottom: var(--ui-s3); }
+.bench-center select, .bench-chart-tools select, .bench-add select { padding: var(--ui-s1) var(--ui-s2); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font-size: var(--ui-fs-body); }
+.bench-group { margin-top: var(--ui-s4); }
+.bench-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); }
+.bench-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.bench-table th, .bench-table td { text-align: left; vertical-align: top; padding: var(--ui-s2) var(--ui-s3); border-bottom: 1px solid var(--ui-line); }
+.bench-table thead th { background: var(--ui-well); border-bottom: 2px solid var(--ui-line-strong); font-weight: 500; }
+.bench-table tbody tr:last-child td, .bench-table tbody tr:last-child th { border-bottom: 0; }
+.bench-bench-col { min-width: 180px; font-weight: 500; }
+.bench-bench-col a { color: var(--ui-text); }
+.bench-version { color: var(--ui-muted); font-weight: 400; }
+.bench-model-col { min-width: 120px; }
+.bench-model-col.is-center { background: color-mix(in srgb, var(--ui-act) 10%, var(--ui-well)); }
+.bench-model-name { display: block; font-weight: 600; }
+.bench-model-kind { display: block; color: var(--ui-muted); font-size: var(--ui-fs-label); }
+.bench-tally { display: block; font-size: var(--ui-fs-label); color: var(--ui-text-dim); }
+.bench-links { display: block; margin-top: var(--ui-s1); font-size: var(--ui-fs-label); }
+.bench-links a { color: var(--ui-act); text-decoration: none; margin-inline-end: var(--ui-s1); }
+.bench-cell { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bench-cell.is-center { background: color-mix(in srgb, var(--ui-act) 7%, transparent); }
+.bench-cell.is-better { color: var(--ui-good); }
+.bench-cell.is-worse { color: var(--ui-bad); }
+.bench-table tr.is-ours th { color: var(--ui-act-strong); }
+.bench-foot { margin-top: var(--ui-s2); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.bench-foot a { color: var(--ui-act); }
+
+/* The two charts. */
+.bench-chart-tools { display: flex; flex-wrap: wrap; gap: var(--ui-s3); margin: var(--ui-s2) 0 var(--ui-s3); }
+.bench-chart-tools label { display: inline-flex; align-items: center; gap: var(--ui-s2); color: var(--ui-text-dim); font-size: var(--ui-fs-fact); }
+/* The two charts stand one under the other (issue #59, the owner: «второй график - под ним должен быть а не сбоку от него»): one column
+   that cannot outgrow its card. Side by side (auto-fit) they were wider than the page and carried it sideways. */
+.bench-chart-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s3); }
+.bench-chart-card { padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-raised); }
+/* The scatter fits the screen (issue #59, the owner: «график - огромный… он должен был поместиться в экран»): a bounded box, centred in its
+   card, the drawing scaled to it — width:100% alone let a wide card stretch the chart past the screen's height. */
+.bench-scatter-svg { width: 100%; height: auto; max-width: 760px; max-height: 420px; margin: 0 auto; display: block; }
+.bench-axis { stroke: var(--ui-line-strong); stroke-width: 1; }
+.bench-grid { stroke: var(--ui-line); stroke-width: 1; stroke-dasharray: 2 4; }
+.bench-tick { fill: var(--ui-muted); font-size: 10px; font-family: var(--ui-font); }
+.bench-frontier { fill: none; stroke: var(--ui-act); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.bench-point { fill: var(--ui-series-2); stroke: var(--ui-surface); stroke-width: 1; cursor: pointer; }
+.bench-point.is-clicked { fill: var(--ui-act); stroke: var(--ui-text); }
+.bench-point.is-killed { fill: var(--ui-idle); opacity: .55; }
+.bench-kill { fill: color-mix(in srgb, var(--ui-idle) 22%, transparent); }
+.bench-bars { display: grid; gap: var(--ui-s1); margin: var(--ui-s2) 0; }
+.bench-bar-row { display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) 64px 48px; align-items: center; gap: var(--ui-s2); font-size: var(--ui-fs-fact); }
+.bench-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bench-bar-track { display: block; height: 10px; border-radius: 999px; background: var(--ui-well); }
+.bench-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--ui-series-1); }
+.bench-bar-cost, .bench-bar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--ui-text-dim); }
+.bench-add { display: inline-flex; align-items: center; gap: var(--ui-s2); margin-top: var(--ui-s2); color: var(--ui-text-dim); font-size: var(--ui-fs-fact); }
+
+/* The permanent resource list. */
+.bench-resources { list-style: none; margin: var(--ui-s2) 0 0; padding: 0; display: grid; gap: var(--ui-s1); }
+.bench-resources li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ui-s2); }
+.bench-resources a { color: var(--ui-act); text-decoration: none; font-weight: 500; }
+.bench-resources small { color: var(--ui-muted); }
+
+@media (max-width: 720px) {
+  .benchmarks-page { padding: 0 var(--ui-s2); }
+  .bench-chart-grid { grid-template-columns: minmax(0, 1fr); }
+}

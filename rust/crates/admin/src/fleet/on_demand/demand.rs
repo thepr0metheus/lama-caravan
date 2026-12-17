@@ -1,0 +1,160 @@
+//! What the requests of each output are doing, as the proxy last said it in its state file (`state/agent-proxy-state.json`): the
+//! requests waiting in an output's queue and since when, the answers it gives now, and when its last answer ended — what the rule of
+//! turns of an on-demand group reads (issue #302). The proxy writes the file a quarter of a second after anything changed and every
+//! 5 s at least; a file older than `STALE_SECONDS` is a proxy that does not say, and no turn is decided by it.
+
+use crate::app::App;
+use rules::Coerce;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
+
+/// The requests of one output.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OutputDemand {
+    /// How many wait in its queue.
+    pub waiting: usize,
+    /// When the oldest of them began to wait; none while none waits.
+    pub waiting_since: Option<f64>,
+    /// How many answers it gives now: a request past its queue.
+    pub running: usize,
+    /// When its last answer ended, of those the proxy still keeps; none where it keeps none.
+    pub last_done: Option<f64>,
+}
+
+/// One reading of the proxy's state.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Demand {
+    /// When the proxy wrote it, its clock.
+    pub at: f64,
+    /// By the output's id.
+    pub outputs: BTreeMap<String, OutputDemand>,
+}
+
+impl Demand {
+    /// The phases of a request that talks to its output.
+    const TALKING: [&'static str; 3] = ["upstream", "reading", "streaming"];
+
+    /// The reading of the state file's document.
+    pub fn of(state: &Value) -> Option<Self> {
+        let at = state.get("time").and_then(Value::as_f64)?;
+        let mut outputs: BTreeMap<String, OutputDemand> = BTreeMap::new();
+        let agents = state.get("agents").and_then(Value::as_object).into_iter().flat_map(|agents| agents.values());
+        for agent in agents {
+            for item in agent.get("active").and_then(Value::as_array).into_iter().flatten() {
+                let Some(output) = Self::output_of(item) else {
+                    continue;
+                };
+                let phase = Coerce::text(item.get("phase"));
+                let row = outputs.entry(output).or_default();
+                if item.get("slotAt").is_some_and(|at| !at.is_null()) || Self::TALKING.contains(&phase.as_str()) {
+                    row.running += 1;
+                } else if phase == "queued" {
+                    row.waiting += 1;
+                    let since = item.get("queue").and_then(|queue| queue.get("since")).and_then(Value::as_f64);
+                    let since = since.or_else(|| item.get("startedAt").and_then(Value::as_f64));
+                    row.waiting_since = match (row.waiting_since, since) {
+                        (Some(kept), Some(since)) => Some(kept.min(since)),
+                        (kept, since) => kept.or(since),
+                    };
+                }
+            }
+            for item in agent.get("recent").and_then(Value::as_array).into_iter().flatten() {
+                let (Some(output), Some(done)) = (Self::output_of(item), item.get("finishedAt").and_then(Value::as_f64)) else {
+                    continue;
+                };
+                let row = outputs.entry(output).or_default();
+                row.last_done = Some(row.last_done.map_or(done, |kept| kept.max(done)));
+            }
+        }
+        Some(Self { at, outputs })
+    }
+
+    fn output_of(item: &Value) -> Option<String> {
+        item.get("routedOutputId").and_then(Value::as_str).filter(|id| id.starts_with("mm:")).map(str::to_string)
+    }
+
+    /// The requests of output `id`; nothing of them is known is none waiting and none running.
+    pub fn of_output(&self, id: &str) -> OutputDemand {
+        // absent-ok: an output the proxy names in no request has none, in a reading that is fresh (`ProxyDemand::read`).
+        self.outputs.get(id).cloned().unwrap_or_default()
+    }
+}
+
+/// The last reading of the file, by the file's stamp: read again only when the proxy wrote it.
+#[derive(Default)]
+pub struct DemandMemory {
+    kept: Mutex<Option<(SystemTime, Demand)>>,
+}
+
+impl DemandMemory {
+    /// The reading let go: the next one reads the file whatever its stamp — a test writes it twice within one tick of the file system's clock.
+    #[cfg(test)]
+    pub fn forget(&self) {
+        *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+/// The reader of the proxy's state file.
+pub struct ProxyDemand<'app> {
+    app: &'app App,
+}
+
+impl<'app> ProxyDemand<'app> {
+    /// How old a reading may be and still be the proxy's word: it writes at least every 5 s.
+    pub const STALE_SECONDS: f64 = 15.0;
+
+    /// The reader of `app`.
+    pub fn of(app: &'app App) -> Self {
+        Self { app }
+    }
+
+    /// What the proxy says now; none where its file is gone, does not read, or is older than `STALE_SECONDS`: a proxy that does not
+    /// say is not a proxy with no requests.
+    pub fn read(&self) -> Option<Demand> {
+        let path = &self.app.paths.agent_proxy_state_file;
+        let stamp = std::fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
+        let memory = &self.app.on_demand.demand;
+        let mut kept = memory.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.as_ref().is_none_or(|(at, _)| *at != stamp) {
+            let state: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+            *kept = Some((stamp, Demand::of(&state)?));
+        }
+        let demand = kept.as_ref().map(|(_, demand)| demand.clone())?;
+        (self.app.now() - demand.at <= Self::STALE_SECONDS).then_some(demand)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_proxy_s_requests_are_read_by_their_output() {
+        let state = json!({"time": 1_000, "agents": {
+            "client-a": {"active": [
+                {"id": "1", "routedOutputId": "mm:a", "phase": "queued", "queue": {"since": 990.5}, "startedAt": 990},
+                {"id": "2", "routedOutputId": "mm:a", "phase": "queued", "slotAt": 995.0, "queue": {"since": 980.0}},
+                {"id": "3", "routedOutputId": "mm:b", "phase": "streaming", "startedAt": 970},
+                {"id": "4", "routedOutputId": "cb:pool", "phase": "queued"},
+                {"id": "5", "routedOutputId": "mm:b", "phase": "queued", "startedAt": 985},
+            ], "recent": [{"routedOutputId": "mm:a", "finishedAt": 960}, {"routedOutputId": "mm:a", "finishedAt": 975}]},
+            "client-b": {"active": [], "recent": [{"routedOutputId": "mm:b", "finishedAt": 999}]},
+        }});
+        let demand = Demand::of(&state).unwrap();
+        assert_eq!(demand.at, 1_000.0);
+        assert_eq!(
+            demand.of_output("mm:a"),
+            OutputDemand { waiting: 1, waiting_since: Some(990.5), running: 1, last_done: Some(975.0) },
+            "a request past its queue is an answer, not a wait"
+        );
+        assert_eq!(
+            demand.of_output("mm:b"),
+            OutputDemand { waiting: 1, waiting_since: Some(985.0), running: 1, last_done: Some(999.0) }
+        );
+        assert_eq!(demand.of_output("cb:pool"), OutputDemand::default(), "negative: a pool's own answer is no machine's output");
+        assert_eq!(Demand::of(&json!({"agents": {}})), None, "negative: a file of no moment is no reading");
+    }
+}

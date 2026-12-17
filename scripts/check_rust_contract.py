@@ -22,6 +22,9 @@ Rules, each read from the code and not from what it says of itself; tests are ou
 9. One table for the program and the browser: contract/*.json are the tables the program is held to, and a table it does not run holds nothing.
 10. One compiler: rust-toolchain.toml's version is the version CI checks with and the live program is built with.
 11. A comment does not point at the tree that left: no `caravan/*.py`, no "Python side", no "twin of". A pointer there leads nowhere, and a reader takes it for a place to look.
+12. One lock to a statement: a method that hands out a guard (`fn facts(&self) -> MutexGuard<…>`) is not called twice in one statement.
+    The first guard is let go only at the statement's end, and the second call waits for it forever: a llama start of 2026-11-19 stopped
+    exactly there, its process running, its record never written, every reading of the cell queued behind the facts it held (#189).
 
 Fails on any of them. Negative self-test: scripts/test_guards_fail.py.
 
@@ -29,6 +32,7 @@ Run: python3 scripts/check_rust_contract.py
 """
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,6 +51,13 @@ LONG = {
     "scout/src/scout.rs::new": "the assembly of a scout's parts: a flat list, no branch and no loop, one part to a line",
     "admin/src/paths.rs::from_env": "the controller's paths: a flat list, one environment variable to a line",
     "admin/src/app.rs::new": "the assembly of the controller's parts: a flat list, one part to a line",
+    "admin/src/domain/runner/row_fields.rs::every_field": "every field of a runner's row, the struct taken apart whole with no `..` so that "
+                                                           "a field added to the row is said here or the program does not compile: a flat "
+                                                           "list, one field to a line, no branch and no loop",
+    "rules/src/scope_ceiling.rs": "the ceiling of one cell's scope and the bound its machine draws for one more cell are one arithmetic over one figure: `weigh` weighs by the ceiling's own `need_room`, the ceiling is clamped by the bound's `highest_mib`, and the refusal and the interim log say one head sentence — cut the file in two and each half reaches into the other's private figures, and their tests read each other's numbers",
+    "scout/src/process/cell_process.rs": "one process under one change-lock: `start`, `relaunch` and `stop` are the same child's three changes, each saying in place what it does with the machine's figures; the figures themselves already live apart in `bound.rs`",
+    "admin/src/benchmarks/benches.rs": "the catalogue's one table of benchmark rows: data and no logic, one row a benchmark in the page's order — cut in two, the order and the guard's reading of the table would span two tables (issue #336, the 30th row)",
+    "admin/src/domain/runner/mod.rs": "what a runner is, in one file: the `Runner` trait, its `RunnerRow`, the `RunnerRegistry` that is the only list, and the unknown stand-in — one reason, the runner abstraction; the runners themselves already live apart, one to a file",
 }
 
 #: Each third-party package, with why it is here. A new one fails until it says.
@@ -80,20 +91,69 @@ THIRD_PARTY = {
     "cc": "ring's build: it compiles a little C and assembly, on the build machine only",
     "find-msvc-tools": "cc's own, never run off Windows",
     "shlex": "cc's own",
+    "rustls-native-certs": "the roots a Mac trusts, read from its keychains' trust settings: a scout on a Mac trusts what the Mac trusts, "
+                           "and the caravan ships no root (issue #116); built for macOS alone",
+    "security-framework": "rustls-native-certs's reading of macOS's trust settings, safe Rust over Apple's own Security framework",
+    "security-framework-sys": "security-framework's own",
+    "core-foundation": "security-framework's own",
+    "core-foundation-sys": "security-framework's own",
+    "bitflags": "security-framework's own",
+    "toml": "the engines' packages (docs/engine-packages.md): TOML a person reads and writes, with comments; read into a table and coerced "
+            "by hand, as JSON is, with no serde derive",
+    "toml_parser": "toml's own parser",
+    "toml_datetime": "toml's days: the day a package was tested on",
+    "serde_spanned": "toml's own",
+    "winnow": "toml_parser's own",
+    "arrayref": "fixed-size pixel references used by tiny-skia",
+    "arrayvec": "small fixed-size arrays in SVG geometry and paths",
+    "bytemuck": "checked pixel and array casts in the rasterizer",
+    "byteorder-lite": "reading the WebP container byte order",
+    "crc32fast": "validation of PNG chunk checksums",
+    "data-url": "the SVG parser’s URI tokenizer",
+    "emojis": "Unicode emoji sequences for engine icon validation",
+    "fdeflate": "PNG compressed pixel decoding",
+    "flate2": "PNG compressed pixel encoding",
+    "float-cmp": "coordinate tolerances in the SVG renderer",
+    "image-webp": "WebP content and dimension validation for engine icons",
+    "imagesize": "image dimension support in the SVG parser",
+    "kurbo": "Bezier geometry in the SVG parser and rasterizer",
+    "log": "diagnostics within the SVG and image libraries",
+    "phf": "Unicode emoji and SVG dictionaries generated as perfect hash tables",
+    "phf_shared": "perfect hash tables’ shared arithmetic",
+    "pico-args": "resvg and usvg’s command argument dependency",
+    "png": "PNG content and dimension validation for engine icons",
+    "polycool": "polynomial geometry in kurbo",
+    "quick-error": "WebP decoding errors",
+    "resvg": "rasterizes engine SVG icons into inert PNG without resource loading",
+    "rgb": "pixel types in the SVG renderer",
+    "roxmltree": "XML parsing with SVG’s namespaces",
+    "simd-adler32": "checksums for PNG’s compressed data",
+    "simplecss": "SVG style parsing",
+    "siphasher": "perfect hash tables’ hash function",
+    "smallvec": "compact path and geometry buffers",
+    "strict-num": "finite normalized coordinates in SVG trees",
+    "svgtypes": "SVG attribute and path parsing",
+    "tiny-skia": "software rasterization for engine icons",
+    "tiny-skia-path": "geometry and path data for tiny-skia",
+    "usvg": "resvg’s SVG tree parser",
 }
 
 #: Named in Cargo.lock and never built: serde_json and serde hold each other's versions in step under a `cfg(any())`, a target that
-#: never is. `cargo tree` does not show them, and GET /api/packages names what is built.
+#: never is; and rustls-native-certs, taken on macOS alone, names its halves for the other systems: openssl-probe for the other Unixes,
+#: schannel with its windows-sys and windows-link for Windows; toml names toml_writer, its half that writes, which the controller never does: it
+#: reads packages and writes none. SVG and PNG dependencies also name optional geometry and compression backends. `cargo tree` does not show them, and GET /api/packages names what is built.
 LOCKED_NOT_BUILT = {"aho-corasick", "serde", "serde_derive", "proc-macro2", "quote", "syn", "unicode-ident", "wasi", "windows-sys", "windows-targets",
                     "windows_aarch64_gnullvm", "windows_aarch64_msvc", "windows_i686_gnu", "windows_i686_gnullvm", "windows_i686_msvc",
-                    "windows_x86_64_gnu", "windows_x86_64_gnullvm", "windows_x86_64_msvc"}
+                    "windows_x86_64_gnu", "windows_x86_64_gnullvm", "windows_x86_64_msvc", "openssl-probe", "schannel", "windows-link",
+                    "toml_writer", "autocfg", "euclid", "num-traits", "zlib-rs"}
 
 #: The lints every crate takes, as rust/Cargo.toml must keep them.
 LINTS = ("missing_docs", "unsafe_code", "unused_must_use", "expect_used", "indexing_slicing", "let_underscore_must_use", "panic",
          "print_stderr", "print_stdout", "todo", "unimplemented", "unwrap_used", "dbg_macro")
 
-#: The files that name the compiler's image.
-COMPILER_HOMES = (".gitlab-ci.yml", "Dockerfile", "deploy/nas/release_ship.py")
+#: The files that name the compiler's image: CI's is ci/rust.Dockerfile, and .gitlab-ci.yml names that one by its tag
+#: (scripts/check_ci_image.py).
+COMPILER_HOMES = ("ci/rust.Dockerfile", "Dockerfile", "deploy/nas/release_ship.py")
 
 CLOCK_READS = re.compile(r"\b(SystemTime|Instant)::now\b")
 CLOCK_HOME = "os/src/clock.rs"
@@ -119,6 +179,53 @@ GONE_TREE = re.compile(r"caravan/[a-z_/*]+\.py|the Python side|\b[Tt]wins? of\b"
 #: A slice read within its bounds and the first piece of a split have a default that cannot happen.
 NO_ABSENCE_THERE = re.compile(r"\.get(_mut)?\(\.\.|\.get(_mut)?\([a-z_.]+\.\.|\.split\(.*\)\.next\(\)")
 FN_LINE = re.compile(r"^(\s*)(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-z_0-9]+)")
+#: A method that hands out a lock guard, found by its signature: `fn facts(&self) -> MutexGuard<…>`. Its name goes to LOCKED, so a
+#: lock added tomorrow is guarded tomorrow; the call is read with what it stands on, since two locks of one name are two locks.
+LOCK_FN = re.compile(r"\bfn\s+([a-z_0-9]+)\s*\([^)]*\bself\b[^)]*\)\s*->\s*(?:std::sync::)?(?:MutexGuard|RwLockReadGuard|RwLockWriteGuard)")
+
+
+def statements(text):
+    """(line, text) of each statement of a source, cut where Rust lets go of what an expression made: at a `;`, and at a line that
+    closes a block. A struct literal's closing brace is followed by `;`, so its fields stay one statement — and a guard made while
+    reading one of them outlives the next."""
+    out, chunk, first = [], "", None
+    for number, line in enumerate(text.split("\n")):
+        if line.strip().startswith("}"):
+            if chunk:
+                out.append((first, chunk + line))
+            chunk, first = "", None
+            continue
+        if first is None:
+            first = number
+        chunk += line + "\n"
+        if ";" in line:
+            out.append((first, chunk))
+            rest = chunk.rsplit(";", 1)[1]
+            chunk, first = (rest, number) if rest.strip() else ("", None)
+    if chunk:
+        out.append((first, chunk))
+    return out
+
+
+def locks_of(found):
+    """The methods that hand out a lock guard, read off the whole workspace: `fn facts(&self) -> MutexGuard<…>`. A lock added
+    tomorrow is guarded tomorrow, for nothing here names them."""
+    return {name for source in found for name in LOCK_FN.findall("\n".join(source.lines[: source.end]))}
+
+
+def check_locks(source, locks, problems):
+    """Rule 12: one lock to a statement. The same lock asked twice in one statement waits for itself, for the guard of the first
+    call is let go only at the statement's end — and everything else that reads the cell waits behind the thread that holds it."""
+    for line, chunk in statements("\n".join(source.lines[: source.end])):
+        asked = Counter()
+        for name in locks:
+            for match in re.finditer(rf"(?:(\w+)\s*\.\s*)?{re.escape(name)}\s*\(\s*\)", chunk):
+                asked[(match.group(1) or "it", name)] += 1
+        for (said, name), times in sorted(asked.items()):
+            if times > 1:
+                problems.append(
+                    f"{source.rel}:{line + 1}: {said}.{name}() is asked twice in one statement: the guard of the first is let go "
+                    "only at its end, and the second waits for it forever — ask the lock once and read both from it")
 
 
 class Source:
@@ -220,7 +327,8 @@ class Source:
 
 
 def sources():
-    return [Source(path) for path in sorted(CRATES.glob("*/src/**/*.rs"))]
+    # A build script is the program's code too: the controller's finds the engines' catalog it compiles in (admin/build.rs).
+    return [Source(path) for path in sorted([*CRATES.glob("*/src/**/*.rs"), *CRATES.glob("*/build.rs")])]
 
 
 def check_functions(source, problems):
@@ -339,11 +447,13 @@ def main():
     found = sources()
     if not found:
         problems.append("rust/crates holds no source: nothing is guarded")
+    locks = locks_of(found)
     for source in found:
         check_functions(source, problems)
         check_state(source, problems)
         check_layers(source, problems)
         check_absence(source, problems)
+        check_locks(source, locks, problems)
         check_gone_tree(source, problems)
         check_unsafe(source, problems)
     check_third_party(problems)

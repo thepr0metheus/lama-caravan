@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("polling,canvas,topology-dnd,topology-render,dialogs,charts,cables,cloud,history,config-locator,"
          "system-panels,onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
@@ -34,6 +35,8 @@ STUBS = ("polling,canvas,topology-dnd,topology-render,dialogs,charts,cables,clou
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {}, favFields: [] });
@@ -81,8 +84,8 @@ PINS = [
      "as-is: отказ сервера — локальный набор остаётся изменённым, оператору тост"),
     ("toggle_refreshes_panel_and_stars", '', 'await (async () => { const s = F.starOf("CTX", false); await m.toggleFavorite("CTX"); return [s.classList.has("is-fav"), F.mirrors.children.length, F.mirrors.children[0]?.className]; })()',
      '[true,1,"advanced-grid"]', "включение звезды перестраивает панель (сетка зеркал) и зажигает каноническую звезду"),
-    ("attach_star_needs_label_row", '', '(() => { const d = mkEl("div"); m.attachFavStar(d, "CTX", ""); const n = d.children.length; d.appendChild(mkEl("div", { className: "label-row" })); m.attachFavStar(d, "CTX", ""); const star = d.querySelector(".label-row").children[0]; return [n, star.className, star.dataset.favField, star.textContent, star.type]; })()',
-     '[0,"fav-star","CTX","★","button"]', "звезда вставляется только в строку подписи; кнопка с полем в dataset"),
+    ("attach_star_needs_label_row", '', '(() => { const d = mkEl("div"); m.attachFavStar(d, "CTX", ""); const n = d.children.length; d.appendChild(mkEl("div", { className: "label-row" })); m.attachFavStar(d, "CTX", ""); const star = d.querySelector(".label-row").children[0]; return [n, star.className, star.dataset.favField, star.innerHTML, star.type]; })()',
+     '[0,"fav-star","CTX","⟦favorite⟧","button"]', "звезда вставляется только в строку подписи; кнопка с полем в dataset"),
     ("attach_star_lit_when_fav_or_always", 'st.state.favFields = ["CTX"];', '(() => { const mk = (f, always) => { const d = mkEl("div"); d.appendChild(mkEl("div", { className: "label-row" })); m.attachFavStar(d, f, "", always); return d.querySelector(".label-row").children[0].className; }; return [mk("CTX", false), mk("FLASH", false), mk("FLASH", true)]; })()',
      '["fav-star is-fav","fav-star","fav-star is-fav"]', "звезда горит для избранного поля и всегда — в панели избранного"),
     ("attach_star_click_toggles", '', 'await (async () => { const d = mkEl("div"); d.appendChild(mkEl("div", { className: "label-row" })); m.attachFavStar(d, "FLASH", ""); const star = d.querySelector(".label-row").children[0]; let prevented = 0; star.listeners.click[0]({ preventDefault: () => prevented++, stopPropagation: () => prevented++ }); await new Promise((r) => setImmediate(r)); return [prevented, st.state.favFields]; })()',
@@ -96,6 +99,9 @@ PINS = [
      '["fav-CTX",true,"4096",["input"]]', "текстовое зеркало: префилл из канонического, правка уходит в него его же событием input"),
     ("mirror_checkbox_forwards_change", '', '(() => { const d = m.renderFavoriteMirror("FLASH"); const inp = d.querySelector("input"); const before = [inp.id, inp.type, inp.checked]; inp.checked = false; inp.listeners.change[0](); return [...before, globalThis.__fields.FLASH.checked, globalThis.__fields.FLASH.events]; })()',
      '["fav-FLASH","checkbox",true,false,["change"]]', "зеркало-чекбокс: состояние из канонического, переключение уходит событием change"),
+    ("mirror_secret_by_dots", 'globalThis.__fields.API_KEY = mkEl("input", { type: "password", value: "sk-fake-650" });',
+     '(() => { const key = m.renderFavoriteMirror("API_KEY").innerHTML; const ctx = m.renderFavoriteMirror("CTX").innerHTML; return [/<input id="fav-API_KEY" type="password" autocomplete="off"/.test(key), /<input id="fav-CTX" type=/.test(ctx)]; })()',
+     '[true,false]', "#650: копия секретного поля (ключ API) говорит его точками, как само поле; negative: копия обычного поля — текст"),
     ("mirror_prefixed_ids", 'globalThis.__fields["rc-CTX"] = mkEl("input", { type: "text", value: "1" });', '(() => { const d = m.renderFavoriteMirror("CTX", "rc-"); return d.querySelector("input").id; })()', '"rc-fav-CTX"', "префикс формы участвует в id зеркала"),
     ("panel_empty_hint", 'st.state.favFields = ["EXTRA_ARGS", "GONE"];', '(() => { m.refreshFavoritesPanel(); return [F.mirrors.innerHTML.includes("fav-empty"), F.mirrors.children.length]; })()', '[true,0]',
      "панель: EXTRA_ARGS закреплён отдельно, несуществующее поле пропущено — остаётся подсказка «пусто»"),
@@ -140,7 +146,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_favorites.tmp.mjs"
     path.write_text(probe)

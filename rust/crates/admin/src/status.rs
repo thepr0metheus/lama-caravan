@@ -1,42 +1,27 @@
-//! The composite state of `/api/state`, the Controller card, and llama.cpp's own version and update.
+//! The composite state of `/api/state` and the Controller card.
 
 use crate::app::App;
 use crate::common::checkout::CheckoutCommit;
 use crate::config::extra::ExtraFlags;
 use crate::config::fields::ConfigFields;
+use crate::domain::build_fields::BuildFields;
+use crate::domain::build_fields::Field;
+use crate::domain::engine_catalog::EngineCatalog;
+use crate::domain::runner::PackageFacts;
 use crate::fleet::cell_talk::TalkMode;
 use crate::models::checkpoints::ModelCheckpoints;
 use crate::models::model_list::ModelList;
+use crate::models::model_tables::ModelTables;
 use crate::monitoring::MachineState;
 use crate::proxies::service::Services;
 use crate::settings::SettingsBundle;
-use os::{Disk, LocalTime};
+use os::Disk;
 use plumbing::commands::Ran;
 use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Mutex, PoisonError};
+use std::path::Path;
 use std::time::Duration;
-
-mod llama_build;
-
-/// The one background build or install job.
-pub struct UpdateJobMemory {
-    held: Mutex<Value>,
-}
-
-impl Default for UpdateJobMemory {
-    fn default() -> Self {
-        Self {
-            held: Mutex::new(
-                json!({"running": false, "startedAt": 0, "tag": "", "lines": [], "done": false, "rc": null, "error": ""}),
-            ),
-        }
-    }
-}
 
 /// The state desk of this controller.
 pub struct StatusDesk<'app> {
@@ -45,8 +30,6 @@ pub struct StatusDesk<'app> {
 
 impl<'app> StatusDesk<'app> {
     const GIB: f64 = 1_073_741_824.0;
-    const LINES_KEPT: usize = 500;
-    const LINES_SHOWN: usize = 200;
 
     /// The desk of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -147,7 +130,8 @@ impl<'app> StatusDesk<'app> {
             |sizes| json!({"count": sizes.len(), "totalGb": Coerce::rounded(sizes.iter().sum::<u64>() as f64 / Self::GIB, 1)}),
         );
         Ok(json!({
-            "ok": true, "appVersion": crate::VERSION, "container": self.app.paths.is_container,
+            // The release's own version, the same /health names (issue #64): the compiled base lagged a release behind on the board's chip.
+            "ok": true, "appVersion": self.app.running_version(), "container": self.app.paths.is_container,
             "projectGit": self.project_git_info(), "services": briefs, "disk": disk, "models": models, "time": self.app.now_whole(),
         }))
     }
@@ -176,17 +160,38 @@ impl<'app> StatusDesk<'app> {
         Value::Object(shown)
     }
 
-    /// The legacy single server's `/props`, on its configured port.
-    fn legacy_port_props(&self, config: &Map<String, Value>) -> Value {
-        let port = {
-            let said = Coerce::text(config.get("PORT"));
-            if said.is_empty() { "8080".to_string() } else { said }
-        };
+    /// The legacy single server's `/props`, on its configured port. A config that names no port is answered so, not asked on 8080:
+    /// a port nobody gave is unknown (issue #126), and the server on 8080 may be anybody's.
+    fn legacy_port_props(&self, config: &BuildFields) -> Value {
+        let port = Coerce::stripped(config.get(Field::PORT));
+        if port.is_empty() {
+            return json!({"ok": false, "error": "the config names no PORT: the legacy server's port is unknown"});
+        }
         let url = format!("http://127.0.0.1:{port}/props");
         self.app
             .http
             .json("GET", &url, &[], &[], Duration::from_secs(2))
             .unwrap_or_else(|error| json!({"ok": false, "error": error.to_string()}))
+    }
+
+    /// English help for the shared field vocabulary. A linked engine's help stays on its own row.
+    fn field_help<'a>(shared: &str, packages: impl Iterator<Item = &'a PackageFacts>) -> Map<String, Value> {
+        let mut help = match serde_json::from_str::<Map<String, Value>>(shared) {
+            Ok(help) => help,
+            Err(error) => Map::from_iter([("_error".into(), json!(format!("Shared field help could not be read: {error}")))]),
+        };
+        for (field, words) in packages.flat_map(|facts| &facts.fields) {
+            if let Some(text) = words.in_language("en") {
+                help.insert(field.clone(), json!(text));
+            }
+        }
+        if help.is_empty() {
+            help.insert(
+                "_error".into(),
+                json!("No field help is available: neither the shared file nor the catalog packages supply it"),
+            );
+        }
+        help
     }
 
     /// `/api/state`.
@@ -196,23 +201,20 @@ impl<'app> StatusDesk<'app> {
         let services = Services::of(self.app);
         let service = services.service_status();
         let (models, stamp) = ModelList::of(self.app).current();
-        let favorites = self.app.admin.read(|doc| doc.get("favFields").cloned());
-        let favorites: Vec<Value> = favorites
-            .as_ref()
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|field| field.as_str().is_some_and(ConfigFields::holds))
-            .cloned()
-            .collect();
-        let help: Value = serde_json::from_str(ConfigFields::HELP).unwrap_or_else(|_| json!({}));
+        let (favorites, runners) = self.app.admin.read(|doc| {
+            (
+                crate::domain::param_favorites::ParamFavorites::fields(doc, &self.app.runners),
+                EngineCatalog::runner_rows(doc, &self.app.runners),
+            )
+        });
+        let help = Self::field_help(ConfigFields::HELP, self.app.runners.catalog_packages());
         let checkpoints = ModelCheckpoints::of(self.app);
         let machine = MachineState::of(self.app);
         let props = || self.legacy_port_props(&config);
         json!({
-            "appVersion": crate::VERSION,
+            "appVersion": self.app.running_version(),
             "container": self.app.paths.is_container,
-            "runners": self.app.runners.registry_json(),
+            "runners": runners,
             "talkModes": TalkMode::all_json(),
             "config": config,
             "fields": ConfigFields::ALL.as_slice(),
@@ -228,8 +230,7 @@ impl<'app> StatusDesk<'app> {
             "models": *models,
             "modelsStamp": stamp,
             "artifacts": checkpoints.st_artifacts(&config),
-            "whisperOnDisk": checkpoints.whisper_sizes(&config),
-            "translateOnDisk": checkpoints.translate_models(&config),
+            "onDisk": ModelTables::new(&self.app.runners).on_disk(&self.app.models_dir_of(&config)),
             "settingsPassphrase": SettingsBundle::passphrase_available(),
             "chatTemplates": checkpoints.chat_templates(&config),
             "service": service,
@@ -237,7 +238,6 @@ impl<'app> StatusDesk<'app> {
             "cpu": machine.cpu_state(),
             "gpu": machine.gpu_state(),
             "memory": machine.memory_state(),
-            "llamaCpp": self.llama_cpp_info(false),
             "projectGit": self.project_git_info(),
             "time": self.app.now_whole(),
         })
@@ -249,15 +249,90 @@ mod tests {
     use super::*;
 
     #[test]
-    fn colours_are_taken_out_of_a_line() {
-        assert_eq!(StatusDesk::without_colors("\x1b[31mred\x1b[0m plain"), "red plain");
-        assert_eq!(StatusDesk::without_colors("\x1b[2Jkept"), "\x1b[2Jkept");
+    fn field_help_combines_shared_and_catalog_words_and_reports_absence() {
+        use crate::domain::runner::PackageShelf;
+        let text = r#"
+format = 1
+[engine]
+id = "sample"
+[models]
+model_field = "MODEL_FILE"
+[words.fields.MODEL_FILE]
+en = "The file to open"
+ru = "Файл модели"
+"#;
+        let packages = PackageShelf::of(&[("sample", text)]).unwrap().facts();
+        let help = StatusDesk::field_help(r#"{"RUNNER":"Select an engine"}"#, packages.values());
+        assert_eq!(Value::Object(help), json!({"RUNNER": "Select an engine", "MODEL_FILE": "The file to open"}));
+        assert!(StatusDesk::field_help("{}", std::iter::empty())["_error"].as_str().unwrap().contains("No field help"));
+        assert!(StatusDesk::field_help("null", std::iter::empty())["_error"].as_str().unwrap().contains("could not be read"));
     }
 
     #[test]
-    fn the_newest_build_is_read_off_the_tags() {
-        let listing = "aaaaaaaa11\trefs/tags/b5\nbbbbbbbb22\trefs/tags/b7\ncccccccc33\trefs/tags/b7^{}\nnot a line\n";
-        assert_eq!(StatusDesk::newest_build_tag(listing), (7, "cccccccc33".to_string()));
-        assert_eq!(StatusDesk::newest_build_tag(""), (0, String::new()));
+    fn the_state_names_the_release_version_the_health_names() {
+        use crate::tests::{TestApp, TestFolder};
+        // issue #64: the board's chip read the compiled base while /health read the release's SEMVER, so the pages told two versions.
+        let folder = TestFolder::new("status-release-version");
+        std::fs::write(folder.path.join("SEMVER"), "9.8.7\n").unwrap();
+        let app = TestApp::over(&folder.path, &[]);
+        assert_eq!(app.running_version(), "9.8.7");
+        let desk = StatusDesk::of(&app);
+        assert_eq!(
+            desk.state()["appVersion"],
+            json!("9.8.7"),
+            "the state names the release SEMVER, the same /health names — not the compiled base"
+        );
+        assert_eq!(desk.controller_info().unwrap()["appVersion"], json!("9.8.7"), "the Controller card names the same release");
+    }
+
+    /// Issue #438: the words of a runner's table whose folders are whole in the library stand once, under `onDisk` by the runner's id.
+    /// Until then whisper's and NLLB's stood again under a key of each table (`whisperOnDisk`, `translateOnDisk`).
+    #[test]
+    fn the_state_says_the_words_whole_on_the_disk_once() {
+        use crate::tests::{TestApp, TestFolder};
+        let folder = TestFolder::new("status-on-disk-once");
+        let app = TestApp::over(&folder.path, &[]);
+        let checkpoint = app.models_dir().join("nllb-200-3.3B/facebook/default");
+        std::fs::create_dir_all(&checkpoint).unwrap();
+        for name in ["config.json", "tokenizer_config.json", "tokenizer.json", "pytorch_model.bin"] {
+            std::fs::write(checkpoint.join(name), b"fixture").unwrap();
+        }
+        let state = StatusDesk::of(&app).state();
+        assert_eq!(state["onDisk"]["translate"], json!(["facebook/nllb-200-3.3B"]), "{}", state["onDisk"]);
+        // The runners' tables list every word, and `artifacts` the folder with its word: no other key of the state lists it again.
+        let again: Vec<&String> = state
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(key, value)| {
+                !["onDisk", "runners", "artifacts"].contains(&key.as_str())
+                    && value.to_string().contains("facebook/nllb-200-3.3B")
+            })
+            .map(|(key, _)| key)
+            .collect();
+        assert!(again.is_empty(), "{again:?} list the words on the disk again");
+    }
+
+    #[test]
+    fn the_legacy_server_is_asked_on_the_port_its_config_names_and_on_no_other() {
+        use crate::tests::{StandIn, TestApp, TestFolder};
+        let folder = TestFolder::new("status-legacy-port");
+        let app = TestApp::over(&folder.path, &[]);
+        let desk = StatusDesk::of(&app);
+        assert_eq!(
+            desk.legacy_port_props(&BuildFields::new()),
+            json!({"ok": false, "error": "the config names no PORT: the legacy server's port is unknown"}),
+            "issue #126: a config with no port is answered so, not asked on 8080"
+        );
+        let server =
+            StandIn::table(vec![("/props".to_string(), "200 OK".to_string(), String::new(), b"{\"n_ctx\": 4}".to_vec())]);
+        let port = server.address().rsplit(':').next().unwrap().to_string();
+        let config: Map<String, Value> = [("PORT".to_string(), json!(port))].into_iter().collect();
+        assert_eq!(
+            desk.legacy_port_props(&BuildFields::of_map(config.clone())),
+            json!({"n_ctx": 4}),
+            "negative: the port the config names is asked"
+        );
+        assert_eq!(server.targets(), ["/props"]);
     }
 }

@@ -2,13 +2,16 @@
 // (the owner, 2026-11-02: an update by a button on the board, and the cells outlive it).
 import { appConfirm } from "./dialogs.js";
 import { t } from "./i18n.js";
+import { ScoutPlatformNames } from "./scout-platforms.js";
 import { api, toast } from "./utils.js";
 
 /**
  * One press of the item. What it leads to is decided from the controller's answer
- * (GET /api/fleet/scout-release), by `offer`: a value, so that each of the five outcomes can be
+ * (GET /api/fleet/scout-release), by `offer`: a value, so that each of the six outcomes can be
  * pinned without a dialog. Either side may be absent, and each absence is its own outcome: a
- * controller that carries no scout, a scout that does not say its release and cannot replace itself.
+ * controller that carries no scout, a release that carries none for the machine's kind (a Mac's
+ * scout, when the delivery could not build it), a scout that does not say its release and cannot
+ * replace itself.
  *
  * After the scout has taken the release it restarts, and only its next report says it came back:
  * the words that it took the release are not the words that it runs it. A scout that took it while
@@ -29,11 +32,15 @@ export class ScoutRelease {
     this.pause = pause;
   }
 
-  /** The outcome of an answer: no-release | cannot | current | same | new. "same" is another commit of one program: the controller
-   *  compares what the two releases carry (`sameScout`, null when it cannot tell), the rule it follows by itself after a delivery. */
+  /** The outcome of an answer: no-release | no-release-here | cannot | current | same | new. "same" is another commit of one program:
+   *  the controller compares what the two releases carry (`sameScout`, null when it cannot tell), the rule it follows by itself after a
+   *  delivery. "no-release-here": the release carries scouts, none of them for the kind of machine this scout says it was built for. */
   static offer(said) {
     const commit = String(said?.release?.commit || "");
     const running = String(said?.running || "");
+    const platforms = Array.isArray(said?.platforms) ? said.platforms.map(String) : [];
+    const platform = String(said?.platform || "");
+    if (!commit && platform && platforms.length && !platforms.includes(platform)) return { kind: "no-release-here", platform, platforms };
     if (!commit) return { kind: "no-release" };
     if (!running) return { kind: "cannot", commit };
     if (running === commit) return { kind: "current", commit, running };
@@ -43,6 +50,10 @@ export class ScoutRelease {
   /** The words of an outcome that asks nothing of the operator. */
   words(offer) {
     if (offer.kind === "no-release") return t("scoutUpdateNoRelease");
+    if (offer.kind === "no-release-here") {
+      return t("scoutUpdateNoReleaseHere", { host: this.hostId, platform: ScoutPlatformNames.of(offer.platform),
+                                             platforms: ScoutPlatformNames.list(offer.platforms) });
+    }
     if (offer.kind === "cannot") return t("scoutUpdateCannot", { host: this.hostId });
     if (offer.kind === "same") return t("scoutUpdateSame", { host: this.hostId, running: offer.running, commit: offer.commit });
     return t("scoutUpdateCurrent", { host: this.hostId, commit: offer.commit });
@@ -90,7 +101,8 @@ export class ScoutRelease {
     return false;
   }
 
-  /** Resolves to what happened, the same word the page's check reads: no-release | cannot | current | same | declined | waiting | done | silent | failed. */
+  /** Resolves to what happened, the same word the page's check reads: no-release | no-release-here | cannot | current | same | declined | waiting |
+   *  done | silent | failed. */
   async press() {
     try {
       const offer = ScoutRelease.offer(await this.read());

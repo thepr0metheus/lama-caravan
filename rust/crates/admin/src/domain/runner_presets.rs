@@ -1,16 +1,15 @@
 //! The launch builder's saved parameter sets (static/js/machine-build.js, the owner's choice of 2026-11-06): named, kept per
 //! runner and shared by every machine, each holding only fields reviewed as portable from one cell to another — what a client
 //! gets back (sampling) and two switches of the server's own behaviour, never a model, a port or a placement. And the owner's
-//! per-model mark that a runner is not for that model: a warning shown in the builder, never a refusal.
+//! per-model engine block: the builder shows it in red and refuses selection (the stored key and API retain their legacy warning names).
 //!
-//! Beside them, read and never written here: what each model's maker stated once (`ModelDefaults`), the preset a model's
-//! default cell became on 2026-11-07 (`fleet/default_cells_retired.rs`) — a set the builder offers for that model alone.
+//! What each model's maker stated once is no row here: it is the maker's set of the launch sets (`MakerSets`, #651), the preset a
+//! model's default cell became on 2026-11-07 (`fleet/default_cells_retired.rs`).
 //!
 //! A stored row that does not read is left out of what is listed and counted (`unread`), so one bad row never hides the others
 //! and is never drawn as a set.
 
 use crate::domain::runner::RunnerRegistry;
-use crate::models::defaults::ModelDefaults;
 use crate::models::notes::ModelNotes;
 use crate::store::base::{Document, Store};
 use rules::AppError;
@@ -99,7 +98,6 @@ impl RunnerPresets {
 
     /// What is kept: the sets that read, the marks that read, and how many stored rows did not (`unread`) — absent sections are
     /// empty, not an invented set or mark, and a row that does not read is left out and counted rather than failing the whole list.
-    /// And the maker's numbers by model (`makers`): the program's own table, so it is never a stored row that could fail to read.
     pub fn list(doc: &Document, registry: &RunnerRegistry) -> Value {
         let mut unread = 0;
         let mut presets = Map::new();
@@ -140,7 +138,7 @@ impl RunnerPresets {
                 warnings.insert(model.clone(), Value::Object(kept));
             }
         }
-        json!({"presets": presets, "warnings": warnings, "makers": ModelDefaults::answer(), "unread": unread})
+        json!({"presets": presets, "warnings": warnings, "unread": unread})
     }
 
     /// Insert or replace one named set.

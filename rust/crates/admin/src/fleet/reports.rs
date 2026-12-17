@@ -1,20 +1,24 @@
 //! What a scout says about its machine, and the machines as the board reads them: the reports.
 
+use super::engine_trials::TrialReports;
 use super::launch_files::LaunchFiles;
+use super::load_failures::LoadFailures;
 use super::machine_models::MachineModels;
 use super::machine_rows::MachineRows;
 use super::model_cache::ModelCacheFacts;
 use super::remote_cells::RemoteCells;
 use super::scout::ScoutAuth;
 use super::scout_follow::ScoutFollow;
-use super::scout_poll::Rerun;
-use super::server_cells::{KeptCells, ServerCells};
+use super::server_cells::{AssemblyRuns, KeptCells, RunMeasure, ServerCells};
 use crate::app::App;
+use crate::domain::assembly::AssemblyFields;
 use crate::domain::client::FleetClient;
 use crate::domain::driver_outlook::DriverOutlook;
 use crate::domain::engine::EngineReport;
 use crate::domain::host::HostRecord;
+use crate::domain::installed_engines::InstalledEngines;
 use crate::fleet::machine_settings::MachineSettings;
+use crate::models::model_list::ModelList;
 use crate::proxies::config::ProxiesConfig;
 use crate::store::admin::AdminStore;
 use crate::store::topology::Topology;
@@ -22,10 +26,13 @@ use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 use std::time::Duration;
 
+mod expert_cells;
+mod mapped_files;
 mod record;
+use expert_cells::ExpertCells;
+use mapped_files::MappedFiles;
 pub use record::HostReport;
 use record::ReportedModel;
 
@@ -102,53 +109,60 @@ impl<'app> FleetReads<'app> {
         Self { app }
     }
 
-    /// How long a scout's report may wait for the file (`AdminStore::save_later`), seconds. It is live in memory at once, and the next
-    /// heartbeat brings the same figures again within seconds: after a restart the board reads a report at most this old until then.
-    pub const REPORT_SAVE_WITHIN: f64 = 300.0;
-
-    /// Stores what a scout says about its machine; `None` for a machine this controller does not hold when `only_known`. A machine first
-    /// heard of, or a change of its settings, goes to the file at once; the rest of a report waits for it (`REPORT_SAVE_WITHIN`).
+    /// Stores what a scout says about its machine; `None` for a machine this controller does not hold when `only_known`. In memory: the
+    /// file takes the report with the writer's next pass only when it changed what the machine is — a machine first heard of, a cell
+    /// that started, a setting — and never for its figures alone (`HostFigures`), which the next report brings again within seconds. A run
+    /// it no longer names, or names first, is kept in its cell's slot (`AssemblyRuns`, issue #158), and so is what a run took to get
+    /// ready (`RunMeasure`, issue #301); a start that failed loading its model file, and what lifts it, in the memory of the loads
+    /// (`LoadFailures`, issue #155) — read against the library's rows as last listed and the version each engine runs as on the
+    /// machine (#383).
     pub fn record(&self, payload: &Value, only_known: bool) -> Result<Option<Value>, AppError> {
         let now = self.app.now_whole();
+        let ttl = self.app.paths.host_report_ttl;
         let mut report = HostReport::of(payload, now)?;
         let id = Coerce::text(report.get("id"));
+        let rows = ModelList::of(self.app).last();
+        let loads = LoadFailures::new(&self.app.runners, rows.as_deref().map(Vec::as_slice), now);
+        let caravan = self.app.running_version();
+        // The table is the program's own text: one that does not read is its defect, said with every report it costs a measurement.
+        let fields = AssemblyFields::read(&self.app.runners)
+            .inspect_err(|error| Log::line(&format!("[runs] {id}: no run measured: {}", error.message)))
+            .ok();
         let held = self.app.admin.change(|doc| {
             let mut topology = Topology::of(doc);
             let hosts = topology.hosts();
             if only_known && !hosts.contains_key(&id) {
                 return None;
             }
-            let known = hosts.contains_key(&id);
             let previous = hosts.get(&id).cloned().unwrap_or_else(|| json!({}));
             if let Some(first) = previous.get("firstSeen").filter(|first| Coerce::truthy(Some(*first))) {
                 Coerce::put(&mut report, "firstSeen", first.clone());
             }
+            HostReport::steady(&previous, &mut report);
             hosts.insert(id.clone(), report.clone());
-            let settings = MachineSettings::remember(&mut topology, &id, &report);
-            Some((previous, !known || settings))
+            MachineSettings::remember(&mut topology, &id, &report);
+            AssemblyRuns::follow(&mut topology, &id, &previous, &report, now, ttl);
+            if let Some(fields) = &fields {
+                RunMeasure::follow(&mut topology, fields, &id, &report);
+            }
+            // The memory of the loads reads the versions chosen for the machine and the engines added by link beside the topology.
+            loads.follow(doc, &id, &previous, &report);
+            // The verdict of the machine's last trial (#223), kept once, whether or not a page followed the trial.
+            TrialReports::heard(doc, &self.app.runners, (&caravan, now), &id, &report);
+            Some(previous)
         });
-        let Some((previous, at_once)) = held else {
+        let Some(previous) = held else {
             return Ok(None);
         };
-        let admin = &self.app.admin;
-        if at_once {
-            if let Err(error) = admin.save() {
-                Log::line(&format!("admin state not saved: {error}"));
-            }
-        } else {
-            admin.save_later(self.app.now());
-            admin.save_if_waited(self.app.now(), Self::REPORT_SAVE_WITHIN);
-        }
         if CellsFollow::changed(&previous, &report)
             && let Some(app) = self.app.shared()
         {
-            let pick: fn(&App) -> &Rerun = |app| &app.cells_follow;
-            app.cells_follow.kick(&app, pick, crate::topology::RouterOutputs::follow);
+            crate::topology::RouterOutputs::follow_soon(&app);
         }
         if let Err(error) = MachineRows::of(self.app).heard(&previous, &report, &self.hosts()) {
             Log::line(&format!("[machine-rows] {id}: the pools' rows were not moved to its models: {}", error.message));
         }
-        if let Err(error) = KeptCells::of(self.app).adopt(&id, payload.get("autostartRequests")) {
+        if let Err(error) = KeptCells::of(self.app).adopt_after(&id, payload.get("autostartRequests"), Some(&previous)) {
             Log::line(&format!("[cells] {id}: the cells its scout keeps were not read: {}", error.message));
         }
         ScoutFollow::heard(self.app, &id, &report);
@@ -160,25 +174,37 @@ impl<'app> FleetReads<'app> {
         let reads = FleetReads::of(app);
         let hosts: Vec<Value> = app.admin.change(|doc| Topology::of(doc).hosts().values().cloned().collect());
         for host in hosts {
-            let agent_url = Coerce::stripped(host.get("agentUrl")).trim_end_matches('/').to_string();
-            if agent_url.is_empty() {
-                continue;
-            }
-            let fields = ScoutAuth::fields(app);
-            let Ok(state) = app.http.json("GET", &format!("{agent_url}/api/state"), &fields, &[], Duration::from_secs(2)) else {
-                continue;
-            };
-            if !state.is_object() || Coerce::stripped(state.get("controllerUrl")).is_empty() {
-                continue;
-            }
-            // A scout that sends something unreadable waits for its next beat.
-            drop(reads.record(&HostReport::of_state(&state, &agent_url, app.now_whole()), true));
+            // A scout that does not answer, or sends something unreadable, waits for its next beat.
+            drop(reads.pulled(&host));
         }
     }
 
-    /// A pull started off the board's request path.
-    pub fn kick_poll(app: &Arc<App>) -> bool {
-        app.scout_poller.kick(app, |app| &app.scout_poller, Self::refresh_from_scouts)
+    /// The state of machine `host_id` pulled from its scout now and kept as its report, as the tick of a watched board pulls it: after a
+    /// change its scout confirmed, the controller goes by the machine's word at once, not at its next beat a minute away (issue #459, a
+    /// stop: `ScoutStart::stop`). Why it was not, in words: the record stays as it was, and the machine's next report says the rest.
+    pub fn pull(&self, host_id: &str) -> Result<(), String> {
+        let record = self.app.admin.change(|doc| Topology::of(doc).hosts().get(host_id).cloned());
+        let record = record.ok_or_else(|| format!("no machine {host_id} reported"))?;
+        self.pulled(&record).map(drop)
+    }
+
+    /// The state of the scout at the address the machine's `record` names, kept as its report: the one way a pull is made.
+    fn pulled(&self, record: &Value) -> Result<Value, String> {
+        let agent_url = Coerce::stripped(record.get("agentUrl")).trim_end_matches('/').to_string();
+        if agent_url.is_empty() {
+            return Err("its scout reported no address".to_string());
+        }
+        let fields = ScoutAuth::fields(self.app);
+        let url = format!("{agent_url}/api/state");
+        let state = self.app.http.json("GET", &url, &fields, &[], Duration::from_secs(2)).map_err(|error| error.to_string())?;
+        if !state.is_object() || Coerce::stripped(state.get("controllerUrl")).is_empty() {
+            return Err("its scout's state names no controller".to_string());
+        }
+        match self.record(&HostReport::of_state(&state, &agent_url, self.app.now_whole()), true) {
+            Ok(Some(report)) => Ok(report),
+            Ok(None) => Err("its scout says a machine this controller does not hold".to_string()),
+            Err(error) => Err(error.message),
+        }
     }
 
     fn aliased(mut row: Value, aliases: &Map<String, Value>) -> Value {
@@ -254,9 +280,10 @@ impl<'app> FleetReads<'app> {
             .values()
             .map(|host| {
                 let mut row = Self::aliased(host.clone(), &aliases);
-                let (state, age) = HostRecord::liveness(&row, now, self.app.paths.host_report_ttl);
+                // Whether its scout answers; how long ago it last did is the page's to count from `lastSeen` (issue #85: an age moved the
+                // board's picture every second).
+                let (state, _) = HostRecord::liveness(&row, now, self.app.paths.host_report_ttl);
                 Coerce::put(&mut row, "state", json!(state));
-                Coerce::put(&mut row, "ageSeconds", json!(age));
                 row
             })
             .collect();
@@ -274,73 +301,99 @@ impl<'app> FleetReads<'app> {
 mod tests {
     use super::*;
 
-    /// When the file says the machine was last heard of: what a restart starts from.
-    fn seen_on_disk(app: &App) -> Value {
+    /// What the file says of the machine: what a restart starts from.
+    fn on_disk(app: &App) -> Value {
         let doc: Value = serde_json::from_slice(&std::fs::read(app.admin.store().path()).unwrap()).unwrap();
-        doc["topology"]["hosts"]["box"]["lastSeen"].clone()
+        doc["topology"]["hosts"]["box"].clone()
+    }
+
+    /// A report of the machine `box`: the processor's load, the folder of its cache, the phase of its one cell.
+    fn report(load: f64, dir: &str, phase: &str) -> Value {
+        json!({
+            "host": {"id": "box", "name": "Box"},
+            "cpu": {"loadPct": load, "ncpu": 8},
+            "gpus": [{"index": 0, "name": "RTX", "memoryTotalMiB": 24576, "memoryUsedMiB": load * 100.0, "temperatureC": 40.0 + load}],
+            "temperatures": [{"sensor": "k10temp@0000:00:18.3", "part": "processor", "tempC": 50.0 + load}],
+            "llamaNodes": [{"id": "c22004", "running": phase == "running", "phase": phase, "genTps": load}],
+            "modelCache": {"keep": 1, "dir": dir, "dirChosen": true},
+        })
     }
 
     #[test]
-    fn a_machine_first_heard_of_goes_to_the_file_at_once_though_its_report_says_no_settings() {
-        let folder = crate::tests::TestFolder::new("reports-first-heard");
+    fn a_report_goes_to_the_file_only_when_it_changes_what_the_machine_is() {
+        let folder = crate::tests::TestFolder::new("reports-what-it-is");
         let clock = crate::tests::HandClock::at(1_000);
         let app = crate::tests::TestApp::with_clock(&folder.path, &[], clock.clone());
         let reads = FleetReads::of(&app);
-        reads.record(&json!({"host": {"id": "box", "name": "Box"}}), false).unwrap();
-        assert_eq!((seen_on_disk(&app), app.admin.waiting()), (json!(1_000), false));
-        clock.pass(10);
-        reads.record(&json!({"host": {"id": "box", "name": "Box"}}), false).unwrap();
-        assert_eq!((seen_on_disk(&app), app.admin.waiting()), (json!(1_000), true), "negative: its next report waits");
-    }
-
-    #[test]
-    fn a_report_waits_for_the_file_and_a_new_machine_or_a_change_of_its_settings_does_not() {
-        let folder = crate::tests::TestFolder::new("reports-save-later");
-        let clock = crate::tests::HandClock::at(1_000);
-        let app = crate::tests::TestApp::with_clock(&folder.path, &[], clock.clone());
-        let reads = FleetReads::of(&app);
-        let report =
-            |dir: &str| json!({"host": {"id": "box", "name": "Box"}, "modelCache": {"keep": 1, "dir": dir, "dirChosen": true}});
-        reads.record(&report("/a"), false).unwrap();
-        assert_eq!(seen_on_disk(&app), json!(1_000), "a machine first heard of goes to the file at once");
-        clock.pass(10);
-        reads.record(&report("/a"), false).unwrap();
-        assert_eq!(seen_on_disk(&app), json!(1_000), "the figures of a heartbeat wait for the file");
+        app.admin.save_if_touched();
+        reads.record(&report(1.0, "/a", "idle"), false).unwrap();
+        assert!(app.admin.waiting(), "a report changes the document in memory at once");
+        // What a machine's first report starts in the background — the routers' outputs follow its cells — here and now: its first reading
+        // of the document makes the sections it reads, once, and that is no figure.
+        crate::topology::RouterOutputs::follow(&app);
+        assert!(app.admin.save_if_touched(), "a machine first heard of goes to the file with the writer's next pass");
+        let kept = on_disk(&app);
+        assert_eq!((kept["name"].clone(), kept.get("lastSeen"), kept["cpu"].clone()), (json!("Box"), None, json!({"ncpu": 8})));
+        let before = std::fs::read(app.admin.store().path()).unwrap();
+        for load in [7.5, 93.0, 2.0] {
+            clock.pass(10);
+            reads.record(&report(load, "/a", "idle"), false).unwrap();
+            assert!(!app.admin.save_if_touched(), "negative: a report of new figures alone writes nothing");
+        }
+        assert_eq!(std::fs::read(app.admin.store().path()).unwrap(), before, "the file is as it was");
         let live = app.admin.read(|doc| Value::Object(doc.clone())["topology"]["hosts"]["box"]["lastSeen"].clone());
-        assert_eq!((live, app.admin.waiting()), (json!(1_010), true), "and are live in memory at once");
-        clock.pass(FleetReads::REPORT_SAVE_WITHIN as u64 - 10);
-        reads.record(&report("/a"), false).unwrap();
-        assert_eq!(seen_on_disk(&app), json!(1_000), "negative: not before the first of them waited its time");
+        assert_eq!(live, json!(1_030), "and the figures are live in memory");
         clock.pass(10);
-        reads.record(&report("/a"), false).unwrap();
+        reads.record(&report(2.0, "/a", "running"), false).unwrap();
+        assert!(app.admin.save_if_touched(), "a cell that started changes what runs on the machine");
+        assert_eq!(on_disk(&app)["llamaNodes"][0]["phase"], "running");
+        clock.pass(10);
+        reads.record(&report(3.0, "/b", "running"), false).unwrap();
+        assert!(app.admin.save_if_touched(), "a change of the machine's settings");
+        assert_eq!(on_disk(&app)["modelCache"]["dir"], "/b");
+        let kept: Value = serde_json::from_slice(&std::fs::read(app.admin.store().path()).unwrap()).unwrap();
         assert_eq!(
-            (seen_on_disk(&app), app.admin.waiting()),
-            (json!(1_310), false),
-            "a heartbeat after it takes them all to the file"
+            kept["topology"]["machineSettings"]["box"]["dir"], "/b",
+            "and the copy kept to give back to a scout paired anew"
         );
-        clock.pass(10);
-        reads.record(&report("/b"), false).unwrap();
-        assert_eq!(seen_on_disk(&app), json!(1_320), "a change of the machine's settings goes to the file at once");
-        clock.pass(10);
-        reads.record(&report("/b"), false).unwrap();
-        app.admin.saving(|doc| doc.insert("note".to_string(), json!("x")));
+    }
+
+    #[test]
+    fn a_machine_read_from_the_file_waits_for_its_report_and_keeps_what_it_is() {
+        let folder = crate::tests::TestFolder::new("reports-restart");
+        let clock = crate::tests::HandClock::at(1_000);
+        let first = crate::tests::TestApp::with_clock(&folder.path, &[], clock.clone());
+        FleetReads::of(&first).record(&report(5.0, "/a", "running"), false).unwrap();
+        first.admin.save().unwrap();
+        drop(first);
+        let app = crate::tests::TestApp::with_clock(&folder.path, &[], clock.clone());
+        let reads = FleetReads::of(&app);
+        let row = reads.hosts().into_iter().find(|row| row["id"] == "box").unwrap();
+        assert_eq!((row["state"].clone(), row.get("lastSeen")), (json!("waiting"), None), "no report since the start");
+        assert_eq!(HostRecord::brief(&row)["waiting"], true);
         assert_eq!(
-            (seen_on_disk(&app), app.admin.waiting()),
-            (json!(1_330), false),
-            "a save of anything takes what waited with it"
+            (row["cpu"].clone(), row["gpus"][0].get("memoryUsedMiB")),
+            (json!({"ncpu": 8}), None),
+            "negative: no figure stands for one"
         );
-        clock.pass(10);
-        reads.record(&report("/b"), false).unwrap();
-        clock.pass(FleetReads::REPORT_SAVE_WITHIN as u64);
-        assert!(
-            app.admin.save_if_waited(app.now(), FleetReads::REPORT_SAVE_WITHIN),
-            "a machine gone quiet: the minute's tick saves it"
-        );
-        assert_eq!(seen_on_disk(&app), json!(1_340));
-        assert!(
-            !app.admin.save_if_waited(app.now(), FleetReads::REPORT_SAVE_WITHIN),
-            "negative: nothing waits, nothing is written"
-        );
+        assert_eq!((row["llamaNodes"][0]["phase"].clone(), row["modelCache"]["dir"].clone()), (json!("running"), json!("/a")));
+        clock.pass(5);
+        reads.record(&report(6.0, "/a", "running"), false).unwrap();
+        let row = reads.hosts().into_iter().find(|row| row["id"] == "box").unwrap();
+        assert_eq!((row["state"].clone(), row["cpu"]["loadPct"].clone()), (json!("online"), json!(6.0)), "its first report");
+    }
+
+    #[test]
+    fn a_pull_from_the_scouts_takes_only_a_machine_this_controller_holds() {
+        // The start asks every scout at once (`refresh_from_scouts`, as the tick of a watched board does), and records what each says
+        // with `only_known`.
+        let folder = crate::tests::TestFolder::new("reports-only-known");
+        let app = crate::tests::TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(1_000));
+        let reads = FleetReads::of(&app);
+        assert!(reads.record(&report(1.0, "/a", "idle"), true).unwrap().is_none(), "negative: a machine not held is not taken");
+        assert!(reads.hosts().is_empty());
+        reads.record(&report(1.0, "/a", "idle"), false).unwrap();
+        assert!(reads.record(&report(2.0, "/a", "idle"), true).unwrap().is_some(), "a machine held is");
     }
 
     #[test]
@@ -349,7 +402,10 @@ mod tests {
             &json!({
                 "host": {"id": "box", "name": "Box", "ip": " 10.0.0.1 "},
                 "gpus": [{"name": "RTX", "index": 0, "uuid": null}, {"index": 1}],
-                "llamaNode": {"running": 1, "port": 5, "pids": [1, 2, "x"], "ctxMax": 0, "nCtx": 9},
+                "llamaNode": {"running": 1, "port": 5, "pids": [1, 2, "x"], "ctxMax": 0, "nCtx": 9,
+                              "memory": {"chargeBytes": 45920743424_i64, "highBytes": "49392123904", "maxBytes": "max",
+                                         "highEvents": 6642355, "stallMicros": 131265686, "oomKill": 7,
+                                         "highSaid": "operator"}},
                 "autostart": [5, "6", "x", 5],
                 "agentUrl": "http://a:1",
             }),
@@ -362,10 +418,24 @@ mod tests {
         assert_eq!(record["llamaNode"]["pids"], json!([2]));
         assert_eq!(record["llamaNode"]["ctxMax"], 9);
         assert_eq!(record["llamaNodes"][0]["port"], 5);
+        // What the cell's scope says of memory is kept as figures the board weighs: a number, or none where the system says
+        // none — `max` is no ceiling and no number — and nothing else the scout thought of adding (#183), except the one word
+        // saying whose figure the soft ceiling is, which the board cannot draw from a number (#192).
+        assert_eq!(
+            record["llamaNode"]["memory"],
+            json!({"chargeBytes": 45920743424_i64, "highBytes": 49392123904_i64, "maxBytes": null,
+                   "highEvents": 6642355_i64, "stallMicros": 131265686_i64, "highSaid": "operator"}),
+            "the charge and both ceilings, with the counters, and who wrote the soft one"
+        );
         assert_eq!(record["autostart"], json!(["c5", "c6"]), "a scout of before said ports: they name the cells c<port>");
         assert_eq!(record["llamaNodes"][0]["id"], Value::Null, "and named no cell: its port does (ServerCells::node_cell)");
         assert_eq!(record["firstSeen"], 100);
         assert_eq!(record["entryModels"], Value::Null);
+        assert_eq!(
+            record.get("temperatures"),
+            None,
+            "a scout before 2.68.0 says no sensors: the record says none, not an empty list"
+        );
         // A scout of 2.46 names its cells, and a cell that does not run holds no port.
         let named = HostReport::of(
             &json!({
@@ -387,9 +457,52 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_s_temperatures_are_kept_as_the_rule_reads_them() {
+        let said = json!([
+            {"sensor": "k10temp@0000:00:18.3", "part": "processor", "tempC": 70.6},
+            {"sensor": "nvme@nvme0", "part": "disk", "tempC": 0},
+            {"sensor": "fan@x", "part": "fan", "tempC": 40},
+        ]);
+        let record = HostReport::of(&json!({"host": {"id": "box"}, "temperatures": said}), 100).unwrap();
+        assert_eq!(
+            record["temperatures"],
+            json!([{"sensor": "k10temp@0000:00:18.3", "part": "processor", "tempC": 70.6}, {"sensor": "nvme@nvme0", "part": "disk", "tempC": 0.0}]),
+            "negative: a part the rule does not name is not kept; 0 °C is a reading, kept as said"
+        );
+        let mac = HostReport::of(&json!({"host": {"id": "mac"}, "temperatures": []}), 100).unwrap();
+        assert_eq!(mac["temperatures"], json!([]), "a scout that read no sensor says so, and that stays");
+        assert_eq!(
+            mac.get("temperaturesUnread"),
+            None,
+            "a scout from before the word says no reason, and none is made up (#371)"
+        );
+        let why = |reason: Value, list: Value| {
+            let record =
+                HostReport::of(&json!({"host": {"id": "m"}, "temperatures": list, "temperaturesUnread": reason}), 100).unwrap();
+            record.get("temperaturesUnread").cloned()
+        };
+        assert_eq!(
+            why(json!("root-only"), json!([])),
+            Some(json!("root-only")),
+            "the scout's reason beside its empty list is kept"
+        );
+        assert_eq!(why(json!("cosmic-rays"), json!([])), None, "negative: a word the rule does not know is not kept");
+        assert_eq!(why(json!("no-sensors"), said.clone()), None, "negative: a list that reads needs no reason");
+        let state = json!({"host": {"id": "mac"}, "temperatures": [], "temperaturesUnread": "root-only"});
+        let pulled = HostReport::of(&HostReport::of_state(&state, "http://a:1", 100), 100).unwrap();
+        assert_eq!(pulled["temperaturesUnread"], "root-only", "a pull of the scout's state keeps the reason as its beat does");
+        // A pull of the scout's state is stored as its beat is.
+        let state = json!({"host": {"id": "box"}, "temperatures": [{"sensor": "gpu@0", "part": "card", "tempC": 52.0}]});
+        let pulled = HostReport::of(&HostReport::of_state(&state, "http://a:1", 100), 100).unwrap();
+        assert_eq!(pulled["temperatures"], json!([{"sensor": "gpu@0", "part": "card", "tempC": 52.0}]));
+        let before = HostReport::of(&HostReport::of_state(&json!({"host": {"id": "old"}}), "http://a:1", 100), 100).unwrap();
+        assert_eq!(before.get("temperatures"), None, "negative: an old scout's state says none");
+    }
+
+    #[test]
     fn a_cell_s_refusal_keeps_its_advice_and_a_runaway_one_is_still_bounded() {
         let words = format!(
-            "model download failed: no room for {}.gguf (1/2): it takes 36.5 GB, more than the 10.0 GB the folder for Strata's files may keep. Nothing was copied. Raise its limit on the machine's page (Model disk → Strata files), or stop a Strata cell.",
+            "model download failed: no room for {}.gguf (1/2): it takes 36.5 GB, more than the 10.0 GB the SSD cache may keep. Nothing was copied. Raise its limit on the machine's page (Model disk → SSD cache), or stop a cell that uses it.",
             "q".repeat(60)
         );
         let kept = HostReport::node(&json!({"port": 5, "lastError": words}));

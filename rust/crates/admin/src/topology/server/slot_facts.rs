@@ -1,27 +1,26 @@
 //! What a slot says of itself: its model's size, its window, the notes on its card.
 
 use super::*;
+use crate::domain::build_fields::Field;
 
 impl<'app> TopologyServer<'app> {
-    pub(super) fn cell_meta(&self, health: Option<&Value>, config: &Config, is_command: bool) -> Map<String, Value> {
+    pub(super) fn cell_meta(&self, health: Option<&Value>, config: &BuildFields, is_command: bool) -> Map<String, Value> {
         let mut meta = health.and_then(|health| health.get("meta")).map_or_else(Map::new, Coerce::fields);
         let id = RunnerRegistry::runner_id(config);
         if is_command && health.and_then(|health| health.get("status")).and_then(Value::as_str) == Some("ok") {
             let state = CellAssets::of(self.app).source_state(
                 &id,
                 &Coerce::text(meta.get("source")),
-                &Coerce::text(config.get("COMMAND")),
+                &Coerce::text(config.get(Field::COMMAND)),
             );
             meta.insert("sourceState".to_string(), json!(state));
         }
         let mut target = Coerce::stripped(health.and_then(|health| health.get("targetLang")));
         if target.is_empty() {
-            let key = match id.as_str() {
-                "seamless" => Some("SEAMLESS_TGT_LANG"),
-                "translate" => Some("TRANSLATE_TGT_LANG"),
-                _ => None,
-            };
-            target = key.map_or_else(String::new, |key| Coerce::stripped(config.get(key)));
+            // The word the cell gives the role `target-language`. A runner that keeps the role nowhere has no target language to show.
+            let row = self.app.runners.for_config(config).row();
+            // absent-ok: no word is no language to show.
+            target = BuildRoles::of(row, config).word(AliasRole::TargetLanguage).unwrap_or_default();
         }
         if !target.is_empty() {
             meta.insert("targetLang".to_string(), json!(target));
@@ -29,9 +28,12 @@ impl<'app> TopologyServer<'app> {
         meta
     }
 
-    pub(super) fn saved_command(&self, config: &Config) -> String {
-        // absent-ok: a runner of no command has none to show.
-        self.app.runners.for_config(config).command(config).unwrap_or_default()
+    /// The line a command cell of build `slot` runs, its fields `config`: the one its start runs (`BuildLine::command`) — of its values
+    /// where it keeps them (#651 step 2), of its fields otherwise.
+    pub(super) fn saved_command(&self, slot: Option<&Value>, config: &BuildFields) -> String {
+        let empty = Value::Null;
+        // absent-ok: a runner of no command has none to show, and neither has a build whose line cannot be built.
+        BuildLine::of(self.app).command(slot.unwrap_or(&empty), config).unwrap_or_default()
     }
 
     /// `name-00001-of-00003.gguf`, cut at its number: what its other parts share.
@@ -109,18 +111,18 @@ impl<'app> TopologyServer<'app> {
     /// Which launch files only a library holds; null for none.
     pub(super) fn launch_in_library(
         &self,
-        cell_config: &Config,
+        cell_config: &BuildFields,
         model_path: &str,
-        config: &Config,
+        config: &BuildFields,
         locations: &Locations,
     ) -> Value {
         let named = cell_config
-            .get("LLAMA_MODELS_DIR")
+            .get(Field::LLAMA_MODELS_DIR)
             .filter(|said| Coerce::truthy(Some(*said)))
-            .or_else(|| config.get("LLAMA_MODELS_DIR"));
-        let mut asked = Map::new();
+            .or_else(|| config.get(Field::LLAMA_MODELS_DIR));
+        let mut asked = BuildFields::new();
         if let Some(named) = named {
-            asked.insert("LLAMA_MODELS_DIR".to_string(), named.clone());
+            asked.put(Field::LLAMA_MODELS_DIR, named.clone());
         }
         let root = self.app.models_dir_of(&asked).to_string_lossy().into_owned();
         let (mut roles, mut stores) = (Vec::new(), Vec::new());
@@ -139,13 +141,13 @@ impl<'app> TopologyServer<'app> {
         if roles.is_empty() { Value::Null } else { json!({"stores": stores, "roles": roles}) }
     }
 
-    pub(super) fn slot_ctx_max(&self, config: &Config, trained: Option<i64>) -> Value {
+    /// The window a slot's start asks for, by its runner's own rule (`Runner::asked_window`): a field's number, or a number of its line.
+    pub(super) fn slot_ctx_max(&self, config: &BuildFields, trained: Option<i64>) -> Value {
         let runner = self.app.runners.for_config(config);
         if !runner.row().token_context {
             return Value::Null;
         }
-        let raw = config.get(runner.row().context_field);
-        json!(AskedWindow::of(&Coerce::text(raw), trained))
+        json!(runner.asked_window(config, trained))
     }
 
     pub(super) fn trained_of(&self, cells: &CellCommand<'_>, model_path: &str, models_dir: &Path) -> Option<i64> {
@@ -167,6 +169,12 @@ impl<'app> TopologyServer<'app> {
         if Coerce::truthy(note.get("gaveUp")) {
             Coerce::put(&mut out, "gaveUp", json!(true));
         }
+        // What the scout's watchdog owes this cell: which start it is bringing (issue #162). The board cannot count these itself — the scout
+        // brings a cell back while nobody is looking — and a row without them draws a cell that is on its way back as a dead end with a
+        // «Start» on it. Said by the key being here: no `retryTry` is no start owed.
+        if let Some(start) = note.get("retryTry").and_then(Coerce::int).filter(|start| *start > 0) {
+            Coerce::put(&mut out, "retryTry", json!(start));
+        }
         Some(out)
     }
 
@@ -178,8 +186,10 @@ impl<'app> TopologyServer<'app> {
         }
         let tail = Coerce::text(crash.get("tail"));
         let reason = Coerce::text(crash.get("reason"));
-        let source = if tail.is_empty() { &reason } else { &tail };
-        Some(json!({"kind": CellWords::failure_kind(source), "detail": reason, "tail": tail}))
+        // The log's own lines, and nothing worked out of them (issue #161): the page has the same lines and words the failure from them, in
+        // the reader's language, while a bucket named here was one fixed sentence — and «model» said «re-download the file» of every load
+        // that failed, an architecture the engine does not know included.
+        Some(json!({"detail": reason, "tail": tail}))
     }
 
     pub(super) fn vllm_stats(node: &Value) -> Value {

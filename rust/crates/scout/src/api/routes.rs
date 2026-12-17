@@ -14,6 +14,8 @@ pub enum RouteKind {
     Get,
     /// A GET behind the token, with a query.
     Query,
+    /// A GET behind the token, with a query, answered with a file's bytes: a piece of an engine's copy (#225).
+    File,
     /// A POST behind the token.
     Post,
     /// A path the server answers itself, ahead of the gate: the pairing form's.
@@ -82,6 +84,8 @@ impl RouteRow {
             RouteKind::Entry
         } else if self.method() == "POST" {
             if self.says("own") { RouteKind::Own } else { RouteKind::Post }
+        } else if self.says("file") {
+            RouteKind::File
         } else if self.says("query") {
             RouteKind::Query
         } else if self.says("public") {

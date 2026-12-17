@@ -1,0 +1,552 @@
+#!/usr/bin/env python3
+"""The launch path of the machine page, by value (issue #104, the owner's form 2 «Путь сбоку» of 2026-11-14).
+
+The block under the rack is a path at the left — Model → 1 Engine → 2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the
+«Power» switch → Talk — and a stage at the right with the node pressed. What it says is decided apart from its drawing, as the switches'
+states are (launch-switch-state.js): launch-path-state.js decides the state line (PathPhase), what a start still waits for (PowerChecks) and
+what a placed assembly takes (PlaceEstimate); launch-path.js draws the path, launch-stage.js the stage, launch-safety.js the switches — one
+form since the old strip went (issue #104). Pinned here, each claim with its negative:
+  * the state line of every draft state: no model, the three steps, assembled, locked, ready, too small, viewer, a start being made;
+  * the switch the line asks the operator to turn (issue #133): the lock once assembled, the power once ready — a saved assembly's too —
+    marked on its row in the path, and no switch in any other phase;
+  * the list of what a start waits for is all ticked exactly when the power switch is ready to start — one table of every case, the two
+    copies of the same conditions read against it;
+  * the estimate says the card and the RAM (issue #100), a share of RAM nobody weighs as such, and a size nobody knows in words;
+  * the path: its nodes in order, the switches among them (their case and hooks the switch's own, one form), every step
+    shut with no model, the node shown pressed, the next one framed, ✓ done, ✕ a place too small, the power's ▸ a step of its own;
+  * the stage: a node a drawing, a node nobody named draws the how-to and never another node's content;
+  * the quant step's scale of quality (issue #210): the five bands, worst first, the picked file's band marked, and
+    both absences said — no file picked, and a file the one table of bits does not weigh; a saved assembly's step draws
+    the same whole row and scale (issue #263), its own quant marked, the row read and not picked;
+  * a saved assembly (stage 2): its state line read off its power switch in every state that switch has — running, on its way in or out,
+    failed, not answering, stopped, laid by a plan — with the switch's lamp, a stopped one that may start said stopped, not ready; its one
+    number with what it is in its hover; its stage a node a drawing, a node nobody named its Power node.
+
+The modules are loaded FOR REAL; i18n (the English words) is a stand-in.
+
+Run: python3 scripts/test_js_launch_path.py
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from _node import find_node, probe_args
+
+ROOT = Path(__file__).resolve().parent.parent
+PROBE = r'''
+import './_js_globals.mjs';
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
+import assert from 'node:assert/strict';
+const en = (await import('../static/js/i18n/en.js')).default;
+globalThis.__stubReturns = { 'i18n.t': (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (m, name) => vars[name] ?? m) };
+const { PathPhase, PowerChecks, PlaceEstimate } = await import('../static/js/launch-path-state.js');
+const { LaunchPath } = await import('../static/js/launch-path.js');
+const { LaunchStage } = await import('../static/js/launch-stage.js');
+const { CellStage } = await import('../static/js/launch-cell-stage.js');
+const { LaunchSafety } = await import('../static/js/launch-safety.js');
+const { SwitchState } = await import('../static/js/launch-switch-state.js');
+
+// ── the state line ──
+{
+  const at = (facts) => { const p = PathPhase.ofDraft(facts); return [p.state, p.lamp, p.word, p.says]; };
+  const parts = { engine: "llama-server", quant: "q4.gguf", params: "" };
+  assert.deepEqual(at({}), ["none", "", "No model picked", "Open Models and pick a model."]);
+  assert.deepEqual(at({ model: true, picked: { engine: "", quant: "", params: "" } }), ["building", "", "Building", "step 1 of 3 · choose an engine"]);
+  assert.deepEqual(at({ model: true, picked: { engine: "llama-server", quant: "", params: "" } }), ["building", "", "Building", "step 2 of 3 · choose a quant"]);
+  // Whole, no set chosen: the settings are optional, and the line says so — the step is still the third, not "assembled".
+  assert.deepEqual(at({ model: true, whole: true, picked: parts }), ["building", "", "Building", "step 3 of 3 · settings, optional"]);
+  assert.deepEqual(at({ model: true, whole: true, picked: { ...parts, params: "maker" } }), ["assembled", "", "Assembled", "lock it to place it on the machine"]);
+  // An engine and a quant that make no launch (the engine refused for the model) are the engine's step again, never "step 3".
+  assert.deepEqual(at({ model: true, whole: false, picked: parts }), ["building", "", "Building", "step 1 of 3 · choose an engine"]);
+  const locked = { model: true, whole: true, picked: parts, fixed: true };
+  assert.deepEqual(at(locked), ["locked", "", "Locked", "drag it onto GPU or RAM above"]);
+  assert.deepEqual(at({ ...locked, planned: true, canStart: false, where: "GPU 0" }), ["nofit", "trouble", "Doesn't fit", "GPU 0 cannot hold it"]);
+  assert.deepEqual(at({ ...locked, planned: true, canStart: true, where: "GPU 1 · RAM", admin: false }), ["ready", "", "Ready", "only an administrator can start it"]);
+  assert.deepEqual(at({ ...locked, planned: true, canStart: true, where: "GPU 1 · RAM", admin: true, estimate: "≈31.0 GiB on GPU 1 + ≈41.0 GiB in RAM" }),
+    ["ready", "", "Ready", "starts on GPU 1 · RAM · ≈31.0 GiB on GPU 1 + ≈41.0 GiB in RAM"]);
+  assert.equal(at({ ...locked, planned: true, canStart: true, where: "GPU 1", admin: true }).at(3), "starts on GPU 1", "negative: no estimate is left out, not drawn as \" · \"");
+  assert.deepEqual(at({ ...locked, planned: true, canStart: true, admin: true, busy: true }), ["starting", "moving", "Starting", "the start is being made"]);
+  // A phase nobody named is no phase at all: it says nothing is built, never a state guessed from its name.
+  assert.equal(new PathPhase("cooking").state, "none");
+  assert.equal(new PathPhase("ready", "x").state, "ready", "negative: a phase of the table is kept");
+  // Issue #133: the switch the line asks the operator to turn — the lock once assembled, the power once laid where it fits, for a viewer
+  // too (the switch says why it stays shut); none while a step, the place, a smaller place or a start is what the line speaks of.
+  const waits = (facts) => PathPhase.ofDraft(facts).waits;
+  assert.deepEqual([waits({}), waits({ model: true, picked: { engine: "", quant: "", params: "" } }), waits({ model: true, whole: true, picked: parts }),
+    waits({ model: true, whole: true, picked: { ...parts, params: "maker" } }), waits(locked), waits({ ...locked, planned: true, canStart: false }),
+    waits({ ...locked, planned: true, canStart: true, admin: false }), waits({ ...locked, planned: true, canStart: true, admin: true }),
+    waits({ ...locked, planned: true, canStart: true, admin: true, busy: true })],
+    ["", "", "", "fix", "", "", "power", "power", ""], "the lock waits once assembled, the power once ready; nothing else waits on a switch");
+  assert.equal(new PathPhase("cooking").waits, "", "negative: a phase nobody named asks for no switch");
+}
+
+// ── the state line of a saved assembly: read off its power switch, one table ──
+{
+  const at = (cell, line = {}) => { const power = SwitchState.powerOfCell(cell); const p = PathPhase.ofCell({ power, ...line });
+    return [power.state, p.state, p.lamp === (power.state === "room" ? "trouble" : power.lamp), p.word, p.says]; };
+  const stop = 'data-node-cell-stop="h1"', launch = 'data-node-cell-launch="h1"';
+  assert.deepEqual([
+    at({ phase: "running", stop }),
+    at({ phase: "running", stop, stopping: true }),
+    at({ phase: "loading", stop }),
+    at({ phase: "loading", stop, retry: { try: 3 } }),
+    at({ phase: "error", launch, retry: { try: 2 } }),
+    at({ phase: "broken", stop }),
+    at({ phase: "broken", stop }, { reason: "  " }),
+    at({ phase: "broken", stop }, { reason: "health check fails" }),
+    at({ phase: "error", launch }),
+    at({ phase: "error", launch }, { reason: "out of memory" }),
+    at({ phase: "stopped", launch }),
+    at({ phase: "stopped", playWhy: "no model yet" }),
+    at({ phase: "stopped", launch, planned: true, canStart: true, planStart: "x", where: "GPU 1" }, { planned: true, where: "GPU 1" }),
+    at({ phase: "stopped", launch, planned: true, canStart: false }, { planned: true, where: "GPU 0" }),
+    at({ phase: "orbiting" }),
+  ], [
+    ["running", "running", true, "Running", "talk to it, or stop it with “Power”"],
+    ["stopping", "stopping", true, "Stopping", "it is letting its memory go"],
+    ["starting", "starting", true, "Starting", "the start is being made"],
+    ["starting", "starting", true, "Starting", "the start is being made · try 3"],
+    ["retry", "retry", true, "Restarting", "the scout restarts it by itself · try 2"],
+    ["broken", "broken", true, "Not answering", "its process runs but does not answer"],
+    ["broken", "broken", true, "Not answering", "its process runs but does not answer"],
+    ["broken", "broken", true, "Not answering", "health check fails"],
+    ["failed", "error", true, "Failed", "it did not start: its log says why"],
+    ["failed", "error", true, "Failed", "out of memory"],
+    ["ready", "stopped", true, "Stopped", "turn on “Power” to start it, or drag it onto another lane"],
+    ["standing", "stopped", true, "Stopped", "no model yet"],
+    ["ready", "ready", true, "Ready", "starts on GPU 1"],
+    ["room", "nofit", true, "Doesn't fit", "GPU 0 cannot hold it"],
+    ["unknown", "unknown", true, "Unknown", "the machine does not say what it does"],
+  ], "every state of the power switch is one state of the line, with the switch's lamp (a place too small is said in red); the board's reason is said when it gives one");
+  assert.deepEqual(Object.keys(PathPhase.CELL).sort(), Object.keys(SwitchState.LOOKS).filter((state) => ["running", "broken", "starting", "stopping", "ready", "room", "failed", "retry", "standing", "unknown"].includes(state)).sort(),
+    "the table reads every state SwitchState.powerOfCell gives, and no draft's state");
+  assert.equal(PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "stopped", launch }), planned: true, where: "GPU 1" }).state, "ready",
+    "negative: a stopped assembly is ready only where a plan lays it");
+  // Issue #133: a saved assembly laid where it fits waits on its power as a draft does; one running or stopped asks for no switch.
+  assert.deepEqual([
+    PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "stopped", launch, planned: true, canStart: true, planStart: "x" }), planned: true }).waits,
+    PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "running", stop }) }).waits,
+    PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "stopped", launch }) }).waits,
+  ], ["power", "", ""]);
+  assert.equal(PathPhase.ofCell({}).state, "unknown", "no switch at all is no state guessed");
+  // Issue #158: a stopped assembly says since when it stands, first, by the words the list's rule gives (LastStop.since); a running one says none.
+  const since = "since November 16, 2026 at 11:42 AM";
+  assert.deepEqual([
+    at({ phase: "stopped", launch }, { since }),
+    at({ phase: "stopped", playWhy: "no model yet" }, { since: "not started yet" }),
+    at({ phase: "running", stop }, { since }),
+    at({ phase: "stopped", launch, planned: true, canStart: true, planStart: "x", where: "GPU 1" }, { planned: true, where: "GPU 1", since }),
+  ].map((row) => row[4]), [
+    "since November 16, 2026 at 11:42 AM · turn on “Power” to start it, or drag it onto another lane",
+    "not started yet · no model yet",
+    "talk to it, or stop it with “Power”",
+    "starts on GPU 1",
+  ], "issue #158: the line of a stopped assembly says since when it stands before how it starts; negative: a running one, and one a plan lays "
+     + "somewhere, say nothing of a stop");
+}
+
+// ── what a start waits for: all ticked exactly when the power switch is ready ──
+{
+  let cases = 0;
+  for (const whole of [false, true]) for (const fixed of [false, true]) for (const planned of [false, true]) for (const canStart of [false, true]) for (const admin of [false, true]) {
+    // What the page can be in: a lock needs a whole launch, a plan a lock, a place that holds it a plan.
+    if ((fixed && !whole) || (planned && !fixed) || (canStart && !planned)) continue;
+    cases += 1;
+    const facts = { whole, fixed, planned, canStart, admin, where: "GPU 1" };
+    const checks = PowerChecks.ofDraft(facts);
+    const power = SwitchState.powerOfDraft({ ...facts, start: 'data-machine-plan-start="new"' });
+    assert.equal(checks.ready, power.state === "ready", `the list and the switch tell one story: ${JSON.stringify(facts)}`);
+    assert.equal(checks.rows.every((row) => row.ok === (row.why === "")), true, "a row met says no reason, a row not met says its reason");
+  }
+  assert.equal(cases, 10, "every case the page can be in is read");
+  const none = PowerChecks.ofDraft({});
+  assert.deepEqual(none.rows.map((row) => [row.id, row.ok, row.words, row.why]), [
+    ["parts", false, "Engine and quant chosen", "choose them in steps 1 and 2"],
+    ["locked", false, "The assembly is locked", "turn “Lock assembly” on"],
+    ["place", false, "A place on the machine", "drag the assembly onto a lane"],
+    ["fits", false, "It fits there", "known once it has a place"],
+    ["admin", false, "You may start models", "only an administrator can start a model"],
+  ]);
+  // A place that does not hold it: the fit is no longer "known once it has a place" but the place's own refusal.
+  const small = PowerChecks.ofDraft({ whole: true, fixed: true, planned: true, canStart: false, admin: true, where: "GPU 0" });
+  assert.deepEqual(small.rows.find((row) => row.id === "fits"), { id: "fits", ok: false, words: "It fits there", why: "GPU 0 cannot hold it" });
+  assert.equal(small.ready, false);
+  assert.equal(PowerChecks.ofDraft({ whole: true, fixed: true, planned: true, canStart: true, admin: true }).ready, true, "negative: all met is ready");
+}
+
+// ── what a placed assembly takes ──
+{
+  const gb = (v) => Number(v).toFixed(1);
+  const words = (place, over = {}) => new PlaceEstimate(place, { gb, ...over }).words();
+  assert.equal(words({ verdict: "spill", cards: [{ index: "1", gb: 31 }], ramGb: 41, needGb: 72 }), "≈31.0 GiB on GPU 1 + ≈41.0 GiB in RAM", "the card and the RAM (issue #100)");
+  assert.equal(words({ verdict: "cards", cards: [{ index: "0", gb: 10 }, { index: "1", gb: 12.5 }], ramGb: 0, needGb: 22.5 }), "≈22.5 GiB on the cards");
+  assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 31 }], ramGb: 0, needGb: 31 }, { unweighed: true }), "≈31.0 GiB on GPU 1 · Process RAM usage is measured after launch",
+    "a share of RAM nobody weighs is said, never left out");
+  assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 31 }], ramGb: 0, needGb: 31 }), "≈31.0 GiB on GPU 1", "negative: a weighed one says no such note");
+  assert.equal(words({ verdict: "unknown", cards: [], ramGb: 0, needGb: null }), "size not known");
+  assert.equal(words({ verdict: "unsized", cards: [{ index: "0", gb: 0 }], ramGb: 0, needGb: null }), "goes to GPU 0");
+  assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: 227.5 }), "needs ≈227.5 GiB");
+  // Issue #147: a figure that is the engine's share of its cards says so — a 1.1 GB model read «needs ≈21.6 GB», vLLM's 90% of a 24 GB card.
+  const share = (short, weightsGb = 1.1) => ({ pct: 90, weightsGb, short, field: "GPU_MEMORY_UTILIZATION" });
+  for (const [short, fact, action] of [["room", "no card has that free", "lower"], ["over", "the model with its cache does not fit that share", "raise"]]) {
+    const estimate = field => words({ verdict: "none", needGb: 21.6, share: { ...share(short), field } });
+    assert.ok(estimate("FRACTION").includes("(FRACTION)") && estimate("FRACTION").includes(`${action} FRACTION in Settings`));
+    assert.equal(estimate(""), `the engine reserves ≈21.6 GiB, 90% of each card it takes, whatever the model weighs; the model itself ≈1.1 GiB · ${fact}`);
+  }
+  const reserves = "the engine reserves ≈21.6 GiB, 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; the model itself ≈1.1 GiB";
+  assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: 21.6, share: share("room") }),
+    `${reserves} · no card has that free: lower GPU_MEMORY_UTILIZATION in Settings, or pick an engine that takes only what the model needs`,
+    "the share, the model's own weight and the way out; negative: not «needs ≈21.6 GiB», as if the model needed it");
+  assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: 21.6, share: share("over") }),
+    `${reserves} · the model with its cache does not fit that share: raise GPU_MEMORY_UTILIZATION in Settings, or give it more cards`,
+    "a model that does not fit the share says that, not that the cards are short");
+  assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: 21.6, share: share("ram") }), `${reserves} · won't fit now`,
+    "a share short of RAM for the weights it leaves there claims no card short of room");
+  assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 21.6 }], ramGb: 0, needGb: 21.6, share: share("") }),
+    "≈21.6 GiB on GPU 1 · the engine's share: 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; the model itself ≈1.1 GiB",
+    "a share that fits says what the figure is, too");
+  assert.equal(words({ verdict: "card", cards: [{ index: "1", gb: 21.6 }], ramGb: 0, needGb: 21.6, share: share("", null) }),
+    "≈21.6 GiB on GPU 1 · the engine's share: 90% of each card it takes (GPU_MEMORY_UTILIZATION), whatever the model weighs; what the model weighs is not known",
+    "a model nobody weighed is said so, never a zero");
+  assert.equal(words({ verdict: "none", cards: [], ramGb: 0, needGb: null }), "won't fit now", "a refusal nobody sized says it does not fit, not a zero");
+  assert.equal(words({ verdict: "ram", cards: [], ramGb: 0, needGb: 0 }), "size not known", "negative: figures of nothing are no figure");
+  assert.equal(words(null), "");
+  assert.deepEqual([null, { verdict: "unknown" }, { verdict: "unsized" }, { verdict: "card" }].map((place) => new PlaceEstimate(place).state), ["none", "unknown", "unknown", "known"]);
+}
+
+// ── the switch in the path: its case, its words at its right, one form ──
+{
+  const lock = SwitchState.lockOfDraft({ whole: true, fixed: false });
+  const caseOf = (html) => (html.match(/<div class="launch-safety-case">[\s\S]*?<span class="launch-safety-led" aria-hidden="true"><\/span><\/div>/) || [""])[0];
+  const row = LaunchSafety.html(lock, "new", "<b>after</b>");
+  assert.equal(caseOf(row), LaunchSafety.caseHtml(lock, "new"), "the case is the switch's own: the toggle, the lever, the cover and the lamp, by its hooks");
+  assert.ok(row.startsWith('<div class="launch-safety-switch is-fix is-open is-live"'), "a switch of its kind and its state, for the motion and the css");
+  assert.ok(!row.includes("is-row") && LaunchSafety.toggle === undefined && LaunchSafety.row === undefined,
+    "negative: one form only — the column form of the old strip, its pair and its row class are gone with it (issue #104)");
+  assert.ok(/<span class="launch-safety-words"><span class="launch-safety-label">Lock assembly<\/span><span class="launch-safety-state" data-t="launch-safety-state" data-t-id="new:fix">ready to lock<\/span><\/span><b>after<\/b><\/div>$/.test(row),
+    "its label and its line at its right, and what stands at its end after them");
+}
+
+// ── the path ──
+const fix = SwitchState.lockOfDraft({ whole: true, fixed: true });
+const power = SwitchState.powerOfDraft({ admin: true, fixed: true, planned: true, canStart: false, where: "GPU 0" });
+const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, power, phase: new PathPhase("locked", "drag it"), number: "", tools: "",
+  nodes: { model: { words: "Zeta", done: true }, engine: { words: "🦙 llama.cpp", done: true }, quant: { words: "Q4_K_M · 17.6 GiB", done: true, next: false },
+           params: { words: "No set" }, place: { words: "GPU 0 · too small", bad: true }, talk: { words: "when it runs", dim: true } }, ...over });
+{
+  const html = LaunchPath.html(view());
+  const order = [...html.matchAll(/data-build-step="([a-z]+)"[^>]*data-t="machine-build-(?:step|show-power)"|class="launch-path-switch is-([a-z]+)/g)].map((m) => m[1] || `switch:${m[2]}`);
+  assert.deepEqual(order, ["model", "engine", "quant", "params", "switch:fix", "place", "switch:power", "power", "talk"],
+    "Model → 1 Engine → 2 Quant → 3 Settings → the lock → 4 Place → the power with its ⟦right⟧ → Talk");
+  assert.deepEqual(LaunchPath.STEPS, ["model", "engine", "quant", "params", "place", "power", "talk"], "every node a press may show, the power's too");
+  const nodes = [...html.matchAll(/<button type="button" class="launch-path-node is-([a-z]+)([^"]*)" data-build-step="[a-z]+" data-machine-own aria-pressed="(true|false)"( disabled)? data-t="machine-build-step" data-t-id="[a-z]+" data-t-state="([a-z]+)" title="([^"]*)">[\s\S]*?<small>([^<]*)<\/small><strong>([^<]*)<\/strong><\/span><b class="launch-path-mark" aria-hidden="true">([^<]*)<\/b>/g)]
+    .map((m) => [m[1], m[3] === "true", !!m[4], m[5], m[7], m[8], m[9], m[6]]);
+  assert.deepEqual(nodes, [
+    ["model", false, false, "done", "Model", "Zeta", "", "Model · Zeta"],
+    ["engine", true, false, "done", "1 · Engine ID", "🦙 llama.cpp", "⟦done⟧", "1 · Engine ID · 🦙 llama.cpp"],
+    ["quant", false, false, "done", "2 · Quant", "Q4_K_M · 17.6 GiB", "⟦done⟧", "2 · Quant · Q4_K_M · 17.6 GiB"],
+    ["params", false, false, "open", "3 · Settings", "No set", "", "3 · Settings · No set"],
+    ["place", false, false, "bad", "4 · Place", "GPU 0 · too small", "⟦error⟧", "4 · Place · GPU 0 · too small"],
+    ["talk", false, false, "open", "Summary and talk", "when it runs", "", "Summary and talk · when it runs"],
+  ], "each step says its number, its value and its mark, the whole of it in the node's hover (a long model name is cut on the path); the one "
+     + "shown is pressed; the model and the talk wear no tick");
+  assert.ok(html.includes('class="launch-path-node is-talk is-dim"'), "the talk is dim until the assembly runs");
+  assert.ok(html.includes('class="launch-path-node is-place is-bad"') && !html.includes("is-place is-done"), "negative: a place too small is no place done");
+  // The next step is framed and marked; a step done is not the next one.
+  const next = LaunchPath.html(view({ nodes: { ...view().nodes, params: { words: "No set", next: true } } }));
+  assert.ok(/class="launch-path-node is-params is-next"[\s\S]*?<b class="launch-path-mark" aria-hidden="true">⟦next⟧<\/b>/.test(next));
+  assert.ok(!html.includes("is-next"), "negative: nothing next, nothing framed");
+  // No model: every step shut, the ▸ too; the switches stay what their states say.
+  const shut = LaunchPath.html(view({ open: false, shown: "howto" }));
+  assert.equal((shut.match(/data-t="machine-build-step"/g) || []).length, (shut.match(/ disabled data-t="machine-build-step"/g) || []).length, "with no model every step is shut");
+  assert.ok(/data-build-step="power" data-machine-own aria-pressed="false" disabled data-t="machine-build-show-power"/.test(shut));
+  assert.ok(!/ disabled data-t="machine-build-step"/.test(html), "negative: with a model none is shut");
+  // The switches are the states handed in, under the key handed in.
+  assert.ok(html.includes('data-t="launch-safety-toggle" data-t-id="new:fix" data-t-state="locked"') && html.includes('data-t="launch-safety-toggle" data-t-id="new:power" data-t-state="room"'));
+  assert.equal((html.match(/class="launch-safety-switch is-/g) || []).length, 2);
+  assert.ok(html.includes('<div class="launch-path-switch is-power is-shown">') === false && LaunchPath.html(view({ shown: "power" })).includes('<div class="launch-path-switch is-power is-shown">'),
+    "the power's row is lit while its node is shown, and not otherwise");
+  // Issue #133: the switch the line asks for is marked, the one row of it; another phase marks none.
+  const marked = (phase, over = {}) => [...LaunchPath.html(view({ phase, ...over })).matchAll(/<div class="launch-path-switch is-([a-z]+)[^"]*"( data-build-waits="([a-z]+)")?>/g)]
+    .map((m) => [m[1], m[3] || ""]);
+  assert.deepEqual([marked(new PathPhase("ready", "x")), marked(new PathPhase("assembled", "x")), marked(new PathPhase("locked", "x")),
+    marked(new PathPhase("ready", "x"), { shown: "power" })],
+    [[["fix", ""], ["power", "power"]], [["fix", "fix"], ["power", ""]], [["fix", ""], ["power", ""]], [["fix", ""], ["power", "power"]]],
+    "«Ready» marks the power's row, «Assembled» the lock's; «Locked» marks none; the power's row lit as shown keeps its mark");
+  // The state line and the foot.
+  assert.ok(html.includes('<div class="launch-path-phase is-locked" data-t="machine-build-phase" data-t-state="locked" role="status"><span class="launch-path-lamp" aria-hidden="true"></span><b>Locked</b><span class="launch-path-says" title="drag it">drag it</span></div>'));
+  assert.ok(LaunchPath.html(view({ phase: new PathPhase("nofit", "x") })).includes('<span class="launch-path-lamp is-trouble"'), "a lamp of its colour when it has one");
+  assert.ok(!html.includes('data-t="machine-build-number"') && LaunchPath.html(view({ number: "assembly c22011" })).includes('<span class="launch-path-number" data-t="machine-build-number">assembly c22011</span>'),
+    "the foot names a number only where there is one");
+  const saved = LaunchPath.html(view({ number: "assembly c22011", numberTip: "its own id", title: "vendor/Zeta · Q4_K_M", tools: "<MORE>" }));
+  assert.ok(saved.includes('<span class="launch-path-number" data-t="machine-build-number" title="its own id">assembly c22011</span><span class="cell-details-name">vendor/Zeta · Q4_K_M</span>')
+    && saved.includes('<span class="launch-path-tools"><MORE></span></div>'),
+    "a saved assembly: its one number with what it is in its hover, its name for a reader and for a question asked about it, its tools last");
+  assert.ok(!LaunchPath.html(view({ number: "assembly c22011" })).includes("cell-details-name") && !LaunchPath.html(view({ title: "Zeta" })).includes("cell-details-name"),
+    "negative: no number, no name; a draft has neither");
+  // No ⤢ at the foot (issue #497, the owner, 2026-12-05): since #492 the block stands at the window's bottom, and its press made it no taller.
+  assert.ok([html, saved].every((drawn) => !drawn.includes("data-build-wide") && !drawn.includes("machine-build-wide") && !drawn.includes("⟦expand⟧")),
+    "negative: neither a draft's foot nor a saved assembly's draws ⟦expand⟧");
+  assert.ok(html.includes('<div class="launch-path-rail" data-build-rail>'), "the rail is where a card carried from the stage is let go");
+  // The low block (the owner, 2026-11-15): the nodes scroll in a room of their own, between the state line before it and the foot after it.
+  const where = (needle) => html.indexOf(needle);
+  assert.ok(html.includes('<div class="launch-path-nodes" data-build-nodes><div class="launch-path-rail" data-build-rail>')
+    && where('data-t="machine-build-phase"') < where("data-build-nodes") && where("data-build-nodes") < where('class="launch-path-foot"')
+    && (html.split("data-build-nodes")[1].split('class="launch-path-foot"')[0].match(/data-t="machine-build-step"/g) || []).length === 6,
+    "the room holds the rail with every node; the state line stands before it, the foot after it — neither scrolls with the nodes");
+}
+
+// ── the stage ──
+{
+  const drawn = [];
+  const fake = (name) => (view) => { drawn.push([name, view.shown]); return `<${name}>`; };
+  const real = { ...LaunchStage.DRAW };
+  for (const [node, method] of Object.entries(LaunchStage.DRAW)) LaunchStage[`test_${method}`] = fake(node);
+  for (const node of Object.keys(real)) LaunchStage.DRAW[node] = `test_${real[node]}`;
+  assert.deepEqual(["howto", "model", "engine", "quant", "params", "place", "power", "talk", "nope", ""].map((shown) => LaunchStage.html({ shown })),
+    ["<howto>", "<model>", "<engine>", "<quant>", "<params>", "<place>", "<power>", "<talk>", "<howto>", "<howto>"],
+    "a node a drawing; a node nobody named draws the how-to, never another node's content");
+  Object.assign(LaunchStage.DRAW, real);
+  const how = LaunchStage.html({ shown: "howto" });
+  assert.ok(how.includes('data-t="machine-build-how"') && how.includes("Open Assemblies and select a saved assembly"), "the how-to, and where a saved assembly is found");
+  const talk = LaunchStage.html({ shown: "talk" });
+  assert.equal(talk, '<p class="launch-stage-empty-words" data-t="machine-build-talk" data-t-state="later">Start the assembly to talk to it.</p>', "nobody to talk to yet is said");
+  const checks = PowerChecks.ofDraft({ whole: true, fixed: true, planned: false, admin: true });
+  const powerHtml = LaunchStage.html({ shown: "power", checks });
+  assert.deepEqual([...powerHtml.matchAll(/data-t="machine-build-check" data-t-id="([a-z]+)" data-t-state="([a-z]+)">[\s\S]*?class="launch-check-mark" aria-hidden="true">([^<]*)</g)].map((m) => [m[1], m[2], m[3]]),
+    [["parts", "ok", "⟦done⟧"], ["locked", "ok", "⟦done⟧"], ["place", "missing", "⟦missing⟧"], ["fits", "missing", "⟦missing⟧"], ["admin", "ok", "⟦done⟧"]]);
+  assert.ok(powerHtml.includes('data-t="machine-build-checks" data-t-state="waiting"') && powerHtml.includes("— drag the assembly onto a lane"));
+  assert.ok(!powerHtml.includes("— choose them in steps 1 and 2"), "negative: a row met says no reason");
+}
+// ── the stage of a saved assembly ──
+{
+  const real = { ...CellStage.DRAW };
+  for (const [node, method] of Object.entries(real)) CellStage[`test_${method}`] = (view) => `<${node}>`;
+  for (const node of Object.keys(real)) CellStage.DRAW[node] = `test_${real[node]}`;
+  assert.deepEqual(["model", "engine", "quant", "params", "place", "power", "talk", "howto", "nope", ""].map((shown) => CellStage.html({ shown })),
+    ["<model>", "<engine>", "<quant>", "<params>", "<place>", "<power>", "<talk>", "<talk>", "<talk>", "<talk>"],
+    "a node a drawing; a node nobody named draws the Summary & talk node, where a saved assembly opens (issue #264)");
+  Object.assign(CellStage.DRAW, real);
+  assert.deepEqual(Object.keys(CellStage.DRAW), LaunchPath.STEPS, "every node of the path has its drawing for a saved assembly");
+}
+// ── the dot-axis of quality of the quant step (issue #210, drawn as the carousel's axis, issue #268) ──
+{
+  const { QuantCarousel } = await import('../static/js/quant-carousel.js');
+  const { HfQuant } = await import('../static/js/hf-repo-view.js');
+  const entry = (name, here = true) => ({ name, key: `m/${name}.gguf`, here, avg: HfQuant.avgBits(name), bits: HfQuant.bits(name) });
+  const entries = [entry("Q4_K_M"), entry("Q8_0"), entry("NOT_A_QUANT")];
+  const none = QuantCarousel.axisHtml(entries, null);
+  assert.ok(none.includes('data-t="launch-quant-axis" data-t-state="none"') && none.includes("Pick a file — its place is marked here."),
+    "no file picked yet is said in words, not drawn as an axis with a mark on it");
+  assert.ok(!none.includes("is-on"), "negative: nothing is marked while nothing is picked");
+  assert.ok(!none.includes('data-t-id="NOT_A_QUANT"'), "negative: a name the one table of bits does not weigh has no dot on the axis");
+  const on = QuantCarousel.axisHtml(entries, entries[1]);
+  assert.ok(on.includes('class="launch-quant-dot is-top is-on"') && on.includes('data-t-id="Q8_0" aria-current="true"'),
+    "the picked file's dot stands larger and named on its own band — the same band its chip says (issue #73), not a second reading");
+  assert.ok(on.includes('data-t="launch-quant-axis" data-t-state="placed"') && !on.includes("launch-quant-axis-note"),
+    "a file with a place on the axis needs no note — its state says it stands there");
+  const unknown = QuantCarousel.axisHtml(entries, entries[2]);
+  assert.ok(unknown.includes('data-t-state="unknown"') && unknown.includes("NOT_A_QUANT is not in the caravan"),
+    "a file the one table of bits does not weigh says so, naming itself, in its own state, and no dot is marked for it");
+  assert.ok(!unknown.includes("is-on"), "negative: an unknown file marks no dot");
+  const { MachineBuild } = await import('../static/js/machine-build.js');
+  const cb = new MachineBuild();
+  cb.drawn.line = { builds: [{ file: "Qwen/unsloth/Q4_K_M/Qwen-Q4_K_M.gguf", gb: 4.5, parts: 1, found: 1 }, { file: "Qwen/unsloth/Q8_0/Qwen-Q8_0.gguf", gb: 8, parts: 1, found: 1 }], sources: [] };
+  const cell = CellStage.quantHtml({ builder: cb, key: "cell-1", releasable: true, facts: { quant: "Q4_K_M" }, nodes: { quant: { words: "Q4_K_M" } } });
+  assert.ok(cell.includes('data-t="launch-quant-row"') && cell.includes('data-t="launch-quant-axis"'),
+    "the saved assembly's quant step draws the whole line and the axis, the same as the draft's (issue #263, #268) — no longer a grid down");
+  assert.ok(cell.includes('aria-current="true"') && cell.includes('launch-quant-dot is-mid is-on'),
+    "the assembly's own quant is marked on the axis and centred in the line");
+  assert.ok(!cell.includes('data-build-card="quant"'),
+    "negative: a saved assembly's line is read, not picked — its quant is changed by the lock, not by a press on a card");
+  assert.ok(cell.indexOf("Q4_K_M") < cell.indexOf("Q8_0"), "the line is worst first, as the draft's is");
+}
+// ── the saved assembly's Engine node (issue #279, the owner's variant 3 «Слова и кнопки вместе») ──
+{
+  const { MachineBuild } = await import('../static/js/machine-build.js');
+  const { LaunchWorkspace } = await import('../static/js/launch-workspace.js');
+  const b = new MachineBuild();
+  // The catalog's row as the program says it: what the engine does is its package's word (`jobs`, `engine.jobs`, #363).
+  b.engineCatalog = [{ id: "basalt", name: "Basalt", registered: true, icon: "🌋", jobs: ["llm"] }];
+  const at = (over = {}) => CellStage.engineHtml({
+    builder: b, key: "cell-1", releasable: false,
+    details: { runner: "basalt", via: ":22001" }, nodes: { engine: { words: "Basalt" } },
+    engineRows: [{ id: "basalt", icon: "🌋", labelKey: "runnerBasalt" }], notes: { editing: null, limits: { comment: 1000 } },
+    power: SwitchState.powerOfCell({ phase: "running", stop: 'data-machine-stop="cell-1"' }),
+    fix: SwitchState.lockOfCell({ releasable: false }), ...over,
+  });
+  const btn = (html, kind) => (html.match(new RegExp(`<button[^>]*data-t-id="${kind}"[^>]*>`)) || [""])[0];
+  const working = at();
+  // The two switches the lock words name stand beside them as presses carrying the rail toggle's own actions — not a second mechanism.
+  assert.ok(working.includes('data-t="machine-build-switch" data-t-id="power"') && working.includes('data-machine-stop="cell-1"'),
+    "the Power press stands by the lock words and carries the rail toggle's own stop action");
+  assert.ok(working.includes('data-t="machine-build-switch" data-t-id="fix"'), "the Lock assembly press stands beside it");
+  assert.ok(btn(working, "fix").includes("disabled"), "negative: a working cell's lock may not be released — its press is shut");
+  // The engine card carries the catalog's mark and the jobs it does, and the «…» that opens the inspector (the draft card's own hooks).
+  assert.ok(working.includes("🌋") && working.includes("LLM") && working.includes('data-launch-more="basalt" data-launch-kind="engine"'),
+    "the engine card wears the catalog's mark and kind and the inspector's «…»");
+  // The note's absence is one line with the press that writes it, naming the engine and the field the page's one text handler answers.
+  assert.ok(working.includes('data-t-state="empty"') && working.includes('data-t="machine-build-engine-note-add"') && working.includes("⟦add⟧ Add note"),
+    "the engine note's absence is named with the ⟦add⟧ Add note press");
+  assert.ok(working.includes('data-model-text-for="basalt" data-model-text-field="engineNote"'),
+    "the press names the engine and the engineNote field");
+  // A stopped, releasable cell: the lock press carries the release action and is not shut.
+  const stopped = at({ releasable: true, fix: SwitchState.lockOfCell({ releasable: true }) });
+  assert.ok(btn(stopped, "fix").includes("data-build-fix") && !btn(stopped, "fix").includes("disabled"),
+    "a stopped cell's lock press carries the release action and is not shut");
+  // A note already kept wears the ✎ that opens the box over it, not the add press.
+  const said = at({ engineRows: [{ id: "basalt", icon: "🌋", note: "runs hot" }] });
+  assert.ok(said.includes('data-t-state="said"') && said.includes('data-t="machine-build-engine-note-edit"') && said.includes("runs hot"),
+    "a kept note is shown with the ⟦edit⟧ that edits it");
+  assert.ok(!said.includes('data-t="machine-build-engine-note-add"'), "negative: a kept note offers edit, not add");
+  // The open box stands over the note (the page's editing state), with the engine's field and the shared owner-note limit.
+  const editing = at({ notes: { editing: { model: "basalt", field: "engineNote", draft: "runs", saving: false }, limits: { comment: 1000 } } });
+  assert.ok(editing.includes('data-t="machine-build-text-box" data-t-id="engineNote"') && editing.includes('maxlength="1000"') && editing.includes("data-model-text-input"),
+    "the open box stands over the engine note with the controller's owner-note limit");
+  // A reading not made yet says so and offers nothing to write.
+  const reading = LaunchWorkspace.enginePanel("basalt", null, { editing: null, limits: {} });
+  assert.ok(reading.html.includes('data-t-state="reading"') && !reading.html.includes("data-model-text"),
+    "negative: a reading not made yet offers nothing to write");
+}
+console.log("launch path OK: the state line of every draft state and of every state of a saved assembly's power, the list of what a start waits for told against the power switch in every case, the estimate with the RAM, the switch in the path, the path's nodes and marks, the stage's nodes, the saved Engine node's presses and card and writable note (issue #279)");
+'''
+
+
+MEASURE_PROBE = r'''
+// How many lines each word of the path takes in the real path column, in the six languages: a switch's line (its state) and a
+// node's value. Paste into the machine page's console with a saved assembly shown (the path drawn); it reads every language's table.
+(async () => {
+  const STATE_KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
+    "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken", "launchPowerStopping",
+    "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry"];
+  const NODE_KEYS = ["pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall", "pathTalkWhen", "pathTalkNone", "pathTalkNow",
+    "machineBuildNoParams", "pathCellUnsaid", "machineBuildCacheCopyShort"];
+  const fill = (text) => text.replace("{where}", "GPU 0 · GPU 1").replace("{n}", "2");
+  const state = document.querySelector(".launch-path-switch.is-power .launch-safety-state");
+  const strong = document.querySelector(".launch-path-node strong");
+  const lines = (el, text) => {
+    const probe = el.cloneNode(false);
+    probe.textContent = text;
+    probe.style.webkitLineClamp = "unset"; probe.style.display = "block"; probe.style.overflow = "visible";
+    el.parentElement.appendChild(probe);
+    const lh = parseFloat(getComputedStyle(probe).lineHeight);
+    const n = Math.round(probe.getBoundingClientRect().height / lh);
+    probe.remove();
+    return n;
+  };
+  const out = { stateWidth: Math.round(state.getBoundingClientRect().width), nodeWidth: Math.round(strong.getBoundingClientRect().width) };
+  for (const lang of ["en", "ru", "de", "es", "zh", "ar"]) {
+    const table = (await import(`/js/i18n/${lang}.js`)).default;
+    const states = STATE_KEYS.map((k) => [k, fill(table[k] || "")]);
+    // the line of a start on its way and of a place ready, with their figures as the switch says them
+    states.push(["launchPowerStarting+load", `${table.launchPowerStarting} 44% · ~20 s`], ["launchPowerReady+where", `${table.launchPowerReady} · GPU 0 · GPU 1`],
+    // issue #162: the line of a cell the scout's watchdog brings back says which start it owes the cell
+    ["launchPowerRetry+try", `${table.launchPowerRetry} · ${fill(table.launchRetryTry)}`]);
+    const nodes = NODE_KEYS.map((k) => [k, fill(table[k] || "")]);
+    // issue #170: the copy a machine holds is said beside the quant, after the quant itself
+    nodes.push(["quant+cache", `Q8_0 · ${fill(table.machineBuildCacheCopyShort)}`]);
+    const worst = (list, el) => list.map(([k, text]) => [k, lines(el, text), text]).sort((a, b) => b[1] - a[1]);
+    const ws = worst(states, state), wn = worst(nodes, strong);
+    out[lang] = { stateMax: ws[0][1], stateWorst: ws[0][0], nodeMax: wn[0][1], nodeWorst: wn[0][0], words: [...ws.map(([k, , text]) => [k, text]), ...wn.map(([k, , text]) => [k, text])] };
+  }
+  return out;
+})()
+'''
+
+
+class PathWords:
+    """The words of the path read whole (the live page, 2026-11-15: «put the assembly on a…», cut by an ellipsis): a switch's line and a node's
+    value wrap to two lines, never cut on one (launch-path.css), and two lines hold every one of them in the six languages — measured on the
+    stand (Chrome at 1389 × 868, the owner's window) in the narrowest place each has: the power switch's line, 132 px beside its ⟦right⟧, and a node's
+    value, 184 px — with a start's figures («starting… 44% · ~20 s»), a place's («ready to start · GPU 0 · GPU 1») and a watchdog's restart
+    («restarting… · try 2», issue #162) and the copy a machine holds («Q8_0 · copy on the machine», issue #170). MEASURED holds, a language, the most lines a switch's line and a node's value took and a digest of the
+    words measured: a word changed since asks to be measured again (MEASURE_PROBE, pasted into the console of the machine page with a saved
+    assembly shown), and the table written anew with what it says. The numbers below are the owner's window's, 1389 × 868; a word measured
+    since — «restarting… · try 2» (issue #162) and «Q8_0 · copy on the machine» (issue #170, two lines in German, one elsewhere) — was measured in a stand
+    of the same CSS holding those two widths (132 px and 184 px) on the same fonts, which repeats the recorded maxima of every word above; such a stand says
+    nothing about a font it does not carry, so it is not the place to measure a word that sits close to a line."""
+    KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
+            "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken",
+            "launchPowerStopping", "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry",
+            "pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall",
+            "pathTalkWhen", "pathTalkNone", "pathTalkNow", "machineBuildNoParams", "pathCellUnsaid", "machineBuildCacheCopyShort"]
+    MEASURED = {"en": (2, 1, "56142ce3261416dc"), "ru": (2, 1, "6e224af81c83d5ed"), "de": (2, 2, "c6e7a94b284880c3"),
+                "es": (2, 1, "35dd8215989dd1b0"), "zh": (1, 1, "f6b2674083bd4536"), "ar": (2, 1, "16bf7f787d58f566")}
+
+    @classmethod
+    def digest(cls, lang):
+        text = (ROOT / "static" / "js" / "i18n" / f"{lang}.js").read_text(encoding="utf-8")
+        table = {k: json.loads(v) for k, v in re.findall(r'^\s*([A-Za-z0-9_]+):\s*("(?:[^"\\]|\\.)*")', text, re.M)}
+        return hashlib.sha256("\n".join(table.get(k, "") for k in cls.KEYS).encode("utf-8")).hexdigest()[:16]
+
+    @classmethod
+    def problems(cls, css):
+        bad = []
+        flat = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+        for sel in (".launch-path-words strong", ".launch-safety-state"):
+            body = (re.search(r"(?:^|\})\s*" + re.escape(sel) + r"\s*\{([^}]*)\}", flat) or [None, ""])[1]
+            if "-webkit-line-clamp: 2" not in body or "line-clamp: 2" not in body or "nowrap" in body or "ellipsis" in body:
+                bad.append(f"{sel} is cut on one line: it needs a clamp of two lines and no nowrap or ellipsis")
+        for lang, (state, node, digest) in cls.MEASURED.items():
+            if state > 2 or node > 2:
+                bad.append(f"{lang}: a word took more than two lines on the stand — {state}, {node}")
+            if cls.digest(lang) != digest:
+                bad.append(f"{lang}: a word of the path changed since it was measured ({cls.digest(lang)} ≠ {digest}): measure it again on the stand")
+        return bad
+
+
+class LaunchPathTest:
+    def run(self):
+        node = find_node()
+        if not node:
+            print("launch path: SKIPPED - node not found")
+            return 0
+        probe = ROOT / "scripts" / ".probe_launch_path.tmp.mjs"
+        probe.write_text(PROBE, encoding="utf-8")
+        try:
+            result = subprocess.run(probe_args(node, ROOT / "scripts" / "_js_harness.mjs", probe),
+                                    env={**os.environ, "JS_ROOT": str(ROOT / "static" / "js"), "JS_STUBS": "i18n"},
+                                    capture_output=True, text=True, timeout=60)
+        finally:
+            probe.unlink(missing_ok=True)
+        print((result.stdout + result.stderr).strip())
+        # The path's own sheet and the switch's, whose line is the switch's own (launch-safety.css).
+        css = "\n".join((ROOT / "static" / "css" / name).read_text(encoding="utf-8") for name in ("launch-path.css", "launch-safety.css"))
+        bad = PathWords.problems(css)
+        cut = PathWords.problems(css.replace("-webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;\n  font: 600",
+                                             "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;\n  font: 600", 1))
+        line = PathWords.problems(css.replace("-webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-align: start; white-space: normal;",
+                                              "overflow: hidden; text-align: start; white-space: nowrap; text-overflow: ellipsis;", 1))
+        # The saved Engine node keeps its own room (issue #279, variant 3: 202 px — the lock row with its two presses, the card, the note's
+        # one line), not the Model node's 274. A guard that cannot go red is decoration: taking the rule away must be seen.
+        def room_ok(sheet, node, px):
+            room = f'.machine-build.is-path.is-cell:has(.launch-stage[data-t-id="{node}"])'
+            flat = re.sub(r"/\*.*?\*/", "", sheet, flags=re.S)
+            m = re.search(re.escape(room) + r"\s*\{([^}]*)\}", flat)
+            return bool(m) and f"--stage-height: {px}px" in m.group(1)
+        if not room_ok(css, "engine", 202) or room_ok(css.replace("--stage-height: 202px", "--stage-height: 274px", 1), "engine", 202):
+            print("launch path words FAILED: the saved Engine node's own 202 px room is missing, or its removal is not seen")
+            return 1
+        # The saved Place node keeps its own room too (issue #281, variant B: the dense card), raised for the table of the assembly's parts
+        # (issue #504, the owner on 2026-12-06: «Поднять ради таблицы»): 440 px — the card and a table of four parts with its advice and
+        # press in each of the six languages, measured in headless Chrome. Two negatives: taking the rule away must be seen, and so must the
+        # card's old 189 px, under which the table stood scrolled out of sight.
+        if (not room_ok(css, "place", 440) or room_ok(css.replace("--stage-height: 440px", "--stage-height: 274px", 1), "place", 440)
+                or room_ok(css.replace("--stage-height: 440px", "--stage-height: 189px", 1), "place", 440)):
+            print("launch path words FAILED: the saved Place node's own 440 px room is missing, or its removal is not seen")
+            return 1
+        if bad or not cut or not line:
+            print("launch path words FAILED:", bad or ("a path value cut on one line is not seen" if not cut else "a switch's line cut on one line is not seen"))
+            return 1
+        print(f"launch path words OK: a switch's line and a node's value wrap to two lines and two lines hold them in the six languages "
+              f"(measured on the stand); negative: a value or a switch's line cut on one line is seen")
+        return result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(LaunchPathTest().run())

@@ -2,6 +2,8 @@
 
 use admin::app::{App, Outside};
 use admin::common::zone::ContainerPreflight;
+use admin::hand_over::HandOver;
+use admin::leaving::Leaving;
 use admin::models::store_probe::{StoreProbe, StoreProbeChild};
 use admin::paths::{AdminPaths, Environment};
 use admin::routes::AllRoutes;
@@ -57,6 +59,9 @@ impl Program {
     }
 
     fn run() -> Result<(), String> {
+        // First, before any thread starts: a SIGTERM is waited for, and what waits in memory for a file is written before the end
+        // (admin leaving.rs).
+        let held = Leaving::hold_the_word();
         let env = Environment::of_process();
         let in_container = ContainerPreflight::in_container(env.get("CARAVAN_CONTAINER"));
         // absent-ok: a variable not set is what the check says.
@@ -76,11 +81,20 @@ impl Program {
         let paths = AdminPaths::from_env(&env, Self::project_root(&env), in_container)?;
         paths.check_port_ranges()?;
         let address = format!("{}:{}", paths.host, paths.port);
-        let outside = Outside { clock: Arc::new(SystemClock::new()), commands: Arc::new(SystemCommands), env };
+        // The board's socket opens before the start's work: what comes meanwhile waits in its queue. A release started in this process's
+        // place was handed it open by the program before (admin hand_over.rs).
+        let mut handed = HandOver::of(&env);
+        let listener = match handed.take_board(&address) {
+            Some(socket) => socket,
+            None => TcpListener::bind(&address).map_err(|error| format!("{address}: {error}"))?,
+        };
+        let outside = Outside { clock: Arc::new(SystemClock::new()), commands: Arc::new(SystemCommands), env, handed };
         let app = App::new(paths, outside).map_err(|error| error.to_string())?;
         let routes = AllRoutes::table()?;
-        Startup::of(&app).run()?;
-        let listener = TcpListener::bind(&address).map_err(|error| format!("{address}: {error}"))?;
+        if held {
+            Leaving::on_the_word(&app);
+        }
+        Startup::of(&app).run(listener.try_clone().ok())?;
         Log::line(&format!("lama-caravan listening on http://{address}"));
         AdminServer::new(app, routes).serve(&listener)
     }

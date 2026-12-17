@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // How a model is divided between several cards, as the operator meets it.
 import { fieldChoices } from "./constants.js";
 import { t } from "./i18n.js";
@@ -98,8 +99,8 @@ export class SplitMode {
   /** The three lines of `details`, in the tile's words. */
   static aboutHtml(d) {
     return `<p class="compute-split-what">${escapeHtml(d.what)}</p>`
-      + `<p class="compute-split-plus"><b aria-hidden="true">+</b> ${escapeHtml(d.plus)}</p>`
-      + `<p class="compute-split-minus"><b aria-hidden="true">−</b> ${escapeHtml(d.minus)}</p>`;
+      + `<p class="compute-split-plus"><b aria-hidden="true">${CaravanIcon.html("add")}</b> ${escapeHtml(d.plus)}</p>`
+      + `<p class="compute-split-minus"><b aria-hidden="true">${CaravanIcon.html("minus")}</b> ${escapeHtml(d.minus)}</p>`;
   }
 
   /** The value to write when `cards` cards are selected. One card has nothing
@@ -125,7 +126,7 @@ export class SplitMode {
     // A value llama-server does not know is said out loud, here, where it was
     // typed — not left to look like one more mode with no button lit.
     const warn = this.value && !this.known
-      ? `<p class="compute-split-warn">⚠ ${escapeHtml(t("splitUnknown", { value: this.value }))}</p>`
+      ? `<p class="compute-split-warn">${CaravanIcon.html("warn")} ${escapeHtml(t("splitUnknown", { value: this.value }))}</p>`
       : "";
     // The chosen mode in three lines, and all three side by side under one fold — for the choice before it is made.
     const about = this.details();

@@ -49,7 +49,8 @@ impl Heartbeat {
     }
 
     fn post(&self, url: &str, payload: &Value, token: &str) -> Result<Value, String> {
-        let mut fields = vec![("Content-Type", "application/json".to_string())];
+        let mut fields =
+            vec![("Content-Type", "application/json".to_string()), (rules::AutostartRecovery::HEADER, "1".to_string())];
         if !token.is_empty() {
             fields.push(("X-Caravan-Token", token.to_string()));
         }
@@ -72,9 +73,13 @@ impl Heartbeat {
             return Err(AppError::new("controllerUrl is required"));
         }
         let url = format!("{controller}{}", Self::PATH);
-        let answer =
-            self.post(&url, &self.report.heartbeat(), &self.config.token()).map_err(|words| AppError::with_status(words, 500))?;
+        let revision = self.report.autostart.revision();
+        let report = self.report.heartbeat();
+        let answer = self.post(&url, &report, &self.config.token()).map_err(|words| AppError::with_status(words, 500))?;
         self.known.take(&answer);
+        if self.config.text("controllerUrl").trim_end_matches('/') == controller {
+            self.report.autostart.confirmed(revision, &report, &answer);
+        }
         Ok(answer)
     }
 

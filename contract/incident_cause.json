@@ -1,0 +1,27 @@
+{
+  "why": "The likely cause an incident names, by what went wrong (kind) and by what answered (the record's upstreamType): rust/crates/admin/src/monitoring/incidents.rs IncidentCause and static/js/topology-activity.js topologyIncidentCause answer every case alike. A cloud request was blamed on llama.cpp (issue #77); a record that names nothing it went to gets no guess.",
+  "cases": [
+    {"item": {"upstreamType": "cloud", "chunks": 1, "firstByteMs": 31000}, "kind": "slow_first_byte", "cause": "queued, or slow at the cloud provider before the first token", "say": "a cloud request silent for 30 s: the provider or a queue, not llama.cpp"},
+    {"item": {"upstreamType": "machine", "chunks": 1, "firstByteMs": 31000}, "kind": "slow_first_byte", "cause": "queued, or busy in prompt processing on the machine before the first token", "say": "a machine's model silent for 30 s: its prompt processing"},
+    {"item": {"upstreamType": "llama", "chunks": 0, "firstByteMs": 45000}, "kind": "slow_first_byte", "cause": "queued, or busy in prompt processing on the machine before the first token", "say": "a cell of the old kind is a model server on a machine too"},
+    {"item": {"upstreamType": "engine", "chunks": 1, "firstByteMs": 30000}, "kind": "slow_first_byte", "cause": "queued, or busy in prompt processing on the machine before the first token", "say": "an engine's model too, and 30 s itself is silent"},
+    {"item": {"upstreamType": " Cloud ", "chunks": 1, "firstByteMs": 31000}, "kind": "slow_first_byte", "cause": "queued, or slow at the cloud provider before the first token", "say": "the type is read as the outputs' rule reads it: spaces and case are not part of it"},
+    {"item": {"chunks": 1, "firstByteMs": 31000}, "kind": "slow_first_byte", "cause": "", "say": "a record that names nothing it went to: no guess"},
+    {"item": {"upstreamType": "", "chunks": 1, "firstByteMs": 31000}, "kind": "slow_first_byte", "cause": "", "say": "an empty type is no type"},
+    {"item": {"upstreamType": "something else", "chunks": 1, "firstByteMs": 31000}, "kind": "slow_first_byte", "cause": "", "say": "a type outside the table names nothing either"},
+    {"item": {"upstreamType": "cloud", "chunks": 2, "firstByteMs": 61000}, "kind": "slow_first_byte", "cause": "a long prompt/context, or a slow cloud provider", "say": "a cloud request that streamed after a slow start"},
+    {"item": {"upstreamType": "machine", "chunks": 2, "firstByteMs": 61000}, "kind": "slow_first_byte", "cause": "a long prompt/context, or an overloaded model server on the machine", "say": "a machine's model that streamed after a slow start"},
+    {"item": {"upstreamType": "cloud", "chunks": 9, "firstByteMs": 1000, "durationMs": 130000}, "kind": "slow_request", "cause": "a long prompt/context, or a slow cloud provider", "say": "a long cloud request"},
+    {"item": {"upstreamType": "machine", "chunks": 9, "firstByteMs": 1000, "durationMs": 130000}, "kind": "slow_request", "cause": "a long prompt/context, or an overloaded model server on the machine", "say": "a long request to a machine's model"},
+    {"item": {"upstreamType": "machine", "chunks": 1, "firstByteMs": 29999, "durationMs": 130000}, "kind": "slow_request", "cause": "a long prompt/context, or an overloaded model server on the machine", "say": "under 30 s of silence is no wait in a queue"},
+    {"item": {"chunks": 9, "durationMs": 130000}, "kind": "slow_request", "cause": "", "say": "a long request that names nothing it went to: no guess"},
+    {"item": {"upstreamType": "cloud"}, "kind": "upstream_timeout", "cause": "the proxy waited too long for the cloud provider's answer", "say": "a cloud timeout names the provider"},
+    {"item": {"upstreamType": "machine"}, "kind": "upstream_timeout", "cause": "the proxy waited too long for the model server on the machine", "say": "a machine's timeout names its model server"},
+    {"item": {}, "kind": "upstream_timeout", "cause": "the proxy waited too long for the upstream's answer", "say": "a timeout that names nothing: the fact, without a guess where"},
+    {"item": {"upstreamType": "cloud"}, "kind": "client_disconnected", "cause": "the client closed the connection while the proxy was still streaming the response", "say": "the client's leaving is the same whatever answered"},
+    {"item": {}, "kind": "client_disconnected", "cause": "the client closed the connection while the proxy was still streaming the response", "say": "and with nothing named"},
+    {"item": {"upstreamType": "machine"}, "kind": "upstream_disconnected", "cause": "the upstream closed the connection while the proxy was waiting", "say": "the other side hung up, not the client"},
+    {"item": {"upstreamType": "cloud"}, "kind": "failed", "cause": "the proxy or the upstream returned an error", "say": "a refusal is said as one, whatever answered"},
+    {"item": {}, "kind": "blocked", "cause": "the proxy or the upstream returned an error", "say": "a kind outside the table is an error"}
+  ]
+}

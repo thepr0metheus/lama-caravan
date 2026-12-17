@@ -1,5 +1,7 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // The banner over the board when a fresh llama.cpp build crashes cells.
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { topology } from "./state.js";
 import { openRestoreBuildModal } from "./system-panels.js";
 import { $, api, escapeHtml } from "./utils.js";
@@ -40,9 +42,9 @@ export class LlamaSuspectBanner {
   rowHtml(row) {
     const cand = row.restoreCandidate || null;
     const candLabel = cand ? String(cand.version || cand.id).replace("version: ", "b") : "";
-    const lastSeen = row.lastSeenAt ? ` · ${new Date(row.lastSeenAt * 1000).toLocaleTimeString()}` : "";
+    const lastSeen = row.lastSeenAt ? ` · ${Dating.of(lang).clock(row.lastSeenAt)}` : "";
     return `<div class="llama-suspect-row" data-t="board-llama-suspect-row" data-t-id="${escapeHtml(row.hostId)}">`
-      + `<span class="llama-suspect-msg">⚠ ${escapeHtml(this.message(row))}${escapeHtml(lastSeen)}</span>`
+      + `<span class="llama-suspect-msg">${CaravanIcon.html("warn")} ${escapeHtml(this.message(row))}${escapeHtml(lastSeen)}</span>`
       + (cand ? `<button type="button" class="llama-suspect-restore" data-suspect-restore="${escapeHtml(row.key)}">`
         + `${escapeHtml(t("llamaSuspectRestore"))} ${escapeHtml(candLabel)}</button>` : "")
       + `<button type="button" class="llama-suspect-dismiss" data-suspect-dismiss="${escapeHtml(row.key)}">`

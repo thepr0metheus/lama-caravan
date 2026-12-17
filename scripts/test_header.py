@@ -62,6 +62,47 @@ class Bar:
         return found.group(1) if found else ""
 
 
+class PageRow:
+    """The page icons of the bar, read left to right as groups (issue #244, the owner: «тут слева на права их по более
+    логичному надо разместить», «родственные страницы рядом»; issue #277, the owner's «Вариант 3 — Машины у имени машины»:
+    the machines' group first, then the model trio, the launch chain — an engine, how it is launched and where the work goes —
+    and the work's measurement). The row had stood in the order its links arrived, and that read as nothing: one model and the
+    quant it is sold in stood three icons apart, the counters stood apart from the benchmarks they measure, and the launch
+    parameters of an engine stood before the engines. The groups are the row's rule, in the issue's words; a row that is not the
+    groups is named by the place where it stopped reading. The set of links is not this rule's business — COMMON_IDS and
+    test_header_model_pages.py hold it — only their order."""
+
+    #: (the group, in the issue's words; its pages, in the order the group reads)
+    GROUPS = (
+        ("a model, where it comes from, what it is sold as", ("/models", "/hf", "/quants")),
+        ("an engine, how it is launched, where the work goes", ("/engines", "/params", "/routing")),
+        ("the work's measurement", ("/benchmarks", "/tokens")),
+    )
+    #: The row of `main` before #244 — kept so that putting the icons back where they arrived is named, not accepted.
+    ARRIVAL = ("/params", "/engines", "/models", "/hf", "/routing", "/benchmarks", "/quants", "/tokens")
+
+    def __init__(self, hrefs):
+        self.hrefs = list(hrefs)
+
+    @classmethod
+    def of(cls, name):
+        """The row of links `name`'s bar shows, in the order they stand."""
+        return cls(re.findall(r'class="topbar-page" href="(/[a-z]*)"', AppHeader.render(name)))
+
+    def problems(self):
+        """What the row does not read as: a link of a group missing, or the row stopping at some place."""
+        wanted = [href for _, group in self.GROUPS for href in group]
+        bad = []
+        if sorted(self.hrefs) != sorted(wanted):
+            lost, extra = sorted(set(wanted) - set(self.hrefs)), sorted(set(self.hrefs) - set(wanted))
+            bad.append(f"the row is missing {lost} and links {extra} besides the groups: {'; '.join(title for title, _ in self.GROUPS)}")
+        stop = next((i for i, (got, want) in enumerate(zip(self.hrefs, wanted)) if got != want), None)
+        if stop is not None:
+            group = next(title for title, page in self.GROUPS if wanted[stop] in page)
+            bad.append(f"the row stops reading at icon {stop + 1}: {self.hrefs[stop]} where {group} wants {wanted[stop]} — {self.hrefs}")
+        return bad
+
+
 BARS = {name: Bar(name) for name in AppHeader.PAGES}
 #: What the table says, by page — typed out here so that a change of the table is a change of this test too.
 EXPECT = {
@@ -70,12 +111,22 @@ EXPECT = {
     "routing": ("Routing",               "topologyRouterTitle",  False, True,  True),
     "models": ("Models on disk",        "modelsPage",           False, False, False),
     "system": ("System &amp; settings", "systemSubtitleBrand",  False, False, False),
+    "params": ("Engine launch parameters", "launchParamsPage", False, False, False),
+    "engines": ("Engines", "engineCatalogTitle", False, False, False),
+    "quants": ("Quants &amp; formats", "quantsPageTitle", False, False, False),
+    "tokens": ("Token counters", "tokensPageTitle", False, False, False),
+    "benchmarks": ("Benchmarks", "benchmarksPageTitle", False, False, False),
+    "hardware": ("Hardware map", "hardwarePageTitle", False, False, False),
     "hf":     ("HuggingFace Browser",   "",                     False, True,  False),
 }
-#: What every bar has: the ids the pages' scripts find the account, the language picker and the version chip by.
+#: What every bar has: the ids the pages' scripts find the account, the language picker and the version chip by — and the way to a machine's
+#: hardware map, a link and a list of which the page's script shows one (issue #117, header-machines.js).
 COMMON_IDS = sorted(["projectGitBranch", "userChip", "userChipBtn", "userChipName", "userMenu", "userMenuLogout",
                      "langSelect", "langTrigger", "langTriggerEmoji", "langTriggerCode", "langMenu",
-                     "headerPages", "headerModelsLink", "headerHfLink", "headerRoutingLink", "headerMachines", "headerMachinesBtn", "headerMachinesMenu"])
+                     "headerPages", "headerParamsLink", "headerEnginesLink", "headerModelsLink", "headerHfLink", "headerRoutingLink",
+                     "headerBenchmarksLink", "headerQuantsLink", "headerTokensLink",
+                     "headerHardware", "headerHardwareLink", "headerHardwareBtn", "headerHardwareMenu",
+                     "headerMachines", "headerMachinesBtn", "headerMachinesMenu"])
 
 
 def english(key):
@@ -89,7 +140,7 @@ def english(key):
 
 def test_the_table():
     print("the table of pages:")
-    check(sorted(AppHeader.PAGES) == sorted(EXPECT), f"five pages in the table: {sorted(AppHeader.PAGES)}")
+    check(sorted(AppHeader.PAGES) == sorted(EXPECT), f"the pages in the table: {sorted(AppHeader.PAGES)}")
     for name, (title, key, tagline, tour, security) in EXPECT.items():
         row = AppHeader.PAGES[name]
         got = (row.title, row.title_key, row.tagline, row.tour, row.security)
@@ -115,6 +166,42 @@ def test_the_way_back():
     check(AppHeader.PAGES["board"].file == "index.html", "the board's row is index.html: the page of both /board and /machine")
     for name in ("routing-back-link",):
         check(all(not bar.has(name) for bar in BARS.values()), f"the old per-page hook {name} is gone from every bar")
+
+
+def test_the_row_reads():
+    print("ряд значков-страниц читается слева направо группами (issue #244):")
+    row = PageRow.of("board")
+    check(row.problems() == [], f"как рисует шаблон: {row.hrefs}")
+    for name in AppHeader.PAGES:
+        said = PageRow.of(name)
+        check(said.hrefs == row.hrefs and said.problems() == [], f"{name}: тот же порядок — {said.hrefs}")
+    disk = PageRow(re.findall(r'class="topbar-page" href="(/[a-z]*)"', (ROOT / "static" / "index.html").read_text(encoding="utf-8")))
+    check(disk.problems() == [], f"на странице на диске (static/index.html): {disk.hrefs}")
+    bar = BARS["board"].text
+    check(bar.index('id="headerMachines"') < bar.index('id="headerHardware"') < bar.index('href="/models"'),
+          "машины первыми, у имени машины: их список, потом карта железа, потом страницы (issue #277, вариант 3)")
+    seps = [m.start() for m in re.finditer(r'class="topbar-sep"', bar)]
+    check(len(seps) == 3, f"между четырьмя семьями три тонкие линии: {len(seps)}")
+    check(seps[0] < bar.index('href="/models"') and bar.index('href="/quants"') < seps[1] < bar.index('href="/engines"')
+          and bar.index('href="/routing"') < seps[2] < bar.index('href="/benchmarks"'),
+          "линии стоят на границах семей: машины | модели | запуск | замеры")
+    block = re.search(r'        <div class="topbar-machines" id="headerMachines".*?        <span class="topbar-sep" aria-hidden="true"></span>\n', bar, re.S).group(0)
+    moved = bar.replace(block, "").replace("      </nav>", block.replace('        <span class="topbar-sep" aria-hidden="true"></span>\n', "") + "      </nav>")
+    check(not (moved.index('id="headerMachines"') < moved.index('id="headerHardware"') < moved.index('href="/models"')),
+          "negative: машины в конце ряда, как до #277, — условие варианта 3 их не принимает")
+    arrived = PageRow(PageRow.ARRIVAL)
+    check(arrived.problems() == ["the row stops reading at icon 1: /params where a model, where it comes from, what it is sold "
+                                 f"as wants /models — {list(PageRow.ARRIVAL)}"],
+          "negative: порядок, в котором значки приезжали в шапку (main до #244), назван, а не принят за «всё хорошо»")
+    swapped = PageRow(["/models", "/hf", "/engines", "/quants", "/params", "/routing", "/benchmarks", "/tokens"])
+    check(any("at icon 3" in line and "/quants" in line for line in swapped.problems()),
+          f"negative: кванты снова за движком — названо место, где ряд перестаёт читаться: {swapped.problems()}")
+    split = PageRow(["/models", "/hf", "/quants", "/engines", "/routing", "/params", "/benchmarks", "/tokens"])
+    check(any("at icon 5" in line and "/params" in line for line in split.problems()),
+          f"negative: параметры запуска снова за маршрутизацией — названо место: {split.problems()}")
+    lost = PageRow(["/models", "/quants", "/engines", "/params", "/routing", "/benchmarks", "/tokens"])
+    check(any("is missing ['/hf']" in line for line in lost.problems()) and any("at icon 2" in line for line in lost.problems()),
+          f"negative: значка /hf в ряду нет — названо и как пропуск, и как место: {lost.problems()}")
 
 
 def test_what_differs():
@@ -144,11 +231,11 @@ def test_what_differs():
     # A page adds nothing of its own to the bar (2026-11-03): /hf's disk chip stood beside the account and pushed the bar past a
     # 1440-px window in five of the six languages, by 35 px in English and 131 in Russian, while every other page fit.
     check("actions" not in Page.__dataclass_fields__, "the table has no place for markup a page adds to the bar: no page adds any")
-    check(all('hfDiskBadge' not in bar.text and 'hf-disk-badge' not in bar.text for bar in BARS.values()),
+    check(all('hfDiskCard' not in bar.text and 'hf-disk-card' not in bar.text for bar in BARS.values()),
           "the disk's free space is in no bar")
     side = re.search(r'<section class="hfp-side">.*?</section>', (ROOT / "static" / "hf.html").read_text(encoding="utf-8"), re.S)
-    chip, token = (side.group(0).find(x) if side else -1 for x in ('id="hfDiskBadge"', 'id="hfToken"'))
-    check(-1 < chip < token, "/hf says its disk's free space in its side panel, just before the HF token: the two things a download needs")
+    chip, token = (side.group(0).find(x) if side else -1 for x in ('id="hfDiskCard"', 'id="hfToken"'))
+    check(-1 < chip < token, "/hf shows its disk as the same card as /models in its side panel, just before the HF token: the two things a download needs")
 
 
 def test_the_parts_scripts_find():
@@ -201,7 +288,13 @@ def test_the_generator():
     check(AppHeader.put_into(made, "hf") != made, "the same page put through another page's row changes (the row is what decides)")
     check(AppHeader.put_into("<body></body>\n", "models") is None, "a page with no bar is not given one in silence")
     check(AppHeader.put_into(page + page, "models") is None, "a page with two bars is not guessed at")
-    check(AppHeader.render("board") == AppHeader.render("board"), "the render is the same text every time")
+    # The other half of "the same text every time" is not another call of the same expression: two calls of it cannot
+    # answer differently. It is a call made after the generator drew another page — a generator that keeps a state of
+    # its own between the draws answers differently there, and its pages drift apart while the check says nothing.
+    board = AppHeader.render("board")
+    AppHeader.render("hf")
+    check(AppHeader.render("board") == board,
+          "the render is the same text every time: the page drawn between the two renders of the board's is not in its bar")
 
 
 def test_the_rule():
@@ -231,14 +324,57 @@ def test_the_rule():
     check(check_header.page_problems() == [] and check_header.way_back_problems() == [], "the pages on disk hold the template's bars (check_header.py is green)")
 
 
+def test_the_brand_whole():
+    """Issue #89: in a full bar a machine's page wrapped «LAMA CARAVAN» onto two lines and cut the version chip to «v2.1.7 · b460eaa…»:
+    the grid gave the brand less than it needs and the two boxes that could give, gave. The name's box does not give way now, and the chip
+    says the version alone (test_js_system_panels.py pins its words)."""
+    print("the brand and the version, whole (issue #89):")
+    from _css_rules import CssRules
+    base = (ROOT / "static" / "css" / "base.css").read_text(encoding="utf-8")
+    rules = {}
+    for selector, declarations in CssRules.rules(CssRules.split(base)[0]):
+        rules.setdefault(selector, {}).update(declarations)
+    wrap = rules.get(".brand-name-wrap", {})
+    check(wrap.get("white-space") == "nowrap" and wrap.get("flex") == "none",
+          f"«LAMA CARAVAN» stands on one line and its box does not shrink: the grid gives the brand its whole width (got {wrap})")
+    others = [selector for selector, said in CssRules.rules(base) if "brand-name-wrap" in selector and selector != ".brand-name-wrap"
+              and (said.get("white-space") not in (None, "nowrap") or said.get("flex-shrink") not in (None, "0"))]
+    check(others == [], f"negative: no other rule lets the name wrap or shrink again: {others}")
+
+
+class HeaderPictures:
+    """Read the checked-in page, including its state BEFORE any script loads (#693)."""
+
+    ROW = ("machines", "hardware", "hardware", "models", "hf", "quants", "engines", "params", "routing", "benchmarks", "tokens")
+    SVG = re.compile(r'<svg class="caravan-icon" data-icon="([a-z-]+)" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+                     r'<path d="([Mm][0-9A-Za-z., -]+)"/></svg>')
+
+    @classmethod
+    def test(cls):
+        for name, page in AppHeader.PAGES.items():
+            bar = AppHeader.path(name).read_text(encoding="utf-8").split(AppHeader.BEGIN)[1].split(AppHeader.END)[0]
+            row = bar.split('<nav id="headerPages"')[1].split('</nav>')[0]
+            marks = cls.SVG.findall(row)
+            check(tuple(key for key, _ in marks if key != "down") == cls.ROW and len(set(d for _, d in marks)) == 11,
+                  f"{name}: inline SVG per page, same map in link and list, ten different pages and the caret")
+            other = [key for key, _ in cls.SVG.findall(bar.replace(row, ""))]
+            check(other == ["back", "profile", "down"] + (["help"] if page.tour else []) + ["language", "down"],
+                  f"{name}: back, account, tour where present, language and carets are decorative SVG")
+            check(not re.search(r"[🖥🔌📦🤗🧊🚀🎚🔀🏁🧮👤☕🪆▾←]|>[?]</span>", bar) and bar.count('<svg ') == len(marks) + len(other),
+                  f"{name}: no legacy marks, external drawings or hidden sprite in the header")
+
+
 def main():
+    HeaderPictures.test()
     test_the_table()
     test_the_way_back()
+    test_the_row_reads()
     test_what_differs()
     test_the_parts_scripts_find()
     test_the_words()
     test_the_generator()
     test_the_rule()
+    test_the_brand_whole()
     print()
     if _fail:
         print(f"header: {len(_fail)} FAILED")

@@ -11,9 +11,10 @@
 use super::*;
 use crate::config::ScoutConfig;
 use crate::http_client::HttpClient;
+use crate::models::uses::ModelUses;
 use crate::state::ScoutState;
 use crate::tests::{HandClock, HandDisks, StandIn, TestFolder};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,14 +33,20 @@ const RECORD: &str = ".caravan-downloads.json";
 /// The cells as the keeper asks them, in the test's hand.
 #[derive(Default)]
 struct Cells {
+    requested: Mutex<Vec<String>>,
     held: Mutex<Vec<String>>,
     live: Mutex<BTreeSet<String>>,
     loading: Mutex<BTreeSet<String>>,
 }
 
 impl CellsInUse for Cells {
-    fn held_files(&self) -> Vec<String> {
-        self.held.lock().unwrap().clone()
+    fn requested(&self) -> Vec<(String, Vec<String>)> {
+        let files = self.requested.lock().unwrap().clone();
+        if files.is_empty() { Vec::new() } else { vec![("c30300".into(), files)] }
+    }
+
+    fn named_files(&self) -> Vec<(String, Vec<String>)> {
+        vec![("c30300".into(), self.held.lock().unwrap().clone())]
     }
 
     fn live_cells(&self) -> BTreeSet<String> {
@@ -56,16 +63,16 @@ impl CellsInUse for Cells {
     }
 }
 
-/// A scout's two shelves in a folder of their own: the cache, and the folder for Strata's files.
+/// A scout's two shelves in a folder of their own: the cache, and the SSD cache.
 struct Rig {
     folder: TestFolder,
     cache: PathBuf,
     config: Arc<ScoutConfig>,
     state: Arc<ScoutState>,
     models: Arc<ModelFetcher>,
-    keeper: CacheKeeper,
+    keeper: Arc<CacheKeeper>,
     work_models: Arc<ModelFetcher>,
-    work: CacheKeeper,
+    work: Arc<CacheKeeper>,
     cells: Arc<Cells>,
     clock: Arc<HandClock>,
     disks: Arc<HandDisks>,
@@ -78,14 +85,25 @@ impl Rig {
 
     /// The same, with this word on whether the machine can show a model through the controller.
     fn with_view(name: &str, can: fn() -> bool) -> Self {
-        let folder = TestFolder::new(&format!("models-{name}"));
+        Self::with_progress(name, can, Arc::new(|_, _| {}))
+    }
+
+    fn with_progress(name: &str, can: fn() -> bool, report: Progress) -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        // TestFolder adds the PID. Distinguish rigs in the same process even if their labels match.
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let folder = TestFolder::new(&format!("models-{}-{name}", NEXT.fetch_add(1, Ordering::Relaxed)));
         let cache = folder.path.join("cache");
         fs::write(folder.path.join("config.json"), json!({"modelsBasePath": cache.to_string_lossy()}).to_string()).unwrap();
+        Self::from_folder(folder, can, report)
+    }
+
+    fn from_folder(folder: TestFolder, can: fn() -> bool, report: Progress) -> Self {
+        let cache = folder.path.join("cache");
         let config = Arc::new(ScoutConfig::load(&folder.path.join("config.json")).unwrap());
         let state = Arc::new(ScoutState::load(&folder.path.join("state.json"), 0));
         let clock = HandClock::at(1000);
         let splits = Arc::new(SplitGguf::new().unwrap());
-        let report: Progress = Arc::new(|_, _| {});
         let disks = Arc::new(HandDisks::default());
         let parts = ShelfParts::new(
             Arc::clone(&config),
@@ -99,6 +117,9 @@ impl Rig {
         .with_view_word(can);
         let (models, work_models) =
             (Arc::new(ModelFetcher::new(&parts, &Shelf::CACHE)), Arc::new(ModelFetcher::new(&parts, &Shelf::WORK)));
+        // A lost config would otherwise send model operations to the user's home directory.
+        assert_eq!(models.cache_dir(), cache, "model test cache outside its temporary folder");
+        assert_eq!(work_models.cache_dir(), cache.join(".strata"), "model test work shelf outside its temporary folder");
         let cells = Arc::new(Cells::default());
         let keeper_of = |models: &Arc<ModelFetcher>| {
             CacheKeeper::new(
@@ -109,7 +130,8 @@ impl Rig {
                 Arc::<HandClock>::clone(&clock),
             )
         };
-        let (keeper, work) = (keeper_of(&models), keeper_of(&work_models));
+        // The keepers are Arcs, as `Cells` owns them: a shelf asked to bring a copy hands itself to the thread that brings it.
+        let (keeper, work) = (Arc::new(keeper_of(&models)), Arc::new(keeper_of(&work_models)));
         Self { folder, cache, config, state, models, keeper, work_models, work, cells, clock, disks }
     }
 
@@ -209,6 +231,22 @@ fn fetch() -> Fetch {
 }
 
 #[test]
+fn model_disk_rigs_with_the_same_label_keep_separate_roots() {
+    let first = Rig::new("disk-same-label");
+    let second = Rig::new("disk-same-label");
+    assert_ne!(first.cache, second.cache);
+    drop(second);
+    assert!(first.folder.path.join("config.json").is_file());
+}
+
+#[test]
+#[should_panic(expected = "model test cache outside its temporary folder")]
+fn model_disk_rig_rejects_a_missing_configuration_before_using_the_cache() {
+    let folder = TestFolder::new("models-disk-missing-config");
+    Rig::from_folder(folder, || false, Arc::new(|_, _| {}));
+}
+
+#[test]
 fn a_purge_takes_what_this_scout_downloaded_and_only_that() {
     let rig = Rig::new("purge");
     let (kept, projector) = (rig.ours(A, &[b'x'; 10]), rig.ours(C_MM, &[b'x'; 5]));
@@ -300,6 +338,56 @@ fn a_purge_takes_models_and_their_temporary_files_and_a_clearing_takes_every_kin
     let result = rig.models.clear();
     assert_eq!(removed(&result), (&json!(1), &json!(11)), "the cache is moving: everything of this scout's");
     assert!(rig.cache.join("foreign.gguf").exists(), "and nothing of anyone else's");
+}
+
+/// #320: «purge cache: removed 12 file(s), freed 18,130,424,151 bytes» named no model, and the operator could not tell what a start now brings back.
+#[test]
+fn a_purge_names_the_models_it_deleted_and_what_each_took() {
+    let rig = Rig::new("purge-names");
+    // Two parts of one set, a copy that never finished, a projector of its own, and a model whole in a folder.
+    rig.ours("org/q8/qwen-Q8-00001-of-00002.gguf", &[b'x'; 60]);
+    rig.ours("org/q8/qwen-Q8-00002-of-00002.gguf", &[b'x'; 40]);
+    rig.ours("org/q4/qwen-Q4.gguf", &[b'x'; 10]);
+    rig.ours("org/q4/qwen-Q4.tmp", &[b'x'; 5]);
+    rig.ours("org/q4/mmproj-qwen.gguf", &[b'x'; 3]);
+    rig.put("fold/whisper/weights.bin", &[b'x'; 20]);
+    rig.models.downloaded.add(&rig.cache.join("fold/whisper"));
+    assert_eq!(
+        rig.models.purge(&[]).get("models").cloned(),
+        Some(json!([
+            {"name": "qwen-Q8", "sizeBytes": 100},
+            {"name": "whisper", "sizeBytes": 20},
+            {"name": "qwen-Q4", "sizeBytes": 15},
+            {"name": "mmproj-qwen", "sizeBytes": 3},
+        ])),
+        "the parts of a set and a copy under way are one model with their bytes together, a folder model is its own name, and the biggest comes first"
+    );
+}
+
+/// The same words are said by the purge, a stopped cell's models, an eviction and the cache's keeper: `ModelFetcher::removal_words` is where they are made.
+#[test]
+fn a_cleaning_names_its_models_in_the_journal_and_cuts_a_long_list() {
+    let rig = Rig::new("journal-words");
+    for at in 1..=10u64 {
+        rig.ours_of(&format!("org/m{at:02}/m{at:02}-Q4.gguf"), at << 30);
+    }
+    rig.ours("org/tiny/tiny.gguf", &[b'x'; 640]);
+    let result = rig.models.purge(&[]);
+    assert_eq!(result["removed"], json!(11), "every file went");
+    let (freed, models) = (result["freedBytes"].as_u64().unwrap(), result["models"].as_array().unwrap().clone());
+    assert_eq!(models.len(), 11, "and every model of them is answered");
+    assert_eq!(freed, 55 * (1u64 << 30) + 640, "the bytes of every file that went");
+    let words = ModelFetcher::removal_words("purge cache", 11, &models, freed);
+    assert!(words.starts_with("[llama-node] purge cache: removed 11 file(s), freed 59,055,800,960 bytes — "), "{words}");
+    assert!(words.contains("m10-Q4 (10.0 GiB)"), "the biggest model first, in a size an operator reads: {words}");
+    assert!(words.contains("m03-Q4 (3.0 GiB)"), "and the last of what the line names: {words}");
+    assert!(!words.contains("m02-Q4") && !words.contains("tiny"), "what the line leaves out is the smaller: {words}");
+    assert!(words.ends_with(", … and 3 model(s) more, the smaller ones"), "{words}");
+    assert_eq!(words.matches(" (").count(), ModelFetcher::NAMED_MODELS, "a model is named once: {words}");
+    assert_eq!(
+        ModelFetcher::removal_words("to make room", 1, &[json!({"name": "tiny", "sizeBytes": 640})], 640),
+        "[llama-node] to make room: removed 1 file(s), freed 640 bytes — tiny (640 bytes)"
+    );
 }
 
 #[test]
@@ -543,14 +631,15 @@ fn a_temporary_file_found_from_before_is_not_gone_on_from() {
     rig.models.ensure(A, &fetch()).unwrap();
     assert_eq!(fs::read(rig.cache.join(A)).unwrap(), b"GGUF");
     assert!(!controller.asked()[0].contains("Range:"), "it may be of another file under the same name");
+    assert_eq!(fs::read(rig.cache.join(A).with_extension("tmp")).unwrap(), b"somebody else's half");
 }
 
 #[test]
-fn an_answer_of_no_said_length_is_taken_as_it_came() {
+fn an_answer_of_no_said_length_cannot_spend_the_reserve() {
     let controller = StandIn::serving(|_| b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nGGUF".to_vec());
     let rig = Rig::new("copy-no-length").with_controller(&controller);
-    rig.models.ensure(A, &fetch()).unwrap();
-    assert_eq!(fs::read(rig.cache.join(A)).unwrap(), b"GGUF", "a copy of no said length has nothing to be short of");
+    assert!(rig.models.ensure(A, &fetch()).unwrap_err().message.contains("size unknown"));
+    assert!(!rig.cache.join(A).exists());
 }
 
 #[test]
@@ -795,6 +884,19 @@ fn the_parts_of_a_split_model_are_named_from_its_first() {
     for alone in ["org/big-00002-of-00003.gguf", "org/big-00001-of-00001.gguf", "org/big.gguf"] {
         assert_eq!(splits.parts(alone), [alone], "a later part named by itself is a file like any other");
     }
+}
+
+#[test]
+fn the_parts_of_a_split_model_share_the_name_the_journal_uses() {
+    let splits = SplitGguf::new().unwrap();
+    assert_eq!(splits.stem("org/big-00001-of-00003.gguf"), "big", "the first part, and its folder is not the name");
+    assert_eq!(splits.stem("org/big-00003-of-00003.gguf"), "big", "a later part is of the same model");
+    assert_eq!(
+        splits.stem("qwen-Q4.gguf"),
+        "qwen-Q4.gguf",
+        "a file that is no part keeps its name whole, the suffix and all: it is the journal that cuts it"
+    );
+    assert_eq!(splits.stem("weights.bin"), "weights.bin", "and of another kind, whole");
 }
 
 #[test]
@@ -1221,16 +1323,22 @@ fn the_budget_is_a_whole_number_of_bytes_and_null_takes_it_off() {
     let rig = Rig::new("budget");
     let budget = &rig.keeper.budget;
     let five = 5_i64 << 30;
+    // The setting alone, with no disk to say its own bound (#164): what is left is the bound against a typo.
     assert_eq!(budget.value(), None, "a size nobody chose is not made up");
-    assert_eq!((budget.set(&json!(five)).unwrap(), budget.value()), (Some(five), Some(five)));
+    assert_eq!((budget.set(&json!(five), None).unwrap(), budget.value()), (Some(five), Some(five)));
     for bad in
         [json!(0), json!((1_i64 << 30) - 1), json!((1_i64 << 50) + 1), json!("5"), json!(2.5), json!(true), json!([]), json!({})]
     {
-        assert_eq!(budget.set(&bad).err().map(|refused| refused.status), Some(400), "{bad}");
+        assert_eq!(budget.set(&bad, None).err().map(|refused| refused.status), Some(400), "{bad}");
         assert_eq!(budget.value(), Some(five), "{bad}");
     }
-    assert_eq!(budget.set(&json!(1_i64 << 30)).unwrap(), Some(1 << 30));
-    assert_eq!((budget.set(&Value::Null).unwrap(), budget.value()), (None, None));
+    assert_eq!(budget.set(&json!(1_i64 << 30), None).unwrap(), Some(1 << 30));
+    let typo = budget.set(&json!((1_i64 << 50) + 1), None).expect_err("a number past even the bound against a typo is refused");
+    assert!(
+        !typo.message.contains("disk can give it"),
+        "{typo}: no disk was asked here, so none of them is blamed for the refusal"
+    );
+    assert_eq!((budget.set(&Value::Null, None).unwrap(), budget.value()), (None, None));
     assert_eq!(rig.state.get("cacheBudgetBytes"), None);
     for stored in [json!("5"), json!(true), json!(12), json!(-1), json!(2.0)] {
         rig.state.change(|doc| doc.insert("cacheBudgetBytes".to_string(), stored.clone()));
@@ -1286,7 +1394,11 @@ fn the_log_of_starts_is_newest_first_and_a_model_that_ran_keeps_its_word() {
 fn nothing_is_trimmed_while_no_model_is_known_to_have_run() {
     let rig = Rig::shelf("trim-waiting");
     let before = rig.left();
-    assert_eq!(rig.keeper.trim(), json!({"removed": 0, "freedBytes": 0, "waiting": true}), "unknown is not nothing");
+    assert_eq!(
+        rig.keeper.trim(),
+        json!({"removed": 0, "freedBytes": 0, "models": [], "waiting": true}),
+        "unknown is not nothing, and nothing named is nothing deleted"
+    );
     rig.begin("c22005", &[A]);
     assert_eq!(rig.keeper.trim()["waiting"], json!(true), "a start that reached no running process is no model that ran");
     assert_eq!(rig.left(), before);
@@ -1295,117 +1407,7 @@ fn nothing_is_trimmed_while_no_model_is_known_to_have_run() {
 }
 
 #[test]
-fn a_trim_keeps_the_last_model_with_its_files_and_takes_what_is_older_and_never_a_foreign_file() {
-    let rig = Rig::shelf("trim");
-    rig.ran("c22001", &[A]);
-    rig.ran("c22002", &[B]);
-    rig.ran("c22003", &[C, C_MM]);
-    let result = rig.keeper.trim();
-    assert_eq!(rig.left(), sorted(vec![C, C_MM, FOREIGN]));
-    assert_eq!(result, json!({"removed": 5, "freedBytes": 87, "waiting": false}), "A, B, both parts and the folder as one entry");
-    assert!(!rig.cache.join("org/a").exists() && !rig.cache.join("fold").exists() && rig.cache.join("org/c/q4").is_dir());
-    assert_eq!(rig.keeper.trim(), json!({"removed": 0, "freedBytes": 0, "waiting": false}), "a second trim finds nothing to do");
-}
-
-#[test]
-fn a_trim_keeps_as_many_models_as_the_setting_says() {
-    let rig = Rig::shelf("trim-two");
-    rig.keeper.keep.set(&json!(2)).unwrap();
-    rig.ran("c22001", &[A]);
-    rig.ran("c22002", &[B]);
-    rig.ran("c22003", &[C, C_MM]);
-    rig.keeper.trim();
-    assert_eq!(rig.left(), sorted(vec![B, C, C_MM, FOREIGN]));
-
-    let rig = Rig::shelf("trim-five");
-    rig.keeper.keep.set(&json!(5)).unwrap();
-    rig.ran("c22001", &[A]);
-    rig.ran("c22002", &[B]);
-    rig.ran("c22003", &[C, C_MM]);
-    rig.keeper.trim();
-    assert_eq!(rig.left(), sorted(vec![A, B, C, C_MM, FOREIGN]), "and what never ran in this log is not one of them");
-}
-
-#[test]
-fn a_kept_model_keeps_every_part_and_a_folder_stays_or_goes_whole() {
-    let rig = Rig::shelf("trim-parts");
-    rig.ran("c22001", &[S1]);
-    rig.ran("c22002", &[C]);
-    rig.keeper.set_keep(&json!(2)).unwrap();
-    assert!(rig.cache.join(S1).exists() && rig.cache.join(S2).exists(), "the engine opens the other parts by name");
-
-    let rig = Rig::shelf("trim-folder-goes");
-    rig.ran("c22001", &[FOLDER]);
-    rig.ran("c22002", &[C]);
-    rig.keeper.trim();
-    assert!(!rig.cache.join(FOLDER).exists());
-
-    let rig = Rig::shelf("trim-folder-stays");
-    rig.ran("c22001", &[C]);
-    rig.ran("c22002", &[FOLDER]);
-    rig.keeper.trim();
-    assert!(rig.cache.join(FOLDER).join("FP32/weights.bin").is_file() && !rig.cache.join(C).exists());
-}
-
-#[test]
-fn a_running_process_or_a_live_cell_keeps_its_model_whatever_its_age() {
-    let rig = Rig::shelf("trim-held");
-    rig.ran("c22001", &[A]);
-    rig.ran("c22002", &[C]);
-    rig.cells.held.lock().unwrap().push(rig.cache.join(A).to_string_lossy().into_owned());
-    rig.keeper.trim();
-    assert!(rig.cache.join(A).exists() && rig.cache.join(C).exists() && !rig.cache.join(B).exists());
-
-    let rig = Rig::shelf("trim-starting");
-    rig.ran("c22001", &[A]);
-    rig.begin("c22002", &[B]);
-    rig.ran("c22003", &[C, C_MM]);
-    rig.cells.live.lock().unwrap().insert("c22002".to_string());
-    rig.keeper.trim();
-    assert!(rig.cache.join(B).exists(), "a cell still starting has asked for its files from its first moment");
-    assert!(!rig.cache.join(A).exists());
-    rig.cells.live.lock().unwrap().clear();
-    rig.keeper.trim();
-    assert!(!rig.cache.join(B).exists(), "the same start that failed is no model that ran");
-
-    let rig = Rig::shelf("trim-live");
-    rig.ran("c22001", &[A]);
-    rig.ran("c22002", &[B]);
-    rig.ran("c22003", &[C, C_MM]);
-    rig.cells.live.lock().unwrap().insert("c22001".to_string());
-    rig.keeper.trim();
-    assert!(
-        rig.cache.join(A).exists() && !rig.cache.join(B).exists(),
-        "it ran, and its cell is alive: it stays beyond the setting"
-    );
-}
-
-#[test]
-fn a_start_that_never_ran_takes_no_place_from_the_model_that_did() {
-    let rig = Rig::shelf("trim-not-ran");
-    rig.ran("c22001", &[A]);
-    rig.begin("c22002", &[B]);
-    rig.keeper.trim();
-    assert!(rig.cache.join(A).exists(), "the last model that ran");
-    assert!(!rig.cache.join(B).exists(), "the newest asked for, its start not over and its cell not alive");
-}
-
-#[test]
-fn a_trim_leaves_a_file_being_written_until_its_download_is_over() {
-    let rig = Rig::shelf("trim-flight");
-    rig.ran("c22001", &[A]);
-    rig.ran("c22002", &[C, C_MM]);
-    let tmp = rig.ours("org/b/q4/b-Q4.gguf.tmp", &[b'x'; 3]);
-    rig.models.flying(&tmp, true);
-    rig.keeper.trim();
-    assert!(tmp.is_file(), "a trim on one port does not break a download on another");
-    rig.models.flying(&tmp, false);
-    rig.keeper.trim();
-    assert!(!tmp.exists());
-}
-
-#[test]
-fn lowering_the_setting_trims_at_once_and_raising_it_or_a_refused_number_takes_nothing() {
+fn changing_a_legacy_setting_takes_nothing() {
     let rig = Rig::shelf("trim-set");
     rig.keeper.keep.set(&json!(3)).unwrap();
     rig.ran("c22001", &[A]);
@@ -1413,7 +1415,7 @@ fn lowering_the_setting_trims_at_once_and_raising_it_or_a_refused_number_takes_n
     rig.ran("c22003", &[C, C_MM]);
     let result = rig.keeper.set_keep(&json!(1)).unwrap();
     assert_eq!((&result["keep"], &result["waiting"]), (&json!(1), &json!(false)));
-    assert!(!rig.cache.join(A).exists() && !rig.cache.join(B).exists() && rig.cache.join(C).exists());
+    assert!(rig.cache.join(A).exists() && rig.cache.join(B).exists() && rig.cache.join(C).exists());
     let before = rig.left();
     assert_eq!(rig.keeper.set_keep(&json!(5)).unwrap()["removed"], json!(0));
     assert_eq!(rig.left(), before);
@@ -1438,30 +1440,56 @@ fn weighed(name: &str, budget: i64, live: &[&str]) -> Rig {
     rig
 }
 
+/// Issue #311: a trial finds its model in the library this machine mounts (`libraryHere`) — the controller reads it at a path of its own —
+/// and a file of another size there is another model, refused as before.
 #[test]
-fn a_budget_keeps_the_newest_that_fit_and_lets_an_older_one_take_the_room_of_one_that_does_not() {
-    for (budget, live, want) in [
-        (60, &[][..], vec![B, C, C_MM]),
-        (55, &[][..], vec![B, C, C_MM]),
-        (50, &[][..], vec![A, C, C_MM]),
-        (30, &[][..], vec![A, B]),
-        (40, &["c22002"][..], vec![A, B]),
-        (5, &["c22003"][..], vec![C, C_MM]),
-    ] {
-        let rig = weighed(&format!("budget-{budget}"), budget, live);
-        let mut want = want;
-        want.push(FOREIGN);
-        assert_eq!(rig.left(), sorted(want), "{budget} GiB, live {live:?}");
-    }
+fn a_trial_reads_its_model_where_this_machine_mounts_the_library() {
+    use crate::runtimes::trials::TrialModels;
+    let rig = Rig::new("trial-library");
+    let library = rig.folder.path.join("nas/models");
+    let file = library.join(A);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"abcd").unwrap();
+    let hint = json!({"path": "/data/models/m/a/q.gguf", "size": 4});
+    assert_eq!(TrialModels::held(&*rig.models, A, Some(&hint)), None, "negative: no library known here, no copy: not held");
+    rig.state.change(|doc| doc.insert("libraryHere".to_string(), json!(library.display().to_string())));
+    assert_eq!(
+        TrialModels::held(&*rig.models, A, Some(&hint)),
+        Some(library.join(A)),
+        "read where this machine mounts the library"
+    );
+    let other = json!({"path": "/data/models/m/a/q.gguf", "size": 5});
+    assert_eq!(TrialModels::held(&*rig.models, A, Some(&other)), None, "negative: another size is another model");
 }
 
+/// Issue #308: a running cell's file that lies on another shelf takes none of this shelf's room. Basalt's 106 GiB on the SSD cache weighed
+/// against the model cache's 100 GiB, and every trim deleted every model there while Basalt ran — 20.5 GB of gemma at a scout's restart.
 #[test]
-fn a_budget_taken_off_gives_the_count_its_word_again() {
-    let rig = weighed("budget-off", 100, &[]);
-    assert_eq!(rig.left(), sorted(vec![A, B, C, C_MM, FOREIGN]));
-    let result = rig.keeper.set_budget(&Value::Null).unwrap();
-    assert_eq!(result["budgetBytes"], Value::Null);
-    assert_eq!(rig.left(), sorted(vec![C, C_MM, FOREIGN]));
+fn a_running_cell_s_file_on_another_shelf_takes_none_of_this_shelf_s_budget() {
+    let rig = weighed("budget-other-shelf", 60, &[]);
+    let before = rig.left();
+    let elsewhere = rig.folder.path.join("ssd/basalt/model.basalt");
+    fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
+    fs::File::create(&elsewhere).unwrap().set_len(106 << 30).unwrap();
+    rig.cells.held.lock().unwrap().push(elsewhere.display().to_string());
+    rig.keeper.trim();
+    assert_eq!(rig.left(), before, "the same models stay while the other shelf's cell runs");
+    assert!(elsewhere.exists(), "the other shelf's file is not this shelf's to delete");
+}
+
+/// The other half of #308: a running cell's file that this shelf downloaded still takes its room. A runs (10 GiB of 25): B's 20 do not fit beside it.
+#[test]
+fn a_running_cell_s_file_on_this_shelf_still_takes_its_room() {
+    const GIB: u64 = 1 << 30;
+    let rig = Rig::new("budget-held-here");
+    for (rel, size) in [(A, 10), (B, 20)] {
+        rig.ours_of(rel, size * GIB);
+    }
+    rig.ran("c22001", &[A]);
+    rig.ran("c22002", &[B]);
+    rig.cells.held.lock().unwrap().push(rig.cache.join(A).display().to_string());
+    rig.keeper.set_budget(&json!(25_i64 << 30)).unwrap();
+    assert_eq!(rig.left(), sorted(vec![A, B]), "the legacy setting cannot evict either");
 }
 
 #[test]
@@ -1500,6 +1528,36 @@ fn foreign_files_are_counted_without_the_hidden_scratch_and_what_is_no_model() {
         json!({"files": 3, "bytes": 27, "folders": [{"folder": "org", "files": 2, "bytes": 15}, {"folder": "other", "files": 1, "bytes": 12}]})
     );
     assert_eq!(Rig::new("foreign-none").keeper.foreign_files(), Vec::<(PathBuf, u64)>::new());
+}
+
+#[test]
+fn the_cache_names_the_copies_a_start_of_this_machine_would_read() {
+    // Issue #170: the board refuses an assembly whose file the library lacks, and a start reads the copy lying in the machine's cache instead — so the machine
+    // says which names it holds. A name the writing of a copy leaves behind (`.tmp`), a log, and the scout's own hidden scratch are not models; a copy this
+    // scout did not download is named too, since a start reads whatever lies at the name it was given (`foreign` is what counts those apart, for the operator
+    // to delete). A folder answers by its own name when it carries the mark of a finished bring, and is not walked into: its files carry no name a cell uses.
+    let rig = Rig::new("copies");
+    rig.ours(A, b"x");
+    rig.put(FOREIGN, b"yy");
+    rig.put("org/a/q4/a-Q4.gguf.tmp", b"z");
+    rig.put("org/a/q4/a-Q4.log", b"w");
+    rig.put(".cells/22001/scratch.bin", b"s");
+    rig.put(&format!("{FOLDER}/.caravan-folder.json"), b"{}");
+    rig.put(&format!("{FOLDER}/weights.bin"), b"m");
+    rig.put("fold/half.part/weights.bin", b"p");
+    assert_eq!(rig.keeper.copies(), (vec![FOLDER.to_string(), A.to_string(), FOREIGN.to_string()], false));
+    assert_eq!(rig.keeper.facts()["copies"], json!([FOLDER, A, FOREIGN]));
+    assert!(rig.keeper.facts().get("copiesMore").is_none(), "a list that holds everything says nothing more");
+    // A cache that holds more names than one report carries says so: the board reads such a list as no answer, not as the absence of what it left out.
+    let crowd = Rig::new("copies-crowd");
+    for at in 0..=CacheKeeper::COPIES_MAX {
+        crowd.ours(&format!("crowd/m{at:04}.gguf"), b"x");
+    }
+    let (names, more) = crowd.keeper.copies();
+    assert_eq!((names.len(), more), (CacheKeeper::COPIES_MAX, true));
+    assert_eq!(crowd.keeper.facts()["copiesMore"], json!(true));
+    // A machine with nothing in its cache says an empty list, and is not answered for by an absence of the key.
+    assert_eq!(Rig::new("copies-none").keeper.copies(), (Vec::<String>::new(), false));
 }
 
 #[test]
@@ -1572,7 +1630,7 @@ fn the_figures_are_reused_for_some_seconds_and_measured_again_after_a_deletion()
     rig.ran("c22001", &[C]);
     rig.keeper.keep.set(&json!(1)).unwrap();
     rig.keeper.trim();
-    assert_eq!(rig.keeper.facts()["managedBytes"], json!(30), "a trim makes the next report measure again");
+    assert_eq!(rig.keeper.facts()["managedBytes"], json!(122), "a legacy setting does not remove files");
 }
 
 #[test]
@@ -1644,11 +1702,11 @@ fn the_cache_turned_off_takes_what_is_this_scout_s_but_for_what_a_cell_holds() {
     let library = rig.folder.path.join("library");
     fs::create_dir_all(&library).unwrap();
     rig.cells.held.lock().unwrap().push(rig.cache.join(C).to_string_lossy().into_owned());
-    let result = rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy())).unwrap();
+    let result = rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy()), &Value::Null).unwrap();
     assert_eq!((&result["off"], &result["removed"]), (&json!(true), &json!(6)));
     assert_eq!(rig.left(), sorted(vec![C, FOREIGN]));
     assert!(rig.models.off.is_off());
-    let result = rig.keeper.set_off(&json!(false), &Value::Null).unwrap();
+    let result = rig.keeper.set_off(&json!(false), &Value::Null, &Value::Null).unwrap();
     assert_eq!((&result["off"], &result["removed"]), (&json!(false), &json!(0)));
     assert_eq!(rig.left(), sorted(vec![C, FOREIGN]), "turned on, it takes nothing");
 }
@@ -1663,12 +1721,12 @@ fn the_cache_is_not_turned_off_with_no_way_to_read_or_while_a_start_brings_its_f
         (json!(true), json!(library.to_string_lossy())),
         (json!(true), json!("relative")),
     ] {
-        let refused = rig.keeper.set_off(&off, &said).err().unwrap();
+        let refused = rig.keeper.set_off(&off, &said, &Value::Null).err().unwrap();
         assert_eq!(refused.status, 400, "{off} {said}");
         assert_eq!(rig.left(), before, "{off} {said}");
         assert!(!rig.models.off.is_off(), "{off} {said}");
     }
-    let refused = rig.keeper.set_off(&json!(true), &Value::Null).err().unwrap();
+    let refused = rig.keeper.set_off(&json!(true), &Value::Null, &Value::Null).err().unwrap();
     assert_eq!(refused.status, 409, "no folder named, and this machine cannot read through the controller");
     assert!(refused.message.contains("install fuse3"), "{refused:?}");
     assert_eq!(rig.left(), before);
@@ -1676,7 +1734,7 @@ fn the_cache_is_not_turned_off_with_no_way_to_read_or_while_a_start_brings_its_f
     fs::create_dir_all(&library).unwrap();
     rig.cells.loading.lock().unwrap().insert("c22003".to_string());
     assert_eq!(
-        rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy())).err().map(|refused| refused.status),
+        rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy()), &Value::Null).err().map(|refused| refused.status),
         Some(409)
     );
     assert_eq!(rig.left(), before);
@@ -1690,7 +1748,7 @@ fn a_cache_that_is_off_brings_nothing_to_this_disk() {
     let library = rig.folder.path.join("library");
     fs::create_dir_all(library.join("org/a/q4")).unwrap();
     fs::write(library.join(A), b"GGUF").unwrap();
-    rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy())).unwrap();
+    rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy()), &Value::Null).unwrap();
     assert_eq!(rig.models.ensure(A, &Fetch::default()).unwrap(), library.join(A));
     assert_eq!(
         rig.models.ensure(B, &Fetch::default()).err().map(|refused| refused.status),
@@ -1781,7 +1839,7 @@ fn what_the_cells_made_is_counted_and_goes_with_clear_and_with_the_cache_going_o
     rig.cells.live.lock().unwrap().clear();
     let library = rig.folder.path.join("library");
     fs::create_dir_all(&library).unwrap();
-    let off = rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy())).unwrap();
+    let off = rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy()), &Value::Null).unwrap();
     assert!(!running.exists(), "the cache going off takes it too");
     assert_eq!(off["freedBytes"], 200);
 }
@@ -1798,7 +1856,7 @@ fn a_folder_in_the_scratch_with_no_port_s_name_is_not_taken() {
 }
 
 #[test]
-fn what_a_cell_made_goes_when_the_trim_takes_its_model_and_stays_while_the_model_stays() {
+fn starts_leave_all_engine_data_alone() {
     let rig = Rig::new("scratch-trim");
     rig.ours(A, &[b'x'; 10]);
     rig.ours(B, &[b'x'; 10]);
@@ -1806,13 +1864,13 @@ fn what_a_cell_made_goes_when_the_trim_takes_its_model_and_stays_while_the_model
     rig.keeper.uses.begin("c1", &[A.to_string()]);
     rig.keeper.commit("c1");
     assert!(a.exists(), "the model that ran stays, and what was made from it");
-    assert!(!b.exists() && !unknown.exists(), "no model of the log stands behind these");
+    assert!(b.exists() && unknown.exists(), "no model of the log stands behind these");
     rig.keeper.uses.begin("c2", &[B.to_string()]);
     made(&rig, "c2", 1);
     rig.keeper.commit("c2");
-    assert!(!a.exists(), "A left the cache: keep is one model");
+    assert!(a.exists(), "keep is ignored");
     assert!(rig.models.scratch("c2").exists());
-    assert!(!rig.cache.join(A).exists());
+    assert!(rig.cache.join(A).exists());
 }
 
 #[test]
@@ -1824,52 +1882,23 @@ fn the_trim_takes_no_scratch_while_the_log_knows_no_model_that_ran() {
 }
 
 #[test]
-fn room_is_made_from_what_was_not_used_for_longest_and_only_until_there_is_enough() {
-    let rig = Rig::new("room");
-    let (a, b, c, foreign) =
-        (rig.ours(A, &[b'x'; 10]), rig.ours(B, &[b'x'; 10]), rig.ours(C, &[b'x'; 10]), rig.put(FOREIGN, b"mine"));
-    let never_logged = rig.ours("org/n/never.gguf", &[b'x'; 10]);
-    let scratch_of_a = made(&rig, "c1", 1);
-    for (cell, file) in [("c1", A), ("c2", B), ("c3", C)] {
-        rig.keeper.uses.begin(cell, &[file.to_string()]);
-    }
-    rig.cells.live.lock().unwrap().insert("c3".to_string());
-    // The disk has the room of the copies that are gone.
-    let free = || Some([&a, &b, &c, &never_logged].iter().filter(|path| !path.exists()).count() as u64);
-    assert_eq!(rig.keeper.room_until(1, 1, &free), Ok(()));
-    assert!(!never_logged.exists(), "a copy the log does not name goes first");
-    assert!(!a.exists(), "then the oldest");
-    assert!(!scratch_of_a.exists(), "with what was made from it");
-    assert!(b.exists(), "there is room: the rest stays");
-    assert_eq!(rig.keeper.room_until(8, 1, &free), Err(room::Short::Disk { free: 3 }), "nothing more can go: said so");
-    assert!(c.exists(), "the file of a cell that is starting stays whatever is short");
-    assert!(foreign.exists(), "what is not this scout's stays");
-    assert_eq!(rig.keeper.room_until(1 << 40, 1, &|| None), Ok(()), "a disk that does not say is not refused");
-    assert_eq!(
-        rig.keeper.room_until(1 << 40, 1, &|| Some(1 << 41)),
-        Ok(()),
-        "the cache's budget is what a trim keeps, not a bound on a copy"
-    );
-}
-
-#[test]
 fn a_copy_that_would_not_fit_is_refused_before_a_byte_is_written() {
     let rig = Rig::new("no-room");
     // 1 GB, and the 2 GB the machine keeps beside a copy, on a disk with 2 GB free: the answer is refused by its head, and its body never read.
     let head = b"HTTP/1.1 200 OK\r\nContent-Length: 1073741824\r\nConnection: close\r\n\r\nx".to_vec();
     let controller = StandIn::serving(move |_| head.clone());
     let rig = rig.with_controller(&controller);
-    rig.disks.has(&rig.cache, Some(2 << 30));
+    rig.disks.has_free(&rig.cache, 2 << 30);
     let refused = rig.models.ensure(A, &Fetch::default()).unwrap_err();
     let words = format!(
-        "no room for a-Q4.gguf: it takes 1.0 GB and {} has 2.0 GB free, with every copy no cell is using gone. Nothing was copied. {}",
+        "no room for a-Q4.gguf: it takes 1.0 GiB and {} has 2.0 GiB free, reserve 20 GiB, missing 20401094656 bytes (19.0 GiB). Nothing was copied. {}",
         rig.cache.display(),
         Shelf::CACHE.when_full
     );
     assert!(refused.message.contains(&words), "no keeper stands: the disk says it, {refused:?}");
     let asked = Arc::new(Mutex::new(Vec::new()));
     let heard = Arc::clone(&asked);
-    rig.models.room_comes_from(Arc::new(move |bytes, label, free| {
+    rig.models.room_comes_from(Arc::new(move |bytes, label, free, _, _| {
         heard.lock().unwrap().push((bytes, label.to_string(), free()));
         Err(format!("the keeper's words for {label}"))
     }));
@@ -1886,25 +1915,188 @@ fn a_copy_that_would_not_fit_is_refused_before_a_byte_is_written() {
     assert!(rig.cache.exists(), "the cache's own folder stays");
 }
 
+/// The SSD cache of the rig, its keeper the one that makes room for its copies, as a scout's cells hook it.
+fn work_with_keeper(rig: &Rig, name: &str) -> PathBuf {
+    let work = work_of(rig, name);
+    let keeper = Arc::downgrade(&rig.work);
+    rig.work_models.room_comes_from(Arc::new(move |bytes, label, free, pins, until| {
+        let keeper = keeper.upgrade().unwrap();
+        keeper.admit(bytes, label, free, pins, &[&keeper], until)
+    }));
+    work
+}
+
+/// Issue #502: a start is weighed whole before its first byte. Each of these files fits the disk by itself, and the check of one file at a
+/// time — the only one before — copied the first of them and refused the start at the file that no longer fitted: a DeepSeek set wrote all
+/// its parts to the SSD before its Engram of 111 GB was refused.
+#[test]
+fn a_start_whose_files_do_not_fit_together_is_refused_before_its_first_byte() {
+    let controller = controller_of(&[(S1, b"GGUF"), (S2, b"GGUF"), (B, b"GGUF")]);
+    let rig = Rig::new("start-whole").with_controller(&controller);
+    let work = work_with_keeper(&rig, "work");
+    rig.disks.has_free(&work, 5 << 30);
+    let hints = json!({ S1: {"size": 2i64 << 30}, S2: {"size": 2i64 << 30}, B: {"size": 3i64 << 30} });
+    let refused = rig.work_models.fetch_all(&[S1.to_string(), B.to_string()], true, "c50201", Some(&hints)).unwrap_err();
+    let words = format!(
+        "model download failed: no room for the copy of 3 files (s-00001-of-00002.gguf and the rest): it takes 7.0 GiB and {} has 5.0 GiB free, reserve 20 GiB, missing 23622320128 bytes (22.0 GiB). Nothing was copied. {}",
+        work.display(),
+        Shelf::WORK.when_full
+    );
+    assert_eq!(refused.message, words, "the whole the start brings, in the words a copy of one file hears");
+    for file in [S1, S2, B] {
+        assert!(!work.join(file).exists() && !work.join(file).with_extension("tmp").exists(), "{file}: not a byte of it");
+    }
+}
+
+/// What the shelf `models` is asked to make room for, in order — (bytes, what the copy is called) —, answered by `room`.
+fn rooms_asked(models: &ModelFetcher, room: fn(&str) -> Result<(), String>) -> Arc<Mutex<Vec<(u64, String)>>> {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&asked);
+    models.room_comes_from(Arc::new(move |bytes, label, _, _, _| {
+        heard.lock().unwrap().push((bytes, label.to_string()));
+        room(label)
+    }));
+    asked
+}
+
+/// Issue #502: the whole a start asks room for is what it writes here, and nothing of what it keeps; each copy then asks for its own room
+/// as it begins, as before — the disk may have been taken meanwhile.
+#[test]
+fn a_start_asks_room_for_what_it_writes_here_and_each_copy_still_asks_for_its_own() {
+    let controller = controller_of(&[(S2, b"GGUF"), (B, b"GGUF")]);
+    let rig = Rig::new("start-written").with_controller(&controller);
+    let work = work_of(&rig, "work");
+    copy_on(&rig.work_models, S1, 7);
+    let asked = rooms_asked(&rig.work_models, |_| Ok(()));
+    let hints = json!({ S1: {"size": 7}, S2: {"size": 2i64 << 30}, B: {"size": 3i64 << 30} });
+    rig.work_models.fetch_all(&[S1.to_string(), B.to_string()], true, "c50202", Some(&hints)).unwrap();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            (5 << 30, "the copy of 2 files (s-00002-of-00002.gguf and the rest)".to_string()),
+            ((3 << 30) + 4, "s-00002-of-00002.gguf (2/2)".to_string()),
+            (4, "b-Q4.gguf (2/2)".to_string()),
+        ],
+        "the whole first, less the part kept here; then each copy, by what the controller sends"
+    );
+    assert!(work.join(S2).exists() && work.join(B).exists());
+}
+
+/// Issue #502: a first part here of another size than the controller's is another model, and a start brings its parts again with it
+/// (`ensure`): the parts beside it weigh in the whole, though they lie here.
+#[test]
+fn a_first_part_that_is_another_file_now_weighs_its_parts_again() {
+    let rig = Rig::new("start-renewed");
+    work_of(&rig, "work");
+    let (first, second) = (copy_on(&rig.work_models, S1, 7), copy_on(&rig.work_models, S2, 8));
+    let asked = rooms_asked(&rig.work_models, |label| Err(format!("no room for {label}")));
+    rig.work_models.fetch_all(&[S1.to_string()], true, "c50205", Some(&json!({ S1: {"size": 9} }))).unwrap_err();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(17, "the copy of 2 files (s-00001-of-00002.gguf and the rest)".to_string())],
+        "9 bytes of the new first part, and the 8 of the part beside it that comes again"
+    );
+    assert_eq!(
+        (first.metadata().unwrap().len(), second.metadata().unwrap().len()),
+        (7, 8),
+        "a refused start changes nothing here"
+    );
+}
+
+/// Issue #502: what a start reads with no copy on this shelf asks it for no room — a file read where the controller reads it, a copy kept
+/// here, the library while the cache is off —, and a start that keeps no copies asks room for the copy it writes over the one here.
+#[test]
+fn a_start_asks_no_room_for_what_it_reads_where_it_lies_and_room_for_what_it_writes_again() {
+    let rig = Rig::new("start-no-copy");
+    let library = rig.folder.path.join("library");
+    fs::create_dir_all(library.join("org/a/q4")).unwrap();
+    fs::write(library.join(A), b"GGUF").unwrap();
+    let asked = rooms_asked(&rig.models, |label| Err(format!("no room for {label}")));
+    let in_place = json!({ A: {"path": library.join(A).to_string_lossy(), "size": 4} });
+    let read = rig.models.fetch_all(&[A.to_string()], true, "c50203", Some(&in_place)).unwrap();
+    assert_eq!(read, [library.join(A).display().to_string()], "read where the controller reads it");
+    rig.ours(B, &[b'x'; 10]);
+    let kept = json!({ B: {"size": 10} });
+    assert_eq!(
+        rig.models.fetch_all(&[B.to_string()], true, "c50203", Some(&kept)).unwrap(),
+        [rig.cache.join(B).display().to_string()]
+    );
+    assert!(asked.lock().unwrap().is_empty(), "a file read where it lies and a copy kept here ask no room: {asked:?}");
+    let refused = rig.models.fetch_all(&[B.to_string()], false, "c50203", Some(&kept)).unwrap_err();
+    assert_eq!(*asked.lock().unwrap(), [(10, "b-Q4.gguf".to_string())], "a start that keeps no copies writes this one again");
+    assert_eq!(refused.message, "model download failed: no room for b-Q4.gguf");
+    assert_eq!(fs::read(rig.cache.join(B)).unwrap(), [b'x'; 10], "and the copy here is as it was");
+    rig.models.off.set(true, Some(&library));
+    rig.models.off.choose(true);
+    assert_eq!(rig.models.fetch_all(&[A.to_string()], true, "c50203", None).unwrap(), [library.join(A).display().to_string()]);
+    assert_eq!(asked.lock().unwrap().len(), 1, "the cache off reads the library, and asks this disk for nothing");
+}
+
+/// Issue #502: a file another start is copying now weighs only what that copy has still to write — this start waits for it and writes none
+/// of it again —, and all of it for a start that keeps no copies, which writes it again after that one.
+#[test]
+fn a_file_another_start_is_copying_weighs_what_that_copy_has_still_to_write() {
+    let rig = Rig::new("start-flying");
+    let temporary = copy_on(&rig.models, &A.replace(".gguf", ".tmp"), 30);
+    rig.models.flying(&temporary, true);
+    let asked = rooms_asked(&rig.models, |label| Err(format!("no room for {label}")));
+    let hints = json!({ A: {"size": 100} });
+    rig.models.fetch_all(&[A.to_string()], true, "c50204", Some(&hints)).unwrap_err();
+    rig.models.fetch_all(&[A.to_string()], false, "c50204", Some(&hints)).unwrap_err();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(70, "a-Q4.gguf".to_string()), (100, "a-Q4.gguf".to_string())],
+        "the 30 bytes the other copy wrote are on the disk already, and a start that keeps no copies writes all 100 again"
+    );
+    assert_eq!(fs::metadata(&temporary).unwrap().len(), 30, "a refused start touches no copy under way");
+}
+
 #[test]
 fn the_cache_off_by_the_default_way_names_no_folder_and_a_folder_is_a_word_of_the_operator() {
     let rig = Rig::shelf("off-way");
     let can = Rig::with_view("off-way-can", || true);
     let through = &can.keeper;
-    let answer = through.set_off(&json!(true), &Value::Null).unwrap();
+    let answer = through.set_off(&json!(true), &Value::Null, &Value::Null).unwrap();
     assert_eq!((&answer["off"], &answer["library"]), (&json!(true), &Value::Null));
     assert_eq!(through.facts()["through"], true, "off, and nobody named a folder: the long way");
     assert_eq!(through.facts()["canThrough"], true);
     let library = can.folder.path.join("library");
     fs::create_dir_all(&library).unwrap();
-    let answer = through.set_off(&json!(true), &json!(library.to_string_lossy())).unwrap();
+    let answer = through.set_off(&json!(true), &json!(library.to_string_lossy()), &Value::Null).unwrap();
     assert_eq!(answer["library"], json!(library.to_string_lossy()));
     assert_eq!(through.facts()["through"], false, "a folder named: read from there");
     through.models.off.set(true, Some(&library));
-    let _found = through.set_off(&json!(true), &json!("")).unwrap();
+    let _found = through.set_off(&json!(true), &json!(""), &Value::Null).unwrap();
     assert_eq!(through.facts()["through"], true, "back to the controller: the folder stays known, and is not read");
     assert_eq!(through.facts()["library"], json!(library.to_string_lossy()));
     assert_eq!(rig.keeper.facts()["canThrough"], false, "a machine that cannot says so");
+}
+
+/// The setting a controller gives back when the operator said «from the folder» and where the library lies on this machine is not known (#245).
+#[test]
+fn the_cache_off_from_a_folder_not_named_keeps_the_way_and_waits_for_the_mark() {
+    let rig = Rig::shelf("off-way-unknown");
+    let answer = rig.keeper.set_off(&json!(true), &json!(""), &json!(true)).unwrap();
+    assert_eq!((&answer["off"], &answer["library"]), (&json!(true), &Value::Null), "off, and no folder is said");
+    assert!(rig.keeper.facts().get("library").is_none(), "and none is known yet");
+    assert_eq!(
+        way_of(&rig),
+        (json!(true), json!(false), Some(json!(true))),
+        "the short way, though this machine has no way through the controller: it is not asked for one"
+    );
+    // The mark says where the library lies: the scout finds it, and reads by the way the operator chose.
+    let library = library_mount(&rig, "lama-caravan/models");
+    fs::create_dir_all(library.join("org/a/q4")).unwrap();
+    fs::write(library.join(A), b"GGUF").unwrap();
+    rig.keeper.find_library(&mut mounting(&[&library]));
+    assert_eq!(rig.keeper.facts()["library"], json!(library.to_string_lossy()), "the mount that carries the mark");
+    assert_eq!(way_of(&rig), (json!(true), json!(false), Some(json!(true))), "the find does not change the way");
+    assert_eq!(rig.models.off.read_from_library(A, None).unwrap(), library.join(A), "a model is read from the machine's folder");
+    // Negative pin: without the word, no folder named is still the long way — and the machine that cannot go that way refuses, its way unchanged.
+    let refused = rig.keeper.set_off(&json!(true), &Value::Null, &Value::Null).err().unwrap();
+    assert_eq!(refused.status, 409, "{refused:?}");
+    assert!(refused.message.contains("install fuse3"), "{refused:?}");
+    assert_eq!(way_of(&rig), (json!(true), json!(false), Some(json!(true))), "a refusal changes nothing");
 }
 
 #[test]
@@ -1921,7 +2113,100 @@ fn a_library_found_by_itself_does_not_change_the_way() {
     assert_eq!(rig.models.ensure(A, &Fetch::default()).unwrap(), library.join(A), "on the operator's word it is read from there");
 }
 
-/// The folder for Strata's files chosen in the rig's own folder.
+/// A mount of the library in the rig's folder: a folder with the caravan's mark at its top.
+fn library_mount(rig: &Rig, rel: &str) -> PathBuf {
+    let mount = rig.folder.path.join(rel);
+    fs::create_dir_all(&mount).unwrap();
+    fs::write(mount.join(rules::LibraryMark::NAME), r#"{"id": "s1", "name": "Library", "role": "library"}"#).unwrap();
+    mount
+}
+
+/// A finder of a machine that mounts these folders, each asked as it is.
+fn mounting(folders: &[&Path]) -> cache_off::LibraryFinder {
+    let table: String = folders.iter().map(|folder| format!("sierra:/library {} nfs4 rw 0 0\n", folder.display())).collect();
+    cache_off::LibraryFinder::of_table(&table, cache_off::MarkSeen::of, std::time::Duration::from_secs(5))
+}
+
+/// How this machine reads its models: the switch and the way, as the report says them, and the operator's word on the folder, as the state keeps it.
+fn way_of(rig: &Rig) -> (Value, Value, Option<Value>) {
+    let facts = rig.keeper.facts();
+    (facts["off"].clone(), facts["through"].clone(), rig.state.get("cacheOffFromFolder"))
+}
+
+#[test]
+fn a_library_nobody_named_is_found_by_its_mark() {
+    let rig = Rig::new("library-found");
+    let library = library_mount(&rig, "lama-caravan/models");
+    rig.keeper.find_library(&mut mounting(&[]));
+    assert!(rig.keeper.facts().get("library").is_none(), "no mount, no library");
+    rig.keeper.find_library(&mut mounting(&[&library]));
+    assert_eq!(rig.keeper.facts()["library"], json!(library.to_string_lossy()));
+    assert_eq!(way_of(&rig), (json!(false), json!(false), None), "found, and the cache as it was");
+}
+
+#[test]
+fn a_library_that_keeps_its_mark_stays_where_it_is() {
+    let rig = Rig::new("library-stays");
+    let (library, other) = (library_mount(&rig, "lama-caravan/models"), library_mount(&rig, "other"));
+    rig.models.off.set(true, Some(&library));
+    let way = way_of(&rig);
+    rig.keeper.find_library(&mut mounting(&[&library, &other]));
+    assert_eq!(
+        rig.keeper.facts()["library"],
+        json!(library.to_string_lossy()),
+        "its mark still stands: it stays, and a second mark among the mounts is never asked"
+    );
+    assert_eq!(way_of(&rig), way);
+}
+
+/// The library this scout knows at its old mount, under the switch `off` and the way `from_folder`, moves: the old folder goes, and a mount with the mark stands elsewhere.
+fn library_moved(name: &str, off: bool, from_folder: bool) {
+    let rig = Rig::new(name);
+    let old = library_mount(&rig, "lama-caravan-models");
+    rig.models.off.set(off, Some(&old));
+    rig.models.off.choose(from_folder);
+    let way = way_of(&rig);
+    fs::remove_dir_all(&old).unwrap();
+    let new = library_mount(&rig, "lama-caravan/models");
+    rig.keeper.find_library(&mut mounting(&[&new]));
+    assert_eq!(
+        rig.keeper.facts()["library"],
+        json!(new.to_string_lossy()),
+        "{name}: the folder left is no library; the mark says where it is now"
+    );
+    assert_eq!(way_of(&rig), way, "{name}: the way models are read stays the operator's");
+    assert_eq!(rig.state.get("cacheOff"), Some(json!(off)), "{name}");
+}
+
+#[test]
+fn a_library_whose_folder_is_gone_is_found_again_by_its_mark_and_the_way_stays() {
+    library_moved("library-moved-through", true, false);
+    library_moved("library-moved-folder", true, true);
+    library_moved("library-moved-on", false, false);
+}
+
+#[test]
+fn a_library_whose_folder_is_gone_with_no_one_mark_anywhere_is_not_said() {
+    let rig = Rig::new("library-lost");
+    let old = library_mount(&rig, "lama-caravan-models");
+    rig.models.off.set(true, Some(&old));
+    let way = way_of(&rig);
+    fs::remove_dir_all(&old).unwrap();
+    let plain = rig.folder.path.join("plain");
+    fs::create_dir_all(&plain).unwrap();
+    rig.keeper.find_library(&mut mounting(&[&plain, &old]));
+    let facts = rig.keeper.facts();
+    assert!(facts.get("library").is_none(), "not known, and not the folder it left: {facts:?}");
+    assert_eq!(way_of(&rig), way);
+    let named = library_mount(&rig, "named");
+    rig.models.off.set(true, Some(&named));
+    fs::remove_dir_all(&named).unwrap();
+    let (first, second) = (library_mount(&rig, "first"), library_mount(&rig, "second"));
+    rig.keeper.find_library(&mut mounting(&[&first, &second]));
+    assert!(rig.keeper.facts().get("library").is_none(), "two marks: which is the library is the operator's to say");
+}
+
+/// The SSD cache chosen in the rig's own folder.
 fn work_of(rig: &Rig, name: &str) -> PathBuf {
     let work = rig.folder.path.join(name);
     let said = rig.work.set_work(&json!(work.to_string_lossy()), &Value::Null).unwrap();
@@ -1976,7 +2261,8 @@ fn the_board_hears_what_each_shelf_keeps_and_each_counts_only_its_own() {
     rig.ours(A, &[b'x'; 30]);
     made(&rig, "c22001", 100);
     assert_eq!(rig.keeper.facts()["managedBytes"], 130, "what the cache's cells made takes its disk like a copy");
-    let quiet = json!({"dir": rig.cache.join(".strata").to_string_lossy(), "chosen": false, "budgetBytes": 300i64 << 30, "budgetChosen": false});
+    let quiet = json!({"dir": rig.cache.join(".strata").to_string_lossy(), "chosen": false, "budgetBytes": 300i64 << 30, "budgetChosen": false,
+        "held": {"assemblies": 0, "cells": []}});
     assert_eq!(rig.work.work_facts(), quiet, "no folder: nothing to measure, and the limit is the owner's 300 GB");
     let work = work_of(&rig, "ssd");
     copy_on(&rig.work_models, B, 20);
@@ -1987,13 +2273,19 @@ fn the_board_hears_what_each_shelf_keeps_and_each_counts_only_its_own() {
     assert_eq!(facts["dir"], json!(work.to_string_lossy()));
     assert_eq!((&facts["bytes"], &facts["modelsBytes"], &facts["madeBytes"]), (&json!(115), &json!(45), &json!(70)));
     assert_eq!(facts["models"], json!([{"name": C, "bytes": 25}, {"name": B, "bytes": 20}]), "biggest first");
+    assert_eq!(
+        facts["made"],
+        json!([{"name": ".cells/c22009", "bytes": 70}]),
+        "the pack a cell made on this shelf is named by its folder, not only summed into `madeBytes` (issue #252)"
+    );
+    assert!(facts.get("madeMore").is_none(), "one folder, and the report does not claim it cut a list it never cut");
     assert!(facts["disk"]["totalBytes"].as_u64().is_some_and(|total| total > 0), "{facts}");
     rig.keeper.forget_figures();
-    assert_eq!(rig.keeper.facts()["managedBytes"], 130, "Strata's files are not the cache's");
+    assert_eq!(rig.keeper.facts()["managedBytes"], 130, "the SSD cache's files are not the cache's");
 }
 
 #[test]
-fn the_folder_for_strata_s_files_does_not_move_while_a_cell_keeps_files_there_or_brings_its_model() {
+fn the_ssd_cache_does_not_move_while_a_cell_keeps_files_there_or_brings_its_model() {
     let rig = Rig::new("work-busy");
     let first = work_of(&rig, "ssd");
     let writing = made_on(&rig.work_models, "c22009", 5);
@@ -2020,7 +2312,7 @@ fn the_folder_for_strata_s_files_does_not_move_while_a_cell_keeps_files_there_or
 }
 
 #[test]
-fn the_folder_for_strata_s_files_may_not_lie_in_the_cache_s_and_the_cache_may_not_hold_it() {
+fn the_ssd_cache_may_not_lie_in_the_cache_s_and_the_cache_may_not_hold_it() {
     let rig = Rig::new("work-nest");
     let refused = rig.work.set_work(&json!(rig.cache.join("strata").to_string_lossy()), &Value::Null).unwrap_err();
     assert!(refused.message.contains("may not lie in the cache's folder"), "{}", refused.message);
@@ -2028,23 +2320,23 @@ fn the_folder_for_strata_s_files_may_not_lie_in_the_cache_s_and_the_cache_may_no
     assert!(rig.work.set_work(&json!("relative/path"), &Value::Null).is_err());
     let work = work_of(&rig, "hdd/strata");
     let refused = rig.keeper.move_to(&json!(rig.folder.path.join("hdd").to_string_lossy()), &Value::Null).unwrap_err();
-    assert!(refused.message.contains("may not hold the folder for Strata's files"), "{}", refused.message);
+    assert!(refused.message.contains("may not hold the SSD cache's folder"), "{}", refused.message);
     assert!(rig.keeper.move_to(&json!(work.to_string_lossy()), &Value::Null).is_err(), "nor be it");
     assert!(rig.keeper.move_to(&json!(rig.folder.path.join("ssd").to_string_lossy()), &Value::Null).is_ok());
 }
 
 #[test]
-fn the_cache_cleared_or_turned_off_leaves_strata_s_shelf_alone() {
+fn the_cache_cleared_or_turned_off_leaves_the_ssd_cache_alone() {
     let rig = Rig::new("work-apart");
     let work = work_of(&rig, "ssd");
     let (stopped, copy) = (made_on(&rig.work_models, "c1", 10), copy_on(&rig.work_models, B, 20));
     rig.ours(A, &[b'x'; 5]);
     let cleared = rig.keeper.clear_unheld();
     assert_eq!(cleared["freedBytes"], 5, "only the cache's copy");
-    assert!(stopped.exists() && copy.exists(), "Clear is the cache's: Strata's models and what its cells made stay");
+    assert!(stopped.exists() && copy.exists(), "Clear is the cache's: the SSD cache's models and what its cells made stay");
     let library = rig.folder.path.join("library");
     fs::create_dir_all(&library).unwrap();
-    rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy())).unwrap();
+    rig.keeper.set_off(&json!(true), &json!(library.to_string_lossy()), &Value::Null).unwrap();
     assert!(stopped.exists() && copy.exists(), "the cache going off is the cache's too");
     assert!(work.exists());
 }
@@ -2063,8 +2355,101 @@ fn strata_s_limit_is_300_gb_until_the_operator_says_and_null_gives_it_back() {
     assert_eq!(rig.state.get("workBudgetBytes"), None);
 }
 
+/// Issue #164, as the live board showed it on 2026-11-23 (v2.1.59): «models 743 GB, limit 900 GB» over a 916 GB
+/// disk with 240 GB free, and a POST of 4 TiB answered `ok: true` — a limit four times the disk, which limits nothing: the
+/// shelf reaches the end of the disk before it reaches the limit, and the eviction the operator thinks he set up never
+/// happens. The bound belongs to the disk, and only the scout stands on the disk: it says the bound, and refuses above it.
 #[test]
-fn strata_s_models_stay_after_their_start_and_only_its_limit_takes_the_oldest() {
+fn a_limit_over_what_the_shelf_s_disk_can_give_it_is_refused_in_words_that_name_the_bound() {
+    let rig = Rig::new("budget-bound");
+    let work = work_of(&rig, "ssd");
+    copy_on(&rig.work_models, B, 100 << 30);
+    rig.disks.has(&work, Some(Space::of(500 << 30, 120 << 30)));
+    rig.work.forget_figures();
+    assert_eq!(
+        rig.work.work_facts()["budgetMaxBytes"],
+        json!(220i64 << 30),
+        "what the shelf holds of its own counts as room — the trim of a smaller limit frees it and the disk gives the space \
+         back — and what lies elsewhere on the disk does not"
+    );
+    let refused = rig.work.set_budget(&json!(240i64 << 30)).expect_err("a limit the disk cannot reach is refused, not kept");
+    assert_eq!(refused.status, 400);
+    assert!(
+        refused.message.contains("236,223,201,280"),
+        "{}: the words name the bound, so the operator knows what he may ask for",
+        refused.message
+    );
+    assert!(refused.message.contains("220.0 GB"), "{}", refused.message);
+    assert_eq!(rig.work.budget.chosen(), None, "a refused number is not kept, and nothing was trimmed by it");
+    assert!(rig.work.set_budget(&json!(220i64 << 30)).is_ok(), "the bound itself is a limit the disk can hold");
+    // The disk's size bounds the bound: free space and the shelf's files cannot add up to more than the whole disk.
+    rig.disks.has(&work, Some(Space::of(130 << 30, 120 << 30)));
+    rig.work.forget_figures();
+    assert_eq!(rig.work.work_facts()["budgetMaxBytes"], json!(130i64 << 30), "and never more than the disk");
+    // Absence, not a guess: a disk that will not say a number names no bound, and only the bound against a typo holds.
+    rig.disks.has(&work, None);
+    rig.work.forget_figures();
+    assert_eq!(rig.work.work_facts()["budgetMaxBytes"], Value::Null, "no disk's word, no bound named");
+    let typo =
+        rig.work.set_budget(&json!((1i64 << 50) + 1)).expect_err("the bound against a typo holds where the disk named none");
+    assert!(
+        typo.message.contains("did not say what it can give"),
+        "{typo}: and the refusal says the disk never spoke, since it did not"
+    );
+    assert_eq!(rig.work.set_budget(&json!(1i64 << 40)).unwrap()["budgetBytes"], 1i64 << 40, "a number no disk denies is kept");
+    assert_eq!(rig.work.set_budget(&Value::Null).unwrap()["budgetBytes"], 300i64 << 30, "taking a limit off takes no space");
+}
+
+/// Issue #502: both shelves say which disk they lie on — the folder its file system is mounted on and the block device under
+/// it — so that the controller finds the disk in the machine's list. On the GPU machine both shelves stand on `/mnt/nvme`, a RAID 0
+/// `md127` of two NVMe disks, and nothing in the report said so: the place and the disks were two answers with nothing between.
+#[test]
+fn both_shelves_name_the_disk_they_lie_on_and_a_disk_nobody_named_is_not_named() {
+    let rig = Rig::new("shelf-disk-named");
+    let work = work_of(&rig, "ssd");
+    let raid = |total: u64, free: u64| Space {
+        mount: Some("/mnt/nvme".to_string()),
+        device: Some("md127".to_string()),
+        ..Space::of(total, free)
+    };
+    rig.disks.has(&work, Some(raid(916 << 30, 205 << 30)));
+    rig.disks.has(&rig.cache, Some(raid(916 << 30, 205 << 30)));
+    rig.work.forget_figures();
+    rig.keeper.forget_figures();
+    let named = json!({"totalBytes": 916u64 << 30, "freeBytes": 205u64 << 30, "mount": "/mnt/nvme", "device": "md127"});
+    assert_eq!(rig.work.work_facts()["disk"], named, "the SSD cache's disk, by its mount and its device");
+    assert_eq!(rig.keeper.facts()["disk"], named, "the model cache's, by the same words");
+    // Negative: a disk that says its figures and not which disk it is — a network share, a system with no `/sys` — names
+    // neither key, as a scout before #502 named none; no empty name and no `null` drawn as a disk.
+    rig.disks.has(&work, Some(Space::of(916 << 30, 205 << 30)));
+    rig.work.forget_figures();
+    let figures_only = rig.work.work_facts()["disk"].clone();
+    assert_eq!(figures_only, json!({"totalBytes": 916u64 << 30, "freeBytes": 205u64 << 30}), "{figures_only}");
+}
+
+/// The same rule, read by the other shelf (issue #164): one rule, both places that set a budget, so that the page never
+/// meets a limit the scout accepted for one shelf and refuses for the other.
+#[test]
+fn the_model_cache_s_budget_has_the_same_bound_as_the_ssd_cache_s() {
+    let rig = Rig::new("cache-bound");
+    rig.ours_of(A, 60 << 30);
+    rig.put(FOREIGN, &[b'x'; 7]);
+    rig.disks.has(&rig.cache, Some(Space::of(200 << 30, 50 << 30)));
+    rig.keeper.forget_figures();
+    let facts = rig.keeper.facts();
+    assert_eq!(
+        facts["budgetMaxBytes"],
+        json!(110i64 << 30),
+        "the shelf's own files plus the disk's free space; FOREIGN, which this scout will not delete, is not room"
+    );
+    let refused = rig.keeper.set_budget(&json!(120i64 << 30)).expect_err("the cache is under the same rule");
+    assert_eq!(refused.status, 400);
+    assert_eq!(rig.keeper.budget.value(), None, "and a cache nobody chose a limit for stays unchosen after a refusal");
+    assert_eq!(rig.keeper.set_budget(&json!(110i64 << 30)).unwrap()["budgetBytes"], 110i64 << 30);
+}
+
+#[test]
+fn completed_starts_leave_older_copies_and_engine_files_alone() {
     let rig = Rig::new("work-keeps");
     work_of(&rig, "ssd");
     rig.work.set_budget(&json!(2i64 << 30)).unwrap();
@@ -2080,7 +2465,7 @@ fn strata_s_models_stay_after_their_start_and_only_its_limit_takes_the_oldest() 
     rig.work.uses.begin("c22011", &[C.to_string()]);
     let c = copy_on(&rig.work_models, C, gib);
     rig.work.commit("c22011");
-    assert!(!a.exists() && !made_a.exists(), "the oldest went, and what was made from it");
+    assert!(a.exists() && made_a.exists(), "the legacy limit has no effect");
     assert!(b.exists() && c.exists());
     assert_eq!(rig.models.downloaded.paths(), Vec::<PathBuf>::new(), "the cache's record never heard of them");
 }
@@ -2096,54 +2481,14 @@ fn each_shelf_keeps_its_own_log_and_a_strata_start_takes_no_place_from_the_cache
     let b = copy_on(&rig.work_models, B, 20);
     rig.work.commit("c22009");
     rig.keeper.trim();
-    assert!(a.exists(), "the cache keeps its last model: Strata's start is not one of its starts");
+    assert!(a.exists(), "the cache keeps its last model: a start on the SSD cache is not one of its starts");
     assert!(b.exists());
     assert_eq!(rig.keeper.uses.newest(1)[0]["files"], json!([A]), "each shelf hears of its own starts only");
     assert_eq!(rig.work.uses.newest(1)[0]["files"], json!([B]));
 }
 
 #[test]
-fn a_copy_that_would_pass_strata_s_limit_makes_room_from_the_oldest_and_one_bigger_than_the_limit_is_refused() {
-    let rig = Rig::new("work-room");
-    let work = work_of(&rig, "ssd");
-    rig.work.set_budget(&json!(2i64 << 30)).unwrap();
-    let gib = 1u64 << 30;
-    let (a, b) = (copy_on(&rig.work_models, A, gib), copy_on(&rig.work_models, B, gib / 2));
-    for (cell, file) in [("c1", A), ("c2", B)] {
-        rig.work.uses.begin(cell, &[file.to_string()]);
-    }
-    // The disk is the test's: a roomy one leaves the limit alone to refuse, whatever disk the test runs on.
-    let roomy = || Some(1u64 << 50);
-    assert_eq!(rig.work.room_until(gib / 2, 0, &roomy), Ok(()), "2 GiB with it: it fits as they are");
-    assert!(a.exists() && b.exists());
-    assert_eq!(rig.work.room_until(gib, 0, &roomy), Ok(()));
-    assert!(!a.exists() && b.exists(), "the oldest went, and only as much as the new one needs");
-    rig.cells.live.lock().unwrap().insert("c2".to_string());
-    let short = rig.work.room_until(gib * 2, 0, &roomy).unwrap_err();
-    assert_eq!(short, room::Short::Budget { budget: 2 * gib, held: gib / 2 }, "the copy a running cell reads stays");
-    let words = rig.work.make_room(gib * 3, "big.gguf", &roomy).unwrap_err();
-    assert!(
-        words.contains("no room for big.gguf: it takes 3.0 GB, more than the 2.0 GB the folder for Strata's files may keep"),
-        "{words}"
-    );
-    assert!(words.contains("Nothing was copied. Raise its limit"), "{words}");
-    let words = rig.work.make_room(gib * 2, "m.gguf", &roomy).unwrap_err();
-    assert!(words.contains("may keep 2.0 GB, 0.5 GB of which are models a running cell uses"), "{words}");
-    // Within the limit, and short on the disk: 0.5 GB and the 2 GB the machine keeps beside a copy do not go into 1 GB.
-    assert_eq!(
-        rig.work.make_room(gib / 2, "s.gguf", &|| Some(gib)),
-        Err(format!(
-            "no room for s.gguf: it takes 0.5 GB and {} has 1.0 GB free, with every copy no cell is using gone. Nothing was copied. {}",
-            work.display(),
-            Shelf::WORK.when_full
-        )),
-        "the disk refuses in its own words"
-    );
-    assert!(b.exists());
-}
-
-#[test]
-fn strata_s_shelf_copies_its_model_with_the_cache_off_and_never_reads_it_where_the_controller_has_it() {
+fn the_ssd_cache_copies_its_model_with_the_cache_off_and_never_reads_it_where_the_controller_has_it() {
     let rig = Rig::new("work-copies");
     let library = rig.folder.path.join("library");
     fs::create_dir_all(library.join("org/a/q4")).unwrap();
@@ -2160,7 +2505,7 @@ fn strata_s_shelf_copies_its_model_with_the_cache_off_and_never_reads_it_where_t
         "the cache is off: read there"
     );
     let copy = rig.work_models.ensure(A, &Fetch { hint, ..fetch() }).unwrap();
-    assert_eq!(copy, work.join(A), "Strata's shelf brings it to its fast disk");
+    assert_eq!(copy, work.join(A), "the SSD cache brings it to its fast disk");
     assert_eq!(fs::read(&copy).unwrap(), b"GGUF");
     assert!(rig.work_models.downloaded.has(&copy) && !rig.models.downloaded.has(&copy));
 }
@@ -2234,11 +2579,11 @@ fn a_move_the_new_folder_s_disk_cannot_take_is_refused_before_anything_is_writte
     let copy = rig.ours_of(A, 1 << 29);
     let hdd = rig.folder.path.join("hdd");
     // 0.5 GB fits in 2 GB, the 2 GB the machine keeps beside it does not; the cache's own disk has as much as ever: the move asks the disk it goes to.
-    rig.disks.has(&hdd, Some(2 << 30));
+    rig.disks.has_free(&hdd, 2 << 30);
     let answer = rig.keeper.move_to(&json!(hdd.to_string_lossy()), &json!("move"));
     assert_eq!(
         answer.map_err(|refused| (refused.status, refused.message)),
-        Err((409, format!("{} has 2.0 GB free, and the move needs 0.5 GB with 2.0 GB to spare", hdd.display()))),
+        Err((409, format!("{} has 2.0 GB free, and the move needs 0.5 GB with 20.0 GB to spare", hdd.display()))),
         "the disk it goes to refuses it, in its words"
     );
     assert!(copy.exists() && !hdd.join(A).exists(), "nothing was written");
@@ -2287,4 +2632,1195 @@ fn the_folder_for_strata_s_files_moves_with_its_models_and_what_its_cells_made()
     assert!(first.exists(), "the folder the operator named stays");
     assert_eq!(rig.work_models.cache_dir(), second);
     assert_eq!(rig.keeper.facts().get("moving"), None);
+}
+
+#[path = "shared/tests.rs"]
+mod shared_tests;
+
+#[test]
+fn a_work_shelf_keeps_completed_parts_of_a_first_start_across_a_scout_restart() {
+    let rig = Rig::new("work-staged-restart");
+    work_of(&rig, "ssd");
+    rig.work.set_budget(&json!(2i64 << 30)).unwrap();
+    rig.work.uses.begin("worked", &[A.to_string()]);
+    let old = copy_on(&rig.work_models, A, 1 << 29);
+    rig.work.commit("worked");
+    rig.work.uses.begin("first-start-interrupted", &[S1.to_string()]);
+    let first_part = copy_on(&rig.work_models, S1, 1 << 29);
+    let partial = copy_on(&rig.work_models, &S2.replace(".gguf", ".tmp"), 100);
+    let restarted = CacheKeeper::new(
+        &rig.state,
+        Arc::clone(&rig.work_models),
+        Arc::<Cells>::clone(&rig.cells),
+        Arc::clone(&rig.work_models.splits),
+        Arc::<HandClock>::clone(&rig.clock),
+    );
+    restarted.trim();
+    assert!(first_part.exists(), "a completed shard must survive before the model ever ran");
+    assert!(old.exists(), "room under the budget keeps older working models too");
+    assert!(partial.exists(), "a restart removes nothing");
+    assert_eq!(restarted.uses.entries()[0]["ok"], false, "preserving bytes must not claim a successful run");
+    // The old preference survives a restart without evicting a staged copy.
+    rig.work.uses.begin("newest", &[B.to_string()]);
+    let newest = copy_on(&rig.work_models, B, 2 << 30);
+    restarted.trim();
+    assert!(newest.exists());
+    assert!(first_part.exists() && old.exists(), "legacy budgets do not trigger eviction");
+}
+
+#[test]
+fn file_facts_follow_successful_starts_per_path_and_shelf() {
+    let rig = Rig::new("disk-file-facts");
+    let extra = "org/s/q4/tokenizer.json";
+    for (name, size) in [(S1, 7), (S2, 8), (extra, 0)] {
+        copy_on(&rig.models, name, size);
+    }
+    let work = copy_on(&rig.work_models, S1, 19);
+    rig.cells.requested.lock().unwrap().push(S1.into());
+    rig.cells.held.lock().unwrap().push(work.display().to_string());
+    rig.ran("first", &[A, S1]);
+    rig.clock.pass(12);
+    rig.ran("second", &[B, S1]);
+    rig.clock.pass(6);
+    rig.begin("failed", &[B, S1]);
+    rig.begin("never", &[extra]);
+    let facts = rig.keeper.facts();
+    let group = &facts["inventory"][0];
+    assert_eq!(group["bytes"], 15);
+    assert_eq!(group["inUse"], true, "a relative request still protects both shelves");
+    assert_eq!(
+        group["fileFacts"],
+        json!([
+            {"file":S1,"bytes":7,"inUse":false,"lastRun":1012},
+            {"file":S2,"bytes":8,"inUse":false,"lastRun":1012},
+            {"file":extra,"bytes":0,"inUse":false,"lastRun":null}
+        ])
+    );
+    assert_eq!(
+        rig.work.work_inventory()[0]["fileFacts"],
+        json!([
+            {"file":S1,"bytes":19,"inUse":true,"lastRun":null}
+        ])
+    );
+}
+
+#[test]
+fn file_facts_read_old_success_only_and_only_for_the_named_files() {
+    let rig = Rig::new("disk-file-facts-old");
+    let other = "org/a/q4/other.gguf";
+    let a = copy_on(&rig.models, A, 3);
+    copy_on(&rig.models, other, 5);
+    rig.cells.held.lock().unwrap().push(a.display().to_string());
+    rig.state.change(|doc| {
+        doc.insert(
+            "modelUse".into(),
+            json!([
+                {"files":[other],"ok":false,"at":71}, {"files":[A],"ok":true,"at":53},
+                {"files":[other],"ok":true,"at":70,"lastRun":null}, {"files":[A],"ok":true,"at":4}
+            ]),
+        )
+    });
+    let row = &rig.keeper.work_inventory()[0];
+    assert_eq!(row["inUse"], true);
+    assert_eq!(
+        row["fileFacts"],
+        json!([
+            {"file":A,"bytes":3,"inUse":true,"lastRun":53},
+            {"file":other,"bytes":5,"inUse":false,"lastRun":null}
+        ])
+    );
+}
+
+#[test]
+fn work_inventory_groups_split_quants_and_keeps_incomplete_progress_after_stop() {
+    let rig = Rig::new("work-inventory");
+    copy_on(&rig.work_models, S1, 7);
+    let partial = copy_on(&rig.work_models, &S2.replace(".gguf", ".tmp"), 3);
+    rig.work_models.download_sizes.remember(&rig.work_models.cache_dir(), &partial, 6);
+    let rows = rig.work.work_inventory();
+    assert_eq!(rows[0]["progressParts"], 1.5);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["name"], "org/s/q4");
+    assert_eq!(rows[0]["bytes"], 10);
+    assert_eq!(rows[0]["completeFiles"], 1);
+    assert_eq!(rows[0]["totalFiles"], 2);
+    assert_eq!(rows[0]["complete"], false);
+    assert_eq!(rows[0]["loading"], false, "a stopped partial remains visible");
+    fs::remove_file(&partial).unwrap();
+    rig.work_models.downloaded.forget(&partial);
+    copy_on(&rig.work_models, S2, 8);
+    assert_eq!(rig.work.work_inventory()[0]["complete"], true);
+}
+
+#[test]
+fn deleting_a_cached_quant_requires_the_exact_confirmed_snapshot_and_no_live_reader() {
+    let rig = Rig::new("work-inventory-delete");
+    let a = copy_on(&rig.work_models, A, 10);
+    let b = copy_on(&rig.work_models, B, 20);
+    let foreign = a.parent().unwrap().join("personal.txt");
+    fs::write(&foreign, b"keep").unwrap();
+    let row = rig.work.work_inventory().into_iter().find(|row| row["name"] == "org/a/q4").unwrap();
+    let mut asked = json!({"name": row["name"], "expectBytes": 9, "expectFiles": row["files"]});
+    assert!(rig.work.delete_work_quant(&asked).is_err());
+    asked["expectBytes"] = json!(10);
+    rig.cells.held.lock().unwrap().push(a.display().to_string());
+    assert!(rig.work.delete_work_quant(&asked).is_err());
+    rig.cells.held.lock().unwrap().clear();
+    assert!(rig.work.delete_work_quant(&json!({"name": "../../outside", "expectBytes": 0, "expectFiles": []})).is_err());
+    assert_eq!(rig.work.delete_work_quant(&asked).unwrap()["freedBytes"], 10);
+    assert!(!a.exists());
+    assert!(b.exists() && foreign.exists(), "other quants and foreign files survive");
+}
+
+/// Issue #261: a free quant goes while another cell brings a DIFFERENT model. The guard is per quant, so a start that never asked for this
+/// quant's files does not refuse it. Red on the blanket refusal that named every loading cell on the machine.
+#[test]
+fn a_free_quant_go_while_another_cell_brings_a_different_model() {
+    let rig = Rig::new("work-delete-other-loading");
+    let a = copy_on(&rig.work_models, A, 10);
+    // Another cell is bringing model B, not A: its start asked for B, and it is live and loading.
+    rig.work.uses.begin("c-other", &[B.to_string()]);
+    rig.cells.live.lock().unwrap().insert("c-other".to_string());
+    rig.cells.loading.lock().unwrap().insert("c-other".to_string());
+    let row = rig.work.work_inventory().into_iter().find(|row| row["name"] == "org/a/q4").unwrap();
+    assert_eq!(row["inUse"], false, "the other cell brings B, not this quant");
+    assert_eq!(row["loading"], false);
+    let asked = json!({"name": row["name"], "expectBytes": row["bytes"], "expectFiles": row["files"]});
+    assert_eq!(
+        rig.work.delete_work_quant(&asked).unwrap()["freedBytes"],
+        10,
+        "a free quant is deletable while another model downloads"
+    );
+    assert!(!a.exists());
+}
+
+/// The other side of issue #261: a quant a cell is itself bringing stays, and the refusal names that cell — not a blanket over the machine.
+#[test]
+fn a_quant_a_cell_is_bringing_stays_and_the_refusal_names_that_cell() {
+    let rig = Rig::new("work-delete-own-loading");
+    let a = copy_on(&rig.work_models, A, 10);
+    rig.work.uses.begin("c-a", &[A.to_string()]);
+    rig.cells.live.lock().unwrap().insert("c-a".to_string());
+    rig.cells.loading.lock().unwrap().insert("c-a".to_string());
+    let row = rig.work.work_inventory().into_iter().find(|row| row["name"] == "org/a/q4").unwrap();
+    assert_eq!(row["inUse"], true, "the cell bringing this quant holds it");
+    let asked = json!({"name": row["name"], "expectBytes": row["bytes"], "expectFiles": row["files"]});
+    let err = rig.work.delete_work_quant(&asked).unwrap_err();
+    assert!(err.to_string().contains("c-a"), "the refusal names the cell that brings this quant: {err}");
+    assert!(a.exists(), "the quant a cell is bringing is not deleted");
+}
+
+/// A path the library renamed (issue #216): the quant folder of A, `org/a/q4`, is `org/a/q4-dyn` now.
+const RENAMED_FROM: &str = "org/a/q4";
+const RENAMED_TO: &str = "org/a/q4-dyn";
+const A_RENAMED: &str = "org/a/q4-dyn/a-Q4.gguf";
+
+/// The issue's second negative self-check: after the library renamed the path a start asks for its copy by the new path and finds it,
+/// copying nothing. A copy left under the old path, or looked for by it, goes red here.
+#[test]
+fn a_path_the_library_renamed_takes_its_copy_with_it_and_a_start_finds_it_by_the_new_name() {
+    let rig = Rig::new("rename-copy");
+    let old = copy_on(&rig.work_models, A, 10);
+    rig.work.uses.begin("c1", &[A.to_string()]);
+    rig.work.uses.commit("c1");
+    let said = rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap();
+    assert_eq!(said, json!({"shelf": "work", "renamed": [{"from": A, "to": A_RENAMED}]}));
+    let new = rig.work_models.cache_dir().join(A_RENAMED);
+    assert!(new.is_file() && !old.exists(), "the copy lies at the new path, and only there");
+    assert_eq!(
+        rig.work_models.downloaded.names().into_iter().collect::<Vec<_>>(),
+        [A_RENAMED],
+        "still this scout's, by its new name"
+    );
+    assert_eq!(rig.work.uses.entries()[0]["files"], json!([A_RENAMED]), "its place in what the shelf keeps goes with it");
+    // No controller is named: a start that had to copy would be refused. It finds the copy by the new path.
+    assert_eq!(rig.work_models.ensure(A_RENAMED, &fetch()).unwrap(), new);
+    assert!(rig.work_models.ensure(A, &fetch()).is_err(), "and nothing answers for the old path any more");
+}
+
+#[test]
+fn only_what_this_scout_downloaded_follows_and_the_trim_keeps_the_renamed_copy_in_its_model_s_place() {
+    let rig = Rig::new("rename-ours");
+    rig.ours(A, &[b'x'; 10]);
+    rig.ours(B, &[b'x'; 20]);
+    let foreign = rig.put("org/a/q4/personal.txt", b"keep");
+    rig.ran("c2", &[B]);
+    rig.ran("c1", &[A]);
+    let said = rig.keeper.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap();
+    assert_eq!(said, json!({"shelf": "cache", "renamed": [{"from": A, "to": A_RENAMED}]}));
+    assert!(foreign.exists(), "a file this scout did not download stays where it is");
+    assert_eq!(rig.keeper.trim()["removed"], json!(0), "the rename triggers no trim");
+    assert!(rig.cache.join(A_RENAMED).exists() && rig.cache.join(B).exists(), "the renamed copy keeps the place of its model");
+}
+
+#[test]
+fn a_copy_a_running_cell_reads_or_a_name_taken_or_a_start_under_way_keeps_its_path() {
+    let rig = Rig::new("rename-refused");
+    let copy = copy_on(&rig.work_models, A, 10);
+    rig.cells.held.lock().unwrap().push(copy.display().to_string());
+    let refused = rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap_err();
+    assert_eq!(refused.status, 409);
+    assert!(refused.message.contains("a running cell reads org/a/q4/a-Q4.gguf"), "{refused:?}");
+    rig.cells.held.lock().unwrap().clear();
+    let taken = copy_on(&rig.work_models, A_RENAMED, 3);
+    assert_eq!(
+        rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap_err().status,
+        409,
+        "a copy there already is not written over"
+    );
+    fs::remove_file(&taken).unwrap();
+    rig.work_models.downloaded.forget(&taken);
+    rig.cells.loading.lock().unwrap().insert("c9".to_string());
+    assert_eq!(rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap_err().status, 409, "not while a start brings its model");
+    rig.cells.loading.lock().unwrap().clear();
+    assert!(copy.exists(), "nothing moved while it was refused");
+    assert_eq!(rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap()["renamed"], json!([{"from": A, "to": A_RENAMED}]));
+}
+
+#[test]
+fn the_log_and_the_measured_lengths_name_a_renamed_model_once_and_by_its_new_path() {
+    let rig = Rig::new("rename-log");
+    rig.ran("c2", &[A_RENAMED]);
+    rig.ran("c1", &[A, C_MM]);
+    rig.keeper.uses.follow(RENAMED_FROM, RENAMED_TO);
+    let files: Vec<Value> = rig.keeper.uses.entries().iter().map(|entry| entry["files"].clone()).collect();
+    assert_eq!(files, [json!([A_RENAMED, C_MM])], "the newer start's entry stays, each file as the library names it now");
+    let shelf = rig.work_models.cache_dir();
+    rig.work_models.download_sizes.remember(&shelf, &shelf.join("org/a/q4/a-Q4.tmp"), 99);
+    rig.work_models.download_sizes.remember(&shelf, &shelf.join("org/a/q4-old/x.tmp"), 7);
+    copy_on(&rig.work_models, A, 10);
+    rig.work.rename_copies(RENAMED_FROM, RENAMED_TO).unwrap();
+    assert_eq!(rig.state.get("workDownloadSizes"), Some(json!({"org/a/q4-old/x.tmp": 7, "org/a/q4-dyn/a-Q4.tmp": 99})));
+}
+
+#[test]
+fn a_machine_answers_a_rename_shelf_by_shelf_and_refuses_what_is_no_path_inside_the_library() {
+    let rig = Rig::new("rename-shelves");
+    copy_on(&rig.work_models, A, 10);
+    let asked = |from: &str, to: &str| json!({"from": from, "to": to}).as_object().unwrap().clone();
+    let shelves = [rig.keeper.as_ref(), rig.work.as_ref()];
+    assert_eq!(
+        CacheKeeper::rename_on(&shelves, &asked(RENAMED_FROM, RENAMED_TO)).unwrap(),
+        json!({"ok": true, "shelves": [{"shelf": "cache", "renamed": []}, {"shelf": "work", "renamed": [{"from": A, "to": A_RENAMED}]}]})
+    );
+    rig.cells.held.lock().unwrap().push(rig.work_models.cache_dir().join(A_RENAMED).display().to_string());
+    let said = CacheKeeper::rename_on(&shelves, &asked(RENAMED_TO, RENAMED_FROM)).unwrap();
+    assert_eq!((&said["ok"], &said["shelves"][0]), (&json!(false), &json!({"shelf": "cache", "renamed": []})), "{said}");
+    assert!(said["shelves"][1]["error"].as_str().unwrap().contains("a running cell reads"), "{said}");
+    for (from, to) in [
+        ("", RENAMED_TO),
+        (RENAMED_FROM, "../x"),
+        (RENAMED_FROM, "org/a/q4/inner"),
+        (RENAMED_FROM, RENAMED_FROM),
+        (".caravan-downloads.json", "x"),
+    ] {
+        let refused = CacheKeeper::rename_on(&shelves, &asked(from, to)).unwrap_err();
+        assert_eq!(refused.status, 400, "{from} → {to}");
+    }
+}
+
+#[test]
+fn the_shelf_names_the_packs_its_cells_made_and_says_when_the_report_is_short() {
+    // Issue #252: the shelf said one sum for everything its cells made, so an operator looking for what eats the disk of a shelf he can see had
+    // a number and no name. The biggest folders travel, and the report says when it left the rest behind.
+    let rig = Rig::new("work-made");
+    let work = work_of(&rig, "made");
+    for cell in 0..10 {
+        made_on(&rig.work_models, &format!("c2200{cell}"), 100 - 10 * cell);
+    }
+    fs::write(work.join(".cells/not-a-cell"), b"his").unwrap();
+    rig.work.forget_figures();
+    let facts = rig.work.work_facts();
+    let names: Vec<&str> = facts["made"].as_array().unwrap().iter().map(|row| row["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            ".cells/c22000",
+            ".cells/c22001",
+            ".cells/c22002",
+            ".cells/c22003",
+            ".cells/c22004",
+            ".cells/c22005",
+            ".cells/c22006",
+            ".cells/c22007"
+        ],
+        "biggest first, eight of them, named by their folder inside the shelf: the folder no cell left is named too, because what weighs on          the disk is named whatever made it"
+    );
+    assert_eq!(facts["made"][0]["bytes"], 100, "a folder answers by what lies in it");
+    assert_eq!(
+        facts["madeMore"], true,
+        "two folders stayed behind, and the report says so rather than reading as the whole shelf"
+    );
+    assert_eq!(
+        facts["madeBytes"],
+        550 + 3,
+        "the sum the shelf has always said is the whole of it: the eight the report carries (520), the two it left behind (20 and 10), and \
+         the folder no cell made (3)"
+    );
+}
+
+#[test]
+fn a_start_says_the_whole_volume_it_brings_not_the_file_it_is_on() {
+    // issue #262: the bar counts every part, the projector and the draft together, and never falls back when the copy moves to the next file.
+    let controller = controller_of(&[(S1, b"aaaa"), (S2, b"bbbb"), (C_MM, b"mm")]);
+    let seen: Arc<Mutex<Vec<Map<String, Value>>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let rig = Rig::with_progress("whole-copy", || false, Arc::new(move |_, fields| sink.lock().unwrap().push(fields)))
+        .with_controller(&controller);
+    let hints = json!({ S1: {"size": 4}, S2: {"size": 4}, C_MM: {"size": 2} });
+    rig.models.download_all(S1, C_MM, "", true, "c1", Some(&hints)).unwrap();
+    let rows = seen.lock().unwrap().clone();
+    assert!(!rows.is_empty(), "a copy says its progress");
+    for row in &rows {
+        assert_eq!(row.get("totalBytes"), Some(&json!(10)), "the whole is the whole of every file, not one file's: {row:?}");
+    }
+    let done: Vec<u64> = rows.iter().filter_map(|row| row.get("downloadedBytes").and_then(Value::as_u64)).collect();
+    assert!(done.windows(2).all(|pair| pair[1] >= pair[0]), "the bar never falls back at a file's turn: {done:?}");
+    assert_eq!(done.last(), Some(&10), "the copy ends at the whole");
+    let second =
+        rows.iter().find(|row| row.get("downloadingFile").and_then(Value::as_str).is_some_and(|file| file.contains("s-00002")));
+    assert!(
+        second.is_some_and(|row| row.get("downloadedBytes").and_then(Value::as_u64).is_some_and(|bytes| bytes >= 4)),
+        "the second part starts from the first part's bytes, not from zero: {rows:?}"
+    );
+}
+
+/// The reader of engine data folders over this rig's state and clock.
+fn engine_data(rig: &Rig) -> EngineData {
+    let clock: Arc<dyn os::clock::Clock> = rig.clock.clone();
+    EngineData::new(&rig.state, clock)
+}
+
+#[test]
+fn engine_data_folders_are_weighed_and_never_touched() {
+    // issue #258: the engine's own data outside the library — the operator names the folders, the scout weighs them, nothing is made, moved or deleted.
+    let rig = Rig::new("engine-data");
+    let data = engine_data(&rig);
+    assert_eq!(data.facts(), json!({"dirs": []}), "nothing named: an empty list, no made-up weight");
+    let mtp = rig.folder.path.join("Strata-data/mtp");
+    fs::create_dir_all(mtp.join("rt")).unwrap();
+    fs::write(mtp.join("mtp-q2_0.gguf"), [b'x'; 848]).unwrap();
+    fs::write(mtp.join("rt/layer.bin"), [b'y'; 786]).unwrap();
+    let packs = rig.folder.path.join("Strata-data/packs");
+    fs::create_dir_all(&packs).unwrap();
+    fs::write(packs.join("dense.bin"), [b'z'; 1500]).unwrap();
+    let said = data.set(&json!([mtp.to_string_lossy(), packs.to_string_lossy()]), &rig.cache, None).unwrap();
+    assert_eq!(said["dirs"], json!([mtp.to_string_lossy(), packs.to_string_lossy()]), "the order the operator named them");
+    let facts = data.facts();
+    assert_eq!(facts["dirs"][0], json!({"dir": mtp.to_string_lossy(), "exists": true, "bytes": 1634, "files": 2}));
+    assert_eq!(facts["dirs"][1], json!({"dir": packs.to_string_lossy(), "exists": true, "bytes": 1500, "files": 1}));
+    assert_eq!((&facts["bytes"], &facts["files"]), (&json!(3134), &json!(3)), "the total over the folders that stand");
+    assert_eq!(fs::read(mtp.join("mtp-q2_0.gguf")).unwrap().len(), 848, "the engine's file is as it was: the scout only looked");
+    let gone = rig.folder.path.join("Strata-data/gone");
+    data.set(&json!([mtp.to_string_lossy(), gone.to_string_lossy()]), &rig.cache, None).unwrap();
+    let facts = data.facts();
+    assert_eq!(
+        facts["dirs"][1],
+        json!({"dir": gone.to_string_lossy(), "exists": false}),
+        "a folder that is gone is named as gone, not weighed as zero"
+    );
+    assert_eq!((&facts["bytes"], &facts["files"]), (&json!(1634), &json!(2)), "the total counts only what stands");
+    let back = data.set(&json!([]), &rig.cache, None).unwrap();
+    assert_eq!(back["dirs"], json!([]));
+    assert_eq!(data.facts(), json!({"dirs": []}), "an empty list forgets the folders");
+    assert!(rig.state.get("engineDataDirs").is_none(), "the setting goes from state.json with the last folder");
+}
+
+#[test]
+fn engine_data_refuses_folders_the_caravan_already_counts() {
+    let rig = Rig::new("engine-data-guards");
+    let data = engine_data(&rig);
+    let work = work_of(&rig, "ssd");
+    let outside = rig.folder.path.join("engine-own");
+    assert!(data.set(&json!("one path"), &rig.cache, Some(&work)).is_err(), "a list, not one path");
+    assert!(data.set(&json!([42]), &rig.cache, Some(&work)).is_err(), "paths, not numbers");
+    assert!(data.set(&json!(["relative/folder"]), &rig.cache, Some(&work)).is_err(), "an absolute path");
+    assert!(
+        data.set(&json!([rig.cache.join("inner").to_string_lossy()]), &rig.cache, Some(&work)).is_err(),
+        "inside the cache: counted twice"
+    );
+    assert!(
+        data.set(&json!([rig.folder.path.to_string_lossy()]), &rig.cache, Some(&work)).is_err(),
+        "holding the cache: counted twice"
+    );
+    assert!(
+        data.set(&json!([work.join("inner").to_string_lossy()]), &rig.cache, Some(&work)).is_err(),
+        "inside the SSD cache: counted twice"
+    );
+    assert!(
+        data.set(&json!([rig.folder.path.to_string_lossy()]), &rig.cache, Some(&work)).is_err(),
+        "holding the SSD cache: counted twice"
+    );
+    assert!(
+        data.set(&json!([outside.to_string_lossy()]), &rig.cache, Some(&work)).is_ok(),
+        "a folder of the engine's own is named"
+    );
+    assert!(
+        data.set(&json!([outside.to_string_lossy(), outside.to_string_lossy()]), &rig.cache, Some(&work)).unwrap()["dirs"]
+            .as_array()
+            .unwrap()
+            .len()
+            == 1,
+        "a folder named twice is one folder"
+    );
+}
+
+#[test]
+fn engine_data_figures_are_reused_until_the_clock_passes_or_the_list_changes() {
+    let rig = Rig::new("engine-data-memo");
+    let data = engine_data(&rig);
+    let folder = rig.folder.path.join("engine-own");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("a.bin"), [b'a'; 10]).unwrap();
+    data.set(&json!([folder.to_string_lossy()]), &rig.cache, None).unwrap();
+    assert_eq!(data.facts()["bytes"], 10);
+    fs::write(folder.join("b.bin"), [b'b'; 20]).unwrap();
+    assert_eq!(data.facts()["bytes"], 10, "the heartbeat and the polls share one measure for a few seconds");
+    rig.clock.pass(21);
+    assert_eq!(data.facts()["bytes"], 30, "the measure is taken again when the seconds pass");
+    fs::write(folder.join("c.bin"), [b'c'; 5]).unwrap();
+    data.set(&json!([folder.to_string_lossy()]), &rig.cache, None).unwrap();
+    assert_eq!(data.facts()["bytes"], 35, "what was named changes the figures at once");
+}
+
+/// Issue #303: a copy the controller asked this shelf to hold for an assembly of an on-demand group is not a copy a trim may give up, and
+/// the shelf says it from its own word — not from the twenty entries its log of starts remembers.
+fn held_rig(name: &str) -> (Rig, PathBuf) {
+    let rig = Rig::new(name);
+    let work = work_of(&rig, "work");
+    (rig, work)
+}
+
+#[test]
+fn a_group_s_copy_stands_protected_while_the_shelf_holds_the_word_for_it() {
+    let (rig, work) = held_rig("held-protected");
+    let (held, other) = (copy_on(&rig.work_models, A, 30), copy_on(&rig.work_models, B, 30));
+    let asked = rig.work.hold_and_bring("c30301", &[A.to_string()], None).unwrap();
+    assert_eq!(asked["needBytes"], 0, "the copy is here already, so nothing is left to bring");
+    assert_eq!(asked["files"], 1);
+    // Asked twice — the assembly's settings were changed, the group was switched and switched back — the shelf is asked
+    // for the same files and brings none of them: what stands on it is not what it copies a second time.
+    assert_eq!(rig.work.hold_and_bring("c30301", &[A.to_string()], None).unwrap()["needBytes"], 0);
+    assert!(rig.work.protected().contains(&Resolved::of(&held)), "the held copy is not a thing to make room from");
+    // The same file on a shelf that was never asked to hold it is only a copy among copies.
+    assert!(!rig.keeper.protected().contains(&Resolved::of(&rig.cache.join(A))), "nothing was asked of the model cache");
+    assert_eq!(rig.work.work_facts()["held"], json!({"assemblies": 1, "cells": [{"cell": "c30301", "files": [A]}]}));
+    // A word taken back protects nothing and deletes nothing: the files stay, and from this moment a trim may take them.
+    assert_eq!(rig.work.let_go("c30301"), Some(true));
+    assert!(held.exists() && other.exists(), "an assembly out of a group loses the ask and nothing else");
+    assert!(!rig.work.protected().contains(&Resolved::of(&held)), "and becomes an ordinary copy of this shelf");
+    assert_eq!(rig.work.work_facts()["held"], json!({"assemblies": 0, "cells": []}));
+    assert_eq!(rig.work.let_go("c30301"), Some(false), "a word nobody gave is taken back as none, not as a second failure");
+    assert!(work.join(B).exists());
+}
+
+#[test]
+fn the_word_holds_a_copy_after_the_log_of_starts_forgot_its_assembly_entirely() {
+    let (rig, _) = held_rig("held-beyond-the-log");
+    let held = copy_on(&rig.work_models, A, 30);
+    rig.work.hold_and_bring("c30302", &[A.to_string()], None).unwrap();
+    // Twenty-one other assemblies start one after another: the log keeps its twenty and forgets the first of these, and it never spoke of
+    // the held one at all — the copy of an assembly of a group is not a start.
+    for i in 0..=ModelUses::LIMIT {
+        let file = format!("org/o{i}/m.gguf");
+        copy_on(&rig.work_models, &file, 1);
+        rig.work.uses.begin(&format!("c304{i:02}"), &[file]);
+        rig.work.uses.commit(&format!("c304{i:02}"));
+    }
+    assert_eq!(rig.work.uses.entries().len(), ModelUses::LIMIT, "the log is a log of twenty");
+    assert!(rig.work.protected().contains(&Resolved::of(&held)), "and says nothing of a copy the shelf was asked to keep");
+    assert_eq!(rig.work.work_facts()["held"]["assemblies"], 1, "the count is the shelf's word, not the log's memory");
+}
+
+#[test]
+fn a_shelf_that_cannot_take_the_copies_refuses_in_its_own_words_before_a_byte_and_holds_nothing() {
+    let (rig, work) = held_rig("held-refused");
+    let copy = copy_on(&rig.work_models, B, 10 << 30);
+    // The disk says it has less room than the copy needs, with every copy no cell uses gone.
+    rig.disks.has_free(&work, 1 << 30);
+    let refused = rig
+        .work
+        .hold_and_bring("c30303", &[B.to_string()], Some(&json!({ B: { "size": 40i64 << 30 } })))
+        .expect_err("a shelf with no place for a copy says so at the add, not at a start");
+    assert_eq!(refused.status, 409);
+    assert!(refused.message.starts_with("no room for the copies of c30303"), "{refused}");
+    assert!(copy.exists(), "nothing was copied, and nothing of what lay here was given up either");
+    assert_eq!(rig.work.work_facts()["held"], json!({"assemblies": 0, "cells": []}), "and no word was left behind");
+
+    // A machine where nobody chose the fast disk is not a shelf to bring anything to, and says it in the words a start hears.
+    let naked = Rig::new("held-no-folder");
+    let nowhere = naked.work.hold_and_bring("c30304", &[A.to_string()], None).expect_err("no folder chosen: no copies");
+    assert_eq!(nowhere.status, 409);
+    assert!(nowhere.message.contains(Shelf::UNCHOSEN_WORK), "{nowhere}: the same words the start of this assembly would hear");
+    assert_eq!(
+        naked.work.work_facts()["held"],
+        json!({"assemblies": 0, "cells": []}),
+        "a refusal is not an assembly held with no files"
+    );
+}
+
+#[test]
+fn a_group_copy_that_is_still_coming_counts_against_the_next_ask() {
+    let (rig, work) = held_rig("held-still-coming");
+    rig.disks.has_free(&work, 22 << 30);
+    CacheKeeper::pair(&rig.keeper, &rig.work);
+    let _active = rig.work_models.reserve(&[A.into()], &[(A.into(), 1 << 30)].into(), "first", true).unwrap();
+    let error = rig.work.hold_and_bring("c30302", &[B.into()], Some(&json!({ B: { "size": 2i64 << 30 } }))).unwrap_err();
+    assert_eq!(error.status, 409);
+    assert!(error.message.contains("Nothing was copied"), "{error}");
+    assert!(!work.join(B).exists());
+    assert_eq!(rig.work.work_facts()["held"]["assemblies"], 0);
+}
+
+#[test]
+fn a_running_assembly_that_left_its_group_keeps_its_copy_until_it_stops() {
+    let (rig, _) = held_rig("held-while-leaving");
+    let (running, ordinary) = (copy_on(&rig.work_models, A, 2 << 30), copy_on(&rig.work_models, B, 2 << 30));
+    rig.work.hold("c30300", &[A.into()]).unwrap();
+    rig.work.uses.begin("c30301", &[B.into()]);
+    rig.work.uses.commit("c30301");
+    rig.cells.held.lock().unwrap().push(running.display().to_string());
+    assert_eq!(rig.work.let_go("c30300"), Some(true));
+    rig.work.set_budget(&json!(1i64 << 30)).unwrap();
+    assert!(running.exists(), "the running cell protects the copy after the shelf releases it");
+    assert!(ordinary.exists(), "no legacy trim");
+    rig.cells.held.lock().unwrap().clear();
+    assert_eq!(rig.work.trim()["removed"], 0, "the copy stays");
+    assert!(running.exists());
+}
+
+#[test]
+fn the_model_cache_keeps_no_word_for_a_group_and_says_so_in_words() {
+    let rig = Rig::new("held-cache-shelf");
+    rig.ours(A, &[b'x'; 10]);
+    let refused =
+        rig.keeper.hold_and_bring("c30305", &[A.to_string()], None).expect_err("a group asks for the fast disk, not the cache");
+    assert_eq!(refused.status, 409);
+    assert!(refused.message.contains("keeps no copies for an on-demand group"), "{refused}");
+    assert!(
+        rig.keeper.facts().get("held").is_none(),
+        "a shelf that is never asked says no number at all: {}",
+        json!(rig.keeper.facts())
+    );
+    assert_eq!(
+        rig.work.work_facts()["held"]["assemblies"],
+        0,
+        "the work shelf keeps a word even where no folder was chosen: it was asked nothing, and says none — a number, not a null"
+    );
+}
+
+#[test]
+fn the_scratch_of_a_held_assembly_stands_with_the_copy_it_was_made_from() {
+    let (rig, work) = held_rig("held-scratch");
+    copy_on(&rig.work_models, A, 4);
+    rig.work.hold_and_bring("c30306", &[A.to_string()], None).unwrap();
+    let pack = work.join(".cells/c30306");
+    fs::create_dir_all(&pack).unwrap();
+    fs::write(pack.join("pack.bin"), [b'x'; 10]).unwrap();
+    rig.work.set_budget(&json!(1u64 << 30)).unwrap();
+    assert!(pack.join("pack.bin").exists());
+    rig.work.let_go("c30306");
+    assert!(pack.join("pack.bin").exists());
+}
+
+/// Neither the group copy nor any other copy is evicted on stop or a legacy setting change.
+#[test]
+fn a_stop_and_a_tight_limit_leave_an_assembly_of_a_group_on_its_shelf() {
+    let (rig, work) = held_rig("held-stop");
+    let (held, ordinary) = (copy_on(&rig.work_models, A, 30), copy_on(&rig.work_models, B, 2 << 30));
+    rig.work.hold_and_bring("c30307", &[A.to_string()], None).unwrap();
+    for (cell, file) in [("c30307", A), ("c30308", B)] {
+        rig.work.uses.begin(cell, &[file.to_string()]);
+        rig.work.uses.commit(cell);
+    }
+    rig.work.set_budget(&json!(1i64 << 30)).unwrap();
+    assert!(held.exists(), "{work:?}: the copy the group holds is not what a tight limit gives up");
+    assert!(ordinary.exists(), "legacy limits remove nothing");
+    assert_eq!(rig.work.trim()["removed"], 0, "nothing else was left to take");
+    assert_eq!(rig.work.work_facts()["held"]["assemblies"], 1, "and the shelf still says whose copy stays");
+}
+
+/// The acceptance of issue #303, the fifth line: «ход копии виден». The shelf says a group's copy from its own inventory, where a copy under
+/// way is a quant that is loading and the parts of it are counted: the log of starts is no place to read this from, because an assembly of a
+/// group is never started by this ask. The word is what colours the row, and taking it back is what makes the row ordinary again.
+#[test]
+fn a_group_s_copy_is_read_from_the_shelf_s_inventory_while_it_comes_and_after_it_came() {
+    let (rig, _) = held_rig("held-inventory");
+    let (whole, part) = (copy_on(&rig.work_models, S1, 7), copy_on(&rig.work_models, &S2.replace(".gguf", ".tmp"), 3));
+    rig.work_models.download_sizes.remember(&rig.work_models.cache_dir(), &part, 6);
+    let row = || rig.work.work_inventory().into_iter().find(|row| row["name"] == "org/s/q4").unwrap();
+    assert_eq!(row()["held"], false, "a shelf nobody asked holds no word: this quant is an ordinary one of it");
+    rig.work.hold("c30308", &[S1.to_string(), S2.to_string()]).unwrap();
+    let said = row();
+    assert_eq!(said["held"], true, "the shelf says whose copy this quant is, with the copy only half brought");
+    assert_eq!(said["loading"], false, "a part left by a copy that stopped is not a copy on its way");
+    assert_eq!(said["progressParts"], 1.5, "what the copy has and what it has coming are the figures a page draws");
+    assert!(rig.work.protected().contains(&Resolved::of(&part)), "a paused part stays with the held files");
+    let refused = rig
+        .work
+        .delete_work_quant(&json!({"name": said["name"], "expectFiles": said["files"], "expectBytes": said["bytes"]}))
+        .unwrap_err();
+    assert_eq!(refused.status, 409);
+    assert!(refused.message.contains("belongs to an on-demand group"), "{refused}");
+    // The rest is on its way — the shelf was asked for it, and says so before a part of it is whole. A copy marks
+    // the part it is writing, and that is the part the row reads as loading.
+    rig.work_models.flying(&part, true);
+    assert_eq!(row()["loading"], true, "a group's copy shows as a quant that is loading, as a start's copy does");
+    rig.work_models.flying(&part, false);
+    assert_eq!(rig.work.let_go("c30308"), Some(true));
+    assert_eq!(row()["held"], false, "an assembly out of a group is an ordinary copy of the shelf, and the row says so");
+    assert!(whole.exists() && part.exists(), "and the files stay where they lie: a word taken back deletes nothing");
+}
+
+#[test]
+fn model_disk_counts_the_reserve_even_when_free_space_is_below_it() {
+    let rig = Rig::new("disk-deficit");
+    let gib = 1u64 << 30;
+    for (free, missing) in [(183, 37), (20, 200), (9, 211), (0, 220), (220, 0)] {
+        let result = rig.keeper.make_room(200 * gib, A, &|| Some(free * gib));
+        if missing == 0 {
+            result.unwrap();
+        } else {
+            let message = result.unwrap_err();
+            assert!(message.contains(&format!("missing {} bytes", missing * gib)), "{message}");
+        }
+    }
+}
+
+#[test]
+fn model_disk_never_trims_at_commit_or_on_legacy_settings() {
+    let rig = Rig::shelf("disk-legacy");
+    let before = rig.left();
+    rig.begin("c22001", &[A]);
+    rig.keeper.commit("c22001");
+    rig.keeper.set_keep(&json!(1)).unwrap();
+    rig.keeper.set_budget(&json!(1u64 << 30)).unwrap();
+    assert_eq!(rig.left(), before);
+}
+
+fn disk_at(mount: &str, free: u64) -> Space {
+    Space { mount: Some(mount.into()), device: None, ..Space::of(500 << 30, free) }
+}
+
+#[test]
+fn model_disk_selects_both_folders_together_and_never_moves_old_files() {
+    let rig = Rig::new("disk-choice");
+    let old = rig.ours(A, b"mine");
+    let disk = rig.folder.path.join("new");
+    fs::create_dir_all(&disk).unwrap();
+    let mount = disk.to_str().unwrap();
+    rig.disks.has(&disk, Some(disk_at(mount, 100 << 30)));
+    let selected = rig.keeper.choose_disk(&rig.work, mount).unwrap();
+    assert_eq!(selected["dir"], json!(disk.join("caravan/llama-model-cache")));
+    assert_eq!(selected["workDir"], json!(disk.join("caravan/engine-model-cache")));
+    assert_eq!(fs::read(old).unwrap(), b"mine");
+    assert!(rig.keeper.choose_disk(&rig.work, "/not-mounted").is_err());
+    assert_eq!(rig.models.cache_dir(), disk.join("caravan/llama-model-cache"));
+}
+
+#[test]
+fn model_disk_counts_shared_copies_once_and_protects_the_previous_promise() {
+    let rig = Rig::new("disk-concurrent");
+    let work = work_of(&rig, "work");
+    CacheKeeper::pair(&rig.keeper, &rig.work);
+    for root in [&work, &rig.cache] {
+        rig.disks.has(root, Some(disk_at("/data", ModelFetcher::LEFT_FREE + 10)));
+    }
+    let plan = [(A.to_string(), 7)].into();
+    let first = rig.models.reserve(&[A.into()], &plan, A, true).unwrap();
+    let second = rig.models.reserve(&[A.into()], &plan, A, true).unwrap();
+    rig.work.hold("prior", &[C.into()]);
+    let refused = rig.work.hold_and_bring("prior", &[B.into()], Some(&json!({B:{"size":5}}))).unwrap_err();
+    assert!(refused.message.contains("missing 2 bytes"), "{refused}");
+    assert_eq!(rig.work.held_facts()["cells"][0]["files"], json!([C]));
+    drop(first);
+    assert!(rig.work_models.reserve(&[A.into()], &plan, A, true).is_err());
+    drop(second);
+    assert!(rig.work_models.reserve(&[A.into()], &plan, A, true).is_ok());
+}
+
+fn versioned(head: &str) -> Vec<u8> {
+    if head.to_ascii_lowercase().contains("range: bytes=0-0") {
+        return b"HTTP/1.1 206 Partial Content\r\nX-Caravan-Source: revision\r\nContent-Length: 1\r\nContent-Range: bytes 0-0/4\r\nConnection: close\r\n\r\nG".to_vec();
+    }
+    b"HTTP/1.1 200 OK\r\nX-Caravan-Source: revision\r\nContent-Length: 4\r\nConnection: close\r\n\r\nGGUF".to_vec()
+}
+
+#[test]
+fn model_disk_reclaims_in_one_order_only_after_a_complete_safe_plan() {
+    let controller = StandIn::serving(versioned);
+    let rig = Rig::new("disk-order").with_controller(&controller);
+    let work = work_of(&rig, "work");
+    CacheKeeper::pair(&rig.keeper, &rig.work);
+    let held = rig.work_models.ensure(C, &fetch()).unwrap();
+    rig.work.hold("group", &[C.into()]);
+    let old = rig.work_models.ensure(B, &fetch()).unwrap();
+    rig.work.uses.begin("old", &[B.into()]);
+    rig.work.commit("old");
+    rig.clock.pass(5);
+    let new = rig.models.ensure(A, &fetch()).unwrap();
+    rig.ran("new", &[A]);
+    let active = rig.models.ensure(S1, &fetch()).unwrap();
+    rig.cells.held.lock().unwrap().extend([active.display().to_string(), rig.cache.join(S2).display().to_string()]);
+    let legacy = rig.ours("legacy.gguf", b"xxxx");
+    let changed = rig.ours("changed.gguf", b"xxxx");
+    rig.models.remember_source(&changed, Some("revision".into()));
+    fs::remove_file(&changed).unwrap();
+    fs::write(&changed, b"mine").unwrap();
+    let free = || Some(ModelFetcher::LEFT_FREE + if old.exists() { 0 } else { 4 });
+    let admit = |need| {
+        rig.models.room_maker.get().unwrap()(
+            need,
+            "incoming",
+            &free,
+            &BTreeSet::new(),
+            rig.models.clock.monotonic() + super::comparison::Comparison::RPC,
+        )
+    };
+    rig.disks.has(&rig.cache, Some(disk_at("/data", 0)));
+    rig.disks.has(&work, Some(disk_at("/other", 0)));
+    assert!(admit(5).unwrap_err().contains("missing 1 bytes"));
+    rig.disks.has(&work, Some(disk_at("/data", 0)));
+    assert!(admit(10).unwrap_err().contains("missing 2 bytes"));
+    assert!(old.exists() && new.exists());
+    admit(4).unwrap();
+    assert!(!old.exists());
+    assert!(new.exists() && held.exists() && active.exists() && legacy.exists() && changed.exists());
+}
+
+#[test]
+fn model_disk_checks_a_folder_as_a_whole_and_reuses_completed_members() {
+    let controller = folder_controller(listing(), &FILES);
+    let rig = Rig::new("disk-folder").with_controller(&controller);
+    let marker = files::OneSpaceJson::text(&listing()).unwrap().len() as u64;
+    rig.disks.has_free(&rig.cache, ModelFetcher::LEFT_FREE + marker + 25);
+    let error = rig.models.fetch_all(&[WHOLE.into()], true, "first", Some(&json!({WHOLE:{"dir":true}}))).unwrap_err();
+    assert!(error.message.contains("missing 1 bytes"), "{error}");
+    assert!(fetched_files(&controller).is_empty());
+    rig.put(&format!("{WHOLE}.part/config.json"), FILES[0].1);
+    rig.models.fetch_all(&[WHOLE.into()], true, "second", Some(&json!({WHOLE:{"dir":true}}))).unwrap();
+    assert_eq!(fetched_files(&controller).len(), 3);
+}
+
+#[test]
+fn model_disk_rechecks_protection_after_the_controller_replies() {
+    let rig = Rig::new("disk-new-reader");
+    let cells = Arc::clone(&rig.cells);
+    let path = rig.cache.join(A);
+    let mutating = path.clone();
+    let count = std::sync::atomic::AtomicUsize::default();
+    let controller = StandIn::serving(move |head| {
+        if count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 2 {
+            cells.held.lock().unwrap().push(mutating.display().to_string());
+        }
+        versioned(head)
+    });
+    let rig = rig.with_controller(&controller);
+    rig.disks.has(&rig.cache, Some(disk_at("/data", 100 << 30)));
+    rig.models.ensure(A, &fetch()).unwrap();
+    let error = rig.keeper.make_room(4, B, &|| Some(ModelFetcher::LEFT_FREE)).unwrap_err();
+    assert!(error.contains("missing 4 bytes"));
+    assert!(path.exists() && !rig.cells.held.lock().unwrap().is_empty());
+}
+
+#[test]
+fn model_disk_does_not_credit_unreleased_blocks_or_a_missing_source() {
+    let controller = StandIn::serving(versioned);
+    let rig = Rig::new("disk-stale").with_controller(&controller);
+    rig.disks.has(&rig.cache, Some(disk_at("/data", 100 << 30)));
+    let file = rig.models.ensure(A, &fetch()).unwrap();
+    let failed = StandIn::serving(|_| StandIn::answer("404 Not Found", b""));
+    rig.config.set("controllerUrl", json!(failed.address()));
+    let admit = || rig.keeper.make_room(4, B, &|| Some(ModelFetcher::LEFT_FREE));
+    assert!(admit().unwrap_err().contains("missing 4 bytes"));
+    assert!(file.exists());
+    rig.config.set("controllerUrl", json!(controller.address()));
+    assert!(admit().unwrap_err().contains("missing 4 bytes"));
+    assert!(!file.exists());
+    rig.disks.has(&rig.cache, None);
+    assert!(rig.models.fetch_all(&[B.into()], true, "missing", Some(&json!({B:{"size":4}}))).is_err());
+    assert!(!rig.cache.join(B).exists());
+}
+
+#[test]
+fn model_disk_preview_and_download_follow_the_same_two_folder_order() {
+    check_two_folder_plan(false);
+}
+
+#[test]
+fn model_disk_legacy_previews_and_frees_the_same_39_gib_after_upgrade() {
+    check_two_folder_plan(true);
+}
+
+fn check_two_folder_plan(legacy: bool) {
+    let controller = StandIn::serving(versioned);
+    let rig = Rig::new(if legacy { "disk-legacy-preview" } else { "disk-preview" }).with_controller(&controller);
+    let work = work_of(&rig, "work");
+    CacheKeeper::pair(&rig.keeper, &rig.work);
+    let older = if legacy {
+        let local = copy_on(&rig.work_models, B, 4);
+        fs::write(&local, b"GGUF").unwrap();
+        local
+    } else {
+        rig.work_models.ensure(B, &fetch()).unwrap()
+    };
+    rig.work.uses.begin("old", &[B.into()]);
+    rig.work.commit("old");
+    rig.clock.pass(100);
+    let newer = if legacy { rig.ours(A, b"GGUF") } else { rig.models.ensure(A, &fetch()).unwrap() };
+    assert_eq!(rig.state.get("modelDownloadSources").is_none(), legacy);
+    rig.ran("new", &[A]);
+    let gib = 1_u64 << 30;
+    let (first, second) = (35 * gib / 2, (216 * gib + 5) / 10);
+    let initial = 183 * gib;
+    for root in [&work, &rig.cache] {
+        rig.disks.has(root, Some(disk_at("/data", initial)));
+    }
+    rig.disks.allocation(&older, first);
+    rig.disks.allocation(&newer, second);
+    let preview = |size| {
+        let body = json!({"path":"/data","shelf":"cache","needBytes":size,"files":[C]});
+        rig.keeper.preview(&rig.work, body.as_object().unwrap()).unwrap()
+    };
+    let free = || Some(initial + if older.exists() { 0 } else { first } + if newer.exists() { 0 } else { second });
+    let admit = |need| {
+        rig.models.room_maker.get().unwrap()(
+            need,
+            C,
+            &free,
+            &BTreeSet::new(),
+            rig.models.clock.monotonic() + super::comparison::Comparison::RPC,
+        )
+    };
+    let yes = preview(200 * gib);
+    assert_eq!(yes["requiredBytes"], 37 * gib);
+    assert_eq!(yes["remainingBytes"], initial + first + second - 200 * gib);
+    assert_eq!(yes["missingBytes"], 0);
+    assert_eq!(yes["candidates"][0]["shelf"], "work");
+    assert_eq!(yes["candidates"][0]["file"], B);
+    assert_eq!(yes["candidates"][1]["file"], A);
+    assert_eq!(yes["removeCount"], 2);
+    let no = preview(240 * gib);
+    let short = 77 * gib - first - second;
+    assert_eq!(no["missingBytes"], short);
+    assert_eq!(no["removeCount"], 0);
+    assert_eq!(no["possible"], false);
+    assert!(no["remainingBytes"].is_null());
+    assert!(older.exists() && newer.exists());
+    assert!(admit(240 * gib).unwrap_err().contains(&format!("missing {short} bytes")));
+    assert!(older.exists() && newer.exists());
+    rig.work.hold("hold", &[B.into()]);
+    assert_eq!(preview(200 * gib)["candidates"].as_array().unwrap().len(), 1);
+    assert!(admit(200 * gib).is_err());
+    assert!(older.exists() && newer.exists());
+    rig.work.let_go("hold");
+    admit(200 * gib).unwrap();
+    assert!(!older.exists() && !newer.exists());
+    assert_eq!(free(), yes["remainingBytes"].as_u64().map(|n| n + 200 * gib));
+}
+
+#[test]
+fn model_disk_preview_requires_the_requested_files_and_confirmed_mount() {
+    let controller = StandIn::serving(versioned);
+    let rig = Rig::new("disk-preview-pins").with_controller(&controller);
+    let local = rig.models.ensure(A, &fetch()).unwrap();
+    let preview = |names: Value, size: u64| {
+        let body = json!({"shelf":"cache","path":"/data","files":names,"needBytes":size});
+        rig.keeper.preview(&rig.work, body.as_object().unwrap())
+    };
+    assert!(preview(json!([B]), 1).is_err());
+    rig.disks.has(&rig.cache, Some(disk_at("/data", 0)));
+    assert!(preview(Value::Null, 1).is_err());
+    assert_eq!(preview(json!([A]), 0).unwrap()["remainingBytes"], 0);
+    rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+    let result = preview(json!([A, B]), 1).unwrap();
+    assert_eq!(result["missingBytes"], 1);
+    assert_eq!(result["candidates"], json!([]));
+    let _reservation = rig.models.reserve(&[A.into()], &BTreeMap::new(), "active", true).unwrap();
+    assert_eq!(preview(json!([B]), 1).unwrap_err().status, 409);
+    assert!(local.exists());
+}
+
+#[test]
+fn model_disk_losing_the_second_candidate_during_planning_keeps_the_first() {
+    for at in [3, 4] {
+        let rig = Rig::new("disk-changed-plan");
+        let cells = Arc::clone(&rig.cells);
+        let later = rig.cache.join(B);
+        let count = std::sync::atomic::AtomicUsize::default();
+        let controller = StandIn::serving(move |head| {
+            if count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == at {
+                cells.held.lock().unwrap().push(later.display().to_string());
+            }
+            versioned(head)
+        });
+        let rig = rig.with_controller(&controller);
+        rig.disks.has(&rig.cache, Some(disk_at("/data", 100 << 30)));
+        let first = rig.models.ensure(A, &fetch()).unwrap();
+        let second = rig.models.ensure(B, &fetch()).unwrap();
+        let answer = rig.keeper.make_room(8, C, &|| Some(ModelFetcher::LEFT_FREE));
+        assert!(answer.unwrap_err().contains("missing 4 bytes"));
+        assert!(first.exists() && second.exists());
+    }
+}
+
+#[test]
+fn model_disk_unknown_target_cannot_authorize_cleanup_of_a_known_mount() {
+    let rig = Rig::new("disk-unconfirmed-target");
+    rig.disks.has(&rig.cache, Some(disk_at("/data", 100 << 30)));
+    rig.disks.has(&rig.cache.join(A), Some(Space::of(500 << 30, 100 << 30)));
+    assert!(rig.models.reserve(&[A.into()], &[(A.into(), 4)].into(), A, true).is_err());
+}
+
+#[test]
+fn model_disk_legacy_waiting_reflects_history_on_both_shelves_without_cleaning() {
+    let rig = Rig::new("legacy-waiting");
+    let work = work_of(&rig, "work");
+    let old = rig.ours(A, b"old");
+    let other = copy_on(&rig.work_models, A, 4);
+    for shelf in [&rig.keeper, &rig.work] {
+        assert_eq!(shelf.trim()["waiting"], true);
+        shelf.uses.begin("successful", &[B.into()]);
+        shelf.commit("successful");
+        for budget in [json!(1u64 << 30), Value::Null] {
+            let result = shelf.set_budget(&budget).unwrap();
+            assert_eq!(result["waiting"], false);
+            assert_eq!(result["removed"], 0);
+        }
+    }
+    assert_eq!(rig.keeper.set_keep(&json!(1)).unwrap()["waiting"], false);
+    assert!(old.exists() && other.exists() && work.exists());
+}
+
+#[test]
+fn model_disk_legacy_records_from_both_shelves_can_make_room_after_upgrade() {
+    let controller = StandIn::serving(versioned);
+    let rig = Rig::new("disk-upgrade").with_controller(&controller);
+    let work = work_of(&rig, "work");
+    CacheKeeper::pair(&rig.keeper, &rig.work);
+    let first = rig.ours(A, b"GGUF");
+    rig.ran("older", &[A]);
+    rig.clock.pass(12);
+    let second = copy_on(&rig.work_models, B, 4);
+    fs::write(&second, b"GGUF").unwrap();
+    rig.work.uses.begin("newer", &[B.into()]);
+    rig.work.commit("newer");
+    let wrong = rig.ours("org/z/other.gguf", b"Gxxx");
+    let foreign = rig.put("org/foreign.gguf", b"GGUF");
+    for root in [&work, &rig.cache] {
+        rig.disks.has(root, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+    }
+    let preview = |need: u64| {
+        let body = json!({"shelf":"cache","path":"/data","files":[C],"needBytes":need});
+        rig.keeper.preview(&rig.work, body.as_object().unwrap()).unwrap()
+    };
+    assert!(rig.state.get("modelDownloadSources").is_none());
+    rig.keeper.trim();
+    rig.keeper.facts();
+    rig.work.work_facts();
+    assert_eq!(preview(0)["removeCount"], 0);
+    assert!(controller.asked().is_empty());
+    let yes = preview(4);
+    assert_eq!(yes["candidates"][0]["file"], A, "{yes}");
+    assert!(!controller.asked().iter().any(|url| url.contains(B)));
+    let no = preview(9);
+    assert_eq!(no["missingBytes"], 1, "{no}");
+    assert_eq!(no["removeCount"], 0);
+    assert!(rig.state.get("modelDownloadSources").is_none());
+    let free = || Some(ModelFetcher::LEFT_FREE + if first.exists() { 0 } else { 4 } + if second.exists() { 0 } else { 4 });
+    let admit = |n| {
+        rig.models.room_maker.get().unwrap()(
+            n,
+            C,
+            &free,
+            &BTreeSet::new(),
+            rig.models.clock.monotonic() + super::comparison::Comparison::RPC,
+        )
+    };
+    assert!(admit(9).unwrap_err().contains("missing 1 bytes"));
+    assert!(first.exists() && second.exists());
+    rig.work.hold("assembly", &[B.into()]);
+    assert!(admit(8).is_err());
+    rig.work.let_go("assembly");
+    rig.disks.has(&work, Some(disk_at("/other", ModelFetcher::LEFT_FREE)));
+    assert!(admit(8).is_err());
+    rig.disks.has(&work, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+    assert!(first.exists() && second.exists());
+    admit(8).unwrap();
+    assert!(!first.exists() && !second.exists());
+    assert!(wrong.exists() && foreign.exists());
+    rig.disks.has(&rig.cache, Some(disk_at("/data", free().unwrap())));
+    assert_eq!(fs::read(rig.models.ensure(A, &fetch()).unwrap()).unwrap(), b"GGUF");
+}
+
+#[test]
+fn model_disk_legacy_checks_the_complete_resumed_file() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let turn = AtomicUsize::new(0);
+    let controller = StandIn::serving(move |head| {
+        match turn.fetch_add(1, Ordering::SeqCst) {
+        0 => b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nGG".to_vec(),
+        1 => b"HTTP/1.1 206 Partial Content\r\nX-Caravan-Source: revision\r\nContent-Length: 2\r\nContent-Range: bytes 2-3/4\r\nConnection: close\r\n\r\nUF".to_vec(),
+        _ => versioned(head),
+    }
+    });
+    let rig = Rig::new("disk-resumed").with_controller(&controller);
+    let local = rig.models.ensure(A, &fetch()).unwrap();
+    assert!(controller.asked()[1].contains("Range: bytes=2-"));
+    assert_eq!(fs::read(&local).unwrap(), b"GGUF");
+    assert!(rig.state.get("modelDownloadSources").is_none());
+    rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+    let free = || Some(ModelFetcher::LEFT_FREE + if local.exists() { 0 } else { 4 });
+    rig.keeper.make_room(4, B, &free).unwrap();
+    assert_eq!(controller.asked().iter().filter(|request| !request.contains("Range:")).count(), 2);
+    assert!(!local.exists());
+}
+
+#[test]
+fn model_disk_legacy_folder_requires_every_member_and_no_extra_files() {
+    let listing = json!({"path":WHOLE,"files":[{"path":"a.bin","size":4},{"path":"sub/b.bin","size":4}],"links":[],"size":8});
+    let controller = StandIn::serving(move |head| {
+        if head.contains("/api/models/folder?") {
+            return StandIn::answer("200 OK", listing.to_string().as_bytes());
+        }
+        versioned(head)
+    });
+    let rig = Rig::new("disk-legacy-folder").with_controller(&controller);
+    let local = rig.models.ensure(WHOLE, &folder_fetch()).unwrap();
+    let member = local.join("sub/b.bin");
+    let extra = local.join("mine.txt");
+    rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+    let free = || Some(ModelFetcher::LEFT_FREE + if local.exists() { 0 } else { 8 });
+    let admit = || rig.keeper.make_room(8, B, &free);
+    let preview = || {
+        let query = json!({"shelf":"cache","path":"/data","files":[B],"needBytes":8});
+        rig.keeper.preview(&rig.work, query.as_object().unwrap()).unwrap()
+    };
+    fs::write(&extra, b"mine").unwrap();
+    assert_eq!(preview()["candidateBytes"], 0);
+    assert!(admit().is_err());
+    assert_eq!(fs::read(&extra).unwrap(), b"mine");
+    fs::remove_file(&extra).unwrap();
+    fs::write(&member, b"GGUX").unwrap();
+    assert!(admit().is_err());
+    assert_eq!(fs::read(&member).unwrap(), b"GGUX");
+    fs::write(&member, b"GGUF").unwrap();
+    let ok = preview();
+    assert_eq!(ok["candidateBytes"], 8, "{ok}");
+    assert!(member.exists());
+    rig.cells.held.lock().unwrap().push(member.display().to_string());
+    assert!(admit().is_err());
+    rig.cells.held.lock().unwrap().clear();
+    admit().unwrap();
+    assert!(!local.exists());
+    rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE + 1024)));
+    rig.models.ensure(WHOLE, &folder_fetch()).unwrap();
+    assert_eq!(fs::read(member).unwrap(), b"GGUF");
+}
+
+#[test]
+fn model_disk_legacy_rechecks_the_source_and_the_same_local_instance() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for fault in ["gone", "new-source", "replace", "pin"] {
+        let rig = Rig::new(&format!("disk-{fault}"));
+        let local = rig.ours(A, b"GGUF");
+        let during = local.clone();
+        let unlocked = Arc::new(AtomicUsize::new(0));
+        let probes = Arc::clone(&unlocked);
+        let keeper = Arc::clone(&rig.keeper);
+        let cells = Arc::clone(&rig.cells);
+        let turn = AtomicUsize::new(0);
+        let controller = StandIn::serving(move |head| {
+            let step = turn.fetch_add(1, Ordering::SeqCst);
+            if step == 1 || step == 3 {
+                if keeper.models.book.try_lock().is_ok() && keeper.busy.try_lock().is_ok() {
+                    probes.fetch_add(1, Ordering::SeqCst);
+                }
+                if fault == "replace" {
+                    fs::remove_file(&during).unwrap();
+                    fs::write(&during, b"GGUF").unwrap();
+                }
+                if fault == "pin" {
+                    cells.held.lock().unwrap().push(during.display().to_string());
+                }
+            }
+            if step == 3 {
+                if fault == "gone" {
+                    return StandIn::answer("404 Not Found", b"gone");
+                }
+                if fault == "new-source" {
+                    return String::from_utf8(versioned(head)).unwrap().replace("revision", "different").into_bytes();
+                }
+            }
+            versioned(head)
+        });
+        let rig = rig.with_controller(&controller);
+        rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+        let free = || Some(ModelFetcher::LEFT_FREE + if local.exists() { 0 } else { 4 });
+        assert!(rig.keeper.make_room(4, B, &free).is_err(), "{fault}");
+        assert_eq!(fs::read(local).unwrap(), b"GGUF", "{fault}");
+        assert_eq!(unlocked.load(Ordering::SeqCst), if matches!(fault, "gone" | "new-source") { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn model_disk_legacy_timeout_only_finishes_the_read_and_reuses_the_proof() {
+    let (release, wait) = std::sync::mpsc::channel();
+    let pending = Mutex::new(wait);
+    let controller = StandIn::serving(move |head| {
+        if !head.contains("Range:") {
+            pending.lock().unwrap().recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        }
+        versioned(head)
+    });
+    let rig = Rig::new("disk-slow").with_controller(&controller);
+    CacheKeeper::pair(&rig.keeper, &rig.work);
+    let local = rig.ours(A, b"GGUF");
+    let query = json!({"shelf":"cache","path":"/data","files":[B],"needBytes":4});
+    let preview = || rig.keeper.preview(&rig.work, query.as_object().unwrap()).unwrap();
+    rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE + 4)));
+    assert_eq!(preview()["removeCount"], 0);
+    assert!(controller.asked().is_empty());
+    rig.disks.has(&rig.cache, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+    let until = rig.models.clock.monotonic() + 0.05;
+    let result = rig.models.reserve_until(&[B.into()], &[(B.into(), 4)].into(), B, true, until);
+    assert_eq!(result.err().unwrap().status, 409);
+    release.send(()).unwrap();
+    assert_eq!(preview()["removeCount"], 1);
+    assert_eq!(preview()["removeCount"], 1);
+    assert_eq!(controller.asked().iter().filter(|request| !request.contains("Range:")).count(), 1);
+    assert!(rig.state.get("modelDownloadSources").is_none());
+    assert_eq!(fs::read(&local).unwrap(), b"GGUF");
+    fs::write(&local, b"GGUX").unwrap();
+    release.send(()).unwrap();
+    assert_eq!(preview()["removeCount"], 0);
+}
+
+#[test]
+fn model_disk_legacy_group_verification_releases_other_assemblies() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let rig = Rig::new("disk-group-verification");
+    let keeper = Arc::clone(&rig.work);
+    let unlocked = Arc::new(AtomicBool::new(false));
+    let observed = Arc::clone(&unlocked);
+    let controller = StandIn::serving(move |head| {
+        if !head.contains("Range:") {
+            observed.store(keeper.arrivals.try_lock().is_ok(), Ordering::SeqCst);
+        }
+        versioned(head)
+    });
+    let rig = rig.with_controller(&controller);
+    let work = work_of(&rig, "work");
+    CacheKeeper::pair(&rig.keeper, &rig.work);
+    for root in [&work, &rig.cache] {
+        rig.disks.has(root, Some(disk_at("/data", ModelFetcher::LEFT_FREE)));
+    }
+    let local = rig.ours(A, b"GGUF");
+    rig.work.hold("group", &[C.into()]);
+    let error = rig.work.hold_and_bring("group", &[B.into()], Some(&json!({B:{"size":5}}))).unwrap_err();
+    assert!(error.message.contains("missing 1 bytes"), "{error}");
+    assert!(unlocked.load(Ordering::SeqCst));
+    assert!(rig.work.arrivals.lock().unwrap().is_empty());
+    assert_eq!(rig.work.held_facts()["cells"][0]["files"], json!([C]));
+    assert!(local.exists());
 }

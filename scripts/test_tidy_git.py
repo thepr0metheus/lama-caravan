@@ -39,6 +39,9 @@ class Clone:
         git(tmp, "clone", "-q", str(self.origin), str(self.main))
         self.commit("a.txt", "first")
         git(self.main, "push", "-q", "origin", "main")
+        # Build folders are ignored, as they are in the real clone: a cache is not a change to the work.
+        self.commit(".gitignore", "rust/target/")
+        git(self.main, "push", "-q", "origin", "main")
         # A branch merged into main, as GitLab merges a merge request: a merge commit.
         git(self.main, "checkout", "-q", "-b", "feat/done")
         self.commit("done.txt", "done")
@@ -65,6 +68,12 @@ class Clone:
         self.session = self.add(self.trees / "sess-a")
         self.open = self.main.parent / "wt-open"
         git(self.main, "worktree", "add", "-q", str(self.open), "feat/open")
+        # Every table holds a build cache: that is what piles up when a table stays (2026-12-02, 41 GiB in ten tables). The main
+        # checkout holds one too — 10 GiB on this machine — and its gitdir is a folder, not a pointer file.
+        self.cached = [tree for tree in (self.main, self.agent, self.dirty, self.locked, self.session, self.open)]
+        for tree in self.cached:
+            (tree / "rust" / "target" / "debug").mkdir(parents=True, exist_ok=True)
+            (tree / "rust" / "target" / "debug" / "lib.a").write_bytes(b"x" * 4096)
 
     def commit(self, name, text):
         (self.main / name).write_text(text + "\n", encoding="utf-8")
@@ -75,12 +84,18 @@ class Clone:
         git(self.main, "worktree", "add", "-q", "--detach", str(path), "origin/main")
         return path
 
-    def tidy(self, hours_later=7.0, folders=(), gone=()):
-        return Tidy(self.main, folders=None if folders is None else list(folders), now=time.time() + hours_later * 3600, gone=gone)
+    def tidy(self, hours_later=7.0, workers=(), gone=(), cache=False):
+        return Tidy(self.main, workers=None if workers is None else list(workers), now=time.time() + hours_later * 3600, gone=gone,
+                    cache=cache)
 
     def plan(self, **kw):
         _, verdicts = self.tidy(**kw).plan()
         return {Path(v.target).name if v.what == "worktree" else v.target: v for v in verdicts}
+
+    def cache_plan(self, **kw):
+        """Only the build-cache verdicts, by the name of the table they speak of."""
+        _, verdicts = self.tidy(cache=True, **kw).plan()
+        return {Path(v.target).name: v for v in verdicts if v.what == "cache"}
 
 
 class Cases:
@@ -98,7 +113,9 @@ class Cases:
             clone = Clone(tmp)
             self.worktrees(clone)
             self.branches(clone)
+            self.caches(clone)
             self.applying(clone)
+            self.cache_apply(clone)
         if self.failures:
             print(f"\ntidy git FAILED ({len(self.failures)}):")
             for msg in self.failures:
@@ -127,10 +144,10 @@ class Cases:
         self.check(not plan["wt-open"].remove and "24 ч" in plan["wt-open"].why,
                    f"negative: посторонняя копия (не .claude/worktrees) ждёт сутки, а не 6 ч субагента ({plan['wt-open'].why})")
         self.check(not plan["clone"].remove and "основная" in plan["clone"].why, "negative: основная рабочая копия не уходит никогда")
-        busy = clone.plan(folders=[str(clone.agent / "sub")])
+        busy = clone.plan(workers=[(str(clone.agent / "sub"), "python3")])
         self.check(not busy["agent-clean"].remove and "процесс" in busy["agent-clean"].why,
                    f"negative: копия, в папке которой работает процесс, остаётся ({busy['agent-clean'].why})")
-        blind = clone.plan(folders=None)
+        blind = clone.plan(workers=None)
         self.check(not any(v.remove for v in blind.values() if v.what == "worktree") and "lsof" in blind["agent-clean"].why,
                    "negative: не узнать о процессах (нет lsof) — остаются все копии: неизвестно не значит свободно")
 
@@ -146,6 +163,48 @@ class Cases:
                    f"negative: ветка сессии приложения остаётся, пока сессия может вернуться ({plan['claude/sess-old'].why})")
         self.check(clone.plan(gone=["sess-old"])["claude/sess-old"].remove, "ветка сессии, названной ушедшей, уходит")
         self.check(not plan["main"].remove, "negative: main не уходит никогда")
+
+    def caches(self, clone):
+        print("кэш сборки (--cache):")
+        plan = clone.cache_plan()
+        self.check("agent-clean" not in plan, "negative: уходящей целиком копии отдельного приговора кэшу не нужно — кэш уходит с папкой")
+        self.check(plan["agent-dirty"].remove and "ГиБ" in plan["agent-dirty"].why,
+                   f"кэш остающейся копии чистится, сколько он отдаст — сказано ({plan['agent-dirty'].why})")
+        self.check(not plan["agent-locked"].remove and "заперта" in plan["agent-locked"].why,
+                   f"negative: запертая копия кэш сохраняет ({plan['agent-locked'].why})")
+        fresh = clone.cache_plan(hours_later=1)
+        self.check(not fresh["agent-dirty"].remove and "тишины" in fresh["agent-dirty"].why,
+                   f"negative: стол, к которому час назад подходили, кэш держит ({fresh['agent-dirty'].why})")
+        shell = clone.cache_plan(workers=[(str(clone.open), "zsh")])
+        self.check(shell["wt-open"].remove,
+                   f"стол, в котором сидит оболочка, — это нормальное состояние стола, его кэш чистится ({shell['wt-open'].why})")
+        building = clone.cache_plan(workers=[(str(clone.dirty), "cargo")])
+        self.check(not building["agent-dirty"].remove and "идёт сборка" in building["agent-dirty"].why,
+                   f"negative: в столе, где идёт сборка, кэш не трогают ({building['agent-dirty'].why})")
+        blind = clone.cache_plan(workers=None)
+        self.check(blind and not any(v.remove for v in blind.values()) and "lsof" in blind["agent-dirty"].why,
+                   "negative: не узнать, идёт ли сборка (нет lsof) — кэш остаётся везде: неизвестно не значит свободно")
+        late = clone.cache_plan(hours_later=30)
+        self.check(late["wt-open"].remove,
+                   f"кэш живой неслитой ветки чистится: это именно он растёт, пока работа идёт ({late['wt-open'].why})")
+        self.check(plan["clone"].remove,
+                   f"кэш основной рабочей копии чистится так же: её gitdir — папка, а не указатель ({plan['clone'].why})")
+        self.check(not any(v.what == "cache" for v in clone.plan().values()),
+                   "negative: без --cache никто из приговоров не про кэш")
+
+    def cache_apply(self, clone):
+        print("чистка кэша (--apply --cache):")
+        tidy = clone.tidy(cache=True)
+        _, verdicts = tidy.plan()
+        results = tidy.apply(verdicts)
+        self.check(all(done for _, done, _ in results), "кэш вычищен везде, где план сказал")
+        self.check(not (clone.dirty / "rust" / "target").exists() and (clone.dirty / "scratch.txt").exists(),
+                   "negative: кэша нет, незакоммиченные правки стола на месте")
+        self.check((clone.locked / "rust" / "target" / "debug").exists(), "negative: запертая копия осталась и с кэшем")
+        self.check(not (clone.open / "rust" / "target").exists(), "кэш неслитой ветки вычищен: следующий соберёт заново")
+        path = Tidy.record(clone.main, results, tidy.now)
+        self.check(any(line.startswith(f"cache\t{clone.open}\t") for line in path.read_text(encoding="utf-8").splitlines()),
+                   "запись уборки: вычищенный кэш виден в ней, как и всё остальное")
 
     def applying(self, clone):
         print("уборка:")

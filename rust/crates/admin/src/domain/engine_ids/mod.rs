@@ -1,0 +1,294 @@
+//! Engine IDs (`engineIds` in `admin.json`, issue #648 step 1): each record pairs a permanent number from the caravan (`E1`, `E2`, …)
+//! and an optional human name with an engine and its version rule (`package`, `exact`, or `none`). Assemblies reference an engine ID
+//! rather than a per-machine version choice, so two versions of one engine can run side by side on the same machine.
+
+mod crud;
+mod migrate;
+mod slots;
+
+pub use migrate::EngineIdsMove;
+
+#[cfg(test)]
+mod tests;
+
+use super::engine_catalog::EngineCatalog;
+use super::engine_choices::EnginePins;
+use super::runner::RunnerRegistry;
+use crate::store::base::Document;
+use rules::{AppError, Coerce, EngineFolder};
+use serde_json::{Value, json};
+
+/// Which version an engine ID runs on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineIdVersion {
+    /// Follows the version pinned by the engine's package.
+    Package,
+    /// Pinned to one exact installed version folder.
+    Exact(String),
+    /// No package version: an engine ID without an engine, or a runner that does not run from package versions.
+    None,
+}
+
+impl EngineIdVersion {
+    /// Serialized form stored in `engineIds.ids[*].version`.
+    pub fn json(&self) -> Value {
+        match self {
+            Self::Package => json!({"kind": "package"}),
+            Self::Exact(value) => json!({"kind": "exact", "value": value}),
+            Self::None => json!({"kind": "none"}),
+        }
+    }
+
+    /// Exact version string when `Exact`, `None` otherwise (`Package` follows the package pin).
+    pub fn exact(&self) -> Option<&str> {
+        match self {
+            Self::Exact(value) => Some(value.as_str()),
+            Self::Package | Self::None => None,
+        }
+    }
+
+    /// Concrete version string for display and machine checks, given the package's current `pin`.
+    pub fn resolved<'a>(&'a self, pin: Option<&'a str>) -> Option<&'a str> {
+        match self {
+            Self::Package => pin,
+            Self::Exact(value) => Some(value.as_str()),
+            Self::None => None,
+        }
+    }
+
+    pub(super) fn read_stored(raw: Option<&Value>) -> Result<Self, String> {
+        let obj = raw.and_then(Value::as_object).ok_or_else(|| "version is not an object".to_string())?;
+        match obj.get("kind").and_then(Value::as_str) {
+            Some("package") if obj.len() == 1 => Ok(Self::Package),
+            Some("none") if obj.len() == 1 => Ok(Self::None),
+            Some("exact") if obj.len() == 2 => {
+                let value = obj.get("value").and_then(Value::as_str).ok_or_else(|| "exact version lacks value".to_string())?;
+                if !EngineFolder::holds(value) {
+                    return Err(format!("exact version {value:?} names no folder"));
+                }
+                Ok(Self::Exact(value.to_string()))
+            }
+            _ => Err("unknown version shape".to_string()),
+        }
+    }
+
+    pub(super) fn read_input(raw: Option<&Value>, engine: Option<&str>, pins: &EnginePins<'_>) -> Result<Self, AppError> {
+        let Some(eng) = engine else {
+            return match raw {
+                None => Ok(Self::None),
+                Some(said) => match Self::read_stored(Some(said)).map_err(AppError::new)? {
+                    Self::None => Ok(Self::None),
+                    Self::Package | Self::Exact(_) => Err(AppError::new("an engine id without an engine must use version none")),
+                },
+            };
+        };
+        let versioned = pins.packaged(eng) && pins.pin(eng).is_some();
+        let parsed = match raw {
+            None => return Ok(if versioned { Self::Package } else { Self::None }),
+            Some(said) => Self::read_stored(Some(said)).map_err(AppError::new)?,
+        };
+        match (versioned, parsed) {
+            (true, ver @ (Self::Package | Self::Exact(_))) => Ok(ver),
+            (true, Self::None) => Err(AppError::new(format!("{eng} runs from package versions: choose package or exact"))),
+            (false, Self::None) => Ok(Self::None),
+            (false, Self::Package | Self::Exact(_)) => {
+                Err(AppError::new(format!("{eng} has no package versions: version must be none")))
+            }
+        }
+    }
+}
+
+/// One record in `engineIds.ids`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EngineIdRow {
+    /// Permanent number assigned by the caravan (`E1`, `E2`, …).
+    pub number: String,
+    /// Optional human label (1–40 chars, unique).
+    pub name: Option<String>,
+    /// Catalog or linked engine id, or `None` for a command-only group.
+    pub engine: Option<String>,
+    /// Version selection rule.
+    pub version: EngineIdVersion,
+    /// Tab order position.
+    pub place: i64,
+}
+
+impl EngineIdRow {
+    /// Stored JSON representation of the record.
+    pub fn json(&self) -> Value {
+        json!({
+            "number": self.number,
+            "name": self.name,
+            "engine": self.engine,
+            "version": self.version.json(),
+            "place": self.place,
+        })
+    }
+}
+
+pub(super) struct EngineIdsState {
+    pub(super) next: u64,
+    pub(super) ids: Vec<EngineIdRow>,
+}
+
+impl EngineIdsState {
+    pub(super) fn value(&self) -> Value {
+        let mut sorted = self.ids.clone();
+        sorted.sort_by_key(|row| (row.place, EngineIds::number_index(&row.number).unwrap_or(u64::MAX)));
+        json!({
+            "next": self.next,
+            "ids": sorted.iter().map(EngineIdRow::json).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// Reader and editor of `engineIds` and assembly-to-engine resolution.
+pub struct EngineIds;
+
+impl EngineIds {
+    /// Key in `admin.json`.
+    pub const KEY: &'static str = "engineIds";
+    pub(super) const NAME_MAX: usize = 40;
+    pub(super) const MOST: usize = 512;
+
+    pub(super) fn number_index(number: &str) -> Option<u64> {
+        let digits = number.strip_prefix('E')?;
+        if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        digits.parse::<u64>().ok().filter(|n| *n >= 1)
+    }
+
+    pub(super) fn clean_name(raw: Option<&Value>) -> Result<Option<String>, AppError> {
+        let Some(value) = raw else {
+            return Ok(None);
+        };
+        if value.is_null() {
+            return Ok(None);
+        }
+        let text = value.as_str().ok_or_else(|| AppError::new("engine id name must be text or null"))?;
+        if text.chars().any(char::is_control) {
+            return Err(AppError::new("engine id name cannot contain control characters"));
+        }
+        let trimmed = Coerce::strip(text);
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        if trimmed.chars().count() > Self::NAME_MAX {
+            return Err(AppError::new(format!("engine id name must be 1–{} characters", Self::NAME_MAX)));
+        }
+        Ok(Some(trimmed.to_string()))
+    }
+
+    pub(super) fn stored_strict(doc: &Document) -> Result<Option<EngineIdsState>, AppError> {
+        let Some(raw) = doc.get(Self::KEY) else {
+            return Ok(None);
+        };
+        let obj = raw.as_object().ok_or_else(|| Self::unreadable("not an object"))?;
+        let next =
+            obj.get("next").and_then(Value::as_u64).filter(|n| *n >= 1).ok_or_else(|| Self::unreadable("bad next counter"))?;
+        let list = obj.get("ids").and_then(Value::as_array).ok_or_else(|| Self::unreadable("ids is not a list"))?;
+        if list.len() > Self::MOST {
+            return Err(Self::unreadable("too many engine ids"));
+        }
+        let mut ids = Vec::with_capacity(list.len());
+        let mut seen_numbers = std::collections::HashSet::new();
+        let mut seen_names = std::collections::HashSet::new();
+        for item in list {
+            let row = Self::read_row(item, next)?;
+            if !seen_numbers.insert(row.number.clone()) {
+                return Err(Self::unreadable(&format!("duplicate number {}", row.number)));
+            }
+            if let Some(name) = &row.name
+                && !seen_names.insert(name.to_lowercase())
+            {
+                return Err(Self::unreadable(&format!("duplicate name {name:?}")));
+            }
+            ids.push(row);
+        }
+        ids.sort_by_key(|row| (row.place, Self::number_index(&row.number).unwrap_or(u64::MAX)));
+        Ok(Some(EngineIdsState { next, ids }))
+    }
+
+    fn read_row(item: &Value, next: u64) -> Result<EngineIdRow, AppError> {
+        let fields = item.as_object().ok_or_else(|| Self::unreadable("row is not an object"))?;
+        let number = fields.get("number").and_then(Value::as_str).ok_or_else(|| Self::unreadable("row has no number"))?;
+        let idx = Self::number_index(number).ok_or_else(|| Self::unreadable(&format!("bad number {number:?}")))?;
+        if idx >= next {
+            return Err(Self::unreadable(&format!("number {number} is not below next ({next})")));
+        }
+        let name = match fields.get("name") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s))
+                if !s.is_empty() && s.chars().count() <= Self::NAME_MAX && !s.chars().any(char::is_control) =>
+            {
+                Some(s.clone())
+            }
+            _ => return Err(Self::unreadable(&format!("{number}: bad name"))),
+        };
+        let engine = match fields.get("engine") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => {
+                EngineCatalog::id(s).map_err(|e| Self::unreadable(&format!("{number}: {}", e.message)))?;
+                Some(s.clone())
+            }
+            _ => return Err(Self::unreadable(&format!("{number}: bad engine"))),
+        };
+        let version =
+            EngineIdVersion::read_stored(fields.get("version")).map_err(|why| Self::unreadable(&format!("{number}: {why}")))?;
+        if engine.is_none() && version != EngineIdVersion::None {
+            return Err(Self::unreadable(&format!("{number}: engine is null with non-none version")));
+        }
+        let place =
+            fields.get("place").and_then(Value::as_i64).ok_or_else(|| Self::unreadable(&format!("{number}: bad place")))?;
+        Ok(EngineIdRow { number: number.to_string(), name, engine, version, place })
+    }
+
+    fn unreadable(why: &str) -> AppError {
+        AppError::with_status(format!("stored engineIds is unreadable: {why}"), 500)
+    }
+
+    pub(super) fn state(doc: &Document, registry: &RunnerRegistry) -> Result<EngineIdsState, AppError> {
+        match Self::stored_strict(doc)? {
+            Some(state) => Ok(state),
+            None => EngineIdsMove::default_state(doc, registry),
+        }
+    }
+
+    /// Every engine ID in place order.
+    pub fn rows(doc: &Document, registry: &RunnerRegistry) -> Result<Vec<EngineIdRow>, AppError> {
+        Ok(Self::state(doc, registry)?.ids)
+    }
+
+    /// Find one engine ID by its `number` (`E1`, …).
+    pub fn find(doc: &Document, registry: &RunnerRegistry, number: &str) -> Result<Option<EngineIdRow>, AppError> {
+        Ok(Self::rows(doc, registry)?.into_iter().find(|row| row.number == number))
+    }
+
+    /// First engine ID of `engine` in place order.
+    pub fn first_of_engine(doc: &Document, registry: &RunnerRegistry, engine: &str) -> Result<Option<EngineIdRow>, AppError> {
+        let canonical = Coerce::strip(engine).to_lowercase();
+        Ok(Self::rows(doc, registry)?.into_iter().find(|row| row.engine.as_deref() == Some(canonical.as_str())))
+    }
+
+    /// Ensure an engine ID exists for a newly added engine (such as a package added by link), appending one when absent.
+    pub fn ensure_for_engine(doc: &mut Document, registry: &RunnerRegistry, engine: &str) -> Result<EngineIdRow, AppError> {
+        let mut state = Self::state(doc, registry)?;
+        if let Some(found) = state.ids.iter().find(|row| row.engine.as_deref() == Some(engine)).cloned() {
+            if !doc.contains_key(Self::KEY) {
+                doc.insert(Self::KEY.to_string(), state.value());
+            }
+            return Ok(found);
+        }
+        let pins = EnginePins::of(doc, registry)?;
+        let version =
+            if pins.packaged(engine) && pins.pin(engine).is_some() { EngineIdVersion::Package } else { EngineIdVersion::None };
+        let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
+        let row =
+            EngineIdRow { number: format!("E{}", state.next), name: None, engine: Some(engine.to_string()), version, place };
+        state.next += 1;
+        state.ids.push(row.clone());
+        doc.insert(Self::KEY.to_string(), state.value());
+        Ok(row)
+    }
+}

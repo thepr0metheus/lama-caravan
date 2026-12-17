@@ -147,16 +147,18 @@ impl<'app> ModelWatch<'app> {
             let Some(rel) = super::walk::Walker::relative(&path, &root) else {
                 continue;
             };
-            let parts: Vec<&str> = rel.split('/').collect();
-            let (Some(model), Some(author), true) = (parts.first(), parts.get(1), parts.len() >= 3) else {
+            // The hub word of this folder is `RelPath::repository`'s rule — the same one the board prints under a model's name and the
+            // token counters fold quants by. A path it cannot name is not a repository of the hub, and is not asked about.
+            let repository = super::walk::RelPath::repository(&rel);
+            if repository.is_empty() {
                 continue;
-            };
+            }
             let Ok(meta) = std::fs::metadata(&path) else {
                 continue;
             };
             // absent-ok: an empty path has no last word.
-            let name = parts.last().copied().unwrap_or_default();
-            out.entry(format!("{author}/{model}")).or_default().insert(
+            let name = rel.split('/').next_back().unwrap_or_default();
+            out.entry(repository).or_default().insert(
                 rel.clone(),
                 json!({"size": meta.size(), "mtime": meta.mtime(), "path": path.to_string_lossy(), "name": name}),
             );
@@ -182,7 +184,7 @@ impl<'app> ModelWatch<'app> {
                 } else {
                     "unreachable".to_string()
                 };
-                repos.insert(repo, json!({"error": words, "files": {}, "summary": ModelFreshness::repo_summary([])}));
+                repos.insert(repo.clone(), Self::refused_row(&repo, &local, &words));
                 continue;
             }
             repos.insert(repo.clone(), Self::repo_row(&repo, &local, &listing));
@@ -205,6 +207,25 @@ impl<'app> ModelWatch<'app> {
         self.put_saved(saved);
         let differs: i64 = repos.values().filter_map(|row| row.get("summary")?.get("differs")?.as_i64()).sum();
         json!({"checked": true, "repos": repos.len(), "unreachable": errors, "differs": differs, "fetched": fetched})
+    }
+
+    /// A repository the hub would not answer: a verdict there is none, and every file of it is said as unchecked, with the hub's own
+    /// words (issue #278). The rows used to be `{}` — an honesty that the page drew as silence: no chip, no button, no reason, and an
+    /// owner left reading a vanished «fetch new» as an assembly blocking the file. `repo_summary`'s rule already counts an unchecked
+    /// file under `unknown`; here it had nothing to count, and the count claimed nothing only to the API.
+    fn refused_row(repo: &str, local: &Map<String, Value>, words: &str) -> Value {
+        let mut files = Map::new();
+        for (key, meta) in local {
+            let mut out = Map::new();
+            out.insert("state".to_string(), json!("unknown"));
+            out.insert("error".to_string(), json!(words));
+            out.insert("name".to_string(), json!(Coerce::text(meta.get("name"))));
+            out.insert("localPath".to_string(), json!(Coerce::text(meta.get("path"))));
+            out.insert("repo".to_string(), json!(repo));
+            files.insert(key.clone(), Value::Object(out));
+        }
+        let states: Vec<&str> = vec!["unknown"; files.len()];
+        json!({"error": words, "files": files, "summary": ModelFreshness::repo_summary(states)})
     }
 
     fn repo_row(repo: &str, local: &Map<String, Value>, listing: &Value) -> Value {

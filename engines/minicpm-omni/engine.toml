@@ -1,0 +1,108 @@
+# llama.cpp-omni (tc-mb/llama.cpp-omni, MIT: llama.cpp's fork for MiniCPM-o) serving openbmb/MiniCPM-o-4_5-gguf: a spoken question in, a
+# spoken answer out, English and Chinese, images too, over a WebSocket of its own (turn by turn, or in full duplex) — no OpenAI API and
+# no page. 12.4 GB of the card. The format: docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "minicpm-omni"
+jobs = ["voice-chat"]
+icon = "\U0001F3A4"  # microphone
+
+[words]
+label_key = "runnerMinicpmOmni"
+benefits_key = "runnerMinicpmOmniBenefits"
+minus_key = "runnerMinicpmOmniMinus"
+needs_key = "runnerNeedsMinicpmOmniGguf"
+
+# Its model is a GGUF like any LLM's, so no file claims it: a GGUF LLM may be picked, and llama.cpp's tab stays open beside this one.
+[models]
+artifacts = ["llm-gguf"]
+formats = ["gguf"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE"]
+# How the start hands it its model (#228): the model's folder of the library, two folders above the file picked
+# (folder_rule = "entry"), where run_minicpm_omni.sh finds the GGUF files it lays out.
+give = "folder"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+
+[devices]
+gpu_only = true
+one_card = true
+
+[cell]
+needs_models_dir = true
+# The scout that brings the model a launcher's line names and starts the line in the background (2.31.0).
+min_scout = "2.31.0"
+
+# The board's window of a live conversation speaks its WebSocket.
+[live]
+path = "/backend"
+protocol = "minicpm-omni"
+
+[start]
+command = "bash $HOME/run_minicpm_omni.sh {port} {model}"
+folder_rule = "entry"
+display_name = "llama.cpp-omni"
+
+[memory]
+rule = "fixed"
+fixed_mib = 12800
+who = "MiniCPM-o"
+why = "the model took 12.4 GB on an RTX 5090"
+ram = "nothing"
+
+# What a scout fetches before a cell starts: the launcher, beside this file, and the rule of an engine's home from the caravan's cells/.
+[assets]
+files = ["run_minicpm_omni.sh", "engine_home.sh"]
+
+# The tag the machines run (~/llama.cpp-omni, read with git on 2026-11-30): b280, a light tag on the commit of 2026-10-12. The authors
+# tag a build every few days (b299 on 2026-11-30): /engines can offer the repository's tags, each built by the steps below, whose
+# patch stops an install where its line is not as this pin has it. The version's folder is the checkout, ~/engines/minicpm-omni/b280.
+[source.git]
+url = "https://github.com/tc-mb/llama.cpp-omni.git"
+tag = "b280"
+commit = "88bd37eb671f67cf8d747140ed100231756e0bc3"
+
+[license]
+spdx = "MIT"
+models = """\
+  MiniCPM-o-4_5's weights (openbmb/MiniCPM-o-4_5-gguf) are under Apache-2.0, as OpenBMB's model card says"""
+
+# In full duplex llama.cpp-omni voices each step of a turn with at most 26 audio tokens, about a second (`duplex_mode ? 26 : 500`, after
+# the Python reference's max_token_per_chunk = 25 + 1), and the step that ends the turn is the last one voiced: when a short answer's
+# text and its end of turn come in one step, all but its first second is never heard (2026-10-22: «The capital of France is Paris.»
+# came as 1.2 s, «The capital, France,»). The step that ends the turn is voiced to the audio's end, as a turn-based answer is (500).
+# The line must be in the file exactly once, or the install stops: a patch that silently did not apply would cut the voice again.
+[[install]]
+run = '''[ "$(grep -cxF -- '    const int max_audio_tokens = ctx_omni->duplex_mode ? 26 : 500;' tools/omni/omni.cpp)" = 1 ] && awk -v was='    const int max_audio_tokens = ctx_omni->duplex_mode ? 26 : 500;' -v now='    const int max_audio_tokens = (ctx_omni->duplex_mode && !is_end_of_turn) ? 26 : 500;' '$0 == was { print now; next } { print }' tools/omni/omni.cpp > tools/omni/omni.cpp.patched && mv tools/omni/omni.cpp.patched tools/omni/omni.cpp && grep -qxF -- '    const int max_audio_tokens = (ctx_omni->duplex_mode && !is_end_of_turn) ? 26 : 500;' tools/omni/omni.cpp'''
+say = "the step that ends a duplex turn is voiced to its end (patch duplex-last-step-1)"
+
+# For the architecture of EVERY card of this machine: a cell may be pinned to any of them, and a server built for one dies with "no
+# kernel image" on another (2026-10-17: an RTX 3090, sm_86, beside the RTX 5090, sm_120). They are written beside the build
+# (build/.arch), and the launcher refuses a start on a machine whose cards the build was not made for. -DLLAMA_OPENSSL=OFF: with the
+# OpenSSL headers installed the server builds HTTPS-only. -Xcicc -O1: the CUDA 13.2 compiler garbles some kernels at its default
+# optimisation. F_NOCACHE: llama-moe-slot.cpp calls fcntl with this macOS flag, which does not compile on Linux; it is defined as -1,
+# a command no kernel knows, for a path (experts read from an SSD) this dense model never takes.
+[[install]]
+run = '''archs="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d '. \r' | sort -un | paste -sd';' -)" && [ -n "$archs" ] && mkdir -p build && printf '%s\n' "$archs" > build/.arch && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON -DGGML_NATIVE=OFF -DCMAKE_CUDA_COMPILER="$(command -v nvcc)" -DCMAKE_CUDA_ARCHITECTURES="$archs" "-DCMAKE_CUDA_FLAGS=-Xcicc -O1" -DCMAKE_CXX_FLAGS=-DF_NOCACHE=-1 -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined'''
+say = "configured for the architecture of every card of this machine"
+
+[[install]]
+run = "cmake --build build --target llama-omni-server -j8"
+say = "llama-omni-server built (2 to 8 minutes on 16 cores)"
+
+# --help is answered by the argument parser before any backend or card is touched (common_params_parse, then exit).
+[[install]]
+run = "build/bin/llama-omni-server --help > /dev/null"
+say = "the server runs on this machine"
+
+[needs]
+tools = ["cmake", "make", "g++", "nvcc", "nvidia-smi"]
+cuda = "13.0"
+notes = """\
+  Linux with an NVIDIA card and the CUDA toolkit 13 (nvcc, first on the PATH or in /usr/local/cuda/bin), CMake and a C++ compiler; \
+  about 450 MB of disk for the checkout and its build. The model's ten files (openbmb/MiniCPM-o-4_5-gguf, 8 GB) are the library's"""

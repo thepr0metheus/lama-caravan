@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT))
 
 from _rust_source import RustSource  # noqa: E402
 
-CONFIG_FIELDS = RustSource.words("admin/src/config/fields.rs", "ALL")
+CONFIG_FIELDS = RustSource.config_fields()
 
 # Fields deliberately rendered outside the tabbed area. Each is still findable
 # by the search (it indexes any field with a live input, wherever it sits) and
@@ -39,15 +39,17 @@ NO_TAB = {
     "MMPROJ_FILE": "mmproj companion row, top pane",
     "SPEC_DRAFT_MODEL_FILE": "draft-model picker, top pane",
     "OFFLOAD_MMPROJ": "checkbox inside the mmproj companion row",
+    # Where a model lies writes it, not a person: the compute tiles and the placement map (issue #127).
+    "PLACE_THREADS": "hidden field of the cell form, written by the compute tiles and the placement map",
     "CHAT_TEMPLATE_FILE": "chat-template panel, transplanted into a tab body",
-    "EXTRA_ARGS": "pinned to the top of the Favorites tab",
+    "EXTRA_ARGS": "pinned to Favorites for llama.cpp, in the package panel when the start line takes it",
     # Non-llama runners: their panels replace the llama tabs entirely.
     "RUNNER": "runner selector, above the tabs",
     "CELL_KIND": "legacy mirror of RUNNER, not rendered",
     "PORT": "not rendered: a cell's port is leased by its scout at each start (2026-11-08)",
     "COMMAND": "command-cell panel",
     "HEALTH_PATH": "command-cell panel",
-    "ENV": "ENV block of the custom and vLLM runners",
+    "ENV": "ENV block of custom, vLLM and runners of a package start line",
     "WORKDIR": "command-cell panel",
     "VLLM_MODEL": "vLLM runner panel",
     "MAX_MODEL_LEN": "vLLM runner panel",
@@ -58,6 +60,8 @@ NO_TAB = {
     "TRUST_REMOTE_CODE": "vLLM runner panel",
     "MAX_NUM_SEQS": "vLLM runner panel",
     "KV_CACHE_DTYPE": "vLLM runner panel",
+    "BASALT_VISION": "Basalt runner panel",
+    "BASALT_RESIDENT_GIB": "Basalt runner panel",
     "REASONING_PARSER": "vLLM runner panel",
     "CPU_OFFLOAD_GB": "vLLM runner panel",
     "WHISPER_MODEL": "whisper runner panel",
@@ -74,6 +78,9 @@ NO_TAB = {
     "STRATA_VRAM_RESERVE_MIB": "Strata runner panel",
     "STRATA_ENGRAM_FILE": "Strata runner panel (DeepSeek: found in the library when the cell is saved)",
     "STRATA_META_FILE": "Strata runner panel (DeepSeek: found in the library when the cell is saved)",
+    "STRATA_DEVICES": "Strata runner panel (hidden field written by Compute target)",
+    # Loop of a Qwen4-35B-A3B build: the field and its meaning (#530), its switch in the Strata panel, drawn for a build alone (#547).
+    "STRATA_LOOP": "Strata runner panel (the Loop switch of a Qwen4-35B-A3B build)",
     "GR00T_BACKBONE": "GR00T runner panel",
     "GR00T_EMBODIMENT": "GR00T runner panel",
     "GR00T_DENOISING_STEPS": "GR00T runner panel",
@@ -124,7 +131,7 @@ EDIT_JS = ROOT / "static/js/llama-edit.js"
 # Panels the editor populates from the saved config, by field id. Anything a
 # runner renders must sit inside one of them or it never gets its saved value.
 PANEL_IDS = ["commandFields", "vllmFields", "envFields", "whisperFields", "moonshineFields",
-             "seamlessFields", "translateFields", "strataFields", "gr00tFields", "voiceCloneFields", "pageFields"]
+             "seamlessFields", "translateFields", "strataFields", "basaltFields", "gr00tFields", "voiceCloneFields", "pageFields"]
 
 
 def check_runner_panel_fields():
@@ -161,7 +168,14 @@ def check_runner_panel_fields():
             errors.append(f'panel {panel} is in PANEL_IDS, but no id="tr-{panel}" is in index.html — its fields are '
                           f"walked by nobody, and its runner's tab shows nothing")
 
+    # The package panel has no controls in its HTML. PackageFields.show loads them from the saved config
+    # when it builds the panel. test_js_package_fields.py holds that behavior; here the live form must host it.
+    if "packageFields" not in present:
+        errors.append('the package start panel has no id="tr-packageFields" in index.html')
+
     for panel in re.findall(r'id="tr-([a-zA-Z]+Fields)"', html):
+        if panel == "packageFields":
+            continue
         if panel in ("llamaFields", "dynamicFields"):
             continue                      # llama fields load through their own path
         if panel not in PANEL_IDS:

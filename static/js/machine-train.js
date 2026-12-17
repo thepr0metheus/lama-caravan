@@ -1,0 +1,557 @@
+// #659. One saved cell owns one draft. A hover never writes a config. Only the latest
+// complete proposal from the controller can replace it, including values and engine ID.
+import { RackFace } from "./rack-face.js";
+import { MachineDrawer } from "./machine-drawer.js";
+import { AliasRoles } from "./alias-roles.js";
+import { TrainCarry } from "./part-places.js";
+import { RackGauge, RackPosition } from "./rack-gauge.js";
+import { PlacePreview } from "./place-preview.js";
+import { TrainView } from "./train-view.js";
+import { errorWords, t } from "./i18n.js";
+import { escapeHtml as esc } from "./utils.js";
+
+export class MachineTrain {
+  constructor({ write, saved = () => {}, config }) {
+    Object.assign(this, { write, saved, config });
+    this.gauge = new RackGauge(() => {
+      this.key = "";
+      this.panel = null;
+      this.place.mount(null);
+      this.reset();
+    });
+    this.place = new PlacePreview(write, () => this.draw());
+    this.serial = 0;
+    this.key = "";
+    this.reset();
+  }
+
+  reset() {
+    this.interrupt();
+    this.selected = "";
+    this.cardsOpen = false;
+    this.press?.abort();
+    this.tap = null;
+    this.pickAgain = false;
+    this.revision = 0;
+    this.position = null;
+    this.changed = false;
+    this.current = this.draft = this.hover = null;
+    this.laneId = this.failure = "";
+    this.pending = this.dropped = this.saving = false;
+    this.inputs = {};
+    this.address = this.proposal = this.hoverRequest = null;
+    this.report = "";
+    this.stale = false;
+    this.release?.();
+    this.release = null;
+  }
+
+  remember(root) {
+    const rack = root.querySelector?.(".machine-map");
+    if (rack && this.panel && rack.contains(this.panel)) this.position = new RackPosition(rack);
+  }
+
+  mountBuild(builder, doc) {
+    const shown = builder.drawn.inspection;
+    const admin = builder.admin();
+    const inspection = admin && shown?.id === builder.inspected ? shown : null;
+    const node = builder.trainNode();
+    const target = node && admin ? PlacePreview.of(builder, inspection, this.config) : null;
+    this.mount(doc, inspection, node, inspection ? builder.aliasesRead().data?.aliases : [], target, builder.drawn.estimate);
+  }
+
+  mount(root, inspection, node, aliases = [], target = null, estimate = null) {
+    const panel = root?.querySelector?.("[data-machine-train]");
+    const map = root?.querySelector?.("[data-machine-map]");
+    this.gauge.mount(map, !!inspection || !!target);
+    this.estimate = estimate;
+    if (map) {
+      map.onkeydown = e => {
+        if (e.key === "Escape" && this.selected) { this.selected = ""; this.draw(); }
+      };
+      map.onclick = event => {
+        if (event.target.closest("[data-machine-chart]")) return;
+        const lane = event.target.closest(".ui-lane");
+        if (!this.selected || !lane) return this.gauge.click(event);
+        event.stopPropagation();
+        const carry = this.carry(this.inspection.id, this.selected);
+        this.selected = "";
+        if (carry) {
+          carry.hover(MachineTrain.laneId(lane));
+          carry.drop();
+        }
+      };
+    }
+    const server = inspection?.server;
+    const key = panel && server?.slotConfig && node ? JSON.stringify([node.id, inspection.id, server.engineId, server.slotConfig, server.slotValues, server.cacheModels]) : "";
+    Object.assign(this, { root, panel, inspection, node, aliases });
+    if (panel) {
+      panel.onkeydown = event => {
+        if (event.key === "Escape" && event.target.matches("[data-train-head]")) {
+          event.target.blur();
+          return;
+        }
+        if (event.key === "Escape" && this.cardsOpen) {
+          event.preventDefault();
+          this.cards(false);
+        } else map?.onkeydown(event);
+      };
+      panel.onfocusout = event => {
+        if (event.relatedTarget && !event.relatedTarget.closest(".train-controls,[data-train-cards]") && this.cardsOpen) this.cards(false, false);
+      };
+      panel.onpointerdown = event => this.rememberPress(event);
+      panel.onclick = (event) => {
+        if (event.target.closest("[data-train-builds]")) {
+          event.stopPropagation();
+          const tab = panel.ownerDocument.querySelector("#machine-edge-builds");
+          if (tab) {
+            MachineDrawer.show(tab, "pinned");
+            tab.querySelector(".edge-label").focus({preventScroll:true});
+          }
+          return;
+        }
+        if (event.target.closest("[data-train-cards]")) return this.cards(!this.cardsOpen);
+        if (event.target.closest("[data-train-close]")) return this.cards(false);
+        const adjust = event.target.closest("[data-train-adjust]");
+        if (adjust) {
+          const input = adjust.parentElement.querySelector("input");
+          const number = Number(input.value || input.placeholder);
+          if (!Number.isFinite(number) || this.saving) return input.focus();
+          input.value = String(number + Number(adjust.value));
+          this.edit(input.dataset.trainValue, input.value);
+          return this.recheck(input.dataset.trainValue);
+        }
+        const button = event.target.closest("[data-train-action]");
+        const wagon = this.wagonOf(event.target);
+        if (!button && !wagon) return;
+        if (event.pointerType === "touch" || (wagon && event.pointerType)) {
+          const tap = this.tap;
+          this.tap = null;
+          if (!tap || tap.pointerId !== event.pointerId || !tap.matches(button || wagon)) return;
+        }
+        if (button) return this.act(button.dataset.trainAction, button.value);
+        this.chooseWagon(wagon);
+      };
+      panel.oninput = ({ target }) => {
+        if (target.dataset.trainValue) {
+          this.edit(target.dataset.trainValue, target.value);
+        }
+        if (target.hasAttribute("data-train-ratio")) target.nextElementSibling.textContent = `${target.value} ∶ ${100 - target.value}`;
+      };
+      panel.onchange = ({ target }) => {
+        if (target.dataset.trainValue) return this.recheck(target.dataset.trainValue);
+        if (target.hasAttribute("data-train-ratio")) return this.act("share", target.value);
+      };
+    }
+    const report = (key || target) && JSON.stringify([inspection?.holds, server?.pid, server?.pids, server?.gpuMem, node.online, node.enginePackages, node.cpu?.ram?.totalGb, node.cpu?.ram?.usedGb, node.cpu?.ram?.availableGb,
+      (node.gpus || []).map((gpu) => [gpu.index, gpu.uuid, gpu.available, gpu.name, gpu.computeCapability, gpu.memoryFreeMiB, gpu.memoryUsedMiB, gpu.memoryTotalMiB])]);
+    this.place.mount(target, node?.id, report);
+    if (key === this.key) {
+      this.draw();
+      if (this.position && panel) this.position.restore(panel.parentElement);
+      this.position = null;
+      this.latest = report;
+      return this.refresh();
+    }
+    this.key = key;
+    this.reset();
+    this.report = this.latest = report;
+    if (!key) return this.draw();
+    const config = { ...server.slotConfig };
+    delete config[AliasRoles.KEY];
+    this.address = { hostId: node.id, cellId: inspection.id, train: true };
+    this.initial = { ...this.address, config, ...(server.slotValues ? { values: server.slotValues } : {}), ...(server.engineId ? { engineId: server.engineId } : {}) };
+    return this.preview();
+  }
+
+  cards(open, focus = true) {
+    this.cardsOpen = open;
+    this.selected = "";
+    this.draw();
+    const trigger = this.panel.querySelector("[data-train-cards]");
+    const menu = this.panel.querySelector(".train-controls");
+    if (!menu || !trigger) return;
+    trigger.setAttribute("aria-expanded", String(open));
+    menu.hidden = !open;
+    if (focus) (open ? menu.querySelector('[aria-pressed="true"]') || menu.firstElementChild : trigger).focus({preventScroll:true});
+  }
+
+  wagonOf(target) {
+    return target && !target.closest("input,button,.train-step") ? target.closest("[data-machine-part]") : null;
+  }
+
+  chooseWagon(wagon) {
+    if (!this.carry(this.inspection.id, wagon.dataset.wagon)) return;
+    this.pickAgain = false;
+    this.selected = this.selected === wagon.dataset.wagon ? "" : wagon.dataset.wagon;
+    this.draw();
+  }
+
+  // The controller may change placement permissions without changing the wagon's markup.
+  wagonPlan() {
+    const answer = this.draft || this.current;
+    return JSON.stringify([answer?.train, answer?.parts, this.saving, this.stale, this.node?.online,
+      this.node?.gpus?.map(gpu => [gpu.index, gpu.available])]);
+  }
+
+  // A redraw can lose a mouse click but Chrome retargets a tap to the new button.
+  // Validate the release at the finger and the subsequent click against the original choice.
+  rememberPress(event) {
+    if (event.button || !event.isPrimary) return;
+    const touch = event.pointerType === "touch";
+    const button = event.target.closest(touch ? "[data-train-action]" : ".train-commit button");
+    this.tap = null;
+    const wagon = this.wagonOf(event.target);
+    if (!wagon && (!button?.dataset.trainAction || (!touch && button.dataset.trainAction === "retry"))) return;
+    this.press?.abort();
+    const press = this.press = new AbortController();
+    const options = { capture: true, signal: press.signal };
+    const doc = (wagon || button).ownerDocument;
+    const { pointerId } = event;
+    const { address, revision } = this;
+    doc.addEventListener("pointercancel", cancel => {
+      if (cancel.pointerId !== pointerId) return;
+      press.abort();
+      if (wagon) this.draw();
+    }, options);
+    if (wagon) {
+      const plan = this.wagonPlan();
+      const matches = target => target === wagon && this.address === address && this.wagonPlan() === plan;
+      // A catalog may add another file wagon. Paint it after the native click, or on cancellation.
+      this.holdWagon = () => wagon.isConnected && matches(wagon);
+      press.signal.addEventListener("abort", () => { this.holdWagon = null; }, { once: true });
+      doc.addEventListener("pointerup", up => {
+        if (up.pointerId !== pointerId) return;
+        press.abort();
+        const target = doc.elementFromPoint(up.clientX, up.clientY)?.closest("[data-machine-part]");
+        if (matches(target)) {
+          this.tap = { pointerId, matches };
+          return;
+        }
+        if (target?.dataset.wagon === wagon.dataset.wagon && this.wagonPlan() !== plan) this.pickAgain = true;
+        this.draw();
+      }, options);
+      return;
+    }
+    const action = button.dataset.trainAction;
+    const value = button.value;
+    const matches = target => target?.dataset.trainAction === action && target.value === value
+      && this.address === address && (action === "cancel" || this.revision === revision) && this.panel?.contains(target);
+    doc.addEventListener("pointerup", up => {
+      if (up.pointerId !== pointerId) return;
+      press.abort();
+      const target = doc.elementFromPoint(up.clientX, up.clientY)?.closest("[data-train-action]");
+      if (!matches(target)) return;
+      if (touch) this.tap = { pointerId, matches };
+      else if (!button.isConnected) this.act(action, value);
+    }, options);
+  }
+
+  interrupt() {
+    this.serial++;
+    if (this.refreshing) this.report = null;
+    this.refreshing = this.applyAfter = false;
+  }
+
+  // Coalesce ticks while a gesture is outstanding. A refresh must never replace an edit or save.
+  async refresh(retry = false) {
+    if (!this.address || this.refreshing || this.pending || this.saving || this.hover) return;
+    if (this.report === this.latest && !(retry && this.stale)) return;
+    this.report = this.latest;
+    const stamp = ++this.serial;
+    this.refreshing = true;
+    try {
+      // Replay the gesture as well as its input so changes and changedBytes survive the refresh.
+      const response = await this.write("/api/cell-ram-plan", this.draft ? this.proposal : this.initial);
+      if (stamp !== this.serial) return;
+      if (!response?.train?.layout || !response.train.memory) throw response || new Error(t("partMoveUnsaid"));
+      if (this.draft) {
+        if (JSON.stringify([this.draft.train, this.draft.needVsBound]) !== JSON.stringify([response.train, response.needVsBound])) {
+          this.revision++;
+          this.panel.trainHtml = null;
+          this.changed = true;
+          this.applyAfter = false;
+        }
+        this.draft = response;
+      } else this.current = response;
+      if (this.stale) this.failure = "";
+      this.stale = false;
+    } catch (error) {
+      if (stamp === this.serial) { this.failure = error; this.stale = true; this.applyAfter = false; }
+    } finally {
+      if (stamp === this.serial) {
+        this.refreshing = false;
+        this.draw();
+        if (this.report !== this.latest) await this.refresh();
+        else if (this.applyAfter) {
+          this.applyAfter = false;
+          await this.save();
+        }
+      }
+    }
+  }
+
+  // Compare every visible edit with the actual proposal, even when a different gesture
+  // produced it. A legacy scalar and a placed value both carry a command word.
+  get dirty() {
+    const values = (this.draft || this.current)?.train.values;
+    return new Set(Object.keys(this.inputs).filter((id) => this.inputs[id] !== AliasRoles.valueWord(values?.[id])));
+  }
+
+  edit(id, value) {
+    this.applyAfter = false;
+    this.inputs[id] = value;
+    if (!this.dirty.size && !this.pending && !this.failure) return this.draw();
+    const save = this.panel.querySelector?.('[data-train-action="save"]');
+    if (save) {
+      save.disabled = true;
+      save.removeAttribute("data-train-action");
+    }
+    // Do not detach the active input on a keystroke. A real change event commits the word.
+    this.panel.trainHtml = this.html(this.view());
+  }
+
+  recheck(id) {
+    if (this.saving || (!this.dirty.has(id) && !this.failure && !this.pending)) return;
+    const answer = this.draft || this.current;
+    const view = this.view(answer);
+    const row = view?.rows.find((one) => one.key === id);
+    const at = row?.part.now;
+    if (!at || !view.takesValue(row, at)) return;
+    const { place, card } = at;
+    return this.preview({ kind: "part", aliasId: id, place, ...(card == null ? {} : { card }), value: this.inputs[id] });
+  }
+
+  get failure() { return typeof this.problem === "string" ? this.problem : this.problem ? errorWords(this.problem) : ""; }
+  set failure(reason) { this.problem = reason; }
+
+  view(answer = this.hover || this.draft || this.current) {
+    return answer && new TrainView({ answer, forecast: answer !== this.current, inspection: this.inspection || {}, node: this.node, aliases: this.aliases, inputs: this.inputs });
+  }
+
+  carry(cellId, key) {
+    if (this.saving || cellId !== this.inspection?.id) return null;
+    const row = this.view(this.draft || this.current)?.rows.find((one) => one.key === key);
+    return row?.movable ? new TrainCarry(this, row) : null;
+  }
+
+  request(answer) {
+    const { config, values, engineId } = answer.train;
+    return { ...this.address, config, values, engineId };
+  }
+
+  clearHover() {
+    this.interrupt();
+    this.hover = null;
+    this.laneId = this.failure = "";
+    this.dropped = this.pending = false;
+    this.draw();
+    this.refresh(true);
+  }
+
+  reject(reason, target = "") {
+    this.interrupt();
+    this.pending = this.dropped = false;
+    this.hover = null;
+    this.laneId = target;
+    this.failure = reason;
+    this.draw();
+  }
+
+  async preview(placement, target = "") {
+    this.interrupt();
+    const stamp = this.serial;
+    const body = placement ? { ...this.request(this.draft || this.current), placement } : this.initial;
+    this.hover = null;
+    this.failure = "";
+    this.laneId = target;
+    this.pending = true;
+    this.dropped = !target;
+    this.draw();
+    try {
+      const answer = await this.write("/api/cell-ram-plan", body);
+      if (this.serial !== stamp) return;
+      if (!answer?.train?.layout || !answer.train.memory) throw answer || new Error(t("partMoveUnsaid"));
+      this.pending = false;
+      if (!placement) this.current = answer;
+      else if (this.dropped) this.adopt(answer, body);
+      else { this.hover = answer; this.hoverRequest = body; }
+      this.draw();
+      await this.refresh();
+    } catch (error) {
+      if (this.serial === stamp) this.reject(error, target);
+    }
+  }
+
+  adopt(answer, body) {
+    this.revision++;
+    this.changed = false;
+    this.draft = answer;
+    this.proposal = body;
+    // When a move explicitly selects a constant command, no numeric input applies there.
+    const id = body.placement.aliasId;
+    if (id && Object.hasOwn(this.inputs, id)) {
+      const view = this.view(answer);
+      const row = view.rows.find((one) => one.key === id);
+      if (row && !view.takesValue(row, body.placement)) delete this.inputs[id];
+    }
+  }
+
+  acceptHover() {
+    this.dropped = true;
+    if (this.hover) { this.adopt(this.hover, this.hoverRequest); this.hover = null; }
+    this.draw();
+    this.refresh();
+  }
+
+  act(action, value) {
+    if (this.saving) return;
+    if (action === "reset") this.report = null;
+    if (action === "cancel" || action === "reset") {
+      this.cardsOpen = false;
+      this.inputs = {};
+      this.changed = false;
+      this.selected = "";
+      if (this.draft || this.stale) this.report = null;
+      this.draft = this.proposal = null;
+      return this.clearHover();
+    }
+    if (action === "retry") return this.stale ? this.refresh(true) : this.preview();
+    if (this.pending) return;
+    if (action === "main" && this.view()?.layout.primary === Number(value)) return;
+    if (action === "save") return this.save();
+    try { return this.preview(this.view().modelChange(action, value)); }
+    catch (error) { this.reject(error); }
+  }
+
+  async save() {
+    if (!this.draft || this.dirty.size || this.failure || this.pending || this.saving || this.hover) return;
+    if (this.stale) return this.refresh(true);
+    if (this.refreshing || this.report !== this.latest) {
+      this.applyAfter = true;
+      return this.refresh();
+    }
+    this.changed = false;
+    const stamp = ++this.serial;
+    this.saving = true;
+    // Invalidate the owner of every earlier TrainCarry before releasing a held pointer.
+    this.address = { ...this.address };
+    this.release?.();
+    this.release = null;
+    this.selected = "";
+    this.draw();
+    try {
+      const body = { ...this.request(this.draft), cacheModels: this.inspection.server.cacheModels === true };
+      const result = await this.write("/api/topology/server-cell/save-config", body);
+      if (result?.ok === false) throw result;
+      if (this.serial !== stamp) return;
+      this.current = this.draft;
+      this.initial = this.request(this.current);
+      this.draft = this.proposal = null;
+      this.inputs = {};
+      this.laneId = "";
+      await this.saved();
+    } catch (error) {
+      if (stamp === this.serial) this.failure = error;
+    } finally {
+      if (stamp === this.serial) { this.saving = false; this.draw(); }
+    }
+  }
+
+  html(view) {
+    const busy = this.pending || this.saving;
+    const note = this.failure ? `<span role="alert">${esc(this.failure)}</span>` : busy ? esc(t("loading")) : this.pickAgain ? esc(t("rackPickAgain")) : this.changed ? esc(t("rackChanged")) : "";
+    if (!view) return busy ? `<span>${note}</span>` : `${note}<button type="button" data-train-action="retry">${esc(t("trainRetry"))}</button>`;
+    const forecast = !!(this.draft || this.hover);
+    const wagons = view.rows.map((row, i) => view.wagon(row, i, forecast)).join(`<i class="train-link" aria-hidden="true"></i>`);
+    const sum = TrainView.size(view.files().reduce((sum, row) => row.bytes == null ? NaN : sum + row.bytes, 0));
+    const status = forecast ? t("trainForecast") : t("trainCurrent");
+    const moved = (view.train.changes || []).map((change) => view.rows.find((row) => row.key === (change.aliasId || change.kind))?.words).filter(Boolean);
+    const moving = forecast && moved.length ? [t("trainMoved", { size: TrainView.size(view.train.changedBytes) }), moved.join(" + ")].join(" · ") : "";
+    const action = (key, text, enabled, hint = "") => enabled ? view.button(key, t(text), "", false, hint)
+      : `<button type="button" disabled>${esc(t(text))}</button>`;
+    const reset = action("reset", "rackReset", !this.saving, t("rackResetHint"));
+    const cancel = action("cancel", "cancel", (this.draft || this.dirty.size || this.failure || this.pending) && !this.saving);
+    const apply = this.stale && !this.refreshing && !busy ? view.button("retry", t("trainRetry"))
+      : action("save", "apply", this.draft && !this.stale && !this.dirty.size && !this.hover && !this.failure && !busy);
+    const title = this.inspection.title || this.inspection.name;
+    const full = `${title} · ${t("trainTotal")} ${sum} · ${status}`;
+    return `<div class="train-head" data-train-head tabindex="0" title="${esc(full)}"><b>${RackFace.icon("train")} ${esc(t("rackTrain"))}</b>`
+      + `<strong>${esc(RackFace.name(this.inspection.cell, title))}</strong></div><div class="train-wagons">${wagons}</div>`
+      + `<div class="train-controls"${this.cardsOpen ? "" : " hidden"}><button type="button" data-train-close>${esc(t("rackDismiss"))}</button>${view.controls()}</div>`
+      + `<div class="train-commit" aria-live="polite"><span>${esc(moving)} ${note || (!moving ? esc(t("rackHelp")) : "")}</span><div>${reset}${cancel}${apply}</div></div>`;
+  }
+
+  static laneId(lane) {
+    return lane.dataset.t === "machine-map-shelf" ? `shelf:${lane.dataset.tId}` : lane.dataset.tId.replace(/^gpu-/, "");
+  }
+
+  draw() {
+    if (!this.panel) return;
+    const editor = this.view();
+    const body = this.key ? this.html(editor) : RackFace.empty();
+    if (body !== this.panel.trainHtml && (this.pending || this.hover || !this.holdWagon?.())) {
+      const position = this.panel.ownerDocument && new RackPosition(this.panel);
+      this.panel.innerHTML = body;
+      this.panel.trainHtml = body;
+      position?.restore(this.panel);
+    }
+    for (const wagon of this.panel.querySelectorAll?.("[data-machine-part]") || []) {
+      wagon.setAttribute("aria-pressed", String(this.selected === wagon.dataset.wagon));
+      wagon.onkeydown = event => {
+        if (event.target === wagon && ["Enter", " "].includes(event.key)) { event.preventDefault(); this.chooseWagon(wagon); }
+      };
+    }
+    this.panel.querySelector?.("[data-train-cards]")?.setAttribute?.("aria-expanded", String(this.cardsOpen));
+    const chosen = this.selected && this.carry(this.inspection.id, this.selected);
+    const live = this.inspection?.holds && this.view(this.current);
+    const placing = this.place.target && !this.draft && !this.hover;
+    const waiting = this.pending || this.stale || this.dirty.size > 0;
+    const view = waiting ? null : placing ? this.view(this.place.answer) : editor;
+    const previous = placing && view && this.place.stale ? t("trainPrevious") : "";
+    const detail = view && (!live || view.forecast) ? view.ram.words(true) : "";
+    const estimate = this.root.querySelector?.(".launch-estimate > span");
+    if (estimate && this.estimate) {
+      // A train gesture can move the model away from the cards named in the map's saved estimate.
+      const words = detail && (this.hover || this.draft) ? detail : this.estimate.words(detail);
+      estimate.textContent = [previous, words].filter(Boolean).join(" · ") || t("pathEstimateNone");
+    }
+    for (const lane of this.root.querySelectorAll('[data-t="machine-map-lane"],[data-t="machine-map-shelf"]')) {
+      const id = MachineTrain.laneId(lane);
+      if (chosen) lane.dataset.trainTarget = chosen.at(id).may ? "ok" : "no";
+      else delete lane.dataset.trainTarget;
+      const left = lane.querySelector(".rack-left");
+      const warning = lane.querySelector(".rack-warning");
+      if (left && warning) {
+        left.dataset.base ??= left.textContent;
+        warning.dataset.base ??= warning.textContent;
+        const unused = view && /^\d+$/.test(id) && !view.layout.cards.some(card => String(card) === id)
+          && !view.memory.cards.some(one => String(one.card) === id);
+        const estimate = unused ? lane.querySelector(".rack-now")?.textContent : view ? view.remaining(id) : left.dataset.base;
+        const unknown = !estimate || estimate === "—" || estimate === t("rackNoPlan");
+        left.textContent = unknown ? "—" : estimate;
+        if (unknown) left.title = t(unused ? "noData" : "rackNoPlan");
+        else if (previous && !unused) {
+          left.title = previous;
+          left.insertAdjacentHTML("afterbegin", `<span role="img" aria-label="${esc(previous)}">${RackFace.icon("refresh")}</span> `);
+        } else left.removeAttribute("title");
+        const advice = view?.warning(id);
+        warning.textContent = advice || (detail && id === "ram" ? "" : warning.dataset.base);
+        if (advice) warning.dataset.forecast = "";
+        else delete warning.dataset.forecast;
+      }
+      const html = view?.strip(id, this.laneId === id ? this.failure : "", live, previous) || "";
+      let strip = lane.querySelector("[data-train-strip]");
+      if (!html) { strip?.remove(); continue; }
+      if (!strip) {
+        strip = lane.ownerDocument.createElement("div");
+        strip.dataset.trainStrip = id;
+        lane.appendChild(strip);
+      }
+      strip.className = this.laneId === id && this.failure ? "is-refused" : this.hover || this.draft ? "is-forecast" : "";
+      if (strip.trainHtml !== html) { strip.innerHTML = html; strip.trainHtml = html; }
+    }
+    this.gauge.fileBytes = view?.memory.modelBytes;
+    this.gauge.details();
+  }
+}

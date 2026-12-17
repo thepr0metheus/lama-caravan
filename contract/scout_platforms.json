@@ -1,0 +1,17 @@
+{
+  "about": "The machines a release carries a scout for, one bundle each. rules ScoutPlatform holds the program to this table, and deploy/nas/release_ship.py builds by it: `target` is what cargo builds for, `bundle` and `facts` the files of the release.",
+  "platforms": [
+    {"platform": "linux-x86_64", "os": "linux", "arch": "x86_64", "uname": "Linux-x86_64", "target": "x86_64-unknown-linux-musl",
+     "bundle": "scout-bundle.tar.gz", "facts": "scout-bundle.json", "why": "the first one: its files keep the names a release gave its one bundle before 2026-11-15"},
+    {"platform": "darwin-arm64", "os": "macos", "arch": "aarch64", "uname": "Darwin-arm64", "target": "aarch64-apple-darwin",
+     "bundle": "scout-bundle-darwin-arm64.tar.gz", "facts": "scout-bundle-darwin-arm64.json"}
+  ],
+  "unsaid": "linux-x86_64",
+  "no_release": [
+    {"os": "linux", "arch": "aarch64"},
+    {"os": "macos", "arch": "x86_64", "why": "a Mac on Intel: no release is built for it"},
+    {"os": "windows", "arch": "x86_64"},
+    {"os": "", "arch": ""}
+  ],
+  "not_words": ["", "Linux-x86_64", "darwin", "darwin-arm64 ", "linux_x86_64", "Darwin-arm64"]
+}

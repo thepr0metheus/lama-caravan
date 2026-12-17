@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, node_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -126,9 +127,7 @@ st.setState(null);
 globalThis.__fetchCalls = [];
 out.singletonBeforeState = [MODEL_LIST.behind("z"), await MODEL_LIST.follow("z"), globalThis.__fetchCalls.length];
 
-console.log(JSON.stringify(out));
-process.exit(0);
-"""
+""" + emit("out")
 
 
 def main():

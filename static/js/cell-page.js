@@ -1,7 +1,9 @@
+import { CaravanIcon } from "./caravan-icons.js";
 /**
  * The page a running cell serves itself (PersonaPlex's), opened from its card: a link to the https address its config
- * names, through the reverse proxy in front of the cell. A microphone needs a secure page, and the cell answers plain
- * http in the LAN — so the link goes to that name, never to the cell's own address.
+ * names, a name of its own on the reverse proxy in front of the controller, which passes the page's requests to the cell
+ * through its machine's scout (rust/crates/admin/src/fleet/cell_page.rs). A microphone needs a secure page, and the cell
+ * answers plain http on its machine's loopback — so the link goes to that name, never to the cell's own address.
  *
  * Which config field holds the address, and the form an address must have, are the runner's to say
  * (state.runners[].page: {field, pattern} — rust/crates/admin/src/domain/runner/mod.rs PageSpec, which checks the same form at the save).
@@ -52,7 +54,7 @@ export class PageCell {
   buttonHtml(running) {
     const spec = this.spec;
     if (!spec) return "";
-    const label = `🌐<span class="nab-lbl">${escapeHtml(t("pageOpen"))}</span>`;
+    const label = `${CaravanIcon.html("page")}<span class="nab-lbl">${escapeHtml(t("pageOpen"))}</span>`;
     const shut = (why) => `<button class="node-action-btn muted" type="button" disabled title="${escapeHtml(why)}">${label}</button>`;
     if (!this.named) return shut(t("pageNeedsUrl", { field: spec.field }));
     const address = this.address;

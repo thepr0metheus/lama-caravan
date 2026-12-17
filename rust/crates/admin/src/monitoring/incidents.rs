@@ -21,6 +21,65 @@ pub struct IncidentLog<'app> {
     app: &'app App,
 }
 
+/// What answered a request, as its record names it: the words of an incident's likely cause depend on it. A cloud request blamed on
+/// llama.cpp sent the operator to a machine that had never seen it (issue #77).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Upstream {
+    /// A cloud provider, through a pool or an account.
+    Cloud,
+    /// A model server on a machine: a cell, or an engine's model. The record does not say which engine runs it.
+    Machine,
+    /// Not said: the cause names no upstream, and guesses none.
+    Unknown,
+}
+
+impl Upstream {
+    fn of(item: &Value) -> Self {
+        match Coerce::stripped(item.get("upstreamType")).to_lowercase().as_str() {
+            "cloud" => Self::Cloud,
+            "machine" | "llama" | "engine" => Self::Machine,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// The likely cause an incident names, by what went wrong and by what answered. The board keeps a copy for the requests it reads
+/// itself (static/js/topology-activity.js `IncidentCause`): both answer the cases of contract/incident_cause.json.
+pub struct IncidentCause;
+
+impl IncidentCause {
+    /// A request that sent at most one chunk and nothing for this long before it waited, rather than streamed slowly.
+    const SILENT_MS: f64 = 30000.0;
+
+    /// The cause of an incident of `kind`, as the panel prints it after "likely:"; empty where the record does not say enough to
+    /// name one.
+    pub fn of(item: &Value, kind: &str) -> &'static str {
+        let upstream = Upstream::of(item);
+        match kind {
+            "client_disconnected" => "the client closed the connection while the proxy was still streaming the response",
+            "upstream_disconnected" => "the upstream closed the connection while the proxy was waiting",
+            "upstream_timeout" => match upstream {
+                Upstream::Cloud => "the proxy waited too long for the cloud provider's answer",
+                Upstream::Machine => "the proxy waited too long for the model server on the machine",
+                Upstream::Unknown => "the proxy waited too long for the upstream's answer",
+            },
+            "slow_first_byte" | "slow_request" => {
+                // absent-ok: `int(item.get("chunks") or 0)`: no chunks said is none seen.
+                let chunks = Coerce::whole(item.get("chunks"));
+                let silent = chunks <= 1 && Coerce::float_or_zero(item.get("firstByteMs")) >= Self::SILENT_MS;
+                match (upstream, silent) {
+                    (Upstream::Cloud, true) => "queued, or slow at the cloud provider before the first token",
+                    (Upstream::Cloud, false) => "a long prompt/context, or a slow cloud provider",
+                    (Upstream::Machine, true) => "queued, or busy in prompt processing on the machine before the first token",
+                    (Upstream::Machine, false) => "a long prompt/context, or an overloaded model server on the machine",
+                    (Upstream::Unknown, _) => "",
+                }
+            }
+            _ => "the proxy or the upstream returned an error",
+        }
+    }
+}
+
 impl<'app> IncidentLog<'app> {
     /// The log of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -38,24 +97,6 @@ impl<'app> IncidentLog<'app> {
             return false;
         };
         ABSENT_PATH_STATUSES.contains(&code) && !RequestKind::is_inference(&Coerce::text(method), &path)
-    }
-
-    fn cause(item: &Value, kind: &str) -> &'static str {
-        match kind {
-            "client_disconnected" => "Client closed the connection while proxy was still streaming the response.",
-            "upstream_timeout" => "Proxy waited too long for llama.cpp upstream response.",
-            "slow_first_byte" | "slow_request" => {
-                // absent-ok: `int(item.get("chunks") or 0)`: no chunks said is none seen.
-                let chunks = Coerce::whole(item.get("chunks"));
-                let first_byte = Coerce::float_or_zero(item.get("firstByteMs"));
-                if chunks <= 1 && first_byte >= 30000.0 {
-                    "Likely queued or busy in llama.cpp prompt processing before first token."
-                } else {
-                    "Likely long prompt/context processing or overloaded shared llama.cpp server."
-                }
-            }
-            _ => "Proxy or upstream returned an error.",
-        }
     }
 
     /// The incident of one request; `None` for a request with nothing wrong.
@@ -99,19 +140,19 @@ impl<'app> IncidentLog<'app> {
             let word = if kind == "client_disconnected" { "client disconnected" } else { "failed" };
             let named = if kind.is_empty() { "failed".to_string() } else { kind };
             return Some(
-                json!({"kind": named, "title": format!("{title} {word}"), "summary": summary, "cause": Self::cause(item, &named)}),
+                json!({"kind": named, "title": format!("{title} {word}"), "summary": summary, "cause": IncidentCause::of(item, &named)}),
             );
         }
         if first_byte >= 30000.0 {
             let seconds = (first_byte / 1000.0).round() as i64;
             return Some(
-                json!({"kind": "slow_first_byte", "title": format!("{title} slow first byte"), "summary": format!("fb {seconds}s - {chunk_word} chunks"), "cause": Self::cause(item, "slow_first_byte")}),
+                json!({"kind": "slow_first_byte", "title": format!("{title} slow first byte"), "summary": format!("fb {seconds}s - {chunk_word} chunks"), "cause": IncidentCause::of(item, "slow_first_byte")}),
             );
         }
         if duration >= 120_000.0 {
             let seconds = (duration / 1000.0).round() as i64;
             return Some(
-                json!({"kind": "slow_request", "title": format!("{title} slow request"), "summary": format!("{seconds}s - {chunk_word} chunks"), "cause": Self::cause(item, "slow_request")}),
+                json!({"kind": "slow_request", "title": format!("{title} slow request"), "summary": format!("{seconds}s - {chunk_word} chunks"), "cause": IncidentCause::of(item, "slow_request")}),
             );
         }
         None
@@ -132,12 +173,14 @@ impl<'app> IncidentLog<'app> {
         }
     }
 
-    fn record(&self, item: &Value, incident: &Value) -> Value {
+    /// The kept record of an incident the monitor saw in its sample of moment `at`.
+    fn record(item: &Value, incident: &Value, at: i64) -> Value {
         let model = item.get("request").filter(|request| request.is_object()).and_then(|request| request.get("model"));
         json!({
-            "time": self.app.now_whole(), "key": Self::key_of(item, incident), "kind": incident.get("kind"), "title": incident.get("title"),
+            "time": at, "key": Self::key_of(item, incident), "kind": incident.get("kind"), "title": incident.get("title"),
             "summary": incident.get("summary"), "label": item.get("label"), "port": item.get("port"), "upstreamHost": item.get("upstreamHost"),
-            "upstreamPort": item.get("upstreamPort"), "exit": item.get("exit").filter(|said| Coerce::truthy(Some(*said))).cloned().unwrap_or_else(|| json!("")),
+            "upstreamType": item.get("upstreamType"), "upstreamPort": item.get("upstreamPort"),
+            "exit": item.get("exit").filter(|said| Coerce::truthy(Some(*said))).cloned().unwrap_or_else(|| json!("")),
             "client": item.get("client"), "method": item.get("method"), "path": item.get("path"), "status": item.get("status"), "error": item.get("error"),
             "errorKind": item.get("errorKind"), "chain": item.get("chain"), "cause": incident.get("cause"), "startedAt": item.get("startedAt"),
             "finishedAt": item.get("finishedAt"), "durationMs": item.get("durationMs"), "elapsedMs": item.get("elapsedMs"), "firstByteMs": item.get("firstByteMs"),
@@ -192,6 +235,10 @@ impl<'app> IncidentLog<'app> {
     pub fn append_from(&self, sample: &Value) {
         let correlated = sample.get("correlatedActivity");
         let list = |key: &str| correlated.and_then(|said| said.get(key)).and_then(Value::as_array).into_iter().flatten();
+        // The sample's moment, not the clock's once its requests were read: the monitor's answer says an incident once, in the first
+        // answer whose newest sample is as new as it (`MonitorSampler::state`). A second past its sample's had it said in two answers
+        // running, and the board drew it twice (issue #78).
+        let at = sample.get("time").and_then(Coerce::float).map_or_else(|| self.app.now_whole(), |time| time.trunc() as i64);
         let mut records = Vec::new();
         {
             let mut logged = self.app.incidents.logged.lock().unwrap_or_else(PoisonError::into_inner);
@@ -200,7 +247,7 @@ impl<'app> IncidentLog<'app> {
                     continue;
                 };
                 if logged.insert(Self::key_of(item, &incident)) {
-                    records.push(self.record(item, &incident));
+                    records.push(Self::record(item, &incident, at));
                 }
             }
         }
@@ -231,6 +278,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cloud_exit_keeps_its_name_and_kind() {
+        let request = json!({"upstreamType": "cloud", "providerId": " pool "});
+        let item = crate::proxies::stats::ProxyStats::summarize_item("test", &json!({}), &request, "done");
+        let incident = IncidentLog::record(&item, &json!({"kind": "failed"}), 1);
+        assert_eq!(incident["exit"], "pool");
+        assert_eq!(incident["upstreamType"], "cloud");
+    }
+
+    #[test]
     fn an_absent_path_is_no_incident() {
         assert!(IncidentLog::incident_for(&json!({"method": "GET", "path": "/props", "status": 404})).is_none());
         let failed =
@@ -254,12 +310,54 @@ mod tests {
 
     #[test]
     fn slowness_is_an_incident() {
-        let slow = IncidentLog::incident_for(&json!({"status": 200, "firstByteMs": 31000, "chunks": 1})).unwrap();
+        let slow =
+            IncidentLog::incident_for(&json!({"status": 200, "firstByteMs": 31000, "chunks": 1, "upstreamType": "machine"}))
+                .unwrap();
         assert_eq!(slow["kind"], "slow_first_byte");
         assert_eq!(slow["summary"], "fb 31s - 1 chunks");
-        assert!(slow["cause"].as_str().unwrap().starts_with("Likely queued"));
+        assert_eq!(slow["cause"], "queued, or busy in prompt processing on the machine before the first token");
         let long = IncidentLog::incident_for(&json!({"status": 200, "durationMs": 120000})).unwrap();
         assert_eq!(long["kind"], "slow_request");
+    }
+
+    #[test]
+    fn the_cause_follows_what_answered() {
+        // issue #77: a slow first byte from a cloud model was blamed on llama.cpp's prompt processing.
+        let slow = |kind: &str| json!({"status": 200, "firstByteMs": 31000, "chunks": 1, "upstreamType": kind});
+        let cause = |item: Value| IncidentLog::incident_for(&item).unwrap()["cause"].clone();
+        assert_eq!(cause(slow("cloud")), "queued, or slow at the cloud provider before the first token");
+        assert!(!cause(slow("cloud")).as_str().unwrap().contains("llama"), "negative: a cloud request names no llama.cpp");
+        assert_eq!(cause(slow("machine")), "queued, or busy in prompt processing on the machine before the first token");
+        assert_eq!(cause(slow("")), "", "negative: a record that names nothing it went to gets no guess");
+        assert_eq!(
+            cause(json!({"error": "timed out", "upstreamType": "cloud"})),
+            "the proxy waited too long for the cloud provider's answer"
+        );
+        assert_eq!(
+            cause(json!({"error": "timed out"})),
+            "the proxy waited too long for the upstream's answer",
+            "negative: nor does a timeout"
+        );
+    }
+
+    #[test]
+    fn an_incident_is_kept_at_its_sample_s_moment() {
+        // issue #78: kept at the clock's moment after its sample was read, it could stand a second past its sample, and the monitor
+        // said it in two answers running.
+        let folder = crate::tests::TestFolder::new("incident-moment");
+        let clock = crate::tests::HandClock::at(1_005);
+        let app = crate::tests::TestApp::with_clock(&folder.path, &[], clock);
+        let log = IncidentLog::of(&app);
+        let failed = |id: &str| json!({"activeRequests": [{"id": id, "label": "L", "status": 502}]});
+        log.append_from(&json!({"time": 1_000, "correlatedActivity": failed("a")}));
+        log.append_from(&json!({"correlatedActivity": failed("b")}));
+        let kept: Vec<(String, i64)> =
+            log.load(10).iter().map(|row| (Coerce::text(row.get("requestId")), Coerce::whole(row.get("time")))).collect();
+        assert_eq!(
+            kept,
+            [("b".to_string(), 1_005), ("a".to_string(), 1_000)],
+            "the sample's moment; a sample with none: the clock's"
+        );
     }
 
     #[test]

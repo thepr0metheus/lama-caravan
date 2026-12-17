@@ -172,6 +172,157 @@
   "ctx": 1000
  },
  {
+  "name": "Basalt through its adapter (engines/basalt/basalt_launch.py, issue #123): between requests the last finished request's speed, as none runs; a request under way, its own; the old adapter between requests, nothing",
+  "props": null,
+  "steps": [
+   {
+    "at": 100,
+    "text": "vllm:num_requests_running 0\nvllm:num_requests_waiting 0\nllamacpp:predicted_tokens_seconds 237.5\nllamacpp:prompt_tokens_seconds 2463.9\n",
+    "start": ""
+   },
+   {
+    "at": 103,
+    "text": "vllm:num_requests_running 1\nvllm:num_requests_waiting 0\nllamacpp:predicted_tokens_seconds 216.7\nllamacpp:prompt_tokens_seconds 2400.0\n",
+    "start": ""
+   },
+   {
+    "at": 106,
+    "text": "vllm:num_requests_running 0\nvllm:num_requests_waiting 0\n",
+    "start": ""
+   }
+  ],
+  "said": [
+   {
+    "requestsProcessing": 0,
+    "requestsWaiting": 0,
+    "genTps": 237.5,
+    "promptTps": 2463.9
+   },
+   {
+    "requestsProcessing": 1,
+    "requestsWaiting": 0,
+    "genTps": 216.7,
+    "promptTps": 2400.0
+   },
+   {
+    "requestsProcessing": 0,
+    "requestsWaiting": 0
+   }
+  ],
+  "slots": null,
+  "ctx": 0
+ },
+ {
+  "name": "Basalt's experts map through its adapter (#661): the cells of the map and those in the file, from the recorded answer of Basalt 0.6.0 (tests/golden/basalt/metrics-0.6.0.json, whose 640 cells lay in VRAM and RAM) and the same with 30 turned to the file; a map the adapter does not tell says neither figure",
+  "props": null,
+  "steps": [
+   {
+    "at": 100,
+    "text": "vllm:num_requests_running 0\nvllm:num_requests_waiting 0\nllamacpp:predicted_tokens_seconds 99.8\nllamacpp:prompt_tokens_seconds 937.4\nexperts:cells 640\nexperts:cells_on_disk 0\n",
+    "start": ""
+   },
+   {
+    "at": 103,
+    "text": "vllm:num_requests_running 0\nvllm:num_requests_waiting 0\nllamacpp:predicted_tokens_seconds 99.8\nllamacpp:prompt_tokens_seconds 937.4\nexperts:cells 640\nexperts:cells_on_disk 30\n",
+    "start": ""
+   },
+   {
+    "at": 106,
+    "text": "vllm:num_requests_running 0\nvllm:num_requests_waiting 0\nllamacpp:predicted_tokens_seconds 99.8\nllamacpp:prompt_tokens_seconds 937.4\n",
+    "start": ""
+   }
+  ],
+  "said": [
+   {
+    "requestsProcessing": 0,
+    "requestsWaiting": 0,
+    "genTps": 99.8,
+    "promptTps": 937.4,
+    "expertCells": 640,
+    "expertCellsOnDisk": 0
+   },
+   {
+    "requestsProcessing": 0,
+    "requestsWaiting": 0,
+    "genTps": 99.8,
+    "promptTps": 937.4,
+    "expertCells": 640,
+    "expertCellsOnDisk": 30
+   },
+   {
+    "requestsProcessing": 0,
+    "requestsWaiting": 0,
+    "genTps": 99.8,
+    "promptTps": 937.4
+   }
+  ],
+  "slots": null,
+  "ctx": 0
+ },
+ {
+  "name": "Basalt JSON: live figures, measured zeros, nulls, missing and invalid fields",
+  "props": null,
+  "steps": [
+   {
+    "at": 100,
+    "json": {
+     "engine": {"model": "example.basalt", "max_context": 32768},
+     "live": {
+      "state": "generating",
+      "slots": {"total": 4, "active": 2, "queue_depth": 3},
+      "queued": 3,
+      "tok_s": 42.56,
+      "prefill_tok_s_mean": 2400.25
+     },
+     "requests": [],
+     "best": {},
+     "totals": {"requests": 103},
+     "hardware": {}
+    }
+   },
+   {
+    "at": 103,
+    "json": {"live": {"slots": {"active": 0}, "queued": 0, "tok_s": 0, "prefill_tok_s_mean": 0}}
+   },
+   {
+    "at": 106,
+    "json": {"live": {"slots": {"total": 4, "active": null}, "queued": null, "tok_s": null, "prefill_tok_s_mean": null}}
+   },
+   {
+    "at": 109,
+    "json": {"live": {"slots": {"total": 4}}}
+   },
+   {
+    "at": 112,
+    "json": {"live": {"slots": {"active": -1}, "queued": -1, "tok_s": -1, "prefill_tok_s_mean": "NaN"}}
+   },
+   {
+    "at": 115,
+    "text": " \n\t[]"
+   },
+   {
+    "at": 118,
+    "text": ""
+   },
+   {
+    "at": 121,
+    "status": 404
+   }
+  ],
+  "said": [
+   {"requestsProcessing": 2, "requestsWaiting": 3, "genTps": 42.56, "promptTps": 2400.25},
+   {"requestsProcessing": 0, "requestsWaiting": 0, "genTps": 0.0, "promptTps": 0.0},
+   {},
+   {},
+   {},
+   {},
+   {},
+   {"noMetrics": true}
+  ],
+  "slots": null,
+  "ctx": 0
+ },
+ {
   "name": "a server that keeps none",
   "props": {},
   "steps": [

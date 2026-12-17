@@ -30,6 +30,10 @@ pub struct ModelKind {
     languages: Option<Vec<String>>,
     max_audio_ms: Option<i64>,
     mixed: bool,
+    /// A chat that named its job but no inputs: it takes text because a chat does, but it said nothing of pictures or
+    /// sound, so there is no promise to refuse a picture against (`takes` answers `None`). The silence of a cell whose
+    /// server never answered modalities is not a promise that it reads text alone (issue #297).
+    unsaid: bool,
 }
 
 /// What one row of a pool contributes to a request's promise.
@@ -93,6 +97,7 @@ impl ModelKind {
             languages: languages.filter(|languages| !languages.is_empty()),
             max_audio_ms,
             mixed: false,
+            unsaid: false,
             jobs,
         }
     }
@@ -113,6 +118,15 @@ impl ModelKind {
         Self::WORK.iter().filter(|work| work.job == Self::CHAT).flat_map(|work| work.takes.iter().copied())
     }
 
+    /// Whether a row's facts leave a chat's inputs unsaid: it named the chat but no inputs. A chat takes text by definition
+    /// (`promised`), but that definition is not a statement that it cannot read a picture; silence about the picture stays
+    /// unknown so the entry leaves it to the provider (issue #297). The row keeps its job — it still serves a chat and
+    /// refuses a path it does not do — only its input promise is absent (`takes` answers `None`). Non-chat work is said by
+    /// its job, so this is a chat's rule alone.
+    fn unsaid_chat(jobs: &[&str], inputs: &[&str]) -> bool {
+        inputs.is_empty() && jobs.contains(&Self::CHAT)
+    }
+
     /// The kind of these jobs and nothing else said: `ModelKind(jobs)`.
     pub fn of_jobs(jobs: &[&str]) -> Self {
         Self::new(jobs, &[], None, None)
@@ -121,7 +135,9 @@ impl ModelKind {
     /// A chat's kind as the table `contract/media_parts.json` says it: its jobs and the inputs it promises. A chat that promises
     /// no inputs says nothing of itself, and `takes()` answers `None` for it — the table's promise is never a guess.
     pub fn of_words(jobs: &[&str], inputs: &[&str]) -> Self {
-        Self::new(jobs, inputs, None, None)
+        let mut kind = Self::new(jobs, inputs, None, None);
+        kind.unsaid = Self::unsaid_chat(jobs, inputs);
+        kind
     }
 
     /// `jobs` as they may be said of a key's model, in the vocabulary's order.
@@ -143,14 +159,18 @@ impl ModelKind {
     }
 
     /// A local output's row: what its model said of itself. What it did not say is not filled in here: `promised` adds only what a chat
-    /// takes because it is a chat.
+    /// takes because it is a chat. A chat that named no inputs leaves them unsaid (`unsaid_chat`): the silence of a cell whose
+    /// server never answered modalities is not a promise that it reads text alone (issue #297). The job is kept, so the row still
+    /// serves its chat and refuses a path it does not do.
     fn of_output(output: &RouterOutput) -> Option<Self> {
         if !output.says_its_work {
             return None;
         }
         let jobs: Vec<&str> = output.jobs.iter().map(String::as_str).collect();
         let said: Vec<&str> = output.inputs.iter().map(String::as_str).collect();
-        Some(Self::new(&jobs, &said, Some(output.languages.clone()), output.max_audio_ms))
+        let mut kind = Self::new(&jobs, &said, Some(output.languages.clone()), output.max_audio_ms);
+        kind.unsaid = Self::unsaid_chat(&jobs, &said);
+        Some(kind)
     }
 
     /// The pool's kind: what every row that may serve does, mixed when they share no job, `None` when there is no such row or one of
@@ -235,7 +255,12 @@ impl ModelKind {
             Vec::new()
         };
         let audio: Option<Vec<i64>> = every().map(|kind| kind.max_audio_ms).collect();
-        Self::new(&jobs, &inputs, Self::shared_languages(first, rest), audio.and_then(|audio| audio.into_iter().min()))
+        let mut kind =
+            Self::new(&jobs, &inputs, Self::shared_languages(first, rest), audio.and_then(|audio| audio.into_iter().min()));
+        // A pool promises only what every chat row said: one row that left its inputs unsaid leaves the pool's inputs unsaid
+        // too, rather than turning that silence into a text-only promise (issue #297).
+        kind.unsaid = jobs.contains(&Self::CHAT) && every().filter(|k| k.jobs.contains(&Self::CHAT)).any(|k| k.unsaid);
+        kind
     }
 
     /// The languages every kind names, in the first one's order; `None` when one names none.
@@ -252,9 +277,10 @@ impl ModelKind {
     }
 
     /// What the kind promises it can read, in the vocabulary's order; `None` when there is no promise to refuse against — a mixed pool,
-    /// or a row that says nothing of itself. The absence is kept as an absence: a promise the rows did not name is not a promise.
+    /// a row that says nothing of itself, or a chat that left its inputs unsaid. The absence is kept as an absence: a promise the rows
+    /// did not name is not a promise.
     pub fn takes(&self) -> Option<&[&'static str]> {
-        (!self.mixed && self.chats()).then_some(self.inputs.as_slice())
+        (!self.mixed && self.chats() && !self.unsaid).then_some(self.inputs.as_slice())
     }
 
     /// What Routing draws of a pool's kind.
@@ -264,7 +290,9 @@ impl ModelKind {
         }
         let mut out = Map::new();
         out.insert("jobs".to_string(), json!(self.jobs));
-        if self.jobs.contains(&Self::CHAT) {
+        // A chat that left its inputs unsaid names no inputs here: drawing `["text"]` would say «text alone» where the server
+        // was silent (issue #297). The job is still shown; the inputs are absent, as the machine page shows its question.
+        if self.jobs.contains(&Self::CHAT) && !self.unsaid {
             out.insert("inputs".to_string(), json!(self.inputs));
         }
         if let Some(languages) = self.languages.as_ref().filter(|languages| !languages.is_empty()) {
@@ -283,11 +311,12 @@ impl ModelKind {
         works.flat_map(|work| work.paths).any(|end| clean.ends_with(end))
     }
 
-    /// OpenRouter's `architecture` for one kind of work, or `None`: no kind, or more than one.
+    /// OpenRouter's `architecture` for one kind of work, or `None`: no kind, more than one, or a chat that left its inputs
+    /// unsaid — a modality the server never stated is not published as `text->text` (issue #297).
     fn architecture(&self) -> Option<Value> {
         let (job, others) = self.jobs.split_first()?;
         let work = Self::WORK.iter().find(|work| work.job == *job)?;
-        if self.mixed || !others.is_empty() {
+        if self.mixed || self.unsaid || !others.is_empty() {
             return None;
         }
         let takes: &[&str] = if *job == Self::CHAT { &self.inputs } else { work.takes };
@@ -317,5 +346,74 @@ impl ModelKind {
         }
         entry.insert("caravan".to_string(), Value::Object(said));
         entry
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::router_outputs::RouterOutput;
+
+    fn output(jobs: &[&str], inputs: &[&str]) -> RouterOutput {
+        RouterOutput {
+            id: "mm:x".to_string(),
+            says_its_work: !jobs.is_empty(),
+            jobs: jobs.iter().map(|w| w.to_string()).collect(),
+            inputs: inputs.iter().map(|w| w.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_chat_that_named_no_inputs_says_nothing() {
+        // Issue #297: a machine cell whose server was silent about modalities names jobs but no inputs. Its row keeps the
+        // job (it serves a chat, refuses embeddings) but its input promise is absent, so a picture is left to the provider
+        // instead of being captioned by the reader.
+        let silent = ModelKind::of_output(&output(&["llm"], &[])).unwrap();
+        assert_eq!(silent.takes(), None);
+        assert_eq!(silent.reads("image"), None);
+        assert!(silent.serves("/v1/chat/completions"));
+        assert!(!silent.serves("/v1/embeddings"));
+        assert_eq!(silent.state(), json!({"jobs": ["llm"]}));
+        // A stated promise still reads: text alone is a «no» to the picture, text and image a «yes».
+        assert_eq!(ModelKind::of_output(&output(&["llm"], &["text"])).unwrap().reads("image"), Some(false));
+        assert_eq!(ModelKind::of_output(&output(&["llm"], &["text", "image"])).unwrap().reads("image"), Some(true));
+        // Non-chat work is said by its job; empty inputs there is not a chat's silence.
+        assert!(ModelKind::of_output(&output(&["tts"], &[])).is_some());
+    }
+
+    #[test]
+    fn an_account_named_by_job_alone_is_a_text_chat() {
+        // The silence #297 fixes is a machine cell's server not answering modalities (`of_output`). A provider model the
+        // operator named by job alone is a different fact: the operator's statement, read as a text chat as it always was.
+        let accounts = CloudAccounts::read(Some(&json!([{"id": "p", "type": "openai"}])));
+        let plain = accounts.get("p").unwrap();
+        assert_eq!(ModelKind::of_account(plain, Some(&["llm"])).unwrap().reads("image"), Some(false));
+        assert!(ModelKind::of_account(plain, Some(&["embed"])).is_some());
+        // A subscription's inputs are fixed by its type, a decision rather than silence.
+        let sub = CloudAccounts::read(Some(&json!([{"id": "s", "accountType": "openai-subscription"}])));
+        assert!(ModelKind::of_account(sub.get("s").unwrap(), None).unwrap().takes().is_some());
+    }
+
+    #[test]
+    fn a_silent_row_leaves_the_picture_unsaid() {
+        // A row that says nothing of itself, and a chat that left its inputs unsaid, both leave the picture unsaid.
+        assert_eq!(ModelKind::may_read([RowKind::Silent], "image"), MayRead::Unsaid);
+        let silent = ModelKind::of_output(&output(&["llm"], &[])).unwrap();
+        assert_eq!(ModelKind::may_read([RowKind::Said(silent.clone())], "image"), MayRead::Unsaid);
+        // Beside a row that promised the picture, the request goes to that row.
+        let seer = ModelKind::of_output(&output(&["llm"], &["text", "image"])).unwrap();
+        assert_eq!(ModelKind::may_read([RowKind::Said(silent), RowKind::Said(seer)], "image"), MayRead::Takes);
+    }
+
+    #[test]
+    fn a_pool_with_one_unsaid_chat_promises_no_inputs() {
+        // The pool keeps the chat job but cannot promise what an unsaid row did not say: not text alone, not pictures.
+        let silent = ModelKind::of_output(&output(&["llm"], &[])).unwrap();
+        let pool = ModelKind::together(&silent, &[]);
+        assert!(pool.chats());
+        assert_eq!(pool.takes(), None);
+        assert!(pool.serves("/v1/chat/completions"));
+        assert!(!pool.serves("/v1/embeddings"));
     }
 }

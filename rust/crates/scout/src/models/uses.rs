@@ -1,9 +1,10 @@
 //! A shelf's settings, and its log of what was started.
 
 use crate::errors::AppError;
+use crate::log::Thousands;
 use crate::state::ScoutState;
 use os::clock::Clock;
-use rules::Coerce;
+use rules::{Coerce, StorePath};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
@@ -41,8 +42,8 @@ impl CacheKeep {
     }
 }
 
-/// The setting: how much a shelf's models may take in all, in bytes. The model cache's is `None` until the operator chooses — a size nobody chose is not made up for him; the folder for Strata's
-/// files has one from the start, the owner's 300 GB (shelf.rs).
+/// The setting: how much a shelf's models may take in all, in bytes. The model cache's is `None` until the operator chooses — a size nobody chose is not made up for him; the SSD cache
+/// has one from the start, the owner's 300 GB (shelf.rs).
 pub struct CacheBudget {
     state: Arc<ScoutState>,
     key: &'static str,
@@ -57,11 +58,20 @@ impl CacheBudget {
 
     /// A gibibyte at least: a smaller budget keeps no model a cell could run.
     const MIN: i64 = 1 << 30;
-    /// A bound against a typo, not a rule.
+    /// A bound against a typo, not a rule. The rule over a budget is its disk's (#164, `Space::bound`), and this one holds
+    /// only where the disk does not say a number of its own.
     const MAX: i64 = 1 << 50;
 
+    /// A whole number of at least `MIN`: the shape of a number the operator may mean. The ceiling over it is not a question
+    /// of shape and is asked apart (`CacheBudget::set`), so that the words of a refusal can name the ceiling that held.
+    fn whole(raw: &Value) -> Option<i64> {
+        raw.as_i64().filter(|bytes| *bytes >= Self::MIN)
+    }
+
+    /// A setting as this scout's state may hold one: a shape within the bound against a typo. A number above it is a broken
+    /// `state.json`, not a budget, and reading it as one would let a typo rule a shelf.
     fn sound(raw: &Value) -> Option<i64> {
-        raw.as_i64().filter(|bytes| (Self::MIN..=Self::MAX).contains(bytes))
+        Self::whole(raw).filter(|bytes| *bytes <= Self::MAX)
     }
 
     /// The budget the operator chose, else the shelf's own; `None` for a cache nobody chose one for.
@@ -74,19 +84,38 @@ impl CacheBudget {
         self.state.get(self.key).as_ref().and_then(Self::sound)
     }
 
-    /// Keep at most `raw` bytes of models; `null` takes the operator's budget off, and the shelf's own rules again.
-    pub fn set(&self, raw: &Value) -> Result<Option<i64>, AppError> {
+    /// Keep at most `raw` bytes of models; `null` takes the operator's budget off, and the shelf's own rules again —
+    /// `null` is never refused, whatever `max` says, since taking a limit off takes no space.
+    /// `max` is the bound the shelf's disk can give it (#164), when the disk says one: a limit above it limits nothing, the
+    /// shelf reaching the end of the disk before it reaches the limit, so the number is refused in words that say that
+    /// bound. Where the disk says nothing, only `MAX` holds — a bound against a typo, not a rule — and the refusal says
+    /// that too: a number nobody measured is not blamed on the disk that never spoke.
+    pub fn set(&self, raw: &Value, max: Option<u64>) -> Result<Option<i64>, AppError> {
         if raw.is_null() {
             self.state.change(|doc| doc.remove(self.key));
             return Ok(self.default);
         }
-        let bytes = Self::sound(raw).ok_or_else(|| {
-            AppError::new(format!(
-                "budgetBytes must be a whole number of bytes from {} (1 GiB) to {}, or null",
-                Self::MIN,
-                Self::MAX
-            ))
+        let bytes = Self::whole(raw).ok_or_else(|| {
+            AppError::new(format!("budgetBytes must be a whole number of bytes of at least {} (1 GiB), or null", Self::MIN))
         })?;
+        // Which ceiling holds: the shelf's disk, when it named one this side of the bound against a typo; that bound
+        // otherwise. The words say which, since a number nobody measured is not blamed on the disk that never spoke.
+        let (top, of_disk) = match max.and_then(|bound| i64::try_from(bound).ok()) {
+            Some(disk) if disk <= Self::MAX => (disk, true),
+            _ => (Self::MAX, false),
+        };
+        if bytes > top {
+            let size = format!("{} ({:.1} GB)", Thousands::of(top), top as f64 / f64::from(1u32 << 30));
+            return Err(AppError::new(if of_disk {
+                format!(
+                    "budgetBytes is more than this shelf's disk can give it: at most {size} — a limit above the disk limits nothing, since the disk ends first"
+                )
+            } else {
+                format!(
+                    "budgetBytes is more than a budget of this shelf may be: at most {size} — this shelf's disk did not say what it can give, so only the bound against a typo holds"
+                )
+            }));
+        }
         self.state.change(|doc| doc.insert(self.key.to_string(), json!(bytes)));
         Ok(Some(bytes))
     }
@@ -106,7 +135,7 @@ impl ModelUses {
         Self { state, clock, key }
     }
 
-    const LIMIT: usize = 20;
+    pub(super) const LIMIT: usize = 20;
 
     fn sound(entry: &Value) -> bool {
         let files = entry.get("files").and_then(Value::as_array);
@@ -142,11 +171,10 @@ impl ModelUses {
         let at = self.clock.epoch() as i64;
         self.state.change(|doc| {
             let current = Self::sound_of(doc, self.key);
-            let ran = current
-                .iter()
-                .find(|entry| Self::first_file(entry) == Some(first))
-                .is_some_and(|entry| Coerce::truthy(entry.get("ok")));
-            let mut kept = vec![json!({"files": names, "cell": cell, "at": at, "ok": ran})];
+            let previous = current.iter().find(|entry| Self::first_file(entry) == Some(first) && Coerce::truthy(entry.get("ok")));
+            let ran = previous.is_some();
+            let last = previous.and_then(|entry| entry.get("lastRun").or_else(|| entry.get("at")));
+            let mut kept = vec![json!({"files":names,"cell":cell,"at":at,"ok":ran,"lastRun":last})];
             kept.extend(current.into_iter().filter(|entry| Self::first_file(entry) != Some(first)));
             kept.truncate(Self::LIMIT);
             doc.insert(self.key.to_string(), Value::Array(kept));
@@ -162,7 +190,30 @@ impl ModelUses {
                 list.filter(|entry| Self::sound(entry)).find(|entry| Self::cell_of(entry) == Some(cell))
             {
                 entry.insert("ok".to_string(), json!(true));
+                entry.insert("lastRun".into(), json!(self.clock.epoch() as i64));
             }
+        });
+    }
+
+    /// The files the log names at `from` in the library, named at `to` from now on (issue #216): a renamed copy keeps its model's place
+    /// in what the shelf keeps, and a copy left at the old path keeps none and goes with the next trim. Two entries that come to name one
+    /// model are one, the newer.
+    pub fn follow(&self, from: &str, to: &str) {
+        self.state.change(|doc| {
+            let mut kept: Vec<Value> = Vec::new();
+            for mut entry in Self::sound_of(doc, self.key) {
+                if let Some(Value::Array(files)) = entry.get_mut("files") {
+                    for file in files.iter_mut() {
+                        if let Some(moved) = file.as_str().and_then(|name| StorePath::moved(name, from, to)) {
+                            *file = json!(moved);
+                        }
+                    }
+                }
+                if !kept.iter().any(|newer| Self::first_file(newer) == Self::first_file(&entry)) {
+                    kept.push(entry);
+                }
+            }
+            doc.insert(self.key.to_string(), Value::Array(kept));
         });
     }
 

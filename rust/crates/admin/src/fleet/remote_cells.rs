@@ -4,7 +4,9 @@
 use crate::app::App;
 use crate::common::misc::TtlCache;
 use crate::fleet::cell_doorway::CellDoorway;
-use rules::Coerce;
+use crate::fleet::server_cells::ServerCells;
+use crate::store::topology::Topology;
+use rules::{Coerce, LoadingModel};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -32,8 +34,9 @@ impl Default for RemoteMemory {
 #[derive(Default)]
 struct Histories {
     gpu: BTreeMap<String, Vec<Value>>,
-    cpu: BTreeMap<String, Vec<Value>>,
     tps: BTreeMap<String, Vec<Value>>,
+    /// The report each machine's last samples were taken from (its `lastSeen`): a tick that finds no newer one takes none.
+    sampled: BTreeMap<String, i64>,
 }
 
 /// What is carried from a cell's own word on its health.
@@ -110,64 +113,97 @@ impl<'app> RemoteCells<'app> {
         number.map_or(Value::Null, |number| json!(Coerce::rounded(number, digits)))
     }
 
-    fn keep(buffer: &mut Vec<Value>, now: i64, sample: Value) -> Vec<Value> {
-        if buffer.last().and_then(|last| last.get(0)).and_then(Value::as_i64) == Some(now) {
+    /// `sample` kept at its moment, the newest of a moment over an older one, at most `HISTORY_MAX` of them.
+    fn keep(buffer: &mut Vec<Value>, at: i64, sample: Value) {
+        if buffer.last().and_then(|last| last.get(0)).and_then(Value::as_i64) == Some(at) {
             if let Some(last) = buffer.last_mut() {
                 *last = sample;
             }
         } else {
             buffer.push(sample);
         }
-        let cutoff = now - Self::HISTORY_RETENTION;
-        buffer.retain(|row| row.get(0).and_then(Value::as_i64).is_none_or(|at| at >= cutoff));
         let extra = buffer.len().saturating_sub(Self::HISTORY_MAX);
         buffer.drain(..extra);
+    }
+
+    /// What a history shows: its newest `HISTORY_EMIT` samples.
+    fn shown(buffer: &[Value]) -> Vec<Value> {
         buffer.iter().skip(buffer.len().saturating_sub(Self::HISTORY_EMIT)).cloned().collect()
     }
 
-    /// Each card's history kept, and written on the card.
-    pub fn record_gpu_history(&self, node_id: &str, gpus: &mut [Value]) {
+    /// One pass of the histories' tick: what is older than `HISTORY_RETENTION` goes — a machine gone quiet leaves no samples
+    /// standing for good — and each machine whose report is newer than its last samples gets one sample of each of its cards and each
+    /// of its cells, at the moment of that report. A report heard twice is sampled once; a read of the board samples nothing.
+    pub fn sample_reports(&self) {
         let now = self.app.now_whole();
+        let hosts: Vec<Value> = self.app.admin.change(|doc| Topology::of(doc).hosts().values().cloned().collect());
         let mut held = self.app.remote.histories.lock().unwrap_or_else(PoisonError::into_inner);
-        for gpu in gpus {
-            let Some(index) = gpu.get("index").filter(|index| !index.is_null()) else {
+        let cutoff = now - Self::HISTORY_RETENTION;
+        let fresh = |row: &Value| row.get(0).and_then(Value::as_i64).is_none_or(|at| at >= cutoff);
+        for buffer in held.gpu.values_mut() {
+            buffer.retain(fresh);
+        }
+        for buffer in held.tps.values_mut() {
+            buffer.retain(fresh);
+        }
+        held.gpu.retain(|_, buffer| !buffer.is_empty());
+        held.tps.retain(|_, buffer| !buffer.is_empty());
+        for host in &hosts {
+            Self::sample_host(&mut held, host);
+        }
+    }
+
+    /// One machine's samples from its report, when that report is newer than the last one sampled.
+    fn sample_host(held: &mut Histories, host: &Value) {
+        let id = Coerce::text(host.get("id"));
+        let Some(at) = host.get("lastSeen").and_then(Coerce::int) else {
+            return;
+        };
+        if id.is_empty() || held.sampled.get(&id).is_some_and(|last| *last >= at) {
+            return;
+        }
+        held.sampled.insert(id.clone(), at);
+        let named =
+            host.get("gpus").and_then(Value::as_array).into_iter().flatten().filter(|gpu| Coerce::truthy(gpu.get("name")));
+        for gpu in named {
+            let Some(index) = gpu.get("index").filter(|index| !index.is_null()).and_then(Coerce::int) else {
                 continue;
             };
-            let key = format!("{node_id}:{}", Coerce::str_of(Some(index)));
             let sample = json!([
-                now,
+                at,
                 Self::rounded_of(gpu.get("memoryUsedMiB"), 1),
                 Self::rounded_of(gpu.get("utilizationGpuPct"), 1),
                 Self::rounded_of(gpu.get("powerDrawW"), 1)
             ]);
-            let shown = Self::keep(held.gpu.entry(key).or_default(), now, sample);
-            Coerce::put(gpu, "history", Value::Array(shown));
+            Self::keep(held.gpu.entry(format!("{id}:{index}")).or_default(), at, sample);
+        }
+        let single = [host.get("llamaNode").cloned().unwrap_or(Value::Null)];
+        let nodes: &[Value] = host.get("llamaNodes").and_then(Value::as_array).map_or(&single, Vec::as_slice);
+        for node in nodes.iter().filter(|node| node.is_object()) {
+            let Some(cell) = ServerCells::node_cell(node) else {
+                continue;
+            };
+            let (prompt, generated, idle) =
+                TokenRates::now(node.get("promptTps"), node.get("genTps"), node.get("requestsProcessing"));
+            let rate = |raw: Option<&Value>| if idle { json!(0.0) } else { Self::rounded_of(raw, 2) };
+            let sample = json!([at, rate(prompt), rate(generated)]);
+            Self::keep(held.tps.entry(format!("{id}:{cell}")).or_default(), at, sample);
         }
     }
 
-    /// A machine's CPU and memory history.
-    pub fn record_cpu_history(&self, node_id: &str, cpu: &Value) -> Vec<Value> {
-        let now = self.app.now_whole();
-        let used = cpu.get("ram").and_then(|ram| ram.get("usedGb"));
-        let sample = json!([now, Self::rounded_of(cpu.get("loadPct"), 1), Self::rounded_of(used, 1)]);
-        let mut held = self.app.remote.histories.lock().unwrap_or_else(PoisonError::into_inner);
-        Self::keep(held.cpu.entry(node_id.to_string()).or_default(), now, sample)
+    /// The history of a machine's card, as its row draws it: `[at, used MiB, load %, watts]` a sample.
+    pub fn gpu_history(&self, node_id: &str, index: i64) -> Vec<Value> {
+        let held = self.app.remote.histories.lock().unwrap_or_else(PoisonError::into_inner);
+        held.gpu.get(&format!("{node_id}:{index}")).map_or_else(Vec::new, |buffer| Self::shown(buffer))
     }
 
-    /// A server's token-speed history.
-    pub fn record_tps_history(
-        &self,
-        key: &str,
-        prompt: Option<&Value>,
-        generated: Option<&Value>,
-        requests: Option<&Value>,
-    ) -> Vec<Value> {
-        let now = self.app.now_whole();
-        let (prompt, generated, idle) = TokenRates::now(prompt, generated, requests);
-        let shown = |raw: Option<&Value>| if idle { json!(0.0) } else { Self::rounded_of(raw, 2) };
-        let sample = json!([now, shown(prompt), shown(generated)]);
-        let mut held = self.app.remote.histories.lock().unwrap_or_else(PoisonError::into_inner);
-        Self::keep(held.tps.entry(key.to_string()).or_default(), now, sample)
+    /// The token-speed history of a machine's cell, `[at, prompt t/s, generated t/s]` a sample; `None` while none of its samples
+    /// measured a speed: a stopped cell's empty samples, sent as a history, were drawn as a cell at zero (issue #85).
+    pub fn tps_history(&self, node_id: &str, cell: &str) -> Option<Vec<Value>> {
+        let held = self.app.remote.histories.lock().unwrap_or_else(PoisonError::into_inner);
+        let shown = Self::shown(held.tps.get(&format!("{node_id}:{cell}"))?);
+        let measured = |row: &Value| [1, 2].iter().any(|at| row.get(*at).is_some_and(|said| !said.is_null()));
+        shown.iter().any(measured).then_some(shown)
     }
 
     /// The cell's own answer to a GET of `path`, through its machine's scout. A refusal of the scout's (no such cell, one that does
@@ -267,6 +303,10 @@ impl<'app> RemoteCells<'app> {
             let count = |key: &str| Coerce::whole(data.get(key));
             Coerce::put(&mut out, "downloadedBytes", json!(count("downloadedBytes")));
             Coerce::put(&mut out, "totalBytes", json!(count("totalBytes")));
+        } else if LoadingModel::said(code, raw) {
+            // A server of llama.cpp's listens before it loads its model and answers 503 «Loading model» meanwhile: a start under way, not
+            // a server that does not answer (issue #141: every start of InferSSD's, a fork of it, read «не отвечает» while it loaded).
+            Coerce::put(&mut out, "status", json!("loading"));
         } else if state == "error" || code >= 500 {
             Coerce::put(&mut out, "status", json!("broken"));
             let said = Coerce::text(data.get("error"));
@@ -355,6 +395,108 @@ mod tests {
         (port, asked)
     }
 
+    /// A report of the machine `box`: one card, and two running cells — `c1` generating, `c2` an engine that says no speed at all.
+    fn report(used_mib: i64) -> Value {
+        json!({"host": {"id": "box", "name": "Box", "ip": "10.0.0.5"},
+               "gpus": [{"index": 0, "name": "RTX", "memoryUsedMiB": used_mib, "utilizationGpuPct": 7, "powerDrawW": 55}],
+               "llamaNodes": [{"id": "c1", "running": true, "phase": "running", "promptTps": 120.5, "genTps": 33.25, "requestsProcessing": 1},
+                              {"id": "c2", "running": true, "phase": "running"}]})
+    }
+
+    /// The samples the board shows of the card and of the two cells: (card, c1, c2).
+    fn shown(app: &App) -> (usize, Option<usize>, Option<usize>) {
+        let cells = RemoteCells::of(app);
+        (
+            cells.gpu_history("box", 0).len(),
+            cells.tps_history("box", "c1").map(|rows| rows.len()),
+            cells.tps_history("box", "c2").map(|rows| rows.len()),
+        )
+    }
+
+    #[test]
+    fn a_read_of_the_board_takes_no_sample_and_each_new_report_takes_one_on_the_tick() {
+        let folder = TestFolder::new("histories-tick");
+        let clock = HandClock::at(1000);
+        let app = TestApp::with_clock(&folder.path, &[], clock.clone());
+        crate::fleet::reports::FleetReads::of(&app).record(&report(2048), false).unwrap();
+        for _ in 0..5 {
+            clock.pass(1);
+            drop(crate::topology::TopologyState::of(&app).state(false).unwrap());
+        }
+        assert_eq!(
+            shown(&app),
+            (0, None, None),
+            "issue #85: five reads of the board take no sample — each open tab made the histories run faster"
+        );
+        RemoteCells::of(&app).sample_reports();
+        assert_eq!(
+            shown(&app),
+            (1, Some(1), None),
+            "the tick takes one sample of the report; the cell that says no speed has no history"
+        );
+        assert_eq!(
+            RemoteCells::of(&app).gpu_history("box", 0)[0],
+            json!([1000, 2048.0, 7.0, 55.0]),
+            "the sample is the report's, at its moment"
+        );
+        RemoteCells::of(&app).sample_reports();
+        clock.pass(5);
+        RemoteCells::of(&app).sample_reports();
+        assert_eq!(
+            shown(&app),
+            (1, Some(1), None),
+            "negative: a tick with no newer report takes none — a report is sampled once"
+        );
+        crate::fleet::reports::FleetReads::of(&app).record(&report(4096), false).unwrap();
+        RemoteCells::of(&app).sample_reports();
+        assert_eq!(shown(&app), (2, Some(2), None), "a newer report: one more sample of each");
+    }
+
+    #[test]
+    fn the_board_says_no_speed_history_for_a_cell_that_measured_none() {
+        let folder = TestFolder::new("histories-board");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        crate::fleet::reports::FleetReads::of(&app).record(&report(2048), false).unwrap();
+        RemoteCells::of(&app).sample_reports();
+        let board = crate::topology::TopologyState::of(&app).state(false).unwrap();
+        let node = &board["nodes"][0];
+        let cell =
+            |id: &str| node["servers"].as_array().unwrap().iter().find(|row| row["cellId"] == id).cloned().unwrap_or(Value::Null);
+        assert_eq!(cell("c1")["tpsHistory"], json!([[1000, 120.5, 33.25]]), "a generating cell's speed as measured");
+        assert!(
+            cell("c2").get("tpsHistory").is_none(),
+            "negative: a cell that measured no speed has no history at all, not a row of nulls drawn as zero"
+        );
+        assert_eq!(node["gpus"][0]["history"], json!([[1000, 2048.0, 7.0, 55.0]]), "the card's history as the tick took it");
+        assert!(node["cpu"].get("history").is_none(), "negative: the processor's history went — nothing on the page drew it");
+    }
+
+    #[test]
+    fn an_idle_cell_measures_zero_and_a_quiet_machine_s_samples_age_out() {
+        let folder = TestFolder::new("histories-age");
+        let clock = HandClock::at(1000);
+        let app = TestApp::with_clock(&folder.path, &[], clock.clone());
+        let mut idle = report(2048);
+        idle["llamaNodes"][0]["requestsProcessing"] = json!(0);
+        crate::fleet::reports::FleetReads::of(&app).record(&idle, false).unwrap();
+        RemoteCells::of(&app).sample_reports();
+        assert_eq!(
+            RemoteCells::of(&app).tps_history("box", "c1"),
+            Some(vec![json!([1000, 0.0, 0.0])]),
+            "a running cell nobody asks measures zero: a figure, not an absence"
+        );
+        clock.pass(RemoteCells::HISTORY_RETENTION as u64);
+        RemoteCells::of(&app).sample_reports();
+        assert_eq!(shown(&app), (1, Some(1), None), "negative: a sample as old as the retention stays");
+        clock.pass(1);
+        RemoteCells::of(&app).sample_reports();
+        assert_eq!(
+            shown(&app),
+            (0, None, None),
+            "a machine that said nothing for longer than the retention keeps no samples standing"
+        );
+    }
+
     #[test]
     fn a_cell_is_asked_through_its_machine_s_scout() {
         let folder = TestFolder::new("cell-through-scout");
@@ -401,6 +543,26 @@ mod tests {
         assert_eq!(RemoteCells::health_of_answer(200, b"{}", "/h")["status"], "ok");
     }
 
+    /// Issue #141: InferSSD's server, a fork of llama.cpp's, listens before it loads its model and answers 503 «Loading model» meanwhile;
+    /// the board drew every start of it «does not answer» for those seconds.
+    #[test]
+    fn a_server_that_says_it_loads_its_model_is_on_its_way_not_broken() {
+        let llama = br#"{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}"#;
+        let loading = RemoteCells::health_of_answer(503, llama, "/health");
+        assert_eq!((loading["status"].clone(), loading.get("error").cloned()), (json!("loading"), None));
+        let dead = RemoteCells::health_of_answer(503, b"", "/health");
+        assert_eq!(
+            (dead["status"].clone(), dead["error"].clone()),
+            (json!("broken"), json!("HTTP 503 on /health")),
+            "negative: a 503 that says nothing is a server that does not answer: a dead engine says so"
+        );
+        assert_eq!(
+            RemoteCells::health_of_answer(500, llama, "/health")["status"],
+            "broken",
+            "negative: only a 503 says it loads"
+        );
+    }
+
     #[test]
     fn modalities_keep_only_what_the_board_knows() {
         assert_eq!(RemoteCells::normalize_modalities(Some(&json!({"vision": 1, "other": 1}))), json!({"vision": true}));
@@ -409,12 +571,16 @@ mod tests {
     }
 
     #[test]
-    fn a_history_holds_one_sample_a_second_and_forgets() {
+    fn a_history_holds_one_sample_a_moment() {
         let mut buffer = Vec::new();
         RemoteCells::keep(&mut buffer, 100, json!([100, 1]));
-        let shown = RemoteCells::keep(&mut buffer, 100, json!([100, 2]));
-        assert_eq!(shown, [json!([100, 2])]);
-        let shown = RemoteCells::keep(&mut buffer, 1000, json!([1000, 3]));
-        assert_eq!(shown, [json!([1000, 3])]);
+        RemoteCells::keep(&mut buffer, 100, json!([100, 2]));
+        assert_eq!(buffer, [json!([100, 2])], "the newest of a moment over an older one");
+        RemoteCells::keep(&mut buffer, 101, json!([101, 3]));
+        assert_eq!(
+            RemoteCells::shown(&buffer),
+            [json!([100, 2]), json!([101, 3])],
+            "negative: a new moment is a sample of its own"
+        );
     }
 }

@@ -23,13 +23,20 @@ There is no command line any more. A lost password of the only admin: stop the
 controller and take `state/auth.json` away, with an `auth.db` left beside it. The next
 `/setup` makes a new first account and a new fleet token, so add each scout again.
 
-Every route requires a session except the login and setup pages, `/health`,
-`/openapi.json` and the machine endpoints below.
+Controller routes require a session except the public routes, the machine endpoints and the agent endpoint described below. One more thing passes with no
+session: a cell's own page (2026-11-08, `fleet/cell_page.rs`). A request that came
+over https through a reverse proxy (`X-Forwarded-Proto: https`) whose `Host` is the
+name of a cell's page (the host of its `PAGE_URL`) goes to the running cell of that
+name, as the page was open while the proxy led its name to the cell's own port. It
+reaches that cell's server alone, through its machine's scout with the fleet token,
+which the browser never sees; through the reverse proxy the board answers
+nothing by that name, and its host-only cookie is not sent there. A save refuses a page named as the board it
+came by.
 `/openapi.json` is open for the reason `/health` is: it describes the API —
 paths, what each does, who may call it — and holds nothing about the fleet. Accounts have two roles:
-**admin** (everything) and **viewer** — read-only, enforced server-side in the
-auth guard (every `GET` passes, anything mutating answers 403, logout
-excepted). Run monitors and test suites as a viewer. Accounts and sessions live in
+**admin** and **viewer**. The auth guard enforces the viewer's read-only access.
+The viewer can preview a parameter change and end its session. An administrator can save the change.
+Run monitors and test suites as a viewer. Accounts and sessions live in
 one JSON document (`state/auth.json` next to `state/admin.json`, chmod 0600) — no external
 database. An `auth.db` of the Python controller beside it is read once, at the first start,
 and stays as it was.
@@ -44,6 +51,34 @@ and stays as it was.
   say. Read from the connection alone, everyone behind the DSM was 127.0.0.1, and
   five wrong passwords from anyone locked out everyone (until 2026-10-11). The
   proxy's journal names a request's client by the same rule.
+
+## Agent access tokens
+
+An administrator manages accounts in System → Security → Agent accounts. They can
+create an account, issue a token with an expiration time, replace it, revoke it,
+and grant or remove permissions for named resources. The screen uses
+`GET /api/auth/agents` and `POST /api/auth/agents`. A write uses the account's
+current revision. The `issue` action replaces the current token.
+The `revoke` action ends it. The `set-grants` action replaces the account's grant list.
+
+The controller returns a new token once, with `Cache-Control: no-store`. Use it
+over HTTPS in the `Authorization: Bearer` header for `GET /api/agent/me`. That route
+returns the authenticated account, its grants and the API operations deployed for agents.
+`POST /api/agent/access-check` checks the action and target against the account's current grants.
+A valid token with no matching grant gets 403. A token grants access only to the agent API.
+The agent uses the same token to preview and save [scoped parameter changes](params.md#scoped-agent-token),
+to read its catalog and keep [assembly drafts](agent-access.md#catalog-and-drafts), and to start, stop and restart
+assemblies by separate rights ([starts and operations](agent-access.md#start-and-operations)).
+The controller checks the current grant while applying the write.
+
+Agent tokens are separate from operator sessions, fleet credentials and entry keys.
+The controller stores token digests and the management journal in
+`state/agent-access.json` with permissions `0600`. The portable settings export
+omits that file. The administrator finds an event by account or operation ID, in
+Security or through `GET /api/auth/agent-audit`. The journal keeps account and permission changes
+with the write. The 512 most recent permission checks and delegated save results share a separate retention limit.
+The controller saves them in batches after two minutes, or during a graceful stop.
+An abrupt stop can lose the current batch. [Agent access design](agent-access.md)
 
 ## The fleet token (machines)
 

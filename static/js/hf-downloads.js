@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Getting files onto the models disk from /hf: the selection, the plan of
 // where each file lands, the jobs on the server and the partials they left.
 //
@@ -20,7 +21,6 @@
 // back by a reload does not open it again; the row's button does, at any time.
 import { escapeHtml } from "./utils.js";
 import { HfFormat, hfT } from "./hf-text.js";
-
 //: This browser's own copy of the running jobs, for when the server list fails.
 const STORE_KEY = "hfDlJobs";
 //: How often a running job is asked about.
@@ -30,8 +30,9 @@ const DONE_LINGER_MS = 4000;
 //: How often the page asks the server which downloads run, to show the ones it did not start itself.
 const SYNC_MS = 10000;
 //: The states of a job still at work. The others (done, error, cancelled) leave by their own poll, and a job in one of them
-//: must not be taken in again by the next look at the server's list.
-const LIVE_STATES = ["running", "retrying"];
+//: must not be taken in again by the next look at the server's list. Shared with /models (models-page.js), which draws a
+//: grey "on its way" row for a live download whose file is not on disk yet — the same vocabulary, one home.
+export const LIVE_STATES = ["running", "retrying", "pausing", "paused"];
 //: How far each answer moves the pace the time left is read from, toward the speed of the last step. The speed on the row
 //: moves 0.3 a step; a time left that followed every wobble of the line would not be an estimate any more.
 const PACE_WEIGHT = 0.05;
@@ -45,13 +46,18 @@ export class HfDownloads {
   // `confirm(title, body, okLabel, danger)` resolves true or false;
   // `onFinished(repoId)` hears about a job that landed its files;
   // `go(url)` leaves this page for another, in this tab (the owner, 2026-10-17: the caravan opens
-  // nothing in a new tab or window).
-  constructor({ getJson, postJson, confirm, toast, storage, later, now, onChange, onFinished, go } = {}) {
+  // nothing in a new tab or window);
+  // `commentHtml(repoId, id)` draws the owner's comment on the model a job downloads, in its row (HfComments, the page's).
+  // `openRepo(repoId)` opens a job's repository in place, without leaving the page (issue #46): the /hf page hands it over so the
+  // 🤗 by a downloading model opens that repository right there, the download strip staying. Without it the 🤗 is a link to /hf?q=.
+  constructor({ getJson, postJson, confirm, toast, storage, later, now, onChange, onFinished, go, commentHtml, openRepo } = {}) {
     this.getJson = getJson;
     this.postJson = postJson;
     this.confirm = confirm;
     this.toast = toast || (() => {});
     this.go = go || ((url) => globalThis.location.assign(url));
+    this.commentHtml = commentHtml || (() => "");
+    this.openRepo = openRepo || null;
     this.storage = storage;
     this.later = later || ((fn, ms) => setTimeout(fn, ms));
     this.now = now || (() => Date.now());
@@ -199,14 +205,15 @@ export class HfDownloads {
     }
   }
 
-  // A safetensors checkpoint is one artifact in one folder, asked about first.
-  async startCheckpoint(repoId, st) {
-    const destDir = HfDownloads.checkpointDir(repoId, st.format);
-    if (!(await this.askRoom(Number(st.totalSize) || 0))) return;
+  // A checkpoint is one artifact in one folder, asked about first: a row of the card (`HfCheckpoint`), the folder a table's row names
+  // (issue #441) or the one a safetensors checkpoint's format makes. The question names it as its row does.
+  async startCheckpoint(repoId, checkpoint) {
+    const destDir = checkpoint.folder || HfDownloads.checkpointDir(repoId, checkpoint.format);
+    if (!(await this.askRoom(checkpoint.totalSize))) return;
     // The size in the units the checkpoint row shows it in.
-    if (!(await this.confirm(`⬇ ${st.format} · ${HfFormat.bytes(st.totalSize)}`, `${repoId} → ${destDir}/`, hfT("a11yStartDownload"), false))) return;
-    await this.launch(repoId, st.files.map((f) => ({ path: f.path, name: f.name, size: f.size,
-                                                     destDir: HfDownloads.checkpointFileDir(destDir, f.path) })), false);
+    if (!(await this.confirm(` ${checkpoint.name} · ${HfFormat.bytes(checkpoint.totalSize)}`, `${repoId} → ${destDir}/`, hfT("a11yStartDownload"), false))) return;
+    await this.launch(repoId, checkpoint.files.map((f) => ({ path: f.path, name: f.name, size: f.size,
+                                                             destDir: HfDownloads.checkpointFileDir(destDir, f.path) })), false);
   }
 
   async launch(repoId, payload, fromSelection = true) {
@@ -314,22 +321,25 @@ export class HfDownloads {
         this.changed();
         return;
       }
-      // Running — or retrying a dropped connection, which is still running.
-      if (!job.cancelling) job.state = s.status === "retrying" ? "retrying" : "running";
+      const state = LIVE_STATES.includes(s.status) ? s.status : "running";
+      if (!job.cancelling) job.state = state;
       job.idx = Math.min((Number(s.current_idx) || 0) + 1, job.totalFiles);
       job.file = s.current_file || "";
+      job.fileBytesDone = Number(s.file_bytes_done) || 0;
       job.filePct = s.file_bytes_total > 0 ? Math.round((s.file_bytes_done / s.file_bytes_total) * 100) : 0;
       const t = this.now();
       // No speed from a sample of zero: a resumed job reports nothing until the
       // server has counted the part already on disk, and that jump is not speed.
-      if (job.lastBytes > 0 && t > job.lastTime) {
+      if (state === "pausing" || state === "paused") {
+        job.speed = job.pace = 0;
+      } else if (job.lastBytes > 0 && t > job.lastTime) {
         const inst = (s.total_bytes_done - job.lastBytes) / ((t - job.lastTime) / 1000);
         if (inst >= 0) {
           job.speed = job.speed ? job.speed * 0.7 + inst * 0.3 : inst;
           job.pace = job.pace ? job.pace * (1 - PACE_WEIGHT) + inst * PACE_WEIGHT : inst;
         }
       }
-      job.lastBytes = s.total_bytes_done;
+      job.lastBytes = state === "paused" ? 0 : s.total_bytes_done;
       job.lastTime = t;
       job.bytesDone = Number(s.total_bytes_done) || 0;
       job.bytesTotal = Number(s.total_bytes) || 0;
@@ -365,6 +375,40 @@ export class HfDownloads {
     }
   }
 
+  async jobCommand(job, action) {
+    if (!job?.jobId || job.command) return null;
+    job.command = action;
+    this.changed();
+    try {
+      return await this.postJson(`/api/hf/download/${action}`, { jobId: job.jobId });
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    } finally {
+      job.command = "";
+      this.changed();
+    }
+  }
+
+  async pause(uid) {
+    const job = this.jobs.find((j) => j.uid === uid);
+    const answer = await this.jobCommand(job, "pause");
+    if (answer && !answer.ok) this.toast(answer.error);
+  }
+
+  async resumePaused(uid) {
+    const job = this.jobs.find((j) => j.uid === uid);
+    const answer = await this.jobCommand(job, "resume");
+    if (answer && !answer.ok) this.toast(answer.error);
+  }
+
+  async discardPaused(uid) {
+    const job = this.jobs.find((j) => j.uid === uid);
+    if (!job || !(await this.confirmDiscard(job.file, job.fileBytesDone, job.totalFiles - job.idx))) return;
+    const answer = await this.jobCommand(job, "discard");
+    if (answer && !answer.ok) this.toast(hfT("deleteFailed", { err: answer.error || "" }));
+    if (answer?.ok) this.dropJob(job);
+  }
+
   dismiss(uid) {
     const job = this.jobs.find((j) => j.uid === uid);
     if (job && job.state === "error") this.dropJob(job);
@@ -386,16 +430,19 @@ export class HfDownloads {
     return this.openAccessPage(this.jobs.find((j) => j.uid === uid));
   }
 
+  // The 🤗 by a downloading model (issue #46): open its repository in place, the download strip staying. The page hands over
+  // openRepo; without it the 🤗 is a link to /hf?q=, so there is nothing to do here.
+  openRepoOf(repoId) {
+    if (this.openRepo && repoId) this.openRepo(repoId);
+  }
+
   // Deletes what a stopped download left on the disk, after the window that says how much (the owner, 2026-10-28: "not only stop
   // them, but delete the files not downloaded"). Stopping keeps the bytes for Resume, so this is the other way out of that row.
   async discard(destDir, name) {
     const row = this.interrupted.find((r) => r.destDir === destDir && r.current_file === name);
     if (!row) return;
     // The row is a job: the files after the partial are not on the disk, and with the partial goes the only record of them.
-    const more = (row.total_files || 1) - 1;
-    const size = HfFormat.bytes(row.total_bytes_done || 0);
-    const body = more > 0 ? hfT("dlDiscardBodyMore", { name, size, n: more }) : hfT("dlDiscardBody", { name, size });
-    if (!(await this.confirm(hfT("dlDiscardTitle"), body, hfT("deleteWord"), true))) return;
+    if (!(await this.confirmDiscard(name, row.total_bytes_done, (row.total_files || 1) - 1))) return;
     let answer;
     try {
       answer = await this.postJson("/api/hf/download/discard", { destDir, name });
@@ -408,6 +455,12 @@ export class HfDownloads {
     }
     this.interrupted = this.interrupted.filter((r) => r !== row);
     this.changed();
+  }
+
+  confirmDiscard(name, bytes, more) {
+    const size = HfFormat.bytes(bytes || 0);
+    const body = more > 0 ? hfT("dlDiscardBodyMore", { name, size, n: more }) : hfT("dlDiscardBody", { name, size });
+    return this.confirm(hfT("dlDiscardTitle"), body, hfT("deleteWord"), true);
   }
 
   async resume(destDir, name) {
@@ -546,6 +599,8 @@ export class HfDownloads {
         const left = HfDownloads.etaSeconds(job);
         if (left !== null) text += ` — ${HfFormat.eta(left)}`;
         if (job.state === "retrying") text = `${hfT("jobRetrying")} — ${text}`;
+        if (job.state === "pausing") text = `${hfT("jobPausing")} — ${text}`;
+        if (job.state === "paused") text = `${hfT("jobPaused")} · ${hfT("jobPausedSaved")} — ${text}`;
       }
     }
     return job.pollError ? `${text} · ${hfT("jobPollError", { err: job.pollError })}` : text;
@@ -564,7 +619,7 @@ export class HfDownloads {
       const shownDirs = dirs.slice(0, 2).join(" · ") + (dirs.length > 2 ? ` +${dirs.length - 2}` : "");
       bar.push(`<span class="hfp-sel">${escapeHtml(hfT("selSummary", { n: count, size: HfFormat.bytes(plan.bytes) }))}</span>`
         + `<span class="hfp-sel-dirs" title="${escapeHtml(dirs.join("\n"))}">→ ${escapeHtml(shownDirs)}</span>`
-        + `<button type="button" class="hfp-btn" data-act="sel-details" data-t="hf-selection-toggle" aria-expanded="${this.detailsOpen}">${escapeHtml(hfT(this.detailsOpen ? "selHide" : "selDetails"))} ${this.detailsOpen ? "▴" : "▾"}</button>`
+        + `<button type="button" class="hfp-btn" data-act="sel-details" data-t="hf-selection-toggle" aria-expanded="${this.detailsOpen}">${escapeHtml(hfT(this.detailsOpen ? "selHide" : "selDetails"))} ${this.detailsOpen ? CaravanIcon.html("up") : CaravanIcon.html("down")}</button>`
         + `<button type="button" class="hfp-btn is-primary" data-act="download" data-t="hf-download-start">${escapeHtml(hfT("a11yStartDownload"))}</button>`);
     }
     bar.push(`<span class="grow"></span>`);
@@ -576,15 +631,17 @@ export class HfDownloads {
   }
 
   jobsButtonHtml() {
-    const running = this.jobs.filter((j) => !["done", "error"].includes(j.state));
+    const running = this.jobs.filter((j) => !["done", "error", "paused"].includes(j.state));
     const parts = [hfT("jobsBtn")];
     if (running.length) {
       const pct = Math.round(running.reduce((sum, j) => sum + (j.pct || 0), 0) / running.length);
       parts.push(`${hfT("jobsRunning", { n: running.length })} · ${pct}%`);
     }
+    const paused = this.jobs.filter((j) => j.state === "paused").length;
+    if (paused) parts.push(hfT("jobsPaused", { n: paused }));
     if (this.interrupted.length) parts.push(hfT("jobsInterrupted", { n: this.interrupted.length }));
     const warn = this.interrupted.length || this.jobs.some((j) => j.state === "error");
-    return `<button type="button" class="hfp-btn${warn ? " is-warn" : ""}" data-act="jobs" data-t="hf-downloads-toggle" aria-expanded="${this.jobsOpen}">⬇ ${escapeHtml(parts.join(" · "))} ${this.jobsOpen ? "▴" : "▾"}</button>`;
+    return `<button type="button" class="hfp-btn${warn ? " is-warn" : ""}" data-act="jobs" data-t="hf-downloads-toggle" aria-expanded="${this.jobsOpen}">${CaravanIcon.html("download")} ${escapeHtml(parts.join(" · "))} ${this.jobsOpen ? CaravanIcon.html("up") : CaravanIcon.html("down")}</button>`;
   }
 
   planHtml(localNamesOf) {
@@ -592,7 +649,7 @@ export class HfDownloads {
     const groups = plan.groups.map((g) => `<div class="hfp-plan-repo"><div class="hfp-plan-name">${escapeHtml(g.repoId)}</div>`
       + g.dirs.map((d) => `<div class="hfp-plan-dir">${escapeHtml(d.dir)}/</div>`
         + d.files.map((f) => `<div class="hfp-plan-file"><span class="hfp-plan-fn">${escapeHtml(f.name)}</span><span class="hfp-num">${escapeHtml(HfFormat.bytes(f.size))}</span>`
-          + `<button type="button" class="hfp-icon-btn" data-act="sel-remove" data-repo="${escapeHtml(g.repoId)}" data-path="${escapeHtml(f.path)}" data-t="hf-selection-remove" data-t-id="${escapeHtml(f.path)}" title="${escapeHtml(hfT("selRemove"))}" aria-label="${escapeHtml(hfT("selRemove"))}">✕</button></div>`).join("")).join("")
+          + `<button type="button" class="hfp-icon-btn" data-act="sel-remove" data-repo="${escapeHtml(g.repoId)}" data-path="${escapeHtml(f.path)}" data-t="hf-selection-remove" data-t-id="${escapeHtml(f.path)}" title="${escapeHtml(hfT("selRemove"))}" aria-label="${escapeHtml(hfT("selRemove"))}">${CaravanIcon.html("close")}</button></div>`).join("")).join("")
       + `</div>`).join("");
     const fit = this.fit(plan.bytes);
     let disk;
@@ -612,8 +669,8 @@ export class HfDownloads {
           : hfT("diskShort", { free: fit.freeGb, total: fit.totalGb, short: (fit.needGb - fit.freeGb).toFixed(1) }))}</span></div>`;
     }
     const overwrite = plan.overwrite.length
-      ? `<div class="hfp-warn" title="${escapeHtml(plan.overwrite.join("\n"))}">⚠ ${escapeHtml(hfT("overwriteSome", { n: plan.overwrite.length }))}</div>`
-      : `<div class="hfp-good">✓ ${escapeHtml(hfT("overwriteNone"))}</div>`;
+      ? `<div class="hfp-warn" title="${escapeHtml(plan.overwrite.join("\n"))}">${CaravanIcon.html("warn")} ${escapeHtml(hfT("overwriteSome", { n: plan.overwrite.length }))}</div>`
+      : `<div class="hfp-good">${CaravanIcon.html("done")} ${escapeHtml(hfT("overwriteNone"))}</div>`;
     return `<div class="hfp-plan" data-t="hf-selection-plan">${groups}${disk}<div class="hfp-line">${overwrite}<span class="grow"></span>`
       + `<button type="button" class="hfp-link" data-act="sel-clear" data-t="hf-selection-clear">${escapeHtml(hfT("selClear"))}</button></div></div>`;
   }
@@ -624,13 +681,27 @@ export class HfDownloads {
       const openPage = job.state === "error" && job.access
         ? `<button type="button" class="hfp-btn is-primary" data-act="job-open-page" data-uid="${escapeHtml(job.uid)}" data-t="hf-download-open-page" data-t-id="${escapeHtml(String(job.jobId || job.uid))}">${escapeHtml(hfT("jobOpenPage"))}</button>`
         : "";
-      const action = live
-        ? `<button type="button" class="hfp-btn" data-act="job-cancel" data-uid="${escapeHtml(job.uid)}" data-t="hf-download-cancel" data-t-id="${escapeHtml(String(job.jobId || job.uid))}" aria-label="${escapeHtml(hfT("jobCancel"))}">${escapeHtml(hfT("cancelWord"))}</button>`
-        : (job.state === "error" ? `${openPage}<button type="button" class="hfp-icon-btn" data-act="job-dismiss" data-uid="${escapeHtml(job.uid)}" data-t="hf-download-dismiss" aria-label="${escapeHtml(hfT("frontierClose"))}">✕</button>` : "");
+      const button = (act, label) => `<button type="button" class="hfp-btn" data-act="job-${act}" data-uid="${escapeHtml(job.uid)}" data-t="hf-download-${act}" data-t-id="${escapeHtml(String(job.jobId || job.uid))}"${job.command ? " disabled" : ""}>${escapeHtml(hfT(label))}</button>`;
+      const pause = job.jobId && ["running", "retrying"].includes(job.state) ? button("pause", "jobPause") : "";
+      const action = job.state === "paused"
+        ? button("resume", "dlResume") + button("discard", "modelImportDiscard")
+        : live
+        ? pause + `<button type="button" class="hfp-btn" data-act="job-cancel" data-uid="${escapeHtml(job.uid)}" data-t="hf-download-cancel" data-t-id="${escapeHtml(String(job.jobId || job.uid))}" aria-label="${escapeHtml(hfT("jobCancel"))}">${escapeHtml(hfT("cancelWord"))}</button>`
+        : (job.state === "error" ? `${openPage}<button type="button" class="hfp-icon-btn" data-act="job-dismiss" data-uid="${escapeHtml(job.uid)}" data-t="hf-download-dismiss" aria-label="${escapeHtml(hfT("frontierClose"))}">${CaravanIcon.html("close")}</button>` : "");
+      // The comment on the model it downloads, while it downloads (the owner, 2026-11-08); a job that names no repository has no model.
+      const comment = job.repoId ? this.commentHtml(job.repoId, String(job.jobId || job.uid)) : "";
+      // The 🤗 by the model it downloads (issue #46, the owner: «хочу добавить рядом к ней 🤗 и кликнуть на 🤗 … чтобы мне на /hf страницу с ней
+      // там открывало»). On /hf it opens the repository in place, the download strip staying (openRepo); elsewhere it is a link to /hf?q= in a
+      // new tab (issue #32). A job that names no repository has no 🤗 — absence, not a dead button.
+      const repoJump = job.repoId
+        ? (this.openRepo
+          ? `<button type="button" class="hfp-icon-btn hfp-job-repo" data-act="job-open-repo" data-repo="${escapeHtml(job.repoId)}" data-t="hf-download-repo" data-t-id="${escapeHtml(String(job.jobId || job.uid))}" title="${escapeHtml(hfT("jobOpenRepo"))}" aria-label="${escapeHtml(hfT("jobOpenRepo"))}">${CaravanIcon.html("hf")}</button>`
+          : `<a class="hfp-icon-btn hfp-job-repo" href="/hf?q=${encodeURIComponent(job.repoId)}" target="_blank" rel="noopener" data-t="hf-download-repo" data-t-id="${escapeHtml(String(job.jobId || job.uid))}" title="${escapeHtml(hfT("jobOpenRepo"))}" aria-label="${escapeHtml(hfT("jobOpenRepo"))}">${CaravanIcon.html("hf")}</a>`)
+        : "";
       return `<div class="hfp-job is-${escapeHtml(job.state)}${job.access ? " is-gated" : ""}" data-t="hf-download-job" data-t-id="${escapeHtml(String(job.jobId || job.uid))}">`
-        + `<div class="hfp-job-main"><div class="hfp-job-title">${escapeHtml(job.title)}</div>`
+        + `<div class="hfp-job-main"><div class="hfp-job-title${repoJump ? " has-repo" : ""}">${repoJump ? `<span class="hfp-job-name">${escapeHtml(job.title)}</span>` : escapeHtml(job.title)}${repoJump}</div>`
         + `<span class="hfp-bar"><i style="width:${Math.min(100, job.pct || 0)}%"></i></span>`
-        + `<div class="hfp-job-label">${escapeHtml(this.jobLabel(job))}</div></div>${action}</div>`;
+        + `<div class="hfp-job-label">${escapeHtml(this.jobLabel(job))}</div>${comment}</div>${action}</div>`;
     });
     for (const row of this.interrupted) {
       const done = row.total_bytes_done || 0;

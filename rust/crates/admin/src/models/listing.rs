@@ -1,14 +1,23 @@
 //! The GGUF catalog: what the models folder and the libraries hold, as the cell editor's picker reads it.
 
+use super::advice::ModelAdvice;
+use super::basalt_header::BasaltHeader;
+use super::family_advice::FamilyAdvice;
 use super::headers::ModelHeader;
 use super::locator::{LibraryStore, Locations, SplitParts};
+use super::model_tables::ModelTables;
 use super::walk::{RelPath, Walker};
 use super::watch::ModelWatch;
 use crate::app::App;
-use crate::common::draft::{DraftFile, DraftPairing};
-use crate::domain::runner::Config;
-use rules::Coerce;
+use crate::common::draft::DraftFile;
+use crate::domain::trial_models::ModelArchitecture;
+mod field_files;
+mod sisters;
+use crate::domain::build_fields::BuildFields;
+use field_files::FieldFileRows;
+use rules::{Coerce, WeightFormats};
 use serde_json::{Map, Value, json};
+use sisters::Sisters;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -27,48 +36,30 @@ struct Found {
 /// The catalog.
 pub struct ModelListing<'app> {
     app: &'app App,
+    /// The formats of one weight file the packages declare, read once for the listing (#435): what it walks for, and the format each
+    /// row says.
+    formats: WeightFormats,
+    /// The tables of models over the library (#437): a file a table's folder holds is a part of that folder's model, and a model whose
+    /// runner's field names a file of its folder is listed by that file (#554).
+    tables: ModelTables<'app>,
 }
 
 impl<'app> ModelListing<'app> {
     const VISION_WORDS: [&'static str; 6] = ["vision", "vl", "mm", "multimodal", "llava", "minicpmv"];
     const EMBED_WORDS: [&'static str; 3] = ["embed", "embedding", "embeddings"];
+    /// The words a file's name says it only loads beside a model by: a tokenizer's (LFM2.5-Audio's, OuteTTS's WavTokenizer) and a vocoder's
+    /// (llama.cpp's --model-vocoder). Such a file is no model to launch, whatever its header names (`gguf_kind` answers its own word).
+    const BESIDE: [&'static str; 2] = ["tokenizer", "vocoder"];
+    /// The kinds the library makes a row of: a model, and the two pieces a start loads with one. What the same rule names besides these — a
+    /// model's vocabulary, a tokenizer's or a vocoder's file, the n-gram table a set reads beside its parts (`engram`, #272) — the library
+    /// hides: no engine starts them alone, and a shelf of files to launch has no place for a piece of one (#146). The /hf page shows them
+    /// all: there the operator browses a repository, and its tokenizer is part of it, shown by what it is and never as a quant of a model
+    /// (#169: the two pages held two rules, and had drifted apart).
+    const ROWS: [&'static str; 3] = ["model", "mmproj", "draft"];
 
     /// The view.
     pub fn of(app: &'app App) -> Self {
-        Self { app }
-    }
-
-    fn family_defaults(family: &str) -> Value {
-        let keep_cache = json!({"ENABLE_FLASH_ATTN": "1", "ENABLE_JINJA": "1", "CACHE_TYPE_K": "q8_0", "CACHE_TYPE_V": "q8_0"});
-        match family {
-            "gemma4" => {
-                json!({"ENABLE_FLASH_ATTN": "1", "ENABLE_JINJA": "1", "CACHE_TYPE_K": "q8_0", "CACHE_TYPE_V": "q8_0", "SPEC_TYPE": "draft-mtp", "SPEC_DRAFT_N_MAX": "2", "SPEC_DRAFT_N_GPU_LAYERS": "999"})
-            }
-            "qwen3.6" => {
-                json!({"ENABLE_FLASH_ATTN": "1", "ENABLE_JINJA": "1", "CACHE_TYPE_K": "q8_0", "CACHE_TYPE_V": "q8_0", "SPEC_TYPE": "draft-mtp", "SPEC_DRAFT_N_MAX": "2"})
-            }
-            "qwen3" | "qwen2.5" => keep_cache,
-            _ => json!({}),
-        }
-    }
-
-    /// Recommended launch flags for an embedding model.
-    pub fn embedding_family_defaults(haystack: &str, pooling_type: i64, context_length: i64) -> Value {
-        let pool = match pooling_type {
-            0 => "none",
-            1 => "mean",
-            2 => "cls",
-            3 => "last",
-            4 => "rank",
-            _ if haystack.contains("bge") => "cls",
-            _ if ["e5", "gte", "nomic", "minilm", "mpnet"].iter().any(|word| haystack.contains(word)) => "mean",
-            _ => "last",
-        };
-        let mut out = json!({"ENABLE_EMBEDDINGS": "1", "POOLING": pool, "ENABLE_JINJA": "0", "SPEC_TYPE": "", "CACHE_TYPE_K": "", "CACHE_TYPE_V": ""});
-        if let (true, Value::Object(fields)) = (context_length > 0, &mut out) {
-            fields.insert("CTX_SIZE".to_string(), json!(context_length.to_string()));
-        }
-        out
+        Self { app, formats: app.runners.weight_formats(), tables: ModelTables::new(&app.runners) }
     }
 
     /// The model family from a path's top folder: `^[a-z][a-z0-9]*(\.[0-9]+)?`, and its number after a dash when the word ends in a letter.
@@ -96,12 +87,24 @@ impl<'app> ModelListing<'app> {
         format!("{family}{digits}")
     }
 
-    /// A GGUF's role by its path and, once its header was read, by the architecture the header names; none for a file that is no part of a model.
+    /// A GGUF's role by its path and, once its header was read, by the architecture the header names: a model of its own (`model`), or the
+    /// piece of a model it is — a vision projector (`mmproj`), a draft head (`draft`), the vocabulary it was made from (`vocab`), a
+    /// tokenizer's or a vocoder's file (its own word, one of `BESIDE`), the n-gram table Strata reads beside a set (`engram`). `None` for
+    /// the one file the rule cannot name: a projector whose header says another architecture. Which of these the library lists is `ROWS`;
+    /// the /hf page lists them all, and both ask HERE (#169: /hf kept a copy of its own, reading names alone, and the copies had drifted —
+    /// the tokenizer of LFM2.5-Audio, hidden since #146, stood there as a model with a Q8_0 badge; #272: the Engram, hidden by its header
+    /// here, stood there as a model with an IQ4_NL badge the quant carousel then offered to download).
     pub fn gguf_kind(rel: &str, architecture: &str) -> Option<&'static str> {
         let name = RelPath::name(rel).to_lowercase();
         let first = rel.split('/').next().unwrap_or_default();
         if name.contains("vocab") || (!rel.is_empty() && matches!(first, "vocabs" | "templates")) {
-            return None;
+            return Some("vocab");
+        }
+        // The n-gram table is named with «-Engram-» between the model's name and its quant (Strata's pinned file,
+        // DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf): a table every set of the model reads beside its own parts, never a quant of the set
+        // (#272). The dashes keep a model named Engram itself (the word first, no leading dash) a model — the caution the MTP rule keeps.
+        if name.contains("-engram-") {
+            return Some("engram");
         }
         if !DraftFile::new(rel).sidecar_type().is_empty() {
             return Some("draft");
@@ -113,10 +116,11 @@ impl<'app> ModelListing<'app> {
         if name.contains("projector") {
             return if arch.is_empty() { Some("mmproj") } else { None };
         }
-        Some("model")
+        // A beside file answers with its own word, so the page that shows it says what it is: a tokenizer, a vocoder.
+        Some(Self::BESIDE.iter().find(|word| name.contains(*word)).copied().unwrap_or("model"))
     }
 
-    /// True for a file its header shows is no model of its own: a piece with no window of its own that no runner's engine claims.
+    /// True for a file its header shows is no model of its own: a piece with no window of its own. A declared architecture is additional evidence that the file can stand alone.
     fn refuses_alone(&self, rel: &str, header: &Value) -> bool {
         if !header.get("headerKeys").is_some_and(|keys| keys.is_i64() || keys.is_u64()) {
             return false;
@@ -128,7 +132,7 @@ impl<'app> ModelListing<'app> {
             return false;
         }
         let arch = Coerce::text(header.get("architecture"));
-        !self.app.runners.all().any(|runner| runner.row().gguf_archs.contains(&arch.as_str()))
+        self.app.runners.arch_claimants(ModelArchitecture::Gguf(&arch, header)).is_empty()
     }
 
     /// A GGUF header's runtime facts: read here for a file on this disk, remembered for one in a library.
@@ -140,32 +144,42 @@ impl<'app> ModelListing<'app> {
         }
     }
 
+    /// The section table of a pack this walk reads from its own disk: a file of a format a package declares, whose table the pack reader
+    /// reads by its own mark (`BasaltHeader::sections`) — no name decides it. `None` for a GGUF, a library's file, or a file that is no such pack.
+    fn pack_sections(&self, entry: &Found) -> Option<BTreeMap<String, u64>> {
+        if entry.store.is_some() || !self.formats.of_name(&entry.rel).is_some_and(|format| format != WeightFormats::OWN) {
+            return None;
+        }
+        BasaltHeader::sections(entry.path.as_deref()?)
+    }
+
     fn kind_of(&self, path: Option<&Path>, rel: &str, size: i64, store: Option<&LibraryStore>) -> Option<&'static str> {
-        Self::gguf_kind(rel, "")?;
+        // A file a table's folder holds is a part of that folder's model and never one of its own (`ModelTables::hold`, #529): a Qwen4
+        // build's PLE table is a GGUF, and the build is the row, by the file its runner's field names (`FieldFileRows`, #554).
+        if self.tables.hold(rel) {
+            return None;
+        }
+        // A file of a format a package declares (#435) is a model of its own: no name and no header makes it a piece of a GGUF's model.
+        if self.formats.of_name(rel).is_some_and(|format| format != WeightFormats::OWN) {
+            return Some("model");
+        }
+        // The name alone names the kinds no header can turn into a row — a model's vocabulary, a tokenizer's or a vocoder's file — and for
+        // those the header is never read.
+        let named = Self::gguf_kind(rel, "")?;
+        if !Self::ROWS.contains(&named) {
+            return None;
+        }
         let header = self.header(path, rel, size, store);
+        if ModelHeader::strata_packed_mtp(&header) {
+            return Some("draft");
+        }
         let kind = Self::gguf_kind(rel, &Coerce::text(header.get("architecture")))?;
         (!(kind == "model" && self.refuses_alone(rel, &header))).then_some(kind)
     }
 
-    /// The bytes of the expert tensors in one file of a model; none when that is not known.
-    fn expert_bytes(&self, path: Option<&Path>, rel: &str, size: i64, store: Option<&LibraryStore>) -> Option<i64> {
-        match (store, path) {
-            (None, Some(path)) => {
-                let raw = ModelHeader::read_cached(self.app, path);
-                // absent-ok: a header read that names no expert tensors has none.
-                (!raw.is_empty()).then(|| Coerce::i64_or_zero(raw.get(super::gguf_header::GgufHeader::EXPERT_BYTES)))
-            }
-            (Some(store), _) => {
-                let meta = self.app.library_meta.lookup(&store.id, rel, size)?;
-                meta.get("expertBytes").map(|said| Coerce::whole(Some(said)))
-            }
-            (None, None) => None,
-        }
-    }
-
     fn found_here(&self, models_dir: &Path) -> Vec<Found> {
         let mut out = Vec::new();
-        for path in Walker::ending_in(models_dir, ".gguf") {
+        for path in Walker::ending_in_any(models_dir, &self.formats.endings()) {
             if !path.is_file() {
                 continue;
             }
@@ -183,7 +197,9 @@ impl<'app> ModelListing<'app> {
     fn found_in_libraries(&self, locations: &Locations, local: &BTreeSet<String>) -> Vec<Found> {
         let mut out = Vec::new();
         for (rel, store, file) in locations.library_entries() {
-            if local.contains(rel) {
+            // A library's files were listed by the formats its child was told then (#435): a format no package declares now is no
+            // model here either, as the walk of this disk does not find it.
+            if local.contains(rel) || !self.formats.walked(rel) {
                 continue;
             }
             // absent-ok: `f.get("size") or 0`: what the look did not get is no size.
@@ -211,7 +227,7 @@ impl<'app> ModelListing<'app> {
     }
 
     /// The rows: models first, with what goes with each, then the projectors and the drafts.
-    pub fn rows(&self, config: &Config, locations: &Locations) -> Vec<Value> {
+    pub fn rows(&self, config: &BuildFields, locations: &Locations) -> Vec<Value> {
         let models_dir = self.app.models_dir_of(config);
         if !models_dir.exists() && locations.library_entries().next().is_none() {
             return Vec::new();
@@ -222,11 +238,18 @@ impl<'app> ModelListing<'app> {
         ggufs.extend(self.found_in_libraries(locations, &local));
         ggufs.sort_by(|left, right| left.rel.split('/').cmp(right.rel.split('/')));
         let sisters = Sisters::of(self, &ggufs);
-        let mut rows: Vec<Value> =
-            ggufs.iter().filter(|entry| entry.kind == "model").map(|entry| self.model_row(entry, &sisters, &fresh)).collect();
+        let mut models: Vec<(String, Value)> = ggufs
+            .iter()
+            .filter(|entry| entry.kind == "model")
+            .map(|entry| (entry.rel.clone(), self.model_row(entry, &sisters, &fresh)))
+            .collect();
+        // A model a table names by the file its runner's field names stands among them by that file (#554).
+        models.extend(FieldFileRows::new(&models_dir, &fresh).rows(&self.tables));
+        models.sort_by(|(left, _), (right, _)| left.split('/').cmp(right.split('/')));
+        let mut rows: Vec<Value> = models.into_iter().map(|(_, row)| row).collect();
         for entry in ggufs.iter().filter(|entry| entry.kind != "model") {
             // absent-ok: a file with no time reads as old.
-            let mut row = json!({"path": entry.rel, "name": RelPath::name(&entry.rel), "kind": entry.kind, "size": entry.size, "sizeGb": Self::size_gb(entry.size), "mtime": entry.mtime, "fresh": fresh.get(&entry.rel).cloned().unwrap_or_default()});
+            let mut row = json!({"path": entry.rel, "name": RelPath::name(&entry.rel), "kind": entry.kind, "format": self.formats.of_name(&entry.rel), "size": entry.size, "sizeGb": Self::size_gb(entry.size), "mtime": entry.mtime, "fresh": fresh.get(&entry.rel).cloned().unwrap_or_default()});
             if let Value::Object(fields) = &mut row {
                 if entry.kind == "draft" {
                     fields.insert(
@@ -242,8 +265,9 @@ impl<'app> ModelListing<'app> {
         rows
     }
 
-    /// `(what a model looks like it does, the settings a new cell starts from)`, by its name and its header; the family follows.
-    fn what_it_does(rel: &str, meta: &Value, has_projector: bool, family: &mut String) -> (&'static str, Value) {
+    /// `(what a model looks like it does, what its family advises a new llama.cpp build of it)`, by its name and its header; the family
+    /// follows.
+    fn what_it_does(rel: &str, meta: &Value, has_projector: bool, family: &mut String) -> (&'static str, FamilyAdvice) {
         let lowered = rel.to_lowercase();
         let words: String = lowered
             .chars()
@@ -255,59 +279,72 @@ impl<'app> ModelListing<'app> {
         let pooling = meta.get("poolingType").and_then(Value::as_i64).unwrap_or(-1);
         if Coerce::truthy(meta.get("sttVariant")) {
             *family = "asr".to_string();
-            return ("asr", json!({}));
+            return ("asr", FamilyAdvice::Nothing);
         }
         if hints(&Self::EMBED_WORDS) || pooling >= 0 {
             *family = "embedding".to_string();
             return (
                 "embedding_likely",
-                Self::embedding_family_defaults(&tokens.join(" "), pooling, Coerce::i64_or_zero(meta.get("contextLength"))),
+                FamilyAdvice::embedding(&tokens.join(" "), pooling, Coerce::i64_or_zero(meta.get("contextLength"))),
             );
         }
-        (if has_projector || hints(&Self::VISION_WORDS) { "vision_likely" } else { "text" }, Self::family_defaults(family))
+        let capability = if has_projector || hints(&Self::VISION_WORDS) { "vision_likely" } else { "text" };
+        (capability, FamilyAdvice::Chat(family.clone()))
+    }
+
+    /// How many parts of a split model file a start brings, asked of the runners the way a start asks it (`parts_brought`,
+    /// fleet/start.rs): the first runner whose model field answers for this file. `None` when no runner has a rule for it —
+    /// the count is then the name's own. Issue #213: ISTA-DASLab's set names six parts and brings five (the sixth is the
+    /// Engram, named apart); the listing counted the name alone and called the whole set short forever.
+    fn runner_parts(&self, rel: &str) -> Option<u32> {
+        self.app.runners.all().find_map(|runner| runner.row().model_field.and_then(|field| runner.parts_brought(field, rel)))
+    }
+
+    fn mtp_builtin(rel: &str) -> bool {
+        let upper = rel.split('/').next().unwrap_or_default().to_uppercase();
+        upper.ends_with("-MTP")
+            || upper.ends_with("_MTP")
+            || upper.ends_with("-MTP-GGUF")
+            || upper.ends_with("_MTP-GGUF")
+            || ["-MTP-", "_MTP-", "-MTP_", "_MTP_", "-MTP.", "_MTP."].iter().any(|word| upper.contains(word))
     }
 
     fn model_row(&self, entry: &Found, sisters: &Sisters, fresh: &BTreeMap<String, String>) -> Value {
         let split = SplitParts::of(&entry.rel);
-        let whole = split.as_ref().filter(|part| part.index == 1).and_then(|part| sisters.split_sizes.get(&part.group));
-        let total = whole.map_or(entry.size, |parts| parts.values().sum());
-        let top = entry.rel.split('/').next().unwrap_or_default();
+        let whole = split.as_ref().filter(|part| part.index == 1).and_then(|part| sisters.split_files.get(&part.group));
+        let total = whole.map_or(entry.size, |parts| parts.values().map(|part| part.bytes).sum());
         let mut family = Self::detect_family(&entry.rel);
-        let upper = top.to_uppercase();
-        let has_mtp_builtin = upper.ends_with("-MTP")
-            || upper.ends_with("_MTP")
-            || upper.ends_with("-MTP-GGUF")
-            || upper.ends_with("_MTP-GGUF")
-            || ["-MTP-", "_MTP-", "-MTP_", "_MTP_", "-MTP.", "_MTP."].iter().any(|word| upper.contains(word));
+        let has_mtp_builtin = Self::mtp_builtin(&entry.rel);
         let mut meta = self.header(entry.path.as_deref(), &entry.rel, entry.size, entry.store.as_ref());
-        if let (Some(_), Some(part)) = (whole, split.as_ref()) {
-            let experts = sisters.split_experts.get(&part.group);
-            let known = experts.filter(|experts| experts.len() as i64 == part.total && experts.values().all(Option::is_some));
-            // absent-ok: known says every part is there and read: 0 is only for the case nothing is known, which the board reads as "not said".
-            let sum: i64 = known.map_or(0, |experts| experts.values().map(|part| part.unwrap_or(0)).sum());
-            if let Value::Object(fields) = &mut meta {
-                fields.insert("expertBytes".to_string(), json!(sum));
-            }
+        if let (Some(parts), Some(part)) = (whole, split.as_ref()) {
+            Sisters::whole_meta(parts, part.total, &mut meta);
         }
         let compatible: Vec<String> = sisters.merged(&entry.rel, "mmproj").into_iter().take(5).collect();
-        let by_folder = sisters.merged(&entry.rel, "draft");
-        let by_arch = sisters.pairing.of(&Coerce::text(meta.get("architecture")));
-        let by_arch = by_arch
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|draft| !by_folder.iter().any(|said| said == draft))
-            .map(str::to_string);
-        let drafts: Vec<String> = by_folder.iter().cloned().chain(by_arch).take(5).collect();
-        let (capability, defaults) = Self::what_it_does(&entry.rel, &meta, !compatible.is_empty(), &mut family);
+        let (capability, family_advice) = Self::what_it_does(&entry.rel, &meta, !compatible.is_empty(), &mut family);
         let mut row = Map::new();
         row.insert("path".to_string(), json!(entry.rel));
         row.insert("name".to_string(), json!(RelPath::name(&entry.rel)));
         row.insert("kind".to_string(), json!(entry.kind));
+        // Every row says its format (#435): the one its ending is of, which the walk found it by — a word of a package's or GGUF's.
+        row.insert("format".to_string(), json!(self.formats.of_name(&entry.rel)));
+        // A Basalt pack's sections with their bytes, as its own table says them (issue #504: the machine page lists an assembly's parts).
+        // Only a pack read here: a library's pack, read elsewhere, says none, and the page names that as not known.
+        if let Some(sections) = self.pack_sections(entry) {
+            row.insert("sections".to_string(), json!(sections));
+        }
         row.insert("size".to_string(), json!(total));
         row.insert("sizeGb".to_string(), json!(Self::size_gb(total)));
         if let (Some(whole), Some(part)) = (whole, split.as_ref()) {
-            row.insert("parts".to_string(), json!(part.total));
-            row.insert("partsFound".to_string(), json!(whole.len()));
+            // The count the build is whole at: the runner's rule where one answers, else the name's; found counts the parts the rule brings.
+            let expected = self.runner_parts(&entry.rel).map_or(part.total, i64::from);
+            row.insert("parts".to_string(), json!(expected));
+            row.insert("partsFound".to_string(), json!(whole.keys().filter(|index| **index <= expected).count()));
+            let files: Vec<Value> = whole
+                .iter()
+                .filter(|(index, _)| (1..=expected).contains(index))
+                .map(|(index, file)| file.words(*index, &meta))
+                .collect();
+            row.insert("splitParts".to_string(), json!(files));
         }
         row.insert("mtime".to_string(), json!(entry.mtime));
         // absent-ok: a file with no time reads as old.
@@ -316,78 +353,14 @@ impl<'app> ModelListing<'app> {
         row.insert("compatibleMmprojs".to_string(), json!(compatible));
         // absent-ok: no projector fits: the row shows none.
         row.insert("suggestedMmproj".to_string(), json!(compatible.first().cloned().unwrap_or_default()));
-        row.insert("compatibleDrafts".to_string(), json!(drafts));
-        // absent-ok: no draft fits: the row shows none.
-        row.insert("suggestedDraft".to_string(), json!(drafts.first().cloned().unwrap_or_default()));
+        row.extend(sisters.draft_fields(&entry.rel, &Coerce::text(meta.get("architecture"))));
         row.insert("hasMtpBuiltin".to_string(), json!(has_mtp_builtin));
         row.insert("detectedFamily".to_string(), json!(family));
-        row.insert("familyDefaults".to_string(), defaults);
+        let drafts = has_mtp_builtin || !Coerce::stripped(row.get("suggestedDraft")).is_empty();
+        row.insert("advice".to_string(), json!(ModelAdvice::words(&entry.rel, &family_advice, drafts)));
         row.insert("ggufMeta".to_string(), meta);
         row.extend(Self::where_of(entry.store.as_ref()));
         Value::Object(row)
-    }
-}
-
-/// What goes with what in one walk: the sizes of the parts of each split file, the projectors and drafts of each folder, and the drafts by architecture.
-struct Sisters {
-    split_sizes: BTreeMap<(String, String, String), BTreeMap<i64, i64>>,
-    split_experts: BTreeMap<(String, String, String), BTreeMap<i64, Option<i64>>>,
-    companions: BTreeMap<String, (Vec<String>, Vec<String>)>,
-    pairing: DraftPairing,
-}
-
-impl Sisters {
-    fn of(listing: &ModelListing<'_>, ggufs: &[Found]) -> Self {
-        let mut this = Self {
-            split_sizes: BTreeMap::new(),
-            split_experts: BTreeMap::new(),
-            companions: BTreeMap::new(),
-            pairing: DraftPairing::default(),
-        };
-        for entry in ggufs {
-            if entry.kind == "model" {
-                if let Some(part) = SplitParts::of(&entry.rel) {
-                    this.split_sizes.entry(part.group.clone()).or_default().insert(part.index, entry.size);
-                    this.split_experts.entry(part.group).or_default().insert(
-                        part.index,
-                        listing.expert_bytes(entry.path.as_deref(), &entry.rel, entry.size, entry.store.as_ref()),
-                    );
-                }
-                continue;
-            }
-            let row = this.companions.entry(RelPath::parent(&entry.rel)).or_default();
-            if entry.kind == "mmproj" {
-                row.0.push(entry.rel.clone());
-            } else {
-                row.1.push(entry.rel.clone());
-                let header = listing.header(entry.path.as_deref(), &entry.rel, entry.size, entry.store.as_ref());
-                this.pairing.add(json!(entry.rel), &Coerce::text(header.get("architecture")));
-            }
-        }
-        this
-    }
-
-    /// The companions of a model: its own folder's first, then `default/`, then its other quant folders', each once.
-    fn merged(&self, rel: &str, kind: &str) -> Vec<String> {
-        let parent = RelPath::parent(rel);
-        let quant_root = RelPath::parent(&parent);
-        let default_sibling = RelPath::sibling(&parent, "default");
-        let others = self
-            .companions
-            .keys()
-            .filter(|folder| **folder != parent && **folder != default_sibling && RelPath::parent(folder) == quant_root);
-        let groups = [&parent, &default_sibling].into_iter().chain(others);
-        let mut out: Vec<String> = Vec::new();
-        for group in groups {
-            if let Some((mmprojs, drafts)) = self.companions.get(group) {
-                for file in if kind == "mmproj" { mmprojs } else { drafts } {
-                    if !out.contains(file) {
-                        out.push(file.clone());
-                    }
-                }
-            }
-        }
-        out
     }
 }
 

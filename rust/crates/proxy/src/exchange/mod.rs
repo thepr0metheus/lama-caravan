@@ -211,6 +211,8 @@ impl<'a> Exchange<'a> {
             self.facts.status = 502;
             self.upstream_error_text.clear();
             self.facts.effort = None;
+            self.facts.reasoning_sent = None;
+            self.update(json!({"reasoning": {"asked": self.record.summary.get("reasoning"), "sent": null}, "effort": null}));
             let next = match self.choose(&walk) {
                 RowChoice::Refused(refusal) => self.pool_refused(&refusal)?,
                 RowChoice::Machine(row) => self.machine_leg(row, &mut walk)?,
@@ -259,7 +261,7 @@ impl<'a> Exchange<'a> {
     }
 
     fn note_started(&self, meta: Option<Value>, headers: Option<Value>) {
-        self.update(json!({"phase": "upstream"}));
+        self.update(json!({"phase": "upstream", "reasoning": {"asked": self.record.summary.get("reasoning"), "sent": self.facts.reasoning_sent}}));
         let active = self.proxy.board.active_item(&self.record.route.id, &self.record.id);
         let queue = json!({"queuedMs": self.facts.queued_ms, "preempted": ""});
         self.note("upstream_started", active.as_ref(), json!({"queue": queue, "cloudMeta": meta, "cloudHeaders": headers}));

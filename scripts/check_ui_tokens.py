@@ -30,10 +30,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from _node import find_node, node_search_paths, node_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 TOKENS = ROOT / "static" / "css" / "ui.css"
 #: The stylesheets moved onto the parts: their rules take colours, font sizes and radii from the tokens only.
-UI_CSS = ["static/css/ui.css", "static/css/machine.css", "static/css/add-model.css"]
+UI_CSS = ["static/css/ui.css", "static/css/machine.css", "static/css/launch-settings.css", "static/css/params.css", "static/css/launch-safety.css", "static/css/launch-path.css", "static/css/model-import.css", "static/css/model-rename.css", "static/css/quants.css", "static/css/tokens.css", "static/css/engines.css", "static/css/comments.css"]
 PARTS = ROOT / "static" / "js" / "ui-parts.js"
 
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(")
@@ -64,12 +65,13 @@ add(new P.Lane({ label: "l", side: "s", free: "f", total: 100, blocks, foot: "f"
 add(new P.Lane({ label: "l" }));
 for (const tone of P.Band.TONES) add(new P.Band({ tone, title: "t", sub: "s", inline: true }));
 add(new P.Tabs({ label: "t", tabs: [{ text: "a", count: 3, on: true }, { text: "b" }], cls: "ui-win-tabs" }));
+add(new P.Strip({ key: "s", body: "b" }));
 add(new P.Addr({ text: "10.0.0.1:1", label: "copy" }));
 for (const tag of P.Frame.TAGS) add(new P.Frame({ tag, title: "w", facts: "f", body: "b", foot: "" }));
 for (const kind of P.Frame.KINDS) add(new P.Frame({ kind, title: "w", band: "x", body: "b" }));
+add(new P.Frame({ title: "w", mark: "m", about: "a" }));
 add(new P.Menu({ label: "m", items: [{ text: "a" }, "-", { text: "b", danger: true, disabled: true, title: "why" }] }));
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 
 def rules(css):

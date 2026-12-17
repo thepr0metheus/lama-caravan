@@ -7,7 +7,7 @@ pub(super) struct LiveRow<'row> {
     pub(super) client: &'row Value,
     pub(super) node: &'row Value,
     pub(super) slot: Option<&'row Value>,
-    pub(super) config: Config,
+    pub(super) config: BuildFields,
     /// The cell's own id: what joins the report to its slot.
     pub(super) cell: String,
     /// The port leased for this run; null while it holds none.
@@ -181,9 +181,12 @@ impl<'app> TopologyServer<'app> {
             "specType": Coerce::text(node.get("specType")),
             "status": Self::live_status(row, facts), "service": "", "gpuIndexes": [], "isRemote": true,
             "clientId": id, "clientIp": ip, "gpuName": Self::gpu_name_of(client),
-            "uptimeSec": node.get("uptimeSec"), "pid": node.get("pid"),
+            "startedAt": node.get("startedAt"), "pid": node.get("pid"),
             "pids": node.get("pids").filter(|said| Coerce::truthy(Some(*said))).cloned().unwrap_or_else(|| json!([])),
             "ramBytes": node.get("ramBytes"), "phase": facts.effective,
+            // What the cell's scope says of the machine's memory — its charge against the ceilings (#183). `null` for a cell that
+            // runs in no scope of its own, and for a scout older than 2.50 that never said it.
+            "memory": node.get("memory").filter(|said| said.is_object()).cloned().unwrap_or(Value::Null),
         })
     }
 
@@ -212,7 +215,14 @@ impl<'app> TopologyServer<'app> {
             "downloadingFile": Coerce::text(node.get("downloadingFile")),
             "downloadBytesPerSec": node.get("downloadBytesPerSec"),
             "readBytes": node.get("readBytes"), "readBytesPerSec": node.get("readBytesPerSec"),
-            "modelBytes": node.get("modelBytes"), "promptTps": node.get("promptTps"), "genTps": node.get("genTps"),
+            "modelBytes": node.get("modelBytes"),
+            // What it maps of each of its model files and how much of that is in memory (#502, file by file since #516): mapped
+            // and not in memory is what it reads from the disk while it works. Null where its scout said nothing.
+            "mappedFiles": node.get("mappedFiles"),
+            // How many cells of Basalt's experts map there are and how many lie in its file (#661), `{total, onDisk}` as it is now:
+            // it moves with the length of the request. Null where its scout said no pair — every other engine, a scout before 2.76.
+            "expertCells": node.get("expertCells"),
+            "promptTps": node.get("promptTps"), "genTps": node.get("genTps"),
             "requestsProcessing": node.get("requestsProcessing"),
             "noMetrics": node.get("noMetrics") == Some(&json!(true)),
             "metricsNext": slot.is_some() && runner.row().llama_config && LlamaArgs::metrics_on(config),
@@ -223,9 +233,17 @@ impl<'app> TopologyServer<'app> {
             "ctxUsed": node.get("ctxUsed"), "modalities": facts.modalities,
             "lastError": last_error,
             "isSlot": slot.is_some(), "isController": false, "slotConfig": config,
+            // The values of a build on values by alias ID, as kept (#651 step 5); null for a cell no build keeps, or a build on fields.
+            "slotValues": slot.and_then(|slot| slot.get(BuildValues::KEY)),
+            // The engine ID the build is kept on (#650 step 4); null for a cell no build keeps, or a build that keeps none.
+            "engineId": slot.map_or(Value::Null, EngineIds::kept_number),
+            // The last set this cell was launched from (issue #205): the record's mark beside its config, null when none is kept.
+            "setProvenance": SetProvenance::kept(*slot),
+            // The last refusal of its start (issue #346): a restart refused while it runs; null when none is kept.
+            "startRefusal": StartRefusal::kept(*slot),
             "cacheModels": Coerce::truthy(slot.and_then(|slot| slot.get("cacheModels"))),
             "commandHistory": kept_list("commandHistory").unwrap_or_else(|| json!([])),
-            "savedCommand": if facts.is_command { self.saved_command(config) } else { String::new() },
+            "savedCommand": if facts.is_command { self.saved_command(*slot, config) } else { String::new() },
             "crash": facts.crash,
             "vllmStats": if running && RunnerRegistry::runner_id(config) == "vllm" { Self::vllm_stats(node) } else { Value::Null },
             "bootEnabled": boot_enabled, "bootSupported": boot_supported,

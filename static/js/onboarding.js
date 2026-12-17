@@ -1,3 +1,5 @@
+import { HtmlText } from "./escape-html.js";
+import { CaravanIcon } from "./caravan-icons.js";
 // Dependency-free onboarding tour engine + floating "?" button.
 // No app imports on purpose: the /hf page reuses it without pulling i18n-data.
 // Tours are declared elsewhere (onboarding-tours.js for the board/routing,
@@ -43,7 +45,7 @@ export function createTour(config) {
     root.innerHTML = `
       <div class="ob-spot" aria-hidden="true"></div>
       <div class="ob-card" role="dialog" aria-modal="true">
-        <button class="ob-close" type="button" aria-label="${L().skip || "Close"}">×</button>
+        <button class="ob-close" type="button" aria-label="${L().skip || "Close"}">${CaravanIcon.html("close")}</button>
         <h3 class="ob-title"></h3>
         <div class="ob-body"></div>
         <div class="ob-foot">
@@ -126,14 +128,17 @@ export function createTour(config) {
     const step = steps[idx];
     if (!step) { stop(); return; }
     root.querySelector(".ob-title").textContent = step.title || "";
-    root.querySelector(".ob-body").innerHTML = step.body || "";
+    root.querySelector(".ob-body").innerHTML = CaravanIcon.tour(step.body || "");
     if (step.onRender) step.onRender(root.querySelector(".ob-body"), { rerender: rebuildStep });
     root.querySelector(".ob-count").textContent = `${idx + 1}/${steps.length}`;
     const back = root.querySelector(".ob-back");
-    back.textContent = L().back || "← Back";
+    const before = L().back || "← Back";
+    CaravanIcon.paint(back, before.startsWith("→") ? "next" : "back", before.replace(/^[←→] /, ""));
     back.style.visibility = idx === 0 ? "hidden" : "visible";
-    root.querySelector(".ob-next").textContent =
-      idx === steps.length - 1 ? (L().done || "Done") : (L().next || "Next →");
+    const next = root.querySelector(".ob-next");
+    const after = L().next || "Next →";
+    if (idx === steps.length - 1) next.textContent = L().done || "Done";
+    else next.innerHTML = HtmlText.escape(after.replace(/ [←→]$/, "")) + " " + CaravanIcon.html(after.endsWith("←") ? "back" : "next");
     const el = step.center ? null : visibleEl(step.anchor);
     if (el) el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
     position();
@@ -212,7 +217,7 @@ export function initTourButtons(opts) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ob-btn-float";
-    btn.textContent = "?";
+    btn.innerHTML = CaravanIcon.html("help");
     btn.setAttribute("data-ob-tour", "");
     document.body.appendChild(btn);
     decorate();

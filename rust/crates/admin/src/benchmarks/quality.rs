@@ -45,6 +45,8 @@ pub struct BenchMemory {
     kind_tail: Regex,
     version_tail: Regex,
     dashes: Regex,
+    parens: Regex,
+    brackets: Regex,
 }
 
 impl BenchMemory {
@@ -74,7 +76,22 @@ impl BenchMemory {
             kind_tail: Regex::new(r"[-_](it|instruct|chat|hf|tulu)$")?,
             version_tail: Regex::new(r"-v\d+(-\d+)*$")?,
             dashes: Regex::new(r"-+")?,
+            parens: Regex::new(r"\([^)]*\)")?,
+            brackets: Regex::new(r"\[[^\]]*\]")?,
         })
+    }
+
+    /// A model's name as the benchmarks page matches it: the reasoning/variant qualifiers in
+    /// parentheses or brackets dropped («Claude Opus 5.5 (High)» is the same model as «(Low)»,
+    /// «claude-fable-5[1m]» as «claude-fable-5»), then the one slug rule the quality readers
+    /// already use. The variant a value came from travels with it.
+    pub(super) fn page_slug(&self, name: &str) -> String {
+        let bare = self.parens.replace_all(name, "");
+        let bare = self.brackets.replace_all(&bare, "");
+        // A local folder names its quant or its GGUF pack at the end; the model is what stands before it.
+        let cut = self.repo_tail.replace(&bare, "");
+        let spaced = cut.trim().replace(' ', "-");
+        self.slug(&spaced, true)
     }
 
     fn slug(&self, model_id: &str, drop_tag: bool) -> String {

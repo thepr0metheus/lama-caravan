@@ -1,0 +1,21 @@
+{
+ "about": "The NLLB-200 checkpoints a translate cell runs (#228), as a package's table of models says them (#437, docs/engine-packages.md «Таблица моделей»): each repository (`word`) is a transformers checkpoint in the library, <name>/<author>/default, as /hf downloads it; a repository no row lists lands in the same place (`unlisted_variant`). The cell reads the folder whole and downloads nothing.",
+ "name": "NLLB",
+ "word_names": "repository",
+ "whole": "transformers",
+ "default": "facebook/nllb-200-distilled-600M",
+ "unlisted_variant": "default",
+ "rows": [
+  {"word": "facebook/nllb-200-distilled-600M", "label": "600M distilled", "repo": "facebook/nllb-200-distilled-600M", "variant": "default"},
+  {"word": "facebook/nllb-200-distilled-1.3B", "label": "1.3B distilled", "repo": "facebook/nllb-200-distilled-1.3B", "variant": "default"},
+  {"word": "facebook/nllb-200-1.3B", "label": "1.3B", "repo": "facebook/nllb-200-1.3B", "variant": "default"},
+  {"word": "facebook/nllb-200-3.3B", "label": "3.3B", "repo": "facebook/nllb-200-3.3B", "variant": "default"}
+ ],
+ "required": ["config.json", "tokenizer_config.json"],
+ "tokenizer": ["tokenizer.json", "sentencepiece.bpe.model"],
+ "optional": ["generation_config.json", "special_tokens_map.json"],
+ "weights": {
+  "model.safetensors": "safetensors",
+  "pytorch_model.bin": "PyTorch"
+ }
+}

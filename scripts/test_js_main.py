@@ -7,9 +7,9 @@ stubs recording their calls, so what's pinned is loading ORDER and WHAT gets
 bound, not what the neighbors do. The board: language before the first
 render, theme, onboarding, the language-change hook = renderAll, the user
 chip (GET /api/auth/me — the chip appears only with sign-in enabled), header
-and modal buttons, document-level keys: Escape closes confirm → the cell
-editor, in that priority, and cancels dragging, Ctrl/⌘+Enter starts from an
-open cell editor; pointermove clears drag-over and drives the live cable,
+and modal buttons, document-level keys: Escape closes confirm and cancels
+dragging (the cell editor's dialog went with issue #195 — its Escape and
+Ctrl/⌘+Enter went with it); pointermove clears drag-over and drives the live cable,
 pointerup over a router input rewires the proxy; resize/scroll redraw cables
 through rAF only on the board view; the click delegate (cloud); focusout
 resets the delayed render after 60ms; the loader hides
@@ -26,6 +26,11 @@ by hand, rAF is synchronous. The controller's own cell editor and the classic
 single-server form went with the controller's own cells in step 6.9; the pins
 that watched their bindings now say that nothing binds them any more.
 
+The plan's Start saves a cell as the board reads it (build-values.js
+PlannedBuild, #651 step 5): the aliases' answer of the stand-in caravan has no
+engine ID, so a cell of the pins keeps its config alone; the start of a build
+on values, and its refusals, have a pin of their own.
+
 Run: python3 scripts/test_js_main.py
 """
 import json
@@ -37,16 +42,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("dialogs,dialog-llamas,cables,canvas,charts,cloud,command-preview,form,llama-edit,memory,model-meta,"
          "onboarding-tours,polling,topology-activity,remote-cells,routers,system-panels,topology-dnd,topology-render,"
          "usage-stats,history,favorites,config-locator,onboarding,models-page,system-page,topology-nodes,topology-modals,topology-proxies,"
-         "scout-add")
+         "scout-add,launch-config,board-heads")
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
+const bv = await import(pathToFileURL(process.env.JS_ROOT + "/build-values.js").href);
+// The aliases of a caravan with no engine ID (GET /api/aliases): a build there keeps its config alone (PlannedBuild).
+const NO_IDS = { ok: true, groups: [], aliases: [], roles: [], engineIds: [], unread: 0 };
 st.setState({ config: {} }); st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 let now = 0; const timers = []; let tid = 0;
 globalThis.setTimeout = (fn, ms) => { timers.push({ id: ++tid, at: now + (Number(ms) || 0), fn, every: 0 }); return tid; };
@@ -69,8 +78,12 @@ document.body = { appendChild() {}, dataset: {}, attrs: {}, setAttribute(k, v) {
 globalThis.__plHide = () => { globalThis.__hidden += 1; }; globalThis.__hidden = 0;
 // "+ New pool" opens the step window for a pool that does not exist yet (cloud.js POOL_STEPS):
 // an object, so its stand-in is a value that writes the call down with the others.
+globalThis.__seen = new Set();   // on-demand-view.js listens on ACTIVITY_SEEN to update the group list.
 globalThis.__stubValues = { "topology-render.activeView": "topology", "topology-dnd.topologyPointerDrag": null, "polling.LIVE_REFRESH_MS": 1500,
-  "cloud.POOL_STEPS": { open: (poolId) => { globalThis.__calls.push(["POOL_STEPS.open", poolId]); } } };
+  "topology-activity.ACTIVITY_SEEN": globalThis.__seen,
+  "cloud.POOL_STEPS": { open: (poolId) => { globalThis.__calls.push(["POOL_STEPS.open", poolId]); } },
+  "polling.CHECKOUT_CHIP": { bind: (doc, win) => { globalThis.__calls.push(["CHECKOUT_CHIP.bind", doc === document, win === globalThis]); } },
+  "board-heads.COLUMN_HEADS": { follow: (body) => { globalThis.__calls.push(["COLUMN_HEADS.follow", body?.id ?? null]); } } };
 globalThis.__calls = []; const rec = (name, ret) => (...a) => { globalThis.__calls.push([name, ...a.map((x) => (x && typeof x === "object" && !Array.isArray(x)) ? (x.id ?? x.routerId ?? "obj") : (typeof x === "function" ? "fn" : x))]); return ret; };
 const setv = (key, v) => globalThis.__stubSetters[key](v);
 const arec = (name, ret) => async (...a) => { globalThis.__calls.push([name, ...a.map((x) => (typeof x === "function" ? "fn" : x))]); return ret; };
@@ -86,15 +99,21 @@ const reset = () => { st.setState({ config: {} }); st.setTopology({ proxies: [],
   timers.length = 0; now = 0; globalThis.__hidden = 0; globalThis.__els = {}; globalThis.__missing = new Set(); globalThis.__q = {}; globalThis.__qa = {}; globalThis.__calls = []; delete globalThis.ROUTER_STANDALONE; globalThis.location = { pathname: "/board", search: "", hash: "", href: "http://ctl/board" }; globalThis.window = globalThis;
   for (const k of Object.keys(docListeners)) if (k !== "DOMContentLoaded") delete docListeners[k]; for (const k of Object.keys(winListeners)) delete winListeners[k];
   document.body.dataset = {}; setv("topology-render.activeView", "topology"); setv("topology-dnd.topologyPointerDrag", null);
-  globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false } };
+  globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false }, "/api/aliases": NO_IDS };
+  bv.AliasCatalogReader.PAGE.data = null; bv.AliasCatalogReader.PAGE.asking = null;
+  st.ui.latestOnDemand = {answer: {groups: []}};
   globalThis.__stubReturns = {
+    "polling.refreshOnDemand": async () => true,
     "dialog-llamas.initDialogLlamas": rec("initDialogLlamas"), "i18n.initLanguage": arec("initLanguage", "en"), "onboarding-tours.initOnboarding": rec("initOnboarding"),
     "scout-add.mountScoutAdd": rec("mountScoutAdd"), "topology-nodes.openIncidentsModal": rec("openIncidentsModal"),
+    // The machine as its page reads it (topology-nodes.js machinePageView, issue #124): with no stop under way, the reading itself.
+    "topology-nodes.machinePageView": (n) => n,
     "polling.loadState": arec("loadState"), "polling.bindMonitorDrawer": rec("bindMonitorDrawer"), "polling.startTopologyMonitor": rec("startTopologyMonitor"), "polling.scheduleLiveRefresh": (...a) => { globalThis.__liveBeat = a; rec("scheduleLiveRefresh")(...a); }, "polling.refreshRoutingState": rec("refreshRoutingState"),
     "topology-render.renderAll": rec("renderAll"), "topology-render.renderTopology": rec("renderTopology"), "topology-render.setActiveView": rec("setActiveView"), "topology-render.refreshTopology": arec("refreshTopology"), "topology-render.flushPendingTopologyRender": rec("flushPendingTopologyRender"),
     "model-meta.fetchProxyDailyStats": arec("fetchProxyDailyStats"), "model-meta.fetchModelPricing": arec("fetchModelPricing"), "topology-activity.refreshRouteErrBadges": arec("refreshRouteErrBadges"),
     "cables.drawTopologyCables": rec("drawTopologyCables"), "cables.drawLiveTopologyCable": rec("drawLiveTopologyCable"), "canvas.drawCanvasConnectors": rec("drawCanvasConnectors"), "canvas.canvasOpenPositions": rec("canvasOpenPositions", { "n1": { x: 1 } }), "canvas.canvasInitialView": rec("canvasInitialView", { tx: 5, ty: 6, scale: 1 }), "canvas.cvSetViewport": rec("cvSetViewport"),
     "llama-edit.closeConfirmModal": rec("closeConfirmModal"),
+    "llama-edit.runnerRegistry": () => [{ id: "llama-server", roleFields: { context: ["CTX_SIZE"], "primary-gpu": ["MAIN_GPU"] } }],
     "remote-cells.submitRemoteLlamaStart": arec("submitRemoteLlamaStart"), "routers.rebindProxyRouter": arec("rebindProxyRouter"), "topology-dnd.clearTopologyPointerDrag": rec("clearTopologyPointerDrag"), "topology-dnd.topologyRouterInputAtPoint": () => globalThis.__routerAt || null,
     "usage-stats.openUsageStatsModal": rec("openUsageStatsModal"), "charts.systemSamples": () => [{ t: 1 }], "charts.drawTopologyServerStats": rec("drawTopologyServerStats"),
   };
@@ -105,6 +124,13 @@ const out = {};
 """
 
 PINS = [
+    # Issue #84: the beat read the header's checkout chip every 1.5 s; it is read when the page comes back into view (polling.js CheckoutChip).
+    ("board_reads_the_checkout_chip_on_return", '',
+     'await (async () => { await bootBoard(); const board = globalThis.__calls.filter((c) => c[0] === "CHECKOUT_CHIP.bind"); reset();'
+     ' globalThis.ROUTER_STANDALONE = true; await bootBoard(); return [board, globalThis.__calls.filter((c) => c[0] === "CHECKOUT_CHIP.bind")]; })()',
+     '[[["CHECKOUT_CHIP.bind",true,true]],[]]',
+     "доска вешает чтение чипа ветки на возврат к странице — один раз, на документ и окно (issue #84: такт читал его каждые 1,5 с); "
+     "negative: Маршрутизация его не вешает — своего состояния у неё нет, её шапка говорит сборку из /health"),
     # 2026-10-12: the pools left the main board for Routing, and so did the list that ordered them.
     ("board_binds_no_pool_list",
      '',
@@ -119,6 +145,40 @@ PINS = [
      ' const chosen = mh.MACHINE_PICK.cellId; mh.MACHINE_PICK.cellId = ""; return [chosen, mh.MACHINE_PICK.bound]; })()',
      '["c22001",true]',
      "вход доски привязывает выбор ячейки на карте страницы машины: щелчок по блоку выбирает её — по имени"),
+    # Issue #152: a row of the list of models pressed takes the page to its model. The entry wires the list's `leave` to the launch block and the map:
+    # the assembly the block showed is let go there, its choice on the rack with it, and a plan of it not carried out — a start under way keeps its plan.
+    ("board_list_press_leaves_the_assembly", '',
+     'await (async () => { const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href); const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);'
+     ' const mm = await import(pathToFileURL(process.env.JS_ROOT + "/machine-models.js").href); const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href);'
+     ' mm.MACHINE_MODELS.bound = false; await bootBoard();'
+     ' const draws = () => globalThis.__calls.filter((c) => c[0] === "renderTopology").length;'
+     ' const press = (row, shown, chosen, planned, busy) => { mm.MACHINE_MODELS.picked = "Gemma"; mb.MACHINE_BUILD.inspected = shown; mh.MACHINE_PICK.cellId = chosen; pl.MACHINE_PLAN.clear();'
+     '   pl.MACHINE_PLAN.set(planned, { how: "free", fields: { DEVICE: "CUDA0" } }); if (busy) pl.MACHINE_PLAN.begin(); const before = draws();'
+     '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-model-choose]" ? { dataset: { machineModelChoose: row } } : null) }, preventDefault() {} });'
+     '   const after = [mm.MACHINE_MODELS.picked, mb.MACHINE_BUILD.inspected, mh.MACHINE_PICK.cellId, pl.MACHINE_PLAN.on, draws() - before];'
+     '   pl.MACHINE_PLAN.end(); pl.MACHINE_PLAN.clear(); mm.MACHINE_MODELS.picked = ""; mb.MACHINE_BUILD.inspected = ""; mh.MACHINE_PICK.cellId = ""; return after; };'
+     ' return [press("Arete", "c22007", "c22007", "c22007", false), press("Arete", "c22007", "c22007", "c22007", true), press("Arete", "", "c22009", "c22009", false),'
+     '         press("Gemma", "c22007", "c22007", "c22007", false), press("Gemma", "", "", "c22009", false)]; })()',
+     '[["Arete","","",false,1],["Arete","","",true,1],["Arete","","c22009",true,1],["","","",false,1],["","","",true,1]]',
+     "issue #152: строка списка моделей нажата — страница уходит к её модели: сборка, что показывал блок, отпущена и в блоке, и на стойке, "
+     "её неприменённый план — с ней, и страница перерисована; issue #151: строка, что в рамке, нажата ещё раз — выбор снят как у "
+     "переключателя, и с ним сборка на показе и её выбор на стойке, страница перерисована; negative: план, чей старт уже идёт, остаётся; "
+     "выбранная ячейка, которую блок не показывал, не трогается (её отпустит, если надо, правило рисунка, issue #130)"),
+    # Issue #171: the same press, but the block showed a draft, not a cell — the draft is chosen on the rack under the builder's key, and
+    # nothing let that choice go: a page with no model picked kept a cell chosen, empty today, a lie the moment a rule reads the choice.
+    ("board_lets_go_of_the_draft_choice", '',
+     'await (async () => { const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href); const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);'
+     ' const mm = await import(pathToFileURL(process.env.JS_ROOT + "/machine-models.js").href); const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href);'
+     ' mm.MACHINE_MODELS.bound = false; await bootBoard();'
+     ' const press = (chosen, planned) => { mm.MACHINE_MODELS.picked = "Gemma"; mb.MACHINE_BUILD.inspected = ""; mh.MACHINE_PICK.cellId = chosen; pl.MACHINE_PLAN.clear();'
+     '   pl.MACHINE_PLAN.set(planned, { how: "free", fields: { DEVICE: "CUDA0" } });'
+     '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-model-choose]" ? { dataset: { machineModelChoose: "Gemma" } } : null) }, preventDefault() {} });'
+     '   const after = [mm.MACHINE_MODELS.picked, mh.MACHINE_PICK.cellId, pl.MACHINE_PLAN.on];'
+     '   pl.MACHINE_PLAN.clear(); mm.MACHINE_MODELS.picked = ""; mh.MACHINE_PICK.cellId = ""; return after; };'
+     ' return [press(mb.MachineBuild.KEY, mb.MachineBuild.KEY), press("c22009", "c22009")]; })()',
+     '[["","",false],["","c22009",true]]',
+     "issue #171: строка выбранной модели нажата ещё раз, а блок показывал черновик, — на странице ничего не выбрано: выбор черновика на "
+     "стойке снят и его неприменённый план снят с ним; negative: выбор другой ячейки, которую блок не показывал, и её план не тронуты"),
     # 1.3.696: the plan's start as the board wires it. On the stand a refused start cleared the plan: the board's action said nothing back.
     ("board_plan_start_hears_the_action", '',
      'await (async () => { const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href); const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);'
@@ -136,60 +196,275 @@ PINS = [
      '"done":{"on":false,"busy":false,"room":"box","acted":[["c22001","start"]],"saved":[{"cellId":"c22001","config":{"MODEL_FILE":"m.gguf","DEVICE":"CUDA1"},"cacheModels":true}]}}',
      "defect-history (1.3.695, стенд): вход доски: действие говорит, как прошло: отказ — план на месте, принято — снят; настройки сохранены до старта под именем ячейки, "
      "и её старт — по имени (ни машины, ни порта); пока запуск идёт, план рисуется на показанной машине"),
-    # 2026-11-08: the launch built under the map is no cell: its Start has the form fill a new cell of the machine, the save with no cellId makes
-    # it and names it, and the start asks for it by that name; the builder lets it go and the page chooses it at once, whatever the start says.
-    ("board_plan_start_makes_the_launch", '',
+    # #651 step 5 (the coordinator's letter of 2026-12-13): the plan's Start saved a cell by its config alone, and the save made a build on values
+    # over again out of its fields — a window of 16384 went back to the 8192 of its field. The board's Start now saves the build as it stands: its
+    # values, the plan's role words placed in them; a role no alias holds is said before the question; a build of an engine that starts from alias
+    # commands with no values, and any build while the aliases cannot be read, is refused in words before anything is asked, stopped or saved.
+    ("board_plan_start_keeps_a_build_s_values", '',
      'await (async () => { const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href); const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);'
-     ' const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href); const am = await import(pathToFileURL(process.env.JS_ROOT + "/add-model.js").href);'
-     ' const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0 }], servers: [] };'
-     ' const plan = pl.MACHINE_PLAN; const b = mb.MACHINE_BUILD; const out = {}; const was = am.ADD_MODEL.formConfig;'
-     ' const press = async (answer) => { await bootBoard(); plan.clear(); b.reset(); node.servers.length = 0;'
-     '   Object.assign(b, { host: "box", model: "Zeta", picked: { engine: "llama-server", quant: "Zeta/Q4/z.gguf", params: "" }, held: { engine: { name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: null } });'
-     '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
-     '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
-     '   const filled = []; am.ADD_MODEL.formConfig = async (o) => { filled.push(o); return { config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true }; };'
+     ' const ALIASES = { ok: true, groups: [{ id: "g", label: "G" }], unread: 0, roles: [{ id: "context", holder: "u-window" }],'
+     '   aliases: [{ id: "u-window", name: "u-window", group: "g", place: 1, template: { type: "number", integer: true, min: 0 }, commands: { E1: { words: ["--ctx-size", "{v}"] } } }],'
+     '   engineIds: [{ number: "E1", engine: "llama-server", fromCommands: true }] };'
+     ' const plan = pl.MACHINE_PLAN; const out = {};'
+     ' const press = async (values, aliases = ALIASES) => { await bootBoard(); plan.clear();'
+     '   const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [], servers: [{ cellId: "c22001", engineId: "E1", phase: "stopped",'
+     '     slotConfig: { MODEL_FILE: "m.gguf", CTX_SIZE: "8192" }, slotValues: values, cacheModels: true }] };'
+     '   mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", host: "box", fit: { how: "free", fields: {} } }]]);'
+     '   plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1", MAIN_GPU: "1" } }, { target: "1" });'
+     '   globalThis.__fetchReply["/api/aliases"] = aliases;'
      '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node;'
      '   globalThis.__stubReturns["dialogs.appConfirm"] = async (q) => { globalThis.__calls.push(["confirm", q]); return true; };'
-     '   globalThis.__stubReturns["remote-cells.cellConfigChecked"] = (config) => ({ config, refused: "" });'
-     # A start that went through is seen on the topology, under the cell's new name, with the port its run leased.
-     '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]);'
-     '     if (answer && a === "start") node.servers.push({ cellId: id, port: 22101, phase: "starting" }); return answer; };'
-     '   globalThis.__fetchReply["/api/topology/server-cell/save-config"] = { ok: true, hostId: "box", cellId: "c3f9a02b1" };'
+     '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]); if (a === "start") node.servers[0].phase = "starting"; return true; };'
      '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
-     '   const r = { filled, saved: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).map((c) => JSON.parse(c.body)),'
+     '   const r = { saved: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).map((c) => JSON.parse(c.body)),'
      '               asked: globalThis.__calls.filter((c) => c[0] === "confirm").map((c) => c[1]), acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'
-     '               launch: b.launch(), chosen: mh.MACHINE_PICK.cellId, plan: [plan.on, plan.cellId] };'
-     '   am.ADD_MODEL.formConfig = was; reset(); return r; };'
-     ' out.started = await press(true); out.refused = await press(false); plan.clear(); b.reset(); mh.MACHINE_PICK.cellId = ""; return out; })()',
-     '{"started":{"filled":[{"hostId":"box","file":"Zeta/Q4/z.gguf","runner":"llama-server","fields":{}}],'
-     '"saved":[{"hostId":"box","config":{"MODEL_FILE":"Zeta/Q4/z.gguf","RUNNER":"llama-server","ENV":"CUDA_VISIBLE_DEVICES=0"},"cacheModels":true}],'
-     '"asked":["Make cell Zeta · Q4 and start it on GPU 0?"],"acted":[["c3f9a02b1","start"]],"launch":null,"chosen":"c3f9a02b1","plan":[false,""]},'
-     '"refused":{"filled":[{"hostId":"box","file":"Zeta/Q4/z.gguf","runner":"llama-server","fields":{}}],'
-     '"saved":[{"hostId":"box","config":{"MODEL_FILE":"Zeta/Q4/z.gguf","RUNNER":"llama-server","ENV":"CUDA_VISIBLE_DEVICES=0"},"cacheModels":true}],'
-     '"asked":["Make cell Zeta · Q4 and start it on GPU 0?"],"acted":[["c3f9a02b1","start"]],"launch":null,"chosen":"c3f9a02b1","plan":[true,"c3f9a02b1"]}}',
-     "запуск сборки: форма заполнена для новой ячейки машины (без порта), сохранение без имени ячейки её создаёт, старт — по имени, которое дал контроллер; "
-     "вопрос называет запуск его моделью; сборка отпускает места, страница выбирает новую ячейку; negative: старт отказан — ячейка уже есть, и план остаётся на ней, "
-     "а не на сборке: второй Start не создаст вторую ячейку"),
-    # A working cell dragged down to the list stops by its own button, which is on its row in the list: a name nobody draws would stop nothing, in silence.
+     '               told: E("toast").textContent, on: plan.on };'
+     '   reset(); return r; };'
+     ' out.values = await press({ "u-window": "16384" }); out.fields = await press(null); out.unread = await press({ "u-window": "16384" }, { __status: 500, error: "down" });'
+     ' plan.clear(); return out; })()',
+     '{"values":{"saved":[{"cellId":"c22001","config":{"MODEL_FILE":"m.gguf","CTX_SIZE":"8192","DEVICE":"CUDA1"},"values":{"u-window":"16384"},"cacheModels":true}],"asked":["Not written: no alias on E1 holds the role «Main GPU». Start m on GPU 1?"],"acted":[["c22001","start"]],"told":"","on":false},'
+     '"fields":{"saved":[],"asked":[],"acted":[],"told":"m starts by its fields: the caravan has not put it onto alias values, and its engine starts from alias commands. Put it onto alias values in its settings (“Edit here”), then start it here. Nothing was stopped or started.","on":true},'
+     '"unread":{"saved":[],"asked":[],"acted":[],"told":"The aliases could not be read: the plan cannot write the values of m. Nothing was stopped or started.","on":true}}',
+     "#651 шаг 5 (письмо координатора 13.12): вход доски сохраняет сборку на значениях с её значениями — окно 16384 остаётся при поле 8192, "
+     "поле места идёт в конфиг; роль без алиаса названа перед вопросом; negative: сборка движка, который стартует из команд, без значений и "
+     "непрочитанные алиасы — отказ словами: ничего не спрошено, не остановлено, не сохранено и не запущено, план на месте"),
+    # 2026-11-08: the launch built under the map is no cell: its Start has the form fill a new assembly of the machine, the save with no cellId makes
+    # it and names it, and the start asks for it by that name; the builder lets it go and the page chooses it at once, whatever the start says.
+    # Issue #122: before the question the controller is asked which kept cell is that config's assembly (POST …/same-assembly), and its
+    # answer decides — none: a new one; a kept one that stands: that one, named by its number and why; one that works: said, nothing starts;
+    # no answer: said, nothing starts. The page compares nothing itself.
+    ("board_plan_start_makes_the_launch", '',
+     'await (async () => { const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href); const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);'
+     ' const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);'
+     ' const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0 }], servers: [] };'
+     ' const plan = pl.MACHINE_PLAN; const b = mb.MACHINE_BUILD; const out = {};'
+     ' const KEPT = "c8b5409a1"; const none = { ok: true, hostId: "box", cellId: null };'
+     ' const press = async ({ answer = true, blocked = false, same = none, kept = "", cards = null, stale = false, exact = false, fromSet = false, values = null } = {}) => { await bootBoard(); plan.clear(); b.reset(); node.servers.length = 0;'
+     '   if (cards) st.ui.latestOnDemand = { answer: { groups: [{ id: "g", hostId: "box", on: true, cards, cells: [{ cellId: KEPT }] }] } };'
+     '   if (kept) node.servers.push({ cellId: KEPT, phase: kept, slotConfig: { MODEL_FILE: "Zeta/Q4/z.gguf", RUNNER: "llama-server", MODEL_NAME: "zeta" }, cacheModels: false });'
+     # `exact`: the set of a saved assembly, which left the prompt cache to the engine; the hidden form makes "0" of it and adds a default.
+     # `fromSet`: a saved set standing in the settings step — the launch carries its mark to the save (issue #205).
+     '   const set = exact ? { kind: "params", key: "cell:c22007", source: "cell", runner: "llama-server", fields: { CTX_SIZE: "5000", CACHE_PROMPT: "" }, values: {}, ok: true }'
+     '     : fromSet ? { kind: "params", key: "set:cool", source: "owner", id: "cool", name: "Cool set", values: {}, ok: true } : null;'
+     '   const form = exact ? { CTX_SIZE: "5000", CACHE_PROMPT: "0", BATCH_SIZE: "1024" } : {};'
+     '   Object.assign(b, { warnings: blocked ? { Zeta: { "llama-server": true } } : {}, host: "box", model: "Zeta", picked: { engine: "llama-server", quant: "Zeta/Q4/z.gguf", params: set ? set.key : "" }, held: { engine: { name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: set }, sets: fromSet ? [{ id: "cool", name: "Cool set", source: "owner", values: {} }] : [] });'
+     '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], takes: () => ({ok:true}) }; b.fix();'
+     '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
+     '     [KEPT, { name: "Zeta · Q4", fullName: "acme/Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
+     '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
+     # `values`: a launch on an engine ID that starts from its values (#651 step 5.4c): LaunchConfig hands them with the build the plan's
+     # Start saves (PlannedBuild.made), its config made the one a start keeps (`over`), the plan's place laid over it.
+     '   const made = (config) => ({ refusal: "", values, config, over(kept) { return made(kept); },'
+     '     laid(fields) { return { config: { ...this.config, ...fields }, values: { ...this.values, laid: "1" }, unwritten: [] }; }, asked: (fields, q) => q });'
+     '   const filled = []; setv("launch-config.LaunchConfig", { of: (o) => { filled.push({ host: o.host, runner: o.runner, file: o.file, fields: o.fields, exact: o.exact });'
+     '     const config = { MODEL_FILE: o.file, RUNNER: o.runner, ...form }; return { config, cacheModels: true, ...(values ? { values, skipped: [], build: made({}) } : {}) }; } });'
+     '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node;'
+     '   globalThis.__stubReturns["dialogs.appConfirm"] = async (q) => { globalThis.__calls.push(["confirm", q]); if (stale) node.servers[0].phase = "starting"; return true; };'
+     '   globalThis.__stubReturns["remote-cells.cellConfigChecked"] = (config) => ({ config, refused: "" });'
+     # A start that went through is seen on the topology, under the cell's name, with the port its run leased.
+     '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]);'
+     '     const row = node.servers.find((s) => s.cellId === id); if (answer && a === "start") { if (row) Object.assign(row, { port: 22101, phase: "starting" }); else node.servers.push({ cellId: id, port: 22101, phase: "starting" }); } return answer; };'
+     '   globalThis.__fetchReply["/api/topology/server-cell/save-config"] = { ok: true, hostId: "box", cellId: "c3f9a02b1" };'
+     '   globalThis.__fetchReply["/api/topology/server-cell/same-assembly"] = same;'
+     '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
+     '   const r = { filled, same: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/same-assembly")).map((c) => JSON.parse(c.body)),'
+     '               saved: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).map((c) => JSON.parse(c.body)),'
+     '               asked: globalThis.__calls.filter((c) => c[0] === "confirm").map((c) => c[1]), acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'
+     '               told: E("toast").textContent, launch: !!b.launch(), chosen: mh.MACHINE_PICK.cellId, plan: [plan.on, plan.cellId] };'
+     '   reset(); return r; };'
+     ' out.started = await press(); out.refused = await press({ answer: false }); out.blocked = await press({ blocked: true });'
+     ' out.reused = await press({ same: { ok: true, hostId: "box", cellId: KEPT }, kept: "stopped" });'
+     ' for (const cards of [[0], [0,1]]) {'
+     '   const args = { cards, same: { ok: true, hostId: "box", cellId: KEPT }, kept: "stopped" };'
+     '   const allowed = await press(args);'
+     '   if (JSON.stringify(allowed) !== JSON.stringify(out.reused)) throw Error("enabled group must reuse the stopped assembly");'
+     '   const changed = await press({ ...args, stale: true });'
+     '   if (changed.asked.length !== 1 || changed.saved.length || changed.acted.length) throw Error("another start during confirmation");'
+     '   const refused = await press({ ...args, answer: false });'
+     '   if (refused.saved.length !== 1 || refused.saved[0].cellId !== KEPT || refused.acted.length !== 1 || refused.acted[0][0] !== KEPT'
+     '     || !refused.plan[0] || refused.plan[1] !== KEPT) throw Error("the controller refused: retain that assembly without a second start");'
+     ' }'
+     ' out.runs = await press({ same: { ok: true, hostId: "box", cellId: KEPT }, kept: "running" });'
+     ' out.unseen = await press({ same: { ok: true, hostId: "box", cellId: KEPT } });'
+     ' out.unread = await press({ same: { __status: 500, error: "the controller fell" } });'
+     ' out.wordless = await press({ same: { ok: true } });'
+     ' out.exact = await press({ exact: true });'
+     ' out.fromSet = await press({ fromSet: true });'
+     ' out.reusedFromSet = await press({ fromSet: true, same: { ok: true, hostId: "box", cellId: KEPT }, kept: "stopped" });'
+     ' out.onValues = await press({ values: { context: "8192" } });'
+     ' plan.clear(); b.reset(); mh.MACHINE_PICK.cellId = ""; return out; })()',
+     json.dumps({
+         "started": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
+                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
+                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": True}],
+                     "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
+                     "launch": False, "chosen": "c3f9a02b1", "plan": [False, ""]},
+         "refused": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
+                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
+                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": True}],
+                     "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
+                     "launch": False, "chosen": "c3f9a02b1", "plan": [True, "c3f9a02b1"]},
+         "blocked": {"filled": [], "same": [], "saved": [], "asked": [], "acted": [], "told": "", "launch": False, "chosen": "new", "plan": [True, "new"]},
+         "reused": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
+                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
+                    "saved": [{"cellId": "c8b5409a1", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": False}],
+                    "asked": ["This machine already has this assembly: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine, model file and settings, "
+                              "and a machine keeps no second copy of an assembly. Start c8b5409a1 on GPU 0?"],
+                    "acted": [["c8b5409a1", "start"]], "told": "", "launch": False, "chosen": "c8b5409a1", "plan": [False, ""]},
+         "runs": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
+                  "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
+                  "told": "This assembly already runs on this machine: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine, model file and settings. No second copy is made.",
+                  "launch": True, "chosen": "new", "plan": [True, "new"]},
+         "unseen": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
+                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
+                    "told": "The controller says this machine has this assembly already, as assembly c8b5409a1, which this page does not show yet. Nothing was started: try again.",
+                    "launch": True, "chosen": "new", "plan": [True, "new"]},
+         "unread": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
+                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
+                    "told": "Could not ask the controller whether this machine has this assembly already: the controller fell. Nothing was started.",
+                    "launch": True, "chosen": "new", "plan": [True, "new"]},
+         "wordless": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
+                      "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
+                      "told": "Could not ask the controller whether this machine has this assembly already: the answer named no assembly. Nothing was started.",
+                      "launch": True, "chosen": "new", "plan": [True, "new"]},
+         "exact": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {"CTX_SIZE": "5000", "CACHE_PROMPT": ""}, "exact": True}] * 2,
+                   "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "CTX_SIZE": "5000", "CACHE_PROMPT": "", "BATCH_SIZE": "", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
+                   "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "CTX_SIZE": "5000", "CACHE_PROMPT": "", "BATCH_SIZE": "",
+                                                           "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": True}],
+                   "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
+                   "launch": False, "chosen": "c3f9a02b1", "plan": [False, ""]},
+         # issue #205: a launch taken from a saved set carries its mark to the save — beside the config, never in it; a reuse too.
+         "fromSet": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
+                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
+                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"},
+                                "cacheModels": True, "setProvenance": {"id": "cool", "name": "Cool set"}}],
+                     "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
+                     "launch": False, "chosen": "c3f9a02b1", "plan": [False, ""]},
+         "reusedFromSet": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
+                           "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
+                           "saved": [{"cellId": "c8b5409a1", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0"},
+                                      "cacheModels": False, "setProvenance": {"id": "cool", "name": "Cool set"}}],
+                           "asked": ["This machine already has this assembly: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine, model file and settings, "
+                                     "and a machine keeps no second copy of an assembly. Start c8b5409a1 on GPU 0?"],
+                           "acted": [["c8b5409a1", "start"]], "told": "", "launch": False, "chosen": "c8b5409a1", "plan": [False, ""]},
+         "onValues": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
+                      "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "values": {"context": "8192", "laid": "1"}}] * 2,
+                      "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"},
+                                 "values": {"context": "8192", "laid": "1"}, "cacheModels": True}],
+                      "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
+                      "launch": False, "chosen": "c3f9a02b1", "plan": [False, ""]},
+     }, ensure_ascii=False, separators=(",", ":")),
+     "запуск сборки: конфиг ячейки собран из данных запуска (без порта), контроллер спрошен, какая сохранённая сборка — та же (issue #122), "
+     "сохранение без имени ячейки её создаёт, старт — по имени, которое дал контроллер; вопрос называет запуск его моделью; сборка отпускает места, "
+     "страница выбирает новую ячейку; negative: старт отказан — ячейка уже есть, и план остаётся на ней, а не на сборке: второй Start не создаст вторую ячейку; "
+     "issue #122: контроллер назвал хранимую — вопрос называет её номером и почему, сохраняется и стартует она, новой нет; negative: хранимая работает — "
+     "сказано номером, ничего не стартует; контроллер назвал сборку, которой страница не видит, ответа нет или в нём нет номера — сказано, ничего не стартует, "
+     "новая не делается по догадке; issue #122: набор из сборки — контроллер спрошен и сохраняется её конфиг: переключатель, оставленный движку, пуст, "
+     "а не «0» скрытой формы, умолчания формы не вписаны; issue #205: запуск из сохранённого набора несёт его метку сохранению — рядом с конфигом, "
+     "не полем его, и хранимую сборку тоже: метка последнего набора перезаписывает прежнюю; #651 шаг 5.4c: запуск на ID, что стартует из "
+     "значений, — контроллер спрошен о копии с его значениями, и сохранение несёт их с местом плана, положенным сборкой, над конфигом; Ревью, Important 1: контроллер спрошен о той сборке, что шлёт сохранение, — место плана уже положено (ENV, значения раскладки), "
+     "который держит старт"),
+    # #651 step 5.4c: the builder's line of a launch on values is asked of its values — the line its start sends —; a launch on fields of
+    # its config alone, as before.
+    ("builder_line_is_asked_of_the_values", '',
+     'await (async () => { const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href); await bootBoard();'
+     ' const deps = mb.MACHINE_BUILD.panel.deps; globalThis.__fetchReply["/api/llama-command-preview"] = { ok: true, tokens: [] };'
+     ' await deps.preview({ RUNNER: "llama-server" }, { context: "8192" }); await deps.preview({ RUNNER: "vllm" }, null);'
+     ' await deps.preview({ RUNNER: "llama-server" }, { context: "4096" }, "E4");'
+     ' const r = globalThis.__fetchCalls.filter((c) => c.path.endsWith("/llama-command-preview")).map((c) => JSON.parse(c.body)); reset(); return r; })()',
+     json.dumps([{"config": {"RUNNER": "llama-server"}, "runnerCommand": True, "values": {"context": "8192"}},
+                 {"config": {"RUNNER": "vllm"}, "runnerCommand": True},
+                 {"config": {"RUNNER": "llama-server"}, "runnerCommand": True, "values": {"context": "4096"}, "engineId": "E4"}],
+                ensure_ascii=False, separators=(",", ":")),
+     "#651 шаг 5.4c: строку запуска на значениях сборщик спрашивает с его значениями — ту, что пошлёт старт; negative: запуск на полях — "
+     "по конфигу, без значений; находка ревью 3: строка сохранённой сборки (перенос части) — и с ID движка её записи"),
+    # #651 step 5.4d: the card «По умолчанию» asks what the caravan sets at a new start of the start's own computation
+    # (LaunchConfig.caravan), and orders it by the page's one AliasFavorites — the stars the Settings tab sets.
+    ("builder_default_card_is_the_starts_own", '',
+     'await (async () => { const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);'
+     ' const lc = await import(pathToFileURL(process.env.JS_ROOT + "/launch-catalog.js").href); await bootBoard(); const b = mb.MACHINE_BUILD;'
+     ' const asked = []; setv("launch-config.LaunchConfig", { caravan: (launch) => { asked.push(launch); return { state: "values", id: "E1", values: { context: "4096" } }; } });'
+     ' const said = b.caravan({ host: "box", runner: "llama-server", file: "Zeta/Q4/z.gguf" });'
+     ' bv.AliasCatalogReader.PAGE.data = null; bv.AliasCatalogReader.PAGE.asking = null; globalThis.__fetchCalls.length = 0; await b.aliases(false);'
+     ' const aliases = { read: bv.AliasCatalogReader.PAGE.data !== null, asked: calls().filter((p) => p === "/api/aliases").length };'
+     ' const r = { said, asked, stars: b.favorites() === lc.LAUNCH_CATALOG.favorites, aliases }; reset(); return r; })()',
+     json.dumps({"said": {"state": "values", "id": "E1", "values": {"context": "4096"}},
+                 "asked": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf"}], "stars": True,
+                 "aliases": {"read": True, "asked": 1}},
+                ensure_ascii=False, separators=(",", ":")),
+     "#651 шаг 5.4d: карточка «По умолчанию» спрашивает расчёт старта, берёт звёзды страницы — одни на вкладку «Настройки» и сборщик — "
+     "и читает алиасы страницы (GET /api/aliases), которыми называет значения"),
+    # Issue #124: the topology says "stopped" ~4 s before the card lets go of a cell's memory; the board reads the machine as its page does
+    # (topology-nodes.js machinePageView): a copy of the launch's assembly that is still stopping is one that runs, and nothing starts on it yet.
+    ("board_plan_start_reads_the_page_phase", '',
+     'await (async () => { const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href); const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);'
+     ' const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);'
+     ' const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0 }],'
+     '   servers: [{ cellId: "c3f9a02b1", phase: "stopped", slotConfig: { MODEL_FILE: "Zeta/Q4/z.gguf", RUNNER: "llama-server" }, cacheModels: true }] };'
+     ' const plan = pl.MACHINE_PLAN; const b = mb.MACHINE_BUILD; const out = {};'
+     ' const press = async (view) => { await bootBoard(); plan.clear(); b.reset();'
+     '   Object.assign(b, { warnings: {}, host: "box", model: "Zeta", picked: { engine: "llama-server", quant: "Zeta/Q4/z.gguf", params: "" }, held: { engine: { name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: null } });'
+     '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], takes: () => ({ok:true}) }; b.fix();'
+     '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
+     '     ["c3f9a02b1", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
+     '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
+     '   setv("launch-config.LaunchConfig", { of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true }) });'
+     '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node; globalThis.__stubReturns["topology-nodes.machinePageView"] = view;'
+     '   globalThis.__fetchReply["/api/topology/server-cell/same-assembly"] = { ok: true, hostId: "box", cellId: "c3f9a02b1" };'
+     '   globalThis.__stubReturns["dialogs.appConfirm"] = async () => true;'
+     '   globalThis.__stubReturns["remote-cells.cellConfigChecked"] = (config) => ({ config, refused: "" });'
+     '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]); return true; };'
+     '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
+     '   const r = { toast: E("toast").textContent, acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'
+     '               saved: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).map((c) => JSON.parse(c.body).cellId ?? null) };'
+     '   reset(); return r; };'
+     ' out.stopping = await press((n) => ({ ...n, servers: n.servers.map((s) => ({ ...s, phase: "stopping" })) }));'
+     ' out.stopped = await press((n) => n); plan.clear(); b.reset(); mh.MACHINE_PICK.cellId = ""; return out; })()',
+     '{"stopping":{"toast":"This assembly already runs on this machine: assembly c3f9a02b1 (Zeta · Q4) — the same engine, model file and settings. No second copy is made.","acted":[],"saved":[]},'
+     '"stopped":{"toast":"","acted":[["c3f9a02b1","start"]],"saved":["c3f9a02b1"]}}',
+     "issue #124: копия той же сборки, которая ещё останавливается (так её читает страница), — работающая: «уже работает», ничего не "
+     "сохранено и не запущено поверх её неосвобождённой памяти; negative: остановленная до конца — запускается она же, второй не делают (issue #110)"),
+    # Issue #124: a plan that lays a cell where another stands stops that one and waits for it — by the page's phase, until its memory is free,
+    # not by the topology's first "stopped": the start would have gone onto a card that still held the other's 31 GB.
+    ("board_plan_waits_until_the_page_says_freed", '',
+     'await (async () => { const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href); const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);'
+     ' const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [],'
+     '   servers: [{ cellId: "c22001", phase: "stopped", slotConfig: { MODEL_FILE: "m.gguf" }, cacheModels: true }, { cellId: "c22002", phase: "stopped", slotConfig: { MODEL_FILE: "o.gguf" } }] };'
+     ' const plan = pl.MACHINE_PLAN; await bootBoard(); plan.clear();'
+     ' mh.MACHINE_PICK.cells = new Map([["c22001", { name: "m", host: "box", fit: { how: "free", fields: {} } }], ["c22002", { name: "o", host: "box", fit: { how: "free", fields: {} } }]]);'
+     ' plan.set("c22001", { how: "free", fields: { DEVICE: "CUDA1" } }, { evict: ["c22002"] }); let stopping = true;'
+     ' globalThis.__stubReturns["topology-render.machinePageNode"] = () => node;'
+     ' globalThis.__stubReturns["topology-nodes.machinePageView"] = (n) => (stopping ? { ...n, servers: n.servers.map((s) => (s.cellId === "c22002" ? { ...s, phase: "stopping" } : s)) } : n);'
+     ' globalThis.__stubReturns["dialogs.appConfirm"] = async () => true;'
+     ' globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]); if (a === "start") node.servers[0].phase = "starting"; return true; };'
+     ' docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
+     ' const acts = () => globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1));'
+     ' const saves = () => globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).length;'
+     ' const during = { acted: acts(), saved: saves(), busy: plan.busy };'
+     ' stopping = false; tick(1500); await settle(); await settle();'
+     ' const after = { acted: acts(), saved: saves(), busy: plan.busy }; reset(); plan.clear(); return { during, after }; })()',
+     '{"during":{"acted":[["c22002","stop"]],"saved":0,"busy":true},"after":{"acted":[["c22002","stop"],["c22001","start"]],"saved":1,"busy":false}}',
+     "issue #124: план, которому уступают место, ждёт уступившую, пока страница говорит «останавливается» (карта ещё держит её память): "
+     "ни сохранения, ни старта; память свободна — сохранено и запущено; negative: не по первому «stopped» топологии"),
+    ("board_drag_selects_shared_cell_workspace", '',
+     'await (async () => { const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href);'
+     ' const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);'
+     ' pl.MACHINE_DRAG.bound = false; await bootBoard(); const b = mb.MACHINE_BUILD;'
+     ' b.picked.params = "draft"; pl.MACHINE_DRAG.choose("c22001"); const inspected = b.inspected;'
+     ' pl.MACHINE_DRAG.choose(mb.MachineBuild.KEY); const result = [inspected, b.inspected, b.picked.params]; b.reset(); return result; })()',
+     '["c22001","","draft"]',
+     "перенос существующей ячейки открывает её действия в общей области без предварительного клика; перенос новой сборки возвращает область сборке, черновик не меняется"),
+    # The workspace exposes this cell's confirmed Stop; the drag uses that same action.
     ("board_drag_down_presses_the_rows_own_stop", '',
      'await (async () => { const pl = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href); pl.MACHINE_DRAG.bound = false; await bootBoard();'
      ' globalThis.CSS ??= {}; globalThis.CSS.escape ??= String; const asked = []; const was = document.querySelector;'
      ' document.querySelector = (sel) => { asked.push(sel); return { click() { asked.push("clicked"); } }; };'
      ' try { pl.MACHINE_DRAG.stop("c22001"); } finally { document.querySelector = was; } return asked; })()',
-     '["[data-t=\\"machine-model-stop\\"][data-t-id=\\"c22001\\"]","clicked"]',
-     "вход доски: перетащенная вниз работающая ячейка жмёт «Остановить» своей строки в списке моделей; negative: не имя, которого больше нигде нет (тогда ничего бы не остановилось, молча)"),
-    # 1.3.636: the machine's side column opens the board's incidents with the bar's own opener (machine-head.js, SideIncidents).
-    ("board_binds_the_side_incidents", '',
-     'await (async () => { const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href); mh.SIDE_INCIDENTS.bound = false; await bootBoard();'
-     ' const before = names().filter((x) => x === "openIncidentsModal").length;'
-     ' docFire("click", { target: { closest: (sel) => (sel === "[data-machine-incidents]" ? {} : null) }, preventDefault() {} });'
-     ' docFire("click", { target: { closest: () => null }, preventDefault() {} });'
-     ' return [before, names().filter((x) => x === "openIncidentsModal").length, mh.SIDE_INCIDENTS.bound]; })()',
-     '[0,1,true]',
-     "вход доски привязывает «Открыть» инцидентов в колонке страницы машины к тому же открывателю, что «⚠» панели; negative: щелчок мимо — не открывает"),
-    ("board_boot_order", '', 'await (async () => { await bootBoard(); const n = names(); const pos = (x) => n.indexOf(x); return [n.slice(0, 5), document.documentElement.lang === "en", pos("bindMonitorDrawer") >= 0, pos("loadState") < pos("setActiveView"), n.filter((x) => x === "renderAll").length, calls(), timers.map((t) => t.every).filter(Boolean), n.slice(-3), n.filter((x) => x === "mountScoutAdd").length]; })()',
-     '[["initDialogLlamas","initOnboarding","mountScoutAdd","bindMonitorDrawer","loadState"],true,true,true,0,["/api/auth/me"],[60000,86400000,60000],["fetchProxyDailyStats","fetchModelPricing","refreshRouteErrBadges"],1]',
-     "доска (i18n настоящий, initLanguage не записывается): онбординг после ламы, поле «＋ Добавить скаута» связано один раз и до загрузки состояния, монитор-ящик привязан, loadState → setActiveView, renderAll не зовётся сам (только хук языка), чип пользователя спрошен, три интервала: 60 с / сутки / 60 с"),
+     '["[data-t=\\"launch-safety-toggle\\"][data-t-id=\\"c22001:power\\"][data-node-cell-stop], [data-t=\\"machine-model-stop\\"][data-t-id=\\"c22001\\"]","clicked"]',
+     "вход доски: перетащенная вниз работающая ячейка жмёт своё «Остановить» с подтверждением: тумблер питания, где страница рисует сборку (у окна ячейки своей кнопки нет с issue #87), и «Остановить» строки, где сборки нет; negative: не имя, которого больше нигде нет (тогда ничего бы не остановилось, молча)"),
+    ("board_boot_order", '', 'await (async () => { await bootBoard(); const n = names(); const pos = (x) => n.indexOf(x); return [n.slice(0, 6), document.documentElement.lang === "en", pos("bindMonitorDrawer") >= 0, pos("loadState") < pos("setActiveView"), n.filter((x) => x === "renderAll").length, calls(), timers.map((t) => t.every).filter(Boolean), n.slice(-3), n.filter((x) => x === "mountScoutAdd").length]; })()',
+     '[["initDialogLlamas","initOnboarding","CHECKOUT_CHIP.bind","mountScoutAdd","bindMonitorDrawer","loadState"],true,true,true,0,["/api/auth/me"],[60000,86400000,60000],["fetchProxyDailyStats","fetchModelPricing","refreshRouteErrBadges"],1]',
+     "доска (i18n настоящий, initLanguage не записывается): онбординг после ламы, чтение чипа ветки при возврате и поле «＋ Добавить скаута» связаны один раз и до загрузки состояния, монитор-ящик привязан, loadState → setActiveView, renderAll не зовётся сам (только хук языка), чип пользователя спрошен, три интервала: 60 с / сутки / 60 с"),
     ("board_ready_hides_loader_when_filled", '', 'await (async () => { await bootBoard(); tick(500); const early = globalThis.__hidden; E("topologyClients").children = [1]; globalThis.__q["[data-node-cell-port]"] = {}; tick(200); const filled = globalThis.__hidden; document.body.dataset.tState = "ready"; tick(200); await settle(); return [early, filled, globalThis.__hidden, timers.some((t) => !t.every && t.at > now)]; })()', '[0,0,1,false]',
      "лоадер прячется, когда доска сказала «готово» (её первая отрисовка, refreshTopology); опрос прекращается. negative: "
      "лейна клиентов и порт ячейки — ещё не готовность: раньше лоадер ждал ячейку, а на главной доске ячеек нет с окон машин, "
@@ -221,7 +496,8 @@ PINS = [
     ("board_loadstate_failure", 'globalThis.__stubReturns["polling.loadState"] = async () => { throw new Error("state down"); };', 'await (async () => { await bootBoard(); return [globalThis.__hidden, document.body.dataset.tState, document.body.dataset.tStateDetail, E("toast").textContent, names().includes("setActiveView"), names().includes("fetchProxyDailyStats")]; })()',
      '[1,"error","state down","state down",false,true]', "negative: отказ loadState — лоадер спрятан, состояние error с причиной, тост; вид не переключается, а фоновые загрузки всё равно идут"),
     ("board_user_chip_only_when_signed_in", '', 'await (async () => { await bootBoard(); const off = E("userChip").hidden; reset(); globalThis.__fetchReply["/api/auth/me"] = { enabled: true, authenticated: true, user: "admin", role: "viewer" }; await bootBoard(); return [off, E("userChip").hidden, E("userChipName").textContent, docListeners.click.filter((l) => l.capture).length]; })()',
-     '[true,false,"admin · viewer",2]', "чип пользователя: скрыт без входа; с входом — имя с суффиксом роли и закрытие меню в capture-фазе (их два с 1.3.684: меню аккаунта и список машин в шапке)"),
+     '[true,false,"admin · viewer",4]', "Чип скрыт без входа и показывает имя с ролью после входа. Четыре меню закрываются в capture-фазе до остановки клика "
+     "другой кнопкой в шапке. Это меню аккаунта, языка, машин и карт железа."),
     ("board_header_buttons", '', 'await (async () => { await bootBoard(); fire("systemInfoBtn", "click"); fire("usageStatsBtn", "click"); await settle(); return [globalThis.location.href, names().filter((x) => x === "openUsageStatsModal"), ["gemmaTextBoostBtn", "gemmaVisionBtn", "textOnlyBtn", "revertBtn"].filter((id) => Object.keys(E(id).listeners).length)]; })()',
      '["/system",["openUsageStatsModal"],[]]',
      "кнопки заголовка: System — переход, статистика; negative: кнопки классической формы (gemma text/vision, «без mmproj», откат) ничем не связаны — форма ушла с ячейками контроллера (шаг 6.9)"),
@@ -229,13 +505,13 @@ PINS = [
      '1',
      "⚠ в строке Pools открывает окно инцидентов — привязан один раз при загрузке, а не при каждой перерисовке узла контроллера"),
     ("board_confirm_trio", '', 'await (async () => { await bootBoard(); fire("confirmCancel", "click"); let ran = 0; st.ui.pendingConfirm = () => ran++; fire("confirmDelete", "click"); fire("confirmOverlay", "click", { target: { id: "confirmOverlay" } }); fire("confirmOverlay", "click", { target: { id: "inner" } }); return [names().filter((x) => x === "closeConfirmModal").length, ran]; })()', '[2,1]', "общий confirm: отмена и подложка закрывают, содержимое — нет, подтверждение зовёт pendingConfirm"),
-    ("escape_priority_confirm_then_remote", '', 'await (async () => { await bootBoard(); const n0 = names().length; E("confirmOverlay").hidden = false; E("llamaRemoteEditOverlay").hidden = false; E("topologyLlamaEditOverlay").hidden = false; docFire("keydown", { key: "Escape" }); const a = names().slice(-1)[0]; E("confirmOverlay").hidden = true; docFire("keydown", { key: "Escape" }); const b = [E("llamaRemoteEditOverlay").hidden, names().length - n0]; docFire("keydown", { key: "Escape" }); return [a, ...b, names().length - n0, E("topologyLlamaEditOverlay").hidden]; })()',
-     '["closeConfirmModal",true,1,1,false]', "Escape: сначала confirm, потом редактор ячейки (прячется); negative: третий Escape ничего не зовёт — своего редактора у контроллера нет (шаг 6.9), его оверлей никто не закрывает"),
+    ("escape_priority_confirm_then_nothing", '', 'await (async () => { await bootBoard(); const n0 = names().length; E("confirmOverlay").hidden = false; E("topologyLlamaEditOverlay").hidden = false; docFire("keydown", { key: "Escape" }); const a = names().slice(-1)[0]; E("confirmOverlay").hidden = true; docFire("keydown", { key: "Escape" }); docFire("keydown", { key: "Escape" }); return [a, names().length - n0, E("topologyLlamaEditOverlay").hidden]; })()',
+     '["closeConfirmModal",1,false]', "Escape: сначала confirm; negative: дальше ничего не зовётся — диалога настроек сборки больше нет (issue #195), а оверлей прежнего редактора контроллера никто не закрывает (шаг 6.9)"),
     ("escape_clears_drag", '', 'await (async () => { await bootBoard(); setv("topology-dnd.topologyPointerDrag", { proxyId: "p1" }); docFire("keydown", { key: "Escape" }); return names().includes("clearTopologyPointerDrag"); })()', 'true', "Escape при перетаскивании — снимает перетаскивание"),
-    ("ctrl_enter_starts_from_the_cell_editor", '', 'await (async () => { await bootBoard(); const n0 = names().length; E("topologyLlamaEditOverlay").hidden = false; let p = 0; docFire("keydown", { key: "Enter", ctrlKey: true, preventDefault: () => p++ }); await settle(); const before = [p, names().length - n0]; E("llamaRemoteEditOverlay").hidden = false; docFire("keydown", { key: "Enter", metaKey: true, preventDefault: () => p++ }); await settle(); return [before, p, names().includes("submitRemoteLlamaStart")]; })()',
-     '[[0,0],1,true]', "Ctrl/⌘+Enter: открыт редактор ячейки — старт, событие погашено; negative: оверлей прежнего редактора контроллера не сохраняет ничего"),
-    ("editor_overlay_escape_in_capture", '', 'await (async () => { await bootBoard(); const ov = E("llamaRemoteEditOverlay"); ov.hidden = false; let sp = 0; ov.listeners.keydown[0]({ key: "Escape", stopPropagation: () => sp++ }); const closed = ov.hidden; ov.listeners.keydown[0]({ key: "Escape", stopPropagation: () => sp++ }); return [ov.tabIndex, sp, closed, (E("topologyLlamaEditOverlay").listeners.keydown || []).length]; })()', '[-1,1,true,0]',
-     "Escape на самом оверлее редактора ячейки (capture): закрывает и гасит; на скрытом — ничего; оверлей фокусируемый; negative: на оверлее прежнего редактора контроллера слушателя нет"),
+    ("ctrl_enter_saves_nothing_since_the_dialog_left", '', 'await (async () => { await bootBoard(); const n0 = names().length; let p = 0; docFire("keydown", { key: "Enter", ctrlKey: true, preventDefault: () => p++ }); await settle(); docFire("keydown", { key: "Enter", metaKey: true, preventDefault: () => p++ }); await settle(); return [p, names().length - n0, names().includes("submitRemoteLlamaStart")]; })()',
+     '[0,0,false]', "negative: Ctrl/⌘+Enter больше не сохраняет — экран настроек ушёл (issue #195), «Применить» живёт в подвале вкладки; событие не гасится и ничего не зовёт"),
+    ("editor_home_binds_no_escape", '', 'await (async () => { await bootBoard(); return [(E("cellEditorHome").listeners.keydown || []).length, (E("cellEditor").listeners.keydown || []).length, (E("topologyLlamaEditOverlay").listeners.keydown || []).length]; })()', '[0,0,0]',
+     "negative: на доме редактора (cellEditorHome), на самом узле и на оверлее прежнего редактора контроллера слушателя Escape нет — диалог ушёл (issue #195), закрывать нечего; вкладка не экран"),
     ("pointermove_drag_over_and_live_cable", '', 'await (async () => { await bootBoard(); setv("topology-dnd.topologyPointerDrag", { proxyId: "p1" }); const stale = { classList: cls() }; stale.classList.add("drag-over"); globalThis.__qa["[data-topology-router-input]"] = [stale]; const target = { classList: cls(), dataset: { routerId: "router:b" } }; globalThis.__routerAt = target; docFire("pointermove", { clientX: 10, clientY: 20 }); return [stale.classList.has("drag-over"), target.classList.has("drag-over"), globalThis.__calls.find((c) => c[0] === "drawLiveTopologyCable")?.slice(1)]; })()',
      '[false,true,[10,20]]', "pointermove при перетаскивании: прежние drag-over сняты, вход под курсором подсвечен, живой кабель ведётся к курсору"),
     ("pointermove_without_drag_is_noop", '', 'await (async () => { await bootBoard(); docFire("pointermove", { clientX: 1, clientY: 1 }); return names().includes("drawLiveTopologyCable"); })()', 'false', "negative: без перетаскивания pointermove ничего не делает"),
@@ -260,6 +536,15 @@ PINS = [
      '[["scrolled"],[],[]]',
      "a column of the board that is not at its top is `scrolled` — its title, which stays at the top while the column scrolls, then has its strip (columns.css); "
      "negative: back at the top the mark goes; a list or a terminal scrolling inside a card is not marked"),
+    # Issue #83 (2026-11-14): the machines' column title stood over the cloud providers' accounts; it names the section at the body's top now.
+    ("a_column_scroll_asks_its_title_for_the_section", '',
+     'await (async () => { await bootBoard(); const scroll = (docListeners.scroll || [])[0]; const asked = () => globalThis.__calls.filter((c) => c[0] === "COLUMN_HEADS.follow");'
+     ' scroll.fn({ target: { id: "machines-body", scrollTop: 900, classList: { contains: (c) => c === "board-scroll", toggle: () => {} } } }); const board = asked();'
+     ' scroll.fn({ target: { id: "a-list", scrollTop: 900, classList: { contains: () => false, toggle: () => {} } } }); scroll.fn({ target: null });'
+     ' return [board, asked(), (docListeners.scroll || []).length]; })()',
+     '[[["COLUMN_HEADS.follow","machines-body"]],[["COLUMN_HEADS.follow","machines-body"]],1]',
+     "a board column's scroll asks its title for the section the body shows at its top (board-heads.js, issue #83: «Machines» stood over the cloud "
+     "providers), from the one listener the column's scroll has; negative: a list scrolling inside a card, or a scroll with no target, asks nothing"),
     ("resize_observer_on_board", 'globalThis.__q[".topology-board"] = { id: "board" };', 'await (async () => { await bootBoard(); globalThis.__ro.cb(); return [globalThis.__ro.target.id, names().filter((x) => x === "drawTopologyCables").length]; })()', '["board",1]', "наблюдатель размера доски перерисовывает кабели"),
     ("classic_and_te_forms_unbound", '', 'await (async () => { await bootBoard(); return ["configForm", "MODEL_FILE", "MMPROJ_FILE", "OFFLOAD_MMPROJ", "SPEC_DRAFT_MODEL_FILE", "SPEC_ENABLED", "CHAT_TEMPLATE_FILE", "LLAMA_MODELS_DIR", "topologyLlamaEditForm", "te-MODEL_FILE", "te-MMPROJ_FILE", "te-OFFLOAD_MMPROJ", "te-SPEC_DRAFT_MODEL_FILE", "te-SPEC_ENABLED", "te-CHAT_TEMPLATE_FILE"].filter((id) => Object.keys(E(id).listeners).length); })()',
      '[]', "negative: ни поля классической формы одиночного сервера, ни поля редактора ячеек контроллера (te-) никто не слушает — обе ушли с его ячейками в шаге 6.9"),
@@ -313,7 +598,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_main.tmp.mjs"
     path.write_text(probe)

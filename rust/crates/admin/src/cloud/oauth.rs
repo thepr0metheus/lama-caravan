@@ -55,18 +55,27 @@ pub struct LoginMemory {
 #[derive(Default)]
 struct LoginBook {
     sessions: BTreeMap<String, LoginSession>,
+    ended: EndedBook,
+}
+
+/// Why a sign-in the board still asks about is no longer pending, remembered a while after it ended: a poll that lands
+/// late reads the ending, not "unknown". Every book of one-time codes keeps its endings here, by the same rule.
+#[derive(Default)]
+pub struct EndedBook {
     ended: BTreeMap<String, (f64, Value)>,
 }
 
-impl LoginBook {
+impl EndedBook {
     const KEEP: f64 = 30.0 * 60.0;
 
-    fn note_ended(&mut self, state: String, result: Value, now: f64) {
+    /// One ending noted; endings older than the keep go.
+    pub fn note_ended(&mut self, state: String, result: Value, now: f64) {
         self.ended.retain(|_, row| now - row.0 < Self::KEEP);
         self.ended.insert(state, (now, result));
     }
 
-    fn ended_result(&self, state: &str, now: f64) -> Option<Value> {
+    /// The ending of `state`, while it is remembered.
+    pub fn ended_result(&self, state: &str, now: f64) -> Option<Value> {
         self.ended.get(state).filter(|row| now - row.0 < Self::KEEP).map(|row| row.1.clone())
     }
 }
@@ -200,7 +209,7 @@ impl<'app> SignIn<'app> {
                 if let Some(session) = book.sessions.remove(&key) {
                     let pending = session.result.get("state").and_then(Value::as_str).is_none_or(|state| state == "pending");
                     let said = if pending { why.clone() } else { session.result.clone() };
-                    book.note_ended(key, said, now);
+                    book.ended.note_ended(key, said, now);
                     stops.push(session.stop);
                 }
             }
@@ -246,7 +255,7 @@ impl<'app> SignIn<'app> {
         if let Some(session) = book.sessions.get(state) {
             return session.result.clone();
         }
-        book.ended_result(state, self.app.now()).unwrap_or_else(|| json!({"state": "unknown"}))
+        book.ended.ended_result(state, self.app.now()).unwrap_or_else(|| json!({"state": "unknown"}))
     }
 
     /// A sign-in by a one-time code started for an account whose provider has one: what the operator enters, and where.

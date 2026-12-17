@@ -1,0 +1,146 @@
+# The voice-clone cell: a text read out in a voice taken from a few seconds of a sample, by one of three
+# engines the cell's TTS_ENGINE picks — XTTS-v2 (coqui-tts), CosyVoice2 (FunAudioLLM's CosyVoice, now QwenAudio's) or F5-TTS. One runner,
+# one package: a start names one version folder, and this one holds the three engines, each in a venv of its own, as they stood on the
+# machine before the package (~/tts-xtts, ~/tts-cosyvoice, ~/tts-f5). The format: docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "voice-clone"
+jobs = ["tts"]
+icon = "\U0001F99C"  # parrot
+# Where its own engine is made: CosyVoice, whose code is the source below; a link to it is this package's (#224). XTTS-v2 and F5-TTS come
+# by pip in the steps.
+repository = "https://github.com/QwenAudio/CosyVoice"
+
+[words]
+label_key = "runnerVoiceClone"
+benefits_key = "runnerVoiceCloneBenefits"
+minus_key = "runnerVoiceCloneMinus"
+
+[models]
+# The engine is the "model": each engine reads its own weights from the library (#310), the folder of its repository, by this
+# package's table of models (#437, #518) — XTTS-v2 coqui/XTTS-v2, F5-TTS SWivid/F5-TTS and its vocoder charactr/vocos-mel-24khz,
+# CosyVoice2 FunAudioLLM/CosyVoice2-0.5B —, each file of each folder listed with the size and the checksum Hugging Face gives for it at
+# the commit the table pins. An agent's import of a set fetches its files by that table (engine_weights_download); a cell fetches none.
+model_field = "TTS_ENGINE"
+table = "tts_weights.json"
+choices = ["xtts", "cosyvoice", "f5"]
+shared_picker = "ignored"
+# No give (#228): the start names no model; the server finds its engine's folders by the table.
+
+[server]
+health = "/health"
+default_health_path = "/health"
+
+[devices]
+one_card = true
+# The cell picks its device as it loads, by its engine's own need (tts_server.py, VoiceEngine.need_gb), and runs on the CPU when the card
+# lacks it, saying why in its health.
+auto_device = true
+
+[talk]
+modes = ["speech"]
+voices_path = "/v1/audio/voices"
+clone = true
+
+[start]
+command = "bash $HOME/run_tts.sh {port} {TTS_ENGINE}"
+
+# What a scout fetches before a cell starts: the launcher, the server and its table of weights (`models.table`, the one the controller
+# reads too), beside this file, and the rule of an engine's home and the base of every cell server, from the caravan's cells/. A custom
+# command that runs run_tts.sh gets the same files.
+[assets]
+files = ["run_tts.sh", "engine_home.sh", "cell_base.py", "tts_server.py", "tts_weights.json"]
+
+# CosyVoice at the commit the machine's checkout of before stands at (~/CosyVoice, read with git on 2026-11-30): 074ca6dc of 2026-05-26,
+# the head of its main still on 2026-11-30, and no tag names it (its only tags are v2.0 and flow_cache, long before). So the source is
+# GitHub's archive of that commit at the repository's new address (FunAudioLLM/CosyVoice moved to QwenAudio/CosyVoice; the commit is
+# there), pinned by its SHA-256 (two downloads on 2026-11-30 hashed to it), and the version that names the folder is the commit's short
+# name, ~/engines/voice-clone/074ca6d. It unpacks into one top folder, CosyVoice-<commit>, which the first step names CosyVoice.
+[source.archive]
+url = "https://github.com/QwenAudio/CosyVoice/archive/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc.tar.gz"
+sha256 = "10c587f0853db27667a64a0a2dc0788b1c782cdab223682691db78702082a550"
+version = "074ca6d"
+
+# CosyVoice's one submodule, third_party/Matcha-TTS, at the commit its checkout holds (dd9105b3, v0.0.5-2): an archive of GitHub's has no
+# submodule in it, so this one comes beside it, by its own SHA-256 (two downloads on 2026-11-30), and the first step lays it in place.
+[[fetch]]
+url = "https://github.com/shivammehta25/Matcha-TTS/archive/dd9105b34bf2be2230f4aa1e4769fb586a3c824e.tar.gz"
+sha256 = "59c43afae79110e4057eaa43f45b5558b556435da8fc85eab83f0c819ba3358d"
+name = "matcha-tts.tar.gz"
+say = "Matcha-TTS, CosyVoice's submodule (MIT), at the commit its checkout holds"
+
+[license]
+# CosyVoice's code (Apache-2.0), coqui-tts, which runs XTTS-v2 (MPL-2.0), and F5-TTS (MIT); Matcha-TTS beside CosyVoice is MIT too.
+spdx = "Apache-2.0 AND MPL-2.0 AND MIT"
+models = """\
+  NON-COMMERCIAL weights: XTTS-v2's (coqui/XTTS-v2) are under the Coqui Public Model License, non-commercial use only, and F5-TTS's \
+  base model (SWivid/F5-TTS) is under CC-BY-NC-4.0, non-commercial use only; CosyVoice2-0.5B's (FunAudioLLM, iic on ModelScope) are \
+  under Apache-2.0 — as their model cards on Hugging Face say (read 2026-11-30). Each engine reads its weights from the \
+  caravan's library, downloaded in /hf; neither the package nor a cell fetches any. The NVIDIA wheels in the venvs \
+  (nvidia-*, tensorrt) are NVIDIA's, under NVIDIA's own licences"""
+
+# What run_tts.sh made at a cell's first start before this package, in the folder of the version: CosyVoice's submodule laid in place, then
+# a venv an engine with its packages at the versions of the machine's venvs of before (~/tts-cosyvoice, ~/tts-xtts, ~/tts-f5, read
+# 2026-11-30) — every package of each, --no-deps, so each venv is that one, package for package: pip's resolver would refuse what the
+# machine runs (its XTTS venv holds torchaudio 2.11.0 beside torch 2.13.0). pip is the venv's own. Nothing of it asks for root.
+[[install]]
+run = "mv CosyVoice-* CosyVoice && tar -xzf matcha-tts.tar.gz -C CosyVoice/third_party/Matcha-TTS --strip-components=1 && rm matcha-tts.tar.gz"
+say = "CosyVoice's source in CosyVoice/, where run_tts.sh looks, and Matcha-TTS where CosyVoice imports it"
+
+[[install]]
+run = "python3 -m venv venv-cosyvoice"
+say = "CosyVoice's own Python"
+
+# torch 2.7.1+cu128 and its torchaudio from PyTorch's cu128 index, as run_tts.sh took them: CosyVoice's own pin (torch 2.3.1+cu121) has no
+# kernels past sm_90, and the cu128 wheels carry sm_75 to sm_120, the RTX 3090 and the RTX 5090 alike. Everything else from PyPI; some
+# come as sources there and are built here (pyworld, openai-whisper, deepspeed, and tensorrt's stubs, which fetch NVIDIA's own wheels).
+[[install]]
+run = "venv-cosyvoice/bin/python -m pip install --no-input --disable-pip-version-check --no-deps --extra-index-url https://download.pytorch.org/whl/cu128 absl-py==2.5.0 aiofiles==23.2.1 aiohappyeyeballs==2.7.1 aiohttp==3.14.3 aiosignal==1.4.0 annotated-doc==0.0.4 annotated-types==0.7.0 antlr4-python3-runtime==4.9.3 anyio==4.15.1 attrs==26.1.0 audioread==3.1.0 beautifulsoup4==4.15.0 certifi==2026.6.17 cffi==2.1.0 charset-normalizer==3.4.9 click==8.4.2 coloredlogs==15.0.1 conformer==0.3.2 contourpy==1.3.3 cryptography==50.0.2 cuda-bindings==13.3.1 cuda-pathfinder==1.5.6 cuda-toolkit==13.0.3.0 cycler==0.12.1 Cython==3.2.8 decorator==5.3.1 deepspeed==0.15.1 diffusers==0.29.0 einops==0.8.2 einx==0.4.3 fastapi-cli==0.0.4 fastapi==0.115.6 ffmpy==1.0.0 filelock==3.29.7 flatbuffers==25.12.19 fonttools==4.63.0 frozendict==2.4.7 frozenlist==1.8.0 fsspec==2024.12.0 gdown==5.1.0 google-auth-oauthlib==1.0.0 google-auth==2.55.2 gradio==5.4.0 gradio_client==1.4.2 grpcio-tools==1.82.1 grpcio==1.82.1 h11==0.16.0 hf-xet==1.5.1 hjson==3.1.0 httpcore==1.0.9 httpx==0.28.1 huggingface_hub==0.36.2 humanfriendly==10.0 hydra-core==1.3.2 HyperPyYAML==1.2.3 idna==3.18 importlib_metadata==9.0.0 inflect==7.3.1 Jinja2==3.1.6 joblib==1.5.3 kaldifst==1.8.0 kiwisolver==1.5.0 lazy-loader==0.5 librosa==0.10.2 lightning-utilities==0.15.3 lightning==2.2.4 llvmlite==0.48.0 loguru==0.7.3 markdown-it-py==4.2.0 Markdown==3.10.2 MarkupSafe==2.1.5 matplotlib==3.7.5 mdurl==0.1.2 modelscope==1.20.0 more-itertools==11.1.0 mpmath==1.3.0 msgpack==1.2.1 multidict==6.7.1 narwhals==2.23.0 networkx==3.1 ninja==1.13.0 numba==0.66.0 numpy==1.26.4 nvidia-cublas-cu12==12.8.3.14 nvidia-cublas==13.1.1.3 nvidia-cuda-cupti-cu12==12.8.57 nvidia-cuda-cupti==13.0.85 nvidia-cuda-nvrtc-cu12==12.8.61 nvidia-cuda-nvrtc==13.0.88 nvidia-cuda-runtime-cu12==12.8.57 nvidia-cuda-runtime==13.0.96 nvidia-cudnn-cu12==9.7.1.26 nvidia-cudnn-cu13==9.20.0.48 nvidia-cufft-cu12==11.3.3.41 nvidia-cufft==12.0.0.61 nvidia-cufile-cu12==1.13.0.11 nvidia-cufile==1.15.1.6 nvidia-curand-cu12==10.3.9.55 nvidia-curand==10.4.0.35 nvidia-cusolver-cu12==11.7.2.55 nvidia-cusolver==12.0.4.66 nvidia-cusparse-cu12==12.5.7.53 nvidia-cusparse==12.6.3.3 nvidia-cusparselt-cu12==0.6.3 nvidia-cusparselt-cu13==0.8.1 nvidia-nccl-cu12==2.26.2 nvidia-nccl-cu13==2.29.7 nvidia-nvjitlink-cu12==12.8.61 nvidia-nvjitlink==13.3.33 nvidia-nvshmem-cu13==3.4.5 nvidia-nvtx-cu12==12.8.55 nvidia-nvtx==13.0.85 oauthlib==4.0.0 omegaconf==2.3.0 onnx==1.16.0 onnxruntime-gpu==1.18.0 openai-whisper==20250625 orjson==3.11.9 packaging==24.2 pandas==2.3.3 pillow==11.3.0 platformdirs==4.10.0 pooch==1.9.0 propcache==0.5.2 protobuf==4.25.0 psutil==7.2.2 py-cpuinfo==9.0.0 pyarrow==18.1.0 pyasn1==0.6.4 pyasn1_modules==0.4.2 pycparser==3.0 pydantic==2.7.0 pydantic_core==2.18.1 pydub==0.25.1 Pygments==2.20.0 pyparsing==3.3.2 PySocks==1.7.1 python-dateutil==2.9.0.post0 python-multipart==0.0.12 pytorch-lightning==2.6.6 pytz==2026.2 pyworld==0.3.4 PyYAML==6.0.3 regex==2026.7.10 requests-oauthlib==2.0.0 requests==2.34.2 rich==13.7.1 ruamel.yaml.clib==0.2.15 ruamel.yaml==0.18.17 ruff==0.15.21 safehttpx==0.1.7 safetensors==0.8.0 scikit-learn==1.9.0 scipy==1.17.1 semantic-version==2.10.0 setuptools==80.10.2 shellingham==1.5.4 six==1.17.0 soundfile==0.12.1 soupsieve==2.10 soxr==1.1.0 starlette==0.41.3 sympy==1.14.0 tensorboard-data-server==0.7.2 tensorboard==2.14.0 tensorrt_cu12==10.13.3.9 tensorrt_cu12_bindings==10.13.3.9 tensorrt_cu12_libs==10.13.3.9 threadpoolctl==3.6.0 tiktoken==0.13.0 tokenizers==0.21.4 tomlkit==0.12.0 torch==2.7.1+cu128 torchaudio==2.7.1+cu128 torchmetrics==1.9.0 tqdm==4.68.4 transformers==4.51.3 triton==3.3.1 typeguard==4.5.2 typer==0.24.2 typing_extensions==4.16.0 tzdata==2026.3 urllib3==2.8.0 uvicorn==0.30.0 websockets==12.0 Werkzeug==3.1.8 wetext==0.0.4 wget==3.2 wheel==0.47.0 x-transformers==2.11.24 yarl==1.24.2 zipp==4.1.0"
+say = "CosyVoice's packages at the machine's versions (192), torch 2.7.1+cu128 among them"
+
+[[install]]
+run = "python3 -m venv venv-xtts"
+say = "XTTS-v2's own Python"
+
+[[install]]
+run = "venv-xtts/bin/python -m pip install --no-input --disable-pip-version-check --no-deps absl-py==2.5.0 aiohappyeyeballs==2.7.1 aiohttp==3.14.3 aiosignal==1.4.0 anyascii==0.3.3 attrs==26.1.0 audioread==3.1.0 certifi==2026.6.17 cffi==2.1.0 charset-normalizer==3.4.9 contourpy==1.3.3 coqpit-config==0.2.5 coqui-tts-trainer==0.3.3 coqui-tts==0.27.5 cuda-bindings==13.3.1 cuda-pathfinder==1.5.6 cuda-toolkit==13.0.3.0 cycler==0.12.1 decorator==5.3.1 docopt==0.6.2 einops==0.8.2 filelock==3.29.7 fonttools==4.63.0 frozenlist==1.8.0 fsspec==2026.6.0 grpcio==1.82.1 hf-xet==1.5.1 huggingface_hub==0.36.2 idna==3.18 inflect==7.5.0 Jinja2==3.1.6 joblib==1.5.3 kiwisolver==1.5.0 ko-speech-tools==0.1.0 lazy-loader==0.5 librosa==0.11.0 llvmlite==0.48.0 Markdown==3.10.2 MarkupSafe==3.0.3 matplotlib==3.11.0 monotonic-alignment-search==0.2.1 more-itertools==11.1.0 mpmath==1.3.0 msgpack==1.2.1 multidict==6.7.1 narwhals==2.23.0 networkx==3.6.1 num2words==0.5.14 numba==0.66.0 numpy==2.4.6 nvidia-cublas==13.1.1.3 nvidia-cuda-cupti==13.0.85 nvidia-cuda-nvrtc==13.0.88 nvidia-cuda-runtime==13.0.96 nvidia-cudnn-cu13==9.20.0.48 nvidia-cufft==12.0.0.61 nvidia-cufile==1.15.1.6 nvidia-curand==10.4.0.35 nvidia-cusolver==12.0.4.66 nvidia-cusparse==12.6.3.3 nvidia-cusparselt-cu13==0.8.1 nvidia-nccl-cu13==2.29.7 nvidia-nvjitlink==13.3.33 nvidia-nvshmem-cu13==3.4.5 nvidia-nvtx==13.0.85 packaging==26.2 pillow==12.3.0 platformdirs==4.10.0 pooch==1.9.0 propcache==0.5.2 protobuf==7.35.1 psutil==7.2.2 pycparser==3.0 pyparsing==3.3.2 pysbd==0.3.4 python-dateutil==2.9.0.post0 PyYAML==6.0.3 regex==2026.7.10 requests==2.34.2 safetensors==0.8.0 scikit-learn==1.9.0 scipy==1.18.0 setuptools==83.0.0 six==1.17.0 soundfile==0.14.0 soxr==1.1.0 sympy==1.14.0 tensorboard-data-server==0.7.2 tensorboard==2.21.0 threadpoolctl==3.6.0 tokenizers==0.22.2 torch==2.13.0 torchaudio==2.11.0 torchcodec==0.14.0 tqdm==4.68.4 transformers==4.57.6 triton==3.7.1 typeguard==4.5.2 typing_extensions==4.16.0 urllib3==2.8.0 Werkzeug==3.1.8 yarl==1.24.2"
+say = "coqui-tts and its packages at the machine's versions (102)"
+
+[[install]]
+run = "python3 -m venv venv-f5"
+say = "F5-TTS's own Python"
+
+[[install]]
+run = "venv-f5/bin/python -m pip install --no-input --disable-pip-version-check --no-deps accelerate==1.14.0 aiohappyeyeballs==2.7.1 aiohttp==3.14.3 aiosignal==1.4.0 annotated-doc==0.0.4 annotated-types==0.7.0 antlr4-python3-runtime==4.9.3 anyio==4.15.1 attrs==26.1.0 audioread==3.1.0 bitsandbytes==0.49.2 boto3==1.43.46 botocore==1.43.46 brotli==1.2.0 cached_path==1.8.10 certifi==2026.6.17 cffi==2.1.0 charset-normalizer==3.4.9 click==8.4.2 contourpy==1.3.3 cryptography==50.0.2 cuda-bindings==13.3.1 cuda-pathfinder==1.5.6 cuda-toolkit==13.0.3.0 cycler==0.12.1 datasets==5.0.1 decorator==5.3.1 dill==0.4.1 einops==0.8.2 einx==0.4.3 ema-pytorch==0.7.9 encodec==0.1.1 f5-tts==1.1.21 fastapi==0.139.0 filelock==3.29.7 fonttools==4.63.0 frozendict==2.4.7 frozenlist==1.8.0 fsspec==2026.4.0 gitdb==4.0.12 GitPython==3.2.0 google-api-core==2.31.0 google-auth==2.55.2 google-cloud-core==2.6.0 google-cloud-storage==3.12.1 google-crc32c==1.8.0 google-resumable-media==2.10.0 googleapis-common-protos==1.75.0 gradio==6.20.0 gradio_client==2.5.0 groovy==0.1.2 h11==0.16.0 hf-gradio==0.4.1 hf-xet==1.5.1 httpcore==1.0.9 httpx==0.28.1 huggingface_hub==1.23.0 hydra-core==1.3.4 idna==3.18 Jinja2==3.1.6 jmespath==1.1.0 joblib==1.5.3 kiwisolver==1.5.0 lazy-loader==0.5 librosa==0.11.0 llvmlite==0.48.0 loguru==0.7.3 markdown-it-py==4.2.0 MarkupSafe==3.0.3 matplotlib==3.11.0 mdurl==0.1.2 mpmath==1.3.0 msgpack==1.2.1 multidict==6.7.1 multiprocess==0.70.19 narwhals==2.23.0 networkx==3.6.1 numba==0.66.0 numpy==2.4.6 nvidia-cublas==13.1.1.3 nvidia-cuda-cupti==13.0.85 nvidia-cuda-nvrtc==13.0.88 nvidia-cuda-runtime==13.0.96 nvidia-cudnn-cu13==9.20.0.48 nvidia-cufft==12.0.0.61 nvidia-cufile==1.15.1.6 nvidia-curand==10.4.0.35 nvidia-cusolver==12.0.4.66 nvidia-cusparse==12.6.3.3 nvidia-cusparselt-cu13==0.8.1 nvidia-nccl-cu13==2.29.7 nvidia-nvjitlink==13.3.33 nvidia-nvshmem-cu13==3.4.5 nvidia-nvtx==13.0.85 omegaconf==2.3.1 orjson==3.11.9 packaging==26.2 pandas==3.0.3 pillow==12.3.0 platformdirs==4.10.0 pooch==1.9.0 propcache==0.5.2 proto-plus==1.28.1 protobuf==7.35.1 psutil==7.2.2 pyarrow==25.0.0 pyasn1==0.6.4 pyasn1_modules==0.4.2 pycparser==3.0 pydantic==2.13.4 pydantic_core==2.46.4 pydub==0.25.1 Pygments==2.20.0 pyparsing==3.3.2 pypinyin==0.55.0 python-dateutil==2.9.0.post0 python-multipart==0.0.32 pytz==2026.2 PyYAML==6.0.3 regex==2026.7.10 requests==2.34.2 rich==13.9.4 rjieba==0.2.1 s3transfer==0.19.1 safehttpx==0.1.7 safetensors==0.8.0 scikit-learn==1.9.0 scipy==1.18.0 semantic-version==2.10.0 sentry-sdk==2.64.0 setuptools==83.0.0 shellingham==1.5.4 six==1.17.0 smmap==5.0.3 soundfile==0.14.0 soxr==1.1.0 starlette==1.3.1 sympy==1.14.0 threadpoolctl==3.6.0 tokenizers==0.22.2 tomli==2.4.1 tomlkit==0.14.0 torch-einops-utils==0.1.7 torch==2.13.0 torchaudio==2.11.0 torchcodec==0.14.0 torchdiffeq==0.2.5 tqdm==4.68.4 transformers-stream-generator==0.0.5 transformers==5.13.1 triton==3.7.1 typer==0.26.8 typing-inspection==0.4.2 typing_extensions==4.16.0 Unidecode==1.4.0 urllib3==2.8.0 uvicorn==0.51.0 vocos==0.1.0 wandb==0.28.0 x-transformers==2.23.3 xxhash==3.8.1 yarl==1.24.2"
+say = "F5-TTS and its packages at the machine's versions (162)"
+
+# The plumbing engine of tts_server.py (mock: a melody, no GPU), which needs numpy alone: its venv, as run_tts.sh made one.
+[[install]]
+run = "python3 -m venv venv-mock && venv-mock/bin/python -m pip install --no-input --disable-pip-version-check --no-deps numpy==2.4.6"
+say = "the mock engine's Python, numpy alone"
+
+# Each engine loads in its own Python, as the server imports it: CosyVoice from its source and Matcha-TTS beside it.
+[[install]]
+run = '''PYTHONPATH="$PWD/CosyVoice:$PWD/CosyVoice/third_party/Matcha-TTS" venv-cosyvoice/bin/python -c "from cosyvoice.cli.cosyvoice import CosyVoice2"'''
+say = "CosyVoice2 loads in its own Python, from the source here"
+
+[[install]]
+run = "venv-xtts/bin/python -c 'from TTS.api import TTS'"
+say = "coqui-tts (XTTS-v2) loads in its own Python"
+
+[[install]]
+run = "venv-f5/bin/python -c 'from f5_tts.api import F5TTS'"
+say = "F5-TTS loads in its own Python"
+
+[needs]
+# Some pins come as sources and are compiled here (pyworld).
+tools = ["cc", "c++"]
+python = "3.12"  # the venvs of before are Python 3.12.3's; several pins have wheels for 3.12 and not later (onnxruntime-gpu 1.18.0)
+notes = """\
+  Linux x86-64 with an NVIDIA card for speed (each engine runs on the CPU when the card lacks room): a driver that runs CUDA 12.8 for \
+  CosyVoice's torch and CUDA 13 for XTTS's and F5's (the R580 branch or newer covers both); no CUDA toolkit — the CUDA libraries come \
+  as NVIDIA's wheels. Python 3.12 itself, not a later one: the format says no ceiling, and some wheels exist for 3.12 alone. python3 \
+  with venv (on Debian, the python3-venv package); a C and a C++ compiler; FFmpeg's shared libraries (torchcodec reads and writes \
+  audio with them: on Debian and Ubuntu, the package ffmpeg). The install reaches pypi.org, download.pytorch.org and pypi.nvidia.com \
+  (tensorrt), and takes about 27 GB on the disk"""

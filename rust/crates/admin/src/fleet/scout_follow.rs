@@ -11,10 +11,10 @@
 //! press is the same cycle by hand (the owner, 2026-11-08: the menu, with the cycle): a busy scout is asked again just so, instead of refused.
 //! `CARAVAN_SCOUT_FOLLOW=off` turns off what the controller does by itself; the menu still works.
 
-use super::scout_bundle::{NotTaken, ScoutBundle};
+use super::scout_bundle::{BundleFacts, NotTaken, RunningScout, ScoutBundle};
 use crate::app::App;
 use plumbing::log::Log;
-use rules::{AppError, Coerce};
+use rules::AppError;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -210,12 +210,15 @@ impl ScoutFollow {
             return;
         }
         let bundle = ScoutBundle::of(app);
-        let facts = bundle.facts();
+        let scout = RunningScout::of(report);
+        // The bundle of the machine's own kind: a Mac is handed the scout built for a Mac, and none when the release carries none for it.
+        let facts = bundle.facts_of(&scout);
         let release = facts.as_ref().map(|facts| facts.commit().to_string());
-        let says = facts.as_ref().is_some_and(|facts| facts.says_content());
-        let running = Coerce::stripped(report.get("scoutCommit"));
+        let says = facts.as_ref().is_some_and(BundleFacts::says_content);
+        // absent-ok: a scout that names no release has nothing to replace itself by, and `decide` follows nothing for "".
+        let running = scout.commit().unwrap_or_default();
         let now = app.clock.monotonic();
-        let follow = app.scout_follow.step(host_id, release.as_deref(), says, &running, || bundle.same_scout(&running), now);
+        let follow = app.scout_follow.step(host_id, release.as_deref(), says, running, || bundle.same_scout(&scout), now);
         let Some(release) = release.filter(|_| matches!(follow, Follow::Hand(_) | Follow::Same)) else {
             return;
         };
@@ -231,7 +234,8 @@ impl ScoutFollow {
     /// RETRY_SEC apart, TRIES times, and the answer says so (`waiting`). Its other refusals are the board's as before.
     pub fn by_hand(app: &App, host_id: &str) -> Result<Value, AppError> {
         let bundle = ScoutBundle::of(app);
-        let release = bundle.facts().map(|facts| facts.commit().to_string());
+        // A machine that is not known, or whose kind the release carries no scout for, has nothing to begin: `update` below says why.
+        let release = bundle.for_host(host_id).ok().flatten().map(|facts| facts.commit().to_string());
         if let Some(release) = release.as_deref()
             && !app.scout_follow.begin_by_hand(host_id, release, app.clock.monotonic())
         {

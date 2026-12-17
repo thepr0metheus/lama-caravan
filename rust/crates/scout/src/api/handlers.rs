@@ -4,6 +4,8 @@ use crate::cells::Cells;
 use crate::cells::table::CellTable;
 use crate::engines::ForeignEngines;
 use crate::errors::AppError;
+use crate::measure::MeasurePlan;
+use crate::models::CacheKeeper;
 use crate::scout::Scout;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
@@ -20,6 +22,8 @@ pub type Query = BTreeMap<String, String>;
 pub type GetHandler = fn(&Arc<Scout>) -> Result<Value, AppError>;
 /// Answers a GET with a query.
 pub type QueryHandler = fn(&Arc<Scout>, &Query) -> Result<Value, AppError>;
+/// Answers a GET with a query by a file's bytes: the file it names.
+pub type FileHandler = fn(&Arc<Scout>, &Query) -> Result<std::path::PathBuf, AppError>;
 /// Answers a POST: the answer, and its status.
 pub type PostHandler = fn(&Arc<Scout>, BodyReader<'_>) -> Result<(Value, u16), AppError>;
 
@@ -28,7 +32,7 @@ pub struct Handlers;
 
 impl Handlers {
     /// The open GETs and those behind the token: which is which, the route table says.
-    pub const GETS: [(&'static str, GetHandler); 19] = [
+    pub const GETS: [(&'static str, GetHandler); 21] = [
         ("/api/pairing", |scout| Ok(scout.report.pairing())),
         ("/api/health", Self::health),
         ("/api/state", |scout| Ok(Value::Object(scout.report.public()))),
@@ -39,6 +43,8 @@ impl Handlers {
         ("/api/host/driver", |scout| Ok(scout.driver_packages.facts())),
         ("/api/host/driver/install-status", |scout| Ok(scout.driver_install.status())),
         ("/api/host/listeners", |scout| Ok(scout.machine.listeners())),
+        ("/api/host/hardware", |scout| Ok(scout.machine.hardware())),
+        ("/api/host/hardware/measure", |scout| Ok(scout.measure.status())),
         ("/api/llama-node/configs", |scout| Ok(json!({"ok": true, "configs": scout.configs.listing()}))),
         ("/api/llama-node/update-status", |scout| Ok(scout.builds.status())),
         ("/api/llama-node/builds", |scout| Ok(scout.builds.archive())),
@@ -50,8 +56,13 @@ impl Handlers {
         ("/", |_| Err(AppError::with_status("the server answers this itself", 500))),
     ];
 
+    /// The GETs answered with a file's bytes.
+    pub const FILES: [(&'static str, FileHandler); 1] = [("/api/engines/copy-piece", |scout, query| {
+        scout.engine_installs.copy_piece(query.get("name").map_or("", String::as_str))
+    })];
+
     /// The GETs asked with a query.
-    pub const QUERIES: [(&'static str, QueryHandler); 2] = [
+    pub const QUERIES: [(&'static str, QueryHandler); 6] = [
         ("/api/llama-node/log", |scout, query| {
             Ok(scout.cells.log(
                 query.get("cell").map(String::as_str),
@@ -60,10 +71,17 @@ impl Handlers {
             ))
         }),
         ("/api/telemetry", |scout, query| Ok(scout.telemetry.since(query.get("since").map(String::as_str)))),
+        ("/api/llama-node/cache/library", |scout, query| {
+            let said = |key: &str| query.get(key).map(String::as_str);
+            Ok(Self::ok_with(&scout.cells.keeper.look_at_library(said("path"), said("formats"))?))
+        }),
+        ("/api/engines/install-status", Self::install_status),
+        ("/api/engines/copy-status", |scout, query| Ok(scout.engine_installs.copy_status_since(Self::since(query)?))),
+        ("/api/engines/trial-status", |scout, query| Ok(scout.engine_trials.status_since(Self::since(query)?))),
     ];
 
     /// The POSTs behind the token.
-    pub const POSTS: [(&'static str, PostHandler); 27] = [
+    pub const POSTS: [(&'static str, PostHandler); 39] = [
         ("/api/heartbeat", |scout, _| Ok((scout.heartbeat.once()?, 200))),
         ("/api/unpair", |scout, _| Ok((scout.heartbeat.unpair()?, 200))),
         ("/api/scout/update", |scout, body| {
@@ -76,6 +94,7 @@ impl Handlers {
         ("/api/llama-node/autostart", Self::autostart),
         ("/api/host/reboot", |_, _| Ok(Power::issue("reboot"))),
         ("/api/host/driver/install", Self::driver_install),
+        ("/api/host/hardware/measure", Self::measure),
         ("/api/host/poweroff", |_, _| Ok(Power::issue("poweroff"))),
         ("/api/llama-node/stop", Self::stop),
         ("/api/llama-node/update", |scout, body| Ok((scout.builds.start_update(&Value::Object(body()?))?, 200))),
@@ -100,15 +119,46 @@ impl Handlers {
         ("/api/llama-node/cache/work", |scout, body| {
             let asked = body()?;
             let said = |key: &str| asked.get(key).cloned().unwrap_or(Value::Null);
+            if asked.get("how").and_then(Value::as_str) == Some("preview") {
+                return Ok((scout.cells.keeper.preview(&scout.cells.work_keeper, &asked)?, 200));
+            }
+            if ["needBytes", "shelf", "files"].iter().any(|key| asked.contains_key(*key)) {
+                return Err(AppError::new("preview required"));
+            }
+            if asked.get("how").and_then(Value::as_str) == Some("disk") {
+                let mount = Coerce::stripped(asked.get("path"));
+                return Ok((Self::ok_with(&scout.cells.keeper.choose_disk(&scout.cells.work_keeper, &mount)?), 200));
+            }
             Ok((Self::ok_with(&scout.cells.work_keeper.set_work(&said("path"), &said("how"))?), 200))
+        }),
+        ("/api/llama-node/engine-data", |scout, body| {
+            let asked = body()?;
+            let work = scout.cells.work_models.folder_chosen().then(|| scout.cells.work_models.cache_dir());
+            let said = scout.cells.engine_data.set(
+                asked.get("dirs").unwrap_or(&Value::Null),
+                &scout.cells.models.model_cache_dir(),
+                work.as_deref(),
+            )?;
+            Ok((Self::ok_with(&said), 200))
         }),
         ("/api/llama-node/cache/work/budget", |scout, body| {
             Ok((Self::ok_with(&scout.cells.work_keeper.set_budget(body()?.get("budgetBytes").unwrap_or(&Value::Null))?), 200))
         }),
+        ("/api/llama-node/cache/work/delete", |scout, body| {
+            Ok((Self::ok_with(&scout.cells.work_keeper.delete_work_quant(&Value::Object(body()?))?), 200))
+        }),
+        ("/api/llama-node/cache/work/hold", |scout, body| Ok((Self::ok_with(&Cells::hold_shelf(&scout.cells, body()?)?), 200))),
+        ("/api/llama-node/cache/work/let-go", |scout, body| {
+            Ok((Self::ok_with(&scout.cells.let_shelf_go(&Value::Object(body()?))?), 200))
+        }),
+        ("/api/llama-node/cache/rename", |scout, body| {
+            let shelves = [scout.cells.keeper.as_ref(), scout.cells.work_keeper.as_ref()];
+            Ok((CacheKeeper::rename_on(&shelves, &body()?)?, 200))
+        }),
         ("/api/llama-node/cache/off", |scout, body| {
             let asked = body()?;
             let said = |key: &str| asked.get(key).cloned().unwrap_or(Value::Null);
-            Ok((Self::ok_with(&scout.cells.keeper.set_off(&said("off"), &said("library"))?), 200))
+            Ok((Self::ok_with(&scout.cells.keeper.set_off(&said("off"), &said("library"), &said("fromFolder"))?), 200))
         }),
         ("/api/llama-node/cache/delete-foreign", |scout, body| {
             Ok((Self::ok_with(&scout.cells.keeper.delete_foreign(body()?.get("expectBytes"))?), 200))
@@ -119,6 +169,12 @@ impl Handlers {
         ("/api/engines/start", |scout, body| Self::server(scout, "start", body)),
         ("/api/engines/stop", |scout, body| Self::server(scout, "stop", body)),
         ("/api/engines/keep-at-boot", |scout, body| Self::keep_at_boot(scout, body)),
+        ("/api/engines/install", |scout, body| Ok((scout.engine_installs.install(&body()?, Some(&scout.engine_trials))?, 200))),
+        ("/api/engines/trial", |scout, body| Ok((scout.engine_trials.start(&body()?, scout.engine_installs.running())?, 200))),
+        ("/api/engines/uninstall", Self::uninstall_engine),
+        ("/api/engines/inspect", |scout, body| Ok((scout.engine_installs.inspect(&body()?)?, 200))),
+        ("/api/engines/copy", |scout, body| Ok((scout.engine_installs.make_copy(&body()?)?, 200))),
+        ("/api/engines/copy-done", |scout, _| Ok((scout.engine_installs.copy_done()?, 200))),
     ];
 
     fn health(scout: &Arc<Scout>) -> Result<Value, AppError> {
@@ -145,6 +201,9 @@ impl Handlers {
 
     fn start(scout: &Arc<Scout>, body: BodyReader<'_>) -> Result<(Value, u16), AppError> {
         let payload = body()?;
+        if let Some(id) = payload.get("cellId").and_then(rules::CellId::read) {
+            scout.autostart.cancel_boot(Some(&id));
+        }
         let result = Cells::start(&scout.cells, payload.clone())?;
         let ok = result.get("ok") == Some(&Value::Bool(true));
         if ok {
@@ -163,6 +222,21 @@ impl Handlers {
         Ok((scout.driver_packages.install(&Coerce::text(fields.get("package")), &scout.driver_install)?, 200))
     }
 
+    /// A measurement of the machine's links, laid out from its hardware reading, the scout's model files and its controller; refused while the
+    /// machine is busy.
+    fn measure(scout: &Arc<Scout>, _body: BodyReader<'_>) -> Result<(Value, u16), AppError> {
+        let reading = scout.machine.hardware();
+        let plan = MeasurePlan {
+            hardware: &reading,
+            files: scout.model_files(),
+            controller: scout.config.text("controllerUrl"),
+            token: scout.config.token(),
+            threads: os::Cpu::available(),
+        };
+        let busy = Arc::clone(scout);
+        Ok((scout.measure.start(&plan, Arc::new(move || busy.busy_now()))?, 200))
+    }
+
     /// A stop of the cell `cellId` names; a request that names none stops every cell of this scout.
     fn stop(scout: &Arc<Scout>, body: BodyReader<'_>) -> Result<(Value, u16), AppError> {
         let fields = body()?;
@@ -170,6 +244,7 @@ impl Handlers {
             Some(said) => Some(CellTable::named(Some(said))?),
             None => None,
         };
+        scout.autostart.cancel_boot(id.as_deref());
         Ok((scout.cells.stop(id.as_deref()), 200))
     }
 
@@ -197,6 +272,27 @@ impl Handlers {
             )?,
             200,
         ))
+    }
+
+    /// The install job, with its lines after the first `since` (from the first when not said): a count of lines, or a refusal.
+    fn install_status(scout: &Arc<Scout>, query: &Query) -> Result<Value, AppError> {
+        Ok(scout.engine_installs.status_since(Self::since(query)?))
+    }
+
+    /// The count of lines a reader has, `since`: 0 when not said, refused when it is no count.
+    fn since(query: &Query) -> Result<u64, AppError> {
+        match query.get("since").map(String::as_str).filter(|said| !said.is_empty()) {
+            Some(said) => said.parse().map_err(|_| AppError::new(format!("since is a count of lines: {said}"))),
+            None => Ok(0),
+        }
+    }
+
+    /// One installed version removed, weighed against the cells that run now.
+    fn uninstall_engine(scout: &Arc<Scout>, body: BodyReader<'_>) -> Result<(Value, u16), AppError> {
+        let fields = body()?;
+        let (engine, version) = (Coerce::text(fields.get("engine")), Coerce::text(fields.get("version")));
+        let trying = scout.engine_trials.running_tag();
+        Ok((scout.engine_installs.uninstall(&engine, &version, &scout.running_cells(), trying.as_deref())?, 200))
     }
 
     fn keep_at_boot(scout: &Arc<Scout>, body: BodyReader<'_>) -> Result<(Value, u16), AppError> {

@@ -52,6 +52,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
@@ -364,6 +365,11 @@ PINS = [
      {"made": 0, "background": None, "classes": []},
      "defect guard: on and off again before the brook's code arrives — the late start is dropped, no brook left running unseen"),
     # ── the dock under the switch ──
+    ("header_svg", "",
+     """(() => { const s = new RiverSwitch(page(), new RiverPrefs(store())); s.mount();
+       const { k } = dockIn();
+       return [s.button.children[0].innerHTML?.includes('data-icon="river"'), k.button.children[0].innerHTML?.includes('data-icon="down"')]; })()""",
+     [True, True], "the switch and its dock use the local SVG drawings even before translation"),
     ("dock_starts_closed", "",
      "(() => { const { host, k } = dockIn(); return { host: host.children.map((c) => c.dataset.t), hidden: k.panel.hidden,"
      " expanded: k.button.getAttribute(\"aria-expanded\"), state: k.button.dataset.tState, controls: k.button.getAttribute(\"aria-controls\"),"
@@ -808,7 +814,7 @@ def main():
     got = {}
     for pid, setup, expr, _expected, _msg in PINS:
         probe = (PREAMBLE + f"try {{ {setup}\n  out.v = {expr}; }} catch (e) {{ out.v = {{ __threw: String(e && e.message || e) }}; }}\n"
-                 "console.log(JSON.stringify(out.v === undefined ? null : out.v)); process.exit(0);\n")
+                 + emit("out.v === undefined ? null : out.v"))
         probe_path = ROOT / "scripts" / f".probe_js_river_{pid}.tmp.mjs"
         probe_path.write_text(probe)
         try:

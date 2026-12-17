@@ -7,6 +7,10 @@
 // that does not leave by itself, never with an end guessed for it, a served one with no deadline said has a bar with no end, and
 // a slot count nobody said is "?". The board says which model a request is on (`keyOf`), the clock is a parameter: the rule is
 // read by value (scripts/test_js_model_queue.py).
+// The scale under each bar is captioned with WHOSE time it is (issue #199): a waiting request's own deadline — to its pool's
+// next ready row, or to 503 — and a served one's client timeout for the whole answer; never the queue's common limit, which is
+// the settings' words. The caption is drawn by the scale's own renderer from the scale's own end label, so the number lives in
+// one place; the destination words are the same the end-mark used (pbQueueToRow / pbQueueToNext / pbQueueTo503).
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 
@@ -53,6 +57,22 @@ export class QueueScale {
 }
 
 export class ModelQueue {
+  // A local model's key, by its output: what Routing keys its cables and cards by (PoolBoard.key) and the queues here. "" for no output.
+  static outputKey(outputId) {
+    return outputId ? `out:${outputId}` : "";
+  }
+
+  // The local model a request is on now, by its key (`outputKey`): a pool's row names it — the row it is on now, a request that went on
+  // is the next row's — and a request routed straight to a model names the model's output. "" — no local model: a subscription's row has
+  // no queue of the caravan's, nor has a request on a row its pool does not have. One rule for Routing (PoolBoard.queueKey) and a
+  // machine's page (cell-call.js), which read the same rows; `pools` are the board's (topology.pools).
+  static keyOf(item, pools) {
+    const pool = (pools || []).find((p) => String(p.id) === String(item?.cloudPoolId || ""));
+    const row = (pool?.steps || []).find((s) => String(s.id) === String(item?.poolStepId ?? ""));
+    if (row) return row.kind === "output" ? ModelQueue.outputKey(row.output) : "";
+    return pool || !item?.routedOutputId ? "" : ModelQueue.outputKey(String(item.routedOutputId));
+  }
+
   // The monitor's `agents` ({port: {active: [request]}}) → a queue for each model a request is on now, by the model's key on the
   // board. `keyOf(request)` names the model ("" — none the board draws); `slots(group)` the slots the proxy counted for the
   // request's upstream (`slotTotals`), or nothing; `now` is epoch milliseconds. A request still being routed — queued, with no
@@ -156,8 +176,10 @@ export class ModelQueue {
   // it waited, how long is left, and what comes at the end of it. `rowOf(request)` is the number of the row a request that goes
   // on would go to, or null when the board cannot say which (the proxy picks the next ready row at that moment). `poolName(id)` is
   // the name the board shows a pool by: a request carries its pool's id, and an id like `gpt-6-1-sol` beside another model's queue
-  // read as the model the request was for (the owner's strip, 2026-10-26).
-  html(rowOf = () => null, poolName = (id) => id) {
+  // read as the model the request was for (the owner's strip, 2026-10-26). `why` says, in the page's words, why the requests of this
+  // model wait at all — the controller says the reason of an assembly of an on-demand group (issue #304), and only the page has the
+  // six languages for it; "" — the model is none of the groups' and the queue says its own lengths.
+  html(rowOf = () => null, poolName = (id) => id, why = "") {
     const busy = { busy: String(this.running.length), slots: this.slotsText };
     const running = this.running.map((r) => `<div class="pb-queue-slot" data-t="pb-queue-slot">`
       + `<span class="pb-queue-who"><b>${escapeHtml(r.client)}</b>${r.pool ? ` · ${escapeHtml(poolName(r.pool))}` : ""}</span>`
@@ -166,7 +188,8 @@ export class ModelQueue {
     const state = this.waiting.length ? "waiting" : this.running.length ? "busy" : "idle";
     return `<div class="pb-queue" data-t="pb-queue" data-t-state="${state}">`
       + `<div class="pb-queue-head">${escapeHtml(t("pbQueueBusy", busy))}</div>${running}`
-      + `<div class="pb-queue-head${this.waiting.length ? " waiting" : ""}">${escapeHtml(this.waitingHead())}</div>${waits}</div>`;
+      + `<div class="pb-queue-head${this.waiting.length ? " waiting" : ""}">${escapeHtml(this.waitingHead())}</div>`
+      + `${why ? `<div class="pb-queue-why" data-t="pb-queue-why">${escapeHtml(why)}</div>` : ""}${waits}</div>`;
   }
 
   // How long a slot has been held, and how long its client still waits — "end unknown" while the proxy says no deadline.
@@ -184,16 +207,38 @@ export class ModelQueue {
     const share = (x) => Number(x.toFixed(1));
     const parts = (span.queued > 0 ? `<i style="width: ${share(span.queued)}%"></i>` : "")
       + `<i class="ran" style="left: ${share(span.queued)}%; width: ${share(span.ran)}%"></i>`;
-    return ModelQueue.scaleHtml(span.total, "run", parts, this.runningWords(r), t("pbQueueRunScaleTitle"));
+    return ModelQueue.scaleHtml(span.total, "run", parts, this.runningWords(r), t("pbQueueRunScaleTitle"), ModelQueue.scaleNote("run"));
   }
 
-  // A bar on its scale of `total` seconds: its parts, the steps ticked inside it and labelled under it.
-  static scaleHtml(total, look, parts, label, title = "") {
+  // Whose time a scale shows, said under it (issue #199). A waiting request's OWN deadline: `next` — it goes on to its pool's
+  // next ready row (the row's number when the board can say it, else "on"), `refuse` — its client is answered 503. A served
+  // request (`run`): its client's timeout for the whole answer. The destination is the same words the end-mark used, so it lives
+  // in one place; the number is filled by the scale renderer from its own end label, never a second copy. The queue's common
+  // limits are the settings' words (ModelQueueSettings.said), not this. null — no case the proxy said: no scale is drawn, and
+  // the row names the absence itself ("no limit", "end unknown"), never a zero or a guessed number.
+  static scaleNote(look, row = null) {
+    if (look === "run") return { key: "pbQueueScaleRun", title: "pbQueueRunScaleTitle" };
+    if (look === "next") return { key: "pbQueueScaleOwn", title: "pbQueueToNextTitle",
+      vars: { fate: row ? t("pbQueueToRow", { n: String(row) }) : t("pbQueueToNext") } };
+    if (look === "refuse") return { key: "pbQueueScaleOwn", title: "pbQueueTo503Title", vars: { fate: t("pbQueueTo503") } };
+    return null;
+  }
+
+  // A bar on its scale of `total` seconds: its parts, the steps ticked inside it and labelled under it, and — when `note` says
+  // whose time it is — the caption under the ticks. The caption's number is the scale's own end label (`time`), so the figure
+  // is worked out once, by QueueScale, and read here; `note` is ModelQueue.scaleNote's rule.
+  static scaleHtml(total, look, parts, label, title = "", note = null) {
     const { ticks, labels } = QueueScale.of(total);
+    const end = labels.length ? labels[labels.length - 1].text : "";
+    const noteHtml = note
+      ? `<span class="pb-queue-scale-note ${look}"${note.title ? ` title="${escapeHtml(t(note.title))}"` : ""}>`
+        + `${escapeHtml(t(note.key, { ...note.vars, time: end }))}</span>`
+      : "";
     return `<span class="pb-queue-scale"${title ? ` title="${escapeHtml(title)}"` : ""}>`
       + `<span class="pb-queue-bar ${look}" role="img" aria-label="${escapeHtml(label)}">`
       + `${parts}${ticks.map((at) => `<s style="left: ${at}"></s>`).join("")}</span>`
-      + `<span class="pb-queue-ticks">${labels.map((l) => `<span class="${l.edge}" style="left: ${l.at}">${escapeHtml(l.text)}</span>`).join("")}</span></span>`;
+      + `<span class="pb-queue-ticks">${labels.map((l) => `<span class="${l.edge}" style="left: ${l.at}">${escapeHtml(l.text)}</span>`).join("")}</span>`
+      + `${noteHtml}</span>`;
   }
 
   waitingHead() {
@@ -211,20 +256,17 @@ export class ModelQueue {
     const time = `<b>${escapeHtml(t("pbQueueWaited", { time: QueueTime.clock(span.waited) }))}</b> · `
       + escapeHtml(span.left === null ? t("pbQueueNoLimit") : t("pbQueueLeft", { time: QueueTime.left(span.left) }));
     let scale = `<span class="pb-queue-scale none"></span>`;
-    let fate = "";
     if (span.total !== null) {
-      scale = ModelQueue.scaleHtml(span.total, w.leaveTo || "unsaid", `<i style="width: ${Number(span.fill.toFixed(1))}%"></i>`,
-        time.replace(/<[^>]+>/g, ""));
-      // What comes at the end, as the proxy said it; an end it did not say is not drawn as either.
+      // What comes at the end, as the proxy said it, is the scale's own caption (scaleNote): whose deadline this is and where
+      // it leads — the pool's next row by its number, or 503. An end the proxy did not say is drawn as neither: no scale, no
+      // caption, the row's own words name the absence ("no limit").
       const row = w.leaveTo === "next" ? rowOf(w) : null;
-      const [words, title] = w.leaveTo === "next"
-        ? [row ? t("pbQueueToRow", { n: String(row) }) : t("pbQueueToNext"), t("pbQueueToNextTitle")]
-        : [t("pbQueueTo503"), t("pbQueueTo503Title")];
-      fate = w.leaveTo ? `<span class="pb-queue-fate ${w.leaveTo}" title="${escapeHtml(title)}">${escapeHtml(words)}</span>` : "";
+      scale = ModelQueue.scaleHtml(span.total, w.leaveTo || "unsaid", `<i style="width: ${Number(span.fill.toFixed(1))}%"></i>`,
+        time.replace(/<[^>]+>/g, ""), "", ModelQueue.scaleNote(w.leaveTo, row));
     }
     return `<div class="pb-queue-wait" data-t="pb-queue-wait" data-t-state="${w.leaveTo || "stays"}">`
       + `<span class="pb-queue-pos">${index + 1}</span>`
       + `<span class="pb-queue-who"><b>${escapeHtml(w.client)}</b>${w.pool ? ` · ${escapeHtml(poolName(w.pool))}` : ""}${head}</span>`
-      + `${scale}<span class="pb-queue-time">${time}</span>${fate}</div>`;
+      + `${scale}<span class="pb-queue-time">${time}</span></div>`;
   }
 }

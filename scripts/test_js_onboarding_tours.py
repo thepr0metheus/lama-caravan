@@ -2,7 +2,7 @@
 """Snapshot of static/js/onboarding-tours.js — which tour, and when.
 
 What's pinned by value: picking the step set from the page's state (the
-te/tr editor open → the editor tour with its prefix; standalone Routing → the
+tr editor shown in a cell's Settings tab → the editor tour; standalone Routing → the
 Routing tour; otherwise → the board tour); the board's and editor's step
 anchors (this is data, and a step with a nonexistent anchor is a step nobody
 will ever see); button captions from i18n; the language picker on the
@@ -15,6 +15,7 @@ is a dict; MutationObserver is a stub fired by hand.
 
 Run: python3 scripts/test_js_onboarding_tours.py
 """
+import functools
 import json
 import os
 import re
@@ -26,6 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
+from _css_rules import CssRules  # noqa: E402
 
 STUBS = "onboarding,i18n,i18n-data,board-view"
 
@@ -33,7 +36,7 @@ PREAMBLE = r"""
 import "./_js_globals.mjs";
 import { pathToFileURL } from "node:url";
 globalThis.__view = { isMachine: false };
-globalThis.__stubValues = { "board-view.BOARD_VIEW": globalThis.__view, "i18n-data.LANGS": [{ code: "en", emoji: "🍔", label: "English" }, { code: "ru", emoji: "🥟", label: "Русский" }], "i18n-data.messages": { en: {}, ru: {} }, "i18n.lang": "en" };
+globalThis.__stubValues = { "i18n-data.Counting": { of: () => ({ figure: String, tenth: value => value.toFixed(1) }) }, "board-view.BOARD_VIEW": globalThis.__view, "i18n-data.LANGS": [{ code: "en", emoji: "🍔", label: "English" }, { code: "ru", emoji: "🥟", label: "Русский" }], "i18n-data.messages": { en: {}, ru: {} }, "i18n.lang": "en" };
 globalThis.__loaded = []; globalThis.__timers = []; globalThis.setTimeout = (fn, ms) => { globalThis.__timers.push({ fn, ms }); return 0; };
 globalThis.__observers = []; globalThis.MutationObserver = class { constructor(cb) { this.cb = cb; this.targets = []; this.disconnected = false; globalThis.__observers.push(this); } observe(el) { this.targets.push(el); } disconnect() { this.disconnected = true; } fire() { this.cb(); } };
 const docListeners = {}; document.addEventListener = (t, fn) => { (docListeners[t] ||= []).push(fn); }; document.removeEventListener = (t, fn) => { const l = docListeners[t] || []; const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); };
@@ -42,6 +45,7 @@ globalThis.__q = {}; document.querySelector = (sel) => (Object.prototype.hasOwnP
 globalThis.__stubReturns = { "i18n.t": (k) => "T:" + k, "i18n-data.onLanguageLoaded": (fn) => { globalThis.__loaded.push(fn); } };
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/onboarding-tours.js").href);
 // A machine's page as its builder draws it, to hold the machine tour's anchors to what the page draws (scripts/_tour_anchors.mjs).
+const B = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);
 const MH = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);
 const { drawn } = await import("./_tour_anchors.mjs");
 const S = await import(pathToFileURL(process.env.JS_ROOT + "/onboarding-strings.js").href);
@@ -62,44 +66,52 @@ PINS = [
      '[11,true,"T:tourIxWelcomeT","function",".topology-board","#topologyClients",true,1]', "по умолчанию — тур доски: 11 шагов (шаг пулов ушёл: пулы в Маршрутизации, 2026-10-12; жизнь ячейки и новая ячейка — на странице машины, 2026-10-27), приветствие с пикером языка, якоря лейн, финальный центрированный; кнопка запускает тур"),
     ("routing_tour_when_standalone", 'globalThis.ROUTER_STANDALONE = true;', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[1].anchor, st[2].anchor, autos[0].key]; })()',
      '[6,"[data-t=\'pb-clients\']","[data-t=\'pb-direct\']","routing"]', "standalone-Маршрутизация — свой тур: приветствие, клиенты, «Напрямую», пулы, модели, очередь — и свой ключ автостарта (наборов нет с 1.3.675)"),
-    ("editor_tour_when_modal_open", 'globalThis.__fields = { llamaRemoteEditOverlay: { hidden: false } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[0].anchor]; })()',
-     '[12,"#llamaRemoteEditForm .cell-kind-toggle"]', "открыт редактор ячейки — тур редактора, двенадцать шагов"),
+    ("editor_tour_when_shown_in_the_tab", 'globalThis.__fields = { cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st[0].anchor, st[0].title]; })()',
+     json.dumps([13, '[data-cell-settings-fields][aria-pressed="true"]', "T:tourCfgValuesT"]),
+     "редактор показан во вкладке «Настройки» (узел вне скрытого дома) — тур редактора, 13 шагов; первый стоит на кнопке «‹ Значения "
+     "алиасов» и говорит, что айдишник движка и строки алиасов — в первой половине (#650 круг 3)"),
+    ("no_editor_tour_while_the_node_is_home", 'globalThis.__fields = { cellEditor: { closest: (sel) => (sel === "[hidden]" ? {} : null) }, cellEditorHome: { hidden: true } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st.some((x) => String(x.anchor || "").includes("llamaRemoteEditForm"))]; })()',
+     '[11,false]', "negative: узел редактора в своём скрытом доме — тур доски, не редактора (issue #195: диалога, который узнавали по открытому оверлею, больше нет)"),
     ("no_editor_tour_for_the_retired_overlay", 'globalThis.__fields = { topologyLlamaEditOverlay: { hidden: false } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, st.some((x) => String(x.anchor || "").includes("te-") || String(x.anchor || "").includes("topologyLlamaEdit"))]; })()',
      '[11,false]', "negative: оверлей прежнего редактора ячеек контроллера (ушёл в шаге 6.9) тур не узнаёт — тур доски, без его якорей"),
-    ("remote_editor_tour_prefix", 'globalThis.__fields = { llamaRemoteEditOverlay: { hidden: false } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st[1].anchor, st.at(-1).anchor]; })()',
-     '["#llamaRemoteEditForm .model-file-field","#llamaRemoteEditStart"]', "удалённый редактор (tr) — те же шаги с префиксом tr и своей кнопкой"),
+    ("remote_editor_tour_prefix", 'globalThis.__fields = { cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st[2].anchor, st.at(-1).anchor]; })()',
+     '["#llamaRemoteEditForm .model-file-field","#cellEditor"]', "редактор (tr) — те же шаги с префиксом tr; последний шаг стоит на самом узле: «Применить» и «Отменить» — в подвале вкладки, он появляется только с правками (issue #195)"),
     ("machine_tour_on_a_machines_page", 'globalThis.__view.isMachine = true;',
      '(() => { m.initOnboarding(); buttons.onClick(); const st = steps(); return [st.length, typeof st[0].onRender, st.map((x) => x.center ? null : x.anchor), autos[0].key]; })()',
-     json.dumps([11, "function", [None, ".machine-tools", "[data-machine-map]", '[data-t="machine-chosen"]', '[data-t="machine-models"]',
-                 '[data-t="machine-add"]',
-                 '[data-t="machine-side-engines"]', '[data-t="machine-side-disk"]', '[data-t="machine-side-incidents"]', '[data-t="machine-side-activity"]', None],
+     json.dumps([11, "function", [None, ".machine-tools", "[data-machine-map]", '[data-t="machine-build"]', "#machine-edge-builds", "#machine-edge-models",
+                 None, "#machine-edge-disk", None, "#machine-edge-disk", None],
                 "machine"]),
      "страница машины — свой тур из 11 шагов по её частям (владелец, 2026-10-27: «проверь работу тура на этой странице»: там шёл тур главной "
-     "доски — клиенты и Маршрутизация, которых на ней нет, и кольцо вокруг всей страницы); свой ключ автостарта. Шаг о блоке выбранной модели "
-     "стоит перед шагом о списке: блок — над списком (2026-11-05)"),
+     "доски — клиенты и Маршрутизация, которых на ней нет, и кольцо вокруг всей страницы); свой ключ автостарта. Шаг о списке у стойки "
+     "(вариант Б владельца, 2026-11-08: блок выбранной модели ушёл, его строки раскрываются в этом списке) стоит перед шагом о списке моделей; "
+     "шага о «Добавить модель» нет — кнопка и визард удалены (issue #11); шаги о движках и об инцидентах центрированы и говорят про /engines — "
+     "блоки переехали туда (владелец, 2026-11-17), якорей на странице нет; шаг снятого блока «По запросу» убран (#458)"),
     ("machine_tour_anchors_are_drawn", '',
      '(() => { const node = { id: "h1", name: "h1", role: "host", online: true, platform: "linux", ip: "10.0.0.5", cpu: { ram: { totalGb: 64, usedGb: 8 } },'
      ' gpus: [{ index: 0, name: "RTX", memoryTotalMiB: 24576, memoryUsedMiB: 2000 }], servers: [{ port: 22001, phase: "running", gpuMem: { "0": 2048 } }, { port: 22002, phase: "stopped" }] };'
      ' const cells = new Map([["22001", { key: "h1:22001", name: "a", window: true, group: "holds", stop: "x", launch: "", jobs: ["llm"], runner: "llama.cpp", fit: {} }],'
      ' ["22002", { key: "h1:22002", name: "b", window: true, group: "bench", stop: "", launch: "y", jobs: ["llm"], runner: "llama.cpp", fit: {} }]]);'
-     ' const side = new MH.MachineSide({ engines: "<div>e</div>", disk: "<div>d</div>", incidents: 2, activity: "<div>a</div>" }).html();'
-     ' const html = new MH.MachineHead(node, { cells, side }).html();'
-     ' return [m.TOURS.machine().filter((x) => x.anchor && !drawn(html, x.anchor)).map((x) => x.anchor), drawn(html, \'[data-t="machine-chosen"]\'), '
-     ' drawn(html, \'[data-t="machine-chosen-none"]\'), html.includes("T:machineChosenNone"), drawn(html, \'[data-t="machine-nope"]\'), drawn(html, "#topologyClients")]; })()',
-     '[[],true,true,true,false,false]',
-     "каждый якорь тура страницы машины она и рисует (шапка, карта, блок выбранной модели, список моделей, «Добавить модель», колонка справа); "
-     "блок рисуется всегда, даже когда ничего не выбрано, и говорит об этом словами; "
-     "negative: якорь, которого страница не рисует (выдуманный, клиенты главной доски), не находится"),
+     ' const sd = new MH.MachineSide({ disk: "<div>d</div>", activity: "<div>a</div>" }); const side = sd.html();'
+     ' const html = new MH.MachineHead(node, { cells, side }).html() + B.MACHINE_BUILD.html(null, "h1", { runners: { rows: [], takes: () => ({ok: false}) } });'
+     ' return [m.TOURS.machine().filter((x) => x.anchor && !drawn(html, x.anchor)).map((x) => x.anchor), drawn(html, "[data-machine-legend]"), '
+     ' drawn(html, \'[data-t="machine-chosen"]\'), drawn(html, \'[data-t="machine-nope"]\'), drawn(html, "#topologyClients")]; })()',
+     '[[],true,false,false,false]',
+     "страница машины рисует каждый якорь тура, включая язычки «Модели» и «Диск»; "
+     "список у стойки рисуется всегда; negative: блока выбранной модели нет (вариант Б, 2026-11-08), якорь, которого страница не рисует "
+     "(выдуманный, клиенты главной доски), не находится"),
     ("machine_auto_start_ready", 'globalThis.__view.isMachine = true;',
      '(() => { m.initOnboarding(); const a = autos[0]; const before = a.ready(); globalThis.__fields = { appLoader: null }; globalThis.__q["[data-machine-head]"] = {}; return [a.key, before, a.ready()]; })()',
      '["machine",false,true]',
      "автостарт страницы машины: готово, когда лоадер ушёл и голова машины нарисована; negative: раньше — нет"),
-    ("editor_anchors_stand_on_what_the_form_shows", 'globalThis.__fields = { llamaRemoteEditOverlay: { hidden: false } };',
-     '(() => { m.initOnboarding(); buttons.onClick(); out.editorAnchors = steps().map((x) => x.anchor); const st = steps(); return [st[2].anchor, st[3].anchor, st[9].anchor]; })()',
+    ("editor_anchors_stand_on_what_the_form_shows", 'globalThis.__fields = { cellEditor: { closest: () => null } };',
+     '(() => { m.initOnboarding(); buttons.onClick(); out.editorAnchors = steps().map((x) => x.anchor); const st = steps(); return [st[8].anchor, st[9].anchor, st[11].anchor, st.map((x) => x.title)]; })()',
      json.dumps(["#llamaRemoteEditForm .companion-field:has(#tr-MMPROJ_FILE)", "#llamaRemoteEditForm .companion-field:has(#tr-SPEC_DRAFT_MODEL_FILE)",
-                 "#tr-previewCmdline, #tr-cmdPreview"]),
-     "шаги формы стоят на том, что форма показывает: пара — на своей строке, а не на select за переключателем; команда — на превью llama.cpp "
-     "или других раннеров, какое видно (2026-10-27: три шага не показывались никогда)"),
+                 '.cws[data-cws-half="fields"] > [data-cw-layer="line"]',
+                 [f"T:tourCfg{name}T" for name in ("Values", "Service", "Model", "Compute", "Insight", "Vram", "Backups", "Build", "Mmproj",
+                                                   "Spec", "Own", "Line", "Start")]]),
+     "шаги формы стоят на том, что форма показывает, в её порядке: значения алиасов, служебные поля, поля сборки, свои слова, строка, "
+     "«Применить»; пара — на своей строке, а не на select за переключателем (2026-10-27); команда — на строке «Новая команда (на машине)» "
+     "вкладки, а не на старых панелях, которые вторая половина прячет (#650 круг 3)"),
     ("labels_from_i18n", '', '(() => { m.initOnboarding(); buttons.onClick(); const L = tours.at(-1).cfg.labels; return [typeof L === "function" ? L() : L, buttons.title()]; })()',
      '[{"next":"T:tourNext","back":"T:tourBack","done":"T:tourDone","skip":"T:tourSkip"},"T:tourBtnTitle"]', "подписи кнопок и заголовок кнопки тура — из i18n"),
     ("auto_start_ready_and_guard", '', '(() => { m.initOnboarding(); const a = autos[0]; const notReady = a.ready(); globalThis.__fields = { appLoader: null }; globalThis.__q[".topology-board"] = {}; const ready = a.ready(); globalThis.__q[".ob-root"] = {}; a.fn(); const skipped = tours.length; delete globalThis.__q[".ob-root"]; a.fn(); return [a.key, notReady, ready, skipped, tours.length]; })()',
@@ -107,12 +119,12 @@ PINS = [
     ("auto_start_ready_with_loader_present", 'globalThis.__fields = { appLoader: {} }; globalThis.__q[".topology-board"] = {};', '(() => { m.initOnboarding(); return autos[0].ready(); })()', 'false', "negative: пока лоадер на месте — не готово"),
     ("lang_picker_switches_and_rerenders", '', '(() => { m.initOnboarding(); buttons.onClick(); const body = { appended: null, appendChild(el) { this.appended = el; } }; let rerendered = 0; steps()[0].onRender(body, { rerender: () => rerendered++ }); const wrap = body.appended; const html = wrap.innerHTML; wrap.listeners.click[0]({ target: { closest: () => ({ dataset: { obLang: "ru" } }) } }); wrap.listeners.click[0]({ target: { closest: () => null } }); return [wrap.className, html.includes(\'data-ob-lang="ru"\'), html.includes(\'ob-lang selected" data-ob-lang="en"\'), langCalls, rerendered]; })()',
      '["ob-langs",true,true,["ru"],1]', "пикер языка: кнопка на язык, текущий отмечен, клик переключает язык и перерисовывает тур; клик мимо — ничего"),
-    ("editor_first_open_starts_tour_once", 'globalThis.__fields = { topologyLlamaEditOverlay: { hidden: true }, llamaRemoteEditOverlay: { hidden: true } };', '(() => { m.initOnboarding(); const obs = globalThis.__observers[0]; obs.fire(); globalThis.__fields.topologyLlamaEditOverlay.hidden = false; obs.fire(); const closedYet = [tours.length, localStorage.getItem("caravanTourSeen:config")]; globalThis.__fields.llamaRemoteEditOverlay.hidden = false; obs.fire(); const armed = [(docListeners.pointerdown || []).length, localStorage.getItem("caravanTourSeen:config"), globalThis.__timers.at(-1)?.ms]; globalThis.__timers.at(-1).fn(); return [...closedYet, ...armed, tours.length, obs.disconnected, (docListeners.pointerdown || []).length]; })()',
-     '[0,null,1,"1",900,1,true,0]', "первое открытие редактора: пока закрыт — ничего (и открытый оверлей прежнего редактора контроллера — тоже ничего); открылся — флаг, слушатели, через 0.9 с тур; наблюдатель отключён, слушатели сняты"),
-    ("editor_first_open_cancelled_by_interaction", 'globalThis.__fields = { llamaRemoteEditOverlay: { hidden: false } };', '(() => { m.initOnboarding(); globalThis.__observers[0].fire(); docListeners.pointerdown[0](); globalThis.__timers.at(-1).fn(); return [tours.length, localStorage.getItem("caravanTourSeen:config")]; })()',
+    ("editor_first_open_starts_tour_once", 'globalThis.__homeHas = true; globalThis.__fields = { cellEditorHome: { contains: () => globalThis.__homeHas }, cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); const obs = globalThis.__observers[0]; obs.fire(); const closedYet = [tours.length, localStorage.getItem("caravanTourSeen:config")]; globalThis.__homeHas = false; obs.fire(); const armed = [(docListeners.pointerdown || []).length, localStorage.getItem("caravanTourSeen:config"), globalThis.__timers.at(-1)?.ms]; globalThis.__timers.at(-1).fn(); return [...closedYet, ...armed, tours.length, obs.disconnected, (docListeners.pointerdown || []).length]; })()',
+     '[0,null,1,"1",900,1,true,0]', "первое открытие редактора: пока узел в доме — ничего; вкладка взяла узел (он вышел из дома) — флаг, слушатели, через 0.9 с тур; наблюдатель отключён, слушатели сняты"),
+    ("editor_first_open_cancelled_by_interaction", 'globalThis.__fields = { cellEditorHome: { contains: () => false }, cellEditor: { closest: () => null } };', '(() => { m.initOnboarding(); globalThis.__observers[0].fire(); docListeners.pointerdown[0](); globalThis.__timers.at(-1).fn(); return [tours.length, localStorage.getItem("caravanTourSeen:config")]; })()',
      '[0,"1"]', "клик за 0.9 с отменяет тур редактора, флаг всё равно записан — второй раз не предложит"),
-    ("editor_watch_skipped_when_seen_or_no_overlays", '', '(() => { localStorage.setItem("caravanTourSeen:config", "1"); globalThis.__fields = { llamaRemoteEditOverlay: { hidden: true } }; m.initOnboarding(); const a = globalThis.__observers.length; localStorage.clear(); globalThis.__fields = { topologyLlamaEditOverlay: { hidden: true } }; m.initOnboarding(); return [a, globalThis.__observers.length]; })()',
-     '[0,0]', "negative: тур редактора уже виден или редактора на странице нет (только оверлей прежнего редактора контроллера — не в счёт) — наблюдатель не ставится"),
+    ("editor_watch_skipped_when_seen_or_no_home", '', '(() => { localStorage.setItem("caravanTourSeen:config", "1"); globalThis.__fields = { cellEditorHome: { contains: () => true } }; m.initOnboarding(); const a = globalThis.__observers.length; localStorage.clear(); globalThis.__fields = { topologyLlamaEditOverlay: { hidden: true } }; m.initOnboarding(); return [a, globalThis.__observers.length]; })()',
+     '[0,0]', "negative: тур редактора уже виден или дома редактора на странице нет (только оверлей прежнего редактора контроллера — не в счёт) — наблюдатель не ставится"),
 ]
 
 
@@ -128,6 +140,7 @@ class Markup(HTMLParser):
     class Node:
         def __init__(self, tag, attrs, parent):
             self.tag, self.attrs, self.parent, self.children = tag, attrs, parent, []
+            self.text = False
 
     def __init__(self, text):
         super().__init__()
@@ -139,6 +152,10 @@ class Markup(HTMLParser):
         self.cur.children.append(node)
         if tag not in self.VOID:
             self.cur = node
+
+    def handle_data(self, data):
+        if data.strip():
+            self.cur.text = True
 
     def handle_endtag(self, tag):
         node = self.cur
@@ -192,6 +209,338 @@ class Markup(HTMLParser):
         return found
 
 
+class Selectors:
+    """CSS selectors read for matching against a `Markup` tree, as far as the host's rules of the second half need them: compounds of a
+    tag, ids, classes and attributes, `:is()`, `:where()`, `:not()`, `:has()` (a relative selector in it too), `:empty`, `:first-child`,
+    `:last-child`, `:disabled`, `:checked`, and the combinators ` `, `>`, `+`, `~`. A state the page is not in at rest (`:hover`,
+    `:focus-visible`, ...) matches nothing, and a rule about a pseudo-element (`::before`) styles no element. Anything else is refused by
+    name: a rule this reading cannot read must not pass for a rule that does not apply."""
+
+    AT_REST = {"hover", "focus", "focus-visible", "focus-within", "active", "visited", "target"}
+    ELEMENTS = {"before", "after", "first-line", "first-letter", "placeholder", "marker", "selection", "backdrop"}
+
+    @staticmethod
+    def split(text):
+        """`text` split at the commas outside parentheses, brackets and quotes: `:is(a, b)` stays one selector's part."""
+        out, depth, start, quote = [], 0, 0, None
+        for i, ch in enumerate(text):
+            if quote:
+                quote = None if ch == quote else quote
+            elif ch in "\"'":
+                quote = ch
+            elif ch in "([":
+                depth += 1
+            elif ch in ")]":
+                depth -= 1
+            elif ch == "," and depth == 0:
+                out.append(text[start:i])
+                start = i + 1
+        out.append(text[start:])
+        return [one.strip() for one in out if one.strip()]
+
+    @staticmethod
+    @functools.lru_cache(maxsize=None)
+    def steps(selector):
+        """((combinator, compound), ...) left to right; the first combinator is "" — or a relative selector's own (`:has(> x)`)."""
+        out, buf, comb, depth, quote, i = [], "", "", 0, None, 0
+        text = selector.strip()
+        while i < len(text):
+            ch = text[i]
+            if quote:
+                buf += ch
+                quote = None if ch == quote else quote
+            elif ch in "\"'":
+                quote = ch
+                buf += ch
+            elif ch in "([":
+                depth += 1
+                buf += ch
+            elif ch in ")]":
+                depth -= 1
+                buf += ch
+            elif depth == 0 and (ch.isspace() or ch in ">+~"):
+                if buf:
+                    out.append((comb, buf))
+                    buf = ""
+                comb = " "
+                while i < len(text) and (text[i].isspace() or text[i] in ">+~"):
+                    comb = text[i] if text[i] in ">+~" else comb
+                    i += 1
+                continue
+            else:
+                buf += ch
+            i += 1
+        if buf:
+            out.append((comb, buf))
+        return tuple(out)
+
+    @classmethod
+    @functools.lru_cache(maxsize=None)
+    def simples(cls, compound):
+        """The simple selectors of one compound: ("tag", name), ("#", id), (".", class), ("[", name, operator, value),
+        (":", pseudo-class, argument), ("::", pseudo-element, argument)."""
+        out, i = [], 0
+        head = re.match(r"\*|[a-zA-Z][\w-]*", compound)
+        if head:
+            if head.group(0) != "*":
+                out.append(("tag", head.group(0).lower()))
+            i = head.end()
+        while i < len(compound):
+            ch = compound[i]
+            if ch in "#.":
+                name = re.compile(r"[\w-]+").match(compound, i + 1)
+                out.append((ch, name.group(0)))
+                i = name.end()
+            elif ch == "[":
+                end = compound.index("]", i)
+                attr = re.fullmatch(r"\s*([\w-]+)\s*(?:([~^$*|]?=)\s*(\"[^\"]*\"|'[^']*'|[^\s\]]+))?\s*", compound[i + 1:end])
+                if not attr:
+                    raise ValueError(f"an attribute this reading cannot read: {compound}")
+                value = attr.group(3)
+                out.append(("[", attr.group(1), attr.group(2), value.strip("\"'") if value else None))
+                i = end + 1
+            elif ch == ":":
+                pseudo = re.compile(r"(::?)([\w-]+)").match(compound, i)
+                kind, name, i = pseudo.group(1), pseudo.group(2).lower(), pseudo.end()
+                argument = None
+                if i < len(compound) and compound[i] == "(":
+                    depth, end = 0, i
+                    while True:
+                        depth += {"(": 1, ")": -1}.get(compound[end], 0)
+                        if depth == 0:
+                            break
+                        end += 1
+                    argument, i = compound[i + 1:end], end + 1
+                out.append(("::" if kind == "::" or name in cls.ELEMENTS else ":", name, argument))
+            else:
+                raise ValueError(f"a selector this reading cannot read: {compound}")
+        return tuple(out)
+
+    @staticmethod
+    def before(node):
+        """The element just before `node` among its parent's children; None for the first."""
+        siblings = node.parent.children if node.parent is not None else []
+        at = next((i for i, one in enumerate(siblings) if one is node), 0)
+        return siblings[at - 1] if at > 0 else None
+
+    @classmethod
+    def fits(cls, node, compound):
+        for part in cls.simples(compound):
+            kind = part[0]
+            if kind == "tag" and node.tag != part[1]:
+                return False
+            if kind == "#" and node.attrs.get("id") != part[1]:
+                return False
+            if kind == "." and part[1] not in node.attrs.get("class", "").split():
+                return False
+            if kind == "[" and not cls.attribute(node, *part[1:]):
+                return False
+            if kind == "::":
+                return False
+            if kind == ":" and not cls.pseudo(node, part[1], part[2]):
+                return False
+        return True
+
+    @staticmethod
+    def attribute(node, name, operator, value):
+        if name not in node.attrs:
+            return False
+        have = node.attrs[name]
+        return {None: True, "=": have == value, "~=": value in have.split(), "^=": have.startswith(value or "\0"),
+                "$=": have.endswith(value or "\0"), "*=": (value or "\0") in have,
+                "|=": have == value or have.startswith(f"{value}-")}[operator]
+
+    @classmethod
+    def pseudo(cls, node, name, argument):
+        if name in ("is", "where", "matches"):
+            return any(cls.matches(node, one) for one in cls.split(argument))
+        if name == "not":
+            return not any(cls.matches(node, one) for one in cls.split(argument))
+        if name == "has":
+            return any(cls.has(node, one) for one in cls.split(argument))
+        if name == "empty":
+            return not node.children and not node.text
+        if name == "first-child":
+            return cls.before(node) is None
+        if name == "last-child":
+            return node.parent is not None and node.parent.children[-1] is node
+        if name in ("disabled", "checked"):
+            return name in node.attrs
+        if name in cls.AT_REST:
+            return False
+        raise ValueError(f"a pseudo-class this reading cannot read: :{name}")
+
+    @classmethod
+    def matches(cls, node, selector, anchor=None):
+        """Whether `node` is what `selector` names; with `anchor`, `selector` is relative to it (the argument of `:has()`)."""
+        steps = cls.steps(selector)
+        return cls.step(node, steps, len(steps) - 1, anchor)
+
+    @classmethod
+    def step(cls, node, steps, k, anchor):
+        comb, compound = steps[k]
+        if node is None or node.tag == "#root" or not cls.fits(node, compound):
+            return False
+        if k == 0:
+            return anchor is None or cls.related(anchor, node, comb or " ")
+        if comb == ">":
+            return cls.step(node.parent, steps, k - 1, anchor)
+        if comb == "+":
+            return cls.step(cls.before(node), steps, k - 1, anchor)
+        up = node.parent if comb == " " else cls.before(node)
+        while up is not None and up.tag != "#root":
+            if cls.step(up, steps, k - 1, anchor):
+                return True
+            up = up.parent if comb == " " else cls.before(up)
+        return False
+
+    @classmethod
+    def related(cls, anchor, node, comb):
+        if comb == ">":
+            return node.parent is anchor
+        if comb == "+":
+            return cls.before(node) is anchor
+        if comb == "~":
+            sibling = cls.before(node)
+            while sibling is not None and sibling is not anchor:
+                sibling = cls.before(sibling)
+            return sibling is anchor
+        up = node.parent
+        while up is not None and up is not anchor:
+            up = up.parent
+        return up is anchor
+
+    @classmethod
+    def has(cls, node, relative):
+        scope = node.parent if cls.steps(relative)[0][0] in ("+", "~") else node
+        return any(cls.matches(one, relative, anchor=node) for one in Markup.walk(scope))
+
+    @classmethod
+    def weight(cls, selector):
+        """(ids, classes, types) as the cascade weighs a selector: `:is()`, `:not()` and `:has()` as their heaviest argument,
+        `:where()` as nothing, an attribute and a pseudo-class as a class, a pseudo-element as a type."""
+        total = [0, 0, 0]
+        for _comb, compound in cls.steps(selector):
+            for part in cls.simples(compound):
+                kind = part[0]
+                if kind == ":" and part[1] in ("is", "not", "has", "matches"):
+                    best = max((cls.weight(one) for one in cls.split(part[2])), default=(0, 0, 0))
+                    total = [total[i] + best[i] for i in range(3)]
+                elif kind != ":" or part[1] != "where":
+                    total[{"#": 0, ".": 1, "[": 1, ":": 1, "tag": 2, "::": 2}[kind]] += 1
+        return tuple(total)
+
+
+class SecondHalfView:
+    """The second half of a build's Settings tab as the browser shows it on a llama.cpp build (#650, the owner's mockup 4): the one
+    editor node of index.html taken out of its hidden home into the tab's host, the tab's layers around it, the tabs form.js builds into
+    the field grid at the opening, and the rules that hide or unbox a part there — the host's own (fold.css at rest), the tab's style that
+    puts away the runner's switch (cell-settings.js `hideHtml`), and the markup's `hidden` and inline `display`.
+
+    The tour drops a step whose anchor finds no shown part without a word (onboarding.js visibleEl passes over a part under `[hidden]`,
+    of `display: none` itself or above it, or with no box of its own — `display: contents`), and the tour gets shorter: round 2 of #650
+    hid four of the editor tour's twelve anchors and its test stayed green. The tab's markup and the built tabs are written here as the
+    code draws them, each tied to the line that draws it (`DRAWN`): a change there fails the tie, not the page. Not read: the other
+    stylesheets, @media blocks, sizes, the fields put away by alias (they carry no step), and what the form's script shows or hides by
+    runner after the opening — the steps stand on parts the markup shows at rest."""
+
+    HOST = "cws-engine-k"
+    FRAME = ('<section class="cw-sec cws" data-cell-settings-view="k" data-t-state="open" data-cws-half="fields">'
+             '<div class="cws-eid" data-cw-layer="engine-id"><span class="cws-eid-label"></span></div>'
+             '<p class="cw-lead"></p>'
+             '<div class="cws-top" data-cw-layer="top"></div>'
+             '<div class="cws-meanings" data-cw-layer="values"><div class="cwm bv-row" data-cw-alias="context"></div></div>'
+             '<div class="cw-buttons cws-actions" data-cw-layer="actions"><button type="button" class="cw-btn" data-cell-settings-fields="k"'
+             ' aria-pressed="true" data-t-state="open">x</button><span class="cw-btn is-pressed" aria-current="true">x</span></div>'
+             '<div class="bv-line" data-cw-layer="line" data-t="cell-settings-line"><p class="bv-line-head">x</p></div>'
+             '<div class="cws-engine" id="cws-engine-k" data-cw-layer="engine" data-t="cell-settings-fields-host"></div></section>')
+    #: The tab's own style while it holds a build on an engine ID: the runner's switch put away (the fields of the aliases as well).
+    HIDE = "#cws-engine-k .cell-kind-row{display:none}"
+    #: The tabs form.js builds into the field grid at the opening (renderFields): their bar, their body, the panel of the stars.
+    BUILT = ('<div class="advanced-tabs"><div class="advanced-tab-bar"><button class="advanced-tab-btn">x</button></div>'
+             '<div class="advanced-tab-body"><div class="advanced-tab-panel active" data-adv-panel="fav">'
+             '<section class="advanced-group extra-args-group"><h3>x</h3><div class="advanced-grid extra-args-grid"></div></section>'
+             '<div class="fav-mirrors"></div></div></div></div>')
+    DRAWN = (
+        ("static/js/cell-settings.js", 'data-cws-half="${this.half(k)}"'),
+        ("static/js/cell-settings.js", 'return this.fieldsOpen(key) ? "fields" : "values";'),
+        ("static/js/cell-settings.js", '<div class="cws-eid" data-cw-layer="engine-id">'),
+        ("static/js/cell-settings.js", '<p class="cw-lead">'),
+        ("static/js/cell-settings.js", '<div class="cws-top" data-cw-layer="top">'),
+        ("static/js/cell-settings.js", '<div class="cws-meanings" data-cw-layer="values">'),
+        ("static/js/cell-settings.js", '<div class="cw-buttons cws-actions" data-cw-layer="actions">'),
+        ("static/js/cell-settings.js", ' aria-pressed="true" data-t-state="open">${CaravanIcon.html("back")} ${escapeHtml(t("bvFieldsClose", { n: fields }))}</button>'),
+        ("static/js/cell-settings.js", 'data-cw-layer="line" data-t="${CellSettings.HOOKS.line}"'),
+        ("static/js/cell-settings.js", '<div class="cws-engine" id="${host}" data-cw-layer="engine"'),
+        ("static/js/cell-settings.js", 'static ENGINE = "cws-engine-";'),
+        ("static/js/cell-settings.js", 'rules.push(`${host} .cell-kind-row`);'),
+        ("static/js/cell-settings.js", '{display:none}</style>'),
+        ("static/js/form.js", 'const wrap = $(pfx + "dynamicFields");'),
+        ("static/js/form.js", 'tabsEl.className = "advanced-tabs";'),
+        ("static/js/form.js", 'bar.className = "advanced-tab-bar";'),
+        ("static/js/form.js", 'body.className = "advanced-tab-body";'),
+        ("static/js/form.js", 'favPanel.className = "advanced-tab-panel"'),
+        ("static/js/form.js", 'favExtraSection.className = "advanced-group extra-args-group";'),
+        ("static/js/form.js", 'favMirrors.className = "fav-mirrors";'),
+        ("static/js/form.js", "  tabsEl.appendChild(bar);\n  tabsEl.appendChild(body);"),
+        ("static/js/form.js", "  wrap.appendChild(tabsEl);"),
+    )
+
+    def __init__(self, page_html, fold_css):
+        frame = Markup(self.FRAME)
+        self.root = frame.root
+        page = Markup(page_html)
+        editor = page.select("#cellEditor")[0]
+        self.move(editor, frame.select(f"#{self.HOST}")[0])
+        built = Markup(self.BUILT)
+        for node in list(built.root.children):
+            self.move(node, self.first("#tr-dynamicFields"))
+        rest, _blocks = CssRules.split(fold_css)
+        self.rules = []
+        for head, body in [*CssRules.RULE.findall(rest), *CssRules.RULE.findall(self.HIDE)]:
+            display = re.search(r"(?:^|;)\s*display\s*:\s*([\w-]+)", body)
+            if display:
+                for selector in Selectors.split(head):
+                    self.rules.append((Selectors.weight(selector), len(self.rules), selector, display.group(1).lower()))
+
+    @staticmethod
+    def move(node, into):
+        node.parent.children = [one for one in node.parent.children if one is not node]
+        node.parent = into
+        into.children.append(node)
+
+    def first(self, selector):
+        return next((node for node in Markup.walk(self.root) if Selectors.matches(node, selector)), None)
+
+    def display(self, node):
+        """The `display` the cascade gives `node`: its inline style first, then the heaviest of the matching rules, the later of two of
+        one weight; None where nothing says one — the element's own, a box."""
+        inline = re.search(r"(?:^|;)\s*display\s*:\s*([\w-]+)", node.attrs.get("style", ""))
+        if inline:
+            return inline.group(1).lower()
+        won = max((rule for rule in self.rules if Selectors.matches(node, rule[2])), default=None)
+        return won[3] if won else None
+
+    def shown(self, node):
+        """Whether the tour stands a step on `node` (onboarding.js visibleEl): a box of its own, nothing `hidden` or `display: none` on it
+        or above it."""
+        if self.display(node) == "contents":
+            return False
+        up = node
+        while up is not None and up.tag != "#root":
+            if "hidden" in up.attrs or self.display(up) == "none":
+                return False
+            up = up.parent
+        return True
+
+    def matched(self, anchor):
+        return [node for node in Markup.walk(self.root) if any(Selectors.matches(node, one) for one in Selectors.split(anchor))]
+
+    def find(self, anchor):
+        """The part a step on `anchor` stands on: the first shown match in the page's order; None where every match is put away."""
+        return next((node for node in self.matched(anchor) if self.shown(node)), None)
+
+
 def check(cond, msg):
     print(("  ok  " if cond else " FAIL ") + msg)
     if not cond:
@@ -216,7 +565,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_onboarding_tours.tmp.mjs"
     path.write_text(probe)
@@ -246,8 +595,8 @@ def main():
 
     print("якоря тура главной доски — в её разметке (index.html):")
     page = Markup((ROOT / "static" / "index.html").read_text(encoding="utf-8"))
-    # A machine's glance is drawn by the board (topology-nodes.js) into the lane index.html holds.
-    glance = {"#topologyLlamaServers .node-card": ("static/js/topology-nodes.js", '<section class="node-card machine-glance ')}
+    # A machine's glance is drawn by the board (machine-lane.js, cut out of topology-nodes.js in #687) into the lane index.html holds.
+    glance = {"#topologyLlamaServers .node-card": ("static/js/machine-lane.js", '<section class="node-card machine-glance ')}
     index = got.get("indexAnchors") or []
     check(len(index) == 8 and not [a for a in index if a not in glance and not page.select(a)]
           and bool(page.select("#topologyLlamaServers"))
@@ -256,28 +605,47 @@ def main():
           "negative: шагов «жизнь ячейки» и «новая ячейка» нет — их кнопок на главной доске нет с переезда ячеек на страницу машины")
     print()
 
-    print("якоря тура формы ячейки — в её разметке (index.html):")
-    # Drawn when the form opens, not in the static markup: the tabs' bar (form.js builds it into #tr-dynamicFields).
-    built = {"#llamaRemoteEditForm .advanced-tab-bar": ("static/js/form.js", 'bar.className = "advanced-tab-bar"')}
+    print("якоря тура формы — на том, что показывает вторая половина вкладки «Настройки» (index.html, fold.css, слои вкладки):")
+    html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+    fold = (ROOT / "static" / "css" / "fold.css").read_text(encoding="utf-8")
+    view = SecondHalfView(html, fold)
+    untied = [snippet for path, snippet in SecondHalfView.DRAWN if snippet not in (ROOT / path).read_text(encoding="utf-8")]
+    check(not untied, f"слои вкладки и вкладки полей в модели — как их рисует код (cell-settings.js, form.js); не найдены: {untied}")
     anchors = got.get("editorAnchors") or []
-    missing = [a for a in anchors if a not in built and not page.select(a)]
-    on_selects = [a for a in anchors if a not in built and any(n.tag == "select" for n in page.select(a))]
-    check(len(anchors) == 12 and not missing,
-          f"каждый из 12 якорей формы находится в её разметке так, как его ищет браузер (не найдены: {missing})")
+    unseen = [a for a in anchors if not view.find(a)]
+    check(len(anchors) == 13 and not unseen,
+          "#650 круг 3: каждый из 13 шагов тура редактора стоит на части, которую вторая половина показывает: ни под [hidden], "
+          f"ни под display: none, и со своим боксом; negative: на коде круга 2 четыре шага из 12 тур выбрасывал молча (не видны: {unseen})")
+    on_selects = [a for a in anchors if any(n.tag == "select" for n in view.matched(a))]
     check(not on_selects,
           f"ни один шаг не стоит на select: select модели и пары спрятаны за выбором и переключателем, такой шаг не показывался "
           f"(на select: {on_selects})")
-    check(all(snippet in (ROOT / path).read_text(encoding="utf-8") for path, snippet in built.values()),
-          "якорь, который строится при открытии формы, строится там, где сказано (панель вкладок — form.js)")
-    check(not page.select("#llamaRemoteEditForm .nope-field") and len(page.select("#tr-previewCmdline, #tr-cmdPreview")) == 2,
+    gone = {"#llamaRemoteEditForm .cell-kind-toggle": "переключатель раннера — стиль вкладки прячет его ряд",
+            "#llamaRemoteEditForm .advanced-tab-bar": "вкладки полей — fold.css прячет их полосу",
+            "#tr-dynamicFields": "сетка полей — display: contents, своего бокса нет",
+            "#tr-previewCmdline, #tr-cmdPreview": "старые панели команды — fold.css прячет одну, другая скрыта разметкой",
+            '[data-cw-layer="engine-id"]': "айдишник движка — он в первой половине",
+            '[data-cw-layer="values"]': "строки алиасов — они в первой половине"}
+    found = {anchor: bool(view.matched(anchor)) and view.find(anchor) is None for anchor in gone}
+    check(all(found.values()),
+          "negative: модель видит, что вторая половина прячет: " + "; ".join(why for anchor, why in gone.items() if found[anchor])
+          + (f" (не так: {[a for a, ok in found.items() if not ok]})" if not all(found.values()) else ""))
+    check(not view.matched("#llamaRemoteEditForm .nope-field") and len(view.matched("#tr-previewCmdline, #tr-cmdPreview")) == 2,
           "negative: якорь, которого в разметке нет, не находится; список «A, B» находит оба")
+    lost = SecondHalfView(html, fold.replace(".cws-engine #cellEditor .tr-block-head {", ".cws-engine #cellEditor .tr-block-off {", 1))
+    home = SecondHalfView(html.replace('<div id="cellEditor"', '<div hidden id="cellEditor"', 1), fold)
+    check(".cws-engine #cellEditor .tr-block-head {" in fold
+          and [a for a in anchors if not lost.find(a)] == [a for a in anchors if "tr-block-head" in a]
+          and [a for a in anchors if home.find(a)] == [a for a in anchors if not a.startswith(("#llamaRemoteEditForm", "#tr-", "#cellEditor"))],
+          "negative: без правила, что ставит заголовки блоков во второй половине, три шага на них не видны (общее правило их прячет); "
+          "редактор, скрытый сам, уносит все шаги на нём — остаются только кнопка и строка вкладки")
     print()
 
     print("шаг тура страницы машины про модели:")
     strings = (ROOT / "static" / "js" / "onboarding-strings.js").read_text(encoding="utf-8")
     bodies = re.findall(r'^  tourMcModelsB: "(.*)",$', strings, re.M)
-    check(len(bodies) == 6 and len(set(bodies)) == 6 and all("📦" in body for body in bodies),
-          "шаг говорит, что там теперь: модели и их ячейки, 📦 — ячейка; на всех шести языках, и каждый по-своему")
+    check(len(bodies) == 6 and len(set(bodies)) == 6 and all("[[trained]]" in body for body in bodies) and all("[[models]]" not in body for body in bodies),
+          "шаг говорит, что там теперь: модели, их работа, 🎓 контекст, размер и отметка; столбца с 📦 нет (issue #260); на всех шести языках, и каждый по-своему")
     check("tourMcBench" not in strings, "negative: слов про блок «Ячейки», которого нет, не осталось ни на одном языке")
     print()
     if _fail:

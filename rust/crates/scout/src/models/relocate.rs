@@ -7,7 +7,7 @@ use crate::errors::AppError;
 use crate::log::{Log, Thousands};
 use crate::models::fetcher::ModelFetcher;
 use crate::models::shelf::Shelf;
-use crate::models::space::FreeSpace;
+use crate::models::space::SpaceUnder;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::fs;
@@ -123,7 +123,7 @@ impl FileMove {
     }
 
     /// Refuses a move that would write over a file the new folder already holds, or that its disk cannot take with `left` bytes to spare, as `disks` say what it has free.
-    fn refuse_what_cannot_go(&self, total: u64, left: u64, disks: &dyn FreeSpace) -> Result<(), AppError> {
+    fn refuse_what_cannot_go(&self, total: u64, left: u64, disks: &dyn SpaceUnder) -> Result<(), AppError> {
         let taken: Vec<&String> =
             self.names.iter().filter(|name| fs::symlink_metadata(self.to.join(name)).is_ok()).take(3).collect();
         if !taken.is_empty() {
@@ -135,7 +135,7 @@ impl FileMove {
             );
             return Err(AppError::with_status(words, 409));
         }
-        if let Some(free) = disks.free_under(&self.to).filter(|free| *free < total.saturating_add(left)) {
+        if let Some(free) = disks.under(&self.to).map(|space| space.free).filter(|free| *free < total.saturating_add(left)) {
             let gib = |bytes: u64| format!("{:.1} GB", bytes as f64 / f64::from(1u32 << 30));
             let words = format!(
                 "{} has {} free, and the move needs {} with {} to spare",
@@ -156,7 +156,7 @@ impl FileMove {
         moved: &'static Shelf,
         relocation: &Arc<Relocation>,
         left: u64,
-        disks: &dyn FreeSpace,
+        disks: &dyn SpaceUnder,
         switch: Box<dyn FnOnce() + Send>,
     ) -> Result<Value, AppError> {
         let total = self.bytes();
@@ -285,12 +285,8 @@ mod tests {
         assert_eq!(relocation.facts()["moving"], json!({"what": "work", "to": "/mnt/hdd", "doneBytes": 40, "totalBytes": 100}));
         let refused = relocation.begin(&Shelf::CACHE, Path::new("/x"), 1).unwrap_err();
         assert_eq!(refused.status, 409);
-        assert!(refused.message.contains("the folder for Strata's files is moving to /mnt/hdd"), "{}", refused.message);
-        assert_eq!(
-            relocation.under_way().as_deref(),
-            Some("the folder for Strata's files is moving to /mnt/hdd"),
-            "what a restart would cut"
-        );
+        assert!(refused.message.contains("the SSD cache is moving to /mnt/hdd"), "{}", refused.message);
+        assert_eq!(relocation.under_way().as_deref(), Some("the SSD cache is moving to /mnt/hdd"), "what a restart would cut");
         relocation.end(Some("x: no space".to_string()));
         assert_eq!(relocation.under_way(), None, "negative: a move that ended is under way no more, a failed one too");
         assert_eq!(Value::Object(relocation.facts()), json!({"moveError": "x: no space"}));

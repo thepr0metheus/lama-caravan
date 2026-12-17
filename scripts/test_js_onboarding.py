@@ -32,6 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ""
 
@@ -65,6 +66,8 @@ document.querySelectorAll = (sel) => (sel === "[data-ob-tour]" ? globalThis.__al
 const docListeners = {}; document.addEventListener = (t, fn) => { (docListeners[t] ||= []).push(fn); }; document.removeEventListener = (t, fn) => { const l = docListeners[t] || []; const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); };
 const winListeners = {}; globalThis.addEventListener = (t, fn) => { (winListeners[t] ||= []).push(fn); }; globalThis.removeEventListener = (t, fn) => { const l = winListeners[t] || []; const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); };
 document.body = { appended: [], appendChild(e) { this.appended.push(e); } };
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/onboarding.js").href);
 const STEPS = () => [{ anchor: "#a", title: "A", body: "<b>a</b>" }, { anchor: "#gone", title: "G" }, { anchor: "#b", title: "B" }, { center: true, title: "C" }];
 const LABELS = { back: "Назад", next: "Далее", done: "Готово", skip: "Закрыть" };
@@ -83,8 +86,8 @@ PINS = [
     ("hidden_ancestor_zero_size_and_visibility_drop_steps", 'globalThis.__anchors["#a"].hiddenAncestor = true; globalThis.__anchors["#b"].rect = { left: 0, top: 0, width: 1, height: 1 };', '(() => { const t = tourOf(); t.start(); const a = part(".ob-count").textContent; t.stop(); globalThis.__anchors["#b"] = mkEl({ visibility: "hidden" }); globalThis.__anchors["#a"] = mkEl(); const t2 = tourOf(); t2.start(); return [a, part(".ob-count").textContent]; })()', '["1/1","1/2"]',
      "якорь под скрытым предком, нулевого размера или visibility:hidden — шаг выпадает; центрированный шаг остаётся всегда"),
     ("no_live_steps_no_tour", 'globalThis.__anchors = {};', '(() => { const t = tourOf([{ anchor: "#zzz", title: "Z" }]); t.start(); return [t.active(), globalThis.__created.length, stopped.length]; })()', '[false,0,0]', "negative: ни одного живого шага — тур не строится и не зовёт onStop"),
-    ("navigation_labels_and_bounds", '', '(() => { stopped = []; const t = tourOf(); t.start(); const first = [part(".ob-back").style.visibility, part(".ob-next").textContent]; part(".ob-next").listeners.click[0](); const second = [part(".ob-count").textContent, part(".ob-back").style.visibility, part(".ob-title").textContent]; part(".ob-back").listeners.click[0](); part(".ob-back").listeners.click[0](); const back = part(".ob-count").textContent; part(".ob-next").listeners.click[0](); part(".ob-next").listeners.click[0](); const last = [part(".ob-count").textContent, part(".ob-next").textContent]; part(".ob-next").listeners.click[0](); return [...first, ...second, back, ...last, t.active(), stopped]; })()',
-     '["hidden","Далее","2/3","visible","B","1/3","3/3","Готово",false,[true]]', "«Назад» скрыт на первом, назад за край не уводит, на последнем «Готово», и оно завершает тур с finished=true"),
+    ("navigation_labels_and_bounds", '', '(() => { stopped = []; const t = tourOf(); t.start(); const first = [part(".ob-back").style.visibility, part(".ob-next").innerHTML]; part(".ob-next").listeners.click[0](); const second = [part(".ob-count").textContent, part(".ob-back").style.visibility, part(".ob-title").textContent]; part(".ob-back").listeners.click[0](); part(".ob-back").listeners.click[0](); const back = part(".ob-count").textContent; part(".ob-next").listeners.click[0](); part(".ob-next").listeners.click[0](); const last = [part(".ob-count").textContent, part(".ob-next").textContent]; part(".ob-next").listeners.click[0](); return [...first, ...second, back, ...last, t.active(), stopped]; })()',
+     '["hidden","Далее ⟦next⟧","2/3","visible","B","1/3","3/3","Готово",false,[true]]', "«Назад» скрыт на первом, назад за край не уводит, на последнем «Готово», и оно завершает тур с finished=true"),
     ("escape_stops_unfinished_arrows_navigate", '', '(() => { stopped = []; const t = tourOf(); t.start(); const key = docListeners.keydown.at(-1); key({ key: "ArrowRight", stopPropagation() {} }); const a = part(".ob-count").textContent; key({ key: "ArrowLeft", stopPropagation() {} }); const b = part(".ob-count").textContent; let sp = 0; key({ key: "Escape", stopPropagation: () => sp++ }); return [a, b, t.active(), stopped, sp, root().removed]; })()',
      '["2/3","1/3",false,[false],1,true]', "стрелки листают; Escape останавливает с finished=false, гасит событие и снимает корень"),
     ("stop_unhooks_listeners", '', '(() => { const t = tourOf(); t.start(); const before = [docListeners.keydown.length, winListeners.resize.length, winListeners.scroll.length]; t.stop(); return [...before, docListeners.keydown.length, winListeners.resize.length, winListeners.scroll.length]; })()', '[1,1,1,0,0,0]', "стоп снимает слушатели клавиш, resize и scroll"),
@@ -120,7 +123,7 @@ PINS = [
     ("mark_tour_seen", '', '(() => { m.markTourSeen("x"); return localStorage.getItem("caravanTourSeen:x"); })()', '"1"', "ручная отметка «тур виден»"),
     ("tour_buttons_click_and_decorate", '', '(() => { const b = mkEl({ dataset: {} }); b.closest = () => b; globalThis.__all = [b]; let clicks = 0; m.initTourButtons({ onClick: () => clicks++, title: () => "Тур" }); const decorated = [b.title, b.attrs["aria-label"], b.classList.has("ob-btn-pulse")]; let prevented = 0; docListeners.click.at(-1)({ target: b, preventDefault: () => prevented++ }); tick(1500); return [...decorated, clicks, prevented, localStorage.getItem("caravanTourBtnUsed"), b.classList.has("ob-btn-pulse")]; })()',
      '["Тур","Тур",true,1,1,"1",false]', "кнопка тура: подпись и пульс до первого использования; клик зовёт onClick, снимает пульс и запоминает"),
-    ("tour_buttons_fallback_floating", '', '(() => { m.initTourButtons({ onClick() {}, title: "T" }); tick(4000); const fl = document.body.appended.find((e) => e.className === "ob-btn-float"); return [!!fl, fl?.textContent, fl?.attrs["data-ob-tour"]]; })()', '[true,"?",""]', "без кнопки в разметке через 4 с появляется плавающая «?»"),
+    ("tour_buttons_fallback_floating", '', '(() => { m.initTourButtons({ onClick() {}, title: "T" }); tick(4000); const fl = document.body.appended.find((e) => e.className === "ob-btn-float"); return [!!fl, fl?.innerHTML, fl?.attrs["data-ob-tour"]]; })()', '[true,"⟦help⟧",""]', "без кнопки в разметке через 4 с появляется плавающая «?»"),
     ("tour_buttons_no_fallback_when_present", '', '(() => { const b = mkEl({ dataset: {} }); globalThis.__all = [b]; globalThis.__anchors["[data-ob-tour]"] = b; m.initTourButtons({ onClick() {}, title: "T" }); tick(4000); return document.body.appended.filter((e) => e.className === "ob-btn-float").length; })()', '0', "negative: кнопка есть — плавающая не добавляется"),
 ]
 
@@ -152,7 +155,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_onboarding.tmp.mjs"
     path.write_text(probe)

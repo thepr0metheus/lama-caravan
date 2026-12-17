@@ -1,0 +1,76 @@
+//! A large file answered as it is read, whole or the part a `Range` field asks for: a model a scout copies or reads in place, a piece of an
+//! engine's copy a scout installs from (#225). Read and written a mebibyte at a time, never held whole: models are tens of gigabytes.
+
+use super::Exchange;
+use rules::{AppError, ByteRange};
+use std::io::{Read, Seek};
+use std::path::Path;
+
+/// The answering of one file.
+pub struct FileStream;
+
+impl FileStream {
+    /// The head of an answer with a file of `whole` bytes in it: what a `Range` field asks, or all of it. (where it starts, how much) to
+    /// send; `None` when nothing is. A part is how a machine with no copy reads a model (the scout's `LibraryView`), as a program asks for
+    /// it.
+    fn started(h: &mut Exchange<'_>, whole: u64, name: &str, version: String) -> Option<(u64, u64)> {
+        let source = ("X-Caravan-Source", version);
+        let kind = ("Content-Type", "application/octet-stream".to_string());
+        let named = ("Content-Disposition", format!("attachment; filename=\"{name}\""));
+        match ByteRange::of(h.field("Range").as_deref(), whole) {
+            ByteRange::Whole => {
+                h.start(200, &[source, kind, ("Content-Length", whole.to_string()), named]);
+                Some((0, whole))
+            }
+            ByteRange::Part { from, to } => {
+                let told = ("Content-Range", format!("bytes {from}-{to}/{whole}"));
+                h.start(206, &[source, kind, ("Content-Length", (to - from + 1).to_string()), told, named]);
+                Some((from, to - from + 1))
+            }
+            ByteRange::PastEnd => {
+                h.start(416, &[("Content-Length", "0".to_string()), ("Content-Range", format!("bytes */{whole}"))]);
+                None
+            }
+        }
+    }
+
+    /// The file at `target`, named `name` for the asker, into the answer: 200 whole, 206 for a part, 416 past its end. A client gone ends
+    /// the answer; a file that comes short of what its head said ends the connection, and the log says so.
+    pub fn send(h: &mut Exchange<'_>, target: &Path, name: &str) -> Result<(), AppError> {
+        use std::os::unix::fs::MetadataExt;
+        let mut file = std::fs::File::open(target).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        let meta = file.metadata().map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        let whole = meta.len();
+        // A validator for this open file, not a digest of a multi-gigabyte body.
+        let mut digest = net::Sha256::new();
+        digest.update(
+            format!("{}:{}:{}:{}:{}:{}", meta.dev(), meta.ino(), whole, meta.ctime(), meta.ctime_nsec(), meta.mtime_nsec())
+                .as_bytes(),
+        );
+        let Some((from, size)) = Self::started(h, whole, name, digest.hex()) else {
+            return Ok(());
+        };
+        file.seek(std::io::SeekFrom::Start(from)).map_err(|error| AppError::with_status(error.to_string(), 500))?;
+        let mut chunk = vec![0u8; 1 << 20];
+        let mut sent = 0u64;
+        while sent < size {
+            let room = chunk.len().min(usize::try_from(size - sent).unwrap_or(usize::MAX));
+            let read = file
+                .read(chunk.get_mut(..room).unwrap_or_default())
+                .map_err(|error| AppError::with_status(error.to_string(), 500))?;
+            let Some(bytes) = chunk.get(..read).filter(|bytes| !bytes.is_empty()) else {
+                break;
+            };
+            h.write(bytes);
+            if h.close {
+                return Ok(());
+            }
+            sent += read as u64;
+        }
+        if sent != size {
+            h.close = true;
+            plumbing::Log::line(&format!("short read serving {}: {sent} of {size} bytes", target.display()));
+        }
+        Ok(())
+    }
+}

@@ -5,11 +5,11 @@
 use super::*;
 
 impl<'app> ProxiesConfig<'app> {
-    /// The router output of one pool.
+    /// The router output of one pool. It has no address: a pool goes by its provider (`RouterDsl::output`).
     pub fn pool_output(pool: &Value) -> Value {
         let id = Coerce::str_of(pool.get("id"));
         let name = if Coerce::truthy(pool.get("name")) { Coerce::text(pool.get("name")) } else { id.clone() };
-        json!({"id": format!("cb:{id}"), "label": format!("☁ {name}"), "target": format!("pool:{id}"), "upstreamHost": "", "upstreamPort": 0, "upstreamType": "cloud", "providerId": id})
+        json!({"id": format!("cb:{id}"), "label": format!("☁ {name}"), "target": format!("pool:{id}"), "upstreamType": "cloud", "providerId": id})
     }
 
     /// Outputs are AUTO-derived from the available providers; whether anything changed.

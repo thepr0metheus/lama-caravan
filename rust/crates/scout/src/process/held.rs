@@ -25,6 +25,9 @@ pub(super) struct Inner {
     pub(super) held: Held,
     pub(super) config: Map<String, Value>,
     pub(super) started_at: i64,
+    /// The moment this scout launched the process, epoch seconds as fine as its clock says them; none for a process it adopted, whose
+    /// launch was another scout's, and for none at all. What a run took to get ready is counted from it (`ReadyWatch`, issue #301).
+    pub(super) launched_at: Option<f64>,
     pub(super) last_error: String,
     pub(super) log_path: Option<PathBuf>,
     pub(super) exit_info: Option<Map<String, Value>>,

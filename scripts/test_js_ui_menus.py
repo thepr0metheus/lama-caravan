@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 _fail = []
@@ -42,20 +43,25 @@ class El {
   matches(sel) {
     const one = sel.trim();
     if (one.startsWith(".")) return this.cls.includes(one.slice(1).split(":")[0]);
-    if (one.startsWith("[")) return Object.prototype.hasOwnProperty.call(this.attrs, one.slice(1, -1));
+    if (one.startsWith("#")) return one.slice(1) === this.name;
+    if (one.startsWith("[")) return this.hasAttribute(one.slice(1, -1));
     return false;
   }
   closest(sel) { for (let n = this; n; n = n.parent) if (n.matches?.(sel)) return n; return null; }
   all() { return [this, ...this.kids.flatMap((k) => k.all())]; }
   querySelector(sel) { return this.all().slice(1).find((n) => n.matches(sel)) || null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
+  hasAttribute(k) { return Object.hasOwn(this.attrs, k); }
   focus() { this.focused = true; }
   getClientRects() { return this.hidden ? [] : [{}]; }
 }
 const listeners = {};
 const page = new El("page");
+const overlay = new El("confirmOverlay", { parent: page });
+overlay.hidden = true;
 const doc = {
   addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
+  querySelector: (sel) => sel === "#confirmOverlay:not([hidden])" && !overlay.hidden ? overlay : null,
   querySelectorAll: (sel) => page.all().filter((n) => (sel.includes(":not([hidden])") ? n.matches(".ui-menu-list") && !n.hidden
     : sel.split(",").some((s) => n.matches(s)))),
 };
@@ -66,7 +72,8 @@ const menu = (id) => {
   list.hidden = true;
   const item = new El(`item-${id}`, { cls: ["ui-menu-item"], parent: list });
   const gap = new El(`gap-${id}`, { cls: ["ui-menu-sep"], parent: list });
-  return { box, toggle, list, item, gap };
+  const kept = new El("kept", { cls: ["ui-menu-item"], attrs: { "data-ui-menu-keep-open": "" }, parent: list });
+  return { box, toggle, list, item, kept, gap };
 };
 const a = menu("a"), b = menu("b");
 const outside = new El("outside", { parent: page });
@@ -82,6 +89,11 @@ click(a.toggle); out.open = state();
 click(a.toggle); out.again = state();
 click(a.toggle); click(b.toggle); out.second = state();
 click(b.gap); out.insideGap = state();
+click(b.kept); out.kept = state();
+overlay.hidden = false;
+out.confirm = { escape: key("Escape"), ...state() };
+overlay.hidden = true;
+click(overlay); out.confirmClick = state();
 click(b.item); out.item = state();
 click(a.toggle); click(outside); out.outside = state();
 click(a.toggle); a.toggle.focused = false;
@@ -94,8 +106,7 @@ const wdoc = { querySelectorAll: (sel) => page.all().filter((n) => sel.split(","
 out.layerClosed = FoldPeek.layerAbove(wdoc);
 click(a.toggle);
 out.layerOpen = FoldPeek.layerAbove(wdoc);
-console.log(JSON.stringify(out));
-'''
+''' + emit("out")
 
 
 def main():
@@ -125,6 +136,10 @@ def main():
     check(got["second"] == {"a": False, "aExpanded": "false", "b": True, "bExpanded": "true"},
           "открыто одно меню за раз: второе закрывает первое")
     check(got["insideGap"]["b"] is True, "negative: щелчок внутри открытого списка мимо пункта (черта) — список остаётся")
+    check(got["kept"] == {"a": False, "aExpanded": "false", "b": True, "bExpanded": "true"},
+          "пункт с выбором сборки сохраняет меню открытым")
+    check(got["confirm"]["escape"] is False and got["confirm"]["b"] is True and got["confirmClick"]["b"] is True,
+          "подтверждение переноса получает Escape и щелчок, сохраняя меню под собой")
     check(got["item"]["b"] is False, "пункт выбран — меню отходит в сторону (сам пункт слушает доска)")
     check(got["outside"]["a"] is False, "щелчок мимо меню — закрывает")
     check(got["escape"] == {"stopped": True, "a": False, "aExpanded": "false", "b": False, "bExpanded": "false", "focused": True},

@@ -45,6 +45,11 @@ impl CloudPresets {
         self.device_login_preset(&Coerce::text(account.get("accountType"))).and_then(|preset| preset.get("deviceLogin")).cloned()
     }
 
+    /// The preset whose plan has a cabinet the board signs in to with the owner's browser session; `None` for one that has none.
+    pub fn cabinet_preset(&self, kind: &str) -> Option<&Value> {
+        self.table.get(kind).filter(|preset| Coerce::truthy(preset.get("cabinet")))
+    }
+
     /// What the board may show of the table.
     pub fn public(&self) -> Value {
         let row = |(kind, preset): (&String, &Value)| {
@@ -56,6 +61,7 @@ impl CloudPresets {
                 "authModes": preset.get("authModes").cloned().unwrap_or_else(|| json!(["apiKey"])),
                 "accountType": Coerce::text(preset.get("accountType")),
                 "deviceLogin": Coerce::truthy(preset.get("deviceLogin")),
+                "cabinet": Coerce::truthy(preset.get("cabinet")),
                 "oauth": preset.get("oauth").filter(|oauth| oauth.is_object()).cloned().unwrap_or_else(|| json!({})),
             })
         };
@@ -86,5 +92,29 @@ mod tests {
         let account = json!({"accountType": "openai-subscription"});
         assert!(presets.device_login_spec(&account).is_some());
         assert!(presets.device_login_spec(&json!({"accountType": "openai-subscription", "testAliasOf": "a"})).is_none());
+    }
+
+    #[test]
+    fn qwen_cloud_uses_its_plan_key_gateway_not_pay_as_you_go_or_chatgpt_login() {
+        let presets = CloudPresets::new();
+        let qwen = presets.get("qwen-token").unwrap();
+        assert_eq!(qwen["baseUrl"], "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1");
+        assert_eq!(qwen["authModes"], json!(["apiKey"]));
+        assert!(qwen.get("deviceLogin").is_none());
+        assert_ne!(qwen["baseUrl"], presets.get("openai-subscription").unwrap()["baseUrl"]);
+    }
+
+    #[test]
+    fn only_the_qwen_plan_has_a_cabinet() {
+        let presets = CloudPresets::new();
+        assert!(presets.cabinet_preset("qwen-token").is_some());
+        assert!(presets.cabinet_preset("kimi-code").is_none());
+        assert!(presets.cabinet_preset("openai-subscription").is_none());
+        assert!(presets.cabinet_preset("").is_none());
+        let public = presets.public();
+        let rows = public.as_array().unwrap();
+        let qwen = rows.iter().find(|row| row["type"] == "qwen-token").unwrap();
+        assert_eq!(qwen["cabinet"], json!(true));
+        assert!(rows.iter().filter(|row| row["type"] != "qwen-token").all(|row| row["cabinet"] == json!(false)));
     }
 }

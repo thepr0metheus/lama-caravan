@@ -129,7 +129,6 @@
 .crown-button .crown-icon {
   width: 14px;
   height: 14px;
-  fill: currentColor;
   display: block;
 }
 
@@ -1173,10 +1172,8 @@ button {
   border-color: #82929b;
 }
 
-.lang-trigger .lang-emoji {
-  font-size: 16px;
-  line-height: 1;
-}
+.lang-caret, #langTriggerEmoji { display: inline-flex; }
+.lang-caret .caravan-icon { width: 10px; height: 10px; }
 
 .lang-trigger .lang-code {
   font-weight: 750;
@@ -1226,13 +1223,10 @@ button {
 
 .lang-option.selected {
   background: var(--accent);
-  color: #fff;
+  color: var(--bg);
 }
 
-.lang-option .lang-emoji {
-  font-size: 16px;
-  line-height: 1;
-}
+.lang-option:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
 button:hover {
   border-color: #82929b;
@@ -1277,8 +1271,11 @@ button.danger {
    "move them into the row where the language switches"; Routing and the machines since 2026-10-29). The look is the one they had on the caravan's strip: a pill
    with its page's tint — the accent for the models on disk, Hugging Face's yellow for its browser — while the text keeps
    the theme's colour, so both read the same on a light bar and a dark one. The page a link stands on is lit, and is still
-   a link. Under 1430 px only the icons stay, each saying its page in its hover: measured on the six views in 20 languages, the
-   widest needs that much with the words (Russian's "Маршрутизация" among them), and the owner's window is 1440 px wide. */
+   a link. Their words stand only while the bar holds them on one line (issue #76, the owner's variant В): static/js/header-fit.js
+   reads the bar and says so (`data-pages="words"`); otherwise only the icons stay, each naming its page in its hover — its
+   label, then what the page is for. The icons are the state the bar starts from, the one that fits, with no script too. Until
+   issue #76 the words went below a width fixed once, 1900 px; four pages joined the bar after it was measured, and from 1900 to
+   ~2181 px the bar stood wider than the window. */
 .topbar-pages { display: inline-flex; align-items: center; gap: 6px; }
 .topbar-page {
   --tint: var(--accent, #6ea8fe);
@@ -1298,10 +1295,58 @@ button.danger {
 .topbar-page[data-t="header-hf"] { --tint: #f5b72b; }
 .topbar-page:hover { border-color: var(--tint); background: color-mix(in srgb, var(--tint) 20%, transparent); }
 .topbar-page[aria-current="page"] { border-color: var(--tint); background: color-mix(in srgb, var(--tint) 26%, transparent); }
+.topbar-page .caravan-icon { color: color-mix(in srgb, var(--text) 84%, var(--tint)); }
+.topbar-page:is(:hover, :focus-visible) .caravan-icon { color: color-mix(in srgb, var(--tint) 51%, white); }
+.topbar-page[aria-current="page"] .caravan-icon { color: color-mix(in srgb, var(--tint) 78%, white); }
+.topbar :is(.sys-back, .ob-btn-head, #userChipBtn, .lang-trigger):is(:hover, :focus-visible, [aria-expanded="true"]) .caravan-icon {
+  color: var(--accent-strong);
+}
 .topbar-page:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
-@media (max-width: 1429px) { .topbar-page-label { display: none; } }
+.topbar:not([data-pages="words"]) .topbar-page-label { display: none; }
 
-/* The list of machines (static/js/header-machines.js): a pill like the others that opens a menu under it. */
+/* The compact stage that goes with the icons (issue #10): the pills and buttons tighten — padding, gap and a 12 px word — so the
+   brand's one line keeps its room instead of wrapping. Measured on the stand in the six languages: the board's bar fits one line
+   down to 1380 px this way (it folds below 1430, topology-board.css), other pages fold below 1280 (#693). Every
+   selector carries .topbar so it outweighs the buttons' own sheets: river.css, onboarding.css and form.css load after this one. */
+.topbar:not([data-pages="words"]) .topbar-page { padding: 5px 8px; gap: 4px; font-size: 12px; }
+.topbar:not([data-pages="words"]) .topbar-pages { gap: 4px; }
+.topbar:not([data-pages="words"]) .actions { gap: 6px; }
+/* Even above the flex breakpoints a long account name can push the language out of the grid.
+   HeaderFit measures the compact row first, then gives the actions all three columns if needed. */
+.topbar[data-pages="folded"] { row-gap: 8px; }
+.topbar[data-pages="folded"] .actions {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.topbar:not([data-pages="words"]) .river-toggle { padding: 5px 8px; gap: 4px; font-size: 12px; }
+.topbar:not([data-pages="words"]) .ob-btn-head { padding: 5px 8px; gap: 4px; font-size: 12px; }
+.topbar:not([data-pages="words"]) .user-chip button#userChipBtn { padding: 5px 8px; gap: 4px; font-size: 12px; }
+.topbar:not([data-pages="words"]) .lang-trigger { min-height: 30px; padding: 0 6px; gap: 4px; }
+
+/* The page's own name gives way last (issue #120). A machine's page is named after its machine, and with a name of 31 letters the bar
+   stood 52 px wider than a 1280-px window (72 in Russian): the middle column took the whole name, and nothing in the bar could give. With
+   the icons the name ends in an ellipsis where the bar leaves it no room; its whole words are in its hover and its name for a reader
+   (header-fit.js). With the words it stays whole (base.css): header-fit.js reads the bar with them, and a name that gave way there would
+   let the words stay over a cut name. */
+.topbar:not([data-pages="words"]) .page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* The thin line between two families of the row (issue #277, the owner's «Вариант 3 — Машины у имени машины»: the groups
+   read by eye, not only in a hover). Decoration: it carries no words and no hook, the nav's order is the rule. */
+.topbar-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line); }
+
+/* The lists of machines (static/js/header-machines.js): a pill like the others that opens a menu under it. Since issue #277 the
+   two lists stand at the START of the row, the group nearest the machine's name, so the menu hangs from its button's start,
+   toward the page's middle: at the head of the row there is room to the right of it at every width the bar stands one line
+   (measured on the stand, 1280 px: the machines' list ends 400 px before the window's edge, the map's 353). Before #277 they
+   stood at the end and hung from their end for the mirror reason: hung from their start there they ran off the window — on the
+   hardware map at 1280 px the map's list by 33 px and the machines' by 80; with a machine of 31 letters by 67 and 114 there,
+   and the machines' by 28 on every page with no tour, at every width. On a phone the row itself wraps (below), and the lists
+   hang from the ROW's start, capped to the window: from the second button a list of a 31-letter machine ran 24 px off a 390 px
+   window (measured on the stand), and the row of ten icons was already 6 px wider than that window before #277 — the families'
+   lines made it 37. Both go with the wrap and the cap. */
 .topbar-machines { position: relative; display: inline-flex; }
 button.topbar-page { min-height: 0; cursor: pointer; }
 .topbar-machines-menu {
@@ -1320,25 +1365,36 @@ button.topbar-page { min-height: 0; cursor: pointer; }
 .topbar-machines-note { max-width: 320px; padding: 8px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 
 /* The bar folds where its three groups do not fit side by side (2026-11-07). It did not, and a phone lays a page out as wide as
-   its widest box: every page came out 880–1200 px wide on a 390 px screen, shrunk, with the end of the bar cut off. Measured on
-   the stand in the six languages, with the pages' words gone (below 1430 px), the widest bar needs 1107 px: Spanish, /hf and a
-   machine's page, an account of five letters. So from 1180 px down the groups wrap: the brand and the page's name, then the
-   actions, at the end of the same line or of the next. On a phone the actions wrap among themselves too, and the bar, three or
+   its widest box: every page came out 880–1200 px wide on a 390 px screen, shrunk, with the end of the bar cut off. With the SVG
+   row the Spanish machine bar reached 1197 px before its end padding. Let the groups wrap below 1280. At tablet widths
+   the actions themselves can run out of room (the language button was cut off at 721 px on /hf and /routing, #693).
+   Let them wrap too, keeping the page links together until the phone fold. On a phone the bar, three or
    four lines high there, goes up with the page rather than covering a fifth of it; the long name under the brand goes, as in a
-   machine's window (topology-board.css): beside the logo it stood five lines high. The machines' menu hangs there from the end
-   of its button, as the account's and the language's do: from its start it ran off the screen. Every side here is logical, so a
-   page written right to left folds the same way. The main board's bar is as wide as its board and keeps one line until the
-   board itself folds (topology-board.css). */
-@media (max-width: 1180px) {
+   machine's window (topology-board.css): beside the logo it stood five lines high. Every side here is logical. The main board's
+   bar folds earlier, below 1430 px: its brand carries the one line the others do not (topology-board.css, issue #10). */
+@media (max-width: 1279px) {
   .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
   .topbar .actions { margin-inline-start: auto; }
+  .topbar:not([data-pages="words"]) .actions { flex-wrap: wrap; max-width: 100%; justify-content: flex-end; }
 }
 @media (max-width: 720px) {
   .topbar { position: static; gap: 8px 12px; padding: 14px; }
   .topbar-brand, .brand-title { flex-wrap: wrap; row-gap: 8px; }
   .topbar .brand-acronym { display: none; }
   .topbar .actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
-  .topbar-machines-menu { inset-inline-start: auto; inset-inline-end: 0; }
+  /* The row of pages wraps on a phone (issue #277): ten icon buttons and the families' three lines are wider than a 390 px
+     window — they were before the lines too (381.8 px of buttons against 376 of room, measured on the live board). The bar
+     is three or four lines here by design; the pages' row takes a line of its own (the actions' flex-end would push a row
+     that cannot shrink off the window's left) and wraps within it, rather than pushing the page sideways. The families'
+     lines wrap with the buttons, so the groups still read. */
+  .topbar .actions > .topbar-pages { flex-basis: 100%; flex-shrink: 1; min-width: 0; }
+  .topbar-pages { position: relative; flex-wrap: wrap; row-gap: 6px; }
+  /* The lists of machines hang from the ROW's start here, not their button's: the row starts at the bar's 14 px padding, so a
+     list capped to the window minus both paddings never leaves it, whichever button opened it and wherever the wrap put that
+     button. A name longer than the cap wraps instead of pushing the list wide. */
+  .topbar-machines { position: static; }
+  .topbar-machines-menu { max-width: calc(100vw - 28px); }
+  .topbar-machine { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 }
 
 .summary {

@@ -106,6 +106,7 @@ impl<'app> SettingsBundle<'app> {
     fn excluded() -> Value {
         json!({
             "token-history.json": "measurements of what was served, not a setting",
+            "token-counters.json": "sums of what was served, kept past every log — not a setting",
             "monitor-history.json": "sampled load, not a setting",
             "incident-log.jsonl": "what happened here, not a setting",
             "agent-proxy-state.json": "live proxy bindings — rebuilt from the routes",
@@ -143,7 +144,15 @@ impl<'app> SettingsBundle<'app> {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(Self::unreadable(path, &error.to_string())),
         };
-        serde_json::from_slice(&raw).map(Some).map_err(|error| Self::unreadable(path, &error.to_string()))
+        Self::parsed(path, Some(&raw))
+    }
+
+    /// What the bytes of the file at `path` say; `None` for no file.
+    fn parsed(path: &Path, raw: Option<&[u8]>) -> Result<Option<Value>, AppError> {
+        let Some(raw) = raw else {
+            return Ok(None);
+        };
+        serde_json::from_slice(raw).map(Some).map_err(|error| Self::unreadable(path, &error.to_string()))
     }
 
     fn unreadable(path: &Path, words: &str) -> AppError {
@@ -178,8 +187,10 @@ impl<'app> SettingsBundle<'app> {
         Ok(carried)
     }
 
-    /// The current settings as one object.
+    /// The current settings as one object. The admin document goes to its file first: a change of the last seconds waits there for its
+    /// writer's pass (`AdminStore::WRITE_EVERY`), and the export reads the file.
     pub fn export(&self, include_secrets: bool) -> Result<Value, AppError> {
+        self.app.admin.save().map_err(|error| AppError::with_status(format!("the admin state did not save: {error}"), 500))?;
         let mut files = Map::new();
         let mut redacted = Vec::new();
         for file in self.files() {
@@ -295,6 +306,30 @@ mod tests {
         let restored = app.admin.read(|doc| RunnerPresets::list(doc, &app.runners));
         assert_eq!(restored["presets"]["llama-server"]["a"]["CACHE_PROMPT"], false);
         assert_eq!(restored["warnings"]["model"]["vllm"], true);
+    }
+
+    #[test]
+    fn an_import_leaves_the_machines_figures_in_memory_and_an_imported_record_waits_for_its_report() {
+        let folder = TestFolder::new("settings-import-figures");
+        let app = TestApp::over(&folder.path, &[]);
+        let report = json!({"host": {"id": "box", "name": "Box"}, "cpu": {"loadPct": 42.0, "ncpu": 8}});
+        crate::fleet::reports::FleetReads::of(&app).record(&report, false).unwrap();
+        let host = || app.admin.read(|doc| Value::Object(doc.clone())["topology"]["hosts"]["box"].clone());
+        let mut without = SettingsBundle::of(&app).export(false).unwrap();
+        without["files"].as_object_mut().unwrap().shift_remove("admin-state");
+        SettingsBundle::of(&app).apply(&without, "").unwrap();
+        assert_eq!(
+            (host()["cpu"]["loadPct"].clone(), host().get("lastSeen").is_some()),
+            (json!(42.0), true),
+            "an import that does not carry the admin state leaves the machine as its report said it — negative: the file, which keeps no figure, is not read over it"
+        );
+        let with = SettingsBundle::of(&app).export(false).unwrap();
+        SettingsBundle::of(&app).apply(&with, "").unwrap();
+        assert_eq!(
+            (host()["name"].clone(), host().get("lastSeen"), host()["cpu"].clone()),
+            (json!("Box"), None, json!({"ncpu": 8})),
+            "one that carries it replaces the record: what the machine is, and no figure until its next report"
+        );
     }
 
     #[test]

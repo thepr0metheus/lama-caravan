@@ -13,7 +13,9 @@ Start: the words in the page language, one request each for the token, the
 favorites, the jobs, the disk, the frontier, the version and the user; the
 page marked ready (with how many start-up loads got nothing), the loader
 hidden, the search box focused, the tour buttons. An address with ?q= searches
-and an exact "author/repo" opens its repository with one request per kind.
+and an exact "author/repo" opens its repository with one request per kind. An
+address with ?repo=&pick= (the quant step's «download», issue #268) opens the
+repository and ticks the named quant's files — no download starts.
 
 The search: nothing for blank words, "Searching…" with the button off, the
 results sorted, the server's refusal or a network error shown in the list.
@@ -30,9 +32,12 @@ The repository: files, on-disk check, tree and benchmarks on selection; a
 failure shown, a failed tree asked again; Enter and Space select a row, not a
 control in it. Its controls: benchmarks panel and refresh, low groups, tree
 and other cards, star, frontier, checkpoint only with one, another repository.
-A checkbox picks the files it names. Verify polls progress by bytes and ends
+A checkbox picks the files it names, a weight of a format the caravan does not
+read among them (issue #483). Verify polls progress by bytes and ends
 with the result or a toast. Delete asks first, deletes one by one, stops at
-the first failure and re-reads the disk. The token: popover, change after a
+the first failure and re-reads the disk. "Fetch new" asks the staged question
+(size from the repository's facts), posts the staged download under the watcher
+report's key and lets the dock adopt the job (issue #266). The token: popover, change after a
 question, save trimmed, Escape and Enter in the field, closing from outside
 but not from inside or the dialog, clear after a question. The disk badge by
 free space, hidden when unknown. The header: version, user chip and menu,
@@ -42,9 +47,25 @@ button, refreshes forced. The dock: every control reaches the downloads. The
 tour: seven steps, the first centred with the languages; a language chosen
 there is stored and relabels the tour button.
 
+The owner's comment on a model (hf-comments.js, pinned in test_js_hf_comments.py): one
+reading of /api/model-notes feeds the marks and the comments; the box in the repository's
+head and in a download's row, for the model the repository downloads into; a box typed in
+and let go in either place saves the one comment, and both places show it; no box after a
+reading that failed, which says why, and a repository opened then asks again; the notes
+are read again when the page comes back into view, and a later reading that fails keeps
+what was read. A box being typed in is not rewritten: paint() hands its container to
+hf-paint.js (pinned over a real tree in test_js_hf_paint.py; here a stand-in records the
+call), and waits when it answers that the box has no place in the new markup.
+
+The engine marks (issue #23): the same reading feeds them and the registry rows they are
+drawn with; a repository's row shows its model's badges, several at once; a toggle pressed
+in the head keeps the set by the model (POST /api/model-engines), the answer is the set as
+kept, an empty one takes the marks away, and a refusal says why and changes nothing.
+
 Run: python3 scripts/test_js_hf_page.py
 """
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import quote
@@ -54,8 +75,18 @@ from _js_pins import run  # noqa: E402
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
+// The bar's page icons as static/hf.html holds them (scripts/gen_header.py): each its id, the keys of its hover and of its label, and the
+// label's words before the page words it (issue #106).
+const BAR = __HF_BAR__;
 import { pathToFileURL } from "node:url";
 const NOW = Date.parse("2026-09-16T12:00:00Z"); Date.now = () => NOW;
+// hf-paint.js draws a container around a comment box being typed in, over a real tree (test_js_hf_paint.py). This document has no
+// tree, so what is pinned here is the page's call of it: a stand-in that records the call and answers as the pin tells it.
+let paintCalls = [], paintAnswer = true;
+globalThis.__stubValues = { ...(globalThis.__stubValues || {}), "hf-paint.HfPaint": { KEEP: "data-hf-keep", kept: (n) => !!(n && n.hfKeep),
+  around: (...a) => { paintCalls.push(a); return paintAnswer; } } };
 const P = await import(pathToFileURL(process.env.JS_ROOT + "/hf-page.js").href);
 const GB = 2 ** 30;
 const G = "bartowski/gemma-4-12B-it-GGUF", Q = "unsloth/Qwen3.6-35B-A3B-GGUF", M = "mlx-community/Llama-4-Scout-17B-16E-4bit";
@@ -69,6 +100,10 @@ const REPOS = () => [
   { id: Q, downloads: 250000, likes: 420, createdAt: "2026-05-01T00:00:00.000Z", tags: ["gguf"] },
   { id: M, downloads: 900, likes: 3, createdAt: "2025-01-10T00:00:00.000Z", tags: ["mlx"] },
 ];
+const NOTES = (comments = {}, ratings = {}) => ({ ok: true, notes: {}, params: {}, comments, ratings, limits: { note: 1000, params: 4000, comment: 1000 }, limit: 1000, root: "(root)" });
+// The comment box of a place, its state and its words, as the page drew them.
+const boxState = (h, hook, id) => (h.match(new RegExp(`data-t="${hook}" data-t-id="${id}" data-t-state="(\\w+)"`)) || [])[1] ?? null;
+const boxWords = (h, hook, id) => (h.match(new RegExp(`data-t="${hook}" data-t-id="${id}" rows="1"[^>]*>([^<]*)</textarea>`)) || [])[1] ?? null;
 const FILE = (quant, size, name, kind = "model") => ({ kind, quant, size, name, path: name, date: "2026-08-10T00:00:00Z" });
 const FILES = () => ({ ok: true, lastModified: "2026-08-10T00:00:00Z", safetensors: null, otherFiles: [],
   files: [FILE("Q4_K_M", 7 * GB, "g-Q4_K_M.gguf"), FILE("Q8_0", 12 * GB, "g-Q8_0.gguf"), FILE("IQ2_M", 4 * GB, "g-IQ2_M.gguf"), FILE("", 175115712, "mmproj-g-bf16.gguf", "mmproj")] });
@@ -99,14 +134,14 @@ const mkEl = (id = "") => ({ id, className: "", dataset: {}, style: {}, attrs: {
   remove() { this.removed = true; } });
 const node = (parent, data = {}) => { const n = mkEl(); n.parent = parent; n.dataset = { ...data }; return n; };
 const IDS = ["hfSearchForm", "hfSearchInput", "hfLimitSelect", "hfSearchBtn", "hfFilters", "hfSizeChips", "hfCapChips", "hfMaskInput", "hfSortSelect", "hfSortDir", "hfLoad", "hfLoadText", "hfLoadFill",
-  "hfToken", "hfTokenBtn", "hfTokenStatus", "hfTokenPop", "hfTokenText", "hfTokenInput", "hfTokenSaveBtn", "hfTokenEditBtn", "hfTokenClearBtn", "hfTabs", "hfTabResults", "hfTabFavs",
-  "hfListHead", "hfList", "hfRepo", "hfDock", "hfFrontier", "hfDiskBadge", "headerPages", "headerModelsLink", "headerRoutingLink", "headerMachinesBtn", "projectGitBranch", "userChip", "userMenu", "userChipBtn", "userChipName", "userMenuLogout",
+  "hfToken", "hfTokenBtn", "hfTokenStatus", "hfTokenPop", "hfTokenText", "hfTokenInput", "hfTokenSaveBtn", "hfTokenEditBtn", "hfTokenClearBtn", "hfSiteLink", "hfTabs", "hfTabResults", "hfTabFavs",
+  "hfListHead", "hfList", "hfRepo", "hfDock", "hfFrontier", "hfDiskCard", "headerPages", "headerModelsLink", "headerRoutingLink", "headerMachinesBtn", "projectGitBranch", "userChip", "userMenu", "userChipBtn", "userChipName", "userMenuLogout",
   "langSelect", "langTrigger", "langMenu", "langTriggerEmoji", "langTriggerCode", "obBtnLabel"];
 // Parents and the hidden attribute as static/hf.html has them.
 const PARENTS = { hfTokenBtn: "hfToken", hfTokenPop: "hfToken", hfTokenStatus: "hfTokenBtn", hfTokenText: "hfTokenPop", hfTokenInput: "hfTokenPop", hfTokenSaveBtn: "hfTokenPop",
   hfTokenEditBtn: "hfTokenPop", hfTokenClearBtn: "hfTokenPop", hfSearchInput: "hfSearchForm", hfLimitSelect: "hfSearchForm", hfSearchBtn: "hfSearchForm", hfTabResults: "hfTabs", hfTabFavs: "hfTabs",
   userChipBtn: "userChip", userMenu: "userChip", userChipName: "userChipBtn", userMenuLogout: "userMenu", langTrigger: "langSelect", langMenu: "langSelect", langTriggerEmoji: "langTrigger", langTriggerCode: "langTrigger" };
-const HIDDEN = ["hfCapChips", "hfLoad", "hfTokenPop", "hfTokenInput", "hfTokenSaveBtn", "hfTokenClearBtn", "hfDock", "hfFrontier", "hfDiskBadge", "userChip", "userMenu", "langMenu"];
+const HIDDEN = ["hfCapChips", "hfLoad", "hfTokenPop", "hfTokenInput", "hfTokenSaveBtn", "hfTokenClearBtn", "hfDock", "hfFrontier", "hfDiskCard", "userChip", "userMenu", "langMenu"];
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 // An event the way the browser runs it: the document's capture listeners, then
 // the target and its parents (until one stops it), then the document.
@@ -134,17 +169,18 @@ const pressed = (html, id) => (html.match(new RegExp(`data-t-id="${id}" aria-pre
 const runTimers = async () => { const due = timers.splice(0); for (const t of due) await t.fn(); await settle(); };
 globalThis.setInterval = (fn, ms) => { intervals.push([ms, fn]); return intervals.length; };
 const DEFAULTS = () => ({ "/api/hf/token": { ok: true, set: false }, "/api/hf/favorites": { ok: true, favorites: [] }, "/api/hf/download/jobs": { ok: true, jobs: [] },
-  "/api/models/disk": { ok: true, path: "/models", freeGb: 120, totalGb: 1800 }, "/api/hf/reference-models": { ok: true, source: "default", models: FRONTIER() },
-  "/health": { ok: true }, "/api/auth/me": { enabled: false } });
+  "/api/model-stores": { stores: [{ id: "local", builtin: true, path: "/models", state: "ok", free: 120 * 1073741824, total: 1800 * 1073741824 }] }, "/api/hf/reference-models": { ok: true, source: "default", models: FRONTIER() },
+  "/health": { ok: true }, "/api/auth/me": { enabled: false },
+  "/api/model-notes": NOTES() });
 const boot = async (over = {}, search = "") => { Object.assign(replies, DEFAULTS(), over); page.location = { search }; page.start(); await settle();
   const made = calls(); globalThis.__fetchCalls.length = 0; return made; };
-const reset = () => { localStorage.clear(); globalThis.__fetchCalls.length = 0; replies = {}; throws = {}; gates = new Map(); asked = []; answers = []; timers = []; intervals = []; tourCalls = []; plHidden = 0; reloads = 0;
+const reset = () => { localStorage.clear(); globalThis.__fetchCalls.length = 0; replies = {}; paintCalls = []; paintAnswer = true; throws = {}; gates = new Map(); asked = []; answers = []; timers = []; intervals = []; tourCalls = []; plHidden = 0; reloads = 0;
   globalThis.__plHide = () => { plHidden += 1; };
   globalThis.location = { pathname: "/hf", search: "", reload: () => { reloads += 1; } };
   globalThis.document.body = { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); } };
   globalThis.__stubReturns = { "onboarding.initTourButtons": (opts) => { tourCalls.push(["init", opts]); }, "onboarding.autoStartOnce": (key, ready, fn) => { tourCalls.push(["auto", key, ready, fn]); },
     "onboarding.createTour": (config) => { tourCalls.push(["create", config]); return { start: () => tourCalls.push(["start"]) }; } };
-  doc = { els: {}, listeners: {}, activeElement: null, body: null, documentElement: { lang: "", dir: "" }, getElementById(id) { return this.els[id] || null; },
+  doc = { els: {}, listeners: {}, activeElement: null, body: null, documentElement: { lang: "", dir: "", dataset: {} }, getElementById(id) { return this.els[id] || null; },
     addEventListener(t, fn, capture) { (this.listeners[capture ? `${t}:capture` : t] ||= []).push(fn); },
     removeEventListener(t, fn, capture) { const k = capture ? `${t}:capture` : t; this.listeners[k] = (this.listeners[k] || []).filter((f) => f !== fn); },
     createElement(tag) { const e = mkEl(); e.tag = tag; return e; } };
@@ -152,6 +188,10 @@ const reset = () => { localStorage.clear(); globalThis.__fetchCalls.length = 0; 
   for (const id of IDS) doc.els[id] = mkEl(id);
   for (const [id, parent] of Object.entries(PARENTS)) doc.els[id].parent = doc.els[parent];
   for (const id of HIDDEN) doc.els[id].hidden = true;
+  const icons = BAR.map(({ id, hover, label, words }) => { const icon = (doc.els[id] ||= mkEl(id)); icon.className = "topbar-page"; icon.parent = doc.els.headerPages;
+    if (hover !== null) icon.dataset.titleI18n = hover;
+    const tag = icon.querySelector(".topbar-page-label"); if (label) tag.dataset.i18n = label; tag.textContent = words; return icon; });
+  doc.els.headerPages.querySelectorAll = (sel) => (sel === ".topbar-page" ? icons : []);
   page = new P.HfPage(doc, { storage: localStorage, later: (fn, ms) => timers.push({ fn, ms }), now: () => 1000, location: { search: "" } });
   page.bench.wait = async () => {};
   page.dialog = { confirm: async (...a) => { asked.push(a); return answers.length ? answers.shift() : false; } }; };
@@ -176,10 +216,14 @@ DIALOG = ('<div class="hf-confirm-box" role="dialog" aria-modal="true"><div clas
           '<div class="hf-confirm-body">a\nb</div><div class="hf-confirm-actions"><button type="button" class="hf-confirm-cancel" data-t="hf-confirm-cancel">Cancel</button>'
           '<button type="button" class="hf-confirm-ok danger" data-t="hf-confirm-ok">Delete</button></div></div>')
 HEAD = ('<span class="hfp-listhead-count"><span>0 of 0</span></span><span class="hfp-legend" title="Claude Fable 5 64.9\nGPT-5.4 56.8\nGemini 2.5 Flash 20.6\nLlama 4 Scout 13.5">'
-        'AA ticks: Claude Fable 5 · GPT-5.4 · Gemini 2.5 Flash · Llama 4 Scout</span><button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">all 4 ›</button>')
+        'AA ticks: Claude Fable 5 · GPT-5.4 · Gemini 2.5 Flash · Llama 4 Scout</span><button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">all 4 ⟦forward⟧</button>')
 SORT = ('<option value="downloads">Downloads</option><option value="likes">Likes</option><option value="params">Size</option>'
         '<option value="date">Date</option><option value="aa">AA Score</option><option value="olb">Open LLM</option>')
-TOKEN_OFF = ["○ not set", "not set — gated models unavailable"]
+TOKEN_OFF = ["⟦missing⟧ not set", "not set — gated models unavailable"]
+# The disk card as /models draws it (issue #25): one rule, StoreCard, pinned by value.
+CARD_OK = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span></div><div class="mdl-free"><b>120 GB</b><span>free of 1.8 TB</span></div><span class="mdl-store-bar" aria-hidden="true"><i style="width:93%"></i></span><div class="mdl-full">93% full</div></div>'
+CARD_LOW = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span><span class="mdl-store-state warn">low on space</span></div><div class="mdl-free"><b>49.0 GB</b><span>free of 1.8 TB</span></div><span class="mdl-store-bar low" aria-hidden="true"><i style="width:97%"></i></span><div class="mdl-full">97% full</div></div>'
+CARD_MISSING = '<div class="mdl-card" data-t="models-place-card" data-t-id="local"><div class="mdl-card-h"><span aria-hidden="true">⟦home⟧</span><span class="nm">This controller&#39;s disk</span><span class="mdl-store-state bad">folder not found</span></div></div>'
 
 PINS = [
     ("dialog_answers_no_unless_ok", "",
@@ -202,10 +246,10 @@ PINS = [
      "окно вопроса: разметка с экранированием, фокус на OK; «Отмена», клик мимо окна и Esc — «нет», OK — «да», клик внутри и другие клавиши не закрывают; слушатель клавиш уходит с окном; по умолчанию — «Удалить», опасное"),
 
     ("start_says_the_page_language", "",
-     r"""await (async () => { localStorage.setItem("llamacppAdminLang", "ar"); await boot(); const ar = [doc.documentElement.lang, doc.documentElement.dir];
+     r"""await (async () => { localStorage.setItem("llamacppAdminLang", "ar"); localStorage.setItem("llamacppAdminTheme", "llm"); await boot(); const ar = [doc.documentElement.lang, doc.documentElement.dir, doc.documentElement.dataset.theme];
         reset(); localStorage.setItem("llamacppAdminLang", "de"); await boot(); const de = [doc.documentElement.lang, doc.documentElement.dir];
         reset(); await boot(); return [...ar, ...de, doc.documentElement.lang, doc.documentElement.dir]; })()""",
-     J(["ar", "", "de", "", "en", ""]),
+     J(["ar", "", "llm", "de", "", "en", ""]),
      "/hf говорит свой язык (lang): арабский, немецкий, английский по умолчанию; negative: направления не пишет ни один — язык только перевод, "
      "раскладка слева направо у всех (владелец, 2026-11-07: зеркальный арабский читался сломанным интерфейсом)"),
 
@@ -215,42 +259,67 @@ PINS = [
         return { paths: made.map(([m, p]) => `${m} ${p}`).sort(),
           text: [e.searchInput.placeholder, e.searchInput.attrs["aria-label"], e.limit.title, e.limit.attrs["aria-label"], e.searchBtn.textContent, e.sizeChips.attrs["aria-label"], e.capChips.attrs["aria-label"],
                  e.mask.placeholder, e.mask.attrs["aria-label"], e.sort.attrs["aria-label"], e.tokenInput.attrs["aria-label"], e.tokenSave.textContent, e.tokenEdit.textContent, e.tokenClear.textContent,
-                 e.models.title, e.models.kids[".topbar-page-label"].textContent, e.pages.attrs["aria-label"],
-                 e.routing.title, e.routing.kids[".topbar-page-label"].textContent, e.machines.title, e.machines.kids[".topbar-page-label"].textContent],
+                 e.pages.attrs["aria-label"]],
+          bar: e.pages.querySelectorAll(".topbar-page").map((icon) => [icon.id, icon.title, icon.attrs["aria-label"] === icon.title, icon.kids[".topbar-page-label"].textContent]),
           sort: e.sort.innerHTML,
           ready: [b.dataset.tState, "tStateDetail" in b.dataset, b.attrs["aria-busy"], plHidden, e.searchInput.focused, intervals.map((i) => i[0])],
           tour: [tourCalls.map((c) => c[0]), tourCalls[0][1].title(), tourCalls[1][1], tourCalls[1][2](), doc.els.obBtnLabel.textContent],
-          token: [e.tokenStatus.textContent, e.tokenStatus.classList.contains("is-set"), e.tokenText.textContent, e.tokenPop.hidden, e.tokenEdit.hidden, e.tokenClear.hidden, e.tokenInput.hidden, e.tokenSave.hidden],
+          token: [(e.tokenStatus.innerHTML || e.tokenStatus.textContent), e.tokenStatus.classList.contains("is-set"), e.tokenText.textContent, e.tokenPop.hidden, e.tokenEdit.hidden, e.tokenClear.hidden, e.tokenInput.hidden, e.tokenSave.hidden],
           tabs: [e.tabResults.innerHTML, e.tabResults.classList.contains("is-on"), e.tabResults.attrs["aria-selected"], e.tabFavs.innerHTML, e.tabFavs.classList.contains("is-on"), e.tabFavs.attrs["aria-selected"]],
           list: e.list.innerHTML, head: e.listHead.innerHTML,
           chips: [(e.sizeChips.innerHTML.match(/data-t="hf-size-filter"/g) || []).length, e.sizeChips.innerHTML.split("</button>")[0], e.capChips.hidden],
-          disk: [e.diskBadge.hidden, e.diskBadge.textContent, e.diskBadge.title, e.diskBadge.classList.contains("low")],
+          disk: [e.diskCard.hidden, e.diskCard.innerHTML],
           dock: [e.dock.hidden, e.dock.innerHTML], frontier: [e.frontier.hidden, e.frontier.innerHTML] }; })()""",
      J({"paths": sorted(["GET /api/auth/me", f"GET {BENCH_G}", "GET /api/hf/download/jobs", "GET /api/hf/favorites", f"GET {FILES_G}", f"GET {LOCAL_G}",
-                         "GET /api/hf/reference-models", "GET /api/hf/token", "GET /api/model-notes", "GET /api/models/disk", "GET /health"]),
+                         "GET /api/hf/reference-models", "GET /api/hf/token", "GET /api/model-notes", "GET /api/model-stores", "GET /health"]),
         "text": ["author/repo or search words…", "Search Hugging Face", "Number of results", "Number of results", "Search", "Model size", "Capabilities", "name contains…",
-                 "Filter by file name", "Sort order", "Hugging Face access token", "Save", "Change", "Clear", "Manage downloaded models", "Models", "Pages",
-                 "Where requests go: clients, pools and models", "Routing", "The machines connected to the caravan", "Machines"],
+                 "Filter by file name", "Sort order", "Hugging Face access token", "Save", "Change", "Clear", "Pages"],
+        "bar": [["headerMachinesBtn", "Machines — The machines connected to the caravan", True, "Machines"],
+                ["headerHardwareLink", "Hardware map — What this machine is made of and how fast its parts are linked", True, "Hardware map"],
+                ["headerHardwareBtn", "Hardware map — Pick a machine: what it is made of and how fast its parts are linked", True, "Hardware map"],
+                ["headerModelsLink", "Models — Everything the controller can serve — sizes, which assemblies use what, and cleanup of the rest.", True, "Models"],
+                ["headerHfLink", "HuggingFace model browser", True, "Hugging Face"],
+                ["headerQuantsLink", "Quants & formats — What quant names mean, and the formats around a model", True, "Quants & formats"],
+                ["headerEnginesLink", "Engines — The engine catalog: order, integration and notes", True, "Engines"],
+                ["headerParamsLink", "Engine launch parameters", True, "Engine launch parameters"],
+                ["headerRoutingLink", "Routing — Where requests go: clients, pools and models", True, "Routing"],
+                ["headerBenchmarksLink", "Benchmarks — Benchmarks of the caravan's models", True, "Benchmarks"],
+                ["headerTokensLink", "Token counters — What the caravan generated, by period and over all time", True, "Token counters"]],
         "sort": SORT,
         "ready": ["ready", False, "false", 1, 1, [60000]],
         "tour": [["init", "auto"], "How to use this page", "hf", True, "Tour"],
-        "token": ["● set", True, "Set: hf_…Zx9q", True, False, False, True, True],
-        "tabs": ["Results <em>0</em>", True, "true", "★ Favorites <em>1</em>", False, "false"],
+        "token": ["⟦active⟧ set", True, "Set: hf_…Zx9q", True, False, False, True, True],
+        "tabs": ["Results <em>0</em>", True, "true", "⟦favorite⟧ Favorites <em>1</em>", False, "false"],
         "list": '<div class="hfp-empty">Search to browse repositories</div>', "head": HEAD,
         "chips": [7, '<button type="button" class="hfp-chip is-on is-zero" data-size="all" data-t="hf-size-filter" data-t-id="all" aria-pressed="true">All <em>0</em>', True],
-        "disk": [False, "disk: 120 GB free", "/models — 120 GB free of 1800 GB", False],
+        "disk": [False, CARD_OK],
         "dock": [True, ""], "frontier": [True, ""]}),
-     "старт: слова страницы; по одному запросу — токен, избранное (и фоновая догрузка его файлов и бенчмарков), задания, диск, фронтир, версия, пользователь; ready, лоадер скрыт, фокус в поиске, диск раз в минуту; тур; токен задан; вкладки; пустой список зовёт искать; засечки фронтира; бейдж места; док и фронтир скрыты"),
+     "старт: слова страницы; у каждого из одиннадцати значков шапки — подсказка: подпись, потом зачем страница, как на доске (issue #106: у пяти её не было; "
+     "issue #117: карта железа — ссылкой на странице машины и списком машин на остальных, у обоих — своя подсказка), "
+     "и то же имя для чтеца; по одному запросу — токен, избранное (и фоновая догрузка его файлов и бенчмарков), задания, диск, фронтир, версия, пользователь; ready, лоадер скрыт, фокус в поиске, диск раз в минуту; тур; токен задан; вкладки; пустой список зовёт искать; засечки фронтира; карта диска как на /models; док и фронтир скрыты"),
+
+    ("hf_site_link_opens_huggingface", "",
+     r"""await (async () => { const fs = await import("node:fs");
+        const html = fs.readFileSync(process.env.JS_ROOT + "/../hf.html", "utf8");
+        const a = (html.match(/<a id="hfSiteLink"[^>]*>/) || [""])[0];
+        const markup = [a.includes('href="https://huggingface.co/"'), a.includes('data-t="hf-site-link"'), !a.includes('target='), a !== ""];
+        await boot(); const en = [page.el.siteLink.title, page.el.siteLink.attrs["aria-label"]];
+        reset(); localStorage.setItem("llamacppAdminLang", "ru"); await boot();
+        const ru = [page.el.siteLink.title, page.el.siteLink.attrs["aria-label"]];
+        return [markup, en, ru]; })()""",
+     J([[True, True, True, True], ["Open huggingface.co", "Open huggingface.co"], ["Открыть huggingface.co", "Открыть huggingface.co"]]),
+     "issue #265: на странице есть иконка-ссылка на сам huggingface.co — href и хук; открывает в этой же вкладке, без target (правило владельца "
+     "2026-10-17, check_same_tab_links); подсказка и имя для чтеца — на языке страницы (en, ru); стоит рядом с HF-токеном, где /hf держит своё"),
 
     ("start_counts_loads_that_got_nothing", "",
-     r"""await (async () => { for (const p of ["/api/hf/token", "/api/hf/favorites", "/api/hf/download/jobs", "/api/models/disk", "/api/hf/reference-models", "/health", "/api/auth/me"]) throws[p] = "offline";
+     r"""await (async () => { for (const p of ["/api/hf/token", "/api/hf/favorites", "/api/hf/download/jobs", "/api/model-stores", "/api/hf/reference-models", "/health", "/api/auth/me"]) throws[p] = "offline";
         await boot(); const e = page.el; const b = globalThis.document.body;
-        const failed = [b.dataset.tState, b.dataset.tStateDetail, plHidden, e.tokenStatus.textContent, e.tokenText.textContent, e.diskBadge.hidden, e.listHead.innerHTML, page.downloads.fit(1).known, e.dock.hidden];
+        const failed = [b.dataset.tState, b.dataset.tStateDetail, plHidden, (e.tokenStatus.innerHTML || e.tokenStatus.textContent), e.tokenText.textContent, e.diskCard.hidden, e.listHead.innerHTML, page.downloads.fit(1).known, e.dock.hidden];
         reset(); await boot({ "/api/hf/favorites": { ok: false, error: "unreadable" } });
         return [failed, [globalThis.document.body.dataset.tState, globalThis.document.body.dataset.tStateDetail]]; })()""",
      J([["ready", "2 of 3 initial loads failed", 1, "checking…", "not set — gated models unavailable", True, '<span class="hfp-listhead-count"><span>0 of 0</span></span>', False, True],
         ["ready", "1 of 3 initial loads failed"]]),
-     "сбои старта: страница всё равно готова, в состоянии — сколько загрузок ничего не получили (токен, избранное); токен «проверяю…», бейдж скрыт, без фронтира нет засечек, место неизвестно; отказ сервера — тоже сбой"),
+     "сбои старта: страница всё равно готова, в состоянии — сколько загрузок ничего не получили (токен, избранное); токен «проверяю…», карта скрыта, без фронтира нет засечек, место неизвестно; отказ сервера — тоже сбой"),
 
     ("address_query_opens_exact_repository", "",
      r"""await (async () => { const made = await boot({ [SEARCH(G)]: { ok: true, repos: [REPOS()[0]] }, [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q8_0.gguf"], localFiles: {} } }, `?q=${enc(G)}`);
@@ -260,18 +329,33 @@ PINS = [
      J([G, 0, G, [1, 1, 1, 1, 1], [G], True, True, True]),
      "?q= в адресе: ищет (без фокуса в поле); точный author/repo открывает репозиторий — файлы, проверка диска, дерево и бенчмарки по одному разу, хотя их просят и выбор, и фоновая догрузка"),
 
+    ("address_repo_pick_ticks_quant_without_download", "",
+     r"""await (async () => { const made = await boot({ [SEARCH(G)]: { ok: true, repos: [REPOS()[0]] }, [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q8_0.gguf"], localFiles: {} } }, `?repo=${enc(G)}&pick=Q4_K_M`);
+        const e = page.el; const d = page.downloads;
+        const noDownload = !made.some(([m, p]) => m === "POST" && p === "/api/hf/download");
+        return [e.searchInput.value, e.searchInput.focused, page.activeId, d.picks(G), noDownload, e.repo.innerHTML.includes('data-t-id="g-Q4_K_M.gguf" checked')]; })()""",
+     J([G, 0, G, ["g-Q4_K_M.gguf"], True, True]),
+     "issue #268: «скачать» шага кванта ведёт на /hf?repo=&pick= — репозиторий открыт, файлы названного кванта отмечены (is-picked/checked), но скачивание НЕ начинается: ни одного POST /api/hf/download; качает кнопка самого /hf"),
+
+    ("address_repo_pick_leaves_disk_files_unticked", "",
+     r"""await (async () => { await boot({ [SEARCH(G)]: { ok: true, repos: [REPOS()[0]] }, [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q8_0.gguf"], localFiles: {} } }, `?repo=${enc(G)}&pick=Q8_0`);
+        const e = page.el; const d = page.downloads;
+        return [d.picks(G), e.repo.innerHTML.includes('data-t-id="g-Q8_0.gguf" checked')]; })()""",
+     J([[], False]),
+     "issue #268: квант, чей файл уже на диске, не отмечается — pruneSelection снимает его, как при ручной выборе; negative: отмеченного файла нет, скачивание не нужно"),
+
     ("exact_search_keeps_known_counts", "",
      r"""await (async () => { await boot({ "/api/hf/favorites": { ok: true, favorites: [{ id: G, downloads: 61351, likes: 17 }] },
           [SEARCH(G)]: { ok: true, repos: [{ id: G }] }, [SEARCH("x/unknown-GGUF")]: { ok: true, repos: [{ id: "x/unknown-GGUF" }] }, [FILES_URL(G)]: FILES() });
         const e = page.el; e.searchInput.value = G; await page.search(); await page.select(G); await settle();
-        const meta = (h) => (h.match(/<span class="hfp-meta">(↓ [^<]*)<span class="hfp-dot">·<\/span>(♥ [^<]*)</) || []).slice(1);
+        const meta = (h) => (h.match(/<span class="hfp-meta">(⟦downloads⟧ [^<]*)<span class="hfp-dot">·<\/span>(⟦like-count⟧ [^<]*)</) || []).slice(1);
         const row = meta(e.list.innerHTML), head = meta(e.repo.innerHTML);
         globalThis.__fetchCalls.length = 0; await fire(node(node(e.list, { repo: G }), { act: "star" }), "click"); await fire(node(node(e.list, { repo: G }), { act: "star" }), "click");
         const saved = calls().filter(([m, path]) => m === "POST" && path === "/api/hf/favorites").map(([, , b]) => b);
         e.searchInput.value = "x/unknown-GGUF"; await page.search(); await settle();
         return [row, head, saved, meta(e.list.innerHTML)]; })()""",
-     J([["↓ 61.4k", "♥ 17"], ["↓ 61.4k", "♥ 17"], [{"favorites": []}, {"favorites": [{"id": G, "downloads": 61351, "likes": 17}]}], ["↓ —", "♥ —"]]),
-     "точный author/repo без чисел в ответе: строка и шапка показывают известные числа избранного, звезда сохраняет их, а не нули; репозиторий, чьих чисел никто не знает, — «↓ —», «♥ —»"),
+     J([["⟦downloads⟧ 61.4k", "⟦like-count⟧ 17"], ["⟦downloads⟧ 61.4k", "⟦like-count⟧ 17"], [{"favorites": []}, {"favorites": [{"id": G, "downloads": 61351, "likes": 17}]}], ["⟦downloads⟧ —", "⟦like-count⟧ —"]]),
+     "точный author/repo без чисел в ответе: строка и шапка показывают известные числа избранного, звезда сохраняет их, а не нули; репозиторий, чьих чисел никто не знает, — «⟦downloads⟧ —», «♥ —»"),
 
     ("search_states", "",
      r"""await (async () => { await boot(); const e = page.el;
@@ -290,6 +374,19 @@ PINS = [
      J([0, [True, "results", '<div class="hfp-empty">Searching…</div>'], [False, [Q, G, M], None], ['<div class="hfp-error">rate limited</div>', 0],
         '<div class="hfp-error">Error</div>', ['<div class="hfp-error">offline</div>', False], [None, 2], '<div class="hfp-empty">No results</div>', True]),
      "поиск: пустые слова — без запроса; во время — «Searching…», кнопка выключена, вкладка «результаты»; слова обрезаны, лимит из списка; результаты по загрузкам; отказ, пустой отказ и сеть — в списке; несколько по author/repo — не открывает; ничего — «No results»; отправка формы не перезагружает страницу"),
+
+    ("wildcard_search_is_a_list_not_an_opened_repository", "",
+     r"""await (async () => { await boot(); const e = page.el;
+        replies[SEARCH("qwen/qwen%")] = { ok: true, repos: [{ id: "Qwen/Qwen2.5-7B-GGUF" }] };
+        e.searchInput.value = "qwen/qwen%"; await page.search(); await settle();
+        const wildcard = [page.activeId, results(e.list.innerHTML)];
+        replies[SEARCH("qwen/qwen2.5")] = { ok: true, repos: [{ id: "Qwen/Qwen2.5-7B-GGUF" }] };
+        replies[FILES_URL("Qwen/Qwen2.5-7B-GGUF")] = FILES();
+        e.searchInput.value = "qwen/qwen2.5"; await page.search(); await settle();
+        const exact = page.activeId;
+        return [wildcard, exact]; })()""",
+     J([[None, ["Qwen/Qwen2.5-7B-GGUF"]], "Qwen/Qwen2.5-7B-GGUF"]),
+     "issue #63: запрос с wildcard — список совпадений, не открывает ни один, даже единственный результат; точный author/repo без wildcard по-прежнему открывает репозиторий"),
 
     ("background_bar_counts_files_then_benchmarks", "",
      r"""await (async () => { await boot(); const e = page.el; const bar = () => [e.load.hidden, e.loadText.textContent, e.loadFill.style.width];
@@ -316,13 +413,13 @@ PINS = [
         e.mask.value = "LLAMA"; await fire(e.mask, "input"); const masked = ids();
         e.mask.value = "qwen"; await fire(e.mask, "input"); const none = e.list.innerHTML;
         e.mask.value = ""; await fire(e.mask, "input"); e.sort.value = "likes"; await fire(e.sort, "change"); const byLikes = ids();
-        await fire(e.sortDir, "click"); const asc = [ids(), e.sortDir.textContent, e.sortDir.title, e.sortDir.attrs["aria-label"]];
+        await fire(e.sortDir, "click"); const asc = [ids(), e.sortDir.innerHTML, e.sortDir.title, e.sortDir.attrs["aria-label"]];
         await fire(node(e.tabs, { tab: "favorites" }), "click");
         const favs = [page.catalog.tab, e.list.innerHTML, e.tabFavs.classList.contains("is-on"), e.tabFavs.attrs["aria-selected"], e.tabResults.classList.contains("is-on"), e.tabResults.attrs["aria-selected"]];
         return [initial, sized, capped, uncapped, beside, masked, none, [byLikes, ...asc], favs]; })()""",
      J([[[Q, G, M], ["it", "vision", "mmproj"], False], [[G, M], "true", "false", True], [[G], "true"], [[G, M], "false"], "10-19", [M],
-        '<div class="hfp-empty">No matches for the filter</div>', [[G, M], [M, G], "↑", "Ascending — press for descending", "Ascending — press for descending"],
-        ["favorites", '<div class="hfp-empty">No favorites yet — ☆ on a repository keeps it here</div>', True, "true", False, "false"]]),
+        '<div class="hfp-empty">No matches for the filter</div>', [[G, M], [M, G], "⟦ascending⟧", "Ascending — press for descending", "Ascending — press for descending"],
+        ["favorites", '<div class="hfp-empty">No favorites yet — ⟦favorite-add⟧ on a repository keeps it here</div>', True, "true", False, "false"]]),
      "фильтры кликами: чип размера нажат и сужает список (2 из 3); возможность — вкл/выкл; клик мимо чипа — ничего; маска по имени без регистра; ничего не подошло — своё сообщение; порядок и направление ↑ с подсказкой; вкладка избранного"),
 
     ("list_row_markup", "",
@@ -334,17 +431,17 @@ PINS = [
         const g = row(G), q = row(Q), m = row(M);
         const out = [g.startsWith(`<div class="hfp-row is-active" data-repo="${G}" data-t="hf-result" data-t-id="${G}" role="button" tabindex="0" aria-current="true">`),
           g.includes(`<span class="hfp-name" title="${G}"><span class="hfp-author">bartowski/</span><b>gemma-4-12B-it-GGUF</b></span><span class="hfp-badge is-fmt">GGUF</span>`),
-          g.includes('<span class="hfp-icons"><span class="hfp-icon" title="it — Instruction-tuned">🤖</span><span class="hfp-icon" title="vision — Accepts images">👁</span><span class="hfp-icon" title="mmproj — Has a vision projector (mmproj)">📷</span></span>'),
-          g.includes(`<button type="button" class="hfp-star is-on" data-act="star" data-t="hf-star" data-t-id="${G}" aria-pressed="true" title="Remove from favorites" aria-label="Remove from favorites">★</button>`),
-          g.includes('<span class="hfp-meta">↓ 61.4k<span class="hfp-dot">·</span>♥ 17<span class="hfp-dot">·</span><b class="hfp-params">12B</b><span class="hfp-dot">·</span><span title="2026-08-10T00:00:00.000Z">1mo ago</span></span>'),
-          g.includes('<span class="hfp-local" title="Files on disk: 2">✓ 2</span>'), g.includes('class="hfp-aa-fill"'),
+          g.includes('<span class="hfp-icons"><span class="hfp-icon" title="it — Instruction-tuned">⟦instruct⟧</span><span class="hfp-icon" title="vision — Accepts images">⟦vision⟧</span><span class="hfp-icon" title="mmproj — Has a vision projector (mmproj)">⟦projector⟧</span></span>'),
+          g.includes(`<button type="button" class="hfp-star is-on" data-act="star" data-t="hf-star" data-t-id="${G}" aria-pressed="true" title="Remove from favorites" aria-label="Remove from favorites">⟦favorite⟧</button>`),
+          g.includes('<span class="hfp-meta">⟦downloads⟧ 61.4k<span class="hfp-dot">·</span>⟦like-count⟧ 17<span class="hfp-dot">·</span><b class="hfp-params">12B</b><span class="hfp-dot">·</span><span title="2026-08-10T00:00:00.000Z">1mo ago</span></span>'),
+          g.includes('<span class="hfp-local" title="Files on disk: 2">⟦installed⟧ 2</span>'), g.includes('class="hfp-aa-fill"'),
           q.startsWith(`<div class="hfp-row" data-repo="${Q}"`) && q.includes('aria-current="false"'),
-          q.includes('aria-pressed="false" title="Add to favorites" aria-label="Add to favorites">☆</button>'),
-          q.includes('↓ 250.0k<span class="hfp-dot">·</span>♥ 420<span class="hfp-dot">·</span><b class="hfp-params">35B</b><span class="hfp-dot">·</span><span title="2026-05-01T00:00:00.000Z">4mo ago</span>'),
+          q.includes('aria-pressed="false" title="Add to favorites" aria-label="Add to favorites">⟦favorite-add⟧</button>'),
+          q.includes('⟦downloads⟧ 250.0k<span class="hfp-dot">·</span>⟦like-count⟧ 420<span class="hfp-dot">·</span><b class="hfp-params">35B</b><span class="hfp-dot">·</span><span title="2026-05-01T00:00:00.000Z">4mo ago</span>'),
           q.includes("hfp-local"), q.includes('<span class="hfp-aa is-none">no data</span>'),
           m.includes('<span class="hfp-badge is-fmt">MLX</span>') && m.includes('<b class="hfp-params">17B</b>') && m.includes(">1y ago</span>")];
         await fire(node(e.tabs, { tab: "favorites" }), "click"); const t = row("tinymodel");
-        return [...out, results(e.list.innerHTML), t.includes('<span class="hfp-name" title="tinymodel"><b>tinymodel</b></span><span class="hfp-icons"></span>'), t.includes('<span class="hfp-meta">↓ 5<span class="hfp-dot">·</span>♥ 0</span>')]; })()""",
+        return [...out, results(e.list.innerHTML), t.includes('<span class="hfp-name" title="tinymodel"><b>tinymodel</b></span><span class="hfp-icons"></span>'), t.includes('<span class="hfp-meta">⟦downloads⟧ 5<span class="hfp-dot">·</span>⟦like-count⟧ 0</span>')]; })()""",
      J([True, True, True, True, True, True, True, True, True, True, False, True, True, [G, "tinymodel"], True, True]),
      "строка списка: выбранная и в избранном; автор/модель, формат, значки возможностей, загрузки, лайки, размер, возраст, ✓ файлов на диске, полоса AA; чужая — ☆, без ✓, «нет данных»; MLX и «1y ago»; имя без автора — без формата, размера и даты"),
 
@@ -356,10 +453,43 @@ PINS = [
         const e = page.el; e.searchInput.value = "gemma"; await page.search(); await settle();
         const row = (id) => e.list.innerHTML.split(/(?=<div class="hfp-row(?: is-active)?" data-repo=)/).find((r) => r.includes(`data-repo="${id}"`)) || "";
         const g = row(G), q = row(Q), m = row(M);
-        return [g.includes('<span class="hfp-local" title="Files on disk: 1">✓ 1</span><span class="hfp-lib" data-t="hf-in-library" data-t-id="' + G + '" title="Files in a library: 2 · lama-caravan-models, second-shelf">📚 2</span>'),
-                q.includes("hfp-local"), q.includes('title="Files in a library: 1 · lama-caravan-models">📚 1</span>'), m.includes("hfp-lib")]; })()""",
+        return [g.includes('<span class="hfp-local" title="Files on disk: 1">⟦installed⟧ 1</span><span class="hfp-lib" data-t="hf-in-library" data-t-id="' + G + '" title="Files in a library: 2 · lama-caravan-models, second-shelf">⟦library⟧ 2</span>'),
+                q.includes("hfp-local"), q.includes('title="Files in a library: 1 · lama-caravan-models">⟦library⟧ 1</span>'), m.includes("hfp-lib")]; })()""",
      J([True, False, True, False]),
      "строка списка: «✓ N» — на этом диске, рядом «📚 N» — в библиотеках, с их названиями в подсказке; только в библиотеке — одна «📚»; нигде — ничего"),
+
+    ("list_row_names_reported_shelf_copies_beside_local_count", "",
+     r"""await (async () => {
+        const copy = { hostId: "sky", host: "Sky & Co", shelf: "work", dir: "/ssd", name: "G/a/Q8", bytes: 2 * GB,
+          complete: true, inUse: false };
+        const other = { ...copy, name: "G/a/Q4", bytes: GB };
+        await boot({ [SEARCH("gemma")]: { ok: true, repos: REPOS() },
+          [LOCAL_URL(G)]: { ok: true, localNames: ["part1.gguf", "part2.gguf", "other.gguf"], localFiles: {
+            "part1.gguf": { alsoOn: [copy], alsoCut: true }, "part2.gguf": { alsoOn: [copy] }, "other.gguf": { alsoOn: [other] } } },
+          [LOCAL_URL(Q)]: { ok: true, localNames: ["q.gguf"], localFiles: { "q.gguf": { alsoOn: [], alsoCut: true } } },
+          [LOCAL_URL(M)]: { ok: true, localNames: [], localFiles: {} } });
+        const e = page.el; e.searchInput.value = "gemma"; await page.search(); await settle();
+        const marks = () => e.list.innerHTML.split(/(?=<div class="hfp-row(?: is-active)?" data-repo=)/)
+          .filter((row) => row.includes("data-repo="))
+          .map((row) => [row.match(/data-repo="([^"]+)"/)[1],
+            (row.match(/<span class="hfp-local"[^>]*>[^<]*<\/span>(?:<span class="mdl-shelf"[^>]*>[^<]*<\/span>)?/) || [])[0] || ""]);
+        const english = marks();
+        localStorage.setItem("llamacppAdminLang", "ru"); page.renderList();
+        const russian = marks().find(([id]) => id === G)[1];
+        localStorage.setItem("llamacppAdminLang", "en");
+        return [english, russian];
+      })()""",
+     J([[[Q, '<span class="hfp-local" title="Files on disk: 1">⟦installed⟧ 1</span>'],
+         [G, '<span class="hfp-local" title="Files on disk: 3">⟦installed⟧ 3</span>'
+             f'<span class="mdl-shelf" data-t="hf-shelf-copy" data-t-id="{G}" title="Sky &amp; Co — Engines&#39; SSD cache\n'
+             '/ssd/G/a/Q8\n2.00 GB · all of its files\n\nSky &amp; Co — Engines&#39; SSD cache\n'
+             '/ssd/G/a/Q4\n1.00 GB · all of its files\n\nA machine keeps more copies than it named.">⟦machines⟧ Sky &amp; Co</span>'],
+         [M, ""]],
+        '<span class="hfp-local" title="Файлов на диске: 3">⟦installed⟧ 3</span>'
+        f'<span class="mdl-shelf" data-t="hf-shelf-copy" data-t-id="{G}" title="Sky &amp; Co — SSD-кэш движков\n'
+        '/ssd/G/a/Q8\n2.00 GB · все его файлы\n\nSky &amp; Co — SSD-кэш движков\n'
+        '/ssd/G/a/Q4\n1.00 GB · все его файлы\n\nМашина держит больше копий, чем назвала.">⟦machines⟧ Sky &amp; Co</span>']),
+     "рядом с ✓ одно имя машины с двумя папками, папка двух частей кванта названа один раз; без названных копий знака нет"),
 
     ("star_saves_favorites_without_selecting", "",
      r"""await (async () => { await boot({ [SEARCH("gemma")]: { ok: true, repos: REPOS() } }); const e = page.el; e.searchInput.value = "gemma"; await page.search(); await settle(); globalThis.__fetchCalls.length = 0;
@@ -368,7 +498,7 @@ PINS = [
         globalThis.__fetchCalls.length = 0; throws["/api/hf/favorites"] = "offline"; await fire(node(node(e.list, { repo: Q }), { act: "star" }), "click");
         await fire(node(e.list, {}), "click");
         return [first, calls(), page.catalog.favoriteIds, doc.els.hfToast.textContent, doc.els.hfToast.classList.contains("show"), page.activeId]; })()""",
-     J([[[["POST", "/api/hf/favorites", {"favorites": [{"id": Q, "downloads": 250000, "likes": 420, "createdAt": "2026-05-01T00:00:00.000Z", "tags": ["gguf"]}]}]], [Q], None, True, "★ Favorites <em>1</em>", True],
+     J([[[["POST", "/api/hf/favorites", {"favorites": [{"id": Q, "downloads": 250000, "likes": 420, "createdAt": "2026-05-01T00:00:00.000Z", "tags": ["gguf"]}]}]], [Q], None, True, "⟦favorite⟧ Favorites <em>1</em>", True],
         [["POST", "/api/hf/favorites", {"favorites": []}]], [], "network error", True, None]),
      "звезда в строке: избранное уходит на сервер целиком (новое первым), строку не выбирает; сбой сохранения — тост «network error», звезда остаётся снятой (as-is); клик по списку мимо строки — ничего"),
 
@@ -423,16 +553,109 @@ PINS = [
         await click({ act: "tree" }); await click({ act: "other" }); const cards = [st().treeOpen, st().otherOpen];
         await click({ act: "star" }); const starred = [page.catalog.favoriteIds, calls().slice(-1)[0][1]];
         await click({ act: "frontier" }); const frontier = [page.frontierOpen, page.frontierFor, e.frontier.hidden]; page.closeFrontier();
-        await click({ act: "checkpoint" }); const noCheckpoint = asked.length;
+        await click({ act: "checkpoint", kind: "safetensors" }); const noCheckpoint = asked.length;
         page.catalog.repo(G).meta.safetensors = { format: "safetensors", totalSize: 24e9, files: [{ path: "model.safetensors", name: "model.safetensors", size: 24e9 }] };
-        await click({ act: "checkpoint" }); const checkpoint = asked.map((a) => a[0]);
+        await click({ act: "checkpoint", kind: "safetensors" }); await click({ act: "checkpoint" }); const checkpoint = asked.map((a) => a[0]);
         const before = JSON.stringify([...page.repoStates.get(G).lowOpen, st().benchOpen, st().treeOpen, st().otherOpen]); await click({ act: "unknown" }); await click({});
         const untouched = before === JSON.stringify([...page.repoStates.get(G).lowOpen, st().benchOpen, st().treeOpen, st().otherOpen]);
         await click({ act: "open-repo", repo: Q }); const opened = page.activeId;
         page.activeId = null; const states = page.repoStates.size; await click({ act: "bench" });
         return [benchOpen, benchClosed, refreshed, lowOpen, lowClosed, cards, starred, frontier, noCheckpoint, checkpoint, untouched, opened, page.repoStates.size - states]; })()""",
-     J([[True, True], False, [f"{BENCH_G}&force=1"], [2], [], [True, True], [[G], "/api/hf/favorites"], [True, G, False], 0, ["⬇ safetensors · 22.4 GB"], True, Q, 0]),
-     "кнопки репозитория: панель бенчмарков и обновление с force=1; низкие группы по числу бит; дерево и прочие файлы; звезда; фронтир с меткой репозитория; чекпойнт — только если он есть (вопрос); чужое действие и клик мимо — ничего; переход в другой репозиторий; без выбранного — ничего"),
+     J([[True, True], False, [f"{BENCH_G}&force=1"], [2], [], [True, True], [[G], "/api/hf/favorites"], [True, G, False], 0, [" safetensors · 22.4 GB"], True, Q, 0]),
+     "кнопки репозитория: панель бенчмарков и обновление с force=1; низкие группы по числу бит; дерево и прочие файлы; звезда; фронтир с меткой репозитория; чекпойнт — только если он есть (вопрос), и только по кнопке, что называет его вид: кнопка без вида не называет ничего (#441); чужое действие и клик мимо — ничего; переход в другой репозиторий; без выбранного — ничего"),
+
+    ("whisper_download_confirms_the_complete_folder", "",
+     r"""await (async () => {
+        const repo = "mobiuslabsgmbh/faster-whisper-large-v3-turbo";
+        const folder = "faster-whisper-large-v3-turbo/mobiuslabsgmbh/default";
+        const names = ["model.bin", "config.json", "tokenizer.json", "vocabulary.json"];
+        const checkpoint = { format: "CTranslate2", folder, totalSize: 40,
+          files: names.map((name) => ({ path: name, name, size: 10 })) };
+        await boot({ [FILES_URL(repo)]: { ok: true, files: [], table: [{ runner: "whisper", word: "large-v3-turbo", ...checkpoint }], ctranslate2: checkpoint } });
+        await page.select(repo); await settle();
+        const button = node(page.el.repo, { act: "checkpoint", kind: "table", folder });
+        const renders = page.el.repo.innerHTML.includes("CTranslate2 · 4 files");
+        await fire(button, "click"); await settle();
+        const refused = calls().filter(([, path]) => path === "/api/hf/download").length;
+        const plan = asked[0][1];
+        page.downloads.confirm = async () => true;
+        replies["/api/hf/download"] = { ok: true, jobId: "whisper" };
+        await fire(button, "click"); await settle();
+        const sent = globalThis.__fetchCalls.find((call) => call.path === "/api/hf/download");
+        const body = typeof sent?.body === "string" ? JSON.parse(sent.body) : sent?.body;
+        return [renders, refused, plan, body?.repo, body?.files.map((file) => [file.name, file.destDir])];
+     })()""",
+     J([True, 0, "mobiuslabsgmbh/faster-whisper-large-v3-turbo → faster-whisper-large-v3-turbo/mobiuslabsgmbh/default/",
+        "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+        [[name, "faster-whisper-large-v3-turbo/mobiuslabsgmbh/default"]
+         for name in ("model.bin", "config.json", "tokenizer.json", "vocabulary.json")]]),
+     "Whisper: строка ключа table (#441) — подтверждение одной полной папки с автором репозитория. Отказ не создаёт задание"),
+
+    # Issue #228: an NLLB checkpoint is one folder too, <name>/<author>/default, the one its cell reads; a repository that is no whole
+    # checkpoint says why and offers nothing.
+    ("nllb_download_confirms_the_folder_its_cell_reads", "",
+     r"""await (async () => {
+        const repo = "facebook/nllb-200-3.3B";
+        const folder = "nllb-200-3.3B/facebook/default";
+        const names = ["config.json", "tokenizer_config.json", "tokenizer.json", "pytorch_model.bin.index.json",
+          "pytorch_model-00001-of-00002.bin", "pytorch_model-00002-of-00002.bin"];
+        const checkpoint = { format: "PyTorch", folder, totalSize: 60, files: names.map((name) => ({ path: name, name, size: 10 })) };
+        const short = { error: "Not one whole NLLB checkpoint: missing tokenizer_config.json", folder: "nllb-200-1.3B/facebook/default" };
+        await boot({ [FILES_URL(repo)]: { ok: true, files: [], table: [{ runner: "translate", word: repo, ...checkpoint }], translate: checkpoint },
+                     [FILES_URL("facebook/nllb-200-1.3B")]: { ok: true, files: [],
+                       table: [{ runner: "translate", word: "facebook/nllb-200-1.3B", ...short }], translate: short } });
+        await page.select(repo); await settle();
+        const button = node(page.el.repo, { act: "checkpoint", kind: "table", folder });
+        const renders = page.el.repo.innerHTML.includes("PyTorch · 6 files");
+        const empty = page.el.repo.innerHTML.includes("hfp-empty");
+        answers.push(true);
+        replies["/api/hf/download"] = { ok: true, jobId: "nllb" };
+        await fire(button, "click"); await settle();
+        const sent = globalThis.__fetchCalls.find((call) => call.path === "/api/hf/download");
+        const body = typeof sent?.body === "string" ? JSON.parse(sent.body) : sent?.body;
+        await page.select("facebook/nllb-200-1.3B"); await settle();
+        const refused = page.el.repo.innerHTML;
+        return [renders, empty, asked[0][1], body?.repo, body?.files.map((file) => [file.name, file.destDir]),
+                refused.includes("missing tokenizer_config.json"), refused.includes('data-act="checkpoint"')];
+     })()""",
+     J([True, False, "facebook/nllb-200-3.3B → nllb-200-3.3B/facebook/default/", "facebook/nllb-200-3.3B",
+        [[name, "nllb-200-3.3B/facebook/default"]
+         for name in ("config.json", "tokenizer_config.json", "tokenizer.json", "pytorch_model.bin.index.json",
+                      "pytorch_model-00001-of-00002.bin", "pytorch_model-00002-of-00002.bin")],
+        True, False]),
+     "NLLB: одна папка, которую читает ячейка, с автором репозитория; «нет GGUF» не пишется. Неполный репозиторий говорит почему, кнопки нет"),
+
+    # Issue #441: a repository a package's table lists stands as the rows of /hf's key `table`, and a row's button downloads the folder
+    # its runner reads, the one the button names: the two Qwen4 builds of Strata's table (#529) are two rows of one repository. A table
+    # that lists files names no format, and the question before the download says the word of the runner's field, never "null"; a file
+    # in a folder of the repository lands in the same folder under the build's. A folder no row names downloads nothing.
+    ("a_table_row_downloads_the_folder_its_button_names", "",
+     r"""await (async () => {
+        const repo = "strata-engine/Qwen4-35B-A3B-Strata";
+        const parts = ["Qwen4-35B-A3B-PLE-Q4.gguf", "Qwen4-35B-A3B-Loop.safetensors", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json",
+          "tokenizer/chat_template.jinja", "tokenizer/generation_config.json"];
+        const build = (word, file, size) => ({ runner: "strata", word, folder: `Qwen4-35B-A3B-Strata/strata-engine/${word}`, format: null, totalSize: size,
+          files: [file, ...parts].map((path) => ({ path, name: path.split("/").pop(), size: 10 })) });
+        await boot({ [FILES_URL(repo)]: { ok: true, files: [], table: [build("compact", "Qwen4-35B-A3B-Compact.strata", 24600000000),
+          build("balanced", "Qwen4-35B-A3B-Balanced.strata", 32400000000)] } });
+        await page.select(repo); await settle();
+        answers.push(true);
+        replies["/api/hf/download"] = { ok: true, jobId: "qwen4" };
+        await fire(node(page.el.repo, { act: "checkpoint", kind: "table", folder: "Qwen4-35B-A3B-Strata/strata-engine/balanced" }), "click"); await settle();
+        await fire(node(page.el.repo, { act: "checkpoint", kind: "table", folder: "Qwen4-35B-A3B-Strata/strata-engine/none" }), "click"); await settle();
+        const sent = globalThis.__fetchCalls.filter((call) => call.path === "/api/hf/download");
+        const body = typeof sent[0]?.body === "string" ? JSON.parse(sent[0].body) : sent[0]?.body;
+        return [asked.map((a) => a.slice(0, 2)), sent.length, body?.repo, body?.files.map((file) => [file.name, file.destDir])];
+     })()""",
+     J([[[" balanced · 30.2 GB", "strata-engine/Qwen4-35B-A3B-Strata → Qwen4-35B-A3B-Strata/strata-engine/balanced/"]], 1,
+        "strata-engine/Qwen4-35B-A3B-Strata",
+        [["Qwen4-35B-A3B-Balanced.strata", "Qwen4-35B-A3B-Strata/strata-engine/balanced"],
+         ["Qwen4-35B-A3B-PLE-Q4.gguf", "Qwen4-35B-A3B-Strata/strata-engine/balanced"],
+         ["Qwen4-35B-A3B-Loop.safetensors", "Qwen4-35B-A3B-Strata/strata-engine/balanced"],
+         *[[name, "Qwen4-35B-A3B-Strata/strata-engine/balanced/tokenizer"]
+           for name in ("tokenizer.json", "tokenizer_config.json", "chat_template.jinja", "generation_config.json")]]]),
+     "строка таблицы (#441): кнопка сборки Qwen4 качает папку, которую называет, — вопрос со словом поля, не «null», файлы папки tokenizer — "
+     "в такую же папку под сборкой; папка, которую не называет ни одна строка, не качает ничего"),
 
     ("checkbox_picks_named_files", "",
      r"""await (async () => { await boot({ [FILES_URL(G)]: FILES() }); const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
@@ -445,6 +668,22 @@ PINS = [
         return [picked, unpicked, notABox, page.downloads.count()]; })()""",
      J([[["g-Q4_K_M.gguf", "mmproj-g-bf16.gguf"], False, True, True], ["mmproj-g-bf16.gguf"], ["mmproj-g-bf16.gguf"], 1]),
      "галочка: выбирает файлы, которые называет (чужих имён нет в списке репозитория — не берёт), док появляется с размером, галочка отмечена; снятая — убирает; не галочка и без выбранного репозитория — ничего"),
+
+    ("a_box_on_a_weight_of_another_format_downloads_it_as_it_is", "",
+     r"""await (async () => { const weight = { name: "m-engram-BF16.gguf_file", path: "engram/m-engram-BF16.gguf_file", size: 2 * GB, oid: "a".repeat(64) };
+        await boot({ [FILES_URL(G)]: { ...FILES(), otherWeights: [weight], otherFiles: [{ name: "LICENSE", path: "LICENSE", size: 3 }] } });
+        const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
+        const box = (paths, checked) => { const n = node(e.repo, { act: "pick", paths: JSON.stringify(paths) }); n.checked = checked; return n; };
+        await fire(box(["engram/m-engram-BF16.gguf_file", "LICENSE"], true), "change");
+        const picked = [page.downloads.picks(G), e.repo.innerHTML.includes('data-t="hf-file-check" data-t-id="engram/m-engram-BF16.gguf_file" checked')];
+        globalThis.__fetchCalls.length = 0; replies["/api/hf/download"] = { ok: true, jobId: "j1" }; replies["/api/hf/download/status?job=j1"] = { ok: true, status: "running", total_bytes: 100, total_bytes_done: 10 };
+        await fire(node(e.dock, { act: "download" }), "click");
+        return [picked, calls().filter(([m, p]) => m === "POST" && p === "/api/hf/download").map(([, , body]) => body)]; })()""",
+     J([[["engram/m-engram-BF16.gguf_file"], True],
+        [{"repo": "bartowski/gemma-4-12B-it-GGUF", "files": [{"path": "engram/m-engram-BF16.gguf_file", "name": "m-engram-BF16.gguf_file",
+                                                               "size": 2 * 2 ** 30, "destDir": "gemma-4-12B-it-GGUF/bartowski/default"}]}]]),
+     "issue #483: галочка на весе другого формата кладёт его в выбор, а прочий файл (LICENSE) — нет; «скачать» шлёт его как есть, "
+     "в папку файла без кванта default/ — ту, что раздел называет под таблицей"),
 
     ("box_takes_nothing_we_have", "",
      r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q4_K_M.gguf", "g-Q8_0.gguf"],
@@ -544,9 +783,43 @@ PINS = [
         [[f"DELETE /api/hf/local-file?repo={enc(G)}&name=g-Q8_0.gguf", f"GET {LOCAL_G}"], "Failed to delete: network error"]]),
      "удаление: пустой список — ничего; всегда сначала вопрос со списком (опасное); «нет» — ни одного запроса; удаляет по одному, на первом отказе останавливается с тостом, удалённое уходит из отметок, потом диск перечитывается; сбой сети — тоже остановка"),
 
+    ("fetch_new_asks_then_posts_the_staged_download", "",
+     r"""await (async () => { const FRESH = "/api/models/freshness", STAGED = "/api/models/staged/download";
+         const K8 = "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf", K4 = "gemma-4-12B-it-GGUF/bartowski/Q4_K_M/g-Q4_K_M.gguf";
+         const report = (keepPrev) => ({ ok: true, watch: { keepPrev }, repos: { [G]: { files: {
+           [K8]: { state: "size", remoteSize: 12 * GB, name: "g-Q8_0.gguf", repo: G }, [K4]: { state: "size", remoteSize: 7 * GB, name: "g-Q4_K_M.gguf", repo: G } } } } });
+         await boot({ [FILES_URL(G)]: FILES(), [LOCAL_URL(G)]: { ok: true, localNames: ["g-Q8_0.gguf"], localFiles: { "g-Q8_0.gguf": { size: 12 * GB - 5, mtime: 1788790379 } } },
+           [FRESH]: report(true), [STAGED]: { ok: true, jobId: "s1" } });
+         const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle(); globalThis.__fetchCalls.length = 0;
+         const btn = (paths) => node(e.repo, { act: "fetch-new", paths: JSON.stringify(paths) });
+         await fire(btn([]), "click"); const empty = [asked.length, calls().length];
+         answers = [false]; await fire(btn(["g-Q8_0.gguf"]), "click"); const declined = [asked[0], calls().map(([m, p]) => `${m} ${p}`)];
+         asked = []; answers = [true]; globalThis.__fetchCalls.length = 0; const b1 = btn(["g-Q8_0.gguf"]); await fire(b1, "click");
+         const accepted = [calls().map(([m, p, body]) => [m, p, body]), b1.disabled, b1.textContent];
+         replies[STAGED] = { ok: false, error: "busy" }; answers = [true]; const b2 = btn(["g-Q8_0.gguf"]); await fire(b2, "click");
+         const refused = [doc.els.hfToast.textContent, b2.disabled, b2.textContent];
+         replies[FRESH] = report(false); replies[STAGED] = { ok: true, jobId: "s2" }; asked = []; answers = [true]; globalThis.__fetchCalls.length = 0;
+         await fire(btn(["g-Q8_0.gguf", "g-Q4_K_M.gguf"]), "click");
+         const many = [asked[0], calls().filter(([m]) => m === "POST").map(([, , body]) => body)];
+         replies[FRESH] = { ok: true, watch: { keepPrev: false }, repos: {} };
+         replies[STAGED] = { ok: false, error: "g-Q8_0.gguf: not in the last freshness report — run a check first" };
+         asked = []; answers = [true]; globalThis.__fetchCalls.length = 0;
+         await fire(btn(["g-Q8_0.gguf"]), "click");
+         const unreported = [asked[0][1].includes("(12.0 GB)"), calls().filter(([m]) => m === "POST").map(([, , body]) => body), doc.els.hfToast.textContent];
+         return [empty, declined, accepted, refused, many, unreported]; })()""",
+     J([[0, 0],
+        [["Download the new build?", "g-Q8_0.gguf will be downloaded from Hugging Face (12.0 GB) over the file on this disk.\n\nThe current build is kept as the previous one, so it can be put back.", "fetch new", False],
+         ["GET /api/models/freshness"]],
+        [[["GET", "/api/models/freshness", None], ["POST", "/api/models/staged/download", {"file": "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf"}], ["GET", "/api/hf/download/jobs", None]], True, "starting…"],
+        ["busy", False, ""],
+        [["Download the new build?", "g-Q8_0.gguf will be downloaded from Hugging Face (12.0 GB) over the file on this disk.\n\nThe current build is not kept: once the new one arrives, it cannot be put back.\nThis row has 2 files; all of them are fetched.", "fetch new", True],
+         [{"file": "gemma-4-12B-it-GGUF/bartowski/Q8_0/g-Q8_0.gguf"}, {"file": "gemma-4-12B-it-GGUF/bartowski/Q4_K_M/g-Q4_K_M.gguf"}]],
+        [True, [{"file": "g-Q8_0.gguf"}], "g-Q8_0.gguf: not in the last freshness report — run a check first"]]),
+      "«fetch new» на /hf (issue #266): пустой список — ничего; вопрос тот же, что на /models, размер — из сведений репозитория (хранит прежнюю — не опасный, не хранит — опасный), «нет» — только чтение отчёта, ни одной посылки; посылка идёт ключом отчёта сторожа (путь на диске, не путь на HF), принято — кнопка занята, задание подхватывает опрос дока; отказ — тост и кнопка возвращена; строка из двух файлов — вопрос называет оба и качает оба; отчёт файла не знает — посылка его путём, сервер отказывает своими словами, тост"),
+
     ("token_popover", "",
      r"""await (async () => { await boot(); const e = page.el;
-        const look = () => [e.tokenStatus.textContent, e.tokenText.textContent, e.tokenPop.hidden, e.tokenBtn.attrs["aria-expanded"], e.tokenInput.hidden, e.tokenSave.hidden, e.tokenEdit.hidden, e.tokenClear.hidden];
+        const look = () => [(e.tokenStatus.innerHTML || e.tokenStatus.textContent), e.tokenText.textContent, e.tokenPop.hidden, e.tokenBtn.attrs["aria-expanded"], e.tokenInput.hidden, e.tokenSave.hidden, e.tokenEdit.hidden, e.tokenClear.hidden];
         const start = look(); await fire(e.tokenBtn, "click"); const opened = look();
         answers = [false]; await fire(e.tokenEdit, "click"); const declinedEdit = [asked.pop(), page.tokenEditing];
         answers = [true]; await fire(e.tokenEdit, "click"); const editing = [look(), e.tokenInput.focused];
@@ -565,7 +838,7 @@ PINS = [
         return { start, opened, declinedEdit, editing, saved, escaped, entered, insideStays, overlayStays, outsideCloses, escCloses, clearDeclined, cleared, failedSave }; })()""",
      J({"start": TOKEN_OFF + [True, "false", True, True, False, True], "opened": TOKEN_OFF + [False, "true", True, True, False, True],
         "declinedEdit": [["Change HF token?", "", "Change", False], False], "editing": [TOKEN_OFF + [False, "true", False, False, True, True], 1],
-        "saved": [[["POST", "/api/hf/token", {"token": "hf_example_value"}]], ["● set", "Set: hf_…alue", False, "true", True, True, False, False], "", False],
+        "saved": [[["POST", "/api/hf/token", {"token": "hf_example_value"}]], ["⟦active⟧ set", "Set: hf_…alue", False, "true", True, True, False, False], "", False],
         "escaped": [False, "", False, True], "entered": [["POST", "/api/hf/token", {"token": "hf_second"}]],
         "insideStays": False, "overlayStays": False, "outsideCloses": [True, False], "escCloses": True,
         "clearDeclined": [["Clear HF token?", "", "Clear", True], 0],
@@ -573,23 +846,23 @@ PINS = [
         "failedSave": [True, "offline", False]}),
      "токен: статус и поповер; «изменить» только после вопроса, поле с фокусом; сохранение обрезает пробелы, показывает маску с сервера и чистит поле; Esc в поле отменяет правку, не закрывая поповер; Enter сохраняет; клик внутри и в окне вопроса не закрывает, снаружи и Esc — закрывают; «очистить» после опасного вопроса и перечитывает; сбой сохранения — тост, правка остаётся"),
 
-    ("disk_badge_by_free_space", "",
-     r"""await (async () => { await boot(); const e = page.el;
-        const look = () => [e.diskBadge.hidden, e.diskBadge.textContent, e.diskBadge.title, e.diskBadge.classList.contains("low"), e.diskBadge.classList.contains("critical"), page.downloads.fit(0).known];
+    ("disk_card_by_state_and_room", "",
+     r"""await (async () => { await boot(); const e = page.el; const GIB = 1073741824;
+        const set = (state, freeGb) => { replies["/api/model-stores"] = { stores: [{ id: "local", builtin: true, path: "/models", state, free: freeGb * GIB, total: 1800 * GIB }] }; };
+        const look = () => [e.diskCard.hidden, e.diskCard.innerHTML, page.downloads.fit(0).known];
         const out = [look()];
-        for (const freeGb of [49, 14, 50]) { replies["/api/models/disk"] = { ok: true, path: "/models", freeGb, totalGb: 1800 }; await page.refreshDisk(); out.push(look()); }
-        replies["/api/models/disk"] = { ok: false, error: "no dir" }; await page.refreshDisk(); out.push(look());
-        throws["/api/models/disk"] = "offline"; await page.refreshDisk(); out.push(look());
-        delete throws["/api/models/disk"]; globalThis.__fetchCalls.length = 0; intervals[0][1](); await settle(); out.push(calls().map(([, p]) => p));
+        set("low-space", 49); await page.refreshDisk(); out.push(look());
+        set("missing", 0); await page.refreshDisk(); out.push(look());
+        throws["/api/model-stores"] = "offline"; await page.refreshDisk(); out.push(look());
+        delete throws["/api/model-stores"]; globalThis.__fetchCalls.length = 0; intervals[0][1](); await settle(); out.push(calls().map(([, p]) => p));
         return out; })()""",
-     J([[False, "disk: 120 GB free", "/models — 120 GB free of 1800 GB", False, False, True],
-        [False, "disk: 49 GB free", "/models — 49 GB free of 1800 GB", True, False, True],
-        [False, "disk: 14 GB free", "/models — 14 GB free of 1800 GB", True, True, True],
-        [False, "disk: 50 GB free", "/models — 50 GB free of 1800 GB", False, False, True],
-        [True, "disk: 50 GB free", "/models — 50 GB free of 1800 GB", False, False, False],
-        [True, "disk: 50 GB free", "/models — 50 GB free of 1800 GB", False, False, False],
-        ["/api/models/disk"]]),
-     "бейдж места: свободно и всего; меньше 50 GB — жёлтый, меньше 15 — красный; нет ответа или сбой — скрыт, место для загрузок неизвестно (текст остаётся прежним, as-is); таймер перечитывает диск"),
+     J([[False, CARD_OK, True],
+        [False, CARD_LOW, True],
+        [False, CARD_MISSING, False],
+        [True, CARD_MISSING, False],
+        ["/api/model-stores"]]),
+     "карта диска как на /models (issue #25): имя, свободно и всего, полоса и процент заполнения; low-space — янтарная полоса и слово состояния; "
+     "missing — слово без цифр (не измерено — не рисуем, даже если числа пришли), место для загрузок неизвестно; сбой — карта скрыта; таймер перечитывает /api/model-stores"),
 
     ("header_version_user_language", "",
      r"""await (async () => { localStorage.setItem("llamacppAdminLang", "ru");
@@ -599,8 +872,8 @@ PINS = [
         const ub = await fire($("userChipBtn"), "click"); const menuOpen = [$("userMenu").hidden, $("userChipBtn").attrs["aria-expanded"], ub.stopped];
         await fire(node(null, {}), "click"); const menuClosed = [$("userMenu").hidden, $("userChipBtn").attrs["aria-expanded"]];
         const lang = [$("langTriggerEmoji").textContent, $("langTriggerCode").textContent, $("langTrigger").attrs["aria-label"], ($("langMenu").innerHTML.match(/class="lang-option/g) || []).length,
-          $("langMenu").innerHTML.includes('<li class="lang-option selected" role="option" data-lang="ru" aria-selected="true"><span class="lang-emoji">🪆</span><span class="lang-name">Русский</span></li>'),
-          $("langMenu").innerHTML.includes('<li class="lang-option" role="option" data-lang="de" aria-selected="false"><span class="lang-emoji">🥨</span><span class="lang-name">Deutsch</span></li>')];
+          $("langMenu").innerHTML.includes('<li class="lang-option selected" role="option" data-lang="ru" aria-selected="true"><svg class="caravan-icon" data-icon="language"') && $("langMenu").innerHTML.includes('<span class="lang-name">Русский</span></li>'),
+          $("langMenu").innerHTML.includes('<li class="lang-option" role="option" data-lang="de" aria-selected="false"><svg class="caravan-icon" data-icon="language"') && $("langMenu").innerHTML.includes('<span class="lang-name">Deutsch</span></li>')];
         await fire($("langTrigger"), "click"); const langOpen = [$("langMenu").hidden, $("langTrigger").attrs["aria-expanded"]];
         const option = node($("langMenu"), { lang: "de" }); option.className = "lang-option"; await fire(node(option, {}), "click"); const picked = [localStorage.getItem("llamacppAdminLang"), reloads, $("langMenu").hidden];
         await fire(node(null, {}), "click"); const langClosed = $("langMenu").hidden;
@@ -608,7 +881,7 @@ PINS = [
         reset(); await boot({ "/api/auth/me": { enabled: true, authenticated: false } });
         return [version, user, menuOpen, menuClosed, lang, langOpen, picked, langClosed, loggedOut, doc.els.userChip.hidden]; })()""",
      J([["v1.3.350", "lama-caravan v1.3.350 @ abc1234"], [False, "operator · viewer"], [False, "true", True], [True, "false"],
-        ["🪆", "RU", "Язык интерфейса", 6, True, True], [False, "true"], ["de", 1, False], True,
+        ["", "RU", "Язык интерфейса", 6, True, True], [False, "true"], ["de", 1, True], True,
         [[["POST", "/api/auth/logout", {}]], "/login"], True]),
      "шапка: версия и коммит; пользователь с ролью, меню открывается и закрывается кликом снаружи; выход — POST и на /login; язык: шесть вариантов, текущий выбран, выбор сохраняется для всего приложения и перезагружает страницу; без входа — чип скрыт"),
 
@@ -653,13 +926,120 @@ PINS = [
      "док: подробности, ✕ у файла (док прячется), очистка, «скачать» (задание в списке), свернуть/развернуть задания, отмена, ✕ у ошибки, «продолжить» — всё доходит до загрузок; клик мимо — ничего"),
 
     ("a_repository_says_the_mark_of_its_model", "",
-     r"""await (async () => { replies["/api/model-notes"] = { ok: true, ratings: { "gemma-4-12B-it-GGUF": "dislike", other: "like" } }; await boot(); const of = (id, model) => page.rowHtml({ id, author: "x", model, has: () => false, countLabel: () => "1", libraryNames: [] });
+     r"""await (async () => { await boot({ "/api/model-notes": { ok: true, ratings: { "gemma-4-12B-it-GGUF": -7, other: 2 } } }); const of = (id, model) => page.rowHtml({ id, author: "x", model, has: () => false, countLabel: () => "1", libraryNames: [] });
         const said = of(G, "gemma-4-12B-it-GGUF"), none = of("x/none-GGUF", "none-GGUF");
-        replies["/api/model-notes"] = new Error("down"); page.ratings = {}; await boot(); const after = page.ratings;
-        return [/data-t="model-rating" data-t-state="dislike"/.test(said), none.includes("model-rating"), after]; })()""",
-     J([True, False, {}]),
-     "/hf: строка репозитория показывает оценку модели той папки, куда он скачивается (владелец, 2026-10-28); negative: у другой модели значка нет, а непрочитанные оценки — это никаких значков, не падение"),
+        page.ratings = {}; await boot({ "/api/model-notes": new Error("down") }); const after = page.ratings;
+        return [/data-t="model-rating" data-t-state="dislike" data-t-score="-7"/.test(said), said.includes(">×7</span>"), none.includes("model-rating"), after]; })()""",
+     J([True, True, False, {}]),
+     "/hf: строка репозитория показывает оценку модели той папки, куда он скачивается (владелец, 2026-10-28), и её число нажатий (issue #180: 👍 ×7); negative: у другой модели значка нет, а непрочитанные оценки — это никаких значков, не падение"),
 
+    ("a_repository_says_the_engine_marks_of_its_model", "",
+     r"""await (async () => { const rows = [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }];
+        await boot({ "/api/model-notes": { ok: true, ratings: {}, engines: { "gemma-4-12B-it-GGUF": ["llama-server", "vllm"] }, runners: rows } });
+        const of = (id, model) => page.rowHtml({ id, author: "x", model, has: () => false, countLabel: () => "1", libraryNames: [] });
+        const said = of(G, "gemma-4-12B-it-GGUF"), none = of("x/none-GGUF", "none-GGUF");
+        const badges = [...said.matchAll(/data-t="model-engine" data-t-id="gemma-4-12B-it-GGUF:([a-z-]+)"/g)].map((m) => m[1]);
+        page.engines = {}; page.engineRows = []; await boot({ "/api/model-notes": new Error("down") }); const after = [page.engines, page.engineRows];
+        return [badges, none.includes("model-engine"), after]; })()""",
+     J([["llama-server", "vllm"], False, [{}, []]]),
+     "/hf: строка репозитория показывает пометки движков модели — несколько значков сразу (issue #23); negative: у другой модели значков нет, а непрочитанные пометки — это никаких значков, не падение"),
+
+    ("an_engine_pressed_in_the_head_is_kept_for_the_model", "",
+     r"""await (async () => { const rows = [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }];
+        await boot({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: true, engines: { "gemma-4-12B-it-GGUF": ["vllm"] }, runners: rows } });
+        const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
+        const head = e.repo.innerHTML;
+        const start = [head.includes('data-t="hf-engines"'), [...head.matchAll(/is-on(?: is-shown)?" aria-pressed="true" data-model-engine="([a-z-]+)"/g)].map((m) => m[1])];
+        const press = async (id, reply) => { replies["/api/model-engines"] = reply; globalThis.__fetchCalls.length = 0;
+          await fire(node(e.repo, { modelEngine: id, modelEngineFor: "gemma-4-12B-it-GGUF" }), "click"); await settle(); };
+        await press("llama-server", { ok: true, model: "gemma-4-12B-it-GGUF", engines: ["vllm", "llama-server"] });
+        const joined = [calls(), page.engines["gemma-4-12B-it-GGUF"], /is-on(?: is-shown)?" aria-pressed="true" data-model-engine="llama-server"/.test(e.repo.innerHTML)];
+        await press("vllm", { ok: true, model: "gemma-4-12B-it-GGUF", engines: ["llama-server"] });
+        const left = [calls()[0][2], page.engines["gemma-4-12B-it-GGUF"]];
+        await press("llama-server", { ok: true, model: "gemma-4-12B-it-GGUF", engines: [] });
+        const cleared = "gemma-4-12B-it-GGUF" in page.engines;
+        await press("vllm", { ok: false, error: "no such model" });
+        const refused = [page.engines["gemma-4-12B-it-GGUF"], doc.els.hfToast.textContent];
+        return [start, joined, left, cleared, refused]; })()""",
+     J([[True, ["vllm"]],
+        [[["POST", "/api/model-engines", {"model": "gemma-4-12B-it-GGUF", "engines": ["vllm", "llama-server"]}]], ["vllm", "llama-server"], True],
+        [{"model": "gemma-4-12B-it-GGUF", "engines": ["llama-server"]}, ["llama-server"]],
+        False, [None, "no such model"]]),
+     "пометка движка в шапке репозитория (issue #23): движок входит в набор модели, повторный выходит, пустой набор снимает пометки; ответ контроллера — набор как сохранён, "
+     "значки списка следуют за ним; negative: отказ говорит почему и не меняет прочитанное"),
+
+    ("the_comment_stands_in_the_head_and_in_the_downloads_row", "",
+     r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), [FILES_URL(Q)]: FILES(), "/api/model-notes": NOTES({ "gemma-4-12B-it-GGUF": "fast on a 5090" }) });
+        const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle(); const head = e.repo.innerHTML; const d = page.downloads;
+        d.addJob({ jobId: "j1", repoId: G, title: G, state: "running" }); d.addJob({ jobId: "j2", repoId: "", title: "someone/else", state: "running" });
+        d.jobsOpen = true; page.renderDock(); const dock = e.dock.innerHTML;
+        await page.select(Q); await settle(); const other = e.repo.innerHTML;
+        return [boxState(head, "hf-repo-comment", "gemma-4-12B-it-GGUF"), boxWords(head, "hf-repo-comment-input", "gemma-4-12B-it-GGUF"),
+                boxState(dock, "hf-download-comment", "j1"), boxWords(dock, "hf-download-comment-input", "j1"), dock.includes('data-t="hf-download-comment" data-t-id="j2"'),
+                boxState(other, "hf-repo-comment", "Qwen3.6-35B-A3B-GGUF"), boxWords(other, "hf-repo-comment-input", "Qwen3.6-35B-A3B-GGUF")]; })()""",
+     J(["kept", "fast on a 5090", "kept", "fast on a 5090", False, "empty", ""]),
+     "комментарий модели — в шапке репозитория и в строке его загрузки, тот же, что на /models (модель в библиотеке приходит со своим); "
+     "negative: у загрузки без репозитория поля нет, у модели без комментария поле пустое"),
+
+    ("typing_in_either_box_saves_the_one_comment", "",
+     r"""await (async () => { await boot({ [FILES_URL(G)]: FILES() }); const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
+        const d = page.downloads; d.addJob({ jobId: "j1", repoId: G, title: G, state: "running" }); d.jobsOpen = true; page.renderDock();
+        const turn = async () => { const due = timers.filter((x) => x.ms === 0); timers = timers.filter((x) => x.ms !== 0); for (const x of due) await x.fn(); await settle(); };
+        const notes = () => calls().filter(([, p]) => p === "/api/model-notes");
+        const inHead = node(e.repo, { commentModel: "gemma-4-12B-it-GGUF" }); inHead.value = "noted in the head";
+        replies["/api/model-notes"] = { ok: true, model: "gemma-4-12B-it-GGUF", field: "comment", note: "noted in the head" }; globalThis.__fetchCalls.length = 0;
+        await fire(inHead, "input"); await fire(inHead, "focusout"); await turn(); await turn();
+        const fromHead = [notes(), boxWords(e.repo.innerHTML, "hf-repo-comment-input", "gemma-4-12B-it-GGUF"), boxWords(e.dock.innerHTML, "hf-download-comment-input", "j1"),
+                          boxState(e.dock.innerHTML, "hf-download-comment", "j1")];
+        const inRow = node(e.dock, { commentModel: "gemma-4-12B-it-GGUF" }); inRow.value = "and from the row"; inRow.blur = () => { fire(inRow, "focusout"); };
+        replies["/api/model-notes"] = { ok: true, note: "and from the row" }; globalThis.__fetchCalls.length = 0;
+        await fire(inRow, "input"); const enter = await fire(inRow, "keydown", { key: "Enter" }); await turn(); await turn();
+        const fromRow = [notes().map(([m, , b]) => [m, b.note]), enter.prevented, boxWords(e.repo.innerHTML, "hf-repo-comment-input", "gemma-4-12B-it-GGUF")];
+        const stray = node(e.repo, { act: "nothing" }); globalThis.__fetchCalls.length = 0; await fire(stray, "input"); await fire(stray, "focusout"); await turn();
+        return [fromHead, fromRow, notes().length]; })()""",
+     J([[[["POST", "/api/model-notes", {"model": "gemma-4-12B-it-GGUF", "field": "comment", "note": "noted in the head"}]], "noted in the head", "noted in the head", "saved"],
+        [[["POST", "and from the row"]], True, "and from the row"], 0]),
+     "набрал и отпустил в шапке — уходит один комментарий модели, и строка загрузки показывает его тоже; Enter в строке загрузки отпускает поле и сохраняет, "
+     "шапка показывает новое; negative: событие не из поля ничего не шлёт"),
+
+    ("paint_goes_around_a_box_being_typed_in", "",
+     r"""await (async () => { await boot(); const e = page.el; const d = page.downloads;
+        d.addJob({ jobId: "j1", repoId: G, title: G, state: "running", pct: 10 }); d.jobsOpen = true; page.renderDock(); const writes = e.dock.writes;
+        const typing = node(e.dock, { t: "hf-download-comment-input", tId: "j1", commentModel: "gemma-4-12B-it-GGUF" }); typing.hfKeep = true; doc.activeElement = typing;
+        d.jobs[0].pct = 55; page.renderDock();
+        const around = paintCalls.map(([docArg, el, html, keep, sel]) => [docArg === doc, el === e.dock, html.includes("width:55%"), keep === typing, sel]);
+        const kept = [e.dock.writes === writes, page.painted.get(e.dock).includes("width:55%")];
+        paintAnswer = false; d.jobs[0].pct = 80; page.renderDock(); const waited = [e.dock.writes === writes, page.painted.get(e.dock).includes("width:80%")];
+        doc.activeElement = null; page.renderDock(); const caughtUp = [e.dock.writes - writes, e.dock.innerHTML.includes("width:80%")];
+        const plain = node(e.dock, { t: "hf-download-cancel", tId: "j1" }); doc.activeElement = plain; paintCalls = []; d.jobs[0].pct = 90; page.renderDock();
+        return [around, kept, waited, caughtUp, [paintCalls.length, e.dock.writes - writes]]; })()""",
+     J([[[True, True, True, True, '[data-t="hf-download-comment-input"][data-t-id="j1"]']], [True, True], [True, False], [1, True], [0, 2]]),
+     "поле, в котором печатают, не переписывается: контейнер рисуется вокруг него (hf-paint.js получает документ, контейнер, новую разметку, поле и его ключ), "
+     "и прогресс рядом идёт дальше; места для поля нет — контейнер ждёт и рисуется, когда поле отпустили; negative: обычная кнопка в фокусе — обычная перерисовка"),
+
+    ("the_comments_are_read_again_when_the_page_is_back", "",
+     r"""await (async () => { await boot(); globalThis.__fetchCalls.length = 0; const seen = doc.listeners.visibilitychange || [];
+        doc.visibilityState = "hidden"; for (const fn of seen) fn({}); await settle(); const hidden = calls().length;
+        doc.visibilityState = "visible"; replies["/api/model-notes"] = NOTES({ "gemma-4-12B-it-GGUF": "written at /models" }, { "gemma-4-12B-it-GGUF": "like" });
+        for (const fn of seen) fn({}); await settle(); const back = [calls().map(([m, p]) => `${m} ${p}`), page.comments.kept("gemma-4-12B-it-GGUF"), page.ratings];
+        replies["/api/model-notes"] = { ok: false, error: "restarting" }; for (const fn of seen) fn({}); await settle();
+        return [seen.length, hidden, back, [page.comments.read, page.comments.kept("gemma-4-12B-it-GGUF"), page.ratings]]; })()""",
+     J([1, 0, [["GET /api/model-notes"], "written at /models", {"gemma-4-12B-it-GGUF": "like"}], ["ok", "written at /models", {"gemma-4-12B-it-GGUF": "like"}]]),
+     "страница вернулась на экран — комментарии и оценки читаются снова: написанное на /models в другой вкладке видно здесь; "
+     "negative: скрытая страница не спрашивает, позднее неудачное чтение не отнимает прочитанное"),
+
+    ("a_reading_that_failed_offers_no_box_and_asks_again", "",
+     r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: false, error: "the controller restarts" } });
+        const e = page.el; page.catalog.setResults(REPOS()); const asked = () => calls().filter(([, p]) => p === "/api/model-notes").length;
+        globalThis.__fetchCalls.length = 0; await page.select(G); await settle();
+        const first = [asked(), e.repo.innerHTML.includes('data-t="hf-repo-comment-input"'), (e.repo.innerHTML.match(/hfp-comment-note hfp-bad">([^<]*)</) || [])[1]];
+        replies["/api/model-notes"] = NOTES(); globalThis.__fetchCalls.length = 0; await page.select(G); await settle();
+        const second = [asked(), e.repo.innerHTML.includes('data-t="hf-repo-comment-input"')];
+        globalThis.__fetchCalls.length = 0; await page.select(G); await settle();
+        return [first, second, asked()]; })()""",
+     J([[1, False, "Could not read the comments: the controller restarts. No box until they are read, so as not to write over one."], [1, True], 0]),
+     "комментарии не прочитались — поля нет, сказано почему (пустое поле записало бы поверх непрочитанного), и открытый репозиторий спрашивает снова; "
+     "прочиталось — поле есть; negative: после удачного чтения выбор репозитория больше не спрашивает"),
     ("dock_open_page_button_opens_the_hubs_page", "",
      r"""await (async () => { await boot(); const e = page.el; const d = page.downloads; const went = []; const opened = []; const real = globalThis.location.assign; const realOpen = globalThis.open;
         globalThis.location.assign = (url) => { went.push(url); }; globalThis.open = (url) => { opened.push(url); return {}; };
@@ -676,7 +1056,7 @@ PINS = [
         const holder = mkEl(); let rerendered = 0; config.steps()[0].onRender(holder, { rerender: () => { rerendered += 1; } });
         const wrap = holder.appended[0]; const buttons = (wrap.innerHTML.match(/data-ob-lang=/g) || []).length;
         const head = wrap.innerHTML.startsWith('<div class="ob-langs-head">Language</div><div class="ob-langs-grid">');
-        const selected = wrap.innerHTML.includes('<button type="button" class="ob-lang selected" data-ob-lang="en">☕ English</button>');
+        const selected = /class="ob-lang selected" data-ob-lang="en"><svg [^>]+data-icon="language".*?<\/svg> English<\/button>/.test(wrap.innerHTML);
         wrap.listeners.click[0]({ target: node(wrap, {}) }); const idle = [localStorage.getItem("llamacppAdminLang"), rerendered];
         wrap.listeners.click[0]({ target: node(node(wrap, { obLang: "ru" }), {}) }); const chosen = [localStorage.getItem("llamacppAdminLang"), doc.els.obBtnLabel.textContent, rerendered];
         const auto = tourCalls.find((c) => c[0] === "auto"); doc.els.appLoader = mkEl("appLoader"); const readyWithLoader = auto[2](); auto[3]();
@@ -691,13 +1071,44 @@ PINS = [
     ("words_in_the_page_language", "",
      r"""await (async () => { localStorage.setItem("llamacppAdminLang", "ru"); await boot(); const e = page.el;
         return [e.searchInput.placeholder, e.searchInput.attrs["aria-label"], e.searchBtn.textContent, e.tokenSave.textContent, e.tokenEdit.textContent, e.tokenClear.textContent,
-                e.models.kids[".topbar-page-label"].textContent, e.sort.innerHTML.split("</option>")[0], e.tabResults.innerHTML, e.tabFavs.innerHTML,
+                e.pages.querySelectorAll(".topbar-page").map((icon) => [icon.kids[".topbar-page-label"].textContent, icon.title]), e.sort.innerHTML.split("</option>")[0], e.tabResults.innerHTML, e.tabFavs.innerHTML,
                 e.sizeChips.innerHTML.includes('aria-pressed="true">Все <em>0</em></button>'), e.list.innerHTML.includes("Search to browse"), e.tokenBtn.kids[".hfp-token-label"].textContent]; })()""",
-     J(["автор/репозиторий или слова для поиска…", "Поиск по Hugging Face", "Найти", "Сохранить", "Изменить", "Очистить", "Модели",
-        '<option value="downloads">Загрузки', "Результаты <em>0</em>", "★ Избранное <em>0</em>", True, False, "HF-токен"]),
-     "язык страницы: подписи, кнопки, порядок, вкладки, чипы и подпись токена — по-русски, английского не остаётся"),
+     J(["автор/репозиторий или слова для поиска…", "Поиск по Hugging Face", "Найти", "Сохранить", "Изменить", "Очистить",
+        [["Машины", "Машины — Машины, подключённые к каравану"],
+         ["Схема железа", "Схема железа — Из чего собрана эта машина и как быстро связаны её части"],
+         ["Схема железа", "Схема железа — Выбрать машину: из чего она собрана и как быстро связаны её части"],
+         ["Модели", "Модели — Всё, что контроллер может раздавать: размеры, какие сборки что используют, и чистка остального."],
+         ["Hugging Face", "Браузер моделей HuggingFace"],
+         ["Кванты и форматы", "Кванты и форматы — Что значат имена квантов и форматы вокруг модели"],
+         ["Движки", "Движки — Каталог движков: порядок, интеграция и заметки"],
+         ["Параметры запуска движков", "Параметры запуска движков"],
+         ["Маршрутизация", "Маршрутизация — Куда идут запросы: клиенты, пулы и модели"],
+         ["Бенчмарки", "Бенчмарки — Бенчмарки моделей каравана"],
+         ["Счётчики токенов", "Счётчики токенов — Сколько караван сгенерировал — по периодам и за всё время"]],
+        '<option value="downloads">Загрузки', "Результаты <em>0</em>", "⟦favorite⟧ Избранное <em>0</em>", True, False, "HF-токен"]),
+     "язык страницы: подписи, кнопки, порядок, вкладки, чипы и подпись токена — по-русски, английского не остаётся; подписи и подсказки всех "
+     "значков шапки — по-русски тоже (issue #106), «Hugging Face» — имя, оно не переводится"),
 ]
 
 
+class HfBar:
+    """The bar's page icons as static/hf.html holds them: what the page's script words, read off the markup scripts/gen_header.py made."""
+
+    ICON = re.compile(r'<(a|button) id="([\w-]+)" class="topbar-page"([^>]*)>(.*?)</\1>', re.S)
+
+    @classmethod
+    def icons(cls):
+        html = (Path(__file__).resolve().parent.parent / "static" / "hf.html").read_text(encoding="utf-8")
+        nav = re.search(r'<nav id="headerPages".*?</nav>', html, re.S).group(0)
+        out = []
+        for _, ident, attrs, inner in cls.ICON.findall(nav):
+            hover = re.search(r'data-title-i18n="([^"]*)"', attrs)
+            label = re.search(r'<span class="topbar-page-label"(?: data-i18n="([A-Za-z]\w*)")?>([^<]*)</span>', inner)
+            out.append({"id": ident, "hover": hover.group(1) if hover else None, "label": label.group(1) if label else None,
+                        "words": label.group(2).replace("&amp;", "&") if label else ""})
+        return out
+
+
 if __name__ == "__main__":
-    sys.exit(run("js hf-page", ".probe_js_hf_page.tmp.mjs", PREAMBLE, PINS, stubs="onboarding"))
+    sys.exit(run("js hf-page", ".probe_js_hf_page.tmp.mjs", PREAMBLE.replace("__HF_BAR__", json.dumps(HfBar.icons(), ensure_ascii=False)), PINS,
+                 stubs="onboarding,hf-paint"))

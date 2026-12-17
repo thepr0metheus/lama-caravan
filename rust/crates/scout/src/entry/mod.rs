@@ -6,6 +6,5 @@ pub mod body;
 pub mod known;
 pub mod machine_entry;
 pub mod machine_models;
-pub mod names;
 pub mod request;
 pub mod served;

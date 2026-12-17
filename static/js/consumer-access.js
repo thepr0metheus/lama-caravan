@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // How a consumer reaches the caravan, as Routing's clients panel shows it (2026-10-07).
 //
 // Every consumer goes to one address — the entry, https://caravan-api.…/v1 — with its
@@ -8,7 +9,8 @@
 // 2026-11-02). The address itself is the controller's word
 // (ConsumerAddress, rust/crates/admin/src/proxies/entry_settings.rs): the board does not build one of its own.
 import { appConfirm, appPrompt } from "./dialogs.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { setTopology, topology } from "./state.js";
 import { renderTopology } from "./topology-render.js";
 import { api, copyText, escapeHtml, toast } from "./utils.js";
@@ -36,8 +38,8 @@ export class ConsumerAccess {
     if (!sec) return "";
     const when = new Date(sec * 1000), today = new Date(this.now());
     const same = when.toDateString() === today.toDateString();
-    const text = same ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : when.toLocaleDateString([], { day: "numeric", month: "short" });
+    const text = same ? Dating.of(lang).time(when)
+      : Dating.of(lang).day(when);
     return `<span class="cv-in-seen" title="${escapeHtml(t("consumerSeenTitle"))}">· ${escapeHtml(text)}</span>`;
   }
 
@@ -50,7 +52,7 @@ export class ConsumerAccess {
       return `<span class="cv-in-key none" data-t="routing-consumer-key" data-t-state="none">${escapeHtml(t("consumerNoKey"))}</span>${seen}`;
     }
     const key = `<span class="cv-in-key" data-t="routing-consumer-key" data-t-state="entry"`
-      + ` title="${escapeHtml(t("consumerKeyTitle"))}">🔑 …${escapeHtml(tail)}</span>`;
+      + ` title="${escapeHtml(t("consumerKeyTitle"))}">${CaravanIcon.html("key")} …${escapeHtml(tail)}</span>`;
     return `${key}<span class="cv-in-access entry">${escapeHtml(t("consumerEntryOnly"))}</span>${seen}`;
   }
 
@@ -67,7 +69,7 @@ export class ConsumerAccess {
     // there (`stays`, 2026-10-27): it is not deleted and calls only through the entry, so the
     // controller refuses to close it.
     const off = port && !stays ? `<button class="cv-in-act quiet" type="button" data-cv-entry-off data-t="routing-entry-off"`
-      + ` title="${escapeHtml(t("consumerEntryTurnOff"))}" aria-label="${escapeHtml(t("consumerEntryTurnOff"))}">✕</button>` : "";
+      + ` title="${escapeHtml(t("consumerEntryTurnOff"))}" aria-label="${escapeHtml(t("consumerEntryTurnOff"))}">${CaravanIcon.html("close")}</button>` : "";
     if (!url) {
       // Why it is worth setting up, said under the line (the owner, 2026-10-11): "The entry is
       // off" alone does not tell a first-time operator what the entry is for.
@@ -85,9 +87,9 @@ export class ConsumerAccess {
     return `<div class="cv-entry" data-t="routing-entry" data-t-state="on" title="${escapeHtml(t("consumerEntryTitle"))}">`
       + `<span class="cv-entry-url">${escapeHtml(shown)}</span>${portShown}`
       + `<button class="cv-in-act quiet" type="button" data-cv-entry-copy data-t="routing-entry-copy"`
-      + ` title="${escapeHtml(t("consumerCopyEntry"))}" aria-label="${escapeHtml(t("consumerCopyEntry"))}">⧉</button>`
+      + ` title="${escapeHtml(t("consumerCopyEntry"))}" aria-label="${escapeHtml(t("consumerCopyEntry"))}">${CaravanIcon.html("copy")}</button>`
       + `<button class="cv-in-act quiet" type="button" data-cv-entry-setup data-t="routing-entry-setup"`
-      + ` title="${escapeHtml(t("consumerEntryEdit"))}" aria-label="${escapeHtml(t("consumerEntryEdit"))}">✎</button>${off}</div>`;
+      + ` title="${escapeHtml(t("consumerEntryEdit"))}" aria-label="${escapeHtml(t("consumerEntryEdit"))}">${CaravanIcon.html("edit")}</button>${off}</div>`;
   }
 
   // The public address offered for the entry: the board's own name with "-api" — the two names

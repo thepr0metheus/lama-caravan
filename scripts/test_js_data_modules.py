@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ""
 
@@ -44,7 +45,7 @@ const out = {};
 """
 
 PINS = [
-    ("langs_six_unique_english_first", '', '[D.LANGS.length, D.LANGS[0].code, new Set(D.LANGS.map((l) => l.code)).size, D.LANGS.every((l) => l.code && l.emoji && l.label), globalThis.__initialKeys]', '[6,"en",6,true,["en"]]',
+    ("langs_six_unique_english_first", '', '[D.LANGS.length, D.LANGS[0].code, new Set(D.LANGS.map((l) => l.code)).size, D.LANGS.every((l) => l.code && !("emoji" in l) && l.label), globalThis.__initialKeys]', '[6,"en",6,true,["en"]]',
      "шесть языков без повторов, английский первым и единственный загруженный при импорте"),
     ("load_unknown_or_empty_falls_back", '', 'await (async () => [await D.loadLanguage("zz"), await D.loadLanguage(""), await D.loadLanguage(null), "zz" in D.messages])()', '["en","en","en",false]', "negative: неизвестный, пустой и null — «en», ничего не загружено"),
     ("load_known_once", '', 'await (async () => { const a = await D.loadLanguage("de"); const t1 = D.messages.de; const b = await D.loadLanguage("de"); return [a, b, t1 === D.messages.de, typeof D.messages.de.saved, D.messages.de.saved !== D.messages.en.saved]; })()', '["de","de",true,"string",true]',
@@ -56,8 +57,8 @@ PINS = [
      "каждая группа из таблицы вкладок существует и непуста — посылка гварда домов полей"),
     ("memory_fields_numeric_toggles_subset", '', '[C.memoryEstimateFields.every((f) => C.numericFields.includes(f)), C.defaultOnOptionalToggles.every((f) => C.optionalToggleFields.includes(f)), C.optionalToggleFields.every((f) => C.toggleFields.includes(f)), C.modelFields.includes("MODEL_FILE")]', '[true,true,true,true]',
      "поля оценки памяти — числовые; включённые по умолчанию — подмножество необязательных переключателей, те — подмножество переключателей"),
-    ("field_choices_and_constants", '', '(() => { const all = new Set(C.advancedGroups.flatMap((g) => g.fields)); return [Object.keys(C.fieldChoices).every((f) => all.has(f)), ["CONTROLLER_HOST_ID", "gemma4DraftModel", "gemma4DefaultMmproj"].filter((k) => k in C), C.dirtyOptionalToggles instanceof Set, C.moonshineModelGb > 0, Object.values(C.whisperModelGb).every((v) => v > 0)]; })()', '[true,[],true,true,true]',
-     "выбор значений только у полей с домом; negative: ни сентинела контроллера, ни моделей Gemma-режима классической формы — у контроллера нет своих ячеек и формы с шага 6.9; грязные переключатели — общий Set; размеры моделей положительные"),
+    ("field_choices_and_constants", '', '(() => { const all = new Set(C.advancedGroups.flatMap((g) => g.fields)); return [Object.keys(C.fieldChoices).every((f) => all.has(f)), ["CONTROLLER_HOST_ID", "gemma4DraftModel", "gemma4DefaultMmproj"].filter((k) => k in C), C.dirtyOptionalToggles instanceof Set]; })()', '[true,[],true]',
+     "выбор значений только у полей с домом; negative: ни сентинела контроллера, ни моделей Gemma-режима классической формы — у контроллера нет своих ячеек и формы с шага 6.9; грязные переключатели — общий Set"),
     ("dirty_toggles_shared_mutable", '', '(() => { C.dirtyOptionalToggles.add("X"); const a = C.dirtyOptionalToggles.has("X"); C.dirtyOptionalToggles.clear(); return [a, C.dirtyOptionalToggles.size]; })()', '[true,0]', "Set грязных переключателей — один на всех и очищается"),
     ("state_setters_rebind_live", '', '(() => { S.setState({ a: 1 }); const a = S.state; S.setState({ b: 2 }); S.setTopology({ proxies: [] }); return [a.a, S.state.b, "a" in S.state, S.topology.proxies.length]; })()', '[1,2,false,0]', "setState/setTopology ЗАМЕНЯЮТ объект целиком (не сливают) — импортёры видят новый"),
     ("a_reading_older_than_the_page_holds_is_dropped", '', '(() => { const R = S.TOPOLOGY_READINGS; const first = R.setOut(), second = R.setOut(); return [R.land(second, { of: "second" }), R.land(first, { of: "first" }), S.topology.of]; })()', '[true,false,"second"]',
@@ -66,8 +67,8 @@ PINS = [
      "чтения, пришедшие по порядку, садятся оба: первое не отменяет второе, что вышло до его прихода, но после него"),
     ("a_write_answer_outdates_the_readings_on_their_way", '', '(() => { const R = S.TOPOLOGY_READINGS; const way = R.setOut(); S.setTopology({ of: "write" }); const late = R.land(way, { of: "late" }); const held = S.topology.of; const next = R.setOut(); return [late, held, R.land(next, { of: "next" }), S.topology.of]; })()', '[false,"write",true,"next"]',
      "ответ на запись новее чтений в пути (перенесённая строка не прыгает назад); negative: чтение, вышедшее после ответа, садится"),
-    ("state_initial_null_and_ui_shape", '', '(() => { const keys = Object.keys(S.ui).sort(); return [S.ui.usageStatsScope, S.ui.usageStatsDays, "topologyProxyFormOpen" in S.ui, S.ui.pendingConfirm, S.ui.latestSystemMonitor, keys.length, keys.includes("topologyRouterDetailId"), keys.includes("_lastCloudProvidersKey"), keys.includes("topologyRouterInputSearch"), keys.includes("topologyRouterInputsExpanded")]; })()', '["overview",30,false,null,null,16,true,true,false,false]',
-     "форма ui по умолчанию: область статистики overview, 30 дней, формы своего порта нет (ушла 2026-11-07 вместе с её полем и id), нет ожидающего подтверждения и монитора; 16 ключей "
+    ("state_initial_null_and_ui_shape", '', '(() => { const keys = Object.keys(S.ui).sort(); return [S.ui.usageStatsScope, S.ui.usageStatsDays, "topologyProxyFormOpen" in S.ui, S.ui.pendingConfirm, S.ui.latestSystemMonitor, S.ui.latestOnDemand, keys.length, keys.includes("topologyRouterDetailId"), keys.includes("_lastCloudProvidersKey"), keys.includes("topologyRouterInputSearch"), keys.includes("topologyRouterInputsExpanded"), S.ui.upstreamErrorsOpen instanceof Set, S.ui.upstreamErrorsOpen.size, S.ui.subBannerOpen instanceof Set, S.ui.subBannerOpen.size]; })()', '["overview",30,false,null,null,null,19,true,true,false,false,true,0,true,0]',
+     "форма ui по умолчанию: область статистики overview, 30 дней, формы своего порта нет (ушла 2026-11-07 вместе с её полем и id), нет ожидающего подтверждения и монитора, групп по запросу ещё не читали (null, issue #304); 19 ключей (складки ошибок облака за 24ч и красного баннера подписки — пустые Set, issues #9, #24) "
      "(режим окна конфига агента ушёл вместе с окном; поиск по входам Маршрутизации и раскрытие входов — 2026-10-11, их поля и кнопок "
      "страница не рисовала)"),
     ("ui_property_writes_visible", '', '(() => { const was = S.ui.usageStatsDays; S.ui.usageStatsDays = 7; const a = S.ui.usageStatsDays; S.ui.usageStatsDays = was; return [a, S.ui.usageStatsDays]; })()', '[7,30]', "свойства ui пишутся напрямую и видны всем"),
@@ -103,7 +104,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_data_modules.tmp.mjs"
     path.write_text(probe)

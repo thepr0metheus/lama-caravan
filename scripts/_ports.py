@@ -11,6 +11,8 @@ the ask and the bind: that race is a different, rarer one, and a test that canno
 off its own server. What it removes is the one a test makes against itself.
 
 Import `free_port` from here; check_test_ports.py refuses a new copy of the eight lines in scripts/.
+
+A range of ports is the other thing given here, `PortBlock`: held, not only numbered, for it is safe against other processes too.
 """
 import socket
 
@@ -47,3 +49,53 @@ PORTS = PortPool()
 
 def free_port():
     return PORTS.take()
+
+
+class PortBlock:
+    """A range of ports below 30000 that one process holds against every other on the machine until it lets go or ends: a test controller's
+    cells' range.
+
+    Two runs of test_rust_whole.py at once (two sessions on one Mac, 2026-11-08) leased the same port for their boards' cells, the lowest
+    free one of the fleet's 22001–22999, each before the other's cell listened there, and one cell died with "Address already in use". The
+    pool's free ports cannot make the range: the controller keeps its cells' range and its proxies' range below 30000 (`check_port_ranges`
+    in rust/crates/admin/src/paths.rs), and the kernel's free ports lie above.
+
+    A block is held by LISTENING on its first port: the kernel gives that port to no other socket while this one is open and takes it back
+    when the process ends, however it ends; and a scout's lease sees a listener (`ss`, `lsof`), so no cell is given that port. The range is
+    the ports after it. The blocks lie above the fleet's own ports (cells 22001–22999, proxies and the entry 23001–23999), where a stand on
+    the same Mac leases."""
+
+    #: The first block's held port.
+    FIRST = 24001
+    #: The held port and the range after it: twenty ports, of the ten at least the controller asks for.
+    SIZE = 21
+    #: No block's held port lies above it: the controller puts its proxies' range at the cells' base + 1000 … + 1998, below 30000 too.
+    LAST = 28000
+
+    def __init__(self, holder, first):
+        self.holder = holder
+        self.first = first
+        #: The range: CARAVAN_CELL_BASE_PORT, and its upper end, the base + CARAVAN_CELL_PORT_SPAN.
+        self.base = first + 1
+        self.upper = first + self.SIZE - 1
+
+    @classmethod
+    def take(cls, make_socket=socket.socket):
+        """The lowest block no process holds; refused in words when every one is held."""
+        for first in range(cls.FIRST, cls.LAST + 1, cls.SIZE):
+            holder = make_socket()
+            try:
+                holder.bind(("127.0.0.1", first))
+                holder.listen(1)
+            except OSError:
+                holder.close()
+                continue
+            return cls(holder, first)
+        raise RuntimeError(f"every block of {cls.SIZE} ports between {cls.FIRST} and {cls.LAST} is held by another process")
+
+    def holds(self, port):
+        """Whether `port` is of the range."""
+        return self.base <= port <= self.upper
+
+    def release(self):
+        self.holder.close()

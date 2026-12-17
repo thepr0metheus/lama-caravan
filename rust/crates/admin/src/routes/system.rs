@@ -4,6 +4,7 @@ use super::asked::Asked;
 use crate::app::App;
 use crate::benchmarks::Benchmarks;
 use crate::benchmarks::quality::{OpenLeaderboard, QualityIndex};
+use crate::domain::build_fields::BuildFields;
 use crate::fleet::gpu_driver::GpuDriver;
 use crate::fleet::host_telemetry::HostTelemetry;
 use crate::fleet::launch::LaunchScript;
@@ -14,10 +15,8 @@ use crate::proxies::service::Services;
 use crate::settings::SettingsBundle;
 use crate::status::StatusDesk;
 use crate::web::{Exchange, Routes};
-use files::AtomicFile;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
-use std::os::unix::fs::PermissionsExt;
 use std::time::UNIX_EPOCH;
 
 /// The routes.
@@ -27,7 +26,8 @@ impl SystemRoutes {
     const BACKUPS_SHOWN: usize = 20;
     const ASKED_MODELS_MOST: usize = 400;
     /// The API as OpenAPI 3.1, written out of the Python route tables and their docstrings while they stood; a test holds it to the table of routes.
-    const OPENAPI: &'static str = include_str!("openapi.json");
+    /// The API document the controller serves, and the one an agent's tools are read from (`AgentTools`).
+    pub(crate) const OPENAPI: &'static str = include_str!("openapi.json");
 
     /// The table.
     pub const ROUTES: Routes = Routes {
@@ -37,9 +37,6 @@ impl SystemRoutes {
             ("/api/project-git", Self::project_git),
             ("/api/controller-info", Self::controller_info),
             ("/metrics", Self::metrics),
-            ("/api/llamacpp", Self::llamacpp),
-            ("/api/llamacpp/update-status", Self::llamacpp_update_status),
-            ("/api/llamacpp/builds", Self::llamacpp_builds),
             ("/api/gpu-driver", Self::gpu_driver),
             ("/api/gpu-driver/update-status", Self::gpu_driver_update_status),
             ("/openapi.json", Self::openapi),
@@ -50,13 +47,12 @@ impl SystemRoutes {
             ("/api/hf/benchmarks/status", Self::benchmarks_status),
             ("/api/hf/reference-models", Self::reference_models),
             ("/api/hf/bench-search", Self::bench_search),
+            ("/api/hf/bench-search-many", Self::bench_search_many),
         ],
         post: &[
             ("/api/system-monitor/settings", Self::monitor_settings),
             ("/api/config", Self::config),
             ("/api/repair/user-service", Self::repair),
-            ("/api/llamacpp/update", Self::llamacpp_update),
-            ("/api/llamacpp/restore", Self::llamacpp_restore),
             ("/api/gpu-driver/update", Self::gpu_driver_update),
             ("/api/gpu-driver/auto", Self::gpu_driver_auto),
             ("/api/settings/export", Self::settings_export_post),
@@ -109,21 +105,6 @@ impl SystemRoutes {
             ],
         );
         h.write(&data);
-        Ok(())
-    }
-
-    fn llamacpp(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&StatusDesk::of(app).llama_cpp_info(true));
-        Ok(())
-    }
-
-    fn llamacpp_update_status(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&StatusDesk::of(app).update_status());
-        Ok(())
-    }
-
-    fn llamacpp_builds(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&StatusDesk::of(app).builds_list());
         Ok(())
     }
 
@@ -213,6 +194,12 @@ impl SystemRoutes {
         Ok(())
     }
 
+    /// Every `q` at once, over one listing of the cache: a page with many models asks once, not once a model (issue #94).
+    fn bench_search_many(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        h.ok(&Benchmarks::of(app).search_many(&h.parsed.params("q")));
+        Ok(())
+    }
+
     fn monitor_settings(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         MonitorSampler::of(app).set_retention(body.get("retentionSeconds"))?;
         Asked::send_with_monitor(app, h, json!({"ok": true}));
@@ -222,12 +209,8 @@ impl SystemRoutes {
     /// The controller's own launch file, regenerated whole: its config block and its command cannot drift apart.
     fn config(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         // absent-ok: no config said: the launch file is rendered from the defaults.
-        let config = body.get("config").map(Coerce::fields).unwrap_or_default();
-        let script = LaunchScript::of(app).render(&config, None)?;
-        let path = &app.paths.start_script;
-        let written = AtomicFile::write(path, script.as_bytes())
-            .and_then(|()| std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)));
-        written.map_err(|error| AppError::with_status(format!("{}: {error}", path.display()), 500))?;
+        let config = body.get("config").map(BuildFields::of_value).unwrap_or_default();
+        LaunchScript::of(app).write_controller(&config)?;
         h.ok(&json!({"ok": true, "backup": null, "state": StatusDesk::of(app).state()}));
         Ok(())
     }
@@ -235,18 +218,6 @@ impl SystemRoutes {
     fn repair(app: &App, h: &mut Exchange<'_>, _body: Value) -> Result<(), AppError> {
         let result = Services::of(app).repair_user_service()?;
         h.ok(&json!({"ok": true, "result": result, "state": StatusDesk::of(app).state()}));
-        Ok(())
-    }
-
-    fn llamacpp_update(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let job = StatusDesk::of(app).start_update(&Coerce::text(body.get("tag")), "")?;
-        h.ok(&json!({"ok": true, "job": job}));
-        Ok(())
-    }
-
-    fn llamacpp_restore(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let job = StatusDesk::of(app).start_restore(body.get("id"))?;
-        h.ok(&json!({"ok": true, "job": job}));
         Ok(())
     }
 

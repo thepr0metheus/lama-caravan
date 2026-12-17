@@ -80,24 +80,29 @@ impl ClientIdsGiven {
         Ok(out)
     }
 
-    /// The move, when something is left to move: what it gave and what it retired, `None` when every record already has its id.
+    /// The move, when something is left to move: what it gave and what it retired, `None` when every record already has its id. The copy
+    /// is of the file the move reads, in the same turn of its writers.
     pub fn migrate(app: &App) -> Result<Option<Value>, AppError> {
         let config = ProxiesConfig::of(app);
-        let mut payload = config.read_payload();
-        let Some(routes) = payload.get("routes").and_then(Value::as_array).cloned() else {
+        let done = config.change(|payload| {
+            let Some(routes) = payload.get("routes").and_then(Value::as_array).cloned() else {
+                return Ok(None);
+            };
+            let mut former = FormerPorts::of(payload);
+            let moved = Self::moved(routes, &mut former)?;
+            if !moved.changed {
+                return Ok(None);
+            }
+            Self::keep_copy(app)?;
+            Coerce::put(payload, "routes", Value::Array(moved.routes));
+            Coerce::put(payload, FormerPorts::FIELD, former.json());
+            Ok(Some((former, json!({"given": moved.given, "retired": moved.retired}))))
+        })?;
+        let Some((former, said)) = done else {
             return Ok(None);
         };
-        let mut former = FormerPorts::of(&payload);
-        let moved = Self::moved(routes, &mut former)?;
-        if !moved.changed {
-            return Ok(None);
-        }
-        Self::keep_copy(app)?;
-        Coerce::put(&mut payload, "routes", Value::Array(moved.routes));
-        Coerce::put(&mut payload, FormerPorts::FIELD, former.json());
-        config.write_payload(payload)?;
         ClientOrder::adopt_ids(app, &former);
-        Ok(Some(json!({"given": moved.given, "retired": moved.retired})))
+        Ok(Some(said))
     }
 }
 

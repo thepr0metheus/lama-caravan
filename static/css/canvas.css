@@ -255,7 +255,7 @@ select.cv-pin { width: 100%; }
 .cv-sched-row--default { opacity: .85; }
 .cv-sched-row .cv-port.out { right: -16px; }
 /* "now active" output row — subtle ▶ indicator */
-.cv-sched-row--now-active .cv-sched-name::before { content: "▶ "; font-size: 7px; color: var(--accent); opacity: .9; vertical-align: middle; }
+.cv-sched-row--now-active .cv-sched-name::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-active) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; font-size: 7px; color: var(--accent); opacity: .9; vertical-align: middle; }
 .cv-sched-dot { width: 10px; height: 10px; border-radius: 2px; flex: none; background: var(--muted); }
 .cv-sched-dot--default { background: repeating-linear-gradient(45deg, var(--field), var(--field) 2px, var(--line) 2px, var(--line) 4px); }
 .cv-sched-name { flex: 1; font-size: 11px; min-width: 40px; outline: none; background: transparent; border: none; cursor: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -548,8 +548,8 @@ select.cv-pin { width: 100%; }
 }
 .cv-mq-toggle:hover { background: color-mix(in srgb, #d9a441 12%, transparent); }
 .cv-mq-caret { flex: none; width: 8px; font-size: 8px; line-height: 1; }
-.cv-mq-caret::before { content: "▸"; }
-.cv-model-queue.open .cv-mq-caret::before { content: "▾"; }
+.cv-mq-caret::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-right) center / contain no-repeat; pointer-events: none; }
+.cv-model-queue.open .cv-mq-caret::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-down) center / contain no-repeat; pointer-events: none; }
 .cv-mq-meter { display: flex; min-width: 0; }
 .cv-mq-ov { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
 .cv-mq-ov .cv-q-dt { flex: 0 1 auto; }

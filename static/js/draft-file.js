@@ -21,6 +21,8 @@ export class DraftFile {
   // No sidecar: a plain second model, drafted autoregressively. Not draft-mtp —
   // that aborts outright on a model with no MTP head.
   static PLAIN = "draft-simple";
+  // No file at all: the model's own MTP head, inside the model's file.
+  static HEAD = "draft-mtp";
 
   constructor(path) {
     this.path = String(path || "");
@@ -43,10 +45,11 @@ export class DraftFile {
   }
 
   // The type the cell editor writes for a cell's draft: the file's own, or —
-  // with no file, for a model with an MTP head inside — its family's, else
-  // draft-mtp. Picking a model and switching speculation on both write it: the
-  // switch wrote the family's type over a DFlash sidecar until 2026-10-11.
-  static cellType(draft, familyType) {
-    return draft ? new DraftFile(draft).launchType : (familyType || "draft-mtp");
+  // with no file, for a model with an MTP head inside — draft-mtp. Picking a
+  // model and switching speculation on both write it: the switch wrote the
+  // family's type over a DFlash sidecar until 2026-10-11, and the family's type
+  // left the page with the family's fields (#651): it is an advice in flags now.
+  static cellType(draft) {
+    return draft ? new DraftFile(draft).launchType : DraftFile.HEAD;
   }
 }

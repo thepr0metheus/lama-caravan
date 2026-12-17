@@ -3,18 +3,42 @@
 //! cell stops (Papyrus `caravan-scout-port-lease`, step 2). So nothing here picks, checks or swaps a port.
 
 use super::cell_outputs::CellOutputs;
+use super::launch_lines::LaunchLines;
+use super::on_demand::OnDemandGroups;
 use crate::app::App;
+use crate::config::args::LlamaFields;
 use crate::config::builder::CellCommand;
+use crate::domain::aliases::{AliasRoles, BuildValues};
+use crate::domain::assembly::AssemblyFields;
+use crate::domain::build_fields::BuildFields;
+use crate::domain::engine_ids::EngineIds;
+use crate::domain::runner::RunnerRegistry;
 use crate::paths::HostIds;
 use crate::store::topology::Topology;
 use net::Randomness;
 use plumbing::log::Log;
 use rules::{AppError, CellId, Coerce};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(test)]
+mod fixtures;
+mod history;
 mod kept;
 pub use kept::KeptCells;
+
+mod runs;
+pub use runs::AssemblyRuns;
+
+mod measure;
+pub use measure::RunMeasure;
+
+mod save;
+use save::BuildBefore;
+pub use save::BuildSave;
+pub(crate) use save::HeldValues;
+
+mod marks;
 
 /// The slots of this controller.
 pub struct ServerCells<'app> {
@@ -51,7 +75,10 @@ impl<'app> ServerCells<'app> {
             let Some(id) = drawn else {
                 return Err(AppError::with_status("the system gave no randomness for a new cell's id", 500));
             };
-            if !self.app.admin.change(|doc| Topology::of(doc).has_slot(&id)) {
+            if !self.app.admin.change(|doc| {
+                let mut topology = Topology::of(doc);
+                topology.has_slot(&id) || topology.deleted(&id)
+            }) {
                 return Ok(id);
             }
         }
@@ -89,72 +116,99 @@ impl<'app> ServerCells<'app> {
         if HostIds::is_controller(host_id) { Err(AppError::new(Self::RUNS_NO_CELLS)) } else { Ok(()) }
     }
 
-    fn remember_old_command(slot: &mut Value, config: &Map<String, Value>, now: i64) {
-        let old = slot.get("config").cloned().unwrap_or(Value::Null);
-        let (old_command, new_command) = (Coerce::stripped(old.get("COMMAND")), Coerce::stripped(config.get("COMMAND")));
-        if old_command.is_empty() || old_command == new_command {
-            return;
-        }
-        let mut history: Vec<Value> = slot
-            .get("commandHistory")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|row| row.is_object() && row.get("command").and_then(Value::as_str) != Some(old_command.as_str()))
-            .cloned()
-            .collect();
-        history.insert(
-            0,
-            json!({
-                "command": old_command, "env": Coerce::text(old.get("ENV")), "workdir": Coerce::text(old.get("WORKDIR")),
-                "healthPath": Coerce::text(old.get("HEALTH_PATH")), "ts": now,
-            }),
-        );
-        history.truncate(10);
-        Coerce::put(slot, "commandHistory", Value::Array(history));
+    /// Record or refresh cell `id`'s slot on `host_id` with what save `save` sends (`BuildSave`): its fields, its values by alias ID,
+    /// its model, its name and its engine ID.
+    pub fn save_build(&self, host_id: &str, id: &str, save: &BuildSave<'_>) -> Result<Value, AppError> {
+        // Whether the values the build keeps say the line of its fields, read before the document is held: the check of lines reads it.
+        let held = HeldValues::read(self.app, id, save)?;
+        self.save_held(host_id, id, save, held.as_ref())
     }
 
-    /// A persistent slot of cell `id` on `host_id`, recorded or refreshed. A config keeps no port: the scout leases one at the start.
-    pub fn upsert_slot(
+    /// The write of save `save` of cell `id`, under the document's lock, with what the save read of the build before it held the
+    /// document (`held`, `HeldValues::read`): what the save decides it decides on the document as the lock holds it, and what it read
+    /// before is checked against it there. Apart from `save_build` so a test changes the document between the reading and the write.
+    pub(crate) fn save_held(
         &self,
         host_id: &str,
         id: &str,
-        config: Option<&Value>,
-        model: Option<&Value>,
-        label: Option<&Value>,
+        save: &BuildSave<'_>,
+        held: Option<&HeldValues>,
     ) -> Result<Value, AppError> {
         Self::refuse_controller_host(host_id)?;
+        // Hold the switch out of an edit. A start already holds membership and only records its result.
+        let edit = save.config.filter(|_| save.kept && save.started.is_none());
+        let _membership = edit.map(|_| self.app.on_demand.membership());
+        self.app.admin.saving(|doc| {
+            let slot = self.saved_slot(doc, host_id, id, save, held)?;
+            if edit.is_some()
+                && let Some(fields) = BuildFields::of_object(slot.get("config"))
+            {
+                OnDemandGroups::of(self.app).keeps(doc, id, &fields)?;
+            }
+            if !slot.is_null() {
+                Topology::of(doc).put_slot(id, slot.clone());
+            }
+            Ok(slot)
+        })
+    }
+
+    /// Prepare a slot under the document lock. Adoption adds its marks before publishing the slot.
+    fn saved_slot(
+        &self,
+        doc: &mut crate::store::base::Document,
+        host_id: &str,
+        id: &str,
+        save: &BuildSave<'_>,
+        held: Option<&HeldValues>,
+    ) -> Result<Value, AppError> {
         let now = self.app.now_whole();
-        let free_form = config.and_then(Value::as_object).is_some_and(|config| CellCommand::of(self.app).is_command_cell(config));
-        Ok(self.app.admin.saving(|doc| {
-            let mut topology = Topology::of(doc);
-            let slots = topology.slots();
-            let mut slot =
-                slots.get(id).filter(|slot| Coerce::truthy(Some(*slot))).cloned().unwrap_or_else(|| json!({"createdAt": now}));
-            Coerce::put(&mut slot, "id", json!(id));
-            Coerce::put(&mut slot, "hostId", json!(HostIds::canonical(host_id)));
-            Coerce::take(&mut slot, "port");
-            Coerce::put(&mut slot, "updatedAt", json!(now));
-            if let Some(model) = model.filter(|model| !model.is_null()) {
-                Coerce::put(&mut slot, "model", json!(Coerce::str_of(Some(model)).chars().take(300).collect::<String>()));
+        let BuildSave { config, model, label, engine_id, .. } = *save;
+        let free_form = config
+            .filter(|config| config.is_object())
+            .map(BuildFields::of_value)
+            .is_some_and(|config| CellCommand::of(self.app).is_command_cell(&config));
+
+        let existing = Topology::of(doc).find_slot(id).cloned();
+        if let Some(stands) = save.finds(host_id, id, existing.as_ref())? {
+            return Ok(stands);
+        }
+        if save.started.is_none() {
+            save.require_values(doc, &self.app.runners, existing.as_ref())?;
+        }
+        let resolved =
+            EngineIds::resolve_for_slot(doc, &self.app.runners, existing.as_ref(), config.and_then(Value::as_object), engine_id)?;
+        let mut slot = existing.filter(|slot| Coerce::truthy(Some(slot))).unwrap_or_else(|| {
+            let mut made = json!({"createdAt": now});
+            AssemblyRuns::made(&mut made, now);
+            made
+        });
+        let before = BuildBefore::of(&slot);
+        Coerce::put(&mut slot, "id", json!(id));
+        Coerce::put(&mut slot, "hostId", json!(HostIds::canonical(host_id)));
+        Coerce::take(&mut slot, "port");
+        Coerce::put(&mut slot, "updatedAt", json!(now));
+        if let Some(row) = &resolved {
+            Coerce::put(&mut slot, "engineId", json!(row.number));
+        }
+        if let Some(model) = model.filter(|model| !model.is_null()) {
+            Coerce::put(&mut slot, "model", json!(Coerce::str_of(Some(model)).chars().take(300).collect::<String>()));
+        }
+        if let Some(label) = label.filter(|label| !label.is_null()) {
+            Coerce::put(&mut slot, "label", json!(Coerce::str_of(Some(label)).chars().take(120).collect::<String>()));
+        }
+        if let Some(config) = config.filter(|config| config.is_object()).map(BuildFields::of_value) {
+            // Settings saved are the cell's record now: the reason its record waited with goes (`KeptCells::REFUSED`).
+            Coerce::take(&mut slot, KeptCells::REFUSED);
+            if free_form {
+                Self::remember_old_command(&mut slot, &config, now);
             }
-            if let Some(label) = label.filter(|label| !label.is_null()) {
-                Coerce::put(&mut slot, "label", json!(Coerce::str_of(Some(label)).chars().take(120).collect::<String>()));
-            }
-            if let Some(config) = config.and_then(Value::as_object) {
-                if free_form {
-                    Self::remember_old_command(&mut slot, config, now);
-                }
-                let kept: Map<String, Value> = config
-                    .iter()
-                    .filter(|(key, said)| !said.is_null() && key.as_str() != "PORT")
-                    .map(|(key, said)| (key.clone(), said.clone()))
-                    .collect();
-                Coerce::put(&mut slot, "config", Value::Object(kept));
-            }
-            slots.insert(id.to_string(), slot.clone());
-            slot
-        }))
+            let engine = resolved.as_ref().and_then(|row| row.engine.as_deref());
+            let kept = Self::kept_config(&self.app.runners, &config, engine);
+            Coerce::put(&mut slot, "config", Value::Object(kept.into_map()));
+        }
+        // The values sent go in with the fields, in one change: a save whose values are refused writes nothing of the build.
+        save.decide(doc, &self.app.runners, &mut slot, &before, held)?;
+        Ok(slot)
     }
 
     /// A person's note on a cell.
@@ -181,13 +235,65 @@ impl<'app> ServerCells<'app> {
         Ok(json!({"cellId": id, "note": note}))
     }
 
-    /// The slot marked as a cell the operator made, and kept.
-    pub fn mark_cell(&self, id: &str, mut slot: Value) -> Value {
-        Coerce::put(&mut slot, "kind", json!("serverCell"));
-        self.app.admin.saving(|doc| {
-            Topology::of(doc).put_slot(id, slot.clone());
-        });
-        slot
+    /// The cell of `host_id` whose saved build is the assembly of `config` with `values` (issue #110: a machine keeps no second copy of
+    /// one), by its id; `None` when the machine keeps none. A build asked with its values is one with a kept build's values too
+    /// (`AssemblyFields::with_values`, #651 step 5), the value of the holder of a role of the place where it lies (`placed_by`); one
+    /// asked by its fields alone is read by the fields of each, as a save that sends no values decides the build by them (`BuildSave`).
+    /// Values asked of a caravan whose aliases do not read are refused with the reason, as their save is (`BuildSave::kept_values`).
+    pub fn same_assembly(&self, host_id: &str, config: &BuildFields, values: Option<&Value>) -> Result<Option<String>, AppError> {
+        self.same_assembly_on(host_id, config, values, None)
+    }
+
+    /// A draft can reuse a measurement and exclude a neighbour only on the ID its commands were resolved for.
+    pub(crate) fn same_assembly_on(
+        &self,
+        host_id: &str,
+        config: &BuildFields,
+        values: Option<&Value>,
+        engine_id: Option<&Value>,
+    ) -> Result<Option<String>, AppError> {
+        let fields = AssemblyFields::read(&self.app.runners)?;
+        let values = values.filter(|values| !values.is_null());
+        let fields = match values {
+            Some(_) => fields.placed_by(&self.app.admin.read(|doc| AliasRoles::of(doc, &self.app.runners))?),
+            None => fields,
+        };
+        let needs_values = values.is_some() && self.app.runners.for_config(config).starts_from_commands();
+        let wanted = fields.assembly(&AssemblyFields::with_values(config, values));
+        let host = HostIds::canonical(host_id);
+        let slots = self.app.admin.change(|doc| Topology::of(doc).slots().clone());
+        let mine = |slot: &Value| HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host;
+        let same = |slot: &Value| {
+            if engine_id.is_some_and(|id| slot.get("engineId") != Some(id))
+                || (needs_values && !matches!(BuildValues::stored(slot), Ok(Some(_))))
+            {
+                return false;
+            }
+            let kept = values.and_then(|_| slot.get(BuildValues::KEY));
+            let saved = slot.get("config").filter(|config| config.is_object()).map(BuildFields::of_value);
+            saved.is_some_and(|saved| fields.assembly(&AssemblyFields::with_values(&saved, kept)).same_as(&wanted))
+        };
+        Ok(slots.iter().find(|(_, slot)| mine(slot) && same(slot)).map(|(id, _)| id.clone()))
+    }
+
+    /// Every kept cell that repeats the assembly of another cell of its machine, by its id, with that other cell's id
+    /// (`AssemblyFields::repeats`, the rule `same_assembly` asks). The board's answer carries it, so the page marks such a copy by the
+    /// controller's word (issue #122). A slot with no config — one only reserved — keeps no assembly to repeat. The marks read the holders
+    /// of the roles of the place (`placed_by`); aliases that do not read give none, and two builds apart only by where their values lay
+    /// them go unmarked until they read: a mark missed, where a refusal would take the whole board away.
+    pub fn repeated_assemblies(&self) -> Result<BTreeMap<String, String>, AppError> {
+        // absent-ok: aliases that do not read hold no role of the place — a mark missed, not the board refused (above)
+        let roles = self.app.admin.read(|doc| AliasRoles::of(doc, &self.app.runners)).unwrap_or_default();
+        let fields = AssemblyFields::read(&self.app.runners)?.placed_by(&roles);
+        let slots = self.app.admin.change(|doc| Topology::of(doc).slots().clone());
+        let kept: Vec<(String, String, BuildFields)> = slots
+            .iter()
+            .filter_map(|(id, slot)| {
+                slot.get("config").and_then(Value::as_object)?;
+                Some((id.clone(), HostIds::canonical(&Coerce::stripped(slot.get("hostId"))), AssemblyFields::of_slot(slot)))
+            })
+            .collect();
+        Ok(fields.repeats(&kept))
     }
 
     /// A new cell reserved on a machine: a slot of its own id, with no port and, for an engine's cell, the engine's config.
@@ -202,8 +308,15 @@ impl<'app> ServerCells<'app> {
             .map(|plan| plan.config())
             .transpose()?;
         let id = self.fresh_id()?;
-        let slot = self.upsert_slot(&host_id, &id, config.as_ref(), None, body.get("label"))?;
-        let slot = self.mark_cell(&id, slot);
+        let save = BuildSave {
+            config: config.as_ref(),
+            values: body.get("values"),
+            label: body.get("label"),
+            engine_id: body.get("engineId"),
+            ..BuildSave::default()
+        };
+        self.save_build(&host_id, &id, &save)?;
+        let slot = self.marked(&id, &Map::new())?;
         Ok(json!({"ok": true, "cell": slot}))
     }
 
@@ -220,8 +333,16 @@ impl<'app> ServerCells<'app> {
         Self::refuse_controller_host(&source)?;
         Self::refuse_controller_host(&target)?;
         let now = self.app.now_whole();
-        let moved = self.app.admin.change(|doc| {
+        // What the shelf of the machine these groups leave was told to hold: a word given to a disk the assemblies no longer live on would
+        // keep their files there forever (issue #303). Asked before the move, while the document still says whose machine is whose.
+        let _membership = self.app.on_demand.membership();
+        let leaving = OnDemandGroups::of(self.app).assemblies_of_machine(&source);
+        let moved = self.app.admin.saving(|doc| {
             let mut topology = Topology::of(doc);
+            // A record that waits is its machine's (the review's finding 3 on !1149): no cell of the machine moves while one waits.
+            if let Some(refused) = KeptCells::unmovable(topology.slots(), &source) {
+                return Err(refused);
+            }
             let mut moved = Vec::new();
             for (id, slot) in topology.slots().iter_mut() {
                 if slot.get("hostId").and_then(Value::as_str) != Some(source.as_str()) {
@@ -231,23 +352,44 @@ impl<'app> ServerCells<'app> {
                 Coerce::put(slot, "updatedAt", json!(now));
                 moved.push(id.clone());
             }
-            moved
-        });
+            // An on-demand group lives where its assemblies are (issue #301): it goes with them.
+            if !moved.is_empty() {
+                OnDemandGroups::follow_move(doc, &source, &target);
+            }
+            Ok(moved)
+        })?;
         if moved.is_empty() {
             return Err(AppError::with_status(format!("no cells are configured on {source}"), 404));
         }
-        self.app.save_admin();
+        // The machine they came from keeps their files and no word about them: every copy becomes an ordinary copy of that shelf, which a
+        // trim that needs the place may take (issue #303).
+        for cell in &leaving {
+            drop(OnDemandGroups::of(self.app).release_copies(&source, cell));
+        }
         Ok(json!({"ok": true, "from": source, "to": target, "cells": moved}))
     }
 
-    /// A cell's slot forgotten, with the cable of its model when it was that model's only copy; whether there was one.
+    /// A cell's slot forgotten, with the cable of its model when it was that model's only copy, and its place in an on-demand group
+    /// (issue #301); whether there was one.
     pub fn delete_slot(&self, id: &str) -> bool {
-        let removed = self.app.admin.change(|doc| Topology::of(doc).drop_slot(id));
+        let _membership = self.app.on_demand.membership();
+        let (removed, left) = self.app.admin.saving(|doc| {
+            let removed = Topology::of(doc).drop_slot(id);
+            let left = if removed.is_some() { OnDemandGroups::let_go(doc, id) } else { Vec::new() };
+            if !left.is_empty() {
+                Log::line(&format!("[cells] {id} deleted: it left the on-demand groups {left:?}"));
+            }
+            (removed, left)
+        });
         let Some(slot) = removed else {
             return false;
         };
-        self.app.save_admin();
         let host_id = Coerce::stripped(slot.get("hostId"));
+        if !left.is_empty() {
+            // The shelf of the machine it lived on is told to stop holding what a group held of this assembly: the files stay where they
+            // lie and are ordinary copies of the shelf from now on, as they are for an assembly taken out of a group (issue #303).
+            drop(OnDemandGroups::of(self.app).release_copies(&host_id, id));
+        }
         let followed = CellOutputs::of(self.app).dropped(id, Some(&host_id));
         if let Some(pools) = followed.get("pools").and_then(Value::as_array).filter(|pools| !pools.is_empty()) {
             Log::line(&format!("[cells] {id} deleted: the rows of its model's only copy left the pools {pools:?}"));
@@ -267,7 +409,7 @@ mod tests {
         let cells = ServerCells::of(&app);
         let id = cells.fresh_id().unwrap();
         assert!(CellId::is_name(&id) && id.len() == 9, "c and eight hex digits: {id}");
-        let slot = cells.upsert_slot("box", &id, Some(&json!({"MODEL_FILE": "m.gguf", "PORT": "22020"})), None, None).unwrap();
+        let slot = cells.fixture_slot("box", &id, Some(&json!({"MODEL_FILE": "m.gguf", "PORT": "22020"})), None, None).unwrap();
         assert_eq!(slot["id"], json!(id));
         assert_eq!(slot["hostId"], "box");
         assert_eq!(slot.get("port"), None, "negative: a slot holds no port");
@@ -302,7 +444,7 @@ mod tests {
         let mut slot =
             json!({"config": {"COMMAND": "old", "ENV": "A=1"}, "commandHistory": [{"command": "old"}, {"command": "older"}, 5]});
         let config = json!({"COMMAND": "new"});
-        ServerCells::remember_old_command(&mut slot, config.as_object().unwrap(), 9);
+        ServerCells::remember_old_command(&mut slot, &BuildFields::of_value(&config), 9);
         assert_eq!(slot["commandHistory"][0]["command"], "old");
         assert_eq!(slot["commandHistory"][0]["env"], "A=1");
         assert_eq!(slot["commandHistory"][1], json!({"command": "older"}));

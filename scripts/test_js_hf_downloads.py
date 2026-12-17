@@ -52,8 +52,12 @@ from _js_pins import run  # noqa: E402
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const D = await import(pathToFileURL(process.env.JS_ROOT + "/hf-downloads.js").href);
+// A checkpoint goes to its download as the card's row (issue #441): the safetensors checkpoint of an answer, as the page hands it.
+const { HfCheckpoint } = await import(pathToFileURL(process.env.JS_ROOT + "/hf-catalog.js").href);
 const GIB = 2 ** 30, MIB = 2 ** 20;
 const A = "bartowski/gemma-4-12B-it-GGUF", B = "unsloth/Qwen3.6-35B-A3B-GGUF";
 const F = (name, quant, size) => ({ path: name, name, quant, size });
@@ -72,11 +76,82 @@ const reset = () => { posts = []; gets = []; replies = {}; answers = []; asked =
 """
 
 PINS = [
+    ("pause_and_resume_live_in_the_download_row", "",
+     r"""await (async () => {
+        const url = "/api/hf/download/status?job=j";
+        replies[url] = { ok: true, status: "running", current_file: "a.gguf", total_bytes: 10, total_bytes_done: 4 };
+        const job = dl.addJob({ jobId: "j", repoId: A, title: A, state: "running" });
+        dl.jobsOpen = true; dl.poll(job); await settle();
+        const shown = (act) => dl.html(() => null).includes('data-act="' + act + '"');
+        const running = [shown("job-pause"), shown("job-cancel"), shown("job-resume")];
+        replies["/api/hf/download/pause"] = { ok: true };
+        if (shown("job-pause")) await dl.pause(job.uid);
+        replies[url] = { ...replies[url], status: "paused" }; await runTimers();
+        const paused = [job.state, shown("job-pause"), shown("job-cancel"), shown("job-resume"), shown("job-discard"), D.HfDownloads.etaSeconds(job), dl.jobLabel(job).startsWith("Paused · Downloaded bytes saved")];
+        replies["/api/hf/download/resume"] = { ok: true, jobId: "j" };
+        if (shown("job-resume")) await dl.resumePaused(job.uid);
+        replies[url] = { ...replies[url], status: "running" }; await runTimers();
+        return [running, paused, posts, dl.jobs.length, job.state];
+     })()""",
+     '[[true,true,false],["paused",false,false,true,true,null,true],[["/api/hf/download/pause",{"jobId":"j"}],["/api/hf/download/resume",{"jobId":"j"}]],1,"running"]',
+     "пауза и продолжение управляют тем же заданием прямо в полосе"),
+
+    ("a_job_row_carries_the_comment_of_its_model", "",
+     r"""(() => { const asked = []; const made = new D.HfDownloads({ commentHtml: (repoId, id) => { asked.push([repoId, id]); return `<div data-stand-in="comment" data-for="${id}"></div>`; } });
+        made.addJob({ jobId: "j1", repoId: A, title: A, state: "running", pct: 40 }); made.addJob({ jobId: null, repoId: B, title: B, state: "starting" });
+        made.addJob({ jobId: "j3", repoId: "", title: "someone/else", state: "running" }); made.addJob({ jobId: "j4", repoId: A, title: A, state: "error", error: "x" });
+        made.interrupted = [{ repo: A, title: A, current_file: "a.gguf", destDir: "m/a/Q4", total_bytes: 4, total_bytes_done: 1, resumable: true }];
+        made.jobsOpen = true; const h = made.html(() => null);
+        const row = (id) => { const at = h.indexOf(`data-t="hf-download-job" data-t-id="${id}"`); return at < 0 ? "" : h.slice(at, h.indexOf('<div class="hfp-job ', at + 1) < 0 ? h.length : h.indexOf('<div class="hfp-job ', at + 1)); };
+        const under = (id) => row(id).includes(`</div><div data-stand-in="comment" data-for="${id}"></div></div>`);
+        const plain = new D.HfDownloads({}); plain.addJob({ jobId: "j9", repoId: A, title: A, state: "running" }); plain.jobsOpen = true;
+        return [asked, under("j1"), under("dlj2"), under("j4"), row("j3").includes("data-stand-in"), h.split('data-t="hf-download-interrupted"')[1].includes("data-stand-in"),
+                plain.html(() => null).includes("data-stand-in")]; })()""",
+     '[[["bartowski/gemma-4-12B-it-GGUF","j1"],["unsloth/Qwen3.6-35B-A3B-GGUF","dlj2"],["bartowski/gemma-4-12B-it-GGUF","j4"]],true,true,true,false,false,false]',
+     "строка загрузки: под строкой состояния — комментарий модели, которую она качает (страница рисует его, HfComments), с id задания или, пока его нет, своим uid; "
+     "и у упавшей тоже; negative: у задания без репозитория его нет, у прерванного остатка нет, без рисовальщика — ничего"),
+
+    ("a_downloading_model_carries_a_hf_jump", "",
+     r"""(() => { const plain = new D.HfDownloads({});
+        plain.addJob({ jobId: "j1", repoId: A, title: A, state: "running", pct: 40 });
+        plain.addJob({ jobId: "j2", repoId: "", title: "solo", state: "running" });
+        plain.jobsOpen = true; const h = plain.html(() => null);
+        const row = (id) => { const at = h.indexOf(`data-t="hf-download-job" data-t-id="${id}"`); const next = h.indexOf('<div class="hfp-job ', at + 1); return at < 0 ? "" : h.slice(at, next < 0 ? h.length : next); };
+        return [row("j1").includes(`<a class="hfp-icon-btn hfp-job-repo" href="/hf?q=${encodeURIComponent(A)}" target="_blank" rel="noopener" data-t="hf-download-repo"`),
+                row("j1").includes(">⟦hf⟧</a>"), row("j1").includes('class="hfp-job-title has-repo"'), row("j2").includes("hf-download-repo")]; })()""",
+     '[true,true,true,false]',
+     "issue #46: у качающейся модели рядом с именем ⟦hf⟧ — ссылка на /hf?q=<author/repo> в новой вкладке (правило #32), имя усекается, ⟦hf⟧ остаётся; negative: у задания без репозитория ⟦hf⟧ нет"),
+
+    ("the_hf_jump_opens_in_place_when_the_page_hands_it_over", "",
+     r"""(() => { const openedRepos = []; const made = new D.HfDownloads({ openRepo: (repoId) => openedRepos.push(repoId) });
+        made.addJob({ jobId: "j1", repoId: A, title: A, state: "running" });
+        made.jobsOpen = true; const h = made.html(() => null);
+        const isButton = h.includes(`data-act="job-open-repo" data-repo="${A}"`) && h.includes('data-t="hf-download-repo"');
+        made.openRepoOf(A); made.openRepoOf("");
+        return [isButton, h.includes("/hf?q="), openedRepos]; })()""",
+     '[true,false,["bartowski/gemma-4-12B-it-GGUF"]]',
+     "issue #46: на /hf ⟦hf⟧ открывает репозиторий на месте (openRepo), полоса загрузок остаётся — кнопка data-act=job-open-repo, не ссылка; openRepoOf зовёт рисовальщика с репозиторием, пустой — ничего"),
+
+    ("the_hf_jump_escapes_its_repository", "",
+     r"""(() => { const repo = 'a&b/c d';
+        const plain = new D.HfDownloads({}); plain.addJob({ jobId: "j1", repoId: repo, title: "x", state: "running" }); plain.jobsOpen = true;
+        const made = new D.HfDownloads({ openRepo: () => {} }); made.addJob({ jobId: "j1", repoId: repo, title: "x", state: "running" }); made.jobsOpen = true;
+        return [plain.html(() => null).includes(`href="/hf?q=${encodeURIComponent(repo)}"`), made.html(() => null).includes('data-repo="a&amp;b/c d"')]; })()""",
+     '[true,true]',
+     "issue #46: репозиторий в ссылке кодирован (encodeURIComponent), в data-repo экранирован — имя с & и пробелом не ломает разметку"),
+
     ("where_files_land", "",
      r"""[D.HfDownloads.destDir(A, { quant: "Q4_K_M" }), D.HfDownloads.destDir(A, { quant: "" }), D.HfDownloads.destDir("solo-GGUF", { quant: "Q8_0" }),
         D.HfDownloads.checkpointDir("google/gemma-4-12B-it", "safetensors"), D.HfDownloads.checkpointDir("solo", "safetensors")]""",
      '["gemma-4-12B-it-GGUF/bartowski/Q4_K_M","gemma-4-12B-it-GGUF/bartowski/default","solo-GGUF/unknown/Q8_0","gemma-4-12B-it/google/safetensors","solo/unknown/safetensors"]',
      "путь: <модель>/<автор>/<квант>; без кванта — default; без автора — unknown; чекпойнт — в папке формата"),
+
+    ("where_files_land_by_the_shared_cases", "",
+     r"""await (async () => { const fs = await import("node:fs");
+        const data = JSON.parse(fs.readFileSync(process.env.JS_ROOT + "/../../scripts/fixtures/hf-dest-dir-cases.json", "utf8"));
+        return [data.cases.length >= 5, data.cases.filter((c) => D.HfDownloads.destDir(c.repo, { quant: c.quant }) !== c.folder).map((c) => c.repo)]; })()""",
+     '[true,[]]',
+     "issue #291: путь файла в библиотеке — одна таблица случаев с контроллером (DownloadFile::library_folder): загрузка агента кладёт файл туда же, куда /hf"),
 
     ("selection_spans_repositories", "",
      r"""(() => { dl.toggle(A, [F("a-Q4.gguf", "Q4_K_M", 7 * GIB), F("a-Q8.gguf", "Q8_0", 12 * GIB)], true); dl.toggle(B, [F("b-Q4.gguf", "Q4_K_M", 20 * GIB)], true);
@@ -156,14 +231,14 @@ PINS = [
 
     ("checkpoint_asks_with_its_folder", "",
      r"""await (async () => { const G = "google/gemma-4-12B-it";
-        const ST = { format: "safetensors", totalSize: 24e9, files: [{ path: "model-00001-of-00002.safetensors", name: "model-00001-of-00002.safetensors", size: 12e9 }, { path: "config.json", name: "config.json", size: 1000 }] };
+        const ST = new HfCheckpoint("safetensors", { format: "safetensors", totalSize: 24e9, files: [{ path: "model-00001-of-00002.safetensors", name: "model-00001-of-00002.safetensors", size: 12e9 }, { path: "config.json", name: "config.json", size: 1000 }] });
         dl.toggle(G, [F("keep.gguf", "Q4_K_M", GIB)], true); replies["/api/hf/download"] = { ok: true, jobId: "c1" };
         answers = [false]; await dl.startCheckpoint(G, ST); const no = [posts.length, dl.jobs.length, asked];
         asked = []; answers = [true]; await dl.startCheckpoint(G, ST); await settle();
         const yes = [posts, dl.jobs.map((j) => [j.jobId, j.title, j.totalFiles]), dl.picks(G)];
         reset(); dl.setDisk({ ok: true, freeGb: 20, totalGb: 100 }); answers = [false, true]; await dl.startCheckpoint(G, ST);
         return [no, yes, [asked.map((a) => a[0]), posts.length]]; })()""",
-     '[[0,0,[["⬇ safetensors · 22.4 GB","google/gemma-4-12B-it → gemma-4-12B-it/google/safetensors/","Download",false]]],'
+     '[[0,0,[[" safetensors · 22.4 GB","google/gemma-4-12B-it → gemma-4-12B-it/google/safetensors/","Download",false]]],'
      '[[["/api/hf/download",{"repo":"google/gemma-4-12B-it","files":[{"path":"model-00001-of-00002.safetensors","name":"model-00001-of-00002.safetensors","size":12000000000,"destDir":"gemma-4-12B-it/google/safetensors"},'
      '{"path":"config.json","name":"config.json","size":1000,"destDir":"gemma-4-12B-it/google/safetensors"}]}]],[["c1","google/gemma-4-12B-it",2]],["keep.gguf"]],'
      '[["Not enough space on the models disk"],0]]',
@@ -171,8 +246,8 @@ PINS = [
 
     ("checkpoint_keeps_its_subfolders", "",
      r"""await (async () => { const G = "nvidia/GR00T-N1.7-3B";
-        const ST = { format: "BF16", totalSize: 7e9, files: [{ path: "model-00001-of-00002.safetensors", name: "model-00001-of-00002.safetensors", size: 5e9 },
-          { path: "experiment_cfg/conf.yaml", name: "conf.yaml", size: 31159 }, { path: "a/../b/./c.json", name: "c.json", size: 1 }] };
+        const ST = new HfCheckpoint("safetensors", { format: "BF16", totalSize: 7e9, files: [{ path: "model-00001-of-00002.safetensors", name: "model-00001-of-00002.safetensors", size: 5e9 },
+          { path: "experiment_cfg/conf.yaml", name: "conf.yaml", size: 31159 }, { path: "a/../b/./c.json", name: "c.json", size: 1 }] });
         replies["/api/hf/download"] = { ok: true, jobId: "g1" }; answers = [true]; await dl.startCheckpoint(G, ST); await settle();
         return [posts[0][1].files.map((f) => [f.name, f.destDir]), D.HfDownloads.checkpointFileDir("x/y/BF16", "top.json")]; })()""",
      '[[["model-00001-of-00002.safetensors","GR00T-N1.7-3B/nvidia/BF16"],["conf.yaml","GR00T-N1.7-3B/nvidia/BF16/experiment_cfg"],'
@@ -463,11 +538,11 @@ PINS = [
         dl.setDisk({ ok: true, freeGb: 10, totalGb: 200 }); const tight = dl.html(() => new Set());
         return [empty, dl.visible(),
           closed.includes('<span class="hfp-sel">Selected 3 · 9.1 GB</span>'), closed.includes("→ gemma-4-12B-it-GGUF/bartowski/Q4_K_M/ · gemma-4-12B-it-GGUF/bartowski/default/ +1<"),
-          closed.includes('aria-expanded="false">Details ▾'), closed.includes('data-act="download" data-t="hf-download-start">Download<'), closed.includes("hf-selection-plan"), closed.includes("hf-downloads-toggle"),
-          open.includes('aria-expanded="true">Hide ▴'), open.includes('<div class="hfp-plan-dir">Qwen3.6-35B-A3B-GGUF/unsloth/Q8_0/</div>'),
+          closed.includes('aria-expanded="false">Details ⟦down⟧'), closed.includes('data-act="download" data-t="hf-download-start">Download<'), closed.includes("hf-selection-plan"), closed.includes("hf-downloads-toggle"),
+          open.includes('aria-expanded="true">Hide ⟦up⟧'), open.includes('<div class="hfp-plan-dir">Qwen3.6-35B-A3B-GGUF/unsloth/Q8_0/</div>'),
           open.includes('data-act="sel-remove" data-repo="bartowski/gemma-4-12B-it-GGUF" data-path="mmproj-a.gguf" data-t="hf-selection-remove" data-t-id="mmproj-a.gguf"'),
-          open.includes("free space unknown"), open.includes("⚠ writes over 1 file(s) on disk — you will be asked first"), open.includes("nothing on disk is written over"),
-          open.includes('data-act="sel-clear" data-t="hf-selection-clear">Clear selection<'), clean.includes("✓ nothing on disk is written over"),
+          open.includes("free space unknown"), open.includes("⟦warn⟧ writes over 1 file(s) on disk — you will be asked first"), open.includes("nothing on disk is written over"),
+          open.includes('data-act="sel-clear" data-t="hf-selection-clear">Clear selection<'), clean.includes("⟦done⟧ nothing on disk is written over"),
           known.includes('<i class="used" style="width:75.0%"></i><i class="plan" style="left:75.0%;width:4.5%"></i>'), known.includes('<span class="hfp-good">fits</span>'),
           known.includes("50 GB free of 200 GB · about 40.9 GB left after"), tight.includes('<span class="hfp-bad">does not fit</span>'), tight.includes("10 GB free of 200 GB · about 4.1 GB short"), tight.includes("left after")]; })()""",
      '[[false,"<div class=\\"hfp-dock-bar\\"><span class=\\"grow\\"></span></div>"],true,true,true,true,true,false,false,true,true,true,true,true,false,true,true,true,true,true,true,true,false]',
@@ -491,16 +566,16 @@ PINS = [
           r1.startsWith('<div class="hfp-job is-running"') && r1.includes('<div class="hfp-job-title">run/one</div>') && r1.includes('<i style="width:40%"></i>') && r1.includes('<div class="hfp-job-label">File 1/2 — a.gguf (80%)</div>'),
           r1.includes('data-act="job-cancel" data-uid="dlj1" data-t="hf-download-cancel" data-t-id="j1" aria-label="Cancel download">Cancel</button>'),
           r2.includes('data-t="hf-download-cancel" data-t-id="dlj2"') && r2.includes(">Starting…<"),
-          r3.includes('data-act="job-dismiss" data-uid="dlj3" data-t="hf-download-dismiss" aria-label="Close">✕</button>') && r3.includes(">Error: disk full<"), r3.includes("hf-download-cancel"),
+          r3.includes('data-act="job-dismiss" data-uid="dlj3" data-t="hf-download-dismiss" aria-label="Close">⟦close⟧</button>') && r3.includes(">Error: disk full<"), r3.includes("hf-download-cancel"),
           r4.includes(">Done — files: 5<") && !r4.includes("<button"), r5.includes(">Cancelling…<") && r5.includes("width:100%") && !r5.includes("<button"),
           p1.includes('<div class="hfp-job-title">a/m · m-Q4.gguf</div>') && p1.includes('<span class="hfp-bar is-stalled"><i style="width:25%"></i></span>') && p1.includes('<div class="hfp-job-label hfp-warn">Interrupted — 1.0 GB / 4.0 GB downloaded</div>'),
           p1.includes('data-act="resume" data-dest="m/a/Q4_K_M" data-name="m-Q4.gguf" data-t="hf-download-resume" data-t-id="m-Q4.gguf">Resume</button>'),
           p2.includes(">Interrupted — 300 MB on disk, source unknown<"), p2.includes("hf-download-resume"), dl.jobsButtonHtml(), dl.visible(),
           [p1, p2].map((p) => p.includes('data-act="discard" data-dest="') && p.includes('data-t="hf-download-discard"') && p.includes(">Delete</button>"))]; })()""",
-     '[["<button type=\\"button\\" class=\\"hfp-btn is-warn\\" data-act=\\"jobs\\" data-t=\\"hf-downloads-toggle\\" aria-expanded=\\"false\\">⬇ Downloads · 2 interrupted ▾</button>",false],'
-     '"<button type=\\"button\\" class=\\"hfp-btn is-warn\\" data-act=\\"jobs\\" data-t=\\"hf-downloads-toggle\\" aria-expanded=\\"true\\">⬇ Downloads · 3 running · 63% · 2 interrupted ▴</button>",'
+     '[["<button type=\\"button\\" class=\\"hfp-btn is-warn\\" data-act=\\"jobs\\" data-t=\\"hf-downloads-toggle\\" aria-expanded=\\"false\\">⟦download⟧ Downloads · 2 interrupted ⟦down⟧</button>",false],'
+     '"<button type=\\"button\\" class=\\"hfp-btn is-warn\\" data-act=\\"jobs\\" data-t=\\"hf-downloads-toggle\\" aria-expanded=\\"true\\">⟦download⟧ Downloads · 3 running · 63% · 2 interrupted ⟦up⟧</button>",'
      'true,true,true,true,true,false,true,true,true,true,true,false,'
-     '"<button type=\\"button\\" class=\\"hfp-btn\\" data-act=\\"jobs\\" data-t=\\"hf-downloads-toggle\\" aria-expanded=\\"true\\">⬇ Downloads · 3 running · 63% ▴</button>",true,[true,true]]',
+     '"<button type=\\"button\\" class=\\"hfp-btn\\" data-act=\\"jobs\\" data-t=\\"hf-downloads-toggle\\" aria-expanded=\\"true\\">⟦download⟧ Downloads · 3 running · 63% ⟦up⟧</button>",true,[true,true]]',
      "задания: кнопка — сколько идёт и средний %, прерванные, янтарная при прерванных или ошибке; только прерванные — список закрыт; строки: «Отмена» у идущих (id или uid), ✕ у ошибки, пусто у готового и отменяемого; полоса не шире 100%; прерванные — «Продолжить» только при манифесте"),
 
     ("dock_partial_of_a_job_says_its_files_left", "",

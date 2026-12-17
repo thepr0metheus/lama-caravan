@@ -1,0 +1,11 @@
+{
+  "why": "Where a repository's file lands in the library: <model>/<author>/<quant>, default with no quant, unknown with no author. The /hf page (HfDownloads.destDir, static/js/hf-downloads.js) and the controller's download for an agent (DownloadFile::library_folder, rust/crates/admin/src/models/downloads/file.rs, issue #291) both run this table.",
+  "cases": [
+    {"repo": "bartowski/gemma-4-12B-it-GGUF", "quant": "Q4_K_M", "folder": "gemma-4-12B-it-GGUF/bartowski/Q4_K_M"},
+    {"repo": "bartowski/gemma-4-12B-it-GGUF", "quant": "", "folder": "gemma-4-12B-it-GGUF/bartowski/default"},
+    {"repo": "solo-GGUF", "quant": "Q8_0", "folder": "solo-GGUF/unknown/Q8_0"},
+    {"repo": "unsloth/Qwen3.6-35B-A3B-GGUF", "quant": "UD-Q4_K_XL", "folder": "Qwen3.6-35B-A3B-GGUF/unsloth/UD-Q4_K_XL"},
+    {"repo": "a/b/c", "quant": "IQ1_M", "folder": "c/a/IQ1_M"},
+    {"repo": "acme/m-GGUF", "quant": "BF16", "folder": "m-GGUF/acme/BF16"}
+  ]
+}

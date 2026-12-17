@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 from _contract import Contract  # noqa: E402
 
@@ -35,6 +36,8 @@ STUBS = ("topology-render,topology-modals,cables,routers,cloud,history,dialogs,f
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/output-cells.js").href);
@@ -114,7 +117,7 @@ PINS = [
      '(() => { const c = cells([]); const outs = [MM("a", "b", { jobs: ["llm"] }), MM("e", "b", { jobs: ["embed"] }), MM("m", "b", { jobs: ["asr", "tts"] }),'
      ' MM("s", "b", { jobs: ["speech-translate"] }), MM("n", "b", { jobs: [] }), MM("x"), ENG("ollama"), MM("w", "b", { jobs: "llm" })];'
      ' return [outs.map((o) => c.jobs(o)), outs.map((o) => c.marks(o))]; })()',
-     '[[["llm"],["embed"],["asr","tts"],["speech-translate"],[],[],[],[]],["💬","🧬","🎧🔊","🎧🌐","","","",""]]',
+     '[[["llm"],["embed"],["asr","tts"],["speech-translate"],[],[],[],[]],["⟦text⟧","⟦embedding⟧","⟦asr⟧⟦tts⟧","⟦speech-translate⟧","","","",""]]',
      "работы модели — то, что контроллер говорит на её выходе (jobs, из её копий), значки — те же работы (marks): строка модели "
      "в Маршрутизации берёт из имён и значок, и подсказку; negative: работы не сказано (пустой список, ничего, не список) или это "
      "модель движка — пустой список и без значка, а не «💬» по умолчанию"),
@@ -159,7 +162,7 @@ PINS = [
      ' return [[c.state(g), c.name(g), c.marks(g), c.copies(g)],'
      ' [c.state(MM("ear")), c.copies(MM("ear"))], c.state(MM("odd")), c.state(MM("nope")), c.state(MM("gemma", "zz")),'
      ' cells([BOX([])]).state(MM("gemma")), c.copies(ENG("ollama")), c.modelOf(ENG("ollama"))]; })()',
-     '[["running","gemma","💬🧬",2],["stopped",1],"unknown","unknown","unknown","unknown",0,null]',
+     '[["running","gemma","⟦text⟧⟦embedding⟧",2],["stopped",1],"unknown","unknown","unknown","unknown",0,null]',
      "модель входа машины — по слову скаута о ней (entryModels её машины, по hostId): состояние, имя модели, значки — из "
      "сведений выхода, копий — и работающих, и стоящих (у стоящей порта нет); фаза ячейки на карточке машины слова скаута не "
      "меняет; negative: незнакомое слово, модели нет в списке, чужая машина, старый скаут без списка — unknown, а не stopped; "
@@ -200,7 +203,7 @@ def main():
     # Pins don't depend on each other: the same set run in reverse order must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_output_cells.tmp.mjs"
     path.write_text(probe)

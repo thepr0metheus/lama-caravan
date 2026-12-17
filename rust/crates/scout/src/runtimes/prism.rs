@@ -1,5 +1,6 @@
 //! The isolated, pinned PrismML runtime used by Bonsai cells. A release is installed once, its libraries beside its own server: a stock libggml cannot interpret Prism's tensor types, and
 //! installing into `llama.cpp`'s build tree, or inheriting its `LD_LIBRARY_PATH`, can make a correctly selected Prism binary load the wrong libraries.
+//! Since PrismML is a package (engines/prism, #229) this is its runtime of before: for a start that names no version (prism_versions.rs).
 
 use crate::commands::Commands;
 use crate::config::ScoutConfig;
@@ -8,8 +9,9 @@ use crate::http_client::HttpClient;
 use crate::models::fetcher::ModelFetcher;
 use crate::models::files::{Resolved, Walk};
 use crate::runtimes::prism_archive::ArchiveLine;
+use crate::runtimes::prism_versions::PrismVersions;
 use net::Sha256;
-use rules::Coerce;
+use rules::{Coerce, LlamaTree};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -26,6 +28,8 @@ pub struct PrismRuntime {
     config: Arc<ScoutConfig>,
     commands: Arc<dyn Commands>,
     http: Arc<HttpClient>,
+    /// `~/engines/prism`: the versions of its package (#229).
+    pub versions: PrismVersions,
     installing: Mutex<()>,
     help: Mutex<BTreeMap<String, BTreeSet<String>>>,
 }
@@ -46,9 +50,10 @@ impl PrismRuntime {
         ("ubuntu-rocm-7.2-x64", "fc539098d17f3a25668027a8f4cd35c7e5b78148abe2cd7948c66ebb988cc203"),
     ];
 
-    /// The runtime of this scout.
-    pub fn new(config: Arc<ScoutConfig>, commands: Arc<dyn Commands>, http: Arc<HttpClient>) -> Self {
-        Self { config, commands, http, installing: Mutex::new(()), help: Mutex::new(BTreeMap::new()) }
+    /// The runtime of this scout, its package's versions in the home `home`.
+    pub fn new(config: Arc<ScoutConfig>, commands: Arc<dyn Commands>, http: Arc<HttpClient>, home: &Path) -> Self {
+        let versions = PrismVersions::of(home);
+        Self { config, commands, http, versions, installing: Mutex::new(()), help: Mutex::new(BTreeMap::new()) }
     }
 
     fn root(&self) -> PathBuf {
@@ -106,7 +111,7 @@ impl PrismRuntime {
     }
 
     /// The version `CUDA Version: 13.3` or `CUDA UMD Version: 13.3` of `nvidia-smi`'s page says.
-    fn cuda_in(page: &str) -> Option<String> {
+    pub fn cuda_in(page: &str) -> Option<String> {
         ["CUDA Version:", "CUDA UMD Version:"].iter().find_map(|label| {
             let (_, rest) = page.split_once(label)?;
             let word: String = rest.trim_start().chars().take_while(|letter| letter.is_ascii_digit() || *letter == '.').collect();
@@ -178,7 +183,7 @@ impl PrismRuntime {
         }
         let root = Resolved::of(target);
         for line in listing.stdout.lines() {
-            ArchiveLine::read(line).check(&root)?;
+            ArchiveLine::read(line).check(&root, "PrismML")?;
         }
         let into = target.display().to_string();
         let extracted = self
@@ -236,10 +241,10 @@ impl PrismRuntime {
         self.unpack(&archive, &extracted)?;
         let candidates: Vec<PathBuf> = Walk::entries(&extracted)
             .into_iter()
-            .filter(|path| path.file_name().is_some_and(|name| name == "llama-server"))
+            .filter(|path| path.file_name().is_some_and(|name| name == LlamaTree::SERVER_NAME))
             .collect();
         let [binary] = candidates.as_slice() else {
-            return Err(AppError::new("PrismML archive must contain exactly one llama-server"));
+            return Err(AppError::new(format!("PrismML archive must contain exactly one {}", LlamaTree::SERVER_NAME)));
         };
         use std::os::unix::fs::PermissionsExt;
         let mode = fs::metadata(binary).map_err(Self::failed)?.permissions().mode();

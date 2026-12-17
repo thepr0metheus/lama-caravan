@@ -12,6 +12,8 @@ Pinned, by value, each with its negative:
   - a count is a whole number from 0 and nothing else: text, a float, a negative, a boolean, junk are "not told" (null), never 0 and never 1;
   - "not told" is its own state: with no count the line claims no work, and a speed above 0 is the last one;
   - the speed: a number above 0 on a running cell, a numeric string too (as the old rule read it); junk, a negative, infinity are no speed;
+  - the stage an answer is in (issue #182, the one rule the blocks' drops and the line under a row both read): prefill while the server reads
+    the prompt, decode while it writes the answer, and the rate the line may show is that stage's — the reading rate while it reads;
   - the words: the board's number formatter is handed over (the class does not import polling.js), `last` stands before a held figure only,
     nothing when there is no figure; the hint only for a held one;
   - a cell that does not run has no speed and no work whatever its report said, and a missing server is no crash.
@@ -72,6 +74,23 @@ PINS += [
      '[new CellSpeed({ genTps: 5 }, true), new CellSpeed({ genTps: 5, requestsProcessing: 0 }, true)].map((c) => [c.requests, c.working, c.held])',
      json.dumps([[None, False, True], [0, False, True]]),
      "a scout that says no count leaves requests null, and a measured 0 is 0: neither claims work, both hold the speed as the last one"),
+    ("the_stage_an_answer_is_in",
+     "",
+     '[{ promptTps: 120, genTps: 45 }, { genTps: 45 }, { promptTps: 120 }, { promptTps: 0, genTps: 0 }, { promptTps: "x" }, {}, null]'
+     '.map((s) => [CellSpeed.stageOf(s), new CellSpeed(s, true).stage, new CellSpeed(s, false).stage])',
+     json.dumps([["prefill", "prefill", "prefill"], ["decode", "decode", "decode"], ["prefill", "prefill", "prefill"],
+                 ["", "", ""], ["", "", ""], ["", "", ""], ["", "", ""]]),
+     "the stage an answer is in (issue #182, the one rule of the block's drops and of the line under the row): prefill while the server reads "
+     "the prompt, decode while it writes the answer, reading wins while both figures move; the stage is read off the report, so a cell that "
+     "does not run has the stage its last report names — it is the rate of it that a stopped cell has not got"),
+    ("the_rate_of_that_stage",
+     "",
+     '[{ promptTps: 8.4, genTps: 41.5 }, { genTps: 41.5 }, { requestsProcessing: 1, promptTps: 8.4 }, {}, { promptTps: "x", genTps: 41.5 }]'
+     '.map((s) => [new CellSpeed(s, true).stageTps, new CellSpeed(s, false).stageTps])',
+     json.dumps([[8.4, 0], [41.5, 0], [8.4, 0], [0, 0], [41.5, 0]]),
+     "the rate the line may show is the rate of the stage the answer is in: the reading rate while it reads (issue #182 — the line knew only "
+     "the writing one and went silent over a long prompt); negative: no stage, junk in place of a figure, a cell that does not run — 0, "
+     "a held rate is no rate of now"),
     ("no_metrics_is_its_own_state",
      "",
      '[[{ noMetrics: true }, true], [{ noMetrics: true, metricsNext: true }, true], [{ noMetrics: "true", metricsNext: true }, true],'

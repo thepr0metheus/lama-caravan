@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -127,7 +128,7 @@ out.paintNone = (() => { const doc = { querySelector: () => null }; log.paint(do
 // The tick.
 const tickPage = (key, live) => {
   const view = { dataset: { cellLogView: key, cellLogLive: live ? "1" : "" } };
-  return { querySelector: (s) => (s.includes('[data-cell-window-panel="log"]:not([hidden])') ? view : null) };
+  return { querySelector: (s) => (s === '[data-cell-details-live] [data-cell-window-panel="log"] [data-cell-log-view]' ? view : null) };
 };
 log = mk();
 out.tickNoWindow = log.tick({ querySelector: () => null });
@@ -162,14 +163,15 @@ const refresh = el({ cellLogRefresh: "c22001" });
 log.cells.set("c22001", { ...log.of("c22001"), run: RUNS[1].name });
 await log.onClick({ target: el({}, { "[data-cell-log-show], [data-cell-log-refresh]": refresh }) }, quiet);
 out.clickRefresh = asked.splice(0);
-const win = { dataset: { tId: "c3f9a02b1" }, querySelector: (s) => (s === "[data-cell-log-view]" ? {} : null) };
-const tab = el({}, { ".cell-window": win });
+// The Power node of a saved assembly's path (issue #104, stage 2), or its ▸: the block's shell says whether it has a server log of its own.
+const block = (cellId, own = true) => ({ dataset: { cellId }, hasAttribute: (a) => a === "data-cell-log" && own });
+const node = el({}, { "[data-cell-details-live]": block("c3f9a02b1") });
 answers.push(OK);
-await log.onClick({ target: el({}, { '[data-cell-window-tab="log"]': tab }) }, quiet);
+await log.onClick({ target: el({}, { '[data-build-step="power"]': node }) }, quiet);
 out.clickTab = asked.splice(0);
-out.clickTabAgain = log.onClick({ target: el({}, { '[data-cell-window-tab="log"]': tab }) }, quiet);
-const bare = { dataset: { tId: "c5e01d7aa" }, querySelector: () => null };
-out.clickTabNoView = log.onClick({ target: el({}, { '[data-cell-window-tab="log"]': el({}, { ".cell-window": bare }) }) }, quiet);
+out.clickTabAgain = log.onClick({ target: el({}, { '[data-build-step="power"]': node }) }, quiet);
+out.clickTabNoView = [log.onClick({ target: el({}, { '[data-build-step="power"]': el({}, { "[data-cell-details-live]": block("c5e01d7aa", false) }) }) }, quiet),
+  log.onClick({ target: el({}, { '[data-build-step="power"]': el({}) }) }, quiet)];
 out.clickElse = log.onClick({ target: el({}) }, quiet);
 answers.push(OK);
 const pick = el({ cellLogRun: "c22001", value: RUNS[1].name });
@@ -177,8 +179,7 @@ await log.onChange({ target: el({}, { "[data-cell-log-run]": pick }) }, quiet);
 out.changeRun = asked.splice(0);
 out.changeElse = log.onChange({ target: el({}) }, quiet);
 out.everAsked = everAsked;
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 
 def main():
@@ -260,8 +261,8 @@ def main():
     check(got["paintNone"] == "quiet", "negative: секции на странице нет — ничего, без ошибки")
 
     print("тик:")
-    check(got["tickNoWindow"] is None, "negative: ни одно окно не показывает журнал — тик ничего не читает")
-    check(got["tickIdle"] == ["/api/cell-log?cell=c22001"], "вкладка открыта, журнал не прочитан — читается")
+    check(got["tickNoWindow"] is None, "negative: блок сборки не показывает журнал — тик ничего не читает")
+    check(got["tickIdle"] == ["/api/cell-log?cell=c22001"], "узел «Питание» сохранённой сборки показан, журнал не прочитан — читается")
     check(got["tickSoon"] is None and got["tickDue"] == ["/api/cell-log?cell=c22001&run=llama-server.c22001.log"],
           "работающая, этот запуск — раз в 5 с, не чаще; перечитывается тот же запуск")
     check(got["tickStill"] is None and got["tickEarlier"] is None and got["tickError"] is None and got["tickBusy"] is None,
@@ -272,9 +273,9 @@ def main():
     check(got["clickRefresh"] == ["/api/cell-log?cell=c22001&run=llama-server.c22001.20261024-204735.log"],
           "«Refresh» — перечитывает тот запуск, что выбран")
     check(got["clickTab"] == ["/api/cell-log?cell=c3f9a02b1"] and got["clickTabAgain"] is None,
-          "вкладка «Журнал» (или путь к ней с полосы) — читает сразу, а не к следующему тику; negative: уже прочитан — второй раз нет")
-    check(got["clickTabNoView"] is None and got["clickElse"] is None,
-          "negative: у окна нет секции журнала (ячейка движка) или клик мимо — ничего")
+          "узел «Питание» сборки (или его ▸) — журнал читается сразу, а не к следующему тику; negative: уже прочитан — второй раз нет")
+    check(got["clickTabNoView"] == [None, None] and got["clickElse"] is None,
+          "negative: у сборки нет своего журнала сервера (сборка движка), узел черновика без сборки или клик мимо — ничего")
     check(got["changeRun"] == ["/api/cell-log?cell=c22001&run=llama-server.c22001.20261024-204735.log"]
           and got["changeElse"] is None,
           "выбор запуска — читает выбранный; negative: изменение другого поля — ничего")

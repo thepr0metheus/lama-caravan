@@ -25,6 +25,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CELLS = ROOT / "cells"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
 FLOOR = (3, 9)
 
 
@@ -86,7 +88,8 @@ class Unions(ast.NodeVisitor):
 
 def main():
     errors = []
-    files = sorted(CELLS.glob("*.py"))
+    # The cells' files and the packages' own (engines/<id>/, [assets]): they run on the same machines' Pythons.
+    files = CellFiles.all(".py")
     if not files:
         print("cell python floor: FAILED — в cells/ нет ни одного .py", file=sys.stderr)
         return 1

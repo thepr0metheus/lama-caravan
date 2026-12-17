@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Value snapshot: the voice-clone TTS cell (cells/tts_server.py, 1.3.611) — OpenAI's `/v1/audio/speech` in vLLM-Omni's
+"""Value snapshot: the voice-clone TTS cell (engines/voice-clone/tts_server.py, 1.3.611) — OpenAI's `/v1/audio/speech` in vLLM-Omni's
 words for a sample, the voices kept on the machine, and the voice app's own `/v1/audio/speech-clone`.
 
 Until 1.3.611 the cell answered one request, the voice app's form, on any path: the board's voice window and Open WebUI
@@ -24,7 +24,10 @@ Pinned by value, each claim with a positive and a negative:
     imported, a card the cell pins too; TTS_DEVICE over all of it; no CUDA device, a reader that cannot tell — the CPU,
     with the reason; the reader a Python of its own, reading torch's mem_get_info (a stand-in torch);
   - over HTTP, the controller's own code (CellTalk) against a running cell: it speaks in a sample's voice, keeps a voice,
-    lists it, speaks in it by name, and a refusal of the cell comes back with its words.
+    lists it, speaks in it by name, and a refusal of the cell comes back with its words;
+  - the weights (#518): each engine's read from the library by the package's table, tts_weights.json, at the places of
+    scripts/fixtures/voice-clone-places.json — the same table the controller's import puts them by —, each file of its size;
+    a folder short of one refused in words that name it and the import that brings it; never fetched.
 
 Run: python3 scripts/test_tts_server.py
 """
@@ -43,6 +46,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "cells"))
 sys.path.insert(0, str(ROOT / "scripts"))
+
+from _cell_files import CellFiles  # noqa: E402
+
+# The server is imported by its name where the repository keeps it, the voice clone's package's folder (#229).
+CellFiles.importable()
 
 import cell_base  # noqa: E402
 import tts_server as tts  # noqa: E402
@@ -187,7 +195,40 @@ def section_engines():
 
 GB = 1024 ** 3
 MB = 1024 ** 2
-XTTS = "tts_models/multilingual/multi-dataset/xtts_v2"
+#: XTTS-v2's folder of the library, as the stand-in engine notes where it was loaded from.
+XTTS = "XTTS-v2/coqui/default"
+
+
+class Library:
+    """A library of the caravan with every engine's weights whole, as the package's table tts_weights.json names them: each file of
+    each place at its path, of the size the table gives — a sparse file, no byte of it written. `weights` reads it the way a cell does
+    (VoiceWeights)."""
+
+    def __init__(self, root, home):
+        self.root, self.home = Path(root), Path(home)
+        self.weights = tts.VoiceWeights(environ={"LLAMA_MODELS_DIR": str(self.root)}, home=self.home)
+
+    @staticmethod
+    def lay(folder, place, missing="", size=None):
+        """Each file of `place` laid into `folder` at its path, of its size in the table (`size`, where one is given), but `missing`."""
+        for file in place["files"]:
+            if file["name"] == missing:
+                continue
+            path = folder / file["name"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "wb") as out:
+                out.truncate(file["bytes"] if size is None else size)
+        return folder
+
+    def fill(self, engine, at=0, missing=""):
+        place = self.weights.places(engine)[at]
+        return self.lay(self.weights.folder(place), place, missing)
+
+    def whole(self):
+        for engine in ("xtts", "cosyvoice", "f5"):
+            for at in range(len(self.weights.places(engine))):
+                self.fill(engine, at)
+        return self
 
 
 class Probe:
@@ -228,8 +269,11 @@ class EngineStand:
         self.seen = seen = []
 
         class TTS:
-            def __init__(self, name):
-                seen.append(("TTS", name))
+            def __init__(self, model_name="", *, model_path=None, config_path=None):
+                # The folder of the library the engine was handed, and its config beside it: no name of coqui's list to fetch.
+                if model_name or not model_path or Path(config_path) != Path(model_path) / "config.json":
+                    raise AssertionError(f"XTTS was not loaded from a folder: {model_name!r} {model_path!r} {config_path!r}")
+                seen.append(("TTS", "/".join(Path(model_path).parts[-3:])))
 
             def to(self, dev):
                 seen.append(("to", dev))
@@ -240,7 +284,11 @@ class EngineStand:
                 seen.append(("CosyVoice2", fp16))
 
         class F5TTS:
-            def __init__(self, device):
+            def __init__(self, ckpt_file="", vocab_file="", vocoder_local_path=None, device=None):
+                # A checkpoint, its vocabulary and the vocoder's folder, each of the library: F5TTS fetches none of them then.
+                if not (ckpt_file.endswith("F5TTS_v1_Base/model_1250000.safetensors") and vocab_file.endswith("F5TTS_v1_Base/vocab.txt")
+                        and vocoder_local_path and vocoder_local_path.endswith("vocos-mel-24khz/charactr/default")):
+                    raise AssertionError(f"F5 was not given its files: {ckpt_file!r} {vocab_file!r} {vocoder_local_path!r}")
                 seen.append(("F5TTS", device))
 
         self.packages = {name: Package(name, cls, env, seen)
@@ -260,9 +308,14 @@ class EngineStand:
                 sys.modules[name] = module
 
 
+#: The library the device's loads read their weights from: every engine whole (made in main, removed after).
+LIBRARY = None
+
+
 def loaded(engine, env, probe):
     """(the load's answer, the Device, what the engine's packages saw) of `engine` loaded in `env`, its card read by
-    `probe`."""
+    `probe`, its weights read from the library LIBRARY."""
+    engine.weights = LIBRARY.weights
     device = tts.Device(env=env, probe=probe)
     keep = os.environ.get("COQUI_TOS_AGREED")
     try:
@@ -350,6 +403,98 @@ class cuda:
             raise RuntimeError(os.environ["FAKE_CUDA_FAILS"])
         return int(os.environ["FAKE_FREE"]), int(os.environ["FAKE_TOTAL"])
 '''
+
+
+def section_weights():
+    print("the weights — the library's, by the package's table, never fetched (#310, #518):")
+    with tempfile.TemporaryDirectory(prefix="caravan-voice-weights-") as scratch:
+        library = Library(Path(scratch) / "library", Path(scratch) / "home")
+        weights = library.weights
+        places = json.loads((ROOT / "scripts/fixtures/voice-clone-places.json").read_text())["sets"]
+        rows = json.loads((ROOT / "engines/voice-clone/tts_weights.json").read_text())["rows"]
+        check(list(places) == [row["word"] for row in rows], f"the table of places holds each set of the table ({list(places)})")
+        for engine, listed in places.items():
+            read = [weights.folder(place) / file["name"] for place in weights.places(engine) for file in place["files"]]
+            check(read == [library.root / place for place in listed],
+                  f"{engine}: the cell reads each file where the controller's import puts it, scripts/fixtures/voice-clone-places.json")
+        for engine, repo, path in (
+            ("xtts", "coqui/XTTS-v2", "XTTS-v2/coqui/default"),
+            ("f5", "SWivid/F5-TTS", "F5-TTS/SWivid/default"),
+            ("cosyvoice", "FunAudioLLM/CosyVoice2-0.5B", "CosyVoice2-0.5B/FunAudioLLM/default"),
+        ):
+            said = refusal(lambda: weights.of(engine))
+            check(said[0] == "raised" and f"{repo} is not in the library" in said[1] and str(library.root / path) in said[1],
+                  f"{engine} without weights names the reason and the library's folder ({said})")
+        said = refusal(lambda: weights.of("xtts"))
+        check(said[0] == "raised" and "coqui/XTTS-v2 is not in the library: put its 3 files into" in said[1]
+              and str(library.root / "XTTS-v2/coqui/default") in said[1]
+              and "engine_weights_download, engine voice-clone, model xtts" in said[1] and "fetches nothing" in said[1],
+              f"no folder: refused in words — the repository, the folder its files go into, the import that brings them, nothing "
+              f"fetched ({said})")
+        check("licen" not in said[1].lower(), f"negative: no words of a licence — the package says it ({said})")
+        folder = library.fill("xtts", missing="vocab.json")
+        said = refusal(lambda: weights.of("xtts"))
+        check(said[0] == "raised" and f"the library folder {folder} does not hold coqui/XTTS-v2 whole: vocab.json is missing" in said[1]
+              and "model xtts" in said[1],
+              f"negative: a folder that lacks a file the engine reads is refused, the file and the import named ({said})")
+        (folder / "vocab.json").write_bytes(b"")
+        check("vocab.json is 0 bytes, the table says 361219" in str(refusal(lambda: weights.of("xtts"))),
+              "negative: an empty file is not the file")
+        (folder / "vocab.json").write_bytes(b"a vocabulary of another size")
+        check("vocab.json is 28 bytes, the table says 361219" in str(refusal(lambda: weights.of("xtts"))),
+              "negative: a file of another size than the table's is not the file")
+        library.fill("xtts")
+        check(weights.of("xtts") == folder, "whole: every file the table lists at its size — the folder of the library")
+        cosy = library.fill("cosyvoice", missing="CosyVoice-BlankEN/model.safetensors")
+        check("CosyVoice-BlankEN/model.safetensors is missing" in str(refusal(lambda: weights.of("cosyvoice"))),
+              "a file of a folder inside the repository's is held by its path")
+        shutil.rmtree(library.root / "CosyVoice2-0.5B")
+        cosyvoice = tts.CosyVoiceEngine()
+        before = library.home / "CosyVoice/pretrained_models/CosyVoice2-0.5B"
+        check(cosyvoice.before(weights) == before, "CosyVoice2's folder of before is the engine's, under the cell's home")
+        Library.lay(before, weights.row("cosyvoice"), size=7)
+        check(weights.of("cosyvoice", before=before) == before,
+              "CosyVoice2 until the library holds it: the folder an install of before fetched it into, its files there at any size")
+        (before / "llm.pt").unlink()
+        said = refusal(lambda: weights.of("cosyvoice", before=before))
+        check(said[0] == "raised" and f"the folder of before {before} does not hold FunAudioLLM/CosyVoice2-0.5B whole: llm.pt is missing"
+              in said[1], f"negative: a folder of before that lacks a file is refused ({said})")
+        Library.lay(before, weights.row("cosyvoice"), size=7)
+        named = Path(scratch) / "named by its variable"
+        shutil.copytree(before, named)
+        other = tts.VoiceWeights(environ={"LLAMA_MODELS_DIR": str(library.root), "COSYVOICE_MODEL": str(named)}, home=library.home)
+        check(other.of("cosyvoice", before=cosyvoice.before(other)) == named, "COSYVOICE_MODEL names another folder of before")
+        library.fill("cosyvoice")
+        check(weights.of("cosyvoice", before=before) == cosy, "the library wins once it holds the model")
+        said = refusal(lambda: weights.of("f5", 1))
+        check(said[0] == "raised" and "charactr/vocos-mel-24khz is not in the library" in said[1]
+              and str(library.root / "vocos-mel-24khz/charactr/default") in said[1] and "model f5" in said[1],
+              f"F5's missing vocoder names its own folder in the library, and the set that brings it ({said})")
+
+    engine = tts.F5Engine()
+    engine.weights = weights
+    asked = []
+    engine.f5 = types.SimpleNamespace(infer=lambda **kw: asked.append(kw))
+    said = refusal(lambda: engine.speak("hello", "en", tts.Sample("/tmp/x.wav", ""), 1.0))
+    check(said and said[0] == 400 and "f5 needs the words the sample says (ref_text)" in said[1]
+          and "Whisper" in said[1] and "fetches nothing" in said[1] and asked == []
+          and str(library.root / "F5-TTS/SWivid/default") in said[1]
+          and str(library.root / "vocos-mel-24khz/charactr/default") in said[1],
+          f"F5 asked without the words of the sample: 400, and its transcriber never asked ({said})")
+    kept = {name: os.environ.get(name) for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")}
+    try:
+        for name in kept:
+            os.environ.pop(name, None)
+        probe = Probe(20 * GB)
+        loaded(tts.XttsEngine(), {"TTS_DEVICE": "cpu"}, probe)
+        check(os.environ.get("HF_HUB_OFFLINE") == "1" and os.environ.get("TRANSFORMERS_OFFLINE") == "1",
+              "a load tells Hugging Face to stay offline before the engine's package is imported")
+    finally:
+        for name, value in kept.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def section_reader(box):
@@ -580,11 +725,15 @@ def section_cell(box):
 
 
 def main():
+    global LIBRARY
     box = Box()
+    scratch = tempfile.TemporaryDirectory(prefix="caravan-voice-library-")
+    LIBRARY = Library(Path(scratch.name) / "library", Path(scratch.name) / "home").whole()
     try:
         section_language()
         section_engines()
         section_device()
+        section_weights()
         section_reader(box)
         section_sample(box)
         section_shelf(box)
@@ -592,6 +741,7 @@ def main():
         section_cell(box)
     finally:
         box.close()
+        scratch.cleanup()
     print()
     if _fail:
         print(f"tts server: {len(_fail)} FAILED")

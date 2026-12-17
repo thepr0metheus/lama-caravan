@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Actual cell-note.js: a cell's note in its row on the machine's page (the owner, 2026-11-03: "I want to be able to sign the cells, to give them a comment of my own,
-visible here").
+"""Actual cell-note.js: a cell's note on the machine's page (the owner, 2026-11-03: "I want to be able to sign the cells, to give them a comment of my own,
+visible here") — since issue #104 in a saved assembly's Power node.
 
 The note is the one the cell always had (`cellNotes` of the topology, `POST /api/topology/server-slot/note`): shown on its card and in its window, it
 was not in its row. A cell is known by its id alone (cellId: `c<port>` for one made before 2026-11-07, `c` and 8 hex digits since) — it holds a port only
 while it runs — so the notes are keyed, drawn, asked and sent by it. Pinned, by value: what the page holds as a cell's note (none, spaces, words, and
-never a note kept under the old machine-and-port key); the line of a noted cell and the ✎ of one with none, escaped, with the hooks the binding finds and
-the row's name for the cell; the question — the present words in the box, the cell named as the row names it or by its id, the limit named — and what
+never a note kept under the old machine-and-port key); the line of a noted cell, escaped, with the hooks the binding finds and the page's name for
+the cell, and no ✎ for one with none (it went with the row's old form; a note is written in the Settings node's details); the question — the present words in the box, the cell named as the row names it or by its id, the limit named — and what
 is sent: the cell's id and the trimmed words (no machine, no port), empty to take the note off, nothing when nothing changed or the operator stepped
 back; what is said after, and a refusal in the controller's words; the binding of every hook under the page's root; the words in all six languages.
 
@@ -26,10 +26,12 @@ from _node import find_node, probe_args  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
-KEYS = ["cellNoteAdd", "cellNoteChange", "cellNotePrompt", "cellNotePlaceholder", "cellNoteSave", "cellNoteSaved", "cellNoteRemoved"]
+KEYS = ["cellNoteChange", "cellNotePrompt", "cellNotePlaceholder", "cellNoteSave", "cellNoteSaved", "cellNoteRemoved"]
 
 PROBE = r'''
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import assert from "node:assert/strict";
 const en = (await import("../static/js/i18n/en.js")).default;
 const prompted = [], refreshes = [];
@@ -67,22 +69,18 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
   pin(CellNote.of("c22007") === "", "negative: a topology that says no notes says none for every cell");
 }
 
-// ── the row's line and its ✎ ──
+// ── the line of a noted cell ──
 {
   world({ c22007: "for <the> coder" });
   eq(CellNote.lineHtml("c22007"), '<button type="button" class="machine-model-note" data-cell-note="c22007" data-machine-own data-t="machine-model-note" data-t-id="c22007"'
-     + ' title="for &lt;the&gt; coder\n\nClick to change the note">💬 for &lt;the&gt; coder</button>',
-     "a noted cell's line: the card's 💬 and its words, escaped, the whole of them in the tip; the cell's id is its address and its data-t-id");
+     + ' title="for &lt;the&gt; coder\n\nClick to change the note">⟦note⟧ for &lt;the&gt; coder</button>',
+     "a noted cell's line: the card's ⟦note⟧ and its words, escaped, the whole of them in the tip; the cell's id is its address and its data-t-id");
   pin(CellNote.lineHtml("c22007", ' Hermes "4" ').includes('data-cell-note="c22007" data-cell-note-name="Hermes &quot;4&quot;" data-machine-own'),
       "the row's name for the cell rides with the line, trimmed and escaped — the question names the cell by it");
   pin(CellNote.lineHtml("c3f9a02b1") === "", "negative: no note, no line");
-  const add = CellNote.addHtml("c3f9a02b1");
-  pin(add.includes('data-cell-note="c3f9a02b1" data-machine-own') && add.includes('data-t="machine-model-note-add" data-t-id="c3f9a02b1"')
-      && add.includes('aria-label="Add a note to this cell"') && add.includes(">✎</button>"),
-      "a cell with none has the ✎, named for the screen reader; no name given — none carried");
-  pin(CellNote.addHtml("c22007") === "", "negative: a noted cell has no ✎ besides its words");
-  pin(![CellNote.lineHtml("c22007", "x"), CellNote.addHtml("c3f9a02b1", "y")].some((h) => /22025|data-node-cell-port|data-llama-port/.test(h)),
-      "negative: neither the line nor the ✎ names a port — not the leased one of a running cell, not as an address");
+  pin(CellNote.addHtml === undefined, "negative: the ⟦edit⟧ of the row's old form is gone with it (issue #104) — a note is written in the Settings node's details");
+  pin(!/22025|data-node-cell-port|data-llama-port/.test(CellNote.lineHtml("c22007", "x")),
+      "negative: the line names no port — not the leased one of a running cell, not as an address");
 }
 
 // ── the question and what is sent ──
@@ -93,7 +91,7 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
   globalThis.__fetchReply[ROUTE] = { ok: true, cellId: "c22007", note: "long context, do not stop" };
   await CellNote.edit("c22007", refresh, { name: " Hermes-4-70B " });
   eq([prompted[0].message, prompted[0].opts.value, prompted[0].opts.confirmLabel],
-     ["A note on the cell Hermes-4-70B — your own words, shown in its row and on its card (at most 280 characters; empty removes it):", "for the coder", "Save note"],
+     ["A note on the assembly Hermes-4-70B — your own words, shown in its row and on its card (at most 280 characters; empty removes it):", "for the coder", "Save note"],
      "the question names the cell as the row names it, and the limit, with the present words in the box");
   eq(sent(), [{ path: ROUTE, body: { cellId: "c22007", note: "long context, do not stop" } }], "the words go to the note's own route by the cell's id, trimmed");
   pin(!("hostId" in sent()[0].body) && !("port" in sent()[0].body), "negative: no machine and no port go with the note — the controller knows the cell by its id");
@@ -102,7 +100,7 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
   typed = "   ";
   await CellNote.edit("c22007", refresh);
   eq([sent()[0].body.note, spoken], ["", ["Note removed"]], "empty words take the note off");
-  eq(prompted[0].message.split(" — ")[0], "A note on the cell c22007",
+  eq(prompted[0].message.split(" — ")[0], "A note on the assembly c22007",
      "a row that gives no name: the question names the cell by its id — said, not left as a hole, never as a port");
   reset();
   typed = "for the coder";
@@ -131,7 +129,7 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
   const asked = [];
   const root = { querySelectorAll(selector) { asked.push(selector); return selector === "[data-cell-note]" ? btns : []; } };
   CellNote.bind(root, refresh);
-  pin(asked.join() === "[data-cell-note]" && btns.every((b) => typeof b.handlers.click === "function"), "every note and ✎ under the root gets its click");
+  pin(asked.join() === "[data-cell-note]" && btns.every((b) => typeof b.handlers.click === "function"), "every note under the root gets its click");
   world({ c22007: "x" });
   reset();
   typed = "y";
@@ -141,7 +139,7 @@ const world = (notes) => st.setTopology({ nodes: [{ id: "hotel", servers: [{ cel
   reset();
   typed = null;
   await btns[1].handlers.click({ stopPropagation() {} });
-  pin(prompted[0]?.message.startsWith("A note on the cell gemma — "), "a click asks with the row's name for the cell, as the button carries it");
+  pin(prompted[0]?.message.startsWith("A note on the assembly gemma — "), "a click asks with the row's name for the cell, as the button carries it");
   reset();
   pin(btns[2].handlers.click({ stopPropagation() {} }) === null && prompted.length === 0, "negative: a button that names no cell asks nothing");
   CellNote.bind(null, refresh);

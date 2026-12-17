@@ -105,15 +105,19 @@ one thread to a connection, with the route tables of `rust/crates/admin/src/rout
 
 The proxy is the controller's child (`rust/crates/admin/src/proxies/service.rs`),
 wherever the controller runs. Its program is `<root>/bin/caravan-proxy`, its output goes
-to `logs/rust-proxy.log`, and `CARAVAN_RUST_ENTRY_PORT` tells it the entry's port. A
-watchdog looks every 500 ms: a dead child is started again; a closed entry has no child;
-when the entry moves, the old child is killed, since the port is to be free now, not when
-its last request ends. A controller that ends, even by `kill -9`, takes its proxy along:
-`CARAVAN_PROXY_KEEPER` names the keeper, and within 2 s the proxy has another parent, lets
-the port go and finishes its requests. A new file of the program is started beside the running one. The
-old one sees its file change, lets the port go, finishes its requests and ends
-(`rust/crates/proxy/src/drain.rs`). In a container the restart that a new release brings
-ends it too: [operations.md](operations.md#deploy).
+to `logs/rust-proxy.log`, and `CARAVAN_RUST_ENTRY_PORT` tells it the entry's port. The
+controller holds the entry's socket open and starts each proxy with it, under descriptor 3
+(`CARAVAN_ENTRY_FD`, `rules::EntrySocket`): the entry never closes while one proxy
+replaces another, and a connection that comes while none accepts waits in the socket's
+queue. A watchdog looks every 500 ms: a dead child is started again on the same socket; a
+closed entry has no child and no socket; when the entry moves, the old child is killed,
+since the port is to be free now, not when its last request ends. A new file of the
+program is started beside the running one, on the same socket, and the old one is told to
+leave (SIGTERM): it takes no new connection, finishes its requests and ends
+(`rust/crates/proxy/src/drain.rs`). A controller that ends, even by `kill -9`, takes its
+proxy along: `CARAVAN_PROXY_KEEPER` names the keeper, and within 2 s the proxy has another
+parent and leaves the same way. A new release of the controller starts in its own place
+and keeps its id, so its proxies stay: [operations.md](operations.md#deploy).
 
 `caravan-proxy` reads its settings from the environment once and does not start without
 the entry's port and `CARAVAN_DATA_DIR`. It binds the entry's port alone, and starts the
@@ -124,11 +128,20 @@ entry. Reopening a port answers 410. Route edits on the board
 take effect at the next request, with no restart.
 
 A release is one folder, `<root>`: the two programs, `static/`, `cells/`, `VERSION`,
-`bin/rust-packages.txt` and the scout the controller hands out (`scout-bundle.tar.gz`,
-`scout-bundle.json`). `CARAVAN_ROOT` names it. When `CARAVAN_ROOT` is a link and comes to
-name another folder, the controller ends once the proxy's state file shows no request
-running, ten minutes at the most, and whatever keeps it running starts the new one: a
-container's restart policy, with no new image (`Startup::release_watch`).
+`LICENSE` and `THIRD-PARTY-NOTICES.md` (the licence and the notices of the third-party code built
+into the programs, for whoever has them: [licenses.md](licenses.md)),
+`bin/rust-packages.txt` and the scouts the controller hands out, one for each kind of machine
+(`contract/scout_platforms.json`): `scout-bundle.tar.gz` and `scout-bundle.json` for Linux on
+x86_64, `scout-bundle-darwin-arm64.*` for a Mac with Apple Silicon when the delivery built it.
+A machine is handed the one of its kind (`fleet/scout_bundle.rs`). `CARAVAN_ROOT` names it. When `CARAVAN_ROOT` is a link and comes to
+name another folder, the controller starts the new release in its own place: `exec` of the
+program it was started as, in the same process, handed the entry's socket and the board's
+open (`CARAVAN_HAND_OVER`, `rust/crates/admin/src/hand_over.rs`), so that no connection is
+refused meanwhile and the container does not restart. A release whose controller cannot be
+handed them (its program carries no `CARAVAN_HAND_OVER`: one of before 2026-11-08) is started
+the old way: the controller ends once the proxy's state file shows no request running, ten
+minutes at the most, and whatever keeps it running starts the new one, a container's restart
+policy, with no new image (`ReleaseWatch`, `rust/crates/admin/src/release_watch.rs`).
 
 ## File contract (the only IPC)
 
@@ -142,7 +155,7 @@ for any of them.
 
 | File under the data folder | Written by | Read by | Purpose |
 |---|---|---|---|
-| `config/agent-proxies.json` | controller (`ProxiesConfig::write_payload`) | proxy (its stamp looked at on each request), controller | Routes, routers' outputs, policy, the entry, stop requests. While the file still holds router-graph nodes, a write first keeps a `agent-proxies.json.bak-graph-<stamp>` beside it, the newest 20. |
+| `config/agent-proxies.json` | controller (`ProxiesConfig::change`: read, changed and written in one turn of its writers, `ProxyStore::change`) | proxy (its stamp looked at on each request), controller | Routes, routers' outputs, policy, the entry, stop requests. A change that leaves the text as it is writes nothing. While the file still holds router-graph nodes, a write first keeps a `agent-proxies.json.bak-graph-<stamp>` beside it, the newest 20. |
 | `state/agent-proxy-state.json` | proxy (`Proxy::write_state`) | controller | Live active/recent requests, per-client runtime, pools, limits, places — feeds the dashboard. On the NAS it is `/tmp/agent-proxy-state.json`, in memory (`AGENT_PROXY_STATE_FILE`, `deploy/nas/compose.yaml`): it is rewritten every few seconds. |
 | `logs/proxy-events/<date>.jsonl` | proxy (`files::Journal`, append) | controller | Per-request telemetry events (received/queued/admitted/finished/blocked …); days past `AGENT_PROXY_LOG_RETENTION_DAYS` (30) are taken away by the proxy. |
 | `logs/rust-proxy.log` | the proxy's own output | a person | What the proxy says of itself. `docker logs` carries the controller's. |
@@ -150,7 +163,7 @@ for any of them.
 | `secrets/provider-secrets.json` | controller and proxy, both through `files::CredentialVault` | both | API keys / OAuth tokens, mode 0600. The proxy writes when it renews a token, under the same per-account lock. |
 | `state/model-catalog.json` | controller | proxy, controller | Provider model lists (10 min TTL), endpoint circuit-breaker state, cached codex client version. |
 | `state/subscription-resets.json` | controller | proxy, controller | When each account's limits were last reset by hand. |
-| `state/admin.json` | controller | controller | Persistent admin state: topology store, pricing, HF token/favorites, starred fields. |
+| `state/admin.json` | controller | controller | Persistent admin state: topology store, pricing, HF token/favorites, starred fields, the comments on engines (`comments`, issue #226: kept by the engine's id, untouched when the engine is removed or reinstalled). |
 | `state/auth.json` | controller | controller | Accounts, sessions and the fleet token, mode 0600. An `auth.db` of the Python controller beside it is read once, at the first start, and stays as it was. A fresh controller answers only its public routes until the first user exists. |
 | `state/token-history.json` | controller | controller | Token-rate history (14 d). |
 | `state/monitor-history.json`, `state/incident-log.jsonl` | controller | controller | The monitor's samples and the incidents. |
@@ -187,7 +200,9 @@ restart.
    (`rust/crates/admin/src/routes/proxies.rs`).
 2. `ProxiesConfig` (`rust/crates/admin/src/proxies/config.rs`) normalizes (via
    `RouterDsl`, `proxies/dsl.rs`) and atomically rewrites `config/agent-proxies.json`
-   through its one door, `write_payload`.
+   through its one door, `change`: the file read, changed and written in one turn of its
+   writers (`ProxyStore::change`, `store/proxies.rs`), so no save beside it — a report's,
+   the board's tick — writes its copy over the edit (issue #107).
 3. The proxy looks at the settings files' stamps on each request
    (`rust/crates/files/src/settings.rs`) and reads a file again only when its stamp
    moved, so the next request goes by the new settings. Its pool watch looks every

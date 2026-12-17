@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod board_providers;
+pub mod cabinet;
 pub mod call;
 pub mod catalog;
 pub mod consumers;

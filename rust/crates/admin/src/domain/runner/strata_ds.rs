@@ -1,17 +1,19 @@
 //! Strata for DeepSeek-V4.1-Flash (40 layers of 384 experts, 6 per token, a 111 GB n-gram table beside them): ISTA-DASLab's IST-DAS sets of 1.75, 2.00 and 2.25 bits, run by Strata's own
-//! engine for this model, `strata-dsv41`, on every card of the machine (Papyrus caravan-big-models-ssd, step 1; the owner gave its go on 2026-11-03).
+//! engine for this model, `strata-dsv41`, on the chosen cards or, by default, on every supported card: the cards its package names in
+//! its field of the placement (`devices.cards_field`, #410).
 //!
 //! A set is several files the library keeps apart, and Strata's pack is made from all of them: the set's own parts, the n-gram table every set shares (the Engram), the 5.8 MB first part of
 //! Unsloth's set that carries the Engram's hash parameters, Unsloth's DSpark drafter, and the picture reader. The operator picks the set; the others are the files Strata pins by name
 //! (setup.py `DSV41_*`), found in the library when the cell is saved and written into its settings, where they can be read and changed. A start that lacks one is refused with the file named
 //! and where /hf has it, before a byte is copied.
 
-use super::{Config, Runner, RunnerDefaults, RunnerRow, TalkSpec};
+use super::{BuildFields, CardsBy, FileSizes, Runner, RunnerDefaults, RunnerRow, StrataRunner};
+use crate::domain::aliases::{BuildRoles, OwnPlace, ServiceText, ZeroWindow};
+use crate::domain::build_fields::Field;
 use crate::models::walk::Walker;
 use regex::{Regex, RegexBuilder};
-use rules::{AppError, AskedWindow, ConfigField, PyRepr, ShellWord};
+use rules::{AliasRole, AppError, ShellWord};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A file a set reads beside its own parts: the field it is named in, the name Strata pins, the repository /hf takes it from, and whether a start goes without it.
@@ -22,51 +24,31 @@ struct Companion {
     optional: bool,
 }
 
-/// The runner.
+/// The runner, on the Strata and the DeepSeek engine its package installs (`engines/strata-ds/engine.toml`, #229): its row is the
+/// package's, `own_companions` among it — held equal to `COMPANIONS` by a test —, and the cards a start lands on and what it takes of
+/// them (#410). What stays the program's is what Strata pins of a set: the files beside it, their names and where /hf has them, the
+/// parts a start brings, and the memory its table promises.
 pub struct StrataDeepSeekRunner {
+    row: RunnerRow,
     set: Regex,
 }
 
+mod migration;
+
 impl StrataDeepSeekRunner {
-    const ROW: RunnerRow = RunnerRow {
-        id: "strata-ds",
-        icon: "\u{1faa8}",
-        label_key: "runnerStrataDs",
-        benefits_key: "runnerStrataDsBenefits",
-        minus_key: "runnerStrataDsMinus",
-        // The kind of a DeepSeek-V4.1 GGUF, named after the model: InferSSD reads it too (2026-11-03).
-        artifacts: &["deepseek41-gguf"],
-        needs_key: "runnerNeedsStrataDsGguf",
-        gpu_only: true,
-        formats: &["gguf"],
-        gguf_archs: &["deepseek41"],
-        health: "/health",
-        api: "openai",
-        talk: TalkSpec { modes: &["text-chat"], ..TalkSpec::NONE },
-        model_field: Some("MODEL_FILE"),
-        model_files: &["MODEL_FILE", "STRATA_ENGRAM_FILE", "STRATA_META_FILE", "SPEC_DRAFT_MODEL_FILE", "MMPROJ_FILE"],
-        // COMPANIONS' fields: a test holds the two together.
-        own_companions: &["STRATA_ENGRAM_FILE", "STRATA_META_FILE", "SPEC_DRAFT_MODEL_FILE", "MMPROJ_FILE"],
-        shared_picker: "source",
-        token_context: true,
-        context_field: "STRATA_CONTEXT",
-        default_health_path: "/health",
-        needs_models_dir: true,
-        // A set's first part names six parts and the library has five: the sixth is the Engram, named apart. Only a scout that copies what the start asks for brings it (2.44.0).
-        min_scout: Some((2, 44, 0)),
-        work_folder: true,
-        ..RunnerRow::BASE
-    };
+    const ENGRAM: &str = "STRATA_ENGRAM_FILE";
+    const META: &str = "STRATA_META_FILE";
+
     /// What a set reads beside its own parts, as Strata 0.2.9 pins them. The picture reader is ISTA-DASLab's own; without it the cell reads text only.
     const COMPANIONS: [Companion; 4] = [
         Companion {
-            field: "STRATA_ENGRAM_FILE",
+            field: Self::ENGRAM,
             name: "DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf",
             repo: "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF",
             optional: false,
         },
         Companion {
-            field: "STRATA_META_FILE",
+            field: Self::META,
             name: "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf",
             repo: "unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
             optional: false,
@@ -89,9 +71,10 @@ impl StrataDeepSeekRunner {
     /// The parts of a set the library holds under the set's name in ISTA-DASLab's six-part layout of 2026-10-27: the sixth is the Engram.
     const SIX_PART_SETS_BRING: u32 = 5;
 
-    /// The runner. Its pattern is this program's own text.
-    pub fn new() -> Result<Self, regex::Error> {
+    /// The runner, with its package's row. Its pattern is this program's own text.
+    pub fn new(row: RunnerRow) -> Result<Self, regex::Error> {
         Ok(Self {
+            row,
             set: RegexBuilder::new(r"^DeepSeek-V4\.1-Flash-1017-GSQ-RCO-(IQ1_M|IQ2_XXS|IQ2_XS)-00001-of-0000([46])\.gguf$")
                 .case_insensitive(true)
                 .build()?,
@@ -117,15 +100,9 @@ impl StrataDeepSeekRunner {
         format!("{}{}", super::MODELS_ROOT, ShellWord::quote(rel))
     }
 
-    /// The window asked for: the field's number, and for a field left empty the window the model was trained for (the owner's rule of 2026-10-26). Anything else is refused, not replaced.
-    fn context(config: &Config, trained: Option<i64>) -> Result<Option<i64>, AppError> {
-        let field = Self::ROW.context_field;
-        let raw = ConfigField::word(config, field);
-        let window = AskedWindow::of(&raw, trained);
-        if window.is_none() && !AskedWindow::empty(&raw) {
-            return Err(AppError::new(format!("{field} must be a number of tokens, not {}", PyRepr::of(&raw))));
-        }
-        Ok(window)
+    /// The cards its package's field names (`CardsField`); none where it names none, and the engine takes every card it sees.
+    fn devices(&self, config: &BuildFields) -> Result<Option<Vec<u32>>, AppError> {
+        self.row.cards_by.and_then(CardsBy::named_in).map_or(Ok(None), |cards| cards.named(config))
     }
 
     /// The file named `name` in the library under `root`, by its path there: the one nearest to `near` (most folders in common), the first in path order among equals; `None` when the library
@@ -141,14 +118,18 @@ impl StrataDeepSeekRunner {
         found.iter().rev().max_by_key(|rel| shared(rel)).cloned()
     }
 
-    /// The `run_strata.sh` line, with the window the model was trained for, which an empty context field asks for.
-    pub fn command_with(&self, config: &Config, trained: Option<i64>) -> Result<String, AppError> {
-        let model = ConfigField::word(config, "MODEL_FILE");
+    /// The words a line of the set begins with, on its fields and on its values alike: Strata's launcher with its port and the set's
+    /// first part, `--family deepseek41`, the cards its package's field names, and each file the set reads beside it that the build
+    /// names.
+    fn head_words(&self, config: &BuildFields) -> Result<Vec<String>, AppError> {
+        let model = config.word(Field::MODEL_FILE);
         if model.is_empty() {
             return Err(AppError::new("MODEL_FILE is required for a Strata DeepSeek cell"));
         }
-        let mut parts =
-            vec![format!("bash $HOME/run_strata.sh \"$PORT\" {}", Self::path(&model)), "--family deepseek41".to_string()];
+        let mut parts = vec![StrataRunner::launcher(&Self::path(&model)), "--family deepseek41".to_string()];
+        if let Some(boards) = self.devices(config)? {
+            parts.extend(["--cards".to_string(), boards.iter().map(u32::to_string).collect::<Vec<_>>().join(",")]);
+        }
         let flags = [
             ("STRATA_ENGRAM_FILE", "--engram"),
             ("STRATA_META_FILE", "--meta"),
@@ -156,59 +137,115 @@ impl StrataDeepSeekRunner {
             ("MMPROJ_FILE", "--mmproj"),
         ];
         for (field, flag) in flags {
-            let file = ConfigField::word(config, field);
+            let file = config.word_named(field);
             if !file.is_empty() {
                 parts.extend([flag.to_string(), Self::path(&file)]);
             }
         }
-        if let Some(window) = Self::context(config, trained)? {
-            parts.extend(["--context".to_string(), window.to_string()]);
-        }
-        let said = ConfigField::word(config, "MODEL_NAME");
-        let name = if said.is_empty() { ConfigField::word(config, "ALIAS") } else { said };
-        if !name.is_empty() {
-            parts.extend(["--name".to_string(), ShellWord::quote(&name)]);
-        }
-        Ok(parts.join(" "))
+        Ok(parts)
     }
 }
 
 impl Runner for StrataDeepSeekRunner {
-    fn row(&self) -> &RunnerRow {
-        &Self::ROW
+    fn split_modes(&self, version: Option<&str>) -> &'static [&'static str] {
+        if matches!(version, Some("v0.2.13.1")) { &["auto"] } else { &[] }
     }
 
-    fn artifact_label(&self, config: &Config, _quant_words: &[&str]) -> String {
-        let model = ConfigField::word(config, "MODEL_FILE");
+    /// Both files Strata reads beside a set lie on the disk by its rule, and no field of the start moves either (#515): the Engram, which
+    /// it reads there while it answers; the meta file, whose header alone — the Engram's hash parameters — its pack's maker reads there
+    /// (`strata_launch.py` `ds_pack`), while the engine itself is handed the pack and never the file.
+    fn companion_parts(&self, config: &BuildFields, sizes: &FileSizes) -> Vec<Value> {
+        let on_disk = json!({"place": "disk", "by": "rule", "field": null});
+        [(Self::ENGRAM, "engram"), (Self::META, "meta")]
+            .into_iter()
+            .filter(|(field, _)| !config.word_named(field).is_empty())
+            .map(|(field, kind)| json!({"kind": kind, "fileField": field, "bytes": sizes.get(field), "now": on_disk}))
+            .collect()
+    }
+
+    /// Its builder splits `EXTRA_ARGS` into the line (`command_with`).
+    fn takes_extra_args(&self) -> bool {
+        true
+    }
+
+    /// Its sets start from the commands of their aliases (#651 step 4), by Strata's launcher.
+    fn starts_from_commands(&self) -> bool {
+        true
+    }
+
+    /// Required limits and switches for a version trial, independent of owner aliases.
+    fn trial_roles(&self) -> &'static [rules::AliasRole] {
+        &[AliasRole::Context]
+    }
+
+    /// The service part of the line of a set on values: the words its line begins with (`head_words`), the name the server answers by,
+    /// and `--` in front of the own words. A conversation cache Strata does not take is refused, as the line of fields refuses it.
+    fn command_service(&self, config: &BuildFields) -> Result<ServiceText, AppError> {
+        let mut head = self.head_words(config)?;
+        StrataRunner::conversation_cache(&self.row, config)?;
+        head.extend(StrataRunner::name_words(config));
+        Ok(ServiceText { head: head.join(" "), tail: String::new(), own: OwnPlace::Last(Some(StrataRunner::OWN_MARK)) })
+    }
+
+    /// No word for a window of `0`, or none: the launcher takes its own where the line names none and refuses `0`, and the line of
+    /// fields said none.
+    fn zero_window(&self, _config: &BuildFields, _model_window: Option<i64>) -> ZeroWindow {
+        ZeroWindow::Unsaid
+    }
+
+    /// Without --context the installed Strata chooses the window, independently of the GGUF header.
+    fn asked_window(&self, config: &BuildFields, _trained: Option<i64>) -> Option<i64> {
+        StrataRunner::command_window(self, config)
+    }
+
+    /// The window and the conversation cache as numbers where they say one, as the line of fields writes them.
+    fn fields_as_read(&self, config: &BuildFields) -> BuildFields {
+        let mut read = config.clone();
+        let config = &BuildRoles::before(&self.row, config);
+        if let Ok(Some(window)) = BuildRoles::of(&self.row, config).window(None) {
+            StrataRunner::put_read(&self.row, &mut read, AliasRole::Context, Some(window.to_string()));
+        }
+        if let Ok(Some(mib)) = StrataRunner::conversation_cache(&self.row, config) {
+            StrataRunner::put_read(&self.row, &mut read, AliasRole::CacheRam, Some(mib.to_string()));
+        }
+        read
+    }
+
+    fn row(&self) -> &RunnerRow {
+        &self.row
+    }
+
+    fn artifact_label(&self, config: &BuildFields, _quant_words: &[&str]) -> String {
+        let model = config.word(Field::MODEL_FILE);
         self.set_of(&model).map_or_else(|| "DeepSeek-V4.1-Flash".to_string(), |(quant, _)| format!("DeepSeek-V4.1-Flash {quant}"))
     }
 
-    fn command(&self, config: &Config) -> Result<String, AppError> {
+    fn command(&self, config: &BuildFields) -> Result<String, AppError> {
         self.command_with(config, None)
     }
 
     /// Fills in what the set reads beside its own parts, from the library, where the cell names none: a file the operator named stays his. The library is the cell's models
     /// folder where this controller has it, else the controller's own.
-    fn complete(&self, config: &mut Config, defaults: &RunnerDefaults) {
-        let said = ConfigField::word(config, "LLAMA_MODELS_DIR");
+    fn complete(&self, config: &mut BuildFields, defaults: &RunnerDefaults) {
+        let said = config.word(Field::LLAMA_MODELS_DIR);
         let root = if !said.is_empty() && Path::new(&said).is_dir() { said } else { defaults.models_dir.clone() };
-        let model = ConfigField::word(config, "MODEL_FILE");
+        let model = config.word(Field::MODEL_FILE);
         for companion in &Self::COMPANIONS {
-            if ConfigField::word(config, companion.field).is_empty()
+            if config.word_named(companion.field).is_empty()
                 && let Some(rel) = Self::find(Path::new(&root), companion.name, &model)
             {
-                config.insert(companion.field.to_string(), json!(rel));
+                config.put_named(companion.field.to_string(), json!(rel));
             }
         }
     }
 
-    fn prepare(&self, merged: &mut Config, defaults: &RunnerDefaults) -> Result<String, AppError> {
+    fn prepare(&self, merged: &mut BuildFields, defaults: &RunnerDefaults) -> Result<String, AppError> {
         defaults.fill_models_dir(merged);
         self.complete(merged, defaults);
         self.command(merged)
     }
 
-    fn preflight_start(&self, config: &Config, model: &str) -> Result<(), AppError> {
+    fn preflight_start(&self, config: &BuildFields, model: &str) -> Result<(), AppError> {
         let first = if model.is_empty() { self.model_ref(config) } else { model.to_string() };
         if self.set_of(&first).is_none() {
             return Err(AppError::new(format!(
@@ -217,7 +254,7 @@ impl Runner for StrataDeepSeekRunner {
             )));
         }
         if let Some(missing) =
-            Self::COMPANIONS.iter().find(|companion| !companion.optional && ConfigField::word(config, companion.field).is_empty())
+            Self::COMPANIONS.iter().find(|companion| !companion.optional && config.word_named(companion.field).is_empty())
         {
             return Err(AppError::new(format!(
                 "the set needs {} beside it and the cell names none: download it on /hf from {}, then save the cell again — the file is found in the library",
@@ -228,8 +265,8 @@ impl Runner for StrataDeepSeekRunner {
     }
 
     /// The RAM Strata's table says the set needs; `None` for a file that is no set.
-    fn ram_reservation(&self, config: &Config, _sizes: &BTreeMap<String, i64>) -> Option<Value> {
-        let (quant, _) = self.set_of(&ConfigField::word(config, "MODEL_FILE"))?;
+    fn ram_reservation(&self, config: &BuildFields, _sizes: &FileSizes, _gpus: Option<&[Value]>, _meta: &Value) -> Option<Value> {
+        let (quant, _) = self.set_of(&config.word(Field::MODEL_FILE))?;
         let gib = Self::RAM_GB.iter().find(|(said, _)| *said == quant).map(|(_, gib)| *gib)?;
         Some(json!({
             "reserveMiB": gib * 1024,
@@ -237,15 +274,6 @@ impl Runner for StrataDeepSeekRunner {
             "why": format!("Strata's table for this set: {gib} GB of RAM — it keeps the experts used most there and reads the rest from the disk"),
             "lower": "nothing — stop another cell",
         }))
-    }
-
-    fn keeps_ram(&self) -> bool {
-        true
-    }
-
-    /// Strata's engine sizes its expert cache to what the cards have free: every card of the machine.
-    fn vram_plan(&self) -> Value {
-        json!({"takesFree": true, "everyCard": true})
     }
 
     /// Five of a six-part set's parts (the sixth is the Engram, named apart); the metadata part alone (only its header is read).
@@ -257,25 +285,30 @@ impl Runner for StrataDeepSeekRunner {
         }
     }
 
-    /// Every card: the engine takes them all.
-    fn pinned_card(&self, _config: &Config, _gpus: &[Value]) -> Option<i64> {
-        None
+    fn reserved_flags(&self) -> &'static [&'static str] {
+        STRATA_RESERVED_FLAGS
     }
 }
+
+/// Service flags reserved by Caravan for the Strata launcher family (`strata` and `strata-ds`).
+pub(super) const STRATA_RESERVED_FLAGS: &[&str] =
+    &["--host", "--port", "--model", "--name", "--family", "--mtp", "--engram", "--meta", "--work", "--strata-home", "--dspark"];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     const SET: &str =
         "DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/ISTA-DASLab/IQ1_M/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf";
 
-    fn config(pairs: &[(&str, &str)]) -> Config {
+    fn config(pairs: &[(&str, &str)]) -> BuildFields {
         pairs.iter().map(|(key, value)| ((*key).to_string(), json!(value))).collect()
     }
 
+    /// The runner as the registry makes it: with its package's row.
     fn runner() -> StrataDeepSeekRunner {
-        StrataDeepSeekRunner::new().unwrap()
+        StrataDeepSeekRunner::new(crate::domain::runner::PackageShelf::built_in().unwrap().take("strata-ds").unwrap()).unwrap()
     }
 
     fn library(name: &str, files: &[&str]) -> crate::tests::TestFolder {
@@ -337,6 +370,48 @@ mod tests {
         assert!(runner().command(&config(&[])).unwrap_err().message.contains("MODEL_FILE is required"));
     }
 
+    /// A set on values (#651 step 4): its service part begins as its line of fields does and ends with its name and `--` before the
+    /// own words; a conversation cache Strata does not take stays refused; the move writes its window and its cache as the numbers its
+    /// line of fields said.
+    #[test]
+    fn a_set_on_values_begins_as_its_line_of_fields_and_writes_its_numbers() {
+        let runner = runner();
+        let root = super::super::MODELS_ROOT;
+        let set =
+            config(&[("MODEL_FILE", SET), ("STRATA_DEVICES", "CUDA1,CUDA0"), ("MODEL_NAME", "ds"), ("STRATA_CONTEXT", "32768")]);
+        let service = runner.command_service(&set).unwrap();
+        assert_eq!(
+            service.head,
+            format!("bash $HOME/run_strata.sh \"$PORT\" {root}{SET} --family deepseek41 --cards 1,0 --name ds")
+        );
+        assert_eq!((service.tail.as_str(), service.own), ("", OwnPlace::Last(Some("--"))), "the own words after --, as before");
+        let mut unlimited = set.clone();
+        unlimited.insert(rules::RoleWords::KEY.to_string(), json!({"cache-ram":"-1"}));
+        assert!(runner.command_service(&unlimited).unwrap_err().message.contains("-1 is unsupported"));
+        assert!(runner.command_service(&config(&[])).unwrap_err().message.contains("MODEL_FILE is required"));
+        let read = runner.fields_as_read(&config(&[("MODEL_FILE", SET), ("STRATA_CONTEXT", " 032768 "), ("CACHE_RAM", "02048")]));
+        assert_eq!(read, config(&[("MODEL_FILE", SET), ("STRATA_CONTEXT", "32768"), ("CACHE_RAM", "2048")]));
+        let left = config(&[("MODEL_FILE", SET), ("STRATA_CONTEXT", "lots"), ("CACHE_RAM", "")]);
+        assert_eq!(runner.fields_as_read(&left), left, "negative: a word its line refuses, or none, stays as written");
+    }
+
+    /// Issue #410: the field a start's cards are named in is its package's (`devices.cards_field`), read by the line and by where the
+    /// start lands alike; the class holds no name of it: another field in the row moves both, and a row with none names no cards.
+    #[test]
+    fn the_cards_of_the_line_are_named_in_the_package_s_field() {
+        let set = ("MODEL_FILE", SET);
+        let line = runner().command(&config(&[set, ("STRATA_DEVICES", "CUDA1,CUDA0")])).unwrap();
+        assert!(line.ends_with(" --cards 1,0"), "{line}");
+        let row = crate::domain::runner::PackageShelf::built_in().unwrap().take("strata-ds").unwrap();
+        let field = Some(super::super::CardsBy::Named(super::super::CardsField::new("DEVICE")));
+        let moved = StrataDeepSeekRunner::new(RunnerRow { cards_by: field, ..row }).unwrap();
+        let settings = config(&[set, ("STRATA_DEVICES", "CUDA1"), ("DEVICE", "CUDA0")]);
+        assert!(moved.command(&settings).unwrap().ends_with(" --cards 0"), "the package's field, not STRATA_DEVICES");
+        assert_eq!(moved.cards(&settings), super::super::RunCards::Named(vec![0]));
+        let none = StrataDeepSeekRunner::new(RunnerRow { cards_by: None, ..row }).unwrap();
+        assert!(!none.command(&settings).unwrap().contains("--cards"), "negative: a row that names no field names no cards");
+    }
+
     #[test]
     fn a_save_finds_what_the_set_reads_beside_it_and_keeps_what_the_operator_named() {
         let folder = library(
@@ -353,16 +428,16 @@ mod tests {
         let mut merged = config(&[("MODEL_FILE", SET), ("MMPROJ_FILE", "mine/mmproj.gguf")]);
         runner().prepare(&mut merged, &defaults).unwrap();
         assert_eq!(
-            ConfigField::word(&merged, "STRATA_ENGRAM_FILE"),
+            merged.word(Field::STRATA_ENGRAM_FILE),
             "DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/ISTA-DASLab/IQ4_NL/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf",
             "the copy beside the set, not the other one"
         );
         assert_eq!(
-            ConfigField::word(&merged, "STRATA_META_FILE"),
+            merged.word(Field::STRATA_META_FILE),
             "DeepSeek-V4.1-Flash-1017-GGUF/unsloth/Q8_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf"
         );
-        assert_eq!(ConfigField::word(&merged, "SPEC_DRAFT_MODEL_FILE"), "", "a file still downloading is not there");
-        assert_eq!(ConfigField::word(&merged, "MMPROJ_FILE"), "mine/mmproj.gguf", "what the operator named stays");
+        assert_eq!(merged.word(Field::SPEC_DRAFT_MODEL_FILE), "", "a file still downloading is not there");
+        assert_eq!(merged.word(Field::MMPROJ_FILE), "mine/mmproj.gguf", "what the operator named stays");
         let refused = runner().preflight_start(&merged, "").unwrap_err();
         assert!(
             refused.message.contains("dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf")
@@ -384,8 +459,34 @@ mod tests {
     #[test]
     fn the_files_a_save_finds_are_the_ones_the_board_leaves_as_the_cell_names_them() {
         let found: Vec<&str> = StrataDeepSeekRunner::COMPANIONS.iter().map(|companion| companion.field).collect();
-        assert_eq!(found, StrataDeepSeekRunner::ROW.own_companions, "one list: what `complete` fills is what a form keeps");
+        assert_eq!(
+            found,
+            runner().row().own_companions,
+            "one list: what `complete` fills is what a form keeps, the package's own_companions"
+        );
         assert!(RunnerRow::BASE.own_companions.is_empty(), "a runner that says nothing names no companion itself");
+    }
+
+    /// Issue #515: both files Strata reads beside a set lie on the disk by its rule, and no field of the start moves either — the Engram,
+    /// which it reads there while it answers, and the meta file, whose header alone it reads there when it makes its pack. A file the cell
+    /// names none of is no part.
+    #[test]
+    fn the_engram_and_the_meta_file_lie_on_the_disk_by_strata_s_rule() {
+        let runner = runner();
+        let on_disk = json!({"place": "disk", "by": "rule", "field": null});
+        let sizes: FileSizes = [("STRATA_META_FILE".to_string(), 5_800_000)].into_iter().collect();
+        let named =
+            config(&[("MODEL_FILE", SET), ("STRATA_ENGRAM_FILE", "e.gguf"), ("STRATA_META_FILE", "u/m-00001-of-00009.gguf")]);
+        assert_eq!(
+            runner.companion_parts(&named, &sizes),
+            [
+                json!({"kind": "engram", "fileField": "STRATA_ENGRAM_FILE", "bytes": null, "now": on_disk}),
+                json!({"kind": "meta", "fileField": "STRATA_META_FILE", "bytes": 5_800_000, "now": on_disk}),
+            ]
+        );
+        let no_meta = config(&[("MODEL_FILE", SET), ("STRATA_ENGRAM_FILE", "e.gguf"), ("STRATA_META_FILE", "")]);
+        let kinds: Vec<Value> = runner.companion_parts(&no_meta, &sizes).iter().map(|part| part["kind"].clone()).collect();
+        assert_eq!(kinds, [json!("engram")], "negative: a file the cell names none of is no part");
     }
 
     #[test]
@@ -404,23 +505,23 @@ mod tests {
     #[test]
     fn the_ram_a_set_promises_is_strata_s_table() {
         let runner = runner();
-        let said = runner.ram_reservation(&config(&[("MODEL_FILE", SET)]), &BTreeMap::new()).unwrap();
+        let said = runner.ram_reservation(&config(&[("MODEL_FILE", SET)]), &BTreeMap::new(), None, &json!({})).unwrap();
         assert_eq!(said["reserveMiB"], json!(34 * 1024));
         assert!(said["why"].as_str().unwrap().contains("34 GB"));
         let big = "x/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00001-of-00006.gguf";
         assert_eq!(
-            runner.ram_reservation(&config(&[("MODEL_FILE", big)]), &BTreeMap::new()).unwrap()["reserveMiB"],
+            runner.ram_reservation(&config(&[("MODEL_FILE", big)]), &BTreeMap::new(), None, &json!({})).unwrap()["reserveMiB"],
             json!(44 * 1024)
         );
         assert_eq!(
-            runner.ram_reservation(&config(&[("MODEL_FILE", "x/other.gguf")]), &BTreeMap::new()),
+            runner.ram_reservation(&config(&[("MODEL_FILE", "x/other.gguf")]), &BTreeMap::new(), None, &json!({})),
             None,
             "no set, no figure"
         );
         assert_eq!(
             runner.pinned_card(&config(&[("ENV", "CUDA_VISIBLE_DEVICES=1")]), &[json!({"index": 1})]),
             None,
-            "it takes every card"
+            "a legacy ENV pin does not select DeepSeek cards"
         );
     }
 }

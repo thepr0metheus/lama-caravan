@@ -10,7 +10,7 @@ binds a wildcard again is open to the whole network the day the rule is gone, an
 What is checked:
   1. rust/crates/rules/src/cell_door.rs says LISTEN = "127.0.0.1", and LISTEN of cells/cell_base.py is the same address;
   2. no file of cells/ names a wildcard address (0.0.0.0, ::), every `--host` there is followed by 127.0.0.1, and InferSSD's
-     LLAMA_SERVER_HOST is set to it, not defaulted to something the environment may say otherwise;
+     legacy LLAMA_SERVER_HOST is set to it; InferSSD's typed launcher removes that retired override instead;
   3. a Python cell server is bound to `(LISTEN, ...)`, never to an address of its own;
   4. the command builders — the controller's (config/args.rs, domain/runner/*.rs) and the scout's starts — write no wildcard.
 
@@ -25,6 +25,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CELLS = ROOT / "cells"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
 RULE = ROOT / "rust/crates/rules/src/cell_door.rs"
 LOOPBACK = "127.0.0.1"
 #: The builders of a cell's command: none of them may write a wildcard address.
@@ -91,13 +93,28 @@ def builder_files():
             yield from sorted(path.rglob("*.rs"))
 
 
+def typed_listener_problems():
+    """Pinned InferSSD owns its loopback listener; inherited aliases must not reach it. Its wrapper is its package's file
+    (engines/inferssd/, #229), found where the cells' files are found."""
+    path = CellFiles.named("inferssd_launch.py")
+    if path is None:
+        return ["inferssd_launch.py: in no cell's folder, or in two — the retired listener override is checked nowhere"]
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    retired = next((node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == "RETIRED" for target in node.targets)), None)
+    names = ast.literal_eval(retired) if retired is not None else ()
+    shown = path.relative_to(ROOT)
+    return [] if "LLAMA_SERVER_HOST" in names else [f"{shown}: typed InferSSD must remove the retired listener override LLAMA_SERVER_HOST"]
+
+
 def main():
-    cell_files = sorted(path for path in CELLS.iterdir() if path.is_file() and path.suffix in (".py", ".sh"))
+    # The cells' files and the packages' own (engines/<id>/, [assets]): a launcher that moved into its package is read still.
+    cell_files = CellFiles.all(".py", ".sh")
     builders = list(builder_files())
     if not cell_files or not builders:
         print("check_cell_listen: FAILED — no cells/ or no command builder to read: nothing was checked")
         return 1
-    problems = rule_problems()
+    problems = rule_problems() + typed_listener_problems()
     for path in cell_files + builders:
         shown = str(path.relative_to(ROOT))
         problems += text_problems(path, shown, words_too=path in cell_files)

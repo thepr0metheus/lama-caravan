@@ -6,9 +6,9 @@ use super::scout::ScoutCall;
 use super::server_cells::ServerCells;
 use super::start::{ScoutStart, ScoutVersion};
 use crate::app::App;
-use crate::domain::runner::VllmRunner;
+use crate::domain::engine_choices::EngineChoices;
 use crate::store::topology::Topology;
-use rules::{AppError, CellId, Coerce};
+use rules::{AppError, CellId, Coerce, EnginePlan};
 use serde_json::{Value, json};
 use wire::Percent;
 
@@ -90,7 +90,13 @@ impl<'app> LlamaNode<'app> {
         if host_id.is_empty() {
             host_id = machines.first().map_or_else(String::new, |machine| Coerce::text(machine.get("id")));
         }
-        let doc = json!({"machines": machines, "hostId": host_id, "pinnedDefault": VllmRunner::DEFAULT_VERSION});
+        // The version a machine gets from the caravan: the one vLLM's package pins (#229), whose versions are /engines'.
+        let pinned = self.app.runners.plan("vllm").map(EnginePlan::version);
+        let record = rows.iter().find(|host| Coerce::text(host.get("id")) == host_id).cloned().unwrap_or_else(|| json!({})); // absent-ok: a machine of no record holds no version.
+        // How the machine stands with vLLM's package: where it holds a version whole, the page shows its versions, not the update of
+        // before — that job refuses there (the scout's vllm.rs).
+        let package = self.app.admin.read(|doc| EngineChoices::standing(doc, &self.app.runners, &host_id, &record, "vllm"));
+        let doc = json!({"machines": machines, "hostId": host_id, "pinnedDefault": pinned, "package": package});
         let with = |extra: Value| {
             let mut out = doc.clone();
             Coerce::extend(&mut out, &extra);

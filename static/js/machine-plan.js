@@ -10,16 +10,62 @@
 // A cell is known here by its own name, `cellId` (the topology's `servers[].cellId`), and by nothing else: it holds a port only while it
 // runs, and the page shows none. The launch being built under the map (machine-build.js) is no cell yet and has no cellId: it is planned
 // under the builder's own key (MachineBuild.KEY) until its Start makes the cell.
+import { MachineDrawer } from "./machine-drawer.js";
 import { t } from "./i18n.js";
-import { CardPin, CardRoom, ComputeFields, PlacementPlan } from "./placement.js";
+import { LlamaMemory } from "./cell-plan.js";
+import { AliasRoles } from "./alias-roles.js";
+import { PlannedBuild } from "./build-values.js";
+import { CardPin, CardRoom, ComputeFields, GpuSelection, LaunchThreads, PlacementPlan } from "./placement.js";
 
 const GIB = 2 ** 30;
+
+/**
+ * A cell's own piece of the machine's RAM, by the one rule the RAM's lane (machine-head.js MachineMap.ram), a row's size, a stop's record
+ * (cell-stop.js) and a plan's room go by: a cell on a card maps its model file, and its processes' RSS counts those pages, which the
+ * machine's "used" (MemTotal − MemAvailable) does not — so only a cell on no card, or one whose runner keeps a share of its weights in RAM
+ * (the registry's keepsRam: Strata, Basalt, vLLM's offload, InferSSD's expert cache), has one, and it is its RSS. The rule stood in three
+ * places; an RSS nobody said is no zero and no part of the system's — the piece is there, its size is not known (issue #138: InferSSD's
+ * 50.6 GB, which its window said, were drawn as the system's).
+ */
+export class CellRam {
+  /** {own, gb}: whether `server` has a piece of the RAM of its own, and its size, GB — null where nobody said it. A stop under way says it
+   *  itself (cell-stop.js CellStop.over): its piece is the RAM it held when it was asked to stop (`stopping.places`), what is left of it
+   *  `ramBytes` (0 once freed) — its cards letting it go makes no RSS its own. `keepsRam` (row) → whether its runner keeps weights in RAM. */
+  static of(server, keepsRam = () => false) {
+    const bytes = CardRoom.said(server?.ramBytes);
+    const gb = bytes === null ? null : bytes / GIB;
+    if (server?.stopping) return (server.stopping.places || []).some((place) => place?.ram) ? { own: true, gb } : { own: false, gb: null };
+    const onCard = Object.values(server?.gpuMem || {}).some((mib) => CardRoom.said(mib) > 0);
+    return onCard && !keepsRam(server) ? { own: false, gb: null } : { own: true, gb };
+  }
+
+  /** Nothing of this cell lies on the RAM's lane, and there is nothing to say about it. */
+  static NONE = { piece: false, gb: null, service: false };
+
+  /** What the RAM's lane and the map draw as this cell's: `{piece, gb, service}` — whether it lies on the lane at all, its size (null where
+   *  nobody said it: named under the lane, never a 0, never the system's), and whether it is drawn hatched, as RAM that is not weights.
+   *  Where `of` gives a cell a piece of its own, that piece is what lies there, solid. Where it gives none — a cell lying on a card whose
+   *  runner keeps no weights there — what its processes hold is none of them: its weights are on the card, and the RAM is its files, its cache,
+   *  its buffers (issue #175, the owner: «есть инфа же что "сколько еще каких то файлов" модель какими то служебными что ли держит и в RAM
+   *  хотя все веса на видеокарте… значит тогда вверху и на схеме — можно часть заштрихованной памяти на RAM помечать»). It was drawn as the
+   *  system's, and the same cell's window said «RAM 2.9G держит сейчас».
+   *  `of` keeps its answer for what a start counts on (MachineRoom.without, cell-stop.js): the RSS of a cell on a card counts pages the
+   *  machine can take back without that cell stopping, so a plan does not promise itself that RAM yet — the lane says whose it is, the room
+   *  a plan lays on stays what `of` says it is, and the difference is this sentence. */
+  static lane(server, keepsRam = () => false) {
+    const own = CellRam.of(server, keepsRam);
+    if (own.own) return { piece: true, gb: own.gb, service: false };
+    if (server?.stopping) return CellRam.NONE;  // a stop that held no RAM in its record (cell-stop.js): its cards letting go makes no RSS its own
+    const bytes = CardRoom.said(server?.ramBytes);
+    return { piece: true, gb: bytes === null ? null : bytes / GIB, service: true };
+  }
+}
 
 /** The machine as a start would find it. */
 export class MachineRoom {
   /** A copy of the machine with the cells `cellIds` gone: what they hold on its cards and in its RAM is free, and they are marked
-   *  `leaving` for whoever draws it. A cell on a card maps its model file and its RSS is not the machine's "used", unless its runner
-   *  keeps its weights in RAM (`keepsRam`), so only those give RAM back: the rule the RAM's lane draws by. */
+   *  `leaving` for whoever draws it. Only a cell's own piece of the RAM goes back (CellRam): the rule the RAM's lane draws by. A piece whose
+   *  size nobody said gives back none the plan could count on — the room it lays on is then the least there will be. */
   static without(node, cellIds = [], keepsRam = () => false) {
     const gone = new Set((cellIds || []).map(String));
     if (!gone.size) return node;
@@ -34,8 +80,8 @@ export class MachineRoom {
     const ram = node?.cpu?.ram;
     const used = CardRoom.said(ram?.usedGb);
     const back = leaving.reduce((sum, s) => {
-      const onCard = Object.values(s.gpuMem || {}).some((mib) => CardRoom.said(mib) > 0);
-      return sum + (onCard && !keepsRam(s) ? 0 : (CardRoom.said(s.ramBytes) || 0) / GIB);
+      const ram = CellRam.of(s, keepsRam);
+      return sum + (ram.own && ram.gb > 0 ? ram.gb : 0);
     }, 0);
     return { ...node, gpus,
       ...(ram && used !== null ? { cpu: { ...node.cpu, ram: { ...ram, usedGb: Math.max(0, used - back) } } } : {}),
@@ -118,8 +164,8 @@ export class RackShares {
 
 /**
  * How a cell's config says where it lies, a kind per family of runners (the board's builder names it: facts.family).
- * `to(target, room)` lays it on a card (its index as text) or in "ram": {how, fields, shares?, asks?}, or {refused: a word's key} when it
- * cannot lie there. `how` is the way CellFit then draws it by, `fields` what changes in its config.
+ * `to(target, room)` lays it on a card (its index as text) or in "ram": {how, fields, shares?, asks?}, or {refused: a word's key, holes?: what
+ * the word names} when it cannot lie there. `how` is the way CellFit then draws it by, `fields` what changes in its config.
  */
 export class CellMove {
   /** Whether a share of a place can be set by a handle. */
@@ -131,7 +177,7 @@ export class CellMove {
   }
 
   static of(facts = {}) {
-    const Move = { llama: LlamaMove, pinned: PinnedMove, vllm: VllmMove }[facts?.family] || CellMove;
+    const Move = { llama: LlamaMove, pinned: PinnedMove, share: ShareMove }[facts?.family] || CellMove;
     return new Move(facts || {});
   }
 
@@ -158,6 +204,25 @@ export class CellMove {
 class LlamaMove extends CellMove {
   sizable = true;
 
+  get expertPlacement() {
+    return { nCpuMoe: this.field("N_CPU_MOE"), cpuMoe: this.field("CPU_MOE") };
+  }
+
+  get manualExperts() {
+    const { all, count } = LlamaMemory.expertOverride(this.expertPlacement);
+    return all || count > 0;
+  }
+
+  get needGb() {
+    const total = super.needGb;
+    const model = this.facts.model;
+    if (!this.manualExperts || total === null || !model) return total;
+    const experts = LlamaMemory.expertMiB({
+      blockCount: model.layers, expertCount: model.experts, partSizes: { [AliasRoles.EXPERT_LAYERS_IN_RAM]: model.expertsGb == null ? null : model.expertsGb * GIB },
+    }, this.expertPlacement);
+    return experts === null ? null : Math.max(0, total - experts / 1024);
+  }
+
   to(target, room) {
     if (target === "ram") return { how: "ram", fields: { ...ComputeFields.cpu(room.cores), FIT_TARGET: "" }, shares: null };
     const card = room.cards.find((c) => String(c.index) === String(target));
@@ -173,7 +238,8 @@ class LlamaMove extends CellMove {
    *  asked of the RAM has no such slack on the cards: that much stays there. */
   laid(shares, room) {
     const m = this.facts.model;
-    const kvOn = this.field("KV_OFFLOAD") !== "0";
+    const kvField = AliasRoles.LLAMA_FIELDS[AliasRoles.KV_OFFLOAD];
+    const kvOn = this.field(kvField) !== "0";
     const per = m && m.layers > 0 ? (m.weightsGb + (kvOn ? m.kvGb : 0)) / m.layers : 0;
     const slack = Number(shares.ram) > 0 ? 0 : per;
     const picked = RackShares.cards(shares);
@@ -183,8 +249,18 @@ class LlamaMove extends CellMove {
     const tensor = this.facts.mode === "tensor" && cards.length > 1;
     const plan = new PlacementPlan({ model: m || {}, cards: cards.map((c) => ({ index: c.index, freeGb: c.freeGb })), limits, mode: tensor ? "tensor" : "layer",
                                      kvOnCards: kvOn, ramFreeGb: room.ramFreeGb, cores: room.cores });
-    const fields = m ? plan.fields() : { KV_OFFLOAD: kvOn ? "1" : "0", N_CPU_MOE: "", CPU_MOE: "0", FIT: "1", SPLIT_MODE: cards.length > 1 ? "layer" : "",
+    const fields = m ? plan.fields() : { [kvField]: kvOn ? "1" : "0", N_CPU_MOE: "", CPU_MOE: "0", FIT: "1", SPLIT_MODE: cards.length > 1 ? "layer" : "",
                                          TENSOR_SPLIT: "", FIT_TARGET: plan.margins().join(",") };
+    // The rack can change cards without replacing an explicit expert placement with engine auto-fit.
+    if (this.manualExperts) {
+      fields.N_CPU_MOE = this.field("N_CPU_MOE");
+      fields.CPU_MOE = this.field("CPU_MOE");
+      fields.FIT = "0";
+      fields.FIT_TARGET = "";
+      fields.SPLIT_MODE = cards.length > 1 ? "layer" : "";
+      fields.TENSOR_SPLIT = cards.length > 1 ? limits.map(PlacementPlan.decimal).join(",") : "";
+      fields[LaunchThreads.PLACE] = String(room.cores);
+    }
     return { how: m ? "plan" : "spread", shares, fields: { ...ComputeFields.cards(picked, room.all), ...fields } };
   }
 
@@ -202,18 +278,27 @@ class PinnedMove extends CellMove {
       return this.facts.cpuOk ? { how: "ram", fields: { ENV: CardPin.offCards(env) } } : { refused: "machineMoveNeedsCard" };
     }
     if (this.facts.gpuOk === false) return { refused: "machineMoveCpuOnly" };
+    if (this.facts.deviceField) return { how: "free", fields: { [this.facts.deviceField]: GpuSelection.field([target]) } };
     return { how: this.facts.onCard || "card", fields: { ENV: CardPin.onCard(env, target) } };
   }
 }
 
-/** vLLM: its ENV pins its card and it asks a share of it. A tensor-parallel cell takes its cards in order: that is its window's to set. */
-class VllmMove extends CellMove {
+/** An engine that takes a share of each card it uses (its registry row's `vramPlan.share`: vLLM's, and any engine linked so, issue #417): its
+ *  ENV pins its card and it asks a share of it. Its fields are the ones its row carries each meaning in (`facts.share.fields`, memory.js
+ *  CardShare): the weights it leaves in RAM go in its own field of them, and an engine whose row has none has no handle and leaves nothing
+ *  there. A start over several cards takes them in order: that is its window's to set. */
+class ShareMove extends CellMove {
   constructor(facts) {
     super(facts);
-    this.sizable = !facts?.parallel && !!facts?.asksFor;
+    const share = facts?.share || {};
+    this.engine = String(share.engine || "");
+    this.fields = share.fields || {};
+    // Its field of the weights in RAM, "" where its row carries none.
+    this.offload = String(this.fields.offload || "");
+    this.sizable = !facts?.parallel && !!facts?.asksFor && !!this.offload;
   }
 
-  /** The card's share is its GPU_MEMORY_UTILIZATION, which is no handle's to set; what a handle sets is what stays in RAM. */
+  /** The card's share is its own field (vLLM's GPU_MEMORY_UTILIZATION), which is no handle's to set; what a handle sets is what stays in RAM. */
   canSet(id) {
     return id === "ram";
   }
@@ -223,24 +308,31 @@ class VllmMove extends CellMove {
     return { how: "asks", fields, asks: at?.asks ?? [], over: !!at?.over, ridesGb: at?.ridesGb ?? 0, speed: at?.speed ?? null };
   }
 
+  /** The fields a start with `gb` of its weights in RAM writes: the pin, and its field of them where its row carries one. */
+  fieldsAt(env, gb) {
+    return this.offload ? { ENV: env, [this.offload]: gb > 0 ? String(gb) : "" } : { ENV: env };
+  }
+
   /** On a card. Weights its share does not hold stay in RAM and come to it for every pass: that is how they run at all, and the plan says
-   *  so before anything starts. What the operator left there stays, however large the card. */
+   *  so before anything starts. What the operator left there stays, however large the card. An engine with no field of them leaves none:
+   *  its plan says the weights do not fit, as its start would. */
   to(target) {
     if (target === "ram") return { refused: "machineMoveNeedsCard" };
-    if (this.facts.parallel) return { refused: "machineMoveParallel" };
+    if (this.facts.parallel) return { refused: "machineMoveParallel", holes: { engine: this.engine, field: String(this.fields.cards || "") } };
     const env = CardPin.write(this.field("ENV"), target);
-    const own = Number(this.field("CPU_OFFLOAD_GB")) || 0;
-    const need = this.facts.asksFor?.({ ENV: env, CPU_OFFLOAD_GB: "" })?.offloadNeededGb ?? 0;
-    const gb = Math.max(own, need);
-    return this.laid({ ENV: env, CPU_OFFLOAD_GB: gb > 0 ? String(gb) : "" });
+    if (!this.offload) return this.laid(this.fieldsAt(env, 0));
+    const own = Number(this.field(this.offload)) || 0;
+    const need = this.facts.asksFor?.(this.fieldsAt(env, 0))?.offloadNeededGb ?? 0;
+    return this.laid(this.fieldsAt(env, Math.max(own, need)));
   }
 
   /** The handle on the RAM: in half gigabytes, no more than the room there or the weights there are. */
   share(_shares, _id, want, room) {
+    const env = this.field("ENV");
     const free = Number.isFinite(room?.ramFreeGb) ? room.ramFreeGb : Infinity;
-    const top = Math.floor(Math.min(free, this.facts.asksFor?.({ ENV: this.field("ENV"), CPU_OFFLOAD_GB: "" })?.weightsGb || Infinity) * 2) / 2;
+    const top = Math.floor(Math.min(free, this.facts.asksFor?.(this.fieldsAt(env, 0))?.weightsGb || Infinity) * 2) / 2;
     const gb = Math.min(Math.round(Math.max(0, Number(want) || 0) * 2) / 2, top);
-    return this.laid({ ENV: this.field("ENV"), CPU_OFFLOAD_GB: gb > 0 ? String(gb) : "" });
+    return this.laid(this.fieldsAt(env, gb));
   }
 }
 
@@ -256,6 +348,7 @@ export class MachinePlan {
   clear() {
     // The cell the plan is for, by its cellId; "" is no plan.
     this.cellId = "";
+    this.destination = "";
     this.how = "";
     this.fields = null;
     this.asks = null;
@@ -270,6 +363,13 @@ export class MachinePlan {
     this.dropOk = true;
     // While a drag lasts: whether the cell in hand may lie on each lane, by its id ("0", "1", "ram") — MachineDrag.targetsOf.
     this.targets = null;
+    // While a part of an assembly's model is carried (issue #504): what each lane says of it, by the lane's id — the cards, "ram", the shelves
+    // ("shelf:cache") — {tone, words, title, star} (part-places.js PartCarry.says); null for an assembly in hand and between two drags.
+    this.says = null;
+    // The part a plan moves (part-places.js PartCarry.planned: {kind, target, where, to, goes, words}): the plan is the assembly's own, with the
+    // fields the controller says the drop writes, and this says what it is in the Place node's line and in the part's row; null for a plan
+    // that lays the assembly itself.
+    this.part = null;
     this.busy = false;
     this.room = null;
   }
@@ -279,8 +379,10 @@ export class MachinePlan {
   }
 
   /** The plan for the cell `cellId`: `result` as a move gives it; `evict` the cells that give way, by their cellIds. */
-  set(cellId, result, { evict = [], moved = false } = {}) {
+  set(cellId, result, { evict = [], moved = false, target = "", part = null } = {}) {
     this.cellId = String(cellId);
+    this.destination = String(target);
+    this.part = part;
     this.how = result.how;
     this.fields = result.fields;
     this.asks = result.asks ?? null;
@@ -319,7 +421,7 @@ export class MachinePlan {
 
   /** What is held now, to go back to when a drag is let go nowhere. */
   snapshot() {
-    return { cellId: this.cellId, how: this.how, fields: this.fields, asks: this.asks, over: this.over, ridesGb: this.ridesGb, speed: this.speed, shares: this.shares, evict: this.evict, moved: this.moved };
+    return { cellId: this.cellId, destination: this.destination, how: this.how, fields: this.fields, asks: this.asks, over: this.over, ridesGb: this.ridesGb, speed: this.speed, shares: this.shares, evict: this.evict, moved: this.moved, part: this.part };
   }
 
   restore(saved) {
@@ -334,6 +436,8 @@ export class MachinePlan {
   /** The builder's facts of the planned cell, as the plan would have them. */
   facts(facts = {}) {
     return { ...facts, how: this.how || facts.how, fields: { ...facts.fields, ...Object.fromEntries(Object.entries(this.fields || {}).filter(([k]) => k in (facts.fields || {}))) },
+             // On a different card the same percentage reserves a different amount, even when the move is refused.
+             ...(this.asks && facts.share ? { bytes: this.asks.reduce((sum, ask) => sum + ask.mib, 0) * 2 ** 20 } : {}),
              ...(this.asks ? { asks: this.asks, over: this.over, ridesGb: this.ridesGb, speed: this.speed } : {}) };
   }
 
@@ -345,7 +449,7 @@ export class MachinePlan {
 
   /** What differs from another drawing, for whoever redraws only when it must. */
   key() {
-    return this.on ? JSON.stringify([this.cellId, this.how, this.fields, this.evict, this.moved, this.busy]) : "";
+    return this.on ? JSON.stringify([this.cellId, this.destination, this.how, this.fields, this.evict, this.moved, this.busy, this.part?.kind || ""]) : "";
   }
 
   /** Whether the plan still means anything on this machine: a stopped cell to start, or a running one to move, and those that are to
@@ -376,22 +480,24 @@ export class PaneLean {
   /** How far it moves in a frame with the pointer at the very edge, px. */
   static SPEED = 18;
 
-  static at(y, top, bottom) {
+  static at(y, top, bottom, zone = PaneLean.ZONE) {
     // Above the pane the pointer is on the rack, and the pane has no reason to move.
-    if (!(bottom - top > 2 * PaneLean.ZONE) || y < top) return 0;
-    if (y < top + PaneLean.ZONE) return -Math.min(1, (top + PaneLean.ZONE - y) / PaneLean.ZONE);
-    if (y > bottom - PaneLean.ZONE) return Math.min(1, (y - bottom + PaneLean.ZONE) / PaneLean.ZONE);
+    if (!(bottom - top > 2 * zone) || y < top) return 0;
+    if (y < top + zone) return -Math.min(1, (top + zone - y) / zone);
+    if (y > bottom - zone) return Math.min(1, (y - bottom + zone) / zone);
     return 0;
   }
 }
 
 /**
- * The pointer on the rack: a cell dragged from its row in the list of models, a block or a note onto a lane; a running one dragged onto
- * the list stops; a handle sets a card's share, by pointer or arrow keys. A press that does not move is a click, as it was. Everything it
- * decides goes through the plan and `patch`, which draws the map again: the listeners are on the document, so a lane drawn anew under the
- * pointer loses nothing.
+ * The same document pointer carries cells, card shares and parts across rack redraws.
+ * #456 sends whole cells to groups. #504 uses the controller's lane verdict and the plan's Start.
+ * #659 previews a whole candidate for the inspected cell instead. Drop leaves it ready for confirmation.
  */
 export class MachineDrag {
+  /** No places beside the lanes: a drag of the lanes alone, as it was before issue #456. */
+  static NO_ASIDE = Object.freeze({ carries: () => false, take: () => {}, place: () => null, hover: () => false, drop: () => false, end: () => {} });
+
   /** How far a press moves before it is a drag, px. */
   static SLOP = 5;
   /** How much an arrow key moves a handle, GB. */
@@ -399,12 +505,14 @@ export class MachineDrag {
   /** How long after a drag a click still belongs to it, ms. */
   static CLICK_MS = 50;
   static MOVABLE = "[data-machine-pick]";
+  /** What a press takes a part of an assembly's model by: the grip of its row in the Place node (launch-cell-stage.js). */
+  static PART = "[data-machine-part]";
   /** What is a button of its own where a press could fall on a movable thing: a cell's Window, Start and Stop, a model's mark. */
   static OWN = ["[data-machine-own]", "[data-model-rate]"];
-  /** The block of the model picked, where a cell's row stands: where a cell is taken from, and where a working one dropped stops. The block is
-   *  inside the same pane as the list that picks which model it shows. */
-  static BLOCK = '[data-t="machine-chosen"]';
-  /** The pane the list stands in. Where it does not scroll (a narrow screen), the wheel moves the page. */
+  /** Where a working cell dropped stops: the list of models, away from the rack — the list beside the lanes, where its row is, would take a press
+   *  that trembled for a stop. It was the block of the model picked until the owner's choice Б of 2026-11-08 took the block away. */
+  static BLOCK = '[data-t="machine-models"]';
+  /** The drawer panel the list scrolls in. */
   static PANE = ".machine-main";
   /** The page's own body on a wide screen, which scrolls when the window is too low for the rack, the launch builder and the panes
    *  (machine.css); narrower, the page scrolls as one, and the document is what moves. */
@@ -425,6 +533,7 @@ export class MachineDrag {
     this.swallow = false;
     this.bound = false;
     this.tag = null;
+    this.aside = MachineDrag.NO_ASIDE;
   }
 
   /** A drag or a handle in hand: the board does not draw the page anew under it. */
@@ -437,20 +546,26 @@ export class MachineDrag {
    * @param node () → the machine of the page, or null on any other page
    * @param place (facts, node) → where those facts lay the cell (CellFit)
    * @param chosenId () → the cellId of the cell chosen now
-   * @param choose (cellId) → that cell chosen
+   * @param choose (cellId, node) → that cell chosen; `node`, when given, is the node of the launch block that shows what was done — "place"
+   *   for a plan laid, whose line, Start or Restart and Cancel stand in the Place node (issue #104)
    * @param patch () → the map drawn again
    * @param bring (cellId) → the cell's row in sight: its plan and its buttons are there
    * @param stop (cellId) → the cell's own Stop pressed, with its question
    * @param name (cellId) → the cell as the page names it (MachinePick.nameOf), for the tag under the pointer
    * @param notify (words) → said to the operator
    * @param nextFrame (fn) → fn called at the next frame; what it returns says one is waiting
+   * @param aside the places beside the lanes (on-demand-drop.js OnDemandDrop): `carries(cellId)` — whether a cell the lanes would not take is
+   *   carried all the same; `take(cellId, facts)` — a carry began; `place(el)` — the place the element under the pointer is, or null;
+   *   `hover(place)` — the pointer is over it, or over none of them (null), and whether that place refuses the cell; `drop(place)` — the cell let
+   *   go there, read before `end`; `end()` — the drag is over, dropped or not. None — `NO_ASIDE`.
+   * @param parts (cellId, kind) → the part `kind` of assembly `cellId` in hand (part-places.js PartCarry), or null where the page shows none
    */
   bind(doc, { cells = () => new Map(), node = () => null, place = () => ({ verdict: "unknown", cards: [], ramGb: 0 }), chosenId = () => "", choose = () => {},
               patch = () => {}, bring = () => {}, stop = () => {}, name = (cellId) => String(cellId), notify = () => {},
-              nextFrame = (fn) => globalThis.requestAnimationFrame?.(fn) || 0 } = {}) {
+              nextFrame = (fn) => globalThis.requestAnimationFrame?.(fn) || 0, aside = MachineDrag.NO_ASIDE, parts = () => null } = {}) {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
-    Object.assign(this, { doc, cells, node, place, chosenId, choose, patch, bring, stop, name, notify, nextFrame });
+    Object.assign(this, { doc, cells, node, place, chosenId, choose, patch, bring, stop, name, notify, nextFrame, aside: aside || MachineDrag.NO_ASIDE, parts });
     doc.addEventListener("pointerdown", (e) => this.down(e), true);
     doc.addEventListener("pointermove", (e) => this.moved(e));
     doc.addEventListener("pointerup", (e) => this.up(e));
@@ -463,28 +578,22 @@ export class MachineDrag {
       e.stopPropagation?.();
       e.preventDefault?.();
     }, true);
-    // The same plan without a pointer: the buttons on the chosen cell's row, for a keyboard and a touch screen.
+    // The Place node's own move press (issue #281): a button of its own (`data-machine-own`), so `taken` never starts a drag on it. It lays
+    // the move by the drag's own mechanism (`layTo`); a shut press is `disabled` and never reaches here.
     doc.addEventListener("click", (e) => {
-      const el = e.target?.closest?.("[data-machine-place]");
-      if (!el) return;
+      const btn = e.target?.closest?.("[data-place-move]");
+      if (!btn || btn.disabled) return;
       e.preventDefault?.();
-      this.placeAt(el.dataset.machinePlaceFor, el.dataset.machinePlace);
+      this.layTo(String(btn.dataset.placeMove), String(btn.dataset.placeTarget || "ram"));
     });
-  }
-
-  /** The cell `cellId` laid on `target`: a plan, or the reason said. */
-  placeAt(cellId, target) {
-    const facts = this.factsOf(cellId);
-    if (!facts || !this.node()) return;
-    const found = this.attempt(String(cellId), facts.group === "holds", target, "");
-    if (found.result.refused) {
-      this.notify(t(found.result.refused));
-      return;
-    }
-    this.plan.set(cellId, found.result, { evict: found.evict, moved: facts.group === "holds" });
-    this.choose(cellId);
-    this.patch();
-    this.bring(cellId);
+    // The caravan's advice in a part's row (issue #504, the mock-up's 4Б: «Положить так»): a button of its own that lays the part where the
+    // controller advises it, by the same `layTo` and the same verdict the drag's lanes say — no pointer needed.
+    doc.addEventListener("click", (e) => {
+      const btn = e.target?.closest?.("[data-part-lay]");
+      if (!btn || btn.disabled) return;
+      e.preventDefault?.();
+      this.layTo(String(btn.dataset.partLay), String(btn.dataset.partPlace || ""), String(btn.dataset.partKind || ""));
+    });
   }
 
   /** Where the cell `cellId` would lie on `target`, as it is or with `occupant` (a cellId) gone: a model that fits leaves what lies there
@@ -513,15 +622,45 @@ export class MachineDrag {
     return !found.result.refused && found.verdict !== "none";
   }
 
+  /** A press that lays a move without a drag (issue #281, the Place node's «Move to RAM»): the same `attempt` and `plan.set` the drag's `over`
+   *  uses, so a button and a drag lay one plan by one rule. The cell is chosen onto its Place node and brought into sight; a refused move is
+   *  said and lays nothing. `moved` is the drag's own reading — a holding cell moves its weights, a stopped one does not. With `kind`, the
+   *  press lays a part of the assembly's model (issue #504, the advice's «Положить так») on `target` ("disk", "ram", a card's number): the same
+   *  verdict and plan the part's drop lays (`overPart`). */
+  layTo(cellId, target, kind = "") {
+    const node = this.node();
+    const facts = this.factsOf(cellId);
+    if (!node || !facts || this.plan.busy) return false;
+    const moved = facts.group !== "bench";
+    if (kind) {
+      const part = this.parts(cellId, kind);
+      const said = part ? part.at(target) : null;
+      if (!said?.may) { this.notify(said ? said.words : t("pathCellMoveRefused")); return false; }
+      this.plan.set(cellId, part.lay(target), { evict: [], moved, target, part: part.planned(target) });
+      this.choose(cellId, "place");
+      this.bring(cellId);
+      this.patch();
+      return true;
+    }
+    const found = this.attempt(cellId, moved, target, "");
+    if (found.result.refused) { this.notify(t("pathCellMoveRefused")); return false; }
+    this.plan.set(cellId, found.result, { evict: found.evict, moved, target });
+    this.choose(cellId, "place");
+    this.bring(cellId);
+    this.patch();
+    return true;
+  }
+
   /** Whether the cell in hand may lie on each lane of the machine as it is now, by the lane's id: the rule the lane under the pointer is
    *  judged by (`lies`), asked of every lane at once when the cell is taken, so the rack says where it may go before the pointer gets there —
    *  lit where it may, dim where it may not (the owner's choice for the launch builder, 2026-11-06; the cells of the list are carried the
    *  same way). null on no machine. */
-  targetsOf(cellId, moved) {
+  targetsOf(cellId, moved, lanes = true) {
     const node = this.node();
     if (!node) return null;
     const ids = [...MachineRoom.of(node).cards.map((c) => String(c.index)), "ram"];
-    return Object.fromEntries(ids.map((id) => [id, MachineDrag.lies(this.attempt(cellId, moved, id, ""))]));
+    // A cell carried only to the places beside the lanes (`aside`) lies on none of them: every lane steps back.
+    return Object.fromEntries(ids.map((id) => [id, lanes && MachineDrag.lies(this.attempt(cellId, moved, id, ""))]));
   }
 
   factsOf(cellId) {
@@ -545,13 +684,35 @@ export class MachineDrag {
       this.grip = { id: grip.dataset.machineGrip, from: Number(grip.dataset.machineGripFrom) || 0, whole: Number(grip.dataset.machineGripWhole) || 0 };
       return;
     }
+    const part = this.partTaken(e);
+    if (part) {
+      this.press = part;
+      part.part.hold?.(this);
+      return;
+    }
     const el = MachineDrag.taken(e.target);
     if (!el) return;
-    const facts = this.factsOf(el.dataset.machinePick);
+    const cellId = String(el.dataset.machinePick);
+    const facts = this.factsOf(cellId);
     if (!facts) return;
     const standing = facts.group === "bench";
-    if (standing ? !facts.launch : facts.group !== "holds" || !facts.stop) return;
-    this.press = { cellId: String(el.dataset.machinePick), x: e.clientX, y: e.clientY, moved: !standing };
+    // The lanes take a stopped cell that can start and a working one that can stop; the places beside them may take one the lanes would not.
+    const lanes = standing ? !!facts.launch : facts.group === "holds" && !!facts.stop;
+    if (!lanes && !this.aside.carries(cellId)) return;
+    this.press = { cellId, x: e.clientX, y: e.clientY, moved: !standing, lanes };
+  }
+
+  /** What a press on a part's grip takes (`PART`): the part in hand where some lane takes it, else nothing — a part every lane refuses, or one
+   *  the controller says nothing of, moves with its assembly and its row has no grip to press. A press on a button of its own takes nothing. */
+  partTaken(e) {
+    if (MachineDrag.OWN.some((own) => e.target?.closest?.(own))) return null;
+    const el = e.target?.closest?.(MachineDrag.PART);
+    if (!el) return null;
+    const cellId = String(el.dataset?.machinePart || "");
+    const part = this.parts(cellId, String(el.dataset?.machinePartKind || ""));
+    const facts = this.factsOf(cellId);
+    if (!part?.movable || !facts) return null;
+    return { cellId, x: e.clientX, y: e.clientY, moved: facts.group !== "bench", lanes: false, part };
   }
 
   moved(e) {
@@ -589,8 +750,11 @@ export class MachineDrag {
   leanStep(drag) {
     drag.frame = 0;
     if (this.drag !== drag) return;
-    for (const scroller of [this.paneOf(), this.pageOf()]) {
-      const step = scroller ? Math.round(PaneLean.at(drag.pointer.y, scroller.top, scroller.bottom) * PaneLean.SPEED) : 0;
+    const pane = this.paneOf();
+    // Keep the map still under the fixed drawer, including when its list has reached the end.
+    const overList = pane?.legend && drag.pointer.y >= pane.top;
+    for (const scroller of overList ? [pane] : [pane, this.pageOf()]) {
+      const step = scroller ? Math.round(PaneLean.at(drag.pointer.y, scroller.top, scroller.bottom, scroller.zone) * PaneLean.SPEED) : 0;
       if (!step) continue;
       const was = scroller.el.scrollTop;
       scroller.el.scrollTop = was + step;
@@ -601,9 +765,18 @@ export class MachineDrag {
     }
   }
 
-  /** The list's pane and where it shows, or null. */
+  /** The list's pane and where it shows, or null when the drawer is closed. */
   paneOf() {
+    const legend = this.doc.querySelector?.(`${MachineDrawer.BUILDS} [data-machine-legend]`);
+    if (legend) {
+      const { top, bottom, left, right } = legend.getBoundingClientRect();
+      const x = this.drag.pointer.x;
+      // Even in landscape, leave the middle half for dropping without scrolling.
+      const zone = Math.min(PaneLean.ZONE, (bottom - top) / 4);
+      return left <= x && x <= right ? { el: legend, top, bottom, legend: true, zone } : null;
+    }
     const el = this.doc.querySelector?.(MachineDrag.PANE);
+    if (!el || this.doc.defaultView?.getComputedStyle?.(el)?.visibility === "hidden") return null;
     const box = el?.getBoundingClientRect?.();
     return box ? { el, top: box.top, bottom: box.bottom } : null;
   }
@@ -620,16 +793,22 @@ export class MachineDrag {
   }
 
   begin() {
-    const { cellId, moved } = this.press;
-    this.drag = { cellId, moved, saved: this.plan.snapshot(), key: null, result: null };
+    const { cellId, moved, lanes, part = null } = this.press;
+    this.drag = { cellId, moved, lanes, part, saved: this.plan.snapshot(), key: null, result: null, beside: null };
     this.press = null;
     this.plan.dragging = true;
-    this.plan.targets = this.targetsOf(cellId, moved);
+    // A part in hand: each lane, the shelves too, says its word from the moment it is taken; the places beside the lanes take no part.
+    this.plan.targets = part ? part.targets(this.node()) : this.targetsOf(cellId, moved, lanes);
+    this.plan.says = part ? part.says(this.node()) : null;
+    if (!part) this.aside.take(cellId, this.factsOf(cellId) || {});
     this.doc.documentElement?.classList?.add?.("machine-dragging");
+    // Leave room below the lanes for the group targets, even with the phone's wrapped header.
+    const map = !part && this.doc.querySelector?.(".machine-map");
+    if (map?.getBoundingClientRect?.().bottom > this.doc.defaultView?.innerHeight * 0.6) map.scrollIntoView({ block: "start" });
     this.tag = this.doc.createElement?.("div") || null;
     if (this.tag) {
       this.tag.className = "machine-drag-tag";
-      this.tag.textContent = String(this.name(cellId));
+      this.tag.textContent = String(part ? part.tag : this.name(cellId));
       this.doc.body?.appendChild?.(this.tag);
     }
   }
@@ -638,42 +817,70 @@ export class MachineDrag {
     if (this.tag?.style) this.tag.style.transform = `translate(${Math.round(x + 14)}px, ${Math.round(y - 12)}px)`;
   }
 
-  /** What is under the pointer: {target, occupant} — the occupant the cellId of the block there — or {block: true} for the block of the
-   *  model picked, or nothing. */
+  /** What is under the pointer: {target, occupant} — the occupant the cellId of the block there — or {block: true} for the list of models
+   *  (`BLOCK`), or {beside} — a place beside the lanes (`aside`) —, or nothing. */
   under(x, y) {
-    const el = this.doc.elementFromPoint?.(x, y);
+    let el = this.doc.elementFromPoint?.(x, y);
+    if (!this.drag?.part && MachineDrawer.carry(this.doc, el)) el = this.doc.elementFromPoint?.(x, y);
+    // A part in hand lies on a shelf of the machine's disks too: the shelf is a lane of the disk then, by its word ("shelf:cache").
+    const shelf = this.drag?.part ? el?.closest?.('[data-t="machine-map-shelf"]') : null;
+    if (shelf) return { target: `shelf:${String(shelf.dataset.tId || "")}`, occupant: "" };
     const lane = el?.closest?.('[data-t="machine-map-lane"]');
     if (lane) {
       const id = String(lane.dataset.tId || "");
       const block = el.closest?.('[data-t="machine-map-block"]');
       return { target: id === "ram" ? "ram" : id.replace(/^gpu-/, ""), occupant: block ? String(block.dataset.machinePick || "") : "" };
     }
+    const beside = this.aside.place(el);
+    if (beside) return { beside };
     return el?.closest?.(MachineDrag.BLOCK) ? { block: true } : {};
   }
 
-  /** What the drag says over `what`: a plan laid there, a refusal, or nothing. */
+  /** What the drag says over `what`: a plan laid there, a refusal, a place beside the lanes, or nothing. A cell carried only to the places
+   *  beside the lanes lays no plan on a lane. */
   over(x, y) {
     const what = this.under(x, y);
     const key = JSON.stringify(what);
     if (key === this.drag.key) return;
     this.drag.key = key;
-    const { cellId, moved, saved } = this.drag;
+    const { cellId, moved, saved, lanes, part } = this.drag;
     const node = this.node();
     this.plan.drop = "";
     this.plan.dropOk = true;
     this.drag.result = null;
-    if (what.target !== undefined && node) {
+    if (part?.over) {
+      part.over(what.target, this);
+    } else if (what.target !== undefined && node && part) {
+      this.overPart(what.target);
+    } else if (what.target !== undefined && node && lanes) {
       const found = this.attempt(cellId, moved, what.target, what.occupant);
       this.plan.drop = what.target;
       this.plan.dropOk = MachineDrag.lies(found);
       this.drag.result = found.result;
       if (found.result.refused) this.plan.restore(saved);
-      else this.plan.set(cellId, found.result, { evict: found.evict, moved });
+      else this.plan.set(cellId, found.result, { evict: found.evict, moved, target: what.target });
     } else {
       this.plan.restore(saved);
     }
     this.drag.block = !!what.block;
+    this.drag.beside = what.beside || null;
+    // The tag under the pointer says a place that refuses the cell, as the ring of a lane does (machine.css `.machine-drag-tag.is-refused`);
+    // a part in hand, a lane that refuses it.
+    const refused = !!this.aside.hover(this.drag.beside) || !!this.drag.result?.said;
+    this.tag?.classList?.toggle?.("is-refused", refused);
     this.patch();
+  }
+
+  /** The part in hand over the lane `target`: the controller's verdict decides — a lane it allows lays the assembly's plan with the fields the
+   *  drop writes, one it refuses lays nothing and its words are what a drop there says. */
+  overPart(target) {
+    const { cellId, moved, saved, part } = this.drag;
+    const said = part.at(target);
+    this.plan.drop = target;
+    this.plan.dropOk = said.may;
+    this.drag.result = said.may ? { part: true } : { said: said.words };
+    if (said.may) this.plan.set(cellId, part.lay(target), { evict: [], moved, target, part: part.planned(target) });
+    else this.plan.restore(saved);
   }
 
   static fits(verdict) {
@@ -689,20 +896,29 @@ export class MachineDrag {
     }
     this.press = null;
     if (!this.drag) return;
-    const { cellId, moved, result, block, saved } = this.drag;
+    const { cellId, moved, result, block, saved, lanes, beside } = this.drag;
+    // A place beside the lanes is told of the drop before `finish` lets the carry go; what it sends comes after.
+    if (this.drag.part?.drop) this.drag.part.drop();
+    else if (beside) this.aside.drop(beside);
     this.finish();
     // The click that ends a drag comes at once, if it comes at all: a press and a release on different elements may give none, and
     // the next real click must not be taken for it.
     this.swallow = true;
     let stopping = false;
-    const laid = !!result && !result.refused;
+    const laid = !!result && !result.refused && !result.said;
     if (laid) {
-      this.choose(cellId);
+      this.choose(cellId, "place");
     } else {
       this.plan.restore(saved);
-      if (result?.refused) this.notify(t(result.refused));
-      else stopping = block && moved;
+      if (result?.refused) this.notify(t(result.refused, result.holes));
+      // A part dropped on a lane that refuses it: that lane's own words.
+      else if (result?.said) this.notify(result.said);
+      // Only a cell the lanes take stops on the list of models: one carried for the places beside them alone (on its way up, or down) was never
+      // a drag of this kind.
+      else stopping = block && moved && lanes;
     }
+    // A drag can begin without a click: expose this cell's confirmed Stop before pressing it.
+    if (stopping) this.choose(cellId);
     // The cell's own Stop is pressed by a click too: pressed with the guard still up, the guard took it for the drag's last click
     // and a running cell dragged down stayed as it was (1.3.695, seen first on the real page).
     setTimeout(() => {
@@ -722,6 +938,7 @@ export class MachineDrag {
     }
     if (!this.drag) return undefined;
     const { saved } = this.drag;
+    this.drag.part?.abort?.();
     this.finish();
     this.plan.restore(saved);
     this.patch();
@@ -734,6 +951,8 @@ export class MachineDrag {
     this.plan.drop = "";
     this.plan.dropOk = true;
     this.plan.targets = null;
+    this.plan.says = null;
+    this.aside.end();
     this.doc.documentElement?.classList?.remove?.("machine-dragging");
     this.tag?.remove?.();
     this.tag = null;
@@ -759,7 +978,7 @@ export class MachineDrag {
     const leaving = mine ? this.plan.leaving() : [];
     const { after, room } = this.roomOf(node, leaving);
     const shares = mine && this.plan.shares ? this.plan.shares : MachineDrag.sharesOf(this.place(facts, after), room);
-    this.plan.set(cellId, move.share(shares, id, want, room), { evict: mine ? this.plan.evict : [], moved: mine && this.plan.moved });
+    this.plan.set(cellId, move.share(shares, id, want, room), { evict: mine ? this.plan.evict : [], moved: mine && this.plan.moved, target: mine ? this.plan.destination : "" });
     this.patch();
   }
 
@@ -804,9 +1023,9 @@ export class MachinePlanStart {
   static SEEN_MS = 15_000;
 
   /**
-   * @param save ({cellId, config, cacheModels} | {hostId, config, cacheModels}) → the controller keeps the config
+   * @param save ({cellId, config, cacheModels, setProvenance?} | {hostId, config, cacheModels, setProvenance?}) → the controller keeps the config
    *   (POST /api/topology/server-cell/save-config): for the cell named, or, with no cellId, for a new cell it makes on that machine —
-   *   its answer then names the new cell (`cellId`)
+   *   its answer then names the new cell (`cellId`); `setProvenance`, when the launch was taken from a saved set, is kept beside the config (issue #205)
    * @param act (cellId, action) → true when a cell was asked to start or stop; false when it was refused, the reason already said
    * @param phase (cellId) → the phase of a cell now, as the topology says, the topology read anew
    * @param name (cellId) → the cell as the page names it, for the words of a failure
@@ -855,22 +1074,33 @@ export class MachinePlanStart {
   }
 
   /** @param plan the plan, for the cell it names (MachinePlan.cellId); @param makeOn "" for a cell that is kept, or the machine the launch
-   *  built under the map is made on — the plan then names the builder's key, and the save makes the cell; @param config the config as
-   *  stored; @param cacheModels its own setting
-   *  @param made (key, cellId) → heard as soon as the save made the launch's cell, `key` the one the plan was laid under: the plan is that
-   *  cell's from then on (MachinePlan.becomes), whatever the start does next
+   *  built under the map is made on — the plan then names the builder's key, and the save makes the cell; @param reuse "", or the cell the
+   *  machine keeps of that launch's assembly (issue #110): the save writes the plan's place into that cell, which is started, and none is
+   *  made; @param build what the save keeps of the planned build (build-values.js PlannedBuild): a build read off the board keeps its
+   *  values, the plan's roles placed in them; @param config the config as stored, for a start handed no `build`: the launch built under
+   *  the map, which keeps no values yet (PlannedBuild.onFields); @param cacheModels its own setting; @param setProvenance the mark of the
+   *  set the launch was taken from (issue #205), {id, name} — the save keeps it beside the config, stamped with its own moment; null when
+   *  the launch is from no saved set, and then the save keeps the mark the cell already has
+   *  @param made (key, cellId) → heard as soon as the save made the launch's cell, or wrote into the one the machine keeps of it, `key` the
+   *  one the plan was laid under: the plan is that cell's from then on (MachinePlan.becomes), whatever the start does next
    *  @returns whether the cell was asked to start; false when an action was refused. */
-  async run({ plan, makeOn = "", config, cacheModels, made = () => {} }) {
+  async run({ plan, makeOn = "", reuse = "", build = null, config, cacheModels, setProvenance = null, made = () => {} }) {
     const key = plan.cellId;
     const leaving = plan.leaving();
-    const fields = { ...plan.fields };
+    // What the save keeps, laid before anything stops: a build the plan cannot be laid over is refused in words, and nobody is stopped
+    // for it (#651 step 5, the coordinator's letter of 2026-12-13).
+    const laid = (build || PlannedBuild.onFields(config)).laid({ ...plan.fields });
     for (const id of leaving) {
       if (!await this.act(id, "stop")) return false;
     }
     for (const id of leaving) await this.waitFor(id);
     plan.letGone();
-    const id = await this.saved(key, makeOn, { config: { ...config, ...fields }, cacheModels: !!cacheModels });
-    if (makeOn) {
+    // The mark rides beside the config, never in it: a field of the config is a setting the engine runs (issue #205). Values go with a
+    // build that keeps them, as they are, and with no other: a save of its config alone made a build on values over again from its fields.
+    const body = { config: laid.config, ...(laid.values ? { values: laid.values } : {}), cacheModels: !!cacheModels,
+                   ...(setProvenance ? { setProvenance } : {}) };
+    const id = await this.saved(reuse || key, reuse ? "" : makeOn, body);
+    if (makeOn || reuse) {
       plan.becomes(id);
       made(key, id);
     }
@@ -879,10 +1109,12 @@ export class MachinePlanStart {
     return true;
   }
 
-  /** The plan's two buttons. `target` says what a start needs of the planned cell: {config, cacheModels, question, room}, and `makeOn`, the
-   *  machine, for the launch being built, which the save makes — at once or as a promise (the launch is given its config by the cell form,
-   *  add-model.js `formConfig`); `redraw` draws the map again; `made` (key, cellId) hears the launch's cell made (`run`). Refused or failed,
-   *  the plan stays and the reason is said. */
+  /** The plan's two buttons. `target` says what a start needs of the planned cell: {build | config, cacheModels, setProvenance, question,
+   *  room}, where `build` is the cell as the save keeps it (`run`), and
+   *  `makeOn`, the machine, for the launch being built, which the save makes — at once or as a promise (the launch's config is assembled from its data,
+   *  launch-config.js `LaunchConfig.of`, issue #198) — or `reuse`, the cell the machine keeps of the launch's assembly, which is started instead (issue
+   *  #110); `redraw` draws the map again; `made` (key, cellId) hears the launch become a cell (`run`). Refused or failed, the plan stays and
+   *  the reason is said. */
   bind(doc, { plan = MACHINE_PLAN, target = () => null, confirm = async () => true, notify = () => {}, redraw = () => {}, made = () => {} } = {}) {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
@@ -897,20 +1129,23 @@ export class MachinePlanStart {
       e.preventDefault?.();
       // What the start needs may take a while (a form filled), and a second press in between is no second start.
       const asked = plan.cellId;
+      const askedPlan = plan.key();
       this.asking = true;
       let what = null;
       try {
         what = await target(plan);
         if (!what || !(await confirm(what.question))) return;
+        if (what.verify && !await what.verify()) return;
       } finally {
         this.asking = false;
       }
       // The plan may have gone while the operator was asked (a drawing found its cell gone): nothing is started for it.
-      if (!plan.on || plan.cellId !== asked) return;
+      if (!plan.on || plan.cellId !== asked || plan.key() !== askedPlan) return;
       plan.begin(what.room);
       redraw();
       try {
-        if (await this.run({ plan, makeOn: String(what.makeOn || ""), config: what.config, cacheModels: what.cacheModels, made })) plan.clear();
+        if (await this.run({ plan, makeOn: String(what.makeOn || ""), reuse: String(what.reuse || ""), build: what.build || null,
+                             config: what.config, cacheModels: what.cacheModels, setProvenance: what.setProvenance || null, made })) plan.clear();
         else plan.end();
       } catch (err) {
         plan.end();

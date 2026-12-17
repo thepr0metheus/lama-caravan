@@ -31,20 +31,26 @@ impl HostRecord {
     /// Computed on every read and never stored: a stored "online" is a claim that goes stale the moment it is written.
     const COMPUTED: [&'static str; 2] = ["state", "ageSeconds"];
 
-    /// ("online" | "stale", age in seconds or `None`). Never heard is stale with an unknown age: not zero, which would read as "just now".
+    /// ("online" | "stale" | "waiting", age in seconds or `None`). A record with no report's moment waits for the machine's first report since
+    /// this controller started: when it was heard before is no figure the file keeps (`HostFigures`), and its age is unknown — not zero,
+    /// which would read as "just now", and not silence, which it has not been seen to keep.
     pub fn liveness(record: &Value, now: i64, ttl: i64) -> (&'static str, Option<i64>) {
-        // absent-ok: `int(... or 0)`: 0 says never heard, as the next line reads it.
+        // absent-ok: `int(... or 0)`: 0 says not heard since the start, as the next lines read it.
         let last_seen = Coerce::whole(record.get("lastSeen"));
-        let age = (last_seen != 0).then_some(now - last_seen);
-        (if last_seen != 0 && now - last_seen <= ttl { "online" } else { "stale" }, age)
+        if last_seen == 0 {
+            return ("waiting", None);
+        }
+        (if now - last_seen <= ttl { "online" } else { "stale" }, Some(now - last_seen))
     }
 
-    /// A machine in three words: who it is, what it is called, whether it answers: what a node of the board and the bar's list of machines both say of it.
+    /// A machine in four words: who it is, what it is called, whether it answers, whether its first report since the controller's start is
+    /// awaited: what a node of the board and the bar's list of machines both say of it.
     pub fn brief(record: &Value) -> Value {
         let id = Coerce::text(record.get("id"));
         let name =
             if Coerce::truthy(record.get("name")) { record.get("name").cloned().unwrap_or(Value::Null) } else { json!(id) };
-        json!({"id": id, "name": name, "online": record.get("state").and_then(Value::as_str) == Some("online")})
+        let state = record.get("state").and_then(Value::as_str);
+        json!({"id": id, "name": name, "online": state == Some("online"), "waiting": state == Some("waiting")})
     }
 
     /// Where a machine stands in the board's "Machines" section: by its address as a number, then by name. Not by liveness: a machine that goes silent keeps its place. One with no address, or with one that is no IP, stands after the addressed ones, by name.
@@ -91,10 +97,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_machine_never_heard_is_stale_with_no_age() {
-        assert_eq!(HostRecord::liveness(&json!({}), 100, 180), ("stale", None));
+    fn a_machine_not_heard_since_the_start_waits_with_no_age() {
+        assert_eq!(HostRecord::liveness(&json!({}), 100, 180), ("waiting", None));
+        assert_eq!(HostRecord::liveness(&json!({"id": "box", "agentUrl": "http://a"}), 100, 180), ("waiting", None));
         assert_eq!(HostRecord::liveness(&json!({"lastSeen": 50}), 100, 180), ("online", Some(50)));
-        assert_eq!(HostRecord::liveness(&json!({"lastSeen": 50}), 300, 180), ("stale", Some(250)));
+        assert_eq!(
+            HostRecord::liveness(&json!({"lastSeen": 50}), 300, 180),
+            ("stale", Some(250)),
+            "negative: heard, then silent"
+        );
+        let brief = |state: &str| HostRecord::brief(&json!({"id": "box", "state": state}));
+        assert_eq!((brief("waiting")["online"].clone(), brief("waiting")["waiting"].clone()), (json!(false), json!(true)));
+        assert_eq!((brief("stale")["online"].clone(), brief("stale")["waiting"].clone()), (json!(false), json!(false)));
+        assert_eq!((brief("online")["online"].clone(), brief("online")["waiting"].clone()), (json!(true), json!(false)));
     }
 
     #[test]

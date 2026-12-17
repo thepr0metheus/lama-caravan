@@ -1,6 +1,8 @@
 //! A process on this machine that the scout did not start: found by the command line it runs, or by the port it listens on. This is how a cell outlives
 //! a scout restart: the registry remembers a pid and a marker, and these questions check that memory against the host. Each is one question to the OS; none of them keeps anything.
 
+use super::mapped_files::MappedFiles;
+use super::scope_memory::ScopeMemory;
 use crate::commands::Commands;
 use crate::machine::Listeners;
 use os::{Cpu, Signals};
@@ -12,22 +14,32 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The group of processes a cell's own scope holds. systemd made it for this one cell, so what stands in it is the cell's, whatever it did to itself: vLLM's engine takes the name `VLLM::EngineCore`
-/// over its environment, and the mark goes with it. Stopped while it loaded, the server went, and the engine read on and kept 6 GB of the card with nobody knowing it (2026-11-03).
+/// A cell's own scope: the folder systemd made for this one cell, and the two questions it answers. Who stands in it — vLLM's
+/// engine takes the name `VLLM::EngineCore` over its environment, and the mark goes with it; stopped while it loaded, the server
+/// went, and the engine read on and kept 6 GB of the card with nobody knowing it (2026-11-03). And what it holds of the machine's
+/// memory against the ceilings it was given — a cell of 42.4 GiB under a soft ceiling of 42.3 GiB ran twenty to fifty times
+/// slower, and nothing said so until the folder was read (#183).
 pub struct CellScope {
-    procs: PathBuf,
+    folder: PathBuf,
 }
 
 impl CellScope {
     /// The processes in it now.
     pub fn pids(&self) -> Vec<i64> {
         // absent-ok: a scope gone with its last process holds nothing.
-        let said = fs::read_to_string(&self.procs).unwrap_or_default();
+        let said = fs::read_to_string(self.folder.join("cgroup.procs")).unwrap_or_default();
         said.split_whitespace().filter_map(|word| word.parse().ok()).collect()
+    }
+
+    /// What the group's own accounting says of memory: its charge against the ceilings. `None` where it says nothing, which a
+    /// cell that runs in no scope of its own, or on a system that accounts no memory here, is.
+    pub fn memory(&self) -> Option<ScopeMemory> {
+        ScopeMemory::read(&self.folder)
     }
 }
 
 /// The questions.
+#[derive(Clone)]
 pub struct HostProcesses {
     proc_root: PathBuf,
     groups_root: PathBuf,
@@ -64,6 +76,11 @@ impl HostProcesses {
     /// The same, for the scout of this folder: what another's started is not its own.
     pub fn of_scout(self, home: &Path) -> Self {
         Self { home: home.display().to_string(), ..self }
+    }
+
+    /// The folder of the scout these questions are asked for: the mark of whose a process is (`HOME_ENV`).
+    pub fn scout_home(&self) -> &str {
+        &self.home
     }
 
     fn of(&self, pid: i64, file: &str) -> PathBuf {
@@ -113,7 +130,7 @@ impl HostProcesses {
         let made_alone = name.starts_with("run-") && name.ends_with(".scope");
         let mine = self.group_of(i64::from(std::process::id()));
         (made_alone && mine.as_deref() != Some(group.as_str()))
-            .then(|| CellScope { procs: self.groups_root.join(group.trim_start_matches('/')).join("cgroup.procs") })
+            .then(|| CellScope { folder: self.groups_root.join(group.trim_start_matches('/')) })
     }
 
     /// What `pid`'s environment says, when this scout's: a process another scout started is its own (a cell of no word on whose was started before scouts said it, and is this one's).
@@ -173,13 +190,31 @@ impl HostProcesses {
             .collect()
     }
 
+    /// The processes this scout started that carry the mark `name` in their environment: what a trial of a scout before this one left
+    /// running (#223). Nothing where `/proc` does not say.
+    pub fn marked(&self, name: &str) -> Vec<i64> {
+        let me = i64::from(std::process::id());
+        let Ok(entries) = fs::read_dir(&self.proc_root) else {
+            return Vec::new();
+        };
+        let pids = entries.flatten().filter_map(|entry| entry.file_name().to_str()?.parse::<i64>().ok());
+        let theirs = |pid: &i64| *pid != me && self.own_environment(*pid).is_some_and(|raw| Self::value_in(&raw, name).is_some());
+        let mut found: Vec<i64> = pids.filter(theirs).collect();
+        found.sort_unstable();
+        found
+    }
+
+    /// When the machine booted, in epoch seconds (`btime` of `/proc/stat`); `None` when it does not say.
+    pub fn booted_at(&self) -> Option<i64> {
+        fs::read_to_string(self.proc_root.join("stat"))
+            .ok()
+            .and_then(|text| text.lines().find_map(|line| line.strip_prefix("btime ")?.trim().parse::<i64>().ok()))
+    }
+
     /// When `pid` started, in epoch seconds; 0 when `/proc` does not say: a cell found again without a record is then as old as its adoption.
     pub fn started_at(&self, pid: i64) -> i64 {
         let ticks = self.stat_fields(pid).and_then(|fields| fields.get(19)?.parse::<i64>().ok());
-        let booted = fs::read_to_string(self.proc_root.join("stat"))
-            .ok()
-            .and_then(|text| text.lines().find_map(|line| line.strip_prefix("btime ")?.trim().parse::<i64>().ok()));
-        match (ticks, booted, Cpu::clock_ticks()) {
+        match (ticks, self.booted_at(), Cpu::clock_ticks()) {
             (Some(ticks), Some(booted), Some(per_second)) => booted + ticks / per_second,
             _ => 0,
         }
@@ -243,10 +278,23 @@ impl HostProcesses {
         total
     }
 
+    /// What the processes map of the files under `folders` and how much of it is in memory (`MappedFiles`, #502); `None` where
+    /// `/proc` says nothing of any of them.
+    pub fn mapped_files(&self, pids: &[i64], folders: &[PathBuf]) -> Option<MappedFiles> {
+        MappedFiles::read(&self.proc_root, pids, folders)
+    }
+
     /// The memory a cell's processes hold in RAM, in bytes: the RSS of `pid` and of everything it started, from one `ps` table. `None` when there is no table or it does not hold the
     /// process: "not told" is not "nothing".
     pub fn resident(pid: i64, table: Option<&BTreeMap<i64, Value>>) -> Option<i64> {
         let table = table.filter(|table| table.contains_key(&pid))?;
+        // absent-ok: a process the table holds with no figure holds nothing that was told.
+        let kib: i64 = Self::tree(pid, table).iter().filter_map(|member| table.get(member)?.get("rssKb")?.as_i64()).sum();
+        Some(kib * 1024)
+    }
+
+    /// `pid` and every process under it in one `ps` table (`Machine::processes`), up to the tree's limit: a runaway fork is not walked.
+    pub fn tree(pid: i64, table: &BTreeMap<i64, Value>) -> BTreeSet<i64> {
         let mut children: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
         for (child, row) in table {
             // absent-ok: a row of no parent hangs from no process.
@@ -259,9 +307,7 @@ impl HostProcesses {
                 todo.extend(children.get(&current).into_iter().flatten().copied());
             }
         }
-        // absent-ok: a process the table holds with no figure holds nothing that was told.
-        let kib: i64 = found.iter().filter_map(|member| table.get(member)?.get("rssKb")?.as_i64()).sum();
-        Some(kib * 1024)
+        found
     }
 
     /// The exec'd argv[0] may be a resolved binary path, so besides the exact substring also accept the marker's argument tail.

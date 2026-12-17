@@ -9,6 +9,8 @@ copies drift: this is what stops it. Fails when
   * a page does not hold exactly one `<header class="topbar">`, or its bar is not between the two marker
     comments, or what stands between them is not what the template renders — the message names the first
     line that differs, so "someone edited one page" reads as that and not as "CI is red";
+  * a page does not link the bar's stylesheets (cards.css, form.css): the header draws unstyled without them
+    (issue #58 on /benchmarks, issue #70 on /quants);
   * the way back is hidden anywhere but on the main board: the one rule that hides `.topbar-back` is
     `html:not([data-board-view="machine"]) .topbar-back[data-view-only="machine"]`, only the board's row (index.html)
     may say its link is for the machine's view, and board-view.js must still say "main" and "machine" for the two
@@ -109,8 +111,28 @@ def way_back_problems():
     return bad
 
 
+#: The bar's stylesheets: the nav pills, the language and the machines menus live in cards.css, the account chip and its
+#: menu in form.css. Every page carries the same bar (the template), so every page must link both — a page that lacks one
+#: draws the bar as bare underlined text and grey buttons in a column (issue #58 on /benchmarks, issue #70 on /quants).
+HEADER_CSS = ("cards.css", "form.css")
+
+
+def header_css_problems():
+    bad = []
+    for name, row in AppHeader.PAGES.items():
+        path = AppHeader.path(name)
+        if not path.is_file():
+            continue
+        html = path.read_text(encoding="utf-8")
+        for css in HEADER_CSS:
+            if f'href="/css/{css}"' not in html:
+                bad.append(f"static/{row.file}: the bar's styles are not linked — no /css/{css}; without it the header "
+                           f"draws unstyled (issue #58, #70)")
+    return bad
+
+
 def main():
-    problems = page_problems() + way_back_problems()
+    problems = page_problems() + way_back_problems() + header_css_problems()
     if problems:
         print("header: FAILED")
         for line in problems:

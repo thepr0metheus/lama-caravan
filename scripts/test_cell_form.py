@@ -41,6 +41,10 @@ sys.path.insert(0, str(ROOT / "cells"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import _multipart_cases as table  # noqa: E402
+from _cell_files import CellFiles  # noqa: E402
+
+# A server is imported by its name wherever the repository keeps it: cells/, or its package's folder (#229).
+CellFiles.importable()
 import cell_base  # noqa: E402
 from cell_base import Form  # noqa: E402
 

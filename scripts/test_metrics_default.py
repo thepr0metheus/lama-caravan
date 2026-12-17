@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _contract import Contract  # noqa: E402
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -35,8 +36,7 @@ PROBE = r'''
 import "./_js_globals.mjs";
 const P = await import("../static/js/cell-plan.js");
 const cases = JSON.parse(process.env.CASES);
-console.log(JSON.stringify(cases.map((v) => P.CellFields.toggle("ENABLE_METRICS", v === null ? {} : { ENABLE_METRICS: v }))));
-'''
+''' + emit('cases.map((v) => P.CellFields.toggle("ENABLE_METRICS", v === null ? {} : { ENABLE_METRICS: v }))')
 
 
 def form_reads():

@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 /**
  * The voice window: talk to a running cell by voice or by text, from its card (the owner, 2026-10-21: run the voice
  * models from the board and talk to them somewhere, "as I talk to a new text model in Open WebUI").
@@ -17,7 +18,6 @@ import { t } from "./i18n.js";
 import { runnerRegistry } from "./llama-edit.js";
 import { state } from "./state.js";
 import { api, escapeHtml } from "./utils.js";
-
 /** A recording as the cells read it: 16-bit PCM, mono. */
 export class WavFile {
   /** The rate a recording is sent at: what every recogniser of the fleet reads, a third of a 48 kHz microphone. */
@@ -201,7 +201,7 @@ export class TalkCell {
   buttonHtml(running) {
     if (!this.spec) return "";
     const id = escapeHtml(this.cellId);
-    const label = `🎙<span class="nab-lbl">${escapeHtml(t("talkOpen"))}</span>`;
+    const label = `${CaravanIcon.html("audio")}<span class="nab-lbl">${escapeHtml(t("talkOpen"))}</span>`;
     if (!running) {
       return this.talksAlways
         ? `<button class="node-action-btn muted" type="button" disabled title="${escapeHtml(t("talkOpenStopped"))}">${label}</button>` : "";
@@ -331,8 +331,8 @@ export class TalkWindow {
     const row = this.modeRow;
     const id = this.cell.cellId;
     const close = escapeHtml(t("close"));
-    const head = `<div class="talk-head"><strong class="talk-name">🎙 ${escapeHtml(t("talkTitle", { name: this.cell.title }))}</strong>`
-      + `<button type="button" class="talk-close" data-talk-close="1" data-t="talk-close" title="${close}" aria-label="${close}">✕</button></div>`;
+    const head = `<div class="talk-head"><strong class="talk-name">${CaravanIcon.html("audio")} ${escapeHtml(t("talkTitle", { name: this.cell.title }))}</strong>`
+      + `<button type="button" class="talk-close" data-talk-close="1" data-t="talk-close" title="${close}" aria-label="${close}">${CaravanIcon.html("close")}</button></div>`;
     const tabs = this.modes.length > 1
       ? `<div class="talk-modes" role="group">${this.modes.map((m) => `<button type="button" class="talk-mode" data-talk-mode="${escapeHtml(m.id)}"`
         + ` data-t="talk-mode" data-t-id="${escapeHtml(m.id)}" aria-pressed="${m.id === this.mode}"${this.busy || this.recorder.recording ? " disabled" : ""}>`
@@ -384,7 +384,7 @@ export class TalkWindow {
     const state = sampling ? "recording" : this.sample ? "recorded" : "none";
     const record = `<button type="button" class="talk-go${sampling ? " recording" : ""}" data-talk-sample-record="1" data-t="talk-sample-record"`
       + ` aria-pressed="${sampling}"${this.busy || (this.recorder.recording && !sampling) ? " disabled" : ""}>`
-      + `${escapeHtml(sampling ? `■ ${t("stop")}` : t("talkSampleRecord"))}</button>`;
+      + `${CaravanIcon.html(sampling ? "stop" : "record")} ${escapeHtml(sampling ? t("stop") : t("talkSampleRecord"))}</button>`;
     const seconds = sampling ? `<span class="talk-rec" data-talk-seconds>${escapeHtml(t("talkRecording", { seconds: this.recorder.seconds.toFixed(1) }))}</span>` : "";
     const got = this.sample
       ? `<audio controls preload="metadata" src="data:audio/wav;base64,${escapeHtml(this.sample.audio)}"></audio>`
@@ -445,7 +445,7 @@ export class TalkWindow {
     const label = this.busy ? t("talkWaiting") : recording ? t("talkStopSend") : t("talkRecord");
     const seconds = recording ? `<span class="talk-rec" data-talk-seconds>${escapeHtml(t("talkRecording", { seconds: this.recorder.seconds.toFixed(1) }))}</span>` : "";
     return `<div class="talk-input"><button type="button" class="talk-go${recording ? " recording" : ""}" data-talk-record="1" data-t="talk-record"`
-      + ` aria-pressed="${recording}"${this.busy ? " disabled" : ""}>${escapeHtml(label)}</button>${seconds}${clear}</div>`;
+      + ` aria-pressed="${recording}"${this.busy ? " disabled" : ""}>${this.busy ? "" : CaravanIcon.html(recording ? "stop" : "record") + " "}${escapeHtml(label)}</button>${seconds}${clear}</div>`;
   }
 
   mount() {

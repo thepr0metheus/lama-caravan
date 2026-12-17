@@ -1,0 +1,163 @@
+# Basalt (jesdga95/basalt, MIT; a fork of Strata): one `.basalt` pack on a Blackwell primary with an optional supported second card, its expert cache sized by the engine
+# to the card's free VRAM and its resident experts to the machine's free RAM. The format: docs/engine-packages.md. Its line comes from
+# [start]. The program reads the pack's table to say what memory the start keeps (BasaltRunner, rules::BasaltMemory).
+format = 1
+
+[engine]
+id = "basalt"
+jobs = ["llm"]
+icon = "\U0001F30B"  # volcano
+# Where it is made: a link to this repository is this package's (#224), though it installs from the release's archive.
+repository = "https://github.com/jesdga95/basalt"
+
+[words]
+label_key = "runnerBasalt"
+benefits_key = "runnerBasaltBenefits"
+minus_key = "runnerBasaltMinus"
+needs_key = "runnerNeedsBasalt"
+
+[models]
+artifacts = ["basalt"]
+formats = ["basalt"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE"]
+# How the start hands it its model (#228): one .basalt pack of the library; run_basalt.sh takes nothing else.
+give = "file"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+api = "openai"
+token_context = true
+
+[devices]
+gpu_only = true
+# An explicit validated pair is passed through the ordered CUDA mask. Otherwise the runner keeps its single pin.
+
+[cell]
+needs_models_dir = true
+work_folder = true
+# The scout that brings the model a launcher's line names and starts the line in the background (2.31.0).
+min_scout = "2.31.0"
+
+[talk]
+modes = ["text-chat"]
+
+# A build on values starts from the commands of its aliases (#651 step 3): the launcher with the cell's port, the commands, and the pack
+# after them, where run_basalt.sh reads it; the launcher reads its options anywhere around the port and the pack, and refuses a flag it
+# does not know. What the start weighs of the experts in RAM stays the caravan's: CARAVAN_RESIDENT_EXPERTS_MIB (BasaltRunner::BUDGET_ENV).
+[start]
+command = "bash $HOME/run_basalt.sh {port} {commands} {model}"
+folder_rule = "picked"
+display_name = "Basalt"
+
+# The line of a build still on its fields (#651 step 3, until step 5 takes the fields away): the line of before, word for word. Five
+# values always, with the launcher's own defaults; the conversation cache (#618) — the engine's own --conversation-cache-mib, which
+# basalt-server passes to the engine as typed (0.5.5 and 0.6.0 serve/config.py) — only above 0, its default, after the pack.
+[start.fields_line]
+command = "bash $HOME/run_basalt.sh {port} --context {CTX_SIZE=32768|0} --parallel {PARALLEL=1} --kv {KV_CACHE_DTYPE=auto} --vision {BASALT_VISION=off} --resident-budget-gib {BASALT_RESIDENT_GIB=auto} {model}"
+
+[[start.fields_line.args]]
+words = ["--conversation-cache-mib", "{CACHE_RAM=0}"]
+unless = ["0"]
+
+# Basalt computes its VRAM from the pack and the card, and its expert cache takes what is free on the card (#410): a start needs
+# floor_mib free there, and the engine leaves reserve_mib of it to others. What it keeps in RAM is the pack's table (BasaltRunner,
+# rules::BasaltMemory).
+[memory]
+rule = "free"
+floor_mib = 256
+reserve_mib = 256
+who = "Basalt"
+why = "minimum free VRAM before the engine computes its model-specific memory plan"
+ram = "resident"
+
+# At most this many GiB of experts in RAM (#328): the engine's `--resident-budget-gib`, on the line as the operator wrote it — by its
+# alias's command on values, by this field on fields, where the line says `auto` for nothing asked (a word the alias, a number of GiB,
+# cannot hold: such a build stays on its fields, #651 step 3). The need and the scope's ceiling are weighed by it (`rules::ExpertBudget`);
+# what the start then tells the engine of the weighed figure (CARAVAN_RESIDENT_EXPERTS_MIB, #327) is that budget held by the ceiling, and
+# basalt_launch.py takes it where said.
+# MiB of RAM for the conversation cache (#618), the alias every engine that keeps one carries in the same field. The promise holds the
+# budget beside the dense side and the need says it as its own part (rules::BasaltPromise); -1, llama.cpp's «no limit», Basalt refuses.
+# What a scout fetches before a cell starts: the launcher and the adapter of Basalt's server, beside this file, and the rule of an
+# engine's home from the caravan's cells/.
+[assets]
+files = ["run_basalt.sh", "engine_home.sh", "basalt_launch.py"]
+
+# The newest release, 0.5.5 of 2026-11-21: moved from 0.3.2 on the owner's word of 2026-11-22, the newest versions of every engine.
+# Its `.basalt` format and config stay version 2 since 0.2.0, so the packs a library holds for 0.3.2 are read as they are (the
+# publishers' files of the four Flash-Next packs the caravan runs say version 2 in their headers, read on 2026-11-22, and none was
+# published again since); no flag the launcher passes was removed or renamed (0.3.3 to 0.5.5). It unpacks into one top folder,
+# basalt-v0.5.5-linux-x64, which holds bin/basalt and its server; no CUDA libraries, no Python. Its SHA-256 is GitHub's digest of the
+# release asset, and the archive downloaded on 2026-11-22 hashed to it.
+[source.archive]
+url = "https://github.com/jesdga95/basalt/releases/download/v0.5.5/basalt-v0.5.5-linux-x64.tar.gz"
+sha256 = "89da792322248de80d9866dea87f2869fe595ed8311008572405fd3cea5b9c08"
+version = "0.5.5"
+
+# 0.6.0 of 2026-11-28, published past the pin and offered on /engines beside it (#306): Gemma 4 and ERNIE-5.5-Flash join, Inkling 2 Mini
+# serves 64 requests at once on one card. Its notes («Upgrading») remove `--slot-full-context`, which the launcher never passes, and no
+# other flag or config key; the `.basalt` format and the config stay version 2. Its archive unpacks into one top folder,
+# basalt-v0.6.0-linux-x64, of the same layout — bin/basalt, serve/, a requirements.txt that still pins pillow 12.3.0 —, so the steps
+# below serve it. Its SHA-256 is GitHub's digest of the release asset, and the archive downloaded on 2026-11-29 hashed to it. No machine
+# of the caravan ran it yet, and there is no trial run (#223): the pin stays 0.5.5.
+[[newer]]
+version = "0.6.0"
+date = 2026-11-28
+notes = "Gemma 4 and ERNIE-5.5-Flash; Inkling 2 Mini serves 64 requests at once on one card; --slot-full-context is gone"
+url = "https://github.com/jesdga95/basalt/releases/download/v0.6.0/basalt-v0.6.0-linux-x64.tar.gz"
+sha256 = "e80111049e09a9598959f0e51eb3096f06a4944ad5f1de6c90763b96478917fb"
+
+[license]
+spdx = "MIT"
+models = """\
+  its packs carry their models' licences: Qwen3.8-Flash-Next's weights are under the Qwen Community License 1.0 (a \
+  Model-as-a-Service business needs Qwen's licence for commercial use), DeepSeek-V4.1-Flash's under deepseek-ai's own, as each \
+  model's card on Hugging Face says"""
+
+# The Python beside bin/basalt, where `bin/basalt serve` looks for it: the release's top folder (docs/platforms.md of the release). Each
+# step works in the archive's one top folder, basalt-v<version>-linux-x64, found as the launcher finds it (run_basalt.sh): one set of
+# steps for every release of this layout, the pinned one and those of [[newer]] (#306). A release of another layout has no such folder,
+# and its install stops at the first step.
+[[install]]
+run = "cd basalt-*-linux-x64 && python3 -m venv .venv"
+say = "the release's own Python"
+
+# The release pins Pillow 12.3.0 still, which carries GHSA-78g4-xqwv-q3g8 (an OpenJPEG heap overflow reachable from
+# Image.open().load()) among the advisories OSV lists for it; 13.0.0 carries the fix, none were listed for it on 2026-11-22, and it needs
+# Python 3.11. The pin is replaced before anything is installed: the vulnerable one never lands, and a requirements file that no longer
+# pins exactly 12.3.0 stops the install.
+[[install]]
+run = "cd basalt-*-linux-x64 && sed 's/^pillow==12\\.3\\.0$/pillow==13.0.0/' requirements.txt > .caravan-requirements.txt && grep -qx 'pillow==13.0.0' .caravan-requirements.txt"
+say = "the release's pins, Pillow 13.0.0 for its 12.3.0"
+
+[[install]]
+run = "cd basalt-*-linux-x64 && .venv/bin/python -m pip install --no-input --disable-pip-version-check -r .caravan-requirements.txt"
+say = "the packages the server imports"
+
+# pypdf: the server reads a PDF in a message with it (0.3.3); the release pins 7.0.1.
+[[install]]
+run = "cd basalt-*-linux-x64 && .venv/bin/python -c 'import numpy, jinja2, regex, PIL, pypdf, psutil'"
+say = "the server's packages load in its Python"
+
+[[install]]
+run = "cd basalt-*-linux-x64 && bin/basalt --help > /dev/null"
+say = "the engine runs on this machine"
+
+[needs]
+cuda = "13.0"
+python = "3.11"
+notes = """\
+  Linux x86-64 with AVX2 and an NVIDIA Blackwell card (sm_120, the RTX 50 series): the release is built for nothing else; the NVIDIA \
+  driver of the R580 branch or newer (the release is built with CUDA 13.0.2, whose Linux minimum is 580.95.05), and the CUDA 13 runtime \
+  libraries (cudart, cuBLAS) on the library path — the release carries none; python3 with venv (on Debian, the python3-venv package). \
+  Video in a message needs FFmpeg's libraries of release 6 to 9; without them the server says video is off and serves the rest"""
+
+# Checked on the caravan's own machine (no machine names here, the card and the CUDA it ran).
+[[tested]]
+date = 2026-11-22
+card = "RTX 5090"
+cuda = "13.2"
+caravan = "2.1.47"
+notes = "Qwen3.8-Flash-Next UD-IQ3_XXS q8ple (.basalt): started in 30 s on the card alone, answered a chat request; 194.5 tokens/s generated, 533.6 tokens/s read"

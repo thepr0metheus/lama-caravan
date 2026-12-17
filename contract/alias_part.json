@@ -1,0 +1,17 @@
+{
+  "name": "Expert layers",
+  "comment": "Move the expert layers of the selected model",
+  "group": "tabMemory",
+  "template": {"type": "number", "integer": true, "min": 0},
+  "part": {"masks": ["blk.*.ffn_*_exps*", "blk.0.ffn_up_exps.weight"]},
+  "commands": {
+    "E1": {
+      "words": ["--n-cpu-moe", "{v}"],
+      "places": {
+        "card": ["--n-cpu-moe", "0"],
+        "ram": ["--n-cpu-moe", "{layers}"],
+        "ssd": []
+      }
+    }
+  }
+}

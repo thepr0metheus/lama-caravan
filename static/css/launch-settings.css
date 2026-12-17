@@ -1,0 +1,200 @@
+/* The launch's settings: the room of the settings panel in the Settings node of the launch block's stage (launch-stage.js), the sets'
+   cards, the panel and its fields, the set editor and the parameter picker (launch-settings.js, launch-set-editor.js). */
+
+/* The panel's room stands under the sets in the stage, and the stage keeps the block's one height in every state (issue #27, the owner:
+   «это расстояние… должно быть постоянное по высоте…»; since issue #104 the block's --stage-height, launch-path.css): what the room holds
+   scrolls inside the stage and never moves the list below. */
+.launch-workspace-params { height: 100%; min-width: 0; }
+.launch-parameter-picker { height: min(82vh, 760px); }
+.launch-parameter-picker form { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.launch-parameter-picker .launch-set-values { flex: 1; min-height: 0; max-height: none; align-content: start; }
+.launch-parameter-picker form > header, .launch-parameter-picker footer, .launch-parameter-picker .launch-editor-groups { flex: none; }
+
+.launch-carousel > .launch-parameter-add { display: grid; place-items: center; box-sizing: border-box; min-width: 0; border: 1px dashed var(--ui-build-engine); border-radius: var(--ui-r2); color: var(--ui-build-engine-ink); text-decoration: none; }
+
+/* No model picked (issue #86, the owner's variant В of 2026-11-14): the launch block's stage, one height in every state so the page does not
+   jump when a model is picked (issue #104), holds the three steps of a launch, each a dashed box with its number, what to do and a hint under
+   it, where one phrase stood. */
+.launch-workspace-how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-s3); box-sizing: border-box; height: 100%; margin: 0;
+  padding: var(--ui-s4); list-style: none; }
+.launch-workspace-how-step { display: grid; align-content: center; justify-items: center; gap: var(--ui-s1); min-width: 0; padding: var(--ui-s3);
+  border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r2); text-align: center; }
+.launch-workspace-how-mark { color: var(--ui-act-strong); font: 600 var(--ui-fs-section)/1.2 var(--ui-font); }
+.launch-workspace-how-step > strong { color: var(--ui-text); font: 600 var(--ui-fs-row)/1.3 var(--ui-font); }
+.launch-workspace-how-step > span:last-child { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+
+/* Jump links to the two pages that take ?q= (issue #18): quiet pill links under the selected model's name. */
+.launch-model-jumps { display: flex; flex: none; gap: var(--ui-s2); flex-wrap: wrap; }
+.launch-model-jump { display: inline-flex; align-items: center; gap: var(--ui-s1); padding: var(--ui-s1) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-surface); color: var(--ui-text); font: 600 var(--ui-fs-fact)/1.4 var(--ui-font); text-decoration: none; transition: border-color .12s ease, background .12s ease; }
+.launch-model-jump:hover { border-color: var(--ui-text); background: color-mix(in srgb, var(--ui-text) 8%, transparent); }
+.launch-model-jump:focus-visible { outline: 2px solid var(--ui-text); outline-offset: 1px; }
+
+.launch-description-status { margin: 0; color: var(--ui-muted); }
+.launch-description-status[data-t-state="unread"] { color: var(--ui-busy); }
+/* A text's prose — the model's three texts in the Model node (issue #12, the owner: "их надо все тут в этом состоянии выводить"), the engine's
+   note in the Engine node (launch-workspace.js): its paragraphs as they were written, a long word broken rather than run out of the column. */
+.launch-text-prose { color: var(--ui-text-dim); }
+.launch-text-prose p { margin: 0 0 var(--ui-s3); overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.launch-settings.is-inline > header { margin-bottom: var(--ui-s2); }
+.launch-settings.is-inline > footer { margin-top: var(--ui-s2); padding-top: var(--ui-s2); }
+.launch-settings.is-inline .launch-body { flex: 0 1 auto; }
+.launch-settings.is-inline .launch-command-wrap { display: flex; flex-direction: column; flex: 1 0 64px; min-height: 64px; margin-top: var(--ui-s2); }
+.launch-settings.is-inline .launch-command { flex: 1; min-height: 0; max-height: none; margin-top: 0; padding: var(--ui-s1) var(--ui-s2); }
+.launch-settings.is-inline footer button, .launch-settings.is-inline > header button { min-height: var(--ui-h-quiet); font-size: var(--ui-fs-fact); }
+@media (max-width: 760px) {
+}
+.machine-build { position: relative; }
+.launch-card-wrap { flex: none; position: relative; display: flex; align-items: stretch; min-width: 0; max-width: 360px; }
+.launch-card-wrap .machine-build-card { max-width: 340px; padding-inline-end: var(--ui-h-plain); }
+.launch-card-wrap.is-maker .machine-build-card, .machine-build-ghost[data-build-key="maker"] { --build-kind: var(--ui-series-2); --build-ink: var(--ui-series-2); border-color: var(--ui-series-2); background: color-mix(in srgb, var(--ui-series-2) 10%, var(--ui-surface)); }
+.launch-card-wrap.is-maker .machine-build-icon, .launch-card-wrap.is-maker .machine-build-tick { color: var(--ui-series-2); }
+.launch-card-more { position: absolute; inset-inline-end: var(--ui-s1); top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; border: 0; border-radius: var(--ui-r1); background: transparent; color: var(--ui-muted); cursor: pointer; padding: 0; font: 500 var(--ui-fs-row)/1 var(--ui-font); }
+.launch-card-more:hover, .launch-card-more:focus-visible { color: var(--ui-text); background: var(--ui-well); }
+.launch-settings { position: fixed; z-index: 620; box-sizing: border-box; padding: var(--ui-s4); overflow: auto; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-surface); color: var(--ui-text); box-shadow: var(--ui-shadow-pop); font: var(--ui-fs-body)/1.45 var(--ui-font); }
+.launch-settings[hidden] { display: none; }
+.launch-settings:not(.is-engine-card), .launch-editor, .params-page { --ui-act: var(--ui-build-params); --ui-act-strong: var(--ui-build-params-ink); }
+.launch-settings:not(.is-engine-card), .launch-editor { border-color: color-mix(in srgb, var(--ui-build-params) 60%, var(--ui-line)); }
+.launch-settings:not(.is-engine-card) h3, .launch-editor h2 { color: var(--ui-build-params-ink); }
+.launch-settings.has-parameters { display: flex; flex-direction: column; overflow: hidden; }
+.launch-settings.has-parameters > header, .launch-settings.has-parameters > footer { flex: none; }
+.launch-settings header, .launch-settings footer, .launch-editor header, .launch-editor footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
+.launch-settings header { margin-bottom: var(--ui-s3); }
+.launch-settings h3, .launch-editor h2 { margin: 0; font: 650 var(--ui-fs-body)/1.4 var(--ui-font); }
+.launch-settings header > .launch-sub { flex: 1; }
+.launch-settings button, .launch-editor button, .params-page button { border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); padding: var(--ui-s1) var(--ui-s2); background: var(--ui-raised); color: var(--ui-text); font: inherit; cursor: pointer; }
+.launch-settings button:disabled, .launch-editor button:disabled { opacity: .5; cursor: wait; }
+/* Only the horizontal gesture belongs to the carousel; a vertical wheel must reach the page. */
+.launch-body { min-height: 0; overflow: auto; }
+.launch-layout { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--ui-s3); align-items: stretch; }
+.launch-actions { display: flex; flex-direction: column; gap: var(--ui-s1); min-width: 0; padding: 2px var(--ui-s3) 2px 0; border-right: 1px solid var(--ui-line); }
+.launch-actions button, .launch-actions a { box-sizing: border-box; display: flex; align-items: center; min-height: 28px; padding: var(--ui-s1) var(--ui-s2); font: 500 var(--ui-fs-label)/1.25 var(--ui-font); text-align: left; }
+.launch-actions a { color: var(--ui-act); text-decoration: none; }
+.launch-actions a:hover { text-decoration: underline; }
+/* The parameters stand in a grid that wraps, in the stage that scrolls down by itself (issue #104): the old shelf's ‹ › arrows and its sideways
+   scroll are gone; with no value set the grid says so in words rather than standing as an empty box (the live page, 2026-11-15). */
+.launch-carousel { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: var(--ui-s1); align-items: stretch; }
+.launch-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); align-items: stretch; gap: var(--ui-s2); min-width: 0; padding: 2px; }
+.launch-fields > [data-launch-field] { display: flex; min-width: 0; }
+.launch-fields-none { align-self: center; margin: 0; padding: var(--ui-s3); color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.launch-fields .am-field { box-sizing: border-box; width: 100%; min-height: 124px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(24px, auto) 32px auto; gap: var(--ui-s1); padding: var(--ui-s2); border: 1px solid color-mix(in srgb, var(--ui-build-params) 32%, var(--ui-line)); border-radius: var(--ui-r2); background: color-mix(in srgb, var(--ui-build-params) 12%, var(--ui-surface)); }
+.launch-fields .am-field-top b { color: var(--ui-build-params-ink); }
+.launch-fields .am-field-top { grid-area: 1 / 1 / 2 / -1; min-width: 0; flex-direction: row; justify-content: space-between; align-items: baseline; flex-wrap: nowrap; gap: var(--ui-s2); padding-right: 18px; overflow-wrap: anywhere; line-height: 18px; }
+.launch-fields .am-field-top code { font-size: var(--ui-fs-caption); line-height: 14px; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; color: var(--ui-muted); background: transparent; }
+.launch-fields .am-field > .am-input, .launch-fields .am-field > .ui-seg { grid-area: 2 / 1 / 3 / -1; }
+.launch-fields .is-highlight .am-field { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-build-params) 20%, var(--ui-surface)); }
+.launch-fields .am-input { max-width: 100%; box-sizing: border-box; }
+.launch-fields .am-hint { grid-area: 3 / 1 / 4 / -1; min-height: 0; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; margin-top: var(--ui-s2); }
+/* The hint keeps clear of the field above it wherever the chrome stands (issue #33: «нижний текст слипся с верхним
+   элементом»); inside the grid the row gap alone was too tight, outside it there was none. */
+.am-hint { display: block; margin-top: var(--ui-s2); }
+.launch-sub, .is-off { color: var(--ui-muted); }
+.launch-warning { color: var(--ui-busy); }
+.launch-error { color: var(--ui-bad); }
+.launch-settings dl { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr); gap: var(--ui-s1) var(--ui-s3); }
+.launch-settings dd { margin: 0; overflow-wrap: anywhere; }
+.launch-settings dd small { margin-left: var(--ui-s3); color: var(--ui-muted); }
+.launch-settings footer { margin-top: var(--ui-s3); border-top: 1px solid var(--ui-line); padding-top: var(--ui-s2); }
+.launch-settings footer a { margin-left: auto; color: var(--ui-act); }
+.launch-maker-text { white-space: pre-wrap; }
+.launch-body > .launch-sub, .launch-body > .launch-warning { margin: var(--ui-s1) 0 0; }
+/* The model's own Python code (issue #154): what the Settings step says of it above the settings — a warning while its start would be
+   refused, with the trust offered beside it, else a quiet line. */
+.launch-body > .launch-code { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); margin: 0 0 var(--ui-s3); }
+.launch-code > p { flex: 1 1 320px; min-width: 0; margin: 0; overflow-wrap: anywhere; font: 400 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.launch-code > button { display: inline-flex; flex: none; align-items: center; gap: var(--ui-s1); }
+.launch-command-wrap { flex: none; min-width: 0; margin-top: var(--ui-s2); }
+.launch-command { max-height: min(132px, 24dvh); box-sizing: border-box; margin-top: var(--ui-s1); padding: var(--ui-s2); overflow: auto; overscroll-behavior-x: contain; background: var(--ui-well); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); overflow-wrap: anywhere; white-space: pre-wrap; font: var(--ui-fs-label)/1.5 var(--ui-mono); }
+.launch-command code { font: inherit; }
+.launch-command .launch-warning { margin: var(--ui-s1) 0 0; white-space: normal; font: var(--ui-fs-label)/1.4 var(--ui-font); }
+.launch-command span.is-highlight { background: var(--ui-act); color: var(--ui-surface); outline: 1px solid var(--ui-act); }
+.launch-editor { width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-sizing: border-box; padding: var(--ui-s4); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); background: var(--ui-surface); color: var(--ui-text); box-shadow: var(--ui-shadow-pop); font: var(--ui-fs-body)/1.4 var(--ui-font); }
+.launch-editor::backdrop { background: color-mix(in srgb, var(--ui-ground) 65%, transparent); }
+.launch-editor header { justify-content: space-between; margin-bottom: var(--ui-s3); }
+.launch-editor label { display: block; margin: var(--ui-s2) 0; }
+.launch-editor input:not([type=checkbox]), .launch-editor select, .launch-editor textarea { box-sizing: border-box; max-width: 100%; width: 100%; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); padding: var(--ui-s2); color: var(--ui-text); background: var(--ui-well); font: inherit; }
+.launch-editor .launch-set-value { display: grid; grid-template-columns: 1fr minmax(120px, 40%); gap: var(--ui-s3); align-items: center; }
+.launch-set-values { margin: var(--ui-s3) 0; max-height: 50dvh; overflow: auto; }
+.launch-editor footer { justify-content: flex-end; }
+
+/* The engine inspector is attached to its own card, not stretched to the builder's width. */
+.launch-settings.is-engine-card { --ui-act: var(--ui-build-engine); --ui-act-strong: var(--ui-build-engine-ink); border-color: color-mix(in srgb, var(--ui-build-engine) 70%, var(--ui-line)); }
+.launch-settings.is-engine-card header { flex-wrap: nowrap; align-items: center; }
+.launch-engine-emblem { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--ui-r1); color: var(--ui-build-engine-ink); background: color-mix(in srgb, var(--ui-build-engine) 17%, var(--ui-surface)); }
+.launch-engine-title { min-width: 0; overflow-wrap: anywhere; }
+.launch-engine-title small { display: block; color: var(--ui-build-engine-ink); font: 500 var(--ui-fs-label)/1.4 var(--ui-font); }
+.launch-engine-title h3 { font-size: var(--ui-fs-row); }
+.launch-settings .launch-engine-close { flex: none; display: grid; place-items: center; width: 30px; height: 30px; min-height: 0; margin-left: auto; padding: 0; border-color: transparent; background: transparent; color: var(--ui-muted); }
+.launch-settings .launch-engine-close:hover { background: var(--ui-raised); }
+.launch-engine-status { display: flex; align-items: baseline; gap: var(--ui-s2); color: var(--ui-muted); font: 600 var(--ui-fs-fact)/1.45 var(--ui-font); }
+.launch-engine-status > span { flex: none; }
+.launch-engine-status.is-blocked { color: var(--ui-bad); }
+.launch-engine-status.is-ready { color: var(--ui-build-params-ink); }
+.launch-engine-reason { margin: var(--ui-s1) 0 0; color: var(--ui-muted); overflow-wrap: anywhere; }
+.launch-settings.is-engine-card footer { margin-top: var(--ui-s3); padding-top: var(--ui-s3); }
+.launch-settings.is-engine-card footer button { display: inline-flex; align-items: center; justify-content: center; gap: var(--ui-s2); min-height: var(--ui-h-quiet); font-size: var(--ui-fs-fact); white-space: normal; text-align: start; }
+.launch-settings .launch-engine-pick { color: var(--ui-build-engine-ink); border-color: var(--ui-build-engine); background: color-mix(in srgb, var(--ui-build-engine) 17%, var(--ui-surface)); }
+.launch-settings .launch-engine-block { background: transparent; color: var(--ui-muted); }
+.launch-settings .launch-engine-block:hover, .launch-settings .launch-engine-block[aria-pressed="true"] { color: var(--ui-bad); border-color: var(--ui-bad); background: color-mix(in srgb, var(--ui-bad) 10%, var(--ui-surface)); }
+@media (pointer: coarse) {
+  .launch-settings.is-engine-card button { min-height: 44px; }
+  .launch-settings.is-engine-card .launch-engine-close { min-width: 44px; }
+}
+@media (max-width: 600px) {
+  .launch-settings { padding: var(--ui-s2); }
+  .launch-carousel { grid-template-columns: 32px minmax(0, 1fr); }
+  .launch-card-wrap { max-width: 270px; }
+  .launch-card-wrap .machine-build-card { max-width: 250px; }
+}
+@media (max-width: 760px) {
+  .launch-layout { grid-template-columns: minmax(0, 1fr); gap: var(--ui-s1); }
+  .launch-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ui-s1); padding: 0; border: 0; }
+  .launch-actions button, .launch-actions a { min-height: var(--ui-h-quiet); }
+  .launch-fields .am-field { min-height: 140px; }
+}
+
+/* Actions with labels: one primary action, quiet navigation, and a separate full-height add column. */
+.launch-actions button, .launch-actions a { gap: var(--ui-s2); border-color: transparent; background: transparent; }
+.launch-actions svg { flex: none; }
+.launch-actions button:hover, .launch-actions a:hover { background: var(--ui-raised); text-decoration: none; }
+.launch-actions .launch-action-primary { border-color: var(--ui-act); background: var(--ui-act); color: var(--ui-ground); }
+.launch-carousel > .launch-parameter-add { align-self: stretch; height: auto; width: 100%; min-height: 124px; border-style: dashed; border-color: var(--ui-build-params); background: transparent; color: var(--ui-build-params-ink); }
+.launch-parameter-add:hover { background: color-mix(in srgb, var(--ui-build-params) 14%, var(--ui-surface)); }
+.launch-fields .launch-field-remove { position: absolute; top: var(--ui-s1); right: var(--ui-s1); display: grid; place-items: center; width: 22px; height: 24px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ui-muted); }
+.launch-fields .launch-field-remove:hover { color: var(--ui-text); background: var(--ui-raised); }
+.launch-card-wrap.is-draft .machine-build-card { border-style: dashed; }
+.machine-build-card.is-unverified { background: transparent; border-color: var(--ui-line); color: var(--ui-muted); }
+.machine-build-card.is-unverified.is-on { border-color: var(--build-kind); }
+.launch-engine-groups { display: flex; flex-wrap: wrap; gap: var(--ui-s1); margin-top: var(--ui-s3); }
+.launch-settings .launch-engine-groups button { background: transparent; font-size: var(--ui-fs-label); }
+.launch-editor form { min-width: 0; }
+.launch-editor-name small { color: var(--ui-muted); font-weight: 400; }
+.launch-editor-search { margin-top: var(--ui-s2); }
+.launch-editor-groups { display: flex; gap: var(--ui-s1); overflow-x: auto; margin-top: var(--ui-s2); }
+.launch-editor-groups button { flex: none; border-color: transparent; background: transparent; font-size: var(--ui-fs-label); }
+.launch-editor-groups button[aria-pressed="true"] { color: var(--ui-build-params-ink); border-color: var(--ui-build-params); }
+.launch-set-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ui-s2); max-height: 48dvh; }
+.launch-editor .launch-set-value { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s1); padding: var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); align-content: start; }
+.launch-editor .launch-set-value[hidden] { display: none; }
+.launch-set-value.is-selected { border-color: var(--ui-build-params); background: color-mix(in srgb, var(--ui-build-params) 8%, var(--ui-surface)); }
+.launch-set-value label { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-s2); margin: 0; font-weight: 600; }
+.launch-set-value label small { margin-left: auto; font-size: var(--ui-fs-caption); color: var(--ui-muted); }
+.launch-set-value input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--ui-build-params); }
+.launch-set-value > small { color: var(--ui-muted); font-size: var(--ui-fs-caption); line-height: 1.4; }
+.launch-set-value input:disabled, .launch-set-value select:disabled { opacity: .5; }
+.launch-editor footer [data-set-count] { margin-right: auto; color: var(--ui-muted); }
+@media (max-width: 760px) {
+  .launch-carousel > .launch-parameter-add { min-height: 140px; }
+  .launch-set-values { grid-template-columns: minmax(0, 1fr); }
+}
+/* A saved assembly's command, folded under its settings in the Settings node (cell-details.js `commandHtml`), opened by ⋯ → its
+   command (cell-details-control.js); its name in the path's foot is for a screen reader alone (launch-path.js `footHtml`). */
+.cell-details-command { width: 100%; margin-top: 10px; font-size: var(--ui-fs-fact); }
+.cell-details-command > summary { cursor: pointer; color: var(--ui-muted); }
+.cell-details-command .nsd-body { padding: 12px 0; }
+.cell-details-command .command-preview { max-height: 280px; overflow: auto; font-size: var(--ui-fs-label); }
+
+.cell-details-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.launch-set-value:has(> [data-set-star]) { position: relative; }
+.launch-set-value:has(> [data-set-star]) > label { padding-inline-end: 2rem; }
+.launch-set-value > [data-set-star] { position: absolute; inset-block-start: var(--ui-s2); inset-inline-end: var(--ui-s2); }

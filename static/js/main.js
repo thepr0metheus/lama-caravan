@@ -1,34 +1,52 @@
 // Entry point: DOMContentLoaded wiring and the standalone Routing page init.
 import { BootStep } from "./boot-step.js";
+import { LAUNCH_CATALOG } from "./launch-catalog.js";
+import { modelsByPath } from "./form.js";
 import { initDialogLlamas } from "./dialog-llamas.js";
 import { BOARD_VIEW } from "./board-view.js";
+import { COLUMN_HEADS } from "./board-heads.js";
 import { CARD_FOLD, FoldPeek } from "./card-fold.js";
 import { CELL_CHAT } from "./cell-chat.js";
 import { CELL_LOG } from "./cell-log.js";
 import { CELL_SETTINGS } from "./cell-settings.js";
+import { CELL_DETAILS } from "./cell-details-control.js";
 import { UI_MENUS } from "./ui-menus.js";
+import { UI_STRIPS } from "./ui-strips.js";
 import { HeaderMachines } from "./header-machines.js";
-import { CellFit, MACHINE_PICK, MachineMap, SIDE_INCIDENTS } from "./machine-head.js";
+import { HeaderFit } from "./header-fit.js";
+import { DiskActions } from "./disk-actions.js";
+import { ModelDisk } from "./model-disk.js";
+import { MachineDrawer } from "./machine-drawer.js";
+import { CellFit, MACHINE_PICK, MachineMap } from "./machine-head.js";
+import { QUANT_CARD } from "./quant-card.js";
+import { QUANT_CAROUSEL } from "./quant-carousel.js";
 import { MACHINE_MODELS } from "./machine-models.js";
-import { MACHINE_BUILD } from "./machine-build.js";
-import { ADD_MODEL } from "./add-model.js";
+import { ON_DEMAND } from "./on-demand-view.js";
+import { EngineGroups } from "./engine-groups.js";
+import { EngineNote } from "./engine-note.js";
+import { MACHINE_BUILD, MachineBuild } from "./machine-build.js";
+import { LaunchSafety } from "./launch-safety.js";
+import { LaunchConfig } from "./launch-config.js";
+import { AliasCatalogReader, PlannedBuild } from "./build-values.js";
+import { AliasRoles } from "./alias-roles.js";
+import { LaunchGroup, LaunchTarget } from "./launch-target.js";
 import { MACHINE_DRAG, MachinePlanStart } from "./machine-plan.js";
 import { drawLiveTopologyCable, drawTopologyCables } from "./cables.js";
 import { drawCanvasConnectors } from "./canvas.js";
-import { drawTopologyServerStats, openChartModal, systemSamples } from "./charts.js";
+import { drawTopologyServerStats, openChartModal, SampleSpan, systemSamples } from "./charts.js";
 import { appConfirm } from "./dialogs.js";
-import { getFavFields, toggleFavorite } from "./favorites.js";
 import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
-import { closeConfirmModal } from "./llama-edit.js";
+import { closeConfirmModal, runnerRegistry } from "./llama-edit.js";
+import { cellRunnerId } from "./model-jobs.js";
 import { fetchModelPricing, fetchProxyDailyStats } from "./model-meta.js";
 import { initOnboarding } from "./onboarding-tours.js";
-import { bindMonitorDrawer, formatTps, LIVE_REFRESH_MS, loadState, refreshRoutingState, scheduleLiveRefresh, startTopologyMonitor } from "./polling.js";
+import { bindMonitorDrawer, CHECKOUT_CHIP, formatTps, LIVE_REFRESH_MS, loadState, refreshOnDemand, refreshRoutingState, scheduleLiveRefresh, startTopologyMonitor } from "./polling.js";
 import { refreshRouteErrBadges } from "./topology-activity.js";
-import { CELL_FORM, cellConfigChecked, cellServiceAction, purgeRemoteModelCache, submitRemoteLlamaStart } from "./remote-cells.js";
+import { CELL_FORM, cellConfigChecked, cellServiceAction, purgeRemoteModelCache } from "./remote-cells.js";
 import { rebindProxyRouter } from "./routers.js";
 import { mountScoutAdd } from "./scout-add.js";
-import { openIncidentsModal } from "./topology-nodes.js";
-import { topology, ui } from "./state.js";
+import { machinePageView, openIncidentsModal } from "./topology-nodes.js";
+import { state, topology, ui } from "./state.js";
 import {
   clearTopologyPointerDrag,
   topologyPointerDrag,
@@ -74,8 +92,14 @@ function bindUserChip() {
   };
   $("authLogoutBtn")?.addEventListener("click", doLogout);
   new HeaderMachines({ get: api, words: t }).bind();
+  new HeaderFit().start();
   // Header account chip: shown when sign-in is enabled; menu = Security / Log out.
   api("/api/auth/me").then((me) => {
+    ui.accountRole = !me.enabled ? "admin" : me.authenticated ? me.role : "";
+    MACHINE_BUILD.preferences.attach(!me.enabled ? "local-owner" : me.authenticated ? me.user : null);
+    const launchHost = globalThis.location ? new URL(globalThis.location.href).searchParams.get("host") : null;
+    if (launchHost && MACHINE_BUILD.resume(MACHINE_MODELS, launchHost)) renderTopology();
+    MACHINE_BUILD.panel.paint();
     if (!me.enabled || !me.authenticated) return;
     $("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
     $("userChip").hidden = false;
@@ -157,6 +181,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   onLangChange(renderAll);
 
   bindUserChip();
+  // The header's checkout chip came with /api/state; it is read again when the page comes back into view (issue #84: the beat read it
+  // every 1.5 s, and it changes only with a deploy). Routing, above, has no state of its own and says the build /health names.
+  CHECKOUT_CHIP.bind(document, window);
   // ＋ Add scout under Machines: the one way a machine joins as a scout host.
   mountScoutAdd();
   // Folded board cards float open on hover and pin on a click (card-fold.js).
@@ -168,80 +195,217 @@ document.addEventListener("DOMContentLoaded", async () => {
   }).bind(document);
   // A cell window's log (cell-log.js): read when its tab opens, again by its buttons and its choice of a run.
   CELL_LOG.bind(document);
+  CELL_DETAILS.bind(document);
   // A cell window's text chat (cell-chat.js): Send, Clear, Enter in the message, and what is typed.
   CELL_CHAT.bind(document, { format: formatTps });
-  // A cell window's settings and placement map (cell-settings.js), edited in the cell editor's form itself.
+  // A cell window's settings (cell-settings.js): its meanings, read through the one dictionary reader, edited in the cell
+  // editor's form itself; the saved-set hand is admin's only, and writes where the builder's sets are kept.
   CELL_SETTINGS.bind(document, { form: CELL_FORM, confirm: appConfirm,
-                                favorites: { list: getFavFields, toggle: (field) => toggleFavorite(field, "tr-") } });
+                                admin: () => ui.accountRole === "admin", catalog: LAUNCH_CATALOG,
+                                write: (path, body) => api(path, { method: "POST", body }) });
   // The parts' "⋯" menus (ui-menus.js): open, close by Escape or a click outside, step aside when an item is chosen.
   UI_MENUS.bind();
-  // A cell chosen on a machine's map (machine-head.js): its blocks ringed, without a drawing of the board, and the block of models follows
-  // the choice: the block is drawn for one model, so when the choice moves it to another the page is drawn again (`show` says when). A like
-  // or a dislike is the model's: the answer goes on the topology, so that a drawing before the next reading does not undo it.
+  if (BOARD_VIEW.isMachine) MachineDrawer.bind(document, FoldPeek.layerAbove);
+  // The parts' strips (ui-strips.js): the mouse wheel turns a strip sideways while it holds more than it shows.
+  UI_STRIPS.bind();
+  // A cell chosen on a machine's map (machine-head.js): its blocks ringed and its row in the list beside the lanes opened, without a drawing
+  // of the board; Escape or a second press closes it. A like or a dislike is the model's: the answer goes on the topology, so that a drawing
+  // before the next reading does not undo it.
   MACHINE_PICK.bind(document, { redraw: renderTopology, notify: toast, openChart: openChartModal,
-                                marked: (model, rating) => MACHINE_MODELS.marked(document, model, rating),
-                                listed: (root, model) => { if (MACHINE_MODELS.show(root, model)) renderTopology(); },
-                                save: async (model, rating) => {
-                                  const res = await api("/api/model-rating", { method: "POST", body: { model, rating } });
+                                marked: (model, presses) => MACHINE_MODELS.marked(document, model, presses),
+                                // The press is the kind, not the number: the controller counts the presses of a model (issue #180).
+                                save: async (model, kind) => {
+                                  const res = await api("/api/model-rating", { method: "POST", body: { model, rating: kind } });
                                   if (topology) topology.modelRatings = res.ratings;
                                   return res;
+                                },
+                                // An engine mark is the model's too (issue #23): the answer is the set as the controller kept it, written
+                                // into the map the list reads, so a drawing before the next reading does not undo it.
+                                engined: (model, engines) => MACHINE_MODELS.engined(model, engines),
+                                saveEngines: async (model, engines) => {
+                                  const res = await api("/api/model-engines", { method: "POST", body: { model, engines } });
+                                  MACHINE_MODELS.engined(model, res.engines);
+                                  return res;
                                 } });
-  // The models block and the list that picks which model it shows (machine-models.js): a filter, a work, words typed, a row picked,
-  // a new cell from a model.
-  MACHINE_MODELS.bind(document, { read: () => api("/api/model-notes"), redraw: renderTopology, newCell: (host, model) => ADD_MODEL.open(host, model) });
+  // The list that picks a model (machine-models.js): a filter, a work, words typed, a row picked. The new-cell wizard it
+  // used to open at the end of the launch builder's rail is gone (issue #11); a stopped configuration's Start runs a model again.
+  // A row pressed takes the page to its model, or — the row picked pressed again — to none (issue #152, #151): the assembly the launch block
+  // showed goes from the block, and its choice from the rack with a plan of it not carried out (MachinePick.release) — the path, the lanes and
+  // the list speak of one model, or of none.
+  MACHINE_MODELS.bind(document, { read: () => api("/api/model-notes"), redraw: renderTopology,
+                                  // A text of the model picked, written where it is looked at (issue #186): the comment /models and /hf keep —
+                                  // one for the model, whatever its quants — sent by the one endpoint every page writes it with, and refused in
+                                  // the controller's own words, which are said as they are.
+                                  write: async (model, field, note) => {
+                                     if (field !== "engineNote") return api("/api/model-notes", { method: "POST", body: { model, field, note } });
+                                     // The engine's note lives in the catalog (issue #52, #279): the one endpoint /engines writes it with. A put states the engine's
+                                     // name as kept (its catalog label); the answer's row carries the note as the controller cleaned it, and the row is drawn from that.
+                                     const row = EngineNote.rowOf(MACHINE_MODELS.engineRows, model);
+                                     const answer = await api("/api/engine-catalog/put", { method: "POST", body: { id: model, name: EngineGroups.label(row || { id: model }), note } });
+                                     const kept = (answer?.engines || []).find((one) => one && one.id === model);
+                                     return { ok: true, note: kept?.note ?? "" };
+                                   },
+                                  notify: toast,
+                                  leave: () => {
+                                    const shown = MACHINE_BUILD.inspected;
+                                    MACHINE_BUILD.inspect("");
+                                    // The block's assembly is let go of the rack (issue #152): the cell it inspected — or the launch it was
+                                    // building, whose choice is the builder's key (issue #171). The drawing empties the block a step later
+                                    // (`MachineBuild.follow`); the choice of a page that shows no model does not wait for it.
+                                    MACHINE_PICK.release(shown || MachineBuild.KEY);
+                                  } });
+  // The engine marks are written at /models and /hf too, most likely in another tab: a page come back into view reads them again, as /hf does.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && BOARD_VIEW.isMachine) MACHINE_MODELS.readTexts(); });
+  // Group controls are bound on the document so they survive redraws of the list beside the lanes.
+  // An assembly carried into a group or out of one (issue #456, on-demand-drop.js) reads the fleet again after the controller took the move, so
+  // the lanes say it at once; the question before a running one leaves its group names it as the page names it.
+  ON_DEMAND.bind(document, { refresh: () => refreshOnDemand(true), reread: () => refreshTopology().catch(() => {}), redraw: renderTopology,
+                             name: (cellId) => MACHINE_PICK.cells.has(cellId) ? MACHINE_PICK.shownOf(cellId) : "",
+                             facts: (cellId) => MACHINE_PICK.cells.get(cellId) });
   // The launch builder under the map (machine-build.js): a card put in its place by a press or carried there; the whole launch, no cell yet,
   // chosen on the map under the builder's key, so the map's places, drag and plan lay it as they lay a cell that stands. The sets the
   // controller keeps are read once a page (topology-render.js).
-  MACHINE_BUILD.bind(document, { ask: () => api("/api/runner-presets"), choose: (key) => { MACHINE_PICK.cellId = String(key); }, redraw: renderTopology });
+  // What a start keeps of the launch: the config of the cell to be, assembled from its data (launch-config.js LaunchConfig — the same rules
+  // the cell form writes its Save with), a set of exact settings kept as it is (MachineBuild.kept: a set taken from an assembly is that
+  // assembly's, issue #122), then the start's own checks. The command shown and the start read this one config. Where the engine ID the
+  // cell is put on starts from its values, the launch's values by alias ID go with it (#651 step 5.4c): the line is shown of them, the
+  // controller is asked of the assembly with them, and the save keeps them; what is not sent is named.
+  const launchConfig = async (launch) => {
+    if (!launch) return null;
+    // The aliases first: the depth of a draft goes where they say (cell-config.js DraftDepth). Unread, the config is made without it.
+    await AliasCatalogReader.PAGE.read().catch(() => null);
+    const filled = LaunchConfig.of(launch);
+    if (!filled) return null;
+    // A launch on values says its roles in its values: the start's checks read them in the role words laid on its config (`view`,
+    // LaunchConfig.of), which go to no save.
+    const kept = MachineBuild.kept(filled.config, launch);
+    const laid = filled.view?.[AliasRoles.KEY] || null;
+    const { config, refused } = cellConfigChecked(kept, launch.file, laid ? { ...kept, [AliasRoles.KEY]: laid } : kept);
+    if (refused) throw new Error(refused);
+    // The build the plan's Start saves, over the config a start keeps; none is a launch on fields (MachinePlanStart.run: its config alone).
+    return { config, view: laid ? { ...config, [AliasRoles.KEY]: laid } : config, cacheModels: filled.cacheModels, values: filled.values ?? null,
+             skipped: filled.skipped || [], build: filled.build ? filled.build.over(config) : null };
+  };
+  if (BOARD_VIEW.isMachine) DiskActions.bind(document, {
+    disk: () => ModelDisk.of(machinePageNode(), MACHINE_MODELS.picked, ui.accountRole === "admin"),
+    library: () => ({ rows:state.models, artifacts:state.artifacts }), config:launchConfig, refresh:refreshTopology,
+    source: (host) => {
+      const id = MACHINE_BUILD.inspected;
+      const runnerOf = (name) => runnerRegistry().find((row) => row.id === name);
+      if (!id) {
+        const launch = MACHINE_BUILD.launch();
+        if (launch?.host !== host || MACHINE_BUILD.model !== MACHINE_MODELS.picked) return null;
+        return { launch, file:launch.file, runner:runnerOf(launch.runner) };
+      }
+      const server = machinePageNode()?.servers?.find((item) => MachineMap.idOf(item) === id);
+      const config = server?.slotConfig;
+      if (!config) return null;
+      const runner = runnerOf(cellRunnerId(config));
+      const groups = ON_DEMAND.groups().forHost(host);
+      const group = !ON_DEMAND.read()?.answer || groups.some((item) => item.unreadable) ? null : groups.some((item) => item.member(id));
+      return { id, runner, group, config, file:config[runner?.modelFiles?.[0]], cacheModels:server.cacheModels, values:server.slotValues, engineId:server.engineId };
+    },
+  });
+  MACHINE_BUILD.bind(document, {
+    trainNode: machinePageNode, patch: patchMachinePage, saved: () => refreshTopology(),
+    // The launch the builder holds is chosen on the map under its key, and the builder lets that choice go itself (issue #171): when it
+    // has nothing picked, or takes the lock off, there is no launch on the rack to be chosen. `release` is the choice's own way out —
+    // it also drops the plan laid for that cell, which is the launch's too, and leaves another cell's choice alone.
+    ask: (fresh) => LAUNCH_CATALOG.read(fresh), choose: (key) => { MACHINE_PICK.cellId = String(key); },
+    unchoose: (key) => { MACHINE_PICK.release(key); }, redraw: renderTopology,
+    // A stopped configuration released from its lock picks its model on the list, so the builder keeps building it (issue #49).
+    models: MACHINE_MODELS,
+    trained: (file) => modelsByPath().get(file)?.ggufMeta?.contextLength,
+    defaults: () => state.config || {}, notes: () => ({ texts: MACHINE_MODELS.texts, unread: MACHINE_MODELS.unread }),
+    config: launchConfig,
+    // The line of a build as it is (the review's point 3 on !1149): its values by alias ID where it keeps them, its engine ID where its record
+    // names one — a line of a moved engine is said of its values, never made again out of its fields.
+    preview: (config, values = null, engineId = "") => api("/api/llama-command-preview", { method: "POST",
+      body: { config, runnerCommand: true, ...(values ? { values } : {}), ...(engineId ? { engineId } : {}) } }),
+    write: (path, body, signal) => api(path, { method: "POST", body, signal }), admin: () => ui.accountRole === "admin",
+    // The group's row over an assembly's conversation (issue #335) is the on-demand screen's, drawn from the reading it holds.
+    groupRow: (cellId) => ON_DEMAND.rowHtml(cellId),
+    // The card «По умолчанию» (#651 step 5.4d): what the caravan sets at a new start, by the start's own computation, ordered by the
+    // stars of /params — the one AliasFavorites of the page, which the Settings tab stars too.
+    caravan: (launch) => LaunchConfig.caravan(launch), favorites: () => LAUNCH_CATALOG.favorites,
+    aliases: (fresh) => AliasCatalogReader.PAGE.read(fresh),
+  });
   // A cell dragged on the rack, a handle moved, and the plan's Start and Cancel (machine-plan.js). Every cell by its cellId.
   // A launch built under the map is a cell that is not made yet, with no cellId and no port: its Start makes it on its machine — the save with
-  // no cellId, which names the cell it made — with the config the cell form makes of it, checked as the form checks its own, then starts it.
-  const launchTarget = async (plan) => {
-    const launch = MACHINE_BUILD.launch();
-    if (!launch) return null;
-    const filled = await ADD_MODEL.formConfig({ hostId: launch.host, file: launch.file, runner: launch.runner, fields: launch.fields });
-    if (!filled) return null;
-    const { config, refused } = cellConfigChecked(filled.config, launch.file);
-    if (refused) {
-      toast(refused);
-      return null;
-    }
-    const where = new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan, launch: MACHINE_BUILD.server() });
-    const words = where.planWhere(where.fit(where.launch));
-    const cells = plan.evict.map((id) => MACHINE_PICK.nameOf(id)).join(", ");
-    return { makeOn: launch.host, config, cacheModels: filled.cacheModels, room: where.node,
-             question: t(plan.evict.length ? "machineBuildConfirmEvict" : "machineBuildConfirm", { cell: launch.name, where: words, cells }) };
+  // no cellId, which names the cell it made — with the config a start keeps of it, or starts the cell that keeps its assembly already, as
+  // the controller names it (launch-target.js, issue #110, #122). The questions name the cells as the page shows them (issue #102); the kept
+  // cell is read as the page reads it (machinePageView), so one still stopping is one that runs and nothing starts on it (issue #124).
+  // A cell of the machine as the plan's Start saves it (build-values.js PlannedBuild, #651 step 5): a build on values keeps its values, the
+  // plan's roles placed in them by the form's rule; a build the plan cannot be laid over is refused in words, before anything is asked.
+  const plannedBuild = (server, cellId) => {
+    const runner = cellRunnerId(server?.slotConfig);
+    return PlannedBuild.read({ server, row: runnerRegistry().find((r) => r.id === runner) || { id: runner }, cell: MACHINE_PICK.shownOf(cellId) });
   };
+  const launchTarget = new LaunchTarget({
+    launch: () => MACHINE_BUILD.launch(), config: launchConfig, build: plannedBuild,
+    same: (hostId, config, values = null) => api("/api/topology/server-cell/same-assembly", { method: "POST", body: { hostId, config, ...(values ? { values } : {}) } }),
+    map: (plan) => new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan, launch: MACHINE_BUILD.server() }),
+    seen: (cellId) => (machinePageView(machinePageNode())?.servers || []).find((s) => MachineMap.idOf(s) === String(cellId)) || null,
+    notify: toast,
+    // A word typed that its alias's template refuses (the review's Important F on 0558c3771), or a model of its own Python code that the launch
+    // does not trust (issue #154): said, and nothing saved or started.
+    refused: (config) => MACHINE_BUILD.refusal(config),
+  });
+  const group = new LaunchGroup({
+    demand: ON_DEMAND, match: (plan, notify) => launchTarget.match(plan, notify), redraw: renderTopology,
+    confirm: (words) => appConfirm(words, { danger: false, confirmLabel: t("pathEnableGroup") }),
+  });
+  MACHINE_BUILD.launchGroup = group;
+  document.addEventListener("click", (event) => {
+    const enable = event.target.closest?.("[data-enable-launch-group]");
+    if (enable && !enable.disabled) group.enable(MACHINE_BUILD.plan, enable.dataset.enableLaunchGroup);
+    if (event.target.closest?.("[data-launch-models]")) {
+      const tab = document.getElementById("machine-edge-models");
+      MachineDrawer.show(tab, "pinned");
+      tab.querySelector(".edge-label").focus();
+    }
+  });
+  // The phase as the page reads it (machinePageView): a cell a plan gives way to is waited for until its memory is free, not until the
+  // topology first says "stopped" — the card held 31 GB ~4 s longer, and the start would have gone onto a full card (issue #124).
   const phaseOf = (cellId) => {
-    const server = (machinePageNode()?.servers || []).find((s) => MachineMap.idOf(s) === String(cellId));
+    const server = (machinePageView(machinePageNode())?.servers || []).find((s) => MachineMap.idOf(s) === String(cellId));
     return server ? MachineMap.phase(server) : "";
   };
   MACHINE_DRAG.bind(document, {
     cells: () => MACHINE_PICK.cells, node: machinePageNode, chosenId: () => MACHINE_PICK.cellId,
     place: (facts, node) => CellFit.of(facts).place(node),
-    choose: (cellId) => { MACHINE_PICK.cellId = String(cellId); MACHINE_PICK.show(document); },
+    choose: (cellId, node = "") => { MACHINE_BUILD.inspect(cellId, node); MACHINE_PICK.cellId = String(cellId); MACHINE_PICK.show(document); },
     patch: patchMachinePage,
     bring: (cellId) => MACHINE_PICK.bringRow(document, cellId),
-    stop: (cellId) => document.querySelector(`[data-t="machine-model-stop"][data-t-id="${CSS.escape(String(cellId))}"]`)?.click(),
+    // A working cell dragged off the lanes is stopped by its own confirmed Stop: its power switch where the page has the builder — the cell
+    // window has no Stop since issue #87 — and the Stop of its row opened beside the rack where it has none.
+    stop: (cellId) => document.querySelector(`${LaunchSafety.toggleOf(cellId, "power")}[data-node-cell-stop], [data-t="machine-model-stop"][data-t-id="${CSS.escape(String(cellId))}"]`)?.click(),
     name: (cellId) => MACHINE_PICK.nameOf(cellId),
     notify: toast,
+    // The places beside the lanes (issue #456): a row of the list carried into an on-demand group or out of it, by the same pointer.
+    aside: ON_DEMAND.drop,
+    // A part of a saved assembly's model, taken by its row in the Place node (issue #504): the row as the builder drew it.
+    parts: (cellId, kind) => MACHINE_BUILD.carryOf(cellId, kind),
   });
   new MachinePlanStart({
     save: (body) => api("/api/topology/server-cell/save-config", { method: "POST", body: JSON.stringify(body) }),
     act: (cellId, action) => cellServiceAction(cellId, action),
     phase: async (cellId) => { await refreshTopology().catch(() => {}); return phaseOf(cellId); },
-    name: (cellId) => MACHINE_PICK.nameOf(cellId),
+    name: (cellId) => MACHINE_PICK.shownOf(cellId),
   }).bind(document, {
     target: async (plan) => {
-      if (MACHINE_BUILD.owns(plan.cellId)) return launchTarget(plan);
+      if (MACHINE_BUILD.owns(plan.cellId)) {
+        const key = plan.key();
+        const target = await launchTarget.of(plan);
+        if (!target || key !== plan.key() || !ON_DEMAND.admin()) return null;
+        return group.allow(plan, target);
+      }
       const where = new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan });
       const server = where.serverOf(plan.cellId);
       if (!server || !MACHINE_PICK.cells.has(plan.cellId)) return null;
-      const words = where.planWhere(where.fit(server));
-      const cells = plan.evict.map((id) => MACHINE_PICK.nameOf(id)).join(", ");
-      return { config: server.slotConfig || {}, cacheModels: server.cacheModels, room: where.node,
-               question: t(plan.evict.length ? "machinePlanConfirmEvict" : plan.moved ? "machinePlanConfirmMove" : "machinePlanConfirm",
-                           { cell: MACHINE_PICK.nameOf(plan.cellId), where: words, cells }) };
+      const build = await plannedBuild(server, plan.cellId);
+      if (build.refusal) { toast(build.refusal); return null; }
+      return { build, cacheModels: server.cacheModels, room: where.node, question: build.asked(plan.fields, where.planQuestion(server)) };
     },
     confirm: (question) => appConfirm(question, { danger: false, confirmLabel: t("dlgStartLabel"), scene: "start" }),
     notify: toast,
@@ -249,13 +413,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     // The launch built under the map is a cell now, with a row and a name of its own, chosen by that name: the builder's places are empty for
     // the next one, whatever the start does next.
     made: (key, cellId) => {
-      if (!MACHINE_BUILD.owns(key)) return;
+      if (key !== MachineBuild.KEY) return;
       MACHINE_BUILD.made();
+      MACHINE_BUILD.inspect(cellId);
       MACHINE_PICK.cellId = String(cellId);
     },
   });
-  // The incidents' way in from a machine's side column (machine-head.js), the same opener as the bar's "⚠".
-  SIDE_INCIDENTS.bind(document, { open: openIncidentsModal });
+  // The loaded quant's chip in a cell's window (quant-card.js, issue #73): a press opens its card, and the card stays open past the drawings.
+  QUANT_CARD.bind(document);
+  // The quant step's line (quant-carousel.js, issue #268): its arrows, wheel and scroll memory, bound once on the document; the drawing
+  // itself is the builder's, and the scroll is kept across its redraws (`QUANT_CAROUSEL.mounted`).
+  QUANT_CAROUSEL.bind(document);
   // A click on a machine's glance opens the machine's page (board-view.js) in this tab (the owner,
   // 2026-10-12: the card itself opens, no "↗ Open"; 2026-10-17: in this tab, not in a window of
   // its own). The machine's name is the card's link, and a link is the browser's: a click on it,
@@ -269,17 +437,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     card.querySelector?.("[data-machine-open]")?.click?.();
   });
 
-  // Remote llama-server modal buttons
-  $("llamaRemoteEditStart")?.addEventListener("click", submitRemoteLlamaStart);
+  // The cell editor's model-cache purge button (the editor node stands in the Settings tab, issue #195;
+  // the dialog's Apply/Cancel and their handlers went with the dialog — the tab's foot carries Apply and Discard).
   $("tr-purgeCache")?.addEventListener("click", purgeRemoteModelCache);
-  const closeRemote = () => { $("llamaRemoteEditOverlay").hidden = true; };
-  $("llamaRemoteEditClose")?.addEventListener("click", closeRemote);
-  $("llamaRemoteEditOverlay")?.addEventListener("click", (e) => {
-    if (e.target === $("llamaRemoteEditOverlay")) closeRemote();
-  });
   // Redraw Server Stats charts when card is opened (canvas has zero size while closed)
   document.querySelector(".topology-server-stats-card")?.addEventListener("toggle", () => {
-    const samples = systemSamples(ui.latestSystemMonitor).slice(-600);
+    const samples = SampleSpan.last(systemSamples(ui.latestSystemMonitor), 600);
     if (samples.length) drawTopologyServerStats(samples);
   });
   setupLangSelect();
@@ -295,35 +458,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("confirmOverlay").addEventListener("click", (event) => {
     if (event.target.id === "confirmOverlay") closeConfirmModal();
   });
-  // Escape on the cell editor is bound to the OVERLAY itself, in the capture
-  // phase, and it takes focus when it opens. The document-level version
-  // depended on where focus happened to be and on nothing upstream swallowing
-  // the key — and it lost that bet: measured against the live board, Escape
-  // closed neither editor, three runs out of three. A dialog that cannot be
-  // dismissed by keyboard is an accessibility defect before it is a testing
-  // one, and role="dialog" aria-modal="true" promises otherwise. (The
-  // controller's own cell editor went with its cells in step 6.9.)
-  [["llamaRemoteEditOverlay", () => { $("llamaRemoteEditOverlay").hidden = true; }]].forEach(([id, close]) => {
-    const ov = $(id);
-    if (!ov) return;
-    if (!ov.hasAttribute("tabindex")) ov.tabIndex = -1;
-    ov.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || ov.hidden) return;
-      e.stopPropagation();
-      close();
-    }, true);
-  });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !$("confirmOverlay").hidden) { closeConfirmModal(); return; }
-    if (event.key === "Escape" && !$("llamaRemoteEditOverlay")?.hidden) { $("llamaRemoteEditOverlay").hidden = true; return; }
-    // 6: Ctrl+Enter → Start (the cell editor)
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-      if (!$("llamaRemoteEditOverlay")?.hidden) {
-        event.preventDefault();
-        submitRemoteLlamaStart().catch((err) => toast(err.message));
-        return;
-      }
-    }
+    // The cell editor's dialog went with issue #195: its Escape, backdrop and Ctrl+Enter went with it. The editor
+    // stands in the Settings tab now, and the tab's foot carries Apply — no screen of its own to dismiss or submit.
     if (event.key === "Escape" && topologyPointerDrag) clearTopologyPointerDrag();
   });
   document.addEventListener("pointermove", (event) => {
@@ -360,10 +498,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   // The board's columns scroll on their own (1.3.548): an element's scroll does not bubble, so it is heard on the way down.
   // Only a column of the board counts — a list or a terminal scrolling inside a card would redraw the cables for nothing.
   // A body that is not at its top is `scrolled`: the line under its column's title, which stands over it, then shows (columns.css).
+  // The title names the section the body shows at its top: the machines' column holds the cloud providers too (board-heads.js; issue #83).
   document.addEventListener("scroll", (event) => {
     const column = event.target;
     if (!column?.classList?.contains?.("board-scroll")) return;
     column.classList.toggle("scrolled", Number(column.scrollTop) > 0);
+    COLUMN_HEADS.follow(column);
     redrawCablesOnScroll();
   }, { capture: true, passive: true });
   if (typeof ResizeObserver !== "undefined") {

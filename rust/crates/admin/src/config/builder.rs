@@ -1,12 +1,15 @@
 //! A cell's command and the files it reads, as this controller finds them that reads the disk.
 
-use super::args::{ArgPaths, LlamaArgs, ModelHeaders};
+use super::args::ModelHeaders;
 use super::extra::ExtraFlags;
 use super::fields::ConfigFields;
 use super::shell::TokenDiff;
 use super::text::ConfigText;
 use crate::app::App;
-use crate::domain::runner::{Config, MODELS_ROOT, RunnerRegistry};
+use crate::domain::aliases::{OwnPlace, OwnWords, ServiceText};
+use crate::domain::build_fields::BuildFields;
+use crate::domain::build_fields::Field;
+use crate::domain::runner::MODELS_ROOT;
 use crate::models::headers::ModelHeader;
 use crate::models::locator::{HomePath, Located, Locations, Place};
 use rules::{AppError, Coerce};
@@ -31,18 +34,21 @@ impl<'app> AppHeaders<'app> {
 }
 
 impl ModelHeaders for AppHeaders<'_> {
-    fn model_header(&self, config: &Config, model_path: &str) -> Value {
+    fn model_header(&self, config: &BuildFields, model_path: &str) -> Value {
         let meta = self.header_of(Path::new(model_path));
         if Coerce::truthy(Some(&meta)) {
             return meta;
         }
-        let rel = Coerce::stripped(config.get("MODEL_FILE"));
+        let rel = Coerce::stripped(config.get(Field::MODEL_FILE));
         if !rel.to_lowercase().ends_with(".gguf") || rel.starts_with(['/', '~', '$']) {
             return json!({});
         }
         self.header_of(&self.app.models_dir().join(rel))
     }
 }
+
+/// The bytes of each model file a cell loads, by its config field: what `sizes` answers, and what a runner weighs its promise of memory by.
+pub type FileSizes = BTreeMap<String, i64>;
 
 /// The files a cell reads, each under the config field that names it.
 #[derive(Default)]
@@ -79,7 +85,7 @@ impl FoundFiles {
     }
 
     /// The bytes of each file, by its field: what a library says, else what the disk says.
-    pub fn sizes(&self) -> BTreeMap<String, i64> {
+    pub fn sizes(&self) -> FileSizes {
         let mut sizes = BTreeMap::new();
         for (key, at) in &self.rows {
             let size = if at.size != 0 || at.place != Place::Local {
@@ -103,6 +109,13 @@ pub struct CellCommand<'app> {
 
 impl<'app> CellCommand<'app> {
     const MODEL_FILE_FIELDS: [&'static str; 3] = ["MODEL_FILE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE"];
+    /// Where the arguments for a scout's machine put the model's path, the projector's and the draft's: its scout fills them with the
+    /// files it fetched (the scout's `SentArgs`), a trial's line with the model where its scout's line finds the library.
+    pub const MODEL_MARK: &'static str = "{{MODEL_PATH}}";
+    /// The projector's.
+    pub const PROJECTOR_MARK: &'static str = "{{MMPROJ_PATH}}";
+    /// The draft's.
+    pub const DRAFT_MARK: &'static str = "{{SPEC_PATH}}";
 
     /// The commands of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -110,14 +123,15 @@ impl<'app> CellCommand<'app> {
     }
 
     /// The folder a config keeps its models in.
-    pub fn models_dir_of(&self, config: &Config) -> PathBuf {
+    pub fn models_dir_of(&self, config: &BuildFields) -> PathBuf {
         self.app.models_dir_of(config)
     }
 
-    /// The window a model's weights were trained with, from its GGUF header where this controller reads it; `None` otherwise.
+    /// The window a model's weights were trained with, from its header where this controller reads it; `None` otherwise. A file of a
+    /// format of one weight file: GGUF, or one a package declares (#435).
     pub fn trained_window(&self, model_path: &str, models_dir: Option<&Path>) -> Option<i64> {
         let text = Coerce::strip(model_path);
-        if !text.to_lowercase().ends_with(".gguf") {
+        if !self.app.runners.weight_formats().holds(text) {
             return None;
         }
         let expanded = PathBuf::from(HomePath::of(text, &self.app.env.home().to_string_lossy()));
@@ -138,12 +152,12 @@ impl<'app> CellCommand<'app> {
         if rel.is_empty() { String::new() } else { format!("{}/{rel}", root.trim_end_matches('/')) }
     }
 
-    fn word_of(config: &Config, key: &str) -> String {
-        Coerce::stripped(config.get(key))
+    fn word_of(config: &BuildFields, key: &str) -> String {
+        Coerce::stripped(config.get_named(key))
     }
 
     /// Where this host reads a cell's model files, as `Located` answers keyed by their config field.
-    pub fn model_paths(&self, config: &Config, locations: Option<&Locations>) -> FoundFiles {
+    pub fn model_paths(&self, config: &BuildFields, locations: Option<&Locations>) -> FoundFiles {
         let merged = ConfigText::merged(config);
         let models_dir = {
             let said = Self::word_of(&merged, "LLAMA_MODELS_DIR");
@@ -180,7 +194,7 @@ impl<'app> CellCommand<'app> {
                     out.put(field, found);
                 }
             } else if let Some(place) = runner.named_by_place(&merged) {
-                // Found, or it is no place of ours: an HF repo id has the same shape, and vLLM fetches that itself.
+                // Found, or no place of ours: the start refuses such a place (#228), an HF repo id among them — an engine never downloads.
                 let found = located(&place);
                 if found.in_library() || Path::new(&found.path).exists() {
                     out.put(field, found);
@@ -191,80 +205,51 @@ impl<'app> CellCommand<'app> {
     }
 
     /// The model this cell reads from the controller's models, named by its place there and found there: it comes to the machine as any model's files do.
-    pub fn placed_model(&self, config: &Config, found: &FoundFiles) -> Option<String> {
+    pub fn placed_model(&self, config: &BuildFields, found: &FoundFiles) -> Option<String> {
         let place = self.app.runners.for_config(config).named_by_place(config)?;
         found.iter().any(|(_, at)| at.rel == place).then_some(place)
     }
 
+    /// The place a start brings, as `placed_model` finds it; a place the library lacks is refused in words (#228: an engine never downloads,
+    /// only the caravan does, /hf). An HF repo id has the shape of a place, and vLLM fetched one by itself until 30.11.2026. A cell whose
+    /// runner names no place, or a path written out (`/…`, `~/…`), is the operator's and goes as it is: none.
+    pub fn library_model(&self, config: &BuildFields, found: &FoundFiles) -> Result<Option<String>, AppError> {
+        let runner = self.app.runners.for_config(config);
+        match (runner.named_by_place(config), self.placed_model(config, found)) {
+            (Some(place), None) => Err(AppError::new(format!(
+                "{} {place} is not in the library: download it on the /hf page first, an engine never downloads its model",
+                runner.row().model_field.unwrap_or("the model")
+            ))),
+            (_, placed) => Ok(placed),
+        }
+    }
+
     /// `config` as a start runs it: a folder model that lives in a library is read where it lies.
-    pub fn run_config(&self, config: &Config, found: &FoundFiles) -> Config {
+    pub fn run_config(&self, config: &BuildFields, found: &FoundFiles) -> BuildFields {
         let field =
             self.app.runners.for_config(config).row().model_field.filter(|field| !Self::MODEL_FILE_FIELDS.contains(field));
         let at = field.and_then(|field| found.get(field)).filter(|at| at.in_library());
         let mut out = config.clone();
         if let (Some(field), Some(place)) = (field, self.placed_model(config, found)) {
-            out.insert(field.to_string(), json!(format!("{MODELS_ROOT}{place}")));
+            out.put_named(field.to_string(), json!(format!("{MODELS_ROOT}{place}")));
         } else if let (Some(field), Some(at)) = (field, at) {
-            out.insert(field.to_string(), json!(at.path));
+            out.put_named(field.to_string(), json!(at.path));
         }
         out
     }
 
-    /// `[binary, *args]` for a server on this host, with all paths resolved to where they are.
-    pub fn local_command(&self, config: &Config, locations: Option<&Locations>) -> Result<Vec<String>, AppError> {
-        let merged = ConfigText::merged(config);
-        let runner = self.app.runners.for_config(&merged);
-        if !runner.row().llama_config {
-            let id = RunnerRegistry::runner_id(&merged);
-            let id = if id.is_empty() { "unknown".to_string() } else { id };
-            return Err(AppError::new(format!("the {id} runner builds its own command, not a llama-server line")));
-        }
-        let found = self.model_paths(&merged, locations);
-        let (model, mmproj, spec) = (found.path("MODEL_FILE"), found.path("MMPROJ_FILE"), found.path("SPEC_DRAFT_MODEL_FILE"));
-        let paths = ArgPaths {
-            model: &model,
-            mmproj: &mmproj,
-            spec: &spec,
-            local_paths: true,
-            over_network: found.over_network(),
-            header_path: "",
-            port: "",
-        };
-        let headers = AppHeaders::of(self.app);
-        let args = LlamaArgs::build(&merged, &paths, &headers);
-        let home = self.app.paths.llama_home.to_string_lossy().into_owned();
-        // absent-ok: a llama-config runner has a binary: `llama_config` was checked above.
-        let binary = runner.server_binary(&home).unwrap_or_default();
-        Ok(std::iter::once(binary).chain(args).collect())
-    }
-
-    /// The argument list for a scout's machine: its paths are its own to fill in.
-    pub fn remote_args(&self, config: &Config, over_network: bool, header_path: &str) -> Vec<String> {
-        let paths = ArgPaths {
-            model: "{{MODEL_PATH}}",
-            mmproj: "{{MMPROJ_PATH}}",
-            spec: "{{SPEC_PATH}}",
-            local_paths: false,
-            over_network,
-            header_path,
-            port: LlamaArgs::LEASED_PORT,
-        };
-        let headers = AppHeaders::of(self.app);
-        LlamaArgs::build(config, &paths, &headers)
-    }
-
     /// Each token of the built command with the config field that produced it: the board lights the field when a person points at the flag.
-    pub fn token_owners(config: &Config, build: impl Fn(&Config) -> Result<Vec<String>, AppError>) -> Vec<Value> {
+    pub fn token_owners(config: &BuildFields, build: impl Fn(&BuildFields) -> Result<Vec<String>, AppError>) -> Vec<Value> {
         let Ok(base) = build(config) else {
             return Vec::new();
         };
         let mut claims: BTreeMap<usize, (usize, &str)> = BTreeMap::new();
         for field in ConfigFields::ALL {
-            if Coerce::stripped(config.get(field)).is_empty() {
+            if Coerce::stripped(config.get_named(field)).is_empty() {
                 continue;
             }
             let mut probe = config.clone();
-            probe.insert(field.to_string(), json!(""));
+            probe.put_named(field.to_string(), json!(""));
             let Ok(without) = build(&probe) else {
                 continue;
             };
@@ -302,8 +287,33 @@ impl<'app> CellCommand<'app> {
         owners.into_iter().map(|owner| owner.map_or(Value::Null, Value::String)).collect()
     }
 
+    /// The owners of `words`, the line of fields of `config` that `build` builds (`token_owners`), where the mark has none: the word the
+    /// engine takes the build's own words after, which its line lays last, in front of them (`OwnPlace::Last`, Strata's `--`). Emptying
+    /// `EXTRA_ARGS` takes the mark away with them, yet it is the engine's word, as on values (`LineSource::Mark`, the review's finding 5 and
+    /// M2 on !1149). Every other word keeps its field, and an own word that reads as the mark stays the operator's. A runner whose
+    /// service part says no mark keeps `token_owners`'s; so does one that says none, whose line of fields refuses where its service
+    /// part does (`StrataRunner::service`).
+    pub fn fields_owners(
+        &self,
+        config: &BuildFields,
+        words: &[String],
+        build: impl Fn(&BuildFields) -> Result<Vec<String>, AppError>,
+    ) -> Vec<Value> {
+        let mut owners = Self::token_owners(config, build);
+        let runner = self.app.runners.for_config(config);
+        let Ok(ServiceText { own: OwnPlace::Last(Some(mark)), .. }) = runner.command_service(config) else {
+            return owners;
+        };
+        let own = OwnWords::of(config, runner.takes_extra_args(), false).len();
+        let at = words.len().checked_sub(own + 1).filter(|_| own > 0);
+        if let Some(owner) = at.filter(|at| words.get(*at).is_some_and(|word| word == mark)).and_then(|at| owners.get_mut(at)) {
+            *owner = Value::Null;
+        }
+        owners
+    }
+
     /// True when a cell runs a command a person wrote, not one built from fields.
-    pub fn is_command_cell(&self, config: &Config) -> bool {
+    pub fn is_command_cell(&self, config: &BuildFields) -> bool {
         self.app.runners.for_config(config).row().free_form_command
     }
 }

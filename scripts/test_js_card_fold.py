@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -33,6 +34,8 @@ def check(cond, msg):
 
 PROBE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const { CardFold, FoldPeek } = await import(pathToFileURL(process.env.JS_ROOT + "/card-fold.js").href);
 const en = (await import(pathToFileURL(process.env.JS_ROOT + "/i18n/en.js").href)).default;
@@ -102,11 +105,11 @@ out.mode = (() => {
 })();
 out.held = (() => {
   const s = store(); const f = new CardFold({ storage: s, automated: false });
-  const key = CardFold.agentKey("neptune hermes", "neptune hermes");
+  const key = CardFold.agentKey("sierra hermes", "sierra hermes");
   const before = f.mode("clients", key, true);
-  f.hold(CardFold.agentKey("neptune hermes"));
+  f.hold(CardFold.agentKey("sierra hermes"));
   const heldByClient = f.mode("clients", key, true);
-  const otherClient = f.mode("clients", CardFold.agentKey("neptune", "x"), true);
+  const otherClient = f.mode("clients", CardFold.agentKey("sierra", "x"), true);
   const cells = f.mode("cells", key, true);
   const stored = s.m.get("boardCardPinned") ?? null;
   const folded = f.togglePin(key);
@@ -179,8 +182,8 @@ out.cellIdle = Object.fromEntries([
   ["stoppedCrashed", { phase: "stopped", crashed: true }], ["stoppedTransient", { phase: "stopped", transient: true }],
   ["nothing", {}], ["undefinedArg", undefined],
 ].map(([k, f]) => [k, CardFold.cellIdle(f)]));
-out.opens = { cells: mk().opensInWindow("cells"), clients: mk().opensInWindow("clients"),
-              unknown: mk().opensInWindow("nope"), none: mk().opensInWindow(undefined), table: CardFold.OPENS };
+out.opens = { cells: mk().opensOnMachine("cells"), clients: mk().opensOnMachine("clients"),
+              unknown: mk().opensOnMachine("nope"), none: mk().opensOnMachine(undefined), table: CardFold.OPENS };
 out.cellQuiet = Object.fromEntries([
   ["running", { phase: "running" }], ["stopped", { phase: "stopped" }], ["reserved", { phase: "reserved" }],
   ["starting", { phase: "starting" }], ["warming", { phase: "warming" }], ["downloading", { phase: "downloading" }],
@@ -277,170 +280,7 @@ out.peek = (() => {
   r.noEnterBeat = !("ENTER_MS" in FoldPeek);
   return r;
 })();
-// ── a cell's line opens its card as a window ─────────────────────────────
-out.window = (() => {
-  const f = mk(); let changed = 0;
-  const p = new FoldPeek(f, { changed: () => { changed += 1; } });
-  const r = {};
-  const classes = new Set();
-  let focusedClose = 0, focusedLine = 0;
-  const doc = {
-    querySelectorAll: (sel) => (sel === ".fold-slot.open" && classes.has("open") ? [cell] : []),
-    querySelector: (sel) => (sel === '.fold-slot[data-fold-key="c22007"] > .fold-row'
-      ? { focus: () => { focusedLine += 1; } } : null),
-  };
-  const cell = {
-    dataset: { foldKey: "c22007", foldLane: "cells" },
-    classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
-    ownerDocument: doc, contains: () => false,
-    // Two elements carry the close mark — the dimmed board first, then the ✕ —
-    // and only the button can take the keyboard.
-    querySelector: (sel) => (sel === "button[data-cell-window-close]" ? { focus: () => { focusedClose += 1; } }
-      : sel === "[data-cell-window-close]" ? { focus: () => {} } : null),
-  };
-  const inCell = (table = {}) => ({ ...el(table), ownerDocument: doc });
-  // hover and keyboard focus on a cell's line open nothing
-  p.onOver({ target: inCell({ '.fold-slot[data-fold-mode="line"]': cell }) });
-  r.hover = [p.timer, [...classes], f.peekKey];
-  p.onFocusIn({ target: { ...inCell({ '.fold-slot[data-fold-mode="line"]': cell }), matches: (s) => s === ":focus-visible" } });
-  r.focus = [[...classes], f.peekKey];
-  // a click on the line opens the window: no pin, no repaint, the ✕ gets the keyboard
-  let prevented = 0;
-  p.onClick({ target: inCell({ ".fold-row": { closest: (s) => (s === ".fold-slot" ? cell : null) } }),
-              preventDefault: () => { prevented += 1; } });
-  r.open = [f.openKey, [...classes], f.isPinned("c22007"), changed, prevented, focusedClose];
-  // ✕ (and the dimmed board, which carries the same mark) closes it
-  p.onClick({ target: inCell({ "[data-cell-window-close]": {} }), preventDefault: () => { prevented += 1; } });
-  r.close = [f.openKey, [...classes], prevented, changed];
-  // Escape closes it too, and gives the keyboard back to its line
-  const keep = globalThis.document;
-  globalThis.document = doc;
-  try {
-    p.onClick({ target: inCell({ ".fold-row": { closest: (s) => (s === ".fold-slot" ? cell : null) } }), preventDefault: () => {} });
-    p.onKey({ key: "Escape" });
-    r.escape = [f.openKey, [...classes], focusedLine];
-  } finally {
-    globalThis.document = keep;
-  }
-  // a window opens on an idle board only: not while a cable is dragged
-  const busy = new FoldPeek(mk(), { busy: () => true });
-  const c2 = { ...cell, dataset: { foldKey: "c22008", foldLane: "cells" } };
-  busy.openWindow(c2); r.busy = busy.fold.openKey;
-  // opening another closes the first: one window at a time
-  const g = mk(); const q = new FoldPeek(g, {});
-  const marks = { a: new Set(), b: new Set() };
-  const mkSlot = (key, set, all) => ({ dataset: { foldKey: key, foldLane: "cells" }, querySelector: () => null,
-    classList: { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) },
-    ownerDocument: { querySelectorAll: (sel) => (sel === ".fold-slot.open" ? all() : []) } });
-  const all = () => [a, b].filter((x) => x.classList.contains("open"));
-  const a = mkSlot("controller:1", marks.a, all), b = mkSlot("controller:2", marks.b, all);
-  q.openWindow(a); q.openWindow(b);
-  r.oneAtATime = [g.openKey, [...marks.a], [...marks.b]];
-  r.closeNothing = new FoldPeek(mk(), {}).closeWindow(null);
-  return r;
-})();
-// ── the window's own controls: its tabs, its "⋯", its address (cell-window.js) ──
-out.windowParts = await (async () => {
-  const f = mk(); const p = new FoldPeek(f, {});
-  const r = { before: f.windowTab("c3f9a02b1") };
-  const fakeEl = (dataset = {}, { classes = [], attrs = {}, hidden = false, text = "" } = {}) => {
-    const set = new Set(classes);
-    return { dataset, hidden, attrs: { ...attrs }, textContent: text, set,
-      classList: { toggle: (c, on) => (on ? set.add(c) : set.delete(c)), contains: (c) => set.has(c), add: (c) => set.add(c), remove: (c) => set.delete(c) },
-      setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k]; } };
-  };
-  const tabO = fakeEl({ cellWindowTab: "overview" }, { classes: ["cw-tab", "on"], attrs: { role: "tab", "aria-selected": "true" } });
-  const tabL = fakeEl({ cellWindowTab: "log" }, { classes: ["cw-tab"], attrs: { role: "tab", "aria-selected": "false" } });
-  const bandLog = fakeEl({ cellWindowTab: "log" });
-  const panO = fakeEl({ cellWindowPanel: "overview" });
-  const panL = fakeEl({ cellWindowPanel: "log" }, { hidden: true });
-  const menu = fakeEl({}, { hidden: true });
-  const more = fakeEl({ cellWindowMore: "c3f9a02b1" }, { attrs: { "aria-expanded": "false" } });
-  const firstItem = { focused: 0, focus() { this.focused += 1; } };
-  menu.querySelector = (sel) => (sel === "button:not([disabled])" ? firstItem : null);
-  const copied = fakeEl({}, { text: "10.0.0.5" });
-  const win = fakeEl({ tId: "c3f9a02b1" });
-  win.querySelectorAll = (sel) => (sel === '[role="tab"][data-cell-window-tab]' ? [tabO, tabL] : sel === "[data-cell-window-panel]" ? [panO, panL] : []);
-  win.querySelector = (sel) => ({ ".cwh-menu": menu, "[data-cell-window-more]": more, "[data-cell-window-copied]": copied }[sel] || null);
-  const target = (map) => ({ closest: (sel) => (sel === ".cell-window" ? win : map[sel] || null) });
-  let prevented = 0;
-  const ev = (map) => ({ target: target(map), preventDefault: () => { prevented += 1; } });
-  const look = () => [tabO.set.has("on"), tabO.attrs["aria-selected"], tabL.set.has("on"), tabL.attrs["aria-selected"], panO.hidden, panL.hidden];
-  // a tab: shown without a repaint, and remembered for the next one
-  p.onClick(ev({ "[data-cell-window-tab]": tabL }));
-  r.tab = [f.windowTab("c3f9a02b1"), look(), prevented];
-  // the band's "Log" is a way to the tab, not a tab: the tabs light by the tab they lead to
-  p.onClick(ev({ "[data-cell-window-tab]": tabO }));
-  p.onClick(ev({ "[data-cell-window-tab]": bandLog }));
-  r.bandLog = [f.windowTab("c3f9a02b1"), look(), bandLog.set.size];
-  // the "⋯" opens, with the keyboard on its first item; again — shuts
-  p.onClick(ev({ "[data-cell-window-more]": more }));
-  r.menuOpen = [menu.hidden, more.attrs["aria-expanded"], firstItem.focused];
-  p.onClick(ev({ "[data-cell-window-more]": more }));
-  r.menuShut = [menu.hidden, more.attrs["aria-expanded"]];
-  // any other click in the window shuts the open menu, and is not taken from the item's own handler
-  p.onClick(ev({ "[data-cell-window-more]": more }));
-  const plain = { target: target({}), preventDefault: () => { prevented += 1; } };
-  const before = prevented;
-  p.onClick(plain);
-  r.itemClick = [menu.hidden, more.attrs["aria-expanded"], prevented - before];
-  // a tab chosen while the menu is open shuts the menu as well
-  p.onClick(ev({ "[data-cell-window-more]": more }));
-  p.onClick(ev({ "[data-cell-window-tab]": tabO }));
-  r.tabShutsMenu = [menu.hidden, more.attrs["aria-expanded"], f.windowTab("c3f9a02b1")];
-  // the address: "copied" where it is written, for a moment — and back; a copy that did not land says so
-  const timers = []; const keepTimer = globalThis.setTimeout;
-  globalThis.setTimeout = (fn) => { timers.push(fn); return timers.length; };
-  try {
-    const ok = await p.copy(win, "10.0.0.5", async () => true);
-    r.copied = [ok, copied.textContent];
-    timers.splice(0).forEach((fn) => fn());
-    r.copiedBack = copied.textContent;
-    const bad = await p.copy(win, "10.0.0.5", async () => false);
-    r.copyFailed = [bad, copied.textContent];
-    timers.splice(0).forEach((fn) => fn());
-  } finally {
-    globalThis.setTimeout = keepTimer;
-  }
-  // Escape: the open menu shuts first, the window stays; the next Escape closes the window
-  const keepDoc = globalThis.document;
-  const slotSet = new Set(["open"]);
-  const slot = { classList: { remove: (c) => slotSet.delete(c) } };
-  globalThis.document = { querySelector: (sel) => (sel === ".fold-slot.open > .cell-window" ? win : null),
-                          querySelectorAll: (sel) => (sel === ".fold-slot.open" && slotSet.has("open") ? [slot] : []) };
-  try {
-    f.openKey = "c3f9a02b1";
-    p.onClick(ev({ "[data-cell-window-more]": more }));
-    p.onKey({ key: "Escape" });
-    r.escapeMenu = [menu.hidden, f.openKey, [...slotSet]];
-    p.onKey({ key: "Escape" });
-    r.escapeWindow = [f.openKey, [...slotSet]];
-  } finally {
-    globalThis.document = keepDoc;
-  }
-  // A dialog over the window takes Escape: the window stays; once the dialog is gone, Escape closes the window
-  const keepDoc2 = globalThis.document;
-  const set2 = new Set(["open"]);
-  const slot2 = { classList: { remove: (c) => set2.delete(c) } };
-  let layers = [{ hidden: false }];
-  globalThis.document = { querySelector: (sel) => (sel === ".fold-slot.open > .cell-window" ? win : null),
-                          querySelectorAll: (sel) => (sel === FoldPeek.LAYERS ? layers : sel === ".fold-slot.open" && set2.has("open") ? [slot2] : []) };
-  try {
-    f.openKey = "c3f9a02b1";
-    p.onKey({ key: "Escape" });
-    r.escapeUnderDialog = [f.openKey, [...set2]];
-    layers = [{ hidden: true }, { hidden: false, getClientRects: () => [] }];
-    p.onKey({ key: "Escape" });
-    r.escapeDialogGone = [f.openKey, [...set2]];
-  } finally {
-    globalThis.document = keepDoc2;
-  }
-  r.layers = FoldPeek.LAYERS;
-  // a click outside any window is not the window's
-  r.outside = p.onWindowClick({ preventDefault: () => {} }, { closest: () => null });
-  r.words = [en.cwCopied, en.cwCopyFailed];
-  return r;
-})();
+// A cell row navigates to its own machine; it does not open a dialog or mutate an agent pin.
 const btnOf = (lane) => ({ dataset: { boardDensity: lane }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, title: "", textContent: "" });
 out.words = {
   compact: en.densityCompactTitle, full: en.densityFullTitle,
@@ -449,8 +289,8 @@ out.words = {
     const btn = (lane) => ({ dataset: { boardDensity: lane }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, title: "", textContent: "" });
     const b1 = btn("cells"), b2 = btn("clients");
     f.syncSwitches({ querySelectorAll: () => [b1, b2] });
-    return [[b1.attrs["aria-pressed"], b1.title === en.densityFullTitle, b1.textContent, b1.attrs["aria-label"] === b1.title],
-            [b2.attrs["aria-pressed"], b2.title === en.densityCompactTitle, b2.textContent]];
+    return [[b1.attrs["aria-pressed"], b1.title === en.densityFullTitle, b1.innerHTML, b1.attrs["aria-label"] === b1.title],
+            [b2.attrs["aria-pressed"], b2.title === en.densityCompactTitle, b2.innerHTML]];
   })(),
   noDocument: (() => { try { mk().syncSwitches(null); return "ok"; } catch (e) { return "threw"; } })(),
   cellsCompact: (() => {
@@ -459,36 +299,14 @@ out.words = {
   })(),
 };
 out.delay = FoldPeek.DELAY_MS;
-// ── the window opened from outside its line: the panel of a cell chosen on the machine's map (machine-head.js, 1.3.632) ──
-out.openFrom = (() => {
-  const f = mk(); const p = new FoldPeek(f, {});
-  const classes = new Set();
-  let focusedButton = 0, focusedLine = 0;
-  const doc = {
-    querySelector: (sel) => (sel === '.fold-slot[data-fold-key="c3f9a02b1"]' ? slot
-      : sel === '.fold-slot[data-fold-key="c3f9a02b1"] > .fold-row' ? { focus: () => { focusedLine += 1; } } : null),
-    querySelectorAll: (sel) => (sel === ".fold-slot.open" && classes.has("open") ? [slot] : []),
-  };
-  const slot = { dataset: { foldKey: "c3f9a02b1", foldLane: "cells" }, ownerDocument: doc,
-                 classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
-                 querySelector: (sel) => (sel === "button[data-cell-window-close]" ? { focus: () => {} } : null) };
-  const button = { dataset: { cellWindowOpen: "c3f9a02b1" }, isConnected: true, focus: () => { focusedButton += 1; } };
-  let prevented = 0;
-  p.onClick({ target: { ownerDocument: doc, closest: (sel) => (sel === "[data-cell-window-open]" ? button : null) }, preventDefault: () => { prevented += 1; } });
-  const opened = [f.openKey, [...classes], prevented];
-  const keep = globalThis.document;
-  globalThis.document = doc;
-  try { p.onKey({ key: "Escape" }); } finally { globalThis.document = keep; }
-  const back = [f.openKey, focusedButton, focusedLine];
-  const missing = p.openFrom(button, "h1:9", doc);
-  // the button gone from the page — the board was drawn again: Escape goes to the line
-  p.openFrom({ ...button, isConnected: false }, "c3f9a02b1", doc);
-  globalThis.document = doc;
-  try { p.onKey({ key: "Escape" }); } finally { globalThis.document = keep; }
-  return { opened, back, missing, gone: [focusedButton, focusedLine], returnTo: p.returnTo };
+out.cellPage = (() => {
+  const routes = [], f = mk(), p = new FoldPeek(f, {go: href => routes.push(href)});
+  const slot = {dataset: {foldKey: "c1", foldLane: "cells"}};
+  const line = {dataset: {cellHref: "/machine?host=h1&cell=c1"}, closest: () => slot};
+  p.onClick({target: {closest: selector => selector === ".fold-row" ? line : null}, preventDefault() {}});
+  return [routes, f.isPinned("c1")];
 })();
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 node = find_node()
 if node is None:
@@ -552,13 +370,13 @@ check(m["otherLaneCompact"] == "line", "«full» у ячеек не развор
 
 print("карточка, которую настраивают, не сворачивается (2026-10-08):")
 hd = got["held"]
-check(hd["key"] == "agent:neptune hermes:neptune hermes", "ключ карточки агента — один дом: agent:<клиент>:<агент>")
+check(hd["key"] == "agent:sierra hermes:sierra hermes", "ключ карточки агента — один дом: agent:<клиент>:<агент>")
 check(hd["before"] == "line" and hd["heldByClient"] == "pinned",
       "новый клиент: его карточка открыта на месте, как закреплённая — раньше сворачивалась с первым портом, и «+» запасного пропадал")
-check(hd["otherClient"] == "line", "negative: удержание клиента «neptune hermes» не держит карточку клиента «neptune»")
+check(hd["otherClient"] == "line", "negative: удержание клиента «sierra hermes» не держит карточку клиента «sierra»")
 check(hd["cells"] == "line", "negative: удержание не открывает ячейку — у ячеек окно, а не место на ленте")
 check(hd["stored"] is None, "negative: удержание не пишется в хранилище — настройка кончается с визитом, булавкой оно не становится")
-check(hd["folded"] is False and hd["afterFold"] == "line", "первое нажатие ▴ сворачивает удержанную карточку")
+check(hd["folded"] is False and hd["afterFold"] == "line", "первое нажатие ⟦up⟧ сворачивает удержанную карточку")
 check(hd["exact"] == "pinned", "удержание одной карточки по точному ключу (порт выдан агенту)")
 check(hd["pinnedHeld"] is False and hd["pinnedHeldSaved"] is False and hd["pinnedHeldMode"] == "line",
       "закреплённая и удержанная: нажатие снимает булавку и удержание — карточка сворачивается, а не остаётся открытой")
@@ -569,15 +387,15 @@ check(hd["loudHeld"] == "full", "беда сильнее удержания: п�
 print("переключатель ленты без карточек:")
 sw = got["switches"]
 check(sw["before"] == [False, False], "negative: ничего не посчитано — переключатели на месте, как были")
-check(sw["counted"] == [True, False], "у пустой ленты клиентов «⊟» не показан (свёртывать нечего), у ленты с карточками — на месте")
-check(sw["later"] == [True, False], "щелчок по переключателю без счёта помнит прошлый счёт и не возвращает пустой ленте «⊟»")
-check(sw["flipped"] == [False, True], "появился клиент — «⊟» вернулся; ячеек не стало — у их ленты он спрятан")
+check(sw["counted"] == [True, False], "у пустой ленты клиентов «⟦rows⟧» не показан (свёртывать нечего), у ленты с карточками — на месте")
+check(sw["later"] == [True, False], "щелчок по переключателю без счёта помнит прошлый счёт и не возвращает пустой ленте «⟦rows⟧»")
+check(sw["flipped"] == [False, True], "появился клиент — «⟦rows⟧» вернулся; ячеек не стало — у их ленты он спрятан")
 
 print("как открывается свёрнутая:")
 op = got["opens"]
 check(op["cells"] is True and op["clients"] is False, "ячейка — окном, агент — всплытием: таблица OPENS")
 check(op["unknown"] is False and op["none"] is False, "неизвестная лента и лента не названа — всплытием, как было")
-check(op["table"] == {"cells": "window", "clients": "float"}, "таблица одна, два значения — окно и всплытие")
+check(op["table"] == {"cells": "machine", "clients": "float"}, "таблица одна, два значения — окно и всплытие")
 
 print("что тихо у ячейки:")
 cq = got["cellQuiet"]
@@ -664,7 +482,7 @@ print("FoldPeek — клики и клавиши:")
 pk = got["peek"]
 check(pk["lineClick"] == [True, 1, 1], "клик по строке агента закрепляет карточку, перерисовывает доску, гасит действие по умолчанию")
 check(pk["playClick"] == [True, 1], "кнопка в строке делает своё — булавка не трогается, лишней перерисовки нет")
-check(pk["pinClick"] == [False, 2], "▴ сворачивает закреплённую обратно")
+check(pk["pinClick"] == [False, 2], "⟦up⟧ сворачивает закреплённую обратно")
 check(pk["elsewhere"] == 2, "клик мимо строк и булавок — не наш, ничего не происходит")
 check(pk["switchClick"] == ["full", "compact", 3], "переключатель клиентов разворачивает клиентов, ячеек не трогает")
 check(pk["noTarget"] == [], "события без цели не роняют страницу — ни один обработчик не бросает")
@@ -677,60 +495,13 @@ check(pk["openMarks"] == ["peek"] and pk["noEnterBeat"],
 check(pk["closeMarks"] == ["peek"], "закрытие снимает peek — и больше ничего не трогает")
 check(got["delay"] == 300, "задержка перед всплытием — 300 мс: пересечь ленту — не мигать каждой карточкой")
 
-print("окно ячейки:")
-wn = got["window"]
-check(wn["hover"][1] == [] and wn["hover"][2] == "" and not wn["hover"][0],
-      "negative: указатель над строкой ячейки ничего не открывает — таймер не взведён, peek нет")
-check(wn["focus"] == [[], ""], "negative: фокус с клавиатуры на строке ячейки тоже ничего не открывает")
-check(wn["open"] == ["c22007", ["open"], False, 0, 1, 1],
-      "клик по строке ячейки открывает окно: ключ запомнен, класс open, булавки нет, без перерисовки, "
-      "действие по умолчанию погашено, клавиатура — на ✕")
-check(wn["close"] == ["", [], 2, 0], "✕ (и затемнение с той же меткой) закрывает окно, без перерисовки")
-check(wn["escape"] == ["", [], 1], "Escape закрывает окно и возвращает клавиатуру на строку этой ячейки")
-check(wn["busy"] == "", "пока тянут канат, окно не открывается")
-check(wn["oneAtATime"] == ["controller:2", [], ["open"]], "открыл второе — первое закрылось: окно одно")
-check(wn["closeNothing"] == "", "закрыть, когда ничего не открыто, — пусто, без исключения")
-of = got["openFrom"]
-check(of["opened"] == ["c3f9a02b1", ["open"], 1],
-      "«Окно ячейки» на панели карты (1.3.632) открывает окно своей ячейки — по ключу её слота, без перерисовки")
-check(of["back"] == ["", 1, 0], "Escape закрывает окно и возвращает клавиатуру на эту кнопку, а не на строку списка")
-check(of["missing"] is False, "negative: слота с таким ключом в странице нет — открывать нечего, ничего не открыто")
-check(of["gone"] == [1, 1] and of["returnTo"] is None,
-      "negative: кнопки в странице больше нет (доску нарисовали заново) — клавиатура уходит на строку ячейки; память о кнопке снята")
-
-print("окно ячейки — вкладки, «⋯», адрес:")
-wp = got["windowParts"]
-check(wp["before"] == "", "до выбора вкладки нет: окно откроется на обзоре")
-check(wp["tab"] == ["log", [False, "false", True, "true", True, False], 1],
-      "клик по вкладке: она светится и выбрана, её панель видна, прежняя скрыта — без перерисовки доски; выбор запомнен для следующей")
-check(wp["bandLog"] == ["log", [False, "false", True, "true", True, False], 0],
-      "«Журнал» на полосе ведёт во вкладку: светится сама вкладка, а кнопка полосы классов не получает")
-check(wp["menuOpen"] == [False, "true", 1], "«⋯» открывает меню, aria-expanded, клавиатура — на первом пункте")
-check(wp["menuShut"] == [True, "false"], "второй щелчок по «⋯» меню закрывает")
-check(wp["itemClick"] == [True, "false", 0],
-      "любой другой щелчок в окне закрывает открытое меню и не гасит действие пункта (его обработчик своё сделает)")
-check(wp["tabShutsMenu"] == [True, "false", "overview"],
-      "negative: вкладка, выбранная при открытом меню, закрывает и меню — оно не висит над другой панелью")
-check(wp["copied"] == [True, wp["words"][0]] and wp["copiedBack"] == "10.0.0.5",
-      "адрес скопирован — на его месте ненадолго «Copied», потом снова адрес")
-check(wp["copyFailed"] == [False, wp["words"][1]],
-      "negative: буфер обмена отказал — так и сказано («Not copied»), а не «скопировано»")
-check(wp["escapeMenu"] == [True, "c3f9a02b1", ["open"]], "Escape сначала закрывает меню — окно остаётся открытым")
-check(wp["escapeWindow"] == ["", []], "следующий Escape закрывает окно")
-check(wp["escapeUnderDialog"] == ["c3f9a02b1", ["open"]],
-      "defect-history (1.3.626): над окном открыт диалог (вопрос «Применить», команда запуска, редактор, окно разговора) — "
-      "Escape его, окно под ним остаётся; раньше окно закрывалось, а команда запуска оставалась висеть над доской")
-check(wp["escapeDialogGone"] == ["", []],
-      "negative: диалога нет — спрятанный (hidden) или не нарисованный (без прямоугольников) не в счёт — Escape закрывает окно")
-check(all(x in wp["layers"] for x in [".modal-overlay", ".topology-llama-edit-overlay", ".talk-overlay"]),
-      "над окном считаются: окна-диалоги страницы, редактор ячейки и окно разговора")
-check(wp["outside"] is False, "negative: щелчок вне окна — не его дело")
+check(got["cellPage"] == [["/machine?host=h1&cell=c1"], False], "cell row opens its machine workspace, without pinning or an overlay")
 
 print("подписи переключателя:")
 w = got["words"]
-check(w["switchTitles"][0] == ["false", True, "⊞", True],
+check(w["switchTitles"][0] == ["false", True, "⟦compact⟧", True],
       "лента «full»: не нажат, подпись «всё полностью» из en.js, значок ⊞, aria-label совпадает с подсказкой")
-check(w["switchTitles"][1] == ["true", True, "⊟"], "лента «compact»: нажат, подпись «спокойные свёрнуты», значок ⊟")
+check(w["switchTitles"][1] == ["true", True, "⟦rows⟧"], "лента «compact»: нажат, подпись «спокойные свёрнуты», значок ⟦rows⟧")
 check(w["noDocument"] == "ok", "без документа (снимок, ранний вызов) — ничего не делает и не падает")
 check(w["cellsCompact"] == ["true", True, False],
       "лента ячеек «compact» говорит своими словами — «клик откроет окно» (densityCompactWindowTitle), "

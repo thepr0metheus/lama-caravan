@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // A cell's note in its row on the machine's page (the owner, 2026-11-03: "I want to be able to sign the cells, to give them a comment of my own, visible here").
 // The note is the one the cell always had: the controller keeps it in the cell's slot (fleet/server_cells.rs set_note, `POST /api/topology/server-slot/note`
 // with the cell's id) and the topology carries all of them as `cellNotes`, cellId → words; the card on the main board and the cell's window said it, the row
@@ -19,7 +20,7 @@ export class CellNote {
     return typeof said === "string" ? said.trim() : "";
   }
 
-  /** What a press of the line or of the ✎ is read back from (bind): the cell's id, and the name the row gives it — the question names the cell by it. */
+  /** What a press of the line is read back from (bind): the cell's id, and the name the page gives it — the question names the cell by it. */
   static attrs(cellId, name) {
     const shown = String(name || "").trim();
     return `data-cell-note="${escapeHtml(String(cellId))}"${shown ? ` data-cell-note-name="${escapeHtml(shown)}"` : ""} data-machine-own`;
@@ -32,16 +33,7 @@ export class CellNote {
     if (!note) return "";
     const id = escapeHtml(String(cellId));
     return `<button type="button" class="machine-model-note" ${CellNote.attrs(cellId, name)}`
-      + ` data-t="machine-model-note" data-t-id="${id}" title="${escapeHtml(`${note}\n\n${t("cellNoteChange")}`)}">💬 ${escapeHtml(note)}</button>`;
-  }
-
-  /** The row's ✎ for a cell with no note yet: one click from the row, as the owner looks at it. */
-  static addHtml(cellId, name = "") {
-    if (CellNote.of(cellId)) return "";
-    const id = escapeHtml(String(cellId));
-    const words = escapeHtml(t("cellNoteAdd"));
-    return `<button type="button" class="ui-btn ui-btn--icon machine-model-note-add" ${CellNote.attrs(cellId, name)}`
-      + ` data-t="machine-model-note-add" data-t-id="${id}" title="${words}" aria-label="${words}">✎</button>`;
+      + ` data-t="machine-model-note" data-t-id="${id}" title="${escapeHtml(`${note}\n\n${t("cellNoteChange")}`)}">${CaravanIcon.html("note")} ${escapeHtml(note)}</button>`;
   }
 
   /** Asks for the note of cell `cellId` — its present words in the box, the cell named as the row names it (`name`), by its id when the row gives

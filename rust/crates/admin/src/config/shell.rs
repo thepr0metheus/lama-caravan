@@ -1,4 +1,11 @@
 //! A command line as a shell reads it: `shlex.split` in POSIX mode, and `difflib.SequenceMatcher`'s opcodes over its tokens, for who owns which token.
+//!
+//! Third-party code: CPython difflib. `TokenDiff::longest` and `TokenDiff::blocks` are `SequenceMatcher.find_longest_match` and
+//! `SequenceMatcher.get_matching_blocks` of CPython's `Lib/difflib.py` (<https://github.com/python/cpython>), written in Rust under the
+//! Python Software Foundation License Version 2: Copyright (c) 2001 Python Software Foundation; All Rights Reserved. The changes: the
+//! sequences are a command line's words; there are no junk elements, so no `b2j` index, and a row of match lengths over `b` stands in
+//! its place; adjacent blocks are not collapsed, since only the parts of `a` no block covers are asked for. The licence's whole text
+//! stands in THIRD-PARTY-NOTICES.md, which the release carries beside the program.
 
 /// `shlex.split`.
 pub struct ShellSplit;
@@ -7,16 +14,24 @@ impl ShellSplit {
     /// The words of `text`; an open quote or a lone last backslash is an error, as `ValueError` was.
     pub fn split(text: &str) -> Result<Vec<String>, String> {
         let mut words = Vec::new();
+        Self::scan(text, |word, _| words.push(word))?;
+        Ok(words)
+    }
+
+    /// The same split, with each decoded word's byte range in the original text. The preview needs both spellings (#670).
+    pub(super) fn scan(text: &str, mut emit: impl FnMut(String, std::ops::Range<usize>)) -> Result<(), String> {
         let mut word = String::new();
+        let mut start = 0;
         let mut in_word = false;
         let mut letters = text.chars();
         while let Some(letter) = letters.next() {
             match letter {
                 ' ' | '\t' | '\r' | '\n' => {
                     if in_word {
-                        words.push(std::mem::take(&mut word));
+                        emit(std::mem::take(&mut word), start..text.len() - letters.as_str().len() - 1);
                         in_word = false;
                     }
+                    start = text.len() - letters.as_str().len();
                 }
                 '\'' => {
                     in_word = true;
@@ -43,9 +58,9 @@ impl ShellSplit {
             }
         }
         if in_word {
-            words.push(word);
+            emit(word, start..text.len());
         }
-        Ok(words)
+        Ok(())
     }
 
     /// Inside double quotes a backslash escapes only `"` and itself.

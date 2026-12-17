@@ -1,10 +1,12 @@
 //! What was started on this machine, kept in `state.json` under "cells" so the next scout start can find it again: one record per cell, by its name, with the port its run holds.
 
 use crate::cells::logs::CellLogs;
+use crate::cells::table::Cell;
 use crate::process::HostProcesses;
+use crate::runtimes::llama_servers::LlamaServers;
 use crate::state::ScoutState;
 use os::clock::Clock;
-use rules::Coerce;
+use rules::{Coerce, MemoryNeed};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -34,6 +36,9 @@ pub struct NewRecord {
     pub name: String,
     /// The memory it promised to keep resident: kept, as a restart no longer has the request.
     pub ram_mib: i64,
+    /// What its start will hold of the machine's memory, part by part: kept beside the promise, as the scope of a restart is sized
+    /// by it (issue #189). Written only where it says more than the promise does; a record of no `ramNeed` is the promise alone.
+    pub ram_need: MemoryNeed,
 }
 
 /// The records, under the state's one lock, saved at once.
@@ -49,6 +54,31 @@ impl CellRecords {
     /// The records of this state.
     pub fn new(state: Arc<ScoutState>, clock: Arc<dyn Clock>) -> Self {
         Self { state, clock }
+    }
+
+    /// A move revokes only this process, including after adoption. The caller removes autostart in the same write.
+    pub(super) fn revoke_restart(doc: &mut Map<String, Value>, id: &str) {
+        if let Some(record) = doc.get_mut(Self::KEY).and_then(|cells| cells.get_mut(id)).and_then(Value::as_object_mut) {
+            record.insert(Self::REVOKED.to_string(), Value::Bool(true));
+        }
+    }
+
+    const REVOKED: &'static str = "restartRevoked";
+
+    /// After adoption the record still belongs to the original run, even though the scout's memory is new.
+    pub(super) fn restart_revoked(&self, id: &str) -> bool {
+        self.state.read(|doc| {
+            doc.get(Self::KEY).and_then(|cells| cells.get(id)).and_then(|record| record.get(Self::REVOKED))
+                == Some(&Value::Bool(true))
+        })
+    }
+
+    /// Only a newly launched process replaces the old run and its refusal. Editing settings does not change a live process.
+    pub(crate) fn launched(&self, cell: &Cell, new: NewRecord) {
+        let mut restart = cell.restart();
+        restart.run += 1;
+        restart.revoked = false;
+        self.add(&cell.id, new);
     }
 
     /// Writes one down.
@@ -76,6 +106,11 @@ impl CellRecords {
         }
         if new.ram_mib != 0 {
             record.insert("ramMiB".to_string(), json!(new.ram_mib));
+        }
+        // The need is written where it says more than the promise does: a record of none is the promise alone, which is the rule
+        // of every record this release did not write (issue #189).
+        if new.ram_need.keeps_parts() {
+            record.insert("ramNeed".to_string(), new.ram_need.to_json());
         }
         self.state.change(|doc| {
             let cells = doc.entry(Self::KEY.to_string()).or_insert_with(|| json!({}));
@@ -137,10 +172,17 @@ impl CellRecords {
 
     /// The record of a cell this scout started and has none of: what the machine says of its process, its command line, the port its mark says, when it started, the log it was given by name, and
     /// nothing more: the controller sends the rest with the next start.
-    pub fn found(&self, id: &str, pid: i64, llama_bin: &str, logs: &CellLogs, processes: &HostProcesses) -> Map<String, Value> {
+    pub fn found(
+        &self,
+        id: &str,
+        pid: i64,
+        llama: &LlamaServers,
+        logs: &CellLogs,
+        processes: &HostProcesses,
+    ) -> Map<String, Value> {
         let line = processes.command_line(pid);
-        let llama = !llama_bin.is_empty() && line.contains(llama_bin);
-        let log = logs.named(if llama { "llama-server" } else { "command-cell" }, id);
+        let llama = llama.runs(&line);
+        let log = logs.named(if llama { CellLogs::LLAMA } else { CellLogs::COMMAND }, id);
         let port = processes.port_said(pid);
         let mut config = Map::new();
         config.insert("port".to_string(), json!(port));
@@ -166,5 +208,64 @@ impl CellRecords {
             });
         }
         self.get(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test may stop where it found something wrong")]
+
+    use super::{CellRecords, NewRecord};
+    use crate::state::ScoutState;
+    use crate::tests::{HandClock, TestFolder};
+    use rules::MemoryNeed;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    /// A need whose parts are all weighed, the way a start of this release carries it.
+    fn measured() -> MemoryNeed {
+        MemoryNeed {
+            weights_mib: 47104.,
+            kv_mib: Some(10240.),
+            buffers_mib: Some(1728.),
+            draft_mib: Some(0.),
+            experts_mib: Some(0.),
+            placed: false,
+            cache_mib: Some(0.),
+        }
+    }
+
+    /// Issue #189: the scope of a restart is sized by what the start will hold, so a record keeps the need beside the promise — and
+    /// keeps no `ramNeed` at all when the need says nothing more, which is how every record of an older scout reads.
+    #[test]
+    fn a_record_keeps_the_need_that_says_more_than_its_promise_and_no_other() {
+        let folder = TestFolder::new("records-need");
+        let records =
+            CellRecords::new(Arc::new(ScoutState::load(&folder.path.join("state.json"), 0)), HandClock::at(1_700_000_000));
+        records.add("c1", NewRecord { kind: "llama", pid: 1, ram_mib: 47104, ..NewRecord::default() });
+        let said = records.get("c1");
+        assert_eq!(
+            said.get("ramMiB"),
+            Some(&json!(47104)),
+            "the promise is kept as it was: the ledger refuses other starts by it"
+        );
+        assert!(
+            !said.contains_key("ramNeed"),
+            "negative: a need of weights alone is the promise again, and is not drawn as a figure"
+        );
+
+        records.add("c2", NewRecord { kind: "llama", pid: 2, ram_mib: 47104, ram_need: measured(), ..NewRecord::default() });
+        let said = records.get("c2");
+        assert_eq!(said["ramNeed"]["totalMiB"], 59072, "the parts the start carried, and their sum");
+        assert_eq!(
+            MemoryNeed::carried(said.get("ramNeed"), 47104.),
+            measured(),
+            "and a restart reads back the same need the start sent, so the scope is sized as it was at the first start"
+        );
+        assert_eq!(MemoryNeed::carried(None, 47104.).weights_mib, 47104.);
+        assert!(
+            !MemoryNeed::carried(None, 47104.).measured(),
+            "a record of no need is the promise alone, as an older scout wrote it"
+        );
     }
 }

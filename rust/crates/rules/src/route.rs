@@ -20,7 +20,9 @@ impl RouteId {
     }
 }
 
-/// A client's route, cleaned. What is here is what the proxy goes by; the file keeps the rest.
+/// A client's route, cleaned. What is here is what the proxy goes by; the file keeps the rest. It has no address: a client calls a
+/// pool or a model by its name, and its request goes where that stands. The host and the port a record held were the controller's
+/// made-up 127.0.0.1:8080 until issue #126, and this process wrote them into the journal as where a request had gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
     /// The record's id: what the client is known by, in the state's `agents` and in the journal (`routeId`). A client has no
@@ -32,10 +34,6 @@ pub struct Route {
     pub kind: String,
     /// What the client is closed to.
     pub deny: ClientDeny,
-    /// The address the file names; a consumer's request goes where its model stands.
-    pub upstream_host: String,
-    /// The port the file names.
-    pub upstream_port: i64,
     /// Whether the route is switched on.
     pub enabled: bool,
     /// `open`, `paused` or `drain`.
@@ -53,9 +51,6 @@ pub struct Route {
 }
 
 impl Route {
-    /// The address and the port a route takes when it names none: `UPSTREAM_HOST` and `UPSTREAM_PORT`.
-    const DEFAULT_HOST: &'static str = "127.0.0.1";
-    const DEFAULT_PORT: i64 = 8080;
     /// The fields that must read as a whole number: a broken one drops the route.
     const PERCENTS: [&'static str; 3] = ["cloudFallbackPct", "priorityPreemptPct", "queueAbortPct"];
 
@@ -66,11 +61,6 @@ impl Route {
         if !RouteId::acceptable(&id) {
             return None;
         }
-        let host = Coerce::stripped(Some(raw.get("upstreamHost").filter(|v| Coerce::truthy(Some(*v))).unwrap_or(&Value::Null)));
-        let upstream_port = match fields.get("upstreamPort").filter(|value| Coerce::truthy(Some(*value))) {
-            Some(value) => Coerce::int(value)?,
-            None => Self::DEFAULT_PORT,
-        };
         let kind = Coerce::stripped(fields.get("kind")).to_lowercase();
         if kind == "service" {
             return None;
@@ -88,8 +78,6 @@ impl Route {
             id,
             deny: if kind == "consumer" { ClientDeny::clean(fields.get(ClientDeny::FIELD)) } else { ClientDeny::default() },
             kind,
-            upstream_host: if host.is_empty() { Self::DEFAULT_HOST.to_string() } else { host },
-            upstream_port,
             enabled: fields.get("enabled").is_none_or(|value| Coerce::truthy(Some(value))),
             mode: Self::mode(fields.get("mode")),
             api_key: Coerce::stripped(fields.get("apiKey")),

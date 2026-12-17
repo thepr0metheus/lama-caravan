@@ -32,6 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("canvas,polling,topology-dnd,topology-render,dialogs,charts,cables,cloud,history,favorites,config-locator,"
          "system-panels,onboarding,onboarding-tours,usage-stats,dialog-llamas,models-page,system-page,memory,"
@@ -39,6 +40,8 @@ STUBS = ("canvas,polling,topology-dnd,topology-render,dialogs,charts,cables,clou
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
@@ -124,7 +127,7 @@ PINS = [
     # ── queue and priorities: rendering ──
     ("queue_modal_closed", '', 'm.renderTopologyQueuePriorityModal()', '""', "negative: модал очереди закрыт — пусто"),
     ("queue_modal_policy_and_edits", 'm.openQueuePriorityModal(); m.topologyQueuePriorityEdits.cloudFallbackPct = 30;',
-     '(h => [h.includes("qp-handle-pct\\">30%"), h.includes("qp-handle-pct\\">50%"), h.includes("qp-handle-pct\\">85%"), h.includes("hotel · wait_timeout=1800s → ↑☁ 540s · 👑 900s · ✕ 1530s")])(m.renderTopologyQueuePriorityModal())',
+     '(h => [h.includes("qp-handle-pct\\">30%"), h.includes("qp-handle-pct\\">50%"), h.includes("qp-handle-pct\\">85%"), h.includes("hotel · wait_timeout=1800s → cloud 540s · priority 900s · abort 1530s")])(m.renderTopologyQueuePriorityModal())',
      '[true,true,true,true]', "проценты: правка поверх политики; пример в секундах по первому локальному прокси с таймаутом"),
     ("queue_timelines_rows", 'm.openQueuePriorityModal();',
      '(h => [(h.match(/data-qp-proxy-row="/g) || []).length, h.includes(\'data-qp-proxy-row="ctl:proxy:23007"\'), h.includes("wait_timeout=1800s</span>"), h.includes("wait_timeout=3600s (default)"), (h.match(/qp-handle-inactive/g) || []).length])(m._renderQueueThresholdTimelines(20, 50, 85))',
@@ -143,7 +146,7 @@ PINS = [
      '(h => [(h.match(/data-priority-row="/g) || []).length, h.includes("topology-priority-badge\\" style=\\"background:hsl(22,66%,42%)\\">10</span>"), />[^<]*:23003/.test(h), h.includes("hsl(44,66%,42%)\\">9</span>")])(m.renderTopologyPriorityModal())',
      '[2,true,false,true]', "строки: уровень 10 первому (тёплый оттенок 22), 9 второму (44); negative: номера клиента нет (2026-11-07)"),
     ("priority_modal_empty", 'st.setTopology(TOPO({ proxies: [{ id: "x", port: 1, label: "x" }] })); m.openPriorityModal("");',
-     'm.renderTopologyPriorityModal().includes("No priority routes. Close and click 👑 on a proxy to add one.")', 'true', "negative: без приоритетных прокси — подсказка"),
+     'm.renderTopologyPriorityModal().includes("No priority routes. Close and click ⟦priority⟧ on a proxy to add one.")', 'true', "negative: без приоритетных прокси — подсказка"),
     # ── queue: writing ──
     ("save_queue_nothing_changed_closes", 'm.openQueuePriorityModal();',
      'await (async () => { await m.saveQueuePriorityModal(); return [calls().length, m.topologyQueuePriorityModalOpen, toastText()]; })()', '[0,false,""]', "negative: без правок — закрыть, ни запроса, ни тоста"),
@@ -222,7 +225,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_topology_modals.tmp.mjs"
     path.write_text(probe)

@@ -56,9 +56,18 @@ impl<'doc> Topology<'doc> {
         self.slots().insert(id.to_string(), slot);
     }
 
+    /// The operator's deletion and the slot leave in one document write. A late report must never reuse the id (#680).
+    pub fn deleted(&self, id: &str) -> bool {
+        self.section.get(Self::DELETED).is_some_and(|ids| ids.get(id).is_some())
+    }
+
+    const DELETED: &'static str = "deletedCellIds";
+
     /// Removes a slot; answers with what was there.
     pub fn drop_slot(&mut self, id: &str) -> Option<Value> {
-        self.slots().shift_remove(id)
+        let slot = self.slots().shift_remove(id)?;
+        self.named(Self::DELETED).insert(id.to_string(), Value::Bool(true));
+        Some(slot)
     }
 
     /// The clients.
@@ -104,5 +113,10 @@ impl<'doc> Topology<'doc> {
     /// The owner's like or dislike of each model.
     pub fn model_ratings(&mut self) -> &mut Document {
         self.named("modelRatings")
+    }
+
+    /// The engines the owner marked each model for (issue #23).
+    pub fn model_engines(&mut self) -> &mut Document {
+        self.named("modelEngines")
     }
 }

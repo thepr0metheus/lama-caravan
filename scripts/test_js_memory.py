@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 from _contract import Contract, RunnerCards  # noqa: E402
 
 # Which card a Strata start lands on and what it needs free there: ONE table, run
@@ -32,7 +33,8 @@ CARD_GPUS = [{"index": 0, "memoryTotalMiB": 32607, "memoryFreeMiB": 13926},
 CARD_CASES = [("", ""), ("CUDA_VISIBLE_DEVICES=1", ""), ("CUDA_VISIBLE_DEVICES=1\nCUDA_VISIBLE_DEVICES=0", ""),
               ('CUDA_VISIBLE_DEVICES="1"', ""), (" CUDA_VISIBLE_DEVICES = 1 ", ""), ("CUDA_VISIBLE_DEVICES=", ""),
               ("CUDA_VISIBLE_DEVICES=0,1", ""), ("X=CUDA_VISIBLE_DEVICES=1", ""), ("CUDA_VISIBLE_DEVICES=5", ""),
-              ("CUDA_VISIBLE_DEVICES=GPU-3f2a", ""), ("CUDA_VISIBLE_DEVICES=00", ""), ("# CUDA_VISIBLE_DEVICES=1", ""),
+              ("CUDA_VISIBLE_DEVICES=GPU-3f2a", ""), ("CUDA_VISIBLE_DEVICES=00", ""), ("CUDA_VISIBLE_DEVICES=01", ""),
+              ("CUDA_VISIBLE_DEVICES=0", ""), ("CUDA_VISIBLE_DEVICES=two", ""), ("# CUDA_VISIBLE_DEVICES=1", ""),
               ("", "4096"), ("", " 512 "), ("", "2G")]
 
 
@@ -49,6 +51,11 @@ def next_meta():
     return Contract.table("gguf_meta")["next"]["meta"]
 
 
+#: A Qwen4-35B-A3B build where the library keeps it (#529): its `.strata` file, the model a Strata cell of the build names (#546).
+QWEN4_BUILD = next(path for path in json.loads((ROOT / "scripts/fixtures/strata-qwen4-places.json").read_text(encoding="utf-8"))["sets"]["compact"]
+                   if path.endswith(".strata"))
+
+
 def server_card(env, reserve):
     r = RunnerCards.said("vram", {"ENV": env, "STRATA_VRAM_RESERVE_MIB": reserve})
     return None if r is None else [r["device"], r["reserveMiB"]]
@@ -58,6 +65,8 @@ def english(key, **kw):
     """A string of en.js, as the page shows it — read from the file, not copied."""
     import re
     raw = re.search(r'^  ' + key + r': (".*"),$', (ROOT / "static/js/i18n/en.js").read_text(encoding="utf-8"), re.M)
+    if raw is None:
+        return f"<en.js has no {key}>"   # a missing word is a failed check, not a crash of the test
     text = json.loads(raw.group(1))
     for k, v in kw.items():
         text = text.replace("{" + k + "}", str(v))
@@ -83,12 +92,18 @@ globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => REGISTRY;
 globalThis.__stubReturns["llama-edit.runnerFixedVramGb"] = (id) => { const mib = Number(REGISTRY.find((r) => r.id === id)?.vramPlan?.fixedMiB || 0); return mib > 0 ? mib / 1024 : 0; };
 import { pathToFileURL } from "node:url";
 // The machine the cell form targets: its cards and its RAM, as its scout
-// reported them. Exported by remote-cells, which is a stub here — the values
-// must exist before the import, and the object is mutated between runs.
+// reported them. remote-cells is a stub here, so the form's own state object is
+// given before the import; the machine it holds is mutated between runs.
 const TR_CPU = { ram: { totalGb: 64, usedGb: 60 } };
 const TR_GPUS = [{ index: 0, memoryTotalMiB: 8192, memoryFreeMiB: 8192, memoryUsedMiB: 0 }];
-globalThis.__stubValues = { ...(globalThis.__stubValues || {}), "remote-cells._trClientCpu": TR_CPU,
-  "remote-cells._trClientGpus": TR_GPUS };
+globalThis.__stubValues = { ...(globalThis.__stubValues || {}),
+  "remote-cells.CELL_FORM": { held: { cellId: "", hostId: "", gpuName: "", gpus: TR_GPUS, cpu: TR_CPU },
+    openedOn: null, wired: false, cachedModels: new Set(), purging: false,
+    set: (field, value) => { globalThis.__fields["tr-" + field].value = value; },
+    // A form that holds no values: its build is read as its fields stand (CellForm.rolesOf, #651 step 5; test_js_remote_cells.py pins it).
+    rolesOf: (config) => config,
+    // No aliases read, and no engine ID said: the build goes on its engine's first ID (CellForm.catalog, CellForm.engineId).
+    catalog: () => null, engineId: () => "" } };
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/memory.js").href);
 // form.js is a stub: its model lookups answer as the real ones do with no model
 // listed and none chosen, until a block below says otherwise.
@@ -114,6 +129,17 @@ const out = {
     twoCards: m._vramFitFrom([g(12288, 12288, 0), g(12288, 12288, 0)], 20),
   },
   caps: Object.fromEntries(["vllm","whisper","moonshine","strata","gr00t","personaplex","lfm-audio","step-audio2","qwen3-omni","minicpm-omni","transcribe","seamless","translate","custom","voice-clone","llama-server","nonsense"].map((r) => [r, m.runnerDeviceCaps(r)])),
+  // Where a runner computes is its row's to say (#416): the words of its package's `[devices]`, whatever the runner is called. The
+  // names below belong to no engine of the catalog; a row that carries a catalog engine's NAME but not its word is the negative.
+  byRow: (() => {
+    const rows = [{ id: "x-ear", cpuOnly: true }, { id: "x-eye", gpuOnly: true }, { id: "x-pick", autoDevice: true }, { id: "x-plain" },
+                  { id: "whisper" }, { id: "vllm" }, { id: "moonshine" }];
+    const held = REGISTRY.splice(0, REGISTRY.length, ...rows);
+    try {
+      return Object.fromEntries(rows.map((r) => [r.id, { caps: m.runnerDeviceCaps(r.id), def: m.runnerDefaultDevice(r.id) }]));
+    } finally { REGISTRY.splice(0, REGISTRY.length, ...held); }
+  })(),
+  defaultDevice: Object.fromEntries(["llama-server","prism","vllm","whisper","moonshine","strata","gr00t","transcribe","seamless","translate","custom","voice-clone","personaplex","nonsense",""].map((r) => [r, m.runnerDefaultDevice(r)])),
   // The device a one-device runner reports, whatever its ENV pins (llama-edit's
   // ENV reader is a stub here, made to read "cpu").
   mode: (() => {
@@ -173,14 +199,14 @@ const out = {
 {
   const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
   st.setState({ gpu: { gpus: [] }, memory: { availableMiB: 65536 }, cpu: {}, config: {} });
-  (globalThis.__stubReturns ||= {})["form.modelsByPath"] = () => new Map([["m.gguf", { path: "m.gguf", sizeGb: 20, ggufMeta: { blockCount: 40 } }]]);
+  (globalThis.__stubReturns ||= {})["form.modelsByPath"] = () => new Map([["m.gguf", { path: "m.gguf", sizeGb: 20, ggufMeta: { blockCount: 40, embeddingLength: 4096 } }]]);
   // The form's word on the chosen model (form.js is a stub here): the field's value.
   globalThis.__stubReturns["form.modelChoiceOf"] = (pfx) => ({ model: globalThis.__fields[pfx + "MODEL_FILE"]?.value || "", mmproj: "", draft: "" });
   const plan = (usedGb, totalGb = 64, extra = {}) => {
     TR_CPU.ram.usedGb = usedGb;
     TR_CPU.ram.totalGb = totalGb;
     const box = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
-    globalThis.__fields = { "tr-placementMap": box, "tr-MODEL_FILE": { value: "m.gguf" }, "tr-N_GPU_LAYERS": { value: "10" }, ...extra };
+    globalThis.__fields = { "tr-placementMap": box, "tr-MODEL_FILE": { value: "m.gguf" }, "tr-BATCH_SIZE": { value: "512" }, "tr-N_GPU_LAYERS": { value: "10" }, ...extra };
     try { m.refreshPlacementMap("tr-"); } catch (e) { return "threw: " + e.message; }
     // The placement map's verdict pill says what it found: ramShort, or a part in RAM that fits.
     const verdict = (box.innerHTML.match(/data-t="cell-remote-placement-verdict" data-t-state="([a-zA-Z]+)"/) || [])[1] ?? null;
@@ -189,7 +215,7 @@ const out = {
   // A machine whose scout has not reported its RAM: 0 total, 0 used.
   out.ramShort = { machineFull: plan(60), machineRoomy: plan(4), machineSilent: plan(0, 0) };
   // Experts moved by hand: the plan cannot count them, so the line above the tabs claims no split either.
-  const split = (extra) => { globalThis.__fields = { "tr-MODEL_FILE": { value: "m.gguf" }, "tr-N_GPU_LAYERS": { value: "auto" }, ...extra };
+  const split = (extra) => { globalThis.__fields = { "tr-MODEL_FILE": { value: "m.gguf" }, "tr-BATCH_SIZE": { value: "512" }, "tr-N_GPU_LAYERS": { value: "auto" }, ...extra };
     const s = m.offloadSplit("tr-"); return { known: s.known, partial: s.partial, onCards: s.layersGpu }; };
   out.moeSplit = { byHand: split({ "tr-N_CPU_MOE": { value: "20" } }), fitted: split({}) };
   TR_CPU.ram.totalGb = 64;
@@ -199,7 +225,6 @@ const out = {
 // The aside's bar per runner, and a llama cell with no model chosen.
 {
   const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
-  const cst = await import(pathToFileURL(process.env.JS_ROOT + "/constants.js").href);
   st.setState({ gpu: { gpus: [] }, memory: { availableMiB: 65536 }, cpu: {}, config: { MODEL_FILE: "m.gguf" } });
   const choose = (model) => { globalThis.__stubReturns["form.modelChoiceOf"] = () => ({ model, mmproj: "", draft: "" }); };
   globalThis.__fields = { "tr-MODEL_FILE": { value: "" } };
@@ -215,7 +240,7 @@ const out = {
     return calls.map((c) => c.slice());
   };
   out.aside = { llamaNone: aside("llama-server", ""), llamaModel: aside("llama-server", "m.gguf"),
-                moonshine: aside("moonshine", ""), moonshineGb: cst.moonshineModelGb };
+                moonshine: aside("moonshine", "") };
   // llama's own figure, handed in by renderModelInsight; Strata's from its plan,
   // on the 8 GB card of the machine; a pin to a card the machine has not.
   const drawn = (fields, llamaGb) => {
@@ -228,6 +253,31 @@ const out = {
   out.aside.llamaFigure = drawn({ "tr-RUNNER": { value: "llama-server" } }, 37.2);
   out.aside.strata = drawn({ "tr-RUNNER": { value: "strata" }, "tr-ENV": { value: "" } }, 37.2);
   out.aside.strataNoCard = drawn({ "tr-RUNNER": { value: "strata" }, "tr-ENV": { value: "CUDA_VISIBLE_DEVICES=3" } }, 37.2);
+  // #651 step 5 (P5): the reserve a pack's start keeps on its card is its build's word for the role vram-reserve — its field on a build on
+  // fields, the value of the alias that holds the role on a build on values (the form holds values: CellForm.rolesOf lays their words);
+  // a field the move left says nothing of that start.
+  {
+    const form = globalThis.__stubValues["remote-cells.CELL_FORM"];
+    const plain = form.rolesOf;
+    const onValues = (words) => { form.rolesOf = (config) => ({ ...config, roleWords: words }); };
+    const reserved = { "tr-RUNNER": { value: "strata" }, "tr-ENV": { value: "" }, "tr-STRATA_VRAM_RESERVE_MIB": { value: "2048" } };
+    out.aside.reserveField = drawn(reserved, 37.2);
+    onValues({ "vram-reserve": "2048" });
+    out.aside.reserveValue = drawn({ ...reserved, "tr-STRATA_VRAM_RESERVE_MIB": { value: "" } }, 37.2);
+    onValues({});
+    out.aside.reserveLeft = drawn(reserved, 37.2);
+    // Basalt's start keeps its own reserve on the card (its plan names no field of the build's): a value of the role says nothing of it.
+    const basalt = { "tr-RUNNER": { value: "basalt" }, "tr-ENV": { value: "" } };
+    out.aside.basaltPlain = drawn(basalt, 37.2);
+    onValues({ "vram-reserve": "2048" });
+    out.aside.basaltSaid = drawn(basalt, 37.2);
+    form.rolesOf = plain;
+  }
+  // #547: a Qwen4-35B-A3B build keeps its weights whole on its card by its table's figure for its window and Loop, which the controller
+  // alone knows (`vram` of the memory plan, #565 below); here the form has no answer, Loop on or off.
+  const build = { "tr-RUNNER": { value: "strata" }, "tr-ENV": { value: "" }, "tr-MODEL_FILE": { value: process.env.QWEN4_BUILD } };
+  out.aside.strataBuild = drawn(build, 37.2);
+  out.aside.strataBuildLoop = drawn({ ...build, "tr-STRATA_LOOP": { type: "checkbox", checked: true } }, 37.2);
   const oldGpus = TR_GPUS.slice();
   TR_GPUS.splice(0, TR_GPUS.length, { index: 0, memoryFreeMiB: 20480 }, { index: 1 });
   out.aside.strataDsUntold = drawn({ "tr-RUNNER": { value: "strata-ds" } }, 37.2);
@@ -339,6 +389,40 @@ out.prismPlacement = ["0", "10"].map((layers) => {
     out.chipClick = { before, after, back: globalThis.__fields["tr-ENV"].value, tileAfter, litAfter, previews: previewsAfter, tileBack: tileOf(), litBack: litOf() };
     delete globalThis.__stubReturns["command-preview.renderCommandPreview"];
   }
+  {
+    setCards(two);
+    const listeners = {};
+    const choice = { value: "" };
+    const calls = [];
+    globalThis.__stubReturns["form.renderAsideVramBar"] = (...a) => calls.push(a.slice(1));
+    const button = (key, dataset) => ({ dataset, addEventListener: (ev, fn) => { if (ev === "click") listeners[key] = fn; } });
+    const box = { innerHTML: "", querySelector: () => null, querySelectorAll: (sel) => {
+      if (sel === "[data-gpu]") return two.map(({ index }) => button(index, { gpu: String(index) }));
+      if (sel === "[data-gpu-all]") return [button("all", {})];
+      return [];
+    } };
+    const env = { value: "CUDA_VISIBLE_DEVICES=0" };
+    globalThis.__fields = { "tr-computeTarget": box, "tr-RUNNER": { value: "strata-ds" }, "tr-STRATA_DEVICES": choice, "tr-ENV": env };
+    const read = () => ({
+      value: choice.value, env: env.value,
+      lit: [...box.innerHTML.matchAll(/class="compute-gpu-chip on" data-gpu="(\d+)"/g)].map((m) => Number(m[1])),
+      split: box.innerHTML.includes("data-split="),
+      unavailable: box.innerHTML.includes(process.env.NO_GPU_CHOICE),
+      estimate: calls.at(-1),
+    });
+    m.refreshComputeTarget("tr-");
+    const legacy = read();
+    listeners[0]({ preventDefault() {} });
+    const picked = read();
+    m.refreshComputeTarget("tr-");
+    const kept = read();
+    listeners.all({ preventDefault() {} });
+    const reset = read();
+    choice.value = "CUDA1,CUDA7";
+    m.refreshComputeTarget("tr-");
+    out.deepseekChoice = { legacy, picked, kept, reset, stale: read() };
+    delete globalThis.__stubReturns["form.renderAsideVramBar"];
+  }
   // The estimate bar of a fixed plan lands on the card the pin names, and says so exactly; a pin to a card the
   // machine has not draws it as before.
   const calls = [];
@@ -350,32 +434,157 @@ out.prismPlacement = ["0", "10"].map((layers) => {
     m.refreshAsidePanels("tr-");
     return calls.map((c) => c.slice(1));
   };
+  out.padded = ["00", "01"].map((word) => {
+    const env = "CUDA_VISIBLE_DEVICES=" + word;
+    return [tile("qwen3-omni", env), bar("qwen3-omni", env)];
+  });
   out.cardBar = { noPin: bar("qwen3-omni", ""), pinned: bar("qwen3-omni", "CUDA_VISIBLE_DEVICES=1"), missing: bar("qwen3-omni", "CUDA_VISIBLE_DEVICES=7"),
                   aList: bar("qwen3-omni", "CUDA_VISIBLE_DEVICES=0,1"), vllm: bar("vllm", "CUDA_VISIBLE_DEVICES=1").map((c) => c.length) };
-  // A runner that keeps its weights in the machine's memory (the registry's `keepsRam`: Strata) has a RAM plan too: the controller's answer for
-  // the config the form holds, asked once (ram-plan.js). Here the asking holds the answer already; what is pinned is the wiring — the bar is told
-  // the plan, one that promises nothing is told nothing, and only a runner that keeps RAM asks (1.3.574).
+  // What the RAM scale says is the controller's answer for the config AND the machine the form holds, asked once (ram-plan.js). The form
+  // stopped deciding who has a promise: that fence of the registry's `keepsRam` is why llama.cpp — the commonest cell there is, and one
+  // that keeps part of its model in memory (#166) — never said how much it would take (issue #181).
   {
     const rp = await import(pathToFileURL(process.env.JS_ROOT + "/ram-plan.js").href);
-    const cfg = { RUNNER: "strata", MODEL_FILE: "x/IQ3_S/p-00001-of-00002.gguf" };
-    globalThis.__stubReturns["form.readConfigForm"] = () => cfg;
+    const sleep = () => new Promise((resolve) => setImmediate(resolve));
+    globalThis.__stubReturns["remote-cells.formMachine"] = () => "sierra-pc";
+    globalThis.__stubReturns["form.asidePools"] = () => ({ innerHTML: "" });   // the form has the two pool bars
+    globalThis.__stubReturns["form.readConfigForm"] = () => ({
+      RUNNER: (globalThis.__fields["tr-RUNNER"] || {}).value || "",
+      CPU_OFFLOAD_GB: (globalThis.__fields["tr-CPU_OFFLOAD_GB"] || {}).value || "",
+    });
     rp.RamPlanAsk.forms.clear();
     const ask = rp.RamPlanAsk.of("tr-");
-    const asked = [];
-    ask.timers = { setTimeout(fn) { asked.push(fn); return asked.length; }, clearTimeout() {} };    // nothing is really asked here
-    ask.key = JSON.stringify(cfg);
-    ask.plan = new rp.RamPlan(52531, 2048, "Strata");
-    const told = (runner, env) => bar(runner, env).map(([gb, allow, opts]) => (opts && opts.ramPlan ? [opts.ramPlan.reserveMiB, opts.ramPlan.headroomMiB, Object.keys(opts).sort()] : null));
-    out.ramWire = { strata: told("strata", "CUDA_VISIBLE_DEVICES=1"), omni: told("qwen3-omni", "CUDA_VISIBLE_DEVICES=1"), asking: [...rp.RamPlanAsk.forms.keys()] };
-    const rideBar = (offload) => bar("vllm", "CUDA_VISIBLE_DEVICES=1", two, offload ? { "tr-CPU_OFFLOAD_GB": { value: offload } } : {}).map(([gb, allow, opts]) => (opts.ramPlan ? opts.ramPlan.reserveMiB : null));
-    out.ramWireVllm = { rides: rideBar("12.5"), none: rideBar(""), zero: rideBar("0") };
-    ask.key = ""; ask.plan = null; asked.length = 0;
-    out.ramUnknown = { strata: told("strata", "CUDA_VISIBLE_DEVICES=1"), asked: asked.length };
+    const waits = [], seen = [];
+    ask.timers = { setTimeout(fn) { waits.push(fn); return waits.length; }, clearTimeout() {} };
+    ask.call = async (path, opts) => {
+      const body = JSON.parse(opts.body);
+      seen.push([body.config.RUNNER, body.hostId, body.cellId]);
+      const keeps = ["llama-server", "strata"].includes(body.config.RUNNER) || (body.config.RUNNER === "vllm" && body.config.CPU_OFFLOAD_GB);
+      return keeps
+        ? { ok: true, runner: body.config.RUNNER, ram: { reserveMiB: 52531, who: body.config.RUNNER }, headroomMiB: 2048,
+            ceiling: { highMiB: 54275, maxMiB: 57344, totalMiB: 65536, raised: true } }
+        : { ok: true, runner: body.config.RUNNER, ram: null, headroomMiB: 2048, ceiling: null };
+    };
+    // One form twice over: the draw before the controller has answered, the answer, and the redraw it asks for.
+    const told = async (runner, env, figure = null, extra = {}) => {
+      ask.key = ""; ask.plan = null; waits.length = 0; calls.length = 0; seen.length = 0;
+      setCards(two);
+      globalThis.__fields = { "tr-asideVramBar": { innerHTML: "" }, "tr-RUNNER": { value: runner }, "tr-ENV": { value: env }, ...extra };
+      m.refreshAsidePanels("tr-", figure);
+      const before = calls.map((c) => (c[3] && c[3].ramPlan ? c[3].ramPlan.reserveMiB : null));
+      const waitsOfIt = waits.length;
+      while (waits.length) waits.shift()();
+      await sleep(); await sleep();
+      const after = calls.map((c) => (c[3] && c[3].ramPlan ? [c[3].ramPlan.reserveMiB, c[3].ramPlan.headroomMiB, c[3].ramPlan.ceiling.high] : null));
+      return { before, asks: waitsOfIt, after, seen: seen.slice() };
+    };
+    // The cell the editor holds goes with the question (issue #376): its running copy is no neighbour of its own plan.
+    const held = globalThis.__stubValues["remote-cells.CELL_FORM"].held;
+    held.cellId = "c0a0a0a0a";
+    out.ramWire = {
+      llama: await told("llama-server", "CUDA_VISIBLE_DEVICES=1", 37.2),
+      strata: await told("strata", "CUDA_VISIBLE_DEVICES=1"),
+      omni: await told("qwen3-omni", "CUDA_VISIBLE_DEVICES=1"),
+      vllmRides: await told("vllm", "CUDA_VISIBLE_DEVICES=1", null, { "tr-CPU_OFFLOAD_GB": { value: "12.5" } }),
+      vllmStays: await told("vllm", "CUDA_VISIBLE_DEVICES=1"),
+    };
+    held.cellId = "";
+    out.ramWire.newCell = await told("strata", "CUDA_VISIBLE_DEVICES=1");
+    globalThis.__stubReturns["form.asidePools"] = () => null;      // a form without the bars (the older editors)
+    out.ramWire.noBar = await told("strata", "CUDA_VISIBLE_DEVICES=1");
+    delete globalThis.__stubReturns["form.asidePools"];
     delete globalThis.__stubReturns["form.readConfigForm"];
+    delete globalThis.__stubReturns["remote-cells.formMachine"];
+    rp.RamPlanAsk.forms.clear();
+  }
+  // #565: the card a Qwen4 build's start reserves is the controller's word — `vram` of the same answer (#555) —, and the bar draws it on
+  // that card with the controller's own words. Any answer that holds no such figure leaves the bar's «not known», never a figure of 0.
+  {
+    const rp = await import(pathToFileURL(process.env.JS_ROOT + "/ram-plan.js").href);
+    const sleep = () => new Promise((resolve) => setImmediate(resolve));
+    const value = (id) => (globalThis.__fields[id] || {}).value || "";
+    globalThis.__stubReturns["remote-cells.formMachine"] = () => "sierra-pc";
+    globalThis.__stubReturns["form.asidePools"] = () => ({ innerHTML: "" });
+    globalThis.__stubReturns["form.readConfigForm"] = () => ({ RUNNER: value("tr-RUNNER"), ENV: value("tr-ENV"),
+      MODEL_FILE: value("tr-MODEL_FILE"), STRATA_LOOP: (globalThis.__fields["tr-STRATA_LOOP"] || {}).checked ? "1" : "0" });
+    rp.RamPlanAsk.forms.clear();
+    const ask = rp.RamPlanAsk.of("tr-");
+    const waits = [];
+    ask.timers = { setTimeout(fn) { waits.push(fn); return waits.length; }, clearTimeout() {} };
+    let vram = null, fails = false;
+    ask.call = async () => {
+      if (fails) throw new Error("no answer");
+      return { ok: true, ram: { reserveMiB: 2662, who: "Strata" }, headroomMiB: 2048, ceiling: null, ...(vram === undefined ? {} : { vram }) };
+    };
+    // The bar's arguments after the form's prefix, the RAM plan as its figure alone.
+    const args = (c) => c.slice(1).map((a) => {
+      if (!a || typeof a !== "object") return a;
+      const { ramPlan, ...rest } = a;
+      return ramPlan ? { ...rest, ram: ramPlan.reserveMiB } : rest;
+    });
+    const draw = async (fields) => {
+      setCards(two);
+      calls.length = 0;
+      globalThis.__fields = { "tr-asideVramBar": { innerHTML: "" }, ...fields };
+      m.refreshAsidePanels("tr-");
+      const before = calls.map(args);
+      calls.length = 0;
+      while (waits.length) waits.shift()();
+      await sleep(); await sleep();
+      return { before, after: calls.map(args) };
+    };
+    const forget = () => { ask.key = ""; ask.plan = null; ask.answer = null; waits.length = 0; };
+    const build = { "tr-RUNNER": { value: "strata" }, "tr-ENV": { value: "CUDA_VISIBLE_DEVICES=1" }, "tr-MODEL_FILE": { value: process.env.QWEN4_BUILD } };
+    const said = (reserveMiB, why, device = 1) => ({ device, reserveMiB, who: "Strata", why, lower: "STRATA_CONTEXT" });
+    const answered = async (answer, fields = build) => { forget(); vram = answer; fails = false; return (await draw(fields)).after; };
+    forget();
+    vram = said(13234, "Compact with a window of 32768 tokens");
+    out.cardReserve = { first: await draw(build) };
+    // Loop switched on: another question; until it is answered the figure of the one before is not drawn.
+    vram = said(13374, "Compact and its Loop file with a window of 32768 tokens");
+    out.cardReserve.loop = await draw({ ...build, "tr-STRATA_LOOP": { type: "checkbox", checked: true } });
+    out.cardReserve.none = {
+      null: await answered(null), unsaid: await answered(undefined), noCard: await answered(said(13234, "w", 7)),
+      noDevice: await answered(said(13234, "w", null)), zero: await answered(said(0, "w")), text: await answered(said("13234", "w")),
+    };
+    forget(); fails = true;
+    out.cardReserve.none.failed = (await draw(build)).after;
+    // A build that runs already holds its memory: the bar draws what it holds, and no words of an estimate beside that figure.
+    globalThis.__stubReturns["llama-edit._commandCellSlot"] = () => ({ phase: "running", gpuMem: { 1: 13000 } });
+    out.cardReserve.running = await answered(said(13234, "w"));
+    delete globalThis.__stubReturns["llama-edit._commandCellSlot"];
+    // Every other runner is drawn as before, whatever the answer says of a card.
+    const others = {
+      llama: { "tr-RUNNER": { value: "llama-server" }, "tr-ENV": { value: "" } },
+      vllm: { "tr-RUNNER": { value: "vllm" }, "tr-ENV": { value: "CUDA_VISIBLE_DEVICES=1" } },
+      flashNext: { "tr-RUNNER": { value: "strata" }, "tr-ENV": { value: "CUDA_VISIBLE_DEVICES=1" }, "tr-MODEL_FILE": { value: "m.gguf" } },
+      omni: { "tr-RUNNER": { value: "qwen3-omni" }, "tr-ENV": { value: "CUDA_VISIBLE_DEVICES=1" } },
+    };
+    out.cardReserve.others = {};
+    for (const [name, fields] of Object.entries(others)) {
+      forget(); vram = null;
+      calls.length = 0;
+      setCards(two);
+      globalThis.__fields = { "tr-asideVramBar": { innerHTML: "" }, ...fields };
+      m.refreshAsidePanels("tr-", 37.2);
+      while (waits.length) waits.shift()();
+      await sleep(); await sleep();
+      const without = calls.map(args);
+      forget(); vram = said(13234, "w");
+      calls.length = 0;
+      m.refreshAsidePanels("tr-", 37.2);
+      while (waits.length) waits.shift()();
+      await sleep(); await sleep();
+      out.cardReserve.others[name] = { without, with: calls.map(args) };
+    }
+    delete globalThis.__stubReturns["form.asidePools"];
+    delete globalThis.__stubReturns["form.readConfigForm"];
+    delete globalThis.__stubReturns["remote-cells.formMachine"];
     rp.RamPlanAsk.forms.clear();
   }
   // The server's rule and the form's, one table: which card an ENV names.
   const { gpus, cases } = JSON.parse(process.env.CARD_CASES);
+  out.pinBounds = ["+1", "0001", "4294967295", "4294967296"].map((word) => m.CardPin.card("CUDA_VISIBLE_DEVICES=" + word));
   out.pin = { card: cases.map(([env]) => { const d = m.CardPin.card(env); return d !== "" && gpus.some((x) => String(x.index) === d) ? Number(d) : null; }),
     write: ["", "FOO=1", "CUDA_VISIBLE_DEVICES=0", "A=1\nCUDA_VISIBLE_DEVICES=0\nB=2", "CUDA_VISIBLE_DEVICES=0,1", "# CUDA_VISIBLE_DEVICES=0", " CUDA_VISIBLE_DEVICES = 3 ", "A=1, CUDA_VISIBLE_DEVICES=0, B=2",
             "# the big card\nFOO=1"]
@@ -582,10 +791,10 @@ out.prismPlacement = ["0", "10"].map((layers) => {
     cellIs(slot("stopped", {}));
     form({ "tr-MODEL_FILE": { value: "next.gguf" }, "tr-CTX_SIZE": { value: "262144" }, "tr-PARALLEL": { value: "1" } });
     const f = m.placementFacts("tr-");
-    out.moeFacts = { experts: f.model.experts, expertBytes: Math.round(f.model.expertsGb * 1024 ** 3), kvGb: round(f.model.kvGb, 2),
+    out.moeFacts = { experts: f.model.experts, measuredBytes: Math.round(f.model.expertsGb * 1024 ** 3), kvGb: round(f.model.kvGb, 2),
                      weightsGb: f.model.weightsGb, layers: f.model.layers };
-    globalThis.__stubReturns["form.modelsByPath"] = () => new Map([["next.gguf", { path: "next.gguf", sizeGb: 46.2, ggufMeta: { ...NEXT, expertBytes: 0 } }]]);
-    out.moeFacts.unknownBytes = m.placementFacts("tr-").model.expertsGb;
+    globalThis.__stubReturns["form.modelsByPath"] = () => new Map([["next.gguf", { path: "next.gguf", sizeGb: 46.2, ggufMeta: { ...NEXT, partSizes: { "expert-layers-in-ram": 0 } } }]]);
+    out.moeFacts.zero = m.placementFacts("tr-").model.expertsGb;
     globalThis.__stubReturns["form.modelsByPath"] = () => new Map([["m70.gguf", llama]]);
     globalThis.__stubReturns["form.modelChoiceOf"] = () => ({ model: "m70.gguf", mmproj: "", draft: "" });
     out.moeFacts.dense = m.placementFacts("tr-").model.expertsGb;
@@ -662,8 +871,10 @@ out.prismPlacement = ["0", "10"].map((layers) => {
   };
 }
 // vLLM on a machine with two cards (2026-10-17, the Qwen3-Omni AWQ of 25.7 GB on a 3090 and a 5090): which cards it takes, what it
-// asks of each, whether the weights fit, and what the tile and the bar say.
+// asks of each, whether the weights fit, and what the tile and the bar say. Its share is its registry row's (CardShare, #417): the row
+// the program tells the page, with the fields it carries each meaning in.
 {
+  const VLLM = REGISTRY.find((r) => r.id === "vllm");
   const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
   st.setState({ gpu: { gpus: [] }, memory: { availableMiB: 65536 }, cpu: { physicalCores: 8, availableCores: 8 }, config: {} });
   const cards = () => [{ index: 0, name: "NVIDIA GeForce RTX 3090", memoryTotalMiB: 24576, memoryFreeMiB: 24000, memoryUsedMiB: 576 },
@@ -676,7 +887,7 @@ out.prismPlacement = ["0", "10"].map((layers) => {
     globalThis.__fields = { "tr-RUNNER": { value: "vllm" }, "tr-TENSOR_PARALLEL": { value: tp }, "tr-GPU_MEMORY_UTILIZATION": { value: util }, "tr-ENV": { value: env },
       "tr-MODEL_FILE": { value: model } }; };
   const place = (tp, util = "", env = "", model = "omni-awq", list = cards()) => { setCards(list); field(tp, util, env, model);
-    const p = m.VllmPlacement.of("tr-");
+    const p = m.CardShare.of("tr-");
     return { tp: p.tp, cards: p.indexes, each: p.perCardGb.map((g) => round(g)), total: round(p.totalGb), over: p.weightsOver, noted: p.note() !== "" }; };
   out.vllm = {
     default: place(""), one: place("1"), two: place("2"), twoLowUtil: place("2", "0.7"), three: place("3"), zero: place("0"), junk: place("x"), negative: place("-2"),
@@ -714,16 +925,23 @@ out.prismPlacement = ["0", "10"].map((layers) => {
   {
     // What the cell serves is weighed, not what stands in MODEL_FILE: the owner's check said 36.6 GB of a 2 GB checkpoint, the first file of the list.
     const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
-    const weighs = (said, files = []) => { field("1", "", "", "m205"); globalThis.__fields["tr-VLLM_MODEL"] = { value: said }; st.state.artifacts = files; const gb = m.VllmPlacement.of("tr-").weightsGb; st.state.artifacts = []; return gb; };
+    const weighs = (said, files = []) => { field("1", "", "", "m205"); globalThis.__fields["tr-VLLM_MODEL"] = { value: said }; st.state.artifacts = files; const gb = m.CardShare.of("tr-").weightsGb; st.state.artifacts = []; return gb; };
     {
       // The owner's Cosmos on a 3090: vLLM asked 0.88 GiB at a length of 8192 and refused where 0.5 GiB was left.
       const cosmos = { kvPerToken: 114688, contextLength: 262144 };
-      const at = (config, weights = 2, model = cosmos) => { const p = m.VllmPlacement.from({ ENV: `CUDA_VISIBLE_DEVICES=${cards()[0].index}`, ...config }, cards(), weights, model); return [round(p.kvGb), p.kvOver]; };
+      const at = (config, weights = 2, model = cosmos) => { const p = m.CardShare.from(VLLM, { ENV: `CUDA_VISIBLE_DEVICES=${cards()[0].index}`, ...config }, cards(), weights, model); return [round(p.kvGb), p.kvOver]; };
       out.vllmKv = { asked: at({ MAX_MODEL_LEN: "8192" }), trained: at({}), tight: at({ MAX_MODEL_LEN: "8192", GPU_MEMORY_UTILIZATION: "0.2" }, 3), fp8: at({ MAX_MODEL_LEN: "8192", KV_CACHE_DTYPE: "fp8", GPU_MEMORY_UTILIZATION: "0.2" }, 3),
-                     unknown: at({ MAX_MODEL_LEN: "8192", GPU_MEMORY_UTILIZATION: "0.2" }, 3, {}), noCard: (() => { const p = m.VllmPlacement.from({ MAX_MODEL_LEN: "8192" }, [], 2, cosmos); return [round(p.kvGb), p.kvOver]; })(),
-                     spread: (() => { const p = m.VllmPlacement.from({ TENSOR_PARALLEL: "2", MAX_MODEL_LEN: "8192" }, cards(), 2, cosmos); return round(p.kvGb); })() };
-      const tight = m.VllmPlacement.from({ ENV: `CUDA_VISIBLE_DEVICES=${cards()[0].index}`, MAX_MODEL_LEN: "8192", GPU_MEMORY_UTILIZATION: "0.2" }, cards(), 3, cosmos);
+                     unknown: at({ MAX_MODEL_LEN: "8192", GPU_MEMORY_UTILIZATION: "0.2" }, 3, {}), noCard: (() => { const p = m.CardShare.from(VLLM, { MAX_MODEL_LEN: "8192" }, [], 2, cosmos); return [round(p.kvGb), p.kvOver]; })(),
+                     spread: (() => { const p = m.CardShare.from(VLLM, { TENSOR_PARALLEL: "2", MAX_MODEL_LEN: "8192" }, cards(), 2, cosmos); return round(p.kvGb); })() };
+      // The advice names the 8-bit word of the alias that holds kv-cache on vLLM's first ID (#651 step 5.4c): the contract's catalog, read.
+      const BV = JSON.parse(process.env.BUILD_VALUES_JSON);
+      const { AliasCatalog } = await import(pathToFileURL(process.env.JS_ROOT + "/alias-catalog.js").href);
+      const cellForm = globalThis.__stubValues["remote-cells.CELL_FORM"];
+      cellForm.catalog = () => new AliasCatalog({ groups: BV.groups, aliases: BV.aliases, unread: 0, engineIds: BV.engineIds,
+        roles: BV.aliases.filter((alias) => alias.role).map((alias) => ({ id: alias.role, holder: alias.id })) });
+      const tight = m.CardShare.from(VLLM, { ENV: `CUDA_VISIBLE_DEVICES=${cards()[0].index}`, MAX_MODEL_LEN: "8192", GPU_MEMORY_UTILIZATION: "0.2" }, cards(), 3, cosmos);
       out.vllmKvNote = tight.note();
+      cellForm.catalog = () => null;
     }
     out.vllmWeighs = {
       byItsField: weighs("/mnt/library/omni-awq"), itself: weighs("omni-awq"), trailingSlash: weighs("/mnt/library/omni-awq/"),
@@ -732,12 +950,12 @@ out.prismPlacement = ["0", "10"].map((layers) => {
       lookalike: weighs("/mnt/library/not-omni-awq"),
     };
   }
-  out.vllmNote = new m.VllmPlacement(1, 0.9, [cards()[0]], 2, 25.66).note();
+  out.vllmNote = m.CardShare.from(VLLM, { ENV: `CUDA_VISIBLE_DEVICES=${cards()[0].index}` }, cards(), 25.66).note();
   // CPU_OFFLOAD_GB: the weights that stay in RAM and come to the card for every pass.
   {
     const one = [cards()[0]];
     const facts = (p) => ({ onCard: round(p.weightsOnCardGb), rides: round(p.ridesGb), need: p.offloadNeededGb, over: p.weightsOver, note: p.note() });
-    const from = (config, weights = 40) => m.VllmPlacement.from({ ENV: `CUDA_VISIBLE_DEVICES=${one[0].index}`, ...config }, cards(), weights);
+    const from = (config, weights = 40) => m.CardShare.from(VLLM, { ENV: `CUDA_VISIBLE_DEVICES=${one[0].index}`, ...config }, cards(), weights);
     out.vllmOffload = {
       none: facts(from({})),
       enough: facts(from({ CPU_OFFLOAD_GB: "20" })),
@@ -747,8 +965,8 @@ out.prismPlacement = ["0", "10"].map((layers) => {
       zero: facts(from({ CPU_OFFLOAD_GB: "0" }, 10)),
       words: facts(from({ CPU_OFFLOAD_GB: "abc" }, 10)),
       negative: facts(from({ CPU_OFFLOAD_GB: "-3" }, 10)),
-      parallel: facts(m.VllmPlacement.from({ TENSOR_PARALLEL: "2", CPU_OFFLOAD_GB: "5" }, cards(), 60)),
-      form: (() => { field("1", "", "", "omni-awq"); globalThis.__fields["tr-CPU_OFFLOAD_GB"] = { value: "7.5" }; return m.VllmPlacement.of("tr-").offloadGb; })(),
+      parallel: facts(m.CardShare.from(VLLM, { TENSOR_PARALLEL: "2", CPU_OFFLOAD_GB: "5" }, cards(), 60)),
+      form: (() => { field("1", "", "", "omni-awq"); globalThis.__fields["tr-CPU_OFFLOAD_GB"] = { value: "7.5" }; return m.CardShare.of("tr-").offloadGb; })(),
     };
     delete globalThis.__fields["tr-CPU_OFFLOAD_GB"];
   }
@@ -756,7 +974,7 @@ out.prismPlacement = ["0", "10"].map((layers) => {
   // measured 2026-11-02 at 5.2–5.3 tokens/s, 182–184 with all of it on the card.
   {
     const c3090 = { index: "0", name: "NVIDIA GeForce RTX 3090", memoryTotalMiB: 24576, pcieGen: "4", pcieWidth: "8" };
-    const at = (card, model, offload = "3", util = "0.2") => m.VllmPlacement.from({ ENV: "CUDA_VISIBLE_DEVICES=0", GPU_MEMORY_UTILIZATION: util, CPU_OFFLOAD_GB: offload }, [card], 4.54, model);
+    const at = (card, model, offload = "3", util = "0.2") => m.CardShare.from(VLLM, { ENV: "CUDA_VISIBLE_DEVICES=0", GPU_MEMORY_UTILIZATION: util, CPU_OFFLOAD_GB: offload }, [card], 4.54, model);
     const speedOf = (p) => (p.speed ? [Math.round(p.speed.now * 10) / 10, Math.round(p.speed.full), Math.round(p.speed.slower)] : null);
     const busless = { ...c3090, pcieGen: undefined, pcieWidth: undefined };
     out.vllmSpeed = {
@@ -769,8 +987,158 @@ out.prismPlacement = ["0", "10"].map((layers) => {
     };
   }
 }
-console.log(JSON.stringify(out));
-"""
+// A card's share by the rule its row says, not by the engine's id (#417): an engine of any name whose package says `[memory]
+// rule = "share"` (the row's vramPlan.share) is weighed by the fields its row carries each meaning in (paramCarriers), its own share
+// where its field says none; the words under the bar name it and its fields. A row named vllm that says no share is weighed by no share.
+{
+  const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
+  st.setState({ gpu: { gpus: [] }, memory: { availableMiB: 65536 }, cpu: { physicalCores: 8, availableCores: 8 }, config: {}, artifacts: [] });
+  const two = [{ index: 0, name: "NVIDIA GeForce RTX 3090", memoryTotalMiB: 24576, memoryFreeMiB: 24000, memoryUsedMiB: 576 },
+               { index: 1, name: "NVIDIA GeForce RTX 5090", memoryTotalMiB: 32607, memoryFreeMiB: 32000, memoryUsedMiB: 607 }];
+  TR_GPUS.length = 0; TR_GPUS.push(...two);
+  const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
+  const carried = (fields, choices = {}) => Object.fromEntries(Object.entries(fields).map(([meaning, field]) => [meaning, { fields: [field], choices: choices[meaning] || [], main: false }]));
+  // The fields of each role, as the controller tells the page beside the carriers (`roleFields`, #650): the carrier's own, and the window
+  // in CTX_SIZE for an engine that carries none.
+  const roleFields = (fields) => ({ context: ["CTX_SIZE"], ...Object.fromEntries(Object.entries(fields).map(([role, field]) => [role, [field]])) });
+  // Its cache's 8-bit value is not vLLM's `fp8`: the advice names the one the alias that holds the role kv-cache lists on the build's engine
+  // ID (#651 step 5.4c, R0: the role is the one link of a field and an alias). The row's dictionary carriers say vLLM's `fp8` and are no
+  // part of it: the page reads no meanings since #651.
+  const SHARED = { "gpu-memory": "MEM_FRACTION", "tensor-parallel": "TP_SIZE", "cpu-offload": "OFFLOAD_GIB", context: "CTX_LEN", "kv-cache": "CACHE_KIND" };
+  const SHARER = { id: "x-share", words: { name: { en: "Sharer" } }, modelField: "X_MODEL", vramPlan: { share: 0.5 }, keepsRam: true, gpuOnly: true,
+                   paramCarriers: carried(SHARED, { "kv-cache": ["auto", "fp8"] }), roleFields: roleFields(SHARED) };
+  const BARE = { id: "x-bare", words: { name: { en: "Bare" } }, vramPlan: { share: 0.5 }, gpuOnly: true, roleFields: roleFields({}) };
+  // Rows that carry the fields of the window, the share and the cache, and no 8-bit value of the cache to name: a list of llama.cpp's kind,
+  // and a field of free text, whose values the page does not know.
+  const CACHED = { "gpu-memory": "MEM_FRACTION", context: "CTX_LEN", "kv-cache": "CACHE_KIND" };
+  const cacheOf = (id, name, choices) => ({ id, words: { name: { en: name } }, vramPlan: { share: 0.5 }, gpuOnly: true,
+                                             paramCarriers: carried(CACHED, { "kv-cache": choices }), roleFields: roleFields(CACHED) });
+  const QUANT = cacheOf("x-quant", "Quant", ["f16", "fp8"]), FREE = cacheOf("x-free", "Free", ["fp8"]);
+  // The aliases the page has read (GET /api/aliases): the holder of kv-cache with a command on the first ID of each engine — a list with
+  // an 8-bit word (E7), a list of llama.cpp's kind (E8), a value of free text (E9) — and none on Sharer's second ID (E11).
+  const { AliasCatalog } = await import(pathToFileURL(process.env.JS_ROOT + "/alias-catalog.js").href);
+  const CACHE = { id: "u-cache", name: "Cache", group: "g", place: 1, role: "kv-cache", template: { type: "list" },
+                  commands: { E7: { words: ["--cache", "{v}"], choices: ["auto", "fp8_e5m2"] }, E8: { words: ["--cache", "{v}"], choices: ["f16", "q8_0"] },
+                              E9: { words: ["--cache", "{v}"] } } };
+  const CATALOG = new AliasCatalog({ groups: [{ id: "g" }], aliases: [CACHE], roles: [{ id: "kv-cache", holder: CACHE.id }], unread: 0,
+    engineIds: [["E7", "x-share"], ["E8", "x-quant"], ["E9", "x-free"], ["E10", "x-bare"], ["E11", "x-share"]].map(([number, engine]) => ({ number, engine })) });
+  const cellForm = globalThis.__stubValues["remote-cells.CELL_FORM"];
+  const aliases = (catalog, said = "") => { cellForm.catalog = () => catalog; cellForm.engineId = () => said; };
+  const MODELS = new Map([["plain", { path: "plain", sizeGb: 4, ggufMeta: {} }], ["big", { path: "big", sizeGb: 30, ggufMeta: {} }],
+                          ["kv", { path: "kv", sizeGb: 2, ggufMeta: {}, kvPerToken: 114688, contextLength: 262144 }]]);
+  globalThis.__stubReturns["form.modelsByPath"] = () => MODELS;
+  const form = (runner, said = {}) => {
+    globalThis.__stubReturns["form.modelChoiceOf"] = () => ({ model: said.X_MODEL || said.MODEL_FILE || "", mmproj: "", draft: "" });
+    globalThis.__fields = { "tr-RUNNER": { value: runner }, "tr-ENV": { value: said.ENV || "" },
+                            ...Object.fromEntries(Object.entries(said).map(([key, value]) => ["tr-" + key, { value }])) };
+  };
+  const bar = (runner, said) => { form(runner, said);
+    const calls = []; globalThis.__stubReturns["form.renderAsideVramBar"] = (...a) => { calls.push(a); };
+    m.refreshAsidePanels("tr-");
+    delete globalThis.__stubReturns["form.renderAsideVramBar"];
+    return calls.map((c) => [round(c[1]), c[2], c[3] ? { hard: c[3].hard, cards: c[3].cards, note: c[3].vramNote ?? null } : null]); };
+  const fit = (runner, said) => { form(runner, said); return round(m.computeFitRuntimeGb("tr-")); };
+  const tile = (runner, said) => { form(runner, said);
+    const box = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
+    globalThis.__fields["tr-computeTarget"] = box;
+    m.refreshComputeTarget("tr-");
+    const html = box.innerHTML;
+    return [(html.match(/data-compute="gpu"[^>]*>[\s\S]*?compute-card-main">([^<]*)</) || [])[1] ?? null,
+            (html.match(/data-compute="gpu"[^>]*>[\s\S]*?compute-card-sub">([^<]*)</) || [])[1] ?? null]; };
+  REGISTRY.push(SHARER, BARE, QUANT, FREE);
+  aliases(CATALOG);
+  try {
+    out.shareRow = {
+      one: fit("x-share", { X_MODEL: "plain" }), two: fit("x-share", { X_MODEL: "plain", TP_SIZE: "2" }),
+      own: fit("x-share", { X_MODEL: "plain", MEM_FRACTION: "0.7" }), pinned: fit("x-share", { X_MODEL: "plain", ENV: "CUDA_VISIBLE_DEVICES=1" }),
+      otherNames: fit("x-share", { X_MODEL: "plain", TENSOR_PARALLEL: "2", GPU_MEMORY_UTILIZATION: "0.7" }),
+      bar: bar("x-share", { X_MODEL: "plain", TP_SIZE: "2" }),
+      over: bar("x-share", { X_MODEL: "big" }), kv: bar("x-share", { X_MODEL: "kv" }), kvFp8: bar("x-share", { X_MODEL: "kv", CTX_LEN: "8192", CACHE_KIND: "fp8_e5m2" }),
+      quantKv: bar("x-quant", { MODEL_FILE: "kv" }), freeKv: bar("x-free", { MODEL_FILE: "kv" }),
+      bareOver: bar("x-bare", { MODEL_FILE: "big" }), bareKv: bar("x-bare", { MODEL_FILE: "kv" }), bareFit: fit("x-bare", { MODEL_FILE: "plain", TP_SIZE: "2" }),
+      tile: [tile("x-share", { X_MODEL: "plain" }), tile("x-share", { X_MODEL: "plain", TP_SIZE: "2" })],
+    };
+    // Negatives of the 8-bit word: the build said on Sharer's second ID, where the holder has no command, and the aliases not read.
+    aliases(CATALOG, "E11");
+    out.shareRow.otherIdKv = bar("x-share", { X_MODEL: "kv" });
+    aliases(null);
+    out.shareRow.unreadKv = bar("x-share", { X_MODEL: "kv" });
+  } finally { REGISTRY.splice(REGISTRY.indexOf(SHARER), 4); aliases(null); }
+  // The id alone: the registry's row of vllm with no rule of a share is weighed as any runner of no figure — nothing, never 0.9 of a card.
+  const held = REGISTRY.splice(0, REGISTRY.length, { id: "vllm", gpuOnly: true });
+  try {
+    out.shareById = { fit: fit("vllm", { VLLM_MODEL: "plain", TENSOR_PARALLEL: "2" }), bar: bar("vllm", { VLLM_MODEL: "plain" }) };
+  } finally { REGISTRY.splice(0, REGISTRY.length, ...held); }
+}
+// What an assembly with no figure of its own takes: what its model weighs in the library, by the words of its registry row — not a table
+// of the page's own, and not by the engine's id (#418). A word of its package's table of models (`table`) names the folder, the table's
+// default for an empty field; a field of a path names the file or the folder; what the library does not hold, or holds with no size,
+// is not known — null, never 0 and never a guess.
+{
+  const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
+  // The library as the controller lists it: folders (state.artifacts; a folder a table names says its runner and word, #437) and files.
+  const LIBRARY = [
+    { path: "faster-whisper-small/Systran/default", kind: "whisper", runner: "whisper", word: "small", sizeGb: 0.46 },
+    { path: "faster-whisper-large-v3/Systran/default", kind: "whisper", runner: "whisper", word: "large-v3", sizeGb: 2.88 },
+    { path: "nllb-200-distilled-600M/facebook/default", kind: "translate", runner: "translate", word: "facebook/nllb-200-distilled-600M", sizeGb: 2.46 },
+    // An NLLB checkpoint its table does not list: the controller's list names it no runner (ModelTables::at), a folder like any other.
+    { path: "nllb-finetune/someone/default", kind: "safetensors", sizeGb: 2.51 },
+    { path: "seamless-m4t-v2-large/facebook/default", kind: "st", sizeGb: 8.9 },
+    { path: "B/x/default", kind: "x-worded", runner: "x-worded", word: "b", sizeGb: 5 },
+    { path: "unweighed/x/default", kind: "st", sizeGb: 0 },
+  ];
+  const FILES = new Map([["asr/ggml/q8/asr.gguf", { path: "asr/ggml/q8/asr.gguf", kind: "model", sizeGb: 1.2 }],
+                         ["m.gguf", { path: "m.gguf", kind: "model", sizeGb: 20 }]]);
+  st.setState({ gpu: { gpus: [] }, memory: { availableMiB: 65536 }, cpu: {}, config: {}, artifacts: LIBRARY });
+  globalThis.__stubReturns["form.modelsByPath"] = () => FILES;
+  // Engines a link adds, which the code names nowhere: one that takes a file of the library in MODEL_FILE, one whose field takes the
+  // words of its own table, any case.
+  const LINKED = { id: "x-linked", modelField: "MODEL_FILE", sharedPicker: "source" };
+  const WORDED = { id: "x-worded", modelField: "X_SIZE", sharedPicker: "carrier",
+                   table: { name: "Worded", default: "b", anyCase: true, rows: [{ word: "a", label: "a", path: "A/x/default" }, { word: "b", label: "b", path: "B/x/default" }] } };
+  const form = (runner, said = {}) => {
+    globalThis.__stubReturns["form.modelChoiceOf"] = () => ({ model: said.MODEL_FILE || "", mmproj: "", draft: "" });
+    globalThis.__fields = { "tr-RUNNER": { value: runner }, "tr-ENV": { value: "" },
+                            ...Object.fromEntries(Object.entries(said).map(([key, value]) => ["tr-" + key, { value }])) };
+  };
+  // null is kept as null (not known), and undefined is told apart from it: JSON would draw both as null.
+  const gb = (v) => (v === undefined ? "undefined" : v === null ? null : Math.round(v * 100) / 100);
+  const fit = (runner, said) => { form(runner, said); return gb(m.computeFitRuntimeGb("tr-")); };
+  const bar = (runner, said) => { form(runner, said);
+    const calls = []; globalThis.__stubReturns["form.renderAsideVramBar"] = (...a) => { calls.push(a); };
+    m.refreshAsidePanels("tr-");
+    delete globalThis.__stubReturns["form.renderAsideVramBar"];
+    return calls.map((c) => [gb(c[1]), c[2], c[3] ? { hard: c[3].hard, cards: c[3].cards } : null]); };
+  TR_GPUS.length = 0; TR_GPUS.push({ index: 0, name: "NVIDIA GeForce RTX 3090", memoryTotalMiB: 24576, memoryFreeMiB: 24000, memoryUsedMiB: 576 });
+  REGISTRY.push(LINKED, WORDED);
+  try {
+    out.served = {
+      whisperSmall: fit("whisper", { WHISPER_MODEL: "small" }), whisperDefault: fit("whisper", { WHISPER_MODEL: "" }),
+      whisperAbsent: fit("whisper", { WHISPER_MODEL: "medium" }), moonshine: fit("moonshine", { MOONSHINE_MODEL: "en" }),
+      transcribe: fit("transcribe", { MODEL_FILE: "asr/ggml/q8/asr.gguf" }), transcribeNone: fit("transcribe", { MODEL_FILE: "" }),
+      translate: fit("translate", { TRANSLATE_MODEL: "facebook/nllb-200-distilled-600M" }),
+      translateUnlisted: fit("translate", { TRANSLATE_MODEL: "someone/nllb-finetune" }), translateDirectory: fit("translate", { TRANSLATE_MODEL: "~/my nllb" }),
+      translateRefused: fit("translate", { TRANSLATE_MODEL: "no repository" }),
+      seamless: fit("seamless", { MODEL_FILE: "seamless-m4t-v2-large/facebook/default" }),
+      linked: fit("x-linked", { MODEL_FILE: "asr/ggml/q8/asr.gguf" }), linkedAbsent: fit("x-linked", { MODEL_FILE: "not/in/library.gguf" }),
+      unweighed: fit("x-linked", { MODEL_FILE: "unweighed/x/default" }),
+      worded: fit("x-worded", { X_SIZE: "B" }), wordedDefault: fit("x-worded", { X_SIZE: "" }), wordedUnlisted: fit("x-worded", { X_SIZE: "c" }),
+      // A command of the operator's own and an engine of its own models: the picker, hidden for them, still holds a file of the library.
+      custom: fit("custom", { MODEL_FILE: "m.gguf" }), ollama: fit("ollama", { ENGINE_MODEL: "llama3:8b", MODEL_FILE: "m.gguf" }),
+      // A runner the registry does not list: nothing tells which field holds its model.
+      unlisted: fit("x-unlisted", { MODEL_FILE: "asr/ggml/q8/asr.gguf" }),
+      bar: { whisper: bar("whisper", { WHISPER_MODEL: "small" }), moonshine: bar("moonshine", { MOONSHINE_MODEL: "en" }),
+             linked: bar("x-linked", { MODEL_FILE: "asr/ggml/q8/asr.gguf" }) },
+    };
+  } finally { REGISTRY.splice(REGISTRY.indexOf(LINKED), 2); }
+  // The id alone: a row named whisper with no table of models weighs nothing by its name — neither the page's old table nor the library's.
+  const held = REGISTRY.splice(0, REGISTRY.length, { id: "whisper", modelField: "WHISPER_MODEL", sharedPicker: "carrier", gpuOnly: true });
+  try {
+    out.servedById = fit("whisper", { WHISPER_MODEL: "small" });
+  } finally { REGISTRY.splice(0, REGISTRY.length, ...held); }
+  st.setState({ ...st.state, artifacts: [] });
+}
+""" + emit("out")
 
 node = find_node()
 if node is None:
@@ -782,7 +1150,10 @@ try:
     env = {"JS_ROOT": str(ROOT / "static" / "js"), "PATH": "/usr/bin:/bin",
            "JS_STUBS": "command-preview,favorites,llama-edit,form,remote-cells,cloud,topology-render,polling",
            "RUNNERS_JSON": json.dumps(Contract.table("controller")["runners"]),
-           "CARD_CASES": json.dumps({"gpus": CARD_GPUS, "cases": CARD_CASES}), "GEMMA_META": json.dumps(gemma_meta()), "NEXT_META": json.dumps(next_meta())}
+           "BUILD_VALUES_JSON": json.dumps(Contract.table("build_values")),
+           "NO_GPU_CHOICE": english("computeGpuSelectionUnavailable"),
+           "CARD_CASES": json.dumps({"gpus": CARD_GPUS, "cases": CARD_CASES}), "GEMMA_META": json.dumps(gemma_meta()), "NEXT_META": json.dumps(next_meta()),
+           "QWEN4_BUILD": QWEN4_BUILD}
     proc = subprocess.run(probe_args(node, ROOT / "scripts" / "_js_harness.mjs", probe), capture_output=True, text=True, cwd=ROOT, env=env, timeout=60)
 finally:
     probe.unlink(missing_ok=True)
@@ -835,6 +1206,21 @@ check(caps["gr00t"] == {"cpu": False, "gpu": True, "auto": False},
 check(all(caps[r] == {"cpu": False, "gpu": True, "auto": False} for r in ("personaplex", "lfm-audio", "step-audio2", "qwen3-omni", "minicpm-omni")),
       "the five voice servers — только GPU, по слову реестра (gpuOnly), без списка id в браузере; negative: transcribe, seamless и "
       "translate (gpuOnly нет) остаются с обоими устройствами")
+by = got["byRow"]
+check(by["x-ear"]["caps"] == {"cpu": True, "gpu": False, "auto": False} and by["x-eye"]["caps"] == {"cpu": False, "gpu": True, "auto": False}
+      and by["x-pick"]["caps"] == {"cpu": True, "gpu": True, "auto": True},
+      f"positive (#416): движок с cpuOnly в строке — только CPU, с gpuOnly — только GPU, с autoDevice — оба и auto, как бы он ни назывался (получено {by})")
+check(by["x-ear"]["def"] == "cpu" and by["x-eye"]["def"] == "gpu" and by["x-pick"]["def"] == "auto" and by["x-plain"]["def"] == "gpu",
+      f"устройство по умолчанию остановленной ячейки — из строки: cpuOnly → cpu, gpuOnly → gpu, autoDevice → auto, ни одно слово → карта (получено {by})")
+check(all(by[r]["caps"] == {"cpu": True, "gpu": True, "auto": False} for r in ("whisper", "vllm", "moonshine", "x-plain")),
+      "negative (#416): строка с именем whisper, vllm или moonshine, но без слова устройства, — оба устройства: одно имя больше ничего не говорит "
+      f"(раньше id делал whisper и vllm только GPU, moonshine только CPU) (получено {by})")
+dd = got["defaultDevice"]
+check(dd == {"llama-server": "gpu", "prism": "gpu", "vllm": "gpu", "whisper": "gpu", "moonshine": "cpu", "strata": "gpu", "gr00t": "gpu",
+             "transcribe": "gpu", "seamless": "gpu", "translate": "gpu", "custom": "auto", "voice-clone": "auto", "personaplex": "gpu",
+             "nonsense": "", "": ""},
+      f"устройство по умолчанию настоящего реестра: translate теперь «gpu» (раньше «auto» без записи в списке id), moonshine — cpu, custom и клон голоса — auto; "
+      f"negative: раннера, которого реестр не знает, и пустого id — «» (не сказано), а не карта по догадке (получено {dd})")
 check(got["mode"] == {"vllm": "gpu", "whisper": "gpu", "moonshine": "cpu", "strata": "gpu", "gr00t": "gpu", "transcribe": "cpu"},
       "раннер с одним устройством называет его, что бы ни писал ENV; transcribe (оба) читает ENV — negative "
       f"(получено {got['mode']})")
@@ -904,18 +1290,59 @@ check(aside["llamaNone"] == [["tr-", 0]],
       f"llama без модели — полоса говорит «выберите модель», а не держит цифры прошлой модели (got {aside['llamaNone']})")
 check(aside["llamaModel"] == [],
       "negative: llama с моделью — полосу рисует renderModelInsight (разбивка по файлам), здесь её не трогают")
-check(aside["moonshine"] == [["tr-", aside["moonshineGb"], True]] and aside["moonshineGb"] > 0,
-      "другие раннеры — полоса отсюда, с картиной машины и без модели (allowEmpty)")
-check(aside["llamaFigure"] == [["tr-", 37.2]],
-      f"llama с моделью — цифра, которую передал renderModelInsight (получено {aside['llamaFigure']})")
+check(aside["moonshine"] == [["tr-", None, True]],
+      "другие раннеры — полоса отсюда, с картиной машины (allowEmpty); модели moonshine в библиотеке нет — размер не известен (null), "
+      f"а не 0,25 ГБ таблицы страницы (#418) (получено {aside['moonshine']})")
+check(aside["llamaFigure"] == [["tr-", 37.2, False, {}]],
+      f"llama с моделью — цифра, которую передал renderModelInsight, и пустые опции полосы: плана ещё нет, и его не выдумывают "
+      f"(получено {aside['llamaFigure']})")
 note6 = english("vramTakesFree", gb="6.00 GB")
 check(aside["strata"] == [["tr-", 8, True, {"hard": True, "cards": [0], "vramNote": note6}]],
       "defect-history: Strata — по своему плану, а не по сумме llama, которую ей передали: свободное на её карте "
       "(8 ГБ), точное сравнение, одна карта, строка «как она берёт память»; было «37.2 GB, won't fit» "
       f"(живая проверка 2026-10-13) (получено {aside['strata']})")
+note8 = english("vramTakesFree", gb="8.00 GB")
+check(aside["reserveField"] == [["tr-", 6, True, {"hard": True, "cards": [0], "vramNote": note8}]]
+      and aside["reserveValue"] == aside["reserveField"]
+      and aside["reserveLeft"] == [["tr-", 8, True, {"hard": True, "cards": [0], "vramNote": note6}]],
+      "#651 шаг 5, P5: резерв карты пакета Strata — слово роли vram-reserve: поле у сборки на полях, значение у сборки на значениях "
+      "(свободно 8 ГБ − 2 ГБ резерва = 6, нужно не меньше 6 + 2 ГБ); negative: поле, что оставил перенос, у сборки на значениях не "
+      "читается — резерва нет, 8 ГБ "
+      f"(получено {aside['reserveField']}, {aside['reserveValue']}, {aside['reserveLeft']})")
+check(len(aside["basaltPlain"]) == 1 and len(aside["basaltPlain"][0]) == 4 and aside["basaltSaid"] == aside["basaltPlain"],
+      "#651 шаг 5, P5: план Basalt не называет поля резерва — значение роли vram-reserve у его сборки старт не меняет, полоса та же; "
+      f"negative к Strata выше (получено {aside['basaltPlain']}, {aside['basaltSaid']})")
 check(aside["strataNoCard"] == [["tr-", 0, True]],
       "negative: ENV называет карту, которой у машины нет, — сервер ничего не резервирует, и полоса не выдумывает "
       f"цифру: только картина машины (получено {aside['strataNoCard']})")
+build_words = english("estimateBuildAtStart")
+check(aside["strataBuild"] == [["tr-", None, True, {"unknown": build_words}]] and aside["strataBuildLoop"] == aside["strataBuild"],
+      "#547: сборка Qwen4-35B-A3B держит веса на карте по оценке Strata для окна и Loop, которую знает только контроллер, и без его "
+      "ответа полоса говорит «не знаю» словами сборки (null, а не 8 ГБ правила «свободное на карте» пакетов Flash-Next), с "
+      f"Loop и без; negative: пакет Flash-Next рисуется по своему плану, как прежде (получено {aside['strataBuild']}, "
+      f"{aside['strataBuildLoop']})")
+
+reserve = got["cardReserve"]
+unknown_ram = [None, True, {"unknown": build_words, "ram": 2662}]
+check(reserve["first"]["before"] == [[None, True, {"unknown": build_words}]]
+      and reserve["first"]["after"] == [[13234 / 1024, True, {"hard": True, "cards": [1], "vramNote": "Strata: Compact with a window of 32768 tokens", "ram": 2662}]],
+      "#565: сборка Qwen4 — цифра карты из ответа плана памяти (`vram`): 13 234 МиБ на карте 1, точно, со словами контроллера `who: why`; "
+      f"пока ответа нет — «здесь неизвестно» (получено {reserve['first']})")
+check(reserve["loop"]["before"] == [[None, True, {"unknown": build_words}]]
+      and reserve["loop"]["after"] == [[13374 / 1024, True, {"hard": True, "cards": [1], "vramNote": "Strata: Compact and its Loop file with a window of 32768 tokens", "ram": 2662}]],
+      f"#565: включили Loop — вопрос новый, прежняя цифра до ответа не рисуется, потом новая со словами о файле Loop (получено {reserve['loop']})")
+check(all(reserve["none"][name] == [unknown_ram] for name in ("null", "unsaid", "noCard", "noDevice", "zero", "text"))
+      and reserve["none"]["failed"] == [[None, True, {"unknown": build_words}]],
+      "#565, negative: `vram` пустое или его нет, карта не из машины формы или не названа, цифра 0 или строкой, вопрос не дошёл — "
+      f"«здесь неизвестно», не ноль и не чужая карта (получено {reserve['none']})")
+check(reserve["running"] == [[13234 / 1024, True, {"hard": True, "cards": [1], "vramNote": "", "ram": 2662}]],
+      "#565: работающая сборка — на карте то, что она держит («this cell», рисует полоса сама), и слова об оценке рядом с этим замером "
+      f"не стоят (получено {reserve['running']})")
+others = reserve["others"]
+check(all(one["without"] == one["with"] and one["with"] for one in others.values())
+      and others["flashNext"]["with"][-1][2]["vramNote"] == english("vramTakesFree", gb="6.00 GB")
+      and others["llama"]["with"][-1][0] == 37.2,
+      f"#565, negative: llama.cpp, vLLM, пакет Flash-Next и голосовой сервер рисуются как прежде, что бы ответ ни говорил о карте (получено {others})")
 
 check(aside["gr00t"] == [["tr-", 7.5, True, {"hard": True, "cards": [0]}]] and got["fitGb"]["gr00t"] == 7.5,
       "GR00T — по своему плану: 7.5 ГБ, замер политики на RTX 5090 с запасом, а не сумма llama, которую ей передали; рисуется на одной карте и "
@@ -956,18 +1383,38 @@ check(click["litAfter"] == [1] and click["tileAfter"] == "RTX 5090" and click["l
 check(click["previews"] == ["tr-"],
       f"после щелчка перерисован предпросмотр команды формы, ровно один раз: в команде стоит тот же пин, что в ENV (получено {click['previews']})")
 bar = got["cardBar"]
+check(got["padded"] == [[chips["qwenNoPin"], bar["noPin"]], [chips["qwenPinned"], bar["pinned"]]],
+      f"00 и 01 выбирают карты 0 и 1 в плитке, кнопках и полосе памяти (получено {got['padded']})")
+check(got["pinBounds"] == ["", "1", "4294967295", ""],
+      f"номер карты состоит из цифр и помещается в u32, как у контроллера (получено {got['pinBounds']})")
 check(bar["noPin"] == [[31, True, {"hard": True, "cards": [0]}]] and bar["pinned"] == [[31, True, {"hard": True, "cards": [1]}]],
       f"полоса оценки: 31 ГБ плана на карте, которую называет пин, и точно (получено {bar['noPin']}, {bar['pinned']})")
 check(bar["missing"] == [[31, True]] and bar["aList"] == [[31, True, {"hard": True, "cards": [0]}]] and bar["vllm"] == [3],
       f"negative: пин на карту, которой нет, — полоса как была, без карты; список «0,1» — пин «0», как читает сервер; у vLLM с пином — своя карта и точно, три аргумента (получено {bar['missing']}, {bar['aList']}, {bar['vllm']})")
-check(got["ramWireVllm"] == {"rides": [52531], "none": [None], "zero": [None]},
-      f"vLLM с весами в RAM получает обещание на шкалу формы; negative: без них не спрашивает и не рисует (получено {got['ramWireVllm']})")
-check(got["ramWire"] == {"strata": [[52531, 2048, ["cards", "hard", "ramPlan", "vramNote"]]], "omni": [None], "asking": ["tr-"]},
-      "1.3.574: Strata (реестр говорит keepsRam) получает в полосу обещание памяти, которое у формы уже есть: 52531 МиБ и запас 2048; ячейка, что ничего не держит в ОЗУ "
-      f"(qwen3-omni), — полосу как прежде, без обещания, и спрашивать ей не у кого (получено {got['ramWire']})")
-check(got["ramUnknown"] == {"strata": [None], "asked": 1},
-      "negative: пока контроллер не ответил, обещания в полосе нет — не чужое, не нулевое; а спросить он просит ровно один раз "
-      f"(получено {got['ramUnknown']})")
+wire = got["ramWire"]
+check(wire["llama"] == {"before": [None], "asks": 1, "after": [None, [52531, 2048, 54275]], "seen": [["llama-server", "sierra-pc", "c0a0a0a0a"]]},
+      "форма llama.cpp сама спрашивает, сколько её сборка возьмёт из памяти машины, и рисует ответ, как только он пришёл: обещание 52531 МиБ, "
+      "запас 2048 и потолок 54275 вместе (issue #181: раньше спросить ей было не положено — шкалу с планом давали только движкам с флажком keepsRam, "
+      f"а llama.cpp держит часть модели в ОЗУ с #166; и спрашивает она свою машину: hostId уходит с вопросом) (получено {wire['llama']})")
+check(wire["strata"] == {"before": [None], "asks": 1, "after": [None, [52531, 2048, 54275]], "seen": [["strata", "sierra-pc", "c0a0a0a0a"]]},
+      f"1.3.574 остаётся: Strata получает в полосу обещание, которое у формы уже есть, и тот же потолок; пока контроллер не ответил — ничего, "
+      f"не чужое и не нулевое, и спросить он просит ровно один раз (получено {wire['strata']})")
+check(wire["omni"] == {"before": [None], "asks": 1, "after": [None, None], "seen": [["qwen3-omni", "sierra-pc", "c0a0a0a0a"]]},
+      "negative: движку, которому контроллер не обещает ничего, полоса не добавляет ничего — кто обещает, говорит ответ контроллера, а не флажок "
+      "в реестре: после пустого ответа на шкале по-прежнему ничего. С #207 перерисовка бывает и на пустом ответе (спрашивающий, например узел "
+      "«3 · Настройки», должен показывать состояние вопроса), поэтому проверяется, что строки нет, а не что перерисовки не было "
+      f"(получено {wire['omni']})")
+check(wire["newCell"]["seen"] == [["strata", "sierra-pc", ""]],
+      "issue #376: форма сборки спрашивает о своей сборке — её id уходит с вопросом, и работающая копия не считается соседом самой себя, "
+      "какую бы настройку форма ни изменила (выше: c0a0a0a0a); negative: новая сборка, у которой id ещё нет, не называет никакой, "
+      f"и контроллер ищет её по сборке, как раньше (получено {wire['newCell']['seen']})")
+check(wire["noBar"]["asks"] == 0 and wire["noBar"]["seen"] == [] and None in wire["noBar"]["after"],
+      "negative: форме, где полос памяти нет (прежние редакторы), спрашивать не о чем — вопроса контроллеру нет, и плана ей не дают "
+      f"(получено {wire['noBar']})")
+check(wire["vllmRides"]["after"][-1] == [52531, 2048, 54275] and all(row is None for row in wire["vllmStays"]["after"]),
+      f"vLLM с весами в RAM получает на шкалу и обещание, и потолок; negative: без них ответ без обещания — и на полосе ничего "
+      f"(после пустого ответа с #207 возможна перерисовка, и она тоже ничего не добавляет: все записи пустые) "
+      f"(получено {wire['vllmRides']['after']}, {wire['vllmStays']['after']})")
 server_pins = [RunnerCards.said("pinned", {"ENV": env}) for env, _ in CARD_CASES]
 check(got["pin"]["card"] == server_pins,
       f"какую карту называет ENV — одна таблица, форма и сервер (Runner.pinned_card) дают одно (форма {got['pin']['card']}, сервер {server_pins})")
@@ -986,7 +1433,7 @@ check(srv.count(None) >= 4 and [1, 6144] in srv and [0, 10240] in srv and [0, 66
       f"таблица случаев задевает обе стороны: карта 0 и 1, резерв, отказы (сервер: {srv})")
 check(got["cards"] == srv,
       "форма выбирает ту же карту и ту же нужную память, что сервер (vram_reservation): последний "
-      "CUDA_VISIBLE_DEVICES в ENV, иначе карта 0; кавычки и пробелы срезаны; пустой, чужой, «00» и «GPU-…» — "
+      "CUDA_VISIBLE_DEVICES в ENV, иначе карта 0; кавычки и пробелы срезаны; «00» и «01» — карты 0 и 1; пустой, чужой и «GPU-…» — "
       f"нет карты; резерв не числом — нет резерва (форма: {got['cards']})")
 check(got["freeStart"] == {"roomy": [True, 13.6], "roomyReserve": [True, 9.6], "exact": [True, 6.0],
                            "short": [False, 6.0], "shortReserve": [False, 10.0]},
@@ -994,13 +1441,25 @@ check(got["freeStart"] == {"roomy": [True, 13.6], "roomyReserve": [True, 9.6], "
       "(правило скаута starts.py: свободно >= нужно); не стартует — полоса рисует нужное "
       f"(получено {got['freeStart']})")
 fe = got["freeEvery"]
-check(fe["plan"] == {"takesFree": True, "everyCard": True} and fe["bar"] == {"hard": True, "cards": [0, 1], "vramNote": english("vramTakesFreeEvery")}
+check(fe["plan"] == {"takesFree": True, "everyCard": True, "deviceField": "STRATA_DEVICES"} and fe["bar"] == {"hard": True, "cards": [0, 1], "vramNote": english("vramTakesFreeEvery")}
       and fe["gb"] == 50 and fe["known"] is True and fe["places"] == [{"index": "0", "gb": 20}, {"index": "1", "gb": 30}],
       f"Strata · DeepSeek (everyCard из реестра): полоса формы — на обеих картах, 20 + 30 ГБ, закрепление карты 1 её не меняет (получено {fe})")
 check(fe["untold"] is False and fe["none"] is None and fe["zero"] is True,
       "negative: карта не сказала свободное — старт не известен; карт нет — старта нет; сказанный ноль известен")
 check(got["aside"]["strataDsUntold"] and got["aside"]["strataDsUntold"][0][1] == 0,
       f"форма не рисует частичную оценку при неизвестной памяти карты: {got['aside']['strataDsUntold']}")
+choice = got["deepseekChoice"]
+check(choice["legacy"] == choice["reset"] and choice["legacy"]["lit"] == [0, 1]
+      and choice["legacy"]["estimate"][2]["cards"] == [0, 1],
+      f"форма Strata · DeepSeek: старый ENV оставляет обе карты, «Все» возвращает этот выбор: {choice}")
+picked = choice["picked"]
+check(picked == choice["kept"] and picked["value"] == "CUDA1" and picked["lit"] == [1] and not picked["split"]
+      and picked["env"] == "CUDA_VISIBLE_DEVICES=0" and picked["estimate"][0] == 27700 / 1024
+      and picked["estimate"][2]["cards"] == [1],
+      f"форма Strata · DeepSeek: только карта 1, оценка 27700 МиБ, ENV сохранён и деления слоёв нет: {picked}")
+check(choice["stale"]["value"] == "CUDA1,CUDA7" and not choice["stale"]["lit"]
+      and choice["stale"]["unavailable"] and choice["stale"]["estimate"][0] == 0,
+      f"форма сообщает об отсутствующей карте и не рисует оценку по другим картам: {choice['stale']}")
 check(got["freeStartBar"] == {"hard": True, "cards": [1], "vramNote": english("vramTakesFree", gb="10.0 GB")},
       f"полоса — на её карте (1), без запаса в 1 ГБ, с нужным: 6 ГБ + резерв 4 (получено {got['freeStartBar']})")
 
@@ -1103,10 +1562,10 @@ check(all(v["form"] == v["config"] and v["form"][0] > 0 and v["form"][1] > 0 for
 check(abs(L["nextKv"] - 3.19) < 0.01,
       f"its 262144 tokens of q8_0 cache: 3.19 GB as llama.cpp keeps it, not the 12.75 of all 48 layers (got {L['nextKv']:.2f})")
 mf = got["moeFacts"]
-check(mf["experts"] == 512 and mf["expertBytes"] == 5008 and mf["layers"] == 48 and mf["kvGb"] == 3.19,
+check(mf["experts"] == 512 and mf["measuredBytes"] == 5008 and mf["layers"] == 48 and mf["kvGb"] == 3.19,
       f"the map is told the experts, what they weigh (5008 bytes, as GB) and the cache of 12 layers (got {mf})")
-check(mf["unknownBytes"] == 0 and mf["dense"] == 0,
-      "negative: experts whose bytes the header did not give weigh 0 — not known; a dense model's experts weigh nothing")
+check(mf["zero"] == 0 and mf["dense"] is None,
+      "negative: a measured zero and missing role measurements stay distinct")
 print()
 print("черновик спекуляции в оценке формы, на карте памяти и в строке над вкладками (2026-11-07):")
 de = got["draftEst"]
@@ -1247,8 +1706,8 @@ check(not vl["fitsByTheMargin"]["over"] and vl["overByTheMargin"]["over"],
       "boundary: 1 ГБ из 21.6 ГБ остаётся на активации и графы — 20.5 ГБ весов помещаются, 20.7 нет")
 check(not vl["noModel"]["over"] and not vl["unknownModel"]["over"] and not vl["pinnedMissing"]["over"] and not vl["noCards"]["over"],
       "negative: модель не выбрана, или выбрана вписанная руками (размера нет), или карт нет — «не помещаются» не говорится: размера нет — нет и утверждения")
-check(got["vllmNote"] == english("vllmWeightsOver", weights="25.7 GB", budget="21.6 GB"),
-      f"строка под полосой — слова из ключа vllmWeightsOver с числами (получено {got['vllmNote']})")
+check(got["vllmNote"] == english("shareWeightsOver", weights="25.7 GB", budget="21.6 GB", engine="vLLM", field="TENSOR_PARALLEL"),
+      f"строка под полосой — слова из ключа shareWeightsOver с числами, именем движка и его полем карт (получено {got['vllmNote']})")
 print("vLLM — что он весит: то, что в его поле, а не то, что в MODEL_FILE:")
 vw = got["vllmWeighs"]
 check((vw["byItsField"], vw["itself"], vw["trailingSlash"]) == (25.66, 25.66, 25.66), f"модель поля VLLM_MODEL, по полному пути на машине и по своему (получено {vw})")
@@ -1262,7 +1721,9 @@ check(vk["trained"][0] == 28.0 and vk["trained"][1] is True, f"длина не �
 check(vk["tight"] == [0.88, True] and vk["fp8"] == [0.44, False], f"мало места: откажется; fp8 вдвое меньше, и теперь влезает (получено {vk['tight']}, {vk['fp8']})")
 check(vk["unknown"] == [0, False] and vk["noCard"] == [0.88, False], f"negative: файл не сказал вес токена или карта не названа — не утверждается (получено {vk})")
 check(vk["spread"] == 0.44, f"на двух картах — поровну (получено {vk['spread']})")
-check("vLLM will refuse to start" in got["vllmKvNote"], f"строка под полосой говорит это словами (получено {got['vllmKvNote']})")
+check("vLLM will refuse to start" in got["vllmKvNote"] and "or set KV_CACHE_DTYPE to fp8." in got["vllmKvNote"],
+      "строка под полосой говорит это словами; совет называет fp8 из списка команды держателя роли kv-cache на первом ID vLLM "
+      f"(получено {got['vllmKvNote']})")
 print("vLLM — что рисуют полоса, число и плитка:")
 vb = got["vllmBar"]
 check(vb["one"] == [["tr-", 21.6, True, {"hard": True, "cards": [0], "note": True}]] and vb["two"] == [["tr-", 43.2, True, {"hard": True, "cards": [0, 1], "note": False}]],
@@ -1277,6 +1738,84 @@ check(vt["default"] == {"main": "1/2 · 24.0 GB", "sub": "GPU0", "chips": 0} and
       f"плитка GPU у vLLM называет карты, которые он берёт: «1/2 · 24.0 GB — GPU0» при одной, «2/2 · 55.8 GB — All» при двух; раньше всегда «RTX 3090» (получено {vt})")
 check(vt["missing"] == {"main": "RTX 3090", "sub": "24.0 GB VRAM", "chips": 0} and vt["oneCardMachine"]["main"] == "RTX 5090",
       "negative: карт, которые он берёт, нет, и машина с одной картой — плитка как была, имя карты и её объём; чипов у vLLM нет — число карт задаёт TENSOR_PARALLEL")
+
+print("Доля карты по правилу строки, а не по id движка (#417):")
+sr = got["shareRow"]
+check((sr["one"], sr["two"], sr["own"], sr["pinned"]) == (12.0, 24.0, 16.8, 15.92),
+      "движок другого имени, чья строка говорит долю (vramPlan.share 0.5), весит свою долю: 0.5 × 24 ГБ одной карты; две карты по его полю "
+      f"TP_SIZE; доля из его поля MEM_FRACTION; карта из пина ENV — 0.5 × 31.84 (получено {sr})")
+check(sr["otherNames"] == 12.0,
+      f"negative: поля vLLM (TENSOR_PARALLEL, GPU_MEMORY_UTILIZATION) у этого движка ничего не говорят — читаются его поля по смыслам (получено {sr['otherNames']})")
+check(sr["bar"] == [[24.0, True, {"hard": True, "cards": [0, 1], "note": ""}]],
+      f"полоса формы: его доля точно на тех картах, что он берёт, как у vLLM (получено {sr['bar']})")
+check(sr["over"] == [[12.0, True, {"hard": True, "cards": [0],
+                                   "note": english("shareWeightsOver", weights="30.0 GB", budget="12.0 GB", engine="Sharer", field="TP_SIZE")}]],
+      f"веса не помещаются в долю: слова называют движок и его поле карт, а не vLLM и TENSOR_PARALLEL (получено {sr['over']})")
+check(sr["kv"] == [[12.0, True, {"hard": True, "cards": [0],
+                                 "note": english("shareKvOver", kv="28.0 GB", left="9.00 GB", engine="Sharer", context="CTX_LEN",
+                                                 share="MEM_FRACTION", cache="CACHE_KIND", value="fp8_e5m2")}]]
+      and "or set CACHE_KIND to fp8_e5m2." in sr["kv"][0][2]["note"],
+      "кэш одного запроса наибольшей длины не помещается: слова называют его поля окна, доли и кэша и 8-битное значение из выбора его "
+      f"строки — fp8_e5m2, а не fp8 vLLM (получено {sr['kv']})")
+check(sr["kvFp8"] == [[12.0, True, {"hard": True, "cards": [0], "note": ""}]],
+      f"negative: окно 8192 и 8-битный кэш fp8_e5m2 из его полей — помещается, замечания нет (получено {sr['kvFp8']})")
+check(sr["quantKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0 GB", left="9.00 GB", engine="Quant")}]]
+      and sr["freeKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0 GB", left="9.00 GB", engine="Free")}]],
+      "negative: выбор поля кэша без 8-битного значения (f16, q8_0) или поле свободного текста — факт без совета: страница не советует "
+      f"значение, которое движок может не принять (получено {sr['quantKv']}, {sr['freeKv']})")
+bare_sharer = [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0 GB", left="9.00 GB", engine="Sharer")}]]
+check(sr.get("otherIdKv") == bare_sharer and sr.get("unreadKv") == bare_sharer,
+      "#651, 5.4c: 8-битное значение — слово команды держателя роли kv-cache на ID сборки, а не смысл словаря в строке реестра. "
+      "negative: сборка на втором ID движка, где у держателя нет команды, и алиасы не прочитаны — факт без совета "
+      f"(получено {sr.get('otherIdKv')}, {sr.get('unreadKv')})")
+check(sr["bareOver"] == [[12.0, True, {"hard": True, "cards": [0],
+                                       "note": english("shareWeightsOverCard", weights="30.0 GB", budget="12.0 GB", engine="Bare")}]]
+      and sr["bareKv"] == [[12.0, True, {"hard": True, "cards": [0], "note": english("shareKvOverBare", kv="28.0 GB", left="9.00 GB", engine="Bare")}]],
+      "строка, что не несёт поля карт, окна, доли и кэша: факт без совета — нет поля, которое совет назвал бы "
+      f"(получено {sr['bareOver']}, {sr['bareKv']})")
+check(sr["bareFit"] == 12.0, f"negative: без своего поля карт — одна карта, поле TP_SIZE другого движка ничего не значит (получено {sr['bareFit']})")
+check(sr["tile"] == [["1/2 · 24.0 GB", "GPU0"], ["2/2 · 55.8 GB", "All"]],
+      f"плитка GPU называет карты, которые он берёт по своему полю карт (получено {sr['tile']})")
+sb = got["shareById"]
+check(sb == {"fit": 0, "bar": [[0, True, None]]},
+      f"negative: строка с id vllm без правила доли — доли нет: id больше ничего не взвешивает (получено {sb})")
+
+print("Сборка без своей цифры — вес её модели в библиотеке, по словам строки, а не по id (#418):")
+sv = got["served"]
+check((sv["whisperSmall"], sv["whisperDefault"]) == (0.46, 2.88),
+      "whisper весит папку своего размера в библиотеке: small — 0,46 ГБ, пустое поле — слово таблицы по умолчанию large-v3, 2,88 ГБ; "
+      f"было 0,48 и 3 из таблицы страницы (получено {sv['whisperSmall']}, {sv['whisperDefault']})")
+check((sv["whisperAbsent"], sv["moonshine"]) == (None, None),
+      "размера модели в библиотеке нет — оценка не известна (null): папки medium нет, а у языка moonshine нет строки папки; "
+      f"было 1,5 ГБ из таблицы и 0,25 ГБ одной цифрой (получено {sv['whisperAbsent']}, {sv['moonshine']})")
+check((sv["transcribe"], sv["transcribeNone"]) == (1.2, None),
+      "transcribe.cpp весит выбранный файл, как было; файл не выбран — не известно (null), а не 0 "
+      f"(получено {sv['transcribe']}, {sv['transcribeNone']})")
+check((sv["translate"], sv["seamless"]) == (2.46, 8.9),
+      "NLLB весит папку своего репозитория по таблице, SeamlessM4T — папку из своего поля; раньше у обоих не было цифры "
+      f"(получено {sv['translate']}, {sv['seamless']})")
+check((sv["translateUnlisted"], sv["translateDirectory"], sv["translateRefused"]) == (2.51, None, None),
+      "#440 (заметка к задаче): NLLB, которого таблица не называет, весит папку, где его ищет программа по правилу таблицы "
+      "(`unlistedVariant`: nllb-finetune/someone/default) — раньше «не известно»; negative: каталог оператора не папка библиотеки, "
+      f"а слово, которое программа не берёт, ничего не называет — не известно (получено {sv['translateUnlisted']}, "
+      f"{sv['translateDirectory']}, {sv['translateRefused']})")
+check((sv["linked"], sv["linkedAbsent"], sv["unweighed"]) == (1.2, None, None),
+      "движок по ссылке, которого код не называет, весит выбранный файл библиотеки; файла нет в библиотеке или у строки нет размера — "
+      f"не известно (получено {sv['linked']}, {sv['linkedAbsent']}, {sv['unweighed']})")
+check((sv["worded"], sv["wordedDefault"], sv["wordedUnlisted"]) == (5, 5, None),
+      "слово своей таблицы называет папку: B в любом регистре (anyCase) и пустое поле (по умолчанию b) — 5 ГБ; слова нет в таблице — "
+      f"не известно (получено {sv['worded']}, {sv['wordedDefault']}, {sv['wordedUnlisted']})")
+check((sv["custom"], sv["ollama"]) == (None, None),
+      "negative: своя команда и движок со своими моделями (sharedPicker ignored) не берут файл скрытого выбора модели: "
+      f"их модели библиотека не знает — не известно, а не 20 ГБ чужого файла (получено {sv['custom']}, {sv['ollama']})")
+check(sv["unlisted"] is None,
+      f"negative: раннер, которого реестр не знает, не говорит, где его модель, — не известно, а не 0 и не выбранный файл (получено {sv['unlisted']})")
+check(sv["bar"]["whisper"] == [[0.46, True, {"hard": True, "cards": [0]}]] and sv["bar"]["moonshine"] == [[None, True, None]]
+      and sv["bar"]["linked"] == [[1.2, True, None]],
+      "полоса получает вес модели (whisper — на своей одной карте, точно) или null — его форма говорит словами «не известно» "
+      f"(получено {sv['bar']})")
+check(got["servedById"] is None,
+      f"negative: строка с id whisper без таблицы моделей ничего не весит по имени: ни 0,48 ГБ таблицы страницы, ни папку small (получено {got['servedById']})")
 
 print()
 if _fail:

@@ -74,6 +74,8 @@ pub struct Facts {
     pub reading: Option<ReadFacts>,
     /// The effort the answering leg sent in place of the one asked.
     pub effort: Option<EffortSwap>,
+    /// The controls forwarded on the final leg; none means that no leg was sent.
+    pub reasoning_sent: Option<Value>,
 }
 
 impl Default for Facts {
@@ -90,6 +92,7 @@ impl Default for Facts {
             error_kind: String::new(),
             usage_said_so_far: None,
             effort: None,
+            reasoning_sent: None,
             reading: None,
         }
     }
@@ -125,12 +128,9 @@ impl RequestRecord {
         &self.pool_id
     }
 
-    /// The name of the route's own upstream, before a model is reached: a pool's route says its file's address.
-    fn route_group(&self) -> String {
-        format!("{}:{}", self.route.upstream_host, self.route.upstream_port)
-    }
-
-    /// The running record, when the request has just come: on its way to the pool's cable, as the board knows it.
+    /// The running record, when the request has just come: on its way to the pool's cable, as the board knows it. It names no
+    /// upstream until a machine's row takes it (`machine_patch`): a client has no address, and the one its record held was the
+    /// controller's made-up 127.0.0.1:8080, written here as where the request stood (issue #126).
     pub fn active_json(&self) -> Value {
         let pool = self.pool_id();
         let mut active = json!({
@@ -142,7 +142,7 @@ impl RequestRecord {
             "clientDeadline": (self.client_deadline * 1000.0).round() / 1000.0,
             "route": self.route.label,
             "routeId": self.route.id,
-            "upstream": self.route_group(),
+            "upstream": null,
             "upstreamType": "cloud",
             "providerId": pool,
             "routedOutputId": format!("cb:{pool}"),
@@ -187,13 +187,13 @@ impl RequestRecord {
         format!("cb:{}", self.pool_id())
     }
 
-    /// The record of a request refused before it went anywhere: a paused client's.
+    /// The record of a request refused before it went anywhere: a paused client's. It went nowhere, and names no upstream.
     pub fn blocked_json(&self, status: u16, words: &str, kind: &str, now: f64) -> Value {
         let waited = ((now - self.started) * 1000.0).round() as i64;
         json!({
             "id": self.id, "method": self.method, "path": self.path, "client": self.client, "route": self.route.label,
-            "routeId": self.route.id, "upstream": self.route_group(), "upstreamHost": self.route.upstream_host,
-            "upstreamPort": self.route.upstream_port, "upstreamType": "cloud", "status": status, "startedAt": self.started as i64,
+            "routeId": self.route.id, "upstream": null, "upstreamHost": null,
+            "upstreamPort": null, "upstreamType": "cloud", "status": status, "startedAt": self.started as i64,
             "finishedAt": now as i64, "durationMs": waited, "bytes": 0, "chunks": 0, "firstByteMs": null, "request": self.summary,
             "queue": {"queuedMs": waited}, "response": {}, "stream": {}, "error": words, "errorKind": kind, "proxy": Recorder::WHO,
         })
@@ -217,10 +217,11 @@ impl RequestRecord {
                 put("upstreamHost", json!(row.output.upstream_host));
                 put("upstreamPort", json!(row.output.upstream_port));
             }
+            // A provider's leg has no host and port of ours, and a request that reached no row went nowhere: none is said.
             LegNow::None | LegNow::Cloud(_) => {
-                put("upstream", json!(self.route_group()));
-                put("upstreamHost", json!(self.route.upstream_host));
-                put("upstreamPort", json!(self.route.upstream_port));
+                put("upstream", Value::Null);
+                put("upstreamHost", Value::Null);
+                put("upstreamPort", Value::Null);
             }
         }
         put("upstreamType", json!(if matches!(leg, LegNow::Machine(_)) { "machine" } else { "cloud" }));
@@ -232,6 +233,7 @@ impl RequestRecord {
         put("chunks", json!(facts.chunks));
         put("firstByteMs", json!(facts.first_byte_ms));
         put("request", self.summary.clone());
+        put("reasoning", json!({"asked": self.summary.get("reasoning"), "sent": facts.reasoning_sent}));
         put("queue", json!({"queuedMs": facts.queued_ms, "preempted": ""}));
         put("latency", latency);
         put("priority", json!(self.route.priority));
@@ -374,11 +376,57 @@ mod tests {
     }
 
     #[test]
+    fn a_request_that_reached_no_machine_names_no_address_of_its_client_s() {
+        // A client's record that still says an address, as one written before issue #126 did: it is not where its requests went.
+        let mut record = record();
+        record.route = Route::normalize(
+            &json!({"label": "Open WebUI", "id": "client-ow", "upstreamHost": "127.0.0.1", "upstreamPort": 8080}),
+        )
+        .unwrap();
+        let place =
+            |said: &Value| (said.get("upstream").cloned(), said.get("upstreamHost").cloned(), said.get("upstreamPort").cloned());
+        let none = Some(Value::Null);
+        assert_eq!(place(&record.active_json()), (none.clone(), None, None), "queued: no upstream yet, not 127.0.0.1:8080");
+        assert_eq!(
+            place(&record.blocked_json(429, "paused", "paused", 101.0)),
+            (none.clone(), none.clone(), none.clone()),
+            "refused: it went nowhere"
+        );
+        let own_answer = record.finished_json(&Facts::default(), &LegNow::None, 110.0, json!({}));
+        assert_eq!(
+            place(&own_answer),
+            (none.clone(), none.clone(), none),
+            "a pool's own answer, or a provider's leg: no host and port of ours"
+        );
+        let machine =
+            record.finished_json(&Facts { status: 200, ..Facts::default() }, &LegNow::Machine(machine_row()), 110.0, json!({}));
+        assert_eq!(
+            place(&machine),
+            (Some(json!("10.0.0.20:8092/deepseek")), Some(json!("10.0.0.20")), Some(json!(8092))),
+            "negative: a machine's leg names where it went"
+        );
+    }
+
+    #[test]
     fn a_pool_s_own_answer_names_the_pool_s_output_as_its_running_record_did() {
         let record = record();
         let finished = record.finished_json(&Facts::default(), &LegNow::None, 110.0, json!({}));
         assert_eq!(finished["routedOutputId"], json!("cb:live:mm:a"));
         assert_eq!(record.active_json()["routedOutputId"], finished["routedOutputId"]);
         assert_eq!(finished["upstreamType"], json!("cloud"), "negative: no machine is named for it");
+    }
+
+    #[test]
+    fn reasoning_records_keep_requested_and_forwarded_controls_apart() {
+        let mut record = record();
+        record.summary = rules::RequestSummary::of(br#"{"reasoning_effort":"high"}"#, "application/json");
+        let sent = rules::Reasoning::body(br#"{"reasoning":{"effort":"low"}}"#);
+        let facts = Facts { status: 200, reasoning_sent: sent, ..Facts::default() };
+        let finished = record.finished_json(&facts, &LegNow::None, 110.0, json!({}));
+        assert_eq!(finished["reasoning"]["asked"]["effort"], "high");
+        assert_eq!(finished["reasoning"]["sent"]["effort"], "low");
+        let failed = record.finished_json(&Facts::default(), &LegNow::None, 110.0, json!({}));
+        assert!(failed["reasoning"]["sent"].is_null(), "no prepared upstream body is not a default or an off switch");
+        assert_eq!(record.active_json()["request"]["reasoning"]["effort"], "high");
     }
 }

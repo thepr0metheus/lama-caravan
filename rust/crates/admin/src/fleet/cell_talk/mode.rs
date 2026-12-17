@@ -121,8 +121,9 @@ impl TalkMode {
         (!ask.voice.is_empty() && spec.names_voice(self.id, &ask.voice)).then(|| (field.to_string(), json!(ask.voice)))
     }
 
-    pub(super) fn user(&self, audio: &[u8], text: &str) -> Value {
-        if self.kind == ModeKind::TextChat {
+    pub(super) fn user(&self, audio: &[u8], text: &str, attach: &[Value]) -> Value {
+        // A text chat with nothing attached goes as the plain string it always has (the frozen answers keep their shape).
+        if self.kind == ModeKind::TextChat && attach.is_empty() {
             return json!({"role": "user", "content": text});
         }
         let mut parts = Vec::new();
@@ -132,6 +133,7 @@ impl TalkMode {
         if !text.is_empty() {
             parts.push(json!({"type": "text", "text": text}));
         }
+        parts.extend(attach.iter().cloned());
         json!({"role": "user", "content": parts})
     }
 
@@ -143,7 +145,7 @@ impl TalkMode {
             if turn.role == "assistant" {
                 json!({"role": "assistant", "content": turn.text})
             } else {
-                self.user(&turn.audio, &turn.text)
+                self.user(&turn.audio, &turn.text, &[])
             }
         });
         let system = ask.system.as_deref().unwrap_or(spec.system);
@@ -152,16 +154,19 @@ impl TalkMode {
             out.push(json!({"role": "system", "content": system}));
         }
         out.extend(said);
-        out.push(self.user(&ask.audio, &ask.text));
+        out.push(self.user(&ask.audio, &ask.text, &ask.attachment_parts));
         out
     }
 
     /// `(body, content type)` of the request for `ask`.
-    pub(super) fn request(&self, ask: &TalkAsk, spec: &TalkSpec) -> Result<(Vec<u8>, String), AppError> {
+    pub(super) fn request(&self, ask: &TalkAsk, spec: &TalkSpec, model: Option<&str>) -> Result<(Vec<u8>, String), AppError> {
         match self.kind {
             ModeKind::Chat | ModeKind::TextChat => {
                 let mut messages = self.messages(ask, spec);
                 let mut doc = Map::new();
+                if let Some(model) = model {
+                    doc.insert("model".to_string(), json!(model));
+                }
                 if !self.modalities.is_empty() && !spec.answer_cue.is_empty() {
                     messages.push(json!({"role": "assistant", "content": spec.answer_cue}));
                 }

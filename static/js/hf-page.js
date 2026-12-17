@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // The /hf page: search Hugging Face, choose a repository and its files,
 // download them to the models disk.
 //
@@ -5,25 +6,37 @@
 // the results and the favorites as two tabs. On the right, the repository
 // (hf-repo-view.js). Along the bottom, the selection and the downloads
 // (hf-downloads.js). What is known about repositories lives in hf-catalog.js,
-// benchmarks and the frontier in hf-bench.js, words in hf-text.js.
+// benchmarks and the frontier in hf-bench.js, the owner's comment on a model
+// in hf-comments.js, words in hf-text.js.
 //
 // Every click goes through a few containers that never change (delegation),
 // and a container is only rewritten when its markup changed — and never while
 // a pointer is held down over the list: a row replaced between mousedown and
 // mouseup swallows the click, and background loads replace rows all the time.
+// A comment box being typed in is not rewritten either: the container is drawn
+// around it (hf-paint.js).
 import { autoStartOnce, createTour, initTourButtons } from "./onboarding.js";
 import { escapeHtml, markPageState } from "./utils.js";
 import { HeaderMachines } from "./header-machines.js";
+import { HeaderFit } from "./header-fit.js";
+import { HeaderLanguage, PageTheme } from "./header-preferences.js";
+import { TitleWords } from "./title-words.js";
 import { HfBench } from "./hf-bench.js";
 import { CAPABILITIES, HfCatalog, SIZE_BUCKETS, SORT_KEYS } from "./hf-catalog.js";
+import { HfComments } from "./hf-comments.js";
 import { HfDownloads } from "./hf-downloads.js";
+import { ShelfCopy, ShelfWords } from "./model-places.js";
+import { fetchQuestion as stagedQuestion, reportKeyFor, stagedPost } from "./staged-fetch.js";
+import { HfPaint } from "./hf-paint.js";
 import { HfRepoView } from "./hf-repo-view.js";
 import { ModelRating } from "./model-rating.js";
+import { ModelEngines } from "./model-engines.js";
+import { StoreCard } from "./store-card.js";
 import { HF_LANGS, HfFormat, LANG_KEY, hfT, hfText } from "./hf-text.js";
 
 //: Repositories whose file lists load at once in the background.
 const FILES_CONCURRENCY = 5;
-//: The models-disk badge is refreshed this often.
+//: The models-disk card is refreshed this often.
 const DISK_REFRESH_MS = 60000;
 //: A running sha256 check is asked about this often.
 const VERIFY_POLL_MS = 700;
@@ -82,8 +95,20 @@ export class HfPage {
     this.dialog = new HfDialog(doc);
     this.bench = new HfBench({ getJson: (url) => this.getJson(url) });
     this.catalog = new HfCatalog(this.bench);
-    this.view = new HfRepoView({ bench: this.bench, catalog: this.catalog });
+    // The owner's comment on a model: one, the one /models shows, in the repository's head and in its download's row.
+    this.comments = new HfComments({
+      postJson: (url, body) => this.postJson(url, body),
+      later: this.later,
+      onChange: () => { this.renderRepo(); this.renderDock(); },
+    });
+    this.view = new HfRepoView({ bench: this.bench, catalog: this.catalog, comments: this.comments,
+      // The engine marks and the registry rows they are drawn with (issue #23), read with the ratings: a live reading, so a mark kept
+      // since the view was made is the one it draws.
+      engines: () => ({ marks: this.engines, rows: this.engineRows }) });
     this.downloads = new HfDownloads({
+      commentHtml: (repoId, id) => this.comments.html(repoId, "job", id),
+      // The 🤗 by a downloading model opens its repository right here, the download strip staying (issue #46).
+      openRepo: (repoId) => this.select(repoId),
       getJson: (url) => this.getJson(url),
       postJson: (url, body) => this.postJson(url, body),
       confirm: (...args) => this.dialog.confirm(...args),
@@ -111,6 +136,9 @@ export class HfPage {
     this.listPending = false;
     this.painted = new Map();
     this.ratings = {};
+    // The engines each model is marked for, and the registry rows the marks are drawn with (issue #23), read with the ratings.
+    this.engines = {};
+    this.engineRows = [];
   }
 
   // ── requests ──────────────────────────────────────────────────────────────
@@ -133,17 +161,17 @@ export class HfPage {
       load: $("hfLoad"), loadText: $("hfLoadText"), loadFill: $("hfLoadFill"),
       tokenBtn: $("hfTokenBtn"), tokenStatus: $("hfTokenStatus"), tokenPop: $("hfTokenPop"), tokenText: $("hfTokenText"),
       tokenInput: $("hfTokenInput"), tokenSave: $("hfTokenSaveBtn"), tokenEdit: $("hfTokenEditBtn"), tokenClear: $("hfTokenClearBtn"),
+      siteLink: $("hfSiteLink"),
       tabs: $("hfTabs"), tabResults: $("hfTabResults"), tabFavs: $("hfTabFavs"), listHead: $("hfListHead"), list: $("hfList"),
-      repo: $("hfRepo"), dock: $("hfDock"), frontier: $("hfFrontier"), diskBadge: $("hfDiskBadge"),
-      pages: $("headerPages"), models: $("headerModelsLink"), routing: $("headerRoutingLink"), machines: $("headerMachinesBtn"),
+      repo: $("hfRepo"), dock: $("hfDock"), frontier: $("hfFrontier"), diskCard: $("hfDiskCard"),
+      pages: $("headerPages"),
     };
     this.staticText();
     this.bind();
     this.headerChrome();
     new HeaderMachines({ doc: this.doc, get: (url) => this.getJson(url), words: hfT }).bind();
-    // The owner's marks on the models already in the library (the owner, 2026-10-28: "and I would see these marks at /models and /hf").
-    // A reading that fails leaves no marks: a repository with none says nothing either way.
-    this.getJson("/api/model-notes").then((answer) => { this.ratings = (answer && answer.ratings) || {}; this.renderAll(); }).catch(() => {});
+    new HeaderFit({ doc: this.doc }).start();
+    this.readNotes();
     this.renderAll();
     const initial = [this.loadToken(), this.loadFavorites(), this.downloads.restore()];
     this.downloads.follow();
@@ -158,8 +186,14 @@ export class HfPage {
       const bad = results.filter((r) => r.status === "rejected" || r.value === false).length;
       markPageState("ready", bad ? `${bad} of ${results.length} initial loads failed` : "");
     });
-    const query = new URLSearchParams((this.location && this.location.search) || "").get("q");
-    if (query) {
+    const params = new URLSearchParams((this.location && this.location.search) || "");
+    const repo = params.get("repo");
+    const query = params.get("q");
+    if (repo) {
+      // The quant step's «download» leads here (issue #268): open the repository and tick the named quant's files — no download starts.
+      this.el.searchInput.value = repo;
+      this.openRepoPick(repo, params.get("pick"));
+    } else if (query) {
       this.el.searchInput.value = query;
       this.search();
     } else {
@@ -168,12 +202,47 @@ export class HfPage {
     this.startTourButtons();
   }
 
+  /** Open a repository by its exact id and tick one quant's files (issue #268, the quant step's «download»): the search fills the catalog
+   *  and opens an exact match, the file list is awaited, then the quant's model files are selected — `downloads.toggle` only marks them; the
+   *  download starts on the dock's own button, never here. Files already on disk are left unticked (`pruneSelection`), as a manual pick is. */
+  async openRepoPick(repo, quant) {
+    await this.search();
+    if (this.activeId !== repo) await this.select(repo);
+    await this.filesFor(repo);
+    if (this.activeId === repo && quant) {
+      const facts = this.catalog.repo(repo);
+      const files = (facts.files || []).filter((f) => f.kind === "model" && String(f.quant || "").toUpperCase() === String(quant).toUpperCase());
+      if (files.length) this.downloads.toggle(repo, files, true);
+    }
+    this.renderRepo();
+    this.renderDock();
+  }
+
+  // What the owner keeps on the models (/api/model-notes): the marks (the owner, 2026-10-28: "and I would see these marks at /models
+  // and /hf"), the engine marks with the registry rows they are drawn with (issue #23) and the comments. A first reading that fails leaves
+  // no marks — a repository with none says nothing either way — and no comment box until a reading succeeds (HfComments.lost); a later one
+  // that fails keeps what was read. Read again when the page comes back into view: both are written at /models too, most likely in another tab.
+  readNotes() {
+    return this.getJson("/api/model-notes")
+      .then((answer) => {
+        if (answer && answer.ok) {
+          this.ratings = answer.ratings || {};
+          this.engines = answer.engines || {};
+          this.engineRows = Array.isArray(answer.runners) ? answer.runners : [];
+        }
+        this.comments.take(answer);
+      })
+      .catch((err) => this.comments.lost(err))
+      .then(() => this.renderAll());
+  }
+
   // Words the markup ships in English, set in the page's language once.
   staticText() {
     const e = this.el;
     // The page says its language; a language is a translation only, and every page keeps its left-to-right layout (the owner,
     // 2026-11-07: Arabic mirrored read as a broken interface). A language change reloads the page, so this is said once.
     this.doc.documentElement.lang = hfText.lang;
+    this.doc.documentElement.dataset.theme = PageTheme.stored(this.storage);
     e.searchInput.placeholder = hfT("searchPlaceholder");
     e.searchInput.setAttribute("aria-label", hfT("a11ySearchModels"));
     e.limit.setAttribute("aria-label", hfT("a11yResultsCount"));
@@ -191,15 +260,21 @@ export class HfPage {
     e.tokenSave.textContent = hfT("tokenSave");
     e.tokenEdit.textContent = hfT("tokenEdit");
     e.tokenClear.textContent = hfT("tokenClear");
-    // The bar's pages (scripts/gen_header.py, BAR_PAGES): this page does not load the shared dictionary, so its own table
-    // names them — with the shared words, which test_header_model_pages.py keeps the same.
-    if (e.pages) e.pages.setAttribute("aria-label", hfT("headerPagesLabel"));
-    for (const [el, title, word] of [[e.models, "onDiskTitle", "modelsLink"], [e.routing, "headerRoutingTitle", "topologyRouterTitle"],
-      [e.machines, "headerMachinesTitle", "topologyMachinesSection"]]) {
-      if (!el) continue;
-      el.title = hfT(title);
-      const label = el.querySelector ? el.querySelector(".topbar-page-label") : null;
-      if (label) label.textContent = hfT(word);
+    // The way to Hugging Face itself (issue #265): its hover and its name for a reader, in the page's language.
+    e.siteLink.title = hfT("openHfSite");
+    e.siteLink.setAttribute("aria-label", hfT("openHfSite"));
+    // The bar's pages (scripts/gen_header.py, BAR_PAGES): this page does not load the shared dictionary, so its own table words them, by
+    // the keys the bar itself names — each icon's label and its hover, its label first and then what the page is for, by the shared
+    // dictionary's one rule (TitleWords). Until issue #106 a list of its own named three of the eight, and five icons had no hover at all;
+    // read off the bar, a page it gains is worded here with no line of its own. check_i18n_calls.py holds this table to every key the bar
+    // of hf.html names, with the shared words.
+    if (e.pages) {
+      e.pages.setAttribute("aria-label", hfT("headerPagesLabel"));
+      for (const icon of e.pages.querySelectorAll ? e.pages.querySelectorAll(".topbar-page") : []) {
+        const label = icon.querySelector ? icon.querySelector(".topbar-page-label") : null;
+        if (label?.dataset?.i18n) label.textContent = hfT(label.dataset.i18n);
+        TitleWords.apply(icon, hfT);
+      }
     }
   }
 
@@ -258,6 +333,15 @@ export class HfPage {
     e.repo.addEventListener("click", (ev) => this.onRepoClick(ev));
     e.repo.addEventListener("change", (ev) => this.onRepoChange(ev));
     e.dock.addEventListener("click", (ev) => this.onDockClick(ev));
+    // The comment boxes of the repository's head and of the downloads' rows.
+    for (const box of [e.repo, e.dock]) {
+      box.addEventListener("input", (ev) => this.comments.onInput(ev));
+      box.addEventListener("keydown", (ev) => this.comments.onKeydown(ev));
+      box.addEventListener("focusout", (ev) => this.comments.onFocusout(ev));
+    }
+    this.doc.addEventListener("visibilitychange", () => {
+      if (this.doc.visibilityState === "visible") this.readNotes();
+    });
     e.frontier.addEventListener("click", (ev) => {
       const act = ev.target.closest("[data-act]");
       if (!act) return;
@@ -328,6 +412,11 @@ export class HfPage {
   }
 
   onRepoClick(ev) {
+    const engine = ev.target.closest("[data-model-engine]");
+    if (engine && this.activeId) {
+      this.toggleEngine(HfDownloads.modelOf(this.activeId), engine.dataset.modelEngine);
+      return;
+    }
     const target = ev.target.closest("[data-act]");
     if (!target || !this.activeId) return;
     const id = this.activeId;
@@ -362,12 +451,35 @@ export class HfPage {
         break;
       case "open-repo": this.select(target.dataset.repo); break;
       case "delete": this.deleteLocal(id, JSON.parse(target.dataset.names || "[]")); break;
+      case "fetch-new": this.fetchNew(id, JSON.parse(target.dataset.paths || "[]"), target); break;
       case "checkpoint": {
-        const st = this.catalog.repo(id).meta && this.catalog.repo(id).meta.safetensors;
-        if (st) this.downloads.startCheckpoint(id, st);
+        // The row the button names by its kind and its folder (issue #441); a button that names none downloads nothing.
+        const checkpoint = this.catalog.repo(id).checkpoint(target.dataset.kind, target.dataset.folder);
+        if (checkpoint?.whole) this.downloads.startCheckpoint(id, checkpoint);
         break;
       }
       default: break;
+    }
+  }
+
+  // An engine pressed on the repository's model (issue #23): it joins the model's set, or leaves it when it was already there. The controller
+  // answers the set as it kept it, and the page writes that into the map it read — the list's badges and the head's toggles say the same thing
+  // without a second trip. A refusal says why and changes nothing.
+  async toggleEngine(model, id) {
+    const now = ModelEngines.pressed(ModelEngines.of(this.engines, model, this.engineRows), id);
+    let answer;
+    try {
+      answer = await this.postJson("/api/model-engines", { model, engines: now });
+    } catch {
+      answer = { ok: false, error: hfT("networkError") };
+    }
+    if (answer && answer.ok && Array.isArray(answer.engines)) {
+      if (answer.engines.length) this.engines[model] = answer.engines;
+      else delete this.engines[model];
+      this.renderList();
+      this.renderRepo();
+    } else {
+      this.toast((answer && answer.error) || hfT("errorWord"));
     }
   }
 
@@ -375,7 +487,7 @@ export class HfPage {
     const box = ev.target.closest("[data-act='pick']");
     if (!box || !this.activeId) return;
     const paths = new Set(JSON.parse(box.dataset.paths || "[]"));
-    const files = (this.catalog.repo(this.activeId).files || []).filter((f) => paths.has(f.path));
+    const files = this.catalog.repo(this.activeId).pickable().filter((f) => paths.has(f.path));
     this.downloads.toggle(this.activeId, files, box.checked);
   }
 
@@ -404,9 +516,13 @@ export class HfPage {
         d.jobsOpen = !d.jobsOpen;
         this.renderDock();
         break;
+      case "job-pause": d.pause(target.dataset.uid); break;
+      case "job-resume": d.resumePaused(target.dataset.uid); break;
+      case "job-discard": d.discardPaused(target.dataset.uid); break;
       case "job-cancel": d.cancel(target.dataset.uid); break;
       case "job-dismiss": d.dismiss(target.dataset.uid); break;
       case "job-open-page": d.openPageOf(target.dataset.uid); break;
+      case "job-open-repo": d.openRepoOf(target.dataset.repo); break;
       case "resume": d.resume(target.dataset.dest, target.dataset.name); break;
       case "discard": d.discard(target.dataset.dest, target.dataset.name); break;
       default: break;
@@ -434,8 +550,8 @@ export class HfPage {
       const data = await this.getJson(`/api/hf/search?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(limit)}`);
       if (data && data.ok) {
         this.catalog.setResults(data.repos || []);
-        // An exact "author/repo" is one repository: open it.
-        if (query.includes("/") && (data.repos || []).length === 1) this.select(data.repos[0].id);
+        // An exact "author/repo" is one repository: open it. A wildcard query (issue #63) is a list of matches, never one repo to open.
+        if (query.includes("/") && !query.includes("%") && (data.repos || []).length === 1) this.select(data.repos[0].id);
       } else {
         this.catalog.setResults([]);
         this.searchError = (data && data.error) || hfT("errorWord");
@@ -488,6 +604,8 @@ export class HfPage {
     this.activeId = id;
     const facts = this.catalog.repo(id);
     const state = this.stateFor(id);
+    // The comments that could not be read at the start are asked for again when a model is looked at.
+    if (this.comments.read === "unknown") this.readNotes();
     this.renderList();
     this.renderRepo();
     this.ensureTree(id);
@@ -614,6 +732,29 @@ export class HfPage {
     tick();
   }
 
+  // "fetch new" beside a ⇪ (issue #266): the same question and the same staged download /models uses, so updating one file
+  // needs no tick-and-run of the general download. The question's size is the HF build's own — the repository's facts hold it;
+  // the post takes the key the watcher report files the row under (the disk path, not the HF path), and a file the report does
+  // not know is refused by the server with its own words. The progress is the downloads dock's, which adopts the job.
+  async fetchNew(id, paths, btn) {
+    if (!paths.length) return;
+    const fresh = await this.getJson("/api/models/freshness").catch(() => null);
+    const kept = !!(fresh && fresh.watch && fresh.watch.keepPrev);
+    const files = this.catalog.repo(id).files || [];
+    const fileOf = (path) => files.find((f) => f.path === path) || {};
+    const q = stagedQuestion(paths[0], { remoteSize: fileOf(paths[0]).size }, kept, hfT, HfFormat.bytes);
+    const text = paths.length > 1 ? `${q.text}\n${hfT("hfFetchNewMore", { n: paths.length })}` : q.text;
+    if (!(await this.dialog.confirm(q.opts.title, text, q.opts.confirmLabel, q.opts.danger))) return;
+    const post = (url, opts) => (opts && opts.method === "POST" ? this.postJson(url, opts.body) : this.getJson(url));
+    for (const path of paths) {
+      const name = fileOf(path).name || path.split("/").pop();
+      const key = reportKeyFor(fresh, id, name) || path;
+      if (!(await stagedPost(post, (m) => this.toast(m), hfT, "/api/models/staged/download", key, btn, "mdlStagedStarting"))) return;
+    }
+    await this.downloads.adopt();
+    this.renderRepo();
+  }
+
   async deleteLocal(id, names) {
     if (!names.length) return;
     if (!(await this.dialog.confirm(hfT("deleteLocalConfirm"), names.join("\n"), hfT("deleteWord"), true))) return;
@@ -683,22 +824,29 @@ export class HfPage {
   }
 
   // ── the header ────────────────────────────────────────────────────────────
+  // The controller's disk as the same card /models draws (issue #25): one
+  // reading (/api/model-stores) feeds both pages, so they cannot disagree
+  // about one disk. The download dock's room check takes its numbers from
+  // the same reading.
   async refreshDisk() {
-    let info = null;
+    let stores = null;
     try {
-      info = await this.getJson("/api/models/disk");
+      const res = await this.getJson("/api/model-stores");
+      stores = (res && res.stores) || [];
     } catch { /* unknown below */ }
+    const local = (stores || []).find((s) => s.builtin) || null;
+    const gib = (bytes) => Math.round((bytes / 1073741824) * 10) / 10;
+    const info = local && StoreCard.measured(local) && Number.isFinite(local.total) && local.total > 0
+      ? { ok: true, path: local.path, freeGb: gib(local.free || 0), totalGb: gib(local.total) }
+      : null;
     this.downloads.setDisk(info);
-    const badge = this.el.diskBadge;
-    if (badge) {
-      if (!info || !info.ok) {
-        badge.hidden = true;
+    const card = this.el.diskCard;
+    if (card) {
+      if (!local) {
+        card.hidden = true;
       } else {
-        badge.hidden = false;
-        badge.textContent = hfT("diskFree", { free: info.freeGb });
-        badge.title = hfT("diskFreeTitle", { path: info.path, free: info.freeGb, total: info.totalGb });
-        badge.classList.toggle("low", info.freeGb < 50);
-        badge.classList.toggle("critical", info.freeGb < 15);
+        card.hidden = false;
+        card.innerHTML = StoreCard.html(local, hfT);
       }
     }
     this.renderDock();
@@ -739,37 +887,16 @@ export class HfPage {
         globalThis.location = "/login";
       });
     }).catch(() => {});
-    const trigger = $("langTrigger");
-    const menu = $("langMenu");
-    if (!trigger || !menu) return;
-    const current = hfText.lang;
-    const entry = HF_LANGS.find(([code]) => code === current) || HF_LANGS[0];
-    $("langTriggerEmoji").textContent = String(entry[1]).split(" ")[0];
-    $("langTriggerCode").textContent = entry[0].toUpperCase();
-    trigger.setAttribute("aria-label", hfT("a11yInterfaceLanguage"));
-    menu.setAttribute("aria-label", hfT("a11yInterfaceLanguage"));
-    menu.innerHTML = HF_LANGS.map(([code, label]) => {
-      const [emoji, ...name] = String(label).split(" ");
-      const selected = code === current;
-      return `<li class="lang-option${selected ? " selected" : ""}" role="option" data-lang="${escapeHtml(code)}" aria-selected="${selected}">`
-        + `<span class="lang-emoji">${escapeHtml(emoji)}</span><span class="lang-name">${escapeHtml(name.join(" "))}</span></li>`;
-    }).join("");
-    const close = () => { menu.hidden = true; trigger.setAttribute("aria-expanded", "false"); };
-    trigger.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      menu.hidden = !menu.hidden;
-      trigger.setAttribute("aria-expanded", String(!menu.hidden));
-    });
-    menu.addEventListener("click", (ev) => {
-      const option = ev.target.closest(".lang-option");
-      if (!option) return;
-      this.storage.setItem(LANG_KEY, option.dataset.lang);
-      // A reload, not an in-place redraw: half-translating a live page is
-      // worse than a blink.
+    const picker = new HeaderLanguage(this.doc);
+    if (!picker.trigger || !picker.menu) return;
+    picker.trigger.setAttribute("aria-label", hfT("a11yInterfaceLanguage"));
+    picker.menu.setAttribute("aria-label", hfT("a11yInterfaceLanguage"));
+    picker.render(HF_LANGS.map(([code, label]) => ({ code, label })), hfText.lang);
+    picker.bind((code) => {
+      this.storage.setItem(LANG_KEY, code);
+      // A reload, not an in-place redraw: half-translating a live page is worse than a blink.
       globalThis.location.reload();
     });
-    this.doc.addEventListener("click", (ev) => { if (!menu.hidden && !menu.contains(ev.target) && ev.target !== trigger) close(); }, true);
-    this.doc.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !menu.hidden) close(); });
   }
 
   startTourButtons() {
@@ -800,7 +927,7 @@ export class HfPage {
     const wrap = this.doc.createElement("div");
     wrap.className = "ob-langs";
     wrap.innerHTML = `<div class="ob-langs-head">${escapeHtml(s.langPick)}</div><div class="ob-langs-grid">`
-      + HF_LANGS.map(([code, label]) => `<button type="button" class="ob-lang${code === current ? " selected" : ""}" data-ob-lang="${escapeHtml(code)}">${escapeHtml(label)}</button>`).join("")
+      + HF_LANGS.map(([code, label]) => `<button type="button" class="ob-lang${code === current ? " selected" : ""}" data-ob-lang="${escapeHtml(code)}">${CaravanIcon.html("language")} ${escapeHtml(label)}</button>`).join("")
       + `</div>`;
     wrap.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-ob-lang]");
@@ -843,11 +970,20 @@ export class HfPage {
 
   // ── drawing ───────────────────────────────────────────────────────────────
   // Rewrites a container only when its markup changed, and puts focus back on
-  // the control that had it.
+  // the control that had it. A field kept while it is typed in (a comment box)
+  // stays as it is and the container is drawn around it; when the new markup
+  // has no place for it, the container waits: it is drawn when the field is
+  // let go (HfComments.onFocusout draws the page again).
   paint(el, html) {
     if (!el || this.painted.get(el) === html) return false;
     const active = this.doc.activeElement;
-    const key = active && typeof el.contains === "function" && el.contains(active) ? this.focusKey(active) : "";
+    const inside = !!active && typeof el.contains === "function" && el.contains(active);
+    if (inside && HfPaint.kept(active)) {
+      if (!HfPaint.around(this.doc, el, html, active, this.focusKey(active))) return false;
+      this.painted.set(el, html);
+      return true;
+    }
+    const key = inside ? this.focusKey(active) : "";
     el.innerHTML = html;
     this.painted.set(el, html);
     if (key && typeof el.querySelector === "function") {
@@ -897,17 +1033,17 @@ export class HfPage {
   renderSort() {
     this.el.sort.value = this.catalog.sortKey;
     const desc = this.catalog.sortDir === "desc";
-    this.el.sortDir.textContent = desc ? "↓" : "↑";
+    this.el.sortDir.innerHTML = desc ? CaravanIcon.html("descending") : CaravanIcon.html("ascending");
     this.el.sortDir.title = hfT(desc ? "sortDesc" : "sortAsc");
     this.el.sortDir.setAttribute("aria-label", this.el.sortDir.title);
   }
 
   renderTabs() {
     const tabs = [[this.el.tabResults, "results", hfT("tabResults"), this.catalog.resultIds.length],
-      [this.el.tabFavs, "favorites", `★ ${hfT("tabFavorites")}`, this.catalog.favoriteIds.length]];
+      [this.el.tabFavs, "favorites", hfT("tabFavorites"), this.catalog.favoriteIds.length]];
     for (const [el, id, label, n] of tabs) {
       const on = this.catalog.tab === id;
-      this.paint(el, `${escapeHtml(label)} <em>${n}</em>`);
+      this.paint(el, `${id === "favorites" ? CaravanIcon.html("favorite") + " " : ""}${escapeHtml(label)} <em>${n}</em>`);
       el.classList.toggle("is-on", on);
       el.setAttribute("aria-selected", String(on));
     }
@@ -920,7 +1056,7 @@ export class HfPage {
     const ticks = this.bench.ticks();
     const legend = ticks.length ? `<span class="hfp-legend" title="${escapeHtml(ticks.map((m) => `${m.name} ${m.aa}`).join("\n"))}">${escapeHtml(hfT("frontierTicks", { names: ticks.map((m) => m.name).join(" · ") }))}</span>` : "";
     const all = this.bench.frontierModels().length
-      ? `<button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">${escapeHtml(hfT("frontierAll", { n: this.bench.frontierModels().length }))}</button>` : "";
+      ? `<button type="button" class="hfp-link" data-act="frontier" data-t="hf-frontier-open">${CaravanIcon.tour(escapeHtml(hfT("frontierAll", { n: this.bench.frontierModels().length })))}</button>` : "";
     return `<span class="hfp-listhead-count">${parts.join(`<span class="hfp-dot">·</span>`)}</span>${legend}${all}`;
   }
 
@@ -936,7 +1072,7 @@ export class HfPage {
     else if (this.catalog.tab === "results" && this.searchError) html = `<div class="hfp-error">${escapeHtml(this.searchError)}</div>`;
     else if (this.catalog.tab === "results" && !this.catalog.searched) html = `<div class="hfp-empty">${escapeHtml(hfT("searchToBrowse"))}</div>`;
     else if (this.catalog.tab === "results" && !view.total) html = `<div class="hfp-empty">${escapeHtml(hfT("noResults"))}</div>`;
-    else if (this.catalog.tab === "favorites" && !view.total) html = `<div class="hfp-empty">${escapeHtml(hfT("favEmpty"))}</div>`;
+    else if (this.catalog.tab === "favorites" && !view.total) html = `<div class="hfp-empty">${CaravanIcon.tour(escapeHtml(hfT("favEmpty")))}</div>`;
     else if (!view.items.length) html = `<div class="hfp-empty">${escapeHtml(hfT("noFilterMatches"))}</div>`;
     else html = view.items.map((facts) => this.rowHtml(facts)).join("");
     this.paint(this.el.list, html);
@@ -947,20 +1083,25 @@ export class HfPage {
     const fav = this.catalog.isFavorite(facts.id);
     const caps = CAPABILITIES.filter((c) => facts.has(c.id))
       .map((c) => `<span class="hfp-icon" title="${escapeHtml(`${c.id} — ${c.title()}`)}">${c.icon}</span>`).join("");
-    const meta = [`↓ ${facts.countLabel("downloads")}`, `♥ ${facts.countLabel("likes")}`];
+    const meta = [`${CaravanIcon.html("downloads")} ${facts.countLabel("downloads")}`, `${CaravanIcon.html("like-count")} ${facts.countLabel("likes")}`];
     if (facts.paramsLabel) meta.push(`<b class="hfp-params">${escapeHtml(facts.paramsLabel)}</b>`);
     if (facts.date) meta.push(`<span title="${escapeHtml(facts.date)}">${escapeHtml(hfText.ago(facts.date))}</span>`);
-    const local = facts.localCount ? `<span class="hfp-local" title="${escapeHtml(hfT("localCount", { n: facts.localCount }))}">✓ ${facts.localCount}</span>` : "";
+    const local = facts.localCount ? `<span class="hfp-local" title="${escapeHtml(hfT("localCount", { n: facts.localCount }))}">${CaravanIcon.html("installed")} ${facts.localCount}</span>` : "";
+    const shelves = facts.shelves;
+    const shelf = shelves?.copies.length
+      ? ShelfWords.chipHtml(facts.id, { copies: shelves.copies.map((copy) => new ShelfCopy(copy, hfT)), cut: shelves.cut },
+        { say: hfT, hook: "hf-shelf-copy", byHost: true })
+      : "";
     const library = facts.libraryCount
-      ? `<span class="hfp-lib" data-t="hf-in-library" data-t-id="${escapeHtml(facts.id)}" title="${escapeHtml(hfT("libraryCount", { n: facts.libraryCount, places: facts.libraryNames.join(", ") }))}">📚 ${facts.libraryCount}</span>`
+      ? `<span class="hfp-lib" data-t="hf-in-library" data-t-id="${escapeHtml(facts.id)}" title="${escapeHtml(hfT("libraryCount", { n: facts.libraryCount, places: facts.libraryNames.join(", ") }))}">${CaravanIcon.html("library")} ${facts.libraryCount}</span>`
       : "";
     const name = facts.id.includes("/") ? `<span class="hfp-author">${escapeHtml(facts.author)}/</span><b>${escapeHtml(facts.model)}</b>` : `<b>${escapeHtml(facts.id)}</b>`;
     return `<div class="hfp-row${on ? " is-active" : ""}" data-repo="${escapeHtml(facts.id)}" data-t="hf-result" data-t-id="${escapeHtml(facts.id)}" role="button" tabindex="0" aria-current="${on}">`
       + `<div class="hfp-row-top"><span class="hfp-name" title="${escapeHtml(facts.id)}">${name}</span>`
       + (facts.format ? `<span class="hfp-badge is-fmt">${escapeHtml(facts.format)}</span>` : "")
       + `<span class="hfp-icons">${caps}</span>`
-      + `<button type="button" class="hfp-star${fav ? " is-on" : ""}" data-act="star" data-t="hf-star" data-t-id="${escapeHtml(facts.id)}" aria-pressed="${fav}" title="${escapeHtml(hfT(fav ? "favRemove" : "favAdd"))}" aria-label="${escapeHtml(hfT(fav ? "favRemove" : "favAdd"))}">${fav ? "★" : "☆"}</button></div>`
-      + `<div class="hfp-row-bot"><span class="hfp-meta">${meta.join(`<span class="hfp-dot">·</span>`)}</span><span class="grow"></span>${ModelRating.markHtml(ModelRating.of(this.ratings, HfDownloads.modelOf(facts.id)), hfT)}${local}${library}${this.bench.rowHtml(facts.id)}</div>`
+      + `<button type="button" class="hfp-star${fav ? " is-on" : ""}" data-act="star" data-t="hf-star" data-t-id="${escapeHtml(facts.id)}" aria-pressed="${fav}" title="${escapeHtml(hfT(fav ? "favRemove" : "favAdd"))}" aria-label="${escapeHtml(hfT(fav ? "favRemove" : "favAdd"))}">${fav ? CaravanIcon.html("favorite") : CaravanIcon.html("favorite-add")}</button></div>`
+      + `<div class="hfp-row-bot"><span class="hfp-meta">${meta.join(`<span class="hfp-dot">·</span>`)}</span><span class="grow"></span>${ModelRating.markHtml(ModelRating.of(this.ratings, HfDownloads.modelOf(facts.id)), hfT)}${ModelEngines.markHtml(HfDownloads.modelOf(facts.id), this.engines, this.engineRows, hfT, hfText.lang)}${local}${shelf}${library}${this.bench.rowHtml(facts.id)}</div>`
       + `</div>`;
   }
 
@@ -983,7 +1124,8 @@ export class HfPage {
   renderToken() {
     const e = this.el;
     const set = !!(this.token && this.token.set);
-    e.tokenStatus.textContent = this.token ? `${set ? "●" : "○"} ${hfT(set ? "tokenSetShort" : "tokenUnsetShort")}` : hfT("tokenChecking");
+    if (this.token) CaravanIcon.paint(e.tokenStatus, set ? "active" : "missing", hfT(set ? "tokenSetShort" : "tokenUnsetShort"));
+    else e.tokenStatus.textContent = hfT("tokenChecking");
     e.tokenStatus.classList.toggle("is-set", set);
     e.tokenBtn.setAttribute("aria-expanded", String(this.tokenOpen));
     e.tokenPop.hidden = !this.tokenOpen;

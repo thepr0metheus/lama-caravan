@@ -1,0 +1,14 @@
+{
+ "about": "Where a start finds its engine on the machine (issues #7, #229): rules::EngineHome decides by these facts, cells/engine_home.sh is run against every case by scripts/check_engine_home.py, and the scout's readers (ScoutPaths::package_home) against the same table. `said`: the owner named a place (STRATA_HOME and its kind); `package`: the start names the version folder of its package (CARAVAN_ENGINE_HOME); `legacy`: the engine's home of before is a folder; `versions`: ~/engines/<engine> holds a folder with the installer's mark. `home`: said, package, legacy, root (~/engines/<name>) or taken (no home: the engine's folder holds a package's versions, the start names none of them, and no home of before is made among them). `engine`: the engine a name is of, whose folder holds its versions.",
+ "cases": [
+  {"say": "the owner's word wins over everything", "name": "strata", "engine": "strata", "said": true, "package": true, "legacy": true, "versions": true, "home": "said"},
+  {"say": "the version folder the start names, before the home of before", "name": "strata", "engine": "strata", "said": false, "package": true, "legacy": true, "versions": true, "home": "package"},
+  {"say": "a version folder named runs as named, before the machine was looked at again", "name": "basalt", "engine": "basalt", "said": false, "package": true, "legacy": false, "versions": false, "home": "package"},
+  {"say": "an engine installed in its home of before stays there", "name": "moonshine", "engine": "moonshine", "said": false, "package": false, "legacy": true, "versions": false, "home": "legacy"},
+  {"say": "a start that names no version runs the engine of before beside a package's versions", "name": "strata", "engine": "strata", "said": false, "package": false, "legacy": true, "versions": true, "home": "legacy"},
+  {"say": "no home of before is made among a package's versions", "name": "moonshine", "engine": "moonshine", "said": false, "package": false, "legacy": false, "versions": true, "home": "taken"},
+  {"say": "nor a folder of one engine's several, under its versions", "name": "personaplex/venv", "engine": "personaplex", "said": false, "package": false, "legacy": false, "versions": true, "home": "taken"},
+  {"say": "a new home of before joins the common root", "name": "whisper", "engine": "whisper", "said": false, "package": false, "legacy": false, "versions": false, "home": "root"},
+  {"say": "subfolders of one engine keep the rule", "name": "personaplex/venv", "engine": "personaplex", "said": false, "package": false, "legacy": false, "versions": false, "home": "root"}
+ ]
+}

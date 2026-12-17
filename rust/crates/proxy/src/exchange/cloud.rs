@@ -20,6 +20,7 @@ impl Exchange<'_> {
         if let Some(swap) = &request.swap {
             self.update(json!({"effort": swap.as_json()}));
         }
+        self.facts.reasoning_sent = rules::Reasoning::body(&request.body);
         self.note_started(request.meta(), Some(request.fields_for_journal()));
         let output = self.record.pool_output();
         let call = ProviderCall::new(self.proxy, self.record, &request);

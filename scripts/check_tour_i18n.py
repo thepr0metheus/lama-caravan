@@ -126,8 +126,10 @@ login_src = re.search(r"var LANGS = \[(.*?)\];", auth)
 if not login_src:
     sys.exit("check_tour_i18n: LANGS not found in rust/crates/admin/src/web/page_shell.html")
 login = re.findall(r'\["(\w+)","([^"]+)"\]', login_src.group(1))
-wanted = re.findall(r'code: "(\w+)", emoji: "([^"]+)", label: "([^"]+)"', langs_src.group(1))
-if login != [(code, f"{emoji} {label}") for code, emoji, label in wanted]:
+wanted = re.findall(r'code: "(\w+)", label: "([^"]+)"', langs_src.group(1))
+if re.findall(r'\["(\w+)", "([^"]+)"\]', hf_langs_src.group(1)) != wanted:
+    fail("HF_LANGS labels do not mirror LANGS")
+if login != wanted:
     fail(f"the sign-in page's LANGS does not mirror LANGS:\n  LANGS   = {wanted}\n  sign-in = {login}")
 login_words = re.findall(r"^    (\w+):\{langLabel:", auth, re.M)
 if sorted(login_words) != sorted(LANGS):

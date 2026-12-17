@@ -1,6 +1,7 @@
-// Tour definitions for the main board (index), a machine's page, the cell editor (the tr- modal)
-// and the standalone Routing page. Strings live in onboarding-strings.js, every language
-// (scripts/check_tour_i18n.py).
+import { CaravanIcon } from "./caravan-icons.js";
+// Tour definitions for the main board (index), a machine's page, the cell editor (the tr- form, shown in the
+// Settings tab of a cell's block) and the standalone Routing page. Strings live in onboarding-strings.js, every
+// language (scripts/check_tour_i18n.py).
 import { BOARD_VIEW } from "./board-view.js";
 import { LANGS, messages, onLanguageLoaded } from "./i18n-data.js";
 import { lang, setLang, t } from "./i18n.js";
@@ -23,7 +24,7 @@ function langPicker(body, api) {
   wrap.innerHTML = `<div class="ob-langs-head">${t("tourLangPick")}</div>`
     + `<div class="ob-langs-grid">`
     + LANGS.map((l) => `<button type="button" class="ob-lang${l.code === lang ? " selected" : ""}"`
-      + ` data-ob-lang="${l.code}">${l.emoji} ${l.label}</button>`).join("")
+      + ` data-ob-lang="${l.code}">${CaravanIcon.html("language")} ${l.label}</button>`).join("")
     + `</div>`;
   wrap.addEventListener("click", (ev) => {
     const btn = ev.target.closest("[data-ob-lang]");
@@ -63,36 +64,44 @@ function machineSteps() {
     { center: true, title: t("tourMcWelcomeT"), body: t("tourMcWelcomeB"), onRender: langPicker },
     { anchor: ".machine-tools", title: t("tourMcToolsT"), body: t("tourMcToolsB") },
     { anchor: "[data-machine-map]", title: t("tourMcMapT"), body: t("tourMcMapB") },
-    { anchor: "[data-t=\"machine-chosen\"]", title: t("tourMcChosenT"), body: t("tourMcChosenB") },
-    { anchor: "[data-t=\"machine-models\"]", title: t("tourMcModelsT"), body: t("tourMcModelsB") },
-    { anchor: "[data-t=\"machine-add\"]", title: t("tourMcAddT"), body: t("tourMcAddB") },
-    { anchor: "[data-t=\"machine-side-engines\"]", title: t("tourMcEnginesT"), body: t("tourMcEnginesB") },
-    { anchor: "[data-t=\"machine-side-disk\"]", title: t("tourMcDiskT"), body: t("tourMcDiskB") },
-    { anchor: "[data-t=\"machine-side-incidents\"]", title: t("tourMcIncidentsT"), body: t("tourMcIncidentsB") },
-    { anchor: "[data-t=\"machine-side-activity\"]", title: t("tourMcActivityT"), body: t("tourMcActivityB") },
+    { anchor: "[data-t=\"machine-build\"]", title: t("tourMcBuildT"), body: t("tourMcBuildB") },
+    { anchor: "#machine-edge-builds", title: t("tourMcChosenT"), body: t("tourMcChosenB") },
+    { anchor: "#machine-edge-models", title: t("tourMcModelsT"), body: t("tourMcModelsB") },
+    // The engines block moved to /engines (the owner, 2026-11-17): the step says where it stands now, centered — the page no longer draws it.
+    { center: true, title: t("tourMcEnginesT"), body: t("tourMcEnginesB") },
+    { anchor: "#machine-edge-disk", title: t("tourMcDiskT"), body: t("tourMcDiskB") },
+    // The incidents moved to /engines too (the owner, 2026-11-17): the step says where they stand now, centered — the page no longer draws them.
+    { center: true, title: t("tourMcIncidentsT"), body: t("tourMcIncidentsB") },
+    { anchor: "#machine-edge-disk", title: t("tourMcActivityT"), body: t("tourMcActivityB") },
     { center: true, title: t("tourMcDoneT"), body: t("tourMcDoneB") },
   ];
 }
 
-// The editor's steps stand on what the form shows: a model's select is hidden behind its picker, and a pair's behind its
-// switch, so their steps stand on their rows; the command is llama.cpp's preview or the other runners' — the one shown
-// (onboarding.js takes the first visible match). On the selects themselves, three steps never showed (2026-10-27).
+// The editor's tour runs while the editor stands in the second half of a build's Settings tab (#650, the owner's mockup 4), so its
+// steps stand on what that half shows, in its order: the way back to the alias values — the engine ID and the alias rows stand in the
+// first half, hidden while this one stands —, the service fields with the model, its place, its memory and the tools, the assembly fields
+// with the model's companions, the own words, the line, and Apply. A step on a part the half hides is dropped by the tour without a word
+// (onboarding.js visibleEl): round 2 of #650 hid the runner's switch, the tabs, the field grid's box and the old command panels, and the
+// tour lost four of its twelve steps. scripts/test_js_onboarding_tours.py holds every anchor to a box of the half. A pair's select is
+// hidden behind its switch, so its steps stand on their rows (2026-10-27). The last step stands on the editor itself: Apply and Discard
+// are the tab's foot's, and the foot appears only once something is changed (issue #195) — the step says where they stand and what
+// Apply does.
 function configSteps(pfx) {
   const form = "#llamaRemoteEditForm";
-  const startBtn = "#llamaRemoteEditStart";
   return [
-    { anchor: `${form} .cell-kind-toggle`, title: t("tourCfgKindT"), body: t("tourCfgKindB") },
+    { anchor: '[data-cell-settings-fields][aria-pressed="true"]', title: t("tourCfgValuesT"), body: t("tourCfgValuesB") },
+    { anchor: `${form} .tr-block-head[data-tr-block="service"]`, title: t("tourCfgServiceT"), body: t("tourCfgServiceB") },
     { anchor: `${form} .model-file-field`, title: t("tourCfgModelT"), body: t("tourCfgModelB") },
+    { anchor: `#${pfx}-computeTarget`, title: t("tourCfgComputeT"), body: t("tourCfgComputeB") },
+    { anchor: `#${pfx}-modelInsight`, title: t("tourCfgInsightT"), body: t("tourCfgInsightB") },
+    { anchor: `#${pfx}-asideVramBar`, title: t("tourCfgVramT"), body: t("tourCfgVramB") },
+    { anchor: `#${pfx}-backups`, title: t("tourCfgBackupsT"), body: t("tourCfgBackupsB") },
+    { anchor: `${form} .tr-block-head[data-tr-block="build"]`, title: t("tourCfgBuildT"), body: t("tourCfgBuildB") },
     { anchor: `${form} .companion-field:has(#${pfx}-MMPROJ_FILE)`, title: t("tourCfgMmprojT"), body: t("tourCfgMmprojB") },
     { anchor: `${form} .companion-field:has(#${pfx}-SPEC_DRAFT_MODEL_FILE)`, title: t("tourCfgSpecT"), body: t("tourCfgSpecB") },
-    { anchor: `#${pfx}-modelInsight`, title: t("tourCfgInsightT"), body: t("tourCfgInsightB") },
-    { anchor: `#${pfx}-computeTarget`, title: t("tourCfgComputeT"), body: t("tourCfgComputeB") },
-    { anchor: `${form} .advanced-tab-bar`, title: t("tourCfgTabsT"), body: t("tourCfgTabsB") },
-    { anchor: `#${pfx}-dynamicFields`, title: t("tourCfgFieldsT"), body: t("tourCfgFieldsB") },
-    { anchor: `#${pfx}-asideVramBar`, title: t("tourCfgVramT"), body: t("tourCfgVramB") },
-    { anchor: `#${pfx}-previewCmdline, #${pfx}-cmdPreview`, title: t("tourCfgCmdT"), body: t("tourCfgCmdB") },
-    { anchor: `#${pfx}-backups`, title: t("tourCfgBackupsT"), body: t("tourCfgBackupsB") },
-    { anchor: startBtn, title: t("tourCfgStartT"), body: t("tourCfgStartB") },
+    { anchor: `${form} .tr-block-head[data-tr-block="own"]`, title: t("tourCfgOwnT"), body: t("tourCfgOwnB") },
+    { anchor: '.cws[data-cws-half="fields"] > [data-cw-layer="line"]', title: t("tourCfgLineT"), body: t("tourCfgLineB") },
+    { anchor: "#cellEditor", title: t("tourCfgStartT"), body: t("tourCfgStartB") },
   ];
 }
 
@@ -113,7 +122,10 @@ function routingSteps() {
 export const TOURS = { index: indexSteps, machine: machineSteps, config: () => configSteps("tr"), routing: routingSteps };
 
 function currentSteps() {
-  const trOpen = document.getElementById("llamaRemoteEditOverlay")?.hidden === false;
+  // The editor is shown when its node stands outside its hidden home — in the Settings tab of a cell's block
+  // (issue #195 removed the dialog whose opening used to pick this tour).
+  const editor = document.getElementById("cellEditor");
+  const trOpen = !!editor && !editor.closest("[hidden]");
   if (trOpen) return configSteps("tr");
   if (window.ROUTER_STANDALONE) return routingSteps();
   if (BOARD_VIEW.isMachine) return machineSteps();
@@ -140,23 +152,24 @@ export function initOnboarding() {
   watchEditorFirstOpen();
 }
 
-// The cell editor has its own detailed tour — auto-run it the FIRST time
-// the editor modal opens (the header ? button is hidden behind the modal,
-// so discoverability needs this nudge; afterwards the in-modal ? re-runs it).
+// The cell editor has its own detailed tour — auto-run it the FIRST time the editor is shown in a cell's
+// Settings tab (the node leaving its hidden home is that showing; afterwards the page's Tour button re-runs it while the editor
+// stands there — the editor's header, with a ? of its own, is not drawn in the tab: fold.css, #650).
 function watchEditorFirstOpen() {
   const KEY = "caravanTourSeen:config";
   if (localStorage.getItem(KEY)) return;
-  const overlays = ["llamaRemoteEditOverlay"]
-    .map((id) => document.getElementById(id)).filter(Boolean);
-  if (!overlays.length) return;
+  const home = document.getElementById("cellEditorHome");
+  if (!home) return;
   const obs = new MutationObserver(() => {
     if (localStorage.getItem(KEY)) { obs.disconnect(); return; }
-    if (!overlays.some((el) => el.hidden === false)) return;
+    // The node still in its home is not shown; a mount takes it out, and a sending home puts it back.
+    const editor = document.getElementById("cellEditor");
+    if (!editor || home.contains(editor)) return;
     localStorage.setItem(KEY, "1");
     obs.disconnect();
     // Give the form a beat to render its fields so more steps have anchors.
     // That beat is also a window: someone who starts editing inside it has
-    // moved past needing a tour, and the overlay would steal their click.
+    // moved past needing a tour, and the tour would steal their click.
     // Listeners arm HERE — after the opening click's pointerdown — so the
     // click that opened the editor cannot cancel its own nudge.
     let interacted = false;
@@ -172,5 +185,5 @@ function watchEditorFirstOpen() {
       if (!interacted && !document.querySelector(".ob-root")) startTour();
     }, 900);
   });
-  overlays.forEach((el) => obs.observe(el, { attributes: true, attributeFilter: ["hidden"] }));
+  obs.observe(home, { childList: true });
 }

@@ -1,15 +1,23 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // The cell editor (tr-): runner tabs, command presets, the command preview, the confirm modal.
+import { AliasRoles } from "./alias-roles.js";
+import { BuildLineSources } from "./build-values.js";
+import { EngineWords } from "./engine-words.js";
+import { EngineMark } from "./engine-mark.js";
 import { settleAppConfirm } from "./dialogs.js";
 import {
   _cmdBaselineTokens,
+  controllerCommandOf,
   effectiveModelsDir,
   formatCmdline,
   renderCommandPreview,
 } from "./command-preview.js";
 import { dirtyOptionalToggles, modelFields, numericFields, optionalToggleFields, toggleFields } from "./constants.js";
-import { AskedWindow } from "./asked-window.js";
+import { NewCellDefaults } from "./cell-defaults.js";
+import { CellConfig, Qwen4Build } from "./cell-config.js";
 import { CellDraft, CellFields } from "./cell-plan.js";
 import {
+  maybeAutofillModelHelpersPfx,
   mcUpdateTrigger,
   modelWindowFor,
   readConfigForm,
@@ -19,25 +27,38 @@ import {
   syncToggleLabel,
   toggleChecked,
 } from "./form.js";
-import { fieldHelp, t } from "./i18n.js";
+import { fieldHelp, lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { ModelTable } from "./library-path.js";
+import { ModelCode } from "./model-code.js";
+import { cellRunnerId, stOwnerIn } from "./model-jobs.js";
+import { RunnerOffer } from "./runner-offer.js";
 import { currentComputeMode, refreshAsidePanels, refreshComputeTarget } from "./memory.js";
 import { CardPin } from "./placement.js";
-import { formCell, formOnControllerMachine } from "./remote-cells.js";
+import { formCell, formMachine, formOnControllerMachine, topologyHost } from "./remote-cells.js";
+import { TrialGate } from "./engine-trial-gate.js";
 import { state, topology, ui } from "./state.js";
 import { $, api, escapeHtml } from "./utils.js";
-
+import { PackageFields } from "./package-fields.js";
 // Runner tabs (labels + trade-off tooltips + the benefits line) and the
 // command-aside preview are rebuilt purely from state/t() — safe to re-render
 // on language switch while the cell editor is open. Form inputs live outside
 // these subtrees, so no edits are lost.
 window.addEventListener("caravan:langchange", () => {
-  const overlay = _cellKindOverlay("tr-");
-  if (!overlay || overlay.hidden) return;
+  // The refusal «Command (on client)» says, in the new language (the review's finding 9б on !1149): its words alone, shown or not.
+  ClientCommand.redraw("tr-");
+  const node = _cellEditorRoot("tr-");
+  // Re-render only while the editor is shown: in its home it waits hidden, and what it shows is redrawn when it next opens.
+  if (!node || node.closest("[hidden]")) return;
   renderRunnerTabs("tr-");
+  PackageFields.at("tr-")?.draw();
   refreshComputeTarget("tr-");
-  if (!usesLlamaConfig(effectiveRunnerId("tr-"))) renderCommandCellPreview("tr-");
+  renderCellPreviews("tr-");
 });
 export const _editCmdSeq = {};
+// pfx → the saved config (SavedCommand.configKey) that the form's «Command (on client)» panel and its diff baseline were last drawn from; "" while
+// they were drawn from none (a cell not made yet). Written at every open and every follow of the board, so no cell leaves its key to the next.
+export const _editCmdKey = {};
 
 // Fill a form's "current command" panel (<pfx>currentCmdline) and set the diff
 // baseline for its New-Command preview, then (re)render the preview. The baseline
@@ -50,6 +71,9 @@ export const _editCmdSeq = {};
 //     reads as added.
 // (A third, "main" — the controller's own running service — went with the
 // controller's own cells in step 6.9.)
+// This is the OPEN of the form. What the cell saved changes after it — «Apply» — and then the panel and the baseline are
+// drawn again from the board's row of the cell (SavedCommand.drawClient, issue #388); they were drawn once, here, and kept the
+// command the cell had when the form opened.
 // Show a command line (or the localized "no command" placeholder) in the
 // <pfx>currentCmdline panel. Stamps data-i18n on the placeholder so an open
 // editor re-translates it on language switch; real cmdlines clear the marker.
@@ -64,33 +88,91 @@ function _showCurrentCmdline(cur, tokens) {
   }
 }
 
+/**
+ * The controller's own command for a saved config, as «Command (on client)» and the baseline of «New command (on client)» take it: the one
+ * reader of it, for the open of the form and for the board's follow. Three answers, each its own (the review's finding 9б on !1149): the command's
+ * words (`tokens`, [] for a command of none); the controller's refusal (`refusal`, its whole answer), which the panel says by its key in the
+ * reader's language while the command shown before and its baseline go; and no answer at all (both null: lost on its way — no command and no
+ * refusal), which draws nothing. `build`: the engine ID and the values the saved build keeps (SavedCommand.build, #651 step 5) — a build on
+ * values starts from its values, not from its fields.
+ */
+export class ClientCommand {
+  /** pfx → the refusal the form's panel says now, said again in a new language (`redraw`); none while it says a command. */
+  static #shown = {};
+
+  static async asked(config, build = {}) {
+    const reply = await controllerCommandOf(config, undefined, build);
+    if (reply?.ok === false) return new ClientCommand({ refusal: reply });
+    return new ClientCommand({ tokens: Array.isArray(reply?.tokens) ? reply.tokens : null });
+  }
+
+  constructor({ tokens = null, refusal = null } = {}) {
+    Object.assign(this, { tokens, refusal });
+  }
+
+  /** Whether the controller answered: with a command, or with its refusal. */
+  get answered() {
+    return Boolean(this.refusal) || Array.isArray(this.tokens);
+  }
+
+  /** The panel and the baseline of form `pfx`, drawn from the answer: the command and its words; the refusal in the reader's words, with no
+   *  baseline — the command shown before is gone. No answer draws nothing: the caller keeps or blanks what it holds. */
+  draw(pfx) {
+    const cur = $(pfx + "currentCmdline");
+    if (this.refusal) {
+      ClientCommand.#shown[pfx] = this.refusal;
+      _cmdBaselineTokens[pfx] = [];
+      ClientCommand.#say(cur, this.refusal);
+    } else if (Array.isArray(this.tokens)) {
+      ClientCommand.forget(pfx);
+      _cmdBaselineTokens[pfx] = this.tokens;
+      _showCurrentCmdline(cur, this.tokens);
+    }
+  }
+
+  /** The refusal form `pfx` says, said again: after a change of the language. */
+  static redraw(pfx) {
+    const refusal = ClientCommand.#shown[pfx];
+    if (refusal) ClientCommand.#say($(pfx + "currentCmdline"), refusal);
+  }
+
+  /** Form `pfx` says no refusal any more: it opens anew. */
+  static forget(pfx) {
+    delete ClientCommand.#shown[pfx];
+  }
+
+  /** The panel says the refusal by the one rule of the line's blocks (BuildLineSources.refusalWords); no key of the page's own placeholder stays on
+   *  it, or a change of language would write «no running command» over it. */
+  static #say(cur, refusal) {
+    if (!cur) return;
+    delete cur.dataset.i18n;
+    cur.textContent = BuildLineSources.refusalWords(refusal);
+  }
+}
+
 export async function setEditCurrentCommand(pfx, mode) {
   const cur = $(pfx + "currentCmdline");
   const seq = (_editCmdSeq[pfx] = (_editCmdSeq[pfx] || 0) + 1);
   if (mode === "new") {
+    _editCmdKey[pfx] = "";
     _cmdBaselineTokens[pfx] = [];
+    ClientCommand.forget(pfx);
     _showCurrentCmdline(cur, []);
     renderCommandPreview(pfx);
     return;
   }
   // mode === "cell": fetch the canonical command for the form's initial config.
   const initialConfig = readConfigForm(pfx);
+  const saved = new SavedCommand(pfx);
+  _editCmdKey[pfx] = saved.configKey;
   _cmdBaselineTokens[pfx] = [];
+  ClientCommand.forget(pfx);
   if (cur) cur.textContent = "";
   renderCommandPreview(pfx);
-  try {
-    const res = await api("/api/llama-command-preview", {
-      method: "POST",
-      body: JSON.stringify({ config: initialConfig }),
-    });
-    if (seq !== _editCmdSeq[pfx]) return;  // a newer open() superseded us
-    const tokens = res.tokens || [];
-    _cmdBaselineTokens[pfx] = tokens;
-    _showCurrentCmdline(cur, tokens);
-  } catch (err) {
-    if (seq !== _editCmdSeq[pfx]) return;
-    /* leave an empty baseline — preview still renders, just without a diff */
-  }
+  const answer = await ClientCommand.asked(initialConfig, saved.build);
+  if (seq !== _editCmdSeq[pfx]) return;  // a newer open() superseded us
+  // No answer: leave an empty baseline — preview still renders, just without a diff. A refusal is said in the panel, with no baseline.
+  answer.draw(pfx);
   renderCommandPreview(pfx);
 }
 
@@ -100,14 +182,14 @@ export async function setEditCurrentCommand(pfx, mode) {
  * passed over a field the config did not name, and a new cell (whose config names no panel field) opened on the last
  * cell's GR00T backbone, Strata KV cache and Seamless language: the next Apply saved them as the new cell's.
  *
- * The default is the markup's, so each lives in one place (static/index.html): the option marked selected — whisper's
- * large-v3, moonshine's en, the voice-clone engine's xtts, Strata's int8 — a box as drawn, an input's value attribute,
+ * The default is the markup's, so each lives in one place (static/index.html): the option marked selected —
+ * moonshine's en, the voice-clone engine's xtts, Strata's int8 — a box as drawn, an input's value attribute,
  * which none has: its placeholder shows the launcher's own default.
  */
 export class PanelField {
-  /** The words a box reads as ticked; anything else — "0", "", "no" — is not. The loop read any text as yes, and
-   *  TRUST_REMOTE_CODE saved as "0" opened ticked: the next Apply would have run the model's own code unasked. */
-  static TICKED = new Set(["1", "true", "yes", "on"]);
+  /** The words a box reads as ticked — the config's own reading (cell-config.js `CellConfig.TICKED`), so a box cannot open ticked by one
+   *  rule and be saved as unticked by another. */
+  static TICKED = CellConfig.TICKED;
 
   constructor(el) {
     this.el = el;
@@ -116,29 +198,34 @@ export class PanelField {
   /** The field as the cell saved it, or its default when the cell's config does not name it. */
   load(config, key) {
     if (!(key in config)) {
-      this.restore();
+      this.restore(key);
       return;
     }
     if (this.el.type === "checkbox") this.el.checked = PanelField.TICKED.has(String(config[key] ?? "").trim().toLowerCase());
     else this.el.value = config[key] ?? "";
   }
 
-  /** The markup's own default: a box as drawn, the option marked selected (else the first), an input's value attribute. */
-  restore() {
+  /** The field's own default: the words a new cell's defaults keep for it (cell-defaults.js `NewCellDefaults.PANEL`, the same words the
+   *  launch builder writes beside a runner's panel), or, where they name nothing, the markup's own: a box as drawn, the option marked
+   *  selected (else the first), an input's value attribute. */
+  restore(key = "") {
     const el = this.el;
+    const words = NewCellDefaults.PANEL[key];
     if (el.type === "checkbox") el.checked = !!el.defaultChecked;
-    else if (el.tagName === "SELECT") el.value = ([...el.options].find((o) => o.defaultSelected) || el.options[0])?.value ?? "";
-    else el.value = el.defaultValue ?? "";
+    else if (el.tagName === "SELECT") el.value = words ?? ([...el.options].find((o) => o.defaultSelected) || el.options[0])?.value ?? "";
+    else el.value = words ?? el.defaultValue ?? "";
   }
 }
 
 export function applyConfigToForm(config, pfx = "") {
+  const row = runnerRegistry().find((entry) => entry.id === String(config.RUNNER ?? "").trim().toLowerCase());
+  const pickedField = CellConfig.packageStart(row) && PackageFields.pickedField(row);
   modelFields.forEach((field) => {
     const el = $(pfx + field);
     if (!el) return;
     // A value the list does not offer yet (a checkpoint not offered on this machine): a select would take it as nothing at all, and the
     // field would read as empty. It stays what the config says; the pickers mark it (drawModelPickers, `missing`).
-    const wanted = config[field] || "";
+    const wanted = config[field === "MODEL_FILE" && pickedField ? pickedField : field] || "";
     if (el.tagName === "SELECT" && wanted && el.options && ![...el.options].some((one) => one.value === wanted)) {
       const kept = document.createElement("option");
       kept.value = wanted;
@@ -153,7 +240,7 @@ export function applyConfigToForm(config, pfx = "") {
   });
   numericFields.forEach((field) => {
     const el = $(pfx + field);
-    if (el) el.value = config[field] || "";
+    if (el) el.value = config[field] ?? "";
   });
   toggleFields.forEach((field) => {
     const el = $(pfx + field);
@@ -168,10 +255,12 @@ export function applyConfigToForm(config, pfx = "") {
   });
   syncAllToggleLabels(pfx);
   // The speculation switch says whether the start speculates, by the builder's rule (cell-plan.js CellDraft): a draft file named
-  // with no type IS loaded, by the file's own type — the switch read the type alone and showed such a cell off (2026-11-07).
+  // with no type IS loaded, by the file's own type — the switch read the type alone and showed such a cell off (2026-11-07). A build on
+  // values by the words of its values, by its runner's row (CellFields.byRoles, #651 step 5).
   const specEnabledEl = $(pfx + "SPEC_ENABLED");
   if (specEnabledEl) {
-    specEnabledEl.checked = CellDraft.start(CellFields.ofConfig(config)).spec !== null;
+    const row = runnerRegistry().find((r) => r.id === cellRunnerId(config)) || null;
+    specEnabledEl.checked = CellDraft.start(CellFields.ofConfig(config, {}, row)).spec !== null;
     syncToggleLabel(specEnabledEl);
   }
   renderModelInsight(pfx);
@@ -188,11 +277,15 @@ export function applyConfigToForm(config, pfx = "") {
   // The model's name at the machine's entry (1.3.507): the cell's own, never another's left over.
   const mnEl = $(pfx + "MODEL_NAME");
   if (mnEl) mnEl.value = config.MODEL_NAME || "";
-  ["VLLM_MODEL", "MAX_MODEL_LEN", "GPU_MEMORY_UTILIZATION", "QUANTIZATION", "DTYPE", "TENSOR_PARALLEL",
-   "MAX_NUM_SEQS", "KV_CACHE_DTYPE", "REASONING_PARSER", "CPU_OFFLOAD_GB"].forEach((k) => {
-    const el = $(pfx + k);
-    if (el) el.value = config[k] || "";
-  });
+  // Basalt's image input on a build on fields keeps the word the build says and offers no other (#651 step 5.4c): the words a build may
+  // choose are its alias's on its engine ID, in the form's values once the build stands on them. The page reads no meaning of the
+  // dictionary for them; PanelField below puts the build's word in.
+  const basaltVision = $(pfx + "BASALT_VISION");
+  if (basaltVision) {
+    const word = String(config.BASALT_VISION ?? "");
+    basaltVision.innerHTML = `<option value="" data-i18n="cwDefault">${escapeHtml(t("cwDefault"))}</option>`
+      + (word.trim() ? `<option value="${escapeHtml(word)}">${escapeHtml(word)}</option>` : "");
+  }
   // Every field inside a runner panel, keyed by the field's own id: the cell's value, or the field's own default when
   // its config does not name it (PanelField) — TRUST_REMOTE_CODE's box, whisper's size and moonshine's language among
   // them. This was a hand-written list and it went stale exactly as such lists do: the seamless and translate panels
@@ -200,7 +293,7 @@ export function applyConfigToForm(config, pfx = "") {
   // presenting its own default as the cell's setting, and Apply silently retargeting the cell. A new panel is now
   // populated by existing.
   ["commandFields", "vllmFields", "envFields", "whisperFields", "moonshineFields",
-   "seamlessFields", "translateFields", "strataFields", "gr00tFields", "voiceCloneFields", "pageFields"].forEach((panel) => {
+   "seamlessFields", "translateFields", "strataFields", "basaltFields", "gr00tFields", "voiceCloneFields", "pageFields"].forEach((panel) => {
     $(pfx + panel)?.querySelectorAll("input, select, textarea").forEach((el) => {
       const key = String(el.id || "").slice(pfx.length);
       if (key) new PanelField(el).load(config, key);
@@ -213,36 +306,15 @@ export function applyConfigToForm(config, pfx = "") {
   // The page's address as the cell saved it, without the spaces around it: the card links the trimmed address.
   const pageEl = $(pfx + "PAGE_URL");
   if (pageEl) pageEl.value = String(config.PAGE_URL ?? "").trim();
-  // vLLM/whisper cells clear MODEL_FILE on save, and merging with the global
-  // config would leak the main service's model into the picker. So the picker
-  // ALWAYS shows the cell's own artifact (vLLM with a local path) or nothing
-  // (HF repo id / whisper, whose model is a size name) — never the leak.
-  const _rid = String(config.RUNNER || "").toLowerCase();
-  if (_rid === "vllm" || _rid === "whisper" || _rid === "moonshine" || _rid === "translate") {
-    const vm = String(config.VLLM_MODEL || "").trim().replace(/\/+$/, "");
-    const base = (state.paths?.modelsDir || "").replace(/\/+$/, "");
-    let rel = "";
-    if (_rid === "vllm" && vm) {
-      // A path of the controller's models, or the place in them as the form writes it on another machine.
-      const cand = base && vm.startsWith(base + "/") ? vm.slice(base.length + 1) : vm;
-      if ((state.artifacts || []).some((a) => a.path === cand)) rel = cand;
-    }
-    if (_rid === "whisper") {
-      // Every size has a picker row now (undownloaded ones dimmed).
-      const size = String(config.WHISPER_MODEL || "").trim() || "large-v3";
-      rel = `whisper/models--Systran--faster-whisper-${size}`;
-    }
-    if (_rid === "moonshine") {
-      const lang = String(config.MOONSHINE_MODEL || "").trim().toLowerCase() || "en";
-      rel = `moonshine/${lang}`;
-    }
-    if (_rid === "translate") {
-      const repo = String(config.TRANSLATE_MODEL || "").trim() || "facebook/nllb-200-distilled-600M";
-      rel = `translate/models--${repo.replace("/", "--")}`;
-    }
+  // A cell whose runner keeps its model in a field of its own (CellConfig.ownModelField: vLLM's checkpoint, whisper's size, NLLB's
+  // repository, Moonshine's language) clears MODEL_FILE on save, and merging with the global config would leak the main service's model
+  // into the picker. So the picker ALWAYS shows what that field names, by the runner's registry row (CellConfig.pickerModel: a folder of
+  // its table of models, a checkpoint of the library) or nothing — never the leak. Issue #440: the rule was a list of runners' ids, and
+  // it read vLLM's field by its name.
+  if (CellConfig.ownModelField(row)) {
     const mEl = $(pfx + "MODEL_FILE");
     if (mEl) {
-      mEl.value = rel;
+      mEl.value = CellConfig.pickerModel(row, config, state.artifacts, state.paths?.modelsDir);
       if (mEl.tagName === "SELECT") mcUpdateTrigger(mEl);
     }
   }
@@ -253,7 +325,7 @@ export function applyConfigToForm(config, pfx = "") {
   syncCmdExtras(pfx);
   const wdEl = $(pfx + "WORKDIR");
   if (wdEl) wdEl.value = config.WORKDIR || "";
-  applyCellKindUI(pfx);
+  applyCellKindUI(pfx, config);
 }
 
 export function suggestedSnapshotName(pfx = "") {
@@ -275,8 +347,11 @@ export function closeConfirmModal() {
 // ── Generic command cell: toggle a cell config form between llama-server fields
 // and a single raw COMMAND. The one cell form is the scout's (tr-); the
 // controller's own (te-) went with its cells in step 6.9. ──
-export function _cellKindOverlay(pfx) {
-  return pfx === "tr-" ? $("llamaRemoteEditOverlay") : null;
+// The root the form's parts are found under: the editor node itself (`#cellEditor`), which moves between hosts
+// (issue #195: the Settings tab holds it; the dialog these queries used to go through is gone). Querying the node,
+// not its host, keeps the runner tabs, the tips and the beam working wherever the editor stands.
+export function _cellEditorRoot(pfx) {
+  return pfx === "tr-" ? $("cellEditor") : null;
 }
 
 // Runner metadata: prefer the backend registry (state.runners), fall back to
@@ -287,6 +362,14 @@ export function runnerRegistry() {
     { id: "llama-server", icon: "🦙", labelKey: "runnerLlama", benefitsKey: "runnerLlamaBenefits", formats: ["gguf"] },
     { id: "custom", icon: "🛠️", labelKey: "runnerCustom", benefitsKey: "runnerCustomBenefits", formats: ["*"] },
   ];
+}
+
+// What a runner does where its cell says nothing of itself: the words its package says (`engine.jobs`), carried on its registry row
+// (issue #363). A runner of no package — a typed command, the fallback pair before /api/state lands — does nothing the vocabulary names.
+export function runnerJobs(runner) {
+  const id = String(runner || "").trim().toLowerCase();
+  const row = runnerRegistry().find((r) => r.id === id);
+  return Array.isArray(row?.jobs) ? row.jobs : [];
 }
 
 // Native GGUF runners share placement, flags and memory estimates. Unknown ids
@@ -317,78 +400,110 @@ export function effectiveRunnerId(pfx) {
   return kind === "command" ? "custom" : "llama-server";
 }
 
-// What KIND of artifact a MODEL_FILE value names. The extension is not enough:
-// an LLM and a speech recognizer are both ".gguf", and llama-server can no more
-// load GigaAM than transcribe.cpp can load Qwen. The picker already separates
-// them by the file's own stt.* metadata, so the tabs read the same signal.
-//
-// Returns "" for anything we cannot classify, and "" NEVER blocks a tab. A
-// remote form can hold a path that is not in the controller's model list, and
-// greying a runner the user may well be right about is worse than letting the
-// start fail with the engine's own message.
-export function artifactKind(model) {
-  const path = String(model || "").trim();
-  if (!path) return "";
-  if (path.startsWith("moonshine/")) return "moonshine-lang";
-  if (path.startsWith("whisper/models--Systran--faster-whisper-")) return "whisper-size";
-  if (path.startsWith("translate/models--")) return "nllb-repo";
-  if (!path.toLowerCase().endsWith(".gguf")) {
-    // A SeamlessM4T or GR00T checkpoint gets its OWN kind, not the generic one.
-    // If it answered "safetensors", the runner picker's "a runner that names
-    // this kind wins" rule would drag every ST folder — Qwen, anything — onto
-    // that runner the moment it was selected.
-    const st = (state.artifacts || []).find((r) => r.path === path);
-    return stKind(st?.arch);
+/** The carrier and architecture of a library model, by what the packages declare (issue #440: the page wrote four kinds of its own): a
+ *  folder a package's table of models names is of the kind its package names first (`artifacts`), a file of an ending a package declares
+ *  (`formats`) of that package's kind; a GGUF by its header; a checkpoint by its folder. `declared` says a package declared it
+ *  so, and such a kind is read only by the runners that name it (runnerAvailability). The program's copy: ModelKinds::of_row
+ *  (rust/crates/admin/src/domain/trial_models.rs), one table of cases for both (contract/model_artifact_kinds.json). A remote path absent
+ *  from the library can still be entered manually. */
+class ModelArtifact {
+  /** The words of `formats` that declare no ending of one file: the library's own GGUF, any file at all, a checkpoint's folder. */
+  static UNDECLARED = ["gguf", "*", "safetensors"];
+
+  constructor(kind, architecture = "", header = null, declared = false) {
+    this.kind = kind;
+    this.architecture = architecture;
+    /** The GGUF header's facts (`ggufMeta`), which the shape a runner's engine is built for is held to (#546). */
+    this.header = header || {};
+    this.declared = declared;
   }
-  const row = (state.models || []).find((r) => r.path === path);
-  if (!row) return "";                       // unknown file — see above
-  return ggufKind(row.ggufMeta);
+
+  /** A model of a package's table: its runner's first kind, which the runners that name it read and no other. */
+  static ofTable(runner) {
+    return new ModelArtifact(runner?.artifacts?.[0] || "", "", null, true);
+  }
+
+  /** The kind a package declares for what lies at `path`, or null where none does: the package whose table names the folder, else the
+   *  first in the registry's order that declares the file's ending — its first kind. A package that declares the ending and names no kind
+   *  of its own (`*`) makes the file's kind not known, as the program reads it (`RunnerRegistry::format_kind`): nothing refuses it. */
+  static declaredAt(runners, path) {
+    const tabled = ModelTable.owning(runners, path);
+    if (tabled) return ModelArtifact.ofTable(tabled.runner);
+    const lower = path.toLowerCase();
+    const ends = (word) => lower.endsWith(`.${word}`);
+    if (ends("gguf")) return null;
+    const owner = runners.find((row) => (row?.formats || []).some((said) => {
+      const word = String(said ?? "").trim().toLowerCase();
+      return word && !ModelArtifact.UNDECLARED.includes(word) && ends(word);
+    }));
+    if (!owner) return null;
+    const kind = owner.artifacts?.[0];
+    return kind && kind !== "*" ? new ModelArtifact(kind, "", null, true) : new ModelArtifact("");
+  }
+
+  static at(model, rowOf) {
+    const path = String(model || "").trim();
+    if (!path) return new ModelArtifact("");
+    const declared = ModelArtifact.declaredAt(runnerRegistry(), path);
+    if (declared) return declared;
+    const listed = rowOf ? rowOf(path) : (state.models || []).find((r) => r.path === path);
+    // A row of the models list that names its runner is a table's model kept as one file — a Qwen4 build's `.strata` (#554): no package
+    // declares that ending and no table of the registry names the path (#562). A checkpoint's row names a runner too, and is of no
+    // kind `model`.
+    if (listed?.kind === "model" && listed.runner) return ModelArtifact.ofTable(runnerRegistry().find((r) => r.id === listed.runner));
+    if (!path.toLowerCase().endsWith(".gguf")) {
+      const row = rowOf ? listed : (state.artifacts || []).find((r) => r.path === path);
+      // A checkpoint folder can itself contain dots. Without its row, only infer a folder from a path with no file suffix.
+      if (listed?.kind === "model" || (!row && /[^/\\]\.[^./\\]+$/.test(path) && !/\.safetensors$/i.test(path))) {
+        const unknown = new ModelArtifact("");
+        unknown.unlistedFile = true;
+        return unknown;
+      }
+      return new ModelArtifact("safetensors", row?.arch);
+    }
+    if (!listed) return new ModelArtifact("");
+    return new ModelArtifact(ggufKind(listed.ggufMeta), listed.ggufMeta?.architecture, listed.ggufMeta);
+  }
+
+  declaredBy(runner) {
+    if (!this.architecture) return false;
+    if (this.kind === "llm-gguf") return (runner.ggufArchs || []).includes(this.architecture) && this.hasShapeOf(runner);
+    if (this.kind === "safetensors") return (runner.stArchs || []).includes(this.architecture);
+    return false;
+  }
+
+  /** Whether the header says no other value of a fact of the shape the runner's engine is built for (`ggufShape`, #546; the
+   *  program's `ModelArchitecture::claimed_by`): Unsloth's GGUF of Qwen4-35B-A3B says Strata's architecture at another width. A fact
+   *  the header does not say leaves the claim to the architecture. */
+  hasShapeOf(runner) {
+    return Object.entries(runner.ggufShape || {}).every(([key, said]) => !this.header[key] || this.header[key] === said);
+  }
 }
 
-// The kind of a GGUF by its own header: a speech recognizer (stt.* keys), a
-// model llama.cpp does not read (its architecture is one a runner claims —
-// Strata's qwen4exp; DeepSeek-V4.1's deepseek41, which Strata and InferSSD both
-// claim under one kind named after the model), or an LLM for llama.cpp. One rule
-// for the runner tabs and the picker's rows; the claims come from the server's
-// runner classes (ggufArchs), not from a list here.
+// These pure views expose the same carrier classification to the shared contract cases.
+export function artifactKind(model) {
+  return ModelArtifact.at(model).kind;
+}
+
 export function ggufKind(meta) {
-  const m = meta || {};
-  if (m.sttVariant) return "asr-gguf";
-  const arch = String(m.architecture || "");
-  const owner = arch ? runnerRegistry().find((r) => (r.ggufArchs || []).includes(arch)) : null;
-  return (owner && (owner.artifacts || [])[0]) || "llm-gguf";
+  return meta?.sttVariant ? "asr-gguf" : "llm-gguf";
 }
 
-// The runner that reads a safetensors folder of this architecture (config.json
-// model_type) and no other runner does — SeamlessM4T, GR00T — or null: any other
-// folder is a chat checkpoint for vLLM. The claims come from the server's runner
-// classes (stArchs), as GGUF architectures do; the picker and the runner tabs each
-// held a "seamless_m4t" literal of their own until GR00T made it two runners.
+/** The job chip reads the first declared specialist, in id order. */
 export function stOwner(arch) {
-  const a = String(arch || "");
-  return (a && runnerRegistry().find((r) => (r.stArchs || []).includes(a))) || null;
+  return stOwnerIn(runnerRegistry(), arch);
 }
 
-// The kind of a safetensors folder: its owner's, or the generic one.
-export function stKind(arch) {
-  const owner = stOwner(arch);
-  return (owner && (owner.artifacts || [])[0]) || "safetensors";
-}
-
-// Can this runner launch this artifact? "*" accepts anything — vLLM and custom
-// read their artifact from somewhere other than MODEL_FILE, so what sits in that
-// field cannot disqualify them. The runner tabs, the new-cell wizard (add-model.js)
-// and the launch builder of a machine's page (machine-build.js, told it by
-// topology-nodes.js) ask the same question here, so a file cannot be said good for
-// a runner on one page and refused on another. `model` is the file asked about; the
-// form's field when none is given — the builder has no form, it has a file picked.
-export function runnerAvailability(runner, pfx, model = null) {
+/** The form, model picker and machine builder use one compatibility check. */
+export function runnerAvailability(runner, pfx, model = null, rowOf = null) {
   // A directory checkpoint (seamless) was offered only on the controller's own
   // machine: a scout could not download a folder. It can since scout 2.30 and
   // lama-caravan 1.3.509 (GET /api/models/folder), and with the controller on
   // the NAS no form is on its machine — the tab stayed grey on every machine
   // while the scout ran the cell (2026-10-13).
   const path = model ?? ($(pfx + "MODEL_FILE")?.value || "");
+  const artifact = ModelArtifact.at(path, rowOf);
+  if (artifact.unlistedFile && runner.sharedPicker !== "ignored") return { ok: false, unlistedFile: true, reasonKey: "runnerBuildMissing" };
   if (runner.id === "llama-server" && /PQ2_0|PTQ1_0/i.test(path)) {
     return { ok: false, reasonKey: "llamaErrUnsupportedQuantHint" };
   }
@@ -401,12 +516,37 @@ export function runnerAvailability(runner, pfx, model = null) {
     const fmt = path.toLowerCase().endsWith(".gguf") ? "gguf" : "other";
     return formats.includes(fmt) ? { ok: true } : { ok: false, reasonKey: "runnerNeedsGguf" };
   }
-  if (accepts.includes("*")) return { ok: true };
-  const kind = artifactKind(path);
-  if (!kind || accepts.includes(kind)) return { ok: true };
-  // Why it is grey is the runner's own word (needsKey, runner.py): a table of kinds here was one more place to
-  // remember when a runner arrived.
-  return { ok: false, reasonKey: runner.needsKey || "runnerNeedsGguf" };
+  const kind = artifact.kind;
+  // A kind a package declares — a folder of its table of models, a file of the ending it names — is read only by the runners that name
+  // it: a wildcard catalog (vLLM's) supplies no reader for a dedicated container (issue #440: this was Basalt's kind alone, by its word).
+  // A runner that ignores the shared picker is not judged by the picker's model.
+  if (artifact.declared && !accepts.includes(kind) && runner.sharedPicker !== "ignored") return RunnerNeeds.refused(runner, "machineBuildCannotRun");
+  // A named GGUF architecture needs an explicit carrier even when the specialist rejects this shape (#546).
+  // Ordinary GGUF keeps the open picker. A claim gives priority, never exclusive access (#484).
+  if (kind === "llm-gguf" && accepts.includes("*") && !accepts.includes(kind) && !runner.formats?.includes("gguf")
+      && runner.sharedPicker !== "ignored" && artifact.architecture
+      && runnerRegistry().some((row) => row.ggufArchs?.includes(artifact.architecture))) {
+    return RunnerNeeds.refused(runner, "runnerNoGgufSupport");
+  }
+  if (artifact.declaredBy(runner)) return { ok: true, preferred: true };
+  if (!kind || accepts.includes(kind) || accepts.includes("*")) return { ok: true };
+  return RunnerNeeds.refused(runner, "runnerNeedsGguf");
+}
+
+/** Why a runner's tab is grey for a model it does not run: its package's own words (`words.needs`, #447), else the dictionary word its row
+ *  names (`needsKey`); else, for a runner that reads checkpoint folders by their classes (`stArchs`), the one sentence every such package
+ *  says — its name and the classes — made of its row, so that an engine added by link says it with no word of its own in the dictionaries
+ *  (#363); else the caller's general word. */
+export class RunnerNeeds {
+  static refused(runner, fallbackKey) {
+    const said = EngineWords.said(runner, "needs", lang);
+    if (said !== null) return { ok: false, reason: said };
+    if (runner.needsKey) return { ok: false, reasonKey: runner.needsKey };
+    const archs = runner.stArchs || [];
+    if (!archs.length) return { ok: false, reasonKey: fallbackKey };
+    const engine = EngineWords.label(runner, lang, t);
+    return { ok: false, reason: t("runnerNeedsCheckpoint", { engine, archs: archs.join(", ") }) };
+  }
 }
 
 // CUDA compute capability by GPU marketing name — best-effort map used only to
@@ -433,7 +573,7 @@ function runnerHostGateHtml(pfx) {
   // vLLM does load GGUF (that's why the tab stays enabled) — but it's the
   // experimental path there; say so instead of silently allowing it.
   if (runner?.id === "vllm" && model.toLowerCase().endsWith(".gguf")) {
-    return `<br><span class="runner-host-gate">⚠ ${escapeHtml(t("runnerVllmGgufNote"))}</span>`;
+    return `<br><span class="runner-host-gate">${CaravanIcon.html("warn")} ${escapeHtml(t("runnerVllmGgufNote"))}</span>`;
   }
   const art = (state.artifacts || []).find((a) => a.path === model);
   const need = art ? reqs[String(art.format || "").toLowerCase()] : null;
@@ -442,11 +582,37 @@ function runnerHostGateHtml(pfx) {
   (topology?.nodes || []).forEach((n) => (n.gpus || []).forEach((g) => {
     const cap = gpuComputeCap(g.name);
     const ok = cap != null && cap >= need;
-    const mark = cap == null ? "?" : (ok ? "✓" : "✗");
+    const mark = CaravanIcon.html(cap == null ? "unknown" : ok ? "done" : "error");
     rows.push(`<span class="${ok ? "gate-ok" : "gate-no"}" title="${escapeHtml(String(g.name || ""))}${cap != null ? ` · compute ${cap}` : ""}">${escapeHtml(String(n.name || n.id))} ${mark}</span>`);
   }));
   if (!rows.length) return "";
   return `<br><span class="runner-host-gate">${escapeHtml(art.format)} · ${escapeHtml(t("runnerNeedsCompute", { n: need }))} → ${rows.join(" · ")}</span>`;
+}
+
+// The base the form writes a model field with, and so the base its own note about the model reads by: a path of the controller's models tree
+// on the machine that tree lives on, a place among those models anywhere else — the same pair that writes `VLLM_MODEL` from the picked model.
+function formModelsDir(pfx) {
+  return formOnControllerMachine(pfx) ? (state.paths?.modelsDir || effectiveModelsDir(state.config) || "") : "";
+}
+
+/** What the model this form names says of its own Python code (issue #167, the rule of #154 the board asks before it offers a start
+ *  — `ModelCode.ofConfig`), said above the field of the trust, since here that field is this very checkbox. The words are the Settings step's
+ *  (`launchCodeNeeds`), which is what the task asked for: the form and the machine's path say the same thing about the same model. The step's
+ *  other two states are left unsaid here on purpose — a box that is ticked says «trusted» by being ticked, and «nobody read what names it» is
+ *  what the note under it already tells every vLLM assembly, known or not. Empty while nothing refuses the start, and an empty note is hidden
+ *  by the CSS, so the panel says nothing it does not know. */
+export function renderOwnCodeNote(pfx) {
+  const el = $(pfx + "ownCodeNote");
+  if (!el) return;
+  const runner = runnerRegistry().find((r) => r.id === effectiveRunnerId(pfx));
+  const field = String(runner?.modelField || "");
+  const trust = ModelCode.field(runner);
+  // The fields as they would be saved, read the way `readConfigForm` reads them: a ticked box is "1", an unticked one nothing.
+  const code = ModelCode.ofConfig({ [field]: String($(pfx + field)?.value || ""),
+                                     ...(trust ? { [trust]: $(pfx + trust)?.checked ? "1" : "" } : {}) },
+                                    runner, state.models, state.artifacts, formModelsDir(pfx));
+  if (code?.state === "needs") CaravanIcon.paint(el, "warn", t("launchCodeNeeds", { engine: EngineWords.label(runner, lang, t) }));
+  else el.innerHTML = "";
 }
 
 // VLLM_MODEL derives from the model picker, so the raw field is noise while a
@@ -459,17 +625,6 @@ function syncVllmModelVisibility(pfx) {
   el.style.display = hide ? "none" : "";
   const lbl = el.previousElementSibling;
   if (lbl?.classList?.contains("label-row")) lbl.style.display = hide ? "none" : "";
-}
-
-// "✓" on whisper sizes that are already on disk under <models root>/whisper.
-function markWhisperOptions(pfx) {
-  const sel = $(pfx + "WHISPER_MODEL");
-  if (!sel) return;
-  const have = new Set(state.whisperOnDisk || []);
-  [...sel.options].forEach((o) => {
-    const base = o.dataset.baseLabel || (o.dataset.baseLabel = o.textContent);
-    o.textContent = have.has(o.value) ? `✓ ${base}` : base;
-  });
 }
 
 // The runner panels (command/vLLM/whisper) are static HTML — give their field
@@ -485,7 +640,7 @@ const _STATIC_TIP_FIELDS = ["MODEL_NAME", "COMMAND", "ENV", "WORKDIR", "HEALTH_P
   "GR00T_BACKBONE", "GR00T_EMBODIMENT", "GR00T_DENOISING_STEPS", "TTS_ENGINE", "PAGE_URL"];
 function injectStaticFieldTips(pfx) {
   _STATIC_TIP_FIELDS.forEach((f) => {
-    const label = _cellKindOverlay(pfx)?.querySelector(`label[for="${pfx}${f}"]`);
+    const label = _cellEditorRoot(pfx)?.querySelector(`label[for="${pfx}${f}"]`);
     if (!label) return;
     const help = fieldHelp(f);
     if (!help) return;
@@ -494,7 +649,7 @@ function injectStaticFieldTips(pfx) {
       btn = document.createElement("button");
       btn.className = "tip-trigger";
       btn.type = "button";
-      btn.innerHTML = `?<span class="tooltip" role="tooltip"></span>`;
+      btn.innerHTML = `${CaravanIcon.html("help")}<span class="tooltip" role="tooltip"></span>`;
       label.after(btn);
     }
     btn.setAttribute("aria-label", `${f}: ${help}`);
@@ -503,42 +658,59 @@ function injectStaticFieldTips(pfx) {
 }
 
 export function renderRunnerTabs(pfx) {
-  const overlay = _cellKindOverlay(pfx);
-  const wrap = overlay?.querySelector(".runner-tabs");
+  const node = _cellEditorRoot(pfx);
+  const wrap = node?.querySelector(".runner-tabs");
   if (!wrap) return;
   syncVllmModelVisibility(pfx);
-  markWhisperOptions(pfx);
   injectStaticFieldTips(pfx);
   const current = effectiveRunnerId(pfx);
   // Each tab carries a (?) with the full trade-off story: what the runner is
-  // good at (benefitsKey) and what it costs (minusKey) — both the runner's own words, from the registry.
+  // good at (`words.benefits`, else benefitsKey) and what it costs (`words.minus`, else minusKey) — both the runner's own words, from the registry.
   // A runner that says editorTab: false has no tab: an engine cell (Ollama, LM
   // Studio) is made on the reserve step, choosing the engine and its model.
-  wrap.innerHTML = runnerRegistry().filter((r) => r.editorTab !== false).map((r) => {
-    const avail = runnerAvailability(r, pfx);
-    const label = (r.icon ? r.icon + " " : "") + t(r.labelKey || r.id);
-    const tipParts = [r.benefitsKey ? t(r.benefitsKey) : "", r.minusKey ? t(r.minusKey) : ""];
-    if (!avail.ok) tipParts.unshift(t(avail.reasonKey));
+  // The machine the form plans on holds an engine back from a new assembly by the trial of its version there (issue #223, TrialGate);
+  // the tab the form is on stays its own.
+  const host = topologyHost(formMachine(pfx));
+  const offers = runnerRegistry().filter((row) => row.editorTab !== false).map((r) => {
+    const avail = TrialGate.takes(host, r, runnerAvailability(r, pfx), r.id === current);
+    return { id: r.id, row: r, avail, preferred: avail.preferred };
+  }).sort(RunnerOffer.byPreference);
+  // A missing build disables every tab that could show the picker. Keep its editing context across
+  // tabs that ignore the picker, without making the disabled tab an offer for this file.
+  const active = offers.find(({ id }) => id === current);
+  if (active?.avail.unlistedFile) node.dataset.pickerRunner = current;
+  const canReturn = active?.row.sharedPicker === "ignored"
+    && offers.some(({ id, avail }) => id === node.dataset.pickerRunner && avail.unlistedFile);
+  wrap.innerHTML = offers.map(({ row: r, avail }) => {
+    const label = EngineMark.from(r).html() + " " + escapeHtml(EngineWords.label(r, lang, t));
+    const tipParts = [EngineWords.line(r, "benefits", lang, t), EngineWords.line(r, "minus", lang, t)];
+    if (!avail.ok) tipParts.unshift(avail.reason || t(avail.reasonKey));
+    else if (TrialGate.words(host, r)) tipParts.unshift(TrialGate.words(host, r));
     const tip = tipParts.filter(Boolean).join("\n\n");
     return `<button type="button" class="cell-kind-btn${r.id === current ? " is-active" : ""}"` +
       ` data-t="cell-remote-runner-tab" data-t-id="${escapeHtml(r.id)}"` +
       ` data-runner="${escapeHtml(r.id)}"${avail.ok ? "" : " disabled"} title="${escapeHtml(tip)}"` +
-      ` style="flex:1;padding:6px 10px;cursor:pointer">${escapeHtml(label)}` +
-      `<span class="runner-tab-help" title="${escapeHtml(tip)}">?</span></button>`;
-  }).join("");
+      ` style="flex:1;padding:6px 10px;cursor:pointer">${label}` +
+      `<span class="runner-tab-help" title="${escapeHtml(tip)}">${CaravanIcon.html("help")}</span></button>`;
+  }).join("") + (canReturn ? `<button type="button" class="cell-kind-btn" data-picker-return style="flex-basis:100%">${CaravanIcon.html("back")} ${escapeHtml(t("cwChooseModel"))}</button>` : "");
   const benefits = $(pfx + "runnerBenefits");
   if (benefits) {
     const meta = runnerRegistry().find((r) => r.id === current);
-    benefits.innerHTML = (meta?.benefitsKey ? escapeHtml(t(meta.benefitsKey)) : "") + runnerHostGateHtml(pfx);
+    const avail = active?.avail;
+    const said = avail?.unlistedFile ? t(avail.reasonKey) : EngineWords.line(meta, "benefits", lang, t);
+    benefits.innerHTML = (said === null ? "" : escapeHtml(said)) + runnerHostGateHtml(pfx);
   }
+  // What the model says of its own Python code rides with the runner's own words: both are the panel's answer about the model it is being
+  // shown, and both are redrawn here (open, picked model, switched runner, language) and on every edit (renderCellPreviews).
+  renderOwnCodeNote(pfx);
 }
 
-export function applyCellKindUI(pfx) {
-  const overlay = _cellKindOverlay(pfx);
+export function applyCellKindUI(pfx, config) {
+  const node = _cellEditorRoot(pfx);
   const kindEl = $(pfx + "CELL_KIND");
-  if (!overlay || !kindEl) return;
+  if (!node || !kindEl) return;
   const runner = effectiveRunnerId(pfx);
-  const isCommand = runner === "custom";
+  const isCommand = cellKindOf(runner) === "command";
   // Does this runner read anything from the shared picker? It is the runner's
   // own declaration (sharedPicker in the registry), not a list maintained here:
   // "ignored" means the field is dead weight for it. A new cell inherits the
@@ -547,8 +719,10 @@ export function applyCellKindUI(pfx) {
   // with its size, its chips and its HF link, directly above a runner that
   // cannot load it. Dimming was not enough: a dimmed model card is still a
   // model card. Runners that ignore the picker do not get one.
-  const _rmeta = runnerRegistry().find((r) => r.id === runner) || {};
+  const row = runnerRegistry().find((r) => r.id === runner);
+  const _rmeta = row || {};
   const ignoresPicker = (_rmeta.sharedPicker || (isCommand ? "ignored" : "source")) === "ignored";
+  if (config || !ignoresPicker) delete node.dataset.pickerRunner;
   const modelField = $(pfx + "MODEL_FILE")?.closest(".field");
   if (modelField) {
     modelField.style.display = ignoresPicker ? "none" : "";
@@ -558,11 +732,9 @@ export function applyCellKindUI(pfx) {
   // stays populated for legacy readers (scout, old backups, start.sh blocks).
   const rEl = $(pfx + "RUNNER");
   if (rEl) rEl.value = runner;
-  kindEl.value = isCommand ? "command" : "";
+  kindEl.value = cellKindOf(runner);
   renderRunnerTabs(pfx);
   const isVllm = runner === "vllm";
-  const isWhisper = runner === "whisper";
-  const isMoonshine = runner === "moonshine";
   // transcribe hides the llama flags like every other command-path runner, but
   // it is the only one that genuinely CONSUMES the shared model picker — its
   // model is a GGUF path, so nothing dims and nothing gets cleared on save.
@@ -570,8 +742,8 @@ export function applyCellKindUI(pfx) {
   // seamless behaves like transcribe: a command-path runner that genuinely
   // consumes the shared picker — its model is a downloaded ST directory.
   const isSeamless = runner === "seamless";
-  // translate takes no MODEL_FILE at all: its model is a repo id in its own
-  // field, so the shared picker is irrelevant to it — like vLLM.
+  // translate keeps its model in a field of its own (TRANSLATE_MODEL, a repository its table of models reads: the shared picker's row
+  // writes it) and shows its languages in its panel.
   const isTranslate = runner === "translate";
   // Strata reads the shared picker like transcribe (its model is a GGUF), and
   // its own settings sit in its panel: the llama flags mean nothing to it.
@@ -593,9 +765,10 @@ export function applyCellKindUI(pfx) {
   if (cmdFields) cmdFields.style.display = isCommand ? "" : "none";
   const vllmFields = $(pfx + "vllmFields");
   if (vllmFields) vllmFields.style.display = isVllm ? "" : "none";
-  // ENV belongs to the two runners whose command the operator shapes: a custom command and vLLM.
+  PackageFields.at(pfx)?.show(row, runner, config, !!formCell(pfx));
+  const start = CellConfig.packageStart(row);
   const envFields = $(pfx + "envFields");
-  if (envFields) envFields.style.display = (isCommand || isVllm) ? "" : "none";
+  if (envFields) envFields.style.display = (isCommand || isVllm || (start && !start.unreadable)) ? "" : "none";
   // The whisper size is picked in the SHARED model picker on every form —
   // the container stays as the hidden carrier of the WHISPER_MODEL value.
   const whisperFields = $(pfx + "whisperFields");
@@ -614,16 +787,37 @@ export function applyCellKindUI(pfx) {
   if (strataQwenOnly) strataQwenOnly.style.display = isStrataDs ? "none" : "";
   const strataDsFiles = $(pfx + "strataDsFiles");
   if (strataDsFiles) strataDsFiles.style.display = isStrataDs ? "" : "none";
-  const strataDraft = $(pfx + "strataDraft");
-  if (strataDraft) strataDraft.style.display = isStrataDs ? "none" : "";
-  // A runner that keeps its models in a folder of its own (the registry's workFolder: Strata) keeps them by that folder's limit,
+  const basaltFields = $(pfx + "basaltFields");
+  if (basaltFields) basaltFields.style.display = runner === "basalt" ? "" : "none";
+  // One input and one value. Command runners hide the llama tabs, so move the field with its help.
+  const slot = $(pfx + "conversationSlot");
+  const home = $(pfx + "conversationHome");
+  const cache = $(pfx + "CACHE_RAM");
+  if (slot && home && cache) {
+    const here = nonLlama && CellConfig.carriesCache(row);
+    slot.style.display = here ? "" : "none";
+    const field = cache.closest(".field");
+    if (here) slot.append(field);
+    else home.after(field);
+  }
+  // A runner that keeps its models in a folder of its own (the registry's workFolder: Strata, InferSSD, Basalt) keeps them by that folder's limit,
   // whatever the cell's switch says: the switch is not shown, and the words say where they are (the owner, 2026-11-03).
   const keepsByFolder = !!_rmeta.workFolder;
   const cacheRow = $(pfx + "cacheRow");
   if (cacheRow) cacheRow.style.display = keepsByFolder ? "none" : "";
   const cacheByFolder = $(pfx + "cacheByFolder");
   if (cacheByFolder) cacheByFolder.style.display = keepsByFolder ? "" : "none";
-  if (isStrata) syncStrataDraftNote(pfx);
+  // The same draft field is saved for either runner. Place it in the active panel so Strata can choose its own packed layer.
+  const draftPicker = $(pfx + "draftPicker");
+  const strataDraftPicker = $(pfx + "strataDraftPicker");
+  const llamaDraftAnchor = $(pfx + "chatTemplatePanel");
+  if (draftPicker && strataDraftPicker && llamaDraftAnchor) {
+    if (isStrata && draftPicker.parentElement !== strataDraftPicker) strataDraftPicker.append(draftPicker);
+    if (!isStrata && draftPicker.parentElement === strataDraftPicker) llamaDraftAnchor.before(draftPicker);
+    draftPicker.querySelectorAll(".companion-check, .companion-hint").forEach((el) => {
+      el.style.display = isStrata ? "none" : "";
+    });
+  }
   const gr00tFields = $(pfx + "gr00tFields");
   if (gr00tFields) gr00tFields.style.display = isGr00t ? "" : "none";
   // The voice-clone runner's engine: its one setting, in its panel.
@@ -641,8 +835,7 @@ export function applyCellKindUI(pfx) {
   // carrier of the value, like whisper's size and moonshine's language.
   const trModelField = $(pfx + "TRANSLATE_MODEL")?.closest(".field");
   if (trModelField) trModelField.style.display = "none";
-  // Aside: llama VRAM/preview vs. the command preview + history (vllm/whisper
-  // reuse the command aside — their exec line renders into the same preview).
+  // Aside: llama VRAM and token diff, or command preview and history.
   const llamaAside = $(pfx + "llamaAside");
   if (llamaAside) llamaAside.style.display = nonLlama ? "none" : "";
   const cmdAside = $(pfx + "commandAside");
@@ -655,74 +848,87 @@ export function applyCellKindUI(pfx) {
   // transcribe, an ASR gguf under llama), so it has to be repainted here too —
   // otherwise the dimming still describes the runner you just left.
   renderModelSelects(pfx);
+  if (isStrata) syncStrataDraftNote(pfx);
   // Runs on open and on every runner switch — the right beat to (re)decide
   // whether this window is editing something that is already live.
   syncRunningBeam(pfx);
 }
 
 export function wireCellKindToggle(pfx) {
-  const overlay = _cellKindOverlay(pfx);
-  if (!overlay || overlay.dataset.cellKindWired) return;
+  const node = _cellEditorRoot(pfx);
+  if (!node || node.dataset.cellKindWired) return;
   // Delegated: the tab buttons are re-rendered on every model/runner change.
-  overlay.querySelector(".runner-tabs")?.addEventListener("click", (e) => {
+  node.querySelector(".runner-tabs")?.addEventListener("click", (e) => {
+    if (e.target.closest("[data-picker-return]") && node.dataset.pickerRunner) {
+      // Restore only the panel. Loading the saved config or autofilling would overwrite edits.
+      $(pfx + "RUNNER").value = node.dataset.pickerRunner;
+      applyCellKindUI(pfx);
+      node.querySelector(".model-file-field .mc-trigger")?.focus();
+      return;
+    }
     const btn = e.target.closest("[data-runner]");
     if (!btn || btn.disabled) return;
     chooseRunner(pfx, btn.dataset.runner || "");
   });
   wireModelRunnerFollow(pfx);
   wireDeviceAndHealth(pfx);
-  overlay.dataset.cellKindWired = "1";
+  node.dataset.cellKindWired = "1";
 }
 
-/** A runner chosen for form `pfx` — by its tab or by the new-cell wizard (add-model.js): the field set, the shared picker
- *  aimed where the runner's own field keeps its model (moonshine's language, NLLB's checkpoint, whisper's size), and the
- *  form drawn for the runner. */
+/** A runner chosen for form `pfx` — by its tab or by the launch builder's headless fill (launch-config.js): the field set, the shared picker
+ *  aimed where the runner's own field keeps its model by its table of models (whisper's size, Moonshine's language, NLLB's checkpoint:
+ *  the folder that word names, CellConfig.pickerModel — the field's own select is hidden everywhere), and the form drawn for the
+ *  runner. A runner whose field follows the picker (vLLM's) leaves the picker as it is. */
 export function chooseRunner(pfx, runnerId) {
   const runner = String(runnerId || "");
+  const wasStrata = effectiveRunnerId(pfx) === "strata";
   const rEl = $(pfx + "RUNNER");
   if (rEl) rEl.value = runner;
-  // Manual switch to whisper: aim the shared picker at the current size —
-  // the dedicated select is hidden everywhere.
-  if (runner === "moonshine") {
-    const mEl = $(pfx + "MODEL_FILE");
-    const lang = ($(pfx + "MOONSHINE_MODEL")?.value || "").trim().toLowerCase() || "en";
-    const want = `moonshine/${lang}`;
-    if (mEl && mEl.value !== want) {
-      mEl.value = want;
-      if (mEl.tagName === "SELECT") mcUpdateTrigger(mEl);
-    }
-    applyCellKindUI(pfx);
-    return;
-  }
-  if (runner === "translate") {
-    const mEl = $(pfx + "MODEL_FILE");
-    const repo = ($(pfx + "TRANSLATE_MODEL")?.value || "").trim() || "facebook/nllb-200-distilled-600M";
-    const want = `translate/models--${repo.replace("/", "--")}`;
-    if (mEl && mEl.value !== want) {
-      mEl.value = want;
-      if (mEl.tagName === "SELECT") mcUpdateTrigger(mEl);
-    }
-  }
-  if (runner === "whisper") {
-    const mEl = $(pfx + "MODEL_FILE");
-    const size = ($(pfx + "WHISPER_MODEL")?.value || "").trim() || "large-v3";
-    const want = `whisper/models--Systran--faster-whisper-${size}`;
-    if (mEl && mEl.value !== want) {
-      mEl.value = want;
-      if (mEl.tagName === "SELECT") mcUpdateTrigger(mEl);
-    }
+  const want = pickerAim(pfx, runnerRegistry().find((one) => one.id === runner));
+  const mEl = $(pfx + "MODEL_FILE");
+  if (want !== null && mEl && mEl.value !== want) {
+    mEl.value = want;
+    if (mEl.tagName === "SELECT") mcUpdateTrigger(mEl);
   }
   applyCellKindUI(pfx);
+  if (runner === "strata" && !wasStrata) maybeAutofillModelHelpersPfx(pfx);
 }
 
-/** The runner a model is made for: the one whose registry row names the model's kind — or PrismML for its Bonsai quants —
- *  else null. The form jumps to it when the runner it has cannot launch the model picked, and the new-cell wizard
- *  (add-model.js) says it ahead of the pick: a runner that names this KIND wins over one that merely accepts anything —
- *  picking GigaAM must land on transcribe.cpp, and "first available" would hand it to vLLM, which sits earlier and takes "*". */
+/** The model the shared picker of form `pfx` is aimed at when runner `row` is chosen: the folder the word of the runner's own field names
+ *  by its table of models (CellConfig.pickerModel); null for a runner the choice leaves the picker alone for. */
+function pickerAim(pfx, row) {
+  return ModelTable.of(row) && row.sharedPicker !== "ignored" ? CellConfig.pickerModel(row, { [row.modelField]: $(pfx + row.modelField)?.value }) : null;
+}
+
+/** The CELL_KIND the form says for a runner (applyCellKindUI): "command" for the custom command, "" for any other — kept for its old
+ *  readers, RUNNER being the fact. */
+export function cellKindOf(runner) {
+  return runner === "custom" ? "command" : "";
+}
+
+/** What choosing runner `runnerId` writes into the fields of form `pfx`, said before the choice (`chooseRunner`; the build settings'
+ *  trial asks the save's basis on the config it leaves, note 18165): the runner, the kind it says, and the shared picker aimed by its
+ *  table of models. Null when the choice writes what the fields cannot say before it: a package's start mounts the fields of its own
+ *  line (PackageFields), and a choice of Strata fills its model's helpers. */
+export function runnerChoiceWrites(pfx, runnerId) {
+  const runner = String(runnerId || "");
+  const row = runnerRegistry().find((one) => one.id === runner);
+  if (CellConfig.packageStart(row) || (runner === "strata" && effectiveRunnerId(pfx) !== "strata")) return null;
+  const writes = { RUNNER: runner, CELL_KIND: cellKindOf(runner) };
+  const want = pickerAim(pfx, row);
+  if (want !== null) writes.MODEL_FILE = want;
+  return writes;
+}
+
+/** Choose a default only when the current runner cannot take the model. An exact carrier has precedence over a wildcard. */
 export function runnerNaming(model) {
   const kind = artifactKind(model);
   const prismModel = /PQ2_0|PTQ1_0/i.test(String(model || ""));
-  return runnerRegistry().find((r) => (prismModel ? r.id === "prism" : kind && (r.artifacts || []).includes(kind))) || null;
+  const offers = runnerRegistry().map((row) => ({ row, id: row.id, ...runnerAvailability(row, "", model) }))
+    .filter((offer) => offer.ok);
+  if (prismModel) return offers.find(({ id }) => id === "prism")?.row || null;
+  return offers.filter(({ row, preferred }) => preferred || (row.artifacts || []).includes(kind))
+    .sort(RunnerOffer.byPreference)[0]?.row || null;
 }
 
 // Model switch can change which runners fit the artifact — and picking a
@@ -730,32 +936,15 @@ export function runnerNaming(model) {
 function wireModelRunnerFollow(pfx) {
   $(pfx + "MODEL_FILE")?.addEventListener("change", () => {
     const model = $(pfx + "MODEL_FILE")?.value || "";
-    // A downloaded whisper model picked from the shared picker: flip the
-    // runner to whisper with that size — same pattern as st→vLLM.
-    const ms = model.match(/^moonshine\/([a-z]{2})$/);
-    if (ms) {
+    // A row of a package's table of models picked (form.js ModelChoices.items: its folder of the library): the runner whose table it is,
+    // its field set to the row's word — whisper's size, Moonshine's language, NLLB's repository —, both by that runner's registry row
+    // (issue #440: a branch a runner, by its id). The same pattern as st→vLLM below.
+    const tabled = ModelTable.owning(runnerRegistry(), model);
+    if (tabled && tabled.runner.sharedPicker !== "ignored") {
       const rEl = $(pfx + "RUNNER");
-      if (rEl) rEl.value = "moonshine";
-      const mEl2 = $(pfx + "MOONSHINE_MODEL");
-      if (mEl2) mEl2.value = ms[1];
-      applyCellKindUI(pfx);
-      return;
-    }
-    const tr = model.match(/^translate\/models--(.+)$/);
-    if (tr) {
-      const rEl = $(pfx + "RUNNER");
-      if (rEl) rEl.value = "translate";
-      const tEl = $(pfx + "TRANSLATE_MODEL");
-      if (tEl) tEl.value = tr[1].replace("--", "/");
-      applyCellKindUI(pfx);
-      return;
-    }
-    const wh = model.match(/^whisper\/models--Systran--faster-whisper-(.+)$/);
-    if (wh) {
-      const rEl = $(pfx + "RUNNER");
-      if (rEl) rEl.value = "whisper";
-      const wEl = $(pfx + "WHISPER_MODEL");
-      if (wEl) wEl.value = wh[1];
+      if (rEl) rEl.value = tabled.runner.id;
+      const fEl = $(pfx + tabled.table.field);
+      if (fEl) fEl.value = tabled.entry.word;
       applyCellKindUI(pfx);
       return;
     }
@@ -773,8 +962,10 @@ function wireModelRunnerFollow(pfx) {
       else if (model.toLowerCase().endsWith(".gguf")) vmEl.value = at(model);
     }
     const cur = runnerRegistry().find((r) => r.id === effectiveRunnerId(pfx));
-    if (cur && !runnerAvailability(cur, pfx).ok) {
-      // The active runner can't launch this artifact — jump to the one made for it (runnerNaming), else the first that can.
+    const availability = cur && runnerAvailability(cur, pfx);
+    // Keep the picker visible for a replacement instead of switching to a runner that ignores it.
+    if (availability && !availability.ok && !availability.unlistedFile) {
+      // The active runner can't launch this artifact — jump to the preferred runner (runnerNaming), else the first that can.
       const named = runnerNaming($(pfx + "MODEL_FILE")?.value || "");
       const fit = named || runnerRegistry().find((r) => runnerAvailability(r, pfx).ok);
       const rEl = $(pfx + "RUNNER");
@@ -825,16 +1016,17 @@ function wireDeviceAndHealth(pfx) {
 // TTS_DEVICE=cuda, auto removes both and leaves the runner's own probe.
 export function _envDeviceState(envStr, cmdStr) {
   const all = `${envStr}\n${cmdStr}`;
+  const visible = CardPin.written(envStr);
+  // The device selector also accepts a pair of single quotes as an explicit CPU choice.
   if (/(?:^|[\s;,])(?:TTS_DEVICE|DEVICE)=cpu\b|--device[=\s]+cpu\b/i.test(all)
-      || /(?:^|[\n,;\s])CUDA_VISIBLE_DEVICES=(?:""|'')?(?:[\n,;\s]|$)/.test(envStr)) return "cpu";
+      || visible === "" || visible === "''") return "cpu";
   if (/(?:^|[\s;,])(?:TTS_DEVICE|DEVICE)=(?:cuda|gpu)\b|--device[=\s]+(?:cuda|gpu)\b/i.test(all)) return "gpu";
   return "auto";
 }
 
 export function _applyDeviceToEnv(envStr, mode) {
   if (mode === "cpu") return CardPin.offCards(envStr);
-  const rows = String(envStr || "").split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
-    .filter((r) => !/^(TTS_DEVICE|CUDA_VISIBLE_DEVICES)=/i.test(r));
+  const rows = CardPin.withoutDevice(envStr);
   if (mode === "gpu") rows.push("TTS_DEVICE=cuda");
   return rows.join("\n");
 }
@@ -860,138 +1052,17 @@ export function _commandCellSlot(pfx) {
   return formCell(pfx);
 }
 
-// What a start's port is called before the scout leases one: its scout fills it at the start, as it fills {{MODEL_PATH}}.
-// The controller's own word for it is LlamaArgs::LEASED_PORT (rust/crates/admin/src/config/args.rs), and the server's line of
-// a command cell exports it the same way (fleet/launch.rs command_cell_shell_line); test_js_llama_edit.py holds the two equal.
-// A cell has a port only while it runs, so a preview drawn before the start can only name it.
-export const LEASED_PORT = "{{PORT}}";
-
-// As the command of rust/crates/admin/src/domain/runner/vllm.rs — the backend
-// renders the real script; this only feeds the NEW COMMAND preview pane.
-export function buildVllmCommandPreview(pfx) {
-  const v = (id) => ($(pfx + id)?.value || "").trim();
-  const model = v("VLLM_MODEL");
-  // A place among the controller's models is read from where the scout brought them, as the real line says.
-  const placed = (state.artifacts || []).some((a) => a.path === model.replace(/\/+$/, ""));
-  const parts = ["$HOME/vllm-venv/bin/vllm", "serve", placed ? `"\${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}"/${model}` : model || "…", "--host", "0.0.0.0", "--port", '"$PORT"'];
-  const served = v("MODEL_NAME") || v("ALIAS") || (model ? model.split("/").pop().toLowerCase() : "");
-  if (served) parts.push("--served-model-name", served);
-  if (v("MAX_MODEL_LEN")) parts.push("--max-model-len", v("MAX_MODEL_LEN"));
-  if (v("GPU_MEMORY_UTILIZATION")) parts.push("--gpu-memory-utilization", v("GPU_MEMORY_UTILIZATION"));
-  const quant = v("QUANTIZATION").toLowerCase();
-  if (quant && quant !== "auto") parts.push("--quantization", quant);
-  const dtype = v("DTYPE").toLowerCase();
-  if (dtype && dtype !== "auto") parts.push("--dtype", dtype);
-  const tp = v("TENSOR_PARALLEL");
-  if (tp && tp !== "0" && tp !== "1") parts.push("--tensor-parallel-size", tp);
-  // The three flags a model's recipe asks for, in the order VllmRunner.command writes them.
-  if (v("MAX_NUM_SEQS")) parts.push("--max-num-seqs", v("MAX_NUM_SEQS"));
-  const kv = v("KV_CACHE_DTYPE").toLowerCase();
-  if (kv && kv !== "auto") parts.push("--kv-cache-dtype", kv);
-  if (v("REASONING_PARSER")) parts.push("--reasoning-parser", v("REASONING_PARSER"));
-  if (Number(v("CPU_OFFLOAD_GB")) > 0) parts.push("--cpu-offload-gb", v("CPU_OFFLOAD_GB"));
-  if ($(pfx + "TRUST_REMOTE_CODE")?.checked) parts.push("--trust-remote-code");
-  return parts.join(" ");
-}
-
-// The run_strata.sh line as StrataRunner.command (rust/crates/admin/src/domain/runner/mod.rs)
-// builds it — a mirror, pinned against the server's by test_js_llama_edit.py's
-// golden case: the server's line is the one that runs.
-export function buildStrataCommandPreview(pfx) {
-  const v = (k) => ($(pfx + k)?.value || "").trim();
-  const path = (rel) => (rel.startsWith("/") || rel.startsWith("$"))
-    ? rel : `"\${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}"/${rel}`;
-  const parts = ["bash", "$HOME/run_strata.sh", '"$PORT"', path(v("MODEL_FILE") || "…")];
-  if (v("SPEC_DRAFT_MODEL_FILE")) parts.push("--mtp", path(v("SPEC_DRAFT_MODEL_FILE")));
-  const window = AskedWindow.of(v("STRATA_CONTEXT"), modelWindowFor(pfx));
-  if (window) parts.push("--context", String(window));
-  parts.push("--kv", (v("STRATA_KV") || "int8").toLowerCase(), "--draft-vocab", (v("STRATA_DRAFT_VOCAB") || "cyrillic").toLowerCase());
-  if (/^\d+$/.test(v("STRATA_VRAM_RESERVE_MIB")) && Number(v("STRATA_VRAM_RESERVE_MIB")) > 0) {
-    parts.push("--vram-reserve-mib", String(Number(v("STRATA_VRAM_RESERVE_MIB"))));
-  }
-  const name = v("MODEL_NAME") || v("ALIAS");
-  if (name) parts.push("--name", name);
-  return parts.join(" ");
-}
-
-// The run_strata.sh line of a DeepSeek set as StrataDeepSeekRunner.command builds it
-// (rust/crates/admin/src/domain/runner/strata_ds.rs) — a mirror, pinned against the server's by
-// test_js_llama_edit.py's golden case: the server's line is the one that runs.
-export function buildStrataDsCommandPreview(pfx) {
-  const v = (k) => ($(pfx + k)?.value || "").trim();
-  const path = (rel) => (rel.startsWith("/") || rel.startsWith("$"))
-    ? rel : `"\${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}"/${rel}`;
-  const parts = ["bash", "$HOME/run_strata.sh", '"$PORT"', path(v("MODEL_FILE") || "…"), "--family", "deepseek41"];
-  [["STRATA_ENGRAM_FILE", "--engram"], ["STRATA_META_FILE", "--meta"], ["SPEC_DRAFT_MODEL_FILE", "--dspark"], ["MMPROJ_FILE", "--mmproj"]]
-    .forEach(([field, flag]) => { if (v(field)) parts.push(flag, path(v(field))); });
-  const window = AskedWindow.of(v("STRATA_CONTEXT"), modelWindowFor(pfx));
-  if (window) parts.push("--context", String(window));
-  const name = v("MODEL_NAME") || v("ALIAS");
-  if (name) parts.push("--name", name);
-  return parts.join(" ");
-}
-
-// The run_gr00t.sh line as Gr00tRunner.command (rust/crates/admin/src/domain/runner/mod.rs) builds
-// it — a mirror, pinned against the server's by test_js_llama_edit.py: the
-// server's line is the one that runs.
-export function buildGr00tCommandPreview(pfx) {
-  const v = (k) => ($(pfx + k)?.value || "").trim();
-  const path = (rel) => {
-    const r = rel.replace(/\/+$/, "");
-    return (r.startsWith("/") || r.startsWith("$")) ? r : `"\${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}"/${r}`;
-  };
-  const parts = ["bash", "$HOME/run_gr00t.sh", '"$PORT"', path(v("MODEL_FILE") || "…"),
-                 "--backbone", path(v("GR00T_BACKBONE") || "Cosmos-Reason2-2B/nvidia/BF16"),
-                 "--embodiment", v("GR00T_EMBODIMENT") || "OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT"];
-  if (/^\d+$/.test(v("GR00T_DENOISING_STEPS")) && Number(v("GR00T_DENOISING_STEPS")) > 0) {
-    parts.push("--denoising-steps", String(Number(v("GR00T_DENOISING_STEPS"))));
-  }
-  const name = v("MODEL_NAME") || v("ALIAS");
-  if (name) parts.push("--name", name);
-  return parts.join(" ");
-}
-
-// POSIX shell quoting as Python's shlex.quote does it: a word of safe characters stands as it is, anything else
-// goes into single quotes. The launcher runners build their line with it on the server, and this mirrors it.
-function shellQuote(word) {
-  const w = String(word);
-  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'"'"'`)}'`;
-}
-
-// The model's folder a launcher runner is given, from the picked MODEL_FILE — LauncherCellMixin.folder_of_model
-// (runner.py): the picked path itself, or for the "entry" rule the folder two steps above the picked file.
-// "" when none can be told: a path with nothing above it.
-export function launcherModelFolder(row, model) {
-  const picked = String(model || "").trim().replace(/\/+$/, "");
-  if (!picked || (row?.folderRule || "picked") === "picked") return picked;
-  let folder = picked;
-  for (let i = 0; i < 2; i += 1) folder = folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "";
-  return folder;
-}
-
 // The engine a voice-clone cell runs: the one named, else the launcher's default — VoiceCloneRunner in
 // rust/crates/admin/src/domain/runner/engines.rs, held to it by one table of cases (contract/runner_lines.json, run by test_js_llama_edit.py).
 export function voiceCloneEngine(raw) {
   return String(raw ?? "").trim().toLowerCase() || "xtts";
 }
 
-// The line of a runner that launches a library folder through a launcher of the caravan (the voice servers:
-// rust/crates/admin/src/domain/runner/engines.rs), from the registry row's own words — `launcher`, `launcherArgs`, `folderRule` — as
-// the server builds it. A mirror, pinned against the server's line over one table of cases
-// (contract/runner_lines.json, run by test_js_llama_edit.py): the server's line is the one that runs.
-export function buildLauncherCommandPreview(row, pfx) {
-  const model = ($(pfx + "MODEL_FILE")?.value || "").trim();
-  const folder = model ? launcherModelFolder(row, model) : "…";
-  if (!folder) return "";
-  const path = (rel) => (rel === "…" ? rel : ((rel.startsWith("/") || rel.startsWith("$"))
-    ? shellQuote(rel) : `"\${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}"/${shellQuote(rel)}`));
-  return ["bash", `$HOME/${row.launcher}`, '"$PORT"', ...(row.launcherArgs || ["{model}"]).map((a) => a.replace("{model}", path(folder)))].join(" ");
-}
-
-// The field a runner's window is typed into — vLLM's MAX_MODEL_LEN, Strata's STRATA_CONTEXT, CTX_SIZE for the rest — from the
-// server's runner classes. Read as CTX_SIZE, a vLLM or Strata card drew the window every config inherits.
+// The field a runner's window is typed into — vLLM's MAX_MODEL_LEN, Strata's STRATA_CONTEXT, CTX_SIZE for the rest — the field its
+// registry row names for the context role (AliasRoles, the row's `roleFields`). Read as CTX_SIZE, a vLLM or Strata card drew the window
+// every config inherits.
 export function runnerContextField(runnerId) {
-  return runnerRegistry().find((r) => r.id === runnerId)?.contextField || "CTX_SIZE";
+  return AliasRoles.field(runnerRegistry().find((r) => r.id === runnerId), AliasRoles.CONTEXT) || "CTX_SIZE";
 }
 
 // The placeholder of the runner's window field says the most the model takes (modelWindowFor), whatever the field holds — the
@@ -1006,170 +1077,63 @@ export function syncWindowPlaceholder(pfx) {
   field.placeholder = most ? String(most) : "";
 }
 
-// Which draft layer the Strata cell starts with: the picker fills
-// SPEC_DRAFT_MODEL_FILE from the model's folders, else from the library's draft
-// made for the model's architecture (the server lists it, DraftPairing), and
-// that field lives among the llama flags this runner hides — so the panel says it.
-// None found is said too, with what it costs: a Q2_0 pack runs without it, about
-// half as fast, an IQ pack does not start (the start is refused, StrataRunner).
+// The Loop switch of the Strata panel (#547): shown for a Qwen4 build alone — the rule is cell-config.js Qwen4Build's, the one the config
+// keeps the switch by, so a switch the form hides keeps no Loop. Redrawn by renderCellPreviews alone: the form's final draw ends every
+// open, pick, edit and switch into Strata (maybeAutofillModelHelpersPfx), so another model or runner shows or hides it at once.
+export function syncLoopSwitch(pfx) {
+  const box = $(pfx + "strataLoop");
+  if (!box) return;
+  const row = runnerRegistry().find((r) => r.id === effectiveRunnerId(pfx));
+  box.style.display = Qwen4Build.of(row, $(pfx + "MODEL_FILE")?.value) ? "" : "none";
+}
+
+// The parts of the Strata panel a Qwen4 build takes none of (#557, cell-config.js Qwen4Build): the draft's picker and its line, the
+// draft's vocabulary and the reserve of the card. A draft or a reserve the start would refuse stays in view, with words: a refusal must not
+// name a field the operator cannot see. And the note under the panel (#563): the one of a pack and of a DeepSeek set says the draft layer
+// their start brings, so a build has its own. Redrawn with the Loop switch (renderCellPreviews).
+export function syncBuildFields(pfx) {
+  const row = runnerRegistry().find((r) => r.id === effectiveRunnerId(pfx));
+  const build = Qwen4Build.of(row, $(pfx + "MODEL_FILE")?.value);
+  const draft = !!($(pfx + "SPEC_DRAFT_MODEL_FILE")?.value || "").trim();
+  const reserve = Qwen4Build.reserves($(pfx + "STRATA_VRAM_RESERVE_MIB")?.value);
+  const shown = { strataDraftPicker: !build || draft, strataDraft: !build || draft, strataVocab: !build,
+    strataReserve: !build || reserve, strataReserveNote: !!build && reserve, strataPackNote: !build, strataBuildNote: !!build };
+  for (const [id, on] of Object.entries(shown)) {
+    const part = $(pfx + id);
+    if (part) part.style.display = on ? "" : "none";
+  }
+}
+
+// The selected packed draft, or the consequence of an empty selection for Q2_0 and IQ packs; under a Qwen4 build, that its start refuses
+// the one chosen (#557).
 export function syncStrataDraftNote(pfx) {
   const note = $(pfx + "strataDraft");
   if (!note) return;
   const draft = ($(pfx + "SPEC_DRAFT_MODEL_FILE")?.value || "").trim();
-  note.textContent = draft
-    ? t("strataDraftOn", { file: draft.split("/").pop() })
-    : t("strataDraftOff");
-  note.dataset.state = draft ? "on" : "off";
+  const row = runnerRegistry().find((r) => r.id === effectiveRunnerId(pfx));
+  const refused = !!draft && !!Qwen4Build.of(row, $(pfx + "MODEL_FILE")?.value);
+  note.textContent = refused ? t("strataBuildNoDraft")
+    : draft ? t("strataDraftOn", { file: draft.split("/").pop() }) : t("strataDraftOff");
+  note.dataset.state = refused ? "refused" : draft ? "on" : "off";
+  note.classList?.toggle("insight-warn", refused);
 }
 
-export function _buildCommandExecPreview(pfx) {
-  // The port the start will be given, said as the placeholder its scout fills (LEASED_PORT): no form carries a port.
-  const port = LEASED_PORT;
-  const runner = effectiveRunnerId(pfx);
-  if (runner === "vllm") {
-    return [`export PORT=${port}`,
-            "# first start on a host provisions ~/vllm-venv (several minutes)",
-            `exec ${buildVllmCommandPreview(pfx)}`].join("\n");
-  }
-  if (runner === "whisper") {
-    const size = ($(pfx + "WHISPER_MODEL")?.value || "").trim() || "large-v3";
-    return [`export PORT=${port}`,
-            "# model downloads on first start into <models root>/whisper",
-            `exec env HUGGINGFACE_HUB_CACHE="\${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}/whisper" bash $HOME/run_whisper.sh "$PORT" ${size}`].join("\n");
-  }
-  if (runner === "transcribe") {
-    const mf = ($(pfx + "MODEL_FILE")?.value || "").trim();
-    const model = (mf && !mf.startsWith("/") && !mf.startsWith("$"))
-      ? `"\${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}"/${mf}`
-      : `"${mf || "…"}"`;
-    return [`export PORT=${port}`,
-            "# the engine and its venv come from scripts/install-transcribe.sh",
-            `exec bash $HOME/run_transcribe.sh "$PORT" ${model}`].join("\n");
-  }
-  if (runner === "moonshine") {
-    // This branch was missing: a moonshine cell showed the llama-server line,
-    // which is a preview of a command it would never run — the operator reads
-    // it as what will happen and it is simply another cell's command.
-    const lang = ($(pfx + "MOONSHINE_MODEL")?.value || "en").trim() || "en";
-    return [`export PORT=${port}`,
-            "# first start provisions ~/moonshine-venv and fetches the model",
-            `exec bash $HOME/run_moonshine.sh "$PORT" ${lang}`].join("\n");
-  }
-  if (runner === "voice-clone") {
-    const engine = voiceCloneEngine($(pfx + "TTS_ENGINE")?.value);
-    return [`export PORT=${port}`,
-            "# the first start makes ~/tts-<engine> and fetches the engine's weights (10–20 minutes)",
-            `exec bash $HOME/run_tts.sh "$PORT" ${engine}`].join("\n");
-  }
-  if (runner === "translate") {
-    const model = ($(pfx + "TRANSLATE_MODEL")?.value || "").trim()
-      || "facebook/nllb-200-distilled-600M";
-    // trim BEFORE the fallback, like the model line above and every other
-    // runner here: with `|| ` first, a field holding only spaces is truthy,
-    // survives the fallback, and trims down to nothing — the command then ended
-    // with two blanks where the languages belong.
-    const src = ($(pfx + "TRANSLATE_SRC_LANG")?.value || "").trim() || "eng_Latn";
-    const tgt = ($(pfx + "TRANSLATE_TGT_LANG")?.value || "").trim() || "rus_Cyrl";
-    return [`export PORT=${port}`,
-            "# model downloads on first start into <models root>/translate",
-            `exec env HUGGINGFACE_HUB_CACHE="\${LLAMA_MODELS_DIR:-$HOME/llama-model-cache}/translate" `
-            + `bash $HOME/run_translate.sh "$PORT" ${model} ${src} ${tgt}`].join("\n");
-  }
-  if (runner === "strata") {
-    return [`export PORT=${port}`,
-            "# the scout brings both parts and the draft layer; Strata's pack is made from them at the start",
-            `exec ${buildStrataCommandPreview(pfx)}`].join("\n");
-  }
-  if (runner === "strata-ds") {
-    return [`export PORT=${port}`,
-            "# the scout brings the set's five parts, the Engram, the drafter and the metadata part; Strata's pack is made from them at the start",
-            `exec ${buildStrataDsCommandPreview(pfx)}`].join("\n");
-  }
-  if (runner === "gr00t") {
-    return [`export PORT=${port}`,
-            "# the scout brings the checkpoint and its backbone; the cell serves POST /v1/robot/predict",
-            `exec ${buildGr00tCommandPreview(pfx)}`].join("\n");
-  }
-  if (runner === "seamless") {
-    const mf = ($(pfx + "MODEL_FILE")?.value || "").trim();
-    const model = (mf && !mf.startsWith("/") && !mf.startsWith("$"))
-      ? `"\${LLAMA_MODELS_DIR:-$HOME/llama.cpp/models}"/${mf}`
-      : `"${mf || "…"}"`;
-    const tgt = ($(pfx + "SEAMLESS_TGT_LANG")?.value || "rus").trim() || "rus";
-    return [`export PORT=${port}`,
-            "# first start provisions ~/seamless-venv (torch + transformers)",
-            `exec bash $HOME/run_seamless.sh "$PORT" ${model} ${tgt}`].join("\n");
-  }
-  const launcherRow = runnerRegistry().find((r) => r.id === runner && r.launcher);
-  if (launcherRow) {
-    const line = buildLauncherCommandPreview(launcherRow, pfx);
-    return [`export PORT=${port}`,
-            "# the launcher installs its engine at the first start (minutes); the scout brings the model's folder",
-            line ? `exec ${line}` : `# MODEL_FILE must be a file of a library model laid out as <model>/<author>/<variant>/<file>`].join("\n");
-  }
-  // Runners this builder has no command for, told apart instead of being
-  // swept into the custom branch. Both used to land there and print `exec …` —
-  // a preview of a command that will never run, which the operator reads as
-  // what will happen. llama-server's command is rendered by the CONTROLLER
-  // (/api/llama-command-preview) and never came from here; an unknown runner is
-  // a cell whose start this caravan does not know, which is what the server
-  // already says in `UnknownRunner` (command_path = False).
-  if (usesLlamaConfig(runner)) {
-    return [`export PORT=${port}`,
-            `# ${runner}: the controller renders this command, not this preview`].join("\n");
-  }
-  if (runner !== "custom") {
-    return [`export PORT=${port}`,
-            `# unknown runner "${runner}" — this caravan does not know how it starts`].join("\n");
-  }
-  // `exec` alone is not a command: the old pattern demanded whitespace after it,
-  // so COMMAND="exec" survived the strip and came back out as `exec exec`.
-  const cmd = ($(pfx + "COMMAND")?.value || "").trim().replace(/^\s*exec(?:\s+|$)/, "");
-  const lines = [`export PORT=${port}`];
-  ($(pfx + "ENV")?.value || "").split(/[\n,]/).forEach((raw) => {
-    const item = raw.trim();
-    if (!item || item.startsWith("#") || !item.includes("=")) return;
-    const i = item.indexOf("=");
-    const k = item.slice(0, i).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return;
-    // Escaped exactly as `command_cell_env_exports` escapes it in launch.py —
-    // backslash and quote, and deliberately NOT `$`, so paths and spaces survive
-    // while $VARS still expand. Unescaped, a value that already carried a quote
-    // came out as ""quoted"": the preview showed shell the cell would never run.
-    const v = item.slice(i + 1).trim().replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-    lines.push(`export ${k}="${v}"`);
-  });
-  const wd = ($(pfx + "WORKDIR")?.value || "").trim();
-  if (wd) lines.push(`cd ${wd}`);
-  lines.push(cmd ? `exec ${cmd}` : "exec …");
-  return lines.join("\n");
+// A successful controller reply supplies shell words, including paths with spaces.
+// This search stays a function because it has no state or I/O.
+function _scriptTokenFromPreview(tokens) {
+  const script = tokens.find((word) => !/^(?:-|[A-Za-z_][A-Za-z0-9_]*=)/.test(word) && /\.(sh|bash|py)$/i.test(word));
+  return script?.replace(/^\$HOME/, "~") || "";
 }
 
-// ── Script preview: show the content of the .sh/.py the command points at ──
-// Parsed from the BUILT exec preview (covers whisper's baked-in run_whisper.sh
-// and any custom COMMAND). A cell of the controller's own machine has its
-// files under the controller's home, read via /api/script-preview; any other
-// machine's files live there — shown as a note until the scout grows a
-// matching endpoint.
-function _scriptTokenFromPreview(pfx) {
-  const text = _buildCommandExecPreview(pfx);
-  const execLine = text.split("\n").filter((l) => l.startsWith("exec ")).pop() || "";
-  for (let tok of execLine.replace(/^exec\s+/, "").split(/\s+/)) {
-    tok = tok.replace(/^["']|["']$/g, "").replace(/^env$/, "");
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) continue;           // env assignments
-    if (tok.startsWith("-")) continue;                            // flags
-    if (/\.(sh|bash|py)$/i.test(tok)) return tok.replace(/^\$HOME/, "~");
-  }
-  return "";
-}
-
-let _scriptPreviewSeq = 0;
-function _refreshScriptPreview(pfx) {
+const _scriptPreviewRequests = new WeakMap();
+export function drawScriptPreview(pfx, tokens) {
   const meta = $(pfx + "scriptMeta");
   const pre = $(pfx + "scriptPreview");
   if (!meta || !pre) return;
   const panel = pre.closest(".panel");
-  const tok = effectiveRunnerId(pfx) === "vllm" ? "" : _scriptTokenFromPreview(pfx);
+  const request = {};
+  _scriptPreviewRequests.set(pre, request);
+  const tok = effectiveRunnerId(pfx) === "vllm" ? "" : _scriptTokenFromPreview(tokens);
   if (!tok) { if (panel) panel.style.display = "none"; return; }
   if (panel) panel.style.display = "";
   if (!formOnControllerMachine(pfx)) {
@@ -1178,26 +1142,25 @@ function _refreshScriptPreview(pfx) {
     pre.textContent = t("scriptClientNote");
     return;
   }
-  const seq = ++_scriptPreviewSeq;
   api("/api/script-preview?path=" + encodeURIComponent(tok)).then((res) => {
-    if (seq !== _scriptPreviewSeq) return;
+    if (_scriptPreviewRequests.get(pre) !== request) return;
     delete pre.dataset.i18n;
     meta.textContent = `${res.path} · ${res.size} B`;
     pre.textContent = res.content + (res.truncated ? "\n…" : "");
   }).catch((e) => {
-    if (seq !== _scriptPreviewSeq) return;
+    if (_scriptPreviewRequests.get(pre) !== request) return;
     delete pre.dataset.i18n;
     meta.textContent = tok;
     pre.textContent = String(e && e.message || e);
   });
 }
 
-// The board rings a live cell with a border comet. The config window wears the
+// The board rings a live cell with a border comet. The editor wears the
 // same one when the cell it edits is already running, so "this is live — edits
 // land on something serving traffic" reads identically in both places. Colour
 // follows the board's rule: CPU cells run blue, everything else green.
 export function syncRunningBeam(pfx) {
-  const modal = _cellKindOverlay(pfx)?.querySelector(".topology-llama-edit-modal");
+  const modal = _cellEditorRoot(pfx);
   if (!modal) return;
   const slot = _commandCellSlot(pfx);
   const live = !!slot && ["running", "warming"].includes(String(slot.phase || ""));
@@ -1212,70 +1175,165 @@ export function syncRunningBeam(pfx) {
   }
 }
 
+/**
+ * The panels of the cell editor's aside that say what the cell has SAVED: «Current command» and the history of its commands (a command cell's), and «Command (on
+ * client)» with the baseline of «New command (on client)» (a llama.cpp cell's, issue #388). All are read from the board's row of the cell (`_commandCellSlot`),
+ * never from the form, so they follow the board — through `follow()`, the one call. The form's own preview draws them (renderCommandCellPreview: a typed field, a pick, the
+ * language) and so does every reading of the board (CellForm.followBoard, which refreshTopology calls). Drawn only on a typed field they kept the line the cell had
+ * before an Apply until the page was reloaded: on the live board (v2.1.140) the Apply was at 14:14, and at 14:26 the block still said `--resident-budget-gib auto`
+ * while the controller served 30 (issue #377).
+ *
+ * A reading comes every 1.5–5 s, so a panel is written only when what it says has changed: a line written again at each one would take the selection of a command
+ * that is being copied, and the history's ↺ button from under the pointer. What the history last drew is kept per panel in a WeakMap, because the element cannot give
+ * its markup back as it was written (the browser serializes it its own way): the note goes with the element, so a panel that was replaced is drawn whole, and nothing
+ * is left to clear on any exit.
+ */
+export class SavedCommand {
+  static #drawn = new WeakMap();
+
+  constructor(pfx) {
+    this.pfx = pfx;
+  }
+
+  /** The board's row of the cell the form holds; null for a cell not made yet, or one the board shows no row of. */
+  get slot() {
+    return _commandCellSlot(this.pfx);
+  }
+
+  /**
+   * The line the controller renders from the saved config, so runners that build their line from fields (vLLM, whisper, seamless, NLLB) show what they actually
+   * run. COMMAND is the custom cell's copy of the same thing and stays as the fallback for an older payload. "" where the board names none.
+   */
+  get line() {
+    const slot = this.slot;
+    return String((slot && (slot.savedCommand || (slot.slotConfig && slot.slotConfig.COMMAND))) || "").trim();
+  }
+
+  /** The commands the cell was saved with before, newest first, as its row carries them. */
+  get history() {
+    return (this.slot && this.slot.commandHistory) || [];
+  }
+
+  /** What the row says the cell saved, as one word that changes when a saved setting does; "" for a cell with no row, or none saved yet. The board's
+   *  JSON is written the same way at every reading, so an unchanged config is the same word. */
+  get configKey() {
+    const saved = this.slot?.slotConfig;
+    return saved && Object.keys(saved).length ? JSON.stringify([saved, this.build]) : "";
+  }
+
+  /** The engine ID and the values the row says the build keeps (#651 step 5): its line is asked on them. Neither for a row that says none. */
+  get build() {
+    const engineId = String(this.slot?.engineId || "");
+    const values = this.slot?.slotValues;
+    return { ...(engineId ? { engineId } : {}), ...(values && typeof values === "object" && !Array.isArray(values) ? { values } : {}) };
+  }
+
+  /** Use the same opening values as fillCellForm: adding new-cell defaults here would change the baseline after Apply (#684). */
+  get config() {
+    return CellConfig.of(NewCellDefaults.opening(state?.config || {}, this.slot?.slotConfig), runnerRegistry());
+  }
+
+  /** Both panels, from the row as it stands now. */
+  draw() {
+    this.drawLine();
+    this.drawHistory();
+  }
+
+  /**
+   * Everything the aside says of what the cell saved, drawn from the row: «Current command», the history, and the llama.cpp panel — «Command (on
+   * client)» and the baseline «New command (on client)» is compared with. One call, from the one place that hears of the board (CellForm.followBoard):
+   * the panels are not fed by two ways of noticing that «Apply» saved something.
+   */
+  follow() {
+    this.draw();
+    return this.drawClient();
+  }
+
+  /**
+   * «Command (on client)» and the baseline of «New command (on client)», from the config the row says is saved (issue #388). The form drew them once, at its
+   * open (setEditCurrentCommand), so after «Apply» the panel kept the command the cell had before it, and «New command» marked as changed what was saved.
+   * The controller is asked only when the saved config is not the one the panel was drawn from: a reading comes every 1.5–5 s, and a request at each would be
+   * a cost for a panel that said the truth already. A cell with no saved config, or no row on the board, asks nothing — not shown is not unsaved.
+   * Until the answer comes the panel and the baseline keep what they hold (the open blanks them; this is not an open, and a blank baseline would
+   * mark every flag as added for the time of the request). No answer leaves them and asks again at the next reading; an answer outdated on its way
+   * (a newer open or save) is dropped, as the open's is.
+   * Resolves true when the panel was drawn from this call's answer.
+   */
+  async drawClient() {
+    const pfx = this.pfx;
+    const key = this.configKey;
+    if (!key || _editCmdKey[pfx] === key) return false;
+    _editCmdKey[pfx] = key;
+    const seq = (_editCmdSeq[pfx] = (_editCmdSeq[pfx] || 0) + 1);
+    const answer = await ClientCommand.asked(this.config, this.build);
+    if (seq !== _editCmdSeq[pfx]) return false;
+    if (!answer.answered) {
+      _editCmdKey[pfx] = "";
+      return false;
+    }
+    // A refusal is an answer (the review's finding 9б on !1149): the panel says it and the command before it goes, and the key stays — the same
+    // refusal is not asked for at every reading; a new saved config asks again.
+    answer.draw(pfx);
+    renderCommandPreview(pfx);
+    return true;
+  }
+
+  drawLine() {
+    const panel = $(this.pfx + "cmdCurrent");
+    if (!panel) return;
+    const text = this.line || t("cmdNotSavedYet");
+    if (panel.textContent !== text) panel.textContent = text;
+  }
+
+  drawHistory() {
+    const panel = $(this.pfx + "cmdHistory");
+    if (!panel) return;
+    const items = this.history;
+    const html = items.length
+      ? items.map((h, i) => {
+        const when = h.ts ? Dating.of(lang).dateTime(h.ts) : "";
+        return `<div class="cmd-history-item"><code class="cmd-history-cmd">${escapeHtml(h.command || "")}</code>`
+          + `<div class="cmd-history-row"><span class="cmd-history-when">${escapeHtml(when)}</span>`
+          + `<button type="button" class="cmd-history-revert" data-cmd-revert="${i}">${CaravanIcon.html("undo")} ${escapeHtml(t("cmdHistoryRevert"))}</button></div></div>`;
+      }).join("")
+      : `<div class="cmd-history-empty">${t("cmdHistoryEmpty")}</div>`;
+    if (SavedCommand.#drawn.get(panel) === html) return;
+    panel.innerHTML = html;
+    SavedCommand.#drawn.set(panel, html);
+    // A panel that is not drawn again keeps its buttons, so a button reads its record from the row at the press, not from the list it was drawn with.
+    panel.querySelectorAll("[data-cmd-revert]").forEach((b) => {
+      b.addEventListener("click", () => this.revert(this.history[parseInt(b.dataset.cmdRevert, 10)]));
+    });
+  }
+
+  /** ↺: the fields of the command tab take the values of the record, and the previews are drawn from them. */
+  revert(record) {
+    if (!record) return;
+    const set = (k, v) => { const el = $(this.pfx + k); if (el) el.value = v || ""; };
+    set("COMMAND", record.command); set("ENV", record.env); set("WORKDIR", record.workdir); set("HEALTH_PATH", record.healthPath);
+    renderCommandCellPreview(this.pfx);
+  }
+}
+
 export function renderCommandCellPreview(pfx) {
   // The aside panels ride the same refresh as the command preview, so they track
   // every edit: runner switch, model pick, device change, utilization tweak.
   refreshAsidePanels(pfx);
-  const prev = $(pfx + "cmdPreview");
-  if (prev) prev.textContent = _buildCommandExecPreview(pfx);
-  _refreshScriptPreview(pfx);
-  const slot = _commandCellSlot(pfx);
-  const cur = $(pfx + "cmdCurrent");
-  if (cur) {
-    // savedCommand is the backend's own render of the saved config, so runners
-    // that build their line from fields (vLLM, whisper, seamless, NLLB) show
-    // what they actually run. COMMAND is the custom cell's copy of the same
-    // thing and stays as the fallback for an older payload.
-    const saved = ((slot && (slot.savedCommand
-      || (slot.slotConfig && slot.slotConfig.COMMAND))) || "").trim();
-    cur.textContent = saved || t("cmdNotSavedYet");
-  }
-  const hist = $(pfx + "cmdHistory");
-  if (hist) {
-    const items = (slot && slot.commandHistory) || [];
-    if (!items.length) {
-      hist.innerHTML = `<div class="cmd-history-empty">${t("cmdHistoryEmpty")}</div>`;
-    } else {
-      hist.innerHTML = items.map((h, i) => {
-        const when = h.ts ? new Date(h.ts * 1000).toLocaleString() : "";
-        return `<div class="cmd-history-item"><code class="cmd-history-cmd">${escapeHtml(h.command || "")}</code>`
-          + `<div class="cmd-history-row"><span class="cmd-history-when">${escapeHtml(when)}</span>`
-          + `<button type="button" class="cmd-history-revert" data-cmd-revert="${i}">↺ ${escapeHtml(t("cmdHistoryRevert"))}</button></div></div>`;
-      }).join("");
-      hist.querySelectorAll("[data-cmd-revert]").forEach((b) => {
-        b.addEventListener("click", () => {
-          const h = items[parseInt(b.dataset.cmdRevert, 10)];
-          if (!h) return;
-          const set = (k, v) => { const el = $(pfx + k); if (el) el.value = v || ""; };
-          set("COMMAND", h.command); set("ENV", h.env); set("WORKDIR", h.workdir); set("HEALTH_PATH", h.healthPath);
-          renderCommandCellPreview(pfx);
-        });
-      });
-    }
-  }
+  renderCommandPreview(pfx);
+  // What the cell has saved is the board's, not the form's: drawn here, and at every reading of the board.
+  new SavedCommand(pfx).draw();
 }
 
-// Draws every preview of the cell form from the fields as they stand now: the
-// controller's line (renderCommandPreview — asked for whatever the runner is,
-// and built by the controller for a llama.cpp cell), this page's own line for
-// any other runner (renderCommandCellPreview), and Strata's draft line, which
-// reads the SPEC_DRAFT_MODEL_FILE that command's --mtp reads.
-//
-// Whoever writes fields a preview reads ends with this call. A model pick
-// writes ALIAS, the projector and the draft AFTER the runner has followed the
-// artifact and drawn its own command, and that draw named what the pick was
-// replacing: on the live board (v1.3.515) GR00T's command kept the `--name` of
-// the model the list showed first until another field was edited, and Strata's
-// had no `--mtp`. maybeAutofillModelHelpersPfx is that writer — every pick,
-// form opening and backup load goes through it — so the draw lives at its end,
-// and no caller has to remember it or to order it.
+// The form's final draw follows the writes of the alias, projector and draft by maybeAutofillModelHelpersPfx.
+// The preview asks with those fields already filled, including after a pick, open or backup load.
 export function renderCellPreviews(pfx) {
-  renderCommandPreview(pfx);
+  renderOwnCodeNote(pfx);
   const runner = effectiveRunnerId(pfx);
   if (runner === "strata") syncStrataDraftNote(pfx);
+  syncLoopSwitch(pfx);
+  syncBuildFields(pfx);
   syncWindowPlaceholder(pfx);
-  // A llama.cpp cell's line is the controller's: _buildCommandExecPreview builds
-  // none for it, and the panel that would show it is hidden.
-  if (!usesLlamaConfig(runner)) renderCommandCellPreview(pfx);
+  if (usesLlamaConfig(runner)) renderCommandPreview(pfx);
+  else renderCommandCellPreview(pfx);
 }
 

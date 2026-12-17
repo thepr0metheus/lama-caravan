@@ -26,7 +26,11 @@ Rules.
    satisfies rule 3 must leave it, or the rule stops watching it and the list
    lies. An entry naming a missing file is an error.
 
-Fails on: a missing abstract member; a runner outside the registry or not a
+4. JS length (#677). A module under static/js is no longer than JS_FILE_LINES (600) lines, except the ones in LONG_MODULES, each of
+   which holds at its ceiling, its length on the day the rule came in. A listed module that is no longer than the limit must leave
+   the list, and an entry for a file that is not there is an error. The dictionaries (i18n/), vendor/ and *.min.js are not measured.
+
+Fails on: a module longer than the limit, or than its ceiling; a short module on LONG_MODULES; a missing abstract member; a runner outside the registry or not a
 subclass; a module outside the list without classes or with logic in functions;
 a whitelist entry whose reason does not hold; a class module still on the list.
 Negative self-test: scripts/test_guards_fail.py.
@@ -39,9 +43,60 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
+
 CELL_BASE = ROOT / "cells" / "cell_base.py"
 JS_DIR = ROOT / "static" / "js"
 FACE_LINES = 3
+#: The longest a JS module may be (#677). Rust has held 400 lines since the rewrite (`FILE_LINES` in check_rust_contract.py); the front held
+#: nothing, and one file grew to 20 classes and 3000 lines, where a change is dear. A new module is no longer than this.
+JS_FILE_LINES = 600
+
+#: The modules that were longer on the day the rule came in (2026-12-15), each with its CEILING: its length that day, in lines as `wc -l`
+#: counts them. The ceiling holds a file where it is: a file may fall, never grow. It does not shrink by itself — whoever cuts a file
+#: writes its new length here, and whoever brings it to JS_FILE_LINES or less takes it off the list (the list is a ratchet, as
+#: FUNCTION_MODULES is, and lies otherwise). The key is the path under static/js. The dictionaries (i18n/: data, not code),
+#: vendor/ and *.min.js are not measured at all. A ceiling was taken from the file on the day, not from the git base of a request:
+#: the check needs no history to run.
+LONG_MODULES = {
+    "build-values.js": 893,
+    "canvas.js": 2649,
+    "cell-config.js": 611,
+    "cell-settings.js": 1470,
+    "charts.js": 1575,
+    "cloud.js": 1120,
+    "engine-card.js": 609,
+    "engines-page.js": 716,
+    "form.js": 1860,
+    "hf-downloads.js": 726,
+    "hf-page.js": 1175,
+    "hf-repo-view.js": 646,
+    "hf-text.js": 2057,
+    "llama-edit.js": 1339,
+    "machine-build.js": 1597,
+    "machine-head.js": 2680,
+    "machine-models.js": 1170,
+    "machine-plan.js": 1163,
+    "memory.js": 1112,
+    "model-cache.js": 797,
+    "model-moves.js": 663,
+    "models-page.js": 1309,
+    "on-demand-list.js": 786,
+    "placement.js": 1118,
+    "pool-board.js": 3216,
+    "remote-cells.js": 1836,
+    "river-frog.js": 652,
+    "system-panels.js": 678,
+    "topology-activity.js": 1806,
+    "topology-dnd.js": 896,
+    "topology-modals.js": 735,
+    "topology-render.js": 991,
+    "ui-parts.js": 757,
+    "usage-stats.js": 1152,
+    "voice-live.js": 627,
+    "voice-talk.js": 706,
+}
 
 # Modules left as functions, each with its REASON: the phase-7 snapshot that pins
 # its behaviour, or the "not building" decision recorded in docs/frontend.md (the
@@ -77,13 +132,13 @@ FUNCTION_MODULES = {
     "polling.js": "scripts/test_js_polling.py",
     "remote-cells.js": "scripts/test_js_remote_cells.py",
     "routers.js": "scripts/test_js_routers.py",
+    "staged-fetch.js": "scripts/test_js_staged_fetch.py",
     "state.js": "scripts/test_js_data_modules.py",
     "system-page.js": "scripts/test_js_system_page.py",
     "system-panels.js": "scripts/test_js_system_panels.py",
     "topology-activity.js": "scripts/test_js_topology_activity.py",
     "topology-dnd.js": "scripts/test_js_topology_dnd.py",
     "topology-modals.js": "scripts/test_js_topology_modals.py",
-    "topology-nodes.js": "scripts/test_js_topology_nodes.py",
     "topology-proxies.js": "scripts/test_js_client_proxies.py",
     "topology-render.js": "scripts/test_js_topology_render.py",
     "usage-stats.js": "scripts/test_js_usage_stats.py",
@@ -139,7 +194,7 @@ def check_cells():
     if not required:
         problems.append("CellServer: ни одного члена с `raise NotImplementedError` — контракт пуст")
         return
-    servers = sorted(ROOT.glob("cells/*_server.py"))
+    servers = CellFiles.servers()
     if not servers:
         problems.append("ни одного *_server.py — охранять нечего")
     for path in servers:
@@ -209,20 +264,26 @@ def _reason_holds(name, reason):
         # one per module. A rule that lives in two copies (server and
         # browser) is pinned by ONE snapshot covering both — and its name
         # doesn't start with test_js_. What must be checked isn't the
-        # filename, but whether the snapshot actually names the module.
+        # filename, but whether the snapshot actually loads the module.
         path = ROOT / reason
         if not path.exists():
             return f"снимок {reason} не существует"
         text = path.read_text(encoding="utf-8")
-        if f'"/{name}"' not in text and name not in text:
-            return f"снимок {reason} не называет {name}"
+        # Naming the module is not loading it. `"/cables.js"` is always inside `cables.js`, so the
+        # pair of tests here could only ever ask «did the name turn up at all», and it turned up in
+        # the file's own docstring: a snapshot that stopped importing its module kept its row in the
+        # white list, and rule 3 stopped watching that file without a red line. A record holds while
+        # the name stands in quotes as part of a file name — `"{name}"` or `/{name}"`, the two ways
+        # a path is written — and the snapshot really calls import(.
+        quoted = f'"{name}"' in text or f'/{name}"' in text
+        if not (quoted and "import(" in text):
+            return f"снимок {reason} не загружает {name}"
         return ""
     if reason.startswith("docs/"):
         doc = ROOT / reason.split(":")[0]
         if not doc.exists():
             return f"{doc.name} не существует"
         text = doc.read_text(encoding="utf-8")
-        stem = name[:-3]
         # the decision line sits under the module's own heading and says so
         head = text.find(f"## {name}")
         section = text[head:text.find("\n## ", head + 1)] if head >= 0 else ""
@@ -263,16 +324,52 @@ def check_js():
     return len(class_modules)
 
 
+def _js_lines(path):
+    """A file's length as `wc -l` counts it, plus a last line with no newline."""
+    text = path.read_text(encoding="utf-8")
+    return text.count("\n") + (0 if text.endswith("\n") or not text else 1)
+
+
+def measured_js():
+    """Every module the length rule reads, by its path under static/js: the dictionaries (i18n/), vendor/ and *.min.js are data and
+    other people's code, and are not measured."""
+    return {p.relative_to(JS_DIR).as_posix(): p for p in sorted(JS_DIR.rglob("*.js"))
+            if not {"i18n", "vendor"} & set(p.relative_to(JS_DIR).parts[:-1]) and not p.name.endswith(".min.js")}
+
+
+def check_length():
+    """Rule 4 (#677): a JS module is no longer than JS_FILE_LINES, but the ones listed in LONG_MODULES, which are no longer than their
+    ceiling. A listed module that is no longer than the limit is taken off the list, and an entry with no module is an error."""
+    modules = measured_js()
+    for rel in sorted(set(LONG_MODULES) - set(modules)):
+        problems.append(f"static/js/{rel}: запись LONG_MODULES называет файл, которого нет (или его не меряют) — список врёт")
+    for rel, path in modules.items():
+        lines = _js_lines(path)
+        ceiling = LONG_MODULES.get(rel)
+        if ceiling is None:
+            if lines > JS_FILE_LINES:
+                problems.append(f"static/js/{rel}: {lines} строк, предел {JS_FILE_LINES} — разрежьте по тому, что меняется по одной причине. "
+                                f"Не вносите файл в LONG_MODULES: список закрыт на день введения правила")
+        elif lines > ceiling:
+            problems.append(f"static/js/{rel}: {lines} строк, потолок {ceiling} — файл списка может только сокращаться")
+        elif lines <= JS_FILE_LINES:
+            problems.append(f"static/js/{rel}: {lines} строк, не длиннее {JS_FILE_LINES} — уберите его из LONG_MODULES, иначе потолок {ceiling} "
+                            f"разрешит ему вырасти снова")
+    return len(modules)
+
+
 def main():
     cells = check_cells() or ([], [])
     n_js = check_js()
+    check_length()
     if problems:
         print("oop contract: FAILED")
         for p in problems:
             print(f"  - {p}")
         return 1
     print(f"oop contract: OK — {len(cells[1])} серверов ячеек с членами {', '.join(cells[0])}; "
-          f"{n_js} классовых JS-модулей, {len(FUNCTION_MODULES)} в белом списке")
+          f"{n_js} классовых JS-модулей, {len(FUNCTION_MODULES)} в белом списке; "
+          f"длина: {len(LONG_MODULES)} длинных файлов под потолком, остальные не длиннее {JS_FILE_LINES}")
     return 0
 
 

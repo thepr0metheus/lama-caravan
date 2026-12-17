@@ -1,17 +1,17 @@
-// Live llama-server command preview with LCS token diffing.
+// Controller command preview with a token diff for llama.cpp cells.
 import { readConfigForm } from "./form.js";
+import { BuildLineSources } from "./build-values.js";
+import { CellConfig } from "./cell-config.js";
 import { t } from "./i18n.js";
+import { drawScriptPreview, effectiveRunnerId, runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
+import { formBuild, formMachine } from "./remote-cells.js";
 import { state } from "./state.js";
 import { $, api, escapeHtml } from "./utils.js";
 
+/** The models directory a config's files are read from — the rule of cell-config.js, named for the preview's reader. */
 export function effectiveModelsDir(config = {}) {
-  return String(config.LLAMA_MODELS_DIR || state.paths?.modelsDir || state.config?.LLAMA_MODELS_DIR || "")
-    .replace(/\/+$/, "");
+  return CellConfig.modelsDir(config);
 }
-
-// Variant 2: the command is built by the single source of truth on the
-// controller (LlamaArgs in rust/crates/admin/src/config/args.rs). The old client-side buildPreviewTokens
-// mirror was removed — renderCommandPreview() now fetches /api/llama-command-preview.
 
 export function splitCommand(command) {
   return String(command || "").trim().split(/\s+/).filter(Boolean);
@@ -77,37 +77,64 @@ export function currentBaselineTokens(pfx) {
   return _cmdBaselineTokens[pfx] || [];
 }
 
-export function renderCommandPreview(pfx = "") {
-  const target = $(pfx + "previewCmdline");
-  if (!target || !state) return;
-  // Visual "still computing" state: dim the previous command and show a spinner;
-  // if there's nothing yet, show a placeholder line.
-  target.classList.add("cmd-loading");
-  if (!target.dataset.ready) {
-    target.innerHTML = `<span class="cmd-note">${escapeHtml(t("commandComputing"))}</span>`;
+// The transport and the renderer stay independent: the renderer also takes fixture replies directly.
+export async function controllerCommandOf(config, hostId, build = {}) {
+  try {
+    return await api("/api/llama-command-preview", {
+      method: "POST",
+      // `build`: the engine ID and the values of the build the form holds (remote-cells.js formBuild, #651 step 5) — a build on values
+      // starts from its values on its engine ID, and its line is asked so.
+      body: { config, runnerCommand: true, hostId, ...build },
+    });
+  } catch (error) {
+    return error.data?.ok === false ? error.data : null;
   }
-  const cfg = readConfigForm(pfx);
+}
+
+export function renderCommandPreview(pfx = "") {
+  const runner = effectiveRunnerId(pfx);
+  const llama = usesLlamaConfig(runner);
+  const target = $(pfx + (llama ? "previewCmdline" : "cmdPreview"));
+  if (!target || !state) return;
+
   const seq = (_cmdPreviewSeq[pfx] = (_cmdPreviewSeq[pfx] || 0) + 1);
   clearTimeout(_cmdPreviewTimers[pfx]);
+  const hostId = formMachine(pfx);
+  const config = readConfigForm(pfx);
+  const field = runnerRegistry().find((row) => row.id === runner)?.modelField;
+  const missing = field && !String(config[field] ?? "").trim() ? "commandPreviewModel" : "commandPreviewVersion";
+  drawScriptPreview(pfx, []);
+  if (!hostId) {
+    drawCommandReply(pfx, target, llama, { ok: true, tokens: [] }, "commandPreviewMachine");
+    return;
+  }
+  target.classList.add("cmd-loading");
+  target.textContent = t("commandComputing");
   _cmdPreviewTimers[pfx] = setTimeout(async () => {
-    let tokens = [];
-    let owners = [];
-    try {
-      const res = await api("/api/llama-command-preview", {
-        method: "POST",
-        body: JSON.stringify({ config: cfg }),
-      });
-      tokens = res.tokens || [];
-      owners = Array.isArray(res.owners) ? res.owners : [];
-    } catch (err) {
-      if (seq !== _cmdPreviewSeq[pfx]) return;  // a newer request superseded us
-      target.classList.remove("cmd-loading");
-      target.textContent = t("noPreviewCommand");
-      return;
-    }
-    if (seq !== _cmdPreviewSeq[pfx]) return;     // stale response, ignore
-    renderPreviewTokens(pfx, target, tokens, owners);
+    const reply = await controllerCommandOf(config, hostId, formBuild(pfx));
+    if (seq !== _cmdPreviewSeq[pfx]) return;
+    drawCommandReply(pfx, target, llama, reply, missing);
   }, 160);
+}
+
+// The pane draws data only. The script pane needs the same tokens, without parsing the display text.
+export function drawCommandReply(pfx, target, llama, reply, missing) {
+  target.classList.remove("cmd-loading");
+  const tokens = reply?.tokens;
+  if (reply?.ok !== true || !Array.isArray(tokens) || !tokens.length) {
+    target.dataset.ready = "";
+    // A refusal in the words every block of the line says it by (the review's finding on !1149: its key in the reader's language).
+    if (reply?.ok === false) target.textContent = BuildLineSources.refusalWords(reply);
+    else target.textContent = t(Array.isArray(tokens) ? missing : "commandPreviewUnavailable");
+    return;
+  }
+  if (llama) {
+    renderPreviewTokens(pfx, target, tokens, Array.isArray(reply.owners) ? reply.owners : []);
+  } else {
+    target.dataset.ready = "1";
+    target.textContent = reply.command;
+    drawScriptPreview(pfx, tokens);
+  }
 }
 
 export function renderPreviewTokens(pfx, target, previewTokens, owners = []) {
@@ -161,8 +188,5 @@ export function renderPreviewTokens(pfx, target, previewTokens, owners = []) {
     }
   }
   target.innerHTML = cmdParts.join("\n") + (hasChanges ? removedHtml : `\n<span class="cmd-note">${t("noCommandChanges")}</span>`);
-
-  // 3: dirty-indicator on the cell editor's Apply button
-  if (pfx === "tr-") $("llamaRemoteEditStart")?.classList.toggle("cmd-dirty", hasChanges);
 }
 

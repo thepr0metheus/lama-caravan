@@ -1,0 +1,85 @@
+# PrismML's fork of llama.cpp (PrismML-Eng/llama.cpp, MIT): llama.cpp's server with the ggml of Prism's own tensor types (PQ2_0, PTQ1_0),
+# which Bonsai's GGUFs are made of and a stock libggml cannot read — llama.cpp's own server refuses such a file and names this runner. The
+# format: docs/engine-packages.md. The fork reads llama.cpp's arguments (`LlamaArgs`): its files, its talk and its meanings below are
+# llama.cpp's package's, engines/llama-server, and a test holds the two equal but for their names (the format has no field for a fork that
+# reads another package's arguments) and for three meanings of llama.cpp's: lazy-mode, moe-cache-mib and moe-cache-cpu-share, whose flags
+# the pinned release does not know (its common/arg.cpp at prism-b10743-adfffbe, #503). The scout checks the arguments against the fork's
+# own help at a start (`PrismRuntime::validate_args`).
+# A start runs only on the version in use on its machine (`engineHome`) where the machine holds it whole — the one chosen for it, else this
+# package's pin; with none the controller refuses the start in words naming the machine and /engines, before it asks the scout (#424). The
+# runtime of before (~/.local/share/caravan/prismml, which the scout used to download itself at the first start) is never a start's place.
+format = 1
+
+[engine]
+id = "prism"
+jobs = ["llm"]
+icon = "\U0001F331"  # seedling
+# Where it is made: a link to this repository is this package's (#224), though it installs from the release's archive.
+repository = "https://github.com/PrismML-Eng/llama.cpp"
+
+[words]
+label_key = "runnerPrism"
+benefits_key = "runnerPrismBenefits"
+minus_key = "runnerPrismMinus"
+needs_key = "runnerNeedsLlmGguf"
+
+[models]
+artifacts = ["llm-gguf"]
+formats = ["gguf"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE"]
+# How the start hands it its model (#228): one GGUF file of the library (and its picture reader and draft, each a file), as llama.cpp's.
+give = "file"
+
+[server]
+health = "/health"
+api = "openai"
+token_context = true
+
+[cell]
+command_path = false
+llama_config = true
+
+[talk]
+modes = ["heard-chat", "text-chat"]
+
+# The release prism-b10743-adfffbe of 2026-09-25, built for Linux x86-64 with CUDA 13.3: the runtime the GPU machine has run since
+# 2026-10-02 (~/.local/share/caravan/prismml, its runtime.json read on 2026-11-30: this asset, this SHA-256, its server "version: 0.2.0-dev
+# (build 10743, commit adfffbe41)"), which the scout downloaded itself at a Prism cell's first start. Its SHA-256 is GitHub's digest of the
+# release asset, the one the scout pins (PrismRuntime::ASSETS). It unpacks into one top folder, llama-prism-b10743-adfffbe, which holds
+# the server, its tools and its own ggml beside it; the version names the folder, ~/engines/prism/prism-b10743-adfffbe.
+[source.archive]
+url = "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b10743-adfffbe/llama-prism-b10743-adfffbe-bin-linux-cuda-13.3-x64.tar.gz"
+sha256 = "bfa6e1e0af2f21295e863cf26444c49b5d0094221ea785836cd810325fca2159"
+version = "prism-b10743-adfffbe"
+
+# prism-b12232-f702476 of 2026-11-26, the newest release, offered on /engines beside the pin (#306): fifteen releases came between, the
+# fork following llama.cpp to its build 12232. Its archive of the same platform unpacks into one top folder, llama-prism-b12232-f702476,
+# of the same layout (its server and its ggml), so the step below serves it. Its SHA-256 is GitHub's digest of the release asset. No
+# machine of the caravan ran it yet, and its trial (#223) is the first word on it: the pin stays prism-b10743-adfffbe.
+[[newer]]
+version = "prism-b12232-f702476"
+date = 2026-11-26
+notes = "the fork at llama.cpp's build 12232; fifteen releases came between it and the pin"
+url = "https://github.com/PrismML-Eng/llama.cpp/releases/download/prism-b12232-f702476/llama-prism-b12232-f702476-bin-linux-cuda-13.3-x64.tar.gz"
+sha256 = "69db0170344c7d57e0f60c1431bc6c36abd43ae81e032be013787b5e450ad472"
+
+[license]
+spdx = "MIT"
+models = """\
+  Bonsai's GGUFs carry their own models' licences, as each model's card on Hugging Face says them: the fork's MIT covers the engine alone"""
+
+# The release is built already: the step finds its one top folder, as the scout's start finds the server in it, and asks the server its
+# version with its own libraries beside it and no card shown — a release of another platform, or a server that does not load here, stops
+# the install, named.
+[[install]]
+run = '''cd llama-prism-* && test -x llama-server && CUDA_VISIBLE_DEVICES= LD_LIBRARY_PATH="$PWD" ./llama-server --version'''
+say = "the release's server runs on this machine with its own libraries"
+
+[needs]
+cuda = "13.3"
+notes = """\
+  Linux x86-64 with an NVIDIA driver of CUDA 13.3 or newer (the release is built with CUDA 13.3 and carries its CUDA libraries and its own \
+  ggml). The package names one archive, the Linux CUDA 13.3 one. A machine of another platform, or of an older driver, needs a package \
+  naming its archive; none exists. The runtime the scout downloaded before (~/.local/share/caravan/prismml) is never a start's place"""

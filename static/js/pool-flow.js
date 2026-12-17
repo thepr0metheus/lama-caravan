@@ -23,6 +23,7 @@ export class PoolFlow {
     const active = new Set();
     const recent = new Set();
     const direct = new Map();
+    const stage = new Map();
     for (const row of Object.values(agents || {})) {
       for (const [items, keys, running] of [[row?.active, active, true], [row?.recent, recent, false]]) {
         for (const item of items || []) {
@@ -30,7 +31,9 @@ export class PoolFlow {
           // finishing time has no age to measure, so it lights nothing: a way nobody knows the age of is not news.
           if (running ? item?.phase === "queued" : !(Number(item?.finishedAt || 0) * 1000 > now - PoolFlow.RECENT_MS)) continue;
           const id = String(item?.routeId || row?.routeId || "");
-          PoolFlow.way(item, id, poolIds).forEach((key) => keys.add(key));
+          // The stage of a cloud request (issue #45): prefill until its first byte, decode after; the rim's colour.
+          const st = running ? (item?.firstByteMs == null ? "prefill" : "decode") : "";
+          PoolFlow.way(item, id, poolIds).forEach((key) => { keys.add(key); if (st) stage.set(key, st); });
           const pool = String(item?.cloudPoolId || "");
           // The reader's own request is no client's way to a model, called straight or not (`way` below).
           if (!pool.startsWith("live:") || !id || item?.readerFor) continue;
@@ -42,7 +45,7 @@ export class PoolFlow {
       }
     }
     for (const key of active) recent.delete(key);
-    return { active, recent, direct, signature: `${[...active].sort().join("|")}~${[...recent].sort().join("|")}` };
+    return { active, recent, direct, stage, signature: `${[...active].sort().join("|")}~${[...recent].sort().join("|")}` };
   }
 
   // The cables one request goes through: its client's to the pool that serves it — or to its «Напрямую» row, for a model called

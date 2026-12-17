@@ -11,6 +11,7 @@
  * Words come from the shared dictionary through i18n-data.js, not i18n.js: /hf does not load the
  * shared i18n module (it keeps its own table), and i18n.js would bring half of the board with it.
  */
+import { CaravanIcon } from "./caravan-icons.js";
 import { RiverPrefs } from "./river-prefs.js";
 
 export class RiverSwitch {
@@ -47,7 +48,7 @@ export class RiverSwitch {
     const icon = this.doc.createElement("span");
     icon.className = "river-toggle-icon";
     icon.setAttribute("aria-hidden", "true");
-    icon.textContent = "〰";
+    icon.innerHTML = CaravanIcon.html("river");
     const label = this.doc.createElement("span");
     label.className = "river-toggle-label";
     label.dataset.i18n = "riverToggle";

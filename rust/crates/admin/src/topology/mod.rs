@@ -2,8 +2,11 @@
 
 pub mod assignments;
 pub mod board_proxy;
+pub mod changes;
 pub mod nodes;
 pub mod server;
+pub mod version;
+pub mod watch;
 pub mod windows;
 
 use crate::app::App;
@@ -15,10 +18,13 @@ use crate::cloud::entry_move::EntryMove;
 use crate::cloud::pools::PoolDesk;
 use crate::cloud::schedules::ModelScheduleDesk;
 use crate::common::cloud_file::AccountModelJobs;
-use crate::domain::runner::Config;
+use crate::domain::build_fields::BuildFields;
+use crate::domain::trial_gate::TrialGate;
 use crate::fleet::engine_outputs::EngineOutputs;
 use crate::fleet::machine_models::MachineOutputs;
+use crate::fleet::on_demand::OnDemandSwitch;
 use crate::fleet::reports::FleetReads;
+use crate::fleet::server_cells::ServerCells;
 use crate::models::model_list::ModelList;
 use crate::models::notes::{ModelNotes, ModelRatings};
 use crate::proxies::as_consumer::AsConsumer;
@@ -33,47 +39,82 @@ use nodes::TopologyNodes;
 use rules::{AppError, Coerce, EntryModels, ModelKind, Pool};
 use serde_json::{Map, Value, json};
 use server::TopologyServer;
+use std::sync::Arc;
 use windows::PoolWindows;
+
+/// What the routers' outputs follow: the engines', the machines' models and the pools', as the board knows them now.
+struct OutputSources {
+    engines: Vec<Value>,
+    machines: Vec<Value>,
+    pools: Vec<Value>,
+}
+
+impl OutputSources {
+    fn of(app: &App, server_obj: &Value, hosts: &[Value], pools: &Value) -> Self {
+        let engines = EngineOutputs::of(app).outputs(hosts);
+        // An assembly of an on-demand group carries its group's mark (issue #302): what the proxy holds its requests by.
+        let machines = OnDemandSwitch::of(app).marked(MachineOutputs::outputs(hosts, server_obj, &app.runners));
+        Self { engines, machines, pools: Coerce::list(Some(pools)) }
+    }
+
+    /// The routers of `proxy_config` with their outputs rewritten from these, when that changes them; `None` when they say so already.
+    fn rewrite(&self, proxy_config: &Value) -> Result<Option<Value>, AppError> {
+        let mut routers = Coerce::list(proxy_config.get("routers"));
+        let changed = ProxiesConfig::sync_router_outputs(&mut routers, &self.pools, &self.engines, &self.machines)?;
+        Ok(changed.then_some(Value::Array(routers)))
+    }
+}
 
 /// The routers' outputs, rewritten from what the board knows now.
 pub struct RouterOutputs;
 
 impl RouterOutputs {
-    /// `proxy_config`'s routers' outputs rewritten, and written when they changed; whether they did.
-    pub fn sync(
+    /// `proxy_config`'s routers with their outputs as they follow the board now, for a read: nothing is written (issue #85). A write,
+    /// a report and the tick of a watched board save them so (`follow`).
+    pub fn shown(
         app: &App,
         proxy_config: &mut Value,
         server_obj: &Value,
         hosts: &[Value],
         pools: &Value,
-    ) -> Result<bool, AppError> {
-        let config = ProxiesConfig::of(app);
-        let mut routers = Coerce::list(proxy_config.get("routers"));
-        let engines = EngineOutputs::of(app).outputs(hosts);
-        let machines = MachineOutputs::outputs(hosts, server_obj);
-        let pools: &[Value] = pools.as_array().map_or(&[], Vec::as_slice);
-        if !ProxiesConfig::sync_router_outputs(&mut routers, pools, &engines, &machines)? {
-            return Ok(false);
+    ) -> Result<(), AppError> {
+        if let Some(routers) = OutputSources::of(app, server_obj, hosts, pools).rewrite(proxy_config)? {
+            Coerce::put(proxy_config, "routers", routers);
         }
-        let mut fresh = config.read_payload();
-        Coerce::put(&mut fresh, "routers", Value::Array(routers.clone()));
-        config.write_payload(fresh)?;
-        Coerce::put(proxy_config, "routers", Value::Array(routers));
-        Ok(true)
+        Ok(())
     }
 
-    /// The rewrite from the stores alone: the background's, off any board read.
-    pub fn follow(app: &App) {
+    /// The routers' outputs rewritten from what the board knows now, and written when they changed. In one change of the document: the
+    /// routers rewritten are the file's own in the writers' turn, not a copy read before it — a router saved in the meantime was written
+    /// over and lost (issue #107). What they follow is read before the change.
+    pub fn sync(app: &App, server_obj: &Value, hosts: &[Value], pools: &Value) -> Result<(), AppError> {
+        let sources = OutputSources::of(app, server_obj, hosts, pools);
         let config = ProxiesConfig::of(app);
-        let Ok(mut proxy_config) = config.load() else {
-            return;
-        };
+        config.change(|payload| {
+            if let Some(routers) = sources.rewrite(&config.load_from(payload)?)? {
+                Coerce::put(payload, "routers", routers);
+            }
+            Ok(())
+        })
+    }
+
+    /// The rewrite from the stores alone, written when the outputs changed. A read of the board never writes it (issue #85): it shows
+    /// the outputs rewritten (`shown`), and a write that shows the board saves them first (`Asked::send_with_board`), a report that
+    /// changed what its cells do and the controller's start save them on a thread of their own (`follow_soon`), and while a board is
+    /// watched its tick does (`BoardWatch`).
+    pub fn follow(app: &App) {
         let server = TopologyServer::of(app).state();
         let hosts = FleetReads::of(app).hosts();
         if let Ok(pools) = PoolDesk::of(app).state() {
-            // A rewrite that fails is tried again on the next report, and the next board.
-            drop(Self::sync(app, &mut proxy_config, &server, &hosts, &pools));
+            // A rewrite that fails is tried again on the next report, the next write and the next tick.
+            drop(Self::sync(app, &server, &hosts, &pools));
         }
+    }
+
+    /// The rewrite started on a thread of its own, or once more after the one in flight (`App::cells_follow`); whether a thread
+    /// started.
+    pub fn follow_soon(app: &Arc<App>) -> bool {
+        app.cells_follow.kick(app, |app| &app.cells_follow, Self::follow)
     }
 }
 
@@ -124,15 +165,48 @@ impl<'app> TopologyState<'app> {
         }
     }
 
+    /// The cells of the fleet as the board reads them (`TopologyServer::state`), each row naming the cell of its machine it repeats
+    /// (`TopologyServer::mark_repeats`, issue #110, #122).
+    fn fleet_rows(&self) -> Result<Value, AppError> {
+        let mut server_obj = TopologyServer::of(self.app).state();
+        TopologyServer::mark_repeats(&mut server_obj, &ServerCells::of(self.app).repeated_assemblies()?);
+        Ok(server_obj)
+    }
+
+    /// The controller's machine as the board shows it: its cells are on their machines, in `nodes[].servers` — `llamaServers` carried
+    /// every one of them a second time (issue #85: 209 KB a read on the live board). The rows stay the readings' own.
+    fn shown_server(server_obj: &Value) -> Map<String, Value> {
+        let fields = server_obj.as_object().into_iter().flatten();
+        fields.filter(|(key, _)| *key != "llamaServers").map(|(key, said)| (key.clone(), said.clone())).collect()
+    }
+
+    /// The picture with its moment and its version (`BoardVersion`, issue #85): the moment is not counted, so the same picture keeps its
+    /// version while time passes.
+    fn stamped(&self, mut out: Value) -> Value {
+        Coerce::put(&mut out, "time", json!(self.app.now_whole()));
+        let version = self.app.board_version.of(&out);
+        Coerce::put(&mut out, "stateVersion", json!(version));
+        out
+    }
+
+    /// The machines of the picture, each with what it offers a new assembly of each engine by the trial of its version there (#223,
+    /// `TrialGate`): the form's runner tabs and the machine's launch builder read it.
+    fn gated(&self, mut hosts: Vec<Value>) -> Vec<Value> {
+        self.app.admin.read(|doc| TrialGate::annotate(doc, &self.app.runners, &mut hosts));
+        hosts
+    }
+
     /// The whole picture.
     pub fn state(&self, refresh_hosts: bool) -> Result<Value, AppError> {
-        if refresh_hosts && let Some(app) = self.app.shared() {
-            FleetReads::kick_poll(&app);
+        // A board is watched: its tick keeps the scouts' reports and the routers' outputs fresh while one is (`BoardWatch`). A read writes
+        // nothing itself (issue #85): it pulled every scout and saved the routers' outputs, so each open tab made the fleet report faster.
+        if refresh_hosts {
+            self.app.board_watch.seen(self.app.now());
         }
         let config = self.app.parse_config()?;
         let proxies_config = ProxiesConfig::of(self.app);
         let reading = proxies_config.read_payload();
-        let mut revisions = ProxyRevisions::of(&reading);
+        let revisions = ProxyRevisions::of(&reading);
         let mut proxy_config = proxies_config.load_from(&reading)?;
         let policy = proxy_config
             .get("policy")
@@ -143,13 +217,12 @@ impl<'app> TopologyState<'app> {
         let address = ConsumerAddress::new(&proxy_config, &self.app.paths.topology_server_ip, door);
         let board = BoardProxies::of(self.app);
         let mut proxies = board.rows(&proxy_config, &address);
-        let server_obj = TopologyServer::of(self.app).state();
+        let server_obj = self.fleet_rows()?;
         let reads = FleetReads::of(self.app);
-        let hosts = reads.hosts();
-        if let Ok(pools) = PoolDesk::of(self.app).state()
-            && let Ok(true) = RouterOutputs::sync(self.app, &mut proxy_config, &server_obj, &hosts, &pools)
-        {
-            revisions = ProxyRevisions::of(&proxies_config.read_payload());
+        let hosts = self.gated(reads.hosts());
+        // The outputs as they follow the board now, what the next write, report or tick saves; a rewrite that fails shows them as stored.
+        if let Ok(pools) = PoolDesk::of(self.app).state() {
+            drop(RouterOutputs::shown(self.app, &mut proxy_config, &server_obj, &hosts, &pools));
         }
         let live = CloudData::of(self.app).live_models(proxy_config.get("routers"));
         board.annotate_consumers(&mut proxies, Some(&live));
@@ -158,7 +231,7 @@ impl<'app> TopologyState<'app> {
         board.annotate_route_windows(&mut proxies, &proxy_config, &server_obj);
         let words = self.board_words(&config);
         let mut out = json!({
-            "server": server_obj,
+            "server": Self::shown_server(&server_obj),
             "hostSuspects": TopologyNodes::host_suspects(&hosts),
             "nodes": TopologyNodes::of(self.app).rows(&server_obj, &hosts),
             "proxies": proxies,
@@ -182,8 +255,7 @@ impl<'app> TopologyState<'app> {
             "layout": words.layout,
         });
         Coerce::extend(&mut out, &cloud_part);
-        Coerce::put(&mut out, "time", json!(self.app.now_whole()));
-        Ok(out)
+        Ok(self.stamped(out))
     }
 
     /// The accounts, the pools and what a client may be offered of them, for the board's answer.
@@ -221,7 +293,7 @@ impl<'app> TopologyState<'app> {
     }
 
     /// What the operator wrote on the board: who is bound to what, the names, the notes, the order of the cards.
-    fn board_words(&self, config: &Config) -> BoardWords {
+    fn board_words(&self, config: &BuildFields) -> BoardWords {
         let (slots, assignments, aliases, layout_doc, ratings, mut notes) = self.app.admin.change(|doc| {
             let mut topology = Topology::of(doc);
             let slots = topology.slots().clone();

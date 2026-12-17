@@ -11,6 +11,11 @@ name = "caravan-admin"
 path = "src/main.rs"
 
 [dependencies]
+emojis.workspace = true
+image-webp.workspace = true
+png.workspace = true
+resvg.workspace = true
+roxmltree.workspace = true
 files.workspace = true
 miniz_oxide.workspace = true
 net.workspace = true
@@ -20,6 +25,7 @@ regex.workspace = true
 rules.workspace = true
 serde_core.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 wire.workspace = true
 
 [lints]

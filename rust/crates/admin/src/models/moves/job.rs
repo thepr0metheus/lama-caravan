@@ -107,9 +107,18 @@ pub struct MoveItem {
     pub dirs: Vec<String>,
     /// Whether the folder was read.
     pub scanned: bool,
+    /// Its new path inside the same store, for a rename (issue #216); "" for a move between two stores, which keeps every path.
+    pub to: String,
 }
 
 impl MoveItem {
+    /// Paths a cell can name at the source: individual files and the folder if the model is a folder.
+    pub(super) fn source_paths(items: &[Self]) -> impl Iterator<Item = String> + '_ {
+        let files = items.iter().flat_map(|item| item.files.iter().map(|file| file.rel.clone()));
+        let folders = items.iter().filter(|item| !item.folder.is_empty()).map(|item| item.folder.clone());
+        files.chain(folders)
+    }
+
     /// An item not begun.
     pub fn new(key: &str, files: Vec<MoveFile>, folder: &str, size: i64) -> Self {
         Self {
@@ -124,7 +133,20 @@ impl MoveItem {
             links: Vec::new(),
             dirs: Vec::new(),
             scanned: false,
+            to: String::new(),
         }
+    }
+
+    /// A rename not begun: `from` becomes `to` inside one store, a folder whole or one file, with what it weighs. A folder is held by its
+    /// path, a file as the one file it is, so that a second move cannot take either while this one waits its turn.
+    pub fn renamed(from: &str, to: &str, folder: bool, size: i64) -> Self {
+        let (files, held) = if folder { (Vec::new(), from) } else { (vec![MoveFile::new(from, size, Vec::new())], "") };
+        Self { to: to.to_string(), ..Self::new(from, files, held, size) }
+    }
+
+    /// Whether it is a rename inside one store: the one fact the mover and the page go by.
+    pub fn is_rename(&self) -> bool {
+        !self.to.is_empty()
     }
 
     fn of_json(raw: &Value) -> Option<Self> {
@@ -162,12 +184,13 @@ impl MoveItem {
                 .map(str::to_string)
                 .collect(),
             scanned: raw.get("scanned") == Some(&json!(true)),
+            to: word("to", ""),
         })
     }
 
     fn to_json(&self) -> Value {
         let links: Vec<Value> = self.links.iter().map(|(path, target)| json!([path, target])).collect();
-        json!({"key": self.key, "state": self.state, "note": self.note, "detail": self.detail, "errors": self.errors, "files": self.files.iter().map(MoveFile::to_json).collect::<Vec<_>>(), "folder": self.folder, "size": self.size, "links": links, "dirs": self.dirs, "scanned": self.scanned})
+        json!({"key": self.key, "state": self.state, "note": self.note, "detail": self.detail, "errors": self.errors, "files": self.files.iter().map(MoveFile::to_json).collect::<Vec<_>>(), "folder": self.folder, "size": self.size, "links": links, "dirs": self.dirs, "scanned": self.scanned, "to": self.to})
     }
 
     /// Whether it has ended.
@@ -199,6 +222,9 @@ pub struct MoveJob {
     pub cancel: bool,
     /// What waits for it: a cell to start.
     pub then: Value,
+    /// What followed a rename once its path changed (`MoveFollow`): `cells`, the saved cells that name the new path now, and `copies`,
+    /// what each machine did with its copies. Empty until then, and always for a move between two stores, whose paths stay.
+    pub followed: Value,
 }
 
 impl MoveJob {
@@ -234,12 +260,13 @@ impl MoveJob {
             finished_at: Coerce::whole(doc.get("finishedAt")),
             cancel: Coerce::truthy(doc.get("cancel")),
             then: doc.get("then").filter(|then| Coerce::truthy(Some(*then))).cloned().unwrap_or_else(|| json!({})),
+            followed: doc.get("followed").filter(|said| Coerce::truthy(Some(*said))).cloned().unwrap_or_else(|| json!({})),
         })
     }
 
     /// The manifest.
     pub fn to_json(&self) -> Value {
-        json!({"id": self.id, "source": self.source, "target": self.target, "items": self.items.iter().map(MoveItem::to_json).collect::<Vec<_>>(), "createdAt": self.created_at, "status": self.status, "reason": self.reason, "finishedAt": self.finished_at, "cancel": self.cancel, "then": self.then})
+        json!({"id": self.id, "source": self.source, "target": self.target, "items": self.items.iter().map(MoveItem::to_json).collect::<Vec<_>>(), "createdAt": self.created_at, "status": self.status, "reason": self.reason, "finishedAt": self.finished_at, "cancel": self.cancel, "then": self.then, "followed": self.followed})
     }
 
     /// Where the files are.
@@ -257,10 +284,11 @@ impl MoveJob {
         FINAL_JOB_STATES.contains(&self.status.as_str())
     }
 
-    /// Every path this job holds: a folder by its own path, so a second move cannot take it while this one carries it.
+    /// Every path this job holds: a folder by its own path, so a second move cannot take it while this one carries it, and the path a rename
+    /// goes to, so that nothing else lands there before it.
     pub fn paths(&self) -> Vec<String> {
-        let files = self.items.iter().flat_map(|item| item.files.iter().map(|file| file.rel.clone()));
-        files.chain(self.items.iter().filter(|item| !item.folder.is_empty()).map(|item| item.folder.clone())).collect()
+        let renamed = self.items.iter().filter(|item| item.is_rename()).map(|item| item.to.clone());
+        MoveItem::source_paths(&self.items).chain(renamed).collect()
     }
 
     /// How far one file is, out of 2 × its size.
@@ -307,10 +335,21 @@ impl MoveJob {
         json!({"path": item.folder, "item": item.state, "phase": phase, "done": done, "size": size, "note": item.note, "detail": item.detail, "removeIn": if phase == "proven" { settle } else { 0 }})
     }
 
+    /// A rename's one row, a folder or a file: where it was and where it goes. One step, no copy and no wait: it is all done once it ended.
+    fn rename_row(item: &MoveItem) -> Value {
+        let done = if item.is_final() { item.size } else { 0 };
+        json!({"path": item.key, "to": item.to, "item": item.state, "phase": "", "done": done, "size": item.size, "note": item.note, "detail": item.detail, "removeIn": 0})
+    }
+
     /// What the page draws.
     pub fn summary(&self, now: f64) -> Value {
         let (mut rows, mut work) = (Vec::new(), 0);
         for item in &self.items {
+            if item.is_rename() {
+                work += if item.is_final() { 2 * item.size } else { 0 };
+                rows.push(Self::rename_row(item));
+                continue;
+            }
             let settle = Self::settle_left(item, now);
             work += item.files.iter().map(|file| Self::work(item, file)).sum::<i64>();
             if !item.folder.is_empty() {
@@ -326,7 +365,12 @@ impl MoveJob {
         let total: i64 = rows.iter().map(size_of).sum();
         let moved: i64 = rows.iter().filter(|row| row.get("item").and_then(Value::as_str) == Some("done")).map(size_of).sum();
         let end = |row: &Value| json!({"id": row.get("id"), "name": Coerce::text(row.get("name"))});
-        json!({"id": self.id, "source": end(&self.source), "target": end(&self.target), "status": self.status, "reason": self.reason, "createdAt": self.created_at, "finishedAt": self.finished_at, "totalBytes": total, "movedBytes": moved, "workDone": work, "workTotal": 2 * total, "items": self.items.len(), "itemsDone": self.items.iter().filter(|item| item.state == "done").count(), "files": rows})
+        let mut said = json!({"id": self.id, "source": end(&self.source), "target": end(&self.target), "status": self.status, "reason": self.reason, "createdAt": self.created_at, "finishedAt": self.finished_at, "totalBytes": total, "movedBytes": moved, "workDone": work, "workTotal": 2 * total, "items": self.items.len(), "itemsDone": self.items.iter().filter(|item| item.state == "done").count(), "files": rows});
+        // Only a rename that changed its path has anything followed; a job without the key had nothing to follow, or has not come to it.
+        if Coerce::truthy(Some(&self.followed)) {
+            Coerce::put(&mut said, "followed", self.followed.clone());
+        }
+        said
     }
 }
 
@@ -352,6 +396,7 @@ mod tests {
             finished_at: 0,
             cancel: false,
             then: json!({}),
+            followed: json!({}),
         }
     }
 
@@ -446,12 +491,44 @@ mod tests {
     }
 
     #[test]
+    fn a_rename_is_one_row_with_where_it_goes_and_holds_both_of_its_paths() {
+        let mut job =
+            blank(vec![MoveItem::renamed("M/a/Q", "M/a/Q2", true, 70), MoveItem::renamed("M/a/x.gguf", "M/b/x.gguf", false, 5)]);
+        let said = job.summary(5000.0);
+        assert_eq!(
+            said["files"][0],
+            json!({"path": "M/a/Q", "to": "M/a/Q2", "item": "pending", "phase": "", "done": 0, "size": 70, "note": "", "detail": "", "removeIn": 0})
+        );
+        assert_eq!(
+            (&said["files"][1]["path"], &said["files"][1]["to"]),
+            (&json!("M/a/x.gguf"), &json!("M/b/x.gguf")),
+            "a file is one row"
+        );
+        assert_eq!((&said["workDone"], &said["workTotal"], &said["totalBytes"]), (&json!(0), &json!(150), &json!(75)));
+        assert_eq!(said.get("followed"), None, "nothing followed yet, and nothing is said of it");
+        assert_eq!(job.paths(), ["M/a/x.gguf", "M/a/Q", "M/a/Q2", "M/b/x.gguf"], "where it is and where it goes, both held");
+        job.items[0].state = "done".to_string();
+        job.followed = json!({"cells": ["box:c1"], "copies": []});
+        let said = job.summary(5000.0);
+        assert_eq!((&said["files"][0]["done"], &said["workDone"], &said["movedBytes"]), (&json!(70), &json!(140), &json!(70)));
+        assert_eq!(said["followed"], json!({"cells": ["box:c1"], "copies": []}));
+        assert_eq!(MoveJob::of_json(&job.to_json()).unwrap(), job, "the manifest keeps where it goes and what followed");
+    }
+
+    #[test]
     fn a_manifest_without_the_newer_fields_reads_with_zeros_and_one_without_its_own_does_not_read() {
         let mut old = job().to_json();
         old["items"][1]["files"][0].as_object_mut().unwrap().remove("synced");
         old["items"][1].as_object_mut().unwrap().remove("errors");
+        old["items"][1].as_object_mut().unwrap().remove("to");
+        old.as_object_mut().unwrap().remove("followed");
         let back = MoveJob::of_json(&old).unwrap();
         assert_eq!((back.items[1].files[0].synced, back.items[1].errors), (0, 0));
+        assert_eq!(
+            (back.items[1].to.as_str(), &back.followed),
+            ("", &json!({})),
+            "a manifest of before is a move between stores"
+        );
         let mut broken = job().to_json();
         broken["items"][0]["files"][0].as_object_mut().unwrap().remove("rel");
         assert_eq!(MoveJob::of_json(&broken), None, "a file with no path is not guessed at");

@@ -11,6 +11,8 @@ use crate::identity::HostIdentity;
 use crate::machine::Machine;
 use crate::own_release::OwnRelease;
 use crate::runtimes::builds::LlamaBuilds;
+use crate::runtimes::homes_before::StandingHomes;
+use crate::runtimes::installs::EngineInstalls;
 use crate::state::ScoutState;
 use crate::telemetry::Telemetry;
 use os::Host;
@@ -31,6 +33,8 @@ pub struct Report {
     pub cells: Arc<Cells>,
     /// The builds.
     pub builds: Arc<LlamaBuilds>,
+    /// Cached engine help, refreshed by a worker rather than by a report.
+    pub build_flags: Arc<crate::runtimes::build_flags::BuildFlags>,
     /// The autostart.
     pub autostart: Arc<Autostart>,
     /// The suspect.
@@ -45,14 +49,29 @@ pub struct Report {
     pub driver: Arc<DriverFacts>,
     /// The machine's models as its entry lists them.
     pub entry_models: Arc<MachineModels>,
+    /// The engines installed from their packages.
+    pub engine_installs: Arc<EngineInstalls>,
+    /// Their trials (#223): the last one's verdict rides every report.
+    pub engine_trials: Arc<crate::runtimes::trials::EngineTrials>,
+    /// The homes of before that still stand on the machine (#422).
+    pub homes_before: Arc<StandingHomes>,
     /// The clocks.
     pub clock: Arc<dyn Clock>,
 }
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.48.0";
+    pub const VERSION: &'static str = "2.76.0";
     const DEFAULT_PORT: i64 = 8092;
+
+    /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
+    /// `temperaturesUnread` says why in a word of `rules::TemperaturesUnread` (#371). A list that reads has no such field.
+    fn put_temperatures(&self, out: &mut Map<String, Value>) {
+        out.insert("temperatures".to_string(), self.machine.temperatures());
+        if let Some(why) = self.machine.temperatures_unread() {
+            out.insert("temperaturesUnread".to_string(), json!(why));
+        }
+    }
 
     /// The words Python's `sys.platform` says.
     fn platform() -> &'static str {
@@ -70,11 +89,27 @@ impl Report {
         out.insert("scoutVersion".to_string(), json!(Self::VERSION));
         if let Some(release) = OwnRelease::running() {
             out.insert("scoutCommit".to_string(), json!(release.commit()));
+            // The bundle it was built from, which the controller hands it the next one of: said with the release alone, as it matters only to a
+            // scout that can replace itself.
+            if let Some(platform) = OwnRelease::platform() {
+                out.insert("scoutPlatform".to_string(), json!(platform.word()));
+            }
         }
         out.insert("llamaBinaryVersion".to_string(), json!(version));
+        out.insert("buildFlags".to_string(), self.build_flags.facts());
         out.insert("prismRuntime".to_string(), self.cells.prism.facts());
         out.insert("llamaBinaryMtime".to_string(), json!(self.builds.binary_mtime()));
         out.insert("llamaUpdate".to_string(), self.builds.status_slim());
+        // The engines installed from their packages, each version with its folder, size and commit: `null` before the first look, which is
+        // not knowing yet and no empty shelf. The install job beside it, as the build's.
+        out.insert("installedEngines".to_string(), self.engine_installs.installed());
+        out.insert("engineInstall".to_string(), self.engine_installs.status_slim());
+        // The trial it runs or ran last (#223), its verdict once it ended: the controller keeps the verdict from the report, whether or not
+        // a page watched the trial.
+        out.insert("engineTrial".to_string(), self.engine_trials.status_slim());
+        // The homes of before that still stand here (2.71.0, #422): `[{engine, path}]`, `[]` for none — what the owner looks at before a
+        // start may no longer run on one (plan #383).
+        out.insert("homesBefore".to_string(), self.homes_before.standing());
         // Cells crashing soon after a fresh `llama.cpp` build: the board's banner offers a rollback.
         out.insert("llamaSuspect".to_string(), self.suspect.verdict(Some(&version)));
         // That this machine is sampled second by second, and how: the controller asks `/api/telemetry` only of a scout that says so.
@@ -91,16 +126,15 @@ impl Report {
         // Model engines on this machine that are not its cells: `null` before the first scan, `[]` when none were found.
         out.insert("engines".to_string(), self.engines.views());
         out.insert("cpu".to_string(), self.machine.cpu_ram());
+        self.put_temperatures(&mut out);
         out.insert("platform".to_string(), json!(Self::platform()));
         // The NVIDIA driver as the next boot will meet it: `null` where there is no NVIDIA driver, or not Linux.
         out.insert("driver".to_string(), self.driver.facts());
         out.insert("heartbeat".to_string(), self.state.get("heartbeat").unwrap_or_else(|| json!({})));
         out.insert("llamaNode".to_string(), self.cells.first_view());
         out.insert("llamaNodes".to_string(), Value::Array(self.cells.views()));
-        // The ports that start with the machine, stopped ones too: the board shows ↟ on a parked cell as well.
-        out.insert("autostart".to_string(), json!(self.autostart.cells()));
-        // The start request kept for each of them: a controller that did not start a cell keeps its record from it, so that the cell stays on its board when it stops.
-        out.insert("autostartRequests".to_string(), self.autostart.requests());
+        // The cells that start with the machine: which, with what, and which this boot did not start (`Autostart::facts`).
+        out.extend(self.autostart.facts());
         // The machine's models as `GET /v1/models` lists them: a controller names a model of this machine by its name, as a client of the entry does.
         out.insert("entryModels".to_string(), json!(self.entry_models.listing()));
         // The model cache: how many of the last models it keeps, what it holds, what of that this scout did not download, what the disk has left.
@@ -152,13 +186,20 @@ impl Report {
 
     /// The heartbeat's body: the same facts as `public()`, under the same names, minus what only the scout's own API needs.
     pub fn heartbeat(&self) -> Value {
-        const KEPT: [&str; 19] = [
+        Self::heartbeat_body(&self.public(), &self.config.text("listenPort"))
+    }
+
+    /// The wire body from a snapshot, so the projection can be pinned without reading a machine.
+    pub(crate) fn heartbeat_body(state: &Map<String, Value>, port: &str) -> Value {
+        const KEPT: [&str; 32] = [
             "host",
             "gpus",
             "gpuError",
             "computeApps",
             "engines",
             "cpu",
+            "temperatures",
+            "temperaturesUnread",
             "platform",
             "driver",
             "llamaNode",
@@ -167,23 +208,47 @@ impl Report {
             "llamaBinaryMtime",
             "llamaUpdate",
             "llamaSuspect",
+            "installedEngines",
+            "engineInstall",
+            "engineTrial",
+            "homesBefore",
             "telemetry",
             "scoutVersion",
             "scoutCommit",
+            "scoutPlatform",
             "prismRuntime",
+            "buildFlags",
             "autostart",
+            "autostartRefused",
+            "autostartRequests",
+            "entryModels",
+            "modelCache",
+            "time",
         ];
-        const LAST: [&str; 3] = ["autostartRequests", "entryModels", "modelCache"];
-        let state = self.public();
         let mut out = Map::new();
-        for key in KEPT.iter().chain(LAST.iter()) {
-            if let Some(value) = state.get(*key) {
-                out.insert((*key).to_string(), value.clone());
+        for key in KEPT {
+            if let Some(value) = state.get(key) {
+                out.insert(key.to_string(), value.clone());
             }
         }
         let ip = state.get("host").and_then(|host| host.get("ip")).map_or_else(String::new, |ip| Coerce::text(Some(ip)));
-        out.insert("agentUrl".to_string(), json!(format!("http://{ip}:{}", self.config.text("listenPort"))));
-        out.insert("time".to_string(), state.get("time").cloned().unwrap_or(Value::Null));
+        out.insert("agentUrl".to_string(), json!(format!("http://{ip}:{port}")));
         Value::Object(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_heartbeat_carries_the_reason_beside_empty_temperatures() {
+        let state = json!({"temperatures": [], "temperaturesUnread": "root-only"});
+        let body = Report::heartbeat_body(state.as_object().unwrap(), "8092");
+        assert_eq!(
+            (body.get("temperatures"), body.get("temperaturesUnread")),
+            (Some(&json!([])), Some(&json!("root-only"))),
+            "the heartbeat body must carry the empty list and its reason together"
+        );
     }
 }

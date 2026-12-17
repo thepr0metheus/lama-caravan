@@ -35,6 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
@@ -55,6 +56,12 @@ const out = {};
 
 PINS = [
     # ── CableFlow ──
+    ("stage_rim", '', '(() => { const html = CableFlow.pair("M0 0H100", "", NOW, { from: {x:0,y:0}, to: {x:100,y:0}, stage: "decode" }); const none = CableFlow.pair("M0 0H100", "", NOW, { from: {x:0,y:0}, to: {x:100,y:0} }); return [html.includes("cable-flow-rim"), html.includes("cable-flow-rim-stop decode"), (html.match(/class="cable-flow-rim /g)||[]).length, none.includes("cable-flow-rim")]; })()',
+     '[true,true,2,false]',
+     "issue #45: a stage rim under the light drops, its stops coloured by the stage, both ways; no stage, no rim"),
+    ("stage_map", '', '(() => { const f = PoolFlow.of(BOARD, run({ cloudPoolId: "P", poolStepId: "r1", firstByteMs: null }), NOW); const g = PoolFlow.of(BOARD, run({ cloudPoolId: "P", poolStepId: "r1", firstByteMs: 120 }), NOW); return [[...f.stage.values()][0], [...g.stage.values()][0]]; })()',
+     '["prefill","decode"]',
+     "issue #45: a cloud request prefills until its first byte, decodes after; the rim's colour follows"),
     ("lap_at", '', '[CableFlow.lapAt(0), CableFlow.lapAt(380), CableFlow.lapAt(NOW), CableFlow.lapAt(NOW + 379), CableFlow.lapAt("x"), CableFlow.lapAt(undefined), CableFlow.lapAt(Infinity)]',
      '[0,0,220,219,0,0,0]',
      "где в круге (380 мс) стоят капли в час now: остаток от деления на круг; negative: часы, что не говорят времени (не число, ничего, бесконечность), — начало круга, "
@@ -148,6 +155,25 @@ PINS = [
      "negative: двойник без ключа ни в чём не запоминается: нет ни нарастания, ни призрака — капли просто есть, пока их рисуют"),
     ("reset_forgets_everything", 'CableFlow.reset(); CableFlow.twin("M", "", NOW, { key: "k", from: { x: 0, y: 0 }, to: { x: 1, y: 1 } });',
      '(() => { CableFlow.reset(); return [CableFlow.seen.size, CableFlow.drawn.size, CableFlow.serial]; })()', '[0,0,0]', "reset: памяти нет, номеров нет — страница начинается заново"),
+    # ── a layer's own keys and a track's own place in the lap (2026-11-08, the drops along a machine's rack, rack-flow.js) ──
+    ("scope_keeps_layers_apart", 'CableFlow.reset();',
+     '(() => { CableFlow.twin("M1 0H40", "", NOW, { key: "main:a", from: { x: 1, y: 0 }, to: { x: 40, y: 0 } }); '
+     'CableFlow.twin("M5 0H40", "", NOW, { key: "rack:b", from: { x: 5, y: 0 }, to: { x: 40, y: 0 } }); CableFlow.round("rack:"); '
+     'const kept = list(CableFlow.drawn); const rack = CableFlow.ghosts(NOW + 100, "rack:"); const main = CableFlow.ghosts(NOW + 100, "main:"); '
+     'CableFlow.round(); const all = CableFlow.ghosts(NOW + 200); '
+     'return [kept, rack.includes("M5 0H40"), rack.includes("M1 0H40"), main, all.includes("M1 0H40") && all.includes("M5 0H40")]; })()',
+     '[["main:a"],true,false,"",true]',
+     "у слоя своя область ключей (доска, Маршрутизация, стойка машины): его round забывает только своё, ghosts рисует угасание только своих; "
+     "negative: без области — все ключи, как было до слоёв"),
+    ("shift_moves_the_lap", 'CableFlow.reset();',
+     '[0, 100, 380].map((shift) => Number(CableFlow.twin("M0 0H40", "", NOW, { shift }).match(/animation-delay:-(\\d+)ms/)[1]))',
+     '[220,320,220]',
+     "сдвиг ставит двойника в другое место круга (дорожки стойки рядом друг с другом); negative: без сдвига и со сдвигом на целый круг — то же место"),
+    ("ghost_keeps_its_shift", 'CableFlow.reset();',
+     '(() => { CableFlow.round(); CableFlow.twin("M0 0H40", "", NOW, { key: "rack:s", shift: 100 }); CableFlow.round(); '
+     'return Number(CableFlow.ghosts(NOW).match(/class="cable-flow fwd fading" d="M0 0H40" style="[^"]*animation-delay:-(\\d+)ms/)[1]); })()',
+     '320',
+     "угасающий двойник стоит там же в круге, где стоял, — его сдвиг с ним"),
     # ── PoolFlow: the way of a request ──
     ("a_request_lights_its_way", '', 'read(run({ cloudPoolId: "P", poolStepId: "sub-1" }))',
      json.dumps({"active": ["client:c23001/P", "row:P/sub-1"], "recent": [], "signature": "client:c23001/P|row:P/sub-1~"}),
@@ -249,7 +275,7 @@ def main():
     # Pins don't depend on each other: the same set run in reverse order must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_cable_flow.tmp.mjs"
     path.write_text(probe)

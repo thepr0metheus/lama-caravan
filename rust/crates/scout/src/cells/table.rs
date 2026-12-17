@@ -3,16 +3,18 @@
 //! cell runs on is leased here, under the table's lock, so that two starts never take one (`PortLease`).
 
 use crate::cells::lease::PortLease;
+use crate::cells::ready::ReadyNote;
 use crate::cells::watchdog::CrashNote;
 use crate::errors::{AppError, PyRepr};
 use crate::models::files::SplitGguf;
 use crate::models::keeper::CellsInUse;
 use crate::models::pace::CopyPace;
-use crate::process::{CellProcess, ProcessParts};
+use crate::process::{CellProcess, MappedFiles, MemoryScope, ProcessParts};
 use os::clock::Clock;
-use rules::{CellId, Coerce};
+use rules::{CellId, Coerce, ScopeSizing};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How fast a cell's run reads: the window of its bytes read, kept for one process. A new run of the cell starts the window again, and a count that went back (a child that left) does too.
@@ -35,6 +37,31 @@ impl RunPace {
     }
 }
 
+/// What a running cell maps of each of its model files (`MappedFiles`, #502, #516), read again no more often than every `EVERY` seconds: `smaps`
+/// walks the pages of every map, and the map of a 100 GB model is millions of them, while a heartbeat and a board's poll both ask
+/// every few seconds. Kept for one process: a new run of the cell is looked at afresh.
+#[derive(Debug, Default)]
+pub struct MapLook {
+    pid: i64,
+    at: Option<f64>,
+    said: Option<MappedFiles>,
+}
+
+impl MapLook {
+    const EVERY: f64 = 30.0;
+
+    /// The last look at the run of `pid`, while it is fresh at `now`; `None`: look again. The look itself is taken with the cell's
+    /// lock let go, as every slow question of a cell is, and kept here after (`keep`).
+    pub fn fresh(&self, pid: i64, now: f64) -> Option<Option<MappedFiles>> {
+        (self.pid == pid && self.at.is_some_and(|at| now - at < Self::EVERY)).then(|| self.said.clone())
+    }
+
+    /// What a look at the run of `pid` at `now` said.
+    pub fn keep(&mut self, pid: i64, now: f64, said: Option<MappedFiles>) {
+        *self = Self { pid, at: Some(now), said };
+    }
+}
+
 /// What a cell knows of itself, behind its one lock.
 #[derive(Debug)]
 pub struct CellFacts {
@@ -44,6 +71,10 @@ pub struct CellFacts {
     pub cache_models: bool,
     /// The memory its start promised to keep resident, in MiB; 0 = none promised.
     pub ram_mib: i64,
+    /// What the memory scope above its process is sized by: what its start will hold of the machine's memory, part by part, and
+    /// the ceiling its operator wrote for the cell (issue #189 weighed the parts; #192 let the operator name the ceiling). The
+    /// promise above is what the ledger refuses other starts by — two figures, two purposes.
+    pub ram_sizing: ScopeSizing,
     /// Crashes since it was last started by hand.
     pub crash: Option<CrashNote>,
     /// Whether THIS run's port has listened yet: `None` = not watched (the machine will not say what listens, or the cell holds no port), `Some(false)` = watched and silent so far, `Some(true)` = it
@@ -56,8 +87,21 @@ pub struct CellFacts {
     pub asked: Vec<String>,
     /// How fast its run reads its model while it loads.
     pub reading: RunPace,
+    /// What its run maps of its model files, and how much of that is in memory (#502).
+    pub mapped: MapLook,
     /// The request its present start came with: what the settings saved since are held against.
     pub request: Option<Map<String, Value>>,
+    /// What its run took to get ready, once it was (`ReadyWatch`, issue #301): none while no run of it answered healthy, and a note of
+    /// another run — its pid says which — is none of the run that runs now.
+    pub ready: Option<ReadyNote>,
+}
+
+/// Permission to repeat this run. The watchdog asks over HTTP without the lock, then checks the run again
+/// and holds this separate lock through its decision. A stop drops the entire cell, a new launch replaces the run.
+#[derive(Default)]
+pub(crate) struct Restart {
+    pub(crate) run: u64,
+    pub(crate) revoked: bool,
 }
 
 /// One cell. A machine can hold several at once, a translator and a whisper cell, say; each keeps its own process, startup record, lock and flag.
@@ -67,6 +111,7 @@ pub struct Cell {
     /// Its process.
     pub process: CellProcess,
     facts: Mutex<CellFacts>,
+    restart: Mutex<Restart>,
     /// The port its run holds: leased by its start and given back when the cell stops or its start fails, set by nothing but the table.
     port: Mutex<Option<i64>>,
 }
@@ -79,15 +124,23 @@ impl Cell {
             startup,
             cache_models: false,
             ram_mib: 0,
+            ram_sizing: ScopeSizing::default(),
             crash: None,
             listened: None,
             name: String::new(),
             asked: Vec::new(),
             reading: RunPace::default(),
+            mapped: MapLook::default(),
             request: None,
+            ready: None,
         };
         let process = CellProcess::new(parts, id);
-        Self { id: id.to_string(), process, facts: Mutex::new(facts), port: Mutex::new(None) }
+        Self { id: id.to_string(), process, facts: Mutex::new(facts), restart: Mutex::default(), port: Mutex::new(None) }
+    }
+
+    /// Serializes the final restart with a confirmed move or deletion, without holding the facts or process lock.
+    pub(crate) fn restart(&self) -> MutexGuard<'_, Restart> {
+        self.restart.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What it knows of itself, under its lock.
@@ -233,6 +286,15 @@ impl CellTable {
         self.report(id, fields.as_object().cloned().unwrap_or_default())
     }
 
+    /// The shelves' progress reporter: the model files are the cells' — a download's words go into the cell's startup
+    /// record this table keeps, and a purge keeps what a running cell holds.
+    pub fn progress(self: &Arc<Self>) -> crate::models::Progress {
+        let table = Arc::clone(self);
+        Arc::new(move |id, fields| {
+            table.report(id, fields);
+        })
+    }
+
     /// A copy of the cell's startup record.
     pub fn startup(&self, id: &str) -> Map<String, Value> {
         self.at(id).facts().startup.clone()
@@ -244,6 +306,22 @@ impl CellTable {
             return false;
         };
         cell.is_running() || Self::LOADING.contains(&cell.phase().as_str())
+    }
+
+    /// Whether a cell of this scout of this name is on its way up and does not hold what it promised yet (issue #316): its files
+    /// are still coming (`LOADING`), or this scout launched its run and the run has not answered its health (`ReadyNote`). The
+    /// machine's figures do not count its pages yet. A run this scout adopted after a restart was up before this scout came.
+    pub fn coming(&self, id: &str) -> bool {
+        let Some(cell) = self.find(id) else {
+            return false;
+        };
+        if Self::LOADING.contains(&cell.phase().as_str()) {
+            return true;
+        }
+        let Some((pid, _)) = cell.process.own_run() else {
+            return false;
+        };
+        !cell.facts().ready.as_ref().is_some_and(|note| note.pid == pid)
     }
 
     /// The clock its cells read.
@@ -260,17 +338,32 @@ impl CellTable {
     pub fn splits(&self) -> &SplitGguf {
         &self.splits
     }
+
+    /// The memory scope the cells run in: what a trial of an engine runs in too (#223).
+    pub fn scope(&self) -> Arc<MemoryScope> {
+        Arc::clone(&self.parts.scope)
+    }
+
+    /// The kernel's word on the machine's memory, as the cells' starts read it.
+    pub fn meminfo(&self) -> &Path {
+        &self.parts.meminfo
+    }
 }
 
 impl CellsInUse for CellTable {
-    fn held_files(&self) -> Vec<String> {
-        let mut keep = Vec::new();
-        for (_, cell) in self.all() {
-            for path in cell.process.named_files() {
-                keep.extend(self.splits.parts(&path));
-            }
-        }
-        keep
+    fn requested(&self) -> Vec<(String, Vec<String>)> {
+        let live = self.live_cells();
+        self.all().into_iter().filter(|(id, _)| live.contains(id)).map(|(id, cell)| (id, cell.facts().asked.clone())).collect()
+    }
+
+    fn named_files(&self) -> Vec<(String, Vec<String>)> {
+        self.all()
+            .into_iter()
+            .filter_map(|(id, cell)| {
+                let files: Vec<String> = cell.process.named_files().iter().flat_map(|path| self.splits.parts(path)).collect();
+                (!files.is_empty()).then_some((id, files))
+            })
+            .collect()
     }
 
     fn live_cells(&self) -> BTreeSet<String> {
@@ -295,7 +388,7 @@ mod tests {
     #![allow(clippy::unwrap_used, reason = "a test may stop where it found something wrong")]
 
     use super::*;
-    use crate::process::{LogPatterns, MemoryScope};
+    use crate::process::{HostProcesses, LogPatterns, MemoryScope};
     use crate::tests::NoTools;
     use os::clock::SystemClock;
 
@@ -305,7 +398,8 @@ mod tests {
             clock: Arc::clone(&clock),
             scope: Arc::new(MemoryScope::new(Arc::new(NoTools), false)),
             patterns: Arc::new(LogPatterns::new().unwrap()),
-            total_memory_mib: None,
+            meminfo: std::path::PathBuf::from("/no/such/meminfo"),
+            processes: HostProcesses::new(std::path::PathBuf::from("/no/such/proc"), Arc::new(NoTools)),
             home: String::new(),
         };
         Arc::new(CellTable::new(parts, Arc::new(SplitGguf::new().unwrap()), clock))

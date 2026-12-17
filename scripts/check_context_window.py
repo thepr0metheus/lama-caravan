@@ -30,7 +30,11 @@ ALLOWED = {ROOT / "scripts" / "check_context_window.py",
            # The stand's engine answers what a real llama-server answers: it says this name, it reads nothing by it.
            ROOT / "scripts" / "stand" / "fake_llama.py",
            ROOT / "scripts" / "test_stand.py"}
-SKIP_DIRS = {"node_modules", ".git", "__pycache__", "var", "logs", "tests"}
+SKIP_DIRS = {"node_modules", ".git", "__pycache__", "var", "logs", "tests",
+             # A checkout of this repo inside the checkout: `.claude/worktrees/…` is where an agent parks its branches, and every
+             # guard that walks the tree reads the same code twice — the one under its foot is not new code, it only made the guard
+             # red at a desk while CI stayed green (2026-11-18).
+             ".claude"}
 
 problems = []
 scanned = 0

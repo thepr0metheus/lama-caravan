@@ -219,7 +219,7 @@
   <!-- header:begin — made by scripts/gen_header.py from its template; change the template, never one page -->
   <header class="topbar" data-t="header">
     <div class="topbar-brand">
-      <a class="sys-back topbar-back" data-t="header-back" href="/board"><span aria-hidden="true">←</span> <span data-i18n="boardPageName">Main board</span></a>
+      <a class="sys-back topbar-back" data-t="header-back" href="/board"><svg class="caravan-icon" data-icon="back" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H4M10 5L3 12L10 19"/></svg> <span data-i18n="boardPageName">Main board</span></a>
       <div class="brand-title">
         <img src="/favicon.svg?v=4" alt="" aria-hidden="true">
         <span class="brand-name-wrap">
@@ -231,17 +231,30 @@
     <h1 class="page-title" data-t="header-page-title" data-i18n="systemSubtitleBrand">System &amp; settings</h1>
     <div class="actions">
       <nav id="headerPages" class="topbar-pages" data-t="header-pages" data-i18n-aria="headerPagesLabel" aria-label="Pages">
-        <a id="headerModelsLink" class="topbar-page" href="/models" data-t="header-models" data-title-i18n="modelsPageSub"><span aria-hidden="true">📦</span> <span class="topbar-page-label" data-i18n="topologyModelsLabel">Models</span></a>
-        <a id="headerHfLink" class="topbar-page" href="/hf" data-t="header-hf" data-title-i18n="hfBrowserTitle"><span aria-hidden="true">🤗</span> <span class="topbar-page-label">Hugging Face</span></a>
-        <a id="headerRoutingLink" class="topbar-page" href="/routing" data-t="header-routing" data-title-i18n="headerRoutingTitle"><span aria-hidden="true">🔀</span> <span class="topbar-page-label" data-i18n="topologyRouterTitle">Routing</span></a>
         <div class="topbar-machines" id="headerMachines" data-t="header-machines">
-          <button id="headerMachinesBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" data-t="header-machines-open" data-title-i18n="headerMachinesTitle"><span aria-hidden="true">🖥</span> <span class="topbar-page-label" data-i18n="topologyMachinesSection">Machines</span><span class="lang-caret" aria-hidden="true">▾</span></button>
+          <button id="headerMachinesBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Machines" data-t="header-machines-open" data-title-i18n="topologyMachinesSection headerMachinesTitle"><svg class="caravan-icon" data-icon="machines" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H16V15H3ZM8 19H12M10 15V19M19 7H21V18H16M6 7H10"/></svg> <span class="topbar-page-label" data-i18n="topologyMachinesSection">Machines</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span></button>
           <div id="headerMachinesMenu" class="topbar-machines-menu" role="menu" hidden data-t="header-machines-menu"></div>
         </div>
+        <div class="topbar-machines" id="headerHardware" data-t="header-hardware">
+          <a id="headerHardwareLink" class="topbar-page" data-t="header-hardware-link" aria-label="Hardware map" data-title-i18n="hardwarePageTitle headerHardwareThisTitle" hidden><svg class="caravan-icon" data-icon="hardware" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V20H3ZM7 8H12V13H7ZM16 8H17V13H16M7 17H14"/></svg> <span class="topbar-page-label" data-i18n="hardwarePageTitle">Hardware map</span></a>
+          <button id="headerHardwareBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Hardware map" data-t="header-hardware-open" data-title-i18n="hardwarePageTitle headerHardwareTitle"><svg class="caravan-icon" data-icon="hardware" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V20H3ZM7 8H12V13H7ZM16 8H17V13H16M7 17H14"/></svg> <span class="topbar-page-label" data-i18n="hardwarePageTitle">Hardware map</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span></button>
+          <div id="headerHardwareMenu" class="topbar-machines-menu" role="menu" hidden data-t="header-hardware-menu"></div>
+        </div>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerModelsLink" class="topbar-page" href="/models" data-t="header-models" data-title-i18n="topologyModelsLabel modelsPageSub" aria-label="Models"><svg class="caravan-icon" data-icon="models" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9L6 4H18L21 9V19H3ZM3 10H21M9 14H15"/></svg> <span class="topbar-page-label" data-i18n="topologyModelsLabel">Models</span></a>
+        <a id="headerHfLink" class="topbar-page" href="/hf" data-t="header-hf" data-title-i18n="hfBrowserTitle" aria-label="Hugging Face"><svg class="caravan-icon" data-icon="hf" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5V19M10 5V19M3 12H10M15 19V5H22M15 12H20"/></svg> <span class="topbar-page-label">Hugging Face</span></a>
+        <a id="headerQuantsLink" class="topbar-page" href="/quants" data-t="header-quants" data-title-i18n="quantsPageTitle quantsPageSub" aria-label="Quants &amp; formats"><svg class="caravan-icon" data-icon="quants" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V11H3ZM9 4V11M15 4V11M3 15H21V20H3ZM12 15V20"/></svg> <span class="topbar-page-label" data-i18n="quantsPageTitle">Quants &amp; formats</span></a>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerEnginesLink" class="topbar-page" href="/engines" data-t="header-engines" data-title-i18n="engineCatalogTitle enginesPageSub" aria-label="Engines"><svg class="caravan-icon" data-icon="engines" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5H21V19H3ZM10 8.5L15.5 12L10 15.5Z"/></svg> <span class="topbar-page-label" data-i18n="engineCatalogTitle">Engines</span></a>
+        <a id="headerParamsLink" class="topbar-page" href="/params" data-t="header-params" data-title-i18n="launchParamsPage" aria-label="Engine launch parameters"><svg class="caravan-icon" data-icon="params" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3V7M6 12V21M4 7H8V12H4ZM17 3V12M17 17V21M15 12H19V17H15Z"/></svg> <span class="topbar-page-label" data-i18n="launchParamsPage">Engine launch parameters</span></a>
+        <a id="headerRoutingLink" class="topbar-page" href="/routing" data-t="header-routing" data-title-i18n="topologyRouterTitle headerRoutingTitle" aria-label="Routing"><svg class="caravan-icon" data-icon="routing" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12H7Q10 12 10 9T13 6H21M7 12Q10 12 10 15T13 18H21M18 3L21 6L18 9M18 15L21 18L18 21"/></svg> <span class="topbar-page-label" data-i18n="topologyRouterTitle">Routing</span></a>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerBenchmarksLink" class="topbar-page" href="/benchmarks" data-t="header-benchmarks" data-title-i18n="benchmarksPageTitle benchmarksPageSub" aria-label="Benchmarks"><svg class="caravan-icon" data-icon="benchmarks" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3V20H21M7 15L12 9L15 12L21 5M17 5H21V9"/></svg> <span class="topbar-page-label" data-i18n="benchmarksPageTitle">Benchmarks</span></a>
+        <a id="headerTokensLink" class="topbar-page" href="/tokens" data-t="header-tokens" data-title-i18n="tokensPageTitle tokensPageSub" aria-label="Token counters"><svg class="caravan-icon" data-icon="tokens" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5H21V19H3ZM9 9V15M6 11L9 9M13 10Q15 7 18 10L13 15H18"/></svg> <span class="topbar-page-label" data-i18n="tokensPageTitle">Token counters</span></a>
       </nav>
       <div class="user-chip" id="userChip" hidden data-t="header-user-chip">
         <button id="userChipBtn" type="button" aria-haspopup="menu" aria-expanded="false" data-t="header-user-menu-open">
-          <span class="user-chip-ico">👤</span><span id="userChipName" data-t="header-user-name"></span><span class="lang-caret" aria-hidden="true">▾</span>
+          <svg class="caravan-icon" data-icon="profile" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2M12 6A3 3 0 1 0 12 12A3 3 0 1 0 12 6M5 19Q12 10 19 19"/></svg><span id="userChipName" data-t="header-user-name"></span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span>
         </button>
         <div id="userMenu" class="user-menu" hidden data-t="header-user-menu">
           <button id="userMenuLogout" type="button" data-i18n="authLogout" data-t="header-user-logout">Log out</button>
@@ -249,7 +262,7 @@
       </div>
       <div class="lang-select" id="langSelect">
         <button id="langTrigger" class="lang-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="a11yInterfaceLanguage" aria-label="Interface language" data-t="header-lang-open">
-          <span class="lang-emoji" id="langTriggerEmoji">☕</span><span class="lang-code" id="langTriggerCode" data-t="header-lang-current">EN</span><span class="lang-caret" aria-hidden="true">▾</span>
+          <span id="langTriggerEmoji"><svg class="caravan-icon" data-icon="language" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 4H22V17H13L8 21V17H2ZM7 13L10 7L13 13M8 11H12M16 8H19M16 12H18"/></svg></span><span class="lang-code" id="langTriggerCode" data-t="header-lang-current">EN</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span>
         </button>
         <ul class="lang-menu" id="langMenu" role="listbox" tabindex="-1" hidden data-t="header-lang-menu" data-i18n-aria="a11yInterfaceLanguage" aria-label="Interface language"></ul>
       </div>
@@ -260,28 +273,28 @@
   <div class="sys-wrap">
     <aside class="sys-rail">
     <div class="sys-title">
-      <h2><span aria-hidden="true">🛠</span> <span data-i18n="systemInfoTitle">System</span></h2>
-      <p data-i18n="sysSubtitle">Controller health, llama.cpp build, accounts and diagnostics — everything operational lives here.</p>
+      <h2><span aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-system)" aria-hidden="true"></span></span> <span data-i18n="systemInfoTitle">System</span></h2>
+      <p data-i18n="sysSubtitle">Controller health, accounts and diagnostics — everything operational lives here.</p>
     </div>
 
     <nav class="sys-tabs" role="tablist" id="sysTabs">
       <button class="sys-tab active" data-tab="controller" role="tab" aria-selected="true" data-t="system-tab-controller">
-        <span class="sys-tab-ico" aria-hidden="true">⚙️</span><span class="sys-tab-label" data-i18n="controllerSection">Controller</span>
+        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-controller)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="controllerSection">Controller</span>
       </button>
-      <button class="sys-tab" data-tab="llama" role="tab" aria-selected="false" data-t="system-tab-llama">
-        <span class="sys-tab-ico" aria-hidden="true">🦙</span><span class="sys-tab-label">llama.cpp</span>
+      <button class="sys-tab" data-tab="vllm" role="tab" aria-selected="false" data-t="system-tab-vllm">
+        <span class="sys-tab-ico" aria-hidden="true">⚡</span><span class="sys-tab-label">vLLM</span>
       </button>
       <button class="sys-tab" data-tab="driver" role="tab" aria-selected="false" data-t="system-tab-driver">
-        <span class="sys-tab-ico" aria-hidden="true">🎮</span><span class="sys-tab-label" data-i18n="driverSection">GPU driver</span>
+        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-driver)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="driverSection">GPU driver</span>
       </button>
       <button class="sys-tab" data-tab="security" role="tab" aria-selected="false" data-t="system-tab-security">
-        <span class="sys-tab-ico" aria-hidden="true">🛡️</span><span class="sys-tab-label" data-i18n="securitySection">Security</span>
+        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-security)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="securitySection">Security</span>
       </button>
       <button class="sys-tab" data-tab="settings" role="tab" aria-selected="false" data-t="system-tab-settings">
-        <span class="sys-tab-ico" aria-hidden="true">💾</span><span class="sys-tab-label" data-i18n="settingsBundleSection">Settings file</span>
+        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-backup)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="settingsBundleSection">Settings file</span>
       </button>
       <button class="sys-tab" data-tab="diag" role="tab" aria-selected="false" data-t="system-tab-diag">
-        <span class="sys-tab-ico" aria-hidden="true">🩺</span><span class="sys-tab-label" data-i18n="diagSection">Diagnostics</span>
+        <span class="sys-tab-ico" aria-hidden="true"><span class="caravan-mark" style="--mark:var(--icon-diagnostics)" aria-hidden="true"></span></span><span class="sys-tab-label" data-i18n="diagSection">Diagnostics</span>
       </button>
     </nav>
 
@@ -302,18 +315,8 @@
       </div>
     </section>
 
-    <section class="sys-panel" data-panel="llama">
+    <section class="sys-panel" data-panel="vllm">
       <div class="panel llama-panel">
-        <div class="section-title">
-          <h2 class="title-with-tip"><span id="sysLlamaHead">llama.cpp</span><span id="llamaCppTip"></span></h2>
-          <div class="button-row">
-            <span class="button-with-tip"><button id="checkLlamaBtn" type="button" data-i18n="checkVersions" data-t="system-llama-versions-check">Check versions</button><span id="checkVersionsTip"></span></span>
-            <span class="button-with-tip"><button id="updateLlamaBtn" type="button" class="danger" data-i18n="updateBuild" data-t="system-llama-build-update">Update build</button><span id="updateBuildTip"></span></span>
-          </div>
-        </div>
-        <div id="llamaCppSummary" class="llama-summary" data-t="system-llama-summary" role="region" aria-labelledby="sysLlamaHead"></div>
-        <h3 class="llama-builds-title" id="sysBuildsHead" data-i18n="archivedBuilds">Archived builds</h3>
-        <div id="llamaBuildsList" class="llama-builds-list" data-t="system-llama-builds" role="region" aria-labelledby="sysBuildsHead"></div>
         <div class="vllm-head">
           <h3 class="llama-builds-title" id="sysVllmHead" data-i18n="vllmRunnerTitle">vLLM runner</h3>
           <label class="vllm-machine" hidden><span data-i18n="vllmMachine">Machine</span>
@@ -419,7 +422,7 @@
     <div class="modal model-gc-modal" role="dialog" aria-modal="true" aria-label="Model cache cleanup">
       <div class="modal-head-row">
         <strong data-i18n="gcTitle">Models disk cleanup</strong>
-        <button class="icon-action compact" id="modelGcClose" aria-label="Close" data-t="system-gc-close">✕</button>
+        <button class="icon-action compact" id="modelGcClose" aria-label="Close" data-t="system-gc-close"><span class="caravan-mark" style="--mark:var(--icon-close)" aria-hidden="true"></span></button>
       </div>
       <p class="muted" id="modelGcSummary" data-t="system-gc-summary">…</p>
       <div id="modelGcList" class="model-gc-list" data-t="system-gc-list"></div>

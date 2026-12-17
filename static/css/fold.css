@@ -32,82 +32,10 @@
   right: -11px;
 }
 
-/* ── a cell opens in a window ────────────────────────────────────────────
-   Since 2026-09-25 a folded cell no longer floats over its lane: a click on
-   its line opens its card as a window over a dimmed board (the operator's
-   choice). The window (cell-window.js CellWindow) lays out what the card
-   computed: its buttons carry the card's own data attributes, its live
-   numbers are patched in place as the card's are, and it repaints with the
-   lane. */
-.fold-slot > .cell-window,
-.fold-slot > .cell-window-backdrop { display: none; }
-.fold-slot.open > .cell-window-backdrop {
-  display: block;
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  background: rgba(3, 6, 8, 0.55);
-}
-.fold-slot.open > .cell-window {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  position: fixed;
-  left: 50%;
-  /* The lanes sit in their own stacking context, under the page's top bar:
-     the window centres below it, so its title and ✕ are never under the bar. */
-  top: calc(50% + 30px);
-  transform: translate(-50%, -50%);
-  z-index: 901;
-  box-sizing: border-box;
-  width: min(660px, calc(100vw - 32px));
-  max-height: calc(100vh - 124px);
-  overflow: auto;
-  padding: 14px 16px 16px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
-  background: var(--panel);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-}
-.cell-window-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-/* ── the window, variant Г (cell-window.js; the owner, 2026-10-24) ─────────
-   The passport on top, a band that says what the cell does now with its one
-   main button, the rest in tabs. One height for every tab: the window does not
-   jump as the tabs change, and only the panels scroll. Colours come from the
-   theme's tokens, so the window reads in either theme. Every button here sets
-   its own height: the board's buttons carry a 34px minimum (cards.css). */
-.fold-slot.open > .cell-window.cw {
-  gap: 0;
-  padding: 0;
-  width: min(700px, calc(100vw - 32px));
-  height: min(640px, calc(100vh - 124px));
-  overflow: hidden;
-}
-.cw-live { display: contents; }
-.cw .cell-window-head { position: relative; align-items: flex-start; padding: 14px 16px 12px; }
-.cwh-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.cwh-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.cw .cwh-name { font-size: 18px; letter-spacing: -.01em; white-space: normal; overflow-wrap: anywhere; }
-.cwh-facts { font-size: 12.5px; color: var(--muted); }
-.cwh-where { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.cw .cwh-addr {
-  display: inline-flex; align-items: center; gap: 6px;
-  box-sizing: border-box; height: 26px; min-height: 0; padding: 0 9px;
-  border-radius: 7px; border: 1px solid var(--line); background: var(--field);
-  color: var(--text); font: 550 12px/1 ui-monospace, "SF Mono", Menlo, monospace; cursor: pointer;
-}
-.cw .cwh-addr svg { color: var(--muted); }
-.cw .cwh-addr:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-.cwh-place { font-size: 12px; color: var(--muted); }
-.cwh-icon {
-  flex-shrink: 0; box-sizing: border-box; width: 32px; height: 32px; min-height: 0; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer;
-}
-.cwh-icon:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-.cwh-icon:focus-visible, .cw-tab:focus-visible, .cw-act:focus-visible, .cw-btn:focus-visible, .cwm-item:focus-visible,
-.cw .cwh-addr:focus-visible, .cw-band-more:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
-.cw .cwh-close { margin-left: 0; align-self: flex-start; width: 32px; height: 32px; }
+/* A saved assembly's panels (cell-details.js) stand in the stage of the machine page's launch block, its ⋯ menu at the foot of its path
+   (issue #104); what follows is their look. */
+.cw-btn:focus-visible, .cwm-item:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+
 .cwh-menu {
   position: absolute; top: 50px; right: 56px; z-index: 3; width: 280px; padding: 6px;
   border-radius: 10px; border: 1px solid var(--line); background: var(--panel);
@@ -133,72 +61,18 @@
 .cwm-switch.on { justify-content: flex-end; background: var(--accent); }
 .cwm-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 
-.cw-band {
-  --cw-tone: var(--muted);
-  margin: 0 16px; padding: 12px 12px 12px 14px;
-  display: flex; align-items: center; gap: 12px;
-  border-radius: 11px;
-  border: 1px solid color-mix(in srgb, var(--cw-tone) 34%, var(--line));
-  background: color-mix(in srgb, var(--cw-tone) 8%, var(--panel));
-}
-.cw-band.good { --cw-tone: var(--good); }
-.cw-band.busy { --cw-tone: var(--yellow); }
-.cw-band.bad { --cw-tone: var(--bad); }
-.cw-dot {
-  flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--cw-tone);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--cw-tone) 20%, transparent);
-}
-.cw-band-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.cw-band-title { font-size: 15px; color: color-mix(in srgb, var(--cw-tone) 50%, var(--text)); }
-.cw-band-sub { min-width: 0; font-size: 12px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
-.cw-band-sub .model-status-line { padding-left: 0; }
-.cw-band-sub .model-status-line .msl-text { font-size: 12px; white-space: normal; }
-.cw-band-more {
-  flex: none; box-sizing: border-box; height: 30px; min-height: 0; padding: 0 10px;
-  border: 0; border-radius: 7px; background: transparent; color: var(--muted);
-  font: 600 12px/1 inherit; cursor: pointer;
-}
-.cw-band-more:hover { color: var(--text); background: color-mix(in srgb, var(--cw-tone) 12%, transparent); }
-.cw-act {
-  flex: none; display: inline-flex; align-items: center; gap: 8px;
-  box-sizing: border-box; height: 38px; min-height: 0; padding: 0 18px;
-  border-radius: 10px; font: 650 13.5px/1 inherit; cursor: pointer;
-}
-.cw-act.go {
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
-  background: color-mix(in srgb, var(--accent) 22%, var(--panel)); color: var(--text);
-}
-.cw-act.halt {
-  border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line));
-  background: color-mix(in srgb, var(--bad) 10%, var(--panel)); color: color-mix(in srgb, var(--bad) 72%, var(--text));
-}
-.cw-act[disabled] { border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: default; }
-
-.cw-tabs {
-  display: flex; gap: 2px; margin-top: 10px; padding: 0 12px;
-  border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none;
-}
-.cw-tab {
-  flex: none; box-sizing: border-box; height: 38px; min-height: 0; padding: 0 12px;
-  border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent;
-  color: var(--muted); font: 600 13px/1 inherit; cursor: pointer; white-space: nowrap;
-}
-.cw-tab:hover { color: var(--text); }
-.cw-tab.on { color: var(--text); border-bottom-color: var(--accent); }
-.cw-panels { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 18px; }
 .cw-panel { display: flex; flex-direction: column; gap: 14px; }
 .cw-panel[hidden] { display: none; }
 
 .cw-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
-.cw-tile, .cw-mem-card {
+.cw-tile {
   min-width: 0; padding: 10px 11px; display: flex; flex-direction: column; gap: 5px;
   border-radius: 9px; border: 1px solid var(--line); background: var(--field);
 }
 .cw-tile-label { font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .cw-tile-value { font-size: 19px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text); overflow-wrap: anywhere; }
-.cw-tile-sub, .cw-mem-sub, .cw-mem-name { font-size: 11.5px; color: var(--muted); }
-.cw-mem-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-.cw-mem-figure { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cw-tile-sub { font-size: 11.5px; color: var(--muted); }
+
 .cw-sec { display: flex; flex-direction: column; gap: 8px; }
 .cw-sec-title { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .cw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -267,40 +141,67 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .cw-chat-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cw-chat-memory { font-size: 11.5px; color: var(--muted); }
 .cw-chat-gap { flex: 1; }
+/* What the model takes in and gives out, under the chat's lead (issue #179). */
+.cw-chat-facts { font-size: 11.5px; color: var(--muted); margin: 2px 0 8px; }
+.cw-chat-mod-unsaid { border-bottom: 1px dotted var(--muted); cursor: help; }
+.cw-chat-novision { color: var(--text); }
+/* The visible way to attach a picture, beside the message box (issue #179). */
+.cw-chat-attach-pick { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; cursor: pointer; user-select: none; }
+.cw-chat-attach-pick:hover { color: var(--text); border-color: var(--muted); }
+/* What is pasted into the draft (cell-chat.js, issue #42): a picture as a thumbnail, another file as its name and size, each
+   with a way back out; the same chips keep what a sent message attached. A file the page could not attach says so in words. */
+.cw-chat-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.cw-attach { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.cw-attach-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.cw-attach-file { display: inline-flex; flex-direction: column; gap: 2px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); max-width: 220px; }
+.cw-attach-name { font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cw-attach-size { font-size: 11px; color: var(--muted); }
+.cw-attach-rm { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 12px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.cw-attach-rm:hover { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.cw-attach-error { font-size: 12px; color: var(--bad); }
+.cw-turn-attach { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cw-turn-attach .cw-attach-thumb { width: 72px; height: 72px; }
 .cw-talk-ways { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-/* The settings edited in the window (cell-settings.js): a search and "only those set" on top, the dialog's tabs as groups on
-   the left, the fields on the right — a changed one outlined. What is not applied stands at the window's foot, under the
-   panels, where no scrolling hides it. The board's inputs are 42px tall and its boxes 22px (cards.css): sized here in full. */
+/* The settings of a cell, said by meaning (cell-settings.js, issue #197): a search and "only those set" on top, the
+   dictionary's meanings the cell's config states — each its value in words, the source of that number beside it — and
+   under them one button to the engine's fields: the dialog's own editor node, moved into this tab, never copied (#196).
+   What is not applied stands at the window's foot, under the panels, where no scrolling hides it. The board's inputs
+   are 42px tall and its boxes 22px (cards.css): sized here in full. */
 .cws-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cws .cws-query {
   box-sizing: border-box; flex: 1 1 220px; width: auto; min-width: 0; height: 34px; min-height: 0; padding: 0 11px;
   border-radius: 9px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: 500 13px/1 inherit;
 }
 .cws-only { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
-.cws .cws-only input, .cws .cws-toggle { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
-.cws-body { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 14px; align-items: start; }
-.cws-groups { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
-.cws .cws-group {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
-  box-sizing: border-box; height: 32px; min-height: 0; padding: 0 10px;
-  border: 0; border-radius: 7px; background: transparent; color: var(--muted);
-  font: 550 12.5px/1.2 inherit; text-align: left; cursor: pointer;
-}
-.cws .cws-group:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); }
-.cws .cws-group.on { color: var(--text); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.cws-count { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
-.cws-fields { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.cws-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 210px); gap: 10px; align-items: center;
+.cws .cws-only input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
+/* The rows of meanings: the star, then the drawing of a row (cell-settings.js) — the label, the fields that carry
+   the value, the control, the help. The same row stands alone (idle: the form speaks of another cell), so the star's
+   column appears only with the star. */
+.cws-meanings { display: flex; flex-direction: column; gap: 6px; }
+.cwm {
+  display: flex; align-items: flex-start; gap: 8px;
   padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--field);
 }
-.cws-row[data-t-state="changed"] { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
-.cws-name { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-/* The star at a field brings it to the dialog's Favorites and the wizard's main fields (1.3.638): beside the name, quiet until
+.cwm[data-t-state="changed"] { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.cwm > .am-field { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
+.cwm .am-field-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.cwm .am-field-top b { font-size: 12.5px; color: var(--text); }
+.cwm .am-field-top code { font-size: 11px; color: var(--muted); background: transparent; overflow-wrap: anywhere; }
+.cwm .am-value { font: 500 12.5px/1.45 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
+.cwm .am-input, .cwm select.am-input {
+  box-sizing: border-box; width: 100%; max-width: 340px; height: 30px; min-height: 0; padding: 0 9px;
+  border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  font: 500 12.5px/1 ui-monospace, "SF Mono", Menlo, monospace;
+}
+.cwm .am-hint { font-size: 11.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.cwm .launch-field-remove {
+  flex: none; width: 22px; height: 22px; min-height: 0; margin-top: 2px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.cwm .launch-field-remove:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+/* The star at a meaning's field brings that field to the dialog's Favorites (1.3.638): beside the row, quiet until
    pressed. It shipped with no rule at all and stood as a white browser button the width of the name over every field
-   (2026-10-26). The editor's rules hang on its own root (.cws), not on the cell window: the wizard draws the same editor. */
-.cws-name:has(> .cws-star) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; row-gap: 3px; align-items: center; }
-.cws-name > .cws-note { grid-column: 2; }
+   (2026-10-26). The rules hang on the row itself, not on the cell window: the same drawing is the builder's card. */
 .cws .cws-star {
   flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0;
   border: 0; border-radius: 6px; background: transparent; color: var(--muted);
@@ -308,32 +209,142 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .cws .cws-star:hover { opacity: 1; color: var(--text); }
 .cws .cws-star.on { opacity: 1; color: var(--yellow); }
-.cws-name label { font: 600 12px/1.25 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
+.cws .cws-query:focus-visible, .cwm .am-input:focus-visible, .cws .cws-star:focus-visible,
+.cwm .launch-field-remove:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
 .cws-note { font-size: 11.5px; line-height: 1.4; color: var(--muted); }
-.cws-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.cws .cws-input {
-  box-sizing: border-box; width: 100%; height: 30px; min-height: 0; padding: 0 9px;
-  border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
-  font: 500 12.5px/1 ui-monospace, "SF Mono", Menlo, monospace;
+/* Fields the config states that no meaning of this engine carries (EXTRA_ARGS first): named, not hidden — and a
+   different colour from the quiet line under them, so being unnamed reads as a gap, not as a caption. */
+.cws-note[data-t-state="unknown"] { color: var(--yellow); }
+/* Search and "only those set" put rows away and mark the found ones without redrawing either. Of the engine's
+   fields — the form's own rows — the filter dims what it can name by: `.field` carries a display of its own
+   (monitor.css), so putting one away has to out-weigh that rule here. */
+.cwm.cws-off { display: none; }
+.cwm.cws-found { background: color-mix(in srgb, var(--accent) 7%, var(--field)); }
+#cellEditor .field.cws-off { display: none; }
+#cellEditor .field.cws-found { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 8px; }
+/* The host of the engine's fields: empty and unlit between mounts; the one editor, once it comes, fills it —
+   the editor's own markup, sized by its own rules already at work on it. */
+.cws-engine { min-width: 0; }
+.cws-engine:empty { display: none; }
+/* The second half (#650, the owner's mockup 4). Its button shows it in place of the first half; the line of the build stands last, under
+   it. The editor's node stands in one column, in the mockup's order: the service fields — with the caravan's tools of the build after
+   them: backups, the schedule, the model cache —, the assembly's fields, its own words. The node's own box, its
+   header, its tabs and its two old command panels are not drawn here: the line under the node says the command. Rules of the host only:
+   the node keeps its markup (one node, moved, never copied: #196); its parts become the column's items (display: contents), ordered. */
+.cws[data-cws-half="fields"] > :is([data-cw-layer="engine-id"], .cws-eid-list, .cws-trial, .cw-lead, [data-cw-layer="top"], [data-cw-layer="values"]) { display: none; }
+.cws[data-cws-half="fields"] > .cws-engine { order: 1; }
+.cws[data-cws-half="fields"] > [data-cw-layer="line"] { order: 2; }
+.cws-engine #cellEditor {
+  width: auto; height: auto; display: flex; flex-direction: column; gap: 10px;
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
 }
-.cws .cws-input[readonly] { color: var(--muted); }
-.cws .cws-query:focus-visible, .cws .cws-input:focus-visible, .cws .cws-toggle:focus-visible, .cws .cws-group:focus-visible,
-.cws .cws-star:focus-visible {
-  outline: 2px solid var(--accent-strong); outline-offset: 1px;
+.cws-engine #cellEditor :is(.topo-edit-body, .topo-edit-main, .topo-edit-form, .topo-edit-aside, #tr-llamaFields, #tr-llamaAside,
+  #tr-dynamicFields, .advanced-tabs, .advanced-tab-body, .advanced-tab-panel) { display: contents; }
+/* No header either: the page's own Tour button starts the editor's tour while the node stands here (onboarding-tours.js currentSteps). */
+.cws-engine #cellEditor > .topo-edit-header { display: none; }
+/* The parts of the tab panels too: form.js renderFields moves the chat template's panel into one; a part no rule orders stands first. */
+.cws-engine #cellEditor :is(.topo-edit-form, #tr-llamaFields, .topo-edit-aside, .advanced-tab-panel) > *,
+.cws-engine #cellEditor .advanced-group { order: 5; }
+/* The service fields as the mockup lists them: the model and its name at the machine's entry, then its place — the compute target, the
+   map of the cards, what the model takes —, then the scout's cache, then the tools. Each rule weighs at least as much as the rule above it
+   (an id in each) and comes later: of two rules of one weight the later wins (scripts/test_cell_settings_css.py holds the order). */
+.cws-engine #cellEditor #llamaRemoteEditForm > :is(.tr-block-head[data-tr-block="service"], .model-file-field, .cell-kind-row,
+  .model-name-field) { order: 1; }
+.cws-engine #cellEditor :is(#tr-computeTarget, #tr-placementMap, #tr-modelInsight, .aside-host-stats) { order: 2; }
+.cws-engine #cellEditor :is(#tr-cacheRow, #tr-cacheByFolder, #tr-commandAside),
+.cws-engine #cellEditor #tr-llamaAside > * { order: 3; }
+.cws-engine #cellEditor :is(#tr-llamaFields > .tr-block-head[data-tr-block="own"], .extra-args-group) { order: 6; }
+.cws-engine #cellEditor :is(.config-search, .advanced-tab-bar, .fav-mirrors, .extra-args-group > h3),
+.cws-engine #cellEditor #tr-llamaAside > .panel:has(> :is(#tr-currentCmdline, #tr-previewCmdline)) { display: none; }
+.cws-engine #cellEditor .advanced-tabs::before, .cws-engine #cellEditor .advanced-tabs::after { content: none; }
+.cws-engine #cellEditor .advanced-group { padding: 0; border: 0; }
+.cws-engine #cellEditor .advanced-group.cws-off { display: none; }
+.cws-engine #cellEditor .advanced-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.tr-block-head { display: none; }
+.cws-engine #cellEditor .tr-block-head {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; padding-top: 10px; border-top: 1px solid var(--line);
 }
-.cws-default { font-size: 11px; color: var(--muted); }
-.cw-set-more { margin-top: 2px; }
+.cws-engine #cellEditor .tr-block-head b { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cws-engine #cellEditor .tr-block-head span { font-size: 11.5px; color: var(--muted); }
+.tr-fields-more { margin: 0; font-size: 11.5px; color: var(--muted); }
+.cws-engine #cellEditor .tr-fields-more:not([hidden]) { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.tr-fields-all {
+  min-height: 0; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--line);
+  background: transparent; color: var(--text); font: 500 11.5px/1.4 inherit; cursor: pointer;
+}
+.cw-btn.is-pressed { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); cursor: default; }
+/* The values of a build by alias (#650 step 4, the owner's mockups of 2026-12-12): the engine ID the build is on, with its picker and
+   the trial of another engine's ID; the aliases with a command on it by the groups of /params, each row its name, its value typed by
+   its template, what its command writes and the model's advice; under them the line, each word in the colour of its source. */
+.cws-eid { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cws-eid-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cws .cws-eid-pick {
+  display: inline-flex; align-items: baseline; gap: 6px; height: 30px; min-height: 0; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--field); color: var(--text); font: 500 12.5px/1 inherit; cursor: pointer;
+}
+.cws .cws-eid-pick:disabled { cursor: default; opacity: .8; }
+.cws-eid-engine { font-size: 11.5px; color: var(--muted); }
+.cws-eid-note { flex: 1 1 200px; min-width: 0; font-size: 11.5px; color: var(--muted); }
+.cws-eid-link { font-size: 12px; color: var(--accent); text-decoration: none; }
+.cws-eid-list, .cws-trial {
+  display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--panel);
+}
+.cws-eid-head { margin: 6px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.cws .cws-eid-option {
+  display: flex; align-items: baseline; gap: 6px; min-height: 0; padding: 5px 8px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--text); font: 500 12.5px/1.3 inherit; text-align: start; cursor: pointer;
+}
+.cws .cws-eid-option:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.cws .cws-eid-option.is-current { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.cws .cws-eid-option:disabled { cursor: default; opacity: .55; }
+.cws-trial { border-color: color-mix(in srgb, var(--yellow) 55%, var(--line)); font-size: 12.5px; line-height: 1.45; }
+.cws-trial p { margin: 0; }
+.cws-trial .cws-trial-warn { color: color-mix(in srgb, var(--yellow) 80%, var(--text)); }
+/* The aliases that leave the line, each with its value; a long list scrolls in its own box, so the buttons under it stay in sight. */
+.cws-trial-lost { margin: 0; padding-inline-start: 18px; max-height: 10.5em; overflow-y: auto; }
+.cws .cws-eid-option.is-trial { background: color-mix(in srgb, var(--yellow) 14%, transparent); }
+.cws-trial-head { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--yellow); }
+.cws-group { display: flex; flex-direction: column; gap: 6px; }
+.cws-group.cws-off { display: none; }
+.cws-group-head { margin: 8px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cws-group-count { margin-inline-start: 6px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.bv-row { display: grid; grid-template-columns: auto minmax(140px, 1.1fr) minmax(150px, 1fr) minmax(170px, 1.3fr); align-items: start; }
+.bv-row:not(:has(.cws-star)) { grid-template-columns: minmax(140px, 1.1fr) minmax(150px, 1fr) minmax(170px, 1.3fr); }
+.bv-row[data-t-state="refused"] { border-color: color-mix(in srgb, var(--yellow) 60%, var(--line)); }
+.bv-row[data-t-state="unheld"] { opacity: .75; }
+.bv-name, .bv-input, .bv-words { display: grid; gap: 3px; min-width: 0; }
+.bv-name b { font-size: 12.5px; color: var(--text); }
+.bv-comment { font-size: 11.5px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.bv-words code { font-size: 11.5px; color: var(--muted); background: transparent; overflow-wrap: anywhere; }
+/* The alias's command beside its field, then what it writes: the command quiet, the words the line gets in the colour of the aliases. */
+.bv-words code.bv-command { color: color-mix(in srgb, var(--muted) 85%, var(--text)); }
+.bv-words code.bv-result.is-words { color: var(--accent); }
+.bv-unheld { font-size: 11.5px; line-height: 1.4; color: var(--yellow); }
+.bv-advice { font-size: 11.5px; color: var(--yellow); }
+.bv-advice.is-same { color: var(--good); }
+.cws .bv-advice-take {
+  min-height: 0; padding: 1px 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--yellow) 55%, var(--line));
+  background: transparent; color: var(--text); font: 500 11.5px/1.4 inherit; cursor: pointer;
+}
+.bv-line { display: grid; gap: 4px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--field); }
+.bv-line-head { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.bv-line-words { font: 500 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace; background: transparent; overflow-wrap: anywhere; }
+.bv-line.is-asking .bv-line-words { opacity: .55; }
+.bv-line-legend { margin: 0; display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; }
+.bv-src-service { color: var(--muted); }
+.bv-src-build { color: var(--yellow); }
+.bv-src-alias { color: var(--accent); }
+.bv-src-own { color: var(--good); }
 .cw-foot { flex: none; padding: 10px 16px 12px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
 .cw-foot:empty { display: none; }
 .cw-dirty { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .cw-dirty-text { flex: 1 1 260px; min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
-.cw .cw-place-map { margin-top: 0; }
+
 @media (max-width: 560px) {
-  .cws-body { grid-template-columns: 1fr; }
-  .cws-groups { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
-  .cws .cws-group { width: auto; flex: none; }
-  .cws-row { grid-template-columns: 1fr; }
-  .cws-value { justify-content: flex-start; }
+  .cwm { flex-wrap: wrap; }
+  .bv-row, .bv-row:not(:has(.cws-star)) { grid-template-columns: 1fr; }
+  .cwm .am-input, .cwm select.am-input { max-width: none; }
 }
 /* The overview carries the card's notes whole, and a failed cell's reason first. */
 .cw .node-server-note { display: block; padding: 0; font-size: 13px; line-height: 1.55; color: var(--text); -webkit-line-clamp: unset; overflow: visible; }
@@ -348,30 +359,7 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .cw .llama-err-block .llama-err-raw { font-size: 11px; opacity: .75; }
 @media (max-width: 560px) {
   .cw-rows { grid-template-columns: 1fr; }
-  .cw-band { flex-wrap: wrap; }
 }
-
-.cwh-name { min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cwh-addr { flex-shrink: 0; font-size: 11.5px; color: var(--muted); }
-.cwh-via { flex-shrink: 0; font: 600 11.5px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--cell-accent, var(--muted)); }
-/* Sized here in full: the board's buttons carry a 34px minimum height (cards.css). */
-.cwh-close {
-  margin-left: auto;
-  flex-shrink: 0;
-  align-self: center;
-  box-sizing: border-box;
-  width: 28px;
-  height: 28px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.cwh-close:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-.cwh-close:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 
 /* A floating agent card is its own layer. Inside its lane card the agent block
    is drawn transparent and unpadded (canvas.css, .topology-card.agent-card) —

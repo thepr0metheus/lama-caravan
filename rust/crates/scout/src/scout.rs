@@ -1,13 +1,10 @@
 //! The scout of one machine, put together from its parts: who owns what, and nothing else. The scout knows its machine only: cards, cells, builds. Each part does one job and gets only the parts it needs; none of them reaches the others through the scout.
 
 use crate::api::answering::Answering;
-use crate::cells::autostart::Autostart;
-use crate::cells::logs::CellLogs;
-use crate::cells::migration::StateByCell;
-use crate::cells::reconcile::Reconcile;
-use crate::cells::suspect::CrashSuspect;
-use crate::cells::watchdog::Watchdog;
-use crate::cells::{Cells, CellsParts};
+use crate::cells::{
+    Cells, CellsParts, autostart::Autostart, logs::CellLogs, migration::StateByCell, ready::ReadyWatch, reconcile::Reconcile,
+    suspect::CrashSuspect, watchdog::Watchdog,
+};
 use crate::commands::{Commands, SystemCommands};
 use crate::config::ScoutConfig;
 use crate::driver::DriverFacts;
@@ -26,22 +23,26 @@ use crate::heartbeat::Heartbeat;
 use crate::http_client::HttpClient;
 use crate::identity::HostIdentity;
 use crate::machine::Machine;
-use crate::models::SystemDisks;
+use crate::measure::HardwareMeasure;
+use crate::models::cache_off::LibraryFinder;
 use crate::models::files::SplitGguf;
+use crate::models::{SystemDisks, Walk};
 use crate::own_release::{OwnUpdate, Running};
 use crate::paths::ScoutPaths;
 use crate::process::LogPatterns;
 use crate::report::Report;
-use crate::runtimes::BackgroundJob;
-use crate::runtimes::builds::LlamaBuilds;
-use crate::runtimes::vllm::VllmVenv;
+use crate::runtimes::engine_ram::EngineRam;
+use crate::runtimes::homes_before::StandingHomes;
+use crate::runtimes::trials::{EngineTrials, TrialParts};
+use crate::runtimes::{BackgroundJob, builds::LlamaBuilds, installs::EngineInstalls, installs::RunningCell, vllm::VllmVenv};
 use crate::saved_configs::SavedConfigs;
 use crate::state::ScoutState;
 use crate::telemetry::Telemetry;
 use crate::ticking::Ticking;
 use os::LocalTime;
 use os::clock::{Clock, SystemClock};
-use std::path::Path;
+use plumbing::LogCap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,6 +58,10 @@ pub struct Scout {
     pub builds: Arc<LlamaBuilds>,
     /// The vLLM venv.
     pub vllm: VllmVenv,
+    /// The engines installed from their packages, `~/engines/<id>/<version>`.
+    pub engine_installs: Arc<EngineInstalls>,
+    /// Their trial runs (#223).
+    pub engine_trials: Arc<EngineTrials>,
     /// The saved launches.
     pub configs: SavedConfigs,
     /// What starts with the machine.
@@ -81,6 +86,8 @@ pub struct Scout {
     pub own_update: OwnUpdate,
     /// What it is answering now: what a release in place waits for.
     pub answering: Answering,
+    /// The measurement of the machine's links: the hardware page's «Замерить».
+    pub measure: HardwareMeasure,
     /// The clocks.
     pub clock: Arc<dyn Clock>,
     watchdog: Arc<Watchdog>,
@@ -111,17 +118,9 @@ impl Foundations {
         // absent-ok: a system that cannot place the moment still names the copy by its seconds.
         let stamp = LocalTime::of(clock.epoch() as i64).map_or_else(|| (clock.epoch() as i64).to_string(), |at| at.compact());
         StateByCell::settle(&state, &CellLogs::of_state(&state, Arc::clone(&clock)), &stamp);
-        let machine = Arc::new(Machine::new(Arc::clone(&config), Arc::clone(&commands), Arc::clone(&clock)));
-        Ok(Self {
-            clock,
-            commands,
-            paths: Arc::new(ScoutPaths::from_environment()),
-            http: Arc::new(HttpClient::new()),
-            config,
-            state,
-            machine,
-            identity,
-        })
+        let paths = ScoutPaths::from_environment();
+        let machine = Arc::new(Machine::new(Arc::clone(&config), Arc::clone(&commands), Arc::clone(&clock), &paths));
+        Ok(Self { clock, commands, paths: Arc::new(paths), http: Arc::new(HttpClient::new()), config, state, machine, identity })
     }
 
     fn failed(error: regex::Error) -> AppError {
@@ -165,13 +164,23 @@ impl Scout {
         let base = Foundations::new(config_path, state_path)?;
         let cells = base.cells()?;
         let engines = base.engines(&cells);
-        let builds = Arc::new(LlamaBuilds::new(
-            Arc::clone(&base.config),
-            Arc::clone(&base.commands),
-            Arc::clone(&base.paths),
-            Arc::clone(&base.clock),
-        ));
+        let (config, commands, paths) = (Arc::clone(&base.config), Arc::clone(&base.commands), Arc::clone(&base.paths));
+        let builds = Arc::new(LlamaBuilds::new(config, commands, paths, Arc::clone(&cells.llama), Arc::clone(&base.clock)));
         let autostart = Arc::new(Autostart::new(Arc::clone(&base.state), Arc::clone(&cells), Arc::clone(&base.clock)));
+        // Every command of an install runs with what the scout runs with: its user's home, its PATH.
+        let engine_installs = Arc::new(EngineInstalls::new(
+            &base.paths.home.join("engines"),
+            Arc::clone(&base.commands),
+            Arc::clone(&base.http),
+            Arc::clone(&base.clock),
+            std::env::vars().collect(),
+            Arc::clone(&base.config),
+            // An install's steps are held in the machine's memory as a cell of no promise is (#321).
+            Some(Arc::new(EngineRam { table: Arc::clone(&cells.table) })),
+        ));
+        // Looked at once before the first report: a report says what is installed from the scout's start, never "not looked yet".
+        engine_installs.look();
+        let engine_trials = Arc::new(EngineTrials::new(TrialParts::of_cells(&cells, engine_installs.shelf())));
         let suspect = Arc::new(CrashSuspect::new(Arc::clone(&base.state), Arc::clone(&builds), Arc::clone(&base.clock)));
         let telemetry =
             Arc::new(Telemetry::new(Arc::clone(&base.machine), Arc::clone(&base.clock), base.paths.proc_root.join("stat")));
@@ -186,6 +195,11 @@ impl Scout {
             Arc::clone(&known),
         ));
         let report = Arc::new(Report {
+            build_flags: Arc::new(crate::runtimes::build_flags::BuildFlags::new(
+                Arc::clone(&base.paths),
+                Arc::clone(&base.commands),
+                Arc::clone(&cells.llama),
+            )),
             config: Arc::clone(&base.config),
             state: Arc::clone(&base.state),
             machine: Arc::clone(&base.machine),
@@ -198,14 +212,18 @@ impl Scout {
             engines: Arc::clone(&engines),
             driver: Arc::clone(&driver),
             entry_models: Arc::clone(&entry_models),
+            engine_installs: Arc::clone(&engine_installs),
+            engine_trials: Arc::clone(&engine_trials),
+            homes_before: Arc::new(StandingHomes::new(base.paths.home.clone(), engine_installs.shelf())),
             clock: Arc::clone(&base.clock),
         });
         Ok(Self {
             // The venv the controller's vLLM start line uses; the versions it had are kept next to the state, like the configs.
             vllm: VllmVenv::new(
-                base.paths.home.join("vllm-venv"),
+                base.paths.engine_home("vllm", &base.paths.home.join("vllm-venv")),
                 base.state.folder().join("vllm-versions.json"),
                 Arc::clone(&base.clock),
+                &base.paths.home,
             ),
             configs: SavedConfigs::new(base.state.folder().join("llama-node-configs")),
             watchdog: Arc::new(Watchdog::new(Arc::clone(&cells), Arc::clone(&suspect), Arc::clone(&base.clock))),
@@ -229,11 +247,19 @@ impl Scout {
                 Arc::clone(&base.clock),
             ),
             answering: Answering::default(),
+            measure: HardwareMeasure::new(
+                Arc::clone(&base.clock),
+                Arc::clone(&base.http),
+                Arc::clone(&base.commands),
+                base.paths.root.join("card-bandwidth"),
+            ),
             config: base.config,
             machine: base.machine,
             clock: base.clock,
             cells,
             builds,
+            engine_installs,
+            engine_trials,
             autostart,
             suspect,
             telemetry,
@@ -248,12 +274,46 @@ impl Scout {
         self.own_update.take(commit, sha256, &self.running_now())
     }
 
+    /// Why the machine is too busy to be measured now, or none: a request answered through its entry, a cell loading, the scout's own work.
+    pub fn busy_now(&self) -> Option<String> {
+        Self::busy_words(&self.running_now())
+    }
+
+    /// What `running` says against a measurement: the requests first, a client would feel the measurement in them.
+    pub fn busy_words(running: &Running) -> Option<String> {
+        match running.entry {
+            0 => running.work.first().cloned(),
+            1 => Some("a request is being answered".to_string()),
+            count => Some(format!("{count} requests are being answered")),
+        }
+    }
+
+    /// The files on the two shelves, each once, with their sizes: what a measurement of a disk reads.
+    pub fn model_files(&self) -> Vec<(PathBuf, u64)> {
+        let (cache, work) = (self.cells.models.cache_dir(), self.cells.work_models.cache_dir());
+        let mut files = Walk::files_with_sizes(&cache);
+        if work != cache {
+            files.extend(Walk::files_with_sizes(&work));
+        }
+        files.sort();
+        files.dedup_by(|one, other| one.0 == other.0);
+        files
+    }
+
+    /// The cells that run now, as a removal of an engine's version weighs them.
+    pub fn running_cells(&self) -> Vec<RunningCell> {
+        RunningCell::of_views(&self.cells.views(), |pid| self.cells.processes.command_line(pid))
+    }
+
     /// What runs in this process now that its end would cut: its own work (the two shelves share one move at a time), and what it is answering.
     fn running_now(&self) -> Running {
         let jobs = [
             ("the llama.cpp build", self.builds.status()),
             ("the vLLM update", self.vllm.job_status()),
             ("the driver's install", self.driver_install.status()),
+            ("the engine install", self.engine_installs.status()),
+            ("the trial of an engine", self.engine_trials.status()),
+            ("the making of an engine's copy", self.engine_installs.copy_status()),
         ];
         Running {
             work: OwnUpdate::mid_work(&self.cells.views(), &jobs, self.cells.models.relocation.under_way()),
@@ -262,11 +322,15 @@ impl Scout {
         }
     }
 
-    /// The cells that start with the machine, and then each shelf trimmed to its setting: the cells have asked for their files by then, so that a trim does not take them. Off the main thread: a slow start does not keep the port closed.
+    /// The help of the engines this machine has, read again: each where its start finds it — PrismML's binary, vLLM's venv, Strata on the version its package installed (`installedEngines`).
+    fn read_engine_help(&self) {
+        let installed = self.engine_installs.installed();
+        self.report.build_flags.refresh(&self.cells.prism.facts(), &self.vllm.version(), &installed, self.clock.epoch() as i64);
+    }
+
+    /// Starts never trigger a sweep of the shelves.
     fn start_cells(&self) {
         self.autostart.start_all();
-        self.cells.keeper.trim();
-        self.cells.work_keeper.trim();
     }
 
     /// Its watches, each on a thread of its own.
@@ -277,9 +341,10 @@ impl Scout {
         if let Err(error) = started {
             crate::log::Log::line(&format!("[autostart] not started: {error}"));
         }
-        // A crashed cell comes back, as systemd brings the controller's.
+        // A crashed cell comes back, as systemd brings the controller's; a run on its way is measured at its first healthy answer (#301).
         let watchdog = Arc::clone(&self.watchdog);
         Ticking::in_background("watchdog", WATCH_REST, move || watchdog.tick());
+        ReadyWatch::watch(&self.cells);
         // A cell it started and lost track of, the scout was killed while it loaded, is held again, so that the board can stop it.
         let mut reconcile = Reconcile::new(Arc::clone(&self.cells));
         Ticking::in_background("reconcile", Duration::from_secs(Reconcile::INTERVAL_SEC), move || {
@@ -301,14 +366,21 @@ impl Scout {
                 ForeignEngines::start_at_boot(&engines);
             }
         });
+        EngineInstalls::watch(&self.engine_installs, EngineInstalls::LOOK_EVERY);
+        self.engine_trials.sweep();
+        let scout = Arc::clone(self);
+        Ticking::in_background("build-flags", Duration::from_secs(60), move || scout.read_engine_help());
         // The cells' logs: thirty days, and what still lies in the cache's folder comes over. Each day: a machine runs for months.
         let cells = Arc::clone(&self.cells);
         Ticking::in_background("cell-logs", Duration::from_secs(86_400), move || cells.tidy_logs());
-        // The library, while nobody has named it: a share may be mounted long after the scout started.
-        let cells = Arc::clone(&self.cells);
-        Ticking::in_background("library", Duration::from_secs(300), move || cells.keeper.find_library());
+        // The library, kept true by its mark: a share may be mounted long after the scout started, and move after it was found.
+        let (cells, mut finder) = (Arc::clone(&self.cells), LibraryFinder::here());
+        Ticking::in_background("library", Duration::from_secs(300), move || cells.keeper.find_library(&mut finder));
         let heartbeat = Arc::clone(&self.heartbeat);
         Ticking::in_background("heartbeat", Duration::ZERO, move || std::thread::sleep(heartbeat.turn()));
+        // Its own log, where it is a file: a launchd agent's on a Mac, which nobody else cuts (issue #113).
+        let mut log_cap = LogCap::new(LogCap::MOST);
+        Ticking::in_background("log-cap", LogCap::PERIOD, move || log_cap.look());
         // A release in place ends this process once its end cuts nothing, and the service starts the new one.
         let scout = Arc::clone(self);
         Ticking::in_background("release-end", OwnUpdate::TURN, move || {

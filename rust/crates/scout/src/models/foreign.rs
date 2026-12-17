@@ -1,11 +1,14 @@
-//! What is in the cache's folder that is not this scout's: counted and shown, deleted only when the operator asks with the figure he was shown.
+//! What is in the cache's folder: counted by what the scout did not bring it — the files shown to the operator to delete, and the names of the
+//! library models a copy of which lies here (issue #170: a start of this machine reads that copy, so the board asks the machine, not the library).
 
 use crate::errors::AppError;
 use crate::log::{Log, Thousands};
+use crate::models::fetcher::ModelFetcher;
 use crate::models::files::{Resolved, Walk};
 use crate::models::keeper::CacheKeeper;
 use rules::Coerce;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::PoisonError;
@@ -92,5 +95,50 @@ impl CacheKeeper {
                 drop(fs::remove_dir(&folder));
             }
         }
+    }
+
+    /// How many copies one report names (issue #170): beyond this the list says so and the board stops reading it as an absence. A cache that holds more names
+    /// than these is a machine whose model cache the operator filled by hand; a report of a megabyte every beat is not what the fleet is for.
+    pub(super) const COPIES_MAX: usize = 500;
+
+    /// Which library models this machine holds a copy of (issue #170): the cache's files and the folders this scout brought whole, each by the library's own name —
+    /// the name a start of that model uses, since the cache repeats the library's folders. A half-fetched folder (`.part`) is not a copy, and neither is a name
+    /// the writing of a copy leaves behind (`.tmp`); hidden names are the scout's own scratch and a library's cache, not models. A copy this scout did not
+    /// download is named too, and on purpose: a start reads whatever lies at the name it was given, and `foreign` is what counts those apart, for the operator
+    /// to delete. `true` as the second word says the folder holds more than one report carries: a name missing from such a list then says nothing, and the board
+    /// is told so rather than being handed an absence it did not measure.
+    pub(super) fn copies(&self) -> (Vec<String>, bool) {
+        const NOT_MODELS: [&str; 3] = [".log", ".tmp", ".part"];
+        let cache = self.models.cache_dir();
+        let mut found: BTreeSet<String> = BTreeSet::new();
+        let mut todo = vec![cache.clone()];
+        while let Some(folder) = todo.pop() {
+            let Ok(entries) = fs::read_dir(&folder) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') || NOT_MODELS.iter().any(|ending| name.ends_with(ending)) {
+                    continue;
+                }
+                let path = entry.path();
+                let Ok(rel) = path.strip_prefix(&cache) else {
+                    continue;
+                };
+                let rel = rel.to_string_lossy().into_owned();
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    // A folder brought as a model answers by its own name and is not walked into: its files carry no name a cell would use.
+                    if path.join(ModelFetcher::FOLDER_MARK).is_file() {
+                        found.insert(rel);
+                    } else {
+                        todo.push(path);
+                    }
+                } else {
+                    found.insert(rel);
+                }
+            }
+        }
+        let more = found.len() > Self::COPIES_MAX;
+        (found.into_iter().take(Self::COPIES_MAX).collect(), more)
     }
 }

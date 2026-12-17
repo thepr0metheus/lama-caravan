@@ -1,8 +1,8 @@
 //! What a cell's server says about itself over HTTP, per port: token rates and its queue from `/metrics` (kept about 2 s), the context window a `llama-server` was launched with and how many requests it
 //! takes at once from `/props` (kept about 30 s).
 //!
-//! `llama-server` and vLLM tell the same facts under different names, and Strata tells them in vLLM's names and its own, but only in Prometheus text, which it gives to a reader that asks for it. A server
-//! that does not answer says nothing, and that silence is kept as long as an answer would be. A server that answers it keeps none (404, 501) says that: `noMetrics`.
+//! Servers tell their figures in Prometheus text or JSON. A server that does not answer says nothing, and that silence is kept as long as an answer would be.
+//! A server that answers it keeps none (404, 501) says that: `noMetrics`.
 
 use crate::http_client::{HttpClient, HttpError};
 use crate::machine::Rounded;
@@ -29,7 +29,7 @@ struct Scrape {
 
 impl Scrape {
     /// Read as they are: Prometheus name, the view's key.
-    const GAUGES: [(&'static str, &'static str); 7] = [
+    const GAUGES: [(&'static str, &'static str); 9] = [
         ("llamacpp:prompt_tokens_seconds", "promptTps"),
         ("llamacpp:predicted_tokens_seconds", "genTps"),
         ("llamacpp:requests_processing", "requestsProcessing"),
@@ -38,6 +38,18 @@ impl Scrape {
         ("vllm:num_requests_waiting", "requestsWaiting"),
         // vLLM's own number is its KV block pool; Strata says the running request's share of its context here.
         ("vllm:kv_cache_usage_perc", "_kvRatio"),
+        // How many cells Basalt's experts map has and how many of them lie in the file (#661), whole numbers: its adapter says both or
+        // neither (`engines/basalt/basalt_launch.py`, `BasaltHttp.expert_cells`); no other server says them.
+        ("experts:cells", "expertCells"),
+        ("experts:cells_on_disk", "expertCellsOnDisk"),
+    ];
+    /// JSON pointer, the view's key.
+    const JSON_GAUGES: [(&'static str, &'static str); 4] = [
+        // Basalt's Service.slot_stats derives `active` from live requests minus those still waiting for a slot.
+        ("/live/slots/active", "requestsProcessing"),
+        ("/live/queued", "requestsWaiting"),
+        ("/live/tok_s", "genTps"),
+        ("/live/prefill_tok_s_mean", "promptTps"),
     ];
     /// Counted: the growth per second between two readings is the rate.
     const COUNTERS: [(&'static str, &'static str); 2] =
@@ -67,13 +79,39 @@ impl Scrape {
         "strata:live_prefill_tok_s_mean",
     ];
 
-    /// The samples of a text. Lines with labels (vLLM's engine, model) are summed per name.
+    /// A Prometheus sample starts with a metric name. JSON objects and arrays have their own opening delimiters.
     fn of(text: &str) -> Self {
+        if text.trim_start().starts_with(['{', '[']) {
+            return Self::of_json(text);
+        }
+        Self::of_prometheus(text)
+    }
+
+    fn of_json(text: &str) -> Self {
+        let Ok(answer) = serde_json::from_str::<Value>(text) else {
+            return Self::default();
+        };
+        let gauges = Self::JSON_GAUGES
+            .iter()
+            .filter_map(|(path, key)| {
+                let value = answer.pointer(path)?.as_f64().filter(Self::is_measurement)?;
+                Some(((*key).to_string(), value))
+            })
+            .collect();
+        Self { gauges, ..Self::default() }
+    }
+
+    fn is_measurement(number: &f64) -> bool {
+        number.is_finite() && *number >= 0.0
+    }
+
+    /// Lines with labels (vLLM's engine, model) are summed per name.
+    fn of_prometheus(text: &str) -> Self {
         let mut out = Self::default();
         for line in text.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()) {
             let name = line.split('{').next().and_then(|head| head.split_whitespace().next());
             let number = line.split_whitespace().next_back().and_then(|word| word.parse::<f64>().ok());
-            if let (Some(name), Some(number)) = (name, number.filter(|number| number.is_finite() && *number >= 0.0)) {
+            if let (Some(name), Some(number)) = (name, number.filter(Self::is_measurement)) {
                 out.add(name, number);
             }
         }
@@ -146,10 +184,10 @@ impl HttpServerAsk {
 }
 
 impl ServerAsk for HttpServerAsk {
-    /// A reader that asks for text/plain is what Prometheus is: `llama.cpp` and vLLM answer it anyway, Strata only then.
     fn metrics(&self, port: i64) -> Result<(String, String), HttpError> {
         let url = format!("http://{}:{port}/metrics", CellDoor::LISTEN);
-        let fields = [("Accept", "text/plain".to_string())];
+        // JSON preserves unmeasured rates. A server that only offers text can still serve Prometheus.
+        let fields = [("Accept", "application/json, text/plain;q=0.5".to_string())];
         let answer = self.http.ask("GET", &url, &fields, &[], Self::TIMEOUT)?;
         // absent-ok: a server that names no start of its process has one identity for all it says.
         let start = answer.head.headers.get("Process-Start-Time-Unix").unwrap_or_default();
@@ -233,7 +271,7 @@ impl ServerProbe {
         for (key, value) in figures {
             let said = match key.as_str() {
                 "promptTps" | "genTps" => json!(Rounded::to(*value, 2)),
-                "requestsProcessing" | "requestsWaiting" => json!(value.trunc() as i64),
+                "requestsProcessing" | "requestsWaiting" | "expertCells" | "expertCellsOnDisk" => json!(value.trunc() as i64),
                 "_kvRatio" => continue,
                 _ => json!(value),
             };

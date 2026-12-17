@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // The order of the server cards: the machines' cards (a machine's own window), the cards of Routing's
 // Models column (since 1.3.683) and, until 2026-10-12, the pools under Pools — one list the controller keeps.
 import { t } from "./i18n.js";
@@ -135,8 +136,8 @@ export class ServerOrder {
     const words = { name: String(name ?? "") };
     const up = escapeHtml(t("serverOrderUp", words)), down = escapeHtml(t("serverOrderDown", words));
     return `<span class="server-order">`
-      + `<button type="button" class="server-step" data-server-step="up" data-t="server-step-up" data-t-id="${k}" title="${up}" aria-label="${up}">↑</button>`
-      + `<button type="button" class="server-step" data-server-step="down" data-t="server-step-down" data-t-id="${k}" title="${down}" aria-label="${down}">↓</button>`
+      + `<button type="button" class="server-step" data-server-step="up" data-t="server-step-up" data-t-id="${k}" title="${up}" aria-label="${up}">${CaravanIcon.html("move-up")}</button>`
+      + `<button type="button" class="server-step" data-server-step="down" data-t="server-step-down" data-t-id="${k}" title="${down}" aria-label="${down}">${CaravanIcon.html("move-down")}</button>`
       + `</span>`;
   }
 

@@ -1,0 +1,78 @@
+/* The two switches of the launch path (launch-safety.js LaunchSafety, drawn in the path's rail by launch-path.js): the lock between the
+   settings and the place, the power after the place. Locking is the builder's own; the power uses the assembly's existing confirmed action.
+   Each switch is drawn from its decided state (launch-switch-state.js SwitchState, issue #87, the owner's variant Г of 2026-11-14) in one
+   form (issue #104, the owner's form 2 «Путь сбоку», the mockup's size "xs"): a case of 34 × 40 px with its label at its right, which never
+   changes, and under the label the line of what is happening now; in the case the marks I and O stand beside the lever's track with the one
+   of its side lit, the lamp is grey, amber and blinking (starting, stopping), green (running, locked) or red (broken, failed), and the cover
+   is grey with a lock while a press is not allowed — red and white only while the power may start or stop the model. */
+.launch-safety-switch { --safety-tint: var(--ui-build-engine); display: flex; flex: 1 1 auto; align-items: center; gap: var(--ui-s2); min-width: 0; }
+.launch-safety-case { position: relative; flex: none; width: 34px; height: 40px; box-sizing: border-box; padding: 3px; border: 1px solid color-mix(in srgb, var(--safety-tint) 45%, var(--ui-line)); border-radius: var(--ui-r1);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--safety-tint) 18%, var(--ui-well)), var(--ui-ground)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ui-text) 12%, transparent); }
+.launch-safety-toggle { position: relative; display: block; width: 100%; height: 100%; min-height: 0; padding: 0; border: 1px solid var(--ui-line); border-radius: var(--ui-r1); background: var(--ui-ground); color: var(--ui-text); cursor: pointer; touch-action: manipulation; transition: filter .24s ease; }
+.launch-safety-toggle:disabled { cursor: default; }
+.launch-safety-toggle:focus-visible { outline: 2px solid var(--ui-act); outline-offset: 3px; }
+/* The marks stand beside the lever's track, not under the lever: under it, the lever covered the mark of its own side and showed the other —
+   a locked switch read «O» (issue #87). The mark of the side the lever stands on is the lit one. */
+.launch-safety-positions { position: absolute; top: 2px; bottom: 2px; right: 1px; width: 8px; display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+  font: 700 var(--ui-fs-caption)/1 var(--ui-font); color: color-mix(in srgb, var(--ui-muted) 45%, var(--ui-ground)); pointer-events: none; }
+.launch-safety-positions > span { transition: color .24s ease; }
+.launch-safety-switch.is-on .launch-safety-positions > :first-child, .launch-safety-switch:not(.is-on) .launch-safety-positions > :last-child { color: var(--ui-text); }
+.launch-safety-lever { position: absolute; left: 3px; right: 11px; bottom: 3px; height: 11px; border-radius: var(--ui-r1); border: 1px solid color-mix(in srgb, var(--safety-tint) 55%, var(--ui-text));
+  background: linear-gradient(color-mix(in srgb, var(--safety-tint) 65%, var(--ui-text)), color-mix(in srgb, var(--safety-tint) 45%, var(--ui-ground))); box-shadow: 0 2px 4px color-mix(in srgb, var(--ui-ground) 80%, transparent); transition: bottom .24s ease, box-shadow .24s ease; pointer-events: none; }
+.launch-safety-switch.is-on .launch-safety-lever { bottom: calc(100% - 14px); }
+.launch-safety-cover { position: absolute; inset: 1px; display: grid; place-items: center; border: 1px solid var(--safety-tint); border-radius: var(--ui-r1); color: var(--ui-build-engine-ink);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--safety-tint) 50%, var(--ui-surface)), color-mix(in srgb, var(--safety-tint) 25%, var(--ui-ground)));
+  transform-origin: 50% 0; transition: transform .32s ease; pointer-events: none; }
+.launch-safety-cover > span { display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--ui-r1); background: var(--ui-ground); color: var(--ui-text); font: 500 var(--ui-fs-caption)/1 var(--ui-font); }
+/* The cover lifts while the switch may be pressed, and over the power of a cell that works or is on its way, so its lever is seen. */
+.launch-safety-switch.is-open .launch-safety-cover { transform: scaleY(.055); }
+.launch-safety-switch:not(.is-open) .launch-safety-toggle { filter: blur(1px); }
+.launch-safety-switch.is-power { --safety-tint: var(--ui-bad); }
+/* The power's cover is grey while a press is not allowed — it said danger while there was nothing to press (issue #87) — and red and white
+   only while a press would start or stop the model. */
+.launch-safety-switch.is-power .launch-safety-cover { background: repeating-linear-gradient(135deg, var(--ui-line-strong) 0 9px, var(--ui-well) 9px 18px); border-color: var(--ui-line-strong); }
+.launch-safety-switch.is-power.is-armed .launch-safety-cover { background: repeating-linear-gradient(135deg, var(--ui-safety-red) 0 9px, var(--ui-safety-white) 9px 18px); border-color: color-mix(in srgb, var(--ui-safety-red) 50%, var(--ui-safety-white)); }
+/* The words at the right of the case: the label on one line — it never changes, so it never moves the line under it — and under it what
+   is happening now, two lines at most, wrapped and never cut on one line by an ellipsis (the live page, 2026-11-15: «put the assembly on
+   a…»); a word longer than the room breaks rather than runs out, and nothing is hyphenated by itself: hyphenation cut «можно зафик-сировать»
+   where the word fitted the next line whole (issue #96). Two lines hold every line of the six languages, measured on the stand
+   (scripts/test_js_launch_path.py PathWords); the toggle's accessible name says both whole. */
+.launch-safety-words { display: grid; flex: 1 1 auto; gap: 1px; min-width: 0; }
+.launch-safety-label { display: block; overflow: hidden; color: var(--ui-text-dim); font: 600 var(--ui-fs-fact)/1.2 var(--ui-font); text-align: start; white-space: nowrap;
+  text-overflow: ellipsis; }
+.launch-safety-state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-align: start; white-space: normal;
+  color: var(--ui-text-dim); font: 400 var(--ui-fs-label)/1.25 var(--ui-font); overflow-wrap: anywhere; hyphens: manual; transition: color .24s ease; }
+.launch-safety-switch.is-live .launch-safety-state, .launch-safety-switch.is-active .launch-safety-state { color: var(--ui-good); }
+.launch-safety-switch.is-moving .launch-safety-state { color: var(--ui-busy); }
+.launch-safety-switch.is-trouble .launch-safety-state { color: var(--ui-bad); }
+/* The lamp: grey off, green on, amber and blinking on the way in or out, red in trouble. It stands over the cover's corner, so a closed
+   cover leaves it seen. */
+.launch-safety-led { position: absolute; right: 2px; bottom: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--ui-muted); pointer-events: none; transition: background .24s ease, box-shadow .24s ease; }
+.launch-safety-switch.is-active .launch-safety-led { background: var(--ui-good); box-shadow: 0 0 4px 1px color-mix(in srgb, var(--ui-good) 60%, transparent); }
+.launch-safety-switch.is-moving .launch-safety-led { background: var(--ui-busy); box-shadow: 0 0 4px 1px color-mix(in srgb, var(--ui-busy) 60%, transparent); animation: launch-led-blink 1s ease-in-out infinite; }
+.launch-safety-switch.is-trouble .launch-safety-led { background: var(--ui-bad); box-shadow: 0 0 4px 1px color-mix(in srgb, var(--ui-bad) 60%, transparent); }
+@keyframes launch-led-blink { 50% { opacity: .3; } }
+/* The running circuit fades in and out with the power switch's active state, rather than appearing whole (issue #4). */
+.launch-safety-circuit { position: absolute; inset: 2px 4px; opacity: 0; transition: opacity .24s ease; pointer-events: none; }
+.launch-safety-switch.is-power.is-active .launch-safety-circuit { opacity: 1; color: var(--ui-ground);
+  background: linear-gradient(currentColor, currentColor) 40% 0 / 1px 65% no-repeat, linear-gradient(currentColor, currentColor) 40% 65% / 60% 1px no-repeat; }
+.launch-safety-switch.is-power.is-active .launch-safety-circuit::after { content: ""; position: absolute; top: 0; left: 40%; width: 3px; height: 3px; border-radius: 50%; background: var(--ui-good);
+  box-shadow: 0 0 4px 2px color-mix(in srgb, var(--ui-good) 65%, transparent); animation: launch-circuit-current 2.4s ease-in-out infinite; }
+.launch-safety-switch.is-power.is-active .launch-safety-lever { box-shadow: inset 0 0 7px color-mix(in srgb, var(--ui-good) 25%, transparent), 0 0 7px color-mix(in srgb, var(--ui-good) 18%, transparent); }
+@keyframes launch-circuit-current { 0%, 8% { opacity: 0; transform: translateY(-2px); } 20% { opacity: 1; } 55% { opacity: 1; transform: translateY(10px); } 85% { opacity: 1; transform: translate(16px, 10px); } 100% { opacity: 0; transform: translate(20px, 10px); } }
+
+/* The settings' fields while the assembly is locked: shown, not edited (launch-settings.js). */
+.launch-edit-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.launch-edit-fields:disabled .launch-fields { opacity: .75; }
+.launch-frozen-note { margin: 0 0 var(--ui-s2); color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
+/* While a drawing carries a switch from the state it was in (launch-safety.js LaunchSafetyMotion), its transitions are held
+   still for one beat, so the old state takes hold without moving and only the release into the new state animates. */
+.launch-safety-switch.is-still .launch-safety-lever, .launch-safety-switch.is-still .launch-safety-cover, .launch-safety-switch.is-still .launch-safety-toggle,
+.launch-safety-switch.is-still .launch-safety-led, .launch-safety-switch.is-still .launch-safety-circuit, .launch-safety-switch.is-still .launch-safety-positions > span,
+.launch-safety-switch.is-still .launch-safety-state { transition: none; }
+/* Still under reduced motion: nothing slides or fades, and the amber lamp stays lit instead of blinking. */
+@media (prefers-reduced-motion: reduce) {
+  .launch-safety-cover, .launch-safety-lever, .launch-safety-toggle, .launch-safety-led, .launch-safety-circuit, .launch-safety-positions > span, .launch-safety-state { transition: none; }
+  .launch-safety-switch.is-power.is-active .launch-safety-circuit::after { animation: none; opacity: 1; transform: translateY(10px); }
+  .launch-safety-switch.is-moving .launch-safety-led { animation: none; }
+}

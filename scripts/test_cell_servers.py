@@ -39,6 +39,7 @@ Both waits are pinned first, on a fake cell, before the real cells run.
 """
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -53,6 +54,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CELLS = ROOT / "cells"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -377,14 +380,22 @@ def harness_checks():
         check("harness: a cell that does not start costs all five checks, not one", seen == [False] * 5, str(seen))
 
 
+def laid_out(into):
+    """The cells' files side by side, as a scout lays them in its $HOME: those of cells/ and those a package keeps in its own
+    folder (#229, LFM2.5-Audio's server). A server imports cell_base from beside itself."""
+    for path in CellFiles.all(".py", ".json"):
+        shutil.copy(path, Path(into) / path.name)
+    return Path(into)
+
+
 def main():
-    missing = [n for n in SERVERS if not (CELLS / n).is_file()]
+    missing = [n for n in SERVERS if CellFiles.named(n) is None]
     if missing:
         print(f"cell servers: FAILED — not found: {missing}", file=sys.stderr)
         return 1
     # Every *_server.py must be listed, or a cell added later goes untested in
-    # the exact way these six were until now.
-    on_disk = {p.name for p in CELLS.glob("*_server.py")}
+    # the exact way these six were until now — wherever the repository keeps it.
+    on_disk = {p.name for p in CellFiles.servers()}
     unlisted = sorted(on_disk - set(SERVERS))
     if unlisted:
         print(f"cell servers: FAILED — not covered by this test: {unlisted}\n"
@@ -393,9 +404,11 @@ def main():
 
     print("— the harness itself, on a fake cell")
     harness_checks()
-    for script, (args, path) in SERVERS.items():
-        print(f"— {script}")
-        exercise(script, args, path)
+    with tempfile.TemporaryDirectory(prefix="caravan-cells-") as home:
+        cells = laid_out(home)
+        for script, (args, path) in SERVERS.items():
+            print(f"— {script}")
+            exercise(script, args, path, cells=cells)
 
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     return 1 if FAIL else 0

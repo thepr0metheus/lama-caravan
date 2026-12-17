@@ -1,5 +1,5 @@
-//! The folder for Strata's files, the second shelf (shelf.rs): the copies of the models of the cells that need a fast disk, and what those cells make from them. The owner, 2026-11-03: Strata writes
-//! a pack of about 2.3 GB at a start whether the cache keeps copies or not, and he wants it on a disk of his choosing; no Strata start until he chose it; a folder that moves takes its files with it
+//! The SSD cache, the second shelf (shelf.rs): the copies of the models of the cells that need a fast disk, and what those cells make from them. The owner, 2026-11-03: Strata writes
+//! a pack of about 2.3 GB at a start whether the cache keeps copies or not, and he wants it on a disk of his choosing; no start that needs the folder until he chose it; a folder that moves takes its files with it
 //! or deletes them, as he says; and the models stay there after a stop, up to a size he chooses, so that the disk is not written again at every start.
 
 use super::cache_move::Carry;
@@ -9,6 +9,7 @@ use crate::log::{Log, Thousands};
 use crate::models::fetcher::ModelFetcher;
 use crate::models::files::Resolved;
 use crate::models::keeper::CacheKeeper;
+use crate::models::space::Space;
 use os::Disk;
 use rules::Coerce;
 use serde_json::{Map, Value, json};
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 impl CacheKeeper {
-    /// The folder moved to the folder `raw` names, or forgotten when it names none: then a Strata cell does not start. `how`, "move": the copies and what the stopped cells made go with it, on a
+    /// The folder moved to the folder `raw` names, or forgotten when it names none: then a cell that needs the SSD cache does not start. `how`, "move": the copies and what the stopped cells made go with it, on a
     /// thread of their own (relocate.rs); "delete", and always when the folder is forgotten: they are deleted — a copy is the controller's file, and a start makes the rest again. Not while a cell is
     /// bringing its model, nor while one that runs keeps its files there: it reads and writes there, and they would outlive the move unseen (409, the cells named).
     pub fn set_work(&self, raw: &Value, how: &Value) -> Result<Value, AppError> {
@@ -98,11 +99,11 @@ impl CacheKeeper {
         Ok(path)
     }
 
-    /// Refuses a cache folder that would hold the folder chosen for Strata's files, for the same reason.
+    /// Refuses a cache folder that would hold the folder chosen for the SSD cache, for the same reason.
     pub(super) fn refuse_over_work(&self, cache: &Path) -> Result<(), AppError> {
         match self.models.folders.work.value().map(|work| Resolved::of(&work)) {
             Some(work) if work.starts_with(cache) => Err(AppError::new(format!(
-                "the cache may not hold the folder for Strata's files {}: choose another folder for one of them",
+                "the model cache may not hold the SSD cache's folder {}: choose another folder for one of them",
                 work.display()
             ))),
             _ => Ok(()),
@@ -120,14 +121,21 @@ impl CacheKeeper {
         out.insert("budgetBytes".to_string(), json!(self.budget.value()));
         out.insert("budgetChosen".to_string(), json!(self.budget.chosen().is_some()));
         if chosen {
-            out.extend(self.measured(|| self.measure_work()));
+            out.extend(self.figures());
+            out.insert("inventory".to_string(), json!(self.work_inventory()));
         }
+        // The copies this shelf keeps for the assemblies of the on-demand group of this machine: the whole of its word, not what a log of
+        // twenty starts remembers. Said whatever the shelf holds, so that an empty answer is the shelf's own «none» and not a scout of before.
+        out.insert("held".to_string(), self.held_facts());
         Value::Object(out)
     }
 
-    fn measure_work(&self) -> Map<String, Value> {
+    /// The SSD cache's figures for the board: what its models and what its cells made take, the copies, its disk and the
+    /// bound over its budget that disk can give it.
+    pub(super) fn measure_work(&self) -> Map<String, Value> {
         let dir = self.models.cache_dir();
         let (models, made) = (self.models.footprint(), self.models.scratch_bytes());
+        let (made_rows, made_more) = self.made_rows();
         let mut copies: Vec<(String, u64)> = self
             .models
             .downloaded
@@ -144,11 +152,46 @@ impl CacheKeeper {
         out.insert("modelsBytes".to_string(), json!(models));
         out.insert("madeBytes".to_string(), json!(made));
         out.insert("models".to_string(), Value::Array(rows));
-        out.insert("disk".to_string(), Self::disk(&dir));
+        out.insert("made".to_string(), json!(made_rows));
+        // absent-ok: `madeMore` is said only when the report cut the list short; an absent key means these are all the folders there are.
+        if made_more {
+            out.insert("madeMore".to_string(), json!(true));
+        }
+        let disk = self.shelf_disk(&dir);
+        out.insert("disk".to_string(), disk.as_ref().map_or(Value::Null, Space::reported));
+        // The most this shelf's budget may be on this disk (#164), said with the disk it comes from: the page shows this
+        // bound and refuses the numbers above it, and counts no second bound of its own.
+        out.insert("budgetMaxBytes".to_string(), json!(disk.map(|space| space.bound(models + made))));
         let probe = dir.ancestors().find(|folder| folder.exists()).unwrap_or(&dir);
         if let Some(spins) = Disk::rotational(probe) {
             out.insert("rotational".to_string(), json!(spins));
         }
         out
+    }
+
+    /// What the cells made on this shelf, folder by folder (issue #252): the sum was said (`madeBytes`), the folders that make it were not,
+    /// so an operator looking for what eats the shelf's disk saw a number and no name. Each folder under `.cells` answers by its path inside
+    /// the shelf and its bytes — a cell's pack of a built engine, a scratch a start left. Not only the folders named by a cell that still
+    /// exists: what lies on the disk and weighs it is named whatever left it, and a folder whose cell is gone is exactly the kind of weight
+    /// this asks about. The biggest eight, largest first; `true` with them when the shelf holds more folders than the report carries, so a
+    /// short list says it is short instead of reading as the whole shelf. Nothing: no folder of theirs is there, which is what an empty shelf
+    /// means and not a failure to look.
+    fn made_rows(&self) -> (Vec<Value>, bool) {
+        const CARRIED: usize = 8;
+        let scratch = self.models.scratch_root();
+        let mut folders: Vec<(String, u64)> = fs::read_dir(&scratch)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                (!name.starts_with('.') && entry.path().is_dir())
+                    .then(|| (format!("{}/{}", ModelFetcher::SCRATCH, name), ModelFetcher::size_of(&entry.path())))
+            })
+            .collect();
+        folders.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
+        let more = folders.len() > CARRIED;
+        folders.truncate(CARRIED);
+        (folders.iter().map(|(name, bytes)| json!({"name": name, "bytes": bytes})).collect(), more)
     }
 }

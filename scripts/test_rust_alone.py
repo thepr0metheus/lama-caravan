@@ -2,7 +2,8 @@
 """The caravan with no Python in it: the controller in Rust, the proxy in Rust as its child, the entry on the entry's own port.
 
 What can be seen only with the two running together: a client made on the board calls through the entry, the entry moves and closes as the
-board says, the journal and the board read what the proxy wrote, and a new release ends the old process.
+board says, the journal and the board read what the proxy wrote, and a new release starts in the controller's own place with neither door
+ever refusing, while a release of before is started the old way.
 
 Run: python3 scripts/test_rust_alone.py
 Env: CARAVAN_RUST_ADMIN_BIN, CARAVAN_RUST_PROXY_BIN say which programs to run; CARAVAN_RUST_REQUIRED=1 makes a missing one a failure.
@@ -21,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _ports import free_port  # noqa: E402
+from _ports import PortBlock, free_port  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "alone-password"
@@ -66,11 +67,19 @@ class Check:
 
 
 class Caravan:
-    """The controller in a folder of its own, a release under a link."""
+    """The controller in a folder of its own, a release under a link, the entry's port and the cells' range its own."""
 
     def __init__(self, base, program, proxy_program, more_env=None):
         self.base = base
         self.port = free_port()
+        #: The entry's port, written in the config before the start as an operator's earlier setting is: the built-in clients keep an entry
+        #: that is open, and open one on the default port (23999) only when there is none. On that one port two runs on one Mac met: on
+        #: 2026-11-08 another session's run held it, this run's controller could not open its entry, and `listening` said yes for the
+        #: other's proxy. That a fresh controller opens 23999 itself is kept in tests/frozen/admin.jsonl (scripts/test_rust_admin_conformance.py).
+        self.entry = free_port()
+        #: The range its scouts lease the board's cells' ports from, held while it runs: two runs' scouts leased one port of the fleet's
+        #: 22001–22999 for two cells (PortBlock).
+        self.cells = PortBlock.take()
         self.cookie = ""
         self.proxy_pid = 0
         self.release = self.make_release("one", program, proxy_program)
@@ -82,10 +91,13 @@ class Caravan:
             "CARAVAN_DATA_DIR": str(base / "data"), "CARAVAN_CONTAINER": "1", "CARAVAN_ROOT": str(self.link),
             "LLAMACPP_ADMIN_PORT": str(self.port), "LLAMACPP_ADMIN_HOST": "127.0.0.1", "LLAMA_TOPOLOGY_SERVER_IP": "192.0.2.1",
             "AGENT_PROXY_HOST": "127.0.0.1", "HOME": str(base / "home"), "TZ": "UTC",
+            "CARAVAN_CELL_BASE_PORT": str(self.cells.base), "CARAVAN_CELL_PORT_SPAN": str(self.cells.upper - self.cells.base),
         })
         env.update({name: value.format(port=self.port) for name, value in (more_env or {}).items()})
         (base / "home").mkdir(parents=True)
-        (base / "data").mkdir(exist_ok=True)
+        config = base / "data" / "config"
+        config.mkdir(parents=True, exist_ok=True)
+        (config / "agent-proxies.json").write_text(json.dumps({"entry": {"port": self.entry}}))
         self.process = subprocess.Popen([str(self.link / "caravan-admin")], cwd=base, env=env, stdout=self.log, stderr=subprocess.STDOUT)
 
     def make_release(self, name, program, proxy_program):
@@ -145,6 +157,7 @@ class Caravan:
             except subprocess.TimeoutExpired:
                 self.process.kill()
         self.log.close()
+        self.cells.release()
 
 
 class SlowClient:
@@ -170,6 +183,40 @@ class SlowClient:
             except OSError as error:
                 return repr(error)
         return int(answer.split(b" ", 2)[1]) if answer.startswith(b"HTTP/") else f"no answer: {answer[:80]!r}"
+
+
+class Knocks:
+    """Knocks on each port every KNOCK seconds while a release comes, and counts the knocks refused: a door that closed for a moment."""
+
+    KNOCK = 0.05
+
+    def __init__(self, ports):
+        self.ports = ports
+        self.refused = {}
+        self.knocked = 0
+        self.going = True
+        self.thread = threading.Thread(target=self.knock, daemon=True)
+        self.thread.start()
+
+    def knock(self):
+        while self.going:
+            for port in self.ports:
+                try:
+                    socket.create_connection(("127.0.0.1", port), timeout=5).close()
+                except OSError as error:
+                    self.refused.setdefault(port, []).append(f"{time.strftime('%H:%M:%S')} {error!r}")
+            self.knocked += 1
+            time.sleep(self.KNOCK)
+
+    def stop(self):
+        self.going = False
+        self.thread.join(10)
+
+
+def gone(pid):
+    """Whether a process is gone and reaped: a zombie still has its row in `ps`, with a Z."""
+    row = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return row == ""
 
 
 def listening(port):
@@ -222,10 +269,11 @@ def main():
 
 def run(caravan, check, base_url, provider):
     asked = caravan.ask
-    # The entry the built-in clients opened at the start.
+    # The entry open from the start, on the port this run gave it: the built-in clients keep it.
     entry = asked("GET", "/api/agent-proxy-entry")[1]
     first_port = entry.get("port")
     check.that(first_port, f"no entry at the start: {entry}")
+    check.that(first_port == caravan.entry, f"the entry is not on the port this run gave it, {caravan.entry}: {entry}")
     check.that(until(lambda: listening(first_port)), f"the proxy does not listen on the entry's port {first_port}")
     # A client, an account with a key and a pool: as the board makes them.
     client = asked("POST", "/api/consumers/create", {"name": "Hermes"})[1]
@@ -291,33 +339,69 @@ def run(caravan, check, base_url, provider):
     check.that(status == 200, f"the client on the new port: {status} {said}")
     answer = asked("POST", "/api/agent-proxy-entry", {"port": 0})
     check.that(answer[0] == 409 and listening(moved), f"an entry its clients stand on stays open: {answer[1]}")
-    # A new release waits for the request under way, then ends the old process, for the container's restart to start the new one.
+    a_release_starts_in_place(caravan, check, provider, moved, auth)
+    a_release_of_before_is_started_the_old_way(caravan, check, moved)
+
+
+def a_release_starts_in_place(caravan, check, provider, entry, auth):
+    """A new release starts in the controller's own place: the same process, which a container would not restart. The entry's socket and the
+    board's are handed to it open, so neither door refuses a knock meanwhile (the owner's choice, 2026-11-08: Docker's restart refused them
+    7 s at every delivery), and the request under way when the release came is answered whole by the proxy that holds it."""
+    asked = caravan.ask
     provider.hold = RELEASE_LOOKS_EVERY * 2
     provider.asked.clear()
     answers = []
     chat = {"model": "Fast", "messages": [{"role": "user", "content": "hi"}]}
-    slow = threading.Thread(target=lambda: answers.append(asked("POST", "/v1/chat/completions", chat, port=moved, headers=auth)), daemon=True)
+    slow = threading.Thread(target=lambda: answers.append(asked("POST", "/v1/chat/completions", chat, port=entry, headers=auth)), daemon=True)
     slow.start()
     check.that(until(lambda: provider.asked), "the slow chat did not reach the provider")
-    # A really new file of the proxy, as a release brings: the old one lets the port go and finishes what it holds, and the state file is the new one's.
+    knocks = Knocks([entry, caravan.port])
+    # A really new file of the proxy, as a release brings: the old one is told to leave and finishes what it holds, the new one takes from the
+    # same socket.
     new_proxy = caravan.base / "caravan-proxy-two"
     shutil.copy(os.readlink(caravan.release / "bin" / "caravan-proxy"), new_proxy)
     second = caravan.make_release("two", os.readlink(caravan.release / "caravan-admin"), new_proxy)
     temporary = caravan.base / "current.new"
     temporary.symlink_to(second)
     caravan.note_the_proxy()
-    old_proxy = caravan.proxy_pid
+    first_proxy = caravan.proxy_pid
     os.replace(temporary, caravan.link)
-    check.that(until(lambda: caravan.note_the_proxy() or caravan.proxy_pid != old_proxy, 5), "the new file of the proxy did not start")
-    check.that(until(lambda: asked("GET", "/v1/models", port=moved, headers=auth)[0] == 200, 8), "the new proxy does not answer on the entry")
-    time.sleep(RELEASE_LOOKS_EVERY)
-    check.that(caravan.process.poll() is None, "the old process ended while the replaced proxy still held a request")
+    check.that(until(lambda: caravan.note_the_proxy() or caravan.proxy_pid != first_proxy, 5), "the new file of the proxy did not start")
+    second_proxy = caravan.proxy_pid
+    log = caravan.base / "controller.log"
+    started = lambda: log.read_text(errors="replace").count("lama-caravan listening on")  # noqa: E731
+    check.that(until(lambda: started() == 2, RELEASE_LOOKS_EVERY * 3), f"the new release did not start in the controller's place: {log.read_text(errors='replace')[-1500:]}")
+    check.that(caravan.process.poll() is None, f"the controller's process ended: a container would restart, its doors closed ({caravan.process.poll()})")
+    check.that("this process starts it in its own place" in log.read_text(errors="replace"), "the controller does not say how it starts the new release")
+    check.that(until(lambda: asked("GET", "/healthz")[0] == 200, 10), "the new release does not answer on the board")
+    check.that(until(lambda: caravan.note_the_proxy() or caravan.proxy_pid not in (first_proxy, second_proxy), 10), "the new release started no proxy of its own")
+    status, said, _ = asked("GET", "/v1/models", port=entry, headers=auth)
+    check.that(status == 200, f"a client on the entry after the release: {status} {said}")
     slow.join(30)
     check.that(answers and answers[0][0] == 200, f"the request under way when the release came: {answers}")
-    check.that(until(lambda: caravan.process.poll() is not None, 20), "the old process did not end for the new release")
+    knocks.stop()
+    check.that(knocks.knocked > 50 and not knocks.refused, f"a door refused while the release came, of {knocks.knocked} knocks: {knocks.refused}")
+    # The proxies of the program before were told to leave once the new one's ran; they ended and were reaped, none left a zombie.
+    check.that(until(lambda: gone(first_proxy) and gone(second_proxy), 20), f"a proxy of before still runs or is a zombie: {first_proxy} {second_proxy}")
+    said = (caravan.base / "data" / "logs" / "rust-proxy.log").read_text(errors="replace")
+    check.that("the controller told it to leave" in said, "a proxy of before does not say why it left")
+
+
+def a_release_of_before_is_started_the_old_way(caravan, check, entry):
+    """A release whose controller cannot be handed the sockets (one of before 2026-11-08) is started the old way: the process ends once no
+    request runs, for the container's restart to start it, and its proxy goes with it. The program here is a stand-in: nothing starts it."""
+    before = caravan.base / "caravan-admin-before"
+    before.write_text("#!/bin/sh\n# A controller of before: it carries no word of a hand-over.\nexit 0\n")
+    before.chmod(0o755)
+    third = caravan.make_release("three", before, os.readlink(caravan.base / "releases" / "two" / "bin" / "caravan-proxy"))
+    temporary = caravan.base / "current.new"
+    temporary.symlink_to(third)
+    os.replace(temporary, caravan.link)
+    check.that(until(lambda: caravan.process.poll() is not None, RELEASE_LOOKS_EVERY * 4), "the old process did not end for a release of before")
     check.that(caravan.process.poll() == 0, f"it ended with {caravan.process.poll()}")
+    check.that("one that cannot be handed this one's sockets" in (caravan.base / "controller.log").read_text(errors="replace"), "the controller does not say why it ends")
     # Nothing else ends a proxy in a session of its own: left behind, it would hold the entry's port against the proxy of the next controller.
-    check.that(until(lambda: not listening(moved), 8), "the proxy outlived the controller that ended and holds the entry's port")
+    check.that(until(lambda: not listening(entry), 8), "the proxy outlived the controller that ended and holds the entry's port")
 
 
 def a_killed_controller_takes_its_proxy_along(raw, program, proxy_program, check):
@@ -327,6 +411,7 @@ def a_killed_controller_takes_its_proxy_along(raw, program, proxy_program, check
         caravan.wait()
         caravan.sign_in()
         port = caravan.ask("GET", "/api/agent-proxy-entry")[1].get("port")
+        check.that(port == caravan.entry, f"the entry is not on the port this run gave it, {caravan.entry}: {port}")
         check.that(until(lambda: listening(port)), f"the proxy does not listen on the entry's port {port}")
         caravan.process.kill()
         caravan.process.wait(5)

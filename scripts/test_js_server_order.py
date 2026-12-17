@@ -26,6 +26,8 @@ globalThis.__stubReturns = {
  "utils.escapeHtml": (x) => String(x ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
  "utils.toast": (message) => notices.push(message),
 };
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 const { ServerOrder, SERVER_ORDER } = await import("../static/js/server-order.js");
 
 // ── the pure rules ──
@@ -87,10 +89,10 @@ assert.equal(r.attrs('node:"x"'), ' data-server-card="node:&quot;x&quot;" style=
 const ctl = r.controls("node:box-a", 'Box "A"');
 const named = (key) => `${key}{&quot;name&quot;:&quot;Box \\&quot;A\\&quot;&quot;}`;
 assert.ok(ctl.startsWith('<span class="server-order"><button type="button" class="server-step" data-server-step="up"'), ctl);
-assert.ok(ctl.includes(`<button type="button" class="server-step" data-server-step="up" data-t="server-step-up" data-t-id="node:box-a" title="${named("serverOrderUp")}" aria-label="${named("serverOrderUp")}">↑</button>`), "↑: a real button, named for a screen reader");
-assert.ok(ctl.includes(`<button type="button" class="server-step" data-server-step="down" data-t="server-step-down" data-t-id="node:box-a" title="${named("serverOrderDown")}" aria-label="${named("serverOrderDown")}">↓</button>`), "↓ likewise");
+assert.ok(ctl.includes(`<button type="button" class="server-step" data-server-step="up" data-t="server-step-up" data-t-id="node:box-a" title="${named("serverOrderUp")}" aria-label="${named("serverOrderUp")}">⟦move-up⟧</button>`), "⟦move-up⟧: a real button, named for a screen reader");
+assert.ok(ctl.includes(`<button type="button" class="server-step" data-server-step="down" data-t="server-step-down" data-t-id="node:box-a" title="${named("serverOrderDown")}" aria-label="${named("serverOrderDown")}">⟦move-down⟧</button>`), "↓ likewise");
 assert.ok(ctl.indexOf('data-server-step="up"') < ctl.indexOf('data-server-step="down"') && ctl.endsWith("</button></span>"), "↑ then ↓, in one group");
-assert.ok(!/draggable|server-grip|⠿/.test(ctl), "negative: no grip, nothing to drag — the arrows are enough (the operator, 2026-10-04)");
+assert.ok(!/draggable|server-grip|⟦grip⟧/.test(ctl), "negative: no grip, nothing to drag — the arrows are enough (the operator, 2026-10-04)");
 assert.ok(new ServerOrder().controls("node:1", undefined).includes('serverOrderUp{&quot;name&quot;:&quot;&quot;}'), "no name: an empty one, not 'undefined'");
 assert.deepEqual(ServerOrder.stepped(["a", "b", "c"], "a", true), ["b", "a", "c"], "↓: one place down");
 assert.deepEqual(ServerOrder.stepped(["a", "b", "c"], "c", false), ["a", "c", "b"], "↑: one place up");

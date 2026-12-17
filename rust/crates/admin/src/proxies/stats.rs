@@ -14,6 +14,36 @@ use std::sync::{Mutex, PoisonError};
 
 mod logs;
 
+/// Where a request of the journal went, as far as its record can say (issue #126). A machine's leg says its model's address, and so
+/// does an engine's or a cell's of before; a provider's leg, a pool's own answer and a request refused before any row say none, and
+/// the proxy names all of them `cloud`. What a proxy before issue #126 wrote there was its client's record's address, the
+/// controller's made-up 127.0.0.1:8080: it is not read as where the request went, on the monitor or in the journal's thirty days.
+pub struct RecordPlace;
+
+impl RecordPlace {
+    /// The fields of an address on a record.
+    const FIELDS: [&'static str; 3] = ["upstream", "upstreamHost", "upstreamPort"];
+
+    /// Whether a record whose leg is of `kind` names no address of its own.
+    fn names_none(kind: Option<&str>) -> bool {
+        kind == Some("cloud")
+    }
+
+    /// The journal's record as one of now says it: the address an older proxy wrote on a leg that had none, taken off.
+    pub fn forget_made_up(item: &mut Value) {
+        if !Self::names_none(item.get("upstreamType").and_then(Value::as_str)) {
+            return;
+        }
+        if let Value::Object(fields) = item {
+            for key in Self::FIELDS {
+                if let Some(said) = fields.get_mut(key) {
+                    *said = Value::Null;
+                }
+            }
+        }
+    }
+}
+
 /// One day of the journal, read once: today's file only for the bytes added since. A row names its client by its record's id; one
 /// written before 2026-11-07, by the number the client had then: both are kept as written, and the numbers are read through
 /// `FormerPorts` when they are asked for.
@@ -107,8 +137,7 @@ impl<'app> ProxyStats<'app> {
     ) -> String {
         let kind = kind.and_then(Value::as_str);
         if kind == Some("cloud") {
-            let block = Coerce::stripped(provider);
-            return if block.is_empty() { String::new() } else { format!("☁ {block}") };
+            return Coerce::stripped(provider);
         }
         if matches!(kind, Some("llama" | "engine")) && Coerce::truthy(host) && Coerce::truthy(port) {
             return format!("{}:{}", Coerce::str_of(host), Coerce::str_of(port));
@@ -140,9 +169,14 @@ impl<'app> ProxyStats<'app> {
         let said = |key: &str| item.get(key).filter(|value| Coerce::truthy(Some(*value)));
         let either = |key: &str| said(key).or_else(|| row.get(key).filter(|value| Coerce::truthy(Some(*value))));
         let route_id = either("routeId");
-        let upstream = either("upstream").cloned().unwrap_or_else(|| json!(""));
+        // What the record or its route says the request went to. Nothing said stays nothing: read as "llama", a request of unknown
+        // way was blamed on llama.cpp's prompt processing when it was slow (issue #77, `IncidentCause`).
+        let kind = either("upstreamType").map_or(Value::Null, |said| json!(Coerce::str_of(Some(said))));
+        let nowhere = RecordPlace::names_none(kind.as_str());
+        let upstream = either("upstream").filter(|_| !nowhere).cloned().unwrap_or_else(|| json!(""));
         let upstream_text = Coerce::str_of(Some(&upstream));
-        let (host, upstream_port) = Self::upstream_place(said("upstreamHost"), said("upstreamPort"), &upstream_text);
+        let (host, upstream_port) =
+            if nowhere { (None, None) } else { Self::upstream_place(said("upstreamHost"), said("upstreamPort"), &upstream_text) };
         let duration = said("durationMs").or_else(|| said("elapsedMs"));
         let elapsed = said("elapsedMs").or_else(|| said("durationMs"));
         let object = |key: &str| item.get(key).filter(|value| value.is_object()).cloned().unwrap_or_else(|| json!({}));
@@ -151,18 +185,16 @@ impl<'app> ProxyStats<'app> {
             let moment = said("startedAt").or_else(|| said("finishedAt")).map_or_else(String::new, |at| Coerce::str_of(Some(at)));
             json!(format!("{label}:{}:{moment}", route_id.map_or_else(|| "None".to_string(), |id| Coerce::str_of(Some(id)))))
         });
-        let kind = {
-            let named = either("upstreamType").map_or_else(String::new, |said| Coerce::str_of(Some(said)));
-            if named.is_empty() { "llama".to_string() } else { named }
-        };
         json!({
             "id": id,
             "state": state,
             "label": label,
             "routeId": route_id,
             "upstream": upstream,
-            "upstreamHost": host.filter(|said| Coerce::truthy(Some(said))).unwrap_or_else(|| json!("127.0.0.1")),
-            "upstreamPort": upstream_port.filter(|said| Coerce::truthy(Some(said))).unwrap_or_else(|| json!(8080)),
+            // absent-ok: an address nothing said is null — unknown, never 127.0.0.1:8080 (issue #126).
+            "upstreamHost": host.filter(|said| Coerce::truthy(Some(said))).unwrap_or(Value::Null),
+            // absent-ok: as above, a port nothing said.
+            "upstreamPort": upstream_port.filter(|said| Coerce::truthy(Some(said))).unwrap_or(Value::Null),
             "upstreamType": kind,
             "providerId": either("providerId").map_or_else(String::new, |said| Coerce::str_of(Some(said))),
             "exit": Self::item_exit(item.get("upstreamType"), item.get("providerId"), said("upstreamHost"), said("upstreamPort"), &upstream_text),
@@ -308,7 +340,7 @@ mod tests {
         let exit = |kind: &str, host: Option<Value>, port: Option<Value>, upstream: &str| {
             ProxyStats::item_exit(Some(&json!(kind)), Some(&json!(" pool ")), host.as_ref(), port.as_ref(), upstream)
         };
-        assert_eq!(exit("cloud", None, None, ""), "☁ pool");
+        assert_eq!(exit("cloud", None, None, ""), "pool");
         assert_eq!(exit("llama", Some(json!("h")), Some(json!(1)), ""), "h:1");
         assert_eq!(exit("machine", None, None, "h/m"), "h/m");
         assert_eq!(exit("llama", None, None, ""), "");
@@ -326,8 +358,51 @@ mod tests {
         assert_eq!(shown["phase"], "active");
         let shown = ProxyStats::summarize_item("l", &json!({}), &json!({"startedAt": 3}), "done");
         assert_eq!(shown["id"], "l:None:3");
-        assert_eq!(shown["upstreamHost"], "127.0.0.1");
-        assert_eq!(shown["upstreamPort"], 8080);
+        assert_eq!(
+            (shown["upstreamHost"].clone(), shown["upstreamPort"].clone()),
+            (Value::Null, Value::Null),
+            "issue #126: an address nothing says is unknown, not 127.0.0.1:8080"
+        );
+        assert_eq!(
+            shown["upstreamType"],
+            Value::Null,
+            "negative: neither the record nor its route says where it went: no type made up"
+        );
+        let own = ProxyStats::summarize_item("l", &json!({"upstreamType": "cloud"}), &json!({"upstreamType": "machine"}), "done");
+        assert_eq!(own["upstreamType"], "machine", "the record's own word before its route's");
+        let older =
+            json!({"upstream": "127.0.0.1:8080", "upstreamHost": "127.0.0.1", "upstreamPort": 8080, "upstreamType": "cloud"});
+        let cloud = ProxyStats::summarize_item("l", &json!({}), &older, "done");
+        assert_eq!(
+            (cloud["upstream"].clone(), cloud["upstreamHost"].clone(), cloud["upstreamPort"].clone()),
+            (json!(""), Value::Null, Value::Null),
+            "a provider's leg an older proxy wrote with its client's 127.0.0.1:8080 names no address"
+        );
+        let leg = json!({"upstream": "h:7/m", "upstreamHost": "h", "upstreamPort": 7, "upstreamType": "machine"});
+        let machine = ProxyStats::summarize_item("l", &json!({"upstreamType": "cloud"}), &leg, "done");
+        assert_eq!(
+            (machine["upstream"].clone(), machine["upstreamPort"].clone()),
+            (json!("h:7/m"), json!(7)),
+            "negative: a machine's leg keeps the address it went to"
+        );
+    }
+
+    #[test]
+    fn an_older_journal_row_of_a_provider_s_leg_loses_its_client_s_address() {
+        let mut row = json!({"upstream": "127.0.0.1:8080", "upstreamHost": "127.0.0.1", "upstreamPort": 8080, "upstreamType": "cloud", "status": 200});
+        RecordPlace::forget_made_up(&mut row);
+        assert_eq!(
+            row,
+            json!({"upstream": null, "upstreamHost": null, "upstreamPort": null, "upstreamType": "cloud", "status": 200}),
+            "issue #126: the address is taken off and nothing else moves"
+        );
+        let mut leg = json!({"upstream": "h:7/m", "upstreamHost": "h", "upstreamPort": 7, "upstreamType": "machine"});
+        let before = leg.clone();
+        RecordPlace::forget_made_up(&mut leg);
+        assert_eq!(leg, before, "negative: a machine's leg keeps it");
+        let mut bare = json!({"upstreamType": "cloud"});
+        RecordPlace::forget_made_up(&mut bare);
+        assert_eq!(bare, json!({"upstreamType": "cloud"}), "and a record that said none is given no field");
     }
 
     #[test]

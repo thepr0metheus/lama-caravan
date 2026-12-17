@@ -1,7 +1,9 @@
 //! The models of a machine as its scout's entry lists them, and the router outputs they become.
 
 use super::server_cells::ServerCells;
+use crate::common::model_jobs::ModelJobs;
 use crate::common::model_kinds::ModelFacts;
+use crate::domain::runner::RunnerRegistry;
 use net::Sha1;
 use rules::{BaseUrl, Coerce};
 use serde_json::{Map, Value, json};
@@ -71,16 +73,20 @@ impl MachineOutputs {
         let place = BaseUrl::read(&url)?;
         let has_port =
             url.split("://").nth(1).and_then(|rest| rest.split('/').next()).is_some_and(|authority| authority.contains(':'));
-        (!place.host.is_empty() && has_port).then(|| (place.host.clone(), place.port))
+        // Port 0 is no port: its models get no output, as an engine with none gets none, rather than one a router would refuse whole
+        // (`RouterDsl::output`) — until issue #126 it became 127.0.0.1:8080's 8080.
+        (!place.host.is_empty() && has_port && place.port > 0).then(|| (place.host.clone(), place.port))
     }
 
-    /// What each cell of the board says of its model, by the cell's id.
-    fn cell_facts(server_obj: &Value) -> BTreeMap<String, Map<String, Value>> {
+    /// What each cell of the board says of its model, by the cell's id; a cell of a runner added by link says what its package says it
+    /// does (#322, `registry`).
+    fn cell_facts(server_obj: &Value, registry: &RunnerRegistry) -> BTreeMap<String, Map<String, Value>> {
         let rows = server_obj.get("llamaServers").and_then(Value::as_array).into_iter().flatten();
         let mut found = BTreeMap::new();
         for row in rows.filter(|row| row.is_object()) {
             if let Some(id) = row.get("cellId").and_then(rules::CellId::read) {
-                found.insert(id, ModelFacts::cell_facts(row));
+                let runner = ModelJobs::cell_runner_id(row.get("slotConfig").filter(|config| config.is_object()));
+                found.insert(id, ModelFacts::cell_facts(row, &registry.package_jobs(&runner)));
             }
         }
         found
@@ -105,8 +111,8 @@ impl MachineOutputs {
     }
 
     /// One output per model of each machine whose scout lists them, in the order it lists them.
-    pub fn outputs(hosts: &[Value], server_obj: &Value) -> Vec<Value> {
-        let cells = Self::cell_facts(server_obj);
+    pub fn outputs(hosts: &[Value], server_obj: &Value, registry: &RunnerRegistry) -> Vec<Value> {
+        let cells = Self::cell_facts(server_obj, registry);
         let mut outs = Vec::new();
         for host in hosts.iter().filter(|host| host.is_object()) {
             let host_id = Coerce::text(host.get("id"));
@@ -179,6 +185,11 @@ mod tests {
     fn an_entry_needs_its_address_and_port() {
         assert_eq!(MachineOutputs::entry_address(&json!({"agentUrl": "http://a:8092"})), Some(("a".to_string(), 8092)));
         assert_eq!(MachineOutputs::entry_address(&json!({"agentUrl": "http://a"})), None);
+        assert_eq!(
+            MachineOutputs::entry_address(&json!({"agentUrl": "http://a:0"})),
+            None,
+            "issue #126: port 0 is no port — no output a router would refuse"
+        );
         assert_eq!(MachineOutputs::entry_address(&json!({})), None);
     }
 
@@ -187,9 +198,31 @@ mod tests {
         let hosts = [json!({"id": "h", "agentUrl": "http://a:1", "entryModels": [
             {"id": "m", "state": "stopped", "copies": [{"id": "c1", "port": 7, "state": "running"}, {"id": "c2", "port": null, "state": "stopped"}]},
         ]})];
-        let outs = MachineOutputs::outputs(&hosts, &json!({}));
+        let registry =
+            RunnerRegistry::new(&crate::domain::runner::RunnerDefaults { models_dir: "/m".into(), home: "/h".into() }).unwrap();
+        let outs = MachineOutputs::outputs(&hosts, &json!({}), &registry);
         assert_eq!(outs[0]["copyPorts"], json!([7]));
         assert_eq!(outs[0]["stopped"], true);
         assert_eq!(outs[0]["upstreamPort"], 1);
+    }
+
+    /// Issue #322: a model a cell of a fork of llama.cpp added by link serves says what the fork's package says it does — a chat, so the
+    /// entry offers it as one; read before the package was added, the cell said no job, which the entry reads as unknown, never a chat.
+    #[test]
+    fn a_cell_of_a_fork_added_by_link_says_its_package_s_jobs() {
+        let hosts = [json!({"id": "h", "agentUrl": "http://a:1", "entryModels": [
+            {"id": "m", "state": "running", "copies": [{"id": "c22100", "port": 7, "state": "running"}]},
+        ]})];
+        let server =
+            json!({"llamaServers": [{"cellId": "c22100", "slotConfig": {"RUNNER": "sierra-fork", "MODEL_FILE": "m/q.gguf"}}]});
+        let registry =
+            RunnerRegistry::new(&crate::domain::runner::RunnerDefaults { models_dir: "/m".into(), home: "/h".into() }).unwrap();
+        assert_eq!(
+            MachineOutputs::outputs(&hosts, &server, &registry)[0].get("jobs"),
+            None,
+            "negative: no package read, no job said"
+        );
+        registry.linked(vec![("sierra-fork".to_string(), crate::domain::runner::LINKED_FORK.to_string())]);
+        assert_eq!(MachineOutputs::outputs(&hosts, &server, &registry)[0]["jobs"], json!(["llm"]), "the fork's package: a chat");
     }
 }

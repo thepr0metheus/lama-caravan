@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Router cards, outputs panel, router detail popover.
 import { _cvPos, _cvView, canvasNodes, canvasPanels, renderRouterNodeConfig } from "./canvas.js";
 import { badge, option } from "./form.js";
@@ -42,7 +43,10 @@ export function topologyRouterOutputLabel(out) {
   if (String(out.upstreamType || "llama") === "cloud") {
     // A pool's output: the pool's name, as the controller labelled it.
     const pool = _poolForOut(out);
-    return out.label || `☁ ${pool?.name || out.providerId || "cloud"}`;
+    // ProxiesConfig.pool_output adds one system mark. Never trim an arbitrary label or the pool name.
+    if (pool && out.id === `cb:${pool.id}` && out.target === `pool:${pool.id}`
+        && out.label === `☁ ${pool.name || pool.id}`) return pool.name || pool.id;
+    return out.label || pool?.name || out.providerId || "cloud";
   }
   // A local output — a model of a machine's entry or of an engine — as its row names it (output-cells.js): no port, for a
   // machine's entry and an engine serve many models on one, and a cell holds one only while it runs. An output nothing names
@@ -64,8 +68,8 @@ function _poolMarks(pool) {
   const named = steps.map((s, i) => `${i + 1}. ${accounts.find((a) => a.id === s.accountId)?.name || s.accountId} · ${s.model}${s.enabled === false ? ` (${t("poolDisabled")})` : ""}`);
   const live = steps.filter((s) => s.enabled !== false);
   const chip = `<span class="router-out-steps" title="${escapeHtml(named.join("\n"))}">${escapeHtml(t("rtPoolSteps", { n: String(steps.length) }))}</span>`;
-  if (!live.length) return `${chip}<span class="router-out-unlisted-warn" title="${escapeHtml(t("rtPoolNoStep"))}">⚠</span>`;
-  if (live.some((s) => s.unlisted)) return `${chip}<span class="router-out-unlisted-warn" title="${escapeHtml(t("cloudModelUnlisted"))}">⚠</span>`;
+  if (!live.length) return `${chip}<span class="router-out-unlisted-warn" title="${escapeHtml(t("rtPoolNoStep"))}">${CaravanIcon.html("warn")}</span>`;
+  if (live.some((s) => s.unlisted)) return `${chip}<span class="router-out-unlisted-warn" title="${escapeHtml(t("cloudModelUnlisted"))}">${CaravanIcon.html("warn")}</span>`;
   return chip;
 }
 
@@ -78,19 +82,39 @@ function _poolMarks(pool) {
 // many pools there are.
 // The pools' names stand in Routing, a click opens it (topology-dnd.js).
 // It lights while a client's request runs — a client's or a port of the old kind that feeds it.
+// A router with no outputs says so in words in place of the pools' count (issue #114, routerOutputsState).
 export function renderTopologyRouterCard(router) {
   const clients = (topology?.proxies || []).filter((p) => String(p.kind || "") === "consumer");
   const activity = topologyRouterActivity(router);
   const pools = topology?.pools || [];
+  const outputs = routerOutputsState(router);
+  const after = outputs === "counted"
+    ? `${escapeHtml(t("topologyLlamaServersSection"))} ${pools.length}` : escapeHtml(t(ROUTER_OUTPUTS_WORDS[outputs]));
   return `
     <article class="topology-card router-card ${escapeHtml(topologyStateHealthClasses(activity))}" data-router-id="${escapeHtml(router.id)}" data-topology-router="${escapeHtml(router.id)}" data-t="board-routing-card" role="button" tabindex="0" title="${escapeHtml(t("rtTitleOpenRouting"))}">
       <span class="topology-handle input router-input" data-topology-router-input="1" data-router-id="${escapeHtml(router.id)}" title="${escapeHtml(t("rtTitleClientsIn"))}"></span>
       <span class="topology-handle output router-output" data-topology-router-output="1" data-router-id="${escapeHtml(router.id)}" aria-hidden="true"></span>
       <div class="topology-card-head">
         <strong>${escapeHtml(t("topologyRouterTitle"))}</strong>${helpTip("topologyRoutingHelp")}
-        <span class="router-meta" data-t="board-routing-counts">${escapeHtml(t("topologyClientsSection"))} ${clients.length} · ${escapeHtml(t("topologyLlamaServersSection"))} ${pools.length}</span>
+        <span class="router-meta${outputs === "counted" ? "" : " no-outputs"}" data-t="board-routing-counts" data-t-state="${outputs}">${escapeHtml(t("topologyClientsSection"))} ${clients.length} · ${after}</span>
       </div>
     </article>`;
+}
+
+// What Routing's card says of its router's outputs — no pool, no model of a machine or of an engine — by the state
+// routerOutputsState names. Until issue #114 the controller kept a router with none with a made-up one, `o1` «llama :8080» on
+// 127.0.0.1:8080; now it keeps none, and the absence is said here, never drawn as a count that reads like any other.
+//   counted — the router has outputs, or does not say what it has (no list, no claim): the pools' count stands;
+//   nowhere — no outputs, and the entry calls nothing at all now (its list is read, and empty): a request has nowhere to go;
+//   none    — no outputs, and the entry still calls a subscription's own model, or its list was not read: the router alone is
+//             said to have none.
+// The board draws the card anew when either fact moves: the outputs follow the pools, the machines' models and the engines'
+// (topology-render.js's `cloud`, `entry` and `engines` parts), and `entry` holds the entry's list.
+// Functions, not a class: a rule with no state, read by this card alone.
+const ROUTER_OUTPUTS_WORDS = { none: "rtNoOutputs", nowhere: "rtNoOutputsNowhere" };
+export function routerOutputsState(router, top = topology) {
+  if (!Array.isArray(router?.outputs) || router.outputs.length) return "counted";
+  return Array.isArray(top?.entryModels) && !top.entryModels.length ? "nowhere" : "none";
 }
 
 // Llama servers available as router output targets.
@@ -104,7 +128,7 @@ export function _setRoutersSaving(on) {
   const busy = _routersSaving > 0;
   document.querySelector(".router-workspace")?.classList.toggle("saving", busy);
   const hint = document.querySelector(".rw-palette-save");
-  if (hint) hint.textContent = busy ? `⟳ ${t("rtSaving")}` : `⤓ ${t("rtAutoSave")}`;
+  if (hint) CaravanIcon.paint(hint, busy ? "pending" : "autosave", t(busy ? "rtSaving" : "rtAutoSave"));
 }
 // The routers as they go out: a copy of the page's own, changed by `mutator`, with the version
 // of the routers it was copied from. The controller refuses a save made from an older version
@@ -201,7 +225,7 @@ export function renderServersBlockHtml(router, modelQueues = {}) {
     const pool = isCloud ? _poolForOut(out) : null;
     const badge = isDef ? `<span class="router-out-badge">default</span>` : "";
     const st = cells.state(out);
-    const marks = isCloud ? "" : cells.marks(out);
+    const marks = isCloud ? CaravanIcon.html("cloud") : cells.marks(out);
     return `<label class="router-out-row ${isDef ? "is-default" : ""}${st && st !== "running" ? ` cell-${st}` : ""} ${extraCls || ""}" data-router-out-row="${escapeHtml(out.id)}" data-router-link-out="${escapeHtml(out.id)}"${st ? ` data-cell-state="${st}"` : ""}>
       <input class="router-out-radio" type="radio" name="rw-default" ${isDef ? "checked" : ""} data-router-set-default="${escapeHtml(router.id)}" data-output-id="${escapeHtml(out.id)}" title="${escapeHtml(t("rtTitleSetDefault"))}">
       ${isCloud ? "" : liveDot(out, st)}
@@ -218,7 +242,7 @@ export function renderServersBlockHtml(router, modelQueues = {}) {
     const foldKey = `host:${g.key}`;
     const folded = !!topologyOutputsFolded[foldKey];
     const hdr = `<div class="router-out-host-head" data-router-group-fold="${escapeHtml(foldKey)}" role="button" tabindex="0" title="${escapeHtml(folded ? t("expand") : t("collapse"))}">
-        <span class="router-prov-caret">${folded ? "▸" : "▾"}</span>
+        <span class="router-prov-caret">${folded ? CaravanIcon.html("right") : CaravanIcon.html("down")}</span>
         <span class="router-out-host-label">${machineLabelHtml(g)}</span>
         <span class="router-prov-count">${g.outs.length}</span>
       </div>`;
@@ -230,7 +254,7 @@ export function renderServersBlockHtml(router, modelQueues = {}) {
     const open = !!topologyQuietShown[g.key];
     const quietHtml = quiet.length ? `<div class="router-out-quiet${open ? "" : " folded"}" data-t="routing-quiet-cells" data-t-id="${escapeHtml(g.key)}" data-cv-group-outs="${escapeHtml(quiet.map((o) => o.id).join(","))}">
         <div class="router-out-quiet-head" data-router-quiet-toggle="${escapeHtml(g.key)}" role="button" tabindex="0" aria-expanded="${open ? "true" : "false"}" title="${escapeHtml(t("rtQuietTip"))}">
-          <span class="router-prov-caret">${open ? "▾" : "▸"}</span>
+          <span class="router-prov-caret">${open ? CaravanIcon.html("down") : CaravanIcon.html("right")}</span>
           <span class="router-out-quiet-label">${escapeHtml(t("rtQuietCells", { n: String(quiet.length) }))}</span>
         </div>${open ? rows(quiet) : ""}</div>` : "";
     return { key: ServerOrder.key("node", g.key),
@@ -262,13 +286,13 @@ export function renderServersBlockHtml(router, modelQueues = {}) {
 
 // A model of an engine next to the cells becomes a router output, or stops
 // being one. The server answers with the board it now is.
-export async function setEngineModelExposed(hostId, kind, model, exposed) {
+export async function setEngineModelExposed(hostId, kind, model, exposed, draw = renderTopology) {
   try {
     const res = await api("/api/engine-outputs/expose", {
       method: "POST", body: JSON.stringify({ hostId, kind, model, exposed: !!exposed }),
     });
     if (res.topology) setTopology(res.topology);
-    renderTopology();
+    draw();
   } catch (e) { toast(e.message); }
 }
 
@@ -366,7 +390,7 @@ export function renderTopologyRouterDetail() {
           </span>
           <span class="topology-policy-head-actions">
             ${unassignedHtml}
-            <button class="icon-action compact" type="button" data-topology-router-close aria-label="${escapeHtml(t("close"))}" title="${escapeHtml(t("close"))}">×</button>
+            <button class="icon-action compact" type="button" data-topology-router-close aria-label="${escapeHtml(t("close"))}" title="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button>
           </span>
         </div>`}
         <div class="rw-cols" data-cv-cols>
@@ -374,14 +398,14 @@ export function renderTopologyRouterDetail() {
           <section class="rw-pane rw-center">
             <div class="rw-palette">
               <span class="rw-palette-label">${escapeHtml(t("rtRuleNodeLabel"))} ${helpTip("rtPaletteTip")}</span>
-              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="schedule" type="button" data-cv-add="schedule" title="${escapeHtml(t("rtTitleSchedule"))}">⏱ ${escapeHtml(t("cvNodeSchedule"))}</button>
-              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="weighted" type="button" data-cv-add="weighted" title="${escapeHtml(t("rtTitleWeighted"))}">⚖ ${escapeHtml(t("cvNodeWeighted"))}</button>
-              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="roundRobin" type="button" data-cv-add="roundRobin" title="${escapeHtml(t("rtTitleRoundRobin"))}">🔁 ${escapeHtml(t("cvNodeRoundRobin"))}</button>
-              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="failover" type="button" data-cv-add="failover" title="${escapeHtml(t("rtTitleFailover"))}">⚡ ${escapeHtml(t("cvNodeFailover"))}</button>
-              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="onError" type="button" data-cv-add="onError" title="${escapeHtml(t("rtTitleOnError"))}">🛟 ${escapeHtml(t("cvNodeOnError"))}</button>
-              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="requestType" type="button" data-cv-add="requestType" title="${escapeHtml(t("rtTitleByType"))}">🔀 ${escapeHtml(t("cvNodeByType"))}</button>
-              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="requestSize" type="button" data-cv-add="requestSize" title="${escapeHtml(t("rtTitleBySize"))}">📏 ${escapeHtml(t("cvNodeBySize"))}</button>
-              <span class="rw-palette-save" data-t="routing-save-status" title="${escapeHtml(t("rtTitleAutoSaveInstant"))}">⤓ ${escapeHtml(t("rtAutoSave"))}</span>
+              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="schedule" type="button" data-cv-add="schedule" title="${escapeHtml(t("rtTitleSchedule"))}">${CaravanIcon.html("schedule")} ${escapeHtml(t("cvNodeSchedule"))}</button>
+              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="weighted" type="button" data-cv-add="weighted" title="${escapeHtml(t("rtTitleWeighted"))}">${CaravanIcon.html("weighted")} ${escapeHtml(t("cvNodeWeighted"))}</button>
+              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="roundRobin" type="button" data-cv-add="roundRobin" title="${escapeHtml(t("rtTitleRoundRobin"))}">${CaravanIcon.html("round-robin")} ${escapeHtml(t("cvNodeRoundRobin"))}</button>
+              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="failover" type="button" data-cv-add="failover" title="${escapeHtml(t("rtTitleFailover"))}">${CaravanIcon.html("failover")} ${escapeHtml(t("cvNodeFailover"))}</button>
+              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="onError" type="button" data-cv-add="onError" title="${escapeHtml(t("rtTitleOnError"))}">${CaravanIcon.html("on-error")} ${escapeHtml(t("cvNodeOnError"))}</button>
+              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="requestType" type="button" data-cv-add="requestType" title="${escapeHtml(t("rtTitleByType"))}">${CaravanIcon.html("by-type")} ${escapeHtml(t("cvNodeByType"))}</button>
+              <button class="cv-palette-btn" data-t="routing-palette-add" data-t-id="requestSize" type="button" data-cv-add="requestSize" title="${escapeHtml(t("rtTitleBySize"))}">${CaravanIcon.html("by-size")} ${escapeHtml(t("cvNodeBySize"))}</button>
+              <span class="rw-palette-save" data-t="routing-save-status" title="${escapeHtml(t("rtTitleAutoSaveInstant"))}">${CaravanIcon.html("autosave")} ${escapeHtml(t("rtAutoSave"))}</span>
             </div>
             ${renderRouterNodeConfig(router)}
             <div class="cv-viewport" data-t="routing-canvas" role="region"
@@ -392,7 +416,7 @@ export function renderTopologyRouterDetail() {
                 <svg class="cv-svg cv-svg-over" data-cv-over aria-hidden="true" width="4000" height="3000" viewBox="0 0 4000 3000"></svg>
               </div>
               <div class="rw-canvas-hint muted">${escapeHtml(t("rtCanvasHint"))}</div>
-              <button class="cv-fit-btn" type="button" data-cv-fit data-t="routing-fit" title="${escapeHtml(t("cvFitAllTip"))}">⤢ ${escapeHtml(t("cvFitAll"))}</button>
+              <button class="cv-fit-btn" type="button" data-cv-fit data-t="routing-fit" title="${escapeHtml(t("cvFitAllTip"))}">${CaravanIcon.html("expand")} ${escapeHtml(t("cvFitAll"))}</button>
             </div>
           </section>
           ${cvPanels.right}

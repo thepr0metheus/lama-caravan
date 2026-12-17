@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _contract import Contract  # noqa: E402
 from _node import find_node, node_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -45,14 +46,15 @@ def main():
         cases = [[n, l, r] for n, l, r, _w, _m in CASES]
         probe.write_text(
             'import { pathToFileURL } from "node:url";\n'
+            'import { IconSnapshot } from "./_icon_snapshot.mjs";\n'
             'const m = await import(pathToFileURL(process.env.JS_FILE).href);\n'
             f"const cases = {json.dumps(cases)};\n"
             'const out = {};\n'
             'for (const [n, l, r] of cases) out[n] = m.compareLocalFile(l, r).state;\n'
-            'out.__marks = ["size", "date", "unknown", "same", "missing"].map(s => m.freshMark({ state: s }));\n'
+            'out.__marks = ["size", "date", "unknown", "same", "missing"].map(s => IconSnapshot.text(m.freshMark({ state: s })));\n'
             'out.__summary = m.repoSummary(["size", "date", "same", "unknown", "missing", "size"]);\n'
             'out.__detail = m.compareLocalFile(cases[0][1], cases[0][2]).detail;\n'
-            'console.log(JSON.stringify(out));\n'
+            + emit("out")
         )
         try:
             env = {**os.environ, "JS_FILE": str(ROOT / "static" / "js" / "model-freshness.js"),
@@ -68,8 +70,8 @@ def main():
             js = json.loads(run.stdout.strip().splitlines()[-1])
             for name, _l, _r, want, msg in CASES:
                 check(js.get(name) == want, f"js: {msg} (got {js.get(name)!r})")
-            check(js["__marks"] == ["⇪", "⇪", "?", "✓", "✓"],
-                  f"значки: разошлось — ⇪, не знаем — «?», сходится — ✓ (got {js['__marks']})")
+            check(js["__marks"] == ["⟦newer⟧", "⟦newer⟧", "⟦unknown⟧", "⟦installed⟧", "⟦installed⟧"],
+                  f"значки различают новую версию, неизвестное состояние и установленный файл (got {js['__marks']})")
             check(js["__summary"] == {"differs": 3, "bySize": 2, "byDate": 1,
                                       "unknown": 1, "same": 1, "missing": 1},
                   f"js: свод считает так же (got {js['__summary']})")

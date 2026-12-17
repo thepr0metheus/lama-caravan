@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -173,8 +174,10 @@ class Stand:
                 link.symlink_to(target)
 
     def venv(self):
-        """vLLM where the caravan looks for it, under the stand's HOME, so the real start line runs. A start asks a login shell, which
-        rebuilds the PATH: these say which Python they want."""
+        """vLLM's venv of before, `~/vllm-venv` under the stand's HOME: where the caravan looked for vLLM before vLLM had a package
+        (#229). While a version of the package is in use, and the stand lays one out (`package_versions`, #585), a start runs that
+        version's venv and the scout reads that version's help, not this one: it stays, as the build of before does (`llamaServerBin`). A
+        start asks a login shell, which rebuilds the PATH: these say which Python they want."""
         folder = self.home / "vllm-venv" / "bin"
         folder.mkdir(parents=True, exist_ok=True)
         shims = {"vllm": f'exec "{sys.executable}" "{HERE / "bin" / "vllm"}" "$@"', "ninja": "exit 0"}
@@ -182,6 +185,45 @@ class Stand:
             path = folder / name
             path.write_text(f"#!/bin/sh\n{line}\n", encoding="utf-8")
             path.chmod(0o755)
+
+    #: The engines of packages the stand runs, each with what a version of it holds, in the places the scout and a start look for them:
+    #: llama.cpp's server in its build, vLLM in its venv. Links to the stand's own, not copies: the fake finds its modules by its
+    #: resolved path, and the process names the version's folder, as a server of a version does. vLLM's venv holds a Python too, as a
+    #: venv does: the one that runs the stand. A start runs vLLM in a login shell, which rebuilds the PATH, and puts the venv's folder
+    #: first, so the fake's `#!/usr/bin/env python3` takes that Python, whatever else the rebuilt PATH holds.
+    VERSIONS = {
+        "llama-server": {"build/bin/llama-server": HERE / "bin" / "llama-server"},
+        "vllm": {"venv/bin/vllm": HERE / "bin" / "vllm", "venv/bin/python3": Path(sys.executable)},
+    }
+
+    def package_versions(self):
+        """Each engine of `VERSIONS` where a start runs it (#571, #585): the version its package pins, in the places the scout's installer
+        leaves one under the stand's HOME — `~/engines/<engine>/<version>`, the installer's mark, the engine's own files. A start of an
+        engine of a package runs only on a version of it the machine has whole (#424), and the stand's scout installs nothing: without
+        these the controller refused every start of llama.cpp and of vLLM on the stand, 409. The mark says the state alone, `installed`,
+        which is what makes a version whole: the source, the commit and the times an installer writes there the stand has not, and the
+        scout reports them as unknown."""
+        for engine, files in self.VERSIONS.items():
+            package = ROOT / "engines" / engine / "engine.toml"
+            version = self.pinned(tomllib.loads(package.read_text(encoding="utf-8")).get("source") or {})
+            if not version:
+                print(f"stand: {engine}'s package pins no version ({package}): none of it laid out, its starts are refused", flush=True)
+                continue
+            folder = self.home / "engines" / engine / version
+            for inside, target in files.items():
+                path = folder / inside
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.unlink(missing_ok=True)
+                path.symlink_to(target)
+            (folder / ".caravan-engine.json").write_text(json.dumps({"state": "installed"}), encoding="utf-8")
+
+    @staticmethod
+    def pinned(source):
+        """The version a package's `[source]` pins, as the caravan reads it (`rules::EngineSource::version`), of the two kinds the stand's
+        engines come from: the git tag, or the version of the first pip pin, the engine's own. None where it says neither."""
+        tag = (source.get("git") or {}).get("tag")
+        packages = (source.get("pip") or {}).get("packages") or [""]
+        return tag or packages[0].partition("==")[2] or None
 
     def prepare(self):
         missing = [name for name in ("caravan-admin", "caravan-proxy", "caravan-scout") if not (self.programs / name).is_file()]
@@ -194,6 +236,7 @@ class Stand:
             folder.mkdir(parents=True, exist_ok=True)
         StandModels(self.data / "models").write()
         self.venv()
+        self.package_versions()
         self.lay_out_release()
         # The stand's facts over what the scout wrote there: a pairing stays, and a folder from an older stand takes the facts it lacks.
         config = self.root / "scout" / "config.json"
@@ -245,11 +288,23 @@ class Stand:
         cells = [{"RUNNER": "llama-server", "MODEL_FILE": model, "HOST": "0.0.0.0", "CTX_SIZE": window, "N_GPU_LAYERS": "999", "PARALLEL": "1"}
                  for model, window in self.CELLS]
         cells += [{"RUNNER": "vllm", "VLLM_MODEL": str(self.data / "models" / model), "MAX_MODEL_LEN": window} for model, window in self.VLLM_CELLS]
+        roles = None
         for config in cells:
             if any(config.get(key) in have for key in self.MODEL_KEYS):
                 continue
-            # No cell's id: the controller makes the cell and names it.
-            self.api.call("POST", "/api/topology/server-cell/save-config", {"hostId": self.HOST_ID, "config": config, "cacheModels": False})
+            if roles is None:
+                roles = self.alias_of_roles()
+            # The engines of the bench start from alias commands (#651, 5.5): the window and the parallel requests are values, named by the
+            # ids of their aliases. No cell's id: the controller makes the cell and names it.
+            window = config.get("CTX_SIZE") or config.get("MAX_MODEL_LEN")
+            values = {roles[role]: str(value) for role, value in (("context", window), ("parallel", config.get("PARALLEL"))) if value and role in roles}
+            self.api.call("POST", "/api/topology/server-cell/save-config", {"hostId": self.HOST_ID, "values": values, "config": config, "cacheModels": False})
+
+    def alias_of_roles(self):
+        """The alias id of each role the bench says in values: the controller makes the ready aliases when it is asked to."""
+        self.api.call("POST", "/api/aliases/ready", {})
+        rows = self.api.call("GET", "/api/aliases").get("aliases") or []
+        return {row["role"]: row["id"] for row in rows if row.get("role") and row.get("id")}
 
     def up(self):
         self.prepare()

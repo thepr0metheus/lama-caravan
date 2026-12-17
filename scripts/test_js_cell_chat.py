@@ -15,6 +15,7 @@ do not. The words come from static/js/i18n/en.js.
 Run: python3 scripts/test_js_cell_chat.py
 """
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -170,8 +172,77 @@ const fresh = held.html("c4b5c6d7e", { running: true, model: "gemma/gemma-4-12B.
 out.heldWith = { keptSame, keptUnsaid, afterOther, busyKept: held.of("c9a8b7c6d").turns.length,
                  newCell: [held.of("c4b5c6d7e").turns.length, fresh.includes("cw-chat-turns"), held.of("c22030").model],
                  section: !held.html("c22030", { running: true, model: "hermes/Hermes-4-70B.gguf" }).includes("cw-chat-turns") };
-console.log(JSON.stringify(out));
-"""
+
+// ── Attachments (issue #42): paste → preview → send, and the honest refusals. A fake FileReader reads the fake files. ──
+globalThis.FileReader = class {
+  readAsDataURL(file) {
+    if (file.__fail) { this.error = new Error("nope"); this.onerror && this.onerror(); return; }
+    this.result = `data:${file.type || "application/octet-stream"};base64,${file.__b64}`;
+    this.onload && this.onload();
+  }
+};
+const img = { name: "shot.png", type: "image/png", size: 4, __b64: "UklGRg==" };
+const txt = { name: "notes.txt", type: "text/plain", size: 5, __b64: "aGVsbG8=" };
+const big = { name: "big.png", type: "image/png", size: 9_000_000, __b64: "QQ==" };
+const bad = { name: "bad.bin", type: "", size: 3, __fail: true };
+
+chat = new CellChat({ call });
+await chat.attach("c3f9a02b1", [img, txt], page().doc);
+out.attached = chat.of("c3f9a02b1").attachments;
+out.attachHtml = chat.html("c3f9a02b1", { running: true, carried: 8, format: fmt });
+let pastePrevented = 0;
+const pasteBox = { dataset: { cellChatDraft: "c3f9a02b1" }, closest: (s) => (s === "[data-cell-chat-draft]" ? pasteBox : null) };
+await chat.onPaste({ target: pasteBox, clipboardData: { files: [img] }, preventDefault: () => { pastePrevented += 1; } }, page().doc);
+out.pasteFiles = [pastePrevented, chat.of("c3f9a02b1").attachments.length];
+const textPaste = chat.onPaste({ target: pasteBox, clipboardData: { files: [] }, preventDefault: () => { pastePrevented += 1; } }, page().doc);
+out.pasteText = [textPaste, pastePrevented];
+out.pasteElse = chat.onPaste({ target: { closest: () => null }, clipboardData: { files: [img] } }, page().doc);
+chat = new CellChat({ call });
+await chat.attach("c3f9a02b1", [big], page().doc);
+out.tooBig = [chat.of("c3f9a02b1").attachments.length, chat.of("c3f9a02b1").attachError];
+chat = new CellChat({ call });
+await chat.attach("c3f9a02b1", [bad], page().doc);
+out.readFail = [chat.of("c3f9a02b1").attachments.length, chat.of("c3f9a02b1").attachError];
+out.attachRefusedHtml = chat.html("c3f9a02b1", { running: true, carried: 8, format: fmt });
+chat = new CellChat({ call });
+await chat.attach("c3f9a02b1", [img, txt], page().doc);
+out.removed = chat.removeAttach("c3f9a02b1", 0, page().doc).attachments;
+chat = new CellChat({ call });
+await chat.attach("c3f9a02b1", [img], page().doc);
+answers.push({ text: "a picture" });
+out.attSent = await chat.send("c3f9a02b1", { carried: 8, doc: page().doc, format: fmt });
+out.attBody = asked.splice(0);
+out.attTurnHtml = chat.turnHtml("c3f9a02b1", { role: "user", text: "look", attachments: [{ name: "shot.png", type: "image/png", size: 4, data: "UklGRg==" }] }, fmt);
+const slowAtt = new CellChat({ call: () => new Promise(() => {}) });
+slowAtt.cells.set("c3f9a02b1", { busy: true, attachments: [], draft: "", turns: [] });
+out.busyAttach = (await slowAtt.attach("c3f9a02b1", [img], page().doc)).attachments.length;
+out.maxFile = CellChat.MAX_FILE;
+out.fileSize = [CellChat.fileSize(4), CellChat.fileSize(5_000), CellChat.fileSize(8_000_000)];
+// ── Issue #179: what the model takes and gives, and the visible way to attach a picture. ──
+chat = new CellChat({ call });
+out.facts = {
+  saidYes: chat.html("c7a1b", { running: true, vision: true }),
+  saidNo: chat.html("c8b2c", { running: true, vision: false }),
+  unsaid: chat.html("c9c3d", { running: true }),
+  voice: chat.html("c0d4e", { running: true, vision: true, speaks: true }),
+};
+chat = new CellChat({ call });
+chat.html("c1e5f", { running: true, vision: false });
+await chat.attach("c1e5f", [img, txt], page().doc);
+out.noVisionAttach = [chat.of("c1e5f").attachments.map((a) => a.name), chat.of("c1e5f").attachError];
+const input = { files: [img], dataset: { cellChatFile: "c2f60" }, closest: (sel) => (sel === "[data-cell-chat-file]" ? input : null) };
+chat = new CellChat({ call });
+chat.html("c2f60", { running: true, vision: true });
+await chat.onChange({ target: input }, page().doc);
+out.picked = chat.of("c2f60").attachments.map((a) => a.name);
+out.pickedElse = chat.onChange({ target: { closest: () => null } }, page().doc);
+const view2 = { dataset: { tState: "idle", cellChatCarried: "8", cellChatVision: "0", cellChatSpeaks: "1" }, outerHTML: "", querySelector: () => null };
+const doc2 = { querySelector: (sel) => (sel.startsWith("[data-cell-chat-view=") ? view2 : null) };
+chat = new CellChat({ call });
+chat.paint(doc2, "c3a7b");
+out.paintFacts = view2.outerHTML;
+
+""" + emit("out")
 
 
 def main():
@@ -295,6 +366,71 @@ def main():
           "новая ячейка — со своим именем (cellId) и своим, пустым разговором; negative: разговор прежней ячейки к ней не переходит")
     check(h["keptSame"] == 2 and h["keptUnsaid"] == 2 and h["busyKept"] == 1,
           "negative: та же модель, модель не сказана, ответ ещё ждут — разговор остаётся")
+
+    print("вложения (issue #42):")
+    check(got["attached"] == [{"name": "shot.png", "type": "image/png", "size": 4, "data": "UklGRg=="},
+                              {"name": "notes.txt", "type": "text/plain", "size": 5, "data": "aGVsbG8="}],
+          "вставленные файлы читаются в base64 с именем, типом и размером — как их пошлют контроллеру")
+    ah = got["attachHtml"]
+    check('data-t="cell-chat-attach"' in ah and "cw-attach-thumb" in ah and 'src="data:image/png;base64,UklGRg=="' in ah
+          and "cw-attach-name" in ah and "notes.txt" in ah and ah.count('data-t="cell-chat-attach-remove"') == 2,
+          "превью до отправки: картинка — миниатюра, файл — имя и размер, у каждого — кнопка «убрать»")
+    check(got["pasteFiles"] == [1, 3],
+          "Ctrl+V с файлами в поле — preventDefault и файлы прикреплены к набранному")
+    check(got["pasteText"] == [None, 1] and got["pasteElse"] is None,
+          "negative: вставка одного текста не перехватывается (поле вставляет само); вставка мимо поля — ничего")
+    check(got["tooBig"] == [0, {"key": "cwChatAttachTooBig", "name": "big.png", "limit": "8.0 MB"}],
+          "negative: файл больше предела не читается в память — сказано, какой и чем больше")
+    check(got["readFail"] == [0, {"key": "cwChatAttachReadFail", "name": "bad.bin"}],
+          "negative: нечитаемый файл назван, а не нарисован прикреплённым")
+    check("cw-attach-error" in got["attachRefusedHtml"] and esc(en["cwChatAttachReadFail"].replace("{name}", "bad.bin")) in got["attachRefusedHtml"],
+          "отказ прикрепления виден в секции словами доски")
+    check(got["removed"] == [{"name": "notes.txt", "type": "text/plain", "size": 5, "data": "aGVsbG8="}],
+          "«убрать» вынимает одно вложение из набранного, остальные остаются")
+    check(got["attBody"] == [["/api/cell-talk", {"cellId": "c3f9a02b1", "mode": "text-chat", "text": "", "history": [],
+                                                 "attachments": [{"name": "shot.png", "type": "image/png", "data": "UklGRg=="}]}]],
+          "вложение уходит контроллеру в base64 вместе с сообщением; одно изображение — и сообщение без слов")
+    check(got["attSent"]["turns"][0] == {"role": "user", "text": "", "attachments": [{"name": "shot.png", "type": "image/png", "size": 4, "data": "UklGRg=="}]}
+          and got["attSent"]["attachments"] == [] and got["attSent"]["draft"] == "",
+          "отправленное вложение держится в вопросе (история показывает, что было прикреплено), из набранного уходит")
+    check("cw-attach-thumb" in got["attTurnHtml"] and 'src="data:image/png;base64,UklGRg=="' in got["attTurnHtml"]
+          and "cell-chat-attach-remove" not in got["attTurnHtml"] and ">look" in got["attTurnHtml"],
+          "вопрос в ленте показывает прикреплённое; negative: у отправленного нет кнопки «убрать»")
+    check(got["busyAttach"] == 0, "negative: пока ждут ответ, ничего не прикрепляется")
+    check(got["fileSize"] == ["4 B", "5 KB", "8.0 MB"], "размер файла — как его пишет чип")
+    rust_attach = (ROOT / "rust" / "crates" / "admin" / "src" / "fleet" / "cell_talk" / "attach.rs").read_text(encoding="utf-8")
+    m = re.search(r"MAX_EACH: usize = ([\d_]+)", rust_attach)
+    rust_max = int(m.group(1).replace("_", "")) if m else None
+    check(got["maxFile"] == rust_max and rust_max is not None,
+          "один предел в двух языках: MAX_FILE страницы == MAX_EACH контроллера — расхождение красит этот тест")
+
+    print("что модель принимает и отдаёт (issue #179):")
+    fy, fn, fu, fv = got["facts"]["saidYes"], got['facts']['saidNo'], got["facts"]["unsaid"], got["facts"]["voice"]
+    facts_line = (esc(en["cwChatFactsIn"]) + " " + esc(en["cwChatModText"]) + " \u00b7 " + esc(en["cwChatModImages"])
+                  + " \u00b7 " + esc(en["cwChatFactsOut"]) + " " + esc(en["cwChatModText"]))
+    check('data-t="cell-chat-facts"' in fy and facts_line in fy and "cw-chat-mod-unsaid" not in fy
+          and 'data-cell-chat-vision="1"' in fy,
+          "модель сказала, что читает картинки: строка «на вход: текст · картинки · на выход: текст» — без вопроса")
+    check("cw-chat-attach-pick" in fy and "data-cell-chat-file" in fy and esc(en["cwChatAttachPick"]) in fy,
+          "картинки принимает — в чате видная кнопка приложить картинку (файл-выбор), а не только вставка из буфера")
+    check(esc(en["cwChatNoVision"]) in fn and 'data-cell-chat-vision="0"' in fn
+          and f'{esc(en["cwChatFactsIn"])} {esc(en["cwChatModText"])} \u00b7 {esc(en["cwChatFactsOut"])} {esc(en["cwChatModText"])}' in fn
+          and "cw-chat-mod-unsaid" not in fn and "cw-chat-attach-pick" not in fn
+          and f'placeholder="{esc(en["cwChatPlaceholderNoImages"])}"' in fn,
+          "модель сказала «не принимаю»: человеческими словами, картинки нет ни в строке, ни в кнопке, и поле не обещает вставку")
+    check(esc(en["cwChatModImagesUnsaid"]) in fu and esc(en["cwChatVisionUnsaid"]) in fu and "cw-chat-attach-pick" in fu
+          and 'data-cell-chat-vision=""' in fu,
+          "модель не сказала: «картинки?» с подсказкой, что она не обещала, — отсутствие названо, а не нарисовано отказом")
+    check(esc(en["cwChatModVoice"]) in fv and esc(en["cwChatModText"]) in fv,
+          "раннер отвечает голосом — на выход подписаны и текст, и голос")
+    check(got["noVisionAttach"] == [["notes.txt"], {"key": "cwChatNoVision"}],
+          "negative: картинку модели, сказавшей «только текст», не прикрепляют вовсе — человеческое слово вместо технической фразы; "
+          "текстовый файл при этом прикрепляется")
+    check(got["picked"] == ["shot.png"] and got["pickedElse"] is None,
+          "картинка, выбранная в кнопке, прикрепляется как вставленная; событие мимо выборки — ничего")
+    check(esc(en["cwChatNoVision"]) in got["paintFacts"] and "cw-chat-attach-pick" not in got["paintFacts"]
+          and esc(en["cwChatModVoice"]) in got["paintFacts"] and f'placeholder="{esc(en["cwChatPlaceholderNoImages"])}"' in got["paintFacts"],
+          "перерисовка окна заново рисует обещание модели из его разметки: отказ от картинок, голос на выход, поле без обещаний")
 
     print()
     if _fail:

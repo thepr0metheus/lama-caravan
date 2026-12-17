@@ -1,9 +1,11 @@
 //! The board's voice window, on the controller's side.
 
 use crate::app::App;
+use crate::domain::build_fields::BuildFields;
 use crate::domain::runner::{Runner, TalkSpec};
 use crate::fleet::cell_doorway::CellDoorway;
 use crate::fleet::server_cells::ServerCells;
+use crate::monitoring::token_counters::TokenCounters;
 use crate::store::topology::Topology;
 use net::Base64Std;
 use plumbing::http_client::HttpError;
@@ -17,6 +19,9 @@ pub use mode::TalkMode;
 
 mod ask;
 use ask::{Consent, FormBody, TalkAsk, VoiceList};
+
+mod attach;
+use attach::{Attachments, ReadsImages};
 
 /// What a cell answered.
 pub struct CellAnswer {
@@ -77,6 +82,15 @@ impl<'app> CellTalk<'app> {
     /// `(the way to it, its slot's config)` of cell `id`, refused when it is not running: the way goes through its machine's scout, as
     /// the cell listens on the machine's loopback (`cell_doorway.rs`).
     pub fn cell(&self, id: &str) -> Result<(CellDoorway, Value), AppError> {
+        let (way, config, _node, _host) = self.cell_node(id)?;
+        Ok((way, config))
+    }
+
+    /// `(the way to it, its slot's config, its running node, its machine)` of cell `id`, refused when it is not running. The node is the
+    /// machine's own report of the cell: it is what says the cell's modalities, so a picture is carried only as the cell
+    /// says it reads pictures (`attach.rs`); the machine is whose generation the token counters count. One lookup, read by `cell`
+    /// and by `talk` alike.
+    fn cell_node(&self, id: &str) -> Result<(CellDoorway, Value, Value, Value), AppError> {
         let id = CellId::read(&json!(Coerce::strip(id))).ok_or_else(|| AppError::new("cell is required"))?;
         let slot = self.app.admin.change(|doc| Topology::of(doc).find_slot(&id).cloned()).filter(|slot| slot.is_object());
         let slot = slot.ok_or_else(|| {
@@ -86,17 +100,25 @@ impl<'app> CellTalk<'app> {
         let host = self.app.admin.change(|doc| Topology::of(doc).hosts().get(&host_id).filter(|host| host.is_object()).cloned());
         let host = host.ok_or_else(|| AppError::with_status(format!("no machine {} on the board", PyRepr::of(&host_id)), 404))?;
         let running = Self::node(&host, &id).filter(|node| Coerce::truthy(node.get("running")));
-        if running.is_none() {
-            return Err(AppError::with_status(format!("cell {id} is not running on {host_id}: start it first"), 409));
-        }
+        let running = running
+            .ok_or_else(|| AppError::with_status(format!("cell {id} is not running on {host_id}: start it first"), 409))?;
         let way = CellDoorway::of(self.app, &host, &id)
             .ok_or_else(|| AppError::with_status(format!("machine {host_id} has not said its scout's address"), 409))?;
-        Ok((way, slot.get("config").filter(|config| Coerce::truthy(Some(*config))).cloned().unwrap_or_else(|| json!({}))))
+        let config = slot.get("config").filter(|config| Coerce::truthy(Some(*config))).cloned().unwrap_or_else(|| json!({}));
+        Ok((way, config, running, host))
+    }
+
+    /// The word a machine is named by in the token counters: its address, which is what the proxy's record of the same request carries.
+    fn machine_word(host: &Value) -> String {
+        // absent-ok: a machine that stated no address is named by its board word; one that stated neither is named by nothing, and the
+        // page says whose generation it could not name rather than inventing a machine.
+        let address = Coerce::text(host.get("ip"));
+        if address.is_empty() { Coerce::text(host.get("name")) } else { address }
     }
 
     /// The runner of a config.
     pub fn runner_of(&self, config: &Value) -> &'app dyn Runner {
-        self.app.runners.for_config(&Coerce::fields(config))
+        self.app.runners.for_config(&BuildFields::of_value(config))
     }
 
     fn who(runner: &dyn Runner) -> &'static str {
@@ -147,17 +169,23 @@ impl<'app> CellTalk<'app> {
             let ids: Vec<&str> = TalkMode::ALL.iter().map(|mode| mode.id).collect();
             AppError::new(format!("mode must be one of {}", ids.join(", ")))
         })?;
-        let (way, config) = self.cell(&Coerce::text(body.get("cellId")))?;
+        let cell_id = Coerce::text(body.get("cellId"));
+        let (way, config, node, host) = self.cell_node(&cell_id)?;
         let runner = self.runner_of(&config);
         let spec = &runner.row().talk;
         if !spec.modes.contains(&mode.id) {
             return Err(AppError::new(format!("a {} cell does not answer {}", Self::who(runner), mode.id)));
         }
-        let ask = TalkAsk::read(body, mode)?;
+        let mut ask = TalkAsk::read(body, mode)?;
         if !ask.sample.is_empty() && !spec.clone {
             return Err(AppError::new(format!("a {} cell does not speak in the voice of a sample", Self::who(runner))));
         }
-        let (data, ctype) = mode.request(&ask, spec)?;
+        if !ask.attachments.is_empty() {
+            let reads = ReadsImages::of(node.get("modalities"));
+            ask.attachment_parts = Attachments::parts(&ask.attachments, reads, &cell_id)?;
+        }
+        let model = runner.talk_model(&BuildFields::of_value(&config))?;
+        let (data, ctype) = mode.request(&ask, spec, model.as_deref())?;
         let answer = self.ask(&way, mode.path, Some((&data, &ctype)))?;
         let mut out = json!({"mode": mode.id, "status": answer.status, "bytes": answer.raw.len(), "text": "", "audio": "", "audioType": "", "error": "", "ms": answer.ms});
         if answer.status >= 400 {
@@ -167,6 +195,11 @@ impl<'app> CellTalk<'app> {
         for (key, said) in mode.answer(&answer.kind, &answer.raw, spec) {
             Coerce::put(&mut out, &key, said);
         }
+        // A chat with a cell passes no proxy and reaches no journal, so the counters are where it is counted (issue #184). The machine is
+        // named by the address its answers come from, as the proxy names the machine it asked; the page adds the board's word for it.
+        // absent-ok: a cell whose runner names no model is a generation of an unnamed model, and is counted as one.
+        let model = model.unwrap_or_default();
+        TokenCounters::of(self.app).record_chat(&Self::machine_word(&host), &model, out.get("tokens"));
         Ok(out)
     }
 
@@ -241,6 +274,80 @@ impl<'app> CellTalk<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_chat_carries_a_required_model_and_keeps_legacy_requests_unchanged() {
+        let mode = &TalkMode::ALL[2];
+        let config = Coerce::fields(&json!({"MODEL_FILE":"model/author/IQ1_S/Qwen pack.basalt"}));
+        let runner = crate::domain::runner::RunnerRegistry::new(&crate::domain::runner::RunnerDefaults {
+            home: "/home/test".to_string(),
+            models_dir: "/models".to_string(),
+        })
+        .unwrap();
+        let model = runner.get("basalt").talk_model(&BuildFields::of_map(config.clone())).unwrap();
+        let ask = TalkAsk::read(&json!({"text":"hi"}), mode).unwrap();
+        let (raw, kind) = mode.request(&ask, &TalkSpec::NONE, model.as_deref()).unwrap();
+        let sent: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(kind, "application/json");
+        assert_eq!(sent["model"], "Qwen pack.basalt");
+        assert_eq!(sent["messages"], json!([{"role":"user","content":"hi"}]));
+        let absent = runner.get("llama-server").talk_model(&BuildFields::of_map(config.clone())).unwrap();
+        assert_eq!(absent, None);
+        let (legacy, _) = mode.request(&ask, &TalkSpec::NONE, absent.as_deref()).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&legacy).unwrap(), json!({"messages":[{"role":"user","content":"hi"}]}));
+    }
+
+    #[test]
+    fn a_text_chat_carries_its_attachments_as_parts_and_a_plain_one_stays_a_string() {
+        let mode = &TalkMode::ALL[2];
+        let mut ask = TalkAsk::read(
+            &json!({"text": "what is this?", "attachments": [{"name": "shot.png", "type": "image/png", "data": "UklGRg=="}]}),
+            mode,
+        )
+        .unwrap();
+        ask.attachment_parts = Attachments::parts(&ask.attachments, ReadsImages::Yes, "c1").unwrap();
+        let (raw, kind) = mode.request(&ask, &TalkSpec::NONE, None).unwrap();
+        assert_eq!(kind, "application/json");
+        let sent: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(
+            sent["messages"][0]["content"],
+            json!([{"type": "text", "text": "what is this?"},
+                   {"type": "image_url", "image_url": {"url": "data:image/png;base64,UklGRg=="}}])
+        );
+        // A picture with no words is still a message: the part goes alone.
+        let mut only =
+            TalkAsk::read(&json!({"attachments": [{"name": "shot.png", "type": "image/png", "data": "UklGRg=="}]}), mode)
+                .unwrap();
+        only.attachment_parts = Attachments::parts(&only.attachments, ReadsImages::Yes, "c1").unwrap();
+        let (raw, _) = mode.request(&only, &TalkSpec::NONE, None).unwrap();
+        let sent: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(
+            sent["messages"][0]["content"],
+            json!([{"type": "image_url", "image_url": {"url": "data:image/png;base64,UklGRg=="}}])
+        );
+        // Nothing attached: the content is the plain string it always was (the frozen answers keep their shape).
+        let plain = TalkAsk::read(&json!({"text": "hi"}), mode).unwrap();
+        let (raw, _) = mode.request(&plain, &TalkSpec::NONE, None).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&raw).unwrap()["messages"][0]["content"], json!("hi"));
+    }
+
+    #[test]
+    fn an_ask_with_attachments_needs_no_text_but_only_a_chat_carries_them() {
+        let chat = &TalkMode::ALL[2];
+        // A picture alone is a message; the empty-text refusal is for a message with nothing at all.
+        assert!(
+            TalkAsk::read(&json!({"attachments": [{"name": "x.png", "type": "image/png", "data": "UklGRg=="}]}), chat).is_ok()
+        );
+        assert!(TalkAsk::read(&json!({"text": ""}), chat).unwrap_err().message.contains("text is empty"));
+        // A speech or a transcription is no conversation: it carries no attachment.
+        let speech = &TalkMode::ALL[3];
+        let refused = TalkAsk::read(
+            &json!({"text": "hi", "attachments": [{"name": "x.png", "type": "image/png", "data": "UklGRg=="}]}),
+            speech,
+        )
+        .unwrap_err();
+        assert!(refused.message.contains("takes no attachments"));
+    }
 
     #[test]
     fn a_form_keeps_its_boundary_to_itself() {

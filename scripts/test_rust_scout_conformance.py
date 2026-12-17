@@ -41,19 +41,41 @@ BINARY_NAME = "caravan-scout"
 VOLATILE = {
     "time", "startedAt", "uptimeSec", "pid", "pids", "listenerPid", "at", "generatedAt", "savedAt", "savedAtTs", "lastAt", "since", "created", "modifiedAt",
     "readBytes", "readBytesPerSec", "downloadBytesPerSec", "ramBytes", "freeBytes", "totalBytes", "t", "checkedAt", "cpuPct", "seenAt", "bytes", "tail",
+    # The bound over a shelf's budget is read off the disk the shelf lies on (#164), so here it is this machine's number and
+    # on a machine it is that machine's: the shape of the answer is compared, its bytes are not, as for the disk they come from.
+    "budgetMaxBytes",
     "startingTail", "ram", "cpu", "boot", "builtAt", "llamaBinaryMtime", "firstSeenAt", "lastSeenAt", "promptTps", "genTps", "uptime",
+    # What a cell's own scope says of memory (scout 2.50, #183) is the machine's: its charge, the ceilings systemd gave the
+    # scope, its counters. Here in Docker a cell runs with no scope and these are null; on a machine with a user systemd they
+    # are that machine's numbers, and comparing them would compare the stand with the machine it runs on.
+    "chargeBytes", "highBytes", "maxBytes", "highEvents", "stallMicros",
 }
 #: Whole answers that are the machine's own and change by the moment: only their shape is compared.
 SAID_BY_THE_SYSTEM = {"/api/host/processes", "/api/monitor/btop", "/api/monitor/nvidia-smi", "/api/host/listeners", "/api/telemetry", "/api/host/driver"}
 #: What a server said of its window and its places is kept 30 s from the first asking, and a board may first ask before the server is up: whether it is said yet is a race, on either side. tables/probe.json holds the rule.
 RACING = {"ctxMax", "ctxUsed", "slots"}
-#: What is not compared at all. The driver of the machine it runs on is that machine's: its kernel, what it has loaded.
-UNPROMISED = RACING | {"driver"}
+#: What races, and the two recordings that prove it. A name joins this list only with its witness: the day two recordings of one binary were
+#: made, and what differed between them. `check_scout_rerecord.py` holds the ratchet — a witness that names no day is as good as no name, so a
+#: field cannot be let out of the promise because it happened to be red once. Such a field is neither compared nor recorded: a recording that
+#: kept the race makes the next run red for losing it, and `NEWER` alone does not help there, since it forgives only what a run says.
+#: `ready` is the note of what a run took to get ready (issue #301): it comes into the view of a run once its server answered its health, and
+#: whether a step reads the view before or after the scout's next turn asks is a race on either side; what it says are this run's seconds and
+#: this machine's memory. Its rule and its shape live where they are made, in the scout's `cells/ready/tests.rs` and `rules::RunReady`.
+#: Pipeline 2243 kept these different values at «its view #2». Pipeline 2264 (jobs 9452 and 9459) kept 0.3 both times.
+RACING_BY_RECORDING = {"ready": "two recordings of one scout binary, minutes apart on 2026-12-01 (jobs 9325 and 9326): healthSeconds 0.3 and 0.2"}
+#: What is not compared at all, and so never recorded either. The driver of the machine it runs on is that machine's: its kernel, what it has loaded.
+UNPROMISED = RACING | set(RACING_BY_RECORDING) | {"driver"}
 GIB = 1 << 30
 
 
 class StandIns:
-    """The programs a scout runs here: a `llama-server` that answers what a cell's server answers, and an `nvidia-smi` of one card."""
+    """The programs a scout runs here: a `llama-server` that answers what a cell's server answers, and an `nvidia-smi` of one card.
+
+    Beside them lie the two things here that are not programs: the file a Linux kernel keeps its memory figures in, and the folder it
+    keeps its thermometers in. They are here because they belong to the same stand — the machine the scout is made to believe it runs
+    on — and because both sides of every comparison read share them (issues #212 and #340): the runner's own sensors would put its
+    temperatures into the promise.
+    """
 
     CELL = r'''#!/usr/bin/env python3
 """A cell's server, for the comparison: says what it was asked, computes nothing."""
@@ -66,6 +88,14 @@ def flag(*names, default=""):
         if name in argv and argv.index(name) + 1 < len(argv):
             return argv[argv.index(name) + 1]
     return default
+if "--help" in argv:
+    # What a real llama.cpp does with the question: says its flags and goes. The scout asks it every minute
+    # (rust/crates/scout/src/runtimes/build_flags.rs); a stand-in that served instead was still serving when its scout was
+    # stopped, and went on living as a child of PID 1 (issue #247).
+    print(__doc__.strip())
+    print("options: --model <path> --mmproj <path> --alias <name> --host <ip> --port <n> --ctx-size <n> --n-gpu-layers <n> "
+          "--api-key <key> --flash-attn")
+    sys.exit(0)
 port = int(flag("--port", default=os.environ.get("PORT", "0")))
 mode = os.environ.get("FAKE_CELL", "")
 print(f"cell on {port}, model {flag('-m', '--model')}", flush=True)
@@ -139,17 +169,49 @@ elif not apps:
     print("| NVIDIA-SMI 570.100   Driver Version: 570.100   CUDA Version: 13.3 |")
 '''
 
+    #: What this machine's kernel says of its memory, at the file `CARAVAN_SCOUT_MEMINFO` points the scout to
+    #: (`rust/crates/scout/src/paths.rs`). Round GiB and a resident part of its own, because a refusal says the figures out loud:
+    #: a start is weighed against what is left of these, so they are the scenario's promise and not the runner's machine (#212).
+    MEMINFO = "MemTotal:        67108864 kB\nMemAvailable:    58720256 kB\nSwapTotal:             0 kB\n"
+    #: The thermometers of this machine, at the folder `CARAVAN_SCOUT_HWMON` points the scout to (`rust/crates/scout/src/paths.rs`), as
+    #: `/sys/class/hwmon` lays them: the processor's Tctl and a die, a disk's Composite and the two fields offset from it, a board chip
+    #: with a fan and no thermometer. A chip: its folder, its `name`, the device its link names, its files.
+    HWMON = (
+        ("hwmon0", "asus", "asus-nb-wmi", {"fan1_input": "0"}),
+        ("hwmon1", "nvme", "nvme0", {"temp1_label": "Composite", "temp1_input": "38850", "temp2_label": "Sensor 1", "temp2_input": "38850",
+                                     "temp3_label": "Sensor 2", "temp3_input": "42850"}),
+        ("hwmon2", "k10temp", "0000:00:18.3", {"temp1_label": "Tctl", "temp1_input": "61125", "temp3_label": "Tccd1", "temp3_input": "59000"}),
+    )
+
     def __init__(self, folder: Path):
         self.folder = folder
         folder.mkdir(parents=True, exist_ok=True)
         self.cell = self.write("llama-server", self.CELL)
         self.write("nvidia-smi", self.SMI)
+        self.meminfo = folder / "meminfo"
+        self.meminfo.write_text(self.MEMINFO, encoding="utf-8")
+        self.hwmon = folder / "hwmon"
+        for chip, name, device, files in self.HWMON:
+            place = self.hwmon / chip
+            place.mkdir(parents=True, exist_ok=True)
+            (place / "name").write_text(f"{name}\n", encoding="utf-8")
+            (place / "device").symlink_to(f"../../{device}")
+            for file, text in files.items():
+                (place / file).write_text(f"{text}\n", encoding="utf-8")
 
     def write(self, name: str, text: str) -> Path:
         path = self.folder / name
         path.write_text(text, encoding="utf-8")
         path.chmod(0o755)
         return path
+
+    def answers_help(self) -> None:
+        """The stand-in's one behaviour that is not a server's: asked its help, it says its flags and goes, as a real llama.cpp does.
+        Checked here because both runs that use these stand-ins ask it — the scout reads the flags of the engines every minute, and a
+        read that never ends is a process each run leaves behind (issue #247)."""
+        said = subprocess.run([str(self.cell), "--help"], capture_output=True, text=True, timeout=20)
+        assert said.returncode == 0 and "--port" in said.stdout, \
+            f"the stand-in does not answer `--help` and go: {said.returncode} {said.stdout[:120]!r}"
 
 
 class FakeController:
@@ -163,6 +225,7 @@ class FakeController:
         self.port = port
         self.beats: list[dict] = []
         self.tokens: list[str] = []
+        self.downloads: list[str] = []
         self.cells: list | None = None
         self.refuse_token = ""
         controller = self
@@ -180,6 +243,8 @@ class FakeController:
                 asked = urllib.parse.parse_qs(parsed.query)
                 if parsed.path == "/api/models/download":
                     name = asked.get("path", [""])[0]
+                    if not self.headers.get("Range"):
+                        controller.downloads.append(name)
                     return self.reply(200, controller.FILES[name]) if name in controller.FILES else self.reply(404, {"error": "no such file"})
                 if parsed.path == "/api/models/folder":
                     return self.reply(200, controller.FOLDER)
@@ -339,7 +404,11 @@ class Side:
     def environment(self) -> dict:
         env = dict(os.environ)
         env.update({"HOME": str(self.home), "PATH": f"{self.stand_ins.folder}{os.pathsep}{env.get('PATH', '')}", "LAMA_CARAVAN_SERVER_CELLS_DIR": str(self.root / "server-cells"),
-                    "CARAVAN_SCOUT_ROOT": str(SCOUT_ROOT), "TZ": "UTC", "LLAMA_BUILDS_DIR": str(self.root / "builds")})
+                    "CARAVAN_SCOUT_ROOT": str(SCOUT_ROOT), "TZ": "UTC", "LLAMA_BUILDS_DIR": str(self.root / "builds"),
+                    # The machine of the run: the RAM the board shows and the bound a start is refused by are read from this one file.
+                    "CARAVAN_SCOUT_MEMINFO": str(self.stand_ins.meminfo),
+                    # And its thermometers: the temperatures a report carries are the stand's, not the runner's.
+                    "CARAVAN_SCOUT_HWMON": str(self.stand_ins.hwmon)})
         return env
 
     def start(self) -> None:
@@ -385,16 +454,26 @@ class Shape:
     """An answer brought to what can be compared."""
 
     @classmethod
-    def clean(cls, value, key: str = ""):
-        if key in VOLATILE and value is not None:
+    def clean(cls, value, key: str = "", *, file_fact=False):
+        if (key in VOLATILE or (file_fact and key == "lastRun")) and value is not None:
             return f"<{type(value).__name__}>" if not isinstance(value, (list, dict)) else "<some>"
         if isinstance(value, dict):
-            return {name: cls.clean(inner, name) for name, inner in value.items() if name not in UNPROMISED}
+            return {name: cls.clean(inner, name, file_fact=key == "fileFacts") for name, inner in value.items() if name not in UNPROMISED}
         if isinstance(value, list):
             return [cls.clean(inner, key) for inner in value]
         if isinstance(value, float) and value == int(value):
             return int(value)
         return value
+
+    @classmethod
+    def engine_data(cls, facts):
+        """Only the disk readings vary. Keep exact file counts, byte totals and mount identity."""
+        if isinstance(facts, dict):
+            for row in facts.get("dirs", []):
+                disk = row.get("disk") if isinstance(row, dict) else None
+                if isinstance(disk, dict):
+                    row["disk"] = {k: cls.clean(v, k) if k in ("freeBytes", "totalBytes") else v for k, v in disk.items()}
+        return facts
 
     @classmethod
     def of(cls, value):
@@ -422,6 +501,9 @@ class Scenario:
     #: The cell's name, and the names of the cells the controller keeps for the machine.
     CELL = "c0a1b2c3d"
     KEPT = ("c0a1b2c3e", "c0a1b2c3f", "c0a1b2c40")
+    #: A second cell's name, for a start refused while the first runs (issue #212): no other scenario keeps it, so its record
+    #: cannot be confused with one of theirs.
+    SECOND = "c0a1b2c41"
     #: What a start's words carry where the leased port goes.
     PORT = "{{PORT}}"
 
@@ -609,13 +691,13 @@ class Scenario:
         self.step("it stops", "POST", "/api/llama-node/stop", {"cellId": self.cell_id})
 
     def strata_shelf(self):
-        """The folder for Strata's files, a shelf of its own (2026-11-03): a start marked `workFolder` is refused while none is chosen, then copies its model there with the cache off,
+        """The SSD cache, a shelf of its own (2026-11-03): a start marked `workFolder` is refused while none is chosen, then copies its model there with the cache off,
         keeps it after the stop, and the folder's limit and its move say what they did."""
         script = self.side.stand_ins.cell
         payload = self.started(cellKind="command", command=f"python3 {script} --port $PORT", shellLine=f"exec python3 {script} --port {self.PORT}", healthPath="/health",
                                modelFiles=["dl/model.gguf"], cacheModels=False, workFolder=True, config={"MODEL_NAME": "strata", "RUNNER": "strata"})
         self.step("a Strata cell with no folder", "POST", "/api/llama-node/start", payload)
-        self.step("a folder for Strata's files", "POST", "/api/llama-node/cache/work", {"path": str(self.home / "ssd" / "strata")})
+        self.step("the SSD cache", "POST", "/api/llama-node/cache/work", {"path": str(self.home / "ssd" / "strata")})
         self.step("a limit too small", "POST", "/api/llama-node/cache/work/budget", {"budgetBytes": 5})
         self.step("a limit", "POST", "/api/llama-node/cache/work/budget", {"budgetBytes": 2 * GIB})
         self.step("the cache goes off", "POST", "/api/llama-node/cache/off", {"off": True, "library": str(self.home / "library")})
@@ -629,6 +711,153 @@ class Scenario:
         self.step("the folder removed", "POST", "/api/llama-node/cache/work", {"path": ""})
         self.record.add("nothing of the scout's is left there", sorted(str(path.relative_to(self.home / "ssd")) for path in (self.home / "ssd").rglob("*")))
         self.step("the cache back on", "POST", "/api/llama-node/cache/off", {"off": False})
+
+    def engine_data(self):
+        """The engine's own data folders (issue #258): the operator names them, the scout weighs them and never touches them — Strata's `Strata-data` with its draft
+        layer and packs, which no start of the caravan names. A folder that is gone is named as gone, not weighed as zero; a folder the caravan already counts is refused."""
+        data = self.home / "Strata-data"
+        (data / "mtp").mkdir(parents=True, exist_ok=True)
+        (data / "mtp" / "mtp-q2_0.gguf").write_bytes(b"M" * 848)
+        (data / "packs").mkdir(parents=True, exist_ok=True)
+        (data / "packs" / "dense.bin").write_bytes(b"P" * 1500)
+        self.step("not a list", "POST", "/api/llama-node/engine-data", {"dirs": "one path"})
+        self.step("a relative path", "POST", "/api/llama-node/engine-data", {"dirs": ["relative/folder"]})
+        self.step("inside the cache", "POST", "/api/llama-node/engine-data", {"dirs": [str(self.home / "moved" / "inner")]})
+        self.step("holding the cache", "POST", "/api/llama-node/engine-data", {"dirs": [str(self.home)]})
+        self.step("the folders named", "POST", "/api/llama-node/engine-data", {"dirs": [str(data / "mtp"), str(data / "packs"), str(data / "gone")]})
+        facts = self.ask("GET", "/api/llama-node/cache").json.get("engineData")
+        self.record.add("what the engine's folders weigh", Shape.engine_data(facts))
+        self.record.add("the engine's files as they were", sorted(str(path.relative_to(data)) for path in data.rglob("*") if path.is_file()))
+        self.step("the folders forgotten", "POST", "/api/llama-node/engine-data", {"dirs": []})
+        self.record.add("nothing named", self.ask("GET", "/api/llama-node/cache").json.get("engineData"))
+
+    def group_shelf(self):
+        """Joining fetches a llama.cpp model once. Two starts read the shelf with the model cache off, and releasing keeps the file."""
+        work = "/api/llama-node/cache/work"
+        raw = "dl/model.gguf"
+        folder = self.home / "group-shelf"
+        file = folder / raw
+        payload = self.started(modelPath=raw, args=["--port", self.PORT, "-m", "{{MODEL_PATH}}"], config={},
+                               cacheModels=False, workFolder=True, inPlace={raw: {"size": len(self.controller.FILES[raw])}})
+        self.step("group shelf not chosen", "POST", f"{work}/hold", payload)
+        self.step("choose the group shelf", "POST", work, {"path": str(folder)})
+        self.step("model cache off for the group shelf", "POST", "/api/llama-node/cache/off", {"off": True, "library": str(self.home / "library")})
+        before = self.controller.downloads.count(raw)
+        self.step("add the group model to the shelf", "POST", f"{work}/hold", payload)
+        deadline = time.monotonic() + 15
+        while not file.is_file() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if not file.is_file() or file.read_bytes() != self.controller.FILES[raw]:
+            raise RuntimeError("the group model did not reach the shelf before its first start")
+        original = file.stat()
+        for turn in (1, 2):
+            self.step(f"group model starts #{turn}", "POST", "/api/llama-node/start", payload)
+            node = self.running()
+            if node.get("modelPath") != str(file):
+                raise RuntimeError(f"the group model did not start from the shelf: {node.get('modelPath')}")
+            self.step(f"group model stops #{turn}", "POST", "/api/llama-node/stop", {"cellId": self.cell_id})
+            after = file.stat()
+            if (after.st_ino, after.st_mtime_ns) != (original.st_ino, original.st_mtime_ns):
+                raise RuntimeError("starting or stopping the group model rewrote its copy")
+        if self.controller.downloads.count(raw) != before + 1:
+            raise RuntimeError("the group model was copied more than once")
+        self.step("group model releases the shelf", "POST", f"{work}/let-go", {"cellId": self.cell_id})
+        self.record.add("group model stays after release", file.exists())
+        self.step("remove the group shelf", "POST", work, {"path": ""})
+        self.step("model cache back on after the group shelf", "POST", "/api/llama-node/cache/off", {"off": False})
+
+    def memory(self):
+        """The memory a start is weighed by, on the machine the comparison names (issue #212).
+
+        #166 holds the promises the cells that run have made, #189 weighs a cell's need by its parts, #203 draws a bound from what
+        the machine reported and refuses a start that will not stand under it. None of it was promised here: no start this scenario
+        made carried a need, and a refusal names the machine's own figures — so while the comparison could not name the machine
+        there was nothing honest to promise, and `tests/frozen/scout.jsonl` said `ramNeed` zero times in its 206 answers. The
+        machine is named now, by `StandIns.MEMINFO`: 64 GiB, 8 GiB of it resident, and the 2 GiB `rules::ScopeBound` never promises.
+
+        Against that machine: a need whose every part is weighed and does not stand under the bound, refused before the port is
+        leased; the same start with one part no longer weighed, which the rule lets through — the pair is what says the parts are
+        weighed and not the promise alone, since one figure of the need flips the answer; a promise the kernel has no room for,
+        which is another rule and another figure; a second cell whose promise, added to the one that runs, passes what all the
+        promises together may be; what a kept launch holds of the weighing for a restart, which is the need where its parts were
+        all weighed and the runner's promise alone where they were not; and the RAM the machine's own scout reports, which is the
+        very reading the refusals were weighed by. The experts of a MoE are not one of the parts a start names: the
+        weights the wire carries already hold them (`MemoryNeed::to_json`, issue #203 step A2.1), so the weighed need below is
+        weighed with them and says them nowhere else.
+
+        What a scope was actually given is not here: in Docker a cell runs with no user systemd, so `systemd-run` is not
+        installed and the scope's `memory.high` and `memory.max` are absent, not small. `VOLATILE` says why they are never
+        compared even where there is a systemd: they would be the runner's figures. The promises below are the ones a machine
+        without a scope still keeps, because they are made before the process is spawned.
+        """
+        model = self.home / "library" / "weighed.gguf"
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_bytes(b"G" * 2048)
+        start = "/api/llama-node/start"
+
+        def parts(weights, kv=None, buffers=None, draft=None):
+            """A cell's need as the controller says it. `totalMiB` is left out on purpose: it is the controller's own telling of the
+            sum, and the scout draws the sum from the parts (`MemoryNeed::total_mib`), so the scenario would only be repeating a
+            figure it does not weigh."""
+            return {"weightsMiB": weights, "kvMiB": kv, "buffersMiB": buffers, "draftMiB": draft}
+
+        def cell(need):
+            """The start as the controller sends it: the promise the runner keeps, and beside it the whole of what the assembly will hold."""
+            return self.started(modelPath=str(model), args=["--port", self.PORT, "-m", "{{MODEL_PATH}}"],
+                                config={"MODEL_NAME": "weighed", "N_GPU_LAYERS": "auto", "CTX_SIZE": 2048}, cacheModels=False,
+                                ram={"reserveMiB": need["weightsMiB"], "need": need})
+
+        weighed = parts(50_000, kv=8_000, buffers=1_024, draft=512)
+
+        # What the machine says of itself, as its own scout reports it. `cpu` and `ram` are VOLATILE by name — and here they are
+        # not the runner's figures but the stand's, read through the same file the refusals below weigh by, so they are compared
+        # on purpose: this is the machine, and a scout that read its memory somewhere else would say a different one.
+        self.step("a beat says the machine's memory", "POST", "/api/heartbeat", {})
+        beat = self.controller.beats[-1] if self.controller.beats else {}
+        self.record.add("the machine a start is weighed by", Shape.clean((beat.get("cpu") or {}).get("ram")))
+
+        # A need whose parts are all weighed, and which with the room `ScopeCeiling` leaves above it does not stand under what this
+        # machine has left. Refused — and refused before the port is leased, so the machine is left holding nothing.
+        self.step("a need the machine cannot hold", "POST", start, cell(weighed))
+        self.record.add("the refused start holds no port", self.answers(self.cell))
+        heard = next((node for node in self.ask("GET", "/api/llama-node/status").json.get("nodes") or [] if node.get("id") == self.cell_id), None) or {}
+        self.record.add("the cell hears it too", {key: heard.get(key) for key in ("phase", "error")})
+
+        # A promise the kernel has no room for: not a scope's bound but `MemAvailable` less what stays for the system (#166's rule,
+        # the one that sees a cell that keeps its whole model in RAM). Said while nothing runs, so no neighbour's promise is in it.
+        self.step("a promise the machine cannot give", "POST", start, cell(parts(60_000)))
+
+        # The same assembly with one part no longer weighed: `totalMiB` is no sum, so the rule falls back to the promise and to the
+        # wider room a promise is given, and this machine can hold the cell.
+        self.step("the same need with a part unweighed starts", "POST", start, cell({**weighed, "kvMiB": None}))
+        self.running()
+
+        # While it runs, its promise stands against the machine's whole: a second cell whose own promise passes the part of the
+        # machine all promises together may be (`cells::ledger::MemoryLedger::BUDGET`) is refused, by this machine's figures.
+        over = {**cell(parts(10_000)), "cellId": self.SECOND}
+        self.step("a second promise over the machine's part", "POST", start, over)
+        second = next((node for node in self.ask("GET", "/api/llama-node/status").json.get("nodes") or [] if node.get("id") == self.SECOND), None) or {}
+        self.record.add("the second cell runs nowhere", {key: second.get(key) for key in ("running", "port")})
+
+        # What the launch of this start kept of the weighing. The parts were not all weighed — that is why the machine let the
+        # cell through — so the launch keeps the runner's promise (`ramMiB`) and no need: a restart of this cell repeats the
+        # promise, as `MemoryNeed::carried` says a controller too old to send a need was repeated. The words the launch runs by
+        # are not here: they are the run's, and the ceiling the scope was sized by is the machine's (see above).
+        def kept_launch(id: str) -> dict:
+            launch = ((json.loads(self.side.state_path.read_text(encoding="utf-8")).get("cells") or {}).get(id) or {}).get("launch") or {}
+            return Shape.clean({key: launch.get(key) for key in ("ramMiB", "ramNeed")})
+
+        self.record.add("an unweighed part is kept as a promise", kept_launch(self.cell_id))
+
+        self.step("the cell that started stops", "POST", "/api/llama-node/stop", {"cellId": self.cell_id})
+
+        # The same machine, a need whose parts are all weighed and which stands under its bound: it starts, and the launch keeps
+        # the whole need beside the promise, so a restart after a crash sizes the same scope without the controller saying it
+        # again (issue #189). This is the pair to the answer above: the parts decide both the refusal and what a restart repeats.
+        self.step("a weighed need the machine holds starts", "POST", start, cell(parts(1_000, kv=500, buffers=100, draft=0)))
+        self.running()
+        self.record.add("a weighed need is kept for a restart", kept_launch(self.cell_id))
+        self.step("the weighed cell stops", "POST", "/api/llama-node/stop", {"cellId": self.cell_id})
 
     def crash(self):
         script = self.side.stand_ins.cell
@@ -749,7 +978,7 @@ class Scenario:
         self.side.write_config()
         self.home.mkdir(parents=True, exist_ok=True)
         self.side.start()
-        for part in (self.surface, self.tables, self.refusals, self.llama_cell, self.cache, self.command_cell, self.strata_shelf, self.crash, self.survivors, self.known, self.beats, self.engines,
+        for part in (self.surface, self.tables, self.refusals, self.llama_cell, self.cache, self.command_cell, self.strata_shelf, self.group_shelf, self.engine_data, self.memory, self.crash, self.survivors, self.known, self.beats, self.engines,
                      self.pairing):
             part()
         self.side.stop_all()
@@ -758,8 +987,15 @@ class Scenario:
 class Differences:
     """What the run said against what is kept."""
 
-    #: What the program has and the scout in Python never had: it takes a new release of itself from its controller, and it can turn its cache off.
-    NEWER = {"/api/scout/update", "/api/llama-node/cache/off", "off", "library"}
+    #: What the program has and the scout in Python never had: it takes a new release of itself from its controller, it can turn its cache off,
+    #: and it looks at a folder before the operator names it the library (issue #119).
+    #: `buildFlags` is NOT here, though the kept answers held it as `{}`: the state's key was there from the recording, empty because the read of
+    #: the engines' launch flags never finished — the stand-in served `--help` the way it serves a cell and never went (issue #247), so neither
+    #: side ever got to say what it reads. The map being empty is not the program's promise, it is the hung read; exempting the whole subtree
+    #: would have made the flags unwatched forever. The stand-in answers and goes now, the read finishes, and the kept answer is the filled map.
+    #: `ready` is NOT here, though a run's view says it and the Python scout never did: whether it is said yet is a race, so it is named
+    #: `RACING_BY_RECORDING` above and is neither kept nor compared.
+    NEWER = {"/api/scout/update", "/api/llama-node/cache/off", "/api/llama-node/cache/library", "off", "library"}
 
     def __init__(self, frozen: FrozenAnswers, own: OwnWords):
         self.frozen, self.own = frozen, own
@@ -802,7 +1038,9 @@ class Binary:
     def find() -> Path | None:
         said = os.environ.get("CARAVAN_RUST_SCOUT_BIN")
         if said:
-            return Path(said).resolve()
+            # The binary named is the one compared, or none: a named path with no file is absence, never another build (#370).
+            path = Path(said).resolve()
+            return path if path.exists() else None
         found = [RUST / "target" / kind / BINARY_NAME for kind in ("debug", "release")]
         found = [path for path in found if path.exists()]
         return max(found, key=lambda path: path.stat().st_mtime) if found else None
@@ -849,6 +1087,7 @@ class Run:
             root = Path(folder).resolve()
             ports = {"scout": free_port(), "controller": free_port(), "cell": free_port()}
             stand_ins = StandIns(root / "bin")
+            stand_ins.answers_help()
             controller = FakeController(ports["controller"])
             engine = None
             try:
@@ -877,7 +1116,7 @@ def main() -> int:
         return 1 if os.environ.get("CARAVAN_RUST_REQUIRED") else 0
     if sys.platform != "linux":
         print(f"rust scout conformance: the kept answers are a Linux machine's, and this is {sys.platform}: nothing compared")
-        return 0
+        return 1 if os.environ.get("CARAVAN_RUST_REQUIRED") else 0
     frozen, found, steps = Run.go(binary, args.write)
     if args.write:
         frozen.write()

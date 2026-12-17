@@ -23,13 +23,19 @@
 // pool. A request goes through the reader only when its pictures were read for the row that serves it, and then it names
 // the reader (`readerName`, rust/crates/proxy/src/exchange/reading.rs): the cable lights by what the request says, never
 // because a wiring is drawn (static/js/pool-flow.js).
+//
+// The head carries the bypass switch (issue #283, variant B) and a line under the row names what each state does to a
+// picture. The switch is the board's fact (`top.reader.bypass`, kept beside the name in the cloud file): the page reads it
+// (`bypassOn`) and never works it out, and the entry gates the reading by the same fact, so the toggle and what a client
+// gets cannot part. Off keeps the name; the body carries the switch only as a boolean, so a cut cannot reset it.
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
+import { Switch } from "./ui-parts.js";
 
 export class ReaderBlock {
   // What a test finds the block and its row by (docs/testability.md, through scripts/testability_names.py). The row names
   // itself `reader` in `data-t-id`: it is the board's row, so it has no pool's id to name itself by.
-  static HOOKS = { block: "pb-reader-block", row: "pb-reader", id: "reader" };
+  static HOOKS = { block: "pb-reader-block", row: "pb-reader", id: "reader", bypass: "pb-reader-bypass", note: "pb-reader-note" };
 
   // The kind of cable the block draws, said once: `ask`, `source`, `cableOf` and the flow key all read it from here. The key
   // is the kind alone, with no pool after it, because the cable is the board's and not a pool's.
@@ -87,6 +93,13 @@ export class ReaderBlock {
     return reader?.name ? "named" : "quiet";
   }
 
+  // Whether the board's bypass is on (issue #283), read from the board and never worked out here: `top.reader.bypass` is what
+  // `PoolDesk::reader` put there from the file, the same fact the entry gates the reading by. Absent reads as on, the bypass the
+  // board has always done; only an explicit `false` from the board turns it off.
+  static bypassOn(reader) {
+    return reader?.bypass !== false;
+  }
+
   static row(reader) {
     const facts = ReaderBlock.rowFacts(reader);
     return `<li class="pb-reader-row" data-pb-reader data-t="${ReaderBlock.HOOKS.row}" data-t-id="${ReaderBlock.HOOKS.id}"`
@@ -106,15 +119,34 @@ export class ReaderBlock {
   // out again here. The block is drawn whether or not anything is named: the absence is the operator's decision, and the row
   // says it in words, so a board with no reader still has to say which absence it is.
   static html(reader) {
-    return `<section class="pb-reader-block" data-t="${ReaderBlock.HOOKS.block}" data-t-state="${ReaderBlock.state(reader)}">`
-      + `<div class="pb-reader-head"><span>${escapeHtml(t("pbReaderHead"))}</span></div>`
-      + `<ul class="pb-reader-rows">${ReaderBlock.row(reader)}</ul></section>`;
+    const on = ReaderBlock.bypassOn(reader);
+    const sw = new Switch({ on, label: t("pbReaderBypass"), attrs: `data-pb-bypass data-t="${ReaderBlock.HOOKS.bypass}"` });
+    return `<section class="pb-reader-block" data-t="${ReaderBlock.HOOKS.block}" data-t-state="${ReaderBlock.state(reader)}" data-bypass="${on ? "on" : "off"}">`
+      + `<div class="pb-reader-head"><span>${escapeHtml(t("pbReaderHead"))}</span>`
+      + `<span class="pb-reader-bypass"><span class="pb-reader-bypass-word">${escapeHtml(t("pbReaderBypass"))}</span>${sw.html()}</span></div>`
+      + `<ul class="pb-reader-rows">${ReaderBlock.row(reader)}</ul>`
+      + ReaderBlock.noteHtml() + `</section>`;
+  }
+
+  // The line under the row that says what each state does to a picture (issue #283, variant B): the cause and the consequence
+  // lie together, so the toggle needs no explaining in conversation. It names both outcomes always; the toggle above says which
+  // one is live. The words are a language's, the state they describe is the board's.
+  static noteHtml() {
+    return `<p class="pb-reader-note" data-t="${ReaderBlock.HOOKS.note}">`
+      + `${escapeHtml(t("pbReaderBypassNote"))} `
+      + `<b>${escapeHtml(t("pbReaderBypassOn"))}</b> ${escapeHtml(t("pbReaderBypassOnWhat"))} `
+      + `<b>${escapeHtml(t("pbReaderBypassOff"))}</b> ${escapeHtml(t("pbReaderBypassOffWhat"))}</p>`;
   }
 
   // The body the board's reader door takes: the name, under `reader` — `rust/crates/admin/src/routes/pools.rs` reads the body
   // there and nowhere else, and the key is the rule's own name (`EntryModels::READER_FIELD`). Said once, for the row and for
   // the cable. Nothing named is sent as nothing, not as an empty name, so the wiring stays the absence it is.
-  static body(reader) {
-    return { reader: reader ?? null };
+  static body(reader, bypass) {
+    const out = { reader: reader ?? null };
+    // The switch travels beside the name only when it is a boolean (issue #283), under the file's own key
+    // (`EntryModels::READER_BYPASS_FIELD`, the same word the door reads): toggling sends it so the name is kept, while
+    // cutting the cable sends a name (or nothing) alone and must not reset the switch.
+    if (typeof bypass === "boolean") out.readerBypass = bypass;
+    return out;
   }
 }

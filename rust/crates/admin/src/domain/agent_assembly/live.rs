@@ -1,0 +1,70 @@
+//! What an assembly is doing, as a scout says it of its cell (issue #289): the node of the cell in a machine's report or in the scout's own
+//! state. The scout says `running` once the server answered its health check (caravan-scout `starts/llama.rs`), so that phase is the
+//! one readiness the controller reports; a cell on its way says its phase, a failed one its error, and no node is no run.
+
+use rules::Coerce;
+use serde_json::{Value, json};
+
+/// The state of one assembly by its scout's word.
+pub struct LiveAssembly;
+
+impl LiveAssembly {
+    /// The phases of a cell on its way up, before its health check answered.
+    const ON_THE_WAY: [&'static str; 3] = ["resolving", "downloading", "loading"];
+
+    /// The node of cell `id` among `nodes` (a report's `llamaNodes`, or a scout's state's); none where no node is that cell.
+    pub fn node<'nodes>(nodes: Option<&'nodes Value>, id: &str) -> Option<&'nodes Value> {
+        nodes.and_then(Value::as_array).into_iter().flatten().find(|node| node.get("id").and_then(Value::as_str) == Some(id))
+    }
+
+    fn phase(node: &Value) -> &str {
+        node.get("phase").and_then(Value::as_str).unwrap_or("") // absent-ok: a scout that says no phase is read by its `running` alone
+    }
+
+    /// Whether the cell is up or on its way up: a start of it now would be a second one.
+    pub fn up(node: Option<&Value>) -> bool {
+        node.is_some_and(|node| {
+            Coerce::truthy(node.get("running")) || Self::phase(node) == "running" || Self::ON_THE_WAY.contains(&Self::phase(node))
+        })
+    }
+
+    /// `{state, phase, error}`: `ready` once the scout says `running`; `starting` on the way; `failed` with the scout's error; `running`
+    /// for a process up whose scout says no phase, whose health nobody reported; `stopped` for no node, or a node that runs nothing.
+    pub fn of(node: Option<&Value>) -> Value {
+        let Some(node) = node else {
+            return json!({"state": "stopped", "phase": null, "error": null});
+        };
+        let phase = Self::phase(node);
+        let error =
+            ["lastError", "error"].iter().find_map(|key| node.get(*key).and_then(Value::as_str).filter(|said| !said.is_empty()));
+        let state = match phase {
+            "running" => "ready",
+            "error" => "failed",
+            said if Self::ON_THE_WAY.contains(&said) => "starting",
+            _ if Coerce::truthy(node.get("running")) => "running",
+            _ => "stopped",
+        };
+        json!({"state": state, "phase": if phase.is_empty() { Value::Null } else { json!(phase) }, "error": error})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LiveAssembly;
+    use serde_json::json;
+
+    #[test]
+    fn readiness_is_the_scout_s_running_phase_and_nothing_less() {
+        let state = |node: serde_json::Value| LiveAssembly::of(Some(&node))["state"].clone();
+        assert_eq!(state(json!({"phase": "running", "running": true})), "ready");
+        assert_eq!(state(json!({"phase": "loading", "running": true})), "starting", "negative: up is not ready");
+        assert_eq!(state(json!({"phase": "error", "lastError": "out of memory"})), "failed");
+        assert_eq!(state(json!({"running": true})), "running", "negative: a process whose health nobody said is not ready");
+        assert_eq!(LiveAssembly::of(None)["state"], "stopped");
+        assert!(LiveAssembly::up(Some(&json!({"phase": "resolving"}))));
+        assert!(!LiveAssembly::up(Some(&json!({"phase": "error"}))), "negative: a failed run holds nothing");
+        let nodes = json!([{"id": "c1", "phase": "running"}]);
+        assert!(LiveAssembly::node(Some(&nodes), "c1").is_some());
+        assert!(LiveAssembly::node(Some(&nodes), "c2").is_none());
+    }
+}

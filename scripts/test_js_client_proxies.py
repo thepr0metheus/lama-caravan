@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("topology-render,topology-nodes,topology-modals,cables,routers,charts,remote-cells,cloud,history,dialogs,"
          "llama-edit,form,favorites,config-locator,system-panels,onboarding,topology-dnd,canvas,"
@@ -33,6 +34,8 @@ STUBS = ("topology-render,topology-nodes,topology-modals,cables,routers,charts,r
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 st.setState({ config: {} });
@@ -260,12 +263,12 @@ PINS = [
      "positive: агент с маршрутом в свёрнутой ленте — строка; ручка каната одна и стоит на строке, карточка за ней без ручки; маршрут назван ролью — номера у него нет (2026-11-07)"),
     ("agent_fold_line_shows_only_what_is_set",
      "st.setTopology({ ...st.topology, proxies: [{ ...PROXIES[0], clientTimeoutSeconds: 1800 }, PROXIES[1]], clients: [{ id: \"c1\", manual: true, agents: [{ id: \"a1\", name: \"hotel\" }] }] });",
-     "(h => { const line = (h.match(/<div class=\"fold-row agent-row\".*?<\\/div><\\/div>/s) || [\"\"])[0]; return [line.includes(\"hemi-proxy\"), />[^<]*—[^<]*</.test(line), line.includes(\"fallback\"), line.includes('<span class=\"ar-meta\">⏳ 1800s</span>'), line.includes('<span class=\"ar-meta\">📏 256000</span>')]; })(m.clientLaneAgentCards(st.topology.clients[0], [{ agentId: \"a1\", routes: [{ role: \"primary\", proxyId: \"skynet:proxy:23001\", endpoint: \"http://h:23001/v1\", modelName: \"hemi-proxy\", contextLength: 256000 }] }])[0].html)",
+     "(h => { const line = (h.match(/<div class=\"fold-row agent-row\".*?<\\/div><\\/div>/s) || [\"\"])[0]; return [line.includes(\"hemi-proxy\"), />[^<]*—[^<]*</.test(line), line.includes(\"fallback\"), line.includes('<span class=\"ar-meta\">⟦queue⟧ 1800s</span>'), line.includes('<span class=\"ar-meta\">⟦context-limit⟧ 256000</span>')]; })(m.clientLaneAgentCards(st.topology.clients[0], [{ agentId: \"a1\", routes: [{ role: \"primary\", proxyId: \"skynet:proxy:23001\", endpoint: \"http://h:23001/v1\", modelName: \"hemi-proxy\", contextLength: 256000 }] }])[0].html)",
      "[true,false,false,true,true]",
      "positive: в строке только заданное — модель, ⏳ ожидание с порта и 📏 окно маршрута теми же словами, что чипы; прочерков в тексте и пустого fallback нет"),
     ("agent_fold_two_routes_two_handles",
      "st.setTopology({ ...st.topology, proxies: PROXIES, clients: [{ id: \"c1\", manual: true, agents: [{ id: \"a1\", name: \"hotel\" }] }] });",
-     "(h => [(h.match(/data-fold-mode=\"([a-z]+)\"/) || [])[1] || (h.trim().startsWith(\"<div class=\\\"topology-agent\") ? \"card\" : \"?\"), (h.match(/data-topology-route-handle/g) || []).length, h.includes(\">↪ fallback<\"), />[^<]*:2300/.test(h)])(m.clientLaneAgentCards(st.topology.clients[0], [{ agentId: \"a1\", routes: [{ role: \"primary\", proxyId: \"skynet:proxy:23001\", endpoint: \"http://h:23001/v1\" }, { role: \"fallback\", proxyId: \"skynet:proxy:23002\", endpoint: \"http://h:23002/v1\" }] }])[0].html)",
+     "(h => [(h.match(/data-fold-mode=\"([a-z]+)\"/) || [])[1] || (h.trim().startsWith(\"<div class=\\\"topology-agent\") ? \"card\" : \"?\"), (h.match(/data-topology-route-handle/g) || []).length, h.includes(\">⟦failover⟧ fallback<\"), />[^<]*:2300/.test(h)])(m.clientLaneAgentCards(st.topology.clients[0], [{ agentId: \"a1\", routes: [{ role: \"primary\", proxyId: \"skynet:proxy:23001\", endpoint: \"http://h:23001/v1\" }, { role: \"fallback\", proxyId: \"skynet:proxy:23002\", endpoint: \"http://h:23002/v1\" }] }])[0].html)",
      "[\"line\",2,true,false]",
      "positive: основной и запасной — две строки маршрута, ровно две ручки на всю карточку; negative: номеров в тексте строки нет"),
     ("agent_no_route_stays_full_and_says_so",
@@ -333,7 +336,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_client_proxies.tmp.mjs"
     path.write_text(probe)

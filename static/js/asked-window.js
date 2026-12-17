@@ -1,6 +1,6 @@
 // The window a cell is started with — the browser's copy of AskedWindow in rust/crates/rules/src/cell_config.rs, held to it by
 // one table of cases (contract/asked_window.json; rust/crates/admin/tests/contract.rs and test_js_asked_window.py run it).
-// The form's estimate, the cell window's plan and the add-model wizard count the KV cache of the window the start will ask
+// The form's estimate and the cell window's plan count the KV cache of the window the start will ask
 // for; an empty field asks for the window the model was trained for (the owner, 2026-10-26), and drawn as 0 it read as a
 // cell that keeps no cache at all.
 export class AskedWindow {

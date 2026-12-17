@@ -124,10 +124,23 @@ impl<'app> SettingsBundle<'app> {
             if file.name == Self::CONFIG {
                 let text = Coerce::str_of(entry.get("content"));
                 Self::write_file(&file.path, text.as_bytes())?;
+            } else if file.name == Self::PROXIES {
+                // In the proxy document's writers' turn (issue #107): a change read before the import and written after it would undo it.
+                let content = entry.get("content").cloned().unwrap_or(Value::Null);
+                self.app.proxies.replace(|held| {
+                    let current = Self::parsed(&file.path, held)?.unwrap_or_else(|| json!({}));
+                    Ok(PythonJson::indented(&Self::merge_secrets(file.name, content, &current)))
+                })?;
             } else {
                 let current = Self::read_json(&file.path)?.unwrap_or_else(|| json!({}));
                 let data = Self::merge_secrets(file.name, entry.get("content").cloned().unwrap_or(Value::Null), &current);
-                Self::write_file(&file.path, PythonJson::indented(&data).as_bytes())?;
+                if file.name == Self::ADMIN {
+                    // In the admin writers' turn: a pass of its writer between the file's write and its reading would undo the import.
+                    let failed = |error: std::io::Error| AppError::with_status(format!("{}: {error}", file.path.display()), 500);
+                    self.app.admin.import(&PythonJson::indented(&data)).map_err(failed)?;
+                } else {
+                    Self::write_file(&file.path, PythonJson::indented(&data).as_bytes())?;
+                }
             }
             written.push(file.name.to_string());
         }
@@ -136,8 +149,10 @@ impl<'app> SettingsBundle<'app> {
                 skipped.push(name.to_string());
             }
         }
+        // No reading of the admin file again after it: an import of its state replaced the document with the file already
+        // (`AdminStore::import`), and one without leaves the document as it was. A second reading took every machine's figures away,
+        // which the file does not keep (issue #105): the board said each one waited for a report.
         self.apply_credentials(files, passphrase, &mut written, &mut skipped)?;
-        self.app.admin.reload();
         Ok(json!({"written": written, "skipped": skipped, "backup": before.to_string_lossy()}))
     }
 

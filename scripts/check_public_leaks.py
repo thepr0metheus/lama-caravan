@@ -11,6 +11,10 @@ build.
 
 The patterns are read from the sync script, the one place they live: a second
 copy here would drift from it, and the guard would pass what the sync refuses.
+The words the copy cannot even name — the agents' names and their machine's —
+are in the private list the script names (PRIVATE_LIST, issue #658): this reads
+the same file, and scans the sync script itself with those rules. A tree without
+the list (the public copy) is checked without them, and the last line says so.
 The files are the ones the sync would carry: tracked and untracked-not-ignored
 files minus the sync's exclusions, or — in a copy of the tree without git — every
 file there. Binary files are skipped, as `grep -I` skips them.
@@ -23,14 +27,32 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SYNC = ROOT / "scripts" / "sync-public.sh"
+SELF = "scripts/sync-public.sh"
+SYNC = ROOT / SELF
 SKIP_DIRS = {".git", "__pycache__", "node_modules", "var", "logs"}
+
+
+class PrivateWords:
+    """The private list of words (issue #658): its rules, read without regard to case, and the lines it must stop and pass.
+
+    The list stays out of the copy, so the copy has no such file: then `absent` says why and `rule` is None — no rule, said,
+    not an empty one that passes everything quietly."""
+
+    def __init__(self, path):
+        self.path = path
+        lines = path.read_text(encoding="utf-8").split("\n") if path.is_file() else None
+        self.absent = "" if lines is not None else f"no {path.name} in this tree: the names of the agents went unchecked"
+        said = {kind: [line[len(kind) + 2:] for line in lines or [] if line.startswith(kind + ": ")]
+                for kind in ("rule", "stops", "passes")}
+        # One expression, the rules joined as the sync joins them for grep: what each reader reads is the same string.
+        self.rule = re.compile("|".join(said["rule"]), re.I) if said["rule"] else None
+        self.stops, self.passes = said["stops"], said["passes"]
 
 
 class MirrorRules:
     """The sync script's patterns: what stays out of the mirror, and what may not appear in it."""
 
-    NAMES = ("EXCLUDE_RE", "LEAK_RE", "FLEET_RE", "FLEET_ALLOW")
+    NAMES = ("EXCLUDE_RE", "LEAK_RE", "LEAK_ALLOW", "FLEET_RE", "FLEET_ALLOW", "PRIVATE_LIST")
 
     def __init__(self, text):
         found = {}
@@ -43,43 +65,67 @@ class MirrorRules:
             raise SystemExit(f"check_public_leaks: {SYNC.relative_to(ROOT)} no longer sets {', '.join(missing)}")
         self.exclude = re.compile(found["EXCLUDE_RE"])
         self.leak = re.compile(found["LEAK_RE"])
+        self.leak_allow = re.compile(found["LEAK_ALLOW"])
         self.fleet = re.compile(found["FLEET_RE"])
         self.allow = re.compile(found["FLEET_ALLOW"])
+        self.private_list = found["PRIVATE_LIST"]
+        # Read from the tree that holds the sync script, as the sync reads it: not from a folder it is asked to scan.
+        self.words = PrivateWords(ROOT / self.private_list)
 
-    def hits(self, line):
-        return bool(self.leak.search(line)) or (bool(self.fleet.search(line)) and not self.allow.search(line))
+    def hits(self, rel, number, line):
+        """Whether the line would stop the sync, read as the sync reads it: a rule finds something in the line, and still
+        finds it once its exemption has cut the words it frees out of the line as the sync's grep prints it,
+        `path:number:line`, a space in place of each. An exemption frees those words, not the line they stand in (#540).
+        The private words have no exemption, and are the only rules the sync script is read by: it holds the others."""
+        if self.words.rule and self.words.rule.search(line):
+            return True
+        printed = f"{rel}:{number}:{line}"
+        return rel != SELF and any(rule.search(line) and rule.search(allow.sub(" ", printed))
+                                   for rule, allow in ((self.leak, self.leak_allow), (self.fleet, self.allow)))
+
+    def found(self, rel, text):
+        """The lines of a file's text the sync would stop, each with its number. The text is cut at "\n" alone, as the sync's
+        grep cuts it: str.splitlines() cuts at a form feed, a carriage return and five more, and the guard then passed a line
+        that grep prints with its form feed and the sync stops (issue #657)."""
+        return [(n, line) for n, line in enumerate(text.split("\n"), 1) if self.hits(rel, n, line)]
 
 
-def public_files(rules):
-    """The files the sync would carry, relative to the root, the sync script itself left out."""
-    if (ROOT / ".git").exists():
-        out = subprocess.run(["git", "ls-files", "-c", "-o", "--exclude-standard"], cwd=ROOT,
+def public_files(rules, root=ROOT):
+    """The files the sync would carry from `root`, this tree unless another is named: relative to it, the sync script itself
+    left out."""
+    if (root / ".git").exists():
+        out = subprocess.run(["git", "ls-files", "-c", "-o", "--exclude-standard"], cwd=root,
                              capture_output=True, text=True, check=True).stdout.splitlines()
     else:
-        out = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*")
-               if p.is_file() and not SKIP_DIRS.intersection(p.relative_to(ROOT).parts)]
-    return sorted(f for f in out if f.strip() and not rules.exclude.search(f) and f != "scripts/sync-public.sh")
+        out = [str(p.relative_to(root)) for p in root.rglob("*")
+               if p.is_file() and not SKIP_DIRS.intersection(p.relative_to(root).parts)]
+    return sorted(f for f in out if f.strip() and not rules.exclude.search(f) and f != SELF)
 
 
 def main():
     rules = MirrorRules(SYNC.read_text(encoding="utf-8"))
-    files = public_files(rules)
+    # The sync script too: the private words are not in it, so it is read by them (`hits`).
+    files = public_files(rules) + [SELF]
     found = []
     for rel in files:
         try:
-            text = (ROOT / rel).read_text(encoding="utf-8")
+            # Bytes, decoded: read_text() would turn "\r\n" into "\n", and grep keeps the "\r" in the line (issue #657).
+            text = (ROOT / rel).read_bytes().decode("utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        found += [f"{rel}:{n}: {line.strip()[:110]}" for n, line in enumerate(text.splitlines(), 1) if rules.hits(line)]
+        found += [f"{rel}:{n}: {line.strip()[:110]}" for n, line in rules.found(rel, text)]
     if found:
         print(f"check_public_leaks: FAILED — {len(found)} line(s) the public mirror would refuse "
-              "(scripts/sync-public.sh LEAK_RE / FLEET_RE):")
+              f"(scripts/sync-public.sh LEAK_RE / FLEET_RE, {rules.private_list}):")
         for hit in found[:40]:
             print("  - " + hit)
         print("  a machine's name or address, the home domain or a private project: write a neutral one "
-              "(10.0.x.y, example.org; in a fixture, a name with the same first letter: sierra, foxtrot, alpha)")
+              "(10.0.x.y, example.org; in a fixture, a name with the same first letter: sierra, foxtrot, alpha; "
+              "in prose, the machine's role: the GPU machine, the controller's machine; for an agent, its part: "
+              "the review's finding 5 on !1149, the coordinator)")
         return 1
-    print(f"check_public_leaks OK: {len(files)} files the mirror would carry, none with a private name")
+    unchecked = f"; private words: SKIPPED — {rules.words.absent}" if rules.words.absent else ""
+    print(f"check_public_leaks OK: {len(files)} files the mirror would carry, none with a private name{unchecked}")
     return 0
 
 

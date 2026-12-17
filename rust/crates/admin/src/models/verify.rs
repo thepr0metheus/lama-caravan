@@ -13,11 +13,13 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod copy;
+mod proofs;
 #[cfg(test)]
 mod tests;
 pub use copy::CheckpointCopy;
 pub use copy::CheckpointFile;
 pub use copy::CheckpointLayout;
+pub use proofs::{CopyProofs, FileStamp};
 
 /// What a verify job knows of one copy, as its rows come in.
 #[derive(Debug, Clone)]
@@ -117,8 +119,7 @@ impl<'app> ModelVerify<'app> {
         let mut file = std::fs::File::open(path)?;
         let mut chunk = vec![0u8; Self::CHUNK];
         let value = if git {
-            let mut digest = Sha1Stream::new();
-            digest.update(format!("blob {size}\0").as_bytes());
+            let mut digest = Sha1Stream::git_blob(meta.size());
             Self::feed(&mut file, &mut chunk, &mut on_progress, |bytes| digest.update(bytes))?;
             digest.hex()
         } else {
@@ -225,6 +226,7 @@ impl<'app> ModelVerify<'app> {
                 job.doc.insert("currentFile".to_string(), json!(work.label()));
                 job.doc.insert("currentIdx".to_string(), json!(index));
             });
+            let before = FileStamp::of(Path::new(work.path()));
             let digest = self.file_digest(work.path(), work.is_git(), |count| {
                 self.with_job(job_id, |job| {
                     // absent-ok: the figure is set when a job is made.
@@ -232,6 +234,9 @@ impl<'app> ModelVerify<'app> {
                     job.doc.insert("bytesDone".to_string(), json!(done + count));
                 });
             });
+            if let (Ok(sha256), Some(before), false) = (&digest, before, work.is_git()) {
+                CopyProofs::of(self.app).keep(Path::new(work.path()), sha256, before);
+            }
             self.with_job(job_id, |job| Self::store(job, work, digest.as_deref().map_err(ToString::to_string)));
         }
         let now = self.app.now();

@@ -1,5 +1,13 @@
+import { MachineSize } from "./machine-size.js";
+import { CaravanIcon } from "./caravan-icons.js";
+import { EngineWords } from "./engine-words.js";
+import { EngineMark } from "./engine-mark.js";
 // Launch-config form: fields, comboboxes, model insight, autofill, readConfigForm.
-import { effectiveModelsDir, renderCommandPreview } from "./command-preview.js";
+import { renderCommandPreview } from "./command-preview.js";
+import { AdviceValues, AdviceWrites, AliasCatalogReader, OwnWordsMove } from "./build-values.js";
+import { AliasRoles } from "./alias-roles.js";
+import { DraftFile } from "./draft-file.js";
+import { CellConfig, ModelCompanions, ModelPick, Qwen4Build, ToldWindow, YarnAdvice, YarnHeld } from "./cell-config.js";
 import {
   advancedGroups,
   advancedTabDefs,
@@ -8,6 +16,8 @@ import {
   modelFields,
   numericFields,
   optionalToggleFields,
+  runnerPanelFields,
+  secretFields,
   toggleFields,
 } from "./constants.js";
 import {
@@ -17,11 +27,13 @@ import {
   syncFavoriteMirrors,
   updateStarStates,
 } from "./favorites.js";
-import { CellFields } from "./cell-plan.js";
+import { CellDraft, CellFields } from "./cell-plan.js";
 import { bindCommandLocator, renderConfigSearch } from "./config-locator.js";
-import { fieldHelp, labelWithTip, t } from "./i18n.js";
+import { fieldHelp, labelWithTip, lang, t } from "./i18n.js";
+import { Counting, Dating } from "./i18n-data.js";
 import { AskedWindow } from "./asked-window.js";
-import { effectiveRunnerId, ggufKind, gpuComputeCap, renderCellPreviews, runnerRegistry, stKind, stOwner } from "./llama-edit.js";
+import { effectiveRunnerId, gpuComputeCap, renderCellPreviews, runnerAvailability, runnerRegistry, stOwner, usesLlamaConfig } from "./llama-edit.js";
+import { ModelTable } from "./library-path.js";
 import { ModelCopy } from "./model-copy.js";
 import {
   applyComputeTarget,
@@ -31,11 +43,11 @@ import {
   shortGpuName,
   computeTargetGpus,
   estimateRuntimeMemoryGb,
-  formatSizeGb,
   gpuFreeMiB,
   ramFit,
   ramFitForPfx,
   refreshComputeTarget,
+  refreshPlacementMap,
   selectedModelRows,
   vramFit,
   offloadSplit,
@@ -43,14 +55,13 @@ import {
   vramFitForPfx,
   cellHolds,
 } from "./memory.js";
-import { JOB_LABELS, JOB_MARKS, jobsForArtifact } from "./model-jobs.js";
+import { JOB_LABELS, JOB_MARKS, jobsForArtifact, jobsOfRunner } from "./model-jobs.js";
 import { _modelBenchKey, fetchPickerBenchBatch, repoOnlyWords, serverBenchCache } from "./model-meta.js";
-import { _trCachedModels, _trClientCpu, formConfigOf } from "./remote-cells.js";
+import { CELL_FORM, formConfigOf } from "./remote-cells.js";
 import { ModelRating } from "./model-rating.js";
 import { state, topology } from "./state.js";
 import { $, api, escapeHtml, formatCtxTokens, toast } from "./utils.js";
-import { DraftFile } from "./draft-file.js";
-
+import { PackageFields } from "./package-fields.js";
 export function syncToggleLabel(input) {
   const span = input?.closest(".check-row")?.querySelector("span");
   if (!span) return;
@@ -68,7 +79,7 @@ export function syncCompanionMuting(pfx = "") {
     mmprojWrap.classList.toggle("is-muted", !mmprojOn);
   const draftWrap = $(pfx + "SPEC_DRAFT_MODEL_FILE")?.previousElementSibling;
   if (draftWrap?.classList.contains("mc-wrap"))
-    draftWrap.classList.toggle("is-muted", !specOn);
+    draftWrap.classList.toggle("is-muted", effectiveRunnerId(pfx) !== "strata" && !specOn);
 }
 
 // A box of a config: what it says, or unsaid, the optional toggles' default — CellFields' rule (cell-plan.js), which the
@@ -105,8 +116,8 @@ export function syncConfigTabs(pfx) {
     ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-// The line under CTX_SIZE that says YaRN will auto-engage. Driven by the same
-// numbers the backend uses: the field value against the model's native window.
+// The line under CTX_SIZE that warns of a window past the training and offers
+// YaRN (YarnChip): the field value against the model's trained window.
 // Self-sufficient: it resolves the native window from the MODEL_FILE field
 // itself (and repairs the placeholder while at it), because an editor opened
 // on an EXISTING cell never fires the model-change autofill that used to be
@@ -131,7 +142,7 @@ export function ctxNativeButtonState(native, value) {
   if (!(n > 0)) return { hidden: true, label: "", title: "", active: false };
   return {
     hidden: false,
-    label: `🎓 ${formatCtxTokens(n)}`,
+    label: formatCtxTokens(n),
     title: t("ctxNativeBtnTitle", { value: String(n) }),
     active: Number(value || 0) === n,
   };
@@ -142,7 +153,7 @@ function syncCtxNativeButton(field, native, value) {
   if (!btn) return;
   const stt = ctxNativeButtonState(native, value);
   btn.hidden = stt.hidden;
-  btn.textContent = stt.label;
+  CaravanIcon.paint(btn, "trained", stt.label);
   btn.title = stt.title;
   btn.dataset.value = stt.hidden ? "" : String(native);
   btn.classList.toggle("active", stt.active);
@@ -169,55 +180,184 @@ export function updateCtxYarnHint(pfx) {
   const native = ctxNativeFor(pfx);
   if (native > 0) ctxEl.placeholder = String(native);
   syncCtxNativeButton(field, native, ctxEl.value);
-  const val = Number(ctxEl.value || 0);
-  const manual = !!($(pfx + "ROPE_SCALING")?.value || "").trim();
-  const above = native > 0 && val > native;
-  const factor = above ? Math.ceil((val / native) * 100) / 100 : 0;
-  if (above && !manual) {
-    hint.textContent = t("ctxYarnAutoHint", { native: String(native), factor: String(factor) });
-    hint.hidden = false;
-  } else {
-    hint.hidden = true;
-    hint.textContent = "";
+  YarnChip.draw(pfx, hint, chip);
+}
+
+/**
+ * The YaRN chip of the window field (#651). The caravan stretches no window by itself any more: a window past the model's training is
+ * warned — llama-server cuts it down to the trained one —, and the chip writes YaRN's whole recipe into the build when the operator presses
+ * it, as the move of the builds and the line of fields before it did (cell-config.js YarnAdvice): its three flags by the one rule of advice
+ * (build-values.js AdviceWrites), each into the fields of the alias of the build's engine ID that writes it, and the window told to the
+ * model into the build's own words (ToldWindow). The words work only together — stretched positions in a window cut down, or a window told
+ * with no stretch, are each worse than none —: a press writes the whole recipe or nothing, and the field names each word it has no place
+ * for, as an advice of the model not written is. Its aliases are no roles, so no field of theirs is named here. What the build holds is read
+ * by the same rule and against the window (YarnHeld): set, a press takes the three values away with the told window as written, and leaves
+ * every other own word; written for another window — the recipe lies in the build, and no start derives it again —, the field says so and
+ * a press writes the window's recipe.
+ */
+export class YarnChip {
+  /** The field of the build's own words, where the told window goes. */
+  static OWN = "EXTRA_ARGS";
+
+  /** The architecture of the form's model, as the library's row of it says it: the key its window is told by; "" where no row says it. */
+  static arch(pfx) {
+    return String(modelsByPath().get($(pfx + "MODEL_FILE")?.value || "")?.ggufMeta?.architecture || "");
   }
-  if (chip) {
-    if (manual) {
-      chip.hidden = false;
-      chip.className = "yarn-chip manual";
-      chip.textContent = t("yarnChipManual");
-      chip.title = t("yarnChipManualTitle");
-    } else if (above) {
-      chip.hidden = false;
-      chip.className = "yarn-chip auto";
-      chip.textContent = t("yarnChipAuto", { factor: String(factor) });
-      chip.title = t("yarnChipAutoTitle");
-    } else {
-      chip.hidden = true;
+
+  /** The words the build's aliases hold for the three flags of YaRN, each alias found by the one rule of advice, a word its template
+   *  refuses as held: "" where no alias of the engine ID takes the flag, or its alias holds nothing. A build on fields by the fields of its
+   *  aliases (`words`); a build on values (`values`, by alias ID) by its values (#651 step 5). */
+  static held(aliases, words, values = null) {
+    if (!aliases) return { scaling: "", scale: "", orig: "" };
+    const said = values ? null : aliases.read(words);
+    const [scaling, scale, orig] = YarnAdvice.FLAGS.map((group) => {
+      const id = YarnChip.aliasOf(group, aliases, !!values);
+      if (id === undefined) return "";
+      if (values) return AliasRoles.valueWord(values[id]) ?? "";
+      return Object.hasOwn(said.values, id) ? String(said.values[id]) : String(said.refused?.[id]?.word ?? "");
+    });
+    return { scaling, scale, orig };
+  }
+
+  /** Where advice `advice` goes in the build: the fields of the aliases of a build on fields (AdviceWrites), the values of a build on values
+   *  by alias ID (AdviceValues) — each by the one rule of advice. Their `writes` are keyed so: by field, by alias ID. */
+  static places(advice, aliases, onValues) {
+    return onValues ? new AdviceValues(advice, aliases) : new AdviceWrites(advice, aliases);
+  }
+
+  /** The ID of the alias advice group `group` goes to by the one rule of advice, undefined where none: on a build on values any alias the
+   *  rule places it on (AdviceValues `writes`), on a build on fields one whose fields hold it (AdviceWrites `values`: its `writes` are
+   *  fields, no alias IDs). */
+  static aliasOf(group, aliases, onValues) {
+    const placed = onValues ? new AdviceValues([group], aliases).writes : new AdviceWrites([group], aliases).values;
+    return Object.keys(placed)[0];
+  }
+
+  /** What the chip of form `pfx` stands on: what the build holds of YaRN against its window (`yarn`, cell-config.js YarnHeld), the
+   *  told window (`told`, a ToldWindow of the model), the field it is told in (`own`) and whether that field holds the pair as written
+   *  (`stands`), where the press's recipe goes (`place`), the words of the recipe with no place (`missing`: each an AdviceWrites
+   *  `unplaced`, or the told window of a model whose architecture is unknown), and the build's aliases. */
+  static of(pfx) {
+    const aliases = FormAliases.of(pfx);
+    // A build on values (#651 step 5): what it holds of YaRN in its values, against the window its values give the role `context` — 0,
+    // not known, while the aliases are not read: no window is judged then, and the chip says nothing —; a press writes the values.
+    const onValues = pfx === "tr-" && !!CELL_FORM.values;
+    const told = new ToldWindow(YarnChip.arch(pfx));
+    const own = $(pfx + YarnChip.OWN);
+    const held = { ...YarnChip.held(aliases, onValues ? null : FormAliases.words(pfx, aliases), onValues ? CELL_FORM.valuesNow() : null),
+                   told: told.in(own?.value) };
+    const window = Number((onValues ? CELL_FORM.roleWord(AliasRoles.CONTEXT) : $(pfx + "CTX_SIZE")?.value) || 0);
+    const yarn = new YarnHeld({ window, trained: ctxNativeFor(pfx), held });
+    const place = YarnChip.places(yarn.fresh.advice, aliases, onValues);
+    const id = aliases?.number || "";
+    const missing = [...place.unplaced.map((one) => AdviceWrites.said(one, id)),
+      ...(yarn.fresh.told !== null && !told.arch ? [t("yarnToldUnknown")] : [])];
+    return { yarn, told, own, stands: told.stands(own?.value), aliases, place, missing, onValues };
+  }
+
+  /** Whether a press writes the recipe: every word of it has its place — the told window too: the form draws EXTRA_ARGS with its fields
+   *  always (renderFields), so a form without it has no window field either, and no word names that. */
+  static whole(said) {
+    return !said.missing.length && Object.keys(said.place.writes).length > 0 && (said.yarn.fresh.told === null || !!said.own);
+  }
+
+  /** The words of the recipe a press writes, the told window's pair after the advice where the model's architecture is known. */
+  static freshWords(said) {
+    const { advice, told } = said.yarn.fresh;
+    return [...advice.flat(), ...(told !== null && said.told.arch ? said.told.words(told) : [])].join(" ");
+  }
+
+  /** The words under the field: what the window lacks or holds against it, then each word of the recipe with no place (`missing`) — the
+   *  reason a press writes nothing. Nothing for "set" and none. */
+  static lines(said) {
+    const { yarn } = said;
+    const missing = said.missing.map((words) => `${t("yarnUnplaced")} ${words}`);
+    const held = () => yarn.heldWords((window) => said.told.words(window)).join(" ");
+    if (yarn.state === "unset") return [t("ctxYarnHint", { native: String(yarn.trained), factor: String(yarn.factor) }), ...missing];
+    if (yarn.state !== "stale") return [];
+    if (yarn.off) return [t("yarnStaleOff", { window: String(yarn.window), native: String(yarn.base), held: held() })];
+    return [t("yarnStale", { window: String(yarn.window), held: held(), fresh: YarnChip.freshWords(said) }),
+      ...(yarn.cut && yarn.held.told === null ? [t("yarnUntold", { native: String(yarn.trained) })] : []), ...missing];
+  }
+
+  /** The chip's title: what a press writes, or what it takes away — the three values, and the told window where the own words hold it as
+   *  written (`stands`); their other words stay. */
+  static title(said) {
+    const { yarn } = said;
+    if (yarn.off) {
+      const flags = t("yarnChipSetTitle", { flags: YarnAdvice.FLAGS.map(([flag]) => flag).join(", ") });
+      return said.stands ? `${flags} ${t("yarnToldTake", { told: said.told.words(yarn.held.told).join(" ") })}` : flags;
     }
+    const { advice, told } = yarn.fresh;
+    const words = advice.flat().join(" ");
+    const head = yarn.state === "unset" ? t("yarnChipUnsetTitle", { factor: String(yarn.factor), words })
+      : t("yarnChipStaleTitle", { words });
+    return told !== null && said.told.arch ? `${head} ${t("yarnToldPut", { told: said.told.words(told).join(" ") })}` : head;
+  }
+
+  /** Draws the chip and the hint under the field (`lines`). A chip whose press would write no recipe (`whole`) is drawn disabled, and
+   *  the hint says why. With the page's aliases not read yet, asks for them once and draws again when they come (FormSpeculation.write
+   *  does the same for the draft's depth). */
+  static draw(pfx, hint, chip) {
+    const said = YarnChip.of(pfx);
+    const { yarn } = said;
+    const lines = YarnChip.lines(said);
+    hint.textContent = lines.join(" ");
+    hint.hidden = !lines.length;
+    if (yarn.state && !said.aliases && !AliasCatalogReader.PAGE.data) {
+      AliasCatalogReader.PAGE.read().then(() => updateCtxYarnHint(pfx), () => null);
+    }
+    if (!chip) return;
+    chip.hidden = !yarn.state;
+    chip.disabled = !!yarn.state && !yarn.off && !YarnChip.whole(said);
+    chip.dataset.tState = yarn.state || "none";
+    chip.className = `yarn-chip${yarn.state ? ` ${yarn.state}` : ""}`;
+    chip.textContent = { set: t("yarnChipSet"), unset: t("yarnChipUnset"), stale: t("yarnChipStale") }[yarn.state] || "";
+    chip.title = yarn.state ? YarnChip.title(said) : "";
+  }
+
+  /** The writes of a press: `build`, where the build keeps the three flags — the fields of their aliases on a build on fields, the values
+   *  by alias ID on a build on values ("" takes one away) —, and `own`, the build's own words after it (undefined: unchanged). Taking YaRN
+   *  away empties the three and takes the told window out of the own words where it stands as written; writing it puts the recipe's
+   *  advice where the build's aliases put it and tells the window in the own words — the model's key already there, alone or in a list,
+   *  gets the number, and no second is written. A press with a word of the recipe that has no place writes nothing (`whole`). */
+  static writes(said) {
+    const { yarn, told, own } = said;
+    const text = own ? String(own.value ?? "") : null;
+    if (yarn.off) {
+      const empty = Object.fromEntries(Object.keys(YarnChip.places(YarnAdvice.FLAGS, said.aliases, said.onValues).writes).map((key) => [key, ""]));
+      const kept = text === null ? text : told.without(text);
+      return { build: empty, own: kept === text ? undefined : kept };
+    }
+    if (!YarnChip.whole(said)) return { build: {}, own: undefined };
+    const window = yarn.fresh.told;
+    const toldText = text === null || window === null ? text : told.with(text, window);
+    return { build: { ...said.place.writes }, own: toldText === text ? undefined : toldText };
+  }
+
+  /** The press: the writes (`writes`). A build on values takes the three into its values in one write (CellForm.write); a field is written
+   *  as the form's own write is (CellForm.set): its input and change are heard — the fields of a build on fields, then the own words. */
+  static press(pfx) {
+    const said = YarnChip.of(pfx);
+    if (!said.yarn.state) return;
+    const { build, own } = YarnChip.writes(said);
+    const fields = said.onValues ? {} : build;
+    if (said.onValues && Object.keys(build).length) CELL_FORM.write({ values: build });
+    for (const [field, word] of Object.entries(own === undefined ? fields : { ...fields, [YarnChip.OWN]: own })) {
+      const el = $(pfx + field);
+      if (!el) continue;
+      el.value = word;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    updateCtxYarnHint(pfx);
+    renderCommandPreview(pfx);
   }
 }
 
-// The chip's click: AUTO -> MANUAL materialises the derived values into the
-// ROPE_* fields (so the operator can see and edit them); MANUAL -> AUTO clears
-// them, handing the recipe back to the builder.
-export function toggleYarnMode(pfx) {
-  const ctxEl = $(pfx + "CTX_SIZE");
-  const scalingEl = $(pfx + "ROPE_SCALING");
-  const scaleEl = $(pfx + "ROPE_SCALE");
-  if (!ctxEl || !scalingEl) return;
-  if ((scalingEl.value || "").trim()) {
-    scalingEl.value = "";
-    if (scaleEl) scaleEl.value = "";
-  } else {
-    const native = Number(ctxEl.placeholder || 0);
-    const val = Number(ctxEl.value || 0);
-    if (!(native > 0 && val > native)) return;
-    scalingEl.value = "yarn";
-    if (scaleEl) scaleEl.value = String(Math.ceil((val / native) * 100) / 100);
-  }
-  scalingEl.dispatchEvent(new Event("change", { bubbles: true }));
-  updateCtxYarnHint(pfx);
-  renderCommandPreview(pfx);
+/** The runner the form with this prefix is on: its registry row, or null while the form names none. */
+function runnerRow(pfx = "") {
+  return runnerRegistry().find((r) => r.id === effectiveRunnerId(pfx)) || null;
 }
 
 export function modelsByPath() {
@@ -229,7 +369,7 @@ export function modelsByPath() {
 // the list does not know the model. A field a window is typed into shows it as its placeholder, whatever the field holds (the
 // owner, 2026-10-26: "always the most the model supports"), and an empty one asks for it (AskedWindow).
 export function modelWindowFor(pfx) {
-  const field = runnerRegistry().find((r) => r.id === effectiveRunnerId(pfx))?.modelField || "MODEL_FILE";
+  const field = runnerRow(pfx)?.modelField || "MODEL_FILE";
   const row = modelsByPath().get(($(pfx + field)?.value || "").trim());
   return AskedWindow.positive(row?.ggufMeta?.contextLength ?? row?.contextLength) || 0;
 }
@@ -287,18 +427,12 @@ export function mbadge(type, text, title, testId) {
     testId ? ` data-t="${escapeHtml(testId)}"` : ""}>${text}</span>`;
 }
 
-// Format a model file's on-disk mtime (epoch seconds) as a short, locale-aware date.
+// Format a model file's on-disk mtime (epoch seconds) as a short date in the page's language (i18n-data.js Dating).
 // Returns "" when unknown so callers can skip rendering.
 export function mcFormatMtime(mtime) {
   const sec = Number(mtime);
   if (!sec || sec <= 0) return "";
-  try {
-    return new Date(sec * 1000).toLocaleDateString(undefined, {
-      year: "numeric", month: "short", day: "numeric",
-    });
-  } catch {
-    return "";
-  }
+  return Dating.of(lang).dayYear(sec);
 }
 
 export function modelOptionLabel(row) {
@@ -306,7 +440,7 @@ export function modelOptionLabel(row) {
   if (row.capability === "vision_likely") tags.push(t("visionLikelyBadge"));
   else tags.push(t("textBadge"));
   if (row.suggestedMmproj) tags.push(t("projectorFoundBadge"));
-  return `${row.path} (${row.sizeGb} GB) - ${tags.join(" / ")}`;
+  return `${row.path} (${row.sizeGb} ${MachineSize.pageUnit}) - ${tags.join(" / ")}`;
 }
 
 // ── Model combobox ────────────────────────────────────────────────────────────
@@ -405,28 +539,6 @@ export function makeModelCombobox(selectEl) {
   document.addEventListener("click", (e) => { if (!wrap.contains(e.target) && !panel.hidden) closePanel(); }, true);
 }
 
-// A model field left for the operator to pick ("+ Add model", 2026-09-27):
-// empty, and kept empty through redraws until a model is picked (modelChoiceOf).
-export function mcAwaitPick(selectEl) {
-  if (!selectEl) return false;
-  selectEl.dataset.pickPending = "1";
-  mcSelectItem(selectEl, "");
-  return true;
-}
-
-// Opens a model combobox's list, as a click on the field does. "+ Add model"
-// on a machine's card (2026-09-27, round 10: the operator chose A) opens the
-// cell editor with the model to pick first. False when the field has no list,
-// or its list is open already — a click would close it.
-export function mcOpen(selectEl) {
-  const wrap = selectEl?.previousElementSibling;
-  if (!wrap?.classList.contains("mc-wrap")) return false;
-  const panel = wrap.querySelector(".mc-panel");
-  if (!panel || !panel.hidden) return false;
-  wrap.querySelector(".mc-trigger")?.click();
-  return true;
-}
-
 export function mcFilterList(list, query) {
   const q = (query || "").toLowerCase();
   Array.from(list.children).forEach((item) => {
@@ -436,8 +548,6 @@ export function mcFilterList(list, query) {
 
 export function mcSelectItem(selectEl, value) {
   if (!selectEl) return;
-  // A model picked is no longer a pick awaited (mcAwaitPick).
-  if (value && selectEl.dataset) delete selectEl.dataset.pickPending;
   selectEl.value = value;
   selectEl.dispatchEvent(new Event("change", { bubbles: true }));
   const wrap = selectEl.previousElementSibling;
@@ -476,7 +586,7 @@ export function mcUpdateTrigger(selectEl) {
 
   const caret = document.createElement("span");
   caret.className = "mc-caret";
-  caret.textContent = "▾";
+  caret.innerHTML = CaravanIcon.html("down");
   trigger.appendChild(inner);
   trigger.appendChild(caret);
 
@@ -518,16 +628,12 @@ export function updateModelComboboxItems(selectEl, items, currentValue) {
       // Safetensors artifact: the value is a directory (<model>/<author>/<FORMAT>);
       // show the model folder as the name and the full dir underneath.
       if (item.kind === "st") { fname = item.stName || fname; dir = item.value; }
-      if (item.kind === "moonshine") {
-        fname = `moonshine · ${item.msLang}`;
-      } else if (item.kind === "whisper") {
-        fname = `whisper · ${item.whSize}`;
+      // A row of a package's table of models (ModelChoices.items): named by the table and the row, its folder of the library under it,
+      // dimmed while the controller's library does not hold its word whole.
+      if (item.kind === "table") {
+        fname = item.label;
         dir = item.value;
-        if (!item.whOnDisk) el.classList.add("mc-dim");
-      } else if (item.kind === "translate") {
-        fname = `nllb · ${item.trName}`;
-        dir = item.trRepo;
-        if (!item.whOnDisk) el.classList.add("mc-dim");
+        if (!item.onDisk) el.classList.add("mc-dim");
       }
       // Runner icons LEFT of the name — which engines can launch this artifact:
       // gguf → llama.cpp (native) + vLLM (experimental, dimmed); safetensors →
@@ -539,7 +645,7 @@ export function updateModelComboboxItems(selectEl, items, currentValue) {
         // vLLM — true when ST arrived, and now wrong for two families. vLLM
         // loads neither SeamlessM4T nor GR00T, so a ⚡ named an engine that
         // cannot start the thing, which is worse than naming none.
-        runnerIcons = `<span class="mc-runners" title="${escapeHtml(t(stRunner.labelKey))}">${stRunner.icon}</span>`;
+        runnerIcons = `<span class="mc-runners" title="${escapeHtml(EngineWords.label(stRunner, lang, t))}">${EngineMark.from(stRunner).html()}</span>`;
       } else if (item.kind === "st") {
         const reqs = (state.runners || []).find((r) => r.id === "vllm")?.formatRequirements || {};
         const need = reqs[String(item.stFormat || "").toLowerCase()];
@@ -555,18 +661,17 @@ export function updateModelComboboxItems(selectEl, items, currentValue) {
         runnerIcons = blocked
           ? `<span class="mc-runners" title="${escapeHtml(`${item.stFormat} · ${t("runnerNeedsCompute", { n: need })}`)}"><span class="mc-run-exp">⚡</span></span>`
           : `<span class="mc-runners" title="vLLM">⚡</span>`;
-      } else if (item.kind === "moonshine") {
-        runnerIcons = `<span class="mc-runners" title="moonshine (CPU speech-to-text)">🌙</span>`;
-      } else if (item.kind === "whisper") {
-        runnerIcons = `<span class="mc-runners" title="whisper (faster-whisper)">🎙</span>`;
-      } else if (item.kind === "translate") {
-        runnerIcons = `<span class="mc-runners" title="NLLB (text → text translation)">🔄</span>`;
+      } else if (item.runner) {
+        // A model of a runner's table, a folder of it or a build kept as one file (#562): the runner it names, by its registry row —
+        // its mark and its name in the package's words.
+        const mark = EngineMark.of(runnerRegistry(), item.runner, "", { label: (row) => EngineWords.label(row, lang, t) });
+        runnerIcons = `<span class="mc-runners" title="${escapeHtml(mark.title)}">${mark.html()}</span>`;
       } else if (item.kind === "model" && item.sttVariant && !item.missing) {
         // An ASR gguf is NOT a llama artifact: llama-server cannot load it, so
         // it must not wear the llama icon that every other gguf row wears.
-        runnerIcons = `<span class="mc-runners" title="transcribe.cpp (${escapeHtml(item.sttVariant)})">📝</span>`;
+        runnerIcons = `<span class="mc-runners" title="transcribe.cpp (${escapeHtml(item.sttVariant)})">${EngineMark.of(runnerRegistry(), "transcribe").html()}</span>`;
       } else if (item.kind === "model" && !item.missing) {
-        runnerIcons = `<span class="mc-runners" title="llama.cpp · vLLM (experimental)">🦙<span class="mc-run-exp">⚡</span></span>`;
+        runnerIcons = `<span class="mc-runners" title="llama.cpp · vLLM (experimental)">${EngineMark.of(runnerRegistry(), "llama-server").html()}<span class="mc-run-exp">${EngineMark.of(runnerRegistry(), "vllm").html()}</span></span>`;
       }
       // The picker is shared by every runner, so a row that the CURRENT runner
       // cannot launch is dimmed rather than hidden — the operator still sees
@@ -580,44 +685,45 @@ export function updateModelComboboxItems(selectEl, items, currentValue) {
       // one. The icon rides onto the selected row too: it's assembled from
       // this same markup.
       if (item.fresh === "size" || item.fresh === "date") {
-        badges += mbadge("stale-model", "⇪", t("cellModelStaleTip"), "model-file-stale");
+        badges += mbadge("stale-model", CaravanIcon.html("stale"), t("cellModelStaleTip"), "model-file-stale");
       }
       // Only a library holds this file: said on its row, with the library's
       // name — the cell will read it from there, not from this disk.
       if (item.libraryOnly) {
         const libName = (item.store && item.store.name) || "";
-        badges += mbadge("lib", `📚 ${escapeHtml(libName)}`, t("mdlInLibrary", { name: libName }), "model-in-library");
+        badges += mbadge("lib", `${CaravanIcon.html("library")} ${escapeHtml(libName)}`, t("mdlInLibrary", { name: libName }), "model-in-library");
       }
       if (item.kind === "st") badges += mbadge("st", item.stFormat || "safetensors", "safetensors");
-      if (item.cached) badges += mbadge("cached", t("cachedOnHost"));
+      if (item.cached) badges += mbadge("cached", `${CaravanIcon.html("cached")} ${escapeHtml(t("cachedOnHost"))}`);
       if (item.missing) {
         el.dataset.missing = "1";
-        badges += mbadge("missing", "⚠ not found");
+        badges += mbadge("missing", `${CaravanIcon.html("warn")} not found`);
       } else if (item.kind === "model" && item.sttVariant) {
         // What it recognizes and in which languages — the two facts that decide
         // whether this is the file you want, both read out of the gguf.
-        badges += mbadge("embed", "🗣 " + item.sttVariant);
+        badges += mbadge("embed", `${CaravanIcon.html("speech-variant")} ` + escapeHtml(item.sttVariant));
         if (item.langs && item.langs.length) badges += mbadge("it", item.langs.join(" "));
       } else if (item.kind === "model") {
-        if (/[_-](it|instruct|chat|instruction)(?:[_-]|$)/i.test(fname)) badges += mbadge("it", "🤖 it");
+        if (/[_-](it|instruct|chat|instruction)(?:[_-]|$)/i.test(fname)) badges += mbadge("it", `${CaravanIcon.html("instruct")} it`);
         // A word only the repository's name carries (model-meta.js): the chip's tip is the repository.
-        for (const word of repoOnlyWords(item.value)) badges += mbadge("repo", `💻 ${escapeHtml(word)}`, parts[0]);
-        if (item.capability === "vision_likely" || item.suggestedMmproj) badges += mbadge("mmproj", "📷 mmproj");
-        if (item.suggestedDraft || item.hasMtpBuiltin) badges += mbadge("mtp", "⚡ mtp");
-        if (item.aaScore != null) badges += mbadge("bench", `🧠 ${item.aaScore}`);
+        for (const word of repoOnlyWords(item.value)) badges += mbadge("repo", `${CaravanIcon.html("repository")} ${escapeHtml(word)}`, parts[0]);
+        if (item.capability === "vision_likely" || item.suggestedMmproj) badges += mbadge("mmproj", `${CaravanIcon.html("projector")} mmproj`);
+        if (item.suggestedDraft || item.hasMtpBuiltin) badges += mbadge("mtp", `${CaravanIcon.html("mtp")} mtp`);
+        if (item.aaScore != null) badges += mbadge("bench", `${CaravanIcon.html("score")} ${item.aaScore}`);
       }
       const dateStr = mcFormatMtime(item.mtime);
       // The job goes FIRST, before the engine: "what is this" is read before
       // "what starts it". A row we cannot classify (a file that is not on disk,
       // so nothing read its metadata) gets no chip — the same rule the engine
       // icons already follow, for the same reason.
-      const jobHtml = item.missing ? ""
-        : jobChips(jobsForArtifact(item.kind, item.sttVariant, item.stArch, item.detectedFamily));
+      // What a folder or a row of a runner's table does is its runner's package's word, read off the registry rows (#363, #440).
+      const jobHtml = item.missing ? "" : jobChips(item.kind === "table" ? jobsOfRunner(item.runner, state.runners)
+        : jobsForArtifact(item.kind, item.sttVariant, item.stArch, item.detectedFamily, state.runners));
       el.innerHTML = `
         <div class="mc-item-main">
           ${jobHtml}${runnerIcons}<span class="mc-item-name">${escapeHtml(fname)}</span>${ModelRating.markHtml(item.rating, t)}
-          ${item.sizeLabel ? `<span class="mc-item-size">${escapeHtml(item.sizeLabel)}</span>` : item.sizeGb ? `<span class="mc-item-size">${item.sizeGb} GB</span>` : ""}
-          ${item.window ? `<span class="mc-item-ctx" title="${escapeHtml(t("mdlWindowTip"))}">${escapeHtml(t("mcWindow", { n: Number(item.window).toLocaleString("en-US") }))}</span>` : ""}
+          ${item.sizeLabel ? `<span class="mc-item-size">${escapeHtml(item.sizeLabel)}</span>` : item.sizeGb ? `<span class="mc-item-size">${item.sizeGb} ${MachineSize.pageUnit}</span>` : ""}
+          ${item.window ? `<span class="mc-item-ctx" title="${escapeHtml(t("mdlWindowTip"))}">${escapeHtml(t("mcWindow", { n: Counting.of(lang).figure(Number(item.window)) }))}</span>` : ""}
           ${badges}
           ${dateStr ? `<span class="mc-item-date" title="${t("addedOnDisk")}">${dateStr}</span>` : ""}
         </div>
@@ -634,84 +740,22 @@ export function updateModelComboboxItems(selectEl, items, currentValue) {
 // ── End model combobox ────────────────────────────────────────────────────────
 
 // What a form's model fields hold when its selects are drawn again (e.g. once
-// a machine's cached list arrives): the form's own values, an empty one
-// filled from the config — except in a form whose model is the operator's to
-// pick ("+ Add model", mcAwaitPick): there an empty field is a pick not made
-// yet, and the config's model came back in it on every redraw (2026-09-27).
+// a machine's cached list arrives): the form's own values, falling back to its config.
 export function modelChoiceOf(pfx = "") {
-  const modelEl = $(pfx + "MODEL_FILE");
-  if (modelEl?.dataset?.pickPending === "1") return { model: "", mmproj: "", draft: "" };
   // The config this form was opened on, not the controller's: a cell with an empty field read as the controller's default model, the
   // list jumped to it on the next redraw, and Apply kept it, so that a start copied a file nobody asked for (the owner's check, 2026-11-01).
   const config = formConfigOf(pfx) || state.config;
   return {
-    model: modelEl?.value || config.MODEL_FILE || "",
+    model: $(pfx + "MODEL_FILE")?.value || config.MODEL_FILE || "",
     mmproj: $(pfx + "MMPROJ_FILE")?.value || config.MMPROJ_FILE || "",
     draft: $(pfx + "SPEC_DRAFT_MODEL_FILE")?.value || config.SPEC_DRAFT_MODEL_FILE || "",
   };
 }
 
 /**
- * The projector and the speculative draft a model may launch with — one rule for what the pickers offer and for
- * which saved companion is stale, so the form cannot offer a file it then drops.
- *
- * The server names them (models.py: the model's own quant folder, then default/, then the repository's other
- * quant folders — an HF repository ships ONE projector and ONE sidecar for the whole model, and the downloader
- * files each under the quant folder it was named for — and, for a draft, last, the drafts whose header says they
- * are made for the model's architecture wherever the library keeps them: Strata's one draft layer serves the
- * packs of every repository, DraftPairing). The form offers exactly those. A model the server does
- * not list (a path typed by hand, or a reply from before the lists existed) keeps the one rule left: its own folder.
- *
- * Until 2026-10-17 the pickers kept only the model's own folder while the server suggested from the others: the
- * suggested draft had no option, a <select> drops a value it has no option for, the field stayed empty, and the
- * speculative type — set from the suggestion — stayed "draft-mtp": a cell that asked llama.cpp for MTP layers its
- * model does not have (gemma-4-12B Q5_K_M, "model doesn't contain MTP layers").
- */
-export class ModelCompanions {
-  // The config field each kind of companion is kept in.
-  static FIELD = { mmproj: "MMPROJ_FILE", draft: "SPEC_DRAFT_MODEL_FILE" };
-
-  constructor(row, model, own = new Set()) {
-    this.row = row || null;
-    const parts = String(model || "").split("/");
-    this.folder = parts.length >= 2 ? `${parts.slice(0, -1).join("/")}/` : "";
-    this.own = own;
-  }
-
-  /** The config fields of the companions the runner of `pfx`'s form names itself: its registry row's `ownCompanions`. */
-  static ownOf(pfx) {
-    return new Set((runnerRegistry().find((r) => r.id === effectiveRunnerId(pfx)) || {}).ownCompanions || []);
-  }
-
-  /** Whether the cell's runner names this kind of companion itself (Strata's DeepSeek sets: the controller finds the drafter and the picture
-   *  reader by Strata's names when the cell is saved). Then the file the cell names is the cell's, whatever the model list pairs with the
-   *  model: the DSpark drafter lies in another repository, the list pairs none, and the form drew the cell's drafter as none (2026-11-03). */
-  owned(kind) {
-    return this.own.has(ModelCompanions.FIELD[kind]);
-  }
-
-  /** Whether the file the cell names stays: one the model list allows, or one the runner names itself. */
-  keeps(kind, path) {
-    return this.owned(kind) || this.allows(kind, path);
-  }
-
-  /** The server's list of `kind` ("mmproj" or "draft") for this model, or null when it gave none. */
-  listed(kind) {
-    const list = this.row?.[kind === "mmproj" ? "compatibleMmprojs" : "compatibleDrafts"];
-    return Array.isArray(list) ? list : null;
-  }
-
-  allows(kind, path) {
-    const list = this.listed(kind);
-    if (list) return list.includes(path);
-    return !this.folder || String(path).startsWith(this.folder);
-  }
-}
-
-/**
  * The models a cell's form offers (`pfx`): the library's GGUF files (a split one as its first part), the safetensors
- * folders, whisper's sizes, moonshine's languages and NLLB's checkpoints — one list for the picker's rows and for the
- * new-cell wizard (add-model.js), so the wizard offers exactly what the form can save. Each item says its kind, its size
+ * folders and the rows of the packages' tables of models (whisper's sizes, Moonshine's languages, NLLB's checkpoints) — one
+ * list for the picker's rows and the launch builder, so each offers exactly what the form can save. Each item says its kind, its size
  * and, where the model states it, the window its weights were trained with (`window`: a GGUF's header, a folder's
  * config.json; absent where nothing states one). What only the picker draws — its bench scores, which rows the current
  * runner cannot launch, the field's own value missing from the list — stays with the picker.
@@ -727,6 +771,7 @@ export class ModelChoices {
     // part and opens the rest beside it, and a scout brings them with it. Listed,
     // Strata's second part sat in the picker as a llama.cpp model of its own.
     const laterPart = (path) => (ModelCopy.part(path)?.index || 0) > 1;
+    const strata = effectiveRunnerId(pfx) === "strata";
     const modelItems = models
       .filter((row) => row.kind === "model" && !laterPart(row.path))
       .map((row) => ({
@@ -736,25 +781,24 @@ export class ModelChoices {
         // A split model is ONE choice, its first part, and says how big the whole is and how many parts it has: "93.68 GB ×3". A
         // part the list did not find is said too ("×2/3"): that model cannot start, and it must not look whole.
         sizeLabel: row.parts > 1
-          ? `${row.sizeGb} GB ×${Number(row.partsFound) < Number(row.parts) ? `${row.partsFound}/` : ""}${row.parts}` : undefined,
+          ? `${row.sizeGb} ${MachineSize.pageUnit} ×${Number(row.partsFound) < Number(row.parts) ? `${row.partsFound}/` : ""}${row.parts}` : undefined,
         mtime: row.mtime,
         kind: row.kind,
+        // A table's model kept as one file names its runner (a Qwen4 build, #554): the row's mark is that runner's.
+        runner: row.runner,
         capability: row.capability,
         suggestedMmproj: row.suggestedMmproj,
-        suggestedDraft: row.suggestedDraft,
-        hasMtpBuiltin: row.hasMtpBuiltin,
+        suggestedDraft: strata ? row.compatibleStrataDrafts?.[0] : row.suggestedDraft,
+        hasMtpBuiltin: !strata && row.hasMtpBuiltin,
         detectedFamily: row.detectedFamily,
-        familyDefaults: row.familyDefaults,
         // Speech weights, straight from the file's own stt.* metadata — the only
         // thing that separates the recognizer from forty chat models that look
         // exactly like it in a list of filenames.
         sttVariant: (row.ggufMeta || {}).sttVariant || "",
-        // The file's architecture: a runner may claim it (ggufKind) — Strata's.
-        ggufArch: (row.ggufMeta || {}).architecture || "",
         langs: (row.ggufMeta || {}).languages || [],
         // The window the weights were trained with, as the file's header states it.
         window: ModelChoices.window((row.ggufMeta || {}).contextLength),
-        cached: pfx === "tr-" && _trCachedModels.has(row.path),
+        cached: pfx === "tr-" && CELL_FORM.cachedModels.has(row.path),
         // A file only a library holds: offered like any other — the cell can
         // start from there — but it says where it is.
         libraryOnly: !!row.libraryOnly,
@@ -763,7 +807,13 @@ export class ModelChoices {
     // Safetensors artifacts (vLLM and the like launch them), on every machine: a scout brings a model through
     // the controller, or shows it, by its place among the models. Offered only with a share mounted, a cell
     // on a machine with none could read no checkpoint (the owner, 2026-11-02: the share is optional).
-    (state.artifacts || [])
+    // A folder a package's table names is that same model the picker lists below by its row — the word its runner's field
+    // carries —, so it stands there once, not again as a checkpoint another engine would be offered (issue #168 drew a cache onto
+    // the shelf as a file; issue #440: by the tables, not by a kind word a runner each).
+    const runners = runnerRegistry();
+    const inventory = state.artifacts || [];
+    inventory
+      .filter((row) => !ModelTable.owning(runners, row.path))
       .forEach((row) => modelItems.push({
         value: row.path,
         sizeGb: row.sizeGb,
@@ -776,77 +826,33 @@ export class ModelChoices {
         // As the folder's config.json states it (models.py checkpoint_facts).
         window: ModelChoices.window(row.contextLength),
       }));
-    // Whisper models join the same picker (🎙) on EVERY form: the "model" is a
-    // size name and faster-whisper downloads it on the target host itself.
-    // Dimming marks sizes missing from the CONTROLLER's disk — client (tr-)
-    // caches are unknown here, so their rows never dim.
-    {
-      const have = new Set(state.whisperOnDisk || []);
-      [["tiny", "75 MB"], ["base", "145 MB"], ["small", "480 MB"], ["medium", "1.5 GB"],
-       ["large-v3", "3 GB"], ["large-v3-turbo", "1.6 GB"], ["distil-large-v3", "1.5 GB"]]
-        .forEach(([size, sizeLabel]) => modelItems.push({
-          value: `whisper/models--Systran--faster-whisper-${size}`,
-          kind: "whisper",
-          whSize: size,
-          sizeLabel,
-          whOnDisk: pfx === "tr-" || have.has(size),
-          mtime: 0,
-        }));
-    }
-    // Moonshine languages join the picker too (🌙): CPU-only STT, the model is a
-    // LANGUAGE code and downloads itself on the target host. en is MIT; the rest
-    // ship under the free Moonshine Community License — said right on the row.
-    {
-      [["en", "MIT · ~250 MB"], ["es", "Community license"], ["zh", "Community license"],
-       ["ja", "Community license"], ["ko", "Community license"], ["vi", "Community license"],
-       ["uk", "Community license"], ["ar", "Community license"]]
-        .forEach(([lang, sizeLabel]) => modelItems.push({
-          value: `moonshine/${lang}`,
-          kind: "moonshine",
-          msLang: lang,
-          sizeLabel,
-          whOnDisk: true,
-          mtime: 0,
-        }));
-    }
-    // NLLB checkpoints join the picker too (🔄). Same shape as whisper: the row
-    // is the model, the runner's own field carries the value, and the weights
-    // download themselves on the target host into <models>/translate. Sizes are
-    // the download, not the VRAM.
-    {
-      const have = new Set(state.translateOnDisk || []);
-      [["facebook/nllb-200-distilled-600M", "600M distilled", "2.5 GB"],
-       ["facebook/nllb-200-distilled-1.3B", "1.3B distilled", "5.5 GB"],
-       ["facebook/nllb-200-1.3B", "1.3B", "5.5 GB"],
-       ["facebook/nllb-200-3.3B", "3.3B", "17.6 GB"]]
-        .forEach(([repo, name, sizeLabel]) => modelItems.push({
-          value: `translate/models--${repo.replace("/", "--")}`,
-          kind: "translate",
-          trRepo: repo,
-          trName: name,
-          sizeLabel,
-          whOnDisk: pfx === "tr-" || have.has(repo),
-          mtime: 0,
-        }));
-      // A repo id the operator set by hand still gets a row, so the picker never
-      // shows a blank for a cell that has a model.
-      (state.translateOnDisk || []).forEach((repo) => {
-        const value = `translate/models--${repo.replace("/", "--")}`;
-        if (modelItems.some((i) => i.value === value)) return;
-        modelItems.push({ value, kind: "translate", trRepo: repo,
-                          trName: repo.split("/").pop(), whOnDisk: true, mtime: 0 });
-      });
+    // The rows of every package with a table (issue #440: whisper's sizes, Moonshine's languages and NLLB's checkpoints each had code of
+    // their own, and Moonshine's was a copy of its languages, every one «on the disk»): a row a word of the table, standing on its folder of
+    // the library, which a pick reads back into the runner and the word (llama-edit.js wireModelRunnerFollow). Its size is the library's
+    // row of that folder; a word whose folders the controller's library does not hold whole (`onDisk`) is dimmed — a start hands the
+    // scout what that library holds. A runner that ignores the picker (`sharedPicker: "ignored"`: the voice clone's engines) offers its
+    // table nowhere.
+    for (const runner of runners) {
+      const table = runner.sharedPicker === "ignored" ? null : ModelTable.of(runner);
+      for (const entry of table?.rows || []) {
+        const copy = inventory.find((row) => row.path === entry.path);
+        modelItems.push({ value: entry.path, kind: "table", runner: runner.id, word: entry.word, label: `${table.name} · ${entry.label}`,
+                          sizeGb: copy?.sizeGb, mtime: copy?.mtime, onDisk: table.held(entry.word, state.onDisk) });
+      }
     }
     return modelItems;
   }
 }
 
 export function renderModelSelects(pfx = "") {
+  const draft = $(pfx + "SPEC_DRAFT_MODEL_FILE");
+  const previous = draft?.value;
   if (!drawModelPickers(pfx)) return;
   renderChatTemplateOptions(pfx);
   renderChatTemplateHint(pfx);
   syncCompanionMuting(pfx);
 
+  if (effectiveRunnerId(pfx) === "strata" && draft?.value !== previous) renderCellPreviews(pfx);
   renderModelInsight(pfx);
 }
 
@@ -884,41 +890,24 @@ function drawModelPickers(pfx = "") {
     if (cached?.scores?.aa_intelligence != null) item.aaScore = cached.scores.aa_intelligence;
   });
   fetchPickerBenchBatch(modelItems, pfx);
-  // Which rows this runner cannot launch. Resolved HERE, where pfx exists, and
-  // carried on the item — the row renderer is shared and form-agnostic.
-  //
-  // The same acceptance table the runner TABS use, so the two halves of the
-  // dialog cannot disagree: it dimmed only gguf rows before, which left a
-  // whisper runner offering moonshine languages and vice versa.
-  {
-    const rid = (($(pfx + "RUNNER")?.value || "").trim())
-      || (($(pfx + "CELL_KIND")?.value || "") === "command" ? "custom" : "llama-server");
-    const accepts = (runnerRegistry().find((r) => r.id === rid) || {}).artifacts || ["*"];
-    if (!accepts.includes("*")) {
-      const ROW_KIND = { whisper: "whisper-size", moonshine: "moonshine-lang", st: "safetensors" };
-      modelItems.forEach((it) => {
-        if (it.missing) return;
-        // A SeamlessM4T folder is its own kind, so a generic ST runner does not
-        // claim it and it does not claim every other ST folder in return.
-        const kind = it.kind === "model"
-          ? ggufKind({ sttVariant: it.sttVariant, architecture: it.ggufArch })
-          : (it.kind === "st" ? stKind(it.stArch) : ROW_KIND[it.kind]);
-        if (kind) it.wrongRunner = !accepts.includes(kind);
-      });
+  // The picker and runner tabs use the same compatibility check.
+  const runner = runnerRow(pfx);
+  const byPath = modelsByPath();
+  if (runner) {
+    const checkpoints = new Map((state.artifacts || []).map((row) => [row.path, row]));
+    const rowOf = (path) => byPath.get(path) || checkpoints.get(path);
+    for (const item of modelItems) {
+      if (!item.missing) item.wrongRunner = !runnerAvailability(runner, pfx, item.value, rowOf).ok;
     }
   }
   // Keep hidden <select> in sync for .value reads and option checks elsewhere
   modelEl.innerHTML = "";
-  // A pick awaited (mcAwaitPick): an empty option, selected — without one a
-  // browser selects the list's first model the moment the options are rebuilt,
-  // and the field was never empty on screen (the 1.3.388 live check).
-  if (modelEl.dataset?.pickPending === "1") modelEl.appendChild(option("", "", true));
   modelItems.forEach((item) => modelEl.appendChild(option(item.value, item.value, item.value === currentModel)));
   updateModelComboboxItems(modelEl, modelItems, currentModel);
 
   // The companions this model may launch with (ModelCompanions): the server's lists.
   const selectedRow = models.find((row) => row.kind === "model" && row.path === currentModel);
-  const companions = new ModelCompanions(selectedRow, currentModel, ModelCompanions.ownOf(pfx));
+  const companions = new ModelCompanions(selectedRow, currentModel, runnerRow(pfx), (path) => byPath.get(path));
 
   // Auto-correct stale companions: files that are not this model's companions — a companion the runner names itself is not stale.
   if (currentModel) {
@@ -926,8 +915,8 @@ function drawModelPickers(pfx = "") {
       currentMmproj = selectedRow?.suggestedMmproj || "";
       if (mmprojEl) mmprojEl.value = currentMmproj;
     }
-    if (currentDraft && !companions.keeps("draft", currentDraft)) {
-      currentDraft = selectedRow?.suggestedDraft || "";
+    if (currentDraft ? !companions.keeps("draft", currentDraft) : companions.strata) {
+      currentDraft = companions.suggestedDraft();
       if (draftEl) draftEl.value = currentDraft;
     }
   }
@@ -953,7 +942,8 @@ function drawModelPickers(pfx = "") {
   // Spec draft items
   if (draftEl) {
     const draftItems = [
-      { value: "", label: t("noDraftOption"), kind: "draft" },
+      ...(!companions.strata || !companions.suggestedDraft()
+        ? [{ value: "", label: t("noDraftOption"), kind: "draft" }] : []),
       ...models
         .filter((row) => row.kind === "draft" && offered("draft", row.path, currentDraft))
         .map((row) => ({ value: row.path, sizeGb: row.sizeGb, kind: "draft", libraryOnly: !!row.libraryOnly, store: row.store || null })),
@@ -1004,17 +994,29 @@ export function renderChatTemplateHint(pfx = "") {
   });
 }
 
+// Where the machine picture of a form lives: its two pool bars, and the machine the form plans on ("" where it names none — a
+// parked cell's form, which has no machine to ask). One place, because a plan of RAM asked for a pool that is never drawn is an
+// ask nobody reads, and a ceiling of a machine the form did not name would be the controller's guess of one.
+export function asidePools(pfx = "") {
+  return $(pfx + "asideVramBar");
+}
+
 // allowEmpty: draw the pool bar even with nothing to estimate (a custom command
 // is an opaque process — its host still has a use/free picture worth seeing).
+// A runtimeSizeGb of null is a size nobody knows (memory.js computeFitRuntimeGb: the
+// library holds no size of the cell's model, #418): the bar says so above the pools
+// rather than draw it as 0, a cell that takes nothing. unknown: the words that say why,
+// where the library's reason is not the one (a Qwen4 build, whose card the start weighs, #547).
 // hard, cards, vramNote: a start with an exact rule (placement.js FreeVramStart) —
 // it overflows at the first MiB short, not past the 1 GB grace an estimate gets;
 // it lands on these cards alone; and the VRAM pool says how it takes memory.
-// ramPlan (ram-plan.js RamPlan): a runner that keeps its weights in the machine's
-// memory (Strata) — its promise is drawn on the RAM pool as the VRAM's is on the
-// VRAM pool, by the scout's own rule: no more than what is free less the room the
-// scout leaves the system. A cell that runs already holds it, in the used figure.
-export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { hard = false, cards = null, vramNote = "", ramPlan = null } = {}) {
-  const el = $(pfx + "asideVramBar");
+// ramPlan (ram-plan.js RamPlan): what the runner promises of the machine's memory, whatever its runner — its promise is drawn on the
+// RAM pool as the VRAM's is on the VRAM pool, by the scout's own rule: no more than what is free less the room the scout leaves the
+// system — and under it the ceiling the machine will hold that promise to, which is what the assembly may keep there once it runs.
+// A cell that runs already holds it, in the used figure.
+export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { hard = false, cards = null, vramNote = "", ramPlan = null,
+                                                                             unknown = "" } = {}) {
+  const el = asidePools(pfx);
   if (!el) return;
   if (!runtimeSizeGb && !allowEmpty) {
     el.innerHTML = `<span class="aside-vram-empty">${escapeHtml(t("selectModelEstimate"))}</span>`;
@@ -1026,7 +1028,7 @@ export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { har
   // other pool is still shown, with its current use but no cell segment, so the
   // whole memory picture of the host is visible while planning.
   const onCpu = currentComputeMode(pfx) === "cpu";
-  const clientRam = (pfx === "tr-" && _trClientCpu && _trClientCpu.ram) || {};
+  const clientRam = (pfx === "tr-" && CELL_FORM.held.cpu && CELL_FORM.held.cpu.ram) || {};
   const ramTotal = pfx === "tr-" ? Number(clientRam.totalGb || 0)
     : Number(state.memory?.totalMiB || 0) / 1024;
   const ramFree = pfx === "tr-" ? Math.max(0, ramTotal - Number(clientRam.usedGb || 0))
@@ -1044,7 +1046,7 @@ export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { har
   //   running → "this cell IS COSTING x" — its share is ALREADY inside the used
   //             figure, so it gets carved out of that block and highlighted
   //             rather than added; appending it would count the cell twice.
-  const pool = (icon, label, totalGb, freeGb, addGb, ownGb, note = "", { exact = false, plan = "", headroomGb = 0 } = {}) => {
+  const pool = (icon, label, totalGb, freeGb, addGb, ownGb, note = "", { exact = false, plan = "", ceiling = null, holds = null, headroomGb = 0 } = {}) => {
     if (!totalGb) return "";
     const usedGb = Math.max(0, totalGb - freeGb);
     const mine = Math.min(ownGb, usedGb);            // never wider than the used block
@@ -1055,23 +1057,25 @@ export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { har
     const addPct = Math.min(100 - othersPct - minePct, (addGb / totalGb) * 100);
     const kind = overflow ? "bad" : (freeGb - headroomGb - addGb < 1 ? "warn" : "good");
     const head = mine
-      ? `<span class="aside-pool-mine">this cell <strong>${formatSizeGb(mine)}</strong></span>`
-      : (addGb ? `<span>≈ <strong>${formatSizeGb(addGb)}</strong>${overflow ? `<span class="aside-vram-overflow"> ✗ won't fit</span>` : ""}</span>` : "");
+      ? `<span class="aside-pool-mine">this cell <strong>${MachineSize.pageGb(mine)}</strong></span>`
+      : (addGb ? `<span>≈ <strong>${MachineSize.pageGb(addGb)}</strong>${overflow ? `<span class="aside-vram-overflow"> ${CaravanIcon.html("error")} won't fit</span>` : ""}</span>` : "");
     return `
       <div class="aside-pool">
         <div class="aside-pool-head">
           <span class="aside-pool-name">${icon} ${label}${note ? ` <span class="aside-pool-note">· ${escapeHtml(note)}</span>` : ""}</span>
           ${head}
         </div>
-        <div class="aside-vram-track" title="${formatSizeGb(usedGb)} in use${mine ? ` (${formatSizeGb(mine)} of it this cell)` : ""}${addGb ? ` · ${formatSizeGb(addGb)} this cell would add` : ""} · ${formatSizeGb(totalGb)} total ${label}">
+        <div class="aside-vram-track" title="${MachineSize.pageGb(usedGb)} in use${mine ? ` (${MachineSize.pageGb(mine)} of it this cell)` : ""}${addGb ? ` · ${MachineSize.pageGb(addGb)} this cell would add` : ""} · ${MachineSize.pageGb(totalGb)} total ${label}">
           <div class="aside-vram-fill used" style="width:${othersPct.toFixed(1)}%"></div>
           ${mine ? `<div class="aside-vram-fill mine" style="width:${minePct.toFixed(1)}%"></div>` : ""}
           ${addGb ? `<div class="aside-vram-fill ${kind}" style="width:${addPct.toFixed(1)}%"></div>` : ""}
         </div>
         <div class="aside-vram-label">
-          <span>${usedGb > 0.05 ? `${formatSizeGb(usedGb)} used · ` : ""}${formatSizeGb(freeGb)} free / ${formatSizeGb(totalGb)}</span>
+          <span>${usedGb > 0.05 ? `${MachineSize.pageGb(usedGb)} used · ` : ""}${MachineSize.pageGb(freeGb)} free / ${MachineSize.pageGb(totalGb)}</span>
         </div>
         ${plan ? `<div class="aside-vram-plan">${escapeHtml(plan)}</div>` : ""}
+        ${holds ? `<div class="aside-vram-plan aside-pool-holds" title="${escapeHtml(holds.title)}">${escapeHtml(holds.text)}</div>` : ""}
+        ${ceiling ? `<div class="aside-vram-plan aside-pool-ceiling" title="${escapeHtml(ceiling.title)}">${escapeHtml(ceiling.text)}</div>` : ""}
       </div>`;
   };
   // Name the card on the VRAM row — the standalone GPU panel is gone, and this
@@ -1084,64 +1088,31 @@ export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { har
   // keeps the estimate, only moved inside the used block once the cell is live.
   const { live, totalGb: ownVram } = cellHolds(pfx);
   // A promised weight on the RAM pool: the GPU runners that keep their weights in memory (a CPU target's own figure is the sum above).
-  const promised = (ramPlan && !onCpu && !live) ? ramPlan : null;
+  const planned = !live ? ramPlan : null;
+  const promised = planned?.reserveMiB > 0 && !onCpu ? planned : null;
   const ramOpts = promised
     ? { exact: true, headroomGb: promised.headroomGb,
-        plan: t("ramKeepsResident", { gb: formatSizeGb(promised.addGb), room: formatSizeGb(promised.headroomGb) }) }
-    : {};
-  el.innerHTML = pool("🧠", "RAM", ramTotal, ramFree, (onCpu && !live) ? runtimeSizeGb : (promised ? promised.addGb : 0),
-                      (onCpu && live) ? runtimeSizeGb : 0, "", ramOpts)
-    + pool("🎮", "VRAM", vramTotal, vramFree, (!onCpu && !live) ? runtimeSizeGb : 0, ownVram, cardNote,
+        plan: t("ramKeepsResident", { gb: MachineSize.pageGb(promised.addGb), room: MachineSize.pageGb(promised.headroomGb) }),
+        // What the cell will really hold while it works — its weights and the cache of its window and the engine's buffers with them
+        // (issue #189: the form said 26.9 GB, the assembly went on to hold 42.4, and the kernel took the pages back).
+        holds: promised.holdsWords(),
+        // What the machine will let the assembly hold once it runs: the ceiling its own scope gets for this need (issue #183 step 3).
+        ceiling: promised.ceilingWords() }
+    : planned?.conversation() ? { holds: planned.holdsWords(), ceiling: planned.ceilingWords() } : {};
+  // A size nobody knows adds nothing to either pool, and says so above them.
+  const sizeGb = runtimeSizeGb ?? 0;
+  const unknownLine = runtimeSizeGb === null
+    ? `<div class="aside-vram-empty" data-t="cell-remote-estimate-unknown">${escapeHtml(unknown || t("estimateUnknown"))}</div>` : "";
+  el.innerHTML = unknownLine + pool(CaravanIcon.html("ram"), "RAM", ramTotal, ramFree, (onCpu && !live) ? sizeGb : (promised ? promised.addGb : 0),
+                                (onCpu && live) ? sizeGb : 0, "", ramOpts)
+    + pool(CaravanIcon.html("gpu"), "VRAM", vramTotal, vramFree, (!onCpu && !live) ? sizeGb : 0, ownVram, cardNote,
            { exact: hard, plan: vramNote });
-}
-
-// Returns family default fields that differ from current form / saved config values.
-// SPEC_* fields are only included when the model has a draft or built-in MTP.
-export function getFamilyRecommendations(selected, pfx) {
-  const defaults = selected?.familyDefaults || {};
-  if (!Object.keys(defaults).length) return {};
-  const hasMtp = !!(selected.suggestedDraft || selected.hasMtpBuiltin);
-  const specFields = new Set(["SPEC_TYPE", "SPEC_DRAFT_N_MAX", "SPEC_DRAFT_N_MIN", "SPEC_DRAFT_N_GPU_LAYERS"]);
-  const result = {};
-  for (const [key, recommended] of Object.entries(defaults)) {
-    // Hide SPEC_* recommendations for non-MTP models — but only when ENABLING them.
-    // A "clear" rec (e.g. embed wants SPEC_TYPE off) must still show so leaked spec
-    // flags can be removed.
-    if (specFields.has(key) && !hasMtp && String(recommended).trim() !== "") continue;
-    const el = $(pfx + key);
-    const current = el
-      ? (el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value)
-      : (state.config[key] ?? "");
-    if (String(current).trim() !== String(recommended).trim()) {
-      result[key] = recommended;
-    }
-  }
-  return result;
-}
-
-// Render one family-recommendation chip. A toggle recommended "1"/"true" reads
-// "on", "0"/"false" reads "off"; a value field recommended "" reads "remove".
-// off/remove get a distinct style so the panel can recommend DISABLING or
-// dropping flags (e.g. chat-only cruft on an embed server), not only setting them.
-export function familyRecChipHtml(key, val) {
-  let label, kind;
-  if (toggleFields.includes(key)) {
-    const on = val === "1" || val === "true";
-    label = on ? t("recOn") : t("recOff");
-    kind = on ? "set" : "off";
-  } else if (String(val).trim() === "") {
-    label = t("recRemove");
-    kind = "off";
-  } else {
-    label = val;
-    kind = "set";
-  }
-  return `<span class="insight-family-item ${kind}"><span class="insight-family-key">${escapeHtml(key)}</span><span class="insight-family-val">${escapeHtml(label)}</span></span>`;
 }
 
 export function renderModelInsight(pfx = "") {
   const box = $(pfx + "modelInsight");
   if (!box) return;
+  refreshPlacementMap(pfx);
   const selectedMmproj = $(pfx + "MMPROJ_FILE")?.value;
   const { selected, selectedMmprojRow } = selectedModelRows(pfx);
   if (!selected) {
@@ -1150,23 +1121,21 @@ export function renderModelInsight(pfx = "") {
     return;
   }
 
-  const hasDraft = !!(selected.suggestedDraft || selected.hasMtpBuiltin);
   const badges = [];
-  if (selected.capability === "vision_likely" || selected.suggestedMmproj) badges.push(mbadge("mmproj", "📷 mmproj"));
-  if (selected.suggestedDraft || selected.hasMtpBuiltin) badges.push(mbadge("mtp", "⚡ mtp"));
-  if (selected.capability === "embedding_likely") badges.push(mbadge("embed", "🧬 embed"));
+  if (selected.capability === "vision_likely" || selected.suggestedMmproj) badges.push(mbadge("mmproj", `${CaravanIcon.html("projector")} mmproj`));
+  if (selected.suggestedDraft || selected.hasMtpBuiltin) badges.push(mbadge("mtp", `${CaravanIcon.html("mtp")} mtp`));
+  if (selected.capability === "embedding_likely") badges.push(mbadge("embed", `${CaravanIcon.html("embedding")} embed`));
 
-  const { modelSize, mmprojSize, draft, draftSize, fileTotalSize, kvSize, batchSize, runtimeSize } = estimateRuntimeMemoryGb(pfx);
-  // The draft the start loads (cell-plan.js CellDraft): its own figure — a dash when the library has not its file — and, under the
-  // line, where it goes when not on the cards and what is not counted of it. Its state is the hook's (docs/testability.md).
-  const draftFigure = draft ? (draftSize === null ? "—" : formatSizeGb(draftSize)) : "";
+  const { modelSize, mmprojSize, draft, draftSize, fileTotalSize, kvSize, batchSize, batchUnknown, runtimeSize } = estimateRuntimeMemoryGb(pfx);
+  const unknown = batchUnknown ? escapeHtml(t(batchUnknown)) : "";
+  const buffers = unknown ? t("unknown") : batchSize ? MachineSize.pageGb(batchSize) : "n/a";
+  // The draft has a dash for a missing file and a note about placement and uncounted weights (CellDraft).
+  const draftFigure = draft ? (draftSize === null ? "—" : MachineSize.pageGb(draftSize)) : "";
   const draftHook = draft ? `data-t="cell-remote-draft" data-t-state="${draft.state}"` : "";
-  const draftNote = draft ? escapeHtml(t(draft.said.key, draft.said.args)) : "";
+  const draftWords = draft?.describe(MachineSize.pageGb);
+  const draftNote = draftWords ? escapeHtml(t(draftWords.key, draftWords.args)) : "";
   const cpuMode = computeIsCpu(pfx);
-  // With a partial offload the card only holds part of the model, so judging
-  // the fit by the whole runtime size called a working configuration "over" and
-  // said nothing about the RAM side — which is the half that decides whether an
-  // oversized model runs at all.
+  // Judge each pool by its share when the split is known.
   const split = offloadSplit(pfx);
   const vramNeed = split.known ? split.vramGb : runtimeSize;
   const ramNeed = split.known && split.ramGb > 0 ? split.ramGb : runtimeSize;
@@ -1177,19 +1146,19 @@ export function renderModelInsight(pfx = "") {
   const splitChip = (!cpuMode && split.partial)
     ? `<div class="size-chip estimate split-chip"><span>${t("offloadSplit")}</span><strong>${
         t("offloadSplitValue", { n: split.layersGpu, total: split.layers,
-                                 vram: split.vramGb > 0.05 ? formatSizeGb(split.vramGb) : "0 GB",
-                                 ram: split.ramGb > 0.05 ? formatSizeGb(split.ramGb) : "0 GB" })
+                                 vram: split.vramGb > 0.05 ? MachineSize.pageGb(split.vramGb) : `0 ${MachineSize.pageUnit}`,
+                                 ram: split.ramGb > 0.05 ? MachineSize.pageGb(split.ramGb) : `0 ${MachineSize.pageUnit}` })
       }</strong></div>`
     : "";
   const sizeChips = `
     <div class="size-grid">
-      <div class="size-chip"><span>${t("modelSize")}</span><strong>${formatSizeGb(modelSize)}</strong></div>
-      <div class="size-chip"><span>${t("mmprojSize")}</span><strong>${selectedMmprojRow ? formatSizeGb(mmprojSize) : "none"}</strong></div>
+      <div class="size-chip"><span>${t("modelSize")}</span><strong>${MachineSize.pageGb(modelSize)}</strong></div>
+      <div class="size-chip"><span>${t("mmprojSize")}</span><strong>${selectedMmprojRow ? MachineSize.pageGb(mmprojSize) : "none"}</strong></div>
       ${draft ? `<div class="size-chip"><span>${t("draftSize")}</span><strong>${draftFigure}</strong></div>` : ""}
-      <div class="size-chip"><span>${t("fileTotalSize")}</span><strong>${formatSizeGb(fileTotalSize)}</strong></div>
-      <div class="size-chip estimate"><span>${t("kvCacheSize")}</span><strong>${kvSize ? formatSizeGb(kvSize) : "n/a"}</strong></div>
-      <div class="size-chip estimate"><span>${t("batchBufferSize")}</span><strong>${batchSize ? formatSizeGb(batchSize) : "n/a"}</strong></div>
-      <div class="size-chip estimate runtime-total ${fit.kind}"><span>${t("runtimeSize")}</span><strong>${kvSize ? formatSizeGb(runtimeSize) : "n/a"}</strong></div>
+      <div class="size-chip"><span>${t("fileTotalSize")}</span><strong>${MachineSize.pageGb(fileTotalSize)}</strong></div>
+      <div class="size-chip estimate"><span>${t("kvCacheSize")}</span><strong>${kvSize ? MachineSize.pageGb(kvSize) : "n/a"}</strong></div>
+      <div class="size-chip estimate"><span>${t("batchBufferSize")}</span><strong>${buffers}</strong></div>
+      <div class="size-chip estimate runtime-total ${fit.kind}"><span>${t("runtimeSize")}</span><strong>${unknown || (kvSize ? MachineSize.pageGb(runtimeSize) : "n/a")}</strong></div>
       <div class="size-chip estimate ${fit.kind}"><span>${cpuMode ? t("ramFit") : t("vramFit")}</span><strong>${fit.html}</strong></div>
       <div class="size-chip estimate ram-fit ${ram.kind}"><span>${t("ramFit")}</span><strong>${ram.html}</strong></div>
       ${splitChip}
@@ -1201,37 +1170,29 @@ export function renderModelInsight(pfx = "") {
     : "";
 
   const mtpBuiltinLine = (selected.hasMtpBuiltin && !selected.suggestedDraft)
-    ? `<div class="insight-mtp-builtin">${t("mtpBuiltinBadge")} — ${t("mtpBuiltinExplain")}</div>`
+    ? `<div class="insight-mtp-builtin">${CaravanIcon.html("mtp")} ${t("mtpBuiltinBadge")} — ${t("mtpBuiltinExplain")}</div>`
     : "";
-  const draftLine = (px) => (draft ? `<div class="insight-draft" style="font-size:${px}px;color:var(--muted)">⚡ ${draftNote}</div>` : "");
-
-  const familyRecs = getFamilyRecommendations(selected, pfx);
-  const familyRecKeys = Object.keys(familyRecs);
-  const familyBox = familyRecKeys.length
-    ? `<div class="insight-family-recs">
-        <span class="insight-family-label">${t("familyRecommends")} <strong>${selected.detectedFamily}</strong>:</span>
-        ${familyRecKeys.map((k) => familyRecChipHtml(k, familyRecs[k])).join("")}
-        <button class="link-button apply-family-defaults" type="button">${t("applyFamilyDefaults")}</button>
-       </div>`
-    : "";
+  const draftLine = (px) => (draft ? `<div class="insight-draft" style="font-size:${px}px;color:var(--muted)">${CaravanIcon.html("mtp")} ${draftNote}</div>` : "");
+  // The depth of the held draft the build's aliases do not take (cell-config.js DraftDepth): named here, where the draft is said.
+  const depth = FormSpeculation.of(pfx);
+  const depthLine = (px) => depth.unplaced.map((one) => `<div class="insight-warn" style="font-size:${px}px"`
+    + ` data-t="cell-remote-draft-depth" data-t-state="${escapeHtml(one.why)}">${escapeHtml(t("draftDepthUnplaced"))}`
+    + ` ${escapeHtml(AdviceWrites.said(one, depth.aliases?.number || ""))}</div>`).join("")
+    // The type and the layers a build on values could not take (#651 step 5): no alias holds the role on its engine ID, or its holder
+    // refuses the word — named where the depth is.
+    + AliasRoles.unwritten(depth, depth.aliases?.number || "", t).map((one) => `<div class="insight-warn" style="font-size:${px}px"`
+      + ` data-t="cell-remote-draft-role" data-t-state="${escapeHtml(one.state)}">${escapeHtml(one.words)}</div>`).join("");
 
   if (pfx) {
     // Compact layout for edit modals (te-, tr-)
-    const fmt = (v) => v ? formatSizeGb(v) : "n/a";
+    const fmt = (v) => v ? MachineSize.pageGb(v) : "n/a";
     const vramPill = fit.kind ? `<span class="size-chip-inline ${fit.kind}">${fit.html}</span>` : "";
     const ramPill = (pfx !== "tr-" && ram.kind)
       ? `<span class="size-chip-inline ${ram.kind}" style="border-style:dashed">${ram.html}</span>`
       : "";
     const warnLine = warning ? `<div class="insight-warn" style="font-size:11px">${t("chooseProjectorHint")}</div>` : "";
     const mtpBuiltinCompact = (selected.hasMtpBuiltin && !selected.suggestedDraft)
-      ? `<div style="font-size:11px;color:var(--muted)">${t("mtpBuiltinBadge")} — ${t("mtpBuiltinExplain")}</div>`
-      : "";
-    const familyBoxCompact = familyRecKeys.length
-      ? `<div class="insight-family-recs" style="font-size:11px">
-          <span class="insight-family-label">${t("familyRecommends")} <strong>${selected.detectedFamily}</strong>:</span>
-          ${familyRecKeys.map((k) => familyRecChipHtml(k, familyRecs[k])).join("")}
-          <button class="link-button apply-family-defaults" type="button" style="font-size:11px">${t("applyFamilyDefaults")}</button>
-         </div>`
+      ? `<div style="font-size:11px;color:var(--muted)">${CaravanIcon.html("mtp")} ${t("mtpBuiltinBadge")} — ${t("mtpBuiltinExplain")}</div>`
       : "";
 
     box.innerHTML = `
@@ -1240,74 +1201,42 @@ export function renderModelInsight(pfx = "") {
       </div>
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--muted)">
         <span>${t("modelSize")} <strong style="color:var(--text)">${fmt(modelSize)}</strong></span>
-        ${selectedMmprojRow ? `<span style="color:var(--line)">+</span>
+        ${selectedMmprojRow ? `<span style="color:var(--line)">${CaravanIcon.html("add")}</span>
         <span>${t("mmprojSize")} <strong style="color:var(--text)">${fmt(mmprojSize)}</strong></span>` : ""}
-        ${draft ? `<span style="color:var(--line)">+</span>
+        ${draft ? `<span style="color:var(--line)">${CaravanIcon.html("add")}</span>
         <span ${draftHook}>${t("draftSize")} <strong style="color:var(--text)">${draftFigure}</strong></span>` : ""}
         ${selectedMmprojRow || draft ? `<span style="color:var(--line)">=</span>
         <span>${t("fileTotalSize")} <strong style="color:var(--text)">${fmt(fileTotalSize)}</strong></span>` : ""}
         <span style="color:var(--line)">|</span>
         <span>KV≈<strong style="color:var(--text)">${fmt(kvSize)}</strong></span>
-        <span>Batch≈<strong style="color:var(--text)">${fmt(batchSize)}</strong></span>
+        <span>${t("batchBufferSize")} <strong style="color:var(--text)">${buffers}</strong></span>
         <span style="color:var(--line)">|</span>
-        <span>${t("runtimeSize")} <strong style="color:var(--text);font-size:13px">${fmt(runtimeSize)}</strong></span>
+        <span>${t("runtimeSize")} <strong style="color:var(--text);font-size:13px">${unknown || fmt(runtimeSize)}</strong></span>
         ${vramPill}
         ${ramPill}
       </div>
-      ${split.partial ? `<div class="insight-split" style="font-size:11px">⚖ ${
+      ${split.partial ? `<div class="insight-split" style="font-size:11px">${CaravanIcon.html("size")} ${
         t("offloadSplitValue", { n: split.layersGpu, total: split.layers,
-                                 vram: split.vramGb > 0.05 ? formatSizeGb(split.vramGb) : "0 GB",
-                                 ram: split.ramGb > 0.05 ? formatSizeGb(split.ramGb) : "0 GB" })
+                                 vram: split.vramGb > 0.05 ? MachineSize.pageGb(split.vramGb) : `0 ${MachineSize.pageUnit}`,
+                                 ram: split.ramGb > 0.05 ? MachineSize.pageGb(split.ramGb) : `0 ${MachineSize.pageUnit}` })
       }</div>` : ""}
       ${draftLine(11)}
+      ${depthLine(11)}
       ${mtpBuiltinCompact}
       ${warnLine}
-      ${familyBoxCompact}
     `;
-    // llama's figure; whether the bar is llama's to draw is refreshAsidePanels' call.
-    refreshAsidePanels(pfx, split.known && !cpuMode ? split.vramGb : runtimeSize);
+    refreshAsidePanels(pfx, split.known && !cpuMode ? split.vramGb : runtimeSize, batchUnknown);
   } else {
     // Full tile layout
     box.innerHTML = `
       <div class="badge-row">${badges.join("")}</div>
       ${sizeChips}
       ${draftLine(12)}
+      ${depthLine(12)}
       ${mtpBuiltinLine}
       ${warning}
-      ${familyBox}
     `;
   }
-
-  box.querySelector(".apply-family-defaults")?.addEventListener("click", () => {
-    const recs = getFamilyRecommendations(selected, pfx);
-    for (const [key, val] of Object.entries(recs)) {
-      const el = $(pfx + key);
-      if (!el) continue;
-      if (el.type === "checkbox") {
-        // Toggle fields use checked, not value
-        el.checked = val === "1" || val === "true";
-        syncToggleLabel(el);
-      } else {
-        el.value = val;
-      }
-    }
-    // Fill draft path: replace if empty or if it was auto-set for a different model
-    const specDraftEl = $(pfx + "SPEC_DRAFT_MODEL_FILE");
-    if (specDraftEl && selected.suggestedDraft) {
-      const curDraft = specDraftEl.value || "";
-      const curDraftRow = modelsByPath().get(curDraft);
-      const looksLikeDraft = curDraft.toLowerCase().includes("/mtp/") ||
-                             curDraft.toLowerCase().includes("-mtp") ||
-                             curDraft.toLowerCase().includes("draft");
-      if (!curDraft || curDraft !== selected.suggestedDraft &&
-          (curDraftRow?.kind === "draft" || looksLikeDraft)) {
-        specDraftEl.value = selected.suggestedDraft;
-      }
-    }
-    syncFavoriteMirrors(pfx);
-    renderModelInsight(pfx);
-    renderCommandPreview(pfx);
-  });
 }
 
 export function renderField(field, pfx = "") {
@@ -1321,7 +1250,7 @@ export function renderField(field, pfx = "") {
   const help = fieldHelp(field);
   const fid = pfx + field;
   const labelRow = pfx
-    ? `<div class="label-row"><label for="${fid}">${field}</label><button class="tip-trigger" type="button" data-fieldhelp="${field}" aria-label="${field}: ${escapeHtml(help)}">?<span class="tooltip" role="tooltip">${escapeHtml(help)}</span></button></div>`
+    ? `<div class="label-row"><label for="${fid}">${field}</label><button class="tip-trigger" type="button" data-fieldhelp="${field}" aria-label="${field}: ${escapeHtml(help)}">${CaravanIcon.html("help")}<span class="tooltip" role="tooltip">${escapeHtml(help)}</span></button></div>`
     : labelWithTip(field);
 
   if (toggleFields.includes(field)) {
@@ -1363,9 +1292,9 @@ export function renderField(field, pfx = "") {
   } else if (field === "CTX_SIZE") {
     // Wider than a normal field, with a live YaRN chip beside the input: the
     // fine-print hint alone was invisible in this dense grid — the operator
-    // typed 300000 and saw nothing change. The chip is also a real toggle
-    // between the two modes: AUTO (the builder derives the recipe) and MANUAL
-    // (explicit ROPE_* fields, which always win over the automation).
+    // typed 300000 and saw nothing change. The caravan stretches no window by
+    // itself (#651): past the training the chip writes YaRN into the build when
+    // pressed, and once set, a press takes its values away (YarnChip).
     div.classList.add("ctx-size-field");
     div.innerHTML = `
       ${labelRow}
@@ -1374,7 +1303,7 @@ export function renderField(field, pfx = "") {
           <input id="${fid}" name="${field}" value="${escapeHtml(state.config[field] || "")}">
           <button class="batch-scale-btn" type="button" data-scale="0.5">÷2</button>
           <button class="batch-scale-btn" type="button" data-scale="2">×2</button>
-          <button class="batch-scale-btn ctx-native-btn" type="button" data-ctx-native="1" data-t="cell-ctx-native" hidden>🎓</button>
+          <button class="batch-scale-btn ctx-native-btn" type="button" data-ctx-native="1" data-t="cell-ctx-native" hidden>${CaravanIcon.html("trained")}</button>
         </div>
         <button type="button" class="yarn-chip" id="${fid}-yarn-chip" data-t="cell-yarn-chip" hidden></button>
       </div>
@@ -1383,11 +1312,11 @@ export function renderField(field, pfx = "") {
     `;
     const input = div.querySelector("input");
     input.addEventListener("input", () => { updateCtxYarnHint(pfx); renderModelInsight(pfx); });
-    div.querySelector(".yarn-chip").addEventListener("click", () => toggleYarnMode(pfx));
+    div.querySelector(".yarn-chip").addEventListener("click", () => YarnChip.press(pfx));
     // Same halve/double affordance the batch fields carry — context is the
     // other number an operator walks up and down by powers of two, and it is
-    // the one where the next step may cross the model's native window and
-    // engage YaRN, so the chip has to re-read after every press.
+    // the one where the next step may cross the model's trained window, where
+    // the chip offers YaRN, so the chip has to re-read after every press.
     div.querySelectorAll(".batch-scale-btn[data-scale]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const v = Math.max(1, Math.round(Number(input.value || 0) * Number(btn.dataset.scale)));
@@ -1404,16 +1333,19 @@ export function renderField(field, pfx = "") {
     // tomorrow is still typeable today.
     const choices = fieldChoices[field];
     const listId = choices ? `${fid}-choices` : "";
+    // A secret (the engine's API key) is drawn by dots, and the browser is asked not to offer or keep it as a password.
+    const secret = secretFields.includes(field) ? ` type="password" autocomplete="off" spellcheck="false"` : "";
     div.innerHTML = `
       ${labelRow}
-      <input id="${fid}" name="${field}" value="${escapeHtml(state.config[field] || "")}"${
+      <input id="${fid}" name="${field}"${secret} value="${escapeHtml(state.config[field] || "")}"${
         listId ? ` list="${escapeHtml(listId)}"` : ""}>
       ${choices ? `<datalist id="${escapeHtml(listId)}">${
         choices.map((v) => `<option value="${escapeHtml(v)}"></option>`).join("")}</datalist>` : ""}
       <p>${help}</p>
     `;
     div.querySelector("input")?.addEventListener("input", () => {
-      if (field === "ROPE_SCALING" || field === "ROPE_SCALE") updateCtxYarnHint(pfx);
+      // The chip reads whether YaRN is set from the fields of the aliases it goes to (YarnChip), whichever fields they are.
+      updateCtxYarnHint(pfx);
       renderModelInsight(pfx);
     });
   }
@@ -1421,56 +1353,136 @@ export function renderField(field, pfx = "") {
   return div;
 }
 
-/**
- * The alias a cell's model gets while the operator gives none — what its server answers with and, unless the
- * operator names the model, what the machine's entry lists it by (caravan-scout, entry.ModelName). The model's own
- * name, in lower case: a GGUF file without `.gguf` and without the part a split adds; a safetensors artifact by its
- * model folder, not by the format folder its path ends in ("nvfp4"); a folder of HF's cache by its repository's name —
- * `models--Systran--faster-whisper-large-v3-turbo` is how HF lays its files out, not the model's name, and it stood
- * in the machine's list of models as one (2026-10-25).
- */
-export class ModelAlias {
-  static HF_CACHE = /^models--[^/]+?--(.+)$/;
+/** The aliases of the engine ID the form's build is on — the one the form saves, else its engine's first (build-values.js
+ *  AdviceWrites.aliasesOf) — where the advice the form writes by itself goes, with the fields of their roles by the runner's registry row;
+ *  null while the page has not read them. */
+class FormAliases {
+  static of(pfx) {
+    return AdviceWrites.aliasesOf(pfx === "tr-" ? CELL_FORM.engineId?.() : "", effectiveRunnerId(pfx), runnerRow(pfx));
+  }
 
-  static of(path, artifact) {
-    if (artifact) return String(artifact.name || "").toLowerCase();
-    const last = String(path || "").split("/").pop().replace(/\.gguf$/i, "").replace(/-\d{5}-of-\d{5}$/i, "");
-    const cached = ModelAlias.HF_CACHE.exec(last);
-    return (cached ? cached[1] : last).toLowerCase();
+  /** What the form's inputs hold for the fields the aliases read. */
+  static words(pfx, aliases) {
+    return Object.fromEntries((aliases ? [...aliases.carried] : []).map((field) => [field, $(pfx + field)?.value]));
+  }
+}
+
+/**
+ * The speculation of the draft the form's field HOLDS (cell-config.js ModelPick.speculation), asked of the form as it stands: the type
+ * goes into the field of the role `draft-type`, the switch says whether the start speculates, and the depth goes into the fields of the
+ * alias the build's aliases put it on (build-values.js AdviceWrites). The pick writes it (`write`), and writes it again when the page's
+ * aliases come after a pick that found them unread — then only into a field that holds nothing or what our own pick wrote
+ * (data-auto-advice): a value the operator typed stays. The insight names the depth the aliases do not take from the same asking (`of`).
+ *
+ * A build on values (#651 step 5, the coordinator's variant 1: the form works only on values) takes all of it into its values, never into
+ * the fields its move left: the type and the draft's layers into the values of the aliases that hold the roles `draft-type` and
+ * `draft-layers` on its engine ID, the depth by the rule of advice onto the alias whose command writes its flag (build-values.js
+ * AdviceValues), what our own pick wrote held by the form (CellForm `advised`). A role no alias holds there is named, not written.
+ */
+export class FormSpeculation {
+  /** The asking for the form with prefix `pfx`: `{ aliases, unplaced, unheld, refused, said, onValues }`, `said` null for a form with no
+   *  draft field; `unheld` and `refused` the roles of a build on values its aliases do not take (CellForm.placeRoles). `draftChanged`: the
+   *  pick has just put another draft file into the field. */
+  static of(pfx, draftChanged = false) {
+    const draftEl = $(pfx + "SPEC_DRAFT_MODEL_FILE");
+    const aliases = FormAliases.of(pfx);
+    const onValues = pfx === "tr-" && !!CELL_FORM.values;
+    if (!draftEl) return { aliases, unplaced: [], unheld: [], refused: [], said: null, onValues };
+    const current = onValues ? { values: CELL_FORM.valuesNow(), auto: { ...CELL_FORM.advised } } : {
+      values: FormAliases.words(pfx, aliases),
+      auto: Object.fromEntries((aliases ? [...aliases.carried] : []).map((field) => [field, $(pfx + field)?.dataset?.autoAdvice])),
+    };
+    const said = ModelPick.speculation({
+      held: draftEl.value, row: modelsByPath().get($(pfx + "MODEL_FILE")?.value || "") || null, runner: runnerRow(pfx),
+      rowOf: (path) => modelsByPath().get(path), current, draftChanged,
+      places: (advice) => (onValues ? new AdviceValues(advice, aliases) : new AdviceWrites(advice, aliases)),
+    });
+    const placed = onValues ? CELL_FORM.placeRoles(said.roles) : null;
+    return { aliases, unplaced: said.unplaced, unheld: placed?.unheld || [], refused: placed?.refused || [], said, onValues };
+  }
+
+  /** Writes the speculation into the form. With the aliases not read yet, asks for them once and writes again when they come. */
+  static write(pfx, draftChanged = false) {
+    const { aliases, said, onValues } = FormSpeculation.of(pfx, draftChanged);
+    if (!said) return;
+    if (onValues) {
+      FormSpeculation.writeValues(pfx, said, draftChanged);
+      return;
+    }
+    const typeEl = said.type.field ? $(pfx + said.type.field) : null;
+    if (typeEl) {
+      if (typeEl.value !== said.type.word) typeEl.value = said.type.word;
+      const specEnabledEl = $(pfx + "SPEC_ENABLED");
+      if (specEnabledEl) { specEnabledEl.checked = said.spec; syncToggleLabel(specEnabledEl); }
+    }
+    for (const [field, word] of Object.entries(said.writes)) {
+      const el = field === said.type.field ? null : $(pfx + field);
+      if (el) { el.value = word; el.dataset.autoAdvice = word; }
+    }
+    // A reading that came and failed to make a catalog is not asked again: the form names the advice unread, as the Settings tab does.
+    if (!aliases && said.unplaced.length && !AliasCatalogReader.PAGE.data) {
+      AliasCatalogReader.PAGE.read().then(() => FormSpeculation.write(pfx), () => null)
+        .then(() => { renderModelInsight(pfx); renderCellPreviews(pfx); });
+    }
+  }
+
+  /** The speculation `said` written into the values of a build on values (CellForm.write), and the switch set where an alias holds the
+   *  role `draft-type`, as a build on fields sets it where it has the type's field. With the aliases not read, nothing is written: the
+   *  form asks for them once and writes the pick again when they come — the layers of a new draft among it (`draftChanged`). */
+  static writeValues(pfx, said, draftChanged) {
+    const wrote = CELL_FORM.write({ roles: said.roles, values: said.advised, advised: true });
+    if (wrote?.unread) {
+      if (AliasCatalogReader.PAGE.data) return;
+      AliasCatalogReader.PAGE.read().then(() => FormSpeculation.write(pfx, draftChanged), () => null)
+        .then(() => { renderModelInsight(pfx); renderCellPreviews(pfx); });
+      return;
+    }
+    const specEnabledEl = $(pfx + "SPEC_ENABLED");
+    if (specEnabledEl && CELL_FORM.holdsRole(AliasRoles.DRAFT_TYPE)) { specEnabledEl.checked = said.spec; syncToggleLabel(specEnabledEl); }
+  }
+
+  /** The switch above the speculation turned `on` or off. On: the type the draft file the field holds is for, as the pick writes it —
+   *  the family's type alone went over a DFlash sidecar, which then starts as an MTP head and drafts nothing. Off: the builder's "none"
+   *  (CellDraft.OFF), the draft file kept for the switch turned on again — off wrote an empty type until 2026-11-07, and the builder
+   *  launches a file named with no type by the file's own: a switched-off draft still loaded. A build on values takes the type into the
+   *  value of the alias that holds the role `draft-type` (CellForm.write: its answer, for the switch to name what it did not write); a
+   *  build on fields into the role's field, and the answer is null. */
+  static switch(pfx, on) {
+    const word = on ? DraftFile.cellType($(pfx + "SPEC_DRAFT_MODEL_FILE")?.value || "") : CellDraft.OFF;
+    if (pfx === "tr-" && CELL_FORM.values) return CELL_FORM.write({ roles: { [AliasRoles.DRAFT_TYPE]: word } });
+    const field = AliasRoles.field(runnerRow(pfx), AliasRoles.DRAFT_TYPE);
+    const el = field ? $(pfx + field) : null;
+    if (el) el.value = word;
+    return null;
   }
 }
 
 /**
  * Prefixed version — works for any form prefix (e.g. "tr-" for remote modal).
- * Rewrites the companion fields to match the selected model — all but those the
- * cell's runner names itself (ModelCompanions.owned) — then draws the previews
- * from them (renderCellPreviews) — writing the fields and drawing from them are
- * one call, so neither can be reordered away from the other.
- * Called on MODEL_FILE change, on form open and on a backup load.
+ * Writes what the model pick writes beside the model — the alias, the projector, the draft and the speculation (cell-config.js
+ * ModelPick.writes, the rule the launch builder writes the same fields with) — all but those the cell's runner names itself
+ * (ModelCompanions.owned) — then draws the previews from them (renderCellPreviews) — writing the fields and drawing from them are one
+ * call, so neither can be reordered away from the other. Called on MODEL_FILE change, on form open and on a backup load.
  */
 export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
   const modelVal = $(pfx + "MODEL_FILE")?.value || "";
   const selected = modelsByPath().get(modelVal);
-
-  // ALIAS — derive from the model file name. On an explicit model change
-  // (opts.aliasFollow, set by the change listeners) the alias ALWAYS follows
-  // the newly picked model, even over a custom value. On form open / backup
-  // load (no aliasFollow) only an empty field or our own previous auto-fill
-  // (tracked in data-auto-alias) is rewritten, so saved aliases survive.
   const aliasEl = $(pfx + "ALIAS");
-  if (aliasEl && modelVal) {
-    const cur = aliasEl.value.trim();
-    if (opts.aliasFollow || !cur || cur === aliasEl.dataset.autoAlias) {
-      const derived = ModelAlias.of(modelVal, (state.artifacts || []).find((a) => a.path === modelVal));
-      aliasEl.value = derived;
-      aliasEl.dataset.autoAlias = derived;
-    }
-  }
+  const draftEl = $(pfx + "SPEC_DRAFT_MODEL_FILE");
+  // What the fields hold, and what our own last pick wrote into them (a value the operator typed is neither of these). The speculation is
+  // asked again below of the draft the field kept (FormSpeculation): what this pick's own says of it, the form does not write.
+  const current = {
+    values: { ALIAS: aliasEl?.value, MMPROJ_FILE: $(pfx + "MMPROJ_FILE")?.value, SPEC_DRAFT_MODEL_FILE: draftEl?.value },
+    autoAlias: aliasEl?.dataset?.autoAlias,
+  };
+  const { writes } = ModelPick.writes({
+    model: modelVal, row: selected, runner: runnerRow(pfx), rowOf: (path) => modelsByPath().get(path),
+    artifact: (state.artifacts || []).find((a) => a.path === modelVal), current, follow: !!opts.aliasFollow,
+    keepDraft: !opts.aliasFollow,
+  });
 
-  // CTX_SIZE placeholder — the model's own native window, read from the GGUF
-  // header. Not a value: the field stays whatever the operator set, but an
-  // emptied field now says what the model itself was trained to (and going
-  // past it is a conscious YaRN decision, not a guess).
+  // CTX_SIZE placeholder — the model's own native window, read from the GGUF header. Not a value: the field stays whatever the operator
+  // set, but an emptied field now says what the model itself was trained to (and going past it is a conscious YaRN decision, not a guess).
   const ctxEl = $(pfx + "CTX_SIZE");
   if (ctxEl) {
     const nativeCtx = Number(selected?.ggufMeta?.contextLength || 0);
@@ -1481,78 +1493,39 @@ export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
   // The pickers' options are those of the model the form held a moment ago: a <select> drops a value it has no
   // option for, so the companions are written only after the options of THIS model are drawn.
   drawModelPickers(pfx);
-  const companions = new ModelCompanions(selected, modelVal, ModelCompanions.ownOf(pfx));
 
-  // MMPROJ — always overwrite (clear if none found), unless the runner names it itself.
+  if (aliasEl && writes.ALIAS !== undefined) { aliasEl.value = writes.ALIAS; aliasEl.dataset.autoAlias = writes.ALIAS; }
   const mmprojEl = $(pfx + "MMPROJ_FILE");
-  if (mmprojEl && !companions.owned("mmproj")) {
-    const wanted = selected?.suggestedMmproj || "";
-    if (mmprojEl.value !== wanted) { mmprojEl.value = wanted; mcUpdateTrigger(mmprojEl); }
+  if (mmprojEl && writes.MMPROJ_FILE !== undefined && mmprojEl.value !== writes.MMPROJ_FILE) {
+    mmprojEl.value = writes.MMPROJ_FILE;
+    mcUpdateTrigger(mmprojEl);
   }
-
-  // OFFLOAD_MMPROJ — enable when a projector is available, disable otherwise.
+  // OFFLOAD_MMPROJ — the projector offloaded when there is one to offload. Only the operator's pick writes it, and what a pick writes it STATES (as a
+  // press does): a box ticked and not stated is read «» and builds --no-mmproj-offload under a ticked box. The form's opening and a backup's load write
+  // nothing here — not over a word the config stated (a stated «0» kept «1» at its next Apply), and not for a build that says nothing of it: the box
+  // shows what the config says (off), which is what the line builds.
   const offloadEl = $(pfx + "OFFLOAD_MMPROJ");
-  if (offloadEl) {
-    const wantOffload = !!(selected?.suggestedMmproj);
+  if (offloadEl && writes.OFFLOAD_MMPROJ !== undefined && opts.aliasFollow) {
+    const wantOffload = writes.OFFLOAD_MMPROJ === "1";
     if (offloadEl.type === "checkbox") {
-      if (offloadEl.checked !== wantOffload) { offloadEl.checked = wantOffload; syncToggleLabel(offloadEl); }
-    } else {
-      offloadEl.value = wantOffload ? "1" : "0";
-    }
+      if (offloadEl.checked !== wantOffload) offloadEl.checked = wantOffload;
+      syncToggleLabel(offloadEl);
+    } else if (offloadEl.value !== writes.OFFLOAD_MMPROJ) offloadEl.value = writes.OFFLOAD_MMPROJ;
+    if (optionalToggleFields.includes("OFFLOAD_MMPROJ")) dirtyOptionalToggles.add("OFFLOAD_MMPROJ");
   }
-
-  // SPEC_DRAFT_MODEL_FILE + SPEC_TYPE — always overwrite together; a drafter the runner names itself stays, and the type follows it.
-  const draftEl = $(pfx + "SPEC_DRAFT_MODEL_FILE");
-  const specTypeEl = $(pfx + "SPEC_TYPE");
   if (draftEl) {
-    const wantedDraft = companions.owned("draft") ? draftEl.value : (selected?.suggestedDraft || "");
-    const draftChanged = draftEl.value !== wantedDraft;
-    if (draftChanged) { draftEl.value = wantedDraft; mcUpdateTrigger(draftEl); }
-    // What the field HOLDS is the fact, not what was asked of it: a type set from the wish alone left the cell asking
-    // llama.cpp for MTP layers its model does not have (gemma-4-12B Q5_K_M, 2026-10-17).
-    const heldDraft = draftEl.value || "";
-    if (specTypeEl) {
-      const hasMtp = !!(heldDraft || selected?.hasMtpBuiltin);
-      // The type must come from the SIDECAR, not from the family default: a
-      // DFlash sidecar launched as draft-mtp starts happily and drafts nothing,
-      // which is how a cell ends up at a third of its throughput while the panel
-      // looks correct. Family defaults only get to speak for a built-in MTP head.
-      const wantedSpec = hasMtp ? DraftFile.cellType(heldDraft, selected?.familyDefaults?.SPEC_TYPE) : "";
-      if (specTypeEl.value !== wantedSpec) specTypeEl.value = wantedSpec;
-      const specEnabledEl = $(pfx + "SPEC_ENABLED");
-      if (specEnabledEl) { specEnabledEl.checked = !!hasMtp; syncToggleLabel(specEnabledEl); }
-
-      // Draft depth follows the sidecar's own block size — a block-diffusion
-      // drafter proposes a whole block per pass, so the default 3 wastes most of
-      // it (measured: 157 tok/s at 3 against 227 at this file's 16).
-      //
-      // The depth belongs to the SIDECAR, not to the operator, so it is rewritten
-      // whenever a different sidecar is attached — same rule MMPROJ already
-      // follows. Without that, a stale value inherited from whichever model the
-      // form last held wins and silently caps the new drafter. A deliberate value
-      // still survives everything except swapping the drafter underneath it.
-      const nMaxEl = $(pfx + "SPEC_DRAFT_N_MAX");
-      const blockSize = Number(modelsByPath().get(heldDraft)?.ggufMeta?.specBlockSize || 0);
-      if (nMaxEl && heldDraft) {
-        // Upstream's own ceiling: n_draft_max = block_size for dspark, one less
-        // for dflash (the block's first slot holds the last real token, not a
-        // draft). Asking for the full block starts fine but logs "exceeds the
-        // trained block size -- clamping", which reads like a misconfiguration.
-        const usable = wantedSpec === "draft-dspark" ? blockSize : blockSize - 1;
-        const derived = usable > 1
-          ? String(usable)
-          : String(selected?.familyDefaults?.SPEC_DRAFT_N_MAX || "");
-        const cur = nMaxEl.value.trim();
-        if (derived && (draftChanged || !cur || cur === nMaxEl.dataset.autoNMax)) {
-          nMaxEl.value = derived;
-          nMaxEl.dataset.autoNMax = derived;
-        }
-      }
+    const draftWas = draftEl.value;
+    if (writes.SPEC_DRAFT_MODEL_FILE !== undefined && draftEl.value !== writes.SPEC_DRAFT_MODEL_FILE) {
+      draftEl.value = writes.SPEC_DRAFT_MODEL_FILE;
+      mcUpdateTrigger(draftEl);
     }
+    // What the field HOLDS is the fact: a picker's <select> drops a value it has no option for, so the type, the depth and the switch
+    // follow the file the field kept, not the one the pick asked for (cell-config.js ModelPick.speculation, the same rule the builder
+    // applies to the file it writes itself).
+    FormSpeculation.write(pfx, draftWas !== draftEl.value);
   }
 
-  // Embedding models default to CPU (light & bursty — keep VRAM for chat);
-  // otherwise just sync the compute-target cards to the current fields.
+  // Embedding models default to CPU (light & bursty — keep VRAM for chat); otherwise just sync the compute-target cards to the current fields.
   if (selected?.capability === "embedding_likely" && computeTargetGpus(pfx).length) {
     applyComputeTarget(pfx, { mode: "cpu" });
   } else {
@@ -1563,22 +1536,23 @@ export function maybeAutofillModelHelpersPfx(pfx, opts = {}) {
   renderChatTemplateHint(pfx);
   syncFavoriteMirrors(pfx);
   renderModelInsight(pfx);
-  // The previews come LAST, after every write above: each runner's command is
-  // built from fields this function has just rewritten (ALIAS, the draft, and
-  // the pick's own MODEL_FILE). Drawn earlier — by the runner switch that runs
-  // before this on a pick, or by applyConfigToForm on an opening — a preview
-  // names what these writes replaced. Whichever runner the form is on.
+  // The previews come LAST, after every write above: each runner's command is built from fields this function has just rewritten (ALIAS,
+  // the draft, and the pick's own MODEL_FILE). Drawn earlier — by the runner switch that runs before this on a pick, or by
+  // applyConfigToForm on an opening — a preview names what these writes replaced. Whichever runner the form is on.
   renderCellPreviews(pfx);
 }
 
 // Auto-parse EXTRA_ARGS: pull any flag that has a dedicated form field out of the
 // raw box and into its field, leaving only truly-extra flags. The flag→field map
 // lives on the controller (single source of truth, inverse of build_llama_args).
+// A build on values takes its flags into its values instead (hoistIntoValues).
 export async function hoistExtraArgs(pfx = "") {
   const el = $(pfx + "EXTRA_ARGS");
-  if (!el) return;
+  const runner = runnerRow(pfx);
+  if (!el || (runner && !usesLlamaConfig(runner.id))) return;
   const text = (el.value || "").trim();
   if (!text) return;
+  if (pfx === "tr-" && CELL_FORM.values) return hoistIntoValues(pfx, el, text);
   let res;
   try {
     res = await api("/api/parse-extra-args", { method: "POST", body: JSON.stringify({ extraArgs: text }) });
@@ -1609,12 +1583,38 @@ export async function hoistExtraArgs(pfx = "") {
   toast(`EXTRA_ARGS → ${applied.join(", ")}`);
 }
 
+/** The hoist of a build on values (#651 step 5, the coordinator's variant 1, point 3): the flags of its own words go into its values by
+ *  the one rule of advice (OwnWordsMove) in one write — no field between, so the fields a move left stay its way back —, the rest stays in
+ *  the box. What moved is said with what did not: a flag no alias on the engine ID writes, two aliases write, or a template refuses. A box
+ *  of words no alias writes stays as typed and says nothing: own words are their place (the YaRN pair is one), and a word at every leaving
+ *  of the box would be noise. While the aliases are not read nothing moves, and that is said. */
+function hoistIntoValues(pfx, el, text) {
+  const aliases = FormAliases.of(pfx);
+  if (!aliases) {
+    toast(CELL_FORM.unwrittenWords({ unread: true }));
+    return;
+  }
+  const move = new OwnWordsMove(text, aliases);
+  const unplaced = move.unplaced.filter((one) => move.moved || one.why !== "none").map((one) => AdviceWrites.said(one, aliases.number));
+  if (move.moved) {
+    el.value = move.kept;
+    CELL_FORM.write({ values: move.writes });
+    renderModelInsight(pfx);
+    refreshComputeTarget(pfx);
+  }
+  const names = Object.keys(move.writes).map((id) => aliases.catalog.alias(id)?.name || id);
+  const said = [...(names.length ? [`EXTRA_ARGS → ${names.join(", ")}.`] : []), ...unplaced].join(" ");
+  if (said) toast(said);
+}
+
 export function renderFields(pfx = "") {
   const wrap = $(pfx + "dynamicFields");
   if (!wrap) return;
   // Save panels before clearing (they may already live inside dynamicFields from a previous call)
   const ctPanel = document.getElementById((pfx || "") + "chatTemplatePanel");
   wrap.innerHTML = "";
+  // The previous render may have moved this input outside the tabs to a package panel.
+  $(pfx + "conversationSlot")?.replaceChildren();
 
   const tabsEl = document.createElement("div");
   tabsEl.className = "advanced-tabs";
@@ -1634,7 +1634,7 @@ export function renderFields(pfx = "") {
   const favBtn = document.createElement("button");
   favBtn.className = "advanced-tab-btn" + (favActive ? " active" : "");
   favBtn.type = "button";
-  favBtn.textContent = t("tabFavorites");
+  CaravanIcon.paint(favBtn, "favorite", t("tabFavorites"));
   favBtn.dataset.i18n = "tabFavorites";   // refreshed in place on language switch
   favBtn.dataset.advTab = "fav";
   bar.appendChild(favBtn);
@@ -1704,7 +1704,15 @@ export function renderFields(pfx = "") {
       section.className = "advanced-group";
       section.innerHTML = `<h3 data-i18n="${group.titleKey}">${t(group.titleKey)}</h3><div class="advanced-grid"></div>`;
       const grid = section.querySelector(".advanced-grid");
-      group.fields.forEach((field) => grid.appendChild(renderField(field, pfx)));
+      group.fields.forEach((field) => {
+        if (field === "CACHE_RAM" && $(pfx + "conversationSlot")) {
+          const home = document.createElement("span");
+          home.id = pfx + "conversationHome";
+          home.hidden = true;
+          grid.appendChild(home);
+        }
+        grid.appendChild(renderField(field, pfx));
+      });
       panel.appendChild(section);
     });
 
@@ -1799,7 +1807,7 @@ export function enhanceChatTemplatePanel(panel, pfx = "") {
   const row = document.createElement("div");
   row.className = "label-row";
   row.innerHTML = `<label for="${input.id}">${field}</label>` +
-    `<button class="tip-trigger" type="button" data-fieldhelp="${field}" aria-label="${field}: ${escapeHtml(help)}">?<span class="tooltip" role="tooltip">${escapeHtml(help)}</span></button>`;
+    `<button class="tip-trigger" type="button" data-fieldhelp="${field}" aria-label="${field}: ${escapeHtml(help)}">${CaravanIcon.html("help")}<span class="tooltip" role="tooltip">${escapeHtml(help)}</span></button>`;
   input.parentNode.insertBefore(row, input);
   attachFavStar(panel, field, pfx);
   // Help line below the input, matching other fields.
@@ -1813,52 +1821,40 @@ export function enhanceChatTemplatePanel(panel, pfx = "") {
   p.textContent = help;
 }
 
-export function readConfigForm(pfx = "") {
-  const config = {};
-  modelFields.forEach((field) => {
-    config[field] = $(pfx + field)?.value || "";
-  });
-  config.LLAMA_MODELS_DIR = effectiveModelsDir(config);
-  numericFields.forEach((field) => config[field] = $(pfx + field)?.value?.trim() || "");
-  toggleFields.forEach((field) => {
-    if (optionalToggleFields.includes(field) && !dirtyOptionalToggles.has(field) && !state.config[field]) {
-      config[field] = "";
-    } else {
-      config[field] = $(pfx + field)?.checked ? "1" : "0";
+/**
+ * The config as the form's fields hold it: every field a cell keeps, read out of its input — a box as "1" or "0", an optional box its
+ * config does not state as nothing at all. What those words MEAN is one rule (cell-config.js CellConfig.of): the launch builder assembles a
+ * cell not made yet by the same reading, no form open (issue #198). With `over`, the config it would hold with those fields written over
+ * its own: the fields a runner's choice writes, said before it (llama-edit.js `runnerChoiceWrites`, CellForm.readAs), the runner's among them.
+ */
+export function readConfigForm(pfx = "", over = {}) {
+  const row = Object.hasOwn(over, "RUNNER") ? runnerRegistry().find((r) => r.id === over.RUNNER) || null : runnerRow(pfx);
+  if (CellConfig.packageStart(row)) {
+    const values = { ...PackageFields.at(pfx)?.values(), RUNNER: row.id };
+    for (const field of ["LLAMA_MODELS_DIR", "MODEL_NAME", "ENV", "HEALTH_PATH", row.page?.field]) {
+      const input = field && $(pfx + field);
+      if (input && (field !== "HEALTH_PATH" || !Object.hasOwn(values, field))) values[field] = input.value;
     }
-  });
-  // Generic command cell (CELL_KIND="command"): raw COMMAND instead of a model.
-  config.CELL_KIND = $(pfx + "CELL_KIND")?.value || "";
-  config.RUNNER = ($(pfx + "RUNNER")?.value || "").trim()
-    || (config.CELL_KIND === "command" ? "custom" : "llama-server");
-  config.COMMAND = ($(pfx + "COMMAND")?.value || "").trim();
-  config.HEALTH_PATH = ($(pfx + "HEALTH_PATH")?.value || "").trim();
-  config.ENV = $(pfx + "ENV")?.value || "";
-  config.WORKDIR = ($(pfx + "WORKDIR")?.value || "").trim();
-  // The model's name at the machine's entry (1.3.507): every runner's, not a flag of any.
-  config.MODEL_NAME = ($(pfx + "MODEL_NAME")?.value || "").trim();
-  ["VLLM_MODEL", "MAX_MODEL_LEN", "GPU_MEMORY_UTILIZATION", "QUANTIZATION", "DTYPE", "TENSOR_PARALLEL",
-   "MAX_NUM_SEQS", "KV_CACHE_DTYPE", "REASONING_PARSER", "CPU_OFFLOAD_GB", "WHISPER_MODEL", "MOONSHINE_MODEL", "SEAMLESS_TGT_LANG",
-   "TRANSLATE_MODEL", "TRANSLATE_SRC_LANG", "TRANSLATE_TGT_LANG",
-   "STRATA_CONTEXT", "STRATA_KV", "STRATA_DRAFT_VOCAB", "STRATA_VRAM_RESERVE_MIB", "STRATA_ENGRAM_FILE", "STRATA_META_FILE",
-   "GR00T_BACKBONE", "GR00T_EMBODIMENT", "GR00T_DENOISING_STEPS", "TTS_ENGINE"].forEach((k) => {
-    config[k] = ($(pfx + k)?.value || "").trim();
-  });
-  // The page a cell serves itself: kept only by a runner that serves one (its registry row's `page`) — another
-  // runner's cell keeps no address of a page it has not.
-  const pageField = (runnerRegistry().find((r) => r.id === config.RUNNER) || {}).page?.field || "";
-  config.PAGE_URL = pageField === "PAGE_URL" ? ($(pfx + "PAGE_URL")?.value || "").trim() : "";
-  // vLLM's --trust-remote-code: "1" when ticked, "" when not (a cell of another runner keeps no stray "0").
-  config.TRUST_REMOTE_CODE = $(pfx + "TRUST_REMOTE_CODE")?.checked ? "1" : "";
-  // A runner that ignores the model picker keeps no file of it either: a voice-clone cell names its engine.
-  const ignoresPicker = (runnerRegistry().find((r) => r.id === config.RUNNER) || {}).sharedPicker === "ignored";
-  if (config.CELL_KIND === "command" || config.RUNNER === "vllm" || config.RUNNER === "whisper" || config.RUNNER === "moonshine"
-      || ignoresPicker) {
-    // Not a llama-server — don't carry a stale model/mmproj/draft into the slot.
-    config.MODEL_FILE = "";
-    config.MMPROJ_FILE = "";
-    config.SPEC_DRAFT_MODEL_FILE = "";
+    const pickedField = PackageFields.pickedField(row);
+    if (pickedField) values[pickedField] = over.MODEL_FILE ?? $(pfx + "MODEL_FILE")?.value ?? "";
+    return CellConfig.of(values, runnerRegistry());
   }
-  return config;
+  const values = {};
+  [...modelFields, ...numericFields, ...runnerPanelFields,
+    "CELL_KIND", "RUNNER", "COMMAND", "HEALTH_PATH", "ENV", "WORKDIR", "MODEL_NAME", "PAGE_URL"].forEach((field) => {
+    values[field] = $(pfx + field)?.value ?? "";
+  });
+  Object.assign(values, over);
+  // An optional toggle is stated only while it is marked so: the config filling the form marks the ones it states (llama-edit.js
+  // applyConfigToForm), a press marks one, and a write of no value leaves it unmarked (remote-cells.js CellForm.set).
+  toggleFields.forEach((field) => {
+    values[field] = optionalToggleFields.includes(field) && !dirtyOptionalToggles.has(field)
+      ? "" : $(pfx + field)?.checked ? "1" : "0";
+  });
+  values.TRUST_REMOTE_CODE = $(pfx + "TRUST_REMOTE_CODE")?.checked ? "1" : "0";
+  // The Loop switch of a Qwen4 build (#547), read as the box it is: whether the config keeps it is the config's rule (CellConfig.of).
+  const loopField = Qwen4Build.loopField(row);
+  if (loopField) values[loopField] = $(pfx + loopField)?.checked ? "1" : "0";
+  return CellConfig.of(values, runnerRegistry());
 }
 

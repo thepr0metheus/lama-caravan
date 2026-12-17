@@ -1,6 +1,8 @@
 //! A scout's report in the shape the record keeps.
 
 use super::*;
+use crate::domain::before_inventory::ReportedHomes;
+use rules::{Temperatures, TemperaturesUnread};
 
 /// `(id, state, [(port, state)])` of a machine's model, as far as a change of it matters.
 /// A model of a machine's entry as a report says it: its name, its state, and each copy by its cell, the port its run holds and its state.
@@ -120,7 +122,8 @@ impl HostReport {
         // absent-ok: `int(raw.get(key) or 0)`: what is not said to be read is none so far.
         let count = |key: &str| Coerce::whole(raw.get(key));
         let object = |key: &str| raw.get(key).filter(|said| said.is_object());
-        json!({
+        let size = |key: &str| EngineReport::size(raw.get(key));
+        let node = json!({
             // The cell by its name since scout 2.46; a scout of before names none, and its port names the cell `c<port>` (ServerCells::node_cell).
             "id": raw.get("id").filter(|said| said.is_string()).and_then(CellId::read),
             "running": Coerce::truthy(raw.get("running")),
@@ -134,6 +137,9 @@ impl HostReport {
             "pid": raw.get("pid"),
             "pids": pids,
             "ramBytes": EngineReport::size(raw.get("ramBytes")),
+            // What the cell's own memory scope says — its charge against the ceilings the scout gave it (#183). Said as the scout
+            // said it: numbers of the machine, for the board to weigh, and `null` for a cell that runs in no scope of its own.
+            "memory": Self::scope_memory(raw.get("memory")),
             // A refusal says what to do after why: Strata's "no room" ran to 270 characters and lost its advice at 200 (2026-11-03).
             "lastError": Self::cut_raw(raw.get("lastError"), 500),
             "phase": Self::cut_raw(raw.get("phase"), 20),
@@ -141,11 +147,10 @@ impl HostReport {
             "totalBytes": count("totalBytes"),
             "downloadingFile": Self::cut_raw(raw.get("downloadingFile"), 200),
             "downloadBytesPerSec": EngineReport::size(raw.get("downloadBytesPerSec")),
-            "readBytes": EngineReport::size(raw.get("readBytes")),
-            "readBytesPerSec": EngineReport::size(raw.get("readBytesPerSec")),
-            "modelBytes": EngineReport::size(raw.get("modelBytes")),
-            "promptTps": raw.get("promptTps"),
-            "genTps": raw.get("genTps"),
+            "readBytes": size("readBytes"), "readBytesPerSec": size("readBytesPerSec"), "modelBytes": size("modelBytes"),
+            "mappedFiles": MappedFiles::kept(raw.get("mappedFiles")), // #516, none before scout 2.74
+            "expertCells": ExpertCells::kept(raw.get("expertCells"), raw.get("expertCellsOnDisk")), // #661, none before scout 2.76
+            "promptTps": raw.get("promptTps"), "genTps": raw.get("genTps"),
             "requestsProcessing": raw.get("requestsProcessing"),
             "noMetrics": raw.get("noMetrics") == Some(&json!(true)),
             "requestsWaiting": raw.get("requestsWaiting"),
@@ -157,18 +162,107 @@ impl HostReport {
             "listening": raw.get("listening").filter(|said| said.is_boolean()),
             "startingTail": tail,
             "launchDiskNewer": raw.get("launchDiskNewer").and_then(Value::as_array).map(|said| LaunchFiles::disk_newer(said)),
+        });
+        Self::with_ready(node, raw)
+    }
+
+    /// What the run took to get ready, where its scout measured it (`ready`, issue #301, `RunMeasure`): no word at all from a scout that
+    /// says none, as the trial's job is said (`with_trial`) — the record of every run before keeps the shape it had.
+    fn with_ready(mut node: Value, raw: &Value) -> Value {
+        if let Some(ready) = RunMeasure::clean(raw.get("ready")) {
+            Coerce::put(&mut node, "ready", ready);
+        }
+        node
+    }
+
+    /// What a cell's own memory scope says of the machine's memory: its charge, the ceilings it was given, and how far it was
+    /// pushed under them (#183). Kept as the five figures the board weighs, each a number or none — a scout is a program on
+    /// somebody's machine, and what it says of memory lands on this controller's disk and on every drawing of the cell. `null`
+    /// where the scout said no scope: a cell that runs in none has no ceiling to be squeezed by.
+    fn scope_memory(said: Option<&Value>) -> Value {
+        if !said.is_some_and(Value::is_object) {
+            return Value::Null;
+        }
+        let figure = |key: &str| said.and_then(|said| said.get(key)).and_then(Coerce::int).map_or(Value::Null, |n| json!(n));
+        // Whose number the soft ceiling is ("operator" or "rule", issue #192). A word the scout names, kept as a word and never
+        // turned into a figure here: the board reads it to say whose ceiling a card shows.
+        // absent-ok: a scout too old to name an author names none, and the card says whose ceiling it is not rather than a word of its own.
+        let author = said.and_then(|said| said.get("highSaid")).and_then(Value::as_str).map_or(Value::Null, |word| json!(word));
+        json!({
+            "chargeBytes": figure("chargeBytes"),
+            "highBytes": figure("highBytes"),
+            "maxBytes": figure("maxBytes"),
+            "highEvents": figure("highEvents"),
+            "stallMicros": figure("stallMicros"),
+            "highSaid": author,
         })
     }
 
-    /// The report as a record.
+    /// A cell's run as the record keeps it: when it started (`startedAt`, this controller's clock at the report less the run's
+    /// `uptimeSec`), not how long ago — an age changed with every report and the board's picture with it (issue #85), and the page
+    /// counts the uptime itself. A run that says no uptime says no start.
+    pub(super) fn started(mut node: Value, now: i64) -> Value {
+        let up = node.get("uptimeSec").and_then(Coerce::int).filter(|up| *up >= 0);
+        if let Some(row) = node.as_object_mut() {
+            row.remove("uptimeSec");
+            if let Some(up) = up {
+                row.insert("startedAt".to_string(), json!(now - up));
+            }
+        }
+        node
+    }
+
+    /// How far apart two reports of one run may put its start and still mean the same moment: the start is a report's moment less its
+    /// uptime, two whole seconds of two clocks, and came out a second either side from one report to the next.
+    const STEADY_SECONDS: i64 = 2;
+
+    /// Each run's start kept as the record before said it (the same cell, the same process), while the two agree within
+    /// `STEADY_SECONDS`: a start that wobbled by a second made a new picture of the board with every report.
+    pub fn steady(previous: &Value, report: &mut Value) {
+        let before: Vec<Value> = ["llamaNodes", "llamaNode"]
+            .iter()
+            .flat_map(|key| match previous.get(*key) {
+                Some(Value::Array(rows)) => rows.clone(),
+                Some(row @ Value::Object(_)) => vec![row.clone()],
+                _ => Vec::new(),
+            })
+            .collect();
+        let same_run = |old: &Value, new: &Value| {
+            ServerCells::node_cell(old).is_some()
+                && ServerCells::node_cell(old) == ServerCells::node_cell(new)
+                && old.get("pid") == new.get("pid")
+        };
+        let mut keep = |node: &mut Value| {
+            let Some(at) = node.get("startedAt").and_then(Value::as_i64) else {
+                return;
+            };
+            let kept =
+                before.iter().filter(|old| same_run(old, node)).find_map(|old| old.get("startedAt").and_then(Value::as_i64));
+            if let Some(kept) = kept.filter(|kept| (kept - at).abs() <= Self::STEADY_SECONDS) {
+                Coerce::put(node, "startedAt", json!(kept));
+            }
+        };
+        if let Some(rows) = report.get_mut("llamaNodes").and_then(Value::as_array_mut) {
+            rows.iter_mut().for_each(&mut keep);
+        }
+        if let Some(row) = report.get_mut("llamaNode").filter(|row| row.is_object()) {
+            keep(row);
+        }
+    }
+
+    /// The report as a record. The engines installed from their packages and their install job (`installedEngines`, `engineInstall`,
+    /// scout 2.56.0, #222) are `null` from a scout that does not say them: not knowing what it installed, never "nothing installed". The
+    /// trial job and its last verdict (`engineTrial`, 2.61.0, #223), and the homes of before that stand (`homesBefore`, 2.71.0, #422), are
+    /// said only by a scout that says them (`with_trial`, `ReportedHomes::with`).
     pub fn of(payload: &Value, now: i64) -> Result<Value, AppError> {
         let host = payload.get("host").filter(|host| host.is_object());
         let at = |key: &str| host.and_then(|host| host.get(key));
         let named = at("id").filter(|said| Coerce::truthy(Some(*said))).or_else(|| at("name"));
         let host_id = FleetClient::validate_id(named)?;
         let raw_nodes = payload.get("llamaNodes").and_then(Value::as_array);
-        let mut nodes: Vec<Value> = raw_nodes.into_iter().flatten().filter(|node| node.is_object()).map(Self::node).collect();
-        let one = payload.get("llamaNode").map_or_else(|| json!({}), Self::node);
+        let read = |raw: &Value| Self::started(Self::node(raw), now);
+        let mut nodes: Vec<Value> = raw_nodes.into_iter().flatten().filter(|node| node.is_object()).map(read).collect();
+        let one = payload.get("llamaNode").map_or_else(|| json!({}), read);
         let node = if Coerce::truthy(Some(&one)) { one } else { nodes.first().cloned().unwrap_or_else(|| json!({})) };
         if nodes.is_empty() && Coerce::truthy(Some(&node)) {
             nodes.push(node.clone());
@@ -204,27 +298,59 @@ impl HostReport {
             "llamaNodes": nodes,
             "llamaBinaryVersion": Self::cut(payload.get("llamaBinaryVersion"), 120),
             "prismRuntime": object("prismRuntime"),
+            "buildFlags": object("buildFlags"),
             "llamaBinaryMtime": Self::cut(payload.get("llamaBinaryMtime"), 30),
             "llamaUpdate": object("llamaUpdate"),
+            "installedEngines": InstalledEngines::clean(payload.get("installedEngines")),
+            "engineInstall": payload.get("engineInstall").filter(|said| said.is_object()),
             "scoutVersion": Self::cut(payload.get("scoutVersion"), 40),
             "autostart": autostart,
             "llamaSuspect": Self::suspect(payload.get("llamaSuspect")),
             "telemetry": telemetry,
             "entryModels": MachineModels::clean(payload.get("entryModels")),
             "modelCache": ModelCacheFacts::clean(payload.get("modelCache")),
-            "firstSeen": now,
-            "lastSeen": now,
+            "firstSeen": now, "lastSeen": now,
         });
-        Ok(Self::with_release(record, payload))
+        let record = Self::with_temperatures(Self::with_trial(Self::with_release(record, payload), payload), payload);
+        Ok(ReportedHomes::with(record, payload))
     }
 
-    /// The release the scout says it runs. Said only by a scout installed as one, and no word at all from the others, not an empty one: nothing here stands for a release without a name.
+    /// How hot each part of the machine is (scout 2.68.0, #340), the rows `rules::Temperatures` reads: no word at all from a scout that says
+    /// none, which does not know its machine's sensors — not a machine with none —, so the record of every scout before keeps its shape.
+    /// Beside an empty list, why it is empty in the scout's word (#371, `rules::TemperaturesUnread`): kept only as a word the rule knows,
+    /// so a scout from before the word leaves an empty list with no reason, and the page says that, not «no sensors».
+    fn with_temperatures(mut record: Value, payload: &Value) -> Value {
+        let kept = Temperatures::kept(payload.get("temperatures"));
+        let why = TemperaturesUnread::kept(payload.get("temperaturesUnread"), kept.as_ref());
+        if let (Some(kept), Some(fields)) = (kept, record.as_object_mut()) {
+            fields.insert("temperatures".to_string(), kept);
+            if let Some(why) = why {
+                fields.insert("temperaturesUnread".to_string(), why);
+            }
+        }
+        record
+    }
+
+    /// The trial job a scout says (`engineTrial`, 2.61.0, #223), with its last verdict: no word at all from a scout that says none, as a
+    /// release is not said by a scout that is none — the record of every scout before keeps the shape it had.
+    fn with_trial(mut record: Value, payload: &Value) -> Value {
+        if let (Some(job), Some(fields)) = (payload.get("engineTrial").filter(|said| said.is_object()), record.as_object_mut()) {
+            fields.insert("engineTrial".to_string(), job.clone());
+        }
+        record
+    }
+
+    /// The release the scout says it runs, and the platform it was built for. Said only by a scout installed as one, and no word at all from the
+    /// others, not an empty one: nothing here stands for a release without a name, and a scout that names no platform is one of before
+    /// 2026-11-15 (fleet/scout_bundle.rs, RunningScout).
     fn with_release(mut record: Value, payload: &Value) -> Value {
-        let commit = Self::cut(payload.get("scoutCommit"), 40);
-        if !commit.is_empty()
-            && let Some(fields) = record.as_object_mut()
-        {
-            fields.insert("scoutCommit".to_string(), json!(commit));
+        for key in ["scoutCommit", "scoutPlatform"] {
+            let word = Self::cut(payload.get(key), 40);
+            if !word.is_empty()
+                && let Some(fields) = record.as_object_mut()
+            {
+                fields.insert(key.to_string(), json!(word));
+            }
         }
         record
     }
@@ -241,18 +367,27 @@ impl HostReport {
             "computeApps": or_empty("computeApps", json!([])),
             "engines": state.get("engines"),
             "cpu": or_empty("cpu", json!({})),
+            "temperatures": list("temperatures"),
+            "temperaturesUnread": state.get("temperaturesUnread"),
             "platform": or_empty("platform", json!("")),
             "driver": state.get("driver"),
             "llamaNode": or_empty("llamaNode", json!({})),
             "llamaNodes": or_empty("llamaNodes", json!([])),
             "llamaBinaryVersion": or_empty("llamaBinaryVersion", json!("")),
             "prismRuntime": object("prismRuntime").unwrap_or_else(|| json!({})),
+            "buildFlags": object("buildFlags"),
             "llamaBinaryMtime": or_empty("llamaBinaryMtime", json!("")),
             "llamaUpdate": object("llamaUpdate").unwrap_or_else(|| json!({})),
+            "installedEngines": list("installedEngines"),
+            "engineInstall": object("engineInstall"),
+            "engineTrial": object("engineTrial"),
+            "homesBefore": list("homesBefore"),
             "scoutVersion": or_empty("scoutVersion", json!("")),
             "scoutCommit": state.get("scoutCommit"),
+            "scoutPlatform": state.get("scoutPlatform"),
             "autostart": list("autostart"),
             "autostartRequests": object("autostartRequests"),
+            "autostartRefused": object("autostartRefused"),
             "llamaSuspect": object("llamaSuspect"),
             "telemetry": object("telemetry"),
             "entryModels": list("entryModels"),

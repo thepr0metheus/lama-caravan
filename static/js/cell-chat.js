@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // A text chat with a cell from its window's Talk tab (1.3.624): a typed question, the model's words back, and what the server said
 // of them — the tokens it wrote and how fast it read and wrote. The page asks the controller (POST /api/cell-talk {cellId}, mode
 // text-chat), and the controller asks the cell on the port its run leased: the board is https and the cell plain http, and the
@@ -12,9 +13,15 @@ import { api, escapeHtml } from "./utils.js";
 export class CellChat {
   /** The chat's data-t names (docs/testability.md), data-t-id = the cell's id. The section's data-t-state says idle, busy (an
    *  answer is awaited) or off (the cell does not run); a message's says user, answer or error. */
-  static HOOKS = { view: "cell-chat", draft: "cell-chat-draft", send: "cell-chat-send", clear: "cell-chat-clear", turn: "cell-chat-turn" };
+  static HOOKS = { view: "cell-chat", draft: "cell-chat-draft", send: "cell-chat-send", clear: "cell-chat-clear", turn: "cell-chat-turn",
+                   attach: "cell-chat-attach", attachRemove: "cell-chat-attach-remove", facts: "cell-chat-facts",
+                   attachPick: "cell-chat-attach-pick" };
   /** The controller's mode (cell_talk.TextChat). */
   static MODE = "text-chat";
+  /** The most bytes one attached file may carry, the same as the controller's Attachments::MAX_EACH (cell_talk/attach.rs):
+   *  the controller is the one that refuses an over-limit file, and this keeps the page from reading one into memory only
+   *  to be refused. The two are held equal by scripts/test_js_cell_chat.py — one limit, checked in one place. */
+  static MAX_FILE = 8_000_000;
 
   constructor({ call = api } = {}) {
     this.call = call;
@@ -30,7 +37,8 @@ export class CellChat {
   }
 
   of(cellId) {
-    return { turns: [], draft: "", busy: false, ...(this.cells.get(String(cellId)) || {}) };
+    return { turns: [], draft: "", busy: false, attachments: [], attachError: null, vision: null,
+           ...(this.cells.get(String(cellId)) || {}) };
   }
 
   /** The talk of `cellId` is held with `model`: a talk is the model's it was had with. Kept by the cell's port, a cell made anew
@@ -42,7 +50,7 @@ export class CellChat {
     const m = String(model || "");
     if (!m) return;
     const s = this.of(k);
-    if (s.model && s.model !== m && !s.busy) this.cells.set(k, { turns: [], draft: "", busy: false, model: m });
+    if (s.model && s.model !== m && !s.busy) this.cells.set(k, { turns: [], draft: "", busy: false, attachments: [], attachError: null, vision: null, model: m });
     else if (s.model !== m && !s.busy) this.cells.set(k, { ...s, model: m });
   }
 
@@ -78,7 +86,11 @@ export class CellChat {
   turnHtml(cellId, turn, format) {
     const k = escapeHtml(String(cellId));
     const hook = `data-t="${CellChat.HOOKS.turn}" data-t-id="${k}"`;
-    if (turn.role === "user") return `<div class="cw-turn me" ${hook} data-t-state="user">${escapeHtml(turn.text)}</div>`;
+    if (turn.role === "user") {
+      const attached = (turn.attachments || []).map((a, i) => this.attachChip(cellId, a, i, false)).join("");
+      const files = attached ? `<span class="cw-turn-attach">${attached}</span>` : "";
+      return `<div class="cw-turn me" ${hook} data-t-state="user">${escapeHtml(turn.text)}${files}</div>`;
+    }
     const meta = CellChat.meta(turn, format);
     const tail = meta ? `<div class="cw-turn-meta">${escapeHtml(meta)}</div>` : "";
     if (turn.error) {
@@ -91,8 +103,12 @@ export class CellChat {
   /** The Talk tab's chat of cell `cellId`. `running`: it can be asked; `carried` how many messages one request carries (the
    *  runner's talk.turns); `model` the cell's model, which the talk is held with (heldWith). No link to the server's own page:
    *  a cell listens on its machine's loopback since 2026-11-08, out of a browser's reach. */
-  html(cellId, { running = false, carried = 8, format, model = "" } = {}) {
+  html(cellId, { running = false, carried = 8, format, model = "", vision = null, speaks = false } = {}) {
     this.heldWith(cellId, model);
+    const k0 = String(cellId);
+    const v = vision === true || vision === false ? vision : null;
+    // The model's promise about pictures, kept with the talk: it gates what may be attached (attach) and is drawn as a fact (issue #179).
+    this.cells.set(k0, { ...this.of(k0), vision: v });
     const s = this.of(cellId);
     const k = escapeHtml(String(cellId));
     const H = CellChat.HOOKS;
@@ -106,15 +122,44 @@ export class CellChat {
         + `${escapeHtml(t("cwChatClear"))}</button>` : "";
     const ask = running
       ? `<textarea class="cw-chat-draft" rows="3" data-cell-chat-draft="${k}" data-t="${H.draft}" data-t-id="${k}"`
-        + ` placeholder="${escapeHtml(t("cwChatPlaceholder"))}" aria-label="${escapeHtml(t("cwChatDraftLabel"))}"${s.busy ? " disabled" : ""}>`
+        + ` placeholder="${escapeHtml(t(s.vision === false ? "cwChatPlaceholderNoImages" : "cwChatPlaceholder"))}"`
+        + ` aria-label="${escapeHtml(t("cwChatDraftLabel"))}"${s.busy ? " disabled" : ""}>`
         + `${escapeHtml(s.draft)}</textarea>`
-        + `<div class="cw-chat-foot"><span class="cw-chat-memory">${escapeHtml(t("cwChatMemory", { n: String(Math.max(1, Number(carried) || 1)) }))}</span>`
+        + this.attachPreview(k, s)
+        + `<div class="cw-chat-foot">${this.attachPickHtml(k, s.vision)}<span class="cw-chat-memory">${escapeHtml(t("cwChatMemory", { n: String(Math.max(1, Number(carried) || 1)) }))}</span>`
         + `<span class="cw-chat-gap"></span>${clear}<button type="button" class="cw-btn primary" data-cell-chat-send="${k}" data-t="${H.send}"`
         + ` data-t-id="${k}"${s.busy ? " disabled" : ""}>${escapeHtml(t("cwChatSend"))}</button></div>`
       : `<p class="cw-empty">${escapeHtml(t("cwChatOff"))}</p>${clear ? `<div class="cw-buttons">${clear}</div>` : ""}`;
     return `<section class="cw-sec cw-chat" data-cell-chat-view="${k}" data-cell-chat-carried="${escapeHtml(String(carried))}"`
-      + ` data-t="${H.view}" data-t-id="${k}" data-t-state="${state}" data-cell-chat-model="${escapeHtml(s.model || "")}">`
-      + `<p class="cw-lead">${escapeHtml(t("cwChatLead"))}</p>${log}${ask}</section>`;
+      + ` data-t="${H.view}" data-t-id="${k}" data-t-state="${state}" data-cell-chat-model="${escapeHtml(s.model || "")}"`
+      + ` data-cell-chat-vision="${v === true ? "1" : v === false ? "0" : ""}" data-cell-chat-speaks="${speaks ? "1" : ""}">`
+      + `<p class="cw-lead">${escapeHtml(t("cwChatLead"))}</p>${this.factsHtml(s.vision, speaks)}${log}${ask}</section>`;
+  }
+
+  /** The line saying what the model takes in and gives out (issue #179): text in, pictures if the cell said it reads them
+   *  («pictures?» and a hint when it said nothing, the whole word when it said it does not), text out and the model's voice
+   *  if its runner answers in one. */
+  factsHtml(vision, speaks) {
+    const inWords = [escapeHtml(t("cwChatModText"))];
+    if (vision === true) inWords.push(escapeHtml(t("cwChatModImages")));
+    else if (vision === null)
+      inWords.push(`<span class="cw-chat-mod-unsaid" title="${escapeHtml(t("cwChatVisionUnsaid"))}">${escapeHtml(t("cwChatModImagesUnsaid"))}</span>`);
+    const outWords = [escapeHtml(t("cwChatModText"))];
+    if (speaks) outWords.push(escapeHtml(t("cwChatModVoice")));
+    const noVision = vision === false ? ` <span class="cw-chat-novision">${escapeHtml(t("cwChatNoVision"))}</span>` : "";
+    return `<p class="cw-chat-facts" data-t="${CellChat.HOOKS.facts}">`
+      + `${escapeHtml(t("cwChatFactsIn"))} ${inWords.join(" · ")} · ${escapeHtml(t("cwChatFactsOut"))} ${outWords.join(" · ")}`
+      + `${noVision}</p>`;
+  }
+
+  /** The visible way to attach a picture (issue #179): a file picker by the message box, next to the paste that already worked.
+   *  Absent when the model said it reads no pictures — the way back out of a blind attempt is the note in the fact line. */
+  attachPickHtml(k, vision) {
+    if (vision === false) return "";
+    const words = escapeHtml(t("cwChatAttachPick"));
+    return `<label class="cw-chat-attach-pick" data-t="${CellChat.HOOKS.attachPick}" data-t-id="${escapeHtml(String(k))}"`
+      + ` title="${words}">${CaravanIcon.html("image")} <span>${words}</span>`
+      + `<input type="file" accept="image/*" multiple hidden data-cell-chat-file="${escapeHtml(String(k))}"></label>`;
   }
 
   /** Keeps what is typed, so a repaint of the lane gives it back. */
@@ -122,21 +167,27 @@ export class CellChat {
     this.cells.set(String(cellId), { ...this.of(cellId), draft: String(text ?? "") });
   }
 
-  /** Sends what is typed, with the talk so far, and keeps the answer — the model's words and counts, or the refusal's own words.
-   *  Nothing is sent while an answer is awaited, nor an empty message. The controller is asked by the cell's id alone: it knows
-   *  the port the cell's run leased, and a cell that does not run has none. */
+  /** Sends what is typed and what is attached, with the talk so far, and keeps the answer — the model's words and counts, or
+   *  the refusal's own words. Nothing is sent while an answer is awaited, nor a message with neither words nor attachments.
+   *  The controller is asked by the cell's id alone: it knows the port the cell's run leased, and a cell that does not run has
+   *  none. Attachments go as base64 in the body only when there are any, and the user turn keeps them so the history shows
+   *  what was attached; the controller says honestly when the cell cannot read them. */
   async send(cellId, { carried = 8, doc = globalThis.document, format } = {}) {
     const k = String(cellId);
     const s = this.of(k);
     const text = s.draft.trim();
-    if (!text || s.busy) return s;
+    const attachments = s.attachments || [];
+    if ((!text && !attachments.length) || s.busy) return s;
     const history = this.history(k, carried);
-    this.cells.set(k, { ...s, turns: [...s.turns, { role: "user", text }], draft: "", busy: true });
+    const userTurn = { role: "user", text };
+    if (attachments.length) userTurn.attachments = attachments;
+    this.cells.set(k, { ...s, turns: [...s.turns, userTurn], draft: "", attachments: [], attachError: null, busy: true });
     this.paint(doc, k, { format });
     let answer;
     try {
-      const got = await this.call("/api/cell-talk", {
-        method: "POST", body: JSON.stringify({ cellId: k, mode: CellChat.MODE, text, history }) });
+      const body = { cellId: k, mode: CellChat.MODE, text, history };
+      if (attachments.length) body.attachments = attachments.map((a) => ({ name: a.name, type: a.type, data: a.data }));
+      const got = await this.call("/api/cell-talk", { method: "POST", body: JSON.stringify(body) });
       answer = got?.error
         ? { role: "assistant", error: String(got.error), ms: got.ms || null }
         : { role: "assistant", text: String(got?.text || ""), ms: got?.ms || null, tokens: got?.tokens || null, speed: got?.speed || null };
@@ -164,8 +215,10 @@ export class CellChat {
     const view = doc?.querySelector?.(`[data-cell-chat-view="${esc}"]`);
     if (!view) return;
     const running = view.dataset?.tState !== "off";
-    view.outerHTML = this.html(cellId, { running, carried: view.dataset?.cellChatCarried, format,
-                                         model: view.dataset?.cellChatModel || "" });
+    const ds = view.dataset;
+    view.outerHTML = this.html(cellId, { running, carried: ds?.cellChatCarried, format, model: ds?.cellChatModel || "",
+                                         vision: ds?.cellChatVision === "1" ? true : ds?.cellChatVision === "0" ? false : null,
+                                         speaks: ds?.cellChatSpeaks === "1" });
     const turns = doc.querySelector?.(`[data-cell-chat-view="${esc}"] .cw-chat-turns`);
     if (turns) turns.scrollTop = turns.scrollHeight;
     if (focus) doc.querySelector?.(`[data-cell-chat-view="${esc}"] .cw-chat-draft`)?.focus?.();
@@ -180,6 +233,8 @@ export class CellChat {
     doc.addEventListener("click", (e) => this.onClick(e, doc));
     doc.addEventListener("keydown", (e) => this.onKey(e, doc));
     doc.addEventListener("input", (e) => this.onInput(e));
+    doc.addEventListener("paste", (e) => this.onPaste(e, doc));
+    doc.addEventListener("change", (e) => this.onChange(e, doc));
   }
 
   carriedOf(el) {
@@ -191,6 +246,8 @@ export class CellChat {
     if (send) return this.send(send.dataset.cellChatSend, { carried: this.carriedOf(send), doc, format: this.format });
     const clear = e.target?.closest?.("[data-cell-chat-clear]");
     if (clear) return this.clear(clear.dataset.cellChatClear, doc);
+    const remove = e.target?.closest?.("[data-cell-chat-attach-remove]");
+    if (remove) return this.removeAttach(remove.dataset.cellChatAttachRemove, Number(remove.dataset.attachIndex), doc);
     return null;
   }
 
@@ -207,6 +264,116 @@ export class CellChat {
     if (!box) return null;
     this.draft(box.dataset.cellChatDraft, box.value);
     return this.of(box.dataset.cellChatDraft).draft;
+  }
+
+  /** A paste into the message box that carries files attaches them; a paste of text alone is left to the box. The clipboard's
+   *  files are read where they stand — the page never fetches a link for them, as the controller never does for a reader. */
+  onPaste(e, doc = globalThis.document) {
+    const box = e.target?.closest?.("[data-cell-chat-draft]");
+    if (!box) return null;
+    const files = e.clipboardData?.files;
+    if (!files || !files.length) return null;
+    e.preventDefault?.();
+    return this.attach(box.dataset.cellChatDraft, files, doc);
+  }
+
+  /** A picture chosen through the picker attaches like a pasted one (issue #179). The picker is repainted away by the attach,
+   *  so it never keeps a chosen file of an earlier draft. */
+  onChange(e, doc = globalThis.document) {
+    const pick = e.target?.closest?.("[data-cell-chat-file]");
+    if (!pick) return null;
+    return this.attach(pick.dataset.cellChatFile, Array.from(e.target?.files || []), doc);
+  }
+
+  /** Reads pasted files into the draft's attachments, each as base64 with its name, type and size. A file over the limit is
+   *  not read — the controller would refuse it, and the page says so instead of loading it into memory only to be refused.
+   *  A file that cannot be read is said so, not drawn as attached. Nothing is attached while an answer is awaited. */
+  async attach(cellId, files, doc = globalThis.document) {
+    const k = String(cellId);
+    if (this.of(k).busy) return this.of(k);
+    const list = Array.from(files || []);
+    if (!list.length) return this.of(k);
+    let attachError = null;
+    const noVision = this.of(k).vision === false;
+    const added = [];
+    for (const file of list) {
+      // A model that said it reads no pictures is told so in human words before its own words (issue #179): its picture does not
+      // even go to the controller. A promise not said stays the cell's to decide.
+      if (noVision && String(file.type || "").startsWith("image/")) {
+        attachError = { key: "cwChatNoVision" };
+        continue;
+      }
+      if (file.size > CellChat.MAX_FILE) {
+        attachError = { key: "cwChatAttachTooBig", name: file.name, limit: CellChat.fileSize(CellChat.MAX_FILE) };
+        continue;
+      }
+      try {
+        const data = await CellChat.readFile(file);
+        added.push({ name: file.name, type: file.type || "", size: file.size, data });
+      } catch {
+        attachError = { key: "cwChatAttachReadFail", name: file.name };
+      }
+    }
+    const now = this.of(k);
+    this.cells.set(k, { ...now, attachments: [...now.attachments, ...added], attachError });
+    this.paint(doc, k, { format: this.format, focus: true });
+    return this.of(k);
+  }
+
+  /** Takes one attachment back out of the draft (not while an answer is awaited). */
+  removeAttach(cellId, index, doc = globalThis.document) {
+    const k = String(cellId);
+    const s = this.of(k);
+    if (s.busy) return s;
+    this.cells.set(k, { ...s, attachments: s.attachments.filter((_, i) => i !== index), attachError: null });
+    this.paint(doc, k, { format: this.format, focus: true });
+    return this.of(k);
+  }
+
+  /** What is attached but not yet sent: a thumbnail for a picture, the name and size for another file, each with a way back
+   *  out; and the word for a file that could not be attached. Nothing attached draws nothing. */
+  attachPreview(k, s) {
+    const error = s.attachError ? `<div class="cw-attach-error" role="alert">${escapeHtml(t(s.attachError.key, s.attachError))}</div>` : "";
+    if (!s.attachments.length && !error) return "";
+    const chips = s.attachments.map((a, i) => this.attachChip(k, a, i, true)).join("");
+    return `<div class="cw-chat-attach" data-t="${CellChat.HOOKS.attach}" data-t-id="${k}">${chips}${error}</div>`;
+  }
+
+  /** One attachment as a chip: a picture as its thumbnail, another file as its name and size. `removable` adds the way back
+   *  out (the draft); a turn's attachments are kept as they were sent, with no way to take them back. */
+  attachChip(k, a, index, removable) {
+    const body = String(a.type || "").startsWith("image/")
+      ? `<img class="cw-attach-thumb" src="${escapeHtml(`data:${a.type};base64,${a.data}`)}" alt="${escapeHtml(a.name)}">`
+      : `<span class="cw-attach-file"><span class="cw-attach-name">${escapeHtml(a.name)}</span>`
+        + `<span class="cw-attach-size">${escapeHtml(CellChat.fileSize(a.size))}</span></span>`;
+    const remove = removable
+      ? `<button type="button" class="cw-attach-rm" data-cell-chat-attach-remove="${k}" data-attach-index="${index}"`
+        + ` data-t="${CellChat.HOOKS.attachRemove}" data-t-id="${k}" title="${escapeHtml(t("cwChatAttachRemove"))}"`
+        + ` aria-label="${escapeHtml(t("cwChatAttachRemove"))}">${CaravanIcon.html("close")}</button>`
+      : "";
+    return `<span class="cw-attach">${body}${remove}</span>`;
+  }
+
+  /** A file's bytes as base64, read from the clipboard's own File — the data URL's payload, which is the bytes themselves. */
+  static readFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const url = String(reader.result || "");
+        const at = url.indexOf(",");
+        resolve(at >= 0 ? url.slice(at + 1) : "");
+      };
+      reader.onerror = () => reject(reader.error || new Error("the file could not be read"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /** A size as the chip says it: MB from a million bytes, KB from a thousand, bytes below. */
+  static fileSize(n) {
+    const bytes = Number(n) || 0;
+    if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
+    if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} KB`;
+    return `${bytes} B`;
   }
 }
 

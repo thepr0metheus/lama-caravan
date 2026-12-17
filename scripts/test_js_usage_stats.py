@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -32,6 +33,8 @@ def check(cond, msg):
 
 PROBE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/usage-stats.js").href);
 const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
@@ -64,12 +67,22 @@ out.reset_far = m.formatSubUsageReset("2031-03-15T10:20:00Z", CLOCK);
 out.reset_midnight = m.formatSubUsageReset(new Date(2031, 0, 11, 0, 0, 30).toISOString(), new Date(2031, 0, 10, 23, 59, 30));
 // The banner above the bars.
 const LIM = (weekly, extra = []) => [{ label: "5h limit", name: "", remainingPct: 99, resetsAt: "2031-03-15T10:20:00Z" }, { label: "Weekly limit", name: "", remainingPct: weekly, resetsAt: "2031-03-15T10:20:00Z" }, ...extra];
-out.banner_blocked = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: { title: "You’re out", description: "Use your banked reset", ctas: ["Reset usage"] } });
-out.banner_credits = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: 395, limitReached: true, creditsInfo: { hasCredits: true }, upsell: null });
-out.banner_reserve = m.subscriptionBannerHtml({ ok: true, limits: LIM(0, [{ label: "gpt-reserve · Weekly limit", name: "gpt-reserve", remainingPct: 80, resetsAt: "" }]), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null });
+out.banner_blocked = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: { title: "You’re out", description: "Use your banked reset", ctas: ["Reset usage"] } }, null, "acc-blocked");
+out.banner_credits = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: 395, limitReached: true, creditsInfo: { hasCredits: true }, upsell: null }, null, "acc-credits");
+out.banner_reserve = m.subscriptionBannerHtml({ ok: true, limits: LIM(0, [{ label: "gpt-reserve · Weekly limit", name: "gpt-reserve", remainingPct: 80, resetsAt: "" }]), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null }, null, "acc-reserve");
 out.banner_warn = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: null, limitReached: false, creditsInfo: { hasCredits: false }, upsell: null });
 out.banner_none = m.subscriptionBannerHtml({ ok: true, limits: LIM(40), credits: null, limitReached: false, creditsInfo: {}, upsell: null });
 out.banner_notok = m.subscriptionBannerHtml({ ok: false });
+// The red plan-limit banner folds per account (issue #24): the compact line by default, the keeps and the provider's own words once unfolded.
+const bannerBlockedData = { ok: true, limits: LIM(0), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: { title: "You’re out", description: "Use your banked reset", ctas: ["Reset usage"] } };
+const bannerOpened = m.toggleSubBanner("acc-blocked");
+out.banner_open = m.subscriptionBannerHtml(bannerBlockedData, null, "acc-blocked");
+const bannerClosed = m.toggleSubBanner("acc-blocked");
+out.banner_toggle = [bannerOpened, bannerClosed, m.subscriptionBannerHtml(bannerBlockedData, null, "acc-blocked") === out.banner_blocked, [...st.ui.subBannerOpen]];
+m.toggleSubBanner("acc-credits");
+out.banner_credits_open = m.subscriptionBannerHtml({ ok: true, limits: LIM(0), credits: 395, limitReached: true, creditsInfo: { hasCredits: true }, upsell: null }, null, "acc-credits");
+m.toggleSubBanner("acc-reserve");
+out.banner_reserve_open = m.subscriptionBannerHtml({ ok: true, limits: LIM(0, [{ label: "gpt-reserve · Weekly limit", name: "gpt-reserve", remainingPct: 80, resetsAt: "" }]), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null }, null, "acc-reserve");
 m.subscriptionUsageCache.set("acc", { data: { ok: true, limits: LIM(0), credits: null, limitReached: true, creditsInfo: { hasCredits: false }, upsell: null }, fetchedAt: 1 });
 const panel = m.subscriptionUsageHtml("acc");
 out.banner_order = [panel.indexOf("sub-usage-banner"), panel.indexOf("sub-usage-row")];
@@ -84,7 +97,7 @@ m.subscriptionUsageCache.set("r-empty", { data: { ok: false }, fetchedAt: 1 });
 m.subscriptionUsageCache.set('r"q', { data: { ok: true, limits: LIM(50) }, fetchedAt: 1 });
 const btnOf = (id) => m.subscriptionRefreshHtml(id);
 out.refresh_button = {
-  ok: [btnOf("r-ok").includes('data-usage-refresh="r-ok"'), btnOf("r-ok").includes("spinning"), btnOf("r-ok").includes("disabled"), btnOf("r-ok").startsWith("<button"), btnOf("r-ok").includes("<svg")],
+  ok: [btnOf("r-ok").includes('data-usage-refresh="r-ok"'), btnOf("r-ok").includes("spinning"), btnOf("r-ok").includes("disabled"), btnOf("r-ok").startsWith("<button"), btnOf("r-ok").includes("⟦refresh⟧")],
   busy: [btnOf("r-busy").includes("spinning"), btnOf("r-busy").includes("disabled")],
   failed: btnOf("r-failed").includes('data-usage-refresh="r-failed"'),
   empty: btnOf("r-empty"), none: btnOf("never-read"), quoted: btnOf('r"q').includes('data-usage-refresh="r&quot;q"'),
@@ -255,8 +268,96 @@ out.meters = {
   sameNotes: [MT("mt-first") === m.subscriptionUsageHtml("mt-first"), MT("mt-failed") === m.subscriptionUsageHtml("mt-failed"), MT("mt-notread") === m.subscriptionUsageHtml("mt-notread")],
   tall_unknown: m.subscriptionLimitRowHtml("acc", LIMW("5h limit", null, 18000)),
 };
-console.log(JSON.stringify(out));
-"""
+// ── issue #79: a month that went only to a model the price table does not know said "≈ $0 at API prices" ──
+globalThis.__fetchReply["/api/cloud-accounts/proxy-spend"] = { spend: {
+  qwen: { windowDays: 30, total: 0, requests: 7000, unpriced: 7000, promptTokens: 1900000000, completionTokens: 0,
+    byModel: [{ model: "qwen4-max-preview", cost: 0, requests: 7000, unpriced: 7000 }] },
+  mixed: { windowDays: 30, total: 12.4, requests: 30, unpriced: 10, promptTokens: 1000, completionTokens: 10,
+    byModel: [{ model: "gpt-x", cost: 12.4, requests: 20, unpriced: 0 }, { model: "qwen4-max-preview", cost: 0, requests: 10, unpriced: 10 }] },
+  free: { windowDays: 30, total: 0, requests: 3, unpriced: 0, promptTokens: 0, completionTokens: 0, byModel: [{ model: "gpt-x", cost: 0, requests: 3, unpriced: 0 }] },
+} };
+await m.refreshProxySpend();
+out.unpriced = { all: m.proxySpendHtml("qwen", { zero: true }), mixed: m.proxySpendHtml("mixed"), free: m.proxySpendHtml("free"),
+  unnamed: m.SpendCost.of({ total: 0, requests: 1200, unpriced: 1200, byModel: [{ model: "qwen4-max-preview", cost: 0, requests: 1200 }] }),
+  noRows: m.SpendCost.of({ total: 0, requests: 5, unpriced: 5 }) };
+// ── issue #80: the status said "Connected" while OpenAI refused every request until the window reset ──
+const VLIM = (weekly) => [{ label: "5h limit", name: "", remainingPct: 100, resetsAt: "2031-03-15T10:20:00Z", windowSeconds: 18000 },
+  { label: "Weekly limit", name: "", remainingPct: weekly, resetsAt: "2031-03-17T20:11:00Z", windowSeconds: 604800 }];
+out.verdict = {
+  refused: m.SubscriptionVerdict.of({ ok: true, limits: VLIM(0), limitReached: true }),
+  open: m.SubscriptionVerdict.of({ ok: true, limits: VLIM(40), limitReached: false }),
+  counterOnly: m.SubscriptionVerdict.of({ ok: true, limits: VLIM(0), limitReached: false }),
+  noWindow: m.SubscriptionVerdict.of({ ok: true, limits: VLIM(40), limitReached: true }),
+  reserveOnly: m.SubscriptionVerdict.of({ ok: true, limits: [{ label: "gpt-reserve · Weekly limit", name: "gpt-reserve", remainingPct: 0, resetsAt: "2031-03-20T00:00:00Z" }], limitReached: true }),
+  unread: m.SubscriptionVerdict.of(null), failed: m.SubscriptionVerdict.of({ ok: false }),
+};
+READ("v-blocked", { ok: true, limits: VLIM(0), limitReached: true, creditsInfo: { hasCredits: false } });
+out.verdict.cached = m.subscriptionVerdict("v-blocked");
+out.verdict.never = m.subscriptionVerdict("never-read");
+out.banner_undated = m.subscriptionBannerHtml({ ok: true, limits: VLIM(0), limitReached: true, creditsInfo: {} }, null, "v1", { dated: false });
+out.banner_no_moment = m.subscriptionBannerHtml({ ok: true, limits: VLIM(40), limitReached: true, creditsInfo: {} }, null, "v2");
+out.panel_undated = m.subscriptionUsageHtml("v-blocked", { refresh: false, dated: false });
+out.panel_dated = m.subscriptionUsageHtml("v-blocked", { refresh: false });
+out.panel_moment = m.formatSubUsageMoment("2031-03-17T20:11:00Z");
+// ── issue #81: "5h limit 100%" in green beside "Weekly limit 0%" in red did not say used or left ──
+out.left = { full: m.subscriptionLimitRowHtml("acc", LIMW("5h limit", 100, 18000)), none: m.subscriptionLimitRowHtml("acc", LIMW("Weekly limit", 0, 604800)),
+  unknown: m.subscriptionLimitRowHtml("acc", LIMW("5h limit", null, 18000)) };
+// ── ошибки облака за 24ч: компактная строка, список по щелчку (issue #9, владелец 2026-11-12) ──
+globalThis.__fetchReply["/api/cloud-upstream-errors"] = { byAccount: {
+  "acc-live": [
+    { model: "qwen3-max", code: "429", count: 25, firstAt: 1794400000, lastAt: 1794409000, error: "rate limited", okSince: 0 },
+    { model: "<b>x</b>", code: "500", count: 3, lastAt: 1794410000, error: "upstream <died>", okSince: 12 },
+  ],
+  "acc-ok": [{ model: "gpt-6", code: "429", count: 4, lastAt: 1794400000, error: "rate limited", okSince: 120 }],
+  "acc-none": [],
+  'a"q': [{ model: "m", code: "502", count: 1, lastAt: 1794400000, error: "bad gateway", okSince: 0 }],
+} };
+await m.fetchUpstreamErrors();
+out.upstream = {
+  compact: m.upstreamErrorsHtml("acc-live"),
+  recovered: m.upstreamErrorsHtml("acc-ok"),
+  empty: m.upstreamErrorsHtml("acc-none"),
+  unread: m.upstreamErrorsHtml("never"),
+  quoted: m.upstreamErrorsHtml('a"q'),
+};
+const openedOnce = m.toggleUpstreamErrors("acc-live");
+out.upstream_open = m.upstreamErrorsHtml("acc-live");
+const closedAgain = m.toggleUpstreamErrors("acc-live");
+out.upstream_toggle = [openedOnce, closedAgain, m.upstreamErrorsHtml("acc-live") === out.upstream.compact, [...st.ui.upstreamErrorsOpen]];
+m.toggleUpstreamErrors("acc-ok");
+out.upstream_recovered_open = m.upstreamErrorsHtml("acc-ok");
+// ── скорость облачной модели: собственный замер прокси (issue #30) ──
+out.speed_unread = m.modelSpeedHtml("gpt-x");
+globalThis.__fetchReply["/api/token-history?group=model&range=24h"] = { models: [
+  { model: "gpt-x", requests: 3, evalTps: 42.5, ttftMs: 380, evalTokens: 900 },
+  { model: "no-ttft", requests: 2, evalTps: 10, ttftMs: null, evalTokens: 40 },
+  { model: "zero", requests: 1, evalTps: 0, ttftMs: 100, evalTokens: 5 },
+  { model: "<b>evil</b>", requests: 1, evalTps: 5.25, ttftMs: 12.6, evalTokens: 5 },
+] };
+await m.fetchModelSpeeds();
+out.speed = {
+  line: m.modelSpeedHtml("gpt-x"),
+  noTtft: m.modelSpeedHtml("no-ttft"),
+  zero: m.modelSpeedHtml("zero"),
+  unknown: m.modelSpeedHtml("never-measured"),
+  evil: m.modelSpeedHtml("<b>evil</b>"),
+  of: m.modelSpeedOf("gpt-x")?.evalTps ?? null,
+  ofZero: m.modelSpeedOf("zero"),
+  window: m.MODEL_SPEED_WINDOW_H,
+  asked: globalThis.__fetchCalls.filter((c) => c.path.startsWith("/api/token-history")).map((c) => c.path),
+};
+// повторный зов в пределах TTL второго запроса не шлёт
+const speedCalls0 = globalThis.__fetchCalls.length;
+await m.fetchModelSpeeds();
+out.speed_ttl = globalThis.__fetchCalls.length - speedCalls0;
+// сбой чтения не стирает прошлый замер: TTL истёк, ответ 500 — строка остаётся как была
+const realNow = Date.now;
+Date.now = () => realNow() + 61000;
+globalThis.__fetchReply["/api/token-history?group=model&range=24h"] = { __status: 500, error: "boom" };
+await m.fetchModelSpeeds();
+Date.now = realNow;
+out.speed_failed_keeps = m.modelSpeedHtml("gpt-x");
+""" + emit("out")
 
 node = find_node()
 if node is None:
@@ -319,15 +420,27 @@ check(got["reset_midnight"].startswith("resets Jan 11"),
 
 print("баннер над шкалами:")
 b = got["banner_blocked"]
-check(b.startswith('<div class="sub-usage-banner blocked" data-t="sub-usage-banner">⛔ Plan limit reached — OpenAI refuses requests (429) until Mar 15'),
-      f"план заблокирован: красный баннер с моментом сброса (получено {b[:110]!r})")
-check("No credits and no reserve — only a backup exit can answer until then" in b, "ни кредитов, ни резерва — сказано прямо")
-check("You’re out — Use your banked reset" in b and "Reset usage" not in b,
-      "слова OpenAI процитированы (заголовок и описание), кнопки — нет")
-check("Requests continue on credits: $395" in got["banner_credits"], "кредиты есть — сказано, на что идут запросы")
-check("Requests continue on gpt-reserve · Weekly limit: 80% left" in got["banner_reserve"],
-      "резерв есть — назван вместе с остатком")
-check(got["banner_warn"].startswith('<div class="sub-usage-banner warn" data-t="sub-usage-banner">⚠ Weekly limit: 0% left by OpenAI'),
+check(b.startswith('<div class="sub-usage-banner blocked" data-t="sub-usage-banner"><button class="sub-usage-banner-title"'),
+      f"план заблокирован: красный баннер — компактная кнопка-заголовок (issue #24, получено {b[:110]!r})")
+check('data-sub-banner-fold="acc-blocked"' in b and 'aria-expanded="false"' in b and "⟦right⟧" in b
+      and "OpenAI refuses requests (429) until Mar 15" in b and "Plan limit reached" not in b,
+      "сложенный баннер называет аккаунт складки, caret ▸, момент сброса — в заголовке; короче (issue #80): без «Plan limit reached —»")
+check("No credits and no reserve" not in b and "You’re out" not in b and "sub-usage-banner-keeps" not in b,
+      "negative: по умолчанию деталей нет — ни своих слов, ни слов OpenAI, не большое полотно")
+check(b.endswith("</button></div>"),
+      "в сложенном баннере только кнопка-заголовок: пустых контейнеров под детали нет, вторая строка не резервируется (issue #54)")
+bo = got["banner_open"]
+check('aria-expanded="true"' in bo and "⟦down⟧" in bo
+      and "No credits and no reserve — only a backup exit can answer until then" in bo,
+      "щелчок разворачивает: caret ▾, ни кредитов, ни резерва — сказано прямо")
+check("You’re out — Use your banked reset" in bo and "Reset usage" not in bo,
+      "слова OpenAI процитированы в развёрнутом (заголовок и описание), кнопки — нет")
+check(got["banner_toggle"] == [True, False, True, []],
+      f"toggle разворачивает и складывает обратно, сложенная строка та же; складка живёт в ui.subBannerOpen (получено {got['banner_toggle']})")
+check("Requests continue on credits: $395" in got["banner_credits_open"], "кредиты есть — в развёрнутом сказано, на что идут запросы")
+check("Requests continue on gpt-reserve · Weekly limit: 80% left" in got["banner_reserve_open"],
+      "резерв есть — в развёрнутом назван вместе с остатком")
+check(got["banner_warn"].startswith('<div class="sub-usage-banner warn" data-t="sub-usage-banner">⟦warn⟧ Weekly limit: 0% left by OpenAI'),
       f"счётчик 0%, но не заблокировано — янтарное предупреждение (получено {got['banner_warn'][:90]!r})")
 check(got["banner_none"] == "" and got["banner_notok"] == "", "всё в порядке или чтение не удалось — баннера нет")
 
@@ -341,11 +454,11 @@ check(got["stale_failed"] == ["a"], "прошлое чтение упало — 
 check(got["stale_mixed"] == ["old"], f"из трёх аккаунтов берётся ровно устаревший (got {got['stale_mixed']})")
 check(got["stale_empty"] == [], "negative: пустой кэш — пустой ответ, а не падение")
 check(got["min_age"] == 60000, f"порог — минута (got {got['min_age']})")
-check(got["readings"] == ["apiCosts", "deepseek", "openrouter", "subscription"], 
-      f"все четыре вида чтений в одной таблице — кнопка и возврат зовут одно действие (got {got['readings']})")
+check(got["readings"] == ["apiCosts", "cabinet", "deepseek", "openrouter", "subscription"], 
+      f"все пять видов чтений в одной таблице — кнопка и возврат зовут одно действие (got {got['readings']})")
 ds = got["ds"]
 EN = {k: v for k, v in re.findall(r'^  (us\w+): "([^"]*)",$', (ROOT / "static/js/i18n/en.js").read_text(encoding="utf-8"), re.M)}
-check(all('data-t="cloud-deepseek-balance"' in h and 'data-ds-balance-refresh="ds"' in h for h in ds.values()), "баланс DeepSeek: у каждого состояния есть своё место и кнопка ↻")
+check(all('data-t="cloud-deepseek-balance"' in h and 'data-ds-balance-refresh="ds"' in h for h in ds.values()), "баланс DeepSeek: у каждого состояния есть своё место и кнопка ⟦refresh⟧")
 check(EN["usLoadingBalance"] in ds["unread"] and EN["usLoadingBalance"] in ds["reading"] and "disabled" in ds["reading"] and "disabled" not in ds["unread"].split("<span")[0],
       "ещё не прочитан — читается, а не «0»; пока читается, ↻ не нажать")
 check("110.00 USD" in ds["told"] and "7.00 CNY" in ds["told"] and "granted 10.00 · topped up 100.00" in ds["told"] and EN["usDeepseekEmpty"] not in ds["told"],
@@ -433,19 +546,19 @@ past = got["row_past_middle"]
 check('data-level-mark="switch" style="right:calc(28% + var(--level-thumb) * 0.8 + 3px)">switch at 72%<' in past
       and 'data-level-mark="stop" style="right:calc(49% + var(--level-thumb) * 0.567 + 3px)">stop at 51%<' in past,
       "за серединой полоски подпись стоит слева от ручки — так рисуется и сразу; negative: на 50% и ниже — справа (пины выше)")
-check(got["legend"] == [True, False], "под полосками шага — строка, что значат ▼ и ▲; у полосок не шага её нет")
+check(got["legend"] == [True, False], "под полосками шага — строка, что значат ⟦threshold-switch⟧ и ⟦threshold-stop⟧; у полосок не шага её нет")
 signs = got["signs"]
-check(signs == {"switch": "▼", "stop": "▲"},
+check(signs == {"switch": "⟦threshold-switch⟧", "stop": "⟦threshold-stop⟧"},
       f"знаки порогов — треугольники: ▼ переключение, ▲ стоп (владелец, 2026-10-12, вместо эмодзи) (получено {signs})")
-check(got["legend_html"] == ('<span class="sub-usage-sign switch" aria-hidden="true">▼</span> switch: from this much left, requests go to '
-                             'the next steps first · <span class="sub-usage-sign stop" aria-hidden="true">▲</span> stop: from this much left, '
+check(got["legend_html"] == ('<span class="sub-usage-sign switch" aria-hidden="true">⟦threshold-switch⟧</span> switch: from this much left, requests go to '
+                             'the next steps first · <span class="sub-usage-sign stop" aria-hidden="true">⟦threshold-stop⟧</span> stop: from this much left, '
                              'the step does not serve'),
       f"в строке-пояснении знаки — в цветах своих ручек, слова — языка (получено {got['legend_html']!r})")
 import glob, re, urllib.parse
 legends = {path.split("/")[-1]: re.search(r'^  poolLevelsLegend: "(.*)",$', open(path, encoding="utf-8").read(), re.M).group(1)
            for path in sorted(glob.glob(str(ROOT / "static/js/i18n/*.js")))}
-check(all(v.startswith(signs["switch"] + " ") and (" " + signs["stop"] + " ") in v for v in legends.values()),
-      "строка-пояснение на всех 20 языках называет пороги теми же знаками, что подписи у шкалы")
+check(all(v.startswith("[[threshold-switch|▽]] ") and " [[threshold-stop|△]] " in v for v in legends.values()),
+      "строка-пояснение на всех 6 языках называет пороги теми же знаками, что подписи у шкалы")
 css = urllib.parse.unquote((ROOT / "static/css/modals.css").read_text(encoding="utf-8"))
 thumbs = {level: re.search(r"\.sub-usage-switch\." + level + r"::-webkit-slider-thumb \{[^}]*url\(\"([^\"]+)\"\)", css) for level in signs}
 tokens = dict(re.findall(r"--level-(stop|switch): (#[0-9a-f]{6});", css))
@@ -479,10 +592,10 @@ check(panel is not None and "grid-template-columns: max-content minmax(0, 1fr) m
       "время сброса — у одного края (2026-10-11, аккуратнее); negative: у строки своей сетки нет — иначе длина полоски "
       "зависела бы от длины названия и времени сброса")
 kept = got["banner_kept"]
-check(kept.startswith('<div class="sub-usage-banner reserve" data-t="sub-usage-banner">↓ 5h limit: 15% left, the switch level is 20%. Until Mar 15'),
+check(kept.startswith('<div class="sub-usage-banner reserve" data-t="sub-usage-banner">⟦fallback⟧ 5h limit: 15% left, the switch level is 20%. Until Mar 15'),
       f"шаг ниже переключения — своя плашка: окно, остаток, порог и до какого срока пул шлёт сначала в следующие шаги (получено {kept[:140]!r})")
 stopped = got["banner_stopped"]
-check(stopped.startswith('<div class="sub-usage-banner stop" data-t="sub-usage-banner">■ 5h limit: 15% left, the stop level is 20%. The step does not serve until Mar 15'),
+check(stopped.startswith('<div class="sub-usage-banner stop" data-t="sub-usage-banner">⟦stop⟧ 5h limit: 15% left, the stop level is 20%. The step does not serve until Mar 15'),
       f"шаг на стопе — плашка стопа, она важнее плашки переключения (получено {stopped[:140]!r})")
 check(got["banner_kept_blocked"].startswith('<div class="sub-usage-banner blocked"'),
       "OpenAI уже отказывает — главная плашка его, не наша")
@@ -517,9 +630,9 @@ check('<span class="sub-meter-label">5H</span><span class="sub-meter-bar"><i cla
 check('<span class="sub-meter-label">WEEKLY</span><span class="sub-meter-bar"><i class="sub-meter-fill" style="width:89%;background:#22c55e"></i>'
       '<i class="sub-meter-stop" data-t="sub-meter-stop" style="left:10%" title="stop at 10%"></i></span><span class="sub-meter-pct">89%</span>' in two,
       "WEEKLY: свои уровни, у каждого окна — только его (окно распознаётся по длине в секундах)")
-check('role="meter" aria-label="5H 49% · resets ' in two and 'aria-valuemin="0" aria-valuemax="100" aria-valuenow="49"' in two and 'aria-valuenow="89"' in two,
-      "для чтеца с экрана окно — «meter» с остатком, как в подсказке: одной строкой «5H 49% · resets …»")
-check(re.search(r'title="5H 49% · resets [^"]*Mar[^"]*15[^"]*"', two) is not None and 'class="sub-usage-panel sub-meters-panel"' in two,
+check('role="meter" aria-label="5H 49% left · resets ' in two and 'aria-valuemin="0" aria-valuemax="100" aria-valuenow="49"' in two and 'aria-valuenow="89"' in two,
+      "для чтеца с экрана окно — «meter» с остатком, как в подсказке: одной строкой «5H 49% left · resets …» (issue #81: сказано, что это остаток)")
+check(re.search(r'title="5H 49% left · resets [^"]*Mar[^"]*15[^"]*"', two) is not None and 'class="sub-usage-panel sub-meters-panel"' in two,
       "когда сбрасывается окно — в подсказке шкалы, одной строкой с остатком; панель — та же, что у высоких полосок (читаются её правила)")
 check('class="sub-meters single"' in mt["one"] and mt["one"].count('<div class="sub-meter" ') == 1 and "sub-meter-stop" not in mt["one"],
       "одно окно — на всю ширину («single»); negative: уровней не дали — рисок нет")
@@ -571,6 +684,100 @@ check(sp["cost"] == ["$699", "$0", "$1,234,567", "$0.40", "$0", "$0", "$12.50", 
       f"нет записи — $0, не NaN; больше нуля, но меньше половины цента — «<$0.01», не $0 (got {sp['cost']}). Оператор сверял строку с Console, "
       "где центы: «≈ $0» при расходе $0.07 читалось как «ничего не потрачено»")
 check("≈ $699 at API prices" in sp["api"], "строка расхода берёт сумму у того же правила")
+
+print("issue #79: неизвестная цена — не ноль:")
+up79 = got["unpriced"]
+check("API price unknown: qwen4-max-preview" in up79["all"] and 'data-t="spend-cost" data-t-state="unknown"' in up79["all"]
+      and 'class="spend-line-cost unpriced"' in up79["all"] and "≈ $0" not in up79["all"] and "7K req · 1.9B tok" in up79["all"],
+      "весь месяц в модель без цены в таблице: «цена API неизвестна» и какой модели её нет; negative: не «≈ $0 at API prices»")
+check("7000 requests went to models with no API price in the price table" in up79["all"],
+      "подсказка строки говорит, сколько запросов без цены и что их стоимости в сумме нет")
+check("≈ $12.40 at API prices, without qwen4-max-preview: price unknown" in up79["mixed"] and 'data-t-state="partly"' in up79["mixed"]
+      and "gpt-x" not in up79["mixed"],
+      "часть запросов без цены: сумма тех, что с ценой, и названа модель, которой в сумме нет; negative: модель с ценой не названа")
+check("≈ $0 at API prices" in up79["free"] and 'data-t-state="priced"' in up79["free"] and "unpriced" not in up79["free"]
+      and "price unknown" not in up79["free"],
+      "negative: цена известна, а запросы ничего не стоили (нет токенов) — это настоящий ноль, и он так и сказан")
+check(up79["unnamed"]["text"] == "API price unknown: 1.2K req" and up79["unnamed"]["state"] == "unknown"
+      and up79["noRows"]["text"] == "API price unknown: 5 req",
+      f"контроллер не назвал модель — сказано, сколько запросов без цены, а не ноль (got {up79['unnamed']['text']!r}, {up79['noRows']['text']!r})")
+
+print("issue #80: можно ли слать сейчас:")
+v80 = got["verdict"]
+check(v80["refused"] == {"known": True, "refused": True, "until": "2031-03-17T20:11:00Z"},
+      f"OpenAI отказывает: вердикт и момент — сброс первого израсходованного окна (got {v80['refused']})")
+check(v80["open"] == {"known": True, "refused": False, "until": ""} and v80["counterOnly"]["refused"] is False,
+      "negative: OpenAI не отказывает — можно; счётчик на 0%, а отказа ещё нет — тоже можно (янтарная плашка говорит своё)")
+check(v80["noWindow"] == {"known": True, "refused": True, "until": ""} and v80["reserveOnly"]["until"] == "",
+      "отказ без израсходованного окна — без момента, не выдуманный; окно резерва моментом отказа не считается")
+check(v80["unread"]["known"] is False and v80["failed"]["known"] is False and v80["unread"]["refused"] is False,
+      "negative: не прочитано или чтение упало — «не знаю», а не «можно» и не «нельзя»")
+check(v80["cached"]["refused"] is True and v80["never"]["known"] is False,
+      "вердикт аккаунта читается из его последнего чтения; negative: аккаунт не читали — не знаю")
+check("⟦blocked⟧ OpenAI refuses requests (429)</button>" in got["banner_undated"] and "until" not in got["banner_undated"],
+      "dated: false — плашка одной короткой строкой без момента: момент говорит статус карточки")
+check("⟦blocked⟧ OpenAI refuses requests (429)</button>" in got["banner_no_moment"] and "until" not in got["banner_no_moment"],
+      "negative: отказ без момента — без «until» и пустоты после него")
+check("OpenAI refuses requests (429)</button>" in got["panel_undated"] and f"until {got['panel_moment']}</button>" in got["panel_dated"],
+      "панель передаёт dated плашке: без момента там, где его говорит статус, с моментом — по умолчанию")
+
+print("issue #81: проценты лимитов подписаны:")
+l81 = got["left"]
+check(">100% left</span>" in l81["full"] and "color:#22c55e" in l81["full"] and 'title="What is left of this window by OpenAI' in l81["full"],
+      "100% подписано «left» — это остаток, зелёный по смыслу подписи, с подсказкой")
+check(">0% left</span>" in l81["none"] and "color:#ef4444" in l81["none"],
+      "0% — «0% left», красный: не осталось ничего")
+check("left" not in l81["unknown"] and '<span class="sub-usage-pct">—</span>' in l81["unknown"],
+      "negative: остаток не сказан — прочерк, без «left» и без нуля")
+
+print("ошибки облака за 24ч (issue #9):")
+up = got["upstream"]
+check(up["compact"].startswith('<div class="cloud-api-issues upstream">') and "all-resolved" not in up["compact"],
+      f"есть невосстановленные ошибки — блок жёлтый (upstream, без all-resolved), получен {up['compact'][:80]!r}")
+check("⟦warn⟧" in up["compact"] and ": 28" in up["compact"],
+      "строка говорит ⚠ и сумму ошибок по всем записям (25+3=28), а не число записей")
+check('data-upstream-fold="acc-live"' in up["compact"] and 'aria-expanded="false"' in up["compact"] and "⟦right⟧" in up["compact"],
+      "по умолчанию строка сложена: кнопка с data-upstream-fold, aria-expanded=false и caret ⟦right⟧")
+check(re.search(r'<div class="cloud-api-issue[ "]', up["compact"]) is None,
+      "negative: список в сложенной строке НЕ рисуется — компактно, как просил владелец")
+check(up["compact"].endswith("</button></div>") and up["recovered"].endswith("</button></div>"),
+      "сложенная строка — только кнопка: ни пустого списка, ни зарезервированной под него второй строки (issue #54)")
+check(up["recovered"].startswith('<div class="cloud-api-issues upstream all-resolved">') and "⟦done⟧" in up["recovered"]
+      and ": 4" in up["recovered"] and "· recovered" in up["recovered"] and "⟦warn⟧" not in up["recovered"],
+      f"все ошибки восстановились — блок зелёный (all-resolved), ✓ и «recovered», без ⚠ (получено {up['recovered'][:110]!r})")
+check(re.search(r'<div class="cloud-api-issue[ "]', up["recovered"]) is None, "negative: и зелёная строка по умолчанию сложена")
+check(up["empty"] == "" and up["unread"] == "", "negative: ошибок нет или ещё не читали — блока нет вовсе")
+check('data-upstream-fold="a&quot;q"' in up["quoted"], "имя аккаунта в кнопке экранировано")
+op = got["upstream_open"]
+check('aria-expanded="true"' in op and "⟦down⟧" in op and "qwen3-max" in op and "×25" in op and "429" in op,
+      "щелчок разворачивает список: aria-expanded=true, caret ▾, модель, код и счёт каждой записи")
+check("–" in op, "ошибка длилась больше 90 секунд — сказано время начала и конца, а не один штамп")
+check('class="cloud-api-issue is-resolved"' in op and "&lt;b&gt;x&lt;/b&gt;" in op and "&lt;died&gt;" in op and "<b>x</b>" not in op,
+      "восстановившаяся запись помечена is-resolved; модель и текст ошибки экранированы")
+check("is-resolved-note" not in op,
+      "negative: восстановилась только часть записей — общей строки «восстановилось» нет, она для случая, когда восстановилось всё")
+check(got["upstream_toggle"] == [True, False, True, []],
+      f"toggle разворачивает и складывает обратно, сложенная строка та же; складка живёт в ui.upstreamErrorsOpen (получено {got['upstream_toggle']})")
+ro = got["upstream_recovered_open"]
+check("gpt-6" in ro and "recovered — 120 requests succeeded since" in ro and "all-resolved" in ro,
+      "зелёный блок тоже разворачивается: список и строка восстановления на месте")
+
+print("скорость облачной модели (issue #30):")
+sp = got["speed"]
+check(got["speed_unread"] == "", "negative: замер ещё не прочитан — строки нет: не знаем, а не «0 ток/с»")
+check(sp["line"] == '<span class="cloud-model-speed" data-t="cloud-model-speed" title="Measured by the proxy: median of the last 24h, 3 requests">≈ 42.5 tok/s · first token 380 ms</span>',
+      f"тихая строка: медиана скорости и первый токен, в подсказке — чей замер, окно и сколько запросов за ним (получено {sp['line']!r})")
+check("≈ 10.0 tok/s" in sp["noTtft"] and "first token" not in sp["noTtft"],
+      "negative: первый токен не замерен — сказано только скорость, времени нет (не выдумано)")
+check(sp["zero"] == "" and sp["unknown"] == "" and sp["ofZero"] is None,
+      "negative: скорость 0 или модель не замерена — строки нет вовсе, ноль не рисуется как скорость")
+check("<b>" not in sp["evil"] and "≈ 5.3 tok/s" in sp["evil"] and "13 ms" in sp["evil"],
+      f"имя модели с HTML ищется как есть и в строку не попадает; числа округлены (получено {sp['evil']!r})")
+check(sp["of"] == 42.5 and sp["window"] == 24 and sp["asked"] == ["/api/token-history?group=model&range=24h"],
+      f"один запрос на все модели: group=model и окно из одной константы (получено {sp['asked']})")
+check(got["speed_ttl"] == 0, "negative: повторный зов в пределах TTL второго запроса не шлёт")
+check(got["speed_failed_keeps"] == sp["line"],
+      "сбой чтения не стирает прошлый замер: строка остаётся как была, а не пропадает до перезагрузки")
 
 print()
 if _fail:

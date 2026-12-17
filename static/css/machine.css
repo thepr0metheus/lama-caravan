@@ -1,55 +1,116 @@
 /* A machine's page (variant В «Карта памяти» of the screens' redesign; machine-head.js): the layout of its head — the passport and,
    in the same line, how to read the map, what it does now, its "⋯" and Add model — of the map of its memory under it — a lane per card and one for
-   the RAM, one under another, the cells on their way, and the panel of the cell chosen on them — of the list of models under the
-   map with their cells in it, and of the column at their right: the engines, the model disk, the incidents and the activity. Every
+   the RAM, one under another, the cells on their way, and the panel of the cell chosen on them — and of the edge panels for models, disk and assemblies. Every
    colour, font size and radius is a token of ui.css, held so by scripts/check_ui_tokens.py (this file is in its UI_CSS). Linked
    last on the board's page, so its places win over the card's.
 
    No frame around the page (the owner, 2026-11-01, variant Р2: "the interface looks as if in a window; better as on /hf"): the head
-   is a strip, and under it two panes from edge to edge, a line between them, each scrolling by itself. The map and the column's
+   is a strip, and under it the rack reaches from edge to edge. The map and the disk panel's
    parts are sections, told apart by a line; a cell's row in the list has a frame of its own, since it is the thing that is dragged. */
 .machine-page.node-card { border: 0; border-radius: 0; background: transparent; }
 .machine-page > .ui-win--page { padding: 0; }
-/* The head is one row (the owner's choice Б, 2026-11-08, so that the list of models starts higher): the machine's name and its facts, how to read
-   the rack with all the cards' totals, then what the machine does now, its "⋯" and Add model; the board's icons keep their place at its right end
-   (the 250 px kept for them below). A row too short for all of it loses the legend's words first — their marks and the totals stay — then the
-   facts go under the name. Shorter still (under 1240 px: a window of two cards measured 1205 px for the row with no words and the facts under
-   the name), and under 1100 px, the row wraps: the name and the tools on the first line, the legend, its words back, on a line of its own; a phone
-   keeps only the legend's marks. By the window's width and not the head's own (a container query): a container is a layer of its own, and the
-   "⋯" list opened under it would lie under the lanes' blocks. */
+/* The head is one row (the owner's choice Б, 2026-11-08, so that the list of models starts higher), and where the panes stand side by side — from
+   1101 px — never a second one (issue #117, the owner: «Вторую строку вообще не надо. Пусть ужмутся, чтобы помещаться в одну»): the machine's name
+   and its facts, how to read the rack with all the cards' totals, then what the machine does now and its "⋯"; the board's icons keep their place at
+   its right end (the 250 px kept for them below). A row short of room gives way, part after part: the gaps narrow with the window; the legend's
+   words go under 1565 px, their marks staying and saying them in their hover; then the facts are cut with an ellipsis, down to nothing; then the
+   words of what the machine does now (the name of a cell on its way is cut at a width of its own before them). The name is cut only past a width
+   of its own. What is cut says itself whole in its hover (ui-parts.js Frame, a page's head; MachineBand.hover); the cards' totals, the count of
+   cells in error and the "⋯" are never cut. Until then a row too short put the facts under the name (1241–1394 px) and the legend on a line of its
+   own (under 1241), and the head with the hardware map's link in it (issue #109) wrapped its tools onto a second line wherever it was short.
+   Narrower than 1101 px the page scrolls as one, and the head wraps: the name and the tools on the first line, the legend, its words back, on a
+   line of its own; a phone keeps only the legend's marks. By the window's width and not the head's own (a container query): a container is a
+   layer of its own, and the "⋯" list opened under it would lie under the lanes' blocks. */
 .machine-page .ui-win-head { align-items: center; flex-wrap: wrap; gap: var(--ui-s2) 20px; padding: 8px 24px; border-bottom: 1px solid var(--ui-line); }
 .machine-page .ui-win-id { flex: 0 1 auto; min-width: 0; }
 .machine-page > .ui-win--page > .ui-win-body { padding: 0; gap: 0; }
 .machine-page .ui-win-id .node-scout-old { align-self: flex-start; }
+/* The hottest sensor's chip is the passport's next chip (issue #359), and keeps its words whole as the scout's does. It borrows no look of
+   its own: `.node-heat` is the board's chip, and the machine's page draws it through the same class. */
+.machine-page .ui-win-id .node-heat { align-self: flex-start; width: 14em; line-height: 1.6; height: 1.6em; font-variant-numeric: tabular-nums; }
 .machine-head-key { display: inline-flex; align-items: center; gap: var(--ui-s3); flex: 0 1 auto; min-width: 0; margin-inline: auto; white-space: nowrap; }
-@media (min-width: 1241px) {
-  .machine-page .ui-win-title-row { flex-wrap: nowrap; }
-  .machine-page .ui-win-facts { white-space: nowrap; }
-  .machine-head-key + .machine-tools { margin-left: 0; }
-}
-@media (min-width: 1241px) and (max-width: 1564px), (max-width: 600px) {
-  .machine-map-word { display: none; }
-  .machine-map-key i.is-cache { margin-left: 0; }
-}
-@media (min-width: 1241px) and (max-width: 1394px) {
-  .machine-page .ui-win-title-row { flex-direction: column; align-items: flex-start; gap: 0; }
-  .machine-page .ui-win-facts { font-size: var(--ui-fs-fact); }
-}
-@media (max-width: 1240px) {
-  .machine-head-key { order: 3; width: 100%; margin-inline: 0; flex-wrap: wrap; row-gap: var(--ui-s1); white-space: normal; }
-}
 
-/* What the machine does now, its "⋯" and Add model: one group at the right end of the head's row. Its buttons are of the quiet height, Add model
-   keeping the look of the page's one main action: the head is a strip, and it stood 69 px high, higher than any row under it (the owner,
-   2026-11-03: "it can be made not so high"). */
+/* What the machine does now, the cells in error and its "⋯": one group at the right end of the head's row. Its buttons are of the quiet height:
+   the head is a strip, and it stood 69 px high, higher than any row under it (the owner, 2026-11-03: "it can be made not so high"). */
 .machine-tools { display: flex; align-items: center; gap: var(--ui-s3); flex-wrap: wrap; margin-left: auto; }
 .machine-tools .ui-menu, .machine-tools .ui-btn { flex: none; }
 .machine-tools .ui-btn { height: var(--ui-h-quiet); }
 .machine-tools .ui-btn--main { padding: 0 14px; }
 
-/* The map: the lanes one under another with the legend beside them, and the block of the model picked under the legend; how to read it is in the
-   head's row. The map does not scroll — the pane that scrolls is the list of models — so the block, and the line that keeps it apart from the
-   lanes, are its own; the padding is the map's. */
+@media (min-width: 1101px) {
+  /* One line, whatever its words: the gaps narrow with the window — 20 px between the parts at 1956, 15 at 1600, 10 at 1280, 8 below 1135; 12
+     inside a part down to 1867, 10 at 1600, 7.6 at 1280. */
+  .machine-page .ui-win-head { --head-gap: clamp(8px, 1.5vw - 9px, 20px); --head-gap-in: clamp(6px, 0.75vw - 2px, 12px); flex-wrap: nowrap; column-gap: var(--head-gap); }
+  /* The passport — the name, the facts, an old scout's chip — side by side, and the part that gives way first: so much the largest share of a
+     shortfall is its (flex-shrink) that the status loses no pixel while the facts have one. The facts are its column that gives, down to a stub
+     that still holds the hover with their words (3em: at nothing there was nothing to point at); the name's column is its whole width up to its
+     cap (max-content: an `auto` column of a box that clips starts from nothing, and the name was cut as much as the facts). The passport is never
+     narrower than the name, the stub and the chip, and as wide as all of it when there is room. */
+  .machine-page .ui-win-id { flex: 0 1000000 auto; min-width: auto; flex-direction: row; align-items: baseline; gap: var(--head-gap-in); }
+  .machine-page .ui-win-title-row { display: grid; grid-auto-flow: column; grid-template-columns: max-content; grid-auto-columns: minmax(3em, max-content); align-items: baseline; column-gap: var(--head-gap-in); }
+  .machine-page .ui-win-title { max-width: 15vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .machine-page .ui-win-facts { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .machine-page .ui-win-id .node-scout-old { flex: none; align-self: auto; }
+  .machine-page .ui-win-id .node-heat { flex: none; align-self: auto; }
+  /* How to read the rack and the totals keep their width: figures are not cut, and the legend's words go at a width of their own (below). */
+  .machine-head-key { min-width: auto; gap: var(--head-gap-in); }
+  .machine-map-totals { gap: var(--head-gap-in); }
+  .machine-head-key + .machine-tools { margin-left: 0; }
+  /* What the machine does now gives way after the facts: its column is the one that gives (minmax(0, …)); the count of cells in error and the
+     "⋯" keep theirs, and the age of a silent machine stays whole beside its words. */
+  .machine-tools { display: grid; grid-auto-flow: column; grid-template-columns: minmax(0, max-content); grid-auto-columns: max-content; column-gap: var(--head-gap-in); }
+  .machine-tools .ui-band, .machine-tools .ui-band-text { min-width: 0; }
+  .machine-tools .ui-band-text { flex: 0 1 auto; }
+  .machine-tools .ui-band-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .machine-tools .ui-band-sub { flex: none; white-space: nowrap; }
+}
+@media (min-width: 1101px) and (max-width: 1564px), (max-width: 600px) {
+  .machine-map-word { display: none; }
+  .machine-map-key i.is-cache { margin-left: 0; }
+}
+@media (max-width: 1100px) {
+  .machine-head-key { order: 3; width: 100%; margin-inline: 0; flex-wrap: wrap; row-gap: var(--ui-s1); white-space: normal; }
+}
+/* The cells in error beside the band's words (issue #95, machine-head.js MachineBand.errorsHtml): their number in the bad tone, underlined as a
+   way to them — a press opens the next one's window. After the band's words it reads as theirs, a dot apart — in every tone, a cell on its way
+   too (issue #97); a count with no band before it would stand alone, with no dot. The dot is a block of its own, so the underline does not run
+   under it. */
+.machine-band-errors { flex: none; padding: 0; border: 0; background: none; color: var(--ui-bad); font: 650 var(--ui-fs-row)/1.2 var(--ui-font);
+  white-space: nowrap; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.machine-band-errors:hover { text-decoration-style: solid; }
+.machine-band-errors:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
+.ui-band + .machine-band-errors { margin-inline-start: calc(var(--ui-s2) - var(--ui-s3)); }
+.ui-band + .machine-band-errors::before { content: "·"; display: inline-block; margin-inline-end: var(--ui-s2); color: var(--ui-text-dim); }
+/* The one cell on its way, named in the band (issue #97, MachineBand.titleHtml): its name cut with an ellipsis, so a long model name cannot wrap
+   the head onto a second row — the band hid while a cell was on its way for that (2026-11-10), and the head then said nothing of the start. The
+   band's hover says the name whole, and the cell's row in the list beside the rack says it with its progress. 8em, measured on the head with a
+   count of cells in error beside the band: the tools have 518 px at 1565 px (the legend's words back, the facts beside the name) and 553 at
+   1600; with 16em they took 576 and went onto a second row, with 8em 464. */
+.machine-band-name { display: inline-block; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.machine-tools .ui-band-title { white-space: nowrap; }
+/* The scout's band gives way with the head on a phone (issue #282). This block stands AFTER the one-line rule above so it wins
+   the cascade at equal specificity. The wide head (≥1101) cuts the title with an ellipsis and a hover; a phone has no hover, so
+   an ellipsis would hide the message for good — here the title wraps instead, and the band's text may shrink (it is flex:none in
+   ui.css), so an offline machine's page fits the window rather than scroll sideways (it stood 434 px wide at a 390 px window,
+   the title 354 px of one line). Same width as the head-key's fold above: one phone fold of the head. */
+@media (max-width: 1100px) {
+  .machine-tools .ui-band, .machine-tools .ui-band-text { min-width: 0; }
+  .machine-tools .ui-band-text { flex: 0 1 auto; }
+  .machine-tools .ui-band-title { white-space: normal; }
+}
+
+.machine-cards .node-card.machine-page { min-width: 0; }
+@media (max-width: 520px) {
+  .machine-head-key .machine-map-totals { flex-wrap: wrap; gap: var(--ui-s1); }
+}
+/* The map and builder take the full grid. Keep controls clear of the fixed edge labels. */
+.machine-top > :is(.machine-map, .machine-build.is-path) { padding-right: 38px; }
+@media (max-width: 1100px) {
+  /* With an empty builder, scrollIntoView otherwise runs out of page before the lanes clear the group targets. */
+  .machine-dragging .machine-top { min-height: 100dvh; }
+  html[data-board-view="machine"] .machines-head, html[data-board-view="machine"] .topbar,
+  .machine-page .ui-win-head { padding-right: 38px; }
+}
 .machine-map {
   display: flex;
   flex-direction: column;
@@ -57,35 +118,47 @@
   padding: 10px 24px 12px;
   border-bottom: 1px solid var(--ui-line);
 }
-.machine-map-lanes { display: flex; flex-direction: column; gap: var(--ui-s4); min-width: 0; container: rack / inline-size; }
-/* The rack: the lanes and, beside them, the list of what lies on them; under them where they would not both fit. A lane's row is its words
-   (222 px), its free room (80), its bar, the spine and its figures (214 with no little charts): beside the list's 360 px and the gap, the bar
-   keeps 240 px only from a rack of 1150 px. The list went under at 860 px before (2026-11-07), and a window of 1024 px drew the bar 16 px wide. */
-.machine-rack { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--ui-s3) var(--ui-s4); align-items: start; }
-.machine-rack-lanes { display: flex; flex-direction: column; gap: 5px; min-width: 0; --lane-who: 264px; --lane-room: 80px; }
-@container rack (max-width: 1149px) {
-  .machine-rack { grid-template-columns: minmax(0, 1fr); }
-}
-/* Where the row is short the bar keeps its room, and the words after the picture are cut: their hover has them whole. */
-@container rack (max-width: 1300px) {
-  .machine-rack-lanes { --lane-who: 222px; }
-}
+/* The lanes' column is a container (the rack's widths below), so a layer of its own: it stands over what follows it, as a row opened in its list lies
+   over the launch builder, whose shelf's arrows are lifted too. */
+.machine-map-lanes { position: relative; z-index: 4; display: flex; flex-direction: column; gap: var(--ui-s4); min-width: 0; container: rack / inline-size; }
+.machine-top { display: flex; flex-direction: column; min-width: 0; }
+.machine-rack-lanes { row-gap: 5px; min-width: 0; --lane-who: 222px; --lane-room: 76px; }
+/* The drawer bounds the list. Only the legend scrolls, so adding rows never moves the map or builder. */
+.machine-rack-list { position: relative; contain: size; display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1 1 auto; }
+.machine-rack-list > .ui-legend { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* The drops along the blocks of a cell that answers a request (rack-flow.js; the owner's pick A of 2026-11-08, Papyrus caravan-machine-page-call):
+   the board's own drops (cables.css .cable-flow, still under prefers-reduced-motion), light on the block's colour, in a layer as large as the
+   column of lanes, over the blocks and under the list's open rows; no pointer stops on it. */
+.machine-rack-lanes { position: relative; }
+.machine-rack-flow { position: absolute; left: 0; top: 0; z-index: 3; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.machine-rack-flow .cable-flow { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--ui-flow-ink) 75%, transparent)); }
+.machine-rack-flow .cable-flow-stop { stop-color: var(--ui-flow-ink); }
+.machine-rack-list .ui-legend-item { position: static; }
+.machine-rack-list .ui-legend-more { top: auto; translate: 0 calc(-1 * var(--legend-scroll, 0px)); }
+/* Every phase one compact row (issue #69, the owner: «да, норм. И шрифт еще там можно по меньше чтобы помещалось»): the dot says the phase —
+   green while it holds memory, amber on its way, hollow grey while it stands — not the cell's series colour; the name and the GB read smaller so
+   more rows fit. The lane blocks keep their series colours; a pointer still lights a row's blocks (MachinePick.light). A stopped assembly's row
+   opens nothing here — a press opens the cell window, which carries its hash and let-go (issue #68). */
+.machine-rack-list .ui-legend-row { height: 18px; font-size: var(--ui-fs-label); --lane-c: var(--good); }
+.machine-rack-list .ui-legend-row .ui-legend-figure { font-size: var(--ui-fs-label); }
+.machine-rack-list .ui-legend-row.ui-lane-c--estimate { --lane-c: var(--warn); height: 18px; margin-bottom: 0; border: 0; background: none; }
+.machine-rack-list .ui-legend-row.ui-lane-c--estimate > .ui-lane-dot { border: 0; background: var(--lane-c); }
+.machine-rack-list .ui-legend-row.is-filling { background: linear-gradient(90deg, color-mix(in srgb, var(--lane-c) 32%, transparent) 0 var(--fill, 0%), color-mix(in srgb, var(--lane-c) 8%, transparent) var(--fill, 0%) 100%); }
+.machine-rack-list .ui-legend-row.is-idle { --lane-c: var(--ui-line-strong); }
+.machine-rack-list .ui-legend-row.ui-lane-c--other { --lane-c: var(--ui-muted); }
 /* The picture of a device before its label (machine-head.js LanePicture): a box of one size, lower than a lane's 26 px, so the words of
-   every lane start at one place and a rack of six cards is as thin as it was. Where the name has a line of its own, no higher than its words. */
-.machine-lane-pic { flex: none; display: flex; align-items: center; justify-content: center; width: 34px; height: 20px; }
-.machine-lane-pic svg { display: block; }
-.machine-lane-pic .is-body { fill: color-mix(in srgb, var(--ui-act) 62%, var(--ui-ground)); }
-.machine-lane-pic .is-hollow { fill: var(--ui-ground); }
-.machine-lane-pic .is-hub { fill: var(--ui-act-strong); }
-.machine-lane-pic .is-bracket { fill: var(--ui-muted); }
-.machine-lane-pic .is-contact { fill: var(--ui-busy); }
-@container rack (max-width: 780px) {
-  .machine-lane-pic { height: 15px; }
-  .machine-lane-pic svg { height: 15px; width: auto; }
-}
+   every lane start at one place and a rack of six cards is as thin as it was; its drawing fills the box. No higher than its label's line
+   (12 px by 1.2), so where the name has a line of its own on a narrow rack, the line does not grow. */
+.machine-lane-pic { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 14px; }
+.machine-lane-pic svg { display: block; width: 100%; height: 100%; }
+
 /* All the cards together, after the legend in the head's row. */
 .machine-map-totals { display: inline-flex; align-items: center; gap: var(--ui-s3); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); white-space: nowrap; }
 .machine-map-total { min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--ui-text); font: 650 var(--ui-fs-fact)/1.4 var(--ui-mono); font-variant-numeric: tabular-nums; cursor: pointer; }
+/* Keep the slots even for an unknown reading. Allow larger machines to show all digits. */
+.machine-map-total[data-machine-chart$=":gpu"] { min-width: 4.1ch; }
+.machine-map-total[data-machine-chart$=":vram"] { min-width: 18ch; }
+.machine-map-total[data-machine-chart$=":power"] { min-width: 8.1ch; }
 .machine-map-total:hover { color: var(--ui-act-strong); }
 .machine-map-total:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
 .machine-map-key { display: inline-flex; align-items: center; gap: var(--ui-s1); font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); white-space: nowrap; }
@@ -94,8 +167,10 @@
 /* Cache and buffers are dotted where the weights are dashed: two lines of one colour told apart by how bright they are read as one on the map's
    ground (2026-11-07), and a legend whose two keys look alike tells nothing. The blocks a placement draws are the same (ui.css). */
 .machine-map-key i.is-cache { margin-left: var(--ui-s2); border: 2px dotted color-mix(in srgb, var(--ui-act) 70%, transparent); background: color-mix(in srgb, var(--ui-act) 5%, transparent); }
-/* A drag on the rack. A cell can be taken by its block, its row beside the lanes or its row in the list of models; the lane under it says whether it would lie there. */
-.machine-map .ui-lane-blk[data-machine-pick], .machine-map .ui-legend-row[data-machine-pick], .machine-model-launch { touch-action: pan-y; }
+/* A drag on the rack. A cell can be taken by its block, its row beside the lanes or its row in the list of models; the lane under it says whether it would lie there.
+   The list beside the lanes stands outside the map since issue #36 (`.machine-rack-list` in the Assemblies panel), so its rows are named on their own: a
+   finger that moves up or down scrolls the list, one that moves sideways takes the row — and its grip takes it either way (ui.css, issue #456). */
+.machine-map .ui-lane-blk[data-machine-pick], .machine-map .ui-legend-row[data-machine-pick], .machine-rack-list .ui-legend-row[data-machine-pick] { touch-action: pan-y; }
 .machine-dragging, .machine-dragging * { cursor: grabbing !important; user-select: none; }
 .machine-drag-tag {
   position: fixed;
@@ -116,163 +191,68 @@
 .ui-lane[data-machine-drop="ok"] .ui-lane-bar { box-shadow: 0 0 0 2px var(--ui-act); }
 .ui-lane[data-machine-drop="no"] .ui-lane-bar { box-shadow: 0 0 0 2px var(--ui-bad); }
 /* While a cell is carried every lane says whether it may lie there (MachineDrag.targetsOf), from the moment it is taken: the lanes it may go
-   to are lit, the others step back. The ring of the lane under the pointer stays the answer for that lane. */
+   to are lit, the others step back. The ring of the lane under the pointer stays the answer for that lane. A lane that steps back keeps its
+   word readable — what it says of a part of a model in hand, and why not (issue #504, the mock-up's 3Б·1). */
 .ui-lane[data-machine-target="ok"] .ui-lane-bar { outline: 1px dashed var(--ui-act); outline-offset: 2px; }
-.ui-lane[data-machine-target="no"] { opacity: .45; }
+.ui-lane[data-machine-target="no"] > :not(.ui-lane-say) { opacity: .45; }
 
-/* The launch builder under the map (machine-build.js; the owner, 2026-11-06), in two rows (the owner's choice Б, 2026-11-08): the launch is one
-   rail of three places on top, and its places are the steps; under it one shelf shows the cards of the step chosen in a row swiped sideways. A
-   finger's swipe on the shelf is the browser's own scroll (touch-action: pan-x), so a card is taken by a move up or down only and carried up into
-   the rail. Once an engine and a quant stand there the rail is the strip, carried further up onto the lanes as a cell's row is — by its handle
-   and its gaps with a mouse, by its handle with a finger, where the rest of it lets the page scroll; its places stay the steps. Until then the
-   rail's end names the builder and holds the new-cell wizard of the model. A card that does not go with what is picked is dim and says why on its
-   hover; what is not there is a line of words, never an empty card. */
-.machine-build { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--ui-line); container: build / inline-size; }
-/* Each part keeps one colour on its step, its cards, its place and a card's copy in hand: the engine the accent, the quant amber, the settings green. */
-.machine-build .is-engine, .machine-build-ghost.is-engine, .machine-build-ghost .is-engine { --build-kind: var(--ui-act); }
-.machine-build .is-quant, .machine-build-ghost.is-quant, .machine-build-ghost .is-quant { --build-kind: var(--ui-busy); }
-.machine-build .is-params, .machine-build-ghost.is-params, .machine-build-ghost .is-params { --build-kind: var(--ui-good); }
-.machine-build-title { font: 700 var(--ui-fs-section)/1.2 var(--ui-font); color: var(--ui-text); }
+/* The launch block under the map (machine-build.js; the owner, 2026-11-06): since issue #104 a path with its stage (launch-path.css). What is
+   said here is the cards' own look, shared by every step's grid of the stage and by a card's copy in hand: each category keeps its colour on
+   its cards (engines blue, quants yellow, settings green; a maker's set keeps its blue source colour), a card says it all in one line — its
+   name, then in quieter words what it weighs or what it is (the owner, 2026-11-08: «Q5_K_M · 8.2 GB») — and a card that does not go with what
+   is picked is dim and says why; what is not there is a line of words, never an empty card. A card's mark and padding are said once here, for
+   its copy in hand too. */
+.machine-build, .machine-build-ghost { --build-mark: 20px; --build-card-pad: 7px; --build-kind: var(--ui-act); --build-ink: var(--ui-text); }
+.machine-build .is-engine, .machine-build-ghost.is-engine { --build-kind: var(--ui-build-engine); --build-ink: var(--ui-build-engine-ink); }
+.machine-build .is-quant, .machine-build-ghost.is-quant { --build-kind: var(--ui-build-quant); --build-ink: var(--ui-build-quant-ink); }
+.machine-build .is-params, .machine-build-ghost.is-params { --build-kind: var(--ui-build-params); --build-ink: var(--ui-build-params-ink); }
+.machine-build { flex: none; border-bottom: 1px solid var(--ui-line); }
 .machine-build-none { margin: 0; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); }
-/* No model picked: the builder's name and what to do, one line. */
-.machine-build.is-none { flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: var(--ui-s1) var(--ui-s3); padding-block: 9px; }
-.machine-build-icon { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--build-kind, currentColor); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.machine-build-icon { flex: none; width: var(--build-mark); height: var(--build-mark); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .machine-build-words { display: flex; flex-direction: column; min-width: 0; }
-.machine-build-words strong { font: 650 var(--ui-fs-row)/1.25 var(--ui-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.machine-build-words strong { font: 500 var(--ui-fs-row)/1.25 var(--ui-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .machine-build-words small { max-width: 260px; font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); color: var(--ui-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.machine-build-words small.machine-build-warn { color: var(--ui-busy); }
-
-/* The shelf, under the rail: an end with cards out of sight fades, and on a screen with a mouse an arrow stands there (machine-build.js `ends`).
-   Its room above the cards is the room of their arrows. */
-.machine-build-shelf { position: relative; min-width: 0; }
-.machine-build-track { display: flex; gap: 10px; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 16px 2px 4px; scroll-snap-type: x proximity; scroll-padding-inline: 2px;
-  scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x; }
-.machine-build-track::-webkit-scrollbar { display: none; }
-.machine-build-shelf.has-more .machine-build-track { -webkit-mask-image: linear-gradient(90deg, var(--ui-text) calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, var(--ui-text) calc(100% - 48px), transparent); }
-.machine-build-shelf.has-back .machine-build-track { -webkit-mask-image: linear-gradient(90deg, transparent, var(--ui-text) 48px); mask-image: linear-gradient(90deg, transparent, var(--ui-text) 48px); }
-.machine-build-shelf.has-back.has-more .machine-build-track { -webkit-mask-image: linear-gradient(90deg, transparent, var(--ui-text) 48px, var(--ui-text) calc(100% - 48px), transparent);
-  mask-image: linear-gradient(90deg, transparent, var(--ui-text) 48px, var(--ui-text) calc(100% - 48px), transparent); }
-.machine-build-arrow { position: absolute; z-index: 2; top: calc(50% + 6px); translate: 0 -50%; display: none; place-items: center; width: 30px; height: 30px; min-height: 0; padding: 0;
-  border: 1px solid var(--ui-line-strong); border-radius: 50%; background: var(--ui-surface); color: var(--ui-text); font: 700 var(--ui-fs-section)/1 var(--ui-font);
-  box-shadow: 0 6px 14px color-mix(in srgb, var(--ui-ground) 70%, transparent); cursor: pointer; }
-.machine-build-arrow.is-back { inset-inline-start: -6px; }
-.machine-build-arrow.is-more { inset-inline-end: -6px; }
-.machine-build-shelf.has-back .machine-build-arrow.is-back, .machine-build-shelf.has-more .machine-build-arrow.is-more { display: grid; }
-@media (hover: none) {
-  .machine-build-shelf.has-back .machine-build-arrow.is-back, .machine-build-shelf.has-more .machine-build-arrow.is-more { display: none; }
-}
-
-/* A card: lifted a little under a mouse, with an arrow over it that says which way it goes — up, into the rail; the one in its place ticked. */
+.machine-build-words small.machine-build-block { color: var(--ui-bad); flex: none; }
+.machine-build-card .machine-build-words { flex-direction: row; align-items: baseline; gap: var(--ui-s1); }
+.machine-build-card .machine-build-words strong { flex: 0 1 auto; min-width: 0; }
+.machine-build-card .machine-build-words small { flex: 0 100 auto; min-width: 0; }
+.machine-build-card .machine-build-words small::before { content: "· "; }
+.machine-build-mark { flex: none; display: grid; place-items: center; width: var(--build-mark); height: var(--build-mark); font-size: var(--ui-fs-row); }
+/* A quiet option: its one identifying mark, a plain name, and an inline tick when selected. */
 .machine-build-card { position: relative; flex: none; display: flex; align-items: center; gap: 10px; max-width: 300px; min-width: 0; min-height: 0; margin: 0;
-  padding-block: 10px; padding-inline: 12px 16px; scroll-snap-align: start; border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: var(--ui-raised); color: var(--ui-text);
-  font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); text-align: start; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-x;
+  padding-block: var(--build-card-pad); padding-inline: 12px 16px; border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: color-mix(in srgb, var(--build-kind) 7%, var(--ui-surface)); color: var(--build-ink);
+  font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); text-align: start; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y;
   transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease, opacity .16s ease, background .16s ease; }
-.machine-build-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--build-kind) 50%, var(--ui-line)); box-shadow: 0 8px 18px color-mix(in srgb, var(--ui-ground) 70%, transparent); }
-.machine-build-card::after { content: "↑"; position: absolute; left: 50%; top: -14px; translate: -50% 0; color: var(--build-kind); font: 700 var(--ui-fs-label)/1 var(--ui-font);
-  opacity: 0; pointer-events: none; transition: opacity .16s ease, top .16s ease; }
-.machine-build-card:hover::after { opacity: .9; top: -17px; }
-.machine-build-card.is-on { border-color: var(--build-kind); background: color-mix(in srgb, var(--build-kind) 10%, var(--ui-raised)); box-shadow: inset 0 0 0 1px var(--build-kind); }
-.machine-build-card.is-dim { opacity: .45; cursor: not-allowed; }
+.machine-build-card:hover { border-color: color-mix(in srgb, var(--build-kind) 50%, var(--ui-line)); }
+.machine-build-card.is-on { border-color: var(--build-kind); background: color-mix(in srgb, var(--build-kind) 18%, var(--ui-surface)); }
+.machine-build-card.is-dim { color: var(--ui-muted); background: transparent; cursor: not-allowed; }
+/* A quant whose last load on this machine failed (issue #155): dim as a refused one, and still taken — the operator may try it on purpose. */
+.machine-build-card.is-failed { color: var(--ui-muted); background: transparent; }
+.machine-build-card.is-failed.is-on { border-color: var(--build-kind); }
+.machine-build-card.is-dim .machine-build-mark { filter: grayscale(1); opacity: .65; }
 .machine-build-card.is-dim:hover { transform: none; box-shadow: none; }
-.machine-build-card.is-dim::after { display: none; }
+.machine-build .machine-build-card.is-blocked { --build-kind: var(--ui-bad); --build-ink: var(--ui-bad); color: var(--ui-bad); border-color: var(--ui-bad); background: color-mix(in srgb, var(--ui-bad) 10%, var(--ui-raised)); cursor: not-allowed; }
+.machine-build-card.is-blocked:hover { transform: none; box-shadow: none; border-color: var(--ui-bad); }
+.machine-build-card .machine-build-words small.machine-build-block::before { content: none; }
 .machine-build-card.is-lifted { opacity: .25; transform: none; box-shadow: none; }
-.machine-build-card:focus-visible, .machine-build-step:focus-visible, .machine-build-port:focus-visible, .machine-build-x:focus-visible, .machine-build-arrow:focus-visible {
-  outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
-.machine-build-tick { position: absolute; top: -7px; inset-inline-end: -7px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--build-kind);
-  color: var(--ui-on-series); font: 800 var(--ui-fs-label)/1 var(--ui-font); }
+.machine-build-card:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }
+.machine-build-tick { flex: none; color: var(--build-ink); font: 500 var(--ui-fs-label)/1 var(--ui-font); }
 /* A card in hand: its copy under the pointer, tilted a little; the card it was taken from steps back. */
 .machine-build-ghost { position: fixed; z-index: 60; top: 0; left: 0; margin: 0; pointer-events: none; rotate: -2deg; opacity: .97; border-color: var(--build-kind);
   box-shadow: var(--ui-shadow-pop); transition: none; }
-.machine-build-ghost::after { display: none; }
-
-/* The rail: its three places are the steps, the one whose cards the shelf shows ringed in its part's colour. A place is dashed while nothing
-   stands there, solid with an edge of its part's colour once something does, and then its number is filled. A place is a tab: its step's
-   button fills it, its ✕ beside. */
-.machine-build-rail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 4px; border: 1px solid var(--ui-line); border-radius: var(--ui-r4);
-  background: var(--ui-well); transition: border-color .2s ease, box-shadow .2s ease, background .2s ease; }
-.machine-build-places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; min-width: 0; }
-.machine-build-slot { position: relative; display: flex; align-items: center; min-width: 0; min-height: 50px; padding-inline-end: 6px; border: 1px dashed var(--ui-line-strong);
-  border-radius: var(--ui-r2); color: var(--ui-muted); transition: border-color .16s ease, background .16s ease, opacity .16s ease; }
-.machine-build-step { flex: 1 1 auto; align-self: stretch; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 0; margin: 0; padding-block: 6px;
-  padding-inline: 10px 6px; border: 0; border-radius: var(--ui-r2); background: transparent; color: inherit; font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); text-align: start; cursor: pointer; }
-.machine-build-step:hover { background: color-mix(in srgb, var(--ui-text) 6%, transparent); }
-.machine-build-step-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--ui-line-strong); border-radius: 50%;
-  font: 700 var(--ui-fs-label)/1 var(--ui-font); font-style: normal; }
-.machine-build-slot .machine-build-words small { font: 650 var(--ui-fs-label)/1.3 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
-.machine-build-slot .machine-build-words strong { font-size: var(--ui-fs-body); color: inherit; }
-.machine-build-slot.is-full { border-style: solid; border-color: color-mix(in srgb, var(--build-kind) 40%, var(--ui-line)); background: var(--ui-raised); color: var(--ui-text);
-  box-shadow: inset 3px 0 0 var(--build-kind); }
-.machine-build-slot.is-full .machine-build-step-mark { border-color: var(--build-kind); background: var(--build-kind); color: var(--ui-on-series); }
-.machine-build-slot.is-shown { border-style: solid; border-color: var(--build-kind); background: color-mix(in srgb, var(--build-kind) 9%, var(--ui-raised)); color: var(--ui-text);
-  box-shadow: inset 0 0 0 1px var(--build-kind); }
-.machine-build-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 50%;
-  background: transparent; color: var(--ui-muted); font: 700 var(--ui-fs-label)/1 var(--ui-font); cursor: pointer; }
-.machine-build-x:hover { background: color-mix(in srgb, var(--ui-text) 10%, transparent); color: var(--ui-text); }
-/* Not whole yet: the rail's end names the builder, what a start needs is its hover, and the new-cell wizard of the model is a word under it. */
-.machine-build-end { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; min-width: 0; padding-inline: 10px 6px; white-space: nowrap; }
-.machine-build-end .ui-btn { height: auto; min-height: 0; padding: 0; gap: var(--ui-s1); border: 0; background: none; color: var(--ui-act-strong); font: 600 var(--ui-fs-fact)/1.3 var(--ui-font); }
-.machine-build-end .ui-btn:hover { background: none; text-decoration: underline; }
-.machine-build-end .ui-btn[disabled] { color: var(--ui-muted); text-decoration: none; }
-/* Whole, the rail is the strip: green, taken by its handle and its gaps with a mouse, by its handle with a finger; the rest lets the page scroll. */
-.machine-build-take { display: flex; align-items: center; gap: 10px; padding-inline: 10px 6px; touch-action: none; }
-.machine-build-take .machine-build-words strong { font-size: var(--ui-fs-body); color: var(--ui-good); }
-.machine-build-grip { flex: none; color: var(--ui-good); font: 700 var(--ui-fs-figure)/1 var(--ui-font); letter-spacing: -2px; }
-.machine-build-rail.is-whole { border-color: color-mix(in srgb, var(--ui-good) 60%, var(--ui-line)); background: color-mix(in srgb, var(--ui-good) 7%, var(--ui-well));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-good) 12%, transparent); cursor: grab; touch-action: pan-y; }
-.machine-build-rail.is-on { border-color: var(--ui-act); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-act) 18%, transparent); }
-.machine-build-port { flex: none; min-height: 0; padding: 2px var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r1); background: var(--ui-raised); color: var(--ui-text);
-  font: 650 var(--ui-fs-fact)/1.3 var(--ui-mono); font-variant-numeric: tabular-nums; }
-.machine-build-port.is-on { border-color: var(--ui-act); }
-/* A card in hand: the rail lit, and in it the place this card goes to; the other two step back. */
-.machine-build.is-carrying .machine-build-rail { border-color: var(--ui-act); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-act) 22%, transparent); }
-.machine-build.is-carrying .machine-build-rail.is-over { background: color-mix(in srgb, var(--ui-act) 10%, var(--ui-well)); }
-.machine-build.is-carrying .machine-build-slot { opacity: .5; }
-.machine-build[data-carrying="engine"] [data-build-slot="engine"], .machine-build[data-carrying="quant"] [data-build-slot="quant"],
-.machine-build[data-carrying="params"] [data-build-slot="params"] { opacity: 1; border-style: solid; border-color: var(--build-kind); background: color-mix(in srgb, var(--build-kind) 12%, transparent); }
-/* A new step's cards come in from the side the shelf moves to; a drawing of the same step leaves them be. */
-@keyframes machine-build-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
-.machine-build-track.is-entering > * { animation: machine-build-in .24s ease both; }
-.machine-build-track.is-entering > :nth-child(2) { animation-delay: .04s; }
-.machine-build-track.is-entering > :nth-child(3) { animation-delay: .08s; }
-.machine-build-track.is-entering > :nth-child(n+4) { animation-delay: .12s; }
 @media (prefers-reduced-motion: reduce) {
-  .machine-build-track.is-entering > *, .machine-build-card, .machine-build-rail, .machine-build-slot { animation: none; transition: none; }
-}
-/* The map's last line of the launch's cell (its places, its plan, Start and Cancel) stands under the rail, as under a cell's row. */
-.machine-build > .machine-pick { padding-top: 0; }
-/* Narrow, the places stand one under another, and the rail's end or the strip's handle under them. */
-@container build (max-width: 760px) {
-  .machine-build-rail, .machine-build-places { grid-template-columns: minmax(0, 1fr); }
-  .machine-build-take { padding-block: 6px 2px; padding-inline: 4px; }
-  .machine-build-end { flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: var(--ui-s1) var(--ui-s3); padding-block: 4px 2px; padding-inline: 4px; white-space: normal; }
-}
-@media (max-width: 780px) {
-  .machine-build { padding: 12px 16px; }
+  .machine-build-card { transition: none; }
 }
 
-/* The block of the model picked (the owner, 2026-11-05; its place — inside «What lies where», under the legend, variant А of the mockups,
-   the owner's choice of 2026-11-06): the model picked in the list and the rows of its cells, drawn for one model, and drawn when nothing is
-   picked, where the words say that nothing is. It is a part of the map, so the map's own padding and its line at the end cover it: here only the
-   line over it and the space under the legend are its own. What its makers recommend is not here: it is read on the row of the list that picked. */
-.machine-chosen { display: flex; flex-direction: column; gap: var(--ui-s2); padding-top: var(--ui-s2); border-top: 1px solid var(--ui-line); }
-.machine-chosen-head { display: flex; align-items: baseline; gap: var(--ui-s2) var(--ui-s3); flex-wrap: wrap; }
-.machine-chosen-title { font: 700 var(--ui-fs-section)/1.2 var(--ui-font); color: var(--ui-text); }
-.machine-chosen-hint { font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); }
-/* What the picked model is: the same parts a row of the list says (MachineModels.partsHtml), so the block and the row cannot say two things
-   about one model. The mark is not here — it stays on the row, where a press keeps it. */
-.machine-chosen-line { display: flex; align-items: center; gap: var(--ui-s2) var(--ui-s3); flex-wrap: wrap; }
-.machine-chosen-line .machine-model-name { font: 650 var(--ui-fs-row)/1.25 var(--ui-font); }
-.machine-chosen-none { margin: 0; font: 500 var(--ui-fs-body)/1.4 var(--ui-font); color: var(--ui-muted); }
-.machine-chosen-cells { display: flex; flex-direction: column; gap: 6px; padding: 6px var(--ui-s2) 10px; background: var(--ui-well); }
 
-/* The list of models under the rack (machine-models.js, the owner's choices М1 and Н1, 2026-11-02): a row per model, and a press on a row picks
-   which model the block above shows — its cells and their buttons are there, so a row here is a thing to press, not a place to act. Its title,
-   its filters and its pills of work stay while its rows scroll under them. */
+/* The list of models in the edge panel (machine-models.js): a row per model, and a press on a row picks the
+   model the launch builder builds and the list beside the rack names the cells of — they and their buttons are there, so a row here is a thing to
+   press, not a place to act. Its title, its filters and its pills of work stay while its rows scroll under them. */
 .machine-models {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-s3);
-  padding: 0 24px 28px;
+  gap: var(--ui-s2);
+  padding: 0 16px 16px;
 }
 .machine-models-top {
   position: sticky;
@@ -280,9 +260,9 @@
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: var(--ui-s2);
-  margin: 0 -24px;
-  padding: 12px 24px;
+  gap: var(--ui-s1);
+  margin: 0 -16px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--ui-line);
   background: var(--ui-ground);
 }
@@ -290,151 +270,210 @@
 @media (min-height: 780px) {
   .machine-models-top { position: static; }
 }
-.machine-models-head { display: flex; align-items: center; gap: var(--ui-s2) var(--ui-s3); flex-wrap: wrap; }
-.machine-models-title { font: 700 var(--ui-fs-section)/1.2 var(--ui-font); color: var(--ui-text); }
-.machine-models-hint { font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); }
-.machine-models-filters, .machine-models-jobs { display: flex; align-items: center; gap: var(--ui-s2); flex-wrap: wrap; }
+/* The head is one row in every language (issue #115, the owner: «это давай в одну строку, а не в 3. Пусть прокрутка будет»): the title at its
+   start and the box of words at its end stay in sight; the strip between them (ui.css .ui-strip) takes the rest, and the filters, the pills
+   of work and the hint scroll sideways inside it, its edges fading while more lies past them. Nothing in the row wraps — a pill's words
+   neither — so the row is one height in all six languages, and nothing in it pushes the page sideways. Until then it wrapped: at 1600 px
+   the pills of work took two rows of their own under the filters, and the list's top stood 121 px high where it stands 65 px now. */
+.machine-models-head { display: flex; align-items: center; gap: var(--ui-s2); flex-wrap: nowrap; min-width: 0; }
+.machine-models-title { flex: none; white-space: nowrap; font: 700 var(--ui-fs-row)/1.2 var(--ui-font); color: var(--ui-text); }
+.machine-models-strip { flex: 1 1 0; gap: var(--ui-s2); }
+.machine-models-hint { white-space: nowrap; font: 500 var(--ui-fs-label)/1.4 var(--ui-font); color: var(--ui-muted); }
+.machine-models-filters, .machine-models-jobs { display: flex; align-items: center; gap: var(--ui-s1); flex-wrap: nowrap; }
+/* The pills of the block are the compact size (issue #60): the header keeps its room for the rows. */
+.machine-models .ui-pill { flex: none; height: 24px; padding: 0 9px; gap: 4px; font-size: var(--ui-fs-label); white-space: nowrap; }
 .machine-models-find {
-  flex: 1 1 140px;
-  min-width: 140px;
-  max-width: 240px;
+  flex: 0 1 200px;
+  min-width: 120px;
   box-sizing: border-box;
-  height: 30px;
+  height: 24px;
   min-height: 0;
-  margin-left: auto;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: var(--ui-r2);
   border: 1px solid var(--ui-line);
   background: var(--ui-raised);
   color: var(--ui-text);
-  font: 500 var(--ui-fs-fact)/1.35 var(--ui-font);
+  font: 500 var(--ui-fs-label)/1.35 var(--ui-font);
 }
 .machine-models-find:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
 .machine-models-list { display: flex; flex-direction: column; border-bottom: 1px solid var(--ui-line); }
 .machine-models-none, .machine-models-empty { margin: 0; font: 500 var(--ui-fs-body)/1.4 var(--ui-font); color: var(--ui-muted); }
-/* The cells with no model's row to pick: they stand in the block above, as the cells of the picked model do, and the words that say why they
-   have no row name them there. */
-.machine-models-rest { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--ui-line); }
-.machine-model { border-top: 1px solid var(--ui-line); }
-.machine-model-row { display: flex; align-items: center; gap: var(--ui-s2); min-height: 34px; padding-right: var(--ui-s2); }
-/* Its columns have fixed widths, the name takes the rest: rows of one, two or seven cells stay even. A row of the list is a press and nothing
-   else — what a press does is pick the model the block above shows, so there is no open state here to draw. */
-.machine-model-choose {
-  flex: 1 1 auto;
+/* The list is a table (issue #92, the owner's variant В): a head over each column and a row per model, on one grid. The columns stand in the
+   order of machine-models.js MachineModels.COLUMNS — the name, the work, the engines, the context, the size, the marks (the 📦 column went,
+   issue #260). Every column but the name's has its width and the name takes the rest, so rows with marks or without stand even under their
+   heads; the name keeps 160 px, and the work's column gives way first. A row of the list is a press and nothing else but its marks — what a
+   press does is pick a model, so there is no open state here to draw. */
+.machine-models { container: models / inline-size; }
+.machine-models-heads, .machine-model {
+  --machine-models-cols: minmax(160px, 1fr) minmax(0, 150px) 96px 80px 84px 78px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 170px) 112px 112px 84px;
+  grid-template-columns: var(--machine-models-cols);
   align-items: center;
-  gap: var(--ui-s3);
-  min-width: 0;
-  min-height: 34px;
-  padding: 3px var(--ui-s2);
-  border: 0;
-  background: none;
+  gap: 0 var(--ui-s2);
+  padding: 0 var(--ui-s1);
+}
+.machine-model[hidden] { display: none; }
+.machine-model {
+  min-height: 32px;
+  border-top: 1px solid var(--ui-line);
   color: var(--ui-text);
-  font: 500 var(--ui-fs-fact)/1.3 var(--ui-font);
+  font: 500 var(--ui-fs-label)/1.3 var(--ui-font);
+  cursor: pointer;
+}
+.machine-model:hover { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
+/* The model picked is the one row that stands out (issue #121, the owner: «Только если модель выбрали — её строку выделяй как-то красиво»):
+   a ring in the theme's accent with round corners, and a light tint of it. Every other row wears one look — no stripe or tint for a model with
+   stopped assemblies, no quieter name for a model with no assembly here, as until then — so the eye finds the pick at once. The pick is read off the row's press
+   (aria-pressed), the one place a drawing says it, never off a focus or a pointer. The ring is an outline laid inside the row, so it moves
+   nothing; the row's own line on top gives way to it, and so does the line of the row under it, which would run along the ring's foot. The
+   keyboard's focus is the press's own ring (.machine-model-choose:focus-visible), apart from this one. */
+.machine-model:has(> .machine-model-choose[aria-pressed="true"]) {
+  border-top-color: transparent;
+  border-radius: var(--ui-r2);
+  outline: 1px solid color-mix(in srgb, var(--ui-act) 70%, transparent);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--ui-act) 12%, transparent);
+}
+.machine-model:has(> .machine-model-choose[aria-pressed="true"]) + .machine-model { border-top-color: transparent; }
+.machine-model-choose {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.machine-model-choose:hover { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
-.machine-model-choose:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: -2px; }
+.machine-model-choose:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+/* A head is a press that sorts by its column (MachineModelsSort): quiet words, the one sorted by bright with its arrow. The heads of the figures
+   and of the marks stand over them, at the right. */
+.machine-models-heads { min-height: 20px; }
+.machine-models-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-r1);
+  background: none;
+  color: var(--ui-muted);
+  font: 650 var(--ui-fs-label)/1 var(--ui-font);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.machine-models-sort-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.machine-models-sort:hover, .machine-models-sort[aria-pressed="true"] { color: var(--ui-text); }
+.machine-models-sort:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.machine-models-sort-way { flex: none; font-size: var(--ui-fs-caption); }
+.machine-models-sort[data-machine-models-sort="context"], .machine-models-sort[data-machine-models-sort="size"], .machine-models-sort[data-machine-models-sort="rating"] { justify-self: end; }
+/* A narrow list (the machine's page between 1101 and ~1440 px): the work stands under the name, and its column and head go. */
+@container models (max-width: 719px) {
+  .machine-models-heads, .machine-model { --machine-models-cols: minmax(0, 1fr) 96px 80px 84px 78px; }
+  .machine-models-sort[data-machine-models-sort="job"] { display: none; }
+  .machine-model-job { grid-column: 1; grid-row: 2; padding-bottom: 3px; }
+}
+/* A phone's list (issue #280): the narrow tracks above still summed to 374 px in a 330 px box at a 390 px window, and the page
+   scrolled sideways by 14 px; the head's one row (issue #115) squeezed the filters' strip to 66 px between the title and the
+   search. Here the list folds rather than scrolls: the context and the size keep their columns, the engines and the marks stand
+   under the name as the work already does one step up, and the head becomes two rows — the title and the search on the first,
+   the filters' strip the whole second, so the pills scroll in the list's width and not in a 66 px window. The two fixed tracks
+   (132 px, gaps and padding 24) leave the name 104 px even in a 320 px window, where the row's box is 260 px. */
+@container models (max-width: 479px) {
+  .machine-models-heads, .machine-model { --machine-models-cols: minmax(0, 1fr) 64px 68px; }
+  .machine-models-sort[data-machine-models-sort="engines"], .machine-models-sort[data-machine-models-sort="rating"] { display: none; }
+  .machine-model-engines { grid-column: 1; grid-row: 3; padding-bottom: 3px; }
+  .machine-model-rate { grid-column: 1; grid-row: 4; padding-bottom: 3px; }
+  .machine-models-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--ui-s1) var(--ui-s2); }
+  .machine-models-title { grid-column: 1; grid-row: 1; }
+  .machine-models-find { grid-column: 2; grid-row: 1; justify-self: end; width: 200px; max-width: 100%; }
+  .machine-models-strip { grid-column: 1 / -1; grid-row: 2; }
+}
 .machine-model-title { display: flex; flex-direction: column; min-width: 0; }
-.machine-model-name { font: 650 var(--ui-fs-row)/1.25 var(--ui-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.machine-model.is-idle .machine-model-name { color: var(--ui-muted); }
+.machine-model-name { font: 650 var(--ui-fs-body)/1.25 var(--ui-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The repository it comes from, in small print under its name (the owner, 2026-10-27): whose build it is. It wraps, at its hyphens or
    after the author's "/" (machine-models.js puts a <wbr> there), at most two lines: cut at its end with an ellipsis, a long id lost the
    part that told two builds apart. The whole id is in its hover. */
 .machine-model-repo {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
-  font: 500 var(--ui-fs-label)/1.3 var(--ui-font); color: var(--ui-muted);
+  font: 500 var(--ui-fs-caption)/1.3 var(--ui-font); color: var(--ui-muted);
 }
-.machine-model-job, .machine-model-sizes, .machine-model-context { color: var(--ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The work, the window and the size wrap to a second line rather than be cut (issue #90: «not in the libr…», «💬 LLM, 🗣️ speech → spe…»): two lines
+   at most, the whole in the hover (machine-models.js partsHtml). A work is a box of its own, so the column breaks between two works, never
+   inside one. */
+.machine-model-job, .machine-model-sizes, .machine-model-context { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere; color: var(--ui-muted); }
+.machine-model-job-one { display: inline-block; }
+/* A model nothing says the work of (issue #103): «not known» in words, quieter than a work said. */
+.machine-model-job.is-unknown { font-style: italic; }
 .machine-model-sizes, .machine-model-context { text-align: right; font-variant-numeric: tabular-nums; }
 .machine-model-context:not(.is-dim) { color: var(--ui-text-dim); }
-/* A 📦 per cell, and how many more past what fits: a column of one width, its marks at the right; no cell is a quiet dash. */
-.machine-model-cells { font-size: var(--ui-fs-body); letter-spacing: -.02em; text-align: right; white-space: nowrap; }
-.machine-model-cells i { margin-left: 3px; font: 650 var(--ui-fs-label)/1 var(--ui-font); font-style: normal; color: var(--ui-text-dim); }
-.machine-model-cells.is-none { color: var(--ui-muted); }
-.machine-model-rate { flex: none; display: inline-flex; justify-content: flex-end; gap: 2px; width: 50px; }
-/* A cell of the model, on two lines between its name and its buttons. A click anywhere on it chooses it, and it is what is dragged up to
-   the rack, so its words are no text to select. The first column holds the cell's own name: `c` and eight hex digits for a new cell. */
-.machine-model-launch {
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 2px var(--ui-s3);
-  padding: 6px 10px;
-  border-radius: var(--ui-r2);
-  border: 1px solid var(--ui-line);
-  background: var(--ui-raised);
-  font: 500 var(--ui-fs-fact)/1.35 var(--ui-font);
-  cursor: pointer;
-  user-select: none;
-}
-.machine-model-launch:hover { border-color: var(--ui-line-strong); }
-/* A cell that works is told apart by its whole row, not by the words of its verdict alone (the owner, 2026-10-27: "let the running cells
-   be pleasantly greenish, or clear not only by the label"): a green tint and edge; one that loads its weights or is on its way, an amber
-   edge; a broken one or one that failed to start, a red edge. Its dot says the same. Both read it off the row's own verdict (`data-t-state`
-   of .machine-bench-fit), which the live patch keeps current: no second copy of the state. :where() keeps it under the chosen row's ring. */
-.machine-model-launch:where(:has(.machine-bench-fit[data-t-state="running"])) {
-  --launch-state: var(--ui-good);
-  border-color: color-mix(in srgb, var(--ui-good) 45%, var(--ui-line));
-  background: color-mix(in srgb, var(--ui-good) 9%, var(--ui-raised));
-}
-.machine-model-launch:where(:has(.machine-bench-fit[data-t-state="running"])):hover { border-color: color-mix(in srgb, var(--ui-good) 70%, var(--ui-line)); }
-.machine-model-launch:where(:has(.machine-bench-fit:is([data-t-state="warming"], [data-t-state="downloading"], [data-t-state="starting"],
-  [data-t-state="loading"], [data-t-state="resolving"], [data-t-state="stopping"], [data-t-state="crashed"]))) {
-  --launch-state: var(--ui-busy);
-  border-color: color-mix(in srgb, var(--ui-busy) 45%, var(--ui-line));
-}
-.machine-model-launch:where(:has(.machine-bench-fit:is([data-t-state="broken"], [data-t-state="failed"]))) {
-  --launch-state: var(--ui-bad);
-  border-color: color-mix(in srgb, var(--ui-bad) 45%, var(--ui-line));
-}
-.machine-model-launch.is-on { border-color: var(--ui-act); box-shadow: inset 0 0 0 1px var(--ui-act); }
-.machine-model-port {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 0;
-  padding: 2px 4px;
-  border-radius: var(--ui-r1);
-  border: 0;
-  background: none;
-  color: var(--ui-text);
-  font: 650 var(--ui-fs-fact)/1.3 var(--ui-mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.machine-model-port:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
-.machine-model-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--launch-state, var(--ui-muted)); }
-.machine-model-line { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--ui-s3); min-width: 0; }
+/* Its place in the column: the box and the number of presses are the shared drawing (base.css `.model-mark-box`). */
+.machine-model-rate { justify-content: flex-end; justify-self: end; cursor: default; }
+/* The engines a model is marked for (issue #23), in their column (issue #92): one toggle an engine of the registry, the engine's name in its
+   hover. A press keeps the mark and picks nothing; folded, the row shows the marks set (model-engines.js, base.css), and opens over the
+   columns beside it. */
+.machine-model-engines { display: inline-flex; justify-self: start; gap: 2px; min-width: 0; cursor: default; }
+.machine-model-engines .model-engine-btn { width: 22px; height: 22px; border-radius: var(--ui-r1); font-size: var(--ui-fs-fact); }
+/* A cell's row opened in the list beside the rack (the owner's choice Б, 2026-11-08; machine-head.js MachineMap.moreHtml): what the block of the
+   model picked said of the cell — its name, runner, build and windows; what else it sets; what it holds or where it would go — its note, its
+   buttons, and its last line with the places and the plan. Its frame is the list's own (ui.css .ui-legend-more): over the page, under its row. */
+.machine-more-id { flex: none; font: 600 var(--ui-fs-fact)/1.3 var(--ui-mono); color: var(--ui-muted); }
+.machine-model-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; min-width: 0; }
 .machine-model-line > :empty { display: none; }
 .machine-model-cell-name { font-weight: 650; color: var(--ui-text); }
 .machine-model-quant { font: 500 var(--ui-fs-fact)/1.35 var(--ui-mono); color: var(--ui-text-dim); }
+/* The loaded quant's chip and card in a cell's window (issue #73, the owner's choice «чип + карточка»): the chip says the average bits and
+   the quality in the band's tone; a press opens the card under the line — what the name means, the grades and the next steps up. The chip
+   is as high as its line (issue #131): the 34 px every button keeps (cards.css `button`) made a chip of one line a block of two.
+   The band's tone is ui.css's token (`--ui-band-*`), the one the /quants scale's steps and the launch's scale wear too (issue #210):
+   a band looks the same wherever it is drawn, and the tone's name comes from QuantName.tone, never from a page. */
+.machine-quant-chip { --quant-tone: var(--ui-muted); flex: none; display: inline-flex; align-items: center; gap: var(--ui-s1); min-height: 0; padding: 0 var(--ui-s2);
+  border: 1px solid color-mix(in srgb, var(--quant-tone) 45%, var(--ui-line)); border-radius: 999px; background: color-mix(in srgb, var(--quant-tone) 12%, transparent);
+  color: color-mix(in srgb, var(--quant-tone) 70%, var(--ui-text)); font: 500 var(--ui-fs-fact)/1.6 var(--ui-font); cursor: pointer; }
+.machine-quant-chip.is-low { --quant-tone: var(--ui-band-low); }
+.machine-quant-chip.is-mid { --quant-tone: var(--ui-band-mid); }
+.machine-quant-chip.is-high { --quant-tone: var(--ui-band-high); }
+.machine-quant-chip.is-top { --quant-tone: var(--ui-band-top); }
+.machine-quant-chip.is-ref { --quant-tone: var(--ui-band-ref); }
+.machine-quant-chip[aria-expanded="true"] { background: color-mix(in srgb, var(--quant-tone) 24%, transparent); }
+.machine-quant-card { flex: 1 0 100%; margin: var(--ui-s1) 0; padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2);
+  background: var(--ui-well); color: var(--ui-text-dim); font-size: var(--ui-fs-fact); line-height: 1.45; }
+.machine-quant-card[hidden] { display: none; }
+.machine-quant-card p { margin: 0 0 var(--ui-s1); }
+.machine-quant-card p:last-child { margin-bottom: 0; }
+.machine-quant-card code { font-family: var(--ui-mono); color: var(--ui-text); }
+.machine-quant-band { color: var(--ui-text); }
 .machine-model-ctx { color: var(--ui-muted); white-space: nowrap; }
 .machine-model-ctx.over { color: var(--warn); }
-.machine-model-set { color: var(--ui-muted); }
 .machine-bench-size { color: var(--ui-text-dim); font-variant-numeric: tabular-nums; }
 .machine-bench-fit { font: 600 var(--ui-fs-fact)/1.35 var(--ui-font); }
 .machine-bench-fit--good { color: var(--ui-good); }
 .machine-bench-fit--busy { color: var(--ui-busy); }
 .machine-bench-fit--bad { color: var(--ui-bad); }
 .machine-bench-fit--idle { color: var(--ui-text-dim); }
-.machine-model-acts { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; cursor: default; }
+.machine-model-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: var(--ui-s1); cursor: default; }
 .machine-model-acts .ui-btn, .machine-pick-acts .ui-btn { height: 28px; padding: 0 11px; border-radius: var(--ui-r1); font-size: var(--ui-fs-fact); }
-/* The cell's note (cell-note.js): a third line in the row, the 💬 of the card's note before it, one line however long — the tip has it whole — and a press
-   asks for it again; a cell with none has a ✎ by its buttons (the owner, 2026-11-03: "sign the cells, a comment of my own, visible here"). */
-.machine-model-note { grid-column: 2; justify-self: start; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--ui-busy);
+/* The cell's note (cell-note.js): a line of a saved assembly's Power node, the 💬 of the card's note before it, one line however long — the tip has it
+   whole — and a press asks for it again (the owner, 2026-11-03: "sign the cells, a comment of my own, visible here"); one with none is written in its
+   Settings node's details (topology-nodes.js `nodeServerDetailHtml`). */
+.machine-model-note { align-self: flex-start; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--ui-busy);
   font: italic 500 var(--ui-fs-fact)/1.4 var(--ui-font); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; }
 .machine-model-note:hover { text-decoration: underline; }
 .machine-model-note:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
-.machine-model-acts .machine-model-note-add { width: 28px; padding: 0; }
 /* The chosen cell's last line: what the strip under the rack said and did until 2026-11-02. A plan's Start stands in for the row's own Start, which would
-   start the cell as it was; a working cell keeps its Stop. */
-.machine-pick { grid-column: 2 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px var(--ui-s3); padding-top: 4px; cursor: default; }
+   start the cell as it was; a working cell keeps its Stop. In a row opened its places stand at its start, its words over them. */
+.machine-pick { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px var(--ui-s3); padding-top: 4px; cursor: default; }
 .machine-pick:empty { display: none; }
 .machine-pick-words { flex: 1 1 240px; min-width: 0; color: var(--ui-text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
 .machine-pick-words b { font-weight: 650; }
@@ -442,43 +481,16 @@
 .machine-pick--busy .machine-pick-words b { color: var(--ui-busy); }
 .machine-pick--bad .machine-pick-words b { color: var(--ui-bad); }
 .machine-pick-acts { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
-.machine-pick-acts .ui-pill { height: 28px; flex: none; }
-.machine-model-launch:has(.machine-pick[data-t-state="planned"]:not([hidden])) [data-t="machine-model-start"] { display: none; }
-.machine-model-nolaunch { margin: 0; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); }
-/* The prose is read on the row of the list that is picked (the owner, 2026-11-06), so it stands under its row, inside the list's own padding:
-   a row that is not picked has nothing to say but its parts. */
-.machine-model-said {
-  margin: 0 var(--ui-s2) var(--ui-s2);
-  padding: 8px 10px;
-  border-radius: var(--ui-r2);
-  border: 1px dashed var(--ui-line-strong);
-  color: var(--ui-text-dim);
-  font: 500 var(--ui-fs-fact)/1.45 var(--ui-font);
-  white-space: pre-wrap;
-}
-.machine-model-said b { color: var(--ui-text); font-weight: 650; }
-.machine-model-said.is-unread { color: var(--ui-busy); }
-/* Narrow, nothing goes: a row's name takes its own line over the rest, and a cell's buttons a line of their own. */
-@media (max-width: 760px) {
-  .machine-model-choose { grid-template-columns: minmax(0, 1fr) auto auto auto; }
-  .machine-model-title { grid-column: 1 / -1; }
-  .machine-model-launch { grid-template-columns: 92px minmax(0, 1fr); }
-  .machine-model-acts { grid-column: 1 / -1; grid-row: auto; }
-  .machine-pick { grid-column: 1 / -1; }
-}
+.ui-legend-more .machine-pick-acts { justify-content: flex-start; margin-left: 0; }
+.ui-legend-more .machine-pick-words { flex-basis: 100%; }
 
 /* The map and the list of models show every cell of the machine: the board's list of cells keeps only their windows, which open from
    there, and draws no line of its own. */
 .machine-page .fold-slot > .cell-row { display: none; }
 
-/* The list of models at the left, the column of what the machine runs them with at the right (1.3.636); one under the other on
-   a narrow screen. */
-.machine-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); align-items: stretch; }
-.machine-main { display: flex; flex-direction: column; min-width: 0; }
-@media (max-width: 1100px) {
-  .machine-grid { grid-template-columns: minmax(0, 1fr); }
-}
-.machine-side { display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--ui-line); background: color-mix(in srgb, var(--ui-surface) 45%, var(--ui-ground)); }
+/* The rack is the only column in the page grid. The two edge panels are outside it (#491). */
+.machine-grid { display: grid; grid-template-columns: minmax(0, 1fr); flex: none; }
+.machine-side { display: flex; flex-direction: column; min-width: 0; background: color-mix(in srgb, var(--ui-surface) 45%, var(--ui-ground)); }
 .machine-side-part {
   display: flex;
   flex-direction: column;
@@ -500,6 +512,51 @@
    keep its look and lose its edge padding. */
 .machine-side .node-launchers { margin: 0; padding: 0; }
 
+/* Keep the board monitor's label box and panel anchor (#491, #671). A low window shortens the labels.
+   The longest translation can grow when the viewport fits the extra height. */
+html[data-board-view="machine"] { scrollbar-width: thin; }
+.machine-drawer {
+  --machine-drawer-top: clamp(104px, 18dvh, 165px);
+  top: var(--machine-drawer-top);
+}
+/* All panels hang off the drawer, not off their tab: the tabs stand one under another, and a panel anchored to its own tab would
+   start at that tab's height, so the lower one would open lower than the higher. */
+.machine-drawer .edge-tab { position: static; }
+.machine-drawer .machine-main { height: 100dvh; }
+.machine-drawer [data-model-count] { font-size: var(--ui-fs-label); color: var(--ui-muted); }
+/* Beside the tabs, over the map when it must: the owner's «по старому» (#702, 2026-12-16) undid #696's panels under the map. */
+.machine-drawer .edge-panel {
+  max-height: min(720px, calc(100dvh - var(--machine-drawer-top) - 16px));
+  scrollbar-width: thin;
+}
+.machine-drawer .edge-tab:not([data-open]) > .edge-panel { visibility: hidden; pointer-events: none; }
+.machine-drawer .edge-tab[data-open] > .edge-panel { opacity: 1; transform: none; pointer-events: auto; }
+.machine-drawer .edge-tab[data-open="pinned"]::before { content: ""; position: fixed; inset: 0; z-index: -1;
+  background: color-mix(in srgb, var(--panel) 24%, transparent); }
+.machine-dragging .machine-drawer .edge-tab[data-open]::before { display: none; }
+.machine-drawer .edge-label { position: relative; cursor: pointer; font-family: inherit; }
+.machine-drawer .edge-label span { max-height: clamp(90px, 100dvh - 474px, 142px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.machine-drawer .edge-label[aria-expanded="true"] { background: var(--accent); color: var(--ui-on-series); }
+.machine-drawer .edge-label:focus-visible { outline: 2px solid var(--ui-text); outline-offset: -4px; }
+.machine-running { position: absolute; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+.machine-panel-head { display: flex; align-items: center; justify-content: space-between; flex: none; margin-bottom: var(--ui-s2);
+  font: 650 var(--ui-fs-body)/1.3 var(--ui-font); }
+.machine-panel-head button { width: 32px; height: 32px; padding: 0; color: inherit; }
+.machine-drawer .machine-builds { width: min(430px, calc(100vw - 42px)); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.machine-dragging .machine-drawer .machine-builds {
+  --start: max(var(--map-bottom, 0px), var(--machine-drawer-top));
+  top: calc(var(--start) - var(--machine-drawer-top));
+  max-height: calc(100dvh - var(--start) - 8px);
+  transition: none;
+}
+@media (max-height: 484px) {
+  .machine-dragging .machine-builds .machine-panel-head { display: none; }
+  .machine-dragging .machine-drawer .machine-builds { padding-block: 0; }
+  .machine-drawer { gap: 2px; }
+  .machine-drawer .edge-label { min-height: 0; height: calc((100dvh - var(--machine-drawer-top) - 10px) / 3); }
+  .machine-drawer .edge-label span { max-height: 100%; }
+}
+
 /* Under the head, the cells' list keeps only their windows and a cell in trouble: one column, no divider. */
 .machine-page > .node-body.machine-cells { grid-template-columns: minmax(0, 1fr); padding: 0; gap: 0; }
 .machine-page > .node-body.machine-cells::before { display: none; }
@@ -507,9 +564,8 @@
    (nodeStartingCardHtml) is what can still show here: then it is a strip under the panes. */
 .machine-page > .machine-cells > .node-servers { gap: 0; padding: 0; }
 
-/* The panes, where the screen is wide enough for two: the page is the window, and the board's boxes around it give their room to
-   the panes. The tools of the board's head stand at the right of the head strip, which keeps them that room. Narrower, the page
-   scrolls as one, with its head and the sections in one column. */
+/* On a wide screen the page is the window, and the board's boxes around it give their room to the rack.
+   The tools of the board's head stand at the right of the head strip. On a narrower screen the page scrolls as one. */
 @media (min-width: 1101px) {
   html[data-board-view="machine"]:has(.machine-page) { overflow: hidden; }
   html[data-board-view="machine"] body:has(.machine-page) { height: 100dvh; display: flex; flex-direction: column; }
@@ -526,12 +582,80 @@
   .machine-page.node-card { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .machine-page > .ui-win--page { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .machine-page .ui-win-head { padding-right: 250px; }
-  /* The rack across the page above the panes: it stays in sight while they scroll, a cell's row a short way from its lane. On a window too
-     low to hold both, the page scrolls as one and the panes keep a height of their own. */
+  /* A window too short for the lanes and the launch builder scrolls within the page body. */
   .machine-page > .ui-win--page > .ui-win-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
-  .machine-page > .ui-win--page > .ui-win-body > .machine-map { flex: none; }
-  .machine-grid { flex: 1 1 auto; min-height: 420px; grid-template-columns: minmax(0, 1fr) 360px; }
-  .machine-main, .machine-side { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  /* The launch block's row takes what the window leaves (the owner, 2026-12-05, on a screenshot of a live machine: «верхние блоки до низа
+     то надо было продолжить»): since #491 the model list is no longer under the top block, and the window's room stood empty below it.
+     The floor of the row is the block's own `--stage-height`, so a window too low for it scrolls as the body's documented fallback. */
+  /* The page grid is the room the body leaves, not a block of its own height: only then does the top block have a bottom to reach.
+     Its automatic minimum keeps the stack's own height, and a window lower than that scrolls as the body's documented fallback. */
+  .machine-grid { flex: 1 1 auto; grid-template-rows: 1fr; }
+  .machine-top { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; flex: none; border-bottom: 1px solid var(--ui-line); }
+  .machine-map { grid-column: 1; grid-row: 1; padding: 10px 12px 12px 24px; }
+  .machine-build { grid-column: 1; grid-row: 2; border-bottom: 0; align-content: start; }
+}
+/* The model disk drawer (#695). The list grows in the drawer's own scroll area. */
+.machine-drawer .edge-panel:has(.disk-shelf) { width: min(760px, calc(100vw - 42px)); padding: var(--ui-s3); }
+.disk-shelf { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s3); min-width: 0; color: var(--ui-text);
+  font: 500 var(--ui-fs-row)/1.45 var(--ui-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.disk-shelf :is(button,input,select,summary):focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.disk-shelf :is(input,select) { width: min(100%, 230px); min-height: 32px; padding: var(--ui-s1) var(--ui-s2);
+  border: 1px solid var(--ui-line-strong); background: var(--ui-ground); color: inherit; border-radius: var(--ui-r1); font: inherit; }
+.disk-shelf [data-disk-options]:empty { display: none; }
+.disk-shelf { position: relative; }
+.disk-shelf [data-disk-choose] { position: absolute; inset-inline-end: 0; inset-block-start: -4px; max-width: 48%; }
+.disk-shelf:has([data-disk-choose]) [data-disk-space]:first-child .ds-path { padding-inline-end: 48%; min-height: 28px; }
+.disk-shelf [data-disk-options]:not(:empty) { padding-inline-end: 50%; }
+.ds-head, .ds-outcome, .ds-extra .mdisk-head { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
+.ds-head strong { font-size: var(--ui-fs-body); }
+.ds-head small, .ds-numbers small, .ds-key, .ds-detail { color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.ds-path bdi:last-child { white-space: nowrap; }
+.ds-path { font: 600 var(--ui-fs-row)/1.45 var(--ui-mono); margin-block-end: var(--ui-s2); }
+.disk-shelf [data-disk-space] + [data-disk-space] { margin-block-start: var(--ui-s3); padding-block-start: var(--ui-s3); border-block-start: 1px solid var(--ui-line); }
+.ds-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-s2); }
+.ds-numbers > div { display: flex; flex-direction: column; justify-content: space-between; }
+.ds-numbers strong { font: 650 var(--ui-fs-figure)/1.4 var(--ui-font); }
+.ds-numbers > div:last-child strong, .ds-used summary > span:last-child { color: var(--ui-good); }
+.ds-bar { display: flex; height: 10px; border-radius: var(--ui-r1); overflow: hidden; margin-block: var(--ui-s2); }
+.ds-work { background: var(--ui-series-1); }
+.ds-cache { background: var(--ui-series-2); }
+.ds-service { background: var(--ui-series-4); }
+.ds-other { background: var(--ui-line-strong); }
+.ds-reserve { background: var(--ui-series-3); }
+.ds-room { background: var(--ui-series-6); }
+.ds-key { display: flex; flex-wrap: wrap; gap: var(--ui-s1) var(--ui-s3); }
+.disk-shelf span > i { display: inline-block; width: 8px; height: 8px; margin-inline-end: var(--ui-s1); border-radius: 50%; }
+.ds-outcome { border-inline-start: 3px solid var(--ui-series-1); background: var(--ui-well); padding: var(--ui-s3); border-radius: var(--ui-r1); }
+.ds-outcome [data-disk-result] { flex: 1 1 280px; min-width: 0; }
+.ds-outcome strong { display: block; margin-block-end: var(--ui-s1); text-align: start; }
+.ds-outcome details { margin-block-start: var(--ui-s2); }
+.ds-outcome ol { padding-inline-start: var(--ui-s4); margin-block-end: 0; }
+.disk-shelf summary { cursor: pointer; padding-block: var(--ui-s2); }
+.disk-shelf summary:hover { color: var(--ui-act-strong); }
+.ds-row, .ds-extra { border-block-start: 1px solid var(--ui-line); }
+.ds-row summary { display: grid; gap: var(--ui-s2); align-items: center; grid-template-columns: 12px minmax(0, 1.65fr) minmax(0, 1fr) minmax(0, .75fr) minmax(0, 1fr); }
+.disk-shelf details > summary { list-style: none; }
+.disk-shelf details > summary::-webkit-details-marker { display: none; }
+.disk-shelf details > summary::before {
+  content: ""; display: inline-block; width: .9em; height: .9em; vertical-align: -.1em;
+  background-color: currentColor; mask: var(--icon-right) center / contain no-repeat;
+}
+.disk-shelf details[open] > summary::before { mask: var(--icon-down) center / contain no-repeat; }
+.disk-shelf details:not(.ds-row) > summary::before { margin-inline-end: var(--ui-s1); }
+.ds-row summary > bdi:first-child { font-weight: 650; }
+.ds-row summary > span { color: var(--ui-text-dim); font-size: var(--ui-fs-fact); }
+.ds-row summary > bdi:nth-child(3) { text-align: end; padding-inline-end: var(--ui-s1); }
+.ds-detail { padding: var(--ui-s2); background: var(--ui-well); }
+.ds-detail code { display: block; margin-block: var(--ui-s1); white-space: normal; }
+.ds-detail .mdisk-quant-pick { color: var(--ui-act-strong); text-decoration: underline; }
+.ds-extra .mdisk-row { margin-block: var(--ui-s2); }
+@media (max-width: 660px) {
+  .machine-side-part:has(.disk-shelf) { padding: var(--ui-s2); }
+  .ds-head input { width: 100%; }
+  .ds-row summary { grid-template-columns: 10px minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--ui-s1); }
+  .ds-row summary > span:nth-child(2) { grid-row: 2; grid-column: 2; }
+  .ds-row summary > span:last-child { grid-row: 2; grid-column: 3; text-align: end; }
+  .ds-numbers strong { font-size: var(--ui-fs-body); }
 }
 
 /* The model disk of a machine's page (model-disk.js; the owner, 2026-11-03: "make it prettier"). The cache's head with its state and its switch, the disk as a bar
@@ -548,6 +672,10 @@
   background: var(--ui-surface);
 }
 .mdisk-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-s2); min-width: 0; }
+/* The off cache's fold (issue #61): the caret that opens the compact line into the disk and the rows, as the work-folder quant's caret. */
+.mdisk-fold { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--ui-r1); background: transparent; color: var(--ui-muted); font-size: var(--ui-fs-label); cursor: pointer; }
+.mdisk-fold:hover { background: var(--ui-well); color: var(--ui-text); }
+.mdisk-fold:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
 .mdisk-name { font: 700 var(--ui-fs-row)/1.2 var(--ui-font); color: var(--ui-text); cursor: help; }
 .mdisk-actions { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--ui-s1); margin-left: auto; }
 .mdisk-figures { font: 500 var(--ui-fs-fact)/1.35 var(--ui-font); color: var(--ui-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -568,7 +696,7 @@
 .mdisk-row--bad { border-color: color-mix(in srgb, var(--ui-bad) 55%, transparent); background: color-mix(in srgb, var(--ui-bad) 10%, var(--ui-well)); }
 .mdisk-row--bad .mdisk-label, .mdisk-row--bad .mdisk-note { color: var(--ui-bad); }
 .mdisk-row .ui-btn--icon { width: var(--ui-h-quiet); height: var(--ui-h-quiet); }
-/* The cache's card and the card of Strata's folder, one under the other: Strata's is a shelf of its own, and its row is the card itself, not a box in a box. A card
+/* The cache's card and the card of the SSD cache, one under the other: the SSD cache is a shelf of its own, and its row is the card itself, not a box in a box. A card
    whose folder stops a start (none chosen) is red, as its row was. */
 .mdisk-stack { display: flex; flex-direction: column; gap: var(--ui-s3); min-width: 0; }
 .mdisk--work > .mdisk-row { padding: 0; border: 0; background: none; }
@@ -576,7 +704,367 @@
 .mdisk--work .mdisk-row-head > .mdisk-label { font: 700 var(--ui-fs-row)/1.2 var(--ui-font); letter-spacing: normal; text-transform: none; color: var(--ui-text); }
 .mdisk--work .mdisk-row--bad .mdisk-row-head > .mdisk-label { color: var(--ui-bad); }
 .mdisk--bad { border-color: color-mix(in srgb, var(--ui-bad) 55%, transparent); background: color-mix(in srgb, var(--ui-bad) 10%, var(--ui-surface)); }
+/* The whole disk under the work folder (issue #34): the models, the folder's rest, what lies outside it (hatched,
+   unmarked), the free track; the «at most» limit a tick. The same idea as the disk card on /models (#25). */
+.mdisk-work-disk { display: grid; gap: var(--ui-s1); }
+.mdisk-work-bar { position: relative; display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--ui-line) 60%, transparent); }
+.mdisk-work-bar i { display: block; height: 100%; }
+.mdisk-work-bar .is-models { background: var(--ui-act); }
+.mdisk-work-bar .is-rest { background: color-mix(in srgb, var(--ui-act) 45%, var(--ui-line)); }
+.mdisk-work-bar .is-other { background: var(--ui-hatch); }
+.mdisk-work-limit { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ui-text); }
 .mdisk-moving { display: flex; flex-direction: column; gap: var(--ui-s1); }
 .mdisk-error { font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); color: var(--ui-bad); overflow-wrap: anywhere; }
 .mdisk-foreign { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-s2); cursor: help; }
 .mdisk-foreign .mdisk-note { flex: 1 1 160px; color: var(--ui-busy); }
+/* The engine's own data folders (issue #258): a card of its own under the SSD cache's, read-only — the caravan shows and weighs, never touches. Each folder a path with its
+   weight under it; a gone folder said in red. No move, no delete: only the list and the weight. */
+.mdisk--enginedata > .mdisk-row { padding: 0; border: 0; background: none; }
+.mdisk--enginedata .mdisk-row-head > .mdisk-label { font: 700 var(--ui-fs-row)/1.2 var(--ui-font); letter-spacing: normal; text-transform: none; color: var(--ui-text); }
+.mdisk-enginedata-row { display: flex; flex-direction: column; gap: var(--ui-s1); min-width: 0; padding: var(--ui-s1) 0; }
+
+/* Request controls remain tied to the request, including concurrent clients. */
+.request-reasoning-list { display: grid; gap: var(--ui-s1); margin-top: var(--ui-s2); }
+.request-reasoning-list > small, .request-reasoning-empty { color: var(--ui-muted); font-size: var(--ui-fs-label); }
+.request-reasoning-request > summary { display: flex; align-items: center; gap: var(--ui-s2); cursor: pointer; flex-wrap: wrap; font-size: var(--ui-fs-fact); }
+.request-reasoning-badge { display: inline-block; padding: var(--ui-s1) var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r1); color: var(--ui-text-dim); font-size: var(--ui-fs-label); }
+.request-reasoning-badge[data-reasoning-mode="on"] { color: var(--ui-series-3); border-color: currentColor; }
+.request-reasoning-badge[data-reasoning-mode="conflict"] { color: var(--ui-busy); }
+.request-reasoning-details { color: var(--ui-text-dim); font-size: var(--ui-fs-fact); padding: var(--ui-s2); }
+.request-reasoning-details p { color: var(--ui-muted); }
+.request-reasoning-details pre { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ui-fs-label)/1.4 var(--ui-mono); }
+
+/* Owned cached quants in the model-disk window. */
+.mdisk-inventory { display: grid; gap: var(--ui-s2); margin-block: var(--ui-s2); max-height: 45vh; overflow-y: auto; }
+.mdisk-quant { padding-block: var(--ui-s2); border-top: 1px solid var(--ui-line); min-width: 0; }
+/* The picked model's quant stands lit (issue #35); the caret folds and unfolds the rest. */
+.mdisk-quant.is-picked { background: color-mix(in srgb, var(--ui-act) 10%, transparent); border-radius: var(--ui-r2); padding-inline: var(--ui-s2); }
+.mdisk-quant-toggle { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--ui-r1); background: transparent; color: var(--ui-muted); font-size: var(--ui-fs-label); cursor: pointer; }
+.mdisk-quant-toggle:hover { background: var(--ui-well); color: var(--ui-text); }
+.mdisk-quant-toggle:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.mdisk-quant-head { display: flex; align-items: center; gap: var(--ui-s2); }
+.mdisk-quant-head > div, .mdisk-quant-head > .mdisk-quant-pick { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-fs-fact); }
+/* The row's name picks the model on the left too (issue #38): the same handle the Models list rows wear. */
+.mdisk-quant-pick { display: block; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.mdisk-quant-pick:hover strong { color: var(--ui-act-strong); }
+.mdisk-quant-pick:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.mdisk-quant-state { display: block; color: var(--ui-muted); font-size: var(--ui-fs-label); margin-top: var(--ui-s1); }
+.mdisk-quant-repo { display: block; color: var(--ui-muted); font-size: var(--ui-fs-label); overflow-wrap: anywhere; }
+.mdisk-quant-size { white-space: nowrap; font: 500 var(--ui-fs-fact)/1.2 var(--ui-mono); }
+.mdisk-quant-progress { display: flex; gap: var(--ui-s2); align-items: center; color: var(--ui-muted); font-size: var(--ui-fs-label); margin-top: var(--ui-s2); }
+.mdisk-quant-progress progress { flex: 1; min-width: 0; height: var(--ui-s2); accent-color: var(--ui-series-1); }
+
+/* The machine's on-demand groups in the list beside the lanes (on-demand-list.js, issue #455; screen 1 of the mockup of #453): a section of the
+   list each, after its own. The list's items stand flat, one under another (the live patch keeps each by its key), so the section's frame is
+   drawn by its items together: the head's item opens it, its assemblies' items carry its sides, the foot's item closes it. */
+.machine-rack-list .on-demand-list-item--top, .machine-rack-list .on-demand-list-item--in, .machine-rack-list .on-demand-list-item--end {
+  padding-inline: var(--ui-s2); border: 1px solid var(--ui-line); background: color-mix(in srgb, var(--ui-surface) 75%, transparent); }
+.machine-rack-list .on-demand-list-item--top { margin-top: var(--ui-s3); padding-top: var(--ui-s1); border-bottom: 0; border-radius: var(--ui-r2) var(--ui-r2) 0 0; }
+.machine-rack-list .on-demand-list-item--in { border-block: 0; }
+.machine-rack-list .on-demand-list-item--end { padding-bottom: var(--ui-s2); border-top: 0; border-radius: 0 0 var(--ui-r2) var(--ui-r2); }
+/* The head: «On demand · GPU 1 · RTX 5090», the card's name as its lane says it, and the group's «⋯». */
+.on-demand-list-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--ui-s2);
+  min-height: 30px; padding-inline-start: var(--ui-s1); }
+.on-demand-list-cap { min-width: 0; overflow: hidden; color: var(--ui-muted); font: 650 var(--ui-fs-label)/1.4 var(--ui-font);
+  letter-spacing: .05em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.on-demand-list-cap b { color: var(--lane-c); font-weight: 650; letter-spacing: 0; text-transform: none; }
+.on-demand-list-switch { display: inline-flex; flex: none; align-items: center; gap: var(--ui-s1); color: var(--ui-muted);
+  font: 650 var(--ui-fs-fact)/1.2 var(--ui-font); }
+.on-demand-list-switch[data-od-list-state="on"] { color: var(--ui-good); }
+.on-demand-list-recovery { display: flex; flex-wrap: wrap; gap: var(--ui-s1); margin: var(--ui-s1) 0 var(--ui-s2); padding-inline: var(--ui-s1); }
+.on-demand-list-recovery .ui-btn { height: auto; min-height: var(--ui-h-quiet); white-space: normal; }
+/* The rack's list scrolls. Keep the group's choices in its flow so an open menu at the end can be scrolled into view. */
+.on-demand-list-line .ui-menu { display: contents; }
+.on-demand-list-line .ui-menu .ui-btn--icon { grid-column: 3; width: 28px; height: 28px; }
+.on-demand-list-line .ui-menu-list { position: static; grid-column: 1 / -1; min-width: 0; max-height: min(50vh, 420px); overflow: auto; }
+.on-demand-list-line .ui-menu-item { text-align: start; overflow-wrap: anywhere; }
+/* The panel of the group's two figures, under its head while it stands open. */
+.on-demand-list-panel { display: grid; gap: var(--ui-s2); margin: var(--ui-s1) 0 var(--ui-s2); padding: var(--ui-s2); border-radius: var(--ui-r1); background: var(--ui-well); }
+.on-demand-list-panel .dlg-field-box input { width: 90px; }
+.on-demand-list-panel-foot { display: flex; justify-content: flex-end; gap: var(--ui-s2); }
+.on-demand-list-words { margin: var(--ui-s1) 0; padding: 0 var(--ui-s1); color: var(--ui-bad); font: 600 var(--ui-fs-fact)/1.45 var(--ui-font); white-space: normal;
+  overflow-wrap: anywhere; }
+/* The two faces share one track so the text can change without moving the figure or the rows below. */
+.on-demand-list-name { display: grid; grid-template-columns: minmax(0, 1fr); }
+.on-demand-list-name > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; }
+.on-demand-list-name[data-od-list-mode="cycle"] > span { transition: opacity 200ms ease; }
+.on-demand-list-name[data-od-list-phase="name"] > .on-demand-list-model,
+.on-demand-list-name[data-od-list-phase="status"] > [data-od-list-words] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .on-demand-list-name[data-od-list-mode="cycle"] > span { transition: none; }
+}
+/* Only a gone assembly has a line below its row, with its press to leave the group. */
+.on-demand-list-why { display: flex; align-items: center; gap: var(--ui-s2); min-width: 0; margin: -2px 0 3px;
+  padding: 0 var(--ui-s1) 0 calc(var(--ui-s1) + 9px + var(--ui-s2) + 14px + var(--ui-s2)); color: var(--ui-muted); font: 500 var(--ui-fs-label)/1.35 var(--ui-font); }
+.on-demand-list-why > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-demand-list-why--card { color: var(--ui-good); }
+.on-demand-list-why--swap { color: var(--ui-act-strong); }
+.on-demand-list-why--wait, .on-demand-list-why--noroom { color: color-mix(in srgb, var(--ui-busy) 85%, var(--ui-text)); }
+.on-demand-list-why--bad { color: color-mix(in srgb, var(--ui-bad) 80%, var(--ui-text)); font-weight: 650; }
+.on-demand-list-why .ui-btn { flex: none; height: var(--ui-h-quiet); padding: 0 var(--ui-s2); }
+.on-demand-list-empty { margin: 0; padding: var(--ui-s1) var(--ui-s1) 0; color: var(--ui-muted); font: 500 var(--ui-fs-fact)/1.45 var(--ui-font); white-space: normal; }
+/* The hint occupies the first line of the group body. Hidden rows keep their height, so the drop target and the following groups stay in place. */
+.machine-rack-list .on-demand-list-item--drop { position: relative; height: 0; }
+.on-demand-list-item--in[data-od-list-replaced] > *, .on-demand-list-empty[data-od-list-replaced] { visibility: hidden; }
+.on-demand-list-drop { position: absolute; z-index: 1; inset: 0 calc(var(--ui-s2) + 1px) auto; height: 18px; box-sizing: border-box;
+  padding-inline: var(--ui-s1); border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r1); color: var(--ui-muted);
+  font: 500 var(--ui-fs-label)/16px var(--ui-font); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.on-demand-list-drop b { color: var(--ui-act-strong); font-weight: 700; }
+.on-demand-list-drop[data-t-state="ok"] { border-color: var(--ui-act); color: var(--ui-text-dim); }
+.on-demand-list-drop[data-t-state="no"] { opacity: .45; }
+.on-demand-list-drop[data-od-over] { border-style: solid; border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 16%, transparent);
+  color: var(--ui-text); font-weight: 600; opacity: 1; }
+.on-demand-list-drop[data-od-over][data-t-state="no"] { border-color: var(--ui-bad); background: color-mix(in srgb, var(--ui-bad) 13%, transparent);
+  color: color-mix(in srgb, var(--ui-bad) 70%, var(--ui-text)); }
+/* Where one of a group's assemblies is dropped out of it: over the group, outside its frame, only while one of them is carried. */
+.machine-rack-list .on-demand-list-item--out { margin-top: var(--ui-s3); }
+.on-demand-list-out { padding: 7px var(--ui-s2); border: 1.5px dashed var(--ui-act); border-radius: var(--ui-r1); color: var(--ui-text-dim);
+  font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); text-align: center; white-space: normal; overflow-wrap: anywhere; }
+.on-demand-list-out[data-od-over] { padding-block: 12px; border-style: solid; background: color-mix(in srgb, var(--ui-act) 16%, transparent); color: var(--ui-text);
+  font-weight: 600; }
+/* The tag under the pointer over a group that does not take the assembly: red, as the ring of a lane it may not lie on. */
+.machine-drag-tag.is-refused { background: var(--ui-bad); color: var(--ui-text); }
+.machine-drag-tag.is-refused::before { content: ""; display: inline-block; width: 1em; height: 1em; vertical-align: -.14em; background-color: currentColor; mask: var(--icon-blocked) center / contain no-repeat; pointer-events: none; margin-inline-end: .25em; }
+/* The press that makes a group on a card no group holds, at the list's end. */
+.machine-rack-list .on-demand-list-item--add { margin-top: var(--ui-s3); }
+.on-demand-list-add .ui-btn { width: 100%; justify-content: flex-start; gap: var(--ui-s2); height: var(--ui-h-quiet); border: 1.5px dashed var(--ui-line-strong);
+  color: var(--ui-text-dim); }
+.machine-rack-list .on-demand-list-note { margin-top: var(--ui-s3); }
+
+.train-tone-0 { --wagon: var(--ui-series-1); }
+.train-tone-1 { --wagon: var(--ui-series-2); }
+.train-tone-2 { --wagon: var(--ui-series-3); }
+.train-tone-3 { --wagon: var(--ui-series-6); }
+.train-tone-4 { --wagon: var(--ui-series-5); }
+.train-tone-5 { --wagon: var(--ui-series-4); }
+/* #698. Only the map uses a rotating column. Keep the metric nodes alive for charts.js. */
+.machine-map { container: placement / inline-size; min-width: 0; gap: 0; --metric-width: 210px; --lane-who: 240px; }
+.machine-rack-lanes.ui-lanes {
+  --lane-who: 240px; padding-inline: var(--ui-s3); background: var(--ui-surface);
+  border-radius: var(--ui-r3) var(--ui-r3) 0 0; box-shadow: inset 0 0 0 1px var(--ui-line);
+  grid-template-columns: var(--lane-who) 8px minmax(0, 1fr) auto var(--metric-width);
+  row-gap: 0; color: var(--ui-text); font: 500 var(--ui-fs-fact)/1.25 var(--ui-font); }
+.rack-header, .machine-rack-lanes .ui-lane-heads {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: var(--ui-s2); height: 54px;
+  box-shadow: inset 0 -1px var(--ui-line); color: var(--ui-muted); }
+.rack-header { display: grid; grid-template-columns: subgrid; grid-template-rows: 30px 24px; gap: 0; }
+.rack-header .rack-title { grid-area: 1 / 1 / 2 / 4; color: var(--ui-text); font-size: var(--ui-fs-section); align-self: end; }
+.rack-columns { display: grid; grid-template-columns: subgrid; grid-area: 2 / 1 / 3 / 4; font-size: var(--ui-fs-label); }
+.rack-columns span + span { grid-column: 3; }
+.rack-switch { grid-area: 1 / 5 / 3 / 6; }
+.rack-icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vertical-align: middle; }
+.rack-switch button { min-width: 0; }
+.rack-header button[data-rack-menu] { background: transparent; border: none; font-weight: 700; }
+.rack-header button[data-rack-menu] .rack-icon { width: 12px; }
+.rack-menu, .train-controls { position: absolute; z-index: 7; background: var(--ui-surface); color: var(--ui-text);
+  padding: var(--ui-s2); border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); }
+.rack-menu:not([hidden]) { display: grid; gap: var(--ui-s1); top: 48px; inset-inline-end: var(--ui-s2); width: min(220px, 92%); }
+.rack-menu [aria-pressed="true"] { border-color: var(--ui-act); }
+.rack-menu label { display: flex; align-items: center; justify-content: space-between; }
+.rack-device { display: contents; }
+.machine-rack-lanes .machine-lane-pic { width: 20px; height: 20px; color: var(--ui-muted); }
+.machine-rack-lanes .ui-lane-head .ui-lane-label { color: var(--ui-text); font-weight: 700; }
+.rack-capacity, .rack-device small { color: var(--ui-muted); font-variant-numeric: tabular-nums; font-size: var(--ui-fs-label); }
+.rack-capacity { margin-inline-start: auto; }
+.rack-device small { width: 38px; text-align: end; flex: none; }
+.machine-rack-lanes .ui-lane-head { padding-inline-start: var(--ui-s1); border-inline-start: 3px solid transparent; }
+.machine-rack-lanes .rack-inspected .ui-lane-head, .machine-rack-lanes .ui-lane:has([data-disk-tone="current"]) .ui-lane-head { border-color: var(--ui-act); }
+.rack-switch { display: grid; grid-template-columns: 27px 1fr 27px 27px; width: var(--metric-width); gap: var(--ui-s1); text-align: center; }
+.rack-switch [data-rack-menu] { display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: center; }
+.rack-ticks { grid-column: 1 / -1; display: flex; gap: var(--ui-s1); margin-top: 3px; justify-content: center; }
+.rack-ticks i { background: var(--ui-line-strong); border-radius: var(--ui-r1); width: 8px; height: 3px; }
+.rack-ticks i.on { background: var(--ui-act); }
+.rack-header :is(button,select), .rack-detail button, [data-machine-train] button, .train-wagon input {
+  padding: var(--ui-s1) var(--ui-s2); border: 1px solid var(--ui-line-strong); min-height: 26px;
+  border-radius: var(--ui-r2); color: var(--ui-text); background: var(--ui-surface); font: inherit; cursor: pointer; }
+.rack-header button { padding: 0; min-height: 32px; }
+.rack-header select { width: auto; height: 26px; margin: 0; padding-block: 0; }
+.rack-switch { flex: none; }
+.rack-header button:hover, .rack-detail button:hover { color: var(--ui-act-strong); }
+.machine-rack-lanes .ui-lane--rack { height: 40px; grid-template-columns: subgrid; grid-template-rows: 40px;
+  align-items: center; --lane-gap: 0px; --lane-mid: 20px; box-shadow: inset 0 -1px var(--ui-line); }
+.machine-rack-lanes .ui-lane-head { cursor: pointer; }
+.machine-rack-lanes .ui-lane-spine { height: 100%; }
+.machine-rack-lanes .ui-lane-line { --lane-bar: 100%; grid-column: 3; grid-row: 1; height: 25px; }
+.machine-rack-lanes :is(.ui-lane-free,.ui-lane-foot), .rack-facts > *, .machine-rack-lanes .ui-lane-metric, .train-caption { display: none; }
+.machine-rack-lanes .ui-lane-metrics, .machine-rack-lanes .ui-lane--rack > .ui-lane-say {
+  grid-column: 5; grid-row: 1; grid-template-columns: minmax(0, 1fr); }
+.machine-rack-lanes .ui-lane-metric { justify-content: end; gap: var(--ui-s3); }
+.machine-rack-lanes .ui-lane-metric-val { order: 1; font: 700 var(--ui-fs-fact)/1.2 var(--ui-font); font-variant-numeric: tabular-nums; }
+.machine-rack-lanes .ui-lane-metric-spark { display: inline-flex; }
+.rack-facts { display: contents; }
+.rack-facts > span { grid-row: 1; grid-column: 5; min-width: 0; text-align: end; color: var(--ui-act-strong); font-weight: 700;
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-metric="machineColLoad"] .ui-lane-metric.is-load,
+[data-metric="machineColMemory"] .ui-lane-metric.is-memory,
+[data-metric="machineColPower"] .ui-lane-metric.is-power { display: flex; }
+.machine-map-lanes:not([data-metric]) .rack-now, [data-metric="rackFree"] .rack-now, [data-metric="rackLeft"] .rack-left,
+[data-metric="machineColLoad"] .ui-lane:not(:has(.is-load)) .rack-missing,
+[data-metric="machineColMemory"] .ui-lane:not(:has(.is-memory)) .rack-missing,
+[data-metric="machineColPower"] .ui-lane:not(:has(.is-power)) .rack-missing { display: block; }
+[data-metric="rackLeft"].rack-empty .rack-left { display: none; }
+[data-metric="rackLeft"].rack-empty .rack-header + .ui-lane .rack-open { display: block; white-space: normal; }
+.rack-facts .rack-missing, .rack-facts :is(.rack-now,.rack-left)[title], .machine-rack-lanes .ui-lane-metric-val[title]:not([title=""]) { color: var(--ui-muted); }
+.rack-detail table { width: 100%; font-size: var(--ui-fs-label); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.rack-detail :is(td,th) { padding: var(--ui-s1); border-bottom: 1px solid var(--ui-line); text-align: start; }
+.rack-detail :is(td,th):nth-child(2) { text-align: end; white-space: nowrap; }
+.rack-detail :is(th,td):last-child { min-width: 5em; overflow-wrap: normal; }
+.rack-detail td:first-child { border-inline-start: 3px solid var(--disk-color); }
+.rack-facts .rack-warning:not(:empty) { display: block; grid-column: 3; justify-self: end; max-width: 38%; padding: 2px var(--ui-s2);
+  z-index: 3; color: var(--warn); background: var(--ui-ground); border-radius: var(--ui-r1); pointer-events: none; }
+.rack-facts .rack-warning[data-forecast]:not(:empty) { max-width: 100%; }
+.rack-detail { position: absolute; inset: 0; z-index: 6; background: var(--ui-surface); padding: var(--ui-s3);
+  overflow: auto; overflow-wrap: anywhere; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); }
+.rack-detail button { position: sticky; top: 0; }
+.rack-detail p { margin: var(--ui-s1) 0; }
+[data-train-strip] { grid-row: 1; grid-column: 3; min-width: 0; z-index: 2; pointer-events: none; }
+.train-length { position: relative; display: flex; height: 25px; overflow: hidden; border-radius: var(--ui-r2); background: var(--ui-well); }
+.train-length:empty { display: none; }
+.train-length > span { flex: none; overflow: hidden; white-space: nowrap; text-align: center; line-height: 25px; font-weight: 600;
+  background: color-mix(in srgb, var(--wagon) 32%, var(--ui-ground)); color: var(--ui-text); text-overflow: ellipsis;
+  box-shadow: inset 3px 0 var(--wagon); }
+.train-length .train-caption { display: block; position: absolute; inset: 0; padding-inline: var(--ui-s2);
+  line-height: 25px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.ui-lane:has(.rack-warning:not(:empty)) .train-caption { inset-inline-end: 40%; }
+.machine-rack-lanes .ui-lane-heads .ui-lane-metric--whole { display: block; }
+.machine-rack-lanes .ui-lane-heads .ui-lane-metrics { width: 100%; }
+.machine-rack-lanes .has-say .rack-facts { display: none; }
+.machine-rack-lanes .ui-lane-blk { padding: 0; gap: 0; justify-content: space-between; container: segment / inline-size; }
+.machine-rack-lanes .ui-lane-blk > :is(strong,span) { min-width: 0; margin-inline: var(--ui-s1); font: 650 var(--ui-fs-label)/1.2 var(--ui-font); }
+.machine-rack-lanes .ui-lane-blk > span { flex: none; font-variant-numeric: tabular-nums; }
+.machine-rack-lanes button.ui-lane-blk:not(.is-loading) {
+  background-color: color-mix(in srgb, var(--lane-blk) 55%, var(--ui-ground)); color: var(--ui-text); }
+.machine-rack-lanes .ui-lane-blk--service:not(.is-loading) > :is(strong,span) {
+  background: color-mix(in srgb, var(--lane-blk) 55%, var(--ui-ground)); }
+[data-disk-tone="current"] { --disk-color: var(--ui-act); }
+[data-disk-tone="models"] { --disk-color: var(--ui-series-2); }
+[data-disk-tone="cache"] { --disk-color: var(--ui-series-4); }
+[data-disk-tone="service"] { --disk-color: var(--ui-muted); }
+.machine-rack-lanes .ui-lane-blk[data-disk-tone] { background: color-mix(in srgb, var(--disk-color, transparent) 42%, var(--ui-well));
+  color: var(--ui-text); justify-content: center; box-shadow: inset 1px 0 var(--ui-line); }
+.machine-rack-lanes .ui-lane-blk[data-disk-tone="reserve"] { background: var(--ui-hatch-service), var(--ui-muted); }
+[data-disk-tone] > span, [data-disk-tone]:is([data-disk-tone="reserve"],[data-disk-tone="free"],[data-disk-tone="service"]) strong { display: none; }
+[data-disk-tone="models"] > span { display: block; }
+@container segment (max-width: 110px) {
+  .machine-rack-lanes .ui-lane-blk:not([data-disk-tone]) > strong { display: none; }
+}
+@container segment (max-width: 72px) {
+  .machine-rack-lanes .ui-lane-blk > span { display: none; }
+}
+@container segment (max-width: 42px) {
+  .machine-rack-lanes .ui-lane-blk > strong { display: none; }
+}
+.machine-rack-lanes .ui-lane:has(.train-length:not(:empty)) .ui-lane-bar,
+.machine-rack-lanes .ui-lane:has(.train-length:not(:empty)) .ui-lane-lead { visibility: hidden; }
+.is-forecast > .train-length, .train-wagon.is-changing { outline: 1px dashed var(--ui-act); }
+.ui-lane[data-train-target="ok"] .ui-lane-line, .train-wagon[aria-pressed="true"] { outline: 2px solid var(--ui-act); outline-offset: 1px; }
+.ui-lane[data-train-target="no"] .ui-lane-line { opacity: .5; }
+
+/* The slot exists before inspection. Each area scrolls independently, including the full refusal. */
+[data-machine-train] { box-sizing: border-box; height: 117px; display: grid; align-items: stretch;
+  grid-template-columns: var(--lane-who) minmax(0, 1fr) var(--metric-width); grid-template-rows: 56px 45px; gap: 0 var(--ui-s2);
+  position: relative; padding: var(--ui-s2) var(--ui-s3); background: var(--ui-well);
+  border-radius: 0 0 var(--ui-r3) var(--ui-r3); box-shadow: inset 0 0 0 1px var(--ui-line);
+  font: 500 var(--ui-fs-fact)/1.35 var(--ui-font); color: var(--ui-muted); }
+[data-machine-train] > span { align-self: center; max-height: 100%; overflow: auto; overflow-wrap: anywhere; }
+[data-machine-train] > span:only-child { grid-area: 1 / 1 / -1 / -1; justify-self: center; }
+[data-machine-train] > button { place-self: center; }
+.rack-invite { grid-area: 1 / 1 / -1 / -1; border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r2);
+  display: flex; justify-content: center; align-items: center; gap: var(--ui-s3); padding: var(--ui-s2); text-align: center; }
+.rack-invite .rack-icon, .train-head .rack-icon { width: 22px; height: 20px; color: var(--ui-act); }
+.train-head, .train-controls, .train-commit span, .train-wagons, .train-wagon { min-width: 0; overflow: auto; scrollbar-width: thin; }
+.train-head { grid-area: 1 / 1; color: var(--ui-text); padding-inline-start: var(--ui-s1); }
+.train-head b { display: block; font-size: var(--ui-fs-row); margin-bottom: var(--ui-s1); }
+.train-head strong { font-weight: 500; }
+.train-wagons, .train-controls:not([hidden]), .train-controls div, .train-controls label {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); }
+.train-wagons { grid-area: 1 / 2 / -1 / 3; align-items: stretch; flex-wrap: nowrap; padding: var(--ui-s1);
+  gap: 0; justify-content: safe center; }
+.train-wagon { display: grid; align-content: safe center; flex: 0 0 min(48%, 224px); gap: 3px; padding: var(--ui-s1) var(--ui-s2);
+  border-radius: var(--ui-r2); border: 1px solid color-mix(in srgb, var(--wagon) 60%, var(--ui-line)); color: var(--ui-text);
+  background: color-mix(in srgb, var(--wagon) 15%, var(--ui-surface)); }
+.train-wagon strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.train-wagon[data-machine-part] { cursor: grab; touch-action: pan-x; user-select: none; }
+.train-wagon[data-machine-part]:hover { outline: 1px solid var(--wagon); }
+.train-wagon div { font-size: var(--ui-fs-label); color: var(--ui-muted); }
+.train-wagon b { color: var(--wagon); }
+.train-link { flex: none; align-self: center; width: 12px; height: 6px; border-block: 2px solid var(--ui-muted); }
+.train-step { display: flex; gap: 2px; align-items: center; justify-content: center; font-size: var(--ui-fs-label); }
+.train-step button:first-child { margin-inline-end: var(--ui-s1); }
+.train-step button:last-child { margin-inline-start: var(--ui-s1); }
+.train-step button[data-train-adjust] { width: 27px; height: 28px; padding: 0; }
+.train-wagon input { width: 4em; height: 28px; padding: 0; text-align: center; cursor: text; appearance: textfield; }
+.train-wagon input::-webkit-inner-spin-button { display: none; }
+.train-wagon input::placeholder { opacity: 1; color: var(--ui-text); }
+.train-wagon button[data-train-cards] { display: flex; justify-content: space-between; align-items: center;
+  padding: 0; border: 0; background: transparent; color: var(--ui-act-strong); font-weight: 700; }
+.train-controls { inset-inline: 0; margin-inline: auto; width: min(470px, 100%); max-height: 260px; bottom: 100%; }
+.train-controls div { width: 100%; }
+.train-controls button:disabled { opacity: .55; cursor: not-allowed; }
+.train-refusal { color: var(--ui-bad); overflow-wrap: anywhere; }
+.train-controls input { accent-color: var(--ui-act); }
+.train-commit { grid-area: 1 / 1 / -1 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; pointer-events: none; }
+.train-commit > * { pointer-events: auto; }
+.train-commit span { grid-area: 2 / 1; max-height: 100%; font-size: var(--ui-fs-label); overflow-wrap: anywhere; padding-inline-start: var(--ui-s1); }
+.train-commit [role="alert"] { color: var(--warn); }
+.train-commit div { grid-area: 1 / 3 / -1 / 4; align-self: center; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--ui-s1); }
+.train-commit button { min-height: 32px; padding-inline: var(--ui-s1); overflow-wrap: anywhere; }
+.train-commit button:last-child { grid-column: span 2; background: color-mix(in srgb, var(--ui-act) 45%, var(--ui-surface)); }
+.train-commit button:disabled { opacity: .65; cursor: default; }
+[data-machine-train] button:is([aria-pressed="true"], :hover, [data-train-action="save"]) {
+  background: color-mix(in srgb, var(--ui-act) 20%, var(--ui-surface)); border-color: var(--ui-act); }
+@container rack (max-width: 1190px) {
+  .machine-rack-lanes [data-t="machine-map-shelf"] { height: 55px; grid-template-rows: 30px 21px; }
+  .machine-rack-lanes [data-t="machine-map-shelf"] .ui-lane-line { height: 15px; }
+  .rack-facts .rack-disk-key { grid-area: 2 / 3; display: flex; gap: var(--ui-s2); white-space: nowrap; overflow: auto; scrollbar-width: thin; font-size: var(--ui-fs-label); }
+  .rack-disk-key span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-inline-end: 3px; border-radius: var(--ui-r1); background: var(--disk-color); }
+  .machine-rack-lanes [data-t="machine-map-shelf"] .ui-lane-blk > * { display: none; }
+}
+@container rack (max-width: 780px) {
+  .machine-rack-lanes .ui-lane--rack[data-t="machine-map-shelf"] { height: 69px; grid-template-rows: 30px 16px 21px; }
+  .rack-facts .rack-disk-key { grid-area: 3 / 1 / 4 / -1; }
+  .machine-rack-lanes.ui-lanes { grid-template-columns: minmax(0, 1fr) 100px; padding-inline: var(--ui-s2); }
+  .machine-rack-lanes .ui-lane--rack { height: 66px; grid-template-rows: 32px 27px; gap: 0; }
+  .machine-rack-lanes .ui-lane-line, .machine-rack-lanes [data-train-strip], .rack-facts .rack-warning:not(:empty) { grid-area: 2 / 1 / 3 / -1; }
+  .machine-rack-lanes .ui-lane-metrics, .machine-rack-lanes .ui-lane--rack > .ui-lane-say, .rack-facts > span { grid-column: 2; }
+  .machine-rack-lanes .ui-lane-head { grid-area: 1 / 1; gap: 3px; }
+  .rack-header { display: grid; grid-template-columns: 1fr auto; }
+  .rack-switch { grid-area: 1 / 2 / 3 / 3; }
+  .rack-columns { grid-area: 2 / 1; display: flex; gap: var(--ui-s3); }
+  .machine-rack-lanes .ui-lane-metric-spark, .machine-rack-lanes .ui-lane-metric-spark svg { width: 22px; }
+  .machine-rack-lanes .ui-lane-metric { gap: 2px; }
+}
+@container rack (max-width: 520px) {
+  .machine-rack-lanes.ui-lanes { grid-template-columns: minmax(0, 1fr) min(30%, 94px); }
+  .rack-header, .machine-rack-lanes .ui-lane-heads { height: 94px; }
+  .rack-header { grid-template-columns: minmax(0,1fr); grid-template-rows: 26px 43px 25px; }
+  .rack-header .rack-title { grid-area: 1 / 1; }
+  .rack-switch { grid-area: 2 / 1; width: 100%; grid-template-columns: 34px 1fr 34px 34px; }
+  .rack-columns { grid-area: 3 / 1; justify-content: space-between; gap: 0; }
+  .rack-menu:not([hidden]) { top: 66px; }
+  .machine-rack-lanes .machine-lane-pic { display: none; }
+  .rack-facts > span, .machine-rack-lanes .ui-lane-metric-val { font-size: var(--ui-fs-label); }
+  .rack-device small { width: 34px; }
+}
+@container placement (max-width: 890px) {
+  [data-machine-train] { height: 238px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 49px 30px 102px 41px; padding-inline: var(--ui-s2); }
+  .rack-invite { flex-direction: column; }
+  .train-wagons { grid-area: 3 / 1; }
+  .train-wagon { flex-basis: min(50% - 6px, 224px); min-width: 118px; padding-inline: var(--ui-s1); font-size: var(--ui-fs-label); }
+  .train-wagon input { width: 3em; }
+  .train-step button:is(:first-child,:last-child) { margin-inline: 0; }
+  .train-wagon button[data-train-cards] .rack-icon { display: none; }
+  .train-commit span { grid-area: 2 / 1; }
+  .train-commit div { grid-area: 4 / 1; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .train-commit button:last-child { grid-column: auto; }
+}
+@container rack (max-width: 270px) {
+  .machine-rack-lanes.ui-lanes { padding-inline: 2px; grid-template-columns: minmax(0,1fr) 70px; }
+  .machine-rack-lanes .ui-lane-head { padding-inline-start: 0; gap: 2px; }
+  .rack-device small { width: auto; }
+  .machine-rack-lanes .ui-lane-metric-spark, .machine-rack-lanes .ui-lane-metric-spark svg { width: 14px; }
+}
+.train-head:focus::after {
+  content: attr(title); position: absolute; z-index: 7; inset-inline-start: 0; bottom: 100%;
+  width: min(400px, 100%); padding: var(--ui-s2); overflow-wrap: anywhere;
+  border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-surface); }

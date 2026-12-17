@@ -1,12 +1,16 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Available resets are a provider fact. Consumption is an explicit confirmed
 // action, never part of pool selection; retries keep the same durable request id.
 // One door leads to the spend (run): the counter in a pool rung's head opens a window that lists the
 // resets that can be spent and asks which, its own button being the confirmation. Opening it, or
 // choosing in it, spends nothing. Until 1.3.464 a second door — the same list as rows under a rung's
 // fold — drew what the window already shows (the operator, 2026-10-11: "лишнее").
-import { t } from "./i18n.js";
-import { api, escapeHtml, toast } from "./utils.js";
+import { drawLane } from "./cloud.js";
 import { appConfirmChoice } from "./dialogs.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { refreshUsageReading } from "./usage-stats.js";
+import { api, escapeHtml, toast } from "./utils.js";
 
 export class SubscriptionResetCards {
   constructor({ redraw = () => {}, refreshed = () => {}, now = () => Date.now(), choice = appConfirmChoice } = {}) {
@@ -66,19 +70,19 @@ export class SubscriptionResetCards {
   chipHtml(account) {
     const id = escapeHtml(String(account.testAliasOf || account.id));
     const n = this.count(account);
-    const warn = this.pending(account) ? `<span class="pool-warn" title="${escapeHtml(t("resetPending"))}">⚠</span>` : "";
+    const warn = this.pending(account) ? `<span class="pool-warn" title="${escapeHtml(t("resetPending"))}">${CaravanIcon.html("warn")}</span>` : "";
     if (n == null) {
-      return warn + (this.failed(account) ? `<span class="pool-resets none" data-t="provider-resets" data-t-state="unknown" title="${escapeHtml(t("resetUnavailable"))}">↺ ?</span>` : "");
+      return warn + (this.failed(account) ? `<span class="pool-resets none" data-t="provider-resets" data-t-state="unknown" title="${escapeHtml(t("resetUnavailable"))}">${CaravanIcon.html("undo")} ?</span>` : "");
     }
     const title = escapeHtml(t(n > 0 ? "resetChoose" : "resetAvailable", { count: String(n) }));
     return warn + (n > 0
-      ? `<button class="pool-resets" type="button" data-pool-resets="${id}" data-t="provider-resets" data-t-state="some" title="${title}" aria-label="${title}">↺ ${n}</button>`
-      : `<span class="pool-resets none" data-t="provider-resets" data-t-state="none" title="${title}">↺ 0</span>`);
+      ? `<button class="pool-resets" type="button" data-pool-resets="${id}" data-t="provider-resets" data-t-state="some" title="${title}" aria-label="${title}">${CaravanIcon.html("undo")} ${n}</button>`
+      : `<span class="pool-resets none" data-t="provider-resets" data-t-state="none" title="${title}">${CaravanIcon.html("undo")} 0</span>`);
   }
 
   // How a saved reset is named and when it ends, in the window.
   static title(credit) { return credit.resetType === "codex_rate_limits" ? t("resetFull") : credit.title || t("poolUnavailable"); }
-  static expiry(credit) { return credit.expiresAt ? t("resetExpires", { date: new Date(credit.expiresAt).toLocaleString() }) : ""; }
+  static expiry(credit) { return credit.expiresAt ? t("resetExpires", { date: Dating.of(lang).dateTime(new Date(credit.expiresAt)) }) : ""; }
 
   // What the window offers: the resets that can be spent, the one that ends first leading — a reset about to
   // lapse is the one to use. While an attempt is unresolved, that reset only: another cannot be spent before
@@ -151,3 +155,13 @@ export class SubscriptionResetCards {
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
   }
 }
+
+// The lane's saved-reset counter, built HERE where the class lives (issue #208). cloud.js used to
+// build it while cloud.js itself evaluated, reading this module's class binding before this module
+// had run — the same defect as the board's outage of 2026-11-20. The hooks are closures: they read
+// cloud.js and usage-stats.js when CALLED, not while this module evaluates. cloud.js imports
+// RESET_CARDS back for the lane's summary; the name is unchanged.
+export const RESET_CARDS = new SubscriptionResetCards({
+  redraw: () => drawLane(),
+  refreshed: (id) => refreshUsageReading("subscription", id),
+});

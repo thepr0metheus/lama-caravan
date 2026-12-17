@@ -50,6 +50,7 @@ def pins():
     dot_cases = TABLE["dot"]
     block_cases = TABLE["block"]
     flow_cases = TABLE["flow"]
+    bypass_cases = TABLE["bypass"]
     out = []
 
     out.append(("answers", '',
@@ -92,6 +93,17 @@ def pins():
         json.dumps([[c["state"], c["drawn"]] for c in block_cases]),
         "состояние блока — факт об имени (named/quiet), не ответ правила и не факт о пулах; negative: имени нет — "
         "блок всё равно рисуется, потому что борд, у которого читателя нет, должен сказать, какое именно отсутствие он видит"))
+
+    out.append(("bypass", '',
+        "[%s]" % ",".join(
+            f"(() => {{ const r = {json.dumps(c['reader'])}; const on = ReaderBlock.bypassOn(r); const h = ReaderBlock.html(r); "
+            f"return [on, h.includes('data-bypass=\"' + (on ? 'on' : 'off') + '\"'), h.includes('aria-checked=\"' + on + '\"'), "
+            f"h.includes('data-t=\"pb-reader-note\"')]; }})()" for c in bypass_cases),
+        json.dumps([[c["on"], True, True, True] for c in bypass_cases]),
+        "тумблер обходного пути (issue #283) — факт борда (`top.reader.bypass`), прочитанный, а не выведенный: отсутствие "
+        "читается как включено, только явный false борда выключает; разметка несёт состояние тумблера и строку, которая "
+        "называет цену обоих состояний; negative: имени нет — тумблер всё равно читается как включено, отсутствие читателя "
+        "не является решением об обходном пути; negative: строка «false» — не решение борда, тумблер включён"))
 
     out.append(("flow", '',
         "[%s]" % ",".join(

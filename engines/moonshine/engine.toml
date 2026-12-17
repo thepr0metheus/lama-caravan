@@ -1,0 +1,76 @@
+# Moonshine v2 speech-to-text on the CPU. The language selects weights from the library (#310).
+# The format: docs/engine-packages.md.
+format = 1
+
+[engine]
+id = "moonshine"
+jobs = ["asr", "tts"]
+icon = "\U0001F319"  # crescent moon
+# Where it is made, as PyPI names moonshine-voice 0.1.6's repository: a link to it is this package's (#224), though it installs by pip.
+repository = "https://github.com/moonshine-ai/moonshine"
+
+[words]
+benefits_key = "runnerMoonshineBenefits"
+minus_key = "runnerMoonshineMinus"
+needs_key = "runnerNeedsMoonshineLang"
+
+[words.name]
+en = "moonshine"
+
+[models]
+# The languages the model field takes and their recognizers' folders in the library, each held to the files the table lists (#437).
+table = "moonshine_models.json"
+artifacts = ["moonshine-lang"]
+model_field = "MOONSHINE_MODEL"
+shared_picker = "carrier"
+# No give (#228): the start names a language, and the server reads that language's model from the library by the table
+# moonshine_models.json beside this file (#310) — it never asks moonshine-voice to fetch one (get_model_for_language downloads).
+
+[start]
+command = "bash $HOME/run_moonshine.sh {port} {MOONSHINE_MODEL}"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+
+# On the processor alone (#414): moonshine-voice runs its ONNX models on the CPU. A trial runs it there whatever room a card has, and
+# says so; before, it took a card with room and named a card the engine never computed on.
+[devices]
+cpu_only = true
+
+[talk]
+modes = ["transcription"]
+
+# What a scout fetches before a cell starts: the launcher, the server and its table of each language's model (#310), beside this file
+# (until #363 they lived in the caravan's cells/, reaching a machine by the program's own list); the rule of an engine's home and the
+# base of every cell server, from cells/.
+[assets]
+files = ["run_moonshine.sh", "engine_home.sh", "cell_base.py", "moonshine_server.py", "moonshine_models.json"]
+
+# What scripts/install-moonshine.sh installs through run_moonshine.sh: moonshine-voice, unpinned there, pinned here at what it
+# would take on 2026-11-22 (PyPI's newest, out 2026-11-06). The script's `pip install -U pip` is left out: the scout installs with one pip
+# command and the venv's own pip, so a pip pinned beside the engine would not change how the engine is resolved. The engine's
+# dependencies are pip's to pick, as in the script. A cell runs on this install where the machine has it (#229): its start names the
+# version's folder, and run_moonshine.sh takes its venv, <version>/venv (cells/engine_home.sh).
+[source.pip]
+packages = ["moonshine-voice==0.1.6"]
+
+[license]
+spdx = "MIT"
+models = """\
+  MIT since 2026-08-24 for every streaming model and every English one; the older non-streaming models of other languages (by \
+  default today the ko and uk ones) are under the Moonshine Community License: free under US$1M of revenue a year, with \
+  registration and attribution. Its voices (speech synthesis) carry each its own licence."""
+
+# What the script's prewarm runs after pip, without its download of a language's model: models are the library's (#228).
+[[install]]
+run = "venv/bin/python -c 'from moonshine_voice import get_model_for_language'"
+say = "the engine loads in its own Python"
+
+[needs]
+python = "3.8"  # moonshine-voice's own requires_python
+# The wheels PyPI has of the pinned version: there is nothing to build, pip finds no wheel elsewhere, and the scout looks at neither glibc
+# nor macOS.
+notes = """\
+  moonshine-voice comes as wheels alone: Linux x86_64 with glibc 2.34 or newer, Linux aarch64 with glibc 2.31 or newer, macOS 15 or \
+  newer on Apple silicon"""

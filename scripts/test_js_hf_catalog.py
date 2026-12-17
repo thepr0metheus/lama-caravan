@@ -9,7 +9,9 @@ one's start (9.5B is "≤9B"). Capabilities: instruct and uncensored by name,
 vision by the record's modality or an mmproj file, audio by modality, mmproj
 and mtp only from the file list — and until that list is in, "has no mmproj"
 is not an answer yet. The format comes from tags, the checkpoint, then the
-name. A record merged in never erases a known date with an empty one.
+name. A record merged in never erases a known date with an empty one. A box
+ticks the files the caravan reads and the weights of a format it does not
+read (issue #483), and nothing before the list is in.
 
 A tab's view: the name filter ignores case; a size filter hides what has no
 size in its name and says how many it hid; a capability filter matches any
@@ -85,6 +87,17 @@ PINS = [
                 facts("a/Model-NVFP4").format, facts("a/b", { tags: ["safetensors"] }).format, facts("a/b").format]; })()""",
      '["GGUF","BF16","MLX","GGUF","NVFP4","ST",""]',
      "формат: тег gguf, формат чекпоинта, тег mlx, «-GGUF» в имени, подсказка NVFP4, тег safetensors; ничего — пусто"),
+
+    ("a_box_ticks_the_files_the_caravan_reads_and_the_weights_it_does_not", "",
+     r"""(() => { const f = facts("unsloth/Qwen4-35B-A3B-GGUF"); const before = f.pickable();
+        f.setFiles({ files: [{ kind: "model", quant: "Q8_0", name: "m-Q8_0.gguf", path: "Q8_0/m-Q8_0.gguf", size: 1 }],
+                     otherWeights: [{ name: "m-engram-BF16.gguf_file", path: "engram/m-engram-BF16.gguf_file", size: 2 }],
+                     otherFiles: [{ name: "LICENSE", path: "LICENSE", size: 3 }] });
+        const none = facts("a/b"); none.setFiles({ files: [] });
+        return [before, f.pickable().map((x) => x.path), f.meta.otherWeights.length, f.meta.otherFiles.length, none.meta.otherWeights, none.pickable()]; })()""",
+     '[[],["Q8_0/m-Q8_0.gguf","engram/m-engram-BF16.gguf_file"],1,1,[],[]]',
+     "issue #483: галочка на карточке берёт и файлы, которые караван читает, и веса другого формата; прочие файлы галочкой не берутся; "
+     "до списка файлов брать нечего, а ответ без весов другого формата — пустой список, не «не знаю»"),
 
     ("date_and_merge_keep_what_is_known", "",
      r"""(() => { const f = facts("a/b", { createdAt: "2026-01-01T00:00:00Z", downloads: 7 });

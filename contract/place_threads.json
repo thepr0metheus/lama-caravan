@@ -1,0 +1,24 @@
+{
+  "why": "The threads a llama.cpp start computes with (issue #127). Threads that follow from where a model lies are the place's own field, PLACE_THREADS — 1 with the whole model on the cards, the machine's cores with a part of it in RAM (static/js/placement.js PlacementPlan.fields, ComputeFields) — and stand in contract/assembly.json's place group, so a moved assembly stays the one it was. Threads the operator sets are settings, THREADS and THREADS_BATCH, and win. rust/crates/admin/src/config/threads.rs LaunchThreads builds the command by this table, and static/js/placement.js LaunchThreads draws it: the cell's command, its threads, the RAM lane of the placement map.",
+  "rule": "--threads is THREADS, else PLACE_THREADS; --threads-batch is THREADS_BATCH, else PLACE_THREADS; neither said, no flag, and llama.cpp takes its own (every core). A value is its text with spaces trimmed, a number is its text, and an empty value is no value. null is no flag.",
+  "cases": [
+    {"config": {"PLACE_THREADS": "16"}, "threads": "16", "batch": "16",
+     "say": "the operator set none: the place's threads, every core for a part in RAM"},
+    {"config": {"PLACE_THREADS": "1"}, "threads": "1", "batch": "1",
+     "say": "the whole model on the cards: one thread, as the GPU tile gave it"},
+    {"config": {"THREADS": "4", "PLACE_THREADS": "16"}, "threads": "4", "batch": "16",
+     "say": "threads the operator set win, and the batch threads they left are the place's"},
+    {"config": {"THREADS": "4", "THREADS_BATCH": "6", "PLACE_THREADS": "16"}, "threads": "4", "batch": "6",
+     "say": "both set by hand: the place gives neither"},
+    {"config": {"THREADS_BATCH": "6", "PLACE_THREADS": "1"}, "threads": "1", "batch": "6",
+     "say": "each flag reads its own field first"},
+    {"config": {"THREADS": " ", "THREADS_BATCH": "", "PLACE_THREADS": " 8 "}, "threads": "8", "batch": "8",
+     "say": "an empty value is no value, and spaces are no part of one"},
+    {"config": {"PLACE_THREADS": 12}, "threads": "12", "batch": "12",
+     "say": "a number is its text"},
+    {"config": {"THREADS": "8"}, "threads": "8", "batch": null,
+     "say": "no threads of the place: no batch flag, and llama.cpp takes as many as --threads"},
+    {"config": {"MODEL_FILE": "m.gguf", "THREADS_HTTP": "4"}, "threads": null, "batch": null,
+     "say": "nothing said: no flag, and llama.cpp takes every core"}
+  ]
+}

@@ -1,20 +1,29 @@
 //! The models: what is on the disk and in the libraries, what their headers say, and where they come from.
 
+pub mod advice;
+pub mod agent_downloads;
+pub mod basalt_header;
 pub mod checkpoints;
 pub mod defaults;
 pub mod downloads;
+pub mod family_advice;
 pub mod folder;
 pub mod gc;
 pub mod gguf_header;
 pub mod headers;
 pub mod hf;
 pub mod hub;
+pub mod imports;
+pub mod library_headers;
 pub mod listing;
 pub mod locator;
 pub mod memory;
+pub mod model_code;
 pub mod model_list;
+pub mod model_tables;
 pub mod moves;
 pub mod notes;
+pub(crate) mod part_index;
 mod serve_file;
 pub mod staging;
 pub mod store_probe;

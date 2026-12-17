@@ -27,6 +27,16 @@ impl Ran {
     }
 }
 
+/// The output of a tool that writes bytes, before text decoding.
+pub struct RanBytes {
+    /// Its exit code; none when a signal ended it.
+    pub code: Option<i32>,
+    /// Its standard output.
+    pub stdout: Vec<u8>,
+    /// Its standard error.
+    pub stderr: String,
+}
+
 /// Why a tool did not answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoAnswer {
@@ -53,6 +63,11 @@ impl NoAnswer {
 pub trait Commands: Send + Sync {
     /// Runs `argv`, for `timeout` at most.
     fn run(&self, argv: &[&str], timeout: Duration) -> Result<Ran, NoAnswer>;
+
+    /// A binary read must be supported explicitly by the tool provider.
+    fn run_bytes(&self, _argv: &[&str], _timeout: Duration) -> Result<RanBytes, NoAnswer> {
+        Err(NoAnswer::Failed("this command provider does not read binary output".to_string()))
+    }
 }
 
 /// The machine's own tools.
@@ -80,6 +95,11 @@ impl SystemCommands {
 
 impl Commands for SystemCommands {
     fn run(&self, argv: &[&str], timeout: Duration) -> Result<Ran, NoAnswer> {
+        let ran = self.run_bytes(argv, timeout)?;
+        Ok(Ran { code: ran.code, stdout: String::from_utf8_lossy(&ran.stdout).into_owned(), stderr: ran.stderr })
+    }
+
+    fn run_bytes(&self, argv: &[&str], timeout: Duration) -> Result<RanBytes, NoAnswer> {
         let (program, rest) = argv.split_first().ok_or_else(|| NoAnswer::Failed("nothing to run".to_string()))?;
         let mut child =
             Command::new(program).args(rest).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(
@@ -106,6 +126,7 @@ impl Commands for SystemCommands {
                 Err(error) => return Err(NoAnswer::Failed(error.to_string())),
             }
         };
-        Ok(Ran { code: status.code(), stdout: Self::text(out), stderr: Self::text(err) })
+        // absent-ok: a reader that panicked read nothing.
+        Ok(RanBytes { code: status.code(), stdout: out.join().unwrap_or_default(), stderr: Self::text(err) })
     }
 }

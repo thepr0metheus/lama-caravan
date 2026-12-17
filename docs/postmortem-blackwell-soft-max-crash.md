@@ -4,7 +4,9 @@
 **Affected host:** the controller — RTX 5090 (Blackwell, `sm_120`, cc 12.0), CUDA 13.2, driver 595.x
 **Affected workload:** `lama-cell@8001.service` running `Qwen3.6-35B-A3B-UD-IQ4_NL` (flash attention on, K/V cache `q8_0`)
 **Severity:** High — model cell crashed on inference and entered a systemd restart loop; the model was effectively unusable.
-**Status:** Resolved. Minimal single-file fix (`ggml-cuda.cu`) codified in [`scripts/install-llama.sh`](../scripts/install-llama.sh) and applied automatically on any `sm_120` host. (Two defensive patches tried during the investigation were verified unnecessary and removed — see §4.)
+**Status:** Resolved. Minimal single-file fix (`ggml-cuda.cu`) codified in `scripts/install-llama.sh` and applied automatically on any `sm_120` host. (Two defensive patches tried during the investigation were verified unnecessary and removed — see §4.)
+
+**Since 2026-12-02 (#428):** the controller keeps no llama.cpp build, and `scripts/install-llama.sh` is gone. The same probe and patch live in its synced copy, the scout's [`update-llama.sh`](../rust/crates/scout/scripts/update-llama.sh): «Update…» on /engines runs it on a machine that still has the build of before. The commands below are of their time.
 
 ---
 
@@ -181,7 +183,7 @@ size match if more KV headroom is needed.
 
 ## 5. How the fix is delivered
 
-The single `ggml-cuda.cu` smpbo patch is applied **automatically** by [`scripts/install-llama.sh`](../scripts/install-llama.sh) whenever an `sm_120` GPU is detected (`apply_blackwell_patches`). The patch function is **idempotent** — it detects already-patched source and skips, and no-ops gracefully if upstream changes the surrounding code (printing `[skip] ... pattern not found`).
+The single `ggml-cuda.cu` smpbo patch is applied **automatically** by `scripts/install-llama.sh` (since #428 by the scout's [`update-llama.sh`](../rust/crates/scout/scripts/update-llama.sh)) whenever an `sm_120` GPU is detected (`apply_blackwell_patches`). The patch function is **idempotent** — it detects already-patched source and skips, and no-ops gracefully if upstream changes the surrounding code (printing `[skip] ... pattern not found`).
 
 To deploy on any Blackwell host:
 

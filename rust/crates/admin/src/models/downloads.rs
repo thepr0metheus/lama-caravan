@@ -12,21 +12,29 @@ use serde_json::{Map, Value, json};
 use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 mod file;
 mod interrupted;
+mod journal;
+mod pause;
+mod source;
+mod start;
+mod sum;
 
 #[cfg(test)]
 mod tests;
 
 pub use file::DownloadFile;
+pub use start::Claim;
+pub use sum::{SourceCheck, SourceSum, SumFlaw};
 
 /// The jobs and the last scan for orphans.
 #[derive(Default)]
 pub struct DownloadMemory {
     jobs: Mutex<Map<String, Value>>,
+    continued: Condvar,
     scan: Mutex<Option<(f64, String, Vec<Value>)>>,
 }
 
@@ -44,8 +52,9 @@ pub struct Downloads<'app> {
 }
 
 impl<'app> Downloads<'app> {
-    const MAX_ATTEMPTS: u64 = 4;
-    const RETRY_BACKOFF: [u64; 3] = if cfg!(test) { [0, 0, 0] } else { [3, 10, 30] };
+    /// Job identity for explicit URL imports; never a hub repository or a source of HF authentication.
+    pub const DIRECT_SOURCE: &'static str = "direct-import";
+    const RETRY_BACKOFF: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
     const SCAN_TTL: f64 = 5.0;
 
     /// The view.
@@ -99,9 +108,16 @@ impl<'app> Downloads<'app> {
     /// The manifest of the file in progress, with `rest`, the files of its job after it: the job is held in memory, and a restart leaves only what is on the
     /// disk. A restart in the instant between two files (the one renamed, the next one's manifest not written yet) still loses them: that instant, not a file's
     /// minutes.
-    fn write_manifest(&self, partial: &Path, repo: &str, file: &DownloadFile, rest: &[DownloadFile]) {
+    /// `job` is kept too: after a restart the job is gone from memory, and an agent asking for it is told it was lost, not that it never was.
+    fn write_manifest(&self, partial: &Path, job: &str, repo: &str, file: &DownloadFile, rest: &[DownloadFile]) {
         let rest: Vec<Value> = rest.iter().map(DownloadFile::said).collect();
-        let doc = json!({"repo": repo, "path": file.path, "name": file.name, "destDir": file.dest_dir, "size": file.size, "started_at": self.app.now(), "rest": rest});
+        let mut doc = json!({"repo": repo, "path": file.path, "name": file.name, "destDir": file.dest_dir, "size": file.size, "started_at": self.app.now(), "rest": rest, "job": job});
+        if let Some(url) = &file.source_url {
+            Coerce::put(&mut doc, "url", json!(url));
+        }
+        if let Some(sum) = &file.sum {
+            Coerce::put(&mut doc, "sum", sum.said());
+        }
         // A partial with no manifest still resumes where it stands; only a restart cannot name it.
         drop(std::fs::write(Self::manifest_path(partial), PythonJson::spaced(&doc)));
     }
@@ -126,8 +142,11 @@ impl<'app> Downloads<'app> {
         let saved = Self::read_manifest(partial);
         // absent-ok: a manifest with no size is no promise of this build.
         let size = Coerce::whole(saved.get("size"));
+        // A partial kept for another sum is of another file of the source, though its name and size be the same.
         let same = saved.get("repo").and_then(Value::as_str) == Some(repo)
             && saved.get("path").and_then(Value::as_str) == Some(&file.path)
+            && saved.get("url").and_then(Value::as_str) == file.source_url.as_deref()
+            && SourceSum::kept(saved.get("sum")).ok().as_ref() == Some(&file.sum)
             && size == file.size
             && size > 0;
         if !same {
@@ -143,43 +162,6 @@ impl<'app> Downloads<'app> {
             files.iter().map(DownloadFile::dest_path).filter(|rel| Path::new(models_dir).join(rel).is_file()).collect();
         out.sort();
         out
-    }
-
-    /// Starts a job; a running job for the same files is that job.
-    pub fn start(&self, repo: &str, files: Vec<DownloadFile>, models_dir: &str, token: &str) -> String {
-        let mut names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
-        names.sort();
-        let mut paths: Vec<String> = files.iter().map(DownloadFile::dest_path).collect();
-        paths.sort();
-        {
-            let jobs = self.jobs();
-            let same = jobs.iter().find(|(_, job)| {
-                !Coerce::truthy(job.get("done"))
-                    && job.get("repo").and_then(Value::as_str) == Some(repo)
-                    && job.get("filePaths") == Some(&json!(paths))
-            });
-            if let Some((id, _)) = same {
-                return id.clone();
-            }
-        }
-        // absent-ok: a system with no random bytes still names a job by its moment; nothing rests on the word being secret.
-        let id = Randomness::bytes(8).map_or_else(
-            || format!("{:x}", self.app.now_whole()),
-            |bytes| bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
-        );
-        let total: i64 = files.iter().map(|file| file.size).sum();
-        self.jobs().insert(id.clone(), json!({"status": "running", "done": false, "error": null, "repo": repo, "title": repo, "created_at": self.app.now(), "finished_at": null, "total_files": files.len(), "fileNames": names, "filePaths": paths, "total_bytes": total, "total_bytes_done": 0, "current_idx": 0, "current_file": "", "current_path": "", "file_bytes_done": 0, "file_bytes_total": 0}));
-        let Some(app) = self.app.shared() else {
-            return id;
-        };
-        let (job, repo, models_dir, token) = (id.clone(), repo.to_string(), models_dir.to_string(), token.to_string());
-        let started = std::thread::Builder::new()
-            .name("hf-download".to_string())
-            .spawn(move || Downloads::of(&app).run(&job, &repo, &files, &models_dir, &token));
-        if let Err(error) = started {
-            self.update(&id, json!({"done": true, "status": "error", "error": error.to_string(), "finished_at": self.app.now()}));
-        }
-        id
     }
 
     fn run(&self, job_id: &str, repo: &str, files: &[DownloadFile], models_dir: &str, token: &str) {
@@ -200,11 +182,20 @@ impl<'app> Downloads<'app> {
                 break;
             }
             let dest = dest_dir.join(&file.name);
+            if let Some(sum) = &file.sum
+                && dest.exists()
+            {
+                if let Err(stop) = self.hold_present(job_id, file, sum, &dest) {
+                    result = Err(stop);
+                    break;
+                }
+                continue;
+            }
             let temporary = dest_dir.join(format!("{}.part", file.name));
             partial = Some(temporary.clone());
             Self::adopt_legacy(&dest_dir, &file.name, &temporary);
             Self::drop_stale_partial(&temporary, repo, file);
-            self.write_manifest(&temporary, repo, file, rest);
+            self.write_manifest(&temporary, job_id, repo, file, rest);
             if let Err(stop) = self.fetch(job_id, repo, file, &temporary, &dest, token) {
                 result = Err(stop);
                 break;
@@ -238,38 +229,44 @@ impl<'app> Downloads<'app> {
     }
 
     fn fetch(&self, job_id: &str, repo: &str, file: &DownloadFile, partial: &Path, dest: &Path, token: &str) -> Result<(), Stop> {
-        let url = format!("{}/{repo}/resolve/main/{}", self.app.hub(), file.path);
+        let url = file.source_url.clone().unwrap_or_else(|| format!("{}/{repo}/resolve/main/{}", self.app.hub(), file.path));
         let done_before = self.figure(job_id, "total_bytes_done");
         let mut attempt = 0;
         loop {
+            self.wait_if_paused(job_id, partial)?;
             attempt += 1;
             // absent-ok: no partial yet starts at the beginning.
             let mut offset = std::fs::metadata(partial).map_or(0, |meta| meta.size() as i64);
             self.update(job_id, json!({"attempt": attempt}));
             let tried = self.one_attempt(job_id, &url, file, partial, &mut offset, done_before, token);
             match tried {
-                Ok(()) => {
-                    std::fs::rename(partial, dest).map_err(|error| Stop::Failed(HttpError::Io(error)))?;
+                Ok(true) => {
+                    self.hold_fetched(job_id, file, partial)?;
+                    Self::publish_file(file, partial, dest)?;
                     Self::drop_manifest(partial);
                     return Ok(());
                 }
                 Err(Stop::Cancelled) => return Err(Stop::Cancelled),
+                Ok(false) => attempt = 0,
+                Err(Stop::Failed(_)) if self.is_pausing(job_id) => attempt = 0,
                 Err(Stop::Failed(error)) => {
                     // absent-ok: as above.
                     let grew = std::fs::metadata(partial).map_or(0, |meta| meta.size() as i64) > offset;
-                    if attempt >= Self::MAX_ATTEMPTS || HubAccess::is_wall(&error) || (!grew && attempt >= 2) {
+                    if HubAccess::is_wall(&error) || (!grew && attempt >= 2) {
                         return Err(Stop::Failed(error));
                     }
-                    self.update(job_id, json!({"status": "retrying", "error": error.to_string()}));
-                    let wait = Self::RETRY_BACKOFF.get(attempt as usize - 1).copied().unwrap_or(30);
-                    std::thread::sleep(Duration::from_secs(wait));
-                    self.update(job_id, json!({"status": "running", "error": null}));
+                    let Some(&wait) = Self::RETRY_BACKOFF.get(attempt - 1) else {
+                        return Err(Stop::Failed(error));
+                    };
+                    self.retry_state(job_id, "retrying", json!(error.to_string()));
+                    self.app.clock.sleep(wait);
+                    self.retry_state(job_id, "running", Value::Null);
                 }
             }
         }
     }
 
-    /// The answer's body into the file, as it comes; `(bytes in the file now)`.
+    /// The answer's body into the file, as it comes. A pause releases the response before the worker waits.
     fn keep_body(
         &self,
         job_id: &str,
@@ -277,7 +274,8 @@ impl<'app> Downloads<'app> {
         mut output: std::fs::File,
         start: i64,
         done_before: i64,
-    ) -> Result<i64, Stop> {
+        total: i64,
+    ) -> Result<Option<i64>, Stop> {
         let mut body = answer.body;
         let mut chunk = vec![0u8; 1 << 20];
         let mut downloaded = start;
@@ -285,10 +283,17 @@ impl<'app> Downloads<'app> {
             if self.cancelled(job_id) {
                 return Err(Stop::Cancelled);
             }
+            // If the whole response is already on disk, let EOF finish the file before parking the next one.
+            if (total <= 0 || downloaded < total) && self.is_pausing(job_id) {
+                return Ok(None);
+            }
             let read = body.read(&mut chunk).map_err(|error| Stop::Failed(HttpError::Io(error)))?;
             let Some(bytes) = chunk.get(..read).filter(|bytes| !bytes.is_empty()) else {
-                return Ok(downloaded);
+                return Ok(Some(downloaded));
             };
+            if self.is_pausing(job_id) {
+                return Ok(None);
+            }
             output.write_all(bytes).map_err(|error| Stop::Failed(HttpError::Io(error)))?;
             downloaded += read as i64;
             self.update(job_id, json!({"file_bytes_done": downloaded, "total_bytes_done": done_before + downloaded}));
@@ -305,12 +310,16 @@ impl<'app> Downloads<'app> {
         offset: &mut i64,
         done_before: i64,
         token: &str,
-    ) -> Result<(), Stop> {
-        let mut fields = HubAccess::fields(token);
+    ) -> Result<bool, Stop> {
+        // The HF credential belongs only to HF's source. External URLs never inherit it, including redirects and resume.
+        let mut fields = if file.source_url.is_some() { Vec::new() } else { HubAccess::fields(token) };
         if *offset > 0 {
             fields.push(("Range", format!("bytes={offset}-")));
         }
         let answer = self.app.http.following_with(url, &fields, Duration::from_secs(120)).map_err(Stop::Failed)?;
+        if self.is_pausing(job_id) {
+            return Ok(false);
+        }
         // absent-ok: an answer that does not say its length is read to its end.
         let length: i64 = answer.head.headers.text_of("Content-Length").trim().parse().unwrap_or(0);
         let resumed = *offset > 0 && answer.head.status == 206;
@@ -321,6 +330,7 @@ impl<'app> Downloads<'app> {
         } else {
             file.size
         };
+        Self::remember_length(file, partial, total);
         // The hub may ignore a Range: the file starts again, and whether this attempt moved anything is counted from zero.
         *offset = if resumed { *offset } else { 0 };
         let start = *offset;
@@ -335,7 +345,9 @@ impl<'app> Downloads<'app> {
             .truncate(!resumed)
             .open(partial)
             .map_err(|error| Stop::Failed(HttpError::Io(error)))?;
-        let downloaded = self.keep_body(job_id, answer, output, start, done_before)?;
+        let Some(downloaded) = self.keep_body(job_id, answer, output, start, done_before, total)? else {
+            return Ok(false);
+        };
         if total > 0 && downloaded != total {
             let words = format!(
                 "incomplete download for {}: got {downloaded} of {total} bytes ({}%)",
@@ -344,13 +356,18 @@ impl<'app> Downloads<'app> {
             );
             return Err(Stop::Failed(HttpError::Io(std::io::Error::other(words))));
         }
-        Ok(())
+        Ok(true)
     }
 
     fn finish(&self, job_id: &str, repo: &str, token: &str, partial: Option<&Path>, result: Result<(), Stop>) {
         let now = self.app.now();
+        let mut reason = None;
         match result {
-            Ok(()) => self.update(job_id, json!({"done": true, "status": "done", "finished_at": now})),
+            Ok(()) => {
+                // The check starts before the job says done: a reader of a done job finds the check it asked for, or why there is none.
+                self.check_after(job_id, repo);
+                self.update(job_id, json!({"done": true, "status": "done", "finished_at": now}));
+            }
             Err(Stop::Cancelled) => {
                 if let Some(partial) = partial.filter(|partial| std::fs::metadata(partial).map_or(true, |meta| meta.size() == 0))
                 {
@@ -362,22 +379,19 @@ impl<'app> Downloads<'app> {
                 *self.app.downloads.scan.lock().unwrap_or_else(PoisonError::into_inner) = None;
             }
             Err(Stop::Failed(error)) => {
+                reason = Some(self.journal_failure(&error));
                 let mut fields = json!({"done": true, "status": "error", "error": error.to_string(), "finished_at": now});
-                if let (Some(access), Value::Object(row)) =
-                    (HubAccess::after(&self.app.http, self.app.hub(), &error, repo, token), &mut fields)
-                {
+                if let (Some(access), Value::Object(row)) = (
+                    (repo != Self::DIRECT_SOURCE)
+                        .then(|| HubAccess::after(&self.app.http, self.app.hub(), &error, repo, token))
+                        .flatten(),
+                    &mut fields,
+                ) {
                     row.insert("access".to_string(), access);
                 }
                 self.update(job_id, fields);
             }
         }
-    }
-
-    /// Asks a running job to stop; the job as it stands, none when it is gone or done.
-    pub fn cancel(&self, job_id: &str) -> Option<Value> {
-        let mut jobs = self.jobs();
-        let job = jobs.get_mut(job_id).filter(|job| !Coerce::truthy(job.get("done")))?;
-        job["cancel"] = json!(true);
-        Some(job.clone())
+        self.journal_ended(job_id, reason);
     }
 }

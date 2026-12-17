@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 from cell_speed_cases import HELP, LAST  # noqa: E402
 
 STUBS = ("polling,canvas,topology-dnd,topology-render,dialogs,cloud,cables,history,favorites,config-locator,"
@@ -75,6 +76,42 @@ const CV = () => { const texts = [], fills = [];
     { get(target, key) { return key in target ? target[key] : () => {}; }, set(target, key, v) { target[key] = v; return true; } });
   return { width: 320, height: 74, offsetWidth: 320, style: {}, title: "", texts, fills, getContext: () => ctx,
     getBoundingClientRect() { return { width: 320, height: parseFloat(this.style.height) || 74 }; }, addEventListener: () => {} }; };
+// The Server card (issue #137): a canvas that keeps its line's path (M/L, colour, y), its bars (colour, height) and its texts, rounded.
+const PLOT = () => { const path = [], bars = [], texts = [];
+  const ctx = new Proxy({ measureText: (v) => ({ width: String(v).length * 6 }),
+    moveTo(x, y) { path.push(["M", this.strokeStyle, Math.round(y)]); }, lineTo(x, y) { path.push(["L", this.strokeStyle, Math.round(y)]); },
+    fillRect(x, y, w, h) { bars.push([String(this.fillStyle), Math.round(h)]); },
+    fillText(v) { texts.push(String(v)); } },
+    { get(target, key) { return key in target ? target[key] : () => {}; }, set(target, key, v) { target[key] = v; return true; } });
+  return { width: 320, height: 120, path, bars, texts, getContext: () => ctx, getBoundingClientRect: () => ({ width: 320, height: 120 }) }; };
+const LINE = (c, color) => c.path.filter(([, s]) => s === color).map(([k, , y]) => [k, y]);
+const BARS = (c, color) => c.bars.filter(([s]) => s === color).map(([, h]) => h);
+// One sample of the controller's machine: its processor's share, its memory's (or "refused": not read), one rate for its network and disks.
+const ROW = (time, cpu, mem, rate) => ({ time, cpu: { total: cpu, cores: [] },
+  memory: mem === "refused" ? { ok: false, error: "vm_stat said what rules::VmStat does not read" } : { ok: true, usedPct: mem, availableMiB: 8192 },
+  net: { rxBytesPerSec: rate, txBytesPerSec: rate }, disk: { readBytesPerSec: rate, writeBytesPerSec: rate } });
+// The card drawn from `samples`: each row's value over its chart, and what its chart drew in the row's own colours.
+const SERVER = (samples) => {
+  const f = { topologyCpuValue: el(), topologyMemValue: el(), topologyNetValue: el(), topologyDiskValue: el(),
+    topologyCpuChart: PLOT(), topologyMemChart: PLOT(), topologyNetChart: PLOT(), topologyDiskChart: PLOT() };
+  Object.assign(globalThis.__fields, f);
+  m.drawTopologyServerStats(samples);
+  return { cpu: [f.topologyCpuValue.textContent, BARS(f.topologyCpuChart, "rgba(244, 191, 79, 0.85)")],
+    ram: [f.topologyMemValue.textContent, LINE(f.topologyMemChart, "rgba(251, 146, 60, 0.85)")],
+    net: [f.topologyNetValue.textContent, BARS(f.topologyNetChart, "rgba(139, 140, 246, 0.85)"), BARS(f.topologyNetChart, "rgba(217, 133, 216, 0.85)")],
+    disk: [f.topologyDiskValue.textContent, BARS(f.topologyDiskChart, "rgba(163, 230, 53, 0.85)"), BARS(f.topologyDiskChart, "rgba(255, 133, 133, 0.85)")] }; };
+// The machine's card charts (issue #150): one sample as NodeGpuTelemetry shapes it — the cards' VRAM share and watts, null where
+// nothing was measured.
+const GPU_ROW = (time, pct, watts) => ({ time, gpu: { memoryPct: pct, powerW: watts } });
+// The VRAM and Power charts drawn from `samples`: the value over each and its line, and the Power scale's own axis labels.
+const GPU_CARD = (samples) => {
+  const f = { topologyVramChart: PLOT(), topologyVramMeta: el(), topologyPowerChart: PLOT(), topologyPowerMeta: el() };
+  Object.assign(globalThis.__fields, f);
+  m.drawTopologyVramHistory(samples);
+  m.drawTopologyPowerHistory(samples);
+  return { vram: [f.topologyVramMeta.textContent, LINE(f.topologyVramChart, "rgba(125, 211, 252, 0.85)")],
+    power: [f.topologyPowerMeta.textContent, LINE(f.topologyPowerChart, "rgba(45, 212, 191, 0.85)")],
+    scale: f.topologyPowerChart.texts.filter((w) => w.endsWith("W")) }; };
 const reset = () => { st.setState({ config: {} }); st.setTopology(TOPO()); st.ui.latestSystemMonitor = null;
   globalThis.__fields = { topologyIncidents: el(), topologyIncidentsMeta: el() };
   globalThis.__stubReturns = { "polling.formatTps": (v) => `${v} t/s` }; };
@@ -251,12 +288,12 @@ PINS = [
     # ── incidents ──
     ("incidents_persisted_filtered_and_capped", 'st.ui.latestSystemMonitor = { incidents: [{ kind: "fallback_active", time: 1700000090 }, { kind: "failed", time: 1700000090, title: "hotel failed" }, { kind: "slow", time: 1700000000 - 90000 }, ...Array.from({ length: 9 }, (_, i) => ({ kind: "failed", time: 1700000080 - i, error: "boom" }))] };',
      '(() => { const it = m.topologyIncidentItems([]); return [it.length, it[0].incident.title, it[0].incident.cause, it.some((x) => x.kind === "fallback_active"), it.some((x) => x.kind === "slow")]; })()',
-     '[8,"hotel failed","proxy/upstream error",false,false]', "сохранённые инциденты: fallback и старше 24 ч отброшены, не больше восьми, причина по виду подставляется"),
+     '[8,"hotel failed","the proxy or the upstream returned an error",false,false]', "сохранённые инциденты: fallback и старше 24 ч отброшены, не больше восьми, причина по виду подставляется"),
     ("incidents_from_samples_dedup_sort", '',
      '(() => { const bad = { id: "x1", label: "hotel", status: "502", finishedAt: 50 }; const it = m.topologyIncidentItems([S(1, { activeRequests: [bad], recentRequests: [bad, { id: "x2", label: "scout", error: "timed out", finishedAt: 70 }, { id: "ok", label: "fine", status: "200", finishedAt: 80 }] })]); return [it.map((x) => x.id), it[0].incident.kind, it[1].incident.kind]; })()',
      '[["x2","x1"],"upstream_timeout","failed"]', "из сэмплов: дедуп одного запроса, успешный не инцидент, порядок — свежие первыми, вид по тексту ошибки"),
     ("incidents_render_rows", 'st.ui.latestSystemMonitor = { incidents: [{ kind: "failed", time: 1700000090, title: "hotel failed", summary: "status 502", client: "10.0.0.7", status: 502, port: 23001 }] };',
-     '(() => { m.renderTopologyIncidents([]); const f = globalThis.__fields; return [f.topologyIncidentsMeta.textContent, f.topologyIncidents.innerHTML.includes("topology-incident-row failed"), f.topologyIncidents.innerHTML.includes("10.0.0.7 · status 502"), f.topologyIncidents.innerHTML.includes("likely: proxy/upstream error"), f.topologyIncidents.innerHTML.includes(":23001")]; })()',
+     '(() => { m.renderTopologyIncidents([]); const f = globalThis.__fields; return [f.topologyIncidentsMeta.textContent, f.topologyIncidents.innerHTML.includes("topology-incident-row failed"), f.topologyIncidents.innerHTML.includes("10.0.0.7 · status 502"), f.topologyIncidents.innerHTML.includes("likely: the proxy or the upstream returned an error"), f.topologyIncidents.innerHTML.includes(":23001")]; })()',
      '["1 recent",true,true,true,false]', "панель: счётчик в мете, класс failed, детали через «·», причина по виду в строке likely; negative: номер клиента (старой записи) не показан — у клиента его нет"),
     # 2026-09-28: the row named only the way IN (:23001); the cell that
     # refused (:22011) and what was asked (/props) stayed out of sight.
@@ -274,6 +311,23 @@ PINS = [
      '(() => { const keep = document.querySelectorAll; const cnt = { textContent: "" }; const btn = { on: null, classList: { toggle(c, v) { btn.on = [c, v]; } } }; const old = { textContent: "" }; document.querySelectorAll = (sel) => ({ "[data-board-incidents-count]": [cnt], "[data-board-incidents]": [btn], "[data-ctrl-incidents-count]": [old] })[sel] || []; try { m.renderTopologyIncidents([]); } finally { document.querySelectorAll = keep; } return [cnt.textContent, btn.on, old.textContent]; })()',
      '["2",["has-incidents",true],""]',
      "счётчик и янтарь — у кнопки доски (data-board-incidents в строке Model servers); negative: старый атрибут узла контроллера больше никто не пишет"),
+    # issue #78: the page adds each monitor answer's incidents to what it holds, and one record came in two answers — the panel drew it
+    # twice and the button counted it twice. A key is one incident; different requests the panel would draw alike are one row, ×N.
+    ("incidents_one_key_one_row",
+     'st.ui.latestSystemMonitor = { incidents: [{ key: "r1:failed:hemi", kind: "failed", time: 1700000090, title: "hemi failed", summary: "no step that fits now", status: 503 }, { key: "r1:failed:hemi", kind: "failed", time: 1700000090, title: "hemi failed", summary: "no step that fits now", status: 503 }, { key: "r2:failed:sol", kind: "failed", time: 1700000080, title: "sol failed", summary: "boom", status: 500 }] };',
+     '(() => { m.renderTopologyIncidents([]); const f = globalThis.__fields; const it = m.topologyIncidentItems([]); return [it.map((x) => [x.key, x.times]), f.topologyIncidentsMeta.textContent, (f.topologyIncidents.innerHTML.match(/hemi failed/g) || []).length, f.topologyIncidents.innerHTML.includes("×")]; })()',
+     '[[["r1:failed:hemi",1],["r2:failed:sol",1]],"2 recent",1,false]',
+     "issue #78: одна запись, пришедшая дважды, — одна строка и одно в счёте, без «×» (это не два запроса); negative: другая запись с другими словами — своя строка"),
+    ("incidents_alike_rows_say_how_many",
+     'st.ui.latestSystemMonitor = { incidents: [{ key: "r1:failed:hemi", kind: "failed", time: 1700000090, finishedAt: 1700000090, title: "hemi failed", summary: "Pool gpt-6-luna has no step that fits now", status: 503, exit: "☁ gpt-6-luna" }, { key: "r2:failed:hemi", kind: "failed", time: 1700000090, finishedAt: 1700000090, title: "hemi failed", summary: "Pool gpt-6-luna has no step that fits now", status: 503, exit: "☁ gpt-6-luna" }, { key: "r3:failed:hemi", kind: "failed", time: 1700000095, finishedAt: 1700000095, title: "hemi failed", summary: "Pool gpt-6-luna has no step that fits now", status: 503, exit: "☁ gpt-6-luna" }] };',
+     '(() => { m.renderTopologyIncidents([]); const h = globalThis.__fields.topologyIncidents.innerHTML; const it = m.topologyIncidentItems([]); return [it.map((x) => [x.key, x.times]), h.split("<strong>hemi failed ×2</strong>").length - 1, h.split("<strong>hemi failed</strong>").length - 1, globalThis.__fields.topologyIncidentsMeta.textContent]; })()',
+     '[[["r3:failed:hemi",1],["r1:failed:hemi",2]],1,1,"2 recent"]',
+     "issue #78: два запроса, которые панель нарисовала бы одинаково (та же секунда, слова, выход), — одна строка «×2», в счёте одна; negative: тот же отказ в другую секунду — своя строка без «×»"),
+    ("incidents_newest_first_after_the_page_added_them",
+     'st.ui.latestSystemMonitor = { incidents: [...Array.from({ length: 8 }, (_, i) => ({ key: `old${i}`, kind: "failed", time: 1700000000 - i, title: `old ${i} failed`, summary: "x" })), { key: "new", kind: "failed", time: 1700000099, title: "new failed", summary: "y" }] };',
+     '(() => { const it = m.topologyIncidentItems([]); return [it.length, it[0].key, it.some((x) => x.key === "old7")]; })()',
+     '[8,"new",false]',
+     "новое, что страница дописала в конец за ответом монитора, — первым; negative: самое старое уходит за восьмую строку, а не новое"),
     ("incidents_render_empty", '', '(() => { m.renderTopologyIncidents([]); const f = globalThis.__fields; return [f.topologyIncidentsMeta.textContent, f.topologyIncidents.innerHTML.includes("No slow or failed proxy incidents")]; })()',
      '["clear",true]', "negative: без инцидентов — «clear» и подсказка"),
     ("incidents_render_no_panel", 'delete globalThis.__fields.topologyIncidents;', '(() => { m.renderTopologyIncidents([]); return globalThis.__fields.topologyIncidentsMeta.textContent; })()', '""', "negative: панели нет — ничего не трогается, без исключения"),
@@ -335,9 +389,9 @@ PINS = [
     ("node_samples_missing_card_in_a_row",
      'st.ui.latestSystemMonitor = { hosts: { "box-a": [{ t: 5, gpus: [] }] } };',
      'm._nodeGpuSamples({ id: "box-a", gpus: [{ index: 0, memoryTotalMiB: 1000 }] })',
-     '[{"time":5,"gpu":{"memoryTotalMiB":1000,"memoryPct":0}}]',
-     "boundary: в строке карты нет (nvidia-smi не ответил) — значения не выдумываются (нет, а не 0); как рисовать пропуск, "
-     "решают графики — так же, как для замеров самого контроллера"),
+     '[{"time":5,"gpu":{"memoryTotalMiB":1000}}]',
+     "boundary: в строке карты нет (nvidia-smi не ответил) — значения не выдумываются (нет, а не 0): доля VRAM не названа, а не 0 % "
+     "(issue #150); как рисовать пропуск, решают графики — так же, как для замеров самого контроллера"),
     # ── a machine of two cards: one pool of memory, one power draw, the busiest card's utilisation ──
     ("node_gpu_two_cards_are_one_machine", '',
      '[new m.NodeGpuTelemetry({ gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0, utilizationGpuPct: 3, powerDrawW: 18 }, { index: 1, memoryTotalMiB: 32607, memoryUsedMiB: 4907, utilizationGpuPct: 7, powerDrawW: 24 }] }).current(),'
@@ -357,7 +411,7 @@ PINS = [
      'm._nodeGpuSamples({ id: "box-a", gpus: [{ index: 0, memoryTotalMiB: 1000 }, { index: 1, memoryTotalMiB: 3000 }] })',
      '[{"time":1001,"gpu":{"utilPct":99,"memoryUsedMiB":1000,"memoryTotalMiB":4000,"memoryPct":25,"powerW":350}},'
      '{"time":1002,"gpu":{"utilPct":90,"memoryUsedMiB":1000,"memoryTotalMiB":4000,"memoryPct":25,"powerW":280}},'
-     '{"time":1003,"gpu":{"memoryTotalMiB":4000,"memoryPct":0}}]',
+     '{"time":1003,"gpu":{"memoryTotalMiB":4000}}]',
      "строки скаута двух карт: секунда в секунду, память и мощность складываются, загрузка — максимум, объём — обе карты; boundary: в секунде одной карты нет — "
      "считается то, что есть, объём прежний; negative: ни одной карты в строке — ничего не выдумано (нет, а не 0)"),
     ("node_gpu_samples_two_cards_from_reports", '',
@@ -392,7 +446,7 @@ PINS = [
      ' try { st.ui.latestSystemMonitor = { hosts: { a: [{ t: 1, cpuPct: 10, ram: { usedGb: 8 }, gpus: [{ index: 0, utilPct: 5, memUsedMiB: 100, memTotalMiB: 24576, powerW: 30 }] }, { t: 2, cpuPct: 20, ram: { usedGb: 9 }, gpus: [{ index: 0, utilPct: 7, memUsedMiB: 200, memTotalMiB: 24576, powerW: 31 }] }] } };'
      ' st.setTopology({ nodes: [{ id: "a", cpu: { loadPct: 12.6, ram: { usedGb: 9, totalGb: 60.5 } }, gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 6349, utilizationGpuPct: 33.6, powerDrawW: 117.72 }] }, { id: "b", gpus: [{ index: 0, memoryTotalMiB: 8192 }] }] });'
      ' m.drawNodeTelemetry(); const read = (k) => labels[k].textContent; return { one: ["a:gpu:0", "a:mem:0", "a:power:0", "a:cpu", "a:ram"].map(read), blind: ["b:gpu:0", "b:mem:0", "b:power:0", "b:cpu", "b:ram"].map(read), sparks: ["a:gpu:0", "a:mem:0", "a:power:0", "a:cpu", "a:ram"].map((k) => sparks[k].innerHTML.includes("<polyline")), noSpark: sparks["b:cpu"].innerHTML }; } finally { document.querySelector = old; st.ui.latestSystemMonitor = null; } })()',
-     '{"one":["34%","6.2 / 24.0","117.7 W","13%","9.0 / 60.5"],"blind":["—","— / 8.0","—","—","— / —"],"sparks":[true,true,true,true,true],"noSpark":""}',
+     '{"one":["34%","26%","117.7 W","13%","15%"],"blind":["—","—","—","—","—"],"sparks":[true,true,true,true,true],"noSpark":""}',
      "строка карты на стойке: тик монитора пишет её загрузку, память и мощность и у машины с одной картой; строка RAM: процессор и занятая память; negative: чего не сказали, то прочерк, график не рисуется"),
     # 2026-10-17, the owner: "the combined chart (like you did now) and a chart for each of the cards".
     ("node_telemetry_a_line_per_card", '',
@@ -415,8 +469,8 @@ PINS = [
      ' return [hist.cardSamples(0), hist.cardSamples(1), rows.cardSamples(1), rows.cardSamples(0), hist.cardSamples(7), rows.cardCurrent(5)]; })()',
      '[[{"gpu":{"utilPct":10,"memoryUsedMiB":100,"memoryTotalMiB":1000,"memoryPct":10,"powerW":50}},{"gpu":{"utilPct":20,"memoryUsedMiB":200,"memoryTotalMiB":1000,"memoryPct":20,"powerW":60}}],'
      '[{"gpu":{"utilPct":90,"memoryUsedMiB":900,"memoryTotalMiB":2000,"memoryPct":45,"powerW":300}}],'
-     '[{"time":5,"gpu":{"utilPct":40,"memoryUsedMiB":500,"memoryTotalMiB":2048,"memoryPct":24.4140625,"powerW":123}},{"time":6,"gpu":{"memoryTotalMiB":2000,"memoryPct":0}}],'
-     '[{"time":5,"gpu":{"utilPct":3,"memoryUsedMiB":10,"memoryTotalMiB":1000,"memoryPct":1,"powerW":20}},{"time":6,"gpu":{"memoryTotalMiB":1000,"memoryPct":0}}],[],'
+     '[{"time":5,"gpu":{"utilPct":40,"memoryUsedMiB":500,"memoryTotalMiB":2048,"memoryPct":24.4140625,"powerW":123}},{"time":6,"gpu":{"memoryTotalMiB":2000}}],'
+     '[{"time":5,"gpu":{"utilPct":3,"memoryUsedMiB":10,"memoryTotalMiB":1000,"memoryPct":1,"powerW":20}},{"time":6,"gpu":{"memoryTotalMiB":1000}}],[],'
      '{"utilPct":null,"usedMiB":null,"totalMiB":0,"powerW":null}]',
      "один график карты: из истории её отчётов (старый скаут) и из секундных строк монитора (по номеру карты, а не по месту в списке); "
      "negative: карта без замера в строке — «нет замера» (поле пусто), не 0; карты нет — пусто, а не падение"),
@@ -511,6 +565,128 @@ PINS += [
 ]
 
 
+# Issue #105: the history a restart starts from is kept at a point per ten seconds (`covers`), and a stretch nobody recorded is a
+# point of its own (`lost`). The charts lay samples out by the time each stands for, and say a lost stretch in words.
+_HOUR_KEPT = '[...Array.from({ length: 360 }, (_, i) => ({ time: 1_000 + i * 10, covers: 10, cpu: { total: 50 } }))]'
+_LOST = '{ time: 9_000, covers: 1_000, lost: "crash", from: 8_000 }'
+PINS += [
+    ("sample_span_units", '', '[m.SampleSpan.units({}), m.SampleSpan.units({ covers: 10 }), m.SampleSpan.units({ covers: 0 }), m.SampleSpan.units({ covers: "x" }), m.SampleSpan.units(null)]',
+     '[1,10,1,1,1]', "a sample of the monitor stands for its second; a point of the file for its ten; nonsense for one, never for none"),
+    ("sample_span_last_is_by_time_not_by_count", '',
+     f'(() => {{ const kept = {_HOUR_KEPT}; const live = Array.from({{ length: 100 }}, (_, i) => ({{ time: 5_000 + i }})); const got = m.SampleSpan.last([...kept, ...live], 600); return [got.length, got[0].time, got.at(-1).time]; }})()',
+     '[150,4100,5099]', "the last ten minutes after a restart: 100 live seconds and the 50 points of ten seconds before them — negative: not the last 600 samples, an hour and a half"),
+    ("sample_span_last_cuts_a_lost_stretch_to_the_window", '',
+     f'(() => {{ const got = m.SampleSpan.last([{{ time: 7_000 }}, {_LOST}, {{ time: 9_001 }}], 600); return [got.length, got[0].covers, got[0].lost]; }})()',
+     '[2,599,"crash"]', "a stretch nobody recorded, wider than the window, is cut to what the window has left for it"),
+    ("sample_span_buckets_by_time", '',
+     f'(() => {{ const r = m.SampleSpan.buckets([{{ time: 10, covers: 10, cpu: 1 }}, {{ time: 11 }}, {_LOST}], 2_000); return [r.buckets.length, r.buckets[3].length, r.buckets[10][0].time, r.buckets[11].length, r.lost.map((run) => [run.first, run.end])]; }})()',
+     '[1011,1,11,0,[[11,1010]]]', "a point of ten seconds stands in ten buckets, a live sample in one, a lost stretch leaves its thousand empty and is listed as a run"),
+    ("draw_metric_chart_says_a_lost_stretch_and_draws_nothing_in_it", '',
+     f'(() => {{ const c = CV(); c.getContext().measureText = (v) => ({{ width: String(v).length * 6 }}); c.getBoundingClientRect = () => ({{ width: 640, height: 120 }}); m.drawMetricChart(c, [{{ time: 7_990, cpu: {{ total: 90 }} }}, {_LOST}, {{ time: 9_001, cpu: {{ total: 90 }} }}], [{{ value: (s) => s.cpu?.total || 0, color: "red" }}], {{ max: 100 }}); return [c.texts.some((t) => t.startsWith("No record")), c.fills.filter((f) => f === "red").length]; }})()',
+     '[true,2]', "the stretch nobody recorded is named in words (`No record … the controller ended without saving it`), and only the two measured seconds draw a bar — negative: nothing is drawn as nought in between"),
+]
+
+
+# Issue #137: the board's Server card drew what the controller did not measure as 0 — a memory it could not read as 0 % used (an empty
+# machine), and on a Mac, which has no /proc, a processor always idle and disks and network at 0 B/s. A figure nobody measured is null:
+# a gap in the chart and «—» over it; a measured 0 stays 0. Four samples: measured, not measured, measured 0, measured.
+_CARD = 'SERVER([ROW(1, 40, 50, 2048), ROW(2, null, "refused", null), ROW(3, 0, 0, 0), ROW(4, 12.5, 30, 1536)])'
+PINS += [
+    ("server_card_memory_not_read_breaks_the_line", '',
+     'SERVER([ROW(1, 40, 50, 2048), ROW(2, null, "refused", null), ROW(3, 0, 0, 0), ROW(4, 12.5, 30, 1536),'
+     ' { time: 5, memory: { ok: true, usedPct: null, availableMiB: 8192 } }, ROW(6, 12.5, 30, 1536)]).ram',
+     '["30% · 8.00 GB free",[["M",58],["M",102],["L",76],["M",76]]]',
+     "RAM: точка, где контроллер не прочёл память (memory.ok false) или не назвал её долю (итог не известен, usedPct null), рвёт "
+     "линию (новый moveTo), а не роняет её в 0 % — в пустую машину; negative: замеренный 0 % — точка на дне (y 102), замеренные 50 "
+     "и 30 нарисованы, линия от 0 к 30 сплошная"),
+    ("server_card_processor_share_not_measured_is_no_bar", '', f'{_CARD}.cpu',
+     '["12.5%",[35,0,11]]',
+     "CPU: доля, которую два отсчёта не дали (total null: первый отсчёт после старта, Мак без /proc/stat), — без столбика; negative: "
+     "замеренный 0 % — столбик нулевой высоты (ноль замерен), замеренные 40 и 12.5 — свои"),
+    ("server_card_rates_not_measured_are_no_bars", '', f'(r => [r.net, r.disk])({_CARD})',
+     '[["↓ 1.5 KB/s / ↑ 1.5 KB/s",[88,0,66],[88,0,66]],["R 1.5 KB/s / W 1.5 KB/s",[88,0,66],[88,0,66]]]',
+     "сеть и диски: скорость, которую два отсчёта не дали (первый отсчёт, Мак без /proc), — без столбика; negative: замеренные 0 B/s — "
+     "столбик нулевой высоты, шкала — по замеренным (2048 — вся высота)"),
+    ("server_card_values_say_what_was_not_measured", '',
+     '[SERVER([ROW(1, 40, 50, 2048), ROW(2, null, "refused", null)]), SERVER([ROW(1, 0, 0, 0)]),'
+     ' SERVER([{ time: 1, memory: { ok: true, usedPct: null, availableMiB: 8192 } }])].map((r) => [r.cpu[0], r.ram[0], r.net[0], r.disk[0]])',
+     '[["—","—","↓ — / ↑ —","R — / W —"],["0%","0% · 8.00 GB free","↓ 0 B/s / ↑ 0 B/s","R 0 B/s / W 0 B/s"],["—","—","↓ — / ↑ —","R — / W —"]]',
+     "значение над графиком говорит то, что график: незамеренное — «—» (сеть и диски говорили «0 B/s»), и память, чью долю сервер не "
+     "назвал (итог не известен), — тоже «—», не «0%»; negative: замеренный ноль — «0%» и «0 B/s»"),
+    ("server_card_a_mac_controller", '', 'SERVER([ROW(1, null, 62.5, null), ROW(2, null, 62.5, null)])',
+     '{"cpu":["—",[]],"ram":["62.5% · 8.00 GB free",[["M",47],["L",47]]],"net":["↓ — / ↑ —",[],[]],"disk":["R — / W —",[],[]]}',
+     "контроллер на Маке (нет /proc): процессор, сеть и диски — «—» и ни одного столбика, а не вечные «0%» и «0 B/s» "
+     "(docs/operations.md); negative: память, замеренная через vm_stat, нарисована и названа"),
+    ("server_figures_measured_or_null", '',
+     '[m.ServerFigures.cpu({ cpu: { total: 0 } }), m.ServerFigures.cpu({ cpu: { total: null } }), m.ServerFigures.cpu({}),'
+     ' m.ServerFigures.memory({ memory: { ok: true, usedPct: 0 } }), m.ServerFigures.memory({ memory: { ok: false, usedPct: 5 } }),'
+     ' m.ServerFigures.memory({ memory: { ok: true, usedPct: null } }), m.ServerFigures.received({ net: { rxBytesPerSec: 0 } }),'
+     ' m.ServerFigures.written({ disk: {} }), m.ServerFigures.rateWords(null), m.ServerFigures.rateWords(0)]',
+     '[0,null,null,0,null,null,0,null,"—","0 B/s"]',
+     "одно правило фигур карточки (ServerFigures): замеренный 0 — 0; null, нет поля, отказ памяти (ok false, что бы ни лежало рядом) — "
+     "null; скорость без замера — «—», замеренная — её слова"),
+    ("metric_chart_gaps_in_bars", '',
+     '[{ max: 10, gaps: true }, { max: 10 }].map((options) => { const c = PLOT();'
+     ' m.drawMetricChart(c, [{ v: 5 }, { v: null }, { v: 0 }], [{ value: (s) => s.v, color: "red" }], options); return BARS(c, "red"); })',
+     '[[44,0],[44,0,0]]',
+     "столбики с gaps: незамеренный (null) — без столбика, замеренный 0 — нулевой высоты, как линия с gaps рвётся; negative: график, "
+     "не сказавший о пропусках (без gaps), рисует, как рисовал, — null нулём"),
+]
+
+
+# Issue #150: the VRAM and Power charts drew a point nobody measured as 0 — a card that did not answer, or a machine without cards,
+# looked like an idle card (0 % of memory, 0 W). The rule of #137: an unmeasured point breaks the line (gaps, null), the value over it
+# says «—», and a measured 0 stays 0. Four samples: measured, not measured, measured 0, measured.
+_GPU = 'GPU_CARD([GPU_ROW(1, 50, 120), GPU_ROW(2, null, null), GPU_ROW(3, 0, 0), GPU_ROW(4, 30, 60)])'
+PINS += [
+    ("gpu_vram_not_measured_breaks_the_line", '', f'{_GPU}.vram',
+     '["30%",[["M",58],["M",102],["L",76]]]',
+     "VRAM: точка, где долю памяти не замерили (memoryPct null), рвёт линию (новый moveTo), а не роняет её в 0 % — в простаивающую "
+     "карту; negative: замеренный 0 % — точка на дне (y 102), замеренные 50 и 30 нарисованы, линия от 0 к 30 сплошная"),
+    ("gpu_power_not_measured_breaks_the_line", '', f'{_GPU}.power',
+     '["60.0 W",[["M",14],["M",102],["L",58]]]',
+     "Power: точка, где карту не прочли (powerW null), рвёт линию, а не роняет её в 0 Вт; negative: замеренный 0 Вт — точка на дне "
+     "(y 102), шкала по замеренным 120 Вт (вершина линии y 14), замеренные 60 Вт нарисованы"),
+    ("gpu_values_say_what_was_not_measured", '',
+     '[GPU_CARD([GPU_ROW(1, 50, 120), GPU_ROW(2, null, null)]), GPU_CARD([GPU_ROW(1, 0, 0)])].map((r) => [r.vram[0], r.power[0]])',
+     '[["—","—"],["0%","0.0 W"]]',
+     "значение над графиком говорит то, что график: незамеренное — «—», а не «0%» и «0.0 W»; negative: замеренный ноль — «0%» и «0.0 W»"),
+    ("gpu_power_scale_stands_on_measured_watts", '',
+     '(r => [r.scale, r.power[1]])(GPU_CARD([GPU_ROW(1, 50, 18), GPU_ROW(2, null, null),'
+     ' { time: 3, gpu: { memoryPct: 25, powerW: "[N/A]" } }, GPU_ROW(4, 0, 0)]))',
+     '[["50W","42W","33W","25W","17W","8W","0W"],[["M",70],["M",102]]]',
+     "шкала Power стоит только на замеренных ваттах и держит свой пол (50 Вт): пропуск (null) и мусор, который карта не назвала "
+     "числом (\"[N/A]\"), в шкалу не идут и линию не рисуют; negative: с `|| 0` мусор входил в шкалу числом (NaN), и ось молча "
+     "перестраивалась без пола — по 18 Вт вместо 50, а пропуск считался нулём"),
+    ("gpu_card_refused_then_measured_zero",
+     'st.ui.latestSystemMonitor = { hosts: { "box-a": ['
+     ' { t: 1, gpus: [{ index: 0, memUsedMiB: 500, memTotalMiB: 1000, utilPct: 10, powerW: 120 }] },'
+     ' { t: 2, gpus: [{ index: 0, memUsedMiB: null, memTotalMiB: 1000, utilPct: null, powerW: null }] },'
+     ' { t: 3, gpus: [{ index: 0, memUsedMiB: 0, memTotalMiB: 1000, utilPct: 0, powerW: 0 }] },'
+     ' { t: 4, gpus: [{ index: 0, memUsedMiB: 300, memTotalMiB: 1000, utilPct: 5, powerW: 60 }] }] } };',
+     'GPU_CARD(m._nodeGpuSamples({ id: "box-a", gpus: [{ index: 0, memoryTotalMiB: 1000 }] }))',
+     '{"vram":["300 MiB / 1000 MiB",[["M",58],["M",102],["L",76]]],"power":["60.0 W",[["M",14],["M",102],["L",58]]],'
+     '"scale":["120W","100W","80W","60W","40W","20W","0W"]}',
+     "строки самого скаута: карта не ответила (null в строке) — пропуск в обоих графиках, доля VRAM не выдумана нулём; карта ответила "
+     "0 MiB и 0 Вт — замеренный ноль на дне; negative: замеренные 50 % и 120 Вт нарисованы, шкала по 120 Вт"),
+    ("gpu_no_card_is_a_gap",
+     'st.ui.latestSystemMonitor = { hosts: { "box-a": [{ t: 1, gpus: [] }, { t: 2, gpus: [] }] } };',
+     'GPU_CARD(m._nodeGpuSamples({ id: "box-a", gpus: [] }))',
+     '{"vram":["—",[]],"power":["—",[]],"scale":["50W","42W","33W","25W","17W","8W","0W"]}',
+     "машина без карт: ни одной точки на обоих графиках и «—» над ними, а не вечные 0 % и 0 Вт; negative: шкала Power стоит на своём "
+     "полу (50 Вт), а не на выдуманных нулях"),
+    ("server_figures_gpu_measured_or_null", '',
+     '[m.ServerFigures.vram({ gpu: { memoryPct: 0 } }), m.ServerFigures.vram({ gpu: { memoryPct: null } }),'
+     ' m.ServerFigures.vram({ gpu: { memoryUtilPct: 40 } }), m.ServerFigures.vram({ gpu: {} }), m.ServerFigures.vram({}),'
+     ' m.ServerFigures.vram({ gpu: { memoryPct: 0, memoryUtilPct: 40 } }),'
+     ' m.ServerFigures.power({ gpu: { powerW: 0 } }), m.ServerFigures.power({ gpu: { powerW: null } }),'
+     ' m.ServerFigures.power({ gpu: { powerW: "[N/A]" } }), m.ServerFigures.power({})]',
+     '[0,null,40,null,null,0,0,null,null,null]',
+     "одно правило фигур карты (ServerFigures): замеренный 0 — 0; null, нет поля, мусор — null; прежнее имя memoryUtilPct читается, "
+     "когда memoryPct нет; negative: замеренный 0 % не уступает место memoryUtilPct (|| стёр бы ноль и взял 40)"),
+]
+
+
 _fail = []
 
 
@@ -538,7 +714,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_charts.tmp.mjs"
     path.write_text(probe)

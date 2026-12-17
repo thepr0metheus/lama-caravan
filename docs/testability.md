@@ -87,8 +87,9 @@ two others.
 
 `/hf` keeps its own dictionary (it does not load the shared one), so its
 language picker is built from that table and reloads the page on change;
-its version chip reads `/health` rather than the fleet state it never fetches,
-so it shows the version without the branch.
+its version chip reads `/health` rather than the fleet state it never fetches.
+Every page's chip (`header-version-branch`) says the version alone, and the build — an image's commit or a
+checkout's branch — in its `title` (issue #89: a full bar cut it to «v2.1.7 · b460eaa…»).
 
 ## One `<h1>` per page, and it names the page
 
@@ -289,65 +290,1676 @@ sign-in form already does this.
 
 ## The names, as they stand
 
-Generated from the source, not from memory — 881 values. Regenerate with
-`python3 scripts/testability_names.py`; `--check` fails when this list and the
-source disagree. A hundred and twenty-five of them are composed at runtime (`…-picker`,
-`…-runner-tab`, `cell-source-stale`, `pb-reader`) and a plain grep will not find them —
-that is why there is a script and not a one-liner.
+Generated from the source, not from memory: the list keeps no count (#369), `--check` says it in its log.
+Write it with `python3 scripts/testability_names.py --write`; `--check` fails when this list and the
+source disagree. One name to a line, so two branches that add names in different places merge by
+themselves.
 
-**agent** — `agent-no-route`, `agent-remove`, `agent-rename`, `agent-row`
-**app** — `app-toast`
-**board** — `board-agent-card`, `board-client-caption`, `board-clients-lane`, `board-consumer-card`, `board-density`, `board-gpus-lane`, `board-incidents-list`, `board-incidents-open`, `board-routing-card`, `board-routing-counts`, `board-llama-suspect-banner`, `board-llama-suspect-row`, `board-machine-cards`, `board-nodes-lane`, `board-processes-list`, `board-provider-cards`, `board-router-lane`, `board-scout-add`, `board-system-open`
-**boot** (the inline guard's banner, shown when the page did not boot, and taken away when it did after all) — `boot-error`
-**cell** — `cell-broken-error`, `cell-card`, `cell-chat`, `cell-chat-clear`, `cell-chat-draft`, `cell-chat-send`, `cell-chat-turn`, `cell-config-search`, `cell-config-search-hit`, `cell-config-search-results`, `cell-configure`, `cell-crashed`, `cell-delete`, `cell-engine-model`, `cell-gpu`, `cell-job-asr`, `cell-job-embed`, `cell-job-llm`, `cell-job-robot-policy`, `cell-job-speech-translate`, `cell-job-translate`, `cell-job-tts`, `cell-job-voice-chat`, `cell-live`, `cell-log`, `cell-log-lines`, `cell-log-refresh`, `cell-log-run`, `cell-log-show`, `cell-model-disk-newer`, `cell-model-in-library`, `cell-model-note`, `cell-model-note-full`, `cell-model-stale`, `cell-page`, `cell-ram`, `cell-remote-apply`, `cell-remote-cache`, `cell-remote-cache-folder`, `cell-remote-cancel`, `cell-remote-card`, `cell-remote-command`, `cell-remote-command-preview`, `cell-remote-compute`, `cell-remote-cpu-offload-gb`, `cell-remote-draft`, `cell-remote-env`, `cell-remote-fields`, `cell-remote-gr00t-backbone`, `cell-remote-gr00t-embodiment`, `cell-remote-gr00t-fields`, `cell-remote-gr00t-steps`, `cell-remote-health-path`, `cell-remote-kv-cache-dtype`, `cell-remote-max-model-len`, `cell-remote-max-num-seqs`, `cell-remote-mmproj`, `cell-remote-modal`, `cell-remote-model`, `cell-remote-model-name`, `cell-remote-model-picker`, `cell-remote-moonshine-model`, `cell-remote-moonshine-model-picker`, `cell-remote-page-fields`, `cell-remote-page-url`, `cell-remote-placement`, `cell-remote-placement-all`, `cell-remote-placement-card`, `cell-remote-placement-fit`, `cell-remote-placement-held`, `cell-remote-placement-kv`, `cell-remote-placement-limit`, `cell-remote-placement-none`, `cell-remote-placement-ram`, `cell-remote-placement-threads`, `cell-remote-placement-verdict`, `cell-remote-reasoning-parser`, `cell-remote-runner`, `cell-remote-runner-tab`, `cell-remote-seamless-lang`, `cell-remote-split`, `cell-remote-split-about`, `cell-remote-split-compare`, `cell-remote-strata-context`, `cell-remote-strata-draft`, `cell-remote-strata-ds-files`, `cell-remote-strata-engram`, `cell-remote-strata-fields`, `cell-remote-strata-kv`, `cell-remote-strata-meta`, `cell-remote-strata-qwen-only`, `cell-remote-strata-reserve`, `cell-remote-strata-vocab`, `cell-remote-translate-model`, `cell-remote-translate-src`, `cell-remote-translate-tgt`, `cell-remote-trust-remote-code`, `cell-remote-tts-engine`, `cell-remote-vllm-model`, `cell-remote-vllm-model-picker`, `cell-remote-voice-clone-fields`, `cell-remote-whisper-model`, `cell-remote-whisper-model-picker`, `cell-remote-workdir`, `cell-row`, `cell-row-ctx`, `cell-row-failed`, `cell-row-start`, `cell-row-stop`, `cell-row-strip`, `cell-settings`, `cell-settings-field`, `cell-settings-group`, `cell-settings-only`, `cell-settings-open`, `cell-settings-query`, `cell-settings-star`, `cell-source-stale`, `cell-start`, `cell-stop`, `cell-talk`, `cell-window`, `cell-window-action`, `cell-window-apply`, `cell-window-band`, `cell-window-button`, `cell-window-close`, `cell-window-copy`, `cell-window-dirty`, `cell-window-discard`, `cell-window-item`, `cell-window-menu`, `cell-window-more`, `cell-window-panel`, `cell-window-place`, `cell-window-tab`, `cell-window-tile`, `cell-window-via`
+**agent**
+- `agent-no-route`
+- `agent-remove`
+- `agent-rename`
+- `agent-row`
+- `agent-store`
+- `agent-stores`
 
-**talk** (the voice window over a running cell, voice-talk.js: the window carries the cell as its id and its state ready, recording or waiting; each turn its index and user, assistant or failed; the cell's own list of voices its state asking, failed or none; the sample of a voice its state none, recording or recorded, and the line under it used or consent) — `talk-clear`, `talk-close`, `talk-consent`, `talk-keep`, `talk-keep-name`, `talk-memory`, `talk-mode`, `talk-notice`, `talk-record`, `talk-sample`, `talk-sample-forget`, `talk-sample-record`, `talk-sample-text`, `talk-sample-use`, `talk-say`, `talk-system`, `talk-text`, `talk-timing`, `talk-turn`, `talk-turns`, `talk-voice`, `talk-voices`, `talk-window`
+**alias**
+- `alias-command-choices`
+- `alias-command-line`
+- `alias-command-off`
+- `alias-command-on`
+- `alias-commands`
+- `alias-commands-none`
+- `alias-commands-wait`
+- `alias-comment`
+- `alias-comment-tooltip`
+- `alias-copy`
+- `alias-copy-to`
+- `alias-delete`
+- `alias-delete-system`
+- `alias-editor`
+- `alias-editor-empty`
+- `alias-empty`
+- `alias-engine-add`
+- `alias-engine-from`
+- `alias-engine-mark`
+- `alias-engine-none`
+- `alias-engine-window`
+- `alias-engine-window-close`
+- `alias-engines`
+- `alias-engines-more`
+- `alias-example`
+- `alias-example-line`
+- `alias-extensions`
+- `alias-filter-all`
+- `alias-filter-note`
+- `alias-filter-system`
+- `alias-foot`
+- `alias-group`
+- `alias-group-add`
+- `alias-group-delete`
+- `alias-group-fold`
+- `alias-group-head`
+- `alias-group-menu`
+- `alias-group-new`
+- `alias-group-rename`
+- `alias-group-select`
+- `alias-id-copy`
+- `alias-id-frame`
+- `alias-insert-v`
+- `alias-lead`
+- `alias-list-empty`
+- `alias-message`
+- `alias-name`
+- `alias-new`
+- `alias-new-empty`
+- `alias-note`
+- `alias-notes`
+- `alias-number-integer`
+- `alias-number-locked`
+- `alias-number-max`
+- `alias-number-min`
+- `alias-number-unit`
+- `alias-panel`
+- `alias-pick`
+- `alias-ready`
+- `alias-ready-list`
+- `alias-reassign-link`
+- `alias-role`
+- `alias-role-assign`
+- `alias-role-counts`
+- `alias-role-does`
+- `alias-role-free`
+- `alias-role-go-role`
+- `alias-role-go-values`
+- `alias-role-move`
+- `alias-role-new`
+- `alias-role-now`
+- `alias-role-preview`
+- `alias-role-to`
+- `alias-role-window`
+- `alias-role-window-close`
+- `alias-row`
+- `alias-sample`
+- `alias-save`
+- `alias-search`
+- `alias-slot`
+- `alias-slots`
+- `alias-state`
+- `alias-system-mark`
+- `alias-tab`
+- `alias-tab-add`
+- `alias-tab-remove`
+- `alias-type`
+- `alias-type-block`
+- `alias-type-locked`
+- `alias-types`
+- `alias-undo`
+- `alias-warnings`
 
-**live** (the live window over a running cell, voice-live.js: the window carries the cell as its id and its state — idle, checking, connecting, loading, live, muted, ready, recording, waiting, ended or failed; each line of the talk its index) — `live-close`, `live-hangup`, `live-line`, `live-lines`, `live-mode`, `live-mute`, `live-speak`, `live-start`, `live-status`, `live-window`
+**app**
+- `app-toast`
 
-**client** — `client-add`, `client-add-kind`
+**bench**
+- `bench-bar`
+- `bench-bars`
+- `bench-bars-add`
+- `bench-cell`
+- `bench-center`
+- `bench-chart-foot`
+- `bench-chart-key`
+- `bench-chart-source`
+- `bench-charts`
+- `bench-empty`
+- `bench-frontier`
+- `bench-group`
+- `bench-intro`
+- `bench-kill-zone`
+- `bench-kind`
+- `bench-kind-none`
+- `bench-kind-row`
+- `bench-kinds`
+- `bench-kinds-legend`
+- `bench-links`
+- `bench-model-col`
+- `bench-ours`
+- `bench-refresh`
+- `bench-resource`
+- `bench-resources`
+- `bench-row`
+- `bench-scatter`
+- `bench-scatter-point`
+- `bench-scatter-svg`
+- `bench-source-chip`
+- `bench-source-row`
+- `bench-source-view`
+- `bench-sources`
+- `bench-tab`
+- `bench-tabs`
 
-**consumer** — `consumer-activity`, `consumer-block`, `consumer-block-count`, `consumer-builtin`, `consumer-connect`, `consumer-connect-copy`, `consumer-delete`, `consumer-divider`, `consumer-give-key`, `consumer-howto`, `consumer-key`, `consumer-live`, `consumer-new-key`, `consumer-oc-config`, `consumer-others-none`, `consumer-rename`
+**benchmarks**
+- `benchmarks-page`
 
-**fold** — `fold-pin`, `fold-unpin`
+**board**
+- `board-agent-card`
+- `board-client-caption`
+- `board-clients-lane`
+- `board-consumer-card`
+- `board-density`
+- `board-gpus-lane`
+- `board-incidents-list`
+- `board-incidents-open`
+- `board-llama-suspect-banner`
+- `board-llama-suspect-row`
+- `board-machine-cards`
+- `board-nodes-lane`
+- `board-processes-list`
+- `board-provider-cards`
+- `board-router-lane`
+- `board-routing-card`
+- `board-routing-counts`
+- `board-scout-add`
+- `board-system-open`
 
-**cloud** — `cloud-account-plan`, `cloud-account-pools`, `cloud-account-status`, `cloud-account-window`, `cloud-connected`, `cloud-deepseek-balance`, `cloud-device-code`, `cloud-device-login`, `cloud-device-open`, `cloud-done`, `cloud-new-code`, `cloud-pick`, `cloud-provider-note`, `cloud-picker`, `cloud-provider-word`, `cloud-sign-in`, `cloud-sign-in-ended`, `cloud-sign-in-wait`
+**boot**
+- `boot-error`
 
-**pool** — `pool-add-step`, `pool-card`, `pool-delete`, `pool-empty`, `pool-levels-legend`, `pool-loose`, `pool-loose-account`, `pool-name`, `pool-new-first`, `pool-none`, `pool-settings`, `pool-step`, `pool-step-account`, `pool-step-cancel`, `pool-step-check`, `pool-step-connect`, `pool-step-custom`, `pool-step-list-state`, `pool-step-model`, `pool-step-name`, `pool-step-query`, `pool-step-remove`, `pool-step-submit`, `pool-step-window`, `pool-stop`, `pool-switch`
+**cabinet**
+- `cabinet-code`
+- `cabinet-credits`
+- `cabinet-new-code`
+- `cabinet-open`
+- `cabinet-pair`
+- `cabinet-pair-ended`
+- `cabinet-pair-start`
+- `cabinet-pair-wait`
+- `cabinet-paste`
+- `cabinet-sign-out`
+- `cabinet-status`
 
-**route** — `route-caller`, `route-context`, `route-context-line`, `route-context-model`, `route-context-prefer`, `route-detail-delete`, `route-detail-tab`, `route-latency`, `route-latency-row`, `route-model`, `route-model-card-link`, `route-model-lock`, `route-state`, `route-wait`
+**cell**
+- `cell-broken-error`
+- `cell-card`
+- `cell-chat`
+- `cell-chat-attach`
+- `cell-chat-attach-pick`
+- `cell-chat-attach-remove`
+- `cell-chat-clear`
+- `cell-chat-draft`
+- `cell-chat-facts`
+- `cell-chat-send`
+- `cell-chat-turn`
+- `cell-config-search`
+- `cell-config-search-hit`
+- `cell-config-search-results`
+- `cell-config-tab`
+- `cell-configure`
+- `cell-crashed`
+- `cell-ctx-native`
+- `cell-ctx-yarn-hint`
+- `cell-delete`
+- `cell-details-button`
+- `cell-details-item`
+- `cell-details-menu`
+- `cell-details-more`
+- `cell-details-panel`
+- `cell-details-tile`
+- `cell-engine-model`
+- `cell-engine-note`
+- `cell-gpu`
+- `cell-job-asr`
+- `cell-job-embed`
+- `cell-job-llm`
+- `cell-job-robot-policy`
+- `cell-job-speech-translate`
+- `cell-job-translate`
+- `cell-job-tts`
+- `cell-job-voice-chat`
+- `cell-live`
+- `cell-log`
+- `cell-log-lines`
+- `cell-log-refresh`
+- `cell-log-run`
+- `cell-log-show`
+- `cell-mem-limit`
+- `cell-model-disk-newer`
+- `cell-model-in-library`
+- `cell-model-note`
+- `cell-model-note-full`
+- `cell-model-stale`
+- `cell-page`
+- `cell-ram`
+- `cell-remote-basalt-fields`
+- `cell-remote-basalt-resident-gib`
+- `cell-remote-basalt-vision`
+- `cell-remote-cache`
+- `cell-remote-cache-folder`
+- `cell-remote-card`
+- `cell-remote-command`
+- `cell-remote-command-preview`
+- `cell-remote-compute`
+- `cell-remote-conversation-cache`
+- `cell-remote-cpu-offload-gb`
+- `cell-remote-draft`
+- `cell-remote-draft-depth`
+- `cell-remote-draft-role`
+- `cell-remote-env`
+- `cell-remote-estimate-unknown`
+- `cell-remote-fields`
+- `cell-remote-gr00t-backbone`
+- `cell-remote-gr00t-embodiment`
+- `cell-remote-gr00t-fields`
+- `cell-remote-gr00t-steps`
+- `cell-remote-health-path`
+- `cell-remote-kv-cache-dtype`
+- `cell-remote-max-model-len`
+- `cell-remote-max-num-seqs`
+- `cell-remote-mmproj`
+- `cell-remote-model`
+- `cell-remote-model-name`
+- `cell-remote-model-picker`
+- `cell-remote-moonshine-model`
+- `cell-remote-moonshine-model-picker`
+- `cell-remote-page-fields`
+- `cell-remote-page-url`
+- `cell-remote-placement`
+- `cell-remote-placement-all`
+- `cell-remote-placement-card`
+- `cell-remote-placement-fit`
+- `cell-remote-placement-held`
+- `cell-remote-placement-kv`
+- `cell-remote-placement-limit`
+- `cell-remote-placement-none`
+- `cell-remote-placement-ram`
+- `cell-remote-placement-threads`
+- `cell-remote-placement-verdict`
+- `cell-remote-reasoning-parser`
+- `cell-remote-runner`
+- `cell-remote-runner-tab`
+- `cell-remote-seamless-lang`
+- `cell-remote-split`
+- `cell-remote-split-about`
+- `cell-remote-split-compare`
+- `cell-remote-strata-context`
+- `cell-remote-strata-draft`
+- `cell-remote-strata-ds-files`
+- `cell-remote-strata-engram`
+- `cell-remote-strata-fields`
+- `cell-remote-strata-kv`
+- `cell-remote-strata-loop`
+- `cell-remote-strata-loop-switch`
+- `cell-remote-strata-meta`
+- `cell-remote-strata-qwen-only`
+- `cell-remote-strata-reserve`
+- `cell-remote-strata-reserve-note`
+- `cell-remote-strata-vocab`
+- `cell-remote-translate-model`
+- `cell-remote-translate-src`
+- `cell-remote-translate-tgt`
+- `cell-remote-trust-remote-code`
+- `cell-remote-tts-engine`
+- `cell-remote-vllm-model`
+- `cell-remote-vllm-model-picker`
+- `cell-remote-voice-clone-fields`
+- `cell-remote-whisper-model`
+- `cell-remote-whisper-model-picker`
+- `cell-remote-workdir`
+- `cell-row`
+- `cell-row-ctx`
+- `cell-row-failed`
+- `cell-row-start`
+- `cell-row-stop`
+- `cell-row-strip`
+- `cell-settings`
+- `cell-settings-add`
+- `cell-settings-advice`
+- `cell-settings-alias`
+- `cell-settings-draft`
+- `cell-settings-engine-id`
+- `cell-settings-fields`
+- `cell-settings-fields-host`
+- `cell-settings-fields-more`
+- `cell-settings-group`
+- `cell-settings-line`
+- `cell-settings-only`
+- `cell-settings-open`
+- `cell-settings-pick`
+- `cell-settings-provenance`
+- `cell-settings-query`
+- `cell-settings-save-set`
+- `cell-settings-star`
+- `cell-settings-take`
+- `cell-settings-trial`
+- `cell-settings-unplaced`
+- `cell-source-stale`
+- `cell-start`
+- `cell-stop`
+- `cell-talk`
+- `cell-window-apply`
+- `cell-window-dirty`
+- `cell-window-discard`
+- `cell-yarn-chip`
 
-**sub-usage** — `sub-usage-banner`, `sub-usage-loading`
-**sub-meter** (the account card's limits drawn small in Routing, usage-stats.js) — `sub-meter`, `sub-meter-stop`, `sub-meters`
-**confirm** — `confirm-accept`, `confirm-cancel`, `confirm-check`, `confirm-check-all`, `confirm-choice`, `confirm-field`, `confirm-input`, `confirm-meta`, `confirm-overlay`, `confirm-path`, `confirm-text`, `confirm-title`
-**header** — `header`, `header-app-title`, `header-back`, `header-hf`, `header-lang-current`, `header-lang-menu`, `header-lang-open`, `header-machine`, `header-machines`, `header-machines-menu`, `header-machines-note`, `header-machines-open`, `header-models`, `header-page-subtitle`, `header-page-title`, `header-pages`, `header-routing`, `header-user-chip`, `header-user-logout`, `header-user-menu`, `header-user-menu-open`, `header-user-name`, `header-user-security`, `header-version-branch`
-**hf** — `hf-bench-panel`, `hf-bench-refresh`, `hf-bench-toggle`, `hf-capability-filter`, `hf-checkpoint`, `hf-checkpoint-download`, `hf-checkpoint-verified`, `hf-confirm`, `hf-confirm-cancel`, `hf-confirm-ok`, `hf-dock`, `hf-download-cancel`, `hf-download-discard`, `hf-download-dismiss`, `hf-download-interrupted`, `hf-download-job`, `hf-download-open-page`, `hf-download-resume`, `hf-download-start`, `hf-downloads`, `hf-downloads-toggle`, `hf-file`, `hf-file-check`, `hf-file-delete`, `hf-file-in-library`, `hf-frontier`, `hf-frontier-open`, `hf-frontier-refresh`, `hf-in-library`, `hf-limit`, `hf-load-progress`, `hf-low-toggle`, `hf-mask`, `hf-other-toggle`, `hf-quant`, `hf-repo`, `hf-repo-star`, `hf-result`, `hf-search-input`, `hf-search-submit`, `hf-selection-clear`, `hf-selection-plan`, `hf-selection-remove`, `hf-selection-toggle`, `hf-size-filter`, `hf-sort`, `hf-sort-dir`, `hf-star`, `hf-tab`, `hf-token-clear`, `hf-token-edit`, `hf-token-input`, `hf-token-menu`, `hf-token-save`, `hf-tree-repo`, `hf-tree-toggle`, `hf-verify`
-**Routing** — `routing-cable`, `routing-cables`, `routing-canvas`, `routing-consumer-key`, `routing-entry`, `routing-entry-copy`, `routing-entry-off`, `routing-entry-port`, `routing-entry-setup`, `routing-entry-why`, `routing-fit`, `routing-input-wait`, `routing-model-queue`, `routing-model-queue-toggle`, `routing-node`, `routing-onerror-same`, `routing-out-state`, `routing-palette-add`, `routing-queue-setting`, `routing-queue-settings`, `routing-queue-settings-toggle`, `routing-quiet-cells`, `routing-save-status`, `routing-unassigned`, `routing-unclaimed`
-**pb** (Routing's pools board, pool-board.js) — `pb-account`, `pb-account-issues`, `pb-account-state`, `pb-add-model`, `pb-add-pool`, `pb-add-row`, `pb-arrange`, `pb-cables`, `pb-choice`, `pb-choose-close`, `pb-choose-note`, `pb-choose-query`, `pb-chooser`, `pb-client`, `pb-client-ask`, `pb-client-builtin`, `pb-client-copy`, `pb-client-count`, `pb-client-deny`, `pb-client-links`, `pb-client-miss`, `pb-client-misses`, `pb-client-misses-badge`, `pb-client-name`, `pb-client-name-open`, `pb-client-name-panel`, `pb-client-probe`, `pb-client-probe-model`, `pb-client-tests`, `pb-clients`, `pb-deny`, `pb-deny-by-source`, `pb-deny-chip`, `pb-deny-close`, `pb-deny-done`, `pb-deny-group`, `pb-deny-item`, `pb-deny-more`, `pb-deny-none`, `pb-deny-open`, `pb-deny-query`, `pb-deny-still`, `pb-deny-unread`, `pb-direct`, `pb-direct-count`, `pb-direct-row`, `pb-dock`, `pb-dock-body`, `pb-dock-cell`, `pb-dock-client`, `pb-dock-foot`, `pb-dock-id`, `pb-dock-levels`, `pb-dock-pool`, `pb-dock-step`, `pb-dock-work`, `pb-entry`, `pb-history`, `pb-history-toggle`, `pb-kind`, `pb-limits`, `pb-machine`, `pb-machine-cells`, `pb-model`, `pb-model-closed`, `pb-model-grab`, `pb-model-level`, `pb-model-remove`, `pb-model-switch`, `pb-model-unused`, `pb-model-work`, `pb-models`, `pb-models-none`, `pb-move`, `pb-move-client`, `pb-move-delete`, `pb-move-done`, `pb-move-keep`, `pb-move-sets`, `pb-move-twin`, `pb-no-clients`, `pb-no-models`, `pb-no-pools`, `pb-pick-close`, `pb-pick-model`, `pb-pick-note`, `pb-pick-query`, `pb-pick-typed`, `pb-picker`, `pb-pool`, `pb-pool-copy`, `pb-pool-delete`, `pb-pool-name`, `pb-pool-turns`, `pb-pool-window`, `pb-pool-window-auto`, `pb-pool-window-stated`, `pb-pools`, `pb-probe`, `pb-probe-close`, `pb-probe-status`, `pb-pull-model`, `pb-queue`, `pb-queue-chip`, `pb-queue-edit`, `pb-queue-field`, `pb-queue-panel`, `pb-queue-settings`, `pb-queue-side`, `pb-queue-slot`, `pb-queue-wait`, `pb-reader`, `pb-reader-block`, `pb-route`, `pb-row`, `pb-row-remove`, `pb-row-wait`, `pb-settings`, `pb-settings-panel`, `pb-turn`, `pool-board`
-**pb-schedule** (when a model is open: its ⏱ in Routing and the window that sets it, model-schedule.js) — `pb-model-schedule`, `pb-schedule`, `pb-schedule-add`, `pb-schedule-cell-note`, `pb-schedule-close`, `pb-schedule-enabled`, `pb-schedule-grid`, `pb-schedule-needs-window`, `pb-schedule-no-windows`, `pb-schedule-now`, `pb-schedule-save`, `pb-schedule-window`, `pb-schedule-zone`
-**login** — `login-error`, `login-form`, `login-lang`, `login-password`, `login-submit`, `login-username`
-**model** — `model-file-stale`, `model-in-library`, `model-job-asr`, `model-job-embed`, `model-job-llm`, `model-job-robot-policy`, `model-job-speech-translate`, `model-job-translate`, `model-job-voice-chat`, `model-job-tts`
+**client**
+- `client-add`
+- `client-add-kind`
 
-**models** — `model-rating`, `models-comment`, `models-comment-add`, `models-comment-cancel`, `models-comment-edit`, `models-comment-input`, `models-comment-save`, `models-delete-selected`, `models-filter`, `models-filter-clear`, `models-filter-empty`, `models-filters`, `models-folder-item`, `models-fresh-auto`, `models-fresh-check`, `models-fresh-get`, `models-fresh-keep`, `models-fresh-stamp`, `models-hf-open`, `models-job-filter`, `models-jobs`, `models-library-file`, `models-model-select`, `models-move-branch`, `models-move-dest`, `models-move-dismiss`, `models-move-menu`, `models-move-open`, `models-move-progress`, `models-move-selected`, `models-move-stayed`, `models-move-stop`, `models-move-target`, `models-moves-summary`, `models-note`, `models-note-add`, `models-note-cancel`, `models-note-chip`, `models-note-edit`, `models-note-input`, `models-note-save`, `models-notes-unknown`, `models-params`, `models-params-add`, `models-params-cancel`, `models-params-edit`, `models-params-input`, `models-params-save`, `models-path-cancel`, `models-path-edit`, `models-path-edit-row`, `models-path-input`, `models-path-save`, `models-path-value`, `models-picked-summary`, `models-place-all`, `models-place-card`, `models-place-open`, `models-rate`, `models-row-jobs`, `models-row-window`, `models-search`, `models-selection`, `models-staged-download`, `models-staged-progress`, `models-staged-revert`, `models-store`, `models-store-add`, `models-store-add-cancel`, `models-store-add-open`, `models-store-add-path`, `models-store-add-row`, `models-store-files`, `models-store-meta`, `models-store-remove`, `models-store-repath`, `models-store-repath-cancel`, `models-store-repath-input`, `models-store-repath-row`, `models-store-repath-save`, `models-store-state`, `models-store-why`, `models-store-why-command`, `models-stores`, `models-stores-error`, `models-summary`, `models-summary-bar`, `models-summary-facts`, `models-tree`, `models-tree-group`, `models-tree-group-toggle`, `models-tree-head`, `models-unused-select-all`, `models-unused-summary`, `models-window-filter`, `models-windows`
-**engine** — `engine-model`, `engine-model-reserve`, `engine-shelf`
-**node** — `node-cache`, `node-cache-budget`, `node-cache-clear`, `node-cache-delete`, `node-cache-dir`, `node-cache-dir-change`, `node-cache-dir-remove`, `node-cache-figures`, `node-cache-foreign`, `node-cache-keep`, `node-cache-library`, `node-cache-library-set`, `node-cache-move-error`, `node-cache-moving`, `node-cache-off`, `node-cache-on`, `node-cache-through`, `node-cache-work`, `node-cache-work-apart`, `node-cache-work-budget`, `node-cache-work-fast`, `node-cache-work-hdd`, `node-cache-work-remove`, `node-cache-work-set`, `node-cache-work-short`, `node-cache-work-wear`, `node-caravan`, `node-caravan-add`, `node-cell-filter`, `node-disconnect`, `node-disk-low`, `node-driver-warning`, `node-engine`, `node-engine-busy`, `node-engine-delete`, `node-engine-expose`, `node-engine-job`, `node-engine-missing`, `node-engine-server-busy`, `node-engine-start`, `node-engine-stop`, `node-engine-unload`, `node-engine-vram`, `node-gpu-card`, `node-gpu-cards`, `node-hide-idle`, `node-power-schedule`, `node-poweroff`, `node-reboot`, `node-scout-old`, `node-scout-silent`, `node-scout-update`, `node-strata`
-**host-power-schedule** — `host-power-schedule-at`, `host-power-schedule-cancel`, `host-power-schedule-daily`, `host-power-schedule-enabled`, `host-power-schedule-modal`, `host-power-schedule-next`, `cell-ctx-native`, `cell-ctx-yarn-hint`, `cell-yarn-chip`, `cell-config-tab`, `host-power-schedule-save`
-**machine** — `machine-add`, `machine-band`, `machine-build`, `machine-build-card`, `machine-build-empty`, `machine-build-none`, `machine-build-port`, `machine-build-shelf`, `machine-build-slot`, `machine-build-slots`, `machine-build-step`, `machine-build-strip`, `machine-chosen`, `machine-chosen-cells`, `machine-chosen-line`, `machine-chosen-none`, `machine-glance`, `machine-head`, `machine-incidents-count`, `machine-incidents-open`, `machine-map`, `machine-map-block`, `machine-map-grip`, `machine-map-lane`, `machine-map-legend`, `machine-map-legend-other`, `machine-map-metric`, `machine-map-total`, `machine-menu`, `machine-missing`, `machine-missing-back`, `machine-model`, `machine-model-cell`, `machine-model-choose`, `machine-model-context`, `machine-model-ctx`, `machine-model-launch`, `machine-model-new`, `machine-model-note`, `machine-model-note-add`, `machine-model-rate`, `machine-model-repo`, `machine-model-said`, `machine-model-start`, `machine-model-stated`, `machine-model-stop`, `machine-model-window`, `machine-models`, `machine-models-filter`, `machine-models-find`, `machine-models-job`, `machine-models-none`, `machine-models-outside`, `machine-open`, `machine-pick`, `machine-place`, `machine-plan-cancel`, `machine-plan-start`, `machine-side`, `machine-side-activity`, `machine-side-disk`, `machine-side-engines`, `machine-side-incidents`
-**add-model** (the new-cell wizard, add-model.js) — `add-model`, `add-model-ability`, `add-model-all`, `add-model-back`, `add-model-cache`, `add-model-close`, `add-model-create`, `add-model-create-start`, `add-model-ctx`, `add-model-ctx-own`, `add-model-draft`, `add-model-empty`, `add-model-flash`, `add-model-full`, `add-model-hf`, `add-model-job`, `add-model-keep`, `add-model-keep-folder`, `add-model-mmproj`, `add-model-name`, `add-model-next`, `add-model-parallel`, `add-model-place`, `add-model-row`, `add-model-runner`, `add-model-search`, `add-model-starred`, `add-model-starred-none`, `add-model-step`, `add-model-temp`, `add-model-thinking`, `add-model-tip`, `add-model-where`
-**provider** (the cloud providers on the main board, provider-glances.js) — `provider-add`, `provider-edit`, `provider-glance`, `provider-group`, `provider-group-add`, `provider-group-empty`, `provider-group-remove`, `provider-none`, `provider-resets`, `provider-state`
-**credit** (a key account's credit left, on the main board's card and in the account's window, credit-left.js) — `credit-left`, `credit-since`, `credit-warn`
-**scout** — `scout-add-address`, `scout-add-connect`, `scout-add-find`, `scout-add-open`, `scout-add-port`, `scout-add-status`, `scout-find`, `scout-find-connect`, `scout-find-list`, `scout-find-networks`, `scout-find-row`, `scout-find-run`, `scout-install`, `scout-install-command`, `scout-install-copy`, `scout-install-note`
-**server** — `server-step-down`, `server-step-up`
-**setup** — `setup-form`, `setup-password`, `setup-password-repeat`, `setup-submit`, `setup-username`
-**system** — `system-controller-info`, `system-diag-checks`, `system-diag-service-repair`, `system-driver-auto-check`, `system-driver-auto-install`, `system-driver-check`, `system-driver-log`, `system-driver-summary`, `system-driver-update`, `system-gc-close`, `system-gc-delete`, `system-gc-list`, `system-gc-modal`, `system-gc-open`, `system-gc-select-all`, `system-gc-selected`, `system-gc-summary`, `system-hero-stats`, `system-llama-build-update`, `system-llama-builds`, `system-llama-summary`, `system-llama-update-log`, `system-llama-versions-check`, `system-security-info`, `system-security-logout`, `system-tab-controller`, `system-tab-diag`, `system-tab-driver`, `system-tab-llama`, `system-tab-security`, `system-settings-export`, `system-settings-file`, `system-settings-import`, `system-settings-info`, `system-settings-passphrase`, `system-settings-secrets`, `system-tab-settings`, `system-vllm-list`, `system-vllm-machine`
+**cloud**
+- `cloud-account-plan`
+- `cloud-account-pools`
+- `cloud-account-status`
+- `cloud-account-window`
+- `cloud-connected`
+- `cloud-deepseek-balance`
+- `cloud-device-code`
+- `cloud-device-login`
+- `cloud-device-open`
+- `cloud-done`
+- `cloud-model-speed`
+- `cloud-new-code`
+- `cloud-pick`
+- `cloud-picker`
+- `cloud-provider-note`
+- `cloud-provider-word`
+- `cloud-sign-in`
+- `cloud-sign-in-ended`
+- `cloud-sign-in-wait`
+
+**comment**
+- `comment-cancel`
+- `comment-closed`
+- `comment-edit`
+- `comment-edit-form`
+- `comment-feed`
+- `comment-form`
+- `comment-form-close`
+- `comment-form-hint`
+- `comment-form-open`
+- `comment-item`
+- `comment-label`
+- `comment-machine`
+- `comment-none`
+- `comment-pin`
+- `comment-pinned`
+- `comment-pinned-list`
+- `comment-refusal`
+- `comment-remove`
+- `comment-submit`
+- `comment-text`
+- `comment-version`
+
+**confirm**
+- `confirm-accept`
+- `confirm-cancel`
+- `confirm-check`
+- `confirm-check-all`
+- `confirm-choice`
+- `confirm-field`
+- `confirm-input`
+- `confirm-input-why`
+- `confirm-meta`
+- `confirm-overlay`
+- `confirm-path`
+- `confirm-text`
+- `confirm-title`
+
+**consumer**
+- `consumer-activity`
+- `consumer-block`
+- `consumer-block-count`
+- `consumer-builtin`
+- `consumer-connect`
+- `consumer-connect-copy`
+- `consumer-delete`
+- `consumer-divider`
+- `consumer-give-key`
+- `consumer-howto`
+- `consumer-key`
+- `consumer-live`
+- `consumer-new-key`
+- `consumer-oc-config`
+- `consumer-others-none`
+- `consumer-rename`
+
+**credit**
+- `credit-left`
+- `credit-since`
+- `credit-warn`
+
+**disk**
+- `disk-check`
+- `disk-choose`
+- `disk-search`
+
+**engine**
+- `engine-add`
+- `engine-add-add`
+- `engine-add-agent`
+- `engine-add-agree`
+- `engine-add-agreed`
+- `engine-add-answer`
+- `engine-add-answer-use`
+- `engine-add-back`
+- `engine-add-body`
+- `engine-add-brief`
+- `engine-add-brief-copy`
+- `engine-add-brief-text`
+- `engine-add-check`
+- `engine-add-check-run`
+- `engine-add-choice`
+- `engine-add-choice-all-added`
+- `engine-add-choice-engine`
+- `engine-add-close`
+- `engine-add-commands`
+- `engine-add-copyleft`
+- `engine-add-done`
+- `engine-add-editor`
+- `engine-add-ended`
+- `engine-add-error`
+- `engine-add-found`
+- `engine-add-gaps`
+- `engine-add-guide`
+- `engine-add-guide-agent`
+- `engine-add-guide-close`
+- `engine-add-guide-copy`
+- `engine-add-guide-remove`
+- `engine-add-guide-shot`
+- `engine-add-guide-step`
+- `engine-add-guide-toggle`
+- `engine-add-guide-way`
+- `engine-add-guide-ways`
+- `engine-add-install`
+- `engine-add-license`
+- `engine-add-log`
+- `engine-add-look`
+- `engine-add-look-facts`
+- `engine-add-machine`
+- `engine-add-needs`
+- `engine-add-next`
+- `engine-add-not-installable`
+- `engine-add-overlay`
+- `engine-add-proceed`
+- `engine-add-step`
+- `engine-add-steps`
+- `engine-add-tag`
+- `engine-add-trial`
+- `engine-add-trial-caches`
+- `engine-add-trial-figures`
+- `engine-add-url`
+- `engine-catalog`
+- `engine-catalog-add`
+- `engine-catalog-delete`
+- `engine-catalog-editor`
+- `engine-catalog-note`
+- `engine-catalog-row`
+- `engine-catalog-save`
+- `engine-id-delete`
+- `engine-id-delete-close`
+- `engine-id-delete-do`
+- `engine-id-delete-held`
+- `engine-id-delete-held-close`
+- `engine-id-engine`
+- `engine-id-error`
+- `engine-id-exact`
+- `engine-id-from`
+- `engine-id-from-hint`
+- `engine-id-held`
+- `engine-id-kind`
+- `engine-id-moves`
+- `engine-id-name`
+- `engine-id-name-clear`
+- `engine-id-name-close`
+- `engine-id-name-field`
+- `engine-id-name-save`
+- `engine-id-new`
+- `engine-id-new-close`
+- `engine-id-reassign`
+- `engine-id-reassign-close`
+- `engine-id-version-none`
+- `engine-id-write`
+- `engine-ids`
+- `engine-ids-assemblies`
+- `engine-ids-commands`
+- `engine-ids-delete`
+- `engine-ids-fold`
+- `engine-ids-missing`
+- `engine-ids-name`
+- `engine-ids-new`
+- `engine-ids-note`
+- `engine-ids-reassign`
+- `engine-ids-refusal`
+- `engine-ids-row`
+- `engine-ids-rule`
+- `engine-ids-table`
+- `engine-install-log-latest`
+- `engine-journal`
+- `engine-journal-host`
+- `engine-journal-note`
+- `engine-journal-result`
+- `engine-journal-row`
+- `engine-journal-table`
+- `engine-journal-toggle`
+- `engine-model`
+- `engine-model-reserve`
+- `engine-package`
+- `engine-shelf`
+- `engine-trust`
+- `engine-trust-again`
+- `engine-trust-agree`
+- `engine-trust-asked`
+- `engine-trust-count`
+- `engine-trust-decided`
+- `engine-trust-done`
+- `engine-trust-name`
+- `engine-trust-refusal`
+- `engine-trust-request`
+- `engine-trust-text`
+- `engine-trust-why`
+- `engine-update`
+- `engine-update-after`
+- `engine-update-after-why`
+- `engine-update-agree`
+- `engine-update-agreed`
+- `engine-update-back`
+- `engine-update-body`
+- `engine-update-cannot`
+- `engine-update-cards`
+- `engine-update-close`
+- `engine-update-differs`
+- `engine-update-done`
+- `engine-update-ended`
+- `engine-update-error`
+- `engine-update-frozen`
+- `engine-update-guide`
+- `engine-update-guide-back`
+- `engine-update-guide-close`
+- `engine-update-guide-llama`
+- `engine-update-guide-llama-step`
+- `engine-update-guide-shot`
+- `engine-update-guide-step`
+- `engine-update-guide-toggle`
+- `engine-update-install`
+- `engine-update-license`
+- `engine-update-log`
+- `engine-update-more`
+- `engine-update-new-card`
+- `engine-update-new-id`
+- `engine-update-next`
+- `engine-update-none`
+- `engine-update-overlay`
+- `engine-update-reading`
+- `engine-update-reassign`
+- `engine-update-reassign-card`
+- `engine-update-step`
+- `engine-update-steps`
+- `engine-update-trial`
+- `engine-update-trial-caches`
+- `engine-update-trial-figures`
+- `engine-update-version`
+- `engine-update-versions`
+
+**engines**
+- `engines-add-guide`
+- `engines-add-link`
+- `engines-card`
+- `engines-card-act`
+- `engines-card-band`
+- `engines-card-band-note`
+- `engines-card-danger`
+- `engines-card-note`
+- `engines-card-offer`
+- `engines-card-panel`
+- `engines-card-params`
+- `engines-card-params-open`
+- `engines-card-provenance`
+- `engines-card-remove`
+- `engines-card-tab`
+- `engines-card-trial`
+- `engines-card-versions`
+- `engines-copy`
+- `engines-copy-check`
+- `engines-copy-delete`
+- `engines-copy-failure`
+- `engines-copy-foot`
+- `engines-copy-frozen`
+- `engines-copy-host`
+- `engines-copy-job`
+- `engines-copy-machine`
+- `engines-copy-mark`
+- `engines-copy-no-machine`
+- `engines-copy-other`
+- `engines-copy-piece`
+- `engines-copy-refused`
+- `engines-copy-save`
+- `engines-copy-store`
+- `engines-copy-strip`
+- `engines-copy-usage`
+- `engines-copy-version`
+- `engines-frozen`
+- `engines-frozen-why`
+- `engines-group`
+- `engines-incidents`
+- `engines-incidents-count`
+- `engines-incidents-open`
+- `engines-install-log`
+- `engines-install-log-end`
+- `engines-install-log-error`
+- `engines-install-log-facts`
+- `engines-install-log-fold`
+- `engines-install-log-lines`
+- `engines-install-log-row`
+- `engines-install-step`
+- `engines-job-filter`
+- `engines-list`
+- `engines-list-none`
+- `engines-machine`
+- `engines-machines`
+- `engines-page`
+- `engines-runtime`
+- `engines-runtime-move`
+- `engines-runtime-move-act`
+- `engines-search`
+- `engines-trial-box`
+- `engines-trial-gate`
+- `engines-trial-lines`
+- `engines-trial-stage`
+- `engines-trial-why`
+- `engines-update-guide-toggle`
+- `engines-version-by`
+- `engines-version-delete`
+- `engines-version-error`
+- `engines-version-foot`
+- `engines-version-frozen`
+- `engines-version-ids-hint`
+- `engines-version-ids-link`
+- `engines-version-in-use`
+- `engines-version-machine`
+- `engines-version-newer`
+- `engines-version-note`
+- `engines-version-refusal`
+- `engines-version-row`
+- `engines-version-takes`
+- `engines-version-trial`
+- `engines-version-trial-caches`
+- `engines-version-trial-figures`
+- `engines-version-trial-row`
+- `engines-version-trial-run`
+- `engines-version-update`
+- `engines-version-why`
+
+**fold**
+- `fold-pin`
+- `fold-unpin`
+
+**hardware**
+- `hardware-array-axis`
+- `hardware-array-bar`
+- `hardware-array-bars`
+- `hardware-array-fill`
+- `hardware-array-frame`
+- `hardware-array-legend`
+- `hardware-array-mark`
+- `hardware-array-measured`
+- `hardware-array-member`
+- `hardware-array-members`
+- `hardware-array-part-of`
+- `hardware-array-read`
+- `hardware-array-rule`
+- `hardware-array-total`
+- `hardware-array-write`
+- `hardware-back`
+- `hardware-board`
+- `hardware-error`
+- `hardware-hint`
+- `hardware-legend-flag`
+- `hardware-legend-route`
+- `hardware-link`
+- `hardware-measure`
+- `hardware-measure-start`
+- `hardware-measure-step`
+- `hardware-node`
+- `hardware-note-cancel`
+- `hardware-note-edit`
+- `hardware-note-input`
+- `hardware-note-save`
+- `hardware-nothing`
+- `hardware-page`
+- `hardware-panel`
+- `hardware-panel-link`
+- `hardware-path`
+- `hardware-paths`
+- `hardware-route`
+- `hardware-route-clear`
+- `hardware-route-drag`
+- `hardware-silent`
+- `hardware-slot`
+- `hardware-slot-badge`
+- `hardware-slot-clear`
+- `hardware-slot-other`
+- `hardware-slot-scheme`
+- `hardware-slot-status`
+- `hardware-slot-unknown-board`
+- `hardware-slot-value`
+
+**header**
+- `header`
+- `header-app-title`
+- `header-back`
+- `header-benchmarks`
+- `header-engines`
+- `header-hardware`
+- `header-hardware-link`
+- `header-hardware-machine`
+- `header-hardware-menu`
+- `header-hardware-open`
+- `header-hf`
+- `header-lang-current`
+- `header-lang-menu`
+- `header-lang-open`
+- `header-machine`
+- `header-machines`
+- `header-machines-menu`
+- `header-machines-note`
+- `header-machines-open`
+- `header-models`
+- `header-page-subtitle`
+- `header-page-title`
+- `header-pages`
+- `header-params`
+- `header-quants`
+- `header-routing`
+- `header-tokens`
+- `header-user-chip`
+- `header-user-logout`
+- `header-user-menu`
+- `header-user-menu-open`
+- `header-user-name`
+- `header-user-security`
+- `header-version-branch`
+
+**hf**
+- `hf-bench-panel`
+- `hf-bench-refresh`
+- `hf-bench-toggle`
+- `hf-capability-filter`
+- `hf-checkpoint`
+- `hf-checkpoint-download`
+- `hf-checkpoint-verified`
+- `hf-confirm`
+- `hf-confirm-cancel`
+- `hf-confirm-ok`
+- `hf-disk-card`
+- `hf-dock`
+- `hf-download-cancel`
+- `hf-download-comment`
+- `hf-download-comment-input`
+- `hf-download-discard`
+- `hf-download-dismiss`
+- `hf-download-interrupted`
+- `hf-download-job`
+- `hf-download-open-page`
+- `hf-download-repo`
+- `hf-download-resume`
+- `hf-download-start`
+- `hf-downloads`
+- `hf-downloads-toggle`
+- `hf-engines`
+- `hf-fetch-new`
+- `hf-file`
+- `hf-file-check`
+- `hf-file-delete`
+- `hf-file-in-library`
+- `hf-frontier`
+- `hf-frontier-open`
+- `hf-frontier-refresh`
+- `hf-in-library`
+- `hf-limit`
+- `hf-load-progress`
+- `hf-low-toggle`
+- `hf-mask`
+- `hf-other-toggle`
+- `hf-other-weight`
+- `hf-other-weights`
+- `hf-quant`
+- `hf-quants-help`
+- `hf-repo`
+- `hf-repo-comment`
+- `hf-repo-comment-input`
+- `hf-repo-star`
+- `hf-result`
+- `hf-search-input`
+- `hf-search-submit`
+- `hf-selection-clear`
+- `hf-selection-plan`
+- `hf-selection-remove`
+- `hf-selection-toggle`
+- `hf-shelf-copy`
+- `hf-site-link`
+- `hf-size-filter`
+- `hf-sort`
+- `hf-sort-dir`
+- `hf-star`
+- `hf-tab`
+- `hf-token-clear`
+- `hf-token-edit`
+- `hf-token-input`
+- `hf-token-menu`
+- `hf-token-save`
+- `hf-tree-repo`
+- `hf-tree-toggle`
+- `hf-verify`
+
+**host**
+- `host-power-schedule-at`
+- `host-power-schedule-cancel`
+- `host-power-schedule-daily`
+- `host-power-schedule-enabled`
+- `host-power-schedule-modal`
+- `host-power-schedule-next`
+- `host-power-schedule-save`
+
+**launch**
+- `launch-parameter-picker`
+- `launch-quant-axis`
+- `launch-quant-carousel`
+- `launch-quant-dot`
+- `launch-quant-row`
+- `launch-quant-selrow`
+- `launch-safety-state`
+- `launch-safety-toggle`
+- `launch-set-editor`
+- `launch-set-name`
+- `launch-set-save`
+
+**live**
+- `live-close`
+- `live-hangup`
+- `live-line`
+- `live-lines`
+- `live-mode`
+- `live-mute`
+- `live-speak`
+- `live-start`
+- `live-status`
+- `live-window`
+
+**llama**
+- `llama-build-archive`
+- `llama-build-archive-row`
+- `llama-build-job`
+- `llama-build-latest`
+- `llama-build-move`
+- `llama-build-move-act`
+- `llama-build-now`
+- `llama-build-panel`
+- `llama-build-restore`
+- `llama-build-update`
+- `llama-package-chip`
+
+**login**
+- `login-error`
+- `login-form`
+- `login-lang`
+- `login-password`
+- `login-submit`
+- `login-username`
+
+**machine**
+- `machine-band`
+- `machine-band-errors`
+- `machine-build`
+- `machine-build-add-parameter`
+- `machine-build-card`
+- `machine-build-card-more`
+- `machine-build-cargo`
+- `machine-build-ceiling`
+- `machine-build-check`
+- `machine-build-checks`
+- `machine-build-command`
+- `machine-build-empty`
+- `machine-build-engine-catalog`
+- `machine-build-engine-note`
+- `machine-build-engine-note-add`
+- `machine-build-engine-note-edit`
+- `machine-build-estimate`
+- `machine-build-how`
+- `machine-build-how-step`
+- `machine-build-locked`
+- `machine-build-log`
+- `machine-build-model`
+- `machine-build-model-code`
+- `machine-build-none`
+- `machine-build-not-sent`
+- `machine-build-number`
+- `machine-build-others`
+- `machine-build-overview`
+- `machine-build-parameter-catalog`
+- `machine-build-part`
+- `machine-build-path`
+- `machine-build-phase`
+- `machine-build-place`
+- `machine-build-place-hint`
+- `machine-build-place-line`
+- `machine-build-place-move`
+- `machine-build-place-part`
+- `machine-build-place-part-advice`
+- `machine-build-place-part-grip`
+- `machine-build-place-part-lay`
+- `machine-build-place-part-lock`
+- `machine-build-place-part-now`
+- `machine-build-place-partlist`
+- `machine-build-place-parts`
+- `machine-build-place-parts-total`
+- `machine-build-place-service`
+- `machine-build-place-volume`
+- `machine-build-quant-help`
+- `machine-build-setting`
+- `machine-build-settings`
+- `machine-build-show-power`
+- `machine-build-stage`
+- `machine-build-step`
+- `machine-build-summary`
+- `machine-build-switch`
+- `machine-build-talk`
+- `machine-build-talk-fit`
+- `machine-build-talk-start`
+- `machine-build-text`
+- `machine-build-text-add`
+- `machine-build-text-box`
+- `machine-build-text-cancel`
+- `machine-build-text-edit`
+- `machine-build-text-input`
+- `machine-build-text-save`
+- `machine-build-texts`
+- `machine-build-trust-code`
+- `machine-build-values`
+- `machine-edge-drawer`
+- `machine-edge-panel`
+- `machine-edge-tab`
+- `machine-glance`
+- `machine-head`
+- `machine-map`
+- `machine-map-block`
+- `machine-map-call`
+- `machine-map-config`
+- `machine-map-engine`
+- `machine-map-grip`
+- `machine-map-group`
+- `machine-map-lane`
+- `machine-map-legend`
+- `machine-map-legend-other`
+- `machine-map-metric`
+- `machine-map-more`
+- `machine-map-say`
+- `machine-map-shelf`
+- `machine-map-stopped`
+- `machine-map-total`
+- `machine-menu`
+- `machine-missing`
+- `machine-missing-back`
+- `machine-model`
+- `machine-model-choose`
+- `machine-model-context`
+- `machine-model-ctx`
+- `machine-model-engines`
+- `machine-model-jump-hf`
+- `machine-model-jump-models`
+- `machine-model-note`
+- `machine-model-rate`
+- `machine-model-repo`
+- `machine-model-said`
+- `machine-model-stop`
+- `machine-models`
+- `machine-models-filter`
+- `machine-models-find`
+- `machine-models-job`
+- `machine-models-none`
+- `machine-models-sort`
+- `machine-models-strip`
+- `machine-open`
+- `machine-pick`
+- `machine-plan-cancel`
+- `machine-plan-start`
+- `machine-quant-card`
+- `machine-quant-chip`
+- `machine-quant-help`
+- `machine-side`
+- `machine-side-activity`
+- `machine-side-disk`
+
+**model**
+- `model-engine`
+- `model-engines`
+- `model-file-stale`
+- `model-in-library`
+- `model-job-asr`
+- `model-job-embed`
+- `model-job-llm`
+- `model-job-robot-policy`
+- `model-job-speech-translate`
+- `model-job-translate`
+- `model-job-tts`
+- `model-job-voice-chat`
+- `model-mark-count`
+- `model-rate-box`
+- `model-rating`
+
+**models**
+- `models-comment`
+- `models-comment-add`
+- `models-comment-cancel`
+- `models-comment-edit`
+- `models-comment-input`
+- `models-comment-save`
+- `models-delete-selected`
+- `models-engines`
+- `models-filter`
+- `models-filter-clear`
+- `models-filter-empty`
+- `models-filters`
+- `models-folder-item`
+- `models-fresh-auto`
+- `models-fresh-check`
+- `models-fresh-get`
+- `models-fresh-keep`
+- `models-fresh-stamp`
+- `models-hf-open`
+- `models-import`
+- `models-incoming-row`
+- `models-job-filter`
+- `models-jobs`
+- `models-library-file`
+- `models-machine-places`
+- `models-model-select`
+- `models-move-branch`
+- `models-move-dest`
+- `models-move-dismiss`
+- `models-move-menu`
+- `models-move-open`
+- `models-move-progress`
+- `models-move-selected`
+- `models-move-stayed`
+- `models-move-stop`
+- `models-move-target`
+- `models-moves-summary`
+- `models-note`
+- `models-note-add`
+- `models-note-cancel`
+- `models-note-chip`
+- `models-note-edit`
+- `models-note-input`
+- `models-note-save`
+- `models-notes-unknown`
+- `models-params`
+- `models-params-add`
+- `models-params-cancel`
+- `models-params-edit`
+- `models-params-input`
+- `models-params-save`
+- `models-path-cancel`
+- `models-path-edit`
+- `models-path-edit-row`
+- `models-path-input`
+- `models-path-save`
+- `models-path-value`
+- `models-picked-summary`
+- `models-place-all`
+- `models-place-card`
+- `models-place-open`
+- `models-places-error`
+- `models-places-machines`
+- `models-places-none`
+- `models-quants-help`
+- `models-rate`
+- `models-rename-dismiss`
+- `models-rename-done`
+- `models-rename-open`
+- `models-rename-progress`
+- `models-rename-stayed`
+- `models-rename-stop`
+- `models-row-jobs`
+- `models-row-window`
+- `models-search`
+- `models-selection`
+- `models-shelf-copy`
+- `models-staged-download`
+- `models-staged-progress`
+- `models-staged-revert`
+- `models-store`
+- `models-store-add`
+- `models-store-add-cancel`
+- `models-store-add-open`
+- `models-store-add-path`
+- `models-store-add-row`
+- `models-store-files`
+- `models-store-meta`
+- `models-store-remove`
+- `models-store-repath`
+- `models-store-repath-cancel`
+- `models-store-repath-input`
+- `models-store-repath-row`
+- `models-store-repath-save`
+- `models-store-state`
+- `models-store-why`
+- `models-store-why-command`
+- `models-stores`
+- `models-stores-error`
+- `models-summary`
+- `models-summary-bar`
+- `models-summary-facts`
+- `models-tree`
+- `models-tree-group`
+- `models-tree-group-toggle`
+- `models-tree-head`
+- `models-unused-select-all`
+- `models-unused-summary`
+- `models-window-filter`
+- `models-windows`
+
+**night**
+- `night-model`
+
+**node**
+- `node-cache`
+- `node-cache-budget`
+- `node-cache-clear`
+- `node-cache-delete`
+- `node-cache-dir`
+- `node-cache-dir-change`
+- `node-cache-dir-remove`
+- `node-cache-figures`
+- `node-cache-fold`
+- `node-cache-foreign`
+- `node-cache-keep`
+- `node-cache-library`
+- `node-cache-library-set`
+- `node-cache-limit-max`
+- `node-cache-move-error`
+- `node-cache-moving`
+- `node-cache-off`
+- `node-cache-on`
+- `node-cache-through`
+- `node-cache-work`
+- `node-cache-work-apart`
+- `node-cache-work-budget`
+- `node-cache-work-disk`
+- `node-cache-work-fast`
+- `node-cache-work-hdd`
+- `node-cache-work-remove`
+- `node-cache-work-set`
+- `node-cache-work-short`
+- `node-cache-work-wear`
+- `node-caravan`
+- `node-cell-filter`
+- `node-compute-waiting`
+- `node-disconnect`
+- `node-disk-low`
+- `node-driver-warning`
+- `node-engine`
+- `node-engine-busy`
+- `node-engine-data`
+- `node-engine-data-dir`
+- `node-engine-delete`
+- `node-engine-expose`
+- `node-engine-job`
+- `node-engine-missing`
+- `node-engine-server-busy`
+- `node-engine-start`
+- `node-engine-stop`
+- `node-engine-unload`
+- `node-engine-vram`
+- `node-gpu-card`
+- `node-gpu-cards`
+- `node-heat`
+- `node-hide-idle`
+- `node-memory-squeeze`
+- `node-power-schedule`
+- `node-poweroff`
+- `node-reboot`
+- `node-scout-old`
+- `node-scout-silent`
+- `node-scout-update`
+- `node-scout-waiting`
+- `node-strata`
+
+**on-demand**
+- `on-demand-cell`
+- `on-demand-cell-join`
+- `on-demand-cell-leave`
+- `on-demand-cell-note`
+- `on-demand-cell-refusal`
+- `on-demand-list-add`
+- `on-demand-list-add-refused`
+- `on-demand-list-cancel`
+- `on-demand-list-ceiling`
+- `on-demand-list-delete`
+- `on-demand-list-drop`
+- `on-demand-list-end`
+- `on-demand-list-figures`
+- `on-demand-list-group`
+- `on-demand-list-leave`
+- `on-demand-list-menu`
+- `on-demand-list-note`
+- `on-demand-list-out`
+- `on-demand-list-panel`
+- `on-demand-list-refused`
+- `on-demand-list-row`
+- `on-demand-list-save`
+- `on-demand-list-status`
+- `on-demand-list-switch`
+- `on-demand-list-why`
+
+**param**
+- `param-group-editor`
+- `param-group-name`
+- `param-group-save`
+
+**params**
+- `params-eid`
+- `params-eid-link`
+- `params-eid-none`
+- `params-list`
+- `params-page`
+- `params-page-note`
+- `params-strip`
+- `params-unread`
+
+**pb**
+- `pb-account`
+- `pb-account-issues`
+- `pb-account-state`
+- `pb-add-model`
+- `pb-add-pool`
+- `pb-add-row`
+- `pb-arrange`
+- `pb-cables`
+- `pb-choice`
+- `pb-choose-close`
+- `pb-choose-note`
+- `pb-choose-query`
+- `pb-chooser`
+- `pb-client`
+- `pb-client-ask`
+- `pb-client-builtin`
+- `pb-client-copy`
+- `pb-client-count`
+- `pb-client-deny`
+- `pb-client-links`
+- `pb-client-miss`
+- `pb-client-misses`
+- `pb-client-misses-badge`
+- `pb-client-name`
+- `pb-client-name-open`
+- `pb-client-name-panel`
+- `pb-client-probe`
+- `pb-client-probe-model`
+- `pb-client-tests`
+- `pb-clients`
+- `pb-deny`
+- `pb-deny-by-source`
+- `pb-deny-chip`
+- `pb-deny-close`
+- `pb-deny-done`
+- `pb-deny-group`
+- `pb-deny-item`
+- `pb-deny-more`
+- `pb-deny-none`
+- `pb-deny-open`
+- `pb-deny-query`
+- `pb-deny-still`
+- `pb-deny-unread`
+- `pb-direct`
+- `pb-direct-count`
+- `pb-direct-row`
+- `pb-dock`
+- `pb-dock-body`
+- `pb-dock-cell`
+- `pb-dock-client`
+- `pb-dock-empty`
+- `pb-dock-foot`
+- `pb-dock-id`
+- `pb-dock-levels`
+- `pb-dock-pool`
+- `pb-dock-step`
+- `pb-dock-work`
+- `pb-entry`
+- `pb-history`
+- `pb-history-toggle`
+- `pb-kind`
+- `pb-limits`
+- `pb-machine`
+- `pb-machine-cells`
+- `pb-model`
+- `pb-model-closed`
+- `pb-model-grab`
+- `pb-model-level`
+- `pb-model-remove`
+- `pb-model-schedule`
+- `pb-model-switch`
+- `pb-model-unused`
+- `pb-model-work`
+- `pb-models`
+- `pb-models-none`
+- `pb-move`
+- `pb-move-client`
+- `pb-move-delete`
+- `pb-move-done`
+- `pb-move-keep`
+- `pb-move-sets`
+- `pb-move-twin`
+- `pb-no-clients`
+- `pb-no-models`
+- `pb-no-pools`
+- `pb-pick-close`
+- `pb-pick-model`
+- `pb-pick-note`
+- `pb-pick-query`
+- `pb-pick-typed`
+- `pb-picker`
+- `pb-pool`
+- `pb-pool-copy`
+- `pb-pool-delete`
+- `pb-pool-name`
+- `pb-pool-turns`
+- `pb-pool-window`
+- `pb-pool-window-auto`
+- `pb-pool-window-stated`
+- `pb-pools`
+- `pb-probe`
+- `pb-probe-close`
+- `pb-probe-status`
+- `pb-pull-model`
+- `pb-queue`
+- `pb-queue-chip`
+- `pb-queue-edit`
+- `pb-queue-field`
+- `pb-queue-panel`
+- `pb-queue-settings`
+- `pb-queue-side`
+- `pb-queue-slot`
+- `pb-queue-wait`
+- `pb-queue-why`
+- `pb-reader`
+- `pb-reader-block`
+- `pb-reader-bypass`
+- `pb-reader-note`
+- `pb-route`
+- `pb-row`
+- `pb-row-remove`
+- `pb-row-wait`
+- `pb-schedule`
+- `pb-schedule-add`
+- `pb-schedule-cell-note`
+- `pb-schedule-close`
+- `pb-schedule-enabled`
+- `pb-schedule-grid`
+- `pb-schedule-needs-window`
+- `pb-schedule-no-windows`
+- `pb-schedule-now`
+- `pb-schedule-save`
+- `pb-schedule-window`
+- `pb-schedule-zone`
+- `pb-settings`
+- `pb-settings-panel`
+- `pb-turn`
+
+**pool**
+- `pool-add-step`
+- `pool-board`
+- `pool-card`
+- `pool-delete`
+- `pool-empty`
+- `pool-levels-legend`
+- `pool-loose`
+- `pool-loose-account`
+- `pool-name`
+- `pool-new-first`
+- `pool-none`
+- `pool-settings`
+- `pool-step`
+- `pool-step-account`
+- `pool-step-cancel`
+- `pool-step-check`
+- `pool-step-connect`
+- `pool-step-custom`
+- `pool-step-list-state`
+- `pool-step-model`
+- `pool-step-name`
+- `pool-step-query`
+- `pool-step-remove`
+- `pool-step-submit`
+- `pool-step-window`
+- `pool-stop`
+- `pool-switch`
+
+**provider**
+- `provider-add`
+- `provider-edit`
+- `provider-glance`
+- `provider-group`
+- `provider-group-add`
+- `provider-group-empty`
+- `provider-group-remove`
+- `provider-none`
+- `provider-resets`
+- `provider-state`
+
+**quant**
+- `quant-row-absent`
+- `quant-row-fetch`
+- `quant-row-note`
+
+**quants**
+- `quants-anatomy`
+- `quants-band`
+- `quants-band-note`
+- `quants-bands`
+- `quants-chip`
+- `quants-compare`
+- `quants-compare-side`
+- `quants-count`
+- `quants-family`
+- `quants-family-chip`
+- `quants-find`
+- `quants-format`
+- `quants-formats`
+- `quants-intro`
+- `quants-legend-group`
+- `quants-legend-head`
+- `quants-legend-row`
+- `quants-name`
+- `quants-nothing`
+- `quants-page`
+- `quants-row`
+- `quants-rows`
+- `quants-search`
+- `quants-table`
+
+**qwen**
+- `qwen-night`
+
+**route**
+- `route-caller`
+- `route-context`
+- `route-context-line`
+- `route-context-model`
+- `route-context-prefer`
+- `route-detail-delete`
+- `route-detail-tab`
+- `route-latency`
+- `route-latency-row`
+- `route-model`
+- `route-model-card-link`
+- `route-model-lock`
+- `route-state`
+- `route-wait`
+
+**routing**
+- `routing-cable`
+- `routing-cables`
+- `routing-canvas`
+- `routing-consumer-key`
+- `routing-entry`
+- `routing-entry-copy`
+- `routing-entry-off`
+- `routing-entry-port`
+- `routing-entry-setup`
+- `routing-entry-why`
+- `routing-fit`
+- `routing-input-wait`
+- `routing-model-queue`
+- `routing-model-queue-toggle`
+- `routing-node`
+- `routing-onerror-same`
+- `routing-out-state`
+- `routing-palette-add`
+- `routing-queue-setting`
+- `routing-queue-settings`
+- `routing-queue-settings-toggle`
+- `routing-quiet-cells`
+- `routing-save-status`
+- `routing-unassigned`
+- `routing-unclaimed`
+
+**scout**
+- `scout-add-address`
+- `scout-add-connect`
+- `scout-add-find`
+- `scout-add-open`
+- `scout-add-port`
+- `scout-add-status`
+- `scout-find`
+- `scout-find-connect`
+- `scout-find-list`
+- `scout-find-networks`
+- `scout-find-row`
+- `scout-find-run`
+- `scout-install`
+- `scout-install-command`
+- `scout-install-copy`
+- `scout-install-note`
+- `scout-install-platforms`
+
+**server**
+- `server-step-down`
+- `server-step-up`
+
+**setup**
+- `setup-form`
+- `setup-password`
+- `setup-password-repeat`
+- `setup-submit`
+- `setup-username`
+
+**spend**
+- `spend-cost`
+
+**sub**
+- `sub-meter`
+- `sub-meter-stop`
+- `sub-meters`
+- `sub-usage-banner`
+- `sub-usage-loading`
+
+**system**
+- `system-controller-info`
+- `system-diag-checks`
+- `system-diag-service-repair`
+- `system-driver-auto-check`
+- `system-driver-auto-install`
+- `system-driver-check`
+- `system-driver-log`
+- `system-driver-summary`
+- `system-driver-update`
+- `system-gc-close`
+- `system-gc-delete`
+- `system-gc-list`
+- `system-gc-modal`
+- `system-gc-open`
+- `system-gc-select-all`
+- `system-gc-selected`
+- `system-gc-summary`
+- `system-hero-stats`
+- `system-llama-update-log`
+- `system-security-info`
+- `system-security-logout`
+- `system-settings-export`
+- `system-settings-file`
+- `system-settings-import`
+- `system-settings-info`
+- `system-settings-passphrase`
+- `system-settings-secrets`
+- `system-tab-controller`
+- `system-tab-diag`
+- `system-tab-driver`
+- `system-tab-security`
+- `system-tab-settings`
+- `system-tab-vllm`
+- `system-vllm-engines`
+- `system-vllm-list`
+- `system-vllm-machine`
+- `system-vllm-move`
+- `system-vllm-package`
+
+**talk**
+- `talk-clear`
+- `talk-close`
+- `talk-consent`
+- `talk-keep`
+- `talk-keep-name`
+- `talk-memory`
+- `talk-mode`
+- `talk-notice`
+- `talk-record`
+- `talk-sample`
+- `talk-sample-forget`
+- `talk-sample-record`
+- `talk-sample-text`
+- `talk-sample-use`
+- `talk-say`
+- `talk-system`
+- `talk-text`
+- `talk-timing`
+- `talk-turn`
+- `talk-turns`
+- `talk-voice`
+- `talk-voices`
+- `talk-window`
+
+**tokens**
+- `tokens-about`
+- `tokens-delta`
+- `tokens-empty`
+- `tokens-error`
+- `tokens-head`
+- `tokens-kind`
+- `tokens-loading`
+- `tokens-model`
+- `tokens-order`
+- `tokens-page`
+- `tokens-period`
+- `tokens-periods`
+- `tokens-providers`
+- `tokens-spark`
+- `tokens-table`
+- `tokens-tail`
+- `tokens-total`
+- `tokens-totals`
+- `tokens-window`
+- `tokens-window-sect`
 
 Repeated elements carry `data-t-id`: `cell-card` and the cell lifecycle buttons
 use the cell's id (`cellId`: `c<port>` for a cell made before 2026-11-08, `c` and eight hex digits for a new one; `host:port`
 until then), `routing-node` uses
 the node id (`rule:…`) — or, for the two side panels, `inputs:block` and
 `outputs:block` — `routing-input-wait` uses the input
-port's id (`skynet:proxy:<port>` — `skynet` is the controller's internal id in
+port's id (`skynet:proxy:<port>` — `"skynet"` is the controller's internal id in
 the data model, not a hostname), `routing-palette-add` mirrors its `data-cv-add`.
+
+The agent accounts of System → Security (#364) show the libraries an account may download models to: `agent-stores`, its
+state in `data-t-state` — `allowed`, `none-allowed` (no library is allowed: the agent cannot download), `none-known` (the
+controller names no library) or `unread` (its answer has no `resources.stores`, so nothing is offered). Each box is
+`agent-store`, the library's ID in `data-t-id`; a granted ID the controller does not name keeps its box, said in words.
 
 The placement map of a llama.cpp cell (`cell-remote-placement`, 2026-10-24) says its plan in `data-t-state`: `fitted`
 (llama.cpp fits by the handles), `held` (something set stops it from fitting — the note `cell-remote-placement-held`
@@ -355,7 +1967,8 @@ names it in its own `data-t-state`: `off`, `layers`, `split` or `moe`), `tensor`
 and buttons (`-card`, `-limit`, `-all`, `-none`) carry the card's index in `data-t-id`, the KV buttons `cards` or
 `ram`, and the verdict pill `cell-remote-placement-verdict` its verdict in `data-t-state`: `fits`, `spill`, `kvRam`,
 `ramShort`, `over` or `unknown`. `cell-remote-placement-threads` is the RAM lane's «Use N», drawn while the cell computes
-its part in RAM with fewer threads than the machine has cores.
+its part in RAM with fewer threads than the machine has cores; pressed, it gives the place's threads (`PLACE_THREADS`) every
+core and empties `THREADS` and `THREADS_BATCH`, which held the cell to fewer (issue #127).
 
 The speculative draft a llama.cpp cell loads (2026-11-07) is its own part of the form's estimate line, `cell-remote-draft`,
 drawn only while the start loads a draft file (none for `SPEC_TYPE` none, ngram-*, an embeddings cell or no file). Its
@@ -371,6 +1984,13 @@ its tooltip) and, once the model is opened, `models-note` (the description, with
 `models-note-input` with `models-note-save` and `models-note-cancel`; all of them carry the model's folder in `data-t-id`, and a page that could not read the comments
 draws none of them but says `models-notes-unknown` under the list. On a cell's card the comment on its model is `cell-model-note` (`data-t-id` = the cell's id) under
 the cell's own note, and the cell's window shows it whole as `cell-model-note-full`.
+
+A model's engine marks (issue #23) hang on the same row: `model-engines` (`data-t-id` = the model's folder) wraps one `model-engine` badge per engine the model is
+marked for (`data-t-id` = `<model>:<runner id>`), and `models-engines` (`data-t-id` = `<model>:<runner id>`) is the set of toggles in the opened model's foot — one per
+runner of the registry, `aria-pressed` saying which stand. A press keeps the set (`POST /api/model-engines`), several engines at once; an empty set takes the marks
+away. The same badges show on /hf's list rows, and the toggles stand in the repository's head (`hf-engines`) and under each row of the machine's Models list
+(`machine-model-engines`): one set, kept by the model's folder, read with the registry rows it is drawn with from `GET /api/model-notes`. A model with no marks draws
+no badges; a page that did not read the registry rows offers no toggles.
 
 In Routing, a model's queue is a lane under the model's row: `routing-model-queue`
 carries the model's output id in `data-t-id` and what the queue is doing in
@@ -392,9 +2012,15 @@ port joins on a click on its row). `routing-fit` is the
 canvas's ⤢ Show all, and `routing-onerror-same` is the line a 🛟 node shows when main and
 backup end on one output.
 
+Routing's card on the main board says its counts in `board-routing-counts`, with `data-t-state` `counted` (the clients and the
+pools), `nowhere` (the router has no outputs and the entry calls nothing: "no outputs: requests have nowhere to go") or `none`
+(no outputs, while the entry may still call a subscription's own model: "no outputs"; issue #114).
+
 On the main board each cloud provider is a block, `provider-group` (`data-t-id` = the provider's kind:
 `openai-subscription`, `openrouter`, `openai`, `anthropic`, `ollama`, `custom`), its accounts rows of it,
-each a `provider-glance` (`data-t-id` = the account) with `provider-state`, a subscription's
+each a `provider-glance` (`data-t-id` = the account) with `provider-state` (`data-t-state` `ready`; `limited` — a subscription
+whose last reading says OpenAI refuses its requests until a window resets, "Limit until …"; or `waiting` — not signed in, no
+key), a subscription's
 `provider-resets` (`data-t-state` `some`, `none` or `unknown`; a button only while one can be spent) and
 `provider-edit` (⚙). `provider-group-add` adds an account to the block — a subscription opens its
 sign-in code at once — and `provider-group-remove` stands only on an empty block, `provider-group-empty`
@@ -404,6 +2030,8 @@ A key account whose operator typed a credit (⚙, "Credit left on the account") 
 (`data-t-id` = the account; `data-t-state` `known` — a bar, "≈ $183 left of $200", with `credit-since` saying it is an estimate and
 from when — or `unread` while the spend reading is not there: the figure alone, no bar), and a `credit-warn` line for each reason
 the figure is too high (requests with no price; logs that do not reach back). The same line stands in the account's window.
+The spend line's cost is `spend-cost` (`data-t-state` `priced` — "≈ $12 at API prices"; `partly` — the sum leaves out models the
+price table does not know, named; `unknown` — no request had a price: the models named, no sum, never "≈ $0").
 
 On Routing's MODELS column an account's card (`pb-account`, `data-t-id` = the account) holds
 only the models added to it, each a `pb-model` (`data-t-id` = `acc:<account>/<model>`); none
@@ -425,15 +2053,29 @@ closes it. `pb-model-remove` stands only on a model no pool's row names; it show
 a test presses it by its hook, not by a pointer over it. Enter in `pb-pick-query` adds the first
 model found and Escape closes.
 
-On `/models` the places carry the store's id — `models-store`,
-`models-place-card` and `models-place-open` use `local` or the library's
-`lib-…` id — and the chosen place is the one with `aria-current="true"`;
+The machines' shelves under the places of `/models` (issue #252) are not
+scopes of the list, so they draw no buttons: `models-places-machines` is the
+heading, one `models-machine-places` per machine with its id in `data-t-id`,
+`models-places-none` the sentence that no machine keeps a cache, and
+`models-places-error` the answer that did not come — three different facts, and
+no test should tell them apart by an empty block. In the tree, `models-shelf-copy`
+stands on a row whose file another machine also keeps, with the file's path in
+`data-t-id`; a row the controller did not answer about at all carries no such hook.
 `models-summary` says which place it summarises in its own `data-t-id` (`all`
 or a store id). `models-filter` uses `moving`, `unused`, `used` or `newer`, and
 the filter that is on has `aria-pressed="true"`; a filter that would keep
 nothing is `disabled`. Two hooks exist only after a step: `models-store-add-row`
 (its path box and buttons) after `models-store-add-open` is clicked, and the
 selection bar `models-selection` is `hidden` while nothing is picked.
+
+A model on its way (issue #47): while a live download writes a file that neither
+this disk nor a library holds yet, the tree draws `models-incoming-row`
+(`data-t-id` = the destination path) at its `<model>/<author>/<quant>` place —
+grey and inactive, no checkbox and no move/update buttons, a "not here yet" word
+and the download's own `models-staged-progress` bar. Its branches open on their
+own and carry a ⬇ count of the files on their way. The row leaves when the job
+ends: a finished file is picked up by the disk listing as a normal row (never
+doubled), a cancelled or failed one leaves nothing behind.
 
 What a model does and how long a context it takes (1.3.637, `model-facts.js`): the side column's `models-jobs` and `models-windows` hold the buttons `models-job-filter` (data-t-id = the job: `llm`, `embed`, `asr`, `tts`, `translate`, `speech-translate`, `voice-chat`, `robot-policy`) and `models-window-filter` (data-t-id = the least window: `131072`, `262144`, `1048576`), each with `aria-pressed`; every row of the tree carries `models-row-jobs` and `models-row-window` (data-t-id = the file's path or the branch's chain), the latter with data-t-state `known`, `unknown` (a model that takes a window in tokens and states none) or `none` (no model in the row, or a job with no window in tokens).
 
@@ -456,21 +2098,26 @@ What a machine's next boot does to its NVIDIA card is said at the head of its
 Compute column, `node-driver-warning` (`data-t-id` `<node>:<kind>`:
 `nextBootNoDriver` — a new kernel will boot without a driver Secure Boot
 accepts; `rebootForDriver` — the driver installed is not the one loaded). One
-line each, `role="status"`; none when there is nothing to say.
+line each, `role="status"`; none when there is nothing to say. A cell whose charge has passed the soft ceiling of its
+own memory scope shares the same surface, `node-memory-squeeze` (`data-t-id` the cell): one line per squeezed assembly with
+its figures and the words of what the squeeze means and how to fix it (cell-memory.js words both —
+#183, #204), none while every cell of the machine has room under its ceiling.
 
 The caravan's own strip comes first over the chips, `node-caravan` (`data-t-id`
 `<node>:caravan`). The caravan's two model pages are in the bar of every page since
 2026-10-24: `header-pages` holds `header-models` (/models), `header-hf` (/hf) and, since 1.3.684, `header-routing` (/routing) and the
 list of machines, `header-machines`: `header-machines-open` opens `header-machines-menu`, read when it opens, with a `header-machine`
-(`data-t-id` the machine) for each or a `header-machines-note` saying why there is none. On
+(`data-t-id` the machine) for each or a `header-machines-note` saying why there is none. Before it, since issue #117, the way to a
+machine's hardware map, `header-hardware`: on a machine's page `header-hardware-link` leads to that machine's map
+(`/hardware?host=<id>`) and `header-hardware-open` is hidden; on every other page the link is hidden — it has no address until a
+machine's page gives it one — and `header-hardware-open` opens `header-hardware-menu`, with a `header-hardware-machine` (`data-t-id`
+the machine, to its map) for each or a `header-machines-note`. The machine page's own `machine-hardware-link` is gone. On
 its own page a link carries `aria-current="page"` (the strip's `node-caravan-models` and
 `node-caravan-hf`, the board's `board-pages` with `board-models-open` and `board-hf-open`,
-and /hf's `hf-on-disk` are gone). Under the strip, `node-caravan-add` (`data-t-id` the node) is
-«＋ Add model»: it opens the cell editor for a new cell (its id comes with the first Apply) with the model
-list open (`data-caravan-add` the node; absent, and the button disabled, while a
-reserve on the machine is under way) and makes nothing until Apply.
+and /hf's `hf-on-disk` are gone). The «＋ Add model» line that used to stand under the strip (`node-caravan-add`,
+`data-caravan-add`) is gone with the new-cell wizard (issue #11); a stopped configuration's Start runs a model again.
 
-Between the strip and «＋ Add model» stands the machine's model cache, `node-cache`
+Under the strip stands the machine's model cache, `node-cache`
 (`data-t-id` the node; scout 2.34+ — a machine whose scout reports no cache has no
 such line): `node-cache-keep` is the box that says how many of the last models the
 cache keeps, `1` to `5` (`data-cache-keep` the node; a change goes to the scout at
@@ -484,7 +2131,7 @@ cache folder holds files that the scout did not download — copied by hand, or 
 before the scout kept a record; it never deletes them by itself — a second line,
 `node-cache-foreign`, says how many and how big, and `node-cache-delete`
 (`data-cache-delete-foreign` the node) asks, in the board's confirm window, and
-deletes them only if they are still the size the window named.
+deletes them only if they are still the size the window named. On the machine's own page the off cache folds to its compact line (issue #61): `node-cache-fold` is the caret that opens it into the disk and the rows, or folds it back (`data-cache-fold` the node; the fold survives the redraws).
 
 `node-disk-low` (`data-t-id` the node) is the sign in a machine's head — on the main board's glance and
 on the machine's own card, right after the scout-old chip — that the disk of its model cache is used
@@ -533,7 +2180,7 @@ as `getByRole('region', { name })` and a keyboard user can jump between them:
 | page | region name | source of the name |
 |---|---|---|
 | `/` | Pools, Machines, Clients | the section's own `<h2>` |
-| `/system` | Controller, llama.cpp, Archived builds, vLLM runner, Security, Diagnostics | the panel's own `<h2>`/`<h3>` |
+| `/system` | Controller, vLLM runner, GPU driver, Security, Settings file, Diagnostics | the panel's own `<h2>`/`<h3>` |
 | `/models` | Model files; the side column's `navigation` landmarks Model stores and List filters | their own string (no heading exists) |
 | `/routing` | Routing graph | its own string |
 
@@ -547,37 +2194,41 @@ still the stable address.
 accessibility tree — `getByRole('region', { name: 'Security' })` is 0 until
 that tab is selected, and 1 after. That is correct behaviour, not a defect.
 
-**Board cards may be folded — but not for automation.** The board folds quiet
-cells and agents into one line each (`cell-row`, `agent-row`); the full card
-stays in the DOM behind the line, so its hooks (`cell-start`, `cell-configure`,
-`route-model`…) exist but are not visible. An agent's card floats open on
-hover; a cell's opens as a window on a click on its line (`cell-window`, with
-the same `data-t-id` as the line), closed by `cell-window-close`, a click on
-the dimmed board or Escape. The window (variant Г, 1.3.621) is a header, a band
-and tabs; every hook in it carries the cell's id as `data-t-id`, and a
-part that repeats adds `:<its id>`. The band `cell-window-band` says the cell's
-state in `data-t-state` (`running`, `starting`, `warming`, `downloading`,
-`stopping`, `deleting`, `stopped`, `reserved`, `failed`,
-`broken`) and holds the one main button `cell-window-action`, whose
-`data-t-state` says what it does: `start`, `stop`, `configure` (a port with no
-model), `busy` (shut and spinning while the cell stops or is deleted) or `shut`
-(a Start or Stop that may not be pressed now, the line's reason on hover). The tabs are
-`cell-window-tab` (`:overview`, `:memory`, `:settings`, `:log`, `:talk` — the
-last only for a cell that talks), `aria-selected` on the chosen one; each opens
-its `cell-window-panel` (same ids), the others are `hidden`. The chosen tab
-survives the board's repaint. The overview's figures are `cell-window-tile`
-(`:speed`, `:context` or `:window` for a speech model, `:gpu`, `:ram`); the
-buttons inside the tabs are `cell-window-button` (`:placement`, `:configure`,
-`:port`, `:detail`). Under what is said of the model, the overview's
-`cell-window-link` (`:models` — the models page on the model's quant folder,
-`:hf` — our Hugging Face page on its repository; 1.3.660) opens in this tab, as
-everything of the caravan, and only the links the model's path in the library
-gives are drawn.
-`cell-window-more` (⋯, `aria-expanded`) opens
-`cell-window-menu` with `cell-window-item` (`:boot`, a switch with
-`aria-checked`; `:copy`; `:port`; `:detail`; `:delete`), an item that cannot act
-now is `disabled`. The address under the name is `cell-window-copy`: a click
-copies it and says so for a moment.
+**Board cards may be folded - but not for automation.** An agent row still floats its card on hover and pins on click. A folded cell
+row navigates to `/machine?host=...&cell=...&tab=...`, where rack and legend picks show the same saved assembly in the launch block. There is
+no cell-window overlay, and since issue #104 (stage 2) no window under the block either: the block itself is the assembly's —
+`machine-build` with `data-t-id` = the cell id and `data-t-state` = `cell` — with its own path (`machine-build-path`, its state line
+`machine-build-phase` read off its power switch: `running`, `starting`, `stopping`, `stopped`, `ready`, `nofit`, `error`, `broken`,
+`unknown`) and stage (`machine-build-stage`, `data-t-id` = the node shown, `talk` first — a click on any assembly opens its Summary & talk,
+issue #264). The link's `tab` opens a node: `overview` and
+`log` the Power node, `description`, `params` and `comment` the Model node, `settings` the Settings node, `engine` and `talk` theirs; a node's
+own name opens it. `cell-details-panel` adds `:overview`, `:log` (the Power node, `machine-build-overview` at the left, `machine-build-log` at the
+right), `:settings` (the Settings node) or `:talk` (the Talk node, only for an assembly that can be talked to; one that cannot says so in
+`machine-build-talk` `data-t-state` = `none`, one that does not run `later`, one that runs `now`). Over the talk area stands
+`machine-build-summary` — the short line model · engine · quant · window, always, in every state (issue #264); a stopped one that does not fit
+says the reason in numbers under `machine-build-talk-fit`, with a start button `machine-build-talk-start` (the power switch's own press, withheld
+when it does not fit). `machine-build-part` (`data-t-id` =
+`engine` or `quant`) is what it stands on in the Engine and Quant nodes, with `machine-build-locked` saying how it is changed
+(`data-t-state` = `releasable` for a stopped one, `working` for one that runs). Beside those words stand the two switches they name as their own
+presses, `machine-build-switch` (`data-t-id` = `power` or `fix`, `data-t-state` = the switch's own state; issue #279, the owner's variant 3): a press
+allowed carries the rail toggle's action, one not allowed is `disabled` and says why in its title. The Engine node's runner stands as its own card
+(`machine-build-card`, `data-t-id` = `engine:<id>`) with the catalog's mark and the jobs it does, and the «…» `machine-build-card-more`
+(`data-launch-more`/`data-launch-kind`) that opens the same inspector the draft's card does — now for a saved assembly too, while its engine node is
+shown. The Engine node says the owner's note on its runner, the same
+text the engine editor keeps (issue #52), and until he writes one the engine's own description, by the word its runner's row names (issue #143,
+InferSSD's); `cell-engine-note` marks its body `said`, `default` (the engine's own description), `empty`, `reading` or `none`, and the note is
+read from the one engine store, never a second copy. The note is written here too (issue #279), one line with its press: `machine-build-engine-note-add`
+(«＋ Add note») where none is kept, `machine-build-engine-note-edit` (the ✎) over a kept one — either names the engine and the field `engineNote`
+(`data-model-text-for`/`data-model-text-field`) and opens the same box the model's texts use, written by the catalog's one endpoint. The ⋯ at the foot of its path is `cell-details-more`, its menu `cell-details-menu`, its items
+`cell-details-item` (`:boot`, `:copy`, `:detail`, `:note`, `:delete`); the foot's `machine-build-number` is its one number, the record's.
+Memory has no node or duplicate editor. The node pressed and pending input survive polling. `cell-details-tile` adds `:speed`, `:context` or `:window`, `:gpu` and `:ram`. The Model node reads the assembly's own model,
+independently of the model selected for a new launch.
+The model's one pair of jump links (`machine-model-jump-models`, `machine-model-jump-hf`) stands in the header of the cell's window, and in the
+Model node's facts for the assembly being built (issues #41, #104), not in Description; `cell-details-link` is gone with the duplicate pair.
+`cell-details-more` opens `cell-details-menu`, with `cell-details-item` ids `:boot`, `:copy` when an address exists, `:detail` and `:delete`.
+Autostart retains `aria-checked`; disabled actions retain their reason. Command details open inside Settings. The original cell settings
+editor, Apply/Discard, log and chat hooks remain in use.
+
 Under the reported events, the Log tab of a cell with a process of its own (not
 a port with no model, not a cell in an engine) shows the server's own log,
 `cell-log` (1.3.623, `data-t-state` idle, loading, ok or error): it is read from
@@ -593,7 +2244,16 @@ cell runs and has said it is a chat) has a text chat in its Talk tab, `cell-chat
 not run): `cell-chat-draft` is the message box (Enter sends, Shift+Enter is a
 new line), `cell-chat-send` and `cell-chat-clear` its buttons, and each message
 is a `cell-chat-turn` with `data-t-state` user, answer or error. The talk and
-the typed draft survive the board's repaint.
+the typed draft survive the board's repaint. A file or picture pasted into the
+box (issue #42) is attached, not sent yet: `cell-chat-attach` holds the preview
+(a picture as a thumbnail, another file as its name and size), each with a
+`cell-chat-attach-remove` to take it back out; a sent message's turn keeps what
+was attached. The controller reads a picture only as the cell's modalities say
+it reads pictures, and says so in words when it does not. The section says what
+the model takes and gives (issue #179) in a `cell-chat-facts` line — pictures
+named when the cell said it reads them, asked as «pictures?» when it said
+nothing, refused in human words when it said it does not — and a model that may
+take pictures gets `cell-chat-attach-pick`, a file picker beside the box.
 A llama.cpp cell with a model that may be configured now has its settings
 edited in its window (1.3.625; a port with no model picks one in the dialog). The Settings tab holds `cell-settings` (`data-t-state` idle
 until the form is filled for this cell — `cell-settings-open`, or a click on the
@@ -608,6 +2268,20 @@ differs from what the form was filled with, the window's foot shows
 `cell-window-dirty` (`data-t-state` dirty, or busy while saving) with
 `cell-window-discard` and `cell-window-apply` — the dialog's own Apply, with its
 question. Edits not applied ask before the form is filled for another cell.
+The line under the meanings about the set the cell was launched from is
+`cell-settings-provenance` (`data-t-state` absent when the config keeps no mark
+of a set, named when the mark's set resolves by its id; a mark whose set was
+deleted draws no line at all — issue #205).
+Since #651 step 5 the tab edits the build's values by alias: each row is a
+`cell-settings-alias` (`data-t-state` set, empty, changed, refused — a value its
+template or command does not take, which Apply sends and the controller
+refuses —, draft — the value a build still on its fields would take on its move,
+not editable — or unheld — the form holds no values). A build of an engine that
+starts from alias commands, still on its fields, shows `cell-settings-draft`
+(`data-t-state` fields — the form not filled yet —, asking, ready, failed or
+taken); ready carries `data-cell-settings-draft-take`, which puts the values in
+the form for Apply, failed carries `data-cell-settings-draft-retry`. A build of
+an engine that starts from its fields says so in the same hook, state engine.
 A browser driven by automation (`navigator.webdriver`) sees every card in full
 by default, so a suite written against full cards keeps working unchanged. To
 test the folded view, click `board-density` (`data-t-id` = `cells` or
@@ -618,8 +2292,16 @@ no pin: its window replaced it). A cell's line carries a switch — the card's
 runs, disabled (and hook-less) when it can do neither. A cell's line and its card say the memory it holds in
 two badges, `cell-ram` and `cell-gpu` (1.3.583, the owner: "how much on RAM and how much on the GPU, as separate badges, even if one is not
 occupied"), each with `data-t-state`: `held` (what the cell holds now), `expected` (what it should hold when it runs, "≈"), `none` (a measured
-zero, or a CPU cell's GPU), `unknown` (a running cell the scout or the cards did not tell: a dash) or `idle` (a parked cell with nothing to
-expect: a dash); a port with no model has neither. A cell that failed (its start
+zero, or a CPU cell's GPU), `unknown` (a running cell the scout or the cards did not tell: a dash), `idle` (a parked cell with nothing to
+expect: a dash) or `loading` (issue #99: a cell on its way — what its process holds so far once it runs, dashed, or a dash while nothing is
+measured and nothing is expected; the window's tiles then say what its start does, not that it does not run); a port with no model has neither.
+Since #183 a cell that runs wears a third chip beside them, `cell-mem-limit`: what its own memory scope holds against the ceilings that scope
+was given (`⇈ 38.0G/46.0G`), with `data-t-state` `room` (under the soft ceiling — the figures are shown before the slowdown, not after),
+`squeezed` (over it: the kernel takes the cell's pages back while it works, the amber of «look here now») or `unknown` (a scout before 2.50,
+or a cell in no scope of its own: a dash, never a silent absence). The same figures stand in a tile of the cell's window and in the machine's
+warning line; the warning line says the whole of it — figures, what the squeeze does to the build, and the three moves that lift it — and the
+chip's hover says the same two sentences (issue #204). Every word of it is cell-memory's, said beside its figures; the places that show a squeeze
+show these and write none of their own. What a squeeze is is decided once, in cell-memory.js, and nothing else weighs them again. A cell that failed (its start
 ended in an error, or its process lives around a dead engine) is a red line, not a
 big card (2026-10-17): its `cell-row` carries `data-t-state="failed"` and a
 `cell-row-failed` word with the reason on hover, its switch still starts (parked) or
@@ -698,79 +2380,437 @@ is no expander to click; switching the runner is what changes the field set, and
 ## A machine's page: the map and the cell chosen on it
 
 A machine's page (variant В «Карта памяти», 1.3.632) leads with `machine-head`; in its line stand `machine-band`
-(`data-t-state` = `good`, `busy`, `idle` or `bad`), `machine-menu` and `machine-add`. Under it is `machine-map`: a
+(`data-t-state` = `good`, `busy`, `idle`, `bad`, or `waiting` for a machine with no report since the controller started; `busy` while a cell
+is on its way — issue #97: its words name the one cell, its name in `.machine-band-name`, or count several, and its `title` says the name whole
+or which ones — and while a cell is being stopped, until its machine frees its memory, «Stopping …» the same way, issue #124), right after it
+`machine-band-errors` when any cell is in error (issue #95: how many, their
+names in its `title`; `data-t-id` = the cell a press opens — the first in error, or the one after the chosen cell; with none in error only an
+empty hidden anchor stands there), and `machine-menu` (the `machine-add` button is gone,
+issue #11). Under it is `machine-map`: a
 `machine-map-lane` per card (`data-t-id` = `gpu-<index>`) and one for the RAM (`ram`). Each cell that holds memory is a
-`machine-map-block` (`data-t-id` = its cell's id) on every lane it holds, `aria-pressed` saying whether it is the chosen one, and
-beside the lanes it has one list, `machine-map-legend` (the same `data-t-id`, the same `aria-pressed`): a row for every cell the
-machine has — the ones that hold memory and the ones on their way — with its name, how much it holds in all, where it lies, and
-what it is doing. The last column is words, not a figure: a cell on its way has no speed to show, and a cell whose memory nobody
-measured has nothing measured to show, so the absence is said in words. The cells on their way stand first, then the cells the
-largest first, then other processes of 1 GB or more (`machine-map-legend-other`, no button). The row over the columns is words over
-them, not a row of data: it has no `data-t`, and the patch that keeps the list current writes only the rows that have one. A row of
-the list is the only place a cell is picked on this page, and the block under its legend shows the model that pick names. A pointer on a block or a row
-lights that holder's pieces on every lane (`.machine-rack` says `is-lighting`, its blocks and row `is-lit`). The rack stands across the whole page, and at the end of each lane's row are its `machine-map-metric`s (`data-t-id` = `gpu-<index>:load`, `:memory`, `:power`, or `ram:load`, `ram:memory`): the value and little chart the monitor's tick writes under `data-node-metric-val` and `data-node-metric-spark` (`<machine>:gpu:<index>`, `mem`, `power`; `<machine>:cpu`, `ram`). `machine-map-total` (`data-t-id` = `gpu`, `vram`, `power`) is all the cards together, in the page's head after the map's legend; a press on either opens the machine's chart of it; which part of the cell a piece is, its layers and its
-runner are in the hovers of its block and its row. A cell's `machine-model-launch`, a block or a row of the list can be dragged onto a lane: that lays a plan, and the lane under the
-pointer says `data-machine-drop` = `ok` or `no`. With a plan in hand the cell's `machine-pick`, the last line of its `machine-model-launch`, has `data-t-state` = `planned`, its buttons are
+`machine-map-block` (`data-t-id` = its cell's id) on every lane it holds, `aria-pressed` saying whether it is the chosen one — on the RAM
+lane, a cell's own piece of the RAM (on no card, or a runner that keeps weights in RAM: Strata, Basalt, InferSSD; issue #138), while one
+whose RSS nobody said has no block and the lane says «RAM not measured: …» under it — a cell on its
+way whose process holds memory already (starting, loading; issue #98) too, its block marked `is-loading` and its row in the
+Coming group with what it holds measured; and a cell being stopped (issue #124), from the confirmed stop until the topology says it let go
+AND its card says its memory is free (remote-cells.js `CellStopHold`, cell-stop.js `CellStop`): its blocks keep its colour, marked
+`is-freeing`, sized by what its machine has not freed yet — never «other processes», also while its card says more than its process
+does and while its process is one nvidia-smi cannot name (issue #142), and while its row names no process but the card's list still names
+the process holding its memory — that named process is the cell's block too, never its program's name (issue #145) — its row stays in the Running group with that
+figure, where it lay when the stop was asked, and «stopping…», and its verdict says `stopping` — and
+the Assemblies panel has one list, `machine-map-legend` (the same `data-t-id`, the same `aria-pressed`): a row for every cell the
+machine has running or on its way, with its name, how much it holds in all, where it lies, and what it is doing (for a cell the kernel is
+pressing under its memory ceiling, the row's hover also says what that does and what to do about it — issue #204). The last column is words, not a
+figure: a cell on its way has no speed to show, and a cell whose memory nobody measured has nothing measured to show, so the absence is said in
+words. The row over the columns is words over them, not a row of data: it has no `data-t`, and the patch that keeps the list current writes only the
+rows that have one. Since issue #22 the list (`[data-machine-legend]`) shows only three groups, each under a `machine-map-group` caption, in this
+order: Running (`data-t-id` = `running`) — the cells that hold memory now, the largest first, then other processes of 1 GB or more
+(`machine-map-legend-other`, no button); Coming (`data-t-id` = `coming`) — the cells on their way, in the order they were made; and, only while a
+model is picked in Models, its stopped ready configurations (`data-t-id` = `picked-configs`) as `machine-map-config`
+rows (issue #5). Every group has one form (issue #157): its caption says the group alone, on its line, and each row under it names its own model as it
+lies in storage, vendor/model · quant, as a Running row does — a configuration's row adds its engine (a copy of another cell's assembly adds «same as
+<cell id>», issue #110). Every cell's row, of every group, wears the mark of its engine between its dot and its name (issue #156):
+`machine-map-engine` (`data-t-id` = the cell's id; `data-engine` = the runner's registry id, the one its start sends; the engine's name in its
+`title` and `aria-label`; `data-t-state` = `icon` where the registry gives the engine an icon — the one the Движки column and the engine step's
+cards draw — and `neutral` where it wears the neutral ◌: an engine whose row has no icon, or that the registry does not name). The dot before it
+keeps saying the row's state; another process's row (`machine-map-legend-other`) wears no mark. After its figure a configuration's row says
+when it last stopped (issue #158): `machine-map-stopped` (`data-t-id` = the cell's id; `data-t-state` = `known` — its last run ended at
+`data-at`, epoch seconds, as the controller heard it (the topology row's `lastStop`), said short in the page's language and whole in its
+`title` —, `never` — the controller made it and heard no run of it —, or `unknown` — anything else; never a moment made up). The path of the
+assembly chosen says the same after its «Stopped», in `machine-build-phase`. A configuration's row opens only when its own cell is chosen (issue #69),
+with no hash — the cell's id is its one number, and its removal is the ⋯ of its block (issue #104: the × beside the number is
+gone); a cell's start and stop are the launch block's power `launch-safety-toggle` (issue #87). A group with nothing in
+it is not drawn; when all three are empty the list says "Nothing holds memory here". The launch being built (its rail is under the rack), a cell with
+a plan in hand (the plan is on the lanes and in the chosen cell's open part), the picked model's failed and reserved cells, and the cells outside the
+library are no longer rows here. After the three, since issue #455, the machine's on-demand groups (on-demand-list.js), a section of the list
+each, and an assembly a group names stands in its group's section and in none of the three: the section's head `on-demand-list-group`
+(`data-t-id` = the group's id) names its card as the card's lane does, «On demand · GPU 1 · RTX 5090», and for an administrator carries the group's
+`on-demand-list-menu` with `on-demand-list-figures` — which opens `on-demand-list-panel` under the head, its two fields `sliceMinutes` and
+`waitSeconds`, `on-demand-list-cancel` and `on-demand-list-save` — and `on-demand-list-delete`, which asks first; a press the controller refused
+stands under the head in `on-demand-list-refused`, in its words. Since #457 the head contains `on-demand-list-switch` (a native button with
+`role="switch"` and `aria-checked`). `on-demand-list-status` appears for an unknown state, an outside holder or a refused switch.
+A refusal is an alert. The group switch is the regular way to turn a group on or off (#458).
+The two recovery buttons use `data-od-list-press="take-and-switch"` and `"stop-and-switch"`. The same group's menu offers `choose-in` and
+`choose-out`, which show options `move-in` or `move-out` with `data-od-list-cell`. The card caption takes the group colour while the group is on.
+Under the head each assembly of the group has a row: a running one or one on its
+way the very row it would have among Running or Coming (`machine-map-legend`, its figure, colour and call line), one that stands
+`on-demand-list-row` (`aria-pressed`, `[data-machine-pick]`, no figure), and one the machine does not list `on-demand-list-row` with
+`data-t-state` = `gone` (the fleet no longer has it, with `on-demand-list-leave`, `data-od-leave`) or `unlisted`, picking nothing; in the order
+on the card, giving it up or coming onto it, waiting, failed, standing, gone. Under its row, `on-demand-list-why` (`data-t-id` = the
+assembly's id) says what it does now, `data-t-state` = `card` (with what is left of its slice), `leaving`, `coming`, `waiting` (how many requests,
+how long the oldest waited), `failed`, `stand` (hidden) or `gone`. The monitor updates the line in place. During an administrator's drag,
+`on-demand-list-drop` (`data-t-id` = the target group's id) appears in place of its assembly rows or empty-state text. Their space stays fixed
+while the hint is visible (#465). `data-t-state` shows the controller's verdict of an add (`admits`) — `ok`, `no`, `unknown` (the answer says none for it) —, with
+`data-od-over` while the pointer is over the group's section and then the words of what the drop does or why not (the controller's sentence of a
+refusal in its `title`). While an assembly of a group is carried, `on-demand-list-out` (`data-t-id` = the group's id, `data-t-state` = `away` or
+`over`) stands over the group's head, outside its frame: dropped there, the assembly leaves the group (a running one after the question «Take the
+assembly out of the group?»). The rows of the machine's assemblies carry a grip `.ui-legend-grip` while the list takes them, and the row carried
+stands faint (`.is-carried`). The section ends with `on-demand-list-end` (`data-t-state` = `empty`, with the words that it has no assemblies,
+`kept` otherwise). Then, for an administrator, `on-demand-list-add` per card no group holds (`data-t-id` = the
+card's number), a group made there at once and with no window, its refusal in `on-demand-list-add-refused`. While the groups are not read the
+list says so in `on-demand-list-note` (`data-t-state` = `reading`, or `silent` where the controller does not answer) on a machine with cards,
+never the look of a machine with no group. Each row stands in an item that keeps its key (`data-legend-key`: `cell:<cell id>`, `cfg:<cell id>`,
+`other:<name>`, `group:<key>`, and for the groups `od:<group id>:<slice>:<wait>`, `od:<group id>:<cell id>:<run|stand|gone|unlisted>`
+(with `:drop` while covered by the hint), `od-drop:<group id>:<ok|no|unknown>:<sum of its markup>`, `od-out:<group id>:<away|over>`, `od-end:<group id>:<empty|kept>`,
+`od-add:<card>`, `od-note:<reading|silent>`), and the live patch keeps the items' elements: it moves them and
+writes their rows anew, and writes a list whose keys changed though the lanes did not (an assembly of a group comes, goes or changes its place). Where the page has the launch block, a press on a row shows the
+assembly in the block (`machine-build`, `data-t-state` = `cell`, issue #104) and the row opens nothing; a second press lets it go. The assembly shown
+picks its model in Models (issue #152): its `machine-model-choose` says `aria-pressed="true"` and no other does, and its `machine-model` row comes
+into the list's sight — whether shown by its row here, a `machine-map-block`, the `machine-band-errors` press or a link. A model the list has no row
+for leaves no row pressed. Where it has none,
+a row of a cell opens: its `aria-expanded` says so, and its `machine-map-more` (`data-t-id` = the cell's id, `[data-machine-more]`) lies over the page
+under it, shown while the cell is chosen: its id, runner, quant and window, its settings, its `[data-machine-bench-size]` and
+`[data-machine-bench-fit]`, its note (`machine-model-note`), a working cell's `machine-model-stop`, and its `machine-pick` line. A second press or
+Escape closes it. A row of the list is the only place a cell is picked on this page. A cell that answers a request now (2026-11-08, cell-call.js): its
+row says `data-t-state` = `calling` and its blocks `data-calls` = how many requests. Its `machine-map-call` (`data-t-id` = the cell's id,
+`[data-legend-call]`) says «1 request · reading the prompt 8 t/s · ×4 2048/512». It gives the stage, its rate and the sizes used when reading.
+The hover spells out the sizes (issue #182). For an assembly outside a group, the call appears under the row (`.is-on`, `aria-hidden="false"`)
+while the cell answers. For an on-demand group (#473), `machine-map-call` is the name's status slot (`[data-od-list-words]`). The name clock
+alternates the call and the name in one row. When the call ends, the slot shows the group status again. A pointer on a block or a row
+lights that holder's pieces on every lane (`[data-machine-head]` says `is-lighting`, its blocks and row `is-lit`). The rack stands across the whole page, and at the end of each lane's row are its `machine-map-metric`s (`data-t-id` = `gpu-<index>:load`, `:memory`, `:power`, or `ram:load`, `ram:memory`): the value and little chart the monitor's tick writes under `data-node-metric-val` and `data-node-metric-spark` (`<machine>:gpu:<index>`, `mem`, `power`; `<machine>:cpu`, `ram`). `machine-map-total` (`data-t-id` = `gpu`, `vram`, `power`) is all the cards together, in the page's head after the map's legend; a press on either opens the machine's chart of it; which part of the cell a piece is, its layers and its
+runner are in the hovers of its block and its row. A block or a row of the list can be dragged onto a lane: that lays a plan, and the lane under the
+pointer says `data-machine-drop` = `ok` or `no`; a working cell dropped on `machine-models` stops. With a plan in hand the cell's `machine-pick`, the last line of its row opened, has `data-t-state` = `planned`, its buttons are
 `machine-plan-start` and `machine-plan-cancel`, and a chosen llama.cpp cell has a `machine-map-grip` on each lane (`data-t-id` = the card's index, or
-`ram`), `is-on` where it holds a piece: `data-machine-grip-holds` says how much, in GB. That line's `machine-place` buttons (`data-t-id` = the card's
-index, or `ram`) lay the same plan without a pointer. Nothing changes on the machine before `machine-plan-start`. While a cell is carried every lane
+`ram`), `is-on` where it holds a piece: `data-machine-grip-holds` says how much, in GB. A cell is laid across cards by dragging it on the
+map; the `machine-place` buttons that laid the same plan without a pointer are gone (issue #20). Nothing changes on the machine before `machine-plan-start`. While a cell is carried every lane
 says `data-machine-target` = `ok` or `no`, whether it may lie there.
 
-Under the map is the launch builder, `machine-build` (`data-t-id` = the model it builds for; `data-t-state` = `building`, `whole`, or `none` when no
-model is picked — said by `machine-build-none` with `data-t-id` = `model`). It is two rows (the owner's choice Б, 2026-11-08): the rail of three
-places on top, and under it the shelf. The places are the steps: each `machine-build-slot` (`data-t-id` = `engine`, `quant` or `params`,
-`data-t-state` = `full` or `empty`) holds its `machine-build-step` (a tab of its own, `data-t-id` = the step; the one shown has `aria-selected="true"`),
-which shows its cards on the one `machine-build-shelf` (`data-t-id` = the step shown): `machine-build-card`s (`data-t-id` = `engine:<runner>`, `quant:<file>` or `params:maker` / `params:set:<name>` / `params:cell:<cell id>` —
-`params:maker` is what the model's maker stated once, first on its step; `data-t-state` =
-`ok`, `on` or `dim`, a dim one's reason in its hover); a step with none says why by `machine-build-none` (`data-t-id` = the step). A card is put by a
-press or carried up onto the rail, and the shelf goes on to the next step. While the launch is not whole the rail is `machine-build-slots`, and its
-end names the builder and holds the model's `machine-model-new`; a full place has its `machine-build-empty` (✕, `data-t-id` = the step). Whole, the
-rail is one `machine-build-strip` (`data-t-id` = `new`: the cell is not made until its Start, which makes it and
-answers its id) with its `machine-build-port` (the "new cell" chip; the hook keeps its name), carried onto a lane as a cell's
-row is, and the map's last line for that launch — its `machine-place` buttons, and with a plan
-its `machine-plan-start`, which makes the cell and starts it.
+Under the map is the launch block, `machine-build` (`data-t-id` = the model it builds for; `data-t-state` = `building`, `whole`, or `none` when no
+model is picked), drawn since issue #104 as the owner's form 2 «Путь сбоку» (2026-11-14): `machine-build-path` at the left (`data-t-state` = the
+state line's phase) and `machine-build-stage` at the right (`data-t-id` = the node it shows), one height in every state (`--stage-height` is
+its floor, the block reaches the window's bottom since issue #492; the ⤢ that made it taller is gone, issue #497). The path's state line is `machine-build-phase` (`data-t-state` = `none`, `building`, `assembled`, `locked`,
+`ready`, `nofit` or `starting`, launch-path-state.js PathPhase). Its steps are `machine-build-step` buttons (`data-t-id` = `model`, `engine`,
+`quant`, `params`, `place` or `talk`; `aria-pressed` on the one the stage shows; `data-t-state` = `done`, `next` — the step still to choose,
+framed, issue #88 — `bad` (a place too small) or `open`); with no model every step is shut (`disabled`) and the stage is `howto`: it holds
+`machine-build-how` with three `machine-build-how-step`s (`data-t-id` = `1`, `2`, `3`: pick a model, engine and quant, onto a lane then the
+power switch — named by the switch's own label, issue #86). The two switches stand among the steps, and the power's ▸,
+`machine-build-show-power`, shows the `power` node; the row of the switch the state line asks to turn says `data-build-waits` (= `fix` on
+«Assembled», `power` on «Ready», issue #133), and the path's room brings it into sight. The stage of a step of the build holds its cards: `machine-build-card`s (`data-t-id` =
+`engine:<runner>`, `quant:<file>` or `params:maker` / `params:set:<name>` / `params:cell:<cell id>` — `params:maker` is what the model's maker
+stated once, first on its step; `data-t-state` = `ok`, `on` or `dim`, a dim one's reason in its hover and, for an engine, under its name; a
+dim engine or quant says `aria-disabled` and is not carried; a quant the library holds only some parts of is dim with «1 of 9 parts» under its
+name, issue #136; a quant whose last load on this machine failed with the engine picked is `failed` — dim, its error under its name, and
+taken all the same, no `aria-disabled`, issue #155); a
+step with none says why by `machine-build-none` (`data-t-id` = the step). Over the cards a step that holds something has its
+`machine-build-empty` («✕ Clear the pick», `data-t-id` = the step) while the assembly may be changed, and `machine-build-locked` once it
+is locked. A card is put by a press or carried by a mouse onto the path, and the stage goes on to the next step. The Model node is
+`machine-build-model` (its facts and its jump links) and `machine-build-texts` with a `machine-build-text` per text (`data-t-id` = `note`,
+`params` or `comment`, `data-t-state` = `said`, `empty`, `reading`, `unread`, and — for the comment, which is written here since issue #186 —
+`editing` with its box and `saving` while the words are on their way). Where the comment is empty its absence and the press `machine-build-text-add`
+stand together; where it has words, the press `machine-build-text-edit` (the ✎) stands under them; either opens `machine-build-text-box`
+(`data-t-state` = `editing` or `saving`) with `machine-build-text-input` (the field, as long as the controller said a comment may be) and its presses
+`machine-build-text-save` and `machine-build-text-cancel`. A box belongs to one model and one text — `data-model-text-for` and
+`data-model-text-field` say which, and they are what the page's presses and its caret look for; in the Engine node the engines that do not run the model
+stand folded under `machine-build-others` («Other engines · N ▸», `aria-expanded`, `data-t-state` = `shut` or `open`, kept for the page; with
+none it is a heading), and its foot is `machine-build-engine-note` (the engine picked's `cell-engine-note`, `data-t-state` = `none` before one
+is). In the Settings node a set with no value says so in words, `machine-build-values` (`data-t-state` = `none`), not as an empty box; the memory
+ceiling of the launch being built (issue #207) is `machine-build-ceiling` (`data-t-state` = `incomplete` while the engine or its file is not
+picked, `asking` while the controller counts it, `ceiling` with the figure in the title, `memory` where the machine has not told of its memory,
+`none` where the engine weighs nothing in the machine's memory, `failed` where the question did not come through — an absence is always said,
+never a nought); what the model's config.json says of its own Python code (issue #154) is `machine-build-model-code` (`data-t-state` = `needs` — the start is refused until the assembly trusts it, `role=alert` —, `trusted` or `unknown`; none for an engine that carries no trust or a model that names no code), with `machine-build-trust-code` beside it, the press that turns the trust on. The Place node holds the assembly as `machine-build-cargo`
+(`data-t-id` = `new`: the cell is not made until its Start, which makes it and answers its id) — carried onto a lane as a cell's row is once
+it is locked (`data-machine-pick`), shut before — the map's last line for it, `machine-build-place` while no plan lays it (`data-t-state` =
+`unlocked` or `unplaced`), `machine-build-place-hint` (`data-t-id` = the hint's key) once one does, and `machine-build-estimate`
+(`data-t-state` = `known`, `unknown` or `none`: what it takes on the cards and in RAM, issue #100). A saved assembly's Place node is one dense
+card (issue #281, the owner's variant B): its parts `machine-build-place-parts`, the press that lays a RAM move `machine-build-place-move`
+(`data-t-state` = `open` or `shut`, shut while it runs or its lock holds, the hover saying which switch releases it), the volume it holds
+`machine-build-place-volume` (the map's line, which cards, the machine's RAM whole and free — a figure nobody said named as not said), and the
+service line `machine-build-place-service` (where start and stop live, its id, the model's kind and file size, the card's own ⋯). The Quant step of a draft and of a saved
+assembly alike is a carousel of the model's quants, worst first (issue #263, drawn as the owner's «Микс A2», issue #268): `launch-quant-row`
+(`data-t-state` = the hub reading's state, `none` / `asking` / `failed` / `read`) holds the dot-axis of quality on top, the line of short cards
+under it, and the line of the selected below. The axis (issue #210's scale, drawn as a slider) is `launch-quant-axis` (`data-t-state` = `placed` —
+the selected quant stands at its average, `none` — nothing picked yet, `unknown` — the one table of bits does not weigh it), with a
+`launch-quant-dot` per quant the table weighs (`data-t-id` = the quant's name, at its average, in its band's colour; the selected one larger and
+named, `aria-current="true"`, an absent one faded). The carousel is `launch-quant-carousel` (`data-stage-key`, `data-selected` — the page's scroll
+survives a redraw and a new selection centres): the files that are here as the builder's short cards `machine-build-card` (`data-t-id` =
+`quant:<key>`, `data-t-state` = the card's state, name and chip on one line), and the quants the machine lacks as greyed `quant-row-absent` cards
+(`data-t-id` = the quant, pressed to view it via `data-quant-focus`, never carried). Under the line, `launch-quant-selrow` (`data-t-id` = the
+selected key) says the selected quant once — its weight, chip, share of F16 and whether it is on the machine; a quant the machine lacks carries the
+single `quant-row-fetch` button (`data-t-id` = the quant, `data-quant-download` = `repo|quant`) that opens /hf with its files ticked — no download
+starts (issue #268). A `quant-row-note` under the step says the reading's own absence (still asking, or the hub not reached). The line is read on a
+saved assembly (its own quant marked `aria-current="true"`), picked on a draft. The Power node of an assembly not started is
+`machine-build-checks` (`data-t-state` = `ready` or `waiting`) with a `machine-build-check` per condition (`data-t-id` = `parts`, `locked`,
+`place`, `fits` or `admin`; `data-t-state` = `ok` or `missing`); the Talk node says `machine-build-talk` (`data-t-state` = `later`). The plan's
+`machine-plan-start` is the power switch's press, which makes the cell and starts it. While a saved assembly is shown the block is its own
+(`data-t-state` = `cell`, `data-t-id` = the cell's id): its path and its stage (issue #104, stage 2), no window under it. Each switch says its state the same way for a draft and a cell (issue
+#87, launch-switch-state.js): its `launch-safety-toggle` (`data-t-id` = `<key>:fix` or `<key>:power`, the key `new` or the cell's id) has
+`data-t-state` = the state — the lock `missing`, `lockable` or `locked`; the power `lockFirst`, `place`, `admin`, `room`, `ready`, `starting`,
+`running`, `stopping`, `broken`, `failed`, `standing` or `unknown` — and its `launch-safety-state` (same `data-t-id`) is the line under its label, at
+the right of its case, which is also the toggle's `title`. The label never changes («Lock assembly», «Power»). A confirmed stop reads `stopping` until the topology says the
+cell let go and its card says its memory is free (issue #124): a test waits for `ready` (or the cell's row) after it, not for the switch to leave `running`. The lock of a STOPPED ready configuration is releasable (issue #49):
+its `launch-safety-toggle` (`data-t-id` = `<cell id>:fix`) is live, and a press puts the cell's saved configuration into the builder as an
+editable draft — the model picked becomes the cell's, the steps take its engine, its file and its settings, and the path returns; the cell
+itself keeps its configuration, and its row inspects locked again. A running cell's lock stays shut (`disabled`).
 
-Inside «What lies where», under its legend and on the map's whole width, is the block of the model picked (the owner's choice, 2026-11-05; its place
-— variant А of the mockups, the owner's choice of 2026-11-06, so the map keeps its block and the pane that scrolls is the list): `machine-chosen`
-(`data-t-id` = the model it shows, `data-t-state` = `chosen`, or `none` when nothing is picked) — and the absence is said in words by `machine-chosen-none`,
-not drawn as an empty block. It holds the model's parts (`machine-chosen-line`), a `machine-model-launch` row per cell of that
-model (`machine-chosen-cells`), the cells whose model has no row here to pick, and the button that makes a new cell from it. The texts its makers
-recommend are not in it: they are read on the row of the list that is picked. The block is drawn for one model, so a pick that moves it draws the page
-again; the list is shown in place.
-The list the page puts under the map (2026-11-02; the bench of cards went on the same day, and `machine-bench`, `machine-bench-cell`, `machine-bench-ctx`,
+The block of the model picked that stood under the legend (2026-11-05/06) left the page with the owner's choice Б of 2026-11-08, and `machine-chosen`,
+`machine-chosen-cells`, `machine-chosen-line`, `machine-chosen-none`, `machine-model-launch`, `machine-model-cell` and `machine-models-outside` with it: a
+cell's row opened in the Assemblies list says and does what its row in the block did, and the new cell from the model is the launch block's.
+The rail of three places and its shelf left with issue #104, and `machine-build-slots`, `machine-build-slot`, `machine-build-shelf`,
+`machine-build-strip`, `machine-build-port`, `launch-text-tab` and `launch-text-panel` with them: the steps are the path's, their cards the
+stage's, the model's three texts the Model node's rows (issue #276; its columns since issue #104, its tabs before that).
+The machine's `machine-edge-drawer` contains three `machine-edge-tab` sections (#491, #671). In order, the sections and
+their `machine-edge-panel` regions have `data-t-id` values `models`, `disk` and `builds`. Each section's `button.edge-label`
+controls the region identified by `aria-controls`. All start with `aria-expanded="false"`. Hover or keyboard focus previews
+a panel. Arrow Up and Down move between labels. Press a label to pin its panel. Press again, press `[data-drawer-close]`,
+click outside or press Escape to dismiss it. A menu or drag handles Escape first.
+The Assemblies panel contains the only `[data-machine-legend]`, including on-demand groups. The label's `.machine-running`
+is visible when at least one assembly runs. While dragging from the map, pass over the Assemblies label to reach the groups.
+The panel leaves the lanes exposed during a drag. The map and launch block keep their dimensions when a panel opens.
+On a short phone screen with an empty builder, drag a row and check that the page can scroll the lanes to the top.
+Hold the pointer at the list's bottom edge to scroll to a group. Check the drop with `elementFromPoint` and the
+group's add or remove request. Both confirmation buttons leave a pinned panel open and return focus to the group switch.
+Across a live update or redraw, check the focused menu item's `data-od-list-press` and `data-od-list-cell` within the
+same group. If the item disappears, focus returns to the menu button. The active number field keeps its caret.
+The list inside the Models panel (under the map until #491; the bench of cards went on 2026-11-02, and `machine-bench`, `machine-bench-cell`, `machine-bench-ctx`,
 `machine-bench-job`, `machine-bench-repo` and `machine-bench-rate` with it) is `machine-models` (`data-t-state` = `models`, or `empty` when neither the library nor a cell
-names one): a `machine-model` per model's folder (`data-t-id` = the folder, `data-t-state` = `cells` or `none`), those with a cell here first, then by name,
-and `machine-model-choose` (`aria-pressed`) is the press that picks which model the block shows — `machine-model-open`, `aria-expanded`, is gone with the row that used to
-open. A row of the list is a press and nothing else: its buttons are in the block, and a cell whose model is not picked has no row on the page until its model is picked; what its makers said stands under the row that is picked, and a row that is not picked says nothing but its parts. Under the name, `machine-model-repo`
+names one): a `machine-model` per model's folder (`data-t-id` = the folder, `data-t-state` = `cells` or `none`), by name whatever the case (issue #121),
+unless a head sorts them: since issue #92 the list is a table, a `machine-models-sort` head over each column (`data-t-id` = `name`, `job`, `engines`, `context`, `size`,
+`rating`), `aria-pressed` on the one sorted by, its `data-t-state` `up` or `down` the way it runs — a press sorts by its column, again turns the
+order round, a third time gives the usual order back, and a row that says nothing of its column (no context stated, no size measured, no mark) stays at the end either way;
+and `machine-model-choose` (`aria-pressed`) is the press that picks the model the launch builder builds and the Assemblies list names the cells of — a press on it lets go of the assembly the launch block showed, `machine-build` back to the model's draft, and of its `machine-map-legend` choice (issue #152); a press on the one that says `aria-pressed="true"` lets the pick go, as a switch (issue #151): no `machine-model-choose` is pressed, `machine-build` says `data-t-state` = `none`, and its `title` said so before the press — `machine-model-open`, `aria-expanded`, is gone with the row that used to
+open. A row of the list is a press and nothing else: a cell that stands has its row in Assemblies once its model is picked, or always when its model lies outside the library; what its makers said stands under the row that is picked, and a row that is not picked says nothing but its parts. Under the name, `machine-model-repo`
 (`data-t-id` = the folder) is the repository on Hugging Face its first cell's path names (`author/repo`, the cell window's /hf link reads the same path); a model whose cells name
-none has no such line. Its count of cells is a `[role="img"]` `.machine-model-cells`, its `aria-label` the words. `machine-model-rate` (`data-t-id` = `<model>:like` or `<model>:dislike`,
-1.3.688) is the owner's mark on that model: `aria-pressed` says which stands; a press keeps it (`POST /api/model-rating`), shows at once and chooses nothing, and it works for a
-model with no cell. `machine-models-filter` (`data-t-id` = `all`, `cells`, `like`), the `machine-models-job` pills (`data-t-id` = the work) and `machine-models-find` narrow the list
-in place, together, and `machine-models-none` says nothing stayed. The block holds each cell of the model it shows as a `machine-model-launch` (`data-t-id` = the
-cell's id), `hidden` while it does not do the work chosen and is not the chosen cell: a click anywhere on it chooses the cell, as `machine-model-cell` does (its name chip, a button, with `aria-pressed`).
+none has no such line. The 📦 column of stopped ready configurations is gone (issue #260, the owner: «удаляем столбец с коробками»): no `.machine-model-stopped`, no box and no count attribute on a row. `machine-model-rate` (`data-t-id` = `<model>:like` or `<model>:dislike`,
+1.3.688) is the owner's mark on that model, counted since issue #180: `aria-pressed` says which kind stands, `model-mark-count` (`data-t-state`
+= `like` or `dislike`, `data-t-score` the number the controller kept) says how deep it is — `×8` beside the buttons, kept `hidden` while a
+model has no presses or only one. The box that holds both is `model-rate-box` (`data-t-id` = the model's folder); a press keeps the mark
+(`POST /api/model-rating`, its `rating` the KIND pressed — the controller counts), shows at once and chooses nothing, and it works for a
+model with no cell. `machine-model-engines` (`data-t-id` = `<model>:<runner id>`) is the row's column of engine toggles (issue #23; under the row until issue #92): one per runner of the registry,
+`aria-pressed` saying which the model is marked for; a press keeps the set (`POST /api/model-engines`), several at once, and picks nothing, rewriting its row where it stands — shown toggles and hidden sizer included, so the mark is seen at once under any filter (issue #187); the fold's box carries `data-model-engines-for` = the model, the hook a press finds it by. A file with no folder has no toggles, its place kept empty. A press on the rest of a row — its work, context or size — picks its model as `machine-model-choose` does. `machine-models-filter` (`data-t-id` = `all`, `cells`, `like`), the `machine-models-job` pills (`data-t-id` = the work; each counts the models of the list that do it, issue #103) and `machine-models-find` narrow the list
+in place, together, and `machine-models-none` says nothing stayed; the Assemblies list is narrowed by none of them. The list's head is one row (issue #115): its
+title, `machine-models-strip` — a strip that scrolls sideways (`data-ui-strip="machine-models"`) holding the filters, the pills of work and the hint, in that
+order — and `machine-models-find` at its end, outside the strip, so a test finds the box in sight whatever the strip is scrolled to. A pill past the strip's
+edge is reached by scrolling the strip (`scrollLeft`), or by the keyboard's focus; a drawing of the page puts the strip back where it was scrolled.
 The cells stand in the order this machine gave them; no row says where its values came from (a model's default cell is the launch builder's maker's set since 2026-11-07). Its size is the
 span `[data-machine-bench-size="<cell id>"]` (what a working cell holds, what another weighs), and its verdict the span `[data-machine-bench-fit="<cell id>"]`: a working cell's
-`data-t-state` is `running`, `warming` or `broken`, `crashed` once its scout's watchdog had to bring it back (`unreachable`, when the controller did not reach its port, went 2026-11-08: it reaches every cell through the scout), one on its way says its phase (`downloading`, `starting`, `loading`, `resolving`, `stopping`), and a standing one where it would go
+`data-t-state` is `running`, `warming` or `broken`, `crashed` once its scout's watchdog had to bring it back (`unreachable`, when the controller did not reach its port, went 2026-11-08: it reaches every cell through the scout), `retry` while the watchdog owes it another start (issue #162 — the row says «перезапуск… · попытка N», and `failed` only once nothing is owed), one being stopped `stopping` until its machine frees its memory (issue #124), one on its way says its phase (`downloading`, `starting`, `loading`, `resolving`), and a standing one where it would go
 now: `cards`, `card`, `free`, `spill`, `kvRam` (its layers on the cards, its cache in RAM), `ram`, `none`, `unknown` — or `failed` and `reserved`, which no estimate overwrites; a failed
 cell's reason is in its `title`, and whole on its `machine-pick` line. A llama.cpp cell whose model the library knows is laid by the cell window's own plan (1.3.635), its size "with the cache"; any other by what its runner
 takes, or by its files "without the cache". A token cell's row says its context with the line's own chip (1.3.648): `machine-model-ctx` (`data-t-id` = the cell's id), `data-t-state` `both`,
-`set`, `max` or `over` as the line's `cell-row-ctx`; a cell whose context nobody said has none. `machine-model-window`, `machine-model-start` and `machine-model-stop` carry the attributes of the card's own buttons: the same question, the same stop or start, and press them only on a cell the test made itself. They
-do and choose nothing. `machine-models-outside` names by their ids the cells that have no model's row; each of them, and a cell with no model, has a `machine-model-launch` of its own, in
-`[data-machine-models-rest]` inside `machine-chosen-cells`, gone while the list is searched by words or 👍. `machine-model-said` (`data-t-state` = `said`, or `unread` when the texts could not be read) is what its
-makers recommend; `machine-model-stated` (`data-t-state` = `stated`, `data-t-id` = the folder) is what a maker stated once — the numbers the launch builder offers
-as the model's own set, each naming the field it belongs to; both stand on the row that is picked, never in the block, and a model the table does not name draws neither line, and that is not the same as a text that could not be read; `machine-model-new` opens the new-cell wizard on the model; `machine-model-context` (`data-t-id` = the model, `data-t-state` `known`, `unknown` or `none`) is the longest context it was trained for. A choice shows that
-cell's `machine-pick` line (`data-t-id` = the cell's id; the others are `hidden`), and with nothing chosen — or a cell the
-machine does not have — none; the chosen cell's row stands whatever the list is narrowed to; a chosen cell that stands is drawn dashed on the lanes where it would go
-(`ui-lane-blk--estimate`, and its cache and buffers in `ui-lane-blk--estimate-cache` where the plan tells them apart). The
+`set`, `max` or `over` as the line's `cell-row-ctx`; a cell whose context nobody said has none. `machine-model-window`, `machine-model-stop` and the power `launch-safety-toggle` carry the attributes of the card's own buttons: the same question, the same stop or start, and press them only on a cell the test made itself. They
+do and choose nothing. `machine-model-said` lives in the Model node of the launch block, and in the window of a cell inspected. It is the selected
+model's Description field from /models, with states `said`, `reading`, `unread` and `empty`. `machine-model-stated` was removed with the
+automatic sampling banner (2026-11-09). `machine-model-context` (`data-t-id` = the model, `data-t-state` `known`, `unknown` or `none`) is the longest context it was trained for. A choice shows that
+cell's row opened with its `machine-pick` line (`data-t-id` = the cell's id; the others are `hidden`), and with nothing chosen — or a cell the
+machine does not have — none; a chosen cell that stands is drawn dashed on the lanes where it would go
+(`ui-lane-blk--estimate`, and its cache and buffers in `ui-lane-blk--estimate-cache` where the plan tells them apart), hatched in the colour
+its block will wear once it runs (`ui-lane-blk--s1`…`--s6`, the same rank `held()` gives, issue #185). The
 machine's page draws no cell lines of its own: they stay in the page, hidden, so the windows open from there.
 
-At the right of the list stands `machine-side` (1.3.636), in four parts: `machine-side-engines` (the caravan's strip,
-`node-caravan`, and each engine's group, as on the board's card), `machine-side-disk` (the model cache's line, `node-cache`, or the
-words that its scout does not report it), `machine-side-incidents` and `machine-side-activity` (what is the machine's as a whole: the token speed and the routes; each
-card's figures stand on its row of the rack). `machine-incidents-count` is the board's own incident counter (`data-t-state` = `some`, `none`, or `unknown` with a dash
-while the monitor has not answered), and `machine-incidents-open` opens the incidents as the bar's "⚠" does.
+In the Disk panel, `machine-side` holds `machine-side-disk` (the model cache's `node-cache` or the missing report message)
+and `machine-side-activity` (token speed and routes). The card's figures remain in its rack lane.
 
-The new-cell wizard (1.3.638, `add-model.js`) is `add-model`, its data-t-id the cell it makes (`new:<machine>` until the first Apply names it) and its data-t-state the step: `pick`, `runner` or `place`. Its parts: `add-model-close`; `add-model-step` (data-t-id 0–2, `disabled` until a model is picked); the first step's `add-model-job` (data-t-id the job, `aria-pressed`), `add-model-ability` (`projector`, `long`, `cell`), `add-model-search`, `add-model-hf`, `add-model-row` (data-t-id the model's value, `aria-pressed` on the one picked) and `add-model-empty`; the runner's `add-model-runner` (data-t-id a runner that can run the model), `add-model-mmproj`, `add-model-draft` and `add-model-full` (the full form); the third step's `add-model-ctx` (data-t-id a window), `add-model-ctx-own`, `add-model-parallel`, `add-model-cache`, `add-model-where` (`all`, a card's index, `cpu`), `add-model-flash`, `add-model-thinking`, `add-model-temp`, `add-model-name`, `add-model-starred` (data-t-id the field) or `add-model-starred-none`, `add-model-place`, `add-model-tip`, `add-model-all` and `add-model-keep`; the foot's `add-model-back`, `add-model-next`, `add-model-create` and `add-model-create-start`. The cell window's editor of the settings draws a `cell-settings-star` on each row (`aria-pressed`; data-t-id `<cell>:<FIELD>`).
+The Summary & talk node on an assembly's page carries `on-demand-cell` (`data-t-id` = the assembly id, `data-t-state` = `in` or
+`out`). An administrator can use `on-demand-cell-join` or `on-demand-cell-leave`. A refusal of that action appears in
+`on-demand-cell-note`. If a machine has no readable group, the page omits the row. `on-demand-cell-refusal` shows the
+controller's last refused start. Its `data-t-state` is the refusal key or `plain` for the controller's own sentence. The note
+stays visible until a fresh controller answer clears it.
+
+The new-cell wizard (1.3.638, `add-model.js`) and all its `add-model-*` hooks are gone (issue #11, the owner: "давай эту 'New cell' полностью уберем и окно это тоже уберем"); a stopped configuration's Start runs a model again, and the cell editor's form (remote-cells.js `CellForm`, the runner tabs of llama-edit.js) is where a runner is added and started. The launch builder's config of a cell to be is assembled from data (launch-config.js `LaunchConfig.of`, issue #198 — no form fill, no window, no hooks of its own). The cell window's editor of the settings draws a `cell-settings-star` on each row (`aria-pressed`; data-t-id `<cell>:<FIELD>`).
+
+## /engines: the list and the card
+
+Since issue #227 (variant А «Список и карточка», the owner's choice of 2026-11-21) `engines-page` holds `engine-catalog` — the list at the left
+and the card of the chosen engine at the right. The list is `engines-list`: the search `engines-search` (it finds by the name, the id, the
+notes and the jobs, every word), the jobs `engines-job-filter` (`data-t-id` = a job of `contract/model_jobs.json`, or `all`; `aria-pressed` on the
+chosen one; a job no engine does is not offered, the chosen one stays), and the groups `engines-group` (`data-t-id` = `own` — the caravan's own
+engines, `foreign` — the engines next to the cells the registry marks `engineCell`, `group` — a catalog group with no runner; a group the search
+leaves empty is not drawn, and `engines-list-none` says when nothing is left). Each row is still `engine-catalog-row` (`data-t-id` = the engine's
+id, `data-t-state` = `selected` on the one the card shows; since #499 the choice is written into the address as `?engine=<id>`, replaced and
+not pushed): its name chooses the engine (`aria-current`), its jobs stand under it, at its right on how many machines it stands — since #499 a
+mark per machine and the figure, «●○● 2/3» (● where it stands, ○ where not, the machines by their names; past six machines the figure alone),
+the words «on 2 of 3 machines» and the machines' names in its hover; only once the machines are read: no figure is drawn where none is known
+—, and for an admin the arrows move it past the neighbours of its group in the shared order, and it is dragged within its group.
+`engine-catalog-add` adds a catalog group, as before.
+
+The card is `engines-card` (`data-t-id` = the engine's id; `data-t-state` = `engine`, or `adding` while it is the form of a new group). Its
+passport says the icon, the name, its jobs and its notes — `engines-card-note`, `data-t-state` = `said` (the owner's) or `default` (the engine's
+own description), absent when it has none. Its band `engines-card-band` says where it stands (`data-t-state` = `reading`, `failed`, `none` —
+no machine at all, `stands`, `absent` — on none of them, `unknown` — an engine no report of a machine says, `group` — a catalog group, which
+runs nowhere); it has no main button yet. Its tabs are `engines-card-tab` (`data-t-id` = `machines`, `params`, `comments`, `about`) over one
+`engines-card-panel` (`data-t-id` = the tab shown); the `comments` tab carries how many comments the engine has (`ui-tab-count`) once its feed
+is read, and no figure before. Since #298 `machines` holds first the comments pinned on the engine, `comment-pinned-list` with a
+`comment-pinned` each (`data-t-id` = the comment's id; the words, then «— author · day · about version …»; absent while none is pinned or the
+feed is not read), then the table `engines-card-versions` (`data-t-state` = `reading`, `failed` or `read` — while the reading goes or failed,
+its own words stand in its place, not an empty table; `no-package` — since #499 an engine of no package, Ollama, LM Studio, a typed command,
+says so in one line instead of a table of «no package» on every machine): a body `engines-version-machine` per machine the controller asked (`data-t-id` = the
+machine's id; since #306) with a row `engines-version-row` per version the machine holds (`data-t-id` = the machine's id, `data-t-state` =
+that version's install state), or one row `absent` — asked, and the machine holds no package — or `silent` — its scout says nothing of its
+packages —; under the table `engines-card-offer` (below), then the copy on the NAS `engines-copy` (below), then `engines-machines` (machine-engines.js MachineEngines;
+`data-t-state` = `reading`, `read` or `failed`; since #499 the card draws it only for an engine a machine's report says — llama.cpp, PrismML,
+the engines next to the cells —, and of any other engine draws neither the block nor its `unknown` sentence: the table above says where it stands)
+with a section `engines-machine` per machine of the fleet (`data-t-id` = the machine's id, `data-t-state` = `stands` or `absent`): the engine's
+part of the block the board's card draws — the caravan's strip `node-caravan` for llama.cpp (without the board's ⇪: the build panel's
+`llama-build-update` is the one update button there, #309) and under it, on a machine that holds a version of
+llama.cpp's package whole (#229), the line `engine-package` (`data-t-id` = the machine's id, `data-t-state` = what its assemblies start on:
+`chosen`, `pin`, `missing`, `none` or `unreadable`) and no panel; on the board the same machine's build chip is `llama-package-chip`
+(`data-t-state` the same words) with no ⇪; on a machine of the build of before alone the build panel `llama-build-panel`
+(`data-t-id` = the machine's id, `data-t-state` = `none`, `ok`, `building` or `failed`; rows `llama-build-now` and `llama-build-latest`
+(`data-t-state` = `reading`, `read` or `failed`), the button `llama-build-update`, the job's words `llama-build-job` (`data-t-state` = the
+panel's), the earlier builds `llama-build-archive` (`data-t-state` = `unread`, `reading`, `read` or `failed`) with a row
+`llama-build-archive-row` each (`data-t-id` = the build's id, `data-t-state` = `now` for the build the machine runs, which says so instead of
+a button, or `earlier`) and a button `llama-build-restore` on each earlier one (`data-t-id` = the build's id), and the way to the package
+`llama-build-move` with an admin's button `llama-build-move-act`), the strip `engines-runtime` of the runtime the
+scout installed apart for PrismML (`data-t-id` = `<machine>:<engine>`, `data-t-state` = `installed`; its release beside the name — or that
+the binary is one of the scout's own settings — and the archive it came from under it; never the server's `--version` output), under it
+the way to the package `engines-runtime-move` with an admin's button `engines-runtime-move-act`, and on a machine PrismML's package holds
+the line `engine-package` instead of them (#229), an engine's
+group `node-engine` with its shelf for Ollama and LM Studio — with the same levers, acts and reserves, and the engines' RAM/VRAM patched live
+between redraws. `params` says how many parameters the engine carries (`engines-card-params`, `data-t-state` = `bound` or `none`; since #298
+a `none` engine says it in a framed emptiness; since #651 the count is the commands of the aliases on the engine's IDs, and while the
+list of IDs is on its way the state is `reading`, where it did not come `failed` with the controller's words, never a figure) and goes to
+its parameters on /params, the list narrowed to the engine (`engines-card-params-open`); `comments` is the engine's comment feed (below); `about` is the passport
+`engines-card-provenance` of where the engine came from (since #298), then the editor `engine-catalog-editor` of its name and notes, then the
+danger zone `engines-card-danger` with the way out. The versions past the package's own (#306) are below: «Update…» stands only where the
+package offers one to install.
+
+Since #298 the passport `engines-card-provenance` (`data-t-state` = `said`) draws the licence, who added the engine and when, the link it was
+read from with its tag and commit, each licence agreed to and how the engine came, as the rows of a `<dl>`; it emits no hooks of its own — the
+values are words and one `<a>`. The zone `engines-card-danger` holds an admin's `engines-card-remove` («Remove from the caravan», it asks
+first) and, of a catalog group the caravan made, `engine-catalog-delete`; a registered runner and a link package have none.
+
+Since #225 `machines` carries the copy of the version on the NAS, `engines-copy` (`data-t-state` = `whole`, `broken`, `none`, `running`,
+`refused`, `store` — the store takes no copy —, `unknown` — the copies were not read); since #298 its line `engines-copy-strip`
+(`data-t-state` = how the copy stands) says what it is, the version `engines-copy-version` the package pins, the state `engines-copy-mark`
+(`data-t-state` = `whole`, `missing`, `broken`, `unreadable` — its inventory does not read —, `none`) and, at its end, an admin's acts, with an
+`engines-copy-piece` under the line per piece (`data-t-id` = `archive`, `fetch`, `git`, `wheels`), `engines-copy-job` while a job runs or when
+it failed (`data-t-state` = `running`, `failed`, `other` — another copy's job), `engines-copy-failure` for a refusal of a press,
+`engines-copy-refused` (`data-t-state` = `own`, `unknown`, `unread`, `source`), `engines-copy-store` (`data-t-state` = `missing`, `inside`,
+`unwritable`), an `engines-copy-other` per copy of another version (`data-t-id` = its version, `data-t-state` = `whole`, `broken`,
+`unreadable`) and, read together under the line, the foot `engines-copy-foot`: `engines-copy-machine` — the machine the copy comes from, named
+in words, or `engines-copy-host` where an admin really has a choice (the machine whose scout makes the snapshot, or for an archive the one
+whose installed version gives its wheels, the empty value for none) — or `engines-copy-no-machine`, and `engines-copy-usage` (what the copies
+take of their limit). The acts are `engines-copy-save`, and for a kept copy
+`engines-copy-check` and `engines-copy-delete` (it asks in the confirm window first); a copy of another version has its
+`engines-copy-delete` too.
+
+Since #224 the list's groups (`engines-group`, `data-t-id`) are `stands` — added and on a machine by a report, an install of its package or a
+saved assembly —, `nowhere` — added and on none, said only of a picture that came —, `added` — added, the machines not read yet —, `catalog` —
+in the catalog, not added —, `foreign` and `group`; an admin's list is headed by `engines-add-link`. The band's `data-t-state` adds `catalog`,
+`nowhere`, `stands` and `unreadable` (a package by link that no longer reads), and its one main button `engines-card-act` (`data-t-id` =
+`add` or `install`, an admin's; `install` only for a package that says a source). `machines` begins with `engines-card-versions`, an
+`engines-version-row` per version of the engine's package a machine reports (`data-t-state` = the install's state). `about` begins with
+`engines-card-provenance`: the licence, who added the engine and when (or that it stood on the caravan before), the link and commit, the
+licences agreed to, and `engines-card-remove`. The states of an engine (#227, second round): the band's `data-t-state` adds `installing` and `trial-failed` (its button
+`engines-card-trial`, `data-t-id` = machine:version), and `engines-card-band-note` (`data-t-state` = `newer`, `frozen`, `aside`) under the band of
+where it stands, with `engines-card-act` `data-t-id` = `update` where one machine holds the engine. Under a version's row: the live log of its
+install, `engines-install-log-row` › `engines-install-log` (`data-t-state` = the job's end: `running`, `installed`, `failed`, `unanswered`, `lost`;
+`asking` before the first beat) with `engines-install-log-facts`, `engines-install-step` (`data-t-state` = the step reached), `engines-install-log-error`,
+`engines-install-log-lines`, `engines-install-log-fold`, `engines-install-log-end`; a failed trial's `engines-version-trial-row` › `engines-trial-box`
+with `engines-trial-stage` (`data-t-state` = `health`, `ask`, `answer`, `download`), `engines-trial-why`, `engines-trial-gate`, `engines-trial-lines`.
+At a machine's foot: `engines-version-newer` (`data-t-id` = the version, `data-t-state` = `installs` or `unpinned`) and, for a frozen package,
+`engines-version-frozen`; the frozen package's `engines-frozen` with `engines-frozen-why` heads the tab, and its copy says `engines-copy-frozen`. «＋ Add by link» is the overlay `engine-add-overlay` with the dialog `engine-add`: its steps
+`engine-add-steps` with an `engine-add-step` each (`data-t-id` = `link`, `describe`, `license`, `machine`, `install`; `data-t-state` =
+`current`, `done`, `ahead`), the step itself `engine-add-body` (`data-t-id` = the step, `data-t-state` = `busy` or `ready`) and
+`engine-add-error` for a refusal in its words. `link`: `engine-add-url`, `engine-add-tag`, the machines `engine-add-machine` (`data-t-id` = the
+machine's id; disabled with why, for a scout too old, one that only reports, a machine away) and `engine-add-look`; after a look at a
+repository that is several engines of the catalog, `engine-add-choice` with an `engine-add-choice-engine` each (`data-t-id` = the engine's
+id, `data-t-state` = `free`, or `added` — disabled, said in the caravan), `engine-add-choice-all-added` when every one is added, and
+`engine-add-proceed`. `describe`: `engine-add-found` (`data-t-state` = `catalog`, `repository`, `draft`), `engine-add-look-facts`,
+`engine-add-gaps`, `engine-add-editor`,
+`engine-add-check` (`data-t-state` = `ok` or `refused`), `engine-add-check-run`, `engine-add-agent` with `engine-add-brief`,
+`engine-add-brief-text`, `engine-add-brief-copy`, `engine-add-answer` and `engine-add-answer-use`, `engine-add-next`. `license`:
+`engine-add-license`, `engine-add-copyleft`, `engine-add-commands` (`data-t-state` = `none` for a package that says no source),
+`engine-add-needs`, `engine-add-agree` or `engine-add-agreed`, `engine-add-add`. `machine`: `engine-add-machine`, `engine-add-install`, or
+`engine-add-not-installable`. `install`: `engine-add-ended` (`data-t-state` = `running`, `installed`, `failed`; `unanswered` while the machine
+does not answer, `lost` when its scout no longer says the install), once installed `engine-add-trial` — the version's trial (#223), its
+states as `engine-update-trial`'s — with `engine-add-trial-figures`, `engine-add-trial-caches`, `engine-add-log`, `engine-add-done`. `engine-add-back` and `engine-add-close` go back and out.
+The window's guide (issue #254): `engines-add-guide` beside `engines-add-link` (an admin's) opens the dialog at its first step with the
+guide over it, and `engine-add-guide-toggle` in the dialog's head (`aria-expanded` = whether the guide is open) shows the guide in place of
+the step and back. The guide is `engine-add-guide`: an `engine-add-guide-step` per step (`data-t-id` = the step, as `engine-add-step`), an
+`engine-add-guide-shot` where the step has a picture (`data-t-id` = the step), `engine-add-guide-ways` with an `engine-add-guide-way` each
+(`data-t-id` = `archive`, `git`, `pip`), `engine-add-guide-agent` — writing the package with an agent (#232), which stands after the five
+steps and before the ways —, `engine-add-guide-copy` and `engine-add-guide-remove`; `engine-add-guide-close` goes back to the step.
+
+Since #306 a version of the table marks where the machine's assemblies start on it, `engines-version-in-use` (`data-t-state` = `chosen` —
+the version chosen for the machine — or `pin` — no choice, the package's version), and a failed install says its error in
+`engines-version-error`. An admin's row has `engines-version-delete` (on
+one not in use and not being installed, and since #481 on the version in use when the machine holds no other and keeps no assembly of the
+engine; it asks in the danger window; since #649 it stands off, with why on it, where an engine ID takes the version), `data-t-id` =
+`<machine>:<version>`. Since #649 an installed version says who takes it, `engines-version-takes` (`data-t-id` = `<machine>:<version>`,
+`data-t-state` = `taken` — the IDs are named —, `none` — no ID takes it — or `unread` — the list of IDs was not read, so nobody is claimed
+to take or not to take it), and there is no «Use» and no «Follow the package's version» any more: the version is the engine ID's choice.
+Under the table `engines-version-ids-hint` says so, with `engines-version-ids-link` to the block «Engine IDs». A version whose trial failed has the removal in its box,
+refused there too while assemblies of the engine stand on it. Under a machine's rows,
+`engines-version-foot` (`data-t-id` = the machine's id) holds `engines-version-note` (`data-t-state` = `missing` — a chosen version the
+machine does not have whole: its starts are refused — or `none` — the package's version is not installed there whole and no other is chosen: its starts are refused;
+for an admin, why the version in use has no removal: `held` — assemblies on this machine start on it, named — or `asking` / `failed` — the
+machines are being read, or could not be), and an
+admin's `engines-version-update` (only where the package offers a version to install: tags of a repository, or a version of `[[newer]]` the
+caravan installs; never for a frozen package), `data-t-id` = the machine's id.
+A refusal of an act stands above the table, `engines-version-refusal`, in the scout's words. Since #223 a version installed whole has its trial
+on that machine in its row, `engines-version-trial` (`data-t-id` = `<machine>:<version>`, `data-t-state` = `running`, `passed`, `failed`,
+`refused`, `none` — no trial run yet —, `cannot` — the machine's scout runs no trial —, `unreadable` — its record does not read), with
+`engines-version-trial-figures` for what a trial weighed (a figure it did not weigh said as not weighed) and `engines-version-trial-caches`
+for the caches it saw grow, in the scout's words — a model it downloaded by itself, or a growth allowed (a compiler's kernels, pip's
+wheels); an admin's row has
+`engines-version-trial-run` («Run the trial», «Run the trial again»; `data-t-id` = `<machine>:<version>`; off while a trial runs on the
+machine or the machine is away). The form's runner tabs (`cell-remote-runner-tab`) of a machine hold back, disabled with the gate's words in
+their tip, an engine whose version's trial failed there and an engine added by link not passed yet — the tab the form is on stays its own. `engines-card-offer` (`data-t-state` =
+`frozen` — its reason in its words —, `tags`, `newer` — the versions the package names past its pin, with their days —, `catalog` — none
+named) says what the package offers. «Update…» is the overlay `engine-update-overlay` with the window `engine-update`: its steps
+`engine-update-steps` with an `engine-update-step` each (`data-t-id` = `pick`, `license`, `install`; `data-t-state` as `engine-add-step`),
+the step `engine-update-body` (`data-t-id` = the step, `data-t-state` = `busy` or `ready`), `engine-update-trial` on every step — the
+version's trial (#223), `data-t-state` = `ahead` (before the install ended whole), `waiting`, `running`, `passed`, `failed`, `refused`,
+`unanswered`, `lost` (not this version's trial, or none ended with a verdict), `none` (the machine's scout runs no trial) — with
+`engine-update-trial-figures` once a trial weighed something, `engine-update-trial-caches` once it saw a cache grow, and
+`engine-update-error`. `pick`: `engine-update-reading` while the package and the tags are read, `engine-update-cannot` (a
+machine away, a scout too old), `engine-update-frozen`, `engine-update-none` (`data-t-state` = `tags` or `newer`), or
+`engine-update-versions` (`data-t-state` = `tags` or `newer`) with an `engine-update-version` each (`data-t-id` = the version,
+`data-t-state` = `free`, `held` — the machine holds it whole —, `unpinned` — its archive is not pinned yet), `engine-update-more` when older
+tags are left out, `engine-update-next`. `license`: `engine-update-license` (`data-t-state` = `said`, `none` — the package says no licence —,
+or refused with no install: `unknown` — a licence file the caravan does not recognize — or `missing` — no licence file at all), `engine-update-agreed`, or
+`engine-update-differs` (`data-t-state` = `differs` — the licence's words come first — or `same`) with `engine-update-agree`,
+`engine-update-install`, `engine-update-back`. `install`: `engine-update-ended` (`data-t-state` as `engine-add-ended`), `engine-update-log`,
+`engine-update-after` once the version stands and its trial is over (#649): `engine-update-after-why` (`data-t-state` = `none` — no ID takes
+the version —, `taken` or `unread`) and, for an administrator, `engine-update-cards` with `engine-update-reassign-card` (a
+`engine-update-reassign` button per ID of the engine, `data-t-id` = its number) and `engine-update-new-card` (`engine-update-new-id`).
+There is no «Use» in the window. `engine-update-close` and `engine-update-done` go out.
+
+The window's guide (issue #307, engine-update-guide.js) is asked by `engine-update-guide-toggle` in its head (`aria-expanded` = whether the
+guide is open) and stands over the step as `engine-update-guide`: an `engine-update-guide-step` per step of the window (`data-t-id` = `pick`,
+`license`, `install`, as `engine-update-step`), `engine-update-guide-shot` where the part has a picture (`data-t-id` = the step, or `llama`),
+`engine-update-guide-back` and `engine-update-guide-llama` for the two parts under the steps, an `engine-update-guide-llama-step` each of the
+panel's steps (`data-t-id` = the word of it). `engine-update-guide-close` gives the step back. Outside the window the same guide stands in the
+card's tab of machines and versions, asked by `engines-update-guide-toggle` (`aria-expanded` likewise).
+
+The comment feed (comment-feed-view.js CommentFeedView, issue #226 — one view for every subject a feed is kept on, an engine's now) is
+`comment-feed` (`data-t-id` = `<kind>:<subject>`, e.g. `engine:llama-server`; `data-t-state` = `reading`, `failed` — its words in it —, `empty`,
+`some`). Since #298 (variant А «Лента первой, форма по кнопке») the comments come first, and where the account may add (the controller's
+`mayAdd`) the way to write stands last: a button `comment-form-open`, and in its place once opened the form `comment-form` — `comment-text`
+(its words, at most the controller's limit), `comment-version` and `comment-machine` (what it is about — both optional; the machine chosen
+among the fleet's, by its id), `comment-submit` and the quiet `comment-form-close` that folds it away; the form stays open while it holds
+words typed and not sent or answers a refusal. An empty feed names its emptiness `comment-none` and says under it what belongs there
+(`comment-form-hint`, with the button). An account that may not add has no button — a viewer with no word of it, a full feed or a subject the
+caravan no longer knows with `comment-closed` (`data-t-state` = `full` or `unknown`). `comment-refusal` says what the last write was refused
+with, in the controller's
+words (`data-t-state` = `said`; empty while there is none). Each comment is `comment-item` (`data-t-id` = its id, `data-t-state` = `pinned`
+or `plain`; the pinned first, then the newest first) with its author, its moment (`<time datetime>`), «edited …» after an edit, its labels
+`comment-label` (`data-t-id` = `version` or `machine`, the machine by its name) and — only where the controller says this reader may change
+it (`mayChange`: its author or an admin) — `comment-pin` (Pin / Unpin), `comment-edit` and `comment-remove` (it asks first). An edit opens
+`comment-edit-form` (`data-t-id` = the comment's id) in its place, with the same fields and `comment-cancel`. `comment-none` names a read feed
+that has no comments, in the middle of the tab (#298).
+
+Above the list and the card stands `engines-incidents` (engines-incidents.js EnginesIncidents): `engines-incidents-count` is the caravan's
+incident counter (`data-t-state` = `some`, `none`, or `unknown` with a dash while the monitor has not answered), and `engines-incidents-open` opens
+the incidents as the bar's "⚠" does — the board's own card and modal, whose list `board-incidents-list` this page keeps too, parked hidden until
+the modal takes it.
+
+## The hardware map: an array's panel
+
+On `/hardware?host=<id>` the panel of a chosen array (issue #118, the owner's choice «3Б») says its reading large, `hardware-array-read`
+(`data-t-state` = where the figure comes from: `measured`, `hand`, `table`, or `unknown`, said in words). A bar for each disk,
+`hardware-array-bar` (`data-t-id` = the disk's part, `data-t-state` = where its figure comes from), and one for the whole array,
+`hardware-array-total` (`data-t-id` = the rule: `striped` for RAID 0, `mirrored` for RAID 1, `unknown` for any other level and for LVM), stand in
+`hardware-array-bars` over the axis `hardware-array-axis`. In a bar `hardware-array-frame` is what the link passes (`data-t-state` `known`, or
+`unknown`: a dashed frame across the whole bar), `hardware-array-fill` what the disk gives (no fill when that is not known) and
+`hardware-array-mark` the chipset's link that a disk behind a chipset shares (`data-t-id` = that link); the widths are the figures on the axis's
+scale, in each element's `style`. `hardware-array-legend` says what the bars mean, and `hardware-array-rule` says the level's rule
+(`data-t-state` = the rule, or why the reading is not known: `rule`, `unseen`, `member`, `link`). Under them `hardware-array-members` holds a
+`hardware-array-member` button for each disk (`data-t-id` = its part): a press chooses that disk, as a press on the board does. Then
+`hardware-array-write` (`data-t-state` = where the figure comes from) and `hardware-array-measured` (`measured`, or `none` while «Замерить» has
+not read the array). An array that is a member of another (LVM over a RAID) has a `hardware-array-part-of` row (`data-t-id` = the holder) that
+chooses it.
 
 ## `node-poweroff` is the one control that cannot be undone
 
@@ -786,14 +2826,39 @@ call of the dialog's settle. Power off is the heaviest of the three, because not
 machine back on — a wrong click there ends with someone walking to the rack.
 
 Assert both are present. Press neither. `node-poweroff` belongs with
-`cell-remote-apply`, `system-gc-delete` and `hf-token-clear` — named so a test can see
-them, not so it can use them.
+`cell-window-apply`, `system-gc-delete` and `hf-token-clear` — named so a test can see
+them, not so it can use them. (The cell editor's dialog Apply, `cell-remote-apply`, went with the
+dialog in issue #195; the Settings tab's foot carries Apply now.)
+
+## Where the library lies: a prompt that waits for a path and asks the scout
+
+Turn off… of a machine's model cache (`node-cache-off`) and the library's Change… (`node-cache-library-set`)
+ask where the library lies on that machine (issue #119). `confirm-accept` stays `disabled` while `confirm-input`
+is empty, and `confirm-input-why` says why beside it (`data-tone="needed"`). Its placeholder is an example for the
+machine's system (`/Volumes/…`, `/mnt/…`, or none): Tab does not take it. The confirm asks the machine's scout to
+look at the folder first (`GET /api/topology/client-llama/cache-library`): meanwhile `confirm-input` is read-only
+and `data-tone="checking"`; a folder that is not there keeps the dialog open with the scout's answer
+(`data-tone="refused"`). A machine whose scout knows no library and cannot read a model through the controller opens
+no prompt at all: a confirm says so first, and only its confirm button ("Name the folder…") leads to the prompt.
+
+## A rename inside one place: a prompt that sends it and keeps a refusal
+
+`models-rename-open` — the ✎ beside a name on /models (`data-t-id` = the path; `data-rename-store` = the place it lies in,
+`data-rename-scope` = `file` or `folder`) — opens the shared prompt (issue #238). `confirm-path` is the old path,
+`confirm-text` says what lies there and what follows it (the assemblies that name it, the machines' copies — "not known"
+where it is not), and `confirm-input` holds the path with its last name chosen (a file's ending left out of the choice).
+`confirm-accept` sends the rename itself: meanwhile `confirm-input` is read-only and `confirm-input-why` says so
+(`data-tone="checking"`); a refusal keeps the dialog open with its words beside the box (`data-tone="refused"`) and the
+server's own sentence in that line's `title`. Afterwards the rows say it, each by its path in `data-t-id`:
+`models-rename-progress` with `models-rename-stop` while it is on its way (on the old path and on the new one),
+`models-rename-done` on the new path once it ended — a button that shows what followed, machine by machine —,
+`models-rename-stayed` on the old path when it was left there, and `models-rename-dismiss` hides either note.
 
 ## `/hf` keeps its own words
 
 It has the shared header, but not the shared dictionary: the page is six modules
 (`static/js/hf-*.js`) that import only `utils.js` and `onboarding.js`, and its
-words are the twenty-language table in `hf-text.js`. Expect a smaller
+words are the six-language table in `hf-text.js`. Expect a smaller
 vocabulary, not a missing one.
 
 Two columns and a dock, each a container that never changes: `hf-repo` holds
@@ -805,7 +2870,7 @@ Repeated elements carry the identity the page already works in:
 
 | hook | `data-t-id` |
 |---|---|
-| `hf-result`, `hf-star`, `hf-in-library` | the repository id, e.g. `unsloth/gemma-4-31B-it-GGUF` |
+| `hf-result`, `hf-star`, `hf-in-library`, `hf-shelf-copy` | the repository id, e.g. `unsloth/gemma-4-31B-it-GGUF` |
 | `hf-tab` | `results`, `favorites` |
 | `hf-size-filter` | `all`, `0-9`, `10-19`, `20-29`, `30-39`, `40-74`, `75+` |
 | `hf-capability-filter` | the type as the API names it (`it`, `vision`, `audio`, `mmproj`, `mtp`, `uncensored`) |
@@ -813,15 +2878,40 @@ Repeated elements carry the identity the page already works in:
 | `hf-low-toggle` | the bit depth of the folded group, e.g. `2` |
 | `hf-file`, `hf-file-check` | the file path in the repository (a quant row's check names its first part) |
 | `hf-file-delete` | the file name on disk (a quant row's deletes all its parts) |
+| `hf-fetch-new` | the first path whose copy differs from HF (the button fetches all the row's differing paths) |
 | `hf-tree-repo` | the repository id the model tree points to |
 | `hf-selection-remove` | the file path in the repository |
-| `hf-download-job`, `hf-download-cancel`, `hf-download-open-page` | the job id from the server, falling back to the local uid before one is assigned |
+| `hf-download-job`, `hf-download-cancel`, `hf-download-open-page`, `hf-download-repo` | the job id from the server, falling back to the local uid before one is assigned |
 | `hf-download-interrupted`, `hf-download-resume`, `hf-download-discard` | the name of the partial file |
+| `hf-checkpoint` | the folder a row of a package's table of models downloads into, e.g. `Qwen4-35B-A3B-Strata/strata-engine/balanced` (issue #441); `safetensors` for the safetensors checkpoint |
 | `hf-checkpoint-verified` | the folder of the copy, e.g. `Cosmos-Reason2-2B/nvidia/BF16` |
+| `hf-repo-comment`, `hf-repo-comment-input` | the model the repository downloads into — the folder its files land in, e.g. `Qwen3.8-Flash-Next-GGUF` for `unsloth/Qwen3.8-Flash-Next-GGUF` |
+| `hf-engines`, `model-engine` | the model as `hf-repo-comment` names it, with the runner id after a colon, e.g. `Qwen3.8-Flash-Next-GGUF:vllm` |
+| `hf-download-comment`, `hf-download-comment-input` | the job id, as `hf-download-job` |
 
-What we have of a repository is marked twice on its list row, and the two are
-told apart: ✓ N counts files on this controller's disk (no hook of its own),
-`hf-in-library` (📚 N) files a library holds. On a file row the ON DISK cell
+The owner's comment on a model stands in two places, the repository's head
+(`hf-repo-comment`) and the row of each download (`hf-download-comment`); it is
+the one comment `/models` shows for that folder, whether the folder is there yet
+or not. The box's `data-t-state` says where it stands: `reading` and `unknown`
+(the comments were not read, or not yet — there is no input then, so nothing
+can be written over a comment the page did not read), `empty`, `kept`,
+`editing` (words typed, not sent), `saving`, `saved`, `removed` and `failed`
+(the reason beside it, the words still in the input). The input
+(`hf-repo-comment-input`, `hf-download-comment-input`) **writes when it is let
+go** — a click elsewhere, Enter; Escape puts back what is kept — with no
+question first, as the models page's comment does: read it, do not type into it
+on a live controller.
+
+The engines a model is marked for (issue #23) stand in the repository's head as
+`hf-engines` toggles, one per runner of the registry, `aria-pressed` saying which
+stand; a press keeps the set (`POST /api/model-engines`), several at once, and the
+list row's `model-engine` badges follow — the marks as /models shows them, one set
+kept by the model's folder. A model with none draws no badges; a page that did not
+read the registry rows offers no toggles.
+
+On the repository list row, ✓ N counts files on this controller's disk (no hook of its own).
+`hf-shelf-copy` (🖥) names the machines that last reported copies of those files.
+`hf-in-library` (📚 N) counts files a library holds. On a file row the ON DISK cell
 carries this disk's mark and `hf-file-in-library` for a library's copy. Only
 this disk's files have `hf-file-delete` and count for `hf-verify`: a GGUF file,
 or a checkpoint folder (a repository with only safetensors weights has the
@@ -834,7 +2924,8 @@ rather than `≤9B`, so a translated label cannot move them.
 **Every destructive or writing control asks first** in the page's own dialog,
 `hf-confirm`: deleting files (`hf-file-delete`), clearing the token
 (`hf-token-clear`), writing over files already on disk, downloading more than
-the disk holds, and a safetensors checkpoint (`hf-checkpoint-download`).
+the disk holds, and a folder downloaded whole — a row of a package's table of models or a safetensors
+checkpoint (`hf-checkpoint-download`).
 `hf-confirm-cancel` always answers no and changes nothing, so a test may open
 the question and cancel it. `hf-download-start`, `hf-download-cancel` and
 `hf-download-resume` act without a question when there is nothing to warn
@@ -881,8 +2972,8 @@ stopped   → cell-start
 reserved  → neither; configure it first
 ```
 
-A caravan cell begins at `node-caravan-add` («＋ Add model», one per machine,
-`data-t-id` = host id): the editor opens on a new cell, and Apply makes a configured cell, its id the controller's answer — there is no reserved step
+A caravan cell used to begin at `node-caravan-add` («＋ Add model», one per machine): the editor opened on a new cell and Apply made it.
+That button and the new-cell wizard are gone (issue #11); a stopped configuration's Start runs a model again, and the cell editor's form makes a new one. There is no reserved step
 in between any more (the Reserve-cell stub, `board-cell-add`, left in 1.3.393,
 the operator's call). A cell can still be reserved: an engine shelf's
 `engine-model-reserve` holds a port for a model in an engine. So "a card offers
@@ -938,6 +3029,25 @@ controller's address. Neither touches a client or a cell.
 answer, with the age of the last report. Assert it is absent on every live
 node. Press `node-disconnect` only on a test machine added for the purpose.
 
+`node-scout-waiting` stands in its place on a machine read from the controller's
+file, with no report since the controller started (issue #105), and its glance
+holds `node-compute-waiting` in place of the processor's row and the cards: none
+of its figures is drawn until the report comes. The controller asks every scout
+when it starts, so on a live fleet both are gone within a second; a machine that
+is off keeps them.
+
+## A part's slot is chosen on its board's schematic
+
+On `/hardware`, the panel of a card or an NVMe disk on a board the reference knows (issue #118) holds `hardware-slot-scheme`:
+one `hardware-slot` for each slot of the board, `data-t-id` the slot's name (`PCIEX16_1`, `M.2_4`) and `data-t-state` what
+it is to the part — `mine`, `ok` (free, and it fits: an admin's has `data-slot-pick`, and a click saves it as the part's
+note), `taken` (another part holds it) or `no` (it does not fit). `hardware-slot-status` under the drawing says the slot
+under the pointer or the keyboard. `hardware-slot-value` is the slot chosen, `data-t-state` `hand` (written: an admin has
+`hardware-slot-clear`), `table` (the only free slot that fits, named by the reference and saved nowhere) or `none`;
+`hardware-slot-other` opens the note's own input (`hardware-note-input`). On the board each part with a slot carries
+`hardware-slot-badge`, `data-t-id` the part, `data-t-state` `hand` or `table`. A board not in the reference keeps the
+note's row (`hardware-note-edit`) and says why in `hardware-slot-unknown-board`; a Mac has no slot row at all.
+
 ## Not in scope
 
 - `<canvas>` charts (`charts.js`, `topology-activity.js`). Canvas content is
@@ -945,3 +3055,23 @@ node. Press `node-disconnect` only on a test machine added for the purpose.
   there is to assert, and that is enough.
 - Markup restructuring. This contract adds attributes; it does not move
   anything.
+
+Launch settings: `machine-build-card-more` identifies the inspector trigger by card kind and key.
+No window stands under the launch block (issue #104): the Settings node's stage of the assembly being built mounts `machine-build-settings`
+directly, and a saved assembly's Settings node holds its own editor; only engine inspectors remain above the page. `machine-build-settings-open` was removed. `machine-build-setting` identifies values by meaning id.
+`machine-build-command` is always shown directly under the horizontal parameter carousel, named by its accessible label without a separate caption row. Actions stand beside the carousel. Its tokens link to the config fields by actual builder ownership and the runner dictionary; hovering or focusing a parameter highlights its flag and value tokens. The carousel keeps its scroll position across board polling. A launch whose engine ID starts from its values is shown the line of those values (#651 step 5.4c), and under it each `machine-build-not-sent` names one value its start does not send: a value of the launch the ID's aliases do not take (no command there, or a word the template refuses), or a role or an advice of the model pick no alias takes there. It stays when the line could not be read: the save leaves the value out all the same.
+`launch-set-editor` is the machine page's. `/params` (issue #649, the owner's mockup a5) is a list and the editor of one alias, of aliases,
+engine IDs and groups only. The strip of engine IDs: `params-strip` with `params-eid` each and `params-eid-link`. The list: `params-list`, its head
+(`alias-search`, `alias-filter-all`, `alias-filter-system`, `alias-new`, `alias-group-add`), its groups (`alias-group`, `alias-group-head`,
+`alias-group-fold`, `alias-group-new`, `alias-group-menu`) and its rows `alias-row` (`data-t-state` = `selected` on the chosen one) with
+`alias-pick`, `alias-id-copy`, `alias-system-mark` and `alias-engines` (an `alias-engine-mark` each, and `alias-engines-more` for the rest beyond four places); the filter «System» draws `alias-role-free` with `alias-role-assign` and
+`alias-role-new`. The editor: `alias-editor` (`data-t-state` = `new`, `clean`, `dirty` or `viewer`) with `alias-name`, `alias-id-frame`,
+`alias-group-select`, `alias-comment`, `alias-role`, `alias-role-move`, the tiles `alias-type` (`data-t-state` = `on` or `off`), the settings of
+a number or a file, the tabs `alias-tab` (`data-t-state` = `ok` or `todo`) and `alias-tab-add`, the panel `alias-panel` with its command fields
+(`alias-command-line`, `alias-command-on`, `alias-command-off`, `alias-command-choices`), `alias-insert-v`, `alias-notes`, `alias-example`,
+`alias-copy-to` and `alias-tab-remove`, and the foot `alias-foot` with `alias-state`, `alias-undo`, `alias-save`, `alias-delete` or
+`alias-delete-system`. A refusal stands in `alias-message`. The windows: `alias-role-window` (`alias-role-to`, `alias-role-preview`,
+`alias-role-go-values`, `alias-role-go-role`) and `alias-engine-window` (`alias-slot`, `alias-engine-from`, `alias-engine-add`). The empty
+caravan: `alias-empty` with `alias-ready`.
+
+- `models-import` - opens the model import window on the Models page (`mdlImport`).

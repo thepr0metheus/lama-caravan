@@ -1,0 +1,200 @@
+/* /hardware — the board of a machine's parts and links, the panel of one of them, the paths under them (issue #109). On base.css's tokens. */
+.hardware-page { display: grid; gap: 14px; padding: 14px 18px 40px; max-width: 1500px; margin: 0 auto; }
+.hw-back { color: var(--muted); text-decoration: none; font-size: 13px; }
+.hw-back:hover { color: var(--accent-strong); }
+.hw-wait, .hw-said { color: var(--muted); }
+.hw-said { color: var(--warn); }
+.hw-head { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; }
+.hw-host { margin: 0; font-size: 20px; }
+.hw-taken { color: var(--muted); font-size: 12.5px; }
+.hw-legend { color: var(--muted); font-size: 12px; display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hw-legend-flag { color: var(--warn); }
+.hw-legend-bang { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--warn); color: var(--bg); font-size: 11px; }
+.hw-paths-note { margin: -6px 0 0; color: var(--muted); font-size: 12.5px; }
+
+.hw-chip { display: inline-block; font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 999px; border: 1px solid; white-space: nowrap; vertical-align: 1px; }
+.hw-chip-seen { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
+.hw-chip-table { color: var(--builtin); border-color: color-mix(in srgb, var(--builtin) 45%, transparent); }
+.hw-chip-hand { color: var(--priority); border-color: color-mix(in srgb, var(--priority) 50%, transparent); }
+.hw-chip-unknown { color: var(--muted); border-style: dashed; border-color: var(--muted); }
+.hw-chip-measured { color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent-strong) 50%, transparent); }
+.hw-measure-button { margin-left: auto; }
+.hw-measure { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 10px 14px; display: grid; gap: 6px; font-size: 13px; }
+.hw-measure-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; }
+.hw-step { font-size: 12px; color: var(--muted); }
+.hw-step-done { color: var(--good); }
+.hw-step-skipped { color: var(--warn); }
+.hw-step-running { color: var(--accent-strong); }
+.hw-found { color: var(--muted); font-size: 12.5px; }
+.hw-measure-foot { margin: 0; color: var(--muted); font-size: 12px; }
+
+.hw-layout { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1100px) { .hw-layout { grid-template-columns: minmax(0, 1fr) 340px; } }
+.hw-board-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; overflow: auto; min-width: 0; }
+/* The board fits its column: on a narrow window it is drawn smaller, never cut at the right edge. */
+.hw-board { display: block; max-width: 100%; height: auto; }
+.hw-board text { font-family: inherit; }
+.hw-node { cursor: pointer; }
+.hw-node:focus { outline: none; }
+.hw-box { fill: var(--field); stroke: var(--line); stroke-width: 1; }
+.hw-node:hover .hw-box { stroke: var(--accent); }
+.hw-node:focus-visible .hw-box, .hw-chosen .hw-box { stroke: var(--accent-strong); stroke-width: 2.2; }
+.hw-array .hw-box { stroke: var(--accent); stroke-dasharray: 7 6; }
+.hw-title { fill: var(--text); font-size: 13px; font-weight: 600; }
+.hw-sub { fill: var(--muted); font-size: 11.5px; }
+.hw-tag { fill: var(--muted); font-size: 9.5px; letter-spacing: .08em; }
+.hw-block rect { fill: var(--bg); stroke: var(--line); }
+.hw-block-title { fill: var(--text); font-size: 12px; font-weight: 600; }
+.hw-link { fill: none; stroke-linecap: round; }
+.hw-t5 { stroke: #8fe0cf; }
+.hw-t4 { stroke: var(--accent); }
+.hw-t3 { stroke: #3f8c7e; }
+.hw-t2 { stroke: #3b6e67; }
+.hw-t1 { stroke: #50656c; }
+.hw-unknown { stroke: var(--muted); stroke-dasharray: 5 6; }
+.hw-array { stroke: var(--accent); stroke-dasharray: 3 5; }
+.hw-p2p { stroke: var(--warn); stroke-dasharray: 2 7; }
+.hw-dim { opacity: .38; }
+.hw-glow { fill: none; stroke: var(--warn); opacity: .28; stroke-linecap: round; }
+.hw-hit { fill: none; stroke: transparent; stroke-width: 16; cursor: pointer; }
+.hw-label { cursor: pointer; }
+.hw-label rect { fill: var(--bg); stroke: var(--line); }
+.hw-label.hw-flag rect { stroke: var(--warn); }
+.hw-label.hw-on rect { stroke: var(--accent-strong); }
+/* A link that could go faster stays orange when its part is chosen: the choice shows as a thicker frame. */
+.hw-label.hw-flag.hw-on rect { stroke: var(--warn); stroke-width: 2; }
+.hw-label text { fill: var(--muted); font-size: 11px; }
+.hw-label .hw-speed { fill: var(--text); font-weight: 600; font-size: 11.5px; }
+.hw-label .hw-measured { fill: var(--accent-strong); font-size: 11px; }
+.hw-bang circle { fill: var(--warn); }
+.hw-bang text { fill: #1b1206; font-size: 11px; font-weight: 800; }
+/* A route dragged from one part to another (#118, 2А): its links lit and the rest faded, its ends framed, its narrowest hop framed orange, a
+   hop not known dashed. The line of a drag under way takes no clicks, so the part under the pointer stays found. */
+.hw-board { user-select: none; -webkit-user-select: none; }
+.hw-node { touch-action: none; }
+.hw-link.hw-route { stroke: var(--accent-strong); }
+.hw-faded { opacity: .35; }
+.hw-end .hw-box { stroke: var(--accent-strong); stroke-width: 2.6; }
+.hw-node.hw-narrow .hw-box, .hw-label.hw-narrow rect { stroke: var(--warn); stroke-width: 2.4; }
+.hw-label.hw-narrow .hw-speed { fill: var(--warn); }
+.hw-node.hw-unknown-hop .hw-box, .hw-label.hw-unknown-hop rect { stroke-dasharray: 4 3; }
+.hw-drag { stroke: var(--accent-strong); stroke-width: 2; stroke-dasharray: 7 5; pointer-events: none; }
+
+.hw-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 14px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.hw-panel h3 { margin: 0; font-size: 16px; }
+.hw-sub-line { margin: 0; color: var(--muted); font-size: 12.5px; }
+.hw-facts { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: 13px; }
+.hw-rows { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12.5px; }
+.hw-rows span:nth-child(odd) { color: var(--muted); }
+.hw-links { display: grid; gap: 8px; }
+.hw-link-row { background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; text-align: left; width: 100%; min-height: 0; }
+.hw-link-row:hover { border-color: var(--accent); }
+.hw-link-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.hw-link-head span { color: var(--accent-strong); font-weight: 650; white-space: nowrap; }
+.hw-hint { border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; display: grid; gap: 3px; background: color-mix(in srgb, var(--warn) 6%, transparent); }
+.hw-hint b { color: var(--warn); font-size: 13px; }
+.hw-notes { display: grid; gap: 6px; font-size: 12.5px; }
+.hw-note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: baseline; }
+.hw-note > span:first-child { color: var(--muted); }
+.hw-note-edit { background: none; border: 1px dashed var(--line); border-radius: 7px; padding: 1px 7px; font-size: 11.5px; color: var(--priority); min-height: 0; margin-left: 6px; }
+.hw-note-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+.hw-note-form label { display: grid; gap: 3px; color: var(--muted); }
+.hw-note-form input { width: 180px; }
+.hw-note-form button { min-height: 0; }
+.hw-legend-route b { color: var(--accent-strong); font-weight: 600; }
+.hw-nothing { display: grid; gap: 6px; }
+.hw-nothing p { margin: 0; color: var(--muted); font-size: 13px; }
+.hw-route { display: grid; gap: 10px; }
+.hw-route-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.hw-route-clear { min-height: 0; padding: 2px 8px; font-size: 13px; line-height: 1.4; background: none; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); cursor: pointer; }
+.hw-route-clear:hover { color: var(--text); border-color: var(--accent); }
+.hw-route-how { margin: 0; color: var(--muted); font-size: 12.5px; }
+.hw-route .hw-hop { white-space: normal; }
+
+/* The slot a part sits in (issue #118): a schematic of its board's slots in the panel — the slots that fit glow, the ones other parts hold
+   carry their names, the rest are dim — and a badge on the part's box on the board, coloured as the chip of where it came from. */
+.hw-slot-row { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.hw-slot-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; align-items: baseline; }
+.hw-slot-head > span:first-child { color: var(--muted); }
+.hw-slot-value { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.hw-slot-value b { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.hw-slot-none, .hw-slot-only { color: var(--muted); }
+.hw-slot-link { background: none; border: 0; padding: 0; min-height: 0; font-size: 12.5px; color: var(--accent-strong); cursor: pointer;
+                text-decoration: underline; text-underline-offset: 3px; }
+.hw-slot-scheme { display: block; width: 100%; max-width: 320px; height: auto; }
+.hw-slot-scheme text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; font-weight: 600; }
+.hw-slot-block rect { fill: var(--field); stroke: var(--line); }
+.hw-slot-block text { fill: var(--muted); font-family: inherit; font-weight: 500; font-size: 11px; }
+.hw-slot-bus { fill: none; stroke: var(--line); stroke-width: 2; }
+.hw-slot rect { fill: transparent; stroke: var(--line); }
+.hw-slot text { fill: var(--muted); }
+.hw-slot:focus { outline: none; }
+.hw-slot-ok { cursor: pointer; }
+.hw-slot-ok rect { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent-strong); stroke-width: 1.6; }
+.hw-slot-ok text { fill: var(--accent-strong); }
+.hw-slot-ok:hover rect, .hw-slot-ok:focus-visible rect { fill: color-mix(in srgb, var(--accent) 40%, transparent); stroke-width: 2.2; }
+.hw-slot-mine rect { fill: var(--accent); stroke: var(--accent-strong); }
+.hw-slot-mine text { fill: var(--bg); }
+.hw-slot-taken rect { fill: var(--field); }
+.hw-slot-taken text { fill: var(--priority); }
+.hw-slot-no { opacity: .45; }
+.hw-slot-status { margin: 0; min-height: 3.2em; color: var(--muted); font-size: 12px; }
+.hw-slot-status b { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.hw-slot-unknown { margin: 0; color: var(--muted); font-size: 12px; }
+.hw-slot-badge rect { fill: var(--panel); stroke: var(--priority); }
+.hw-slot-badge text { fill: var(--priority); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; font-weight: 600; }
+.hw-slot-badge-table rect { stroke: var(--builtin); }
+.hw-slot-badge-table text { fill: var(--builtin); }
+/* An array's panel (issue #118, «3Б»): its reading large; a bar for each disk — the fill what the disk gives, the frame what its link passes,
+   orange dashes at the chipset's link it shares — a bar of the disks together and an axis in GB/s; the disks as rows that choose one. The
+   bars are one grid (each row a subgrid): they start and end together, whatever the length of a label in any language. */
+.hw-array-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; }
+.hw-array-read { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.hw-array-read > span:first-child { color: var(--muted); font-size: 13px; }
+.hw-array-read b { font-size: 22px; font-variant-numeric: tabular-nums; color: var(--accent-strong); }
+/* Not known is no figure: it is not drawn in the colour of one. */
+.hw-array-read-unknown b { color: var(--muted); font-size: 16px; }
+.hw-bars { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr) max-content; gap: 8px; font-size: 12.5px; }
+.hw-brow { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.hw-blabel { color: var(--muted); }
+.hw-barea { position: relative; height: 18px; }
+.hw-btrack { position: absolute; left: 0; top: 0; bottom: 0; border: 1px solid var(--line); border-radius: 5px; }
+.hw-btrack-unknown { border-style: dashed; border-color: var(--muted); }
+.hw-bfill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 4px 0 0 4px; }
+.hw-btotal .hw-bfill { background: var(--accent-strong); }
+.hw-bmark { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px dashed var(--warn); }
+.hw-bvalue { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.hw-bvalue i { font-style: normal; color: var(--muted); }
+.hw-baxis .hw-barea { height: 14px; border-top: 1px solid var(--line); }
+.hw-btick { position: absolute; top: 2px; transform: translateX(-50%); color: var(--muted); font-size: 11px; }
+.hw-btick:first-child { transform: none; }
+.hw-btick:last-child { transform: translateX(-100%); }
+.hw-array-words { margin: 0; color: var(--muted); font-size: 12.5px; }
+.hw-array-members { display: grid; gap: 6px; }
+.hw-array-members-head { color: var(--muted); font-size: 13px; }
+.hw-array-member { background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid;
+  grid-template-columns: max-content minmax(0, 1fr); gap: 2px 9px; text-align: left; width: 100%; min-height: 0; }
+.hw-array-member:hover { border-color: var(--accent); }
+.hw-array-sign { grid-row: span 2; font-size: 15px; font-weight: 600; color: var(--accent-strong); }
+.hw-array-member-head { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; font-size: 13px; }
+.hw-array-member-head > span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.hw-array-member-line { color: var(--muted); font-size: 12.5px; }
+.hw-array-link { white-space: nowrap; }
+.hw-array-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; margin: 0; font-size: 12.5px; }
+.hw-array-rows dt { color: var(--muted); }
+.hw-array-rows dd { margin: 0; }
+
+.hw-section { margin: 4px 0 0; font-size: 15px; }
+.hw-paths { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+.hw-path { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.hw-path h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.hw-hops { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hw-hop { border: 1px solid var(--line); background: var(--field); border-radius: 7px; padding: 4px 8px; font-size: 12.5px; white-space: nowrap; }
+.hw-hop em { font-style: normal; color: var(--accent-strong); font-weight: 600; margin-left: 4px; }
+.hw-hop.hw-narrow { border-color: var(--warn); }
+.hw-hop.hw-narrow em { color: var(--warn); }
+.hw-hop.hw-unknown { border-style: dashed; }
+.hw-arrow { color: var(--muted); }
+.hw-result { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.hw-result b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.hw-result span { color: var(--muted); font-size: 12.5px; }

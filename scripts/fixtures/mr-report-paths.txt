@@ -1,0 +1,2 @@
+docs/launch-settings.md
+changelog.d/2026-12-05-mr-report.md

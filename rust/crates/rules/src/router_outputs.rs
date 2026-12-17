@@ -1,6 +1,7 @@
 //! The routers' outputs as the controller last wrote them: what a pool's row stands on, and a machine's model with its address.
 
 use crate::coerce::Coerce;
+use crate::on_demand::OnDemandMark;
 use crate::upstream_type::UpstreamType;
 use serde_json::Value;
 
@@ -113,6 +114,8 @@ pub struct MachineOutput {
     pub stopped: bool,
     /// What stands behind the address.
     pub kind: UpstreamType,
+    /// The controller's mark when it is an assembly of an on-demand group (issue #302): none for any other output.
+    pub on_demand: Option<OnDemandMark>,
 }
 
 impl MachineOutput {
@@ -144,6 +147,7 @@ impl MachineOutput {
             upstream_host,
             upstream_port,
             stopped: Coerce::truthy(output.get("stopped")),
+            on_demand: OnDemandMark::read(output),
             kind,
             id,
             name,

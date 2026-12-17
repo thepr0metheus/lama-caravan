@@ -26,8 +26,9 @@ class RustSource:
         """The file's lines up to its tests, each with what follows a `//` taken off; a line of nothing else stays, empty, so that its number is the file's."""
         lines = text.split("\n")
         for at, line in enumerate(lines[:-1]):
-            # A block of tests hides what follows it; `mod tests;` names a file of its own, and code may stand after it.
-            if line.strip() == "#[cfg(test)]" and lines[at + 1].startswith("mod ") and lines[at + 1].rstrip().endswith("{"):
+            # A block of tests hides what follows it; `mod tests;` names a file of its own, and code may stand after it. A block other
+            # tests reach into is still tests: `pub(crate) mod tests {` (runner/linked.rs, #322).
+            if line.strip() == "#[cfg(test)]" and re.match(r"(pub(\([a-z]+\))? )?mod ", lines[at + 1]) and lines[at + 1].rstrip().endswith("{"):
                 lines = lines[:at]
                 break
         return [re.sub(r"(^|\s)//.*$", "", line) for line in lines]
@@ -40,6 +41,15 @@ class RustSource:
         if not found:
             raise SystemExit(f"rust/crates/{rel} no longer has the table {name}: this guard is looking at nothing")
         return re.findall(r'"([^"]*)"', re.sub(r"(^|\s)//.*$", "", found.group(1), flags=re.M))
+
+    @classmethod
+    def config_fields(cls):
+        """The names of the config's fields, in the order the board draws them: the `config_fields! { NAME, … }` of admin/src/config/fields.rs, the one list that makes `Field::NAME` and `ConfigFields::ALL`."""
+        text = (cls.CRATES / "admin/src/config/fields.rs").read_text(encoding="utf-8")
+        found = re.search(r"config_fields! \{(.*?)\n\}", text, re.S)
+        if not found:
+            raise SystemExit("rust/crates/admin/src/config/fields.rs no longer has the list `config_fields!`: this guard is looking at nothing")
+        return re.findall(r"\b([A-Z][A-Z0-9_]+)\b", re.sub(r"(^|\s)//.*$", "", found.group(1), flags=re.M))
 
     @staticmethod
     def calls(lines, opening):

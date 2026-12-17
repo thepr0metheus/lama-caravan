@@ -24,7 +24,20 @@ jobs:
         run: |
           set -e
           python3 scripts/test_engine_cell_server.py
-          python3 scripts/test_install_llama_lock.py
+          python3 scripts/test_whisper_library.py
+          # moonshine reads its recognizer and its voices from the library and fetches nothing (#310).
+          python3 scripts/test_moonshine_library.py
+          python3 scripts/test_nllb_library.py
+          # Whisper's launcher (#229): the venv of the version its package installed, else ~/wsr, else a refusal in words.
+          python3 scripts/test_whisper_launcher.py
+          # Moonshine's launcher: the same, else ~/moonshine-venv, else a refusal in words; it makes no venv (#420).
+          python3 scripts/test_moonshine_launcher.py
+          # transcribe.cpp's launcher (#229): the build of the version its package installed, else the one of before, else a refusal.
+          python3 scripts/test_transcribe_launcher.py
+          # SeamlessM4T's and NLLB's launchers (#229): the venv of the version each package installed, else ~/seamless-venv, else a refusal.
+          python3 scripts/test_seamless_launchers.py
+          # The voice clone's launcher (#229): each engine in its venv of the version, CosyVoice's source, else the old venvs; no weights fetched (#310).
+          python3 scripts/test_voice_clone_launcher.py
           # The history of a machine's token speed records what a cell does now, not the rates it holds (1.3.590).
 
       # These were one `run:` scalar with the second line indented under it,
@@ -40,6 +53,8 @@ jobs:
           # every locale at once.
           node --version
           python3 scripts/check_tour_i18n.py
+          # The operator's one word for one thing: no string of the six languages says «cell» on screen (issue #110).
+          python3 scripts/check_ui_words.py
           python3 scripts/check_messages_i18n.py
           python3 scripts/check_i18n_calls.py
           python3 scripts/check_cell_form_text.py
@@ -52,6 +67,7 @@ jobs:
         run: |
           set -e
           python3 scripts/testability_names.py --check
+          python3 scripts/test_testability_names.py
           python3 scripts/check_boot_guard.py
           # The bar of every page is one template (scripts/gen_header.py), the way back to the main board in it.
           python3 scripts/check_header.py
@@ -60,7 +76,14 @@ jobs:
           # point at — indistinguishable, to the operator, from one that is not
           # there at all.
           python3 scripts/check_field_homes.py
+          python3 scripts/check_heartbeat_fields.py
           python3 scripts/check_runner_model_fields.py
+          # The GC keeps the files a runner declares, and keeps that rule in one place (issue #215).
+          python3 scripts/check_gc_runner_files.py
+          # Every package of the engines' catalog passes the format, one table for the program and the guard (issue #221).
+          python3 scripts/check_engine_packages.py
+          # No engine's id in the caravan's own code: what is still named is listed with why, and the list only shrinks (issue #231).
+          python3 scripts/check_engine_names.py
           # What a request carries is named in one place: the journal and the entry read the same fact (docs/vision-describe.md).
           python3 scripts/check_media_parts.py
           # What a wired reader is, said in one place, and never read out of a model's name (docs/vision-describe.md).
@@ -71,43 +94,127 @@ jobs:
           python3 scripts/check_media_reading.py
           # What each diagram in diagrams/ says about a rule, and the guard it still points at.
           python3 scripts/check_diagrams.py
-          python3 scripts/check_installer_assets.py
+          python3 scripts/check_engine_home.py
           python3 scripts/check_cell_python_floor.py
           python3 scripts/check_cell_self_capture.py
           python3 scripts/check_shell_pipes.py
+          # The board's words about installing a scout against the installer: its systems, its uninstaller, no way that is gone (issue #108).
+          python3 scripts/check_scout_install_words.py
           python3 scripts/check_llama_flags.py
+          # The old field builders stay out of assembly paths: only the migration reads the old line (#651).
+          python3 scripts/check_launch_migration.py
+          # The flash-attention / V-cache rule: one home per language, both copies run one table (issue #202).
+          python3 scripts/check_kv_cache_rule.py
+          # The completeness of a split set is the runner's rule, asked of one place (issue #213).
+          python3 scripts/check_listing_parts_rule.py
+          # The quant read off a file's name is the dictionary's rule, standing once (issue #217).
+          python3 scripts/check_quant_rule.py
+          # A quant's quality band is made once, by the average bits it weighs (issue #274).
+          python3 scripts/check_quant_band.py
           # A default cell's number must be readable back out of the sentence it came from.
           python3 scripts/check_model_defaults.py
           python3 scripts/check_board_401.py
           python3 scripts/check_cell_kinds.py
+          # The page reads no dictionary of meanings and no transitional field of the aliases: 5.5 takes them off the answers (#651).
+          python3 scripts/check_front_dictionary_reads.py
           python3 scripts/check_cell_forms.py
           python3 scripts/check_cell_listen.py
           python3 scripts/check_proxy_id_namespace.py
           python3 scripts/check_same_tab_links.py
           python3 scripts/test_same_tab_links.py
+          # Numbers and dates by the page's language, through i18n-data.js Counting/Dating (issue #159).
+          python3 scripts/check_page_lang_formats.py
           python3 scripts/check_board_live_patch.py
           python3 scripts/check_static_modules.py
           # Every node a test starts goes through scripts/_node.py, so that it gets --single-threaded:
           # node could hang for good in process.exit (2026-10-21).
           python3 scripts/check_node_start.py
+          # A snapshot's answer is written in one place, emit() in scripts/_js_pins.py: console.log plus
+          # process.exit(0) cuts the answer at the pipe's ~64 KB (issue #190).
+          python3 scripts/check_js_emit.py
           # Every Rust test binary cargo starts goes through scripts/rust_test_runner.py: a time limit, and nothing left running
           # once the run that started it is gone (2026-11-04: an abandoned `cargo test` spun a Mac for three days).
           python3 scripts/check_rust_test_start.py
           python3 scripts/test_rust_test_runner.py
+          # The scout's frozen answers are re-recorded only by the manual CI job, of the comparison's own program (issue #191).
+          python3 scripts/check_scout_rerecord.py
           python3 scripts/check_ui_tokens.py
           python3 scripts/check_oop_contract.py
           python3 scripts/check_rust_contract.py
+          # THIRD-PARTY-NOTICES.md says what rust/Cargo.lock holds, and the code taken from other projects is marked (issue #233).
+          python3 scripts/check_third_party_notices.py
+          # The «Model licences» table states every engine's licence; a missing row reads as "no restriction" (issue #232).
+          python3 scripts/check_readme_licences.py
+          python3 scripts/check_alias_roles.py
+          # A field of a cell's config is read by the name of a string only where it was on 2026-12-15, on the server and on the page (issue #678).
+          python3 scripts/check_field_names.py
+          # The local MCP adapter: tools from the API document, a next step for every refusal, the token kept in it (issue #290).
+          python3 scripts/test_caravan_mcp.py
+          python3 scripts/test_js_launch_sets.py
+          python3 scripts/test_js_launch_settings.py
+          python3 scripts/test_js_launch_safety.py
+          # The launch path of the machine page and its stage (issue #104, the owner's form 2 «Путь сбоку»).
+          python3 scripts/test_js_launch_path.py
+          python3 scripts/test_js_catalog_workspace.py
+          # /params as a list and a card (issue #496): the search, the card, the form in the card, the flag checked, the sets applied to an assembly.
+          python3 scripts/test_js_params_page.py
+          # The block «Engine IDs» on /engines (issue #649, step 2): the list, the form, the windows, the drag, the words.
+          python3 scripts/test_js_engine_ids.py
+          # The engine catalog on its own page /engines; the parameters stay on /params (issue #74).
+          python3 scripts/test_js_engines_page.py
+          # The list and the card of /engines in variant А (issue #227): the standing, the groups, the jobs, the tabs.
+          python3 scripts/test_js_engines_layout.py
+          # An agent's install of an engine on /engines and /params: the packages it asked for, who installed a version, the journal, the bindings (issue #330).
+          python3 scripts/test_js_engine_trust.py
+          # A subject's comment feed (issue #226) read, written and drawn — an engine's card on /engines (issue #227, part 2).
+          python3 scripts/test_js_comment_feed.py
+          python3 scripts/test_js_engine_add.py
+          # The window's guide (issue #254): where it opens, what it says, its facts held to the packages, the pictures and the six tables.
+          python3 scripts/test_js_engine_add_guide.py
+          # The copy of an engine's version on the NAS, in the card's «Machines and versions» (issue #225).
+          python3 scripts/test_js_engine_copies.py
+          # The versions of an engine on the machines (issue #306): the table, its acts, the update window and the install's follower.
+          python3 scripts/test_js_engine_versions.py
+          # The guide of an update (#307): where it opens, what it says, its facts held to the catalog, the scout, the pictures and the six tables.
+          python3 scripts/test_js_engine_update_guide.py
+          # The trial of an engine's version (issue #223): the gate of new assemblies, the version's cell, its act, the windows' follower.
+          python3 scripts/test_js_engine_trial.py
+          # The states of an engine on /engines (issue #227, second round): installing with its live log, a failed trial, a version past the pin, frozen.
+          python3 scripts/test_js_engine_states.py
+          # The 💬 of a row of the list (issue #343): the five answers of the controller's count, the facts line, the tip, the six tables.
+          python3 scripts/test_js_engine_comment_count.py
           python3 scripts/test_rust_conformance.py
           python3 scripts/test_rust_scout_conformance.py
+          # The machine the scout's comparison stands on, and the memory promises that lets it make (issue #212).
+          python3 scripts/test_scout_machine_stand.py
           python3 scripts/test_scout_install.py
           python3 scripts/test_rust_admin_conformance.py
+          python3 scripts/test_rust_engine_catalog.py
+          python3 scripts/test_rust_param_agent.py
           python3 scripts/test_rust_alone.py
           python3 scripts/test_rust_whole.py
+          # The stand on the programs of this tree: an assembly of llama.cpp and one of vLLM started from its bench (issues #571, #585).
+          python3 scripts/test_stand_whole.py
           python3 scripts/check_oauth_owner.py
           python3 scripts/check_subscription_resets.py
           python3 scripts/check_models_dir_source.py
           python3 scripts/check_api_spec.py
           python3 scripts/check_public_leaks.py
+          # A link to a Papyrus scheme names the scheme by the name the server answers (issue #292).
+          python3 scripts/check_papyrus_links.py
+          # One rule, two readers: the sync's greps and the guard must answer the same lines alike (issue #236).
+          python3 scripts/test_public_leaks_agree.py
+          # What the mirror carries, file by file: the owner's cases against the sync's own EXCLUDE_RE (issue #534).
+          python3 scripts/test_public_mirror_files.py
+          # A picture goes to the mirror only when a file of the mirror shows it: the guard, and its two doors asked alike (issue #539).
+          python3 scripts/check_public_pictures.py
+          python3 scripts/test_public_pictures.py
+          # The words on those pictures: the rule of the text and English only; the real reader on a Mac alone (issue #657).
+          python3 scripts/test_public_picture_text.py
+          # README's «Deployment Rule» tells the start in place, and the old way of the first update from 2.1.0 (issue #657).
+          python3 scripts/test_readme_deployment_rule.py
+          # The checks the sync runs on the public copy, on the files of the copy: the sync's own --public-checks (issue #657).
+          python3 scripts/test_public_copy_guards.py
           python3 scripts/check_context_window.py
           # What an Anthropic answer says it used, whole, and the table that prices the cache (1.3.585).
           python3 scripts/test_metrics_default.py
@@ -128,16 +235,24 @@ jobs:
           python3 scripts/test_js_money.py
           # Whether a cell's line breathes or holds a speed: the class, the builder and the live patch read one table (1.3.588).
           python3 scripts/test_js_cell_speed.py
+          python3 scripts/test_js_cell_call.py
           python3 scripts/test_js_cell_speed_live.py
           python3 scripts/test_js_client_llama_update.py
+          # llama.cpp's build panel on /engines: both forms of the version line, update to a release or a tag, restore, the words (#306).
+          python3 scripts/test_js_llama_build_panel.py
+          # What a machine's assemblies of a package start on: the page's states are the controller's, each with its words (#568).
+          python3 scripts/test_js_package_standing.py
           python3 scripts/test_js_start_strip.py
           python3 scripts/test_js_memory.py
           # How fast a model can answer from where its weights lie: the owner's two measurements on the 3090 (2026-11-03).
           python3 scripts/test_js_decode_speed.py
+          python3 scripts/test_js_hardware_map.py
           python3 scripts/test_js_ram_plan.py
           # A machine's model cache on its card: the setting, the figures, the foreign files (1.3.576).
           python3 scripts/test_js_model_cache.py
+          python3 scripts/test_js_library_folder.py
           python3 scripts/test_js_model_disk.py
+          python3 scripts/test_js_model_import.py
           python3 scripts/test_js_cell_note.py
           python3 scripts/test_js_cell_memory.py
           # What a cell holds, written again on every tick from the report, as the builder draws it (2026-11-07).
@@ -147,35 +262,77 @@ jobs:
           python3 scripts/test_js_placement.py
           # What a llama.cpp cell takes — its cache, its buffers, its weights — from the form or a stored config, one rule (1.3.635).
           python3 scripts/test_js_cell_plan.py
+          # What a llama.cpp start will hold of its machine's memory — the two copies of the rule held to one table (issue #189).
+          python3 scripts/test_js_llama_memory.py
           # What a model on /models does and how long a context its weights were trained with (1.3.637).
           python3 scripts/test_js_model_facts.py
-          # The new-cell wizard: what for and which model, how it runs, where and the settings (1.3.638).
-          python3 scripts/test_js_add_model.py
+          # The launch builder's headless form fill; the new-cell wizard it came from is gone (issue #11).
+          python3 scripts/test_js_launch_config.py
           python3 scripts/test_js_card_fold.py
           python3 scripts/test_js_card_rows.py
           python3 scripts/test_js_cell_window.py
           python3 scripts/test_js_library_path.py
           python3 scripts/test_js_model_queue.py
+          # On-demand group readings, assembly membership and the controls on the machine page (#304, #458).
+          python3 scripts/test_js_on_demand.py
+          # A machine's on-demand groups in the list beside its lanes: a section each, the line of each assembly, the presses (issue #455).
+          python3 scripts/test_js_on_demand_list.py
           python3 scripts/test_js_client_name.py
           python3 scripts/test_js_cell_log.py
           python3 scripts/test_js_cell_chat.py
           python3 scripts/test_js_cell_settings.py
+          # The one rule both faces of a meaning draw by (issue #197, track B).
+          python3 scripts/test_js_alias_settings.py
           python3 scripts/test_js_ui_parts.py
           python3 scripts/test_js_ui_menus.py
+          # The parts' strips take the mouse wheel sideways, one listener a strip (issue #115).
+          python3 scripts/test_js_ui_strips.py
           python3 scripts/test_js_machine_head.py
+          python3 scripts/test_js_machine_edge_tabs.py
+          # The machines' engines on /engines: a section per machine, the board's drawing and handlers (the owner, 2026-11-17).
+          python3 scripts/test_js_machine_engines.py
+          # The caravan's incidents on /engines: the count by the board's rule, unknown until said, one listener (the owner, 2026-11-17).
+          python3 scripts/test_js_engines_incidents.py
           # The list of models under a machine's cells: rows, launches, marks (the owner's choice М1).
           python3 scripts/test_js_machine_models.py
+          # The repositories a model answers by: one, several, none — the row's small print and what 🤗 opens (issue #165).
+          python3 scripts/test_js_model_sources.py
+          # What makes two cell configs one assembly on the page, by the table the controller is held to as well (issue #110).
+          python3 scripts/test_js_assembly.py
           python3 scripts/test_js_machine_plan.py
           python3 scripts/test_js_machine_build.py
+          # The whole row of a model's quants — here and greyed-missing, worst first, the hub reading and the merge (issue #263, #268).
+          python3 scripts/test_js_quant_row.py
+          # The quant step as a carousel: the dot-axis, the short cards, the line of the selected, «download» to /hf without auto-download,
+          # the scroll memory (issue #268, the owner's «Микс A2»).
+          python3 scripts/test_js_quant_carousel.py
+          # A model that loads with its own Python code: said at the Settings step, its start refused until trusted, by the table the controller is held to as well (issue #154).
+          python3 scripts/test_js_model_code.py
+          # A machine's processor and its RAM, the Compute panel's first row and its live patch (issue #82).
+          python3 scripts/test_js_machine_cpu.py
+          # The hottest sensor in a machine's head: its choice, limits with their return, the three answers, the patch that writes only a change (issue #341).
+          python3 scripts/test_js_machine_heat.py
+          # The disk's shelves on a machine's rack and an assembly's parts in its Place node: the cards keep their index after the shelves (issue #504).
+          python3 scripts/test_js_machine_shelf.py
+          # A part of an assembly's model carried onto a lane by the rack's drag, each lane's word before the drop, the caravan's advice in its row (issue #504).
+          python3 scripts/test_js_machine_parts.py
+          python3 scripts/test_js_machine_train.py
           python3 scripts/test_stand.py
           python3 scripts/test_js_command_preview.py
           python3 scripts/test_js_form.py
           python3 scripts/test_js_topology_activity.py
           python3 scripts/test_js_topology_nodes.py
+          # The board's HTML byte for byte, held to tests/golden-board (#687: a cut of topology-nodes.js changes no letter of it).
+          python3 scripts/test_js_board_html.py
           python3 scripts/test_js_llama_edit.py
+          # The answer bigger than the pipe's buffer arrives whole through the pipe (issue #190).
+          python3 scripts/test_js_emit.py
           python3 scripts/test_js_cell_previews.py
+          python3 scripts/test_js_package_fields.py
           python3 scripts/test_js_remote_cells.py
           python3 scripts/test_js_kv_cache.py
+          python3 scripts/test_js_alias_roles.py
+          python3 scripts/test_js_build_values.py
           python3 scripts/test_js_asked_window.py
           python3 scripts/test_js_scout_add.py
           python3 scripts/test_js_scout_release.py
@@ -185,6 +342,8 @@ jobs:
           python3 scripts/test_js_consumer_access.py
           python3 scripts/test_js_output_cells.py
           python3 scripts/test_js_cloud.py
+          python3 scripts/test_js_cabinet.py
+          python3 scripts/test_js_bridge.py
           python3 scripts/test_js_pools.py
           python3 scripts/test_js_provider_glances.py
           python3 scripts/test_js_pool_board.py
@@ -193,8 +352,23 @@ jobs:
           python3 scripts/test_js_subscription_resets.py
           python3 scripts/test_js_server_order.py
           python3 scripts/test_js_board_view.py
+          # The page must load whole: the board was dead at "Cannot access 'LAUNCH_CATALOG' before initialization" (2026-11-20).
+          python3 scripts/test_js_boot.py
+          # The machines' column title names the section its body shows at its top: machines or cloud providers (issue #83).
+          python3 scripts/test_js_board_heads.py
+          # The controller's clock as the page counts it, and the board's read that asks with its version (issue #85).
+          python3 scripts/test_js_board_clock.py
           python3 scripts/test_js_dialogs.py
           python3 scripts/test_confirm_typed_css.py
+          # A dialog taller than the screen keeps its buttons: only its long list scrolls (issue #257).
+          python3 scripts/test_confirm_dialog_fit_css.py
+          python3 scripts/test_engine_add_radios_css.py
+          # The window «Add an engine by link» keeps its step's buttons inside itself: the step scrolls, they do not (issue #249).
+          python3 scripts/test_engine_add_actions_fit_css.py
+          # A scrolling list of engines keeps every row its height: nothing in it is squeezed to make room (issue #256).
+          python3 scripts/test_engines_list_scroll_css.py
+          # The four tabs of the engine card stand as the owner's variants of 2026-11-28 drew them (issue #298).
+          python3 scripts/test_engines_card_tabs_css.py
           python3 scripts/test_toast_css.py
           python3 scripts/test_place_words_css.py
           python3 scripts/test_js_dialog_llamas.py
@@ -202,22 +376,37 @@ jobs:
           python3 scripts/test_js_charts.py
           python3 scripts/test_js_cables.py
           python3 scripts/test_js_cable_flow.py
+          python3 scripts/test_js_rack_flow.py
           # Routing's reader block: its words are the answers `Reader::word()` gives, run against
           # contract/media_reader_board.json with the real module in node.
           python3 scripts/test_js_reader_block.py
           python3 scripts/test_js_history.py
+          python3 scripts/test_js_request_reasoning.py
           python3 scripts/test_js_favorites.py
           python3 scripts/test_js_config_locator.py
           python3 scripts/test_js_system_panels.py
+          python3 scripts/test_js_agent_access_panel.py
           python3 scripts/test_js_models_page.py
           python3 scripts/test_js_model_stores.py
+          python3 scripts/test_js_model_places.py
+          python3 scripts/test_js_store_card.py
           python3 scripts/test_js_model_moves.py
+          # A rename inside one place (issue #238): the page's copies of `StorePath::lies_in` and `keeps_ending` run against
+          # contract/store_rename.json, the program's own table.
+          python3 scripts/test_js_model_rename.py
           python3 scripts/test_js_system_page.py
+          # The page that reads a quant's name aloud: its bits are HfQuant's one table (issue #17).
+          python3 scripts/test_js_quants_page.py
+          # What the caravan generated: its sums are the counters' own file, this page only draws them (issue #184).
+          python3 scripts/test_js_token_counters_page.py
           python3 scripts/test_js_hf_catalog.py
           python3 scripts/test_js_hf_repo_view.py
           python3 scripts/test_js_hf_bench.py
           python3 scripts/test_js_hf_downloads.py
+          python3 scripts/test_js_hf_comments.py
+          python3 scripts/test_js_hf_paint.py
           python3 scripts/test_js_hf_page.py
+          python3 scripts/test_js_staged_fetch.py
           python3 scripts/test_js_polling.py
           python3 scripts/test_js_utils.py
           python3 scripts/test_js_i18n.py
@@ -232,6 +421,7 @@ jobs:
           python3 scripts/test_js_data_modules.py
           python3 scripts/test_js_canvas.py
           python3 scripts/test_js_topology_render.py
+          python3 scripts/test_js_topology_merge.py
           python3 scripts/test_js_model_list.py
           python3 scripts/check_firewall_untouched.py
           python3 scripts/check_image_contents.py
@@ -244,20 +434,65 @@ jobs:
           python3 scripts/test_js_model_schedule.py
           python3 scripts/test_js_consumers.py
           python3 scripts/check_ci_coverage.py
+          # The scripts that need the Rust programs run where the programs are, never as a quiet pass (issue #370).
+          python3 scripts/check_ci_program_scripts.py
+          python3 scripts/test_program_scripts_required.py
+          # Only a complete MR pipeline can replace the second run on main (#691).
+          python3 scripts/check_ci_merge.py
+          python3 scripts/test_ci_merge.py
+          # The Rust build kept between pipelines, trusted only for the sources it was built from, and every job's memory peak (#531).
+          python3 scripts/check_ci_rust_cache.py
+          python3 scripts/test_ci_rust_cache.py
+          python3 scripts/check_ci_memory_peak.py
+          python3 scripts/test_ci_memory_peak.py
+          # The CI jobs' own images with their tools in, each the one its file in ci/ makes (issue #532).
+          python3 scripts/check_ci_image.py
+          python3 scripts/test_ci_image.py
           python3 scripts/check_test_ports.py
           python3 scripts/check_command_mirrors.py
+          # The library of models named by one word, in the program and on the page (issue #214).
+          python3 scripts/check_models_root.py
           python3 scripts/test_nas_lockdown.py
           python3 scripts/test_nas_models_library.py
           python3 scripts/test_header_model_pages.py
           python3 scripts/test_js_header_machines.py
+          python3 scripts/test_js_header_fit.py
           python3 scripts/test_board_heads.py
           python3 scripts/test_routing_titles.py
           python3 scripts/test_header.py
+          python3 scripts/test_interface_icons.py
           python3 scripts/test_routing_cards_css.py
           python3 scripts/test_boot_guard.py
           python3 scripts/test_routing_dock_css.py
           python3 scripts/test_columns_scroll_css.py
+          # The rack and the launch builder share a bottom and keep their desktop widths (#491).
+          python3 scripts/test_machine_page_fit_css.py
+          # A machine's head is one line where the panes stand side by side: its parts give way in an order, never a second line (issue #117).
+          python3 scripts/test_machine_head_line_css.py
+          python3 scripts/test_launch_field_css.py
+          # The rows of a machine's models wear one look; the model picked alone is ringed in the accent (issue #121).
+          python3 scripts/test_machine_models_rows_css.py
+          # The launch panel's switches meet the engine shelf on one bottom line, and their state changes run smoothly (issue #4).
+          python3 scripts/test_launch_panel_css.py
+          # The selected model's three texts stand as a segmented tab card in the launch workspace (issue #12).
+          python3 scripts/test_model_texts_css.py
+          # The selected model's jump links to /models and /hf are quiet pill links on the tokens (issue #18).
+          python3 scripts/test_model_links_css.py
+          # /params is a list and an editor: the list a third, pinned, rows of one height, one scroll (issues #496, #649).
+          python3 scripts/test_params_layout_css.py
+          # The /quants page: chips in the quant colour, the low ones dim, the comparison side by side (issue #17).
+          python3 scripts/test_quants_css.py
+          # A quality band's one colour: five tokens, and the chip, the /quants scale and the launch's strip all take it only there (issue #210).
+          python3 scripts/test_quant_scale_css.py
+          # The benchmarks page: the comparison rule, the charts' math, absence never a zero (issue #31).
+          python3 scripts/test_js_benchmarks_page.py
+          # The benchmarks catalogue: one Rust table, its words in all six languages (issue #31).
+          python3 scripts/check_bench_catalog.py
           python3 scripts/test_board_cards_fit_css.py
+          # The 24h cloud-error block is compact and unfolds on click: yellow while live, green once recovered (issue #9).
+          python3 scripts/test_cloud_errors_css.py
+          # The red plan-limit banner's folded line is one line: the global button height reserves no empty second (issue #54).
+          python3 scripts/test_sub_banner_css.py
           python3 scripts/test_css_machine_glance.py
           python3 scripts/test_cell_strip_css.py
           python3 scripts/test_cell_settings_css.py
@@ -270,6 +505,12 @@ jobs:
           python3 scripts/test_path_dim_css.py
           # The star on a cell: kept with its slot, said with the topology, set by one route (1.3.680).
           python3 scripts/test_js_model_rating.py
+          # The engines a model is marked for: several at once, one set shared by /models, the machine's Models list and /hf (issue #23).
+          python3 scripts/test_js_model_engines.py
+          # The opened choice of those toggles is one line at the fold's right edge, not three over the columns beside it (issue #177).
+          python3 scripts/test_model_engines_fold_css.py
+          # The one rule for what an engine's hover says: the name and the owner's note, no note is the name alone (issue #52).
+          python3 scripts/test_js_engine_note.py
           # The breathing is the busy switch's only, and a held speed is quiet (1.3.588).
           python3 scripts/test_cell_speed_css.py
           # The Strata runner (1.3.512): its command, the files a scout
@@ -280,6 +521,8 @@ jobs:
           # The GR00T runner and its cell: a robot policy behind HTTP (the SpiderMonkey task).
           python3 scripts/test_gr00t_server.py
           python3 scripts/test_strata_launch.py
+          # The files of Strata's Qwen4-35B-A3B builds (#529): the table its runner carries, held to Strata's pinned lines.
+          python3 scripts/test_strata_qwen4_files.py
           python3 scripts/test_cell_servers.py
           # The cells' one reader of a recording (1.3.610): WAV itself, the rest through ffmpeg (a stand-in here).
           python3 scripts/test_cell_recording.py
@@ -298,6 +541,8 @@ jobs:
           python3 scripts/test_lfm_audio_server.py
           python3 scripts/test_voice_launchers.py
           python3 scripts/test_inferssd_launcher.py
+          python3 scripts/test_inferssd_typed.py
+          python3 scripts/test_basalt_launcher.py
           # The voice window (1.3.606): the controller asks a running cell what its runner answers, and the
           # board's window records a wav, keeps the talk and shows the answer's time.
           python3 scripts/test_js_voice_talk.py
@@ -307,6 +552,9 @@ jobs:
           # A changelog entry is a file of changelog.d/, one per merge request, never the top of CHANGELOG.md.
           python3 scripts/check_changelog_fragments.py
           python3 scripts/test_changelog.py
+          # The GitLab MR report format is exercised offline with the same CLI.
+          python3 scripts/check_mr_report.py --notes-file scripts/fixtures/mr-report-notes.json --changed-paths-file scripts/fixtures/mr-report-paths.txt
+          python3 scripts/test_mr_report_check.py
           # The shared clone's tidy: only what is merged, clean and left alone goes (Papyrus gitlab-code-tidy).
           python3 scripts/test_tidy_git.py
           # Every guard above must be able to fail. Two were found in one day

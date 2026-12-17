@@ -20,13 +20,30 @@ export class CellSpeed {
     return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
   }
 
+  /** The stage an answer is in (issue #45): prefill while the server reads the prompt, decode while it writes the answer, "" while neither
+   *  moves. The one rule of it — the drops along a cell's block are coloured by it, and since issue #182 so is the line under its row, which
+   *  before knew only the writing rate and so went silent while the model read. The scout names both rates for every engine (llama.cpp and
+   *  Prism gauges, vLLM counters, Strata live speeds); a server that says neither says no stage. */
+  static stageOf(server) {
+    if (Number(server?.promptTps) > 0) return "prefill";
+    if (Number(server?.genTps) > 0) return "decode";
+    return "";
+  }
+
   constructor(server, running) {
     const s = server || {};
     const speed = Number(s.genTps);
+    const prompt = Number(s.promptTps);
     this.running = !!running;
     this.requests = CellSpeed.count(s.requestsProcessing);
+    // The two rates an answer moves at, as its server says them, each 0 where it says no figure. Which of them the cell is at now is `stage`;
+    // the line under its row in the list beside the rack shows that one (cell-call.js, issue #182) — and the stage of a cell is read off these
+    // two figures the same way whether or not the cell runs, as the blocks' drops always did.
+    this.genTps = Number.isFinite(speed) && speed > 0 ? speed : 0;
+    this.promptTps = Number.isFinite(prompt) && prompt > 0 ? prompt : 0;
+    this.stage = CellSpeed.stageOf(s);
     // The speed the line may show: only a running cell has one, and only a figure above 0.
-    this.speed = this.running && Number.isFinite(speed) && speed > 0 ? speed : 0;
+    this.speed = this.running ? this.genTps : 0;
     this.working = this.running && this.requests !== null && this.requests > 0;
     this.held = this.speed > 0 && !this.working;
     // Its server answered that it keeps no metrics (the scout heard 404 or 501, 2.41 — llama.cpp started without --metrics): no
@@ -35,6 +52,14 @@ export class CellSpeed {
     this.unmeasured = this.running && s.noMetrics === true;
     // Whether the cell's next start brings them: the controller reads its box by the builder's own rule (topology.py metricsNext).
     this.measuredNext = this.unmeasured && s.metricsNext === true;
+  }
+
+  /** What the line is allowed to show of the speed the answer moves at: in the stage the answer is in — the reading rate while the cell reads
+   *  the prompt, the writing rate while it writes the answer (issue #182). A cell that does not run answers nothing and has no rate of now,
+   *  whichever rate it holds; 0 where its server says no figure of the stage it is in. */
+  get stageTps() {
+    if (!this.running) return 0;
+    return this.stage === "prefill" ? this.promptTps : this.speed;
   }
 
   /** The words on the line: the speed, its number written by `format` (the board's formatTps), with `last` before it when it is held. */

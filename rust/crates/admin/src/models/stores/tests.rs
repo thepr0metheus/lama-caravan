@@ -6,6 +6,7 @@ use super::super::locator::Locations;
 use super::super::model_list::ModelList;
 use super::super::store_probe::MARKER_NAME;
 use super::*;
+use crate::models::moves::follow::MoveFollow;
 use crate::tests::{HandClock, TestApp, TestFolder};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -413,6 +414,23 @@ fn the_memory_of_a_look_holds_for_its_time_and_a_new_look_comes_on_force_or_afte
 }
 
 #[test]
+fn a_path_that_changed_inside_a_store_lets_go_the_memory_of_how_the_store_looks() {
+    // Issue #240, found on #238: the rename went, the disk had the new name, and a page that read the list inside the memory's time was still
+    // told the old one. The listing the board keeps is the store as it looked before the path changed, and nothing said it had to go.
+    let stand = Stand::new("rename-lets-the-memory-go");
+    let look = |files: i64| json!({"ok": true, "exists": true, "writable": true, "free": 900 * GB, "total": 1000 * GB, "files": files, "bytes": GB, "folders": [], "more": 0});
+    let (id, root) = stand.library_saying("renas-measured-once", "NAS", &look(1));
+    let files = |rows: Vec<Value>| stand.row(&rows, &id)["files"].clone();
+    assert_eq!(files(stand.registry().statuses(false)), json!(1));
+    let mut after = look(2);
+    after["marker"] = json!({"id": id});
+    stand.says(&root, &after);
+    assert_eq!(files(stand.registry().statuses(false)), json!(1), "negative: within the memory no folder is gone to");
+    drop(MoveFollow::of(&stand.app).all(&id, "library", "M/a/Q8_0", "M/a/Q8_0-old"));
+    assert_eq!(files(stand.registry().statuses(false)), json!(2), "the rename let the memory go: the list is a look again");
+}
+
+#[test]
 fn a_row_of_status_is_the_store_and_its_look_and_its_own_folder_is_never_listed() {
     let stand = Stand::new("status-row");
     let local = stand.local();
@@ -492,7 +510,7 @@ fn a_library_says_its_files_and_model_folders_with_their_age_and_what_is_left_ou
         &json!({
             "ok": true, "exists": true, "writable": true, "free": 900 * GB, "total": 1000 * GB, "marker": {"id": id},
             "entries": [["A/a/Q4/a.gguf", 10, now - 3 * DAY as i64], ["b.gguf", 20, now + 50]], "entriesMore": 4,
-            "dirs": [["whisper/models--openai--whisper", "whisper", 70, now - DAY as i64]], "dirsMore": 2
+            "dirs": [["whisper/models--openai--whisper", "hf-cache", 70, now - DAY as i64]], "dirsMore": 2
         }),
     );
     stand.refreshing(true);
@@ -501,17 +519,75 @@ fn a_library_says_its_files_and_model_folders_with_their_age_and_what_is_left_ou
     assert_eq!(
         rows[0]["files"],
         json!([
-            {"path": "A/a/Q4/a.gguf", "size": 10, "ageDays": 3, "mtime": now - 3 * DAY as i64},
-            {"path": "b.gguf", "size": 20, "ageDays": 0, "mtime": now + 50},
-            {"path": "whisper/models--openai--whisper", "kind": "whisper", "size": 70, "ageDays": 1, "mtime": now - DAY as i64}
+            {"path": "A/a/Q4/a.gguf", "size": 10, "ageDays": 3, "mtime": now - 3 * DAY as i64, "unchecked": "unread"},
+            {"path": "b.gguf", "size": 20, "ageDays": 0, "mtime": now + 50, "unchecked": "unread"},
+            {"path": "whisper/models--openai--whisper", "kind": "hf-cache", "size": 70, "ageDays": 1, "mtime": now - DAY as i64}
         ]),
-        "a time from the future is age zero, and no minus"
+        "a time from the future is age zero, and no minus; a GGUF nobody has read the header of says that, a model folder says nothing"
     );
     assert_eq!(
         (&rows[0]["more"], &rows[0]["state"], &rows[0]["name"], &rows[0]["path"]),
         (&json!(6), &json!("ok"), &json!("NAS"), &json!(root)),
         "what is left out, files and folders together, and the root this host reads"
     );
+}
+
+#[test]
+fn a_library_file_says_whether_anybody_has_read_its_header() {
+    let stand = Stand::new("unchecked");
+    let (id, root) = ("lib-a".to_string(), "/mnt/lib".to_string());
+    stand.app.admin.saving(|doc| doc.insert("modelStores".to_string(), json!([{"id": id, "name": "NAS", "path": root}])));
+    let now = NOW as i64;
+    looked(
+        &stand,
+        &id,
+        &root,
+        &json!({
+            "ok": true, "exists": true, "writable": true, "free": 900 * GB, "total": 1000 * GB, "marker": {"id": id},
+            "entries": [
+                ["never.gguf", 10, now], ["whole.gguf", 20, now], ["silent.gguf", 30, now],
+                ["unkind.gguf", 40, now], ["swapped.gguf", 60, now], ["weights.basalt", 50, now]
+            ],
+            "dirs": [["whisper/models--openai--whisper", "hf-cache", 70, now]]
+        }),
+    );
+    let kept = |rel: &str, size: i64, meta: Value| {
+        stand.app.library_meta.remember(&id, rel, size, meta.as_object().unwrap()).unwrap();
+    };
+    kept("whole.gguf", 20, json!({"architecture": "qwen", "fits": true}));
+    kept("silent.gguf", 30, json!({}));
+    kept("unkind.gguf", 40, json!({"architecture": "qwen", "fits": null}));
+    kept("swapped.gguf", 59, json!({"architecture": "qwen", "fits": true}));
+    kept("weights.basalt", 50, json!({"architecture": "basalt"}));
+    stand.refreshing(true);
+    let files = stand.registry().library_files(false, false)[0]["files"].clone();
+    let word = |name: &str| {
+        files
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["path"] == json!(name))
+            .unwrap()
+            .get("unchecked")
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(
+        (
+            word("never.gguf"),
+            word("whole.gguf"),
+            word("silent.gguf"),
+            word("unkind.gguf"),
+            word("swapped.gguf"),
+            word("weights.basalt")
+        ),
+        (json!("unread"), Value::Null, json!("noheader"), json!("noheader"), json!("unread"), Value::Null),
+        "nobody has read the first; the second was read and its tensors lie inside; a header that said nothing, and one whose tensors it \
+         cannot size, are both named; a file replaced under the same name is another file and is unread again; and a `.basalt` is no GGUF, \
+         so this check does not reach it"
+    );
+    let folder = files.as_array().unwrap().iter().find(|row| row.get("kind").is_some()).unwrap();
+    assert!(folder.get("unchecked").is_none(), "a model folder is one thing, not a file to check: {folder}");
 }
 
 #[test]
@@ -545,7 +621,10 @@ fn a_library_in_its_place_is_walked_and_its_files_reach_the_locator() {
     let moment = SystemTime::UNIX_EPOCH + Duration::from_secs(NOW - 2 * DAY);
     std::fs::File::options().write(true).open(&file).unwrap().set_modified(moment).unwrap();
     let rows = stand.registry().library_files(false, true);
-    assert_eq!(rows[0]["files"], json!([{"path": "M/a/Q4/m.gguf", "size": 3, "ageDays": 2, "mtime": NOW - 2 * DAY}]));
+    assert_eq!(
+        rows[0]["files"],
+        json!([{"path": "M/a/Q4/m.gguf", "size": 3, "ageDays": 2, "mtime": NOW - 2 * DAY, "unchecked": "unread"}])
+    );
     let locations = Locations::new(&rows, "/h");
     assert_eq!(locations.library_copies().len(), 1);
     let at = locations.locate("M/a/Q4/m.gguf", "/nowhere").unwrap();

@@ -1,23 +1,24 @@
-// /system page entry: tabs over the Controller / llama.cpp / Security /
-// Diagnostics panels (the former System modal), plus a hero strip with the
-// numbers an operator checks first. The section renderers are shared with
-// system-panels.js — this file only orchestrates the page.
+import { CaravanIcon } from "./caravan-icons.js";
+// /system page entry: tabs over the Controller / vLLM / GPU driver / Security /
+// Settings file / Diagnostics panels (the former System modal), plus a hero
+// strip with the numbers an operator checks first. The section renderers are
+// shared with system-panels.js — this file only orchestrates the page.
+import { AgentAccessPanel } from "./agent-access-panel.js";
 import { HeaderMachines } from "./header-machines.js";
+import { HeaderFit } from "./header-fit.js";
 import { applyLanguage, applyTheme, initLanguage, onLangChange, setupLangSelect, t } from "./i18n.js";
 import { initDialogLlamas } from "./dialog-llamas.js";
 import { appConfirm, appPrompt, settleAppConfirm } from "./dialogs.js";
 import { setState, state, ui } from "./state.js";
 import {
   bindModelGc,
-  checkLlamaCpp,
   loadDriverPanel,
+  loadVllmPanel,
   openDriverUpdateModal,
   openRepairUserServiceModal,
-  openUpdateLlamaModal,
   refreshSecurity,
   renderControllerInfo,
   renderKnownProblems,
-  renderLlamaCpp,
   renderProjectGitBranch,
   saveDriverAuto,
 } from "./system-panels.js";
@@ -39,6 +40,7 @@ function activateTab(name, pushHash = true) {
   document.querySelectorAll(".sys-panel").forEach((p) => {
     p.classList.toggle("active", p.dataset.panel === name);
   });
+  if (name !== "security") AgentAccessPanel.hideToken($("agentAccessInfo"));
   // The driver panel asks apt, which takes a second — so it loads when its tab
   // is opened, not on every page load.
   if (name === "driver") loadDriverPanel().catch(() => {});
@@ -79,7 +81,7 @@ async function refreshAll() {
   try {
     const data = await api("/api/state");
     setState(data);
-    renderLlamaCpp();
+    loadVllmPanel();
     renderKnownProblems();
     renderProjectGitBranch();
   } catch { /* state fetch failed — keep whatever is rendered */ }
@@ -96,12 +98,12 @@ async function refreshAll() {
 }
 
 // Every panel here renders translated text into innerHTML, so a language
-// change has to re-run them — from the data already in hand, since switching
-// language is no reason to hit the controller again.
+// change has to re-run them — from the data already in hand where the page
+// keeps it; the vLLM section and Security keep none, and ask again.
 function repaintForLanguage() {
   renderHero(_lastInfo);
   if (_lastInfo) renderControllerInfo(_lastInfo);
-  renderLlamaCpp();
+  loadVllmPanel();
   renderKnownProblems();
   renderProjectGitBranch();
   refreshSecurity();
@@ -115,6 +117,7 @@ function bindUserChip() {
   };
   $("authLogoutBtn")?.addEventListener("click", doLogout);
   new HeaderMachines({ get: api, words: t }).bind();
+  new HeaderFit().start();
   api("/api/auth/me").then((me) => {
     if (!me.enabled || !me.authenticated) return;
     $("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
@@ -182,7 +185,7 @@ function renderSettingsInfo(bundle, preview) {
   // after than one that does not, so the panel says so where the file is made
   // rather than in documentation nobody reads at the moment of making it.
   const creds = (bundle?.containsCredentials || []).length
-    ? `<p class="settings-warn">⚠ ${escapeHtml(t("settingsHasCredentials"))}</p>` : "";
+    ? `<p class="settings-warn">${CaravanIcon.html("warn")} ${escapeHtml(t("settingsHasCredentials"))}</p>` : "";
   const red = (bundle?.redacted || []).length
     ? `<p class="muted">${escapeHtml(t("settingsRedacted", { n: bundle.redacted.length }))}</p>` : "";
   // What the file does NOT carry, said out loud: the moment someone reaches for
@@ -239,7 +242,8 @@ function bindSettingsBundle() {
       el.className = "settings-warn settings-secrets-warn";
       secrets?.closest(".settings-secrets-row")?.after(el);
     }
-    el.textContent = secrets?.checked ? `⚠ ${t("settingsHasCredentials")}` : "";
+    if (secrets?.checked) CaravanIcon.paint(el, "warn", t("settingsHasCredentials"));
+  else el.innerHTML = "";
   };
   const passRow = $("settingsPassRow");
   const sync = () => {
@@ -305,8 +309,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Section actions.
   bindModelGc();
-  $("checkLlamaBtn")?.addEventListener("click", () => { checkLlamaCpp().catch((err) => console.warn(err)); });
-  $("updateLlamaBtn")?.addEventListener("click", openUpdateLlamaModal);
   // GPU driver: the panel loads on demand (apt-cache costs a second) and the
   // checkboxes save themselves — a settings pair with a Save button is a pair
   // people forget to save.

@@ -7,7 +7,7 @@ use crate::log::Log;
 use crate::process::log::FileTimes;
 use crate::state::ScoutState;
 use os::clock::Clock;
-use rules::CellId;
+use rules::{CellId, LlamaTree};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
@@ -17,7 +17,7 @@ use std::sync::Arc;
 /// A cell's log by its file name: which cell, and whether it is the cell's current log or a run kept aside.
 #[derive(Debug, PartialEq, Eq)]
 struct LogName {
-    /// What it runs, `llama-server` or `command-cell`.
+    /// What it runs: `CellLogs::LLAMA` or `CellLogs::COMMAND`.
     kind: &'static str,
     /// The cell's name.
     cell: String,
@@ -46,8 +46,12 @@ impl CellLogs {
     const FOLDER: &'static str = "cell-logs";
     /// How long a log stays, seconds.
     const KEPT_SEC: i64 = 30 * 86_400;
+    /// The log of a llama server's cell: named after the server it runs, whose file name `rules::LlamaTree` says once.
+    pub const LLAMA: &'static str = LlamaTree::SERVER_NAME;
+    /// The log of a command cell.
+    pub const COMMAND: &'static str = "command-cell";
     /// The names of a cell's log, by what it runs.
-    const NAMES: [&'static str; 2] = ["llama-server", "command-cell"];
+    const NAMES: [&'static str; 2] = [Self::LLAMA, Self::COMMAND];
 
     /// The logs in `folder`, which is made when the first is written.
     pub fn new(folder: PathBuf, clock: Arc<dyn Clock>) -> Self {

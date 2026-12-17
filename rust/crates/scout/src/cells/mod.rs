@@ -7,6 +7,7 @@ pub mod ledger;
 pub mod logs;
 pub mod migration;
 pub mod probe;
+pub mod ready;
 pub mod reconcile;
 pub mod records;
 pub mod saved_start;
@@ -19,18 +20,20 @@ pub mod watchdog;
 
 use crate::commands::Commands;
 use crate::config::ScoutConfig;
+use crate::entry::known::KnownCells;
 use crate::errors::{AppError, PyRepr};
 use crate::http_client::HttpClient;
 use crate::machine::Machine;
 use crate::models::files::SplitGguf;
 use crate::models::keeper::CacheKeeper;
-use crate::models::{FreeSpace, ModelFetcher, Shelf, ShelfParts};
+use crate::models::{EngineData, ModelFetcher, Shelf, ShelfParts, SpaceUnder};
 use crate::paths::ScoutPaths;
 use crate::process::{CellLog, HostProcesses, LogPatterns, MemoryScope, ProcessParts};
+use crate::runtimes::llama_servers::LlamaServers;
 use crate::runtimes::prism::PrismRuntime;
 use crate::starts::StartRequest;
 use crate::state::ScoutState;
-use ledger::MemoryFigures;
+use ledger::{MemoryLedger, Promises};
 use logs::CellLogs;
 use os::clock::Clock;
 use probe::{HttpServerAsk, ServerProbe};
@@ -62,8 +65,8 @@ pub struct CellsParts {
     pub patterns: Arc<LogPatterns>,
     /// The rule of split files.
     pub splits: Arc<SplitGguf>,
-    /// What the disks have free, under the shelves the models are copied to: the machine's own, or a test's word.
-    pub disks: Arc<dyn FreeSpace>,
+    /// What the disks are under the shelves the models are copied to: the machine's own, or a test's word.
+    pub disks: Arc<dyn SpaceUnder>,
 }
 
 /// The cells by their names, and how each looks from outside.
@@ -82,14 +85,18 @@ pub struct Cells {
     pub processes: HostProcesses,
     /// The PrismML runtime.
     pub prism: PrismRuntime,
+    /// The `llama.cpp` servers: the build of before and the versions of its package (#229).
+    pub llama: Arc<LlamaServers>,
     /// The model cache.
     pub models: Arc<ModelFetcher>,
     /// How much the cache keeps.
     pub keeper: Arc<CacheKeeper>,
-    /// The folder for Strata's files: the copies of the cells that need a fast disk (shelf.rs).
+    /// The SSD cache: the copies of the cells that need a fast disk (shelf.rs).
     pub work_models: Arc<ModelFetcher>,
     /// How much it keeps.
     pub work_keeper: Arc<CacheKeeper>,
+    /// The engine's own data folders the operator named: weighed, never touched (engine_data.rs, issue #258).
+    pub engine_data: EngineData,
     /// How a command runs.
     pub commands: Arc<dyn Commands>,
     /// How the scout asks over HTTP.
@@ -110,21 +117,17 @@ impl Cells {
     pub fn new(parts: CellsParts) -> Self {
         let CellsParts { machine, config, state, commands, http, clock, paths, patterns, splits, disks } = parts;
         let scope = Arc::new(MemoryScope::new(Arc::clone(&commands), cfg!(target_os = "linux")));
-        let total_memory_mib = MemoryFigures::read(&paths.meminfo).total;
-        let home = state.folder().to_path_buf();
+        let processes = HostProcesses::new(paths.proc_root.clone(), Arc::clone(&commands)).of_scout(state.folder());
         let process_parts = ProcessParts {
             clock: Arc::clone(&clock),
             scope,
             patterns: Arc::clone(&patterns),
-            total_memory_mib,
-            home: home.display().to_string(),
+            meminfo: paths.meminfo.clone(),
+            processes: processes.clone(),
+            home: state.folder().display().to_string(),
         };
         let table = Arc::new(CellTable::new(process_parts, Arc::clone(&splits), Arc::clone(&clock)));
-        // The model files are the cells': downloads report into a cell's startup record, and a purge keeps what a running cell holds.
-        let reporting = Arc::clone(&table);
-        let report: crate::models::Progress = Arc::new(move |cell, fields| {
-            reporting.report(cell, fields);
-        });
+        let report = table.progress();
         let parts = ShelfParts::new(
             Arc::clone(&config),
             report,
@@ -138,21 +141,20 @@ impl Cells {
             let models = Arc::new(ModelFetcher::new(&parts, row));
             let cells = Arc::clone(&table) as Arc<dyn crate::models::CellsInUse>;
             let keeper = Arc::new(CacheKeeper::new(&state, Arc::clone(&models), cells, Arc::clone(&splits), Arc::clone(&clock)));
-            let room = Arc::downgrade(&keeper);
-            models.room_comes_from(Arc::new(move |bytes, label, free| {
-                room.upgrade().map_or(Ok(()), |keeper| keeper.make_room(bytes, label, free))
-            }));
             (models, keeper)
         };
         let (models, keeper) = shelf(&Shelf::CACHE);
         let (work_models, work_keeper) = shelf(&Shelf::WORK);
+        CacheKeeper::pair(&keeper, &work_keeper);
         Self {
             logs: CellLogs::of_state(&state, Arc::clone(&clock)),
-            saved: SavedStarts::new(Arc::clone(&config), Arc::clone(&http)),
+            saved: SavedStarts::new(Arc::clone(&config), Arc::clone(&http), KnownCells::new(Arc::clone(&state))),
             probe: ServerProbe::new(Arc::new(HttpServerAsk { http: Arc::clone(&http) }), Arc::clone(&clock)),
+            engine_data: EngineData::new(&state, Arc::clone(&clock)),
             records: CellRecords::new(state, Arc::clone(&clock)),
-            processes: HostProcesses::new(paths.proc_root.clone(), Arc::clone(&commands)).of_scout(&home),
-            prism: PrismRuntime::new(Arc::clone(&config), Arc::clone(&commands), Arc::clone(&http)),
+            processes: processes.clone(),
+            prism: PrismRuntime::new(Arc::clone(&config), Arc::clone(&commands), Arc::clone(&http), &paths.home),
+            llama: Arc::new(LlamaServers::new(Arc::clone(&config), &paths.home)),
             table,
             machine,
             config,
@@ -172,6 +174,14 @@ impl Cells {
     pub fn tidy_logs(&self) {
         use crate::models::CellsInUse;
         self.logs.pass(&self.models.cache_dir(), &self.table.live_cells());
+    }
+
+    /// What the other cells of this scout have promised of the machine's memory right now, in MiB — the bound a cell starting
+    /// here sizes its lifted scope against (issue #203), and the part of it still on its way up, which a cell that promises
+    /// nothing leaves free (issue #316). Through `MemoryLedger`, so it is the one promise that also refuses a start short of
+    /// room: a cell still loading is counted, its model is on its way.
+    pub fn promises_of_others(&self, id: &str) -> Promises {
+        MemoryLedger::new(&self.table, &self.paths.meminfo).promises(id)
     }
 
     /// A log of this path.
@@ -242,15 +252,50 @@ impl Cells {
         keeper.uses.begin(&cell.id, &names);
     }
 
-    /// The shelf a start keeps its models on: the folder for Strata's files when the start asks for it, the model cache otherwise.
+    /// The shelf a start keeps its models on: the SSD cache when the start asks for it, the model cache otherwise.
     pub fn shelf(&self, work: bool) -> (&Arc<ModelFetcher>, &Arc<CacheKeeper>) {
         if work { (&self.work_models, &self.work_keeper) } else { (&self.models, &self.keeper) }
     }
 
-    /// What the board reads of the machine's copies: the model cache's setting and figures, and the folder for Strata's files as `work`.
+    /// The SSD cache is asked to hold the copies of one assembly and bring them now, before any start of it (issue #303): the controller
+    /// asks when the assembly joins an on-demand group, so that the first change of assemblies does not wait on a copy. The request is a
+    /// start's own payload — the cell, its settings, where the controller reads each file and what it weighs — because which files this
+    /// assembly reads is its start's answer, and the shelf is asked for the same files the start will read, not for a second list the
+    /// controller might disagree about. A shelf that has no place for them refuses in its own words, with nothing written.
+    pub fn hold_shelf(cells: &Arc<Cells>, asked: Map<String, Value>) -> Result<Value, AppError> {
+        let start = StartRequest::of(Arc::clone(cells), asked);
+        let id = start.cell_id()?;
+        let (_, keeper) = start.shelf()?;
+        let files = start.files()?;
+        if files.is_empty() {
+            return Err(AppError::new(
+                "this assembly reads no model file of its machine: there is nothing for the shelf to hold",
+            ));
+        }
+        keeper.hold_and_bring(&id, &files, start.hints().as_ref())
+    }
+
+    /// The SSD cache is told to stop holding the copies of `cellId`, and it deletes nothing: an assembly taken out of a group keeps the files
+    /// it left there, and from now on they are an ordinary copy of the shelf (issue #303). `held` says whether the shelf held such a word.
+    pub fn let_shelf_go(&self, asked: &Value) -> Result<Value, AppError> {
+        let id = CellTable::named(asked.get("cellId"))?;
+        Ok(json!({"cellId": id, "held": self.work_keeper.let_go(&id) == Some(true)}))
+    }
+
+    /// What the board reads of the machine's copies: the model cache's setting and figures, and the SSD cache as `work`.
     pub fn cache_facts(&self) -> Map<String, Value> {
         let mut out = self.keeper.facts();
         out.insert("work".to_string(), self.work_keeper.work_facts());
+        let mut data = self.engine_data.facts();
+        for row in data.get_mut("dirs").and_then(Value::as_array_mut).into_iter().flatten() {
+            if row.get("exists").and_then(Value::as_bool) == Some(true)
+                && let Some(path) = row.get("dir").and_then(Value::as_str)
+                && let Some(space) = self.keeper.shelf_disk(std::path::Path::new(path))
+            {
+                Coerce::put(row, "disk", space.reported());
+            }
+        }
+        out.insert("engineData".to_string(), data);
         out
     }
 }

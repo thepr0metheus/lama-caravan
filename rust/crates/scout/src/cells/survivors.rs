@@ -2,10 +2,11 @@
 
 use crate::cells::Cells;
 use crate::cells::records::CellRecords;
+use crate::cells::watchdog::{CrashNote, ProcessEnd};
 use crate::log::Log;
 use crate::process::HostProcesses;
 use os::Signals;
-use rules::{CellDoor, CellId, Coerce};
+use rules::{CellDoor, CellId, Coerce, MemoryNeed, ScopeSizing};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -49,6 +50,7 @@ impl Cells {
             None => {
                 let carrier = self.processes.carrier(id, recorded);
                 if carrier == 0 {
+                    self.ended_unseen(id, record);
                     self.records.forget(id);
                     Log::line(&format!("[llama-node] {id} is gone: no process serves it or carries its mark — forgetting it"));
                     return None;
@@ -64,6 +66,7 @@ impl Cells {
                     Log::line(&format!(
                         "[llama-node] {id}: :{port} is served by pid {listener}, which no scout started — not adopting it"
                     ));
+                    self.ended_unseen(id, record);
                     self.records.forget(id);
                     return None;
                 }
@@ -109,6 +112,25 @@ impl Cells {
         false
     }
 
+    /// A recorded run of this boot whose process is gone when the scout starts again ended while no scout watched it: systemd-oomd ends the
+    /// scout's service and the cell's scope alike, and the scout that came back forgot the cell — the board drew it ready to start, with no
+    /// failure, no crash and nothing in its log (issue #153). It stands failed, with its log's last words, and stays down. A run of an earlier
+    /// boot ended with the machine and goes as before, and so does any run of a machine that will not say when it booted: that is not known,
+    /// and no failure is claimed. Asked before the record goes: its log is the record's.
+    fn ended_unseen(&self, id: &str, record: &Value) {
+        // absent-ok: a record of no start time is no run of this boot that anyone can tell.
+        let started = Coerce::int_or_zero(record.get("startedAt")).unwrap_or(0);
+        if self.processes.booted_at().is_none_or(|booted| started < booted) {
+            return;
+        }
+        let log = self.log_file(id);
+        let reason = ProcessEnd::unseen(&log.crash_reason());
+        let cell = self.table.at(id);
+        cell.facts().crash = Some(CrashNote::unseen(self.clock.epoch(), reason.clone(), log.tail()));
+        self.table.say(id, &json!({"phase": "error", "error": reason}));
+        Log::line(&format!("[llama-node] {id} ended while no scout watched it — it stands failed: {reason}"));
+    }
+
     /// Holds a process this scout started and had lost track of as the cell `id`, on the port its record says, or its mark when the record says none: the start-up adoption, the reconcile pass and
     /// a start that finds its cell already running all end here.
     pub fn take_over(&self, id: &str, pid: i64, record: &Map<String, Value>) {
@@ -117,11 +139,22 @@ impl Cells {
         let log = Coerce::truthy(record.get("log")).then(|| PathBuf::from(Coerce::text(record.get("log"))));
         // absent-ok: a record of no promise promised nothing.
         let ram = Coerce::int_or_zero(record.get("ramMiB")).unwrap_or(0);
+        // absent-ok: a record of no need holds what its promise says, which is the rule of every record an older scout wrote.
+        let need = MemoryNeed::carried(record.get("ramNeed"), ram as f64);
         let mut launch = record.get("launch").filter(|launch| Coerce::truthy(Some(*launch))).cloned();
         // A record written before 2.38.2 keeps the promise beside its launch, not in it: the relaunch reads it there.
         if let Some(Value::Object(fields)) = launch.as_mut().filter(|_| ram != 0) {
             fields.entry("ramMiB".to_string()).or_insert_with(|| json!(ram));
         }
+        if let Some(Value::Object(fields)) = launch.as_mut().filter(|_| need.keeps_parts()) {
+            fields.entry("ramNeed".to_string()).or_insert_with(|| need.to_json());
+        }
+        // The sizing that launch kept: its need as that start weighed it, and the ceiling its operator named for it (issue #192).
+        // Read of the launch rather than of the record's own figures, because the launch is what drew the scope and its kept form
+        // is what a restart repeats.
+        // absent-ok: a record of no kept launch sizes by the record's promise and names no operator's figure — a start whose
+        // launch was never kept named none, for the field of issue #192 did not exist yet.
+        let sizing = launch.as_ref().map_or(ScopeSizing { need, named_high_mib: None }, ScopeSizing::repeated);
         // absent-ok: a record of no settings has none to show.
         let config = record.get("cfg").and_then(Value::as_object).cloned().unwrap_or_default();
         // absent-ok: `int(... or 0)`: a record of no start time is said started now by `adopt`.
@@ -131,6 +164,7 @@ impl Cells {
             let mut facts = cell.facts();
             facts.cache_models = Coerce::truthy(record.get("cacheModels"));
             facts.ram_mib = ram;
+            facts.ram_sizing = sizing;
         }
         self.table.say(id, &json!({"phase": "running", "error": ""}));
         Log::line(&format!("[llama-node] adopted running cell {id} on {} (pid {pid})", cell.called()));
@@ -150,7 +184,7 @@ impl Cells {
     pub fn adopt_found(&self, id: &str, pid: i64) {
         let mut record = self.records.get(id);
         if record.is_empty() {
-            record = self.records.found(id, pid, &self.config.text("llamaServerBin"), &self.logs, &self.processes);
+            record = self.records.found(id, pid, &self.llama, &self.logs, &self.processes);
         } else if Coerce::int_or_zero(record.get("pid")) != Some(pid) {
             self.records.repoint(id, pid);
             record.insert("pid".to_string(), json!(pid));
@@ -161,20 +195,20 @@ impl Cells {
     /// Kills any `llama-server` left from a previous run. Whatever a scout started and nobody adopted is a genuine orphan holding the card and the port. Only a process a scout started: it used to be any process
     /// running the same binary, and on a machine the scout shares with the controller that is the controller's own cells.
     fn reap_strays(&self, keep: &BTreeSet<i64>) {
-        let binary = Coerce::strip(&self.config.text("llamaServerBin")).to_string();
-        if binary.is_empty() {
-            return;
-        }
-        let Ok(found) = self.commands.run(&["pgrep", "-f", &binary], Duration::from_secs(5)) else {
-            return;
-        };
+        // The build of before and the versions of the package alike (`LlamaServers::patterns`, #229).
         let own = i64::from(std::process::id());
-        let pids: Vec<i64> = found
-            .stdout
-            .split_whitespace()
-            .filter_map(|word| word.parse::<i64>().ok())
-            .filter(|pid| *pid != own && !keep.contains(pid) && self.processes.owned(*pid) == Some(true))
-            .collect();
+        let mut pids: Vec<i64> = Vec::new();
+        for pattern in self.llama.patterns() {
+            let Ok(found) = self.commands.run(&["pgrep", "-f", &pattern], Duration::from_secs(5)) else {
+                continue;
+            };
+            let more = found.stdout.split_whitespace().filter_map(|word| word.parse::<i64>().ok());
+            for pid in more.filter(|pid| *pid != own && !keep.contains(pid) && self.processes.owned(*pid) == Some(true)) {
+                if !pids.contains(&pid) {
+                    pids.push(pid);
+                }
+            }
+        }
         if pids.is_empty() {
             return;
         }
@@ -190,5 +224,98 @@ impl Cells {
         if keep.is_empty() {
             self.models.purge(&[]);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
+
+    use crate::cells::{Cells, CellsParts};
+    use crate::commands::Commands;
+    use crate::config::ScoutConfig;
+    use crate::http_client::HttpClient;
+    use crate::machine::Machine;
+    use crate::models::files::SplitGguf;
+    use crate::paths::ScoutPaths;
+    use crate::process::LogPatterns;
+    use crate::state::ScoutState;
+    use crate::tests::{HandClock, HandDisks, NoTools, TestFolder};
+    use os::clock::Clock;
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+
+    const CELL: &str = "c7d71845e";
+    const BOOTED: i64 = 1_700_000_000;
+
+    /// A machine of the test's own that says it booted at `booted` (none: it does not say), whose state remembers one run of a cell started at
+    /// `started` — Hermes loading its model, the log's last line — and that runs no process at all: the run's process is gone.
+    fn machine(name: &str, booted: Option<i64>, started: i64) -> (TestFolder, Arc<Cells>) {
+        let folder = TestFolder::new(&format!("survivors-{name}"));
+        std::fs::create_dir_all(folder.path.join("proc")).unwrap();
+        if let Some(booted) = booted {
+            std::fs::write(folder.path.join("proc").join("stat"), format!("cpu  1 2 3 4\nbtime {booted}\n")).unwrap();
+        }
+        let log = folder.path.join(format!("llama-server.{CELL}.log"));
+        std::fs::write(&log, "main: loading model\nload_model: loading model 'Hermes-4-70B-Q4_K_M.gguf'\n").unwrap();
+        let record = json!({"id": CELL, "port": 22011, "kind": "llama", "pid": 4_194_000, "marker": "/nowhere/llama-server",
+                            "log": log, "startedAt": started});
+        std::fs::write(folder.path.join("state.json"), json!({"cells": {CELL: record}}).to_string()).unwrap();
+        std::fs::write(folder.path.join("config.json"), json!({"modelsBasePath": folder.path.join("cache")}).to_string())
+            .unwrap();
+        let config = Arc::new(ScoutConfig::load(&folder.path.join("config.json")).unwrap());
+        let (commands, clock): (Arc<dyn Commands>, Arc<dyn Clock>) = (Arc::new(NoTools), HandClock::at(1_700_003_600));
+        let paths = ScoutPaths {
+            root: folder.path.clone(),
+            server_cells: folder.path.join("server-cells"),
+            proc_root: folder.path.join("proc"),
+            meminfo: folder.path.join("meminfo"),
+            hwmon: std::path::PathBuf::from("/no/such/hwmon"),
+            home: folder.path.clone(),
+        };
+        let cells = Cells::new(CellsParts {
+            machine: Arc::new(Machine::new(Arc::clone(&config), Arc::clone(&commands), Arc::clone(&clock), &paths)),
+            config,
+            state: Arc::new(ScoutState::load(&folder.path.join("state.json"), 0)),
+            commands,
+            http: Arc::new(HttpClient::new()),
+            clock,
+            paths: Arc::new(paths),
+            patterns: Arc::new(LogPatterns::new().unwrap()),
+            splits: Arc::new(SplitGguf::new().unwrap()),
+            disks: Arc::new(HandDisks::default()),
+        });
+        (folder, Arc::new(cells))
+    }
+
+    fn view(cells: &Cells) -> Option<Value> {
+        cells.views().into_iter().find(|view| view["id"] == CELL)
+    }
+
+    /// Issue #153: Hermes died loading its model, the scout came back without it, and the board drew the assembly ready to start, with no
+    /// failure, no crash and nothing in its log.
+    #[test]
+    fn a_run_of_this_boot_gone_when_the_scout_starts_again_stands_failed() {
+        let (_folder, cells) = machine("unseen", Some(BOOTED), BOOTED + 600);
+        cells.adopt_survivors();
+        let view = view(&cells).unwrap();
+        let said = view["lastError"].as_str().unwrap();
+        assert_eq!(view["phase"], "error", "{view}");
+        assert!(said.starts_with("its process was gone when the scout started again"), "{said}");
+        assert!(said.ends_with("its last words: load_model: loading model 'Hermes-4-70B-Q4_K_M.gguf'"), "{said}");
+        assert_eq!((view["crash"]["count"].clone(), view["crash"]["gaveUp"].clone()), (json!(1), json!(true)), "it stays down");
+        assert!(view["crash"]["tail"].as_str().unwrap().contains("loading model"), "{view}");
+        assert_eq!(view["port"], Value::Null, "negative: a run that ended holds no port");
+        assert!(cells.records.get(CELL).is_empty(), "the record goes: there is no process to find again");
+    }
+
+    #[test]
+    fn a_run_of_an_earlier_boot_ended_with_the_machine_and_goes_as_before() {
+        let (_folder, cells) = machine("reboot", Some(BOOTED), BOOTED - 600);
+        cells.adopt_survivors();
+        assert_eq!(view(&cells), None, "negative: the machine went down, and no start failed");
+        let (_folder, cells) = machine("no-boot", None, BOOTED + 600);
+        cells.adopt_survivors();
+        assert_eq!(view(&cells), None, "negative: a machine that does not say when it booted claims no failure");
     }
 }

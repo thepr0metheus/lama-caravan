@@ -105,13 +105,26 @@ impl<'app> ScoutCall<'app> {
         })
     }
 
-    /// Asks the scout for something; a failure is an answer that says so.
-    pub fn read(&self, path: &str, timeout: u64) -> Value {
+    fn got(&self, path: &str, timeout: u64) -> Result<Value, HttpError> {
         let fields = ScoutAuth::fields(self.app);
         let url = format!("{}{path}", self.agent_url);
         let answer = self.app.http.ask("GET", &url, &fields, &[], Duration::from_secs(timeout));
-        let said = answer.and_then(|answer| answer.text(64 << 20).map_err(HttpError::Io)).and_then(|raw| Self::parse(&raw));
-        said.unwrap_or_else(|failure| json!({"ok": false, "error": self.words_of(&failure)}))
+        answer.and_then(|answer| answer.text(64 << 20).map_err(HttpError::Io)).and_then(|raw| Self::parse(&raw))
+    }
+
+    /// Asks the scout for something; a failure is an answer that says so.
+    pub fn read(&self, path: &str, timeout: u64) -> Value {
+        self.got(path, timeout).unwrap_or_else(|failure| json!({"ok": false, "error": self.words_of(&failure)}))
+    }
+
+    /// Asks the scout for what a scout of before may not know: `None` when it answers 404, for it has no such path — which is not an
+    /// answer of "nothing". Any other failure is a legible refusal, 502: a scout's own 401 would read as the board's session lost.
+    pub fn read_if_known(&self, path: &str, timeout: u64) -> Result<Option<Value>, AppError> {
+        match self.got(path, timeout) {
+            Ok(said) => Ok(Some(said)),
+            Err(HttpError::Status(404, _)) => Ok(None),
+            Err(failure) => Err(AppError::with_status(self.words_of(&failure), 502)),
+        }
     }
 
     /// The machine it stands on.

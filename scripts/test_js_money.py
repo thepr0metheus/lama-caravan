@@ -10,7 +10,8 @@ zero that cents cannot show is "<$0.01" and never "$0" (half a cent is the line:
 negative amount is written as it comes (as-is: a spend is never negative, and the line was never asked to say one). And the wiring: the spend line
 and the credit left ask this class, and neither keeps a copy of the rule.
 
-The module is loaded for real; it imports nothing.
+The module is loaded for real; it reads the page language and the figure rule (i18n-data.js Counting), so the shared fake DOM
+(_js_globals.mjs) is installed first.
 
 Run: python3 scripts/test_js_money.py
 """
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 PROBE = r'''
 import assert from "node:assert/strict";
+import "./_js_globals.mjs";
 const { Money } = await import("../static/js/money.js");
 const pass = [];
 const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON.stringify(got)})`); pass.push(why); };

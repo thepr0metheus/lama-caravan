@@ -103,11 +103,13 @@ impl<'app> QueueThresholds<'app> {
             "computedAt": HttpDate::iso_z(self.app.now_whole()),
         });
         *self.app.thresholds.data.lock().unwrap_or_else(PoisonError::into_inner) = Some(result.clone());
-        let mut payload = config.read_payload();
-        if payload.is_object() && payload.get("computedThresholds") != Some(&result) {
-            Coerce::put(&mut payload, "computedThresholds", result.clone());
-            drop(config.write_payload(payload));
-        }
+        // The file's mirror of them, put in one change of the document; one that fails is put again by the next computation.
+        drop(config.change(|payload| {
+            if payload.is_object() && payload.get("computedThresholds") != Some(&result) {
+                Coerce::put(payload, "computedThresholds", result.clone());
+            }
+            Ok(())
+        }));
         Some(result)
     }
 

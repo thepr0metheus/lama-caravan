@@ -1,0 +1,10 @@
+{
+  "model": {"kind":"model","cards":[1,0],"mode":"row","shares":[3,1]},
+  "single": {"kind":"model","cards":[1]},
+  "cpu": {"kind":"model","place":"ram"},
+  "projector": {"kind":"projector","place":"ram"},
+  "draft": {"kind":"draft","place":"card","card":0},
+  "part": {"kind":"part","aliasId":"expert-budget","place":"ram","value":24},
+  "constant": {"kind":"part","aliasId":"literal-part","place":"ssd"},
+  "file": {"kind":"file","aliasId":"auxiliary","place":"card","card":1,"value":"auxiliary.gguf"}
+}

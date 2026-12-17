@@ -31,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _contract import Contract  # noqa: E402
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 # What a start loads of a draft: ONE table for the program's builder and the browser's copy (CellDraft.start).
 DRAFT_LOAD = Contract.table("draft_load")["cases"]
@@ -86,14 +87,14 @@ out.cells = [P.KvCache.cells(4096, 0, { slots: 3, unified: false, ubatch: 512 })
              P.KvCache.cells(4096, 1024, { slots: 3, unified: true, ubatch: 512, swaFull: true })];
 out.bytes = ["q8_0", "Q8_0", "q4_0", "iq4_nl", "f32", "bf16", "f16", "", null, "weird"].map((t) => P.KvCache.bytesPerElement(t));
 
-const buf = (config, meta = DENSE) => r6(P.BatchBuffers.gb(meta, P.CellFields.ofConfig(config, {})));
-out.buffers = { both: buf({ BATCH_SIZE: "1024", UBATCH_SIZE: "512" }), batchOnly: buf({ BATCH_SIZE: "1024" }), none: buf({}),
+const buf = (config, meta = DENSE) => P.BatchBuffers.gb(meta, P.CellFields.ofConfig(config, { BATCH_SIZE: "777" }));
+out.buffers = { both: buf({ BATCH_SIZE: "1024", UBATCH_SIZE: "512" }), batchOnly: buf({ BATCH_SIZE: "1024" }), microOnly: buf({ UBATCH_SIZE: "512" }), none: buf({}),
                 noWidth: buf({ BATCH_SIZE: "1024" }, { blockCount: 80 }) };
 
 // The model of a cell: its files, its cache and buffers, its header.
-const row = { sizeGb: 39.6, ggufMeta: { ...DENSE, expertCount: 0, expertBytes: 0 } };
+const row = { sizeGb: 39.6, ggufMeta: { ...DENSE, expertCount: 0, partSizes: { "expert-layers-in-ram": 0 } } };
 const fields = P.CellFields.ofConfig({ CTX_SIZE: "4096", CACHE_TYPE_K: "q8_0", CACHE_TYPE_V: "q8_0", BATCH_SIZE: "1024", UBATCH_SIZE: "512" }, {});
-const moe = { sizeGb: 46.2, ggufMeta: { blockCount: 48, headCount: 16, headCountKv: 2, keyLength: 256, embeddingLength: 2048, expertCount: 512, expertBytes: 40 * 2 ** 30 } };
+const moe = { sizeGb: 46.2, ggufMeta: { blockCount: 48, headCount: 16, headCountKv: 2, keyLength: 256, embeddingLength: 2048, expertCount: 512, partSizes: { "expert-layers-in-ram": 40 * 2 ** 30 } } };
 const cut = (m) => m && Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === "number" ? r6(v) : v]));
 out.model = { dense: cut(P.CellModel.of({ row, mmprojRow: { sizeGb: 1.2 }, fields })), moe: cut(P.CellModel.of({ row: moe, fields })),
               none: P.CellModel.of({ row: null, fields }), headless: cut(P.CellModel.of({ row: { sizeGb: 7 }, fields })) };
@@ -105,7 +106,7 @@ out.draftLoad = LOAD.map((row) => P.CellDraft.start(P.CellFields.ofConfig(row.co
 // layers of the whole model. An MoE drafter of 1.5 GB, 1 GiB of it experts, and one whose experts nobody weighed.
 const MTP = "Qwen3.8-27B-GGUF/unsloth/default/mtp-Qwen3.8-27B-Q4_0.gguf";
 const mtpRow = { path: MTP, kind: "draft", sizeGb: 1.28, ggufMeta: { blockCount: 65 } };
-const moeDraft = { path: "m/mtp-moe.gguf", kind: "draft", sizeGb: 1.5, ggufMeta: { blockCount: 1, expertCount: 8, expertBytes: 2 ** 30 } };
+const moeDraft = { path: "m/mtp-moe.gguf", kind: "draft", sizeGb: 1.5, ggufMeta: { blockCount: 1, expertCount: 8, partSizes: { "expert-layers-in-ram": 2 ** 30 } } };
 const draftOf = (config, row = mtpRow) => {
   const d = P.CellDraft.of({ fields: P.CellFields.ofConfig({ SPEC_TYPE: "draft-mtp", SPEC_DRAFT_MODEL_FILE: row?.path || MTP, ...config }, {}), row });
   return d && { gb: d.gb, place: Object.fromEntries(Object.entries(d.place).map(([k, v]) => [k, typeof v === "number" ? r6(v) : v])),
@@ -141,8 +142,7 @@ const brief = (m) => m && { draft: m.draft ? m.draft.state : null, cards: m.draf
 out.modelDraft = { mtp: brief(withDraft({})), ram: brief(withDraft({ SPEC_DRAFT_N_GPU_LAYERS: "0" })), none: brief(withDraft({ SPEC_TYPE: "none" })),
                    ngram: brief(withDraft({ SPEC_TYPE: "ngram-simple" })), noFile: brief(withDraft({ SPEC_DRAFT_MODEL_FILE: "" })),
                    unsized: brief(withDraft({}, null)) };
-console.log(JSON.stringify(out));
-'''
+''' + emit("out")
 
 
 def main():
@@ -203,7 +203,8 @@ def main():
     bf = got["buffers"]
     check(bf["both"] == r6((512 * 80 * 8192 * 2 * 2.5 + 1024 * 8192 * 2 * 4) / 2 ** 30) and bf["batchOnly"] == r6((1024 * 80 * 8192 * 2 * 2.5 + 1024 * 8192 * 2 * 4) / 2 ** 30),
           "буферы: граф физического батча по всем слоям и планировщик логического; физический не сказан — равен логическому")
-    check(bf["none"] == 0 and bf["noWidth"] == 0, "negative: без батчей или без ширины модели буферов 0")
+    check(bf["none"] is None and bf["noWidth"] is None and bf["microOnly"] == 1.5625,
+          "#679: без размеров или ширины нет оценки, только физический пакет даёт граф без планировщика")
 
     print("модель ячейки:")
     md = got["model"]
@@ -217,8 +218,8 @@ def main():
     check(md["moe"]["experts"] == 512 and md["moe"]["expertsGb"] == 40 and md["moe"]["layers"] == 48,
           "у MoE — число экспертов и их вес из заголовка (байты тензоров экспертов)")
     check(md["none"] is None, "negative: строки модели в библиотеке нет — модель не известна (null), а не нули")
-    check(md["headless"] == {"weightsGb": 7, "kvGb": 0, "batchGb": 0, "layers": 0, "experts": 0, "expertsGb": 0, "draft": None,
-                             "draftCardsGb": 0, "draftRamGb": 0, "filesGb": 7, "totalGb": 7},
+    check(md["headless"] == {"weightsGb": 7, "kvGb": 0, "batchGb": None, "layers": 0, "experts": None, "expertsGb": None, "draft": None,
+                             "draftCardsGb": 0, "draftRamGb": 0, "filesGb": 7, "totalGb": None, "batchUnknown": "batchHeaderUnknown"},
           "строка есть, заголовка нет — вес по файлу, слоёв 0: план такой модели не строится (PlacementPlan.known)")
 
     print("черновик спекуляции — что грузит старт (contract/draft_load.json, та же таблица у сборщика команды):")

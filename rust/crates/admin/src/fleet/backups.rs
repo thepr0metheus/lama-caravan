@@ -3,6 +3,7 @@
 use super::launch::LaunchScript;
 use crate::app::App;
 use crate::config::fields::ConfigFields;
+use crate::domain::build_fields::Field;
 use files::AtomicFile;
 use os::LocalTime;
 use rules::{AppError, Coerce, PythonJson};
@@ -39,18 +40,22 @@ impl<'app> ConfigBackups<'app> {
 
     /// The folder of a backup's compute target.
     fn target_segment(config: &Value, gpu_name: &str) -> String {
-        if Coerce::stripped(config.get("N_GPU_LAYERS")) == "0" { "CPU".to_string() } else { Self::safe_segment(gpu_name, "GPU") }
+        if Coerce::stripped(Field::N_GPU_LAYERS.in_value(config)) == "0" {
+            "CPU".to_string()
+        } else {
+            Self::safe_segment(gpu_name, "GPU")
+        }
     }
 
     fn meta(config: &Value) -> Map<String, Value> {
-        let path = Coerce::text(config.get("MODEL_FILE"));
+        let path = Coerce::text(Field::MODEL_FILE.in_value(config));
         let name = Path::new(&path).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let mut out = Map::new();
         out.insert("modelName".to_string(), json!(name));
         out.insert("modelPath".to_string(), json!(path));
-        out.insert("port".to_string(), json!(Coerce::text(config.get("PORT"))));
-        out.insert("ctxSize".to_string(), json!(Coerce::text(config.get("CTX_SIZE"))));
-        out.insert("gpuLayers".to_string(), json!(Coerce::text(config.get("N_GPU_LAYERS"))));
+        out.insert("port".to_string(), json!(Coerce::text(Field::PORT.in_value(config))));
+        out.insert("ctxSize".to_string(), json!(Coerce::text(Field::CTX_SIZE.in_value(config))));
+        out.insert("gpuLayers".to_string(), json!(Coerce::text(Field::N_GPU_LAYERS.in_value(config))));
         out
     }
 
@@ -99,8 +104,9 @@ impl<'app> ConfigBackups<'app> {
         if host_id.is_empty() {
             return Err(AppError::new("hostId is required"));
         }
-        let config =
-            body.get("config").filter(|config| config.is_object() && !Coerce::stripped(config.get("MODEL_FILE")).is_empty());
+        let config = body
+            .get("config")
+            .filter(|config| config.is_object() && !Coerce::stripped(Field::MODEL_FILE.in_value(config)).is_empty());
         let config = config.ok_or_else(|| AppError::new("a config with MODEL_FILE is required"))?;
         let name = LaunchScript::sanitize_snapshot_name(&Coerce::text(body.get("name")));
         if name.is_empty() {

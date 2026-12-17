@@ -105,13 +105,15 @@ impl GpuProbe {
     /// Per-process GPU memory, so the controller can map a server's pid to the cards it occupies: `[{gpuUuid, pid, name, usedMiB}]`. A name with a comma
     /// in it stays whole: the memory is the last column.
     pub fn apps(commands: &dyn Commands) -> Vec<Value> {
-        let Ok(ran) = commands.run(&["nvidia-smi", Self::APPS_QUERY, Self::FORMAT], Self::TIMEOUT) else {
-            return Vec::new();
-        };
-        if !ran.ok() {
-            return Vec::new();
-        }
-        ran.stdout.lines().filter_map(Self::app).collect()
+        // absent-ok: the board draws a machine whose nvidia-smi did not answer as one with no process on its cards, as it always has.
+        Self::apps_read(commands).unwrap_or_default()
+    }
+
+    /// The same, and none where `nvidia-smi` did not answer: a trial weighs a card it read (#223), and a card it could not read is not
+    /// one its engine left empty.
+    pub fn apps_read(commands: &dyn Commands) -> Option<Vec<Value>> {
+        let ran = commands.run(&["nvidia-smi", Self::APPS_QUERY, Self::FORMAT], Self::TIMEOUT).ok()?;
+        ran.ok().then(|| ran.stdout.lines().filter_map(Self::app).collect())
     }
 
     fn app(line: &str) -> Option<Value> {

@@ -1,0 +1,30 @@
+{
+  "about": "Where the voice clone's files land in the library and where its cell reads them (#518), from the library's root: each set by the word of its row, the files of its own folder first, then its companions'. The controller's import (rust/crates/admin/src/models/agent_downloads/weights/tests.rs) and the cell server (scripts/test_tts_server.py) are both held to this one table: a place changed for one of them turns the other's test red.",
+  "sets": {
+    "xtts": [
+      "XTTS-v2/coqui/default/config.json",
+      "XTTS-v2/coqui/default/model.pth",
+      "XTTS-v2/coqui/default/vocab.json"
+    ],
+    "cosyvoice": [
+      "CosyVoice2-0.5B/FunAudioLLM/default/cosyvoice2.yaml",
+      "CosyVoice2-0.5B/FunAudioLLM/default/llm.pt",
+      "CosyVoice2-0.5B/FunAudioLLM/default/flow.pt",
+      "CosyVoice2-0.5B/FunAudioLLM/default/hift.pt",
+      "CosyVoice2-0.5B/FunAudioLLM/default/campplus.onnx",
+      "CosyVoice2-0.5B/FunAudioLLM/default/speech_tokenizer_v2.onnx",
+      "CosyVoice2-0.5B/FunAudioLLM/default/CosyVoice-BlankEN/config.json",
+      "CosyVoice2-0.5B/FunAudioLLM/default/CosyVoice-BlankEN/generation_config.json",
+      "CosyVoice2-0.5B/FunAudioLLM/default/CosyVoice-BlankEN/merges.txt",
+      "CosyVoice2-0.5B/FunAudioLLM/default/CosyVoice-BlankEN/model.safetensors",
+      "CosyVoice2-0.5B/FunAudioLLM/default/CosyVoice-BlankEN/tokenizer_config.json",
+      "CosyVoice2-0.5B/FunAudioLLM/default/CosyVoice-BlankEN/vocab.json"
+    ],
+    "f5": [
+      "F5-TTS/SWivid/default/F5TTS_v1_Base/model_1250000.safetensors",
+      "F5-TTS/SWivid/default/F5TTS_v1_Base/vocab.txt",
+      "vocos-mel-24khz/charactr/default/config.yaml",
+      "vocos-mel-24khz/charactr/default/pytorch_model.bin"
+    ]
+  }
+}

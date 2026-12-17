@@ -1,12 +1,13 @@
 //! The files a cell's launch uses, and how they stand against Hugging Face.
 
+use crate::domain::build_fields::BuildFields;
 use rules::Coerce;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// The files a llama.cpp cell takes at launch, each under its role on the card.
 pub struct LaunchFiles<'config> {
-    config: &'config Map<String, Value>,
+    config: &'config BuildFields,
     model_path: String,
 }
 
@@ -16,7 +17,7 @@ impl<'config> LaunchFiles<'config> {
     const SHOWN: [&'static str; 3] = ["size", "date", "unknown"];
 
     /// The files of `config`, with the model the slot names when the config names none.
-    pub fn new(config: &'config Map<String, Value>, model_path: &str) -> Self {
+    pub fn new(config: &'config BuildFields, model_path: &str) -> Self {
         Self { config, model_path: model_path.to_string() }
     }
 
@@ -24,7 +25,7 @@ impl<'config> LaunchFiles<'config> {
     pub fn files(&self) -> Vec<(&'static str, String)> {
         let mut out: Vec<(&'static str, String)> = Vec::new();
         for (field, role) in Self::FIELDS {
-            let said = Coerce::stripped(self.config.get(field));
+            let said = Coerce::stripped(self.config.get_named(field));
             let reference =
                 if said.is_empty() && field == "MODEL_FILE" { Coerce::strip(&self.model_path).to_string() } else { said };
             if !reference.is_empty() && !out.iter().any(|(_, held)| *held == reference) {
@@ -85,9 +86,9 @@ mod tests {
     #[test]
     fn a_file_of_a_launch_is_named_once() {
         let config = json!({"MODEL_FILE": "a.gguf", "MMPROJ_FILE": "a.gguf", "SPEC_DRAFT_MODEL_FILE": " d.gguf "});
-        let config = config.as_object().unwrap();
-        assert_eq!(LaunchFiles::new(config, "").files(), [("model", "a.gguf".to_string()), ("draft", "d.gguf".to_string())]);
-        let empty = Map::new();
+        let config = BuildFields::of_value(&config);
+        assert_eq!(LaunchFiles::new(&config, "").files(), [("model", "a.gguf".to_string()), ("draft", "d.gguf".to_string())]);
+        let empty = BuildFields::new();
         assert_eq!(LaunchFiles::new(&empty, "m.gguf").files(), [("model", "m.gguf".to_string())]);
     }
 
@@ -95,7 +96,8 @@ mod tests {
     fn a_file_stands_as_the_report_says() {
         let report = json!({"repos": {"r": {"files": {"a/b.gguf": {"state": "size"}, "c.gguf": {"state": "same"}}}}});
         let config = json!({"MODEL_FILE": "/models/a/b.gguf", "MMPROJ_FILE": "c.gguf"});
-        let files = LaunchFiles::new(config.as_object().unwrap(), "");
+        let config = BuildFields::of_value(&config);
+        let files = LaunchFiles::new(&config, "");
         assert_eq!(files.fresh(&report, Path::new("/models")), [json!({"role": "model", "file": "b.gguf", "state": "size"})]);
         assert_eq!(LaunchFiles::state_of("/elsewhere/x", &report, Path::new("/models")), "");
     }

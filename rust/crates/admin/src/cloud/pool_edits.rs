@@ -7,6 +7,7 @@ use crate::common::cloud_file::{AccountModelJobs, AddedModels, ModelLevels, Mode
 use crate::common::cloud_pools::CloudPools;
 use crate::common::cloud_sources::CloudSources;
 use crate::proxies::config::ProxiesConfig;
+use crate::proxies::service::Services;
 use rules::{AppError, ClientDeny, Coerce, EntryModels};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -101,8 +102,15 @@ impl PoolDesk<'_> {
         Ok(kept)
     }
 
-    /// One more row at the end of the pool: cabled when `target` says to what.
-    pub fn add_row(&self, pool_id: &str, target: Option<&Value>, name_after: Option<&Value>) -> Result<Value, AppError> {
+    /// One more row of the pool: cabled when `target` says to what. `at` ({row, before}) puts it beside the row the
+    /// cable was carried to (issue #43); without it, or when the row is gone, at the end as before.
+    pub fn add_row(
+        &self,
+        pool_id: &str,
+        target: Option<&Value>,
+        name_after: Option<&Value>,
+        at: Option<&Value>,
+    ) -> Result<Value, AppError> {
         let mut data = self.cloud().load();
         let mut pool = Self::pool_of(&data, pool_id)?;
         let cabled_before = Self::cabled(&pool);
@@ -110,11 +118,27 @@ impl PoolDesk<'_> {
         Coerce::extend(&mut row, &Self::target_of(&data, target)?);
         Self::keep_model(&mut data, &row);
         let has_cable = Coerce::truthy(row.get("accountId")) || Coerce::truthy(row.get("output"));
-        Self::push_row(&mut pool, row);
+        Self::insert_row(&mut pool, row, at);
         if has_cable {
             self.named_after(&data, &mut pool, name_after, cabled_before);
         }
         self.save_pool_in(&mut data, &pool)
+    }
+
+    /// A row beside the one named in `at` (before it, or after), else at the end — the same insert the reorder uses.
+    fn insert_row(pool: &mut Value, row: Value, at: Option<&Value>) {
+        let Some(rows) = pool.get_mut("steps").and_then(Value::as_array_mut) else { return };
+        if let Some(at) = at {
+            let id = Coerce::text(at.get("row"));
+            if !id.is_empty()
+                && let Some(pos) = rows.iter().position(|r| Coerce::text(r.get("id")) == id)
+            {
+                let before = Coerce::truthy(at.get("before"));
+                rows.insert(if before { pos } else { pos + 1 }, row);
+                return;
+            }
+        }
+        rows.push(row);
     }
 
     /// The row's output cabled to `target`, or its cable taken away.
@@ -256,27 +280,6 @@ impl PoolDesk<'_> {
         self.save_pool_in(&mut data, &pool)
     }
 
-    /// What the board names as the reader of a part no pool's rows can take. The rule is asked before the write, so the
-    /// board's error and the entry's refusal are one answer, said by the same words: this file does not decide what a reader
-    /// is, and it does not write what the answer refuses.
-    ///
-    /// The key is the rule's name (`EntryModels::READER_FIELD`), so the door that writes it and the reading that reads it
-    /// say one word. Nothing named is written as nothing, not as an empty name: the absence is kept as the absence it is.
-    pub fn set_reader(&self, supplied: &Value) -> Result<Value, AppError> {
-        if !supplied.is_object() {
-            return Err(AppError::new("body must be an object"));
-        }
-        let mut data = self.cloud().load();
-        let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));
-        if let Some(refusal) = self.cloud().board_names(&data).can_write(&named) {
-            return Err(AppError::with_status(refusal.error.message, refusal.error.status));
-        }
-        let said = if named.is_empty() { Value::Null } else { json!(named) };
-        Coerce::put(&mut data, EntryModels::READER_FIELD, said.clone());
-        self.cloud().save(&data)?;
-        Ok(said)
-    }
-
     /// One more step at the end of the pool.
     pub fn add_step(&self, pool_id: &str, account_id: &str, model: Option<&Value>) -> Result<Value, AppError> {
         let mut data = self.cloud().load();
@@ -302,38 +305,42 @@ impl PoolDesk<'_> {
         let mut data = self.cloud().load();
         let pool = Self::pool_of(&data, pool_id)?;
         let id = Coerce::text(pool.get("id"));
-        let config = self.proxies();
-        let mut payload = config.load()?;
-        let held = CloudModelRefs::new(&payload).held(&id);
-        let (empty, rules) = (json!({}), held.get("rules").cloned().unwrap_or_else(|| json!([])));
+        let (config, empty) = (self.proxies(), json!({}));
         let answer = resolution.filter(|said| said.is_object()).unwrap_or(&empty);
-        let mut onto = Coerce::stripped(answer.get("moveTo"));
-        let (mut moved, mut cut) = (0, 0);
-        let cables = Coerce::i64_or_zero(held.get("cables"));
-        if cables > 0 || Coerce::truthy(Some(&rules)) {
-            if !onto.is_empty() {
-                if onto == id {
-                    return Err(AppError::new("move the cables onto another pool"));
+        let (moved, cut, onto, unclosed) = config.change(|stored| {
+            let mut payload = config.load_from(stored)?;
+            let held = CloudModelRefs::new(&payload).held(&id);
+            let rules = held.get("rules").cloned().unwrap_or_else(|| json!([]));
+            let mut onto = Coerce::stripped(answer.get("moveTo"));
+            let (mut moved, mut cut) = (0, 0);
+            let cables = Coerce::i64_or_zero(held.get("cables"));
+            if cables > 0 || Coerce::truthy(Some(&rules)) {
+                if !onto.is_empty() {
+                    if onto == id {
+                        return Err(AppError::new("move the cables onto another pool"));
+                    }
+                    let output = ProxiesConfig::pool_output(&Self::pool_of(&data, &onto)?);
+                    moved = CloudModelRefs::move_onto(&mut payload, &id, &onto, Some(&output));
+                } else if Coerce::truthy(answer.get("cut")) {
+                    cut = CloudModelRefs::cut(&mut payload, &id);
+                } else {
+                    return Err(AppError::with_status(
+                        format!(
+                            "pool {id}: {cables} cable(s) and rules {} lead to it in Routing — move them onto another pool, or disconnect them",
+                            rules::PyRepr::of_value(&rules)
+                        ),
+                        409,
+                    ));
                 }
-                let output = ProxiesConfig::pool_output(&Self::pool_of(&data, &onto)?);
-                moved = CloudModelRefs::move_onto(&mut payload, &id, &onto, Some(&output));
-            } else if Coerce::truthy(answer.get("cut")) {
-                cut = CloudModelRefs::cut(&mut payload, &id);
             } else {
-                return Err(AppError::with_status(
-                    format!(
-                        "pool {id}: {cables} cable(s) and rules {} lead to it in Routing — move them onto another pool, or disconnect them",
-                        rules::PyRepr::of_value(&rules)
-                    ),
-                    409,
-                ));
+                onto = String::new();
             }
-        } else {
-            onto = String::new();
-        }
-        let mut routes = payload.get("routes").cloned().unwrap_or_else(|| json!([]));
-        let unclosed = Self::unclose(&mut routes, &id);
-        config.save(routes, payload.get("routers").cloned(), None)?;
+            let mut routes = payload.get("routes").cloned().unwrap_or_else(|| json!([]));
+            let unclosed = Self::unclose(&mut routes, &id);
+            config.put_routes(stored, &routes, payload.get("routers").cloned())?;
+            Ok((moved, cut, onto, unclosed))
+        })?;
+        Services::of(self.app).start_proxy();
         if let Some(pools) = data.get_mut("pools").and_then(Value::as_array_mut) {
             pools.retain(|row| row.is_object() && Coerce::text(row.get("id")) != id);
         }
@@ -368,3 +375,6 @@ impl PoolDesk<'_> {
         CloudData::of(self.app).load()
     }
 }
+
+#[cfg(test)]
+mod tests;

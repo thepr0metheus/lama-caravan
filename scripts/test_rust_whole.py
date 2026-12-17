@@ -21,9 +21,11 @@ import tarfile
 import tempfile
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _contract import Contract  # noqa: E402
 from _ports import free_port  # noqa: E402
 from test_rust_alone import Caravan, Check, SlowClient, listening, until  # noqa: E402
 from test_rust_scout_conformance import StandIns  # noqa: E402
@@ -35,8 +37,21 @@ MODEL_BYTES = b"GGUF" + bytes(range(256)) * 64
 NAME = "whole-small"
 
 
+def left_running(mark):
+    """The processes of a run that are still alive, by the folder the run was made in: every program of it — the controller, the proxy,
+    a scout, the stand-ins a scout runs — carries that path in its command line. Said, not guessed: `ps` is what the machine says."""
+    listed = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    return [line.strip()[:160] for line in listed.splitlines()
+            if mark in line and line.split(maxsplit=1)[0] != str(os.getpid())]
+
+
 class Scout:
-    """The scout of one machine, in a folder of its own: what `install.sh` leaves, with stand-ins for the card and the server."""
+    """The scout of one machine, in a folder of its own, with stand-ins for the card and the server: a machine with the llama.cpp build of
+    before (`llamaServerBin`), as `install.sh` left one before #420, and with the version of llama.cpp's package installed whole beside it
+    — a start runs only on a version of its package (#424), and the scout runs that version's server, the same stand-in."""
+
+    #: The version llama.cpp's package pins: the folder a start names (`engineHome`).
+    LLAMA_PIN = tomllib.loads((ROOT / "engines/llama-server/engine.toml").read_text(encoding="utf-8"))["source"]["git"]["tag"]
 
     def __init__(self, base, program, host_id=None):
         self.base = base
@@ -54,16 +69,32 @@ class Scout:
         # Asked to, it pauses after each piece of a stream: a long answer, which a scout handed a release is to wait for.
         server = server.replace("                self.wfile.flush()\n", "                self.wfile.flush()\n                time.sleep(float(body.get(\"pause\") or 0))\n", 1)
         self.stand_ins.write("llama-server", server)
+        self.stand_ins.answers_help()
         self.cache = base / "cache"
         self.cache.mkdir(parents=True)
         (base / "home").mkdir()
+        version = base / "home" / "engines" / "llama-server" / self.LLAMA_PIN
+        (version / "build" / "bin").mkdir(parents=True)
+        (version / "build" / "bin" / "llama-server").write_text(server, encoding="utf-8")
+        (version / "build" / "bin" / "llama-server").chmod(0o755)
+        (version / ".caravan-engine.json").write_text(json.dumps({"state": "installed", "finishedAt": 1}), encoding="utf-8")
         self.config = base / "config.json"
         named = {"hostId": host_id, "displayName": host_id} if host_id else {}
         self.config.write_text(json.dumps({"llamaServerBin": str(self.stand_ins.cell), "modelsBasePath": str(self.cache), "llamaBuildsKeep": 5, "listenHost": "0.0.0.0", "listenPort": self.port, **named}))
-        self.env = dict(os.environ)
-        self.env.update({"HOME": str(base / "home"), "PATH": f"{self.stand_ins.folder}{os.pathsep}{self.env.get('PATH', '')}", "LAMA_CARAVAN_SERVER_CELLS_DIR": str(base / "server-cells"), "CARAVAN_SCOUT_ROOT": str(base), "TZ": "UTC"})
+        self.env = self.environment(base, self.stand_ins)
         self.log = open(base / "scout.log", "wb")
         self.start()
+
+    @staticmethod
+    def environment(base, stand_ins):
+        """What the scout of the story runs with: its home and folders under `base`, the stand-ins first on its path, and the machine of
+        the story — the stand's memory file, not the runner's. A start of no RAM promise is held to what the machine has free and refused
+        with less than a GiB (#316), and the runner shares its machine with the fleet's cells: on 2026-11-30 a Basalt and an engine beside
+        it left the runner 0.4 GiB, and three steps of this story were refused. `test_scout_machine_stand.py` holds this."""
+        env = dict(os.environ)
+        env.update({"HOME": str(base / "home"), "PATH": f"{stand_ins.folder}{os.pathsep}{env.get('PATH', '')}", "LAMA_CARAVAN_SERVER_CELLS_DIR": str(base / "server-cells"),
+                    "CARAVAN_SCOUT_ROOT": str(base), "TZ": "UTC", "CARAVAN_SCOUT_MEMINFO": str(stand_ins.meminfo)})
+        return env
 
     def start(self):
         self.process = subprocess.Popen([str(self.program), "--config", str(self.config), "--state", str(self.base / "state.json")], cwd=self.base, env=self.env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -72,11 +103,19 @@ class Scout:
         return json.loads(self.config.read_text()).get("controllerToken") or ""
 
     def stop(self):
-        try:
-            os.killpg(self.process.pid, signal.SIGTERM)
-            self.process.wait(5)
-        except (ProcessLookupError, subprocess.TimeoutExpired):
-            self.process.kill()
+        """The scout and what it started. It was asked for a session of its own, so everything it runs — a stand-in reading its help,
+        a cell that stands — belongs to its group: the group is stopped, not the leader alone, which is how nine `llama-server --help`
+        of these stand-ins came to sleep on the owner's Mac with no parent left (issue #247)."""
+        for number in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(self.process.pid, number)
+            except ProcessLookupError:
+                break  # the group is empty already: nothing is left to stop
+            try:
+                self.process.wait(5)
+                break
+            except subprocess.TimeoutExpired:
+                continue  # SIGTERM did not move it in 5 s: the same group goes by SIGKILL
         self.log.close()
 
 
@@ -147,10 +186,24 @@ class Whole:
         """What the cell's log says now, in one line."""
         return " ".join(str(line) for line in self.on_scout("GET", f"/api/llama-node/log?cell={self.cell_id}&lines={lines}")[1].get("lines") or [])
 
+    def parallel_alias(self):
+        """The id of the alias that says the parallel requests: the controller makes the ready aliases on the first ask, and the build's values are named by their ids."""
+        if getattr(self, "parallel_id", None) is None:
+            self.check.that(self.ask("POST", "/api/aliases/ready", {})[0] == 200, "the ready aliases were not made")
+            rows = self.ask("GET", "/api/aliases")[1].get("aliases") or []
+            found = [row.get("id") for row in rows if row.get("role") == "parallel"]
+            self.check.that(len(found) == 1, f"the alias of the parallel requests is not one: {found}")
+            self.parallel_id = found[0] if found else "parallel"
+        return self.parallel_id
+
     def saved(self, config, cell_id=None):
-        """The board's settings of a cell: of the cell named, or of a new one on the machine, whose name the answer says."""
+        """The board's settings of a cell: of the cell named, or of a new one on the machine, whose name the answer says. The engine of these
+        cells starts from alias commands (#651, 5.5): its parallel requests are the value `parallel`, said with the save, and the rest of the
+        save is the model and the name."""
         where = {"cellId": cell_id} if cell_id else {"hostId": self.host}
-        status, said, _ = self.ask("POST", "/api/topology/server-cell/save-config", {**where, "config": config, "cacheModels": True})
+        fields = {key: value for key, value in config.items() if key != "PARALLEL"}
+        values = {self.parallel_alias(): config["PARALLEL"]} if "PARALLEL" in config else {}
+        status, said, _ = self.ask("POST", "/api/topology/server-cell/save-config", {**where, "values": values, "config": fields, "cacheModels": True})
         self.check.that(status == 200 and said.get("cellId"), f"the settings: {status} {said}")
         return said.get("cellId")
 
@@ -188,12 +241,71 @@ class Whole:
         answer = self.act("start")
         self.check.that(answer[0] == 200, f"the start: {answer[1]}")
         self.check.that(self.ran(), f"the cell did not run on a port its scout leased: {self.scouts_cell()} {self.told()}")
-        self.check.that(22001 <= (self.cell or 0) <= 22999, f"the port is not of the cells' range: {self.cell}")
+        cells = self.caravan.cells
+        self.check.that(cells.holds(self.cell or 0), f"the port is not of the cells' range {cells.base}–{cells.upper}: {self.cell}")
         # A beat says it now, not at the minute's end. The pull an open board kicks gives up after 2 s, and on a Mac the scout's state takes longer.
         beat = SlowClient(self.scout.port).post("/api/heartbeat", b"{}", {"X-Caravan-Token": self.scout.token()})
         self.check.that(beat == 200, f"the scout did not beat when asked: {beat}")
         running = lambda: (self.boards_cell() or {}).get("phase") == "running"  # noqa: E731
         self.check.that(until(running, 30), f"the board does not show the cell running: {self.boards_cell()}")
+
+    def a_fast_disk_for_the_groups(self):
+        """Where the machine keeps the files of its groups' assemblies (issue #303): an assembly that joins a group is asked of that disk
+        before its first start, so a machine the story makes a group on has one chosen, as the operator chooses it on the machine's page.
+        Without it the board refuses the add and says these words, and the group steps would be about a machine nobody set up."""
+        shelf = self.scout.base / "work"
+        status, said, _ = self.ask("POST", "/api/topology/client-llama/cache-work", {"hostId": self.host, "path": str(shelf)})
+        work = (said.get("modelCache") or {}).get("work") or {}
+        self.check.that(
+            status == 200 and work.get("chosen") is True and work.get("dir") == str(shelf),
+            f"the machine's fast disk for its groups: {status} {said}",
+        )
+
+    def measured_in_a_group(self):
+        """An on-demand group of the machine's one card takes the board's cell (issue #301), and once the cell answered its health its scout
+        measured the run, and the controller keeps it with the assembly: the seconds from its launch to its first healthy answer, the card's
+        memory its processes hold — none, read, on the stand-in's card — and the machine's. The group is made off (issue #460), and the
+        running cell is taken in with the group switched on by one request (`switchOn`, issue #454): taken into a group still off, it would
+        stop. The group goes after, and leaves the story the board it had. Its assembly's files lie on the machine's fast disk, which the
+        step before chose (issue #303)."""
+        status, said, _ = self.ask("POST", "/api/on-demand/group/create", {"hostId": self.host, "cards": [0]})
+        group = (said.get("group") or {}).get("id")
+        self.check.that(status == 200 and (said.get("group") or {}).get("on") is False, f"a group of the machine's card, made off: {status} {said}")
+        status, said, _ = self.ask("POST", "/api/on-demand/group/add", {"groupId": group, "cellId": self.board_id, "switchOn": True})
+        cells = [cell.get("cellId") for cell in (said.get("group") or {}).get("cells") or []]
+        switched = (said.get("group") or {}).get("on") is True
+        self.check.that(status == 200 and cells == [self.board_id] and switched, f"the board's cell taken in, and the group on: {status} {said}")
+        copies = (said.get("copies") or {}).get("copies") or []
+        self.check.that(len(copies) == 1 and copies[0].get("asked") is True,
+                        f"joining asked the machine to copy the model: {copies}")
+        copy = self.scout.base / "work" / MODEL
+        self.check.that(until(copy.is_file, 15) and copy.read_bytes() == MODEL_BYTES, "joining put the model on the fast disk")
+        last = {}
+        for _ in range(30):
+            SlowClient(self.scout.port).post("/api/heartbeat", b"{}", {"X-Caravan-Token": self.scout.token()})
+            groups = self.ask("GET", f"/api/on-demand/groups?hostId={self.host}")[1].get("groups") or [{}]
+            last = ((groups[0].get("cells") or [{}])[0]).get("lastRun") or {}
+            if last.get("state") == "measured":
+                break
+            time.sleep(1)
+        seconds, ram = last.get("healthSeconds"), last.get("ramMiB")
+        taken = isinstance(seconds, (int, float)) and seconds >= 0 and last.get("vramMiB") == [] and (ram is None or (isinstance(ram, int) and ram >= 0))
+        self.check.that(last.get("state") == "measured" and taken, f"what the start took, as its scout measured it: {last} {self.scouts_cell()}")
+        status, said, _ = self.ask("POST", "/api/on-demand/group/delete", {"groupId": group})
+        self.check.that(status == 200, f"the group goes: {status} {said}")
+        self.check.that(copy.is_file(), "the model stays on the fast disk after the group goes")
+
+    def one_copy_of_an_assembly(self):
+        """A machine keeps one copy of an assembly (issue #110): a new cell of the board cell's model and settings, by another name and on another
+        card, is refused with the kept cell's name, and the board shows no second cell."""
+        def cells_here():
+            return [cell.get("cellId") for node in self.ask("GET", "/api/topology")[1].get("nodes") or [] if node.get("id") == self.host
+                    for cell in node.get("servers") or []]
+        before = cells_here()
+        copy = {"MODEL_FILE": MODEL, "CTX_SIZE": "2048", "N_GPU_LAYERS": "99", "MODEL_NAME": f"{NAME}-copy", "MAIN_GPU": "0"}
+        status, said, _ = self.ask("POST", "/api/topology/server-cell/save-config", {"hostId": self.host, "values": {}, "config": copy, "cacheModels": True})
+        self.check.that(status == 409 and self.board_id in str(said.get("error")), f"a second copy of the board's cell: {status} {said}")
+        self.check.that(cells_here() == before, f"a refused copy left a cell on the board: {before} -> {cells_here()}")
 
     def through_the_scout_s_door(self):
         """The cell listens on its machine's loopback, where its command says, and the controller reaches it through the scout's door alone:
@@ -237,6 +349,7 @@ class Whole:
         client = self.ask("POST", "/api/consumers/create", {"name": "Whole"})[1]
         self.key = client.get("key")
         self.entry = self.ask("GET", "/api/agent-proxy-entry")[1].get("port")
+        self.check.that(self.entry == self.caravan.entry, f"the entry is not on the port this run gave it, {self.caravan.entry}: {self.entry}")
         auth = {"Authorization": f"Bearer {self.key}"}
         names = lambda: [row.get("id") for row in self.ask("GET", "/v1/models", port=self.entry, headers=auth)[1].get("data", [])]  # noqa: E731
         self.check.that(until(lambda: NAME in names(), 30), f"the client's list: {names()}")
@@ -252,6 +365,69 @@ class Whole:
         self.check.that(until(lambda: len(rows()) >= 2, 10), f"the journal: {rows()}")
         talk = self.ask("POST", "/api/cell-talk", {"cellId": self.cell_id, "mode": "text-chat", "text": "hi"})
         self.check.that(talk[0] == 200, f"the board's talk to the cell: {talk[0]} {talk[1]}")
+
+    def both_assemblies_answer_on_one_card(self):
+        """The card holds both requested assemblies of its group (issue #468). The second waits to start during the first one's
+        stream. The stream reaches its end, both assemblies answer, and the controller records the second start without a stop.
+        The story removes the group and the second assembly afterward."""
+        auth = {"Authorization": f"Bearer {self.key}"}
+        other = self.saved({"MODEL_FILE": MODEL, "CTX_SIZE": "1024", "N_GPU_LAYERS": "99", "MODEL_NAME": f"{NAME}-b"})
+        status, said, _ = self.ask("POST", "/api/on-demand/group/create", {"hostId": self.host, "cards": [0]})
+        group = (said.get("group") or {}).get("id")
+        # Made off (issue #460): the board's running cell goes in with the group switched on, and keeps the card; the other joins it after.
+        taken = self.ask("POST", "/api/on-demand/group/add", {"groupId": group, "cellId": self.board_id, "switchOn": True})
+        joined = self.ask("POST", "/api/on-demand/group/add", {"groupId": group, "cellId": other})
+        self.check.that(status == 200 and taken[0] == 200 and joined[0] == 200, f"the group: {status} {said} {taken[:2]} {joined[:2]}")
+        names = lambda: [row.get("id") for row in self.ask("GET", "/v1/models", port=self.entry, headers=auth)[1].get("data", [])]  # noqa: E731
+        beat = lambda: SlowClient(self.scout.port).post("/api/heartbeat", b"{}", {"X-Caravan-Token": self.scout.token()})  # noqa: E731
+        self.check.that(until(lambda: beat() == 200 and f"{NAME}-b" in names(), 30), f"the assembly off the card is a model clients call: {names()}")
+        answers = {}
+
+        def shown():
+            groups = self.ask("GET", f"/api/on-demand/groups?hostId={self.host}")[1].get("groups") or []
+            return next((row for row in groups if row.get("id") == group), {})
+
+        def holders():
+            lanes = (shown().get("switch") or {}).get("lanes") or []
+            return [holder["cellId"] for lane in lanes if lane.get("card") == 0 for holder in lane.get("holders", [])]
+
+        def queues():
+            return {row["cellId"]: row.get("queue") or {} for row in shown().get("cells", [])}
+
+        def waiting_during_stream():
+            said = queues()
+            return said.get(self.board_id, {}).get("running", 0) > 0 and said.get(other, {}).get("waiting", 0) > 0
+
+        def ask(key, body):
+            answers[key] = self.ask("POST", "/v1/chat/completions", body, port=self.entry, headers=auth)
+
+        self.check.that(until(lambda: holders() == [self.board_id], 15), f"only the first assembly is on the card: {holders()}")
+        began = time.monotonic()
+        # Keep the stream running across the proxy's state reports so the group's queues can show the overlap.
+        streaming = threading.Thread(target=ask, args=("stream", {"model": NAME, "messages": [], "stream": True, "pause": 5.0}))
+        streaming.start()
+        self.check.that(until(lambda: queues().get(self.board_id, {}).get("running", 0) > 0, 15), f"the first assembly is streaming: {queues()}")
+        waiting = threading.Thread(target=ask, args=("b", {"model": f"{NAME}-b", "messages": [{"role": "user", "content": "hi"}]}))
+        waiting.start()
+        self.check.that(until(waiting_during_stream, 10), f"the second assembly waits while the first answers: {queues()}")
+        waiting.join(60)
+        status, said, _ = answers.get("b", (0, {}, {}))
+        self.check.that(status == 200 and said.get("path") == "/v1/chat/completions", f"the request that waited for the card: {status} {said}")
+        switch = shown().get("switch") or {}
+        history = switch.get("history") or []
+        start = history[-1] if history else {}
+        started_beside = start.get("to") == other and "from" in start and start["from"] is None
+        both = sorted([self.board_id, other])
+        self.check.that(holders() == both and started_beside, f"both assemblies hold the card after the second start: {switch}")
+        streaming.join(60)
+        status, said, _ = answers.get("stream", (0, b"", {}))
+        text = said if isinstance(said, str) else said.decode() if isinstance(said, bytes) else json.dumps(said)
+        self.check.that(status == 200 and text.count("data: ") == 4 and text.strip().endswith("[DONE]"), f"the stream that overlapped the wait finishes whole: {status} {text[:300]}")
+        status, said, _ = self.ask("POST", "/v1/chat/completions", {"model": NAME, "messages": [{"role": "user", "content": "again"}]}, port=self.entry, headers=auth)
+        self.check.that(status == 200 and said.get("path") == "/v1/chat/completions" and holders() == both, f"the first assembly still answers on the shared card: {status} {said} {holders()}")
+        self.check.that(time.monotonic() - began < 120, "the stand-ins finish their requests within 120 seconds")
+        self.ask("POST", "/api/on-demand/group/delete", {"groupId": group})
+        self.ask("POST", "/api/topology/server-slot/delete", {"cellId": other})
 
     def stop_cell(self):
         answer = self.act("stop")
@@ -405,18 +581,30 @@ class Whole:
         self.check.that(until(lambda: not listening(self.cell), 15), "it still holds the port")
 
     def a_mark_outlives_its_model(self):
-        """The owner's like stays when the cell and the model's files go, for he may meet the model again on /hf (the owner, 2026-11-02): it is kept by the model's name, apart from both."""
+        """The owner's mark stays when the cell and the model's files go, for he may meet the model again on /hf (the owner, 2026-11-02): it is kept by the model's name, apart from both —
+        and it is the number of his presses, not a word (issue #180)."""
         model = MODEL.split("/")[0]
-        self.check.that(self.ask("POST", "/api/model-rating", {"model": model, "rating": "like"})[0] == 200, "the like")
+        status, said, _ = self.ask("POST", "/api/model-rating", {"model": model, "rating": "like"})
+        self.check.that(status == 200 and said.get("rating") == 1, f"the like, counted (issue #180): {status} {said}")
+        # The owner, 2026-11-23 (issue #180): «нажал 2 раза лайк = 👍2, нажал после этого 1 дизлайк = 👍1» — one number, moved by every press.
+        self.check.that(self.ask("POST", "/api/model-rating", {"model": model, "rating": "like"})[1].get("rating") == 2, "a second press of the like deepens the mark")
+        self.check.that(self.ask("POST", "/api/model-rating", {"model": model, "rating": "dislike"})[1].get("rating") == 1, "a press of the dislike moves the same number back")
+        self.check.that(self.ask("POST", "/api/model-rating", {"model": model, "rating": "love"})[0] == 400, "negative: a press of no kind the controller knows is refused")
+        self.check.that(self.ask("POST", "/api/model-engines", {"model": model, "engines": ["llama-server", "vllm", "llama-server"]})[1].get("engines") == ["llama-server", "vllm"], "the engine marks, a repeat one mark (issue #23)")
+        self.check.that(self.ask("POST", "/api/model-engines", {"model": model, "engines": ["nope"]})[0] == 400, "negative: an engine the registry does not name is refused")
         status, said, _ = self.ask("POST", "/api/topology/server-slot/delete", {"cellId": self.board_id})
         self.check.that(status == 200 and said.get("removed"), f"the cell's deletion: {status} {said}")
         original = self.caravan.base / "data" / "models" / MODEL
         status, said, _ = self.ask("POST", "/api/models/gc", {"files": [MODEL]})
         self.check.that(status == 200 and not original.exists(), f"the model's deletion: {status} {said}")
-        self.check.that(self.ask("GET", "/api/model-notes")[1].get("ratings", {}).get(model) == "like", "the like went with the model")
-        self.check.that(self.ask("GET", "/api/topology")[1].get("modelRatings", {}).get(model) == "like", "the board lost the like")
-        self.check.that(self.ask("POST", "/api/model-rating", {"model": model, "rating": ""})[0] == 200, "taking the like back")
-        self.check.that(model not in self.ask("GET", "/api/model-notes")[1].get("ratings", {}), "negative: a like taken back stays gone")
+        self.check.that(self.ask("GET", "/api/model-notes")[1].get("ratings", {}).get(model) == 1, "the mark went with the model")
+        self.check.that(self.ask("GET", "/api/model-notes")[1].get("engines", {}).get(model) == ["llama-server", "vllm"], "the engine marks went with the model too")
+        self.check.that(self.ask("GET", "/api/topology")[1].get("modelRatings", {}).get(model) == 1, "the board lost the mark")
+        self.check.that(self.ask("POST", "/api/model-rating", {"model": model, "rating": "dislike"})[1].get("rating") == 0, "presses balanced to nothing")
+        self.check.that(model not in self.ask("GET", "/api/model-notes")[1].get("ratings", {}),
+                         "negative: balanced presses leave no mark behind — no zero standing where an absence is")
+        self.check.that(self.ask("POST", "/api/model-engines", {"model": model, "engines": []})[1].get("engines") == [], "taking the engine marks back")
+        self.check.that(model not in self.ask("GET", "/api/model-notes")[1].get("engines", {}), "negative: engine marks taken back stay gone")
 
     def cannot_replace_itself(self):
         """A scout run from a build tree does not say a release: the board's button is refused in words, by the controller, before the scout is asked."""
@@ -436,7 +624,7 @@ class Whole:
         config = {"MODEL_FILE": MODEL, "CTX_SIZE": "4096", "PARALLEL": "3", "MODEL_NAME": NAME}
         self.check.that(self.saved(config, self.kept_id) == self.kept_id, "the settings to keep went to another cell")
         self.kept = (self.boards_cell() or {}).get("slotConfig")
-        self.check.that((self.kept or {}).get("PARALLEL") == "3", f"the board does not hold the settings: {self.kept}")
+        self.check.that(((self.kept or {}).get("roleWords") or {}).get("parallel") == "3", f"the board does not hold the settings: {self.kept}")
         status, said, _ = self.ask("POST", "/api/pools/create", {"name": "Keeps a cell"})
         self.check.that(status == 200, f"the pool to keep: {status} {said}")
         # A pool's row goes to the machine's model, not to a cell: a cell's port is its run's (MachineOutputs::output_id).
@@ -454,7 +642,10 @@ class Whole:
         self.check.that(until(lambda: (said().get("modelCache") or {}).get("budgetBytes") == 3 << 30, 15), f"the board does not read the limit: {said().get('modelCache')}")
 
     def documents(self):
-        """What the controller keeps beside the machine's own record: the cells' settings, the pools and their rows, the clients' routes."""
+        """What the controller keeps beside the machine's own record: the cells' settings, the pools and their rows, the clients' routes.
+        A change of the last seconds waits for the admin document's writer (issue #105): a settings export writes it to the file first."""
+        status, _said, _ = self.ask("GET", "/api/settings/export")
+        self.check.that(status == 200, f"the settings export, which writes the admin document first: {status}")
         data = self.caravan.base / "data"
         admin = json.loads((data / "state" / "admin.json").read_text(encoding="utf-8"))
         kept = {path.name: json.loads(path.read_text(encoding="utf-8")) for path in sorted((data / "config").glob("*.json"))}
@@ -474,7 +665,8 @@ class Whole:
 
     def a_new_scout_finds_its_cells(self):
         """A cell's settings are the controller's, not the machine's (the owner, 2026-11-02: "they must be kept on the caravan, not on the machines with a scout"). The
-        scout let go and taken off with every file of its own, another one installed under the machine's name finds each cell as it was."""
+        scout let go and taken off with every file of its own, another one installed under the machine's name finds each cell as it was. Among them
+        the fast disk the story chose for this machine's groups (issue #303): where an assembly of a group lies is the board's word, not the machine's."""
         machines = lambda: [row.get("id") for row in self.ask("GET", "/api/machines")[1].get("machines", [])]  # noqa: E731
         self.check.that(self.host not in machines(), f"the machine stayed after it was let go: {machines()}")
         self.scout.stop()
@@ -483,7 +675,8 @@ class Whole:
         self.check.that(not (self.on_scout("GET", "/api/pairing")[1].get("controllerUrl")), "the new scout already names a controller")
         status, said, _ = self.ask("POST", "/api/topology/scout/connect", {"address": "127.0.0.1", "port": self.scout.port})
         self.check.that(status == 200 and said.get("hostId") == self.host, f"pairing the new scout: {status} {said}")
-        self.check.that(sorted(said.get("settingsBack") or []) == sorted(["cacheLimit", f"cell:{self.kept_id}"]), f"what came back: {said}")
+        own = ["cacheLimit", "workFolder", f"cell:{self.kept_id}"]
+        self.check.that(sorted(said.get("settingsBack") or []) == sorted(own), f"what came back: {said}")
         self.check.that(not said.get("settingsNotBack"), f"what did not come back: {said}")
         cache = self.on_scout("GET", "/api/llama-node/cache")[1]
         self.check.that(cache.get("budgetBytes") == 3 << 30, f"the new scout has no limit: {cache}")
@@ -509,17 +702,24 @@ class Whole:
         self.check.that(until(lambda: not pairing().get("controllerUrl"), 15), f"the scout still names a controller: {pairing()}")
 
     def run(self):
-        for step in (self.pair, self.model_comes, self.start_cell, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
+        for step in (self.pair, self.model_comes, self.start_cell, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.both_assemblies_answer_on_one_card, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
             step()
             if self.check.failed:
                 return
 
 
 class Bundles:
-    """The scout a release of the controller carries: what deploy/nas/release_ship.py leaves in its folder."""
+    """The scout a release of the controller carries: what deploy/nas/release_ship.py leaves in its folder, for the kind of machine the scout under
+    test was built for, the one this test runs on (contract/scout_platforms.json): Linux on x86_64 in CI, a Mac with Apple Silicon on a Mac."""
 
     def __init__(self, caravan):
         self.folder = caravan.release
+
+    @staticmethod
+    def kind():
+        """The table's row for this machine; None for a machine no release is built for."""
+        machine = f"{os.uname().sysname}-{os.uname().machine}"
+        return next((row for row in Contract.table("scout_platforms")["platforms"] if row["uname"] == machine), None)
 
     @staticmethod
     def pack(program):
@@ -540,18 +740,18 @@ class Bundles:
         facts = {"commit": commit, "sha256": named or hashlib.sha256(packed).hexdigest(), "bytes": len(packed)}
         if content:
             facts["content"] = content
-        (self.folder / "scout-bundle.tar.gz").write_bytes(packed)
-        (self.folder / "scout-bundle.json").write_text(json.dumps(facts))
+        (self.folder / self.kind()["bundle"]).write_bytes(packed)
+        (self.folder / self.kind()["facts"]).write_text(json.dumps(facts))
 
     def keep(self, commit, content):
         """A release kept beside the running one, as release_ship.py keeps the ones before it: what its scout was."""
         kept = self.folder.parent / commit
         kept.mkdir(parents=True, exist_ok=True)
-        (kept / "scout-bundle.json").write_text(json.dumps({"commit": commit, "sha256": "ff", "bytes": 1, "content": content}))
+        (kept / self.kind()["facts"]).write_text(json.dumps({"commit": commit, "sha256": "ff", "bytes": 1, "content": content}))
 
     def remove(self):
-        (self.folder / "scout-bundle.tar.gz").unlink()
-        (self.folder / "scout-bundle.json").unlink()
+        (self.folder / self.kind()["bundle"]).unlink()
+        (self.folder / self.kind()["facts"]).unlink()
 
 
 class TakingARelease:
@@ -597,7 +797,8 @@ class TakingARelease:
 
     def nothing_to_hand_out(self):
         status, said, _ = self.status()
-        self.check.that((status, said) == (200, {"ok": True, "release": None, "running": None, "sameScout": None, "installCommand": None}), f"no bundle: {status} {said}")
+        nothing = {"ok": True, "release": None, "running": None, "sameScout": None, "installCommand": None, "platform": None, "platforms": []}
+        self.check.that((status, said) == (200, nothing), f"no bundle: {status} {said}")
         for path in ("/scout/install.sh", "/scout/bundle.tar.gz"):
             status, said, _ = self.open_door(path)
             self.check.that(status == 404 and "carries no scout" in str(said), f"{path} with no bundle: {status} {str(said)[:200]}")
@@ -606,16 +807,22 @@ class TakingARelease:
         packed = Bundles.pack(self.program)
         self.bundles.place(self.NEW, packed)
         sum_of = hashlib.sha256(packed).hexdigest()
+        kind = Bundles.kind()
         status, said, _ = self.status()
-        self.check.that(status == 200 and said.get("release") == {"commit": self.NEW, "sha256": sum_of, "bytes": len(packed)}, f"the release on offer: {status} {said}")
+        # With no machine asked about, the release on offer is the Linux bundle: a scout of before 2026-11-15 says no platform, and was one.
+        on_offer = {"commit": self.NEW, "sha256": sum_of, "bytes": len(packed)} if kind["platform"] == "linux-x86_64" else None
+        self.check.that(status == 200 and said.get("release") == on_offer, f"the release on offer: {status} {said}")
+        self.check.that(said.get("platforms") == [kind["platform"]] and said.get("platform") is None, f"the kinds carried: {said}")
         self.check.that(said.get("installCommand") == f"curl -fsSL http://127.0.0.1:{self.caravan.port}/scout/install.sh | bash", f"the command: {said.get('installCommand')}")
         status, _, _ = self.open_door("/api/fleet/scout-release")
         self.check.that(status == 401, f"what the board reads is not open: {status}")
-        status, said, _ = self.open_door("/scout/bundle.tar.gz")
+        status, said, _ = self.open_door(f"/scout/bundle.tar.gz?platform={kind['platform']}")
         self.check.that(status == 200 and said == packed, f"the bundle is not the file that was placed: {status}, {len(said)} bytes")
+        status, said, _ = self.open_door("/scout/bundle.tar.gz?platform=linux-riscv64")
+        self.check.that(status == 404 and "no scout for linux-riscv64" in str(said), f"negative: a kind of machine the release has no scout for: {status} {str(said)[:200]}")
         status, script, _ = self.open_door("/scout/install.sh")
         script = script.decode() if isinstance(script, bytes) else str(script)
-        for word in (self.NEW, sum_of, f"http://127.0.0.1:{self.caravan.port}"):
+        for word in (f"{kind['uname']} {kind['platform']} {self.NEW} {sum_of}", f"http://127.0.0.1:{self.caravan.port}"):
             self.check.that(status == 200 and word in script, f"the script does not say {word}: {status}")
         self.check.that("@@" not in script, "the script has a blank left in it")
         checked = subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True)
@@ -766,6 +973,9 @@ class TakingARelease:
         self.check.that(status == 200 and until(lambda: not listening(port), 15), f"the cell's stop: {status} {said}")
 
     def run(self):
+        if Bundles.kind() is None:
+            print("rust whole: the release stories skipped, no release is built for this machine's kind (contract/scout_platforms.json)")
+            return
         for step in (self.nothing_to_hand_out, self.handed_out, self.pair, self.refused_and_nothing_changes, self.taken, self.service_starts_the_new_one,
                      self.follows_only_a_changed_scout, self.waits_for_a_stream_through_its_entry):
             step()
@@ -819,6 +1029,17 @@ def main():
             if scout:
                 scout.stop()
             caravan.stop()
+
+    # Nothing of the run outlives it (AGENTS.md; issue #247, where stand-ins of these runs slept on the owner's Mac with no parent
+    # left). Each program of the run carries the run's folder in its command line, so the run can name what it left. The negative
+    # self-test comes first, on a process left running on purpose: a check that cannot see a leak checks nothing.
+    left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", str(base)], start_new_session=True)
+    check.that(any(pid == str(left.pid) for pid in (line.split(maxsplit=1)[0] for line in left_running(str(base)))),
+               f"the run does not see a process it left behind: {left.pid} names {base} and is alive")
+    left.kill()
+    left.wait()
+    gone = lambda: not left_running(str(base))  # noqa: E731
+    check.that(until(gone, 15), f"processes of this run are left running: {left_running(str(base))}")
     if check.failed:
         raise SystemExit(f"rust whole: {len(check.failed)} failed")
     print("rust whole: ok, a machine, a model, a cell and a client's request, in Rust from end to end, and a scout that takes a new release from the board "

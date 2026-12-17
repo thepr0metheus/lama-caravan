@@ -39,20 +39,25 @@ A release is one folder: the two programs, the board's files, the cell servers, 
 and the scout the controller hands out, each from one commit. The image is the system
 alone. A new version needs no password and no new image.
 
-1. Build the programs from the merged commit, in the image CI checks with (a program
+1. Name the merged commit once, by its full hash, and take every part of the release from
+   that hash: the programs' source, the board's files, the cell servers, VERSION. A branch
+   name read again later may name another commit by then, since a fetch elsewhere moves it.
+2. Build the programs from that commit, in the image CI checks with (a program
    built on Debian's older release runs on the newer one, not the other way round).
-2. Bring the files into a folder of their own, `rust-bin/releases/<commit>/`, which the
-   container sees read-only, each checked against what was built.
-3. Move the link `rust-bin/current`, last. Moving the link is the delivery.
-4. Wait until `/healthz` names that commit.
+3. Bring the files into a folder of their own, `rust-bin/releases/<commit>/`, which the
+   container sees read-only, each checked against what was built, and its `VERSION`
+   against the commit: `/healthz` says `VERSION`, so a release that disagrees stops here.
+4. Move the link `rust-bin/current`, last. Moving the link is the delivery.
+5. Wait until `/healthz` names that commit.
 
-The home deployment does all four with one command, `python3 deploy/nas/release_ship.py`
+The home deployment does all five with one command, `python3 deploy/nas/release_ship.py`
 (it names its machines, and `deploy/nas/` stays out of the public mirror). The running
 release and the two before it stay; the older go.
 
 Then a machine's scout takes that release by itself when the scout in it changed: the
 controller hands it at the machine's next report (rust/crates/admin/src/fleet/scout_follow.rs),
-compares the two releases by `content` in `scout-bundle.json` (the program and its scripts),
+compares the two releases by `content` in the facts of the machine's own kind of bundle
+(`scout-bundle.json` for Linux, `scout-bundle-darwin-arm64.json` for a Mac; the program and its scripts),
 asks a busy scout again 2 minutes on, and says each step in its log (`[scout-release]`).
 `CARAVAN_SCOUT_FOLLOW=off` in its environment turns that off. The machine's ⋯ menu on the
 board, **Update the scout**, does the same by hand, and a busy machine is asked again in
@@ -66,14 +71,36 @@ new machine takes it with the command of ＋ Add scout.
 
 What restarts what:
 
-- The controller sees the link move (it looks every 5 s), ends once no request runs on the
-  proxy, the old or the new, ten minutes at the most, and the container's restart policy
-  starts the new one. The board is gone for a few seconds.
-- A new file of the proxy is started beside the running one, within half a second. The old
-  one lets the port go and answers what it has, and the controller's wait above counts it
-  too: a release cuts a stream only past the ten minutes.
-- The proxy is respawned when it dies, within half a second. A move of the entry to
-  another port replaces it at once: the requests it holds are cut.
+- The controller sees the link move (it looks every 5 s) and starts the new release in its
+  own place: `exec` of the program the container starts, in the same process, so the
+  container does not restart. The entry's socket and the board's are handed to the new
+  program open (`CARAVAN_HAND_OVER`): what comes while it starts waits in their queues, and
+  neither refuses a connection. The proxy that answers goes on answering; the new program
+  starts its own on the same socket and tells the ones before to leave, and they finish what
+  they hold. The controller's other children (a copy's `dd`, a look into a store) end with
+  the release, as they did with the container's restart; a move of models goes on from where
+  it stood. Until 2026-11-08 the container's restart started each release: on the NAS Docker
+  took 6.5 to 23 s of it (7, 17 and 23 s measured that day), and both doors refused all along,
+  at every delivery, while the new controller and its proxy were up 0.4 s after the container.
+
+  Whether a delivery went in place shows three ways. The controller's process keeps its id
+  and its start time. Its log says `a new release is in place (…): this process starts it in
+  its own place` and `handed to …` with the sockets' numbers and the proxies' ids. The proxy's
+  log (`logs/rust-proxy.log`) says `the controller told it to leave` for the proxy before and
+  `entry listening on …, the socket the controller holds` for the new one, and never `cannot
+  bind`. First seen live on 2026-11-08: the delivery 8ba38e62 → 67afd25c kept the controller
+  the container had started at 17:19:12.
+- A release whose controller cannot be handed the sockets (its program carries no
+  `CARAVAN_HAND_OVER`: one of before 2026-11-08) is started the old way: the controller ends
+  once no request runs on the proxy, the old or the new, ten minutes at the most, and the
+  container's restart policy starts it. The board and the entry are gone for those seconds.
+- The controller holds the entry's socket and starts each proxy with it (`CARAVAN_ENTRY_FD`).
+  A new file of the proxy is started beside the running one, within half a second, on the
+  same socket; the old one is told to leave (SIGTERM), takes no new connection and answers
+  what it has to the last byte. No connection is refused between the two.
+- The proxy is respawned when it dies, within half a second, on the same socket: what came
+  meanwhile waits for it. A move of the entry to another port replaces it at once: the
+  requests it holds are cut.
 - A machine's scout that took a release ends at its first look (every quarter of a second)
   at which no connection is answered — a request through the machine's entry, a stream
   among them, or a call of the controller — and no work of its own runs: a cell on its way
@@ -103,8 +130,9 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:<entry port>/v1/models       
 python3 deploy/nas/release_ship.py --back     # the link to the release before this one
 ```
 
-By hand: point the link `current` at another folder of `releases/`. The controller restarts
-onto it once no request runs. There is no way back to the Python controller: it left the
+By hand: point the link `current` at another folder of `releases/`. The controller takes it as
+it takes a new release: in its own place, or, for a release that cannot be handed the sockets,
+by ending once no request runs. There is no way back to the Python controller: it left the
 repository on 2026-11-02 (its last commit is `4c53bc92`).
 
 On-disk state files are kept forward/backward compatible, so rolling code
@@ -115,7 +143,7 @@ back does not normally require touching `config/agent-proxies.json` /
 
 | What | Where | Created |
 |---|---|---|
-| Router (Routing) config | `config/agent-proxies.json.bak-graph-<stamp>` | automatically on an admin write of `agent-proxies.json` while the file still holds graph nodes; the newest 20 stay |
+| Router (Routing) config | `config/agent-proxies.json.bak-graph-<stamp>` | automatically before an admin write that changes `agent-proxies.json`, while the file still holds graph nodes (a save that changes nothing makes none); the newest 20 stay |
 | Launch configs per node | `server-backups/<hostId>/<gpu-model-or-CPU>/<stamp>-<name>.json` | UI snapshots (survive the machine) |
 | Every setting, before a settings import | `settings-backups/<YYYYMMDD-HHMMSS-micros>-before-import.json` | automatically before every `POST /api/settings/import`: the whole file, secrets and accounts included, so it is written 0600 — importing that copy undoes the import. One file per import, never written over: two imports in one second keep both |
 
@@ -170,8 +198,11 @@ start without it; a variable of its own (`AGENT_PROXY_CONFIG_FILE`, `LLAMA_ADMIN
 
 Hardware probes (`nvidia-smi`, `systemctl`) degrade gracefully — a tool that does not
 run is an answer, never a crash — so the server works on a laptop with empty panels. The
-monitor sampler also runs on macOS: memory comes from `vm_stat`/`sysctl`; per-core CPU%
-stays 0 (no `/proc`), loadavg is real.
+monitor sampler also runs on macOS: memory comes from `sysctl` and `vm_stat`, the used part
+by the rule the Mac's scout reports with (`rules::VmStat`: a cache of files is not used), and
+a `vm_stat` that does not answer or is not read gives a refusal, not zeros; the processor's
+share and the disk and network rates are not measured there (no `/proc`): `null` in the
+sample, a gap and «—» on the board's Server card, never 0 (issue #137); loadavg is real.
 
 Quick checks while developing:
 
@@ -276,7 +307,7 @@ What changes inside (`CARAVAN_CONTAINER=1`):
 ## One entry with keys: the OpenAI API for clients
 
 Clients reach the caravan the way they reach OpenAI or any company's model gateway:
-one address and a key each (visumap `caravan-single-entry`). A client's key reaches every
+one address and a key each (Papyrus `caravan-single-entry`). A client's key reaches every
 pool and every model that runs, but what is blocked for it (since 1.3.675): `GET /v1/models`
 lists them by name, and a request's `model` picks one, as on OpenAI ("What a client sees"
 below). The client sees a pool or a model by its name and never the providers, accounts or
@@ -288,7 +319,7 @@ cells behind it.
    On a machine with a firewall, pick a port the firewall already lets in. The proxy
    starts listening within seconds; `GET /api/agent-proxy-entry` says `listening: true`.
 2. Give the name: a DNS record for `caravan-api.<your domain>` and a reverse proxy
-   rule to the entry's port (on the home network: visumap `lan-app-name`). Long
+   rule to the entry's port (on the home network: Papyrus `lan-app-name`). Long
    model answers pass through it: set the rule's read timeout well above the
    longest answer. Streams already ask the proxy in front not to buffer them
    (`X-Accel-Buffering: no`).
@@ -314,7 +345,7 @@ cells behind it.
    ```
 
    The home network's HTTPS needs the home root certificate on the client's machine
-   (visumap `lan-root-ca`); for Python, `SSL_CERT_FILE`, for Node, `NODE_EXTRA_CA_CERTS`.
+   (Papyrus `lan-root-ca`); for Python, `SSL_CERT_FILE`, for Node, `NODE_EXTRA_CA_CERTS`.
 
 **Open WebUI is already there** (since 1.3.667; the owner, 2026-10-27). The caravan makes it itself
 at its first start — and opens the entry on port 23999 for it when the entry is off: a client named
@@ -480,14 +511,20 @@ seconds, up to ~20 s on huge prompts).
 - **A scout's cell crashed** — its card says why: 💥 with the reason, and on
   hover the last 8 lines of the crashed run's log (scout 2.6+, keys scrubbed
   by the scout); while the scout's watchdog brings it back, the ⚠ "previous
-  attempt" says the same as for a cell of the controller. The whole log is on
+  attempt" says the same as for a cell of the controller, and says which
+  attempt this is. Since issue #162 the assembly does not wait for the
+  operator between tries: while a start is owed, its card, its row and its
+  power switch say "restarting… · attempt 2", and Stop is offered there —
+  the same press that takes the repeated attempts away. The watchdog gives up
+  after three starts in ten minutes (or four that never got the port to
+  listen), and then the card says so and offers Start again. The whole log is on
   that machine: `<modelsBasePath>/llama-server.<port>.log`
   (`command-cell.<port>.log` for command cells), earlier runs kept aside.
 - **The entry does not answer and `logs/rust-proxy.log` says `cannot bind`** — something
   else holds the entry's port. A new proxy waits 15 s for the port and then ends, and the
   watchdog starts another. Find who holds it, or move the entry on the board.
-- **Whisper/command cells** show `downloading N% / loading` in the cell UI —
-  that is the health endpoint reporting model download progress, not a hang.
+- **Whisper** opens a local CTranslate2 folder. Follow Hugging Face downloads in
+  `/hf` and the scout's model transfers and load in the assembly UI.
 - **UFW**: the proxy range is opened ONCE, by the operator, with one rule —
   `sudo ufw allow 23001:23999/tcp` (the range is `proxy_ports`,
   `CARAVAN_PROXY_BASE_PORT` + `CARAVAN_PROXY_PORT_SPAN`). The caravan never runs
@@ -495,6 +532,48 @@ seconds, up to ~20 s on huge prompts).
   no port of its own (2026-11-07), the entry is the one port the proxy listens on. An entry
   on an unopened port answers locally but not from the LAN.
 
+
+## Whisper models
+
+1. In `/hf`, open the repository linked from the Whisper model picker. Confirm
+   the CTranslate2 download. The controller places the files in
+   `<model>/<repository owner>/default/`.
+2. When the controller has the complete folder, the scout uses the existing
+   folder transport. The launcher receives the selected size and the local
+   library path. It opens that folder with Hugging Face offline mode enabled.
+3. If the requested folder is absent, the launch fails with words that name
+   the folder and the download in `/hf`. No Hub cache stands in for it (#436):
+   neither the library's `whisper/models--<owner>--<name>` of before #228 nor
+   the Hub's own cache (`HF_HUB_CACHE`, `HF_HOME/hub`, `~/.cache/huggingface`).
+4. If a direct folder exists, an incomplete folder or conflicting files cause
+   the launch to fail with the offending path. Every folder needs `model.bin`,
+   `config.json`, `tokenizer.json` and exactly one of `vocabulary.json` and
+   `vocabulary.txt`, each a file of its own: a link is refused. Include
+   `preprocessor_config.json` when the repository has it.
+
+A cache of before (`whisper/models--…`) is one model of the kind `hf-cache` on
+`/models`: no assembly holds it, and the clean-up deletes it whole through its
+confirmation window. Download the size in `/hf` before deleting it.
+
+## Модели NLLB
+
+Сборка NLLB (раннер `translate`) читает модель только с диска и никогда не качает её сама (#228). Где лежит чекпоинт и что делает
+его целым, говорит одна таблица — таблица моделей пакета, `engines/translate/nllb_models.json` (#437).
+
+1. Откройте в `/hf` репозиторий NLLB (`facebook/nllb-200-distilled-600M` и три других из таблицы). Нажмите «Скачать» у чекпоинта
+   `PyTorch` и подтвердите. Контроллер кладёт файлы в `<модель>/<автор>/default/`, например
+   `nllb-200-distilled-600M/facebook/default/`.
+2. Запустите сборку. Если папка в библиотеке контроллера целая, контроллер отдаёт её скауту, как любую папку модели. Строка
+   сборки ставит `HF_HUB_OFFLINE=1` и `TRANSFORMERS_OFFLINE=1` и кончается этой папкой.
+3. Если папки нет, сборка отказывает словами: скачайте модель в `/hf`, папка такая-то. Прежний кэш
+   `translate/models--<автор>--<модель>` с #436 не читает никто. Журнал сборки и её `/health` (`modelLayout`) говорят, какую
+   раскладку она прочитала: `library` или `directory`.
+
+Внимание: если папка есть, она должна быть целой. Неполная папка — отказ. Целая папка — это `config.json`, `tokenizer_config.json`,
+хотя бы один из `tokenizer.json` и `sentencepiece.bpe.model`, и веса: `model.safetensors` или `pytorch_model.bin`, или индекс одного из
+них со всеми шардами, которые индекс называет. Каждый файл — свой файл папки, ссылка — отказ. Сборщик мусора держит у сборки translate
+её папку. Прежний кэш на /models — одна модель вида `hf-cache`, её не держит ни одна сборка. Удаляйте его окном подтверждения, после
+проверки, что сборка стартует с папки.
 
 ## Публичное зеркало
 
@@ -507,9 +586,24 @@ seconds, up to ~20 s on huge prompts).
     scripts/sync-public.sh             # коммит + напечатанная команда пуша
 
 Отказывает, если: в публичной копии есть посторонний remote; приватное дерево не
-закоммичено; лик-скан нашёл запретную строку в файле, который мог бы уехать
-(смотрит отслеживаемые **и** неигнорируемые файлы — то есть всё, что взял бы
-`git add -A`); гварды или тесты на публичном дереве красные.
+закоммичено; картинку, которая уехала бы, не показывает ни один файл копии
+(`scripts/check_public_pictures.py`: файл пишет путь картинки от корня или от своей
+папки, картинку из `static/` — и по одному имени; журнал изменений и сами картинки
+не в счёт; отказ — до переноса, и скрипт называет путь картинки); лик-скан
+нашёл запретную строку в файле, который мог бы уехать (смотрит отслеживаемые **и**
+неигнорируемые файлы — то есть всё, что взял бы `git add -A`); текст на картинках,
+которые уехали бы, не прочитан или не прошёл (`scripts/public_picture_text.py`: читает
+растровые картинки через macOS Vision, SVG — как текст; отказ — на машине без `swift`, на
+картинке, которую не прочесть, на имени или адресе флота и на русской строке; проверка —
+до переноса); гварды или тесты на публичном дереве не прошли.
+
+    scripts/sync-public.sh --public-checks DIR   # те же проверки на наборе копии, в пустой папке DIR
+
+Режим `--public-checks` кладёт в пустую папку `DIR` файлы, которые унесла бы выгрузка,
+и запускает на них гварды и тесты публичного дерева. Публичную копию он не трогает и
+коммита не делает. CI запускает его в задании `checks` через
+`scripts/test_public_copy_guards.py`: гвард, который читает приватный файл, не проходит
+ещё до дня выпуска.
 
 Имена машин чинить **в приватном** дереве: rsync вернёт их обратно, если
 править в копии.
@@ -535,8 +629,9 @@ seconds, up to ~20 s on huge prompts).
 `scripts/test_rust_admin_conformance.py` (контроллер), `scripts/test_rust_scout_conformance.py`
 (скаут). Каждая задаёт программе вопросы и сравнивает ответ с тем, что записано в
 `tests/frozen/`. Ответ поменяли намеренно — тот же скрипт с `--write`, и разницу покажет diff
-файла в merge request. Пиши `--write` на Linux: `cpu` и скан портов машина о себе читает только там
-(`LINUX_ONLY`), и на Mac `--write` запишет ответы Mac — обещание покраснеет на CI, где оно и читается.
+файла в merge request. `cpu` и скан портов машина о себе читает только на Linux (`LINUX_ONLY`);
+сверка пропускает эти поля на других машинах, и `--write` с любой машины сохраняет записанные
+там ответы — затирает их только Linux, где они и читаются (#294).
 Командные строки ячеек держат голдены: `tests/golden/`,
 `rust/crates/admin/tests/golden.rs`.
 

@@ -1,79 +1,71 @@
-// A machine's model cache, said on its card (1.3.576). The owner, 2026-10-18, when the disk of a machine was 94 % full of model copies and a
-// start died with "No space left on device": keep in the cache only the last models, from 1 to 5, 1 by default; show the setting somewhere
-// noticeable; delete everything older by itself. The scout does it (caravan-scout 2.34, cache_keeper.py) and reports `modelCache` with the
-// setting and the figures; this is the line on the caravan's group of the machine's card — the setting as a box to choose from, what the cache
-// holds, what the disk has left — and, when the folder holds files the scout did not download (it never deletes those by itself), a line that
-// says so with a button to delete them after a question that names the size.
-//
-// A scout older than 2.34 reports nothing about its cache: no line is drawn for it — never a line with a setting made up.
-//
-// The owner, 2026-10-26: say the setting in GB, not in models, and let the cache be in a folder of his choosing — an HDD, not the SSD's
-// writes. A scout of 2.38 keeps both (budgetBytes, dir): the box is the budget in GB then, empty while none is chosen (the last N models
-// rule), and the folder stands under it with a button that moves it after a question that names what goes.
-//
-// The owner, 2026-11-02: be able to clear this cache, and to turn caching off on the machine altogether. A scout that can says `off`: the line then
-// offers "Clear" while the cache holds something and "Turn off…"; off, the machine reads its models from the library over the network, and the
-// line says from where and offers "Turn on". Each of the two that delete copies asks first, naming how much.
-//
-// The owner, 2026-11-03: a folder for Strata's files of its own (`work`: it starts no Strata cell until one is chosen), and a folder that changes either takes its
-// files with it or deletes them, as he chooses; a folder removed takes its files with it. The machine's own page draws all of it (model-disk.js); the board's card
-// keeps its short line, and its Change… asks the same question. Later that day: Strata's models stay in that folder after a stop, up to a limit he can change (300 GB
-// unless he says), and the folder says whether its disk spins — Strata stalls on an HDD.
-//
-// The same figures give the sign on the machine's head, on the main board's glance too (the owner, 2026-10-18, asked for it after the disk of
-// a machine filled up): "⚠ disk 94% full" when the cache folder's disk is used DISK_LOW_USED_PCT % or more.
+import { BOARD_VIEW } from "./board-view.js";
+// A reserve covers a whole disk. Only legacy scouts still accept per-folder budgets or counts.
+import { MachineSize } from "./machine-size.js";
+import { ShelfGroup } from "./shelf-group.js";
+import { RackGauge } from "./rack-gauge.js";
+import { CaravanIcon } from "./caravan-icons.js";
 import { appConfirm, appConfirmChoice, appConfirmFields, appPrompt } from "./dialogs.js";
 import { t } from "./i18n.js";
-import { topology } from "./state.js";
+import { LibraryFolder } from "./library-folder.js";
+import { topology, ui } from "./state.js";
 import { api, escapeHtml, fmtGb, fmtSpace, toast } from "./utils.js";
-
 export class ModelCacheLine {
-  /** What the box offers. The scout's own range (cache_keeper.CacheKeep: 1 to 5) — it refuses any other, in its own words. */
   static KEEPS = [1, 2, 3, 4, 5];
 
-  /** From this share of the disk used (whole percent) the disk is "almost full" and the machine's head says so. The owner asked for the sign, not for
-   *  a number: 90 is a choice — a disk at 94 % is where a start died with "No space left on device", and 10 % of a 900 GB disk is 90 GB, about what one
-   *  big model copy takes. One place for it; the words of the tip read it from here. */
   static DISK_LOW_USED_PCT = 90;
 
-  /** The facts of a machine's node (`node.modelCache`, as the controller cleaned them: model_cache.py) or null when the scout cannot say. */
-  constructor(node) {
+  constructor(node, machine = BOARD_VIEW.isMachine) {
+    this.machine = machine;
     this.id = String(node?.id ?? "");
     this.name = String(node?.name || node?.id || "");
+    // The machine's system as its scout says it (darwin, linux), "" when it says none: where a share is mounted there differs.
+    this.platform = String(node?.platform || "");
     const facts = node?.modelCache;
     this.facts = facts && typeof facts === "object" && Number.isInteger(facts.keep) && facts.keep > 0 ? facts : null;
   }
 
-  static of(node) {
-    return new ModelCacheLine(node);
+  static of(node, machine) { return new ModelCacheLine(node, machine); }
+
+  /** Inventory and fileFacts belong to a shelf, even when both folders share a disk. */
+  get shelves() {
+    if (!this.facts) return [];
+    const shelves = [["cache", ModelCacheLine.shelf(this.facts)]];
+    if (this.work?.chosen) shelves.push(["work", ModelCacheLine.shelf(this.work)]);
+    return shelves;
   }
 
-  /** Whether this machine's scout reports a cache at all. */
-  get drawn() {
-    return this.facts !== null;
+  get shared() { return this.facts?.reserveBytes === RackGauge.reserve; }
+
+  canDelete(row) {
+    if (row?.inUse !== false || row.loading !== false) return false;
+    if (!this.shared) return true;
+    if (!this.counts) {
+      this.counts = new Map();
+      for (const item of this.workInventory || []) this.counts.set(item.name, (this.counts.get(item.name) || 0) + 1);
+    }
+    return this.work?.chosen === true && row.complete === true && row.held === false && row.files?.length > 0
+      && Number.isSafeInteger(row.bytes) && row.bytes >= 0 && this.counts.get(row.name) === 1;
   }
 
-  /** The foreign files the scout counted, or null when it did not say or none lie there — the line below the setting exists only for these. */
+  size(bytes) { return this.shared ? RackGauge.folderSize(bytes) : fmtGb(bytes ?? 0, this.machine ? MachineSize.unit : "GB"); }
+
+  get drawn() { return this.facts !== null; }
+
   get foreign() {
     const f = this.facts?.foreign;
     return f && Number.isFinite(f.files) && f.files > 0 && Number.isFinite(f.bytes) ? f : null;
   }
 
-  /** Whether the scout keeps a budget in bytes (2.38: the owner, 2026-10-26, "in GB, not in models"): its report says `budgetBytes`,
-   *  null while none is chosen. An older scout says nothing of it, and the box of the last N models stays — never a field it cannot set. */
+  /** A null budget means none chosen. Older scouts lack the field. */
   get budgets() {
     return !!this.facts && "budgetBytes" in this.facts;
   }
 
-  /** Whether the scout can turn its cache off: it says `off`. An older scout says nothing of it, and no switch is drawn: never a button it cannot do. */
   get switches() {
     return !!this.facts && typeof this.facts.off === "boolean";
   }
 
-  /** Whether this machine keeps no copies. */
-  get off() {
-    return this.facts?.off === true;
-  }
+  get off() { return this.facts?.off === true; }
 
   /** Where the library lies on this machine, as its scout was told; "" while it was not. */
   get library() {
@@ -96,6 +88,14 @@ export class ModelCacheLine {
     return Number.isFinite(bytes) && bytes > 0 ? Math.round(bytes / ModelCacheLine.GIB) : null;
   }
 
+  /** The most this budget may be on the disk the cache lies on, in bytes, as the scout that stands on that disk says it
+   *  (#164). Null when the machine did not name a bound — and the page then says nothing about a ceiling it does not
+   *  know, while the scout still refuses a number its disk cannot give. */
+  get budgetMaxBytes() {
+    const bytes = this.facts?.budgetMaxBytes;
+    return Number.isFinite(bytes) && bytes > 0 ? bytes : null;
+  }
+
   /** The folder the cache is in (2.38), or "" when the scout does not say — and then nothing offers to move it. */
   get folder() {
     const dir = this.facts?.dir;
@@ -113,28 +113,47 @@ export class ModelCacheLine {
     return typeof dir === "string" && dir.startsWith("/") ? dir : "";
   }
 
-  /** The folder the cells keep what they make from their models in (2026-11-03): {dir, chosen, bytes}, or null for a scout that keeps none apart. */
   get work() {
     const w = this.facts?.work;
     return w && typeof w.dir === "string" && w.dir.startsWith("/") && typeof w.chosen === "boolean" ? w : null;
   }
 
-  /** What the folder holds — Strata's models and what its cells made from them — in bytes, or null when the scout did not measure it. */
+  /** What the folder holds — the engines' models and what their cells made from them — in bytes, or null when the scout did not measure it. */
   get workBytes() {
     const bytes = this.work?.bytes;
     return Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
   }
 
-  /** What Strata's models there take, in bytes, or null when the scout did not say (an older one keeps no models there). */
+  /** What the engines' models there take, in bytes, or null when the scout did not say (an older one keeps no models there). */
   get workModelsBytes() {
     const bytes = this.work?.modelsBytes;
     return Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
+  }
+
+  /** What the cells made from their models on the folder (their packs), in bytes, or null when the scout did not say. */
+  get workMadeBytes() {
+    const bytes = this.work?.madeBytes;
+    return Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
+  }
+
+  /** The library-relative names the machine holds a copy of on its cache (issue #170), as the scout read them off its cache: {files, more}, `more`
+   *  when the cache holds more names than one report carries — a name missing from such a list says nothing. Null when the scout said no list. */
+  get copies() {
+    const said = this.facts?.copies;
+    return said && Array.isArray(said.files) ? { files: said.files.filter((name) => typeof name === "string" && name), more: said.more === true } : null;
   }
 
   /** The folder's limit over its models, in whole GB as the box shows it, or null for a scout that keeps none. */
   get workBudgetGb() {
     const bytes = this.work?.budgetBytes;
     return Number.isFinite(bytes) && bytes > 0 ? Math.round(bytes / ModelCacheLine.GIB) : null;
+  }
+
+  /** The most this folder's limit may be on its disk, in bytes, as the scout that stands on the disk says it (#164);
+   *  null when the machine names no bound. */
+  get workBudgetMaxBytes() {
+    const bytes = this.work?.budgetMaxBytes;
+    return Number.isFinite(bytes) && bytes > 0 ? bytes : null;
   }
 
   /** {free, total} of the folder's disk, or null when the scout did not measure it. */
@@ -149,21 +168,43 @@ export class ModelCacheLine {
     return typeof said === "boolean" ? said : null;
   }
 
-  /** Strata's models in the folder, biggest first, as the scout lists them: [{name, bytes}]. */
+  /** The engines' models in the folder, biggest first, as the scout lists them: [{name, bytes}]. */
   get workModels() {
     const rows = this.work?.models;
     return Array.isArray(rows) ? rows.filter((row) => typeof row?.name === "string" && Number.isFinite(row.bytes)) : [];
   }
 
-  /** The room the limit still leaves for new models, in bytes, when the disk has less free than that: null otherwise, and null for what was not measured. A
-   *  disk that fills before the limit does refuses a start the limit allows, and the operator should see it before he starts one. */
+  /** Filter only for display. DiskPlan still receives the original, possibly incomplete ledger. */
+  static group(row) {
+    return typeof row?.name === "string" && row.name && Number.isFinite(row.bytes) && row.bytes >= 0
+      && Array.isArray(row.files) && row.files.every(f => typeof f === "string" && f);
+  }
+  static shelf(source) {
+    const rows = source?.inventory;
+    const inventory = Array.isArray(rows) ? rows.filter(ModelCacheLine.group).map(row => new ShelfGroup(row)) : null;
+    return { ...source, inventory, partial:inventory === null || inventory.length !== rows.length };
+  }
+  get workInventory() { return ModelCacheLine.shelf(this.work).inventory; }
+
+  /** Only older scouts use a separate work budget. Use their reported bound. */
   get workShortBytes() {
     const disk = this.workDisk;
     const models = this.workModelsBytes;
-    const budget = this.workBudgetGb;
-    if (!disk || models === null || budget === null) return null;
-    const room = Math.max(0, budget * ModelCacheLine.GIB - models);
-    return disk.freeBytes < room ? room : null;
+    const budget = this.work?.budgetBytes;
+    const max = this.workBudgetMaxBytes;
+    if (this.shared || !disk || models === null || max === null || !Number.isFinite(budget) || budget <= 0 || budget <= max) return null;
+    return Math.max(0, budget - models);
+  }
+
+  /** The engine's own data folders the operator named (issue #258): {dirs, bytes?, files?} as the scout weighed them, or null for a scout from before the folders. */
+  get engineData() {
+    const data = this.facts?.engineData;
+    return data && Array.isArray(data.dirs) ? data : null;
+  }
+
+  /** The named folders as the scout says them: [{dir, exists, bytes?, files?}]; a row without a path or without its standing is no fact. */
+  get engineDataDirs() {
+    return (this.engineData?.dirs ?? []).filter((row) => typeof row?.dir === "string" && row.dir.startsWith("/") && typeof row.exists === "boolean");
   }
 
   /** A folder's files on their way: {what, to, doneBytes, totalBytes}, or null when none moves. */
@@ -195,8 +236,7 @@ export class ModelCacheLine {
     return d && Number.isFinite(d.freeBytes) && Number.isFinite(d.totalBytes) && d.totalBytes > 0 && d.freeBytes <= d.totalBytes ? d : null;
   }
 
-  /** The share of the cache folder's disk that is used, in whole percent and ROUNDED DOWN, or null when the scout could not measure the disk. Rounded down
-   *  so that a number the sign shows is one the rule holds for: "90%" on the sign means 90 % or more is used, never 89.6. */
+  /** Whole percent of disk used. */
   get diskUsedPct() {
     const d = this.disk;
     return d ? Math.floor(((d.totalBytes - d.freeBytes) / d.totalBytes) * 100) : null;
@@ -219,41 +259,58 @@ export class ModelCacheLine {
     if (!this.diskLow) return "";
     const id = escapeHtml(this.id);
     return `<span class="node-disk-low" data-t="node-disk-low" data-t-id="${id}" title="${escapeHtml(t("diskLowTitle", { limit: ModelCacheLine.DISK_LOW_USED_PCT }))}">`
-      + `⚠ <span data-live-diskpct>${escapeHtml(this.diskWords())}</span></span>`;
+      + `${CaravanIcon.html("warn")} <span data-live-diskpct>${escapeHtml(this.diskWords())}</span></span>`;
   }
 
   /** What the cache holds and what the disk has left, as words — only the parts the scout measured: a part it did not is left out, not zero. */
   figures() {
-    const held = this.heldBytes === null ? "" : t("modelCacheHeld", { size: fmtGb(this.heldBytes) });
-    const disk = this.disk ? t("modelCacheFree", { free: fmtSpace(this.disk.freeBytes), total: fmtSpace(this.disk.totalBytes) }) : "";
+    if (this.shared) return this.disk ? t("modelCacheFree", { free: RackGauge.folderSize(this.disk.freeBytes), total: RackGauge.folderSize(this.disk.totalBytes) }) : "";
+    const held = this.heldBytes === null ? "" : t("modelCacheHeld", { size: this.size(this.heldBytes) });
+    const space = this.machine ? MachineSize.bytes : fmtSpace;
+    const disk = this.disk ? t("modelCacheFree", { free: space(this.disk.freeBytes), total: space(this.disk.totalBytes) }) : "";
     return [held, disk].filter(Boolean).join(" · ");
   }
 
   /** The folders of the foreign files, one to a line, biggest first as the scout lists them. */
   folders() {
-    return (this.foreign?.folders || []).map((row) => `${row.folder} · ${fmtGb(row.bytes)}`).join("\n");
+    return (this.foreign?.folders || []).map((row) => `${row.folder} · ${this.size(row.bytes)}`).join("\n");
   }
 
   /** A gibibyte: the board's GB everywhere (fmtGb), so a budget of "100" is the 100 the figures beside it say. */
   static GIB = 2 ** 30;
+  /** The work-folder quants the operator unfolded (issue #35): the picked model's row stands open without being asked;
+   *  the rest keep their head until a press of the caret, and the fold survives the page's redraws. */
+  static workQuantOpen = new Set();
 
-  /** What makes the card be drawn again when it moves: the setting, whether (and how much) foreign files lie there, and whether the disk is almost full
-   *  (the sign comes and goes). The figures that move with every download — what the cache holds, what the disk has left, how full it is — are patched
-   *  in place (`figures()`, `diskWords()`), not drawn again. */
+  /** The machines whose off cache the operator unfolded (issue #61): off, the block keeps only its compact line — the name, Off and Turn on —
+   *  until a press of the caret; the disk, the reads-from and the foreign files hide, and the fold survives the page's redraws. */
+  static cacheOffOpen = new Set();
+
+  /** Redraw structural changes. Byte counters are patched in place. */
   fingerprint() {
     if (!this.drawn) return "-";
     const foreign = this.foreign ? `${this.foreign.files}/${this.foreign.bytes}` : "none";
+    const shelves = this.shared ? JSON.stringify([this.facts.disk?.mount, this.facts.disk?.device, this.work?.disk?.mount, this.work?.disk?.device,
+      ...this.shelves.map(([, shelf]) => [shelf.partial, shelf.inventory?.map(({ name, files, complete, loading, inUse, held }) => [name, files, complete, loading, inUse, held])])]) : "";
     const budget = this.budgets ? `b${this.budgetGb ?? "-"}` : "";
     const held = this.switches && this.heldBytes ? "h" : "";
-    // What the folder holds moves with every chunk of a copy, as the cache's figures do: patched in place (model-disk.js ModelDisk.patch). Its limit, its disk's kind, the names of its models
-    // and whether the disk is short of the limit are drawn again.
     const work = this.work
       ? `${this.work.chosen ? "w" : "c"}${this.work.dir}:${this.workBudgetGb ?? "-"}:${this.workSpins ?? "?"}:${this.workModels.map((row) => row.name).join("|")}:${this.workShortBytes === null ? "" : "short"}`
       : "";
     // How far a move is moves with every chunk, as the figures do: patched in place (model-disk.js ModelDisk.patch), not drawn again.
     const moving = this.moving ? `${this.moving.what}>${this.moving.to}` : "";
-    return `${this.facts.keep}${budget}:${foreign}:${this.heldBytes === null ? 0 : 1}${this.disk ? 1 : 0}${this.diskLow ? "!" : ""}:${this.folder}${this.cacheChosen ? "*" : ""}:${this.off ? `off:${this.library}` : held}${this.through ? ":through" : ""}${this.canThrough ? ":can" : ""}`
-      + `:${work}:${moving}:${this.moveError ? "e" : ""}`;
+    return `${shelves}${this.facts.keep}${budget}:${foreign}:${this.heldBytes === null ? 0 : 1}${this.disk ? 1 : 0}${this.diskLow ? "!" : ""}:${this.folder}${this.cacheChosen ? "*" : ""}:${this.off ? `off:${this.library}` : held}${this.through ? ":through" : ""}${this.canThrough ? ":can" : ""}`
+      + `:${work}:${moving}:${this.moveError ? "e" : ""}:${JSON.stringify(this.shared ? null : this.workInventory?.map(({ name, files, complete, loading, inUse }) => ({ name, files, complete, loading, inUse })) ?? null)}`
+      // The engine's own data folders (issue #258) change only when an engine writes — a setup, not a serving chunk — so their weight is drawn again with the list, not patched.
+      + `:${JSON.stringify(this.engineData ? this.engineDataDirs.map(({ dir, exists, bytes, files, disk }) => ({ dir, exists, bytes, files, mount:disk?.mount, device:disk?.device, total:disk?.totalBytes })) : null)}`
+      + `:${this.foldsOpened()}`;
+  }
+
+  /** Reopen the same controls after a redraw. */
+  foldsOpened() {
+    const block = this.off && ModelCacheLine.cacheOffOpen.has(this.id) ? "open" : "";
+    const quants = (this.workInventory || []).map((row) => row.name).filter((name) => ModelCacheLine.workQuantOpen.has(name));
+    return `${block}/${quants.join("|")}`;
   }
 
   /** Where a machine whose cache is off reads its models. By default through the controller; a folder where the library is mounted is the operator's word (the owner, 2026-11-02). With the cache on a model
@@ -272,23 +329,27 @@ export class ModelCacheLine {
   html() {
     if (!this.drawn) return "";
     const id = escapeHtml(this.id);
+    if (ui.accountRole !== "admin") return `<div class="cache-line"><span data-live-cachefigures>${escapeHtml(this.figures())}</span></div>`;
     const keep = this.facts.keep;
     const options = this.choices.map((n) => `<option value="${n}"${n === keep ? " selected" : ""}>${n}</option>`).join("");
-    const help = escapeHtml(t("modelCacheKeepHelp"));
+    const help = escapeHtml(t(this.shared ? "diskPolicy" : "modelCacheKeepHelp"));
     const foreign = this.foreign;
     const line = foreign
       ? `<div class="cache-foreign" data-t="node-cache-foreign" data-t-id="${id}" title="${escapeHtml(`${t("modelCacheForeignHelp")}\n${this.folders()}`.trim())}">`
-        + `<span class="cache-foreign-text">${escapeHtml(t("modelCacheForeign", { n: foreign.files, size: fmtGb(foreign.bytes) }))}</span>`
+        + `<span class="cache-foreign-text">${escapeHtml(t("modelCacheForeign", { n: foreign.files, size: this.size(foreign.bytes) }))}</span>`
         + `<button type="button" class="cache-foreign-delete" data-t="node-cache-delete" data-t-id="${id}" data-cache-delete-foreign="${id}">`
         + `${escapeHtml(t("modelCacheDeleteBtn"))}</button></div>`
       : "";
-    // The setting: the budget in GB where the scout keeps one (2.38), the last N models where it does not.
-    const budgetHelp = escapeHtml(t("modelCacheBudgetHelp", { n: keep }));
+    // The setting: the budget in GB where the scout keeps one (2.38), the last N models where it does not. The card has no room
+    // for the bound the disk puts on the number (#164), so it is said in the hint of the field; the machine's page shows it in
+    // words next to the box, and the scout refuses a bigger number either way.
+    const budgetHelp = escapeHtml([t("modelCacheBudgetHelp", { n: keep }),
+      this.budgetMaxBytes === null ? "" : t("modelCacheLimitMax", { size: this.size(this.budgetMaxBytes) })].filter(Boolean).join("\n"));
     const setting = this.budgets
       ? `<label class="cache-budget-label" title="${budgetHelp}"><span>${escapeHtml(t("modelCacheBudgetLabel"))}</span>`
         + `<input type="number" class="cache-budget" min="1" step="1" inputmode="numeric" value="${this.budgetGb ?? ""}"`
         + ` placeholder="${escapeHtml(t("modelCacheBudgetUnset", { n: keep }))}" data-t="node-cache-budget" data-t-id="${id}" data-cache-budget="${id}">`
-        + `<span>${escapeHtml(t("modelCacheGb"))}</span></label>`
+        + `<span>${escapeHtml(this.machine ? MachineSize.unit : t("modelCacheGb"))}</span></label>`
       : `<label class="cache-keep-label" title="${help}"><span>${escapeHtml(t("modelCacheKeepLabel"))}</span>`
         + `<select class="cache-keep" data-t="node-cache-keep" data-t-id="${id}" data-cache-keep="${id}">${options}</select></label>`;
     // Where the cache is, and the button that moves it (2.38: the owner wants it on an HDD, not on the SSD's writes).
@@ -315,7 +376,7 @@ export class ModelCacheLine {
     const turnOff = this.switches
       ? `<button type="button" class="cache-dir-change" data-t="node-cache-off" data-t-id="${id}" data-cache-off="${id}" title="${escapeHtml(t("modelCacheOffHelp"))}">${escapeHtml(t("modelCacheTurnOff"))}</button>`
       : "";
-    return `<div class="cache-line" data-t="node-cache" data-t-id="${id}">${title}${setting}${figures}${clear}${turnOff}${folder}${line}</div>`;
+    return `<div class="cache-line" data-t="node-cache" data-t-id="${id}">${title}${this.shared ? "" : setting}${figures}${clear}${turnOff}${this.shared ? "" : folder}${line}</div>`;
   }
 
   /** The words for what the scout did when the setting was set: the setting, and the files that went with it — or why none did. */
@@ -326,8 +387,8 @@ export class ModelCacheLine {
     return result.removed > 0 ? `${kept} · ${ModelCacheLine.freedWords(result)}` : kept;
   }
 
-  static freedWords(result) {
-    return t("modelCacheFreed", { size: fmtGb(Number(result?.freedBytes) || 0), n: Number(result?.removed) || 0 });
+  static freedWords(result, line) {
+    return t("modelCacheFreed", { size: line?.shared ? line.size(result?.freedBytes) : MachineSize.pageBytes(Number(result?.freedBytes) || 0), n: Number(result?.removed) || 0 });
   }
 
   /** The box was changed: tell the scout, say what it did, and draw what the controller now holds (`refresh`). A refusal is said in the scout's
@@ -362,7 +423,7 @@ export class ModelCacheLine {
     const gb = text === "" ? null : Number(text);
     const held = () => { box.value = String(ModelCacheLine.of(ModelCacheLine.nodeOf(hostId)).budgetGb ?? ""); };
     if (gb !== null && !(Number.isInteger(gb) && gb >= 1)) {
-      toast(t("modelCacheBudgetBad"));
+      toast(t("modelCacheBudgetBad", { unit: BOARD_VIEW.isMachine ? MachineSize.unit : t("modelCacheGb") }));
       held();
       return;
     }
@@ -370,7 +431,7 @@ export class ModelCacheLine {
     try {
       const budgetBytes = gb === null ? null : gb * ModelCacheLine.GIB;
       const answer = await api("/api/topology/client-llama/cache-budget", { method: "POST", body: JSON.stringify({ hostId, budgetBytes }) });
-      const said = gb === null ? t("modelCacheBudgetOff", { host }) : t("modelCacheBudgetSet", { host, size: fmtGb(budgetBytes) });
+      const said = gb === null ? t("modelCacheBudgetOff", { host }) : t("modelCacheBudgetSet", { host, size: MachineSize.pageBytes(budgetBytes) });
       const result = answer?.result || {};
       toast(result.waiting === true ? `${said}. ${t("modelCacheNothingYet", { host })}`
         : result.removed > 0 ? `${said} · ${ModelCacheLine.freedWords(result)}` : said);
@@ -383,7 +444,7 @@ export class ModelCacheLine {
     await refresh();
   }
 
-  /** The limit box of the folder for Strata's files was changed: a whole number of GB is the limit, an empty box gives the folder its own (300 GB). A number that is no limit is said, and
+  /** The limit box of the SSD cache was changed: a whole number of GB is the limit, an empty box gives the folder its own (300 GB). A number that is no limit is said, and
    *  the box goes back to what the controller holds; the scout refuses any other in its own words. */
   static async setWorkBudget(box, refresh) {
     const hostId = box.dataset.cacheWorkBudget || "";
@@ -400,7 +461,7 @@ export class ModelCacheLine {
     try {
       const answer = await api("/api/topology/client-llama/cache-work-budget", { method: "POST", body: JSON.stringify({ hostId, budgetBytes: gb === null ? null : gb * ModelCacheLine.GIB }) });
       const result = answer?.result || {};
-      const said = t("modelDiskWorkLimitSet", { host, size: fmtGb(Number(result.budgetBytes) || 0) });
+      const said = t("modelDiskWorkLimitSet", { host, size: MachineSize.pageBytes(Number(result.budgetBytes) || 0) });
       toast(Number(result.removed) > 0 ? `${said} · ${ModelCacheLine.freedWords(result)}` : said);
     } catch (err) {
       toast(err.message);
@@ -413,9 +474,10 @@ export class ModelCacheLine {
 
   /** What the files of the folder a move leaves become: "move" — they go with it — or "delete"; null when the operator stepped back. Asked only when there is something there: an empty
    *  folder has nothing to carry, and is asked nothing. */
-  static async carry({ title, detail, size, confirmLabel }) {
+  static async carry({ title, detail, size, confirmLabel, line }) {
+    if (line?.shared && !Number.isSafeInteger(size)) { toast(t("diskPartial")); return null; }
     if (!(size > 0)) return "delete";
-    return appConfirmChoice(t("modelDiskCarryQuestion", { size: fmtGb(size) }), {
+    return appConfirmChoice(t("modelDiskCarryQuestion", { size: line ? line.size(size) : MachineSize.pageBytes(size) }), {
       title, detail, confirmLabel, choice: "move", choiceLabel: t("modelDiskCarryWhat"),
       choices: [{ value: "move", label: t("modelDiskCarryMove") }, { value: "delete", label: t("modelDiskCarryDelete") }],
     });
@@ -423,9 +485,9 @@ export class ModelCacheLine {
 
   /** What the scout said of a folder's change: a move under way, or what went — and nothing of what went when nothing did ("Freed 0.00 GB · files deleted: 0"
    *  read as a deletion on a folder that held nothing, 2026-11-03). */
-  static changedWords(result, done) {
-    if (result?.moving === true) return t("modelDiskMoveStarted", { dir: result.dir || "", size: fmtGb(Number(result.totalBytes) || 0) });
-    return Number(result?.removed) > 0 ? `${done} · ${ModelCacheLine.freedWords(result)}` : done;
+  static changedWords(result, done, line) {
+    if (result?.moving === true) return t("modelDiskMoveStarted", { dir: result.dir || "", size: line?.shared ? line.size(result.totalBytes) : MachineSize.pageBytes(Number(result.totalBytes) || 0) });
+    return Number(result?.removed) > 0 ? `${done} · ${ModelCacheLine.freedWords(result, line)}` : done;
   }
 
   /** "Change…" by the cache's folder (2.38; the choice, 2026-11-03): the new folder asked, then what the files of the old one become — they go with it, or they are deleted. */
@@ -436,7 +498,7 @@ export class ModelCacheLine {
       { value: line.folder, placeholder: "/mnt/hdd/llama-model-cache", confirmLabel: t("modelCacheDirNext") });
     const path = String(typed ?? "").trim();
     if (!path || path === line.folder) return;
-    const how = await ModelCacheLine.carry({ title: t("modelCacheDirTitle"), detail: `${line.folder} → ${path}`, size: line.heldBytes ?? 0, confirmLabel: t("modelCacheDirMove") });
+    const how = await ModelCacheLine.carry({ line, title: t("modelCacheDirTitle"), detail: `${line.folder} → ${path}`, size: line.heldBytes, confirmLabel: t("modelCacheDirMove") });
     if (!how) return;
     await ModelCacheLine.sendFolder(line, "/api/topology/client-llama/cache-dir", { hostId, path, how }, t("modelCacheMoved", { host: line.name, dir: path }), refresh);
   }
@@ -445,41 +507,55 @@ export class ModelCacheLine {
   static async removeFolder(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
     if (!line.cacheChosen) return;
-    const asked = await appConfirm(t("modelDiskCacheRemoveConfirm", { host: line.name, folder: line.folder, dir: line.ownFolder || "?", size: fmtGb(line.heldBytes ?? 0) }),
+    const asked = await appConfirm(t("modelDiskCacheRemoveConfirm", { host: line.name, folder: line.folder, dir: line.ownFolder || "?", size: line.size(line.heldBytes) }),
       { title: t("modelDiskCacheRemoveTitle"), confirmLabel: t("modelDiskRemove") });
     if (!asked) return;
     await ModelCacheLine.sendFolder(line, "/api/topology/client-llama/cache-dir", { hostId, path: "", how: "delete" }, t("modelCacheMoved", { host: line.name, dir: line.ownFolder || "?" }), refresh);
   }
 
-  /** "Choose…" or "Change…" by the folder for Strata's files: the folder asked, then — when the cells made something where they keep it now — whether it goes with them or is deleted. */
+  /** "Choose…" or "Change…" by the SSD cache: the folder asked, then — when the cells made something where they keep it now — whether it goes with them or is deleted. */
   static async chooseWork(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
     const work = line.work;
     if (!work) return;
     const typed = await appPrompt(t("modelDiskWorkPrompt", { host: line.name }),
-      { value: work.chosen ? work.dir : "", placeholder: "/mnt/hdd/caravan/strata", confirmLabel: t("modelCacheDirNext") });
+      { value: work.chosen ? work.dir : "", placeholder: "/mnt/nvme/caravan/ssd-cache", confirmLabel: t("modelCacheDirNext") });
     const path = String(typed ?? "").trim();
     if (!path || (work.chosen && path === work.dir)) return;
-    const how = await ModelCacheLine.carry({ title: t("modelDiskWorkTitle"), detail: `${work.dir} → ${path}`, size: line.workBytes ?? 0, confirmLabel: t("modelCacheDirMove") });
+    const how = await ModelCacheLine.carry({ line, title: t("modelDiskWorkTitle"), detail: `${work.dir} → ${path}`, size: line.workBytes, confirmLabel: t("modelCacheDirMove") });
     if (!how) return;
     await ModelCacheLine.sendFolder(line, "/api/topology/client-llama/cache-work", { hostId, path, how }, t("modelDiskWorkSet", { host: line.name, dir: path }), refresh);
   }
 
-  /** ✕ by the folder for Strata's files: what the cells made there is deleted, and Strata does not start until another is chosen — said before, and done after a yes. */
+  /** ✕ by the SSD cache: what the cells made there is deleted, and the engines that need it do not start until another is chosen — said before, and done after a yes. */
   static async removeWork(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
     if (!line.work?.chosen) return;
-    const asked = await appConfirm(t("modelDiskWorkRemoveConfirm", { host: line.name, folder: line.work.dir, size: fmtGb(line.workBytes ?? 0) }),
+    const asked = await appConfirm(t("modelDiskWorkRemoveConfirm", { host: line.name, folder: line.work.dir, size: line.size(line.workBytes) }),
       { title: t("modelDiskWorkRemoveTitle"), confirmLabel: t("modelDiskRemove") });
     if (!asked) return;
     await ModelCacheLine.sendFolder(line, "/api/topology/client-llama/cache-work", { hostId, path: "", how: "delete" }, t("modelDiskWorkRemoved", { host: line.name }), refresh);
+  }
+
+  /** "Name…" or "Change…" by the engine's own data folders (issue #258): the list asked, comma-separated; an empty list forgets them. Nothing is carried or deleted and no
+   *  question of move or delete is asked: the folders are the engine's own, the caravan only shows and weighs them. */
+  static async nameEngineData(hostId, refresh) {
+    const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
+    if (!line.engineData) return;
+    const now = line.engineDataDirs.map((row) => row.dir);
+    const typed = await appPrompt(t("modelDiskEngineDataPrompt", { host: line.name }),
+      { value: now.join(", "), placeholder: "~/Strata-data/mtp, ~/Strata-data/packs", confirmLabel: t("modelCacheDirNext") });
+    if (typed === null || typed === undefined) return;
+    const dirs = String(typed).split(/[,\n]/).map((path) => path.trim()).filter(Boolean);
+    if (dirs.join("\n") === now.join("\n")) return;
+    await ModelCacheLine.sendFolder(line, "/api/topology/client-llama/engine-data", { hostId, dirs }, t("modelDiskEngineDataSet", { host: line.name }), refresh);
   }
 
   /** A folder's change sent, what the scout did said, the page drawn again; a refusal said in the scout's words. */
   static async sendFolder(line, path, body, done, refresh) {
     try {
       const answer = await api(path, { method: "POST", body: JSON.stringify(body) });
-      toast(ModelCacheLine.changedWords(answer?.result || {}, done));
+      toast(ModelCacheLine.changedWords(answer?.result || {}, done, line));
     } catch (err) {
       toast(err.message);
     }
@@ -489,12 +565,12 @@ export class ModelCacheLine {
   /** "Clear" was pressed: ask, naming how much goes and that the library keeps the models, and delete only after a yes. */
   static async clear(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
-    const asked = await appConfirm(t("modelCacheClearConfirm", { host: line.name, size: fmtGb(line.heldBytes ?? 0) }),
+    const asked = await appConfirm(t("modelCacheClearConfirm", { host: line.name, size: line.size(line.heldBytes) }),
       { title: t("modelCacheClearTitle"), confirmLabel: t("modelCacheClear") });
     if (!asked) return;
     try {
       const answer = await api("/api/topology/client-llama/cache-clear", { method: "POST", body: JSON.stringify({ hostId }) });
-      toast(ModelCacheLine.freedWords(answer?.result));
+      toast(ModelCacheLine.freedWords(answer?.result, line));
     } catch (err) {
       toast(err.message);
     }
@@ -502,32 +578,46 @@ export class ModelCacheLine {
   }
 
   /** "Turn off…" was pressed. A machine that can read a model through the controller is asked nothing but the yes: no folder has to be mounted (the owner, 2026-11-02). One that cannot is asked where the
-   *  library lies, when its scout did not find it by itself. The question names what a start will cost and what goes, and the cache turns off only after a yes. */
+   *  library lies (libraryFor), and its scout looks at the folder first. The question names the folder as typed, what the scout found there, what a start will cost and what goes, and the cache turns
+   *  off only after a yes. */
   static async turnOff(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
-    const typed = line.canThrough ? "" : line.library || await appPrompt(t("modelCacheOffPrompt", { host: line.name }),
-      { value: line.library, placeholder: "/mnt/models", confirmLabel: t("modelCacheDirNext") });
-    const library = String(typed ?? "").trim();
-    if (!library && !line.canThrough) return;
-    const asked = await appConfirm(t(library ? "modelCacheOffConfirm" : "modelCacheOffConfirmThrough", { host: line.name, size: fmtGb(line.heldBytes ?? 0) }),
+    const named = line.canThrough ? { path: "", seen: null } : await ModelCacheLine.libraryFor(line);
+    if (!named) return;
+    const library = named.path;
+    const costs = t(library ? "modelCacheOffConfirm" : "modelCacheOffConfirmThrough", { host: line.name, size: line.size(line.heldBytes) });
+    const asked = await appConfirm(named.seen ? `${named.seen.words}\n\n${costs}` : costs,
       { title: t("modelCacheOffTitle"), ...(library ? { detail: library } : {}), confirmLabel: t("modelCacheTurnOff") });
     if (!asked) return;
     try {
       const answer = await api("/api/topology/client-llama/cache-off", { method: "POST", body: JSON.stringify({ hostId, off: true, library }) });
       const result = answer?.result || {};
       const said = library ? t("modelCacheIsOff", { host: line.name, library: result.library || library }) : t("modelCacheIsOffThrough", { host: line.name });
-      toast(`${said} · ${ModelCacheLine.freedWords(result)}`);
+      toast(`${said} · ${ModelCacheLine.freedWords(result, line)}`);
     } catch (err) {
       toast(err.message);
     }
     await refresh();
   }
 
-  /** "Change…" by the library: nothing goes and nothing stops, so only where it lies is asked. The cache stays as it is. */
+  /** Where the library lies on a machine that cannot read a model through the controller (issue #119). One whose scout knows none is told so at once — with the cache off it would have nowhere to
+   *  read models from — with the two ways there are: connect the library, or keep the cache on with its limit; the folder is asked only when the operator says he connected one. The question itself
+   *  is LibraryFolder's: the folder looked at by the scout before it goes on. Resolves `{path, seen}`, or null when the operator stepped back. */
+  static async libraryFor(line) {
+    if (!line.library) {
+      const limit = t(line.budgets ? "modelCacheBudgetLabel" : "modelCacheKeepLabel").replace(/[:：]\s*$/u, "");
+      const connected = await appConfirm(t("modelCacheNoLibrary", { host: line.name, limit }),
+        { title: t("modelCacheNoLibraryTitle"), danger: false, confirmLabel: t("modelCacheNameFolder"), cancelLabel: t("modelCacheKeepOn") });
+      if (!connected) return null;
+    }
+    return LibraryFolder.ask(line, t("modelCacheDirNext"));
+  }
+
+  /** "Change…" by the library: nothing goes and nothing stops, so only where it lies is asked — and looked at by the scout first. The cache stays as it is. */
   static async nameLibrary(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
-    const typed = await appPrompt(t("modelCacheOffPrompt", { host: line.name }), { value: line.library, placeholder: "/mnt/models", confirmLabel: t("modelCacheLibrarySave") });
-    const library = String(typed ?? "").trim();
+    const named = await LibraryFolder.ask(line, t("modelCacheLibrarySave"));
+    const library = named?.path || "";
     if (!library || library === line.library) return;
     try {
       await api("/api/topology/client-llama/cache-off", { method: "POST", body: JSON.stringify({ hostId, off: line.off, library }) });
@@ -557,9 +647,18 @@ export class ModelCacheLine {
    *  cache stays as the scout left it. */
   static async turnOn(hostId, refresh) {
     const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
+    if (line.shared) {
+      if (!await appConfirm(t("diskEnable", { host: line.name }), { title: t("modelCacheOnTitle"), confirmLabel: t("modelCacheTurnOn") })) return;
+      try {
+        await api("/api/topology/client-llama/cache-off", { method: "POST", body: JSON.stringify({ hostId, off: false }) });
+        toast(t("modelCacheIsOn", { host: line.name }));
+      } catch (err) { toast(err.message); }
+      await refresh();
+      return;
+    }
     const fields = [{ key: "dir", label: t("modelCacheDirLabel"), value: line.folder, placeholder: "/mnt/ssd/llama-model-cache" }];
     if (line.budgets) {
-      fields.push({ key: "budget", label: t("modelCacheBudgetLabel"), value: line.budgetGb ?? "", kind: "number", suffix: t("modelCacheGb"),
+      fields.push({ key: "budget", label: t("modelCacheBudgetLabel"), value: line.budgetGb ?? "", kind: "number", suffix: this.machine ? MachineSize.unit : t("modelCacheGb"),
                     placeholder: t("modelCacheBudgetUnset", { n: line.facts?.keep }) });
     }
     const answer = await appConfirmFields(t("modelCacheOnConfirm", { host: line.name }),
@@ -567,7 +666,7 @@ export class ModelCacheLine {
     if (!answer) return;
     const gb = !line.budgets || answer.budget === "" ? null : Number(answer.budget);
     if (gb !== null && !(Number.isInteger(gb) && gb >= 1)) {
-      toast(t("modelCacheBudgetBad"));
+      toast(t("modelCacheBudgetBad", { unit: BOARD_VIEW.isMachine ? MachineSize.unit : t("modelCacheGb") }));
       return;
     }
     const moves = !!answer.dir && answer.dir !== line.folder;
@@ -595,16 +694,36 @@ export class ModelCacheLine {
     const line = ModelCacheLine.of(node);
     const foreign = line.foreign;
     if (!foreign) return;
-    const asked = await appConfirm(t("modelCacheDeleteConfirm", { host: line.name, n: foreign.files, size: fmtGb(foreign.bytes) }),
+    const asked = await appConfirm(t("modelCacheDeleteConfirm", { host: line.name, n: foreign.files, size: line.size(foreign.bytes) }),
       { title: t("modelCacheDeleteTitle"), detail: line.folders().replace(/\n/g, " · "), confirmLabel: t("deleteAction") });
     if (!asked) return;
     try {
       const answer = await api("/api/topology/client-llama/cache-delete-foreign",
         { method: "POST", body: JSON.stringify({ hostId, expectBytes: foreign.bytes }) });
-      toast(ModelCacheLine.freedWords(answer?.result));
+      toast(ModelCacheLine.freedWords(answer?.result, line));
     } catch (err) {
       toast(err.message);
     }
+    await refresh();
+  }
+
+  /** A quant's exact snapshot is confirmed; the scout checks it again before any file goes. */
+  static async deleteWorkQuant(hostId, name, refresh) {
+    const line = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
+    const row = line.workInventory?.find((item) => item.name === name);
+    if (!line.canDelete(row)) return;
+    const snapshot = JSON.stringify([line.work.dir, line.work.disk?.mount, line.work.disk?.device, row]);
+    const asked = await appConfirm(t("cacheQuantDeleteConfirm", { name, size: line.size(row.bytes) }),
+      { title: t("cacheQuantDeleteTitle"), detail: row.files.join("\n"), confirmLabel: t("deleteAction") });
+    if (!asked) return;
+    const now = ModelCacheLine.of(ModelCacheLine.nodeOf(hostId));
+    const current = now.workInventory?.find((item) => item.name === name);
+    if (!now.canDelete(current) || snapshot !== JSON.stringify([now.work.dir, now.work.disk?.mount, now.work.disk?.device, current])) return;
+    try {
+      const answer = await api("/api/topology/client-llama/cache-work-delete", {
+        method: "POST", body: JSON.stringify({ hostId, name, expectBytes: row.bytes, expectFiles: row.files }) });
+      toast(ModelCacheLine.freedWords(answer?.result, line));
+    } catch (err) { toast(err.message); }
     await refresh();
   }
 
@@ -616,6 +735,23 @@ export class ModelCacheLine {
   /** Wires the box and the button of every machine under `root` (the board binds again after each redraw). `refresh` draws what the
    *  controller holds now. */
   static bind(root, refresh) {
+    root?.querySelectorAll("[data-work-inventory]").forEach((list) => {
+      list.onclick = (event) => {
+        const toggle = event.target.closest?.("[data-work-quant-toggle]");
+        if (toggle) {
+          event.stopPropagation();
+          const key = toggle.dataset.workQuantToggle;
+          if (ModelCacheLine.workQuantOpen.has(key)) ModelCacheLine.workQuantOpen.delete(key);
+          else ModelCacheLine.workQuantOpen.add(key);
+          refresh();
+          return;
+        }
+        const button = event.target.closest?.("[data-work-quant-delete]");
+        if (!button || button.disabled) return;
+        event.stopPropagation();
+        ModelCacheLine.deleteWorkQuant(list.dataset.workInventory, button.dataset.workQuantDelete, refresh);
+      };
+    });
     root?.querySelectorAll("[data-cache-keep]").forEach((box) => {
       box.addEventListener("change", () => ModelCacheLine.setKeep(box, refresh));
     });
@@ -632,7 +768,8 @@ export class ModelCacheLine {
       });
     });
     for (const [hook, run] of [["cacheClear", ModelCacheLine.clear], ["cacheOff", ModelCacheLine.turnOff], ["cacheOn", ModelCacheLine.turnOn], ["cacheLibrary", ModelCacheLine.nameLibrary], ["cacheThrough", ModelCacheLine.useThrough],
-                               ["cacheDirRemove", ModelCacheLine.removeFolder], ["cacheWork", ModelCacheLine.chooseWork], ["cacheWorkRemove", ModelCacheLine.removeWork]]) {
+                               ["cacheDirRemove", ModelCacheLine.removeFolder], ["cacheWork", ModelCacheLine.chooseWork], ["cacheWorkRemove", ModelCacheLine.removeWork],
+                               ["engineData", ModelCacheLine.nameEngineData]]) {
       root?.querySelectorAll(`[data-${hook.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}]`).forEach((btn) => {
         btn.addEventListener("click", (event) => {
           event.stopPropagation();
@@ -644,6 +781,16 @@ export class ModelCacheLine {
       btn.addEventListener("click", (event) => {
         event.stopPropagation();
         ModelCacheLine.deleteForeign(btn.dataset.cacheDeleteForeign || "", refresh);
+      });
+    });
+    // The off cache's fold (issue #61): the caret opens the compact line into the disk and the rows, or folds it back; the fold is kept across redraws.
+    root?.querySelectorAll("[data-cache-fold]").forEach((btn) => {
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const key = btn.dataset.cacheFold || "";
+        if (ModelCacheLine.cacheOffOpen.has(key)) ModelCacheLine.cacheOffOpen.delete(key);
+        else ModelCacheLine.cacheOffOpen.add(key);
+        refresh();
       });
     });
   }

@@ -29,6 +29,8 @@ from _js_pins import run  # noqa: E402
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const B = await import(pathToFileURL(process.env.JS_ROOT + "/hf-bench.js").href);
 let asked, answers, bench;
@@ -102,8 +104,8 @@ PINS = [
         bench.cache.set("x/own", DATA({ data_from: "x/own", from_cache: false })); const own = bench.stripHtml("x/own", false);
         return [loading.includes("Loading benchmarks…"), none.includes("AA — No benchmark data") && none.includes('data-t="hf-bench-refresh"') && !none.includes("hf-bench-toggle"),
                 closed.includes('class="hfp-scale-me" style="left:21.8%"'), closed.includes("between Llama 4 Scout 13.5 and Mistral Large 2 15.1"),
-                closed.includes("data for google/gemma-4-12B-it"), closed.includes(">cached<"), closed.includes('aria-expanded="false">all benchmarks ▾'),
-                open.includes('aria-expanded="true">hide benchmarks ▴'), own.includes("data for"), own.includes(">fresh<"), closed.includes('data-t="hf-frontier-open"')]; })()""",
+                closed.includes("data for google/gemma-4-12B-it"), closed.includes(">cached<"), closed.includes('aria-expanded="false">all benchmarks ⟦down⟧'),
+                open.includes('aria-expanded="true">hide benchmarks ⟦up⟧'), own.includes("data for"), own.includes(">fresh<"), closed.includes('data-t="hf-frontier-open"')]; })()""",
      '[true,true,true,true,true,true,true,true,false,true,true]',
      "строка репозитория: загрузка; нет данных — с обновлением, без раскрытия; метка на шкале, соседи, чьи данные и кэш, «все бенчмарки»/«скрыть»; данные своего репозитория не подписываются, свежие — «fresh»; вход во фронтир"),
 

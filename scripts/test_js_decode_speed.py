@@ -63,6 +63,11 @@ PINS = [
      '[["RTX 4070 Ti SUPER",672],["RTX 3090 Ti",1008],["RTX 3090",936],["RTX 5090",1792],["RTX 3060",null],["RTX 3080",null],["",null],["",null]]',
      "название карты — модель таблицы (Ti и SUPER не путаются с основной); 3060 и 3080 продавались с двумя видами памяти — их в таблице нет; не RTX — пусто"),
 
+    ("apple_chips_to_models", "",
+     r"""["Apple M1", "apple m2 pro", "Apple M3 Max", "Apple M4 Pro", "Apple M5", "Apple M1 Ultra", "Apple A17 Pro"].map((name) => [DecodeSpeed.modelOf(name), DecodeSpeed.memoryOf({ name })])""",
+     '[["Apple M1",68.25],["Apple M2 Pro",200],["Apple M3 Max",null],["Apple M4 Pro",273],["Apple M5",153],["Apple M1 Ultra",800],["",null]]',
+     "чип Apple — модель таблицы со скоростью его общей памяти (M1 — 68,25 ГБ/с, цифра Apple; страница схемы железа читает её отсюда); negative: M3 Max продавался с двумя памятями — его в таблице нет; не чип Mac — пусто"),
+
     ("buses", "",
      r"""[DecodeSpeed.busOf(C3090), DecodeSpeed.busOf(C5090), DecodeSpeed.busOf({ pcieGen: 3, pcieWidth: 4 }), DecodeSpeed.busOf({}), DecodeSpeed.busOf({ pcieGen: "4", pcieWidth: "0" })]""",
      '[15.752,31.504,3.94,null,null]',

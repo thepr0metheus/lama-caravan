@@ -13,12 +13,21 @@ publish = false
 [workspace.dependencies]
 httparse = "1"
 libc = "0.2"
+emojis = "0.8"
+image-webp = "0.2"
+png = "0.18"
+roxmltree = "0.21"
+resvg = { version = "0.49", default-features = false }
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 ring = { version = "0.17", default-features = false }
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+rustls-native-certs = "0.8"
 serde_core = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+# The engines' packages (docs/engine-packages.md): read into `toml::Table` and coerced by hand, as JSON is; no serde derive. preserve_order:
+# a package's tables keep the order they are written in, and the registry's rows say their maps in that order.
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde", "preserve_order"] }
 os = { path = "crates/os" }
 wire = { path = "crates/wire" }
 rules = { path = "crates/rules" }

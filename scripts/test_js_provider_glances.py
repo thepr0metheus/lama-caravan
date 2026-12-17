@@ -36,9 +36,12 @@ globalThis.__stubReturns = {
   "cloud.cloudPickerTileIcon": (kind) => `<svg kind="${kind}"></svg>`,
   "cloud.cloudProviderName": (kind) => `name:${kind}`,
   "cloud.cloudApiIssuesHtml": (a) => (a.id === "bad" ? "<tripped/>" : ""),
-  "usage-stats.subscriptionUsageHtml": (owner, opts) => `<bars owner="${owner}" refresh="${opts?.refresh}"></bars>`,
+  "usage-stats.subscriptionUsageHtml": (owner, opts) => `<bars owner="${owner}" refresh="${opts?.refresh}" dated="${opts?.dated}"></bars>`,
+  "usage-stats.formatSubUsageMoment": (at) => `moment:${at}`,
   "usage-stats.proxySpendHtml": (id, opts) => `<spend id="${id}" zero="${opts?.zero}"></spend>`,
 };
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 const { PoolReach, ProviderGlances } = await import("../static/js/provider-glances.js");
 const st = await import("../static/js/state.js");
 const pass = [];
@@ -85,11 +88,11 @@ const TOP = () => ({ cloudAccounts: [sub, alias, key, noKey, noLogin, bad], boar
   { kind: "custom", accounts: ["bare"] }, { kind: "openai", accounts: ["bad"] }, { kind: "anthropic", accounts: [] },
   { kind: "ollama", accounts: ["gone"] }] });
 const make = () => {
-  const reads = [], spends = [], edits = [], adds = [], connects = [], removes = [], chosen = [];
+  const reads = [], spends = [], edits = [], adds = [], connects = [], removes = [], chosen = [], folded = [];
   const resets = { reads: [], read(a) { this.reads.push(a.id); }, chipHtml: (a) => `<chip ${a.testAliasOf || a.id}>`, choose: (a) => chosen.push(a.id) };
   const glances = new ProviderGlances({ readUsage: (o) => reads.push(o), readSpend: () => spends.push(1), edit: (id) => edits.push(id),
-    add: () => adds.push(1), connect: (k) => connects.push(k), remove: (k) => removes.push(k), resets, landed });
-  return { glances, reads, spends, edits, adds, connects, removes, chosen, resets };
+    add: () => adds.push(1), connect: (k) => connects.push(k), remove: (k) => removes.push(k), fold: (o) => folded.push(o), resets, landed });
+  return { glances, reads, spends, edits, adds, connects, removes, chosen, folded, resets };
 };
 const group = (html, kind) => {
   const at = html.indexOf(`data-provider-group="${kind}"`);
@@ -107,7 +110,7 @@ const row = (html, id) => {
   const { glances } = make();
   const none = glances.html({ cloudAccounts: [sub], boardProviders: [] });
   pin(none.includes('data-t="provider-none"') && none.includes("boardProvidersNone") && !none.includes("provider-group"),
-    "no provider on the board: the line that says so and what ＋ does — not an empty column (an account with no provider is the controller's to place)");
+    "no provider on the board: the line that says so and what ⟦add⟧ does — not an empty column (an account with no provider is the controller's to place)");
 }
 {
   const { glances, reads, spends, resets } = make();
@@ -120,34 +123,35 @@ const row = (html, id) => {
       && subs.includes("--provider-accent:#22c55e") && subs.includes('<span class="provider-group-count">3</span>')
       && JSON.stringify([...subs.matchAll(/data-board-provider="([^"]+)"/g)].map((m) => m[1])) === JSON.stringify(["sub", "sub-test", "sub2"]),
     "the subscriptions' block: its name, its sign in its colour, how many, its accounts as rows in the controller's order");
-  pin(subs.includes('data-provider-group-add="openai-subscription"') && subs.includes("＋ providerAddSubscription") && !subs.includes("data-provider-remove"),
-    "its «＋ subscription» at the foot; negative: a block with accounts has no ✕ — they go first");
+  pin(subs.includes('data-provider-group-add="openai-subscription"') && subs.includes("⟦add⟧ providerAddSubscription") && !subs.includes("data-provider-remove"),
+    "its «⟦add⟧ subscription» at the foot; negative: a block with accounts has no ⟦close⟧ — they go first");
   const s = row(html, "sub");
-  pin(s.includes('<bars owner="sub" refresh="false"></bars>') && s.includes("<chip sub>") && s.includes("cloudConnected")
+  pin(s.includes('<bars owner="sub" refresh="false" dated="false"></bars>') && s.includes("<chip sub>") && s.includes("cloudConnected")
       && s.includes('data-t-state="ready"') && s.includes('data-provider-edit="sub"') && s.includes("Sub &lt;A>") && !s.includes("Sub <A>"),
-    "a signed-in subscription's row: its windows as last read, no ⟳; the small ↺ of its saved resets; connected; ⚙; its name escaped");
+    "a signed-in subscription's row: its windows as last read, no ⟦pending⟧, the banner over them without the moment (the status says it, issue #80); "
+    + "the small ⟦undo⟧ of its saved resets; connected; ⟦settings⟧; its name escaped");
   pin(!s.includes("<spend") && !/gpt|model/i.test(s), "negative: no spend line and no model on a subscription's row — its models are Routing's");
   const a = row(html, "sub-test");
   pin(a.includes('<bars owner="sub"') && a.includes("<chip sub>") && a.includes('data-provider-edit="sub"'),
-    "a test alias reads its original's windows and resets, and ⚙ opens the original's window");
+    "a test alias reads its original's windows and resets, and ⟦settings⟧ opens the original's window");
   const n = row(html, "sub2");
   pin(n.includes("poolLoginNeeded") && n.includes('data-t-state="waiting"') && !n.includes("<bars") && !n.includes("<chip"),
     "a subscription nobody signed into: sign-in needed; negative: no windows and no resets asked for");
   const k = row(html, "or");
   pin(k.includes('<spend id="or" zero="true"></spend>') && !k.includes("<bars") && !k.includes("<chip")
-      && group(html, "openrouter").includes("＋ providerAddKey") && group(html, "openrouter").includes("<strong>name:openrouter</strong>")
+      && group(html, "openrouter").includes("⟦add⟧ providerAddKey") && group(html, "openrouter").includes("<strong>name:openrouter</strong>")
       && !group(html, "openrouter").includes("provider-group-count"),
-    "an API key's row: its spend through the caravan, said as zero once read; its block «＋ API key»; negative: no bars, no resets, "
+    "an API key's row: its spend through the caravan, said as zero once read; its block «⟦add⟧ API key»; negative: no bars, no resets, "
     + "and a block of one account counts nothing — a count says more than one");
-  pin(row(html, "bare").includes("cloudNoKeyYet") && !row(html, "bare").includes("<spend") && group(html, "custom").includes("＋ providerAddEndpoint")
+  pin(row(html, "bare").includes("cloudNoKeyYet") && !row(html, "bare").includes("<spend") && group(html, "custom").includes("⟦add⟧ providerAddEndpoint")
       && group(html, "custom").includes("--provider-accent:#94a3b8"),
     "a key not entered yet: said so, nothing read for it; the custom block adds an address, in the plain colour of a provider with none");
   pin(row(html, "bad").includes('<div class="provider-issues"><tripped/></div>') && !s.includes("provider-issues"),
     "a tripped endpoint is said on its row; negative: a healthy one has no fault line");
   const empty = group(html, "anthropic");
-  pin(empty.includes("providerEmpty") && empty.includes('data-provider-remove="anthropic"') && empty.includes("＋ providerAddKey")
+  pin(empty.includes("providerEmpty") && empty.includes('data-provider-remove="anthropic"') && empty.includes("⟦add⟧ providerAddKey")
       && !empty.includes("provider-group-count") && !empty.includes("data-board-provider"),
-    "an empty provider: said empty, its ✕ to take it off and its «＋»; negative: no count, no row");
+    "an empty provider: said empty, its ⟦close⟧ to take it off and its «⟦add⟧»; negative: no count, no row");
   pin(!group(html, "ollama").includes("data-board-provider") && group(html, "ollama").includes("providerEmpty"),
     "boundary: an id the accounts lack (one deleted between the two readings) draws no row");
   assert.deepEqual([reads, spends.length, resets.reads], [["sub", "sub"], 2, ["sub", "sub-test"]]);
@@ -178,9 +182,39 @@ const row = (html, id) => {
     + "with no bar; a subscription still draws none");
 }
 
+// ── issue #80: the status says whether requests can go now, not only that the account is signed in ──
+{
+  const keepT = globalThis.__stubReturns["i18n.t"];
+  globalThis.__stubReturns["i18n.t"] = (k, params) => (params ? `${k}(${Object.values(params).join(",")})` : k);
+  try {
+    const asked = [];
+    const verdicts = { sub: { known: true, refused: true, until: "2026-11-17T16:11:00Z" }, sub2: { known: true, refused: true, until: "" },
+      sub3: { known: true, refused: false, until: "" }, sub4: { known: false, refused: false, until: "" } };
+    const verdict = (owner) => { asked.push(owner); return verdicts[owner]; };
+    const glances = new ProviderGlances({ readUsage() {}, readSpend() {}, verdict, credit: () => "", resets: { read() {}, chipHtml: () => "" }, landed });
+    const subs = ["sub", "sub2", "sub3", "sub4"].map((id) => ({ id, name: id, subscription: true, hasCredential: true }));
+    const top = { cloudAccounts: [...subs, key], boardProviders: [{ kind: "openai-subscription", accounts: subs.map((a) => a.id) }, { kind: "openrouter", accounts: ["or"] }] };
+    const html = glances.html(top);
+    const limited = row(html, "sub");
+    pin(limited.includes('data-t="provider-state" data-t-state="limited"') && limited.includes('class="provider-state warn"')
+        && limited.includes(">cloudLimitUntil(moment:2026-11-17T16:11:00Z)</span>") && limited.includes('title="cloudLimitTitle"')
+        && !limited.includes("cloudConnected"),
+      "OpenAI refuses (429) until the window resets: the status says «Limit until <moment>» in the warning colour, its hover says why; negative: not «Connected»");
+    pin(row(html, "sub2").includes(">cloudLimitReached</span>") && row(html, "sub2").includes('data-t-state="limited"'),
+      "a refusal with no moment said: «Limit reached», no moment made up");
+    pin(row(html, "sub3").includes(">cloudConnected</span>") && row(html, "sub3").includes('data-t-state="ready"')
+        && row(html, "sub4").includes(">cloudConnected</span>"),
+      "negative: requests go — «Connected»; a reading not landed yet keeps the sign-in's word, not a limit");
+    pin(row(html, "or").includes(">cloudConnected</span>") && JSON.stringify(asked) === JSON.stringify(["sub", "sub2", "sub3", "sub4"]),
+      "negative: a key account is not asked for OpenAI's verdict — the verdict is a subscription's");
+  } finally {
+    globalThis.__stubReturns["i18n.t"] = keepT;
+  }
+}
+
 // ── the column: the "＋"s, ✕, ↺ and ⚙ delegated; a reading draws the blocks again ──
 {
-  const { glances, edits, adds, connects, removes, chosen } = make();
+  const { glances, edits, adds, connects, removes, chosen, folded } = make();
   const column = { dataset: {}, listeners: {}, addEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || 0) + 1; this.fn = fn; } };
   const container = { innerHTML: "", isConnected: true, parentElement: column };
   let after = 0;
@@ -196,8 +230,8 @@ const row = (html, id) => {
   click(el("data-pool-resets", "sub"));
   click(el("data-provider-edit", "sub"));
   column.fn({ target: { closest: () => null }, stopPropagation() {} });
-  assert.deepEqual([adds.length, connects, removes, chosen, edits], [1, ["openai-subscription"], ["anthropic"], ["sub"], ["sub"]]);
-  pin(true, "«＋ Add cloud provider» opens the picker, a block's «＋» connects an account of it, ✕ takes an empty one off, ↺ opens the account's resets, ⚙ its window; negative: a click elsewhere does nothing");
+  assert.deepEqual([adds.length, connects, removes, chosen, edits, folded], [1, ["openai-subscription"], ["anthropic"], ["sub"], ["sub"], []]);
+  pin(true, "«⟦add⟧ Add cloud provider» opens the picker, a block's «⟦add⟧» connects an account of it, ⟦close⟧ takes an empty one off, ⟦undo⟧ opens the account's resets, ⟦settings⟧ its window; negative: a click elsewhere does nothing");
   st.setTopology({ cloudAccounts: [sub, key], boardProviders: [{ kind: "openrouter", accounts: ["or"] }] });
   [...landed][0]();
   pin(container.innerHTML.includes('data-board-provider="or"') && !container.innerHTML.includes('data-board-provider="sub"') && after === 1,
@@ -207,8 +241,26 @@ const row = (html, id) => {
   pin(after === 1, "negative: a column no longer in the page is not drawn into, and nothing follows");
   pin(new ProviderGlances({ landed: new Set(), resets: {} }).redraw() === false, "boundary: nothing mounted — nothing drawn, said as false");
 }
+// ── issue #80: the plan-limit banner's ▸ on the main board — no listener of this column knew it ──
+{
+  const { glances, folded } = make();
+  const column = { dataset: {}, addEventListener(type, fn) { this.fn = fn; } };
+  const container = { innerHTML: "", isConnected: true, parentElement: column };
+  let after = 0;
+  st.setTopology(TOP());
+  glances.mount(container, TOP(), { after: () => { after += 1; } });
+  container.innerHTML = "";
+  const fold = { hasAttribute: (n) => n === "data-sub-banner-fold", dataset: { subBannerFold: "sub" } };
+  let stopped = false;
+  // The click's target answers `closest` only for a selector that names the fold: the column's listener must ask for it.
+  column.fn({ target: { closest: (selector) => (String(selector).includes("[data-sub-banner-fold]") ? fold : null) }, stopPropagation() { stopped = true; } });
+  pin(JSON.stringify(folded) === JSON.stringify(["sub"]) && container.innerHTML.includes('data-provider-group="openai-subscription"') && after === 1 && stopped,
+    "the banner's ⟦right⟧ folds its account out and draws the blocks again, then what follows them (the cables, whose ends moved)");
+  column.fn({ target: { closest: () => null }, stopPropagation() {} });
+  pin(folded.length === 1 && after === 1, "negative: a click elsewhere folds nothing and draws nothing");
+}
 for (const why of pass) console.log("  ok  " + why);
-console.log(`js provider-glances OK: ${pass.length} pins — where Routing's pools lead, each provider a block of its accounts, its ＋ and ✕, a reading draws again`);
+console.log(`js provider-glances OK: ${pass.length} pins — where Routing's pools lead, each provider a block of its accounts, its ⟦add⟧ and ⟦close⟧, a reading draws again`);
 '''
 
 
@@ -222,7 +274,7 @@ def main():
         harness = ROOT / "scripts" / "_js_harness.mjs"
         result = subprocess.run(probe_args(node, harness, probe), cwd=ROOT,
                                 env={**os.environ, "JS_ROOT": str(ROOT / "static/js"),
-                                     "JS_STUBS": "i18n,utils,dialogs,cloud,usage-stats,topology-nodes"},
+                                     "JS_STUBS": "i18n,utils,dialogs,cloud,usage-stats,topology-nodes,topology-render"},
                                 capture_output=True, text=True, timeout=30)
         print(result.stdout, end="")
         print(result.stderr, end="", file=sys.stderr)

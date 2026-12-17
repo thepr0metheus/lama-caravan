@@ -21,7 +21,9 @@
   <link rel="stylesheet" href="/css/onboarding.css">
   <link rel="stylesheet" href="/css/river.css">
   <link rel="stylesheet" href="/css/machine.css">
-  <link rel="stylesheet" href="/css/add-model.css">
+  <link rel="stylesheet" href="/css/launch-settings.css">
+  <link rel="stylesheet" href="/css/launch-safety.css">
+  <link rel="stylesheet" href="/css/launch-path.css">
 </head>
 <body data-t-page="board" data-t-state="loading" aria-busy="true">
   <script>
@@ -262,7 +264,7 @@
   <!-- header:begin — made by scripts/gen_header.py from its template; change the template, never one page -->
   <header class="topbar" data-t="header">
     <div class="topbar-brand">
-      <a class="sys-back topbar-back" data-t="header-back" data-view-only="machine" href="/board"><span aria-hidden="true">←</span> <span data-i18n="boardPageName">Main board</span></a>
+      <a class="sys-back topbar-back" data-t="header-back" data-view-only="machine" href="/board"><svg class="caravan-icon" data-icon="back" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H4M10 5L3 12L10 19"/></svg> <span data-i18n="boardPageName">Main board</span></a>
       <div class="brand-title">
         <img src="/favicon.svg?v=4" alt="" aria-hidden="true">
         <span class="brand-name-wrap">
@@ -275,29 +277,42 @@
     <h1 class="page-title" data-t="header-page-title" data-i18n="boardPageName">Main board</h1>
     <div class="actions">
       <nav id="headerPages" class="topbar-pages" data-t="header-pages" data-i18n-aria="headerPagesLabel" aria-label="Pages">
-        <a id="headerModelsLink" class="topbar-page" href="/models" data-t="header-models" data-title-i18n="modelsPageSub"><span aria-hidden="true">📦</span> <span class="topbar-page-label" data-i18n="topologyModelsLabel">Models</span></a>
-        <a id="headerHfLink" class="topbar-page" href="/hf" data-t="header-hf" data-title-i18n="hfBrowserTitle"><span aria-hidden="true">🤗</span> <span class="topbar-page-label">Hugging Face</span></a>
-        <a id="headerRoutingLink" class="topbar-page" href="/routing" data-t="header-routing" data-title-i18n="headerRoutingTitle"><span aria-hidden="true">🔀</span> <span class="topbar-page-label" data-i18n="topologyRouterTitle">Routing</span></a>
         <div class="topbar-machines" id="headerMachines" data-t="header-machines">
-          <button id="headerMachinesBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" data-t="header-machines-open" data-title-i18n="headerMachinesTitle"><span aria-hidden="true">🖥</span> <span class="topbar-page-label" data-i18n="topologyMachinesSection">Machines</span><span class="lang-caret" aria-hidden="true">▾</span></button>
+          <button id="headerMachinesBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Machines" data-t="header-machines-open" data-title-i18n="topologyMachinesSection headerMachinesTitle"><svg class="caravan-icon" data-icon="machines" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H16V15H3ZM8 19H12M10 15V19M19 7H21V18H16M6 7H10"/></svg> <span class="topbar-page-label" data-i18n="topologyMachinesSection">Machines</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span></button>
           <div id="headerMachinesMenu" class="topbar-machines-menu" role="menu" hidden data-t="header-machines-menu"></div>
         </div>
+        <div class="topbar-machines" id="headerHardware" data-t="header-hardware">
+          <a id="headerHardwareLink" class="topbar-page" data-t="header-hardware-link" aria-label="Hardware map" data-title-i18n="hardwarePageTitle headerHardwareThisTitle" hidden><svg class="caravan-icon" data-icon="hardware" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V20H3ZM7 8H12V13H7ZM16 8H17V13H16M7 17H14"/></svg> <span class="topbar-page-label" data-i18n="hardwarePageTitle">Hardware map</span></a>
+          <button id="headerHardwareBtn" class="topbar-page" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Hardware map" data-t="header-hardware-open" data-title-i18n="hardwarePageTitle headerHardwareTitle"><svg class="caravan-icon" data-icon="hardware" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V20H3ZM7 8H12V13H7ZM16 8H17V13H16M7 17H14"/></svg> <span class="topbar-page-label" data-i18n="hardwarePageTitle">Hardware map</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span></button>
+          <div id="headerHardwareMenu" class="topbar-machines-menu" role="menu" hidden data-t="header-hardware-menu"></div>
+        </div>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerModelsLink" class="topbar-page" href="/models" data-t="header-models" data-title-i18n="topologyModelsLabel modelsPageSub" aria-label="Models"><svg class="caravan-icon" data-icon="models" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9L6 4H18L21 9V19H3ZM3 10H21M9 14H15"/></svg> <span class="topbar-page-label" data-i18n="topologyModelsLabel">Models</span></a>
+        <a id="headerHfLink" class="topbar-page" href="/hf" data-t="header-hf" data-title-i18n="hfBrowserTitle" aria-label="Hugging Face"><svg class="caravan-icon" data-icon="hf" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5V19M10 5V19M3 12H10M15 19V5H22M15 12H20"/></svg> <span class="topbar-page-label">Hugging Face</span></a>
+        <a id="headerQuantsLink" class="topbar-page" href="/quants" data-t="header-quants" data-title-i18n="quantsPageTitle quantsPageSub" aria-label="Quants &amp; formats"><svg class="caravan-icon" data-icon="quants" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V11H3ZM9 4V11M15 4V11M3 15H21V20H3ZM12 15V20"/></svg> <span class="topbar-page-label" data-i18n="quantsPageTitle">Quants &amp; formats</span></a>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerEnginesLink" class="topbar-page" href="/engines" data-t="header-engines" data-title-i18n="engineCatalogTitle enginesPageSub" aria-label="Engines"><svg class="caravan-icon" data-icon="engines" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5H21V19H3ZM10 8.5L15.5 12L10 15.5Z"/></svg> <span class="topbar-page-label" data-i18n="engineCatalogTitle">Engines</span></a>
+        <a id="headerParamsLink" class="topbar-page" href="/params" data-t="header-params" data-title-i18n="launchParamsPage" aria-label="Engine launch parameters"><svg class="caravan-icon" data-icon="params" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3V7M6 12V21M4 7H8V12H4ZM17 3V12M17 17V21M15 12H19V17H15Z"/></svg> <span class="topbar-page-label" data-i18n="launchParamsPage">Engine launch parameters</span></a>
+        <a id="headerRoutingLink" class="topbar-page" href="/routing" data-t="header-routing" data-title-i18n="topologyRouterTitle headerRoutingTitle" aria-label="Routing"><svg class="caravan-icon" data-icon="routing" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12H7Q10 12 10 9T13 6H21M7 12Q10 12 10 15T13 18H21M18 3L21 6L18 9M18 15L21 18L18 21"/></svg> <span class="topbar-page-label" data-i18n="topologyRouterTitle">Routing</span></a>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <a id="headerBenchmarksLink" class="topbar-page" href="/benchmarks" data-t="header-benchmarks" data-title-i18n="benchmarksPageTitle benchmarksPageSub" aria-label="Benchmarks"><svg class="caravan-icon" data-icon="benchmarks" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3V20H21M7 15L12 9L15 12L21 5M17 5H21V9"/></svg> <span class="topbar-page-label" data-i18n="benchmarksPageTitle">Benchmarks</span></a>
+        <a id="headerTokensLink" class="topbar-page" href="/tokens" data-t="header-tokens" data-title-i18n="tokensPageTitle tokensPageSub" aria-label="Token counters"><svg class="caravan-icon" data-icon="tokens" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5H21V19H3ZM9 9V15M6 11L9 9M13 10Q15 7 18 10L13 15H18"/></svg> <span class="topbar-page-label" data-i18n="tokensPageTitle">Token counters</span></a>
       </nav>
       <div class="user-chip" id="userChip" hidden data-t="header-user-chip">
         <button id="userChipBtn" type="button" aria-haspopup="menu" aria-expanded="false" data-t="header-user-menu-open">
-          <span class="user-chip-ico">👤</span><span id="userChipName" data-t="header-user-name"></span><span class="lang-caret" aria-hidden="true">▾</span>
+          <svg class="caravan-icon" data-icon="profile" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2M12 6A3 3 0 1 0 12 12A3 3 0 1 0 12 6M5 19Q12 10 19 19"/></svg><span id="userChipName" data-t="header-user-name"></span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span>
         </button>
         <div id="userMenu" class="user-menu" hidden data-t="header-user-menu">
           <button id="userMenuSecurity" type="button" data-i18n="securitySection" data-t="header-user-security">Security</button>
           <button id="userMenuLogout" type="button" data-i18n="authLogout" data-t="header-user-logout">Log out</button>
         </div>
       </div>
-      <button type="button" class="ob-btn-head" data-ob-tour>
-        <span class="ob-q">?</span><span id="obBtnLabel" data-i18n="tourBtnLabel">Tour</span>
+      <button type="button" class="ob-btn-head" data-ob-tour aria-label="Tour">
+        <svg class="caravan-icon" data-icon="help" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4H21V17H14L9 21V17H3ZM9 9Q10 5 14 7Q17 9 12 11M12 14V14.1"/></svg><span id="obBtnLabel" data-i18n="tourBtnLabel">Tour</span>
       </button>
       <div class="lang-select" id="langSelect">
         <button id="langTrigger" class="lang-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="a11yInterfaceLanguage" aria-label="Interface language" data-t="header-lang-open">
-          <span class="lang-emoji" id="langTriggerEmoji">☕</span><span class="lang-code" id="langTriggerCode" data-t="header-lang-current">EN</span><span class="lang-caret" aria-hidden="true">▾</span>
+          <span id="langTriggerEmoji"><svg class="caravan-icon" data-icon="language" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 4H22V17H13L8 21V17H2ZM7 13L10 7L13 13M8 11H12M16 8H19M16 12H18"/></svg></span><span class="lang-code" id="langTriggerCode" data-t="header-lang-current">EN</span><span class="lang-caret" aria-hidden="true"><svg class="caravan-icon" data-icon="down" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8L12 16L20 8"/></svg></span>
         </button>
         <ul class="lang-menu" id="langMenu" role="listbox" tabindex="-1" hidden data-t="header-lang-menu" data-i18n-aria="a11yInterfaceLanguage" aria-label="Interface language"></ul>
       </div>
@@ -317,8 +332,8 @@
         <div class="board-col-body board-scroll">
         <div class="section-title topology-title">
           <div class="topology-head-actions">
-            <button id="topologyClientsDensityBtn" type="button" class="icon-action prominent" data-board-density="clients" data-t="board-density" data-t-id="clients" aria-pressed="true">⊟</button>
-            <button id="topologyClientAddBtn" type="button" class="icon-action prominent" data-t="client-add" data-title-i18n="topologyClientAdd" aria-label="Add a client">＋</button>
+            <button id="topologyClientsDensityBtn" type="button" class="icon-action prominent" data-board-density="clients" data-t="board-density" data-t-id="clients" aria-pressed="true"><span class="caravan-mark" style="--mark:var(--icon-rows)" aria-hidden="true"></span></button>
+            <button id="topologyClientAddBtn" type="button" class="icon-action prominent" data-t="client-add" data-title-i18n="topologyClientAdd" aria-label="Add a client"><span class="caravan-mark" style="--mark:var(--icon-add)" aria-hidden="true"></span></button>
           </div>
         </div>
         <!-- Each client's recent requests stand on its own card (the owner, 2026-10-12: the strip
@@ -338,8 +353,11 @@
           <section class="lane-servers board-col">
             <!-- The machines (the owner, 2026-10-11): on the main board each one at a glance — its
                  load; a click on one opens its page in this tab (/machine?host=<id>, board-view.js):
-                 its whole card, servers, engines, models, cells. -->
-            <div class="board-col-title"><h2 class="title-with-tip"><span id="boardMachinesHead" data-i18n="topologyMachinesSection">Machines</span><span id="topologyMachinesTip"></span></h2></div>
+                 its whole card, servers, engines, models, assemblies. The column holds the cloud providers too,
+                 under the machines, and its title stands over the body that scrolls: it names the section
+                 the body shows at its top (board-heads.js; issue #83: it said "Machines" over the
+                 providers' accounts). The machines' tip goes with their word. -->
+            <div class="board-col-title" data-board-col-heads="machines" data-board-section="machines"><h2 class="title-with-tip"><span id="boardMachinesHead" data-board-head-of="machines" data-i18n="topologyMachinesSection">Machines</span><span data-board-head-of="providers" data-i18n="boardProvidersSection" hidden>Cloud providers</span><span id="topologyMachinesTip" data-board-head-of="machines"></span></h2></div>
             <div class="board-col-body board-scroll">
             <div class="topology-lane-head machines-head">
               <!-- The caravan's two model pages stood here as a row of wide buttons; since 2026-10-24 they are in the
@@ -348,16 +366,16 @@
                 <!-- The section's main action, wide, and the scan beside it (the owner, 2026-10-11).
                      They open the box under the head (scout-add.js). -->
                 <button id="scoutAddOpenBtn" type="button" class="icon-action prominent topology-head-add" data-scout-add-open data-t="scout-add-open"
-                        aria-expanded="false" aria-controls="scoutAdd" data-i18n="scoutAddTitle" data-title-i18n="scoutAddHint">＋ Add scout</button>
+                        aria-expanded="false" aria-controls="scoutAdd" data-i18n="scoutAddTitle" data-title-i18n="scoutAddHint">Add scout</button>
                 <button id="scoutFindOpenBtn" type="button" class="icon-action prominent scout-find-open" data-scout-add-find data-t="scout-add-find"
-                        aria-expanded="false" aria-controls="scoutAdd" data-i18n="scoutFindButton" data-title-i18n="scoutFindTitle">🔍 Find</button>
-                <button id="topologyCellsDensityBtn" type="button" class="icon-action prominent" data-board-density="cells" data-t="board-density" data-t-id="cells" aria-pressed="true">⊟</button>
+                        aria-expanded="false" aria-controls="scoutAdd" data-i18n="scoutFindButton" data-title-i18n="scoutFindTitle">Find</button>
+                <button id="topologyCellsDensityBtn" type="button" class="icon-action prominent" data-board-density="cells" data-t="board-density" data-t-id="cells" aria-pressed="true"><span class="caravan-mark" style="--mark:var(--icon-rows)" aria-hidden="true"></span></button>
                 <!-- The board's own tools stood in the head of Pools; the pools moved to Routing
                      (2026-10-12), and the tools to the head of the section the board still has. -->
                 <!-- The fleet's incidents: routes that failed, fell back or were slow.
                      It lived on the controller machine's node, which goes away when
                      that machine's cells move to its scout; it is the whole board's. -->
-                <button id="boardIncidentsBtn" type="button" class="icon-action prominent board-incidents-btn" data-board-incidents data-t="board-incidents-open" data-title-i18n="topologyIncidentsOpen" title="Incidents">⚠ <span data-board-incidents-count>0</span></button>
+                <button id="boardIncidentsBtn" type="button" class="icon-action prominent board-incidents-btn" data-board-incidents data-t="board-incidents-open" data-title-i18n="topologyIncidentsOpen" title="Incidents"><span class="caravan-mark" style="--mark:var(--icon-warn)" aria-hidden="true"></span> <span data-board-incidents-count>0</span></button>
                 <button id="usageStatsBtn" type="button" class="icon-action prominent" data-title-i18n="usageStatsBtn" aria-label="Usage &amp; spend statistics">
                   <!-- Drawn in the toolbar's line style: the colour emoji 📊 stood out among its one-colour neighbours (2026-10-08). -->
                   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="13"/><line x1="12" y1="20" x2="12" y2="5"/><line x1="18" y1="20" x2="18" y2="10"/><line x1="3" y1="20" x2="21" y2="20"/></svg>
@@ -365,7 +383,7 @@
                 <button id="topologyRequestHistoryBtn" type="button" class="icon-action prominent" data-title-i18n="requestHistoryTitle" title="Request history">
                   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                 </button>
-                <button id="systemInfoBtn" type="button" class="icon-action prominent" data-title-i18n="systemInfoTitle" title="System" data-t="board-system-open">🛠</button>
+                <button id="systemInfoBtn" type="button" class="icon-action prominent" data-title-i18n="systemInfoTitle" title="System" data-t="board-system-open"><span class="caravan-mark" style="--mark:var(--icon-system)" aria-hidden="true"></span></button>
               </div>
             </div>
             <!-- Static, next to the lane and not in it: the lanes are repainted every few
@@ -373,11 +391,12 @@
                  one of the two buttons above opens it. -->
             <div id="scoutAdd" class="scout-add" data-t="board-scout-add" data-t-state="idle" data-survives-render hidden>
               <div class="scout-install" data-scout-install data-t="scout-install" data-t-state="idle">
-                <div class="scout-install-hint" data-i18n="scoutInstallHint">Run this on the new machine, under the user the scout will run as. It prints an address: enter it below.</div>
+                <div class="scout-install-hint" data-i18n="scoutInstallHint">Linux x86_64 with systemd only: on macOS or ARM the command stops at its first step. Run it on the new machine, under the user the scout will run as. It prints an address: enter it below.</div>
                 <div class="scout-add-row">
                   <code class="scout-install-command" data-scout-install-command data-t="scout-install-command" hidden></code>
                   <button type="button" class="scout-install-copy" data-scout-install-copy data-t="scout-install-copy" data-i18n="scoutInstallCopy" hidden>Copy</button>
                 </div>
+                <div class="scout-install-platforms" data-scout-install-platforms data-t="scout-install-platforms" hidden></div>
                 <div class="scout-install-note" data-scout-install-note data-t="scout-install-note" role="status" aria-live="polite"></div>
               </div>
               <div class="scout-add-row">
@@ -408,11 +427,11 @@
             <!-- The cloud providers stand under the machines, added here too (the owner, 2026-10-12):
                  each provider a block of its accounts, without their models — the models are the
                  Routing's (provider-glances.js). Routing's card is cabled to the accounts its pools use. -->
-            <div class="board-sub-title providers-title" data-board-providers-head><h2 class="title-with-tip"><span id="boardProvidersHead" data-i18n="boardProvidersSection">Cloud providers</span></h2></div>
+            <div class="board-sub-title providers-title" data-board-providers-head data-board-section-head="providers"><h2 class="title-with-tip"><span id="boardProvidersHead" data-i18n="boardProvidersSection">Cloud providers</span></h2></div>
             <div class="topology-lane-head providers-head" data-board-providers-head>
               <div class="topology-head-actions">
                 <button id="providerAddBtn" type="button" class="icon-action prominent topology-head-add" data-provider-add data-t="provider-add"
-                        data-i18n="topologyAddCloud">＋ Add cloud provider</button>
+                        data-i18n="topologyAddCloud">Add cloud provider</button>
               </div>
             </div>
             <div id="boardProviderCards" class="machine-cards provider-cards" data-t="board-provider-cards" role="region" aria-labelledby="boardProvidersHead"></div>
@@ -479,18 +498,18 @@
     </section>
   </main>
 
-  <!-- Remote Llama Server Add Modal (same structure as Edit, tr- prefix) -->
-  <div id="llamaRemoteEditOverlay" class="topology-llama-edit-overlay" hidden role="dialog" aria-modal="true"
-       aria-labelledby="llamaRemoteEditTitle" data-t="cell-remote-modal">
-    <div class="topology-llama-edit-modal">
+  <!-- The cell editor: the fields and their aside, one node that a host holds. Its only host is the Settings tab
+       of the cell's block on the machine's page (issue #195 removed the «Assembly settings» dialog that used to
+       hold it; the tab's foot carries Apply and Discard). Between mounts the node waits in its home below, hidden.
+       The node moves, it is never copied: copied, this would be two live editors of one cell, each wired once. -->
+  <div id="cellEditorHome" hidden>
+    <div id="cellEditor" class="topology-llama-edit-modal">
       <div class="topo-edit-header">
-        <h2 id="llamaRemoteEditTitle">Cell settings</h2>
+        <h2 id="llamaRemoteEditTitle">Assembly settings</h2>
         <div class="topo-edit-header-actions">
           <button type="button" class="ob-btn-head" data-ob-tour>
-            <span class="ob-q">?</span><span data-i18n="tourBtnLabel">Tour</span>
+            <span class="ob-q"><span class="caravan-mark" style="--mark:var(--icon-help)" aria-hidden="true"></span></span><span data-i18n="tourBtnLabel">Tour</span>
           </button>
-          <button id="llamaRemoteEditStart" type="button" class="topo-ok-btn" data-i18n="apply" data-t="cell-remote-apply">Apply</button>
-          <button class="topo-cancel-btn" type="button" id="llamaRemoteEditClose" data-t="cell-remote-cancel" data-i18n="cancel">Cancel</button>
         </div>
       </div>
       <div class="topo-edit-body">
@@ -498,9 +517,14 @@
           <form id="llamaRemoteEditForm" class="topo-edit-form">
             <!-- Hidden: resolved on remote host — used only to fix command preview path -->
             <input id="tr-LLAMA_MODELS_DIR" type="hidden" value="">
+            <!-- The threads the placement gives (placement.js LaunchThreads, issue #127): written by the compute tiles and the placement map, no tab's field. -->
+            <input id="tr-PLACE_THREADS" name="PLACE_THREADS" type="hidden" value="">
             <!-- Cell type: llama-server vs generic managed command (e.g. whisper) -->
             <!-- Model first, then the runner that launches it (llama-server /
                  custom now; vLLM next). Tabs render from state.runners. -->
+            <!-- The heads of the second half's three parts, as the Settings tab shows the node (#650, the owner's mockup 4): the
+                 service fields, the assembly's fields, its own words. Drawn only in the tab's host (fold.css). -->
+            <p class="tr-block-head" data-tr-block="service"><b data-i18n="bvServiceHead">Service fields</b> <span data-i18n="bvServiceNote">the caravan keeps them for itself</span></p>
             <div id="tr-computeTarget" class="compute-target compute-target-top"></div>
             <div id="tr-placementMap" class="placement-box"></div>
             <div class="field model-file-field">
@@ -518,11 +542,11 @@
             <div class="field model-name-field">
               <div class="label-row"><label for="tr-MODEL_NAME">MODEL_NAME</label></div>
               <input id="tr-MODEL_NAME" name="MODEL_NAME" type="text" autocomplete="off" spellcheck="false" data-t="cell-remote-model-name">
-              <p class="ct-help" data-fieldhelp-text="MODEL_NAME">The name clients and pools call this model by at the machine's entry (its scout). Empty: the alias, else the model file's name. Applies at the cell's next start.</p>
+              <p class="ct-help" data-fieldhelp-text="MODEL_NAME">The name clients and pools call this model by at the machine's entry (its scout). Empty: the alias, else the model file's name. Applies at the assembly's next start.</p>
             </div>
             <!-- The scout's behaviour, not a flag of any engine: for every runner (1.3.512 moved it out of
                  the llama fields — a transcribe cell keeps or drops its model by it too). A runner that keeps its models
-                 in a folder of its own (the registry's workFolder: Strata) keeps them by that folder's limit, and the words
+                 in a folder of its own (the registry's workFolder: Strata, InferSSD, Basalt) keeps them by that folder's limit, and the words
                  below the switch take its place (llama-edit.js; the owner, 2026-11-03). -->
             <div class="cache-toggle-row" id="tr-cacheRow" data-t="cell-remote-cache">
               <input type="checkbox" id="tr-cacheModels" checked>
@@ -532,11 +556,12 @@
                 <em data-i18n="cacheModelsOff">Off: download it at every start and delete it at every stop — every start writes the whole model to the disk again.</em>
               </label>
             </div>
-            <p class="ct-help" id="tr-cacheByFolder" data-t="cell-remote-cache-folder" data-i18n="cacheModelsFolder" style="display:none">Strata keeps its models in its own folder and they stay after a stop, up to that folder's limit: the machine's page, Model disk → Strata files.</p>
+            <p class="ct-help" id="tr-cacheByFolder" data-t="cell-remote-cache-folder" data-i18n="cacheModelsFolder" style="display:none">The engines that need a fast disk (Strata, InferSSD, Basalt) keep their models in a folder of its own and they stay after a stop, up to that folder's limit: the machine's page, Model disk → SSD cache.</p>
+            <p class="tr-block-head" data-tr-block="build"><b data-i18n="bvBuildHead">Assembly fields</b> <span data-i18n="bvBuildNote">not aliases: access, server, process</span></p>
             <div class="field command-cell-fields" id="tr-commandFields" style="display:none">
               <div class="label-row"><label for="tr-COMMAND">COMMAND</label></div>
               <input id="tr-COMMAND" name="COMMAND" type="text" class="cmd-command-input" placeholder="bash ~/my_server.sh $PORT" style="width:100%" data-t="cell-remote-command">
-              <p class="field-note" data-i18n="cmdPortNote">$PORT is exported to the cell's reserved port; the command is exec'd. Don't prefix with exec — it's added.</p>
+              <p class="field-note" data-i18n="cmdPortNote">$PORT is exported to the assembly's reserved port; the command is exec'd. Don't prefix with exec — it's added.</p>
               <select id="tr-CELL_DEVICE" hidden><option value="auto">auto</option><option value="gpu">GPU</option><option value="cpu">CPU</option></select>
               <div class="cmd-two-col">
                 <div>
@@ -555,89 +580,169 @@
               </div>
             </div>
             <div class="field vllm-cell-fields" id="tr-vllmFields" style="display:none">
-              <div class="label-row" style="margin-top:8px"><label for="tr-VLLM_MODEL">VLLM_MODEL</label></div>
-              <input id="tr-VLLM_MODEL" name="VLLM_MODEL" type="text" placeholder="nvidia/Qwen3.6-27B-NVFP4 — HF repo id or local path" style="width:100%" data-t="cell-remote-vllm-model">
+              <div class="runner-field" data-field="VLLM_MODEL">
+                <div class="label-row" style="margin-top:8px"><label for="tr-VLLM_MODEL">VLLM_MODEL</label></div>
+                <input id="tr-VLLM_MODEL" name="VLLM_MODEL" type="text" placeholder="nvidia/Qwen3.6-27B-NVFP4 — HF repo id or local path" style="width:100%" data-t="cell-remote-vllm-model">
+              </div>
               <p class="field-note" data-i18n="vllmPanelNote">vLLM pulls HF repos into its own cache on first start; the venv self-provisions on the host.</p>
-              <div class="label-row" style="margin-top:8px"><label for="tr-MAX_MODEL_LEN">MAX_MODEL_LEN</label></div>
-              <input id="tr-MAX_MODEL_LEN" name="MAX_MODEL_LEN" type="number" style="width:100%" data-t="cell-remote-max-model-len">
-              <div class="label-row" style="margin-top:8px"><label for="tr-GPU_MEMORY_UTILIZATION">GPU_MEMORY_UTILIZATION</label></div>
-              <input id="tr-GPU_MEMORY_UTILIZATION" name="GPU_MEMORY_UTILIZATION" type="text" placeholder="0.90" style="width:100%">
-              <div class="label-row" style="margin-top:8px"><label for="tr-QUANTIZATION">QUANTIZATION</label></div>
-              <select id="tr-QUANTIZATION" name="QUANTIZATION" style="width:100%">
-                <option value="">auto</option>
-                <option value="modelopt">modelopt (NVFP4)</option>
-                <option value="awq">awq</option>
-                <option value="gptq">gptq</option>
-                <option value="fp8">fp8</option>
-              </select>
-              <div class="label-row" style="margin-top:8px"><label for="tr-DTYPE">DTYPE</label></div>
-              <select id="tr-DTYPE" name="DTYPE" style="width:100%">
-                <option value="">auto</option>
-                <option value="bfloat16">bfloat16</option>
-                <option value="float16">float16</option>
-              </select>
-              <div class="label-row" style="margin-top:8px"><label for="tr-TENSOR_PARALLEL">TENSOR_PARALLEL</label></div>
-              <input id="tr-TENSOR_PARALLEL" name="TENSOR_PARALLEL" type="number" placeholder="1" style="width:100%">
-              <div class="label-row" style="margin-top:8px"><label for="tr-MAX_NUM_SEQS">MAX_NUM_SEQS</label></div>
-              <input id="tr-MAX_NUM_SEQS" name="MAX_NUM_SEQS" type="number" min="1" step="1" placeholder="8 — empty = vLLM's default" style="width:100%" data-t="cell-remote-max-num-seqs">
-              <div class="label-row" style="margin-top:8px"><label for="tr-KV_CACHE_DTYPE">KV_CACHE_DTYPE</label></div>
-              <input id="tr-KV_CACHE_DTYPE" name="KV_CACHE_DTYPE" type="text" placeholder="fp8 — empty or auto = the model's" style="width:100%" data-t="cell-remote-kv-cache-dtype">
-              <div class="label-row" style="margin-top:8px"><label for="tr-REASONING_PARSER">REASONING_PARSER</label></div>
-              <input id="tr-REASONING_PARSER" name="REASONING_PARSER" type="text" placeholder="qwen3 — empty = no flag" style="width:100%" data-t="cell-remote-reasoning-parser">
-              <div class="label-row" style="margin-top:8px"><label for="tr-CPU_OFFLOAD_GB">CPU_OFFLOAD_GB</label></div>
-              <input id="tr-CPU_OFFLOAD_GB" name="CPU_OFFLOAD_GB" type="number" min="0" step="0.5" placeholder="12 — GiB per card; empty = all on the card" style="width:100%" data-t="cell-remote-cpu-offload-gb">
-              <div class="label-row" style="margin-top:8px"><label class="cmd-health-lbl" for="tr-TRUST_REMOTE_CODE"><input type="checkbox" id="tr-TRUST_REMOTE_CODE" name="TRUST_REMOTE_CODE" data-t="cell-remote-trust-remote-code"> TRUST_REMOTE_CODE</label></div>
+              <div class="runner-field" data-field="MAX_MODEL_LEN">
+                <div class="label-row" style="margin-top:8px"><label for="tr-MAX_MODEL_LEN">MAX_MODEL_LEN</label></div>
+                <input id="tr-MAX_MODEL_LEN" name="MAX_MODEL_LEN" type="number" style="width:100%" data-t="cell-remote-max-model-len">
+              </div>
+              <div class="runner-field" data-field="GPU_MEMORY_UTILIZATION">
+                <div class="label-row" style="margin-top:8px"><label for="tr-GPU_MEMORY_UTILIZATION">GPU_MEMORY_UTILIZATION</label></div>
+                <input id="tr-GPU_MEMORY_UTILIZATION" name="GPU_MEMORY_UTILIZATION" type="text" placeholder="0.90" style="width:100%">
+              </div>
+              <div class="runner-field" data-field="QUANTIZATION">
+                <div class="label-row" style="margin-top:8px"><label for="tr-QUANTIZATION">QUANTIZATION</label></div>
+                <select id="tr-QUANTIZATION" name="QUANTIZATION" style="width:100%">
+                  <option value="">auto</option>
+                  <option value="modelopt">modelopt (NVFP4)</option>
+                  <option value="awq">awq</option>
+                  <option value="gptq">gptq</option>
+                  <option value="fp8">fp8</option>
+                </select>
+              </div>
+              <div class="runner-field" data-field="DTYPE">
+                <div class="label-row" style="margin-top:8px"><label for="tr-DTYPE">DTYPE</label></div>
+                <select id="tr-DTYPE" name="DTYPE" style="width:100%">
+                  <option value="">auto</option>
+                  <option value="bfloat16">bfloat16</option>
+                  <option value="float16">float16</option>
+                </select>
+              </div>
+              <div class="runner-field" data-field="TENSOR_PARALLEL">
+                <div class="label-row" style="margin-top:8px"><label for="tr-TENSOR_PARALLEL">TENSOR_PARALLEL</label></div>
+                <input id="tr-TENSOR_PARALLEL" name="TENSOR_PARALLEL" type="number" placeholder="1" style="width:100%">
+              </div>
+              <div class="runner-field" data-field="MAX_NUM_SEQS">
+                <div class="label-row" style="margin-top:8px"><label for="tr-MAX_NUM_SEQS">MAX_NUM_SEQS</label></div>
+                <input id="tr-MAX_NUM_SEQS" name="MAX_NUM_SEQS" type="number" min="1" step="1" placeholder="8 — empty = vLLM's default" style="width:100%" data-t="cell-remote-max-num-seqs">
+              </div>
+              <div class="runner-field" data-field="KV_CACHE_DTYPE">
+                <div class="label-row" style="margin-top:8px"><label for="tr-KV_CACHE_DTYPE">KV_CACHE_DTYPE</label></div>
+                <input id="tr-KV_CACHE_DTYPE" name="KV_CACHE_DTYPE" type="text" placeholder="fp8 — empty or auto = the model's" style="width:100%" data-t="cell-remote-kv-cache-dtype">
+              </div>
+              <div class="runner-field" data-field="REASONING_PARSER">
+                <div class="label-row" style="margin-top:8px"><label for="tr-REASONING_PARSER">REASONING_PARSER</label></div>
+                <input id="tr-REASONING_PARSER" name="REASONING_PARSER" type="text" placeholder="qwen3 — empty = no flag" style="width:100%" data-t="cell-remote-reasoning-parser">
+              </div>
+              <div class="runner-field" data-field="CPU_OFFLOAD_GB">
+                <div class="label-row" style="margin-top:8px"><label for="tr-CPU_OFFLOAD_GB">CPU_OFFLOAD_GB</label></div>
+                <input id="tr-CPU_OFFLOAD_GB" name="CPU_OFFLOAD_GB" type="number" min="0" step="0.5" placeholder="12 — GiB per card; empty = all on the card" style="width:100%" data-t="cell-remote-cpu-offload-gb">
+              </div>
+              <div class="runner-field" data-field="TRUST_REMOTE_CODE">
+                <div class="label-row" style="margin-top:8px"><label class="cmd-health-lbl" for="tr-TRUST_REMOTE_CODE"><input type="checkbox" id="tr-TRUST_REMOTE_CODE" name="TRUST_REMOTE_CODE" data-t="cell-remote-trust-remote-code"> TRUST_REMOTE_CODE</label></div>
+                <!-- What the model THIS form names says of its own Python code (llama-edit.js `renderOwnCodeNote`, issue #167): the same rule the
+                     board asks before it offers a start. Empty while nothing refuses it — and an empty note is hidden, so the form says nothing
+                     it does not know. -->
+                <p class="field-note" id="tr-ownCodeNote"></p>
+                <!-- The same rule the machine's page warns with (static/js/model-code.js, issue #154, #167): here the trust is this box, and
+                     a saved assembly whose model needs it is shown a refused start nowhere else. -->
+                <p class="field-note" data-i18n="vllmTrustNote">Some models load with their own Python code (auto_map in their config.json): vLLM runs one only when the assembly trusts that code, and without this ticked it refuses to start it. The code runs on the machine — trust it only if you trust the model's authors.</p>
+              </div>
             </div>
             <!-- ENV of the two runners whose command the operator can shape: a custom command, and vLLM
                  (a flag the form has no field for needs a variable the form has no field for either:
                  FLASHINFER_DISABLE_VERSION_CHECK, HF_HOME, VLLM_ATTENTION_BACKEND). Its own block, not a
                  part of either panel; llama-edit.js shows it for those two. -->
+            <div id="tr-packageFields" hidden></div>
             <div class="field env-cell-fields" id="tr-envFields" style="display:none">
               <div class="label-row" style="margin-top:10px"><label for="tr-ENV">ENV <span style="font-weight:normal;opacity:.6">(optional)</span></label></div>
               <textarea id="tr-ENV" name="ENV" rows="3" placeholder="LD_LIBRARY_PATH=/opt/cudnn/lib&#10;OMP_NUM_THREADS=4" style="width:100%;font-family:ui-monospace,Menlo,monospace" data-t="cell-remote-env"></textarea>
               <p class="field-note" data-i18n="cmdEnvNote">One KEY=VALUE per line → exported before the command.</p>
             </div>
             <div class="field strata-cell-fields" id="tr-strataFields" style="display:none" data-t="cell-remote-strata-fields">
-              <!-- A status, not a help line: a div, since the editor hides every <p> inside a field
-                   (monitor.css, .topo-edit-form .field p) — as a <p> it was never seen (1.3.512). -->
-              <div class="field-note strata-draft" id="tr-strataDraft" data-t="cell-remote-strata-draft"></div>
-              <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_CONTEXT">STRATA_CONTEXT</label></div>
-              <input id="tr-STRATA_CONTEXT" name="STRATA_CONTEXT" type="number" min="1024" step="1024" style="width:100%" data-t="cell-remote-strata-context">
+              <div class="runner-field" data-field="STRATA_CONTEXT">
+                <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_CONTEXT">STRATA_CONTEXT</label></div>
+                <input id="tr-STRATA_CONTEXT" name="STRATA_CONTEXT" type="number" min="1024" step="1024" style="width:100%" data-t="cell-remote-strata-context">
+              </div>
               <!-- The Qwen engine's own settings; DeepSeek's engine (strata-dsv41) has none of them. -->
               <div class="strata-qwen-only" id="tr-strataQwenOnly" data-t="cell-remote-strata-qwen-only">
-                <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_KV">STRATA_KV</label></div>
-                <select id="tr-STRATA_KV" name="STRATA_KV" style="width:100%" data-t="cell-remote-strata-kv">
-                  <option value="int8" selected>int8</option>
-                  <option value="q4_0">q4_0</option>
-                  <option value="k8v4">k8v4</option>
-                </select>
-                <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_DRAFT_VOCAB">STRATA_DRAFT_VOCAB</label></div>
-                <select id="tr-STRATA_DRAFT_VOCAB" name="STRATA_DRAFT_VOCAB" style="width:100%" data-t="cell-remote-strata-vocab">
-                  <option value="cyrillic" selected>cyrillic</option>
-                  <option value="cjk">cjk</option>
-                  <option value="en">en</option>
-                  <option value="fr">fr</option>
-                </select>
-                <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_VRAM_RESERVE_MIB">STRATA_VRAM_RESERVE_MIB</label></div>
-                <input id="tr-STRATA_VRAM_RESERVE_MIB" name="STRATA_VRAM_RESERVE_MIB" type="number" min="0" step="256" placeholder="0" style="width:100%" data-t="cell-remote-strata-reserve">
+                <div id="tr-strataDraftPicker"></div>
+                <!-- A status, not a help line: a div, since the editor hides every <p> inside a field
+                     (monitor.css, .topo-edit-form .field p) — as a <p> it was never seen (1.3.512). -->
+                <div class="field-note strata-draft" id="tr-strataDraft" data-t="cell-remote-strata-draft"></div>
+                <div class="runner-field" data-field="STRATA_KV">
+                  <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_KV">STRATA_KV</label></div>
+                  <select id="tr-STRATA_KV" name="STRATA_KV" style="width:100%" data-t="cell-remote-strata-kv">
+                    <option value="int8" selected>int8</option>
+                    <option value="q4_0">q4_0</option>
+                    <option value="k8v4">k8v4</option>
+                  </select>
+                </div>
+                <!-- Loop of a Qwen4-35B-A3B build (#547): shown for a build alone (llama-edit.js syncLoopSwitch; the rule is cell-config.js
+                     Qwen4Build, the one the config keeps it by). Under it the field's help (#530) and what Strata does with a request whose
+                     thinking is off. -->
+                <div class="strata-loop" id="tr-strataLoop" style="display:none" data-field="STRATA_LOOP" data-t="cell-remote-strata-loop">
+                  <div class="label-row" style="margin-top:8px"><label class="cmd-health-lbl" for="tr-STRATA_LOOP"><input type="checkbox" id="tr-STRATA_LOOP" name="STRATA_LOOP" data-t="cell-remote-strata-loop-switch"> <span data-i18n="pmLoop">Loop</span></label></div>
+                  <div class="field-note" data-fieldhelp-text="STRATA_LOOP">Strata's Loop, off by default: Strata passes each token through the model's layers twice. Answers come a little closer to the original model, and output is slower. While Loop is on, Strata answers one request at a time and keeps the MTP draft layer off. Only Qwen4-35B-A3B has Loop, Qwen3.8-Flash-Next has none.</div>
+                  <div class="field-note" data-i18n="strataLoopEffortOff">Strata bypasses Loop for a request with thinking mode off (Strata's Effort Off): for such a request the switch changes nothing.</div>
+                </div>
+                <!-- A Qwen4 build takes no draft vocabulary and no reserve of its card (#557): llama-edit.js syncBuildFields hides both, and
+                     shows a reserve the start would refuse, with the words under it. -->
+                <div id="tr-strataVocab" data-field="STRATA_DRAFT_VOCAB">
+                  <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_DRAFT_VOCAB">STRATA_DRAFT_VOCAB</label></div>
+                  <select id="tr-STRATA_DRAFT_VOCAB" name="STRATA_DRAFT_VOCAB" style="width:100%" data-t="cell-remote-strata-vocab">
+                    <option value="cyrillic" selected>cyrillic</option>
+                    <option value="cjk">cjk</option>
+                    <option value="en">en</option>
+                    <option value="fr">fr</option>
+                  </select>
+                </div>
+                <div id="tr-strataReserve" data-field="STRATA_VRAM_RESERVE_MIB">
+                  <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_VRAM_RESERVE_MIB">STRATA_VRAM_RESERVE_MIB</label></div>
+                  <input id="tr-STRATA_VRAM_RESERVE_MIB" name="STRATA_VRAM_RESERVE_MIB" type="number" min="0" step="256" placeholder="0" style="width:100%" data-t="cell-remote-strata-reserve">
+                  <div class="field-note insight-warn" id="tr-strataReserveNote" style="display:none" data-i18n="strataBuildNoReserve" data-t="cell-remote-strata-reserve-note">A Qwen4-35B-A3B build takes no VRAM reserve in Caravan yet, and its start refuses one. Clear the field.</div>
+                </div>
               </div>
               <!-- What a DeepSeek set reads beside its own parts: found in the library when the cell is saved (StrataDeepSeekRunner). -->
               <div class="strata-ds-files" id="tr-strataDsFiles" style="display:none" data-t="cell-remote-strata-ds-files">
-                <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_ENGRAM_FILE">STRATA_ENGRAM_FILE</label></div>
-                <input id="tr-STRATA_ENGRAM_FILE" name="STRATA_ENGRAM_FILE" style="width:100%" spellcheck="false" data-t="cell-remote-strata-engram">
-                <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_META_FILE">STRATA_META_FILE</label></div>
-                <input id="tr-STRATA_META_FILE" name="STRATA_META_FILE" style="width:100%" spellcheck="false" data-t="cell-remote-strata-meta">
-                <div class="field-note" data-i18n="strataDsFilesNote">Empty fields are found in the library when the cell is saved, by the names Strata gives them; the drafter and the picture reader too (SPEC_DRAFT_MODEL_FILE, MMPROJ_FILE).</div>
+                <input id="tr-STRATA_DEVICES" name="STRATA_DEVICES" type="hidden" data-field="STRATA_DEVICES">
+                <div class="runner-field" data-field="STRATA_ENGRAM_FILE">
+                  <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_ENGRAM_FILE">STRATA_ENGRAM_FILE</label></div>
+                  <input id="tr-STRATA_ENGRAM_FILE" name="STRATA_ENGRAM_FILE" style="width:100%" spellcheck="false" data-t="cell-remote-strata-engram">
+                </div>
+                <div class="runner-field" data-field="STRATA_META_FILE">
+                  <div class="label-row" style="margin-top:8px"><label for="tr-STRATA_META_FILE">STRATA_META_FILE</label></div>
+                  <input id="tr-STRATA_META_FILE" name="STRATA_META_FILE" style="width:100%" spellcheck="false" data-t="cell-remote-strata-meta">
+                </div>
+                <div class="field-note" data-i18n="strataDsFilesNote" data-words-field="STRATA_ENGRAM_FILE">Empty fields are found in the library when the assembly is saved, by the names Strata gives them; the drafter and the picture reader too (SPEC_DRAFT_MODEL_FILE, MMPROJ_FILE).</div>
               </div>
-              <p class="field-note" data-i18n="strataPanelNote">The engine is installed on the machine once (~/Strata, Strata's own setup.sh). Every start brings the model's parts and its draft layer from the caravan's library; the pack is made from them in seconds.</p>
+              <!-- The note under the panel (#563). A pack's and a DeepSeek set's says the draft layer their start brings; a Qwen4 build's
+                   start brings none and makes no pack, so llama-edit.js syncBuildFields shows the build its own. -->
+              <div id="tr-strataPackNote"><p class="field-note" data-i18n="strataPanelNote">The engine is installed on the machine from its package — strata, or strata-ds for a DeepSeek set — into ~/engines. Every start brings the model's parts and its draft layer from the caravan's library; the pack is made from them in seconds.</p></div>
+              <p class="field-note" id="tr-strataBuildNote" style="display:none" data-i18n="strataBuildPanelNote">Every start runs on a version of the Strata package installed on the machine, in ~/engines, and brings the build's files from the library: the model file, its PLE table, its Loop file and its tokenizer.</p>
             </div>
+            <div class="field" id="tr-basaltFields" style="display:none" data-t="cell-remote-basalt-fields">
+              <div class="runner-field" data-field="BASALT_VISION">
+                <div class="label-row"><label for="tr-BASALT_VISION" data-i18n="pmImageInput">Image input</label></div>
+                <select id="tr-BASALT_VISION" name="BASALT_VISION" style="width:100%" data-t="cell-remote-basalt-vision"></select>
+                <div class="field-note" data-i18n="pmImageInputHelp" data-words-field="BASALT_VISION">Off is the default. Dynamic uses the projector in the .basalt file and borrows memory on the main GPU while encoding an image.</div>
+              </div>
+              <div class="runner-field" data-field="BASALT_RESIDENT_GIB">
+                <!-- The budget of experts in RAM (#328, #337): the alias experts-in-ram-gib, whole GiB within the alias's own bounds
+                     (its template in the catalog, contract/build_values.json, held by test_js_launch_config.py). Empty: the caravan weighs
+                     the budget itself (#327). -->
+                <div class="label-row" style="margin-top:8px"><label for="tr-BASALT_RESIDENT_GIB" data-i18n="pmExpertsInRamGib">Experts in RAM, GiB</label></div>
+                <input id="tr-BASALT_RESIDENT_GIB" name="BASALT_RESIDENT_GIB" type="number" min="1" max="4096" step="1" inputmode="numeric" style="width:100%" data-t="cell-remote-basalt-resident-gib">
+                <div class="field-note" data-i18n="pmExpertsInRamGibHelp">Basalt keeps at most this many GiB of MoE experts in RAM (--resident-budget-gib). Empty: Caravan weighs what the machine can spare. The assembly’s memory need and its ceiling follow this figure. llama.cpp takes a count of layers instead.</div>
+              </div>
+            </div>
+            <div id="tr-conversationSlot" style="display:none" data-t="cell-remote-conversation-cache"></div>
             <div class="field gr00t-cell-fields" id="tr-gr00tFields" style="display:none" data-t="cell-remote-gr00t-fields">
-              <div class="label-row" style="margin-top:8px"><label for="tr-GR00T_BACKBONE">GR00T_BACKBONE</label></div>
-              <input id="tr-GR00T_BACKBONE" name="GR00T_BACKBONE" placeholder="Cosmos-Reason2-2B/nvidia/BF16" style="width:100%" data-t="cell-remote-gr00t-backbone">
-              <div class="label-row" style="margin-top:8px"><label for="tr-GR00T_EMBODIMENT">GR00T_EMBODIMENT</label></div>
-              <input id="tr-GR00T_EMBODIMENT" name="GR00T_EMBODIMENT" placeholder="OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT" style="width:100%" data-t="cell-remote-gr00t-embodiment">
-              <div class="label-row" style="margin-top:8px"><label for="tr-GR00T_DENOISING_STEPS">GR00T_DENOISING_STEPS</label></div>
-              <input id="tr-GR00T_DENOISING_STEPS" name="GR00T_DENOISING_STEPS" type="number" min="1" max="64" step="1" placeholder="4" style="width:100%" data-t="cell-remote-gr00t-steps">
+              <div class="runner-field" data-field="GR00T_BACKBONE">
+                <div class="label-row" style="margin-top:8px"><label for="tr-GR00T_BACKBONE">GR00T_BACKBONE</label></div>
+                <input id="tr-GR00T_BACKBONE" name="GR00T_BACKBONE" placeholder="Cosmos-Reason2-2B/nvidia/BF16" style="width:100%" data-t="cell-remote-gr00t-backbone">
+              </div>
+              <div class="runner-field" data-field="GR00T_EMBODIMENT">
+                <div class="label-row" style="margin-top:8px"><label for="tr-GR00T_EMBODIMENT">GR00T_EMBODIMENT</label></div>
+                <input id="tr-GR00T_EMBODIMENT" name="GR00T_EMBODIMENT" placeholder="OXE_DROID_RELATIVE_EEF_RELATIVE_JOINT" style="width:100%" data-t="cell-remote-gr00t-embodiment">
+              </div>
+              <div class="runner-field" data-field="GR00T_DENOISING_STEPS">
+                <div class="label-row" style="margin-top:8px"><label for="tr-GR00T_DENOISING_STEPS">GR00T_DENOISING_STEPS</label></div>
+                <input id="tr-GR00T_DENOISING_STEPS" name="GR00T_DENOISING_STEPS" type="number" min="1" max="64" step="1" placeholder="4" style="width:100%" data-t="cell-remote-gr00t-steps">
+              </div>
             </div>
             <!-- The voice-clone runner's one setting: the engine. Its options are the runner's `engines` in their order
                  (rust/crates/admin/src/domain/runner/engines.rs), the licence of
@@ -650,27 +755,19 @@
                 <option value="f5">f5 · F5-TTS · en zh · non-commercial weights</option>
               </select>
               <!-- A div, not a <p>: the editor hides every <p> inside a field (monitor.css). -->
-              <div class="field-note" data-i18n="voiceClonePanelNote">The engine installs itself at the cell's first start: 10–20 minutes and several GB. A voice kept on this machine is spoken by every voice-clone cell here.</div>
+              <div class="field-note" data-i18n="voiceClonePanelNote" data-words-field="TTS_ENGINE">The engine installs itself at the assembly's first start: 10–20 minutes and several GB. A voice kept on this machine is spoken by every voice-clone assembly here.</div>
             </div>
             <!-- The page a cell serves itself (its runner's registry row says `page`: PersonaPlex's), and where it is
                  reached over https. Shown for such a runner alone (llama-edit.js); the save checks the form. -->
             <div class="field page-cell-fields" id="tr-pageFields" style="display:none" data-t="cell-remote-page-fields">
               <div class="label-row" style="margin-top:8px"><label for="tr-PAGE_URL">PAGE_URL</label></div>
-              <input id="tr-PAGE_URL" name="PAGE_URL" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://personaplex.example.org" style="width:100%" data-t="cell-remote-page-url">
+              <input id="tr-PAGE_URL" name="PAGE_URL" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://talk.example.org" style="width:100%" data-t="cell-remote-page-url">
               <!-- A div, not a <p>: the editor hides every <p> inside a field (monitor.css). -->
-              <div class="field-note" data-i18n="pagePanelNote">The cell answers plain http in the LAN, and a microphone needs a secure page. Give the page a name of its own on the reverse proxy in front of the cell — https, with WebSocket passed on to the cell's port — and write it here: the card's 🌐 opens it.</div>
+              <div class="field-note" data-i18n="pagePanelNote">The assembly answers plain http in the LAN, and a microphone needs a secure page. Give the page a name of its own on the reverse proxy in front of the assembly — https, with WebSocket passed on to the assembly's port — and write it here: the card's link opens it.</div>
             </div>
             <div class="field whisper-cell-fields" id="tr-whisperFields" style="display:none">
               <div class="label-row" style="margin-top:8px"><label for="tr-WHISPER_MODEL">WHISPER_MODEL</label></div>
-              <select id="tr-WHISPER_MODEL" name="WHISPER_MODEL" style="width:100%" data-t="cell-remote-whisper-model">
-                <option value="tiny">tiny · 75 MB</option>
-                <option value="base">base · 145 MB</option>
-                <option value="small">small · 480 MB</option>
-                <option value="medium">medium · 1.5 GB</option>
-                <option value="large-v3" selected>large-v3 · 3 GB</option>
-                <option value="large-v3-turbo">large-v3-turbo · 1.6 GB</option>
-                <option value="distil-large-v3">distil-large-v3 · 1.5 GB</option>
-              </select>
+              <input type="hidden" id="tr-WHISPER_MODEL" name="WHISPER_MODEL" data-t="cell-remote-whisper-model">
             </div>
             <div class="field whisper-cell-fields" id="tr-translateFields" style="display:none">
               <!-- The carrier of the value the shared picker sets (llama-edit.js hides this .field, the panel stays):
@@ -742,22 +839,24 @@
                 <option value="hin">hin · Hindi</option>
                 <option value="vie">vie · Vietnamese</option>
               </select>
-              <p class="field-note" data-i18n="seamlessPanelNote">The cell outputs text in THIS language only — no source-language transcript is produced. Weights are CC-BY-NC-4.0 (non-commercial).</p>
+              <p class="field-note" data-i18n="seamlessPanelNote">The assembly outputs text in THIS language only — no source-language transcript is produced. Weights are CC-BY-NC-4.0 (non-commercial).</p>
             </div>
             <div class="field whisper-cell-fields" id="tr-moonshineFields" style="display:none">
               <div class="label-row" style="margin-top:8px"><label for="tr-MOONSHINE_MODEL">MOONSHINE_MODEL</label></div>
               <select id="tr-MOONSHINE_MODEL" name="MOONSHINE_MODEL" style="width:100%" data-t="cell-remote-moonshine-model">
                 <option value="en" selected>en · MIT · ~250 MB</option>
-                <option value="es">es · Community license</option>
-                <option value="zh">zh · Community license</option>
-                <option value="ja">ja · Community license</option>
+                <option value="es">es · MIT</option>
+                <option value="zh">zh · MIT</option>
+                <option value="ja">ja · MIT</option>
                 <option value="ko">ko · Community license</option>
-                <option value="vi">vi · Community license</option>
+                <option value="vi">vi · MIT</option>
                 <option value="uk">uk · Community license</option>
-                <option value="ar">ar · Community license</option>
+                <option value="ar">ar · MIT</option>
               </select>
             </div>
             <div id="tr-llamaFields" data-t="cell-remote-fields">
+            <!-- The build's own words are llama.cpp's EXTRA_ARGS: their head goes and comes with these fields. -->
+            <p class="tr-block-head" data-tr-block="own"><b data-i18n="bvOwnHead">The assembly's own words</b> <span data-i18n="bvOwnNote">go last and override the commands</span></p>
 
             <div class="field companion-field">
               <div class="companion-row">
@@ -771,7 +870,7 @@
               <select id="tr-MMPROJ_FILE" name="MMPROJ_FILE" data-t="cell-remote-mmproj"></select>
             </div>
 
-            <div class="field companion-field">
+            <div class="field companion-field" id="tr-draftPicker">
               <div class="companion-row">
                 <label for="tr-SPEC_DRAFT_MODEL_FILE" class="companion-label">SPEC DRAFT</label>
                 <label class="check-row companion-check" for="tr-SPEC_ENABLED">
@@ -793,6 +892,8 @@
             <!-- Route-agent behaviour — not llama.cpp flags -->
             <div id="tr-dynamicFields" class="field-grid"></div>
             </div><!-- /tr-llamaFields -->
+            <!-- How many of the assembly's fields «only set» puts away while the tab shows the node, and the way to show them (cell-settings.js). -->
+            <p class="tr-fields-more" data-cws-more data-t="cell-settings-fields-more" hidden><span data-cws-more-words></span> <button type="button" class="tr-fields-all" data-cell-settings-all data-i18n="bvFieldsShowAll">Show all</button></p>
           </form>
         </div>
         <aside class="topo-edit-aside">
@@ -872,9 +973,10 @@
       <code id="confirmPath" data-t="confirm-path"></code>
       <div class="confirm-input-wrap">
         <input id="confirmInput" type="text" autocomplete="off" spellcheck="false" hidden
-               aria-labelledby="confirmTitle" data-t="confirm-input">
+               aria-labelledby="confirmTitle" aria-describedby="confirmInputWhy" data-t="confirm-input">
         <kbd id="confirmInputHint" class="confirm-input-hint" hidden>Tab</kbd>
       </div>
+      <p id="confirmInputWhy" class="confirm-input-why" hidden aria-live="polite" data-t="confirm-input-why"></p>
       <div class="modal-actions">
         <button id="confirmCancel" type="button" data-i18n="cancel" data-t="confirm-cancel">Cancel</button>
         <button id="confirmDelete" type="button" class="danger" data-i18n="deleteAction" data-t="confirm-accept">Delete</button>
@@ -906,7 +1008,7 @@
   <div class="modal route-activity-modal" role="dialog" aria-modal="true" aria-label="Traffic">
     <div class="modal-head-row">
       <strong>Traffic</strong>
-      <button class="icon-action compact" id="routeActivityClose" aria-label="Close">✕</button>
+      <button class="icon-action compact" id="routeActivityClose" aria-label="Close"><span class="caravan-mark" style="--mark:var(--icon-close)" aria-hidden="true"></span></button>
     </div>
     <canvas id="routeActivityModalCanvas" class="route-activity-modal-canvas" width="800" height="300"></canvas>
     <div id="routeActivityLegend" class="route-activity-legend"></div>
@@ -916,7 +1018,7 @@
   <div class="modal chart-expand-modal" role="dialog" aria-modal="true">
     <div class="modal-head-row">
       <strong id="chartExpandTitle"></strong>
-      <button class="icon-action compact" id="chartExpandClose" aria-label="Close">✕</button>
+      <button class="icon-action compact" id="chartExpandClose" aria-label="Close"><span class="caravan-mark" style="--mark:var(--icon-close)" aria-hidden="true"></span></button>
     </div>
     <canvas id="chartExpandCanvas" class="chart-expand-canvas" width="800" height="220"></canvas>
     <div id="chartExpandLegend" class="route-activity-legend"></div>
@@ -926,7 +1028,7 @@
   <div class="modal incidents-modal" role="dialog" aria-modal="true" aria-label="Incidents">
     <div class="modal-head-row">
       <strong data-i18n="topologyIncidentsTitle">Incidents</strong>
-      <button class="icon-action compact" id="incidentsModalClose" aria-label="Close">✕</button>
+      <button class="icon-action compact" id="incidentsModalClose" aria-label="Close"><span class="caravan-mark" style="--mark:var(--icon-close)" aria-hidden="true"></span></button>
     </div>
     <div id="incidentsModalBody" class="incidents-modal-body"></div>
   </div>

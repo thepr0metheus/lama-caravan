@@ -1,5 +1,6 @@
 //! What the window sends: its form, its turns, its consent, the voices a cell lists.
 
+use super::attach::Attachment;
 use super::*;
 
 /// A multipart/form-data body.
@@ -57,6 +58,11 @@ pub(super) struct TalkAsk {
     pub(super) voice: String,
     pub(super) sample: Vec<u8>,
     pub(super) sample_text: String,
+    /// Files and pictures pasted into the draft (issue #42), as they came.
+    pub(super) attachments: Vec<Attachment>,
+    /// The parts the attachments go to the cell as, once the cell has said it can read them (`talk` fills this from the
+    /// cell's modalities; empty until then, and empty for a message with nothing attached).
+    pub(super) attachment_parts: Vec<Value>,
 }
 
 impl TalkAsk {
@@ -88,10 +94,14 @@ impl TalkAsk {
     pub(super) fn read(body: &Value, mode: &TalkMode) -> Result<Self, AppError> {
         let audio = Self::recording(body.get("audio"), "audio")?;
         let text = Self::words(body.get("text"), "text")?;
+        let attachments = Attachments::read(body.get("attachments"))?;
+        if !attachments.is_empty() && !mode.conversation {
+            return Err(AppError::new(format!("{} takes no attachments: only a chat carries them", mode.id)));
+        }
         if mode.takes == "voice" && audio.is_empty() {
             return Err(AppError::new(format!("{} takes a recording: audio is empty", mode.id)));
         }
-        if mode.takes == "text" && text.is_empty() {
+        if mode.takes == "text" && text.is_empty() && attachments.is_empty() {
             return Err(AppError::new(format!("{} takes a text: text is empty", mode.id)));
         }
         let sample = Self::recording(body.get("sample"), "sample")?;
@@ -109,7 +119,29 @@ impl TalkAsk {
             None => &[][..],
             Some(said) => said.as_array().map(Vec::as_slice).ok_or_else(|| AppError::new("history must be a list"))?,
         };
-        let (mut history, mut total) = (Vec::new(), audio.len() + sample.len());
+        let attach_bytes: usize = attachments.iter().map(|attachment| attachment.data.len()).sum();
+        let history = Self::read_history(raw_history, audio.len() + sample.len() + attach_bytes)?;
+        let system = match body.get("system").filter(|said| !said.is_null()) {
+            None => None,
+            Some(said) => Some(Self::words(Some(said), "system")?),
+        };
+        Ok(Self {
+            audio,
+            text,
+            history,
+            system,
+            voice: Coerce::stripped(body.get("voice")),
+            sample,
+            sample_text,
+            attachments,
+            attachment_parts: Vec::new(),
+        })
+    }
+
+    /// The talk's earlier turns, read and limited; `total` starts as the bytes the rest of the request carries, and the whole
+    /// is refused when over. A question whose answer failed goes with its failure, as the window keeps it.
+    fn read_history(raw_history: &[Value], mut total: usize) -> Result<Vec<TalkTurn>, AppError> {
+        let mut history = Vec::new();
         for (at, raw) in raw_history.iter().skip(raw_history.len().saturating_sub(Self::MAX_HISTORY)).enumerate() {
             let role = raw.get("role").and_then(Value::as_str).filter(|role| matches!(*role, "user" | "assistant"));
             let role =
@@ -126,11 +158,7 @@ impl TalkAsk {
                 413,
             ));
         }
-        let system = match body.get("system").filter(|said| !said.is_null()) {
-            None => None,
-            Some(said) => Some(Self::words(Some(said), "system")?),
-        };
-        Ok(Self { audio, text, history, system, voice: Coerce::stripped(body.get("voice")), sample, sample_text })
+        Ok(history)
     }
 }
 

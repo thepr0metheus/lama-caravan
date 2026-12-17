@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("canvas,polling,topology-dnd,topology-render,topology-modals,topology-nodes,charts,cables,cloud,history,"
          "favorites,config-locator,system-panels,onboarding,usage-stats,dialog-llamas,models-page,system-page,"
@@ -41,7 +42,7 @@ st.setState({ config: {} });
 const m = await import(pathToFileURL(process.env.JS_ROOT + "/dialogs.js").href);
 const cls = () => { const s = new Set(); return { add: (c) => s.add(c), remove: (c) => s.delete(c), toggle: (c, on) => (on ? s.add(c) : s.delete(c)), has: (c) => s.has(c) }; };
 const focusLog = [];
-const node = (name) => ({ name, textContent: "", hidden: false, value: "", type: "text", autocomplete: "", placeholder: "", onkeydown: null, innerHTML: "", dataset: {}, classList: cls(), focus() { focusLog.push(name); }, select() {} });
+const node = (name) => ({ name, textContent: "", hidden: false, value: "", type: "text", autocomplete: "", placeholder: "", onkeydown: null, innerHTML: "", dataset: {}, classList: cls(), focus() { focusLog.push(name); }, select() { this.range = "all"; }, setSelectionRange(from, to) { this.range = [from, to]; } });
 // The meta box of a prompt with choices: its buttons are read back from the
 // markup the module wrote, once per markup, so a click handler set on one
 // stays on it.
@@ -103,11 +104,14 @@ const build = () => {
   globalThis.__fields = {
     confirmOverlay: { hidden: true, dataset: {}, querySelector: (sel) => (sel === ".modal" ? modal : null) },
     confirmTitle: node("title"), confirmText: node("text"), confirmMeta: metaNode(), confirmPath: node("path"),
-    confirmInput: node("input"), confirmInputHint: node("hint"), confirmDelete: node("ok"), confirmCancel: node("cancel"),
+    confirmInput: node("input"), confirmInputHint: node("hint"), confirmInputWhy: node("why"), confirmDelete: node("ok"), confirmCancel: node("cancel"),
   };
   return modal;
 };
 const F = () => globalThis.__fields;
+// Every promise a check started has answered once this resolves: setImmediate runs after the microtasks, and unlike the harness's
+// setTimeout (unref'd) it keeps node alive until it does.
+const flush = () => new Promise((r) => setImmediate(r));
 const modalOf = () => F().confirmOverlay.querySelector(".modal");
 // Фокус модуль ставит через requestAnimationFrame; планировщик — дело харнесса,
 // здесь кадр наступает сразу, и лог фокуса читается синхронно.
@@ -378,6 +382,50 @@ PINS = [
      'await (async () => { const p = m.appConfirm("x", { danger: false, fields: CACHE.fields }); const shown = [F().confirmMeta.hidden, F().confirmMeta.innerHTML]; m.settleAppConfirm(true); return [shown, await p]; })()',
      '[[true,""],true]',
      "negative: a plain confirm draws no boxes even when given them, and answers true"),
+    # Issue #119: a prompt whose box may not go back empty, and whose words its caller checks before the dialog settles (PromptGate).
+    ("prompt_needed_holds_the_empty_box", '',
+     'await (async () => { const p = m.appPrompt("Where?", { needed: "Type the path first." }); const why = F().confirmInputWhy; const before = [F().confirmDelete.disabled, why.hidden, why.textContent, why.dataset.tone]; const held = m.settleAppConfirm(true); const still = F().confirmOverlay.hidden; F().confirmInput.value = "  "; F().confirmInput.oninput(); const blank = [F().confirmDelete.disabled, m.settleAppConfirm(true), st.ui.pendingConfirm() ]; F().confirmInput.value = "/Volumes/x"; F().confirmInput.oninput(); const typed = [F().confirmDelete.disabled, why.hidden]; m.settleAppConfirm(true); return [before, held, still, blank, typed, await p]; })()',
+     '[[true,false,"Type the path first.","needed"],true,false,[true,true,true],[false,true],"/Volumes/x"]',
+     "needed: the button is off and the reason stands beside the empty box; a click, Enter or ui.pendingConfirm on an empty or blank box keeps the dialog open; typed, the button is on, the reason goes, and the words go back"),
+    ("prompt_without_a_gate_is_as_it_was", '',
+     'await (async () => { const p = m.appPrompt("Name"); const a = [F().confirmDelete.disabled, F().confirmInputWhy.hidden]; m.settleAppConfirm(true); return [...a, await p]; })()',
+     '[false,true,""]',
+     "negative: a prompt that asks for no gate keeps its button on, says nothing beside the box, and lets an empty box go back as before"),
+    ("prompt_check_refuses_keeps_it_open_and_lets_the_next_words_go", '',
+     'await (async () => { const asked = []; let answer = { ok: false, words: "No such folder on Box." }; const p = m.appPrompt("Where?", { needed: "x", checking: "Looking…", check: async (v) => { asked.push(v); return answer; } }); const why = F().confirmInputWhy; F().confirmInput.value = "/Volumes/nope"; F().confirmInput.oninput(); m.settleAppConfirm(true); const during = [F().confirmDelete.disabled, F().confirmInput.readOnly, why.textContent, why.dataset.tone]; const again = m.settleAppConfirm(true); await flush(); const after = [F().confirmOverlay.hidden, F().confirmDelete.disabled, F().confirmInput.readOnly, why.textContent, why.dataset.tone]; F().confirmInput.value = "/Volumes/models"; F().confirmInput.oninput(); const edited = why.hidden; answer = { ok: true }; m.settleAppConfirm(true); const got = await p; return [asked, during, again, after, edited, got, F().confirmOverlay.hidden, F().confirmInput.readOnly]; })()',
+     '[["/Volumes/nope","/Volumes/models"],[true,true,"Looking…","checking"],true,[false,false,false,"No such folder on Box.","refused"],true,"/Volumes/models",true,false]',
+     "check: while the caller is asked the button is off, the box read-only and the line says so, and a second press asks nothing more; a no keeps the dialog open with its words in the colour of what is wrong; new words take them away, and a yes settles with the words it was asked about"),
+    ("prompt_check_answer_after_the_dialog_is_gone_settles_nothing", '',
+     'await (async () => { let release; const late = new Promise((r) => { release = r; }); const p = m.appPrompt("Where?", { check: () => late }); F().confirmInput.value = "/Volumes/x"; F().confirmInput.oninput(); m.settleAppConfirm(true); m.settleAppConfirm(false); const cancelled = await p; const q = m.appPrompt("Name"); release({ ok: true }); await flush(); const open = F().confirmOverlay.hidden; F().confirmInput.value = "hotel"; m.settleAppConfirm(true); return [cancelled, open, await q]; })()',
+     '[null,false,"hotel"]',
+     "negative: stepped back while the caller was asked — null; its late yes is about a dialog that is gone and settles nothing: the next prompt stays open and answers its own words"),
+    ("prompt_opened_over_a_check_is_its_own", '',
+     'await (async () => { m.appPrompt("Where?", { check: () => new Promise(() => {}) }); F().confirmInput.value = "/x"; F().confirmInput.oninput(); m.settleAppConfirm(true); const during = F().confirmInput.readOnly; const q = m.appPrompt("Name"); const after = [F().confirmInput.readOnly, F().confirmDelete.disabled, F().confirmInputWhy.hidden]; m.settleAppConfirm(false); return [during, after, await q]; })()',
+     '[true,[false,false,true],null]',
+     "negative: a prompt opened over one whose check never answered can be typed in, its button is on, and nothing stands beside its box"),
+    ("prompt_check_that_throws_is_a_refusal_in_its_words", '',
+     'await (async () => { const p = m.appPrompt("Where?", { check: async () => { throw new Error("h1 unreachable"); } }); F().confirmInput.value = "/x"; F().confirmInput.oninput(); m.settleAppConfirm(true); await flush(); const a = [F().confirmOverlay.hidden, F().confirmInputWhy.textContent, F().confirmInput.readOnly]; m.settleAppConfirm(false); return [...a, await p]; })()',
+     '[false,"h1 unreachable",false,null]',
+     "negative: a check that throws keeps the dialog open with the error's words beside the box, which can be typed in again"),
+    ("prompt_example_placeholder_is_not_taken", '',
+     '(() => { m.appPrompt("Where?", { placeholder: "/Volumes/…", example: true }); const shown = !F().confirmInputHint.hidden; let prevented = false; F().confirmInput.onkeydown({ key: "Tab", shiftKey: false, preventDefault: () => { prevented = true; } }); const v = F().confirmInput.value; m.settleAppConfirm(false); return [shown, prevented, v, F().confirmInput.placeholder]; })()',
+     '[false,false,"","/Volumes/…"]',
+     "negative of the suggestion: an example placeholder shows no Tab keycap, and Tab moves on without writing it into the box — it stays an example"),
+    ("gate_line_goes_with_its_dialog", '',
+     '(() => { m.appPrompt("Where?", { needed: "Type it." }); const shown = !F().confirmInputWhy.hidden; m.appConfirmTyped("Reboot?", "box"); const typedDialog = [F().confirmInputWhy.hidden, F().confirmDelete.disabled]; m.settleAppConfirm(false); m.appConfirm("Sure?"); return [shown, typedDialog, F().confirmInputWhy.hidden, F().confirmDelete.disabled]; })()',
+     '[true,[true,true],true,false]',
+     "negative: the line beside the box is the gated prompt's: a confirm opened over it hides it and keeps its own button rule, and a plain confirm's button is on"),
+    # Issue #238: a rename's prompt chooses the last name of its path, and its refusal carries the server's sentence in the line's hover.
+    ("prompt_select_chooses_part_of_its_words", '',
+     '(() => { m.appPrompt("Rename", { value: "M/a/Q4/x.gguf", select: [7, 8] }); const a = F().confirmInput.range; m.settleAppConfirm(false); m.appPrompt("Name", { value: "hotel" }); const b = F().confirmInput.range; m.settleAppConfirm(false); m.appConfirmTyped("Reboot?", "box", { select: [1, 2] }); const c = F().confirmInput.range; m.settleAppConfirm(false); return [a, b, c]; })()',
+     '[[7,8],"all","all"]',
+     "select: a prompt chooses the part of its words it is told — the last name of a path, so that typing over it keeps the folders and the ending; "
+     "a prompt without it chooses all, and a typed confirm, which starts empty, takes no such choice"),
+    ("prompt_refusal_detail_stands_in_the_lines_hover", '',
+     'await (async () => { let answer = { ok: false, words: "Something already lies at the new path.", detail: "M/a/Q8 is taken: M/a/Q8/y.gguf is there" }; const p = m.appPrompt("Rename", { check: async () => answer }); const why = F().confirmInputWhy; F().confirmInput.value = "M/a/Q8"; F().confirmInput.oninput(); m.settleAppConfirm(true); await flush(); const refused = [why.textContent, why.dataset.tone, why.title]; F().confirmInput.value = "M/a/Q9"; F().confirmInput.oninput(); const edited = [why.hidden, why.title]; answer = { ok: false, words: "No such folder." }; m.settleAppConfirm(true); await flush(); const plain = [why.textContent, why.title]; m.settleAppConfirm(false); await p; return [refused, edited, plain, why.title]; })()',
+     '[["Something already lies at the new path.","refused","M/a/Q8 is taken: M/a/Q8/y.gguf is there"],[true,""],["No such folder.",""],""]',
+     "detail: a refusal's words stand beside the box and its detail (the server's own sentence, with the names it gives) in their hover; new words take both "
+     "away, a refusal with no detail has an empty hover, and a closed dialog leaves none"),
 ]
 
 
@@ -408,7 +456,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_dialogs.tmp.mjs"
     path.write_text(probe)

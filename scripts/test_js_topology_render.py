@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, probe_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 STUBS = ("topology-modals,cables,routers,charts,cloud,history,dialogs,"
          "llama-edit,form,favorites,config-locator,system-panels,onboarding,topology-dnd,canvas,"
@@ -211,9 +212,9 @@ PINS = [
      'true',
      "negative: память процессов движка — не структура, её пишет живой патчер; иначе перестройка на каждом отчёте"),
     ("fingerprint_ignores_liveness_age",
-     'st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: false, ageSeconds: 5 }] });'
+     'st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: false, lastSeen: 1_700_000_095 }] });'
      ' globalThis.__fp4 = m.topologyStructureFingerprint();'
-     ' st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: false, ageSeconds: 900 }] });',
+     ' st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: false, lastSeen: 1_699_999_200 }] });',
      'm.topologyStructureFingerprint() === globalThis.__fp4',
      'true',
      "negative: возраст отчёта скаута — не структура, его двигает живой патчер; иначе полный ререндер каждые пару секунд"),
@@ -293,14 +294,14 @@ def _en(key):
 
 PINS += [
     ("fingerprint_sees_autostart",
-     'st.setTopology({ ...st.topology, server: { llamaServers: [{ id: "slot:c22021", cellId: "c22021", port: null, model: "m", phase: "stopped",'
-     ' bootSupported: true, bootEnabled: false }] } }); globalThis.__fpA = m.topologyStructureFingerprint();'
-     ' st.setTopology({ ...st.topology, server: { llamaServers: [{ id: "slot:c22021", cellId: "c22021", port: null, model: "m", phase: "stopped",'
-     ' bootSupported: true, bootEnabled: true }] } });',
-     'm.topologyStructureFingerprint() !== globalThis.__fpA',
-     'true',
-     "defect-history: ↟ нажат, сервер включил автозапуск — отпечаток видит это, доска перерисовывается; без этого "
-     "кнопка крутилась, пока не изменится что-то ещё"),
+     'const cell = (on) => ({ id: "slot:c22021", cellId: "c22021", port: null, model: "m", phase: "stopped", bootSupported: true, bootEnabled: on });'
+     ' st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", servers: [cell(false)] }] }); globalThis.__fpA = m.topologyStructureFingerprint();'
+     ' st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", servers: [cell(true)] }] }); globalThis.__fpB = m.topologyStructureFingerprint();'
+     ' st.setTopology({ ...st.topology, server: { llamaServers: [cell(false)] } });',
+     '[globalThis.__fpB !== globalThis.__fpA, m.topologyStructureFingerprint() === globalThis.__fpB]',
+     '[true, true]',
+     "defect-history: ↟ нажат, сервер включил автозапуск — отпечаток видит это на ячейке её машины, доска перерисовывается; без этого "
+     "кнопка крутилась, пока не изменится что-то ещё; negative (issue #85): копию ячеек в server.llamaServers отпечаток не читает — её больше нет в ответе"),
     ("fingerprint_sees_autostart_support",
      'st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", servers: [{ cellId: "c22021", port: null, model: "m",'
      ' phase: "stopped" }] }] }); globalThis.__fpB = m.topologyStructureFingerprint();'
@@ -352,12 +353,30 @@ PINS += [
      ' globalThis.__age = age;'
      ' globalThis.__qs = document.querySelector;'
      ' document.querySelector = (sel) => sel.includes(\'data-node-id="h1"\') ? nodeEl : null;'
-     ' st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: false, ageSeconds: 900, gpus: [], servers: [] }] });',
+     ' st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: false, lastSeen: 1_699_999_200, gpus: [], servers: [] }] });',
      '(() => { try { m.syncTopologyLive(); return globalThis.__age.textContent; }'
      ' finally { document.querySelector = globalThis.__qs; } })()',
      json.dumps(_en("nodeScoutLastReport").replace("{ago}", "15m")),
      "positive: живой патчер двигает возраст молчащего скаута тем же текстом, что и узел (hostAgeText), — "
      "иначе починка текста держалась бы один тик опроса"),
+    # Issue #82 (2026-11-14): the processor's row on a machine's card — its load, the RAM's own line — is written again on every tick by the
+    # class that drew it (machine-cpu.js).
+    ("live_patch_writes_the_cpu_row",
+     'globalThis.CSS = { escape: (x) => x };'
+     ' const el = (text = "") => ({ textContent: text, title: "", hidden: true, style: {} });'
+     ' const row = { load: el("0.9%"), figures: el("49.6/60.5 GB"), line: el(), fill: el() };'
+     ' const nodeEl = { querySelector: (sel) => ({ "[data-live-cpuload]": row.load, "[data-live-cpuram]": row.figures,'
+     ' "[data-live-ramline]": row.line, "[data-live-cpurambar] > span": row.fill })[sel] ?? null };'
+     ' globalThis.__row = row;'
+     ' globalThis.__qs = document.querySelector;'
+     ' document.querySelector = (sel) => sel.includes(\'data-node-id="h1"\') ? nodeEl : null;'
+     ' st.setTopology({ ...st.topology, nodes: [{ id: "h1", role: "host", online: true, cpu: { loadPct: 12.5, ram: { usedGb: 30, totalGb: 60.5 } }, gpus: [], servers: [] }] });',
+     '(() => { try { m.syncTopologyLive(); const r = globalThis.__row;'
+     ' return [r.load.textContent, r.figures.textContent, r.line.title, r.fill.hidden, r.fill.style.width ?? null]; }'
+     ' finally { document.querySelector = globalThis.__qs; } })()',
+     json.dumps(["12.5%", "30/60.5 GB", _en("nodeRamTitle").replace("{unit}", "GB").replace("{used}", "30.0").replace("{total}", "60.5"), False, "50%"], ensure_ascii=False),
+     "positive (issue #82): живой тик пишет строку процессора так же, как её нарисовал класс: загрузку в голове, цифры RAM в её строке, "
+     "подсказку строки RAM и заливку полосы (30 из 60.5 GB → 50%), а прежде спрятанную заливку показывает"),
     # 2026-10-18: a cell that is being started stays a line, and the strip under its name carries the copy's figures; the card's own bar
     # followed `.remote-dl-bar`, a class the status line does not have, and stood where it was first drawn: "12 %" said, a sliver shown.
     ("live_patch_moves_the_copy_in_the_line_and_the_card",
@@ -456,6 +475,52 @@ PINS += [
      '["write", ["/api/topology"], ["old.gguf"], []]',
      "negative (1.3.691): чтение вышло до ответа на запись и пришло после него — страница держит ответ, за строками не ходит и ничего не решает: "
      "иначе у Маршрутизации, что читает по такту, только что перенесённая строка прыгала бы назад до следующего такта"),
+    # Issue #85, stage 3: the board asks with the version it holds; 304 keeps its copy (confirmed now), a new picture replaces it.
+    ("refresh_asks_with_the_held_version",
+     'st.setState({ config: {}, models: [], modelsStamp: "s2" }); ' + _REFRESH_SETUP +
+     ' globalThis.__held = { proxies: [], clients: [], routers: [], assignments: {}, modelsStamp: "s2", stateVersion: "e-7", time: 5, nodes: [], hosts: [] };'
+     ' st.setTopology(globalThis.__held); globalThis.__realFetch = globalThis.fetch; globalThis.__asked = []; globalThis.__answers = ['
+     ' () => new Response(null, { status: 304 }),'
+     ' () => new Response(JSON.stringify({ changesSince: "e-7", stateVersion: "e-8", time: 1_700_000_100, nodes: [], cells: {}, hosts: [], parts: { modelsStamp: "s2", proxies: [{ id: "p1" }] },'
+     ' removedParts: [], order: { nodes: [], cells: {}, hosts: [] } }), { status: 200, headers: { "content-type": "application/json" } })];'
+     ' globalThis.fetch = async (path, opts = {}) => { if (String(path).startsWith("/api/topology")) { globalThis.__asked.push(String(path) + "|" + ((opts.headers || {})["If-None-Match"] || ""));'
+     ' return globalThis.__answers.shift()(); } return globalThis.__realFetch(path, opts); };',
+     'await (async () => { try { await m.refreshTopology(); const kept = st.topology === globalThis.__held; const confirmed = st.topology.time > 5;'
+     ' await m.refreshTopology();'
+     ' return [globalThis.__asked, kept, confirmed, st.topology === globalThis.__held, st.topology.stateVersion, st.topology.modelsStamp, st.topology.proxies]; }'
+     ' finally { globalThis.fetch = globalThis.__realFetch; Object.defineProperty(document, "activeElement", { configurable: true, writable: true, value: undefined });'
+     ' delete globalThis.__fetchReply["/api/topology"]; delete globalThis.__fetchReply["/api/models/rows"]; } })()',
+     '[["/api/topology?since=e-7|W/\\"e-7\\"", "/api/topology?since=e-7|W/\\"e-7\\""], true, true, false, "e-8", "s2", [{"id": "p1"}]]',
+     "the board asks what changed since the version it holds (?since= and If-None-Match); 304 — the page keeps its copy, confirmed now; "
+     "changes — the page's picture is its copy with them laid over (TopologyMerge), a new object with the new version"),
+]
+
+# Issue #377: the cell editor's aside says what the cell has saved from the cell's row of the board, and the board's reading is what moves that row
+# — so the reading that landed tells the editor's form to follow it (CellForm.followBoard; what the form then draws is pinned in
+# scripts/test_js_remote_cells.py). «Apply» is the moment the operator's hands are in the editor: a field of it may hold the focus, and a focused field
+# holds the board's drawing back (topologyInteractionActive) — the aside is not the board, and follows all the same. The two pins below hold the
+# drawing back the way the refresh pins above do, with a spy where the form's method stands.
+_FOLLOW_SPY = (
+    ' const rc = await import(pathToFileURL(process.env.JS_ROOT + "/remote-cells.js").href); globalThis.__followed = 0;'
+    ' rc.CELL_FORM.followBoard = () => { globalThis.__followed += 1; return true; };')
+_FOLLOW_DONE = (
+    ' finally { delete rc.CELL_FORM.followBoard; Object.defineProperty(document, "activeElement", { configurable: true, writable: true, value: undefined });'
+    ' delete globalThis.__fetchReply["/api/topology"]; delete globalThis.__fetchReply["/api/models/rows"]; } })()')
+PINS += [
+    ("a_reading_that_landed_tells_the_cell_editor_to_follow_the_board",
+     'st.setState({ config: {}, models: [], modelsStamp: "s2" }); ' + _REFRESH_SETUP + _FOLLOW_SPY,
+     'await (async () => { try { await m.refreshTopology(); await m.refreshTopology(); return globalThis.__followed; }' + _FOLLOW_DONE,
+     '2',
+     "defect-history #377: after «Apply» the «Current command» of a cell's window kept the old line until the page was reloaded — the board was read and the "
+     "editor's form did not listen; now every reading that lands tells the form to follow the board, also while a focused field holds the board's "
+     "drawing back (as in these pins)"),
+    ("an_outdated_reading_is_not_followed",
+     'st.setState({ config: {}, models: [], modelsStamp: "s1" }); ' + _REFRESH_SETUP + _FOLLOW_SPY,
+     'await (async () => { try { const way = m.refreshTopology(); st.setTopology({ of: "write" }); await way;'
+     ' return [globalThis.__followed, st.topology.of]; }' + _FOLLOW_DONE,
+     '[0, "write"]',
+     "negative: a reading left before the answer to a write and came after it — the page does not apply it, and the editor follows what the page holds, "
+     "not that reading"),
 ]
 
 PINS += [
@@ -544,11 +609,20 @@ PINS += [
      ' Object.values(m.topologyStructureParts()).join("||") === m.topologyStructureFingerprint(),'
      ' (() => { const saved = st.topology; st.setTopology(null);'
      ' try { return [m.topologyStructureParts(), m.topologyStructureFingerprint()]; } finally { st.setTopology(saved); } })()]',
-     '[["clients", "hosts", "classicSrv", "nodeSrv", "gpus", "engines", "prox", "entry", "cloud", "levels", "providers", "decided", "llamaVer", "notes", "models",'
-     ' "view", "pendingCells", "modals", "order"], true, [{}, ""]]',
+     '[["clients", "hosts", "nodeSrv", "gpus", "engines", "prox", "entry", "cloud", "levels", "providers", "decided", "llamaVer", "notes", "models",'
+     ' "loads", "view", "pendingCells", "modals", "order"], true, [{}, ""]]',
      "defect-history: window.__fpDebug называл части своим списком, без hosts и engines, — каждая часть после "
      "clients печаталась под именем соседки; теперь имена и порядок — сами части, и отпечаток — их склейка; "
      "boundary: топологии нет — частей нет, отпечаток пустой"),
+    ("fingerprint_follows_the_loads_that_failed",
+     'st.setTopology({ ...st.topology, nodes: [{ id: "h1", online: true }] });',
+     '(() => { const part = () => m.topologyStructureParts().loads; const moved = (change) => { const before = part(); change(); return part() !== before; };'
+     ' const node = st.topology.nodes[0]; const failed = (at) => [{ file: "M/o/F16/m.gguf", runner: "llama-server", at }];'
+     ' return [moved(() => { node.loadFailures = failed(5); }), moved(() => { node.loadFailures = failed(9); }), moved(() => { delete node.loadFailures; }),'
+     ' moved(() => { node.loadFailures = []; }), moved(() => { node.llamaUpdate = { running: true }; })]; })()',
+     '[true,true,true,false,false]',
+     "issue #155: a load remembered, remembered again and lifted rebuilds the cards — a lift by a run that loaded changes no phase; "
+     "negative: no field and an empty list are the same (none), and another word of the machine is no load"),
 ]
 
 # Model servers is one list of machines and cloud providers in the operator's order
@@ -587,6 +661,21 @@ PINS += [
      '["cloud:p", "node:a"]',
      "опрос берёт порядок из топологии до решения о перерисовке — иначе отпечаток считался бы по старому порядку "
      "и Маршрутизация ждала бы следующего изменения; взят и тогда, когда перерисовка отложена (фокус в поле)"),
+    ("fingerprint_sees_an_opened_cache_fold",
+     '',
+     'await (async () => { const mc = await import(pathToFileURL(process.env.JS_ROOT + "/model-cache.js").href);'
+     ' const open = mc.ModelCacheLine.cacheOffOpen; open.clear(); try {'
+     ' const OFF = (id) => ({ id, online: true, scoutVersion: "2.48.0", modelCache: { keep: 1, off: true, through: true, managedBytes: 0 } });'
+     ' const ON = (id) => ({ id, online: true, scoutVersion: "2.48.0", modelCache: { keep: 1, off: false, managedBytes: 0 } });'
+     ' st.setTopology({ ...st.topology, nodes: [OFF("h1"), ON("h2")] }); const shut = m.topologyStructureFingerprint();'
+     ' open.add("h1"); const opened = m.topologyStructureFingerprint(); const again = m.topologyStructureFingerprint();'
+     ' open.add("h2"); const onToo = m.topologyStructureFingerprint();'
+     ' open.delete("h1"); open.delete("h2"); const back = m.topologyStructureFingerprint();'
+     ' return [opened !== shut, again === opened, onToo === opened, back === shut]; } finally { open.clear(); } })()',
+     '[true, true, true, true]',
+     "issue #125: стрелка свёрнутого блока выключенного кэша двигает отпечаток доски, и перерисовка, которую она просит, "
+     "рисует блок открытым вместе с «Изменить…» библиотеки; negative: тот же набор на следующем опросе — не перерисовывается; "
+     "у включённого кэша стрелки нет, и набор ничего не двигает; свёрнут обратно — отпечаток прежний"),
 ]
 
 _fail = []
@@ -621,7 +710,7 @@ def main():
     # must give the same values.
     probe = (PREAMBLE + "\n".join(blocks(PINS, "out")) + "\nconst rev = {};\n"
              + "\n".join(blocks(list(reversed(PINS)), "rev"))
-             + "\nconsole.log(JSON.stringify({ out, rev })); process.exit(0);\n")
+             + emit("{ out, rev }"))
     harness = ROOT / "scripts" / "_js_harness.mjs"
     path = ROOT / "scripts" / ".probe_js_client_proxies.tmp.mjs"
     path.write_text(probe)

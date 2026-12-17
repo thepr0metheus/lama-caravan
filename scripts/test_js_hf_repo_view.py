@@ -6,8 +6,12 @@ which quants are "low", the bit depth of a quant (NVFP4 is 4, an unreadable one
 is 0), the quant read off a file name.
 
 The shape of a repository's files: the parts of a split quant are one row with
-their sizes summed; rows grouped by bit depth best first; 2- and 3-bit groups
-are "low", a group of unreadable depth is not; companions (mmproj, mtp, vocab)
+their sizes summed; rows grouped by bit depth best first; a group is "low" — and
+folded — only when EVERY quant on it loses too much (issue #274: it used to be
+folded by a bit-depth number written beside the table, so a whole shelf went away
+while a 3.8-bit first choice stood on it), a group of unreadable depth is not;
+a companion — any file the
+server's rule does not call a model (mmproj, mtp, vocab, tokenizer, vocoder) —
 apart; a model file with no quant apart.
 
 What goes with the chosen quant: nothing chosen, nothing marked; every mmproj,
@@ -19,11 +23,16 @@ worst standing of its parts.
 
 The markup: no repository, loading, error; the header's star, the verify button
 only with files on disk and its progress; the created date only when the search
-gave one; low groups folded with their names listed, opened by state; a chosen
+gave one; the engine marks of the repository's model (issue #23): the registry's
+toggles under the comment, the marked ones pressed, none when the vocabulary was
+not read; low groups folded with their names listed, opened by state; a chosen
 quant is checked and names what the companions are for; the recommended mark;
-delete buttons only on files on disk; the checkpoint row; "no GGUF files"; the
-model tree and the other files as folded cards that open by state; the test
-hooks on every control.
+delete buttons only on files on disk; the fetch-new button beside a differing
+copy's ⇪ mark (issue #266); the checkpoint row; "no GGUF files"; the
+weights of a format the caravan does not read as an open section, a box on
+each, with no column of what we have and the folder they land in (issue
+#483); the model tree and the other files as folded cards that open by state;
+the test hooks on every control.
 
 Run: python3 scripts/test_js_hf_repo_view.py
 """
@@ -37,6 +46,8 @@ from _contract import Contract  # noqa: E402
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const V = await import(pathToFileURL(process.env.JS_ROOT + "/hf-repo-view.js").href);
 const C = await import(pathToFileURL(process.env.JS_ROOT + "/hf-catalog.js").href);
@@ -51,10 +62,11 @@ const FILES = () => [
   F("mmproj", "", 175115712, "mmproj-m-bf16.gguf", "2026-06-03T00:00:00Z"), F("mmproj", "", 120000000, "mmproj-m-f16.gguf"),
   F("mtp", "", 330000000, "mtp-m-Q4_0.gguf"), F("mtp", "", 465127968, "mtp-m-Q8_0.gguf"),
 ];
-let bench, catalog, view;
+let bench, catalog, view, comments;
 const repo = (opts = {}) => {
   const f = catalog.repo(opts.id || "bartowski/gemma-4-12B-it-GGUF").merge({ downloads: 61351, likes: 17, tags: ["gguf"], ...(opts.record || {}) });
-  f.setFiles({ files: opts.files || FILES(), lastModified: "2026-07-27T06:14:10.000Z", safetensors: opts.st || null, otherFiles: opts.other || [] });
+  f.setFiles({ files: opts.files || FILES(), lastModified: "2026-07-27T06:14:10.000Z", safetensors: opts.st || null, otherFiles: opts.other || [],
+    otherWeights: opts.weights || [], ...(opts.answer || {}) });
   f.setLocal(opts.local || { localNames: [], localFiles: {} });
   if (opts.tree) f.tree = opts.tree;
   return f;
@@ -67,7 +79,9 @@ const reset = () => { localStorage.clear();
   bench = new B.HfBench({ getJson: async () => ({ ok: false }), wait: async () => {} });
   bench.cache.set("bartowski/gemma-4-12B-it-GGUF", { ok: true, scores: { aa_intelligence: 14.2 }, inline: ["aa_intelligence"], groups: [], meta: {}, data_from: "google/gemma-4-12B-it", from_cache: true });
   bench.frontier = { source: "default", models: [{ org: "Mistral", name: "Mistral Large 2", aa: 15.1 }, { org: "Meta", name: "Llama 4 Scout", aa: 13.5 }] };
-  catalog = new C.HfCatalog(bench); view = new V.HfRepoView({ bench, catalog }); };
+  // What the page hands the view for the owner's comment (HfComments, pinned in test_js_hf_comments.py): a stand-in that says what it was asked.
+  comments = { html: (id, place) => `<div data-stand-in="comment" data-id="${id}" data-place="${place}"></div>` };
+  catalog = new C.HfCatalog(bench); view = new V.HfRepoView({ bench, catalog, comments }); };
 // A row from its <tr, class included, to its end.
 const rowAt = (h, marker) => { const at = h.indexOf(marker); return at < 0 ? "" : h.slice(h.lastIndexOf("<tr", at), h.indexOf("</tr>", at)); };
 const rowOf = (h, quant) => rowAt(h, `data-t="hf-quant" data-t-id="${quant}"`);
@@ -76,16 +90,18 @@ const fileRowOf = (h, path) => rowAt(h, `data-t="hf-file" data-t-id="${path}"`);
 
 PINS = [
     ("quant_ranks_low_and_bits", "",
-     r"""[["Q8_0", "Q4_K_M", "IQ4_XS", "Q5_K_XL", "IQ3_WEIRD", "Q3_NEW", "IQ4_NEW", "", "TQ1_0"].map((q) => V.HfQuant.rank(q)),
-        ["IQ2_M", "Q3_K_S", "IQ1_S", "IQ4_XS", "Q4_K_M", "", "Q6_K"].map((q) => V.HfQuant.isLow(q)),
-        ["F32", "BF16", "F16", "Q8_K_XL", "IQ4_XS", "NVFP4", "Q2_K", "TQ1_0", ""].map((q) => V.HfQuant.bits(q))]""",
-     '[[8,4.5,3.8,5.8,2.8,3.5,3.9,5,5],[true,true,true,false,false,false,false],[32,16,16,8,4,4,2,0,0]]',
-     "кванты: ранги из таблицы, запасные для незнакомых (IQ3_*, Q3_*, IQ4_*), пустой и нечитаемый — 5; низкие — IQ1–3 и Q2–3; битность, нечитаемая — 0"),
+     r"""[["Q8_0", "Q4_K_M", "IQ4_XS", "Q5_K_XL", "IQ3_WEIRD", "Q3_NEW", "IQ4_NEW", "", "TQ1_0", "UD-Q4_K_XL", "UD-IQ4_XS", "UD-Q2_K_XL"].map((q) => V.HfQuant.rank(q)),
+        ["IQ2_M", "Q3_K_S", "IQ1_S", "IQ4_XS", "Q4_K_M", "", "Q6_K", "UD-Q2_K_XL", "UD-IQ4_XS"].map((q) => V.HfQuant.isLow(q)),
+        ["F32", "BF16", "F16", "Q8_K_XL", "IQ4_XS", "NVFP4", "Q2_K", "TQ1_0", "", "UD-IQ4_XS", "UD-Q4_K_XL"].map((q) => V.HfQuant.bits(q))]""",
+     '[[8,4.5,3.8,5.8,2.8,3.5,3.9,5,5,4.9,3.8,2.2],[true,true,true,false,false,false,false,true,false],[32,16,16,8,4,4,2,0,0,4,4]]',
+     "кванты: ранги из таблицы, запасные для незнакомых (IQ3_*, Q3_*, IQ4_*), пустой и нечитаемый — 5; низкие — IQ1–3 и Q2–3; битность, нечитаемая — 0; "
+     "UD-вариант взвешен как его основа (issue #217: метка своя, вес — основы, #73)"),
 
     ("quant_read_off_a_file_name", "",
-     r"""["mtp-gemma-4-12B-it-Q8_0.gguf", "mmproj-BF16.gguf", "mtp-gemma-4-31B-it.gguf", "x-UD-Q4_K_XL.gguf", "x-nvfp4.gguf"].map((n) => V.HfQuant.fromName(n))""",
-     '["Q8_0","BF16","","Q4_K_XL","NVFP4"]',
-     "квант из имени файла: Q8_0, BF16, в имени нет — пусто, Q4_K_XL из UD-, NVFP4 в любом регистре"),
+     r"""["mtp-gemma-4-12B-it-Q8_0.gguf", "mmproj-BF16.gguf", "mtp-gemma-4-31B-it.gguf", "x-UD-Q4_K_XL.gguf", "x-UD-IQ4_XS.gguf", "x-nvfp4.gguf", "m-Q9_K_XL.gguf", "m-UD-Q9_K_XL.gguf"].map((n) => V.HfQuant.fromName(n))""",
+     '["Q8_0","BF16","","UD-Q4_K_XL","UD-IQ4_XS","NVFP4","",""]',
+     "квант из имени файла: Q8_0, BF16, в имени нет — пусто, NVFP4 в любом регистре; UD- сохраняется (issue #217: UD-Q4_K_XL и Q4_K_XL — разные кванты, "
+     "владелец хочет видеть их отдельными); квант, которого словарь не знает, — отсутствие, а не выдумка"),
 
     ("quant_read_off_the_shared_table", "",
      json.dumps([row["name"] for row in Contract.table("hf_quant")["cases"]]) + ".map((n) => V.HfQuant.fromName(n))",
@@ -114,12 +130,67 @@ PINS = [
      '[1,true,true,true]',
      "в разметке Q8_0 из трёх частей — одна строка «×3»: отмечена, когда выбраны все части, и один щелчок берёт все три пути"),
 
+    ("ud_and_plain_quants_are_separate_rows_issue_217", "",
+     r"""(() => { const names = ["Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf", "Qwen3.8-Flash-Next-Q4_K_XL-00001-of-00004.gguf",
+          "Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf", "Qwen3.8-Flash-Next-IQ4_XS-00001-of-00004.gguf"];
+        const f = repo({ id: "unsloth/Qwen3.8-Flash-Next-GGUF", files: names.map((n) => F("model", V.HfQuant.fromName(n), 5 * GB, n)) });
+        const s = V.HfRepoView.shape(f); const h = view.html(f, state());
+        const ud = rowOf(h, "UD-Q4_K_XL");
+        return [s.groups.map((g) => [g.bits, g.rows.map((r) => r.quant)]),
+                ["UD-Q4_K_XL", "Q4_K_XL", "UD-IQ4_XS", "IQ4_XS"].map((q) => !!rowOf(h, q)),
+                ud.includes("Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"), !ud.includes("Next-Q4_K_XL-"),
+                (h.match(/data-t="hf-quant"/g) || []).length]; })()""",
+     '[[[4,["Q4_K_XL","UD-Q4_K_XL","IQ4_XS","UD-IQ4_XS"]]],[true,true,true,true],true,true,4]',
+     "issue #217: обе папки замера — UD-Q4_K_XL и Q4_K_XL (и UD-IQ4_XS / IQ4_XS) — четыре разные строки выбора в одной группе 4 бит, "
+     "у каждой свой файл и свой ярлык (порядок — сортировка каталога по кванту); раньше регулярка теряла UD-, и два разных кванта стояли одной меткой — оператор не мог их различить"),
+
     ("shape_folds_parts_groups_by_bits", "",
      r"""(() => { const s = V.HfRepoView.shape(repo());
         return [s.groups.map((g) => [g.bits, g.low, g.rows.map((r) => [r.quant, r.files.length, Math.round(r.size / GB)])]),
                 s.companions.map((f) => f.name), s.loose.map((f) => f.name)]; })()""",
      '[[[16,false,[["BF16",2,23]]],[8,false,[["Q8_0",1,12]]],[6,false,[["Q6_K",1,10]]],[4,false,[["Q4_K_M",1,7],["IQ4_XS",1,6]]],[3,true,[["Q3_K_M",1,5]]],[2,true,[["IQ2_M",1,4]]],[0,false,[["TQ1_0",1,3]]]],["mmproj-m-bf16.gguf","mmproj-m-f16.gguf","mtp-m-Q4_0.gguf","mtp-m-Q8_0.gguf"],["m-imatrix.gguf"]]',
      "форма: части BF16 — одна строка с суммой; группы по битности от лучшей; 3 и 2 бит — низкие, нечитаемая битность — нет; спутники и файл без кванта отдельно"),
+
+    # A shelf of bit depth is folded away as «not a first choice» only when EVERY quant on it loses too much
+    # (issue #274: the fold used to ask a bit-depth number of its own, LOW_BITS, written beside the table, so the
+    # whole 3-bit shelf went away while Q3_K_XL stood on it at 3.8 average bits — a first choice by the very
+    # numbers the shelf is sorted by). A row that loses is dimmed on its own; a shelf with an honest row is shown.
+    ("a_shelf_folds_only_when_every_quant_on_it_loses", "",
+     r"""(() => { const f = repo({ files: [F("model", "Q3_K_M", 5 * GB, "m-Q3_K_M.gguf"), F("model", "Q3_K_XL", 8 * GB, "m-Q3_K_XL.gguf"), F("model", "IQ2_M", 4 * GB, "m-IQ2_M.gguf")] });
+        const s = V.HfRepoView.shape(f); const h = view.html(f, state());
+        return [s.groups.map((g) => [g.bits, g.low, g.rows.map((r) => [r.quant, r.low])]),
+                h.includes('data-t="hf-low-toggle" data-t-id="3"'), h.includes('data-t="hf-low-toggle" data-t-id="2"'),
+                !!rowOf(h, "Q3_K_XL"), rowOf(h, "Q3_K_M").includes("is-low"), rowOf(h, "Q3_K_XL").includes("is-low")]; })()""",
+     '[[[3,false,[["Q3_K_XL",false],["Q3_K_M",true]]],[2,true,[["IQ2_M",true]]]],false,true,true,true,false]',
+     "полка 3 бит с одной честной строкой (Q3_K_XL — 3,8 средних бита) не свёрнута, и обе её строки на месте; теряет одна Q3_K_M — она и приглушена; "
+     "полка 2 бит, где теряют все, свёрнута (issue #274: раньше полку сворачивало число бит, написанное рядом с таблицей)"),
+
+    ("a_tokenizer_and_a_vocoder_are_companions_never_a_quant", "",
+     r"""(() => { const f = repo({ id: "acme/LFM2.5-Audio-1.5B-GGUF", files: [
+          F("model", "Q8_0", 1, "LFM2.5-Audio-1.5B-Q8_0.gguf"), F("tokenizer", "", 1, "tokenizer-LFM2.5-Audio-1.5B-Q8_0.gguf"),
+          F("vocoder", "", 1, "vocoder-LFM2.5-Audio-1.5B-Q8_0.gguf")] });
+        const s = V.HfRepoView.shape(f); const h = view.html(f, state());
+        const token = fileRowOf(h, "tokenizer-LFM2.5-Audio-1.5B-Q8_0.gguf");
+        return [s.groups.map((g) => g.rows.map((r) => r.quant)), s.companions.map((x) => x.kind),
+                token.includes('<td class="q"><span class="hfp-badge is-tokenizer">tokenizer</span>'),
+                (h.match(/data-t="hf-quant"/g) || []).length]; })()""",
+     '[[["Q8_0"]],["tokenizer","vocoder"],true,1]',
+     "positive (#169): у файла tokenizer-…-Q8_0.gguf, у которого квант в имени, своей строки кванта нет — он спутник, и бирка его называет по "
+     "имени, а не квантом; вокодер с ним заодно; строка кванта одна, у самой модели (до правки токенитайзер стоял вторым Q8_0 — так его видел "
+     "/hf, который держал своё правило против того, что библиотека прячет с #146)"),
+
+    ("the_engram_is_a_companion_never_a_quant", "",
+     r"""(() => { const f = repo({ id: "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF", files: [
+          F("model", "Q4_K_M", 5, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-Q4_K_M.gguf"),
+          F("engram", "", 6, "DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf")] });
+        const s = V.HfRepoView.shape(f); const h = view.html(f, state());
+        const row = fileRowOf(h, "DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf");
+        return [s.groups.map((g) => g.rows.map((r) => r.quant)), s.companions.map((x) => x.kind),
+                row.includes('<td class="q"><span class="hfp-badge is-engram">engram</span>'),
+                row.includes("IQ4_NL</td>"), (h.match(/data-t="hf-quant"/g) || []).length]; })()""",
+     '[[["Q4_K_M"]],["engram"],true,false,1]',
+     "positive (#272): Engram с IQ4_NL в имени — спутник со своей биркой engram, не строка кванта: карусель квантов брала его у хаба за "
+     "IQ4_NL и звала «скачать», пока файл лежал на диске; строка кванта одна, у самого набора, и бирка Engram квантом не называет"),
 
     ("companions_for_the_chosen_quant", "",
      r"""(() => { const f = repo(); const rec = (qs) => [...V.HfRepoView.recommended(f, qs)].sort();
@@ -154,18 +225,48 @@ PINS = [
         const running = view.html(f, state({ verify: { running: true, pct: 37 } }));
         const dates = (h) => (h.slice(0, h.indexOf("</header>")).match(/<span title="[^"]*">/g) || []);
         return [dates(bare), dates(withLocal), bare.includes('data-t="hf-verify"'), bare.includes('aria-pressed="false"'), bare.includes("mo ago</span><span class=\"hfp-dot\">·</span><span title=\"2026-07-27"),
-                withLocal.includes('data-t="hf-verify"'), withLocal.includes('aria-pressed="true"') && withLocal.includes(">★</button>"),
+                withLocal.includes('data-t="hf-verify"'), withLocal.includes('aria-pressed="true"') && withLocal.includes(">⟦favorite⟧</button>"),
                 withLocal.includes('title="2026-04-01T00:00:00Z"'), running.includes("Verifying… 37%") && running.includes(" disabled>")]; })()""",
      '[["<span title=\\"2026-07-27T06:14:10.000Z\\">"],["<span title=\\"2026-04-01T00:00:00Z\\">","<span title=\\"2026-07-27T06:14:10.000Z\\">"],false,true,false,true,true,true,true]',
      "шапка: без файлов на диске кнопки проверки нет, звезда пустая; с файлами — кнопка, звезда полная; дата создания — только если поиск её дал (иначе одна дата — обновления); проверка идёт — процент и кнопка неактивна"),
+
+    ("header_carries_the_comment_of_its_model", "",
+     r"""(() => { const asked = []; comments.html = (id, place) => { asked.push([id, place]); return `<div data-stand-in="comment" data-id="${id}" data-place="${place}"></div>`; };
+        const f = repo(); const h = view.html(f, state()); const head = h.slice(0, h.indexOf("</header>"));
+        const box = '<div data-stand-in="comment" data-id="bartowski/gemma-4-12B-it-GGUF" data-place="repo"></div>';
+        const at = head.indexOf(box);
+        const under = at > head.indexOf('data-t="hf-repo-star"') && head.indexOf('<div class="hfp-repo-sub">') === at + box.length;
+        const loading = view.html(catalog.repo("a/b"), state()); const failed = view.html(catalog.repo("a/b"), state({ error: "404 Not Found" }));
+        const none = view.html(null, {}); const body = h.slice(h.indexOf("</header>"));
+        return [under, asked[0], loading.includes('data-id="a/b"'), failed.includes('data-id="a/b"'), none.includes("data-stand-in"), body.includes("data-stand-in")]; })()""",
+     '[true,["bartowski/gemma-4-12B-it-GGUF","repo"],true,true,false,false]',
+     "шапка: комментарий владельца к модели репозитория — сразу под строкой имени и ☆, до строки с загрузками; он есть и пока файлы грузятся, и при ошибке файлов "
+     "(комментарий о модели, не о списке файлов); negative: без репозитория его нет, и в теле под шапкой второго нет"),
+
+    ("header_offers_the_engine_marks_of_its_model", "",
+     r"""(() => { const rows = [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }];
+        const withEngines = new V.HfRepoView({ bench, catalog, comments, engines: () => ({ marks: { "gemma-4-12B-it-GGUF": ["vllm"] }, rows }) });
+        const head = withEngines.html(repo(), state());
+        const pressed = [...head.matchAll(/is-on(?: is-shown)?" aria-pressed="true" data-model-engine="([a-z-]+)" data-model-engine-for="gemma-4-12B-it-GGUF"/g)].map((m) => m[1]);
+        const empty = new V.HfRepoView({ bench, catalog, comments, engines: () => ({ marks: {}, rows }) }).html(repo(), state());
+        const unread = view.html(repo(), state());
+        const live = { marks: {}, rows }; const living = new V.HfRepoView({ bench, catalog, comments, engines: () => live });
+        living.html(repo(), state()); live.marks = { "gemma-4-12B-it-GGUF": ["llama-server"] };
+        const after = living.html(repo(), state());
+        return [head.includes('data-t="hf-engines"'), pressed, (head.match(/data-model-engine="/g) || []).length,
+                empty.includes('data-t="hf-engines"'), /aria-pressed="true" data-model-engine/.test(empty),
+                unread.includes("data-model-engine"), /is-on(?: is-shown)?" aria-pressed="true" data-model-engine="llama-server"/.test(after)]; })()""",
+     '[true,["vllm"],2,true,false,false,true]',
+     "шапка: пометки движков модели (issue #23) — по переключателю на движок реестра, помеченный нажат, под комментарием; чтение живое: пометка, сохранённая после "
+     "создания вида, — та, что он рисует; negative: словарь не прочитан — переключателей нет, пометок нет — ни один не нажат"),
 
     ("header_counts_known_or_dash", "",
      r"""(() => { const known = view.html(repo(), state());
         const bare = catalog.repo("x/uncounted-GGUF"); bare.setFiles({ files: FILES(), lastModified: "" }); bare.setLocal({ localNames: [], localFiles: {} });
         const unknown = view.html(bare, state());
-        const meta = (h) => (h.match(/<span class="hfp-meta">(↓ [^<]*)<span class="hfp-dot">·<\/span>(♥ [^<]*)</) || []).slice(1);
+        const meta = (h) => (h.match(/<span class="hfp-meta">(⟦downloads⟧ [^<]*)<span class="hfp-dot">·<\/span>(⟦like-count⟧ [^<]*)</) || []).slice(1);
         return [meta(known), meta(unknown)]; })()""",
-     '[["↓ 61.4k","♥ 17"],["↓ —","♥ —"]]',
+     '[["⟦downloads⟧ 61.4k","⟦like-count⟧ 17"],["⟦downloads⟧ —","⟦like-count⟧ —"]]',
      "шапка: известные загрузки и лайки — числами, неизвестные — «—», а не нулём"),
 
     ("library_copies_on_the_rows", "",
@@ -175,9 +276,9 @@ PINS = [
           "m-BF16-00001-of-00002.gguf": [{ store: A, size: 12 * GB, mtime: day }], "m-BF16-00002-of-00002.gguf": [{ store: B, size: 11 * GB, mtime: day }] } } });
         const h = view.html(f, state()); const q6 = rowOf(h, "Q6_K"), q8 = rowOf(h, "Q8_0"), q4 = rowOf(h, "Q4_K_M"), mtp = fileRowOf(h, "mtp-m-Q8_0.gguf");
         const title = (row) => (row.match(/data-t="hf-file-in-library" title="([^"]*)"/) || [])[1];
-        return [q6.startsWith('<tr class="hfp-q is-library" data-t="hf-quant" data-t-id="Q6_K">'), q6.includes('>📚 ✓ matches</span>'), title(q6), q6.includes('data-t="hf-file-delete"'),
-                q8.startsWith('<tr class="hfp-q is-local"'), q8.includes('✓ matches</span> <span class="hfp-fresh hfp-in-lib is-differs" data-t="hf-file-in-library"'), q8.includes('>📚 ⇪</span>'),
-                mtp.startsWith('<tr class="hfp-q is-library"'), mtp.includes(">📚 ? can't compare</span>") || mtp.includes(">📚 ? can&#39;t compare</span>"), (title(mtp) || "").split("\n")[0],
+        return [q6.startsWith('<tr class="hfp-q is-library" data-t="hf-quant" data-t-id="Q6_K">'), q6.includes('>⟦library⟧ ⟦installed⟧ matches</span>'), title(q6), q6.includes('data-t="hf-file-delete"'),
+                q8.startsWith('<tr class="hfp-q is-local"'), q8.includes('⟦installed⟧ matches</span> <span class="hfp-fresh hfp-in-lib is-differs" data-t="hf-file-in-library"'), q8.includes('>⟦library⟧ ⟦newer⟧</span>'),
+                mtp.startsWith('<tr class="hfp-q is-library"'), mtp.includes(">⟦library⟧ ⟦unknown⟧ can't compare</span>") || mtp.includes(">⟦library⟧ ⟦unknown⟧ can&#39;t compare</span>"), (title(mtp) || "").split("\n")[0],
                 q4.includes("hf-file-in-library"), q4.startsWith('<tr class="hfp-q" '), (title(rowOf(h, "BF16")) || "").split("\n")[0]]; })()""",
      '[true,true,"In a library: lama-caravan-models\\nMatches what is on HF\\nours: 10.0 GB · 2026-07-27\\non HF: 10.0 GB · 2026-07-27",false,true,true,true,true,true,"In a library: lama-caravan-models, second-shelf",false,true,"In a library: lama-caravan-models, second-shelf"]',
      "копии в библиотеках на строках: только в библиотеке — сиреневая строка и «📚 ✓ совпадает» с названием библиотеки и сверкой в подсказке, без 🗑; здесь и в библиотеке — метка диска и короткая «📚 ⇪», если сборка другая; спутник в двух библиотеках — обе названы, сверяется первая копия; квант, чьи части в разных библиотеках, называет обе; нигде нет — метки нет"),
@@ -240,10 +341,22 @@ PINS = [
      r"""(() => { const h = view.html(repo({ local: LOCAL() }), state());
         const bf = rowOf(h, "BF16"); const q6 = rowOf(h, "Q6_K"); const mm = fileRowOf(h, "mmproj-m-f16.gguf");
         return [bf.includes('data-names="[&quot;m-BF16-00001-of-00002.gguf&quot;,&quot;m-BF16-00002-of-00002.gguf&quot;]"'), bf.includes("hfp-fresh is-differs"),
-                rowOf(h, "Q8_0").includes('data-t="hf-file-delete" data-t-id="m-Q8_0.gguf"'), rowOf(h, "Q8_0").includes("✓ matches"),
+                rowOf(h, "Q8_0").includes('data-t="hf-file-delete" data-t-id="m-Q8_0.gguf"'), rowOf(h, "Q8_0").includes("⟦installed⟧ matches"),
                 q6.includes("hf-file-delete"), mm.includes("hf-file-delete")]; })()""",
      '[true,true,true,true,false,false]',
      "🗑 — только у файлов на диске (у квант-строки — все её части, и она «другая сборка» из-за части); у того, чего нет на диске, — ни кнопки, ни отметки"),
+
+    ("fetch_new_beside_the_other_build_mark", "",
+     r"""(() => { const L = LOCAL();
+         const f = repo({ local: { localNames: [...L.localNames, "m-Q6_K.gguf"], localFiles: { ...L.localFiles,
+           "mmproj-m-bf16.gguf": { size: 175115712 - 7, mtime: 1781109403 }, "m-Q6_K.gguf": { size: 10 * GB } } } });
+         const h = view.html(f, state());
+         const btn = (row) => (row.match(/<button[^>]*data-act="fetch-new"[^>]*>[^<]*<\/button>/) || [""])[0];
+         const bf = rowOf(h, "BF16"), q8 = rowOf(h, "Q8_0"), q6 = rowOf(h, "Q6_K"), mm = fileRowOf(h, "mmproj-m-bf16.gguf"), mm2 = fileRowOf(h, "mmproj-m-f16.gguf");
+         return [btn(bf).includes('data-paths="[&quot;m-BF16-00002-of-00002.gguf&quot;]"'), btn(bf).includes('data-t="hf-fetch-new"'), btn(bf).endsWith(">fetch new</button>"),
+                 btn(q8), btn(q6), btn(mm).includes('data-paths="[&quot;mmproj-m-bf16.gguf&quot;]"'), btn(mm2), bf.includes("⟦newer⟧ other build")]; })()""",
+     '[true,true,true,"","",true,"",true]',
+     "«fetch new» рядом с «⇪ other build» (issue #266): у квант-строки кнопка берёт только её отличающиеся части (первая часть BF16 совпадает — не в списке), у файла-спутника — свой путь; совпадающая копия (Q8_0), несравнимая (Q6_K без даты) и отсутствующая на диске (второй mmproj) кнопки не дают — обновлять нечего или нечем сравнить"),
 
     ("checkpoint_and_no_gguf", "",
      r"""(() => { const st = { format: "BF16", totalSize: 62578656585, files: [{ name: "model-00001.safetensors", path: "model-00001.safetensors", size: 1 }] };
@@ -252,6 +365,50 @@ PINS = [
                 empty.includes("No GGUF files found"), empty.includes("hf-checkpoint")]; })()""",
      '[true,true,true,false,true,false]',
      "safetensors — одна строка с форматом, числом файлов, размером и кнопкой; при нём «GGUF нет» не пишется; нет ничего — «GGUF-файлов не найдено»"),
+
+    # Issue #441: a repository a package's table of models lists (#437) — or the table Strata's runner carries, the Qwen4 builds (#529) —
+    # stands as the rows of /hf's key `table`, a row a folder: its files, their size and a button that names the folder. The format's
+    # badge is the answer's (`format`); a table of listed files names none, and the row is then called by the word of its runner's field.
+    # The keys of before (`ctranslate2`, `translate`), which the server sent until #438, are not read: a row stands once.
+    ("a_repository_a_table_lists_stands_as_its_rows", "",
+     r"""(() => { const named = (names) => names.map((name) => ({ path: name, name: name.split("/").pop(), size: 10 }));
+        const parts = ["Qwen4-35B-A3B-PLE-Q4.gguf", "Qwen4-35B-A3B-Loop.safetensors", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json",
+          "tokenizer/chat_template.jinja", "tokenizer/generation_config.json"];
+        const build = (word, file, size) => ({ runner: "strata", word, folder: `Qwen4-35B-A3B-Strata/strata-engine/${word}`, format: null,
+          files: named([file, ...parts]), totalSize: size });
+        const qwen = repo({ id: "strata-engine/Qwen4-35B-A3B-Strata", files: [], answer: { table: [
+          build("compact", "Qwen4-35B-A3B-Compact.strata", 24600000000), build("balanced", "Qwen4-35B-A3B-Balanced.strata", 32400000000)] } });
+        const whisperRow = { format: "CTranslate2", folder: "faster-whisper-large-v3-turbo/mobiuslabsgmbh/default", totalSize: 1617000000,
+          files: named(["model.bin", "config.json", "tokenizer.json", "vocabulary.json"]) };
+        const whisper = repo({ id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", files: [],
+          answer: { table: [{ runner: "whisper", word: "large-v3-turbo", ...whisperRow }], ctranslate2: whisperRow } });
+        const short = repo({ id: "facebook/nllb-200-1.3B", files: [], answer: { table: [{ runner: "translate", word: "facebook/nllb-200-1.3B",
+          folder: "nllb-200-1.3B/facebook/default", error: "Not one whole NLLB checkpoint: missing tokenizer_config.json" }] } });
+        const before = repo({ id: "facebook/nllb-200-3.3B", files: [], answer: { translate: { format: "PyTorch", folder: "nllb-200-3.3B/facebook/default",
+          totalSize: 60, files: named(["config.json", "pytorch_model.bin"]) } } });
+        const rows = (h) => [...h.matchAll(/<div class="hfp-checkpoint" data-t="hf-checkpoint" data-t-id="([^"]*)">(.*?)<\/div>/g)]
+          .map((m) => [m[1], m[2].replace(/<[^>]*>/g, "|").split("|").filter((x) => x.trim()),
+                       (m[2].match(/data-act="checkpoint" data-kind="(\w+)" data-folder="([^"]*)"/) || []).slice(1)]);
+        const q = view.html(qwen, state()), w = view.html(whisper, state()), s = view.html(short, state()), b = view.html(before, state());
+        const badges = (h) => [...h.matchAll(/data-t="hf-checkpoint" data-t-id="[^"]*">(.*?)<\/div>/g)].filter((m) => m[1].includes("is-fmt")).length;
+        return [rows(q), q.includes("No GGUF files found"), q.includes("null"), badges(q),
+                rows(w), (w.match(/data-t="hf-checkpoint"/g) || []).length,
+                s.includes('<p class="hfp-note">Not one whole NLLB checkpoint: missing tokenizer_config.json</p>'), s.includes('data-act="checkpoint"'),
+                s.includes("No GGUF files found"), b.includes('data-t="hf-checkpoint"'), b.includes("No GGUF files found")]; })()""",
+     json.dumps([
+         [["Qwen4-35B-A3B-Strata/strata-engine/compact", ["compact · 7 files", "22.9 GB", "⟦download⟧ Download"],
+           ["table", "Qwen4-35B-A3B-Strata/strata-engine/compact"]],
+          ["Qwen4-35B-A3B-Strata/strata-engine/balanced", ["balanced · 7 files", "30.2 GB", "⟦download⟧ Download"],
+           ["table", "Qwen4-35B-A3B-Strata/strata-engine/balanced"]]],
+         False, False, 0,
+         [["faster-whisper-large-v3-turbo/mobiuslabsgmbh/default", ["CTranslate2", "CTranslate2 · 4 files", "1.5 GB", "⟦download⟧ Download"],
+           ["table", "faster-whisper-large-v3-turbo/mobiuslabsgmbh/default"]]], 1,
+         True, False, False, False, True,
+     ], ensure_ascii=False),
+     "репозиторий из таблицы моделей пакета — строки ключа table (#441): у сборок Qwen4 (#529) — по строке на папку, с числом файлов, размером и "
+     "кнопкой, что называет папку; формата ответ не назвал — значка нет и «null» нет, строку называет слово поля; «GGUF нет» не пишется. Строка whisper — "
+     "значок формата из ответа; прежний ключ ctranslate2 рядом не рисует вторую строку. Неполный репозиторий говорит почему, без кнопки. "
+     "negative: ответ только с прежним ключом translate страница больше не читает"),
 
     ("verify_button_for_a_checkpoint_on_disk", "",
      r"""(() => { const st = { format: "BF16", totalSize: 100, files: [{ name: "m.safetensors", path: "m.safetensors", size: 100 }] };
@@ -297,7 +454,7 @@ PINS = [
      json.dumps([
          ['<p class="hfp-note" data-t="hf-checkpoint-verified" data-t-id="Cosmos-Reason2-2B/nvidia/BF16" '
           'title="Cosmos-Reason2-2B/nvidia/BF16\n1 by size only — HF gives no hash: model.safetensors">'
-          '<span class="hfp-fresh is-unknown is-verified">?</span> BF16 · 9 of 10 files verified by hash · 1 by size only — HF gives no hash</p>'],
+          '<span class="hfp-fresh is-unknown is-verified">⟦unknown⟧</span> BF16 · 9 of 10 files verified by hash · 1 by size only — HF gives no hash</p>'],
          1, True, 2, 8, True, 2, [], [], False, True, True,
      ], ensure_ascii=False),
      "строка после проверки: одна на копию, не строка на файл — метка, название папки, счёты через «·»; имена файлов в подсказке (до восьми и «…»), а не на странице; копия, которая ещё читается, строки не даёт; без проверки строки нет, а сама строка чекпойнта и её кнопка остаются"),
@@ -307,10 +464,31 @@ PINS = [
         const other = [{ name: "README.md", size: 13722 }, { name: ".gitattributes", size: 3410 }];
         const f = repo({ tree, other }); const closed = view.html(f, state()); const open = view.html(f, state({ treeOpen: true, otherOpen: true }));
         return [closed.includes('data-t="hf-tree-toggle" aria-expanded="false"'), closed.includes("hf-tree-repo"), closed.includes("README.md"),
-                open.includes('data-act="open-repo" data-repo="y/s1"'), open.includes("Other quants of google/gemma-4-12B-it · 1"), open.includes("↓ 1.6M · ♥ 566"),
+                open.includes('data-act="open-repo" data-repo="y/s1"'), open.includes("Other quants of google/gemma-4-12B-it · 1"), open.includes("⟦downloads⟧ 1.6M · ⟦like-count⟧ 566"),
                 open.includes("README.md"), closed.includes("Other files <span class=\"hfp-muted\">· 2 · 1 MB")]; })()""",
      '[true,false,false,true,true,true,true,true]',
      "дерево модели и прочие файлы — свёрнутые карточки; раскрытые показывают версии, кванты базы (клик открывает репозиторий) и файлы; в заголовке — счёт и размер"),
+
+    ("weights_of_another_format_stand_open_with_a_box_each", "",
+     r"""(() => { const weights = [{ name: "imatrix_unsloth.gguf_file", path: "imatrix_unsloth.gguf_file", size: 389173984 },
+                                  { name: "Qwen4-35B-A3B-engram-BF16.gguf_file", path: "engram/Qwen4-35B-A3B-engram-BF16.gguf_file", size: 40960917696 }];
+        const f = repo({ weights, other: [{ name: "LICENSE", size: 11544 }] });
+        const h = view.html(f, state({ picks: ["engram/Qwen4-35B-A3B-engram-BF16.gguf_file"] }));
+        const row = (path) => rowAt(h, `data-t="hf-other-weight" data-t-id="${path}"`);
+        const bf = row("engram/Qwen4-35B-A3B-engram-BF16.gguf_file"), im = row("imatrix_unsloth.gguf_file");
+        return [h.includes('<div class="hfp-sect" data-t="hf-other-weights"><span>Weights the caravan does not read</span><em>· 2 · 38.5 GB</em></div>'),
+                bf.startsWith('<tr class="hfp-q is-picked"'), bf.includes('data-act="pick" data-paths="[&quot;engram/Qwen4-35B-A3B-engram-BF16.gguf_file&quot;]"'),
+                bf.includes(" checked"), bf.includes('title="engram/Qwen4-35B-A3B-engram-BF16.gguf_file">Qwen4-35B-A3B-engram-BF16.gguf_file</td>'), bf.includes(">38.1 GB<"),
+                im.startsWith('<tr class="hfp-q"'), im.includes(" checked"), im.includes(">371 MB<"), h.indexOf(im) < h.indexOf(bf),
+                h.includes("Downloaded as they are into gemma-4-12B-it-GGUF/bartowski/default/."),
+                (bf + im).includes("hfp-fresh"), (bf + im).includes('data-act="delete"'),
+                h.indexOf('data-t="hf-other-weights"') < h.indexOf('data-t="hf-other-toggle"'), h.includes('Other files <span class="hfp-muted">· 1 · 1 MB'),
+                view.html(repo({ id: "a/b" }), state()).includes("hf-other-weights")]; })()""",
+     '[true,true,true,true,true,true,true,false,true,true,true,false,false,true,true,false]',
+     "issue #483: веса другого формата (здесь .gguf_file из живого репозитория) — открытый раздел, не свёрнутая серая карточка: у каждого галочка, "
+     "выбранный отмечен, порядок — серверный, в заголовке счёт и размер; под таблицей — куда они лягут (папка самой загрузки) и что караван их "
+     "не читает; столбца «что у нас» нет — страница их на диске не ищет, пустой столбец читался бы как «нет»; прочие файлы — по-прежнему "
+     "в своей карточке ниже; нет весов — нет и раздела"),
 ]
 
 

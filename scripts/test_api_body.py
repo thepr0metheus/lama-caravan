@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, node_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 HARNESS = r"""
 globalThis.document = { getElementById: () => null };
@@ -44,8 +45,7 @@ await m.api("/x", { method: "GET" });
 out.noBody = seen === null ? "absent" : String(seen);
 await m.api("/x", { method: "POST", body: [1, 2] });
 out.array = seen;
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 _fail = []
 

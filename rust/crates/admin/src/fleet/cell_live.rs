@@ -1,17 +1,18 @@
 //! A live talk with a running cell over the cell's own WebSocket, through the controller.
 
+use super::both_ways::BothWays;
 use super::cell_doorway::CellDoorway;
 use super::cell_talk::CellTalk;
 use crate::app::App;
+use crate::domain::build_fields::BuildFields;
 use crate::web::Exchange;
 use net::{Base64Std, Sha1};
-use os::Readiness;
 use plumbing::log::Log;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::time::Duration;
 
 /// The browser's upgrade request.
@@ -91,11 +92,8 @@ pub struct CellLive<'app> {
 }
 
 impl<'app> CellLive<'app> {
-    const IDLE: f64 = 300.0;
-    const TICK: Duration = Duration::from_secs(5);
     const CONNECT: Duration = Duration::from_secs(10);
     const HEAD_LIMIT: usize = 16384;
-    const CHUNK: usize = 65536;
 
     /// The talks of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -120,7 +118,7 @@ impl<'app> CellLive<'app> {
         let talk = CellTalk::of(self.app);
         let runner = talk.runner_of(&config);
         let health = {
-            let said = runner.health_path(&serde_json::Map::new());
+            let said = runner.health_path(&BuildFields::new());
             if said.is_empty() { "/health".to_string() } else { said }
         };
         let out = match talk.ask(&way, &health, None) {
@@ -164,13 +162,7 @@ impl<'app> CellLive<'app> {
     fn open(&self, way: &CellDoorway, path: &str, ask: &LiveAsk) -> Result<(TcpStream, CellHead), AppError> {
         let address = way.address();
         let named = way.named();
-        let silent = |error: String| AppError::with_status(format!("the {named} did not answer: {error}"), 502);
-        let place = address
-            .to_socket_addrs()
-            .map_err(|error| silent(error.to_string()))?
-            .next()
-            .ok_or_else(|| silent("no such address".to_string()))?;
-        let mut socket = TcpStream::connect_timeout(&place, Self::CONNECT).map_err(|error| silent(error.to_string()))?;
+        let mut socket = way.dial(Self::CONNECT)?;
         drop(socket.set_read_timeout(Some(Self::CONNECT)));
         let mut request = vec![
             format!("GET {} HTTP/1.1", way.target(path)),
@@ -196,66 +188,6 @@ impl<'app> CellLive<'app> {
         Ok((socket, answer))
     }
 
-    /// The bytes passed on both ways until a side ends or both are silent long enough.
-    fn relay(&self, client: &TcpStream, cell: &TcpStream, first: &[u8]) -> Value {
-        let started = self.app.clock.monotonic();
-        let mut last = started;
-        let mut count = (0usize, first.len());
-        let mut ended = String::new();
-        let (mut client_write, mut cell_write) = (client, cell);
-        if !first.is_empty()
-            && let Err(error) = client_write.write_all(first)
-        {
-            ended = format!("{error}");
-        }
-        let mut chunk = vec![0u8; Self::CHUNK];
-        while ended.is_empty() {
-            let ready = match Readiness::of_two(client, cell, Self::TICK) {
-                Ok(ready) => ready,
-                Err(error) => {
-                    ended = format!("{error}");
-                    break;
-                }
-            };
-            if !ready.0 && !ready.1 {
-                if self.app.clock.monotonic() - last >= Self::IDLE {
-                    ended = "idle".to_string();
-                }
-                continue;
-            }
-            if ready.0
-                && let Some(end) = Self::pass_on(client, cell_write, "client", &mut chunk, &mut count.0)
-            {
-                ended = end;
-            } else if ready.1
-                && let Some(end) = Self::pass_on(cell, client_write, "cell", &mut chunk, &mut count.1)
-            {
-                ended = end;
-            }
-            last = self.app.clock.monotonic();
-        }
-        // Either side may have gone already: there is nothing to say about a socket that will not shut.
-        drop(cell_write.flush());
-        drop(cell.shutdown(Shutdown::Both));
-        drop(client.shutdown(Shutdown::Both));
-        json!({"up": count.0, "down": count.1, "seconds": Coerce::rounded(self.app.clock.monotonic() - started, 1), "ended": ended})
-    }
-
-    /// One read from `source` handed on to `sink`; the word that ends the talk, when it ended.
-    fn pass_on(mut source: &TcpStream, mut sink: &TcpStream, name: &str, chunk: &mut [u8], moved: &mut usize) -> Option<String> {
-        match source.read(chunk) {
-            Ok(0) => Some(name.to_string()),
-            Ok(count) => {
-                if let Err(error) = sink.write_all(chunk.get(..count).unwrap_or_default()) {
-                    return Some(format!("{error}"));
-                }
-                *moved += count;
-                None
-            }
-            Err(error) => Some(format!("{error}")),
-        }
-    }
-
     /// `GET /api/cell-live` answered: what it would reach when no WebSocket is asked for, else the talk itself.
     pub fn serve(&self, h: &mut Exchange<'_>, cell: &str) -> Result<(), AppError> {
         if !LiveAsk::wanted(h) {
@@ -270,7 +202,7 @@ impl<'app> CellLive<'app> {
         h.write(&answer.head);
         Log::line(&format!("cell-live {cell} through {} {id} {path} opened", way.address()));
         let (_, client) = h.socket();
-        let moved = self.relay(client, &socket, &answer.rest);
+        let moved = BothWays::on(self.app.clock.as_ref()).pass(client, &socket, &answer.rest);
         Log::line(&format!(
             "cell-live {cell} ended ({}): {} B up, {} B down, {} s",
             Coerce::text(moved.get("ended")),

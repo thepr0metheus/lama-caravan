@@ -1,17 +1,20 @@
-//! The `llama.cpp` build on this machine: the binary the cells run, the job that builds or restores another, and the archive of earlier builds. Running cells keep the OLD binary (they hold
-//! its inode) until restarted: deliberately never automatic. The slim status rides every heartbeat. One job per scout.
+//! The `llama.cpp` build of before on this machine (`llamaServerBin`, the checkout `~/llama.cpp`): its binary, the job that builds or restores
+//! another, and the archive of earlier builds. Running cells keep the OLD binary (they hold its inode) until restarted: deliberately never
+//! automatic. The slim status rides every heartbeat. One job per scout. A machine that holds a version of `llama.cpp`'s package whole is in
+//! the package's hands (#229, `LlamaServers::refusal`): the job refuses there in words — it would build or put back a binary no start of
+//! its runs —, and versions are installed, chosen and deleted on /engines.
 
 use crate::commands::Commands;
 use crate::config::ScoutConfig;
 use crate::errors::AppError;
 use crate::paths::ScoutPaths;
 use crate::process::FileTimes;
-use crate::runtimes::job::BackgroundJob;
+use crate::runtimes::job::{BackgroundJob, BuildPath};
+use crate::runtimes::llama_servers::LlamaServers;
 use os::LocalTime;
 use os::clock::Clock;
 use rules::Coerce;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,18 +25,31 @@ pub struct LlamaBuilds {
     config: Arc<ScoutConfig>,
     commands: Arc<dyn Commands>,
     paths: Arc<ScoutPaths>,
+    /// The servers of this machine: the build of before, and whether the package holds the machine.
+    llama: Arc<LlamaServers>,
     job: BackgroundJob,
 }
 
 impl LlamaBuilds {
     /// The builds of this machine.
-    pub fn new(config: Arc<ScoutConfig>, commands: Arc<dyn Commands>, paths: Arc<ScoutPaths>, clock: Arc<dyn Clock>) -> Self {
-        Self { config, commands, paths, job: BackgroundJob::new("llama-update", "a llama.cpp update is already running", clock) }
+    pub fn new(
+        config: Arc<ScoutConfig>,
+        commands: Arc<dyn Commands>,
+        paths: Arc<ScoutPaths>,
+        llama: Arc<LlamaServers>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        let job = BackgroundJob::new("llama-update", "a llama.cpp update is already running", clock);
+        Self { config, commands, paths, llama, job }
     }
 
     fn binary(&self) -> Option<String> {
-        let binary = Coerce::strip(&self.config.text("llamaServerBin")).to_string();
-        (!binary.is_empty() && fs::metadata(&binary).is_ok_and(|meta| meta.is_file())).then_some(binary)
+        self.llama.before().map(|binary| binary.display().to_string())
+    }
+
+    /// Whether the package holds this machine: a fresh build of before is then no suspect of a cell's crash (suspect.rs).
+    pub fn packaged(&self) -> bool {
+        self.llama.packaged().is_some()
     }
 
     /// The `llama-server` version line, e.g. 'version: 362 (3ac3c20)'.
@@ -76,9 +92,10 @@ impl LlamaBuilds {
     }
 
     fn archive_root(&self) -> PathBuf {
-        std::env::var_os("LLAMA_BUILDS_DIR")
-            .filter(|said| !said.is_empty())
-            .map_or_else(|| self.paths.home.join(".local/share/lama-caravan/llama-builds"), PathBuf::from)
+        std::env::var_os("LLAMA_BUILDS_DIR").filter(|said| !said.is_empty()).map_or_else(
+            || self.paths.engine_home("llama.cpp/builds", &self.paths.home.join(".local/share/lama-caravan/llama-builds")),
+            PathBuf::from,
+        )
     }
 
     /// Archived build snapshots on THIS host, newest first: the update script writes one per successful build and prunes.
@@ -102,6 +119,9 @@ impl LlamaBuilds {
     /// The update job told to put an archived build back. A restore that names no build is refused: the job reads an empty `restoreId` as "no restore" and builds the latest release instead, a pull and a rebuild on a
     /// machine whose operator asked to go back.
     pub fn restore(&self, build_id: Option<&Value>) -> Result<Value, AppError> {
+        if let Some(refused) = self.llama.refusal() {
+            return Err(refused);
+        }
         let id = if build_id.is_some_and(|id| Coerce::truthy(Some(id))) { Coerce::stripped(build_id) } else { String::new() };
         if id.is_empty() {
             return Err(AppError::new("build id is required"));
@@ -111,6 +131,9 @@ impl LlamaBuilds {
 
     /// `{tag?}`: an empty tag is the latest release; a commit works too, which is how the controller converges a client onto its own build. With `{restoreId}` the same job restores an archived build instead of building.
     pub fn start_update(&self, body: &Value) -> Result<Value, AppError> {
+        if let Some(refused) = self.llama.refusal() {
+            return Err(refused);
+        }
         let script = self.paths.root.join("scripts/update-llama.sh");
         if !script.exists() {
             return Err(AppError::with_status(format!("update script not found: {}", script.display()), 500));
@@ -127,10 +150,7 @@ impl LlamaBuilds {
             argv.extend(["--restore".to_string(), restore.clone()]);
             tag = format!("restore:{restore}");
         }
-        let mut environment: BTreeMap<String, String> = std::env::vars().collect();
-        let path = environment.get("PATH").map_or("/usr/bin:/bin", String::as_str);
-        let path = format!("/usr/local/cuda/bin:{path}");
-        environment.insert("PATH".to_string(), path);
+        let mut environment = BuildPath::of(std::env::vars().collect());
         // Clients keep a SHORT archive (default 2: current and one-step undo): client snapshots are big and a client rollback is never urgent.
         let keep = self
             .config
@@ -140,5 +160,52 @@ impl LlamaBuilds {
             .unwrap_or(2);
         environment.entry("LLAMA_BUILDS_KEEP".to_string()).or_insert_with(|| keep.to_string());
         self.job.start(argv, &tag, environment)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtimes::installs::EngineShelf;
+    use crate::tests::{HandClock, NoTools, TestFolder};
+
+    /// Issue #229: on a machine its package holds, the update job and the archive of the build of before refuse in words — they would
+    /// build or put back a binary no start runs —, and act on the build of before where no version of the package stands whole.
+    #[test]
+    fn the_update_and_the_restore_refuse_where_the_package_holds_the_machine() {
+        let test = TestFolder::new("builds-packaged");
+        let home = test.path.clone();
+        let file = home.join("config.json");
+        fs::write(
+            &file,
+            json!({"llamaServerBin": home.join("llama.cpp/build/bin/llama-server").display().to_string()}).to_string(),
+        )
+        .unwrap();
+        let config = Arc::new(ScoutConfig::load(&file).unwrap());
+        let paths = ScoutPaths {
+            root: home.clone(),
+            server_cells: home.join("cells"),
+            proc_root: home.join("proc"),
+            meminfo: home.join("meminfo"),
+            hwmon: std::path::PathBuf::from("/no/such/hwmon"),
+            home: home.clone(),
+        };
+        let llama = Arc::new(LlamaServers::new(Arc::clone(&config), &home));
+        let builds = LlamaBuilds::new(config, Arc::new(NoTools), Arc::new(paths), llama, HandClock::at(1000));
+        let script = builds.start_update(&json!({})).unwrap_err();
+        assert!(
+            script.message.contains("update script not found"),
+            "no version: the job of before, as before: {}",
+            script.message
+        );
+        assert!(!builds.packaged());
+        let version = home.join("engines/llama-server/v1.1.0");
+        fs::create_dir_all(&version).unwrap();
+        EngineShelf::write_mark(&version, &json!({"state": "installed"})).unwrap();
+        for refused in [builds.start_update(&json!({})).unwrap_err(), builds.restore(Some(&json!("20261129-1"))).unwrap_err()] {
+            assert_eq!(refused.status, 409, "{}", refused.message);
+            assert!(refused.message.contains("installed from its package (v1.1.0)"), "{}", refused.message);
+        }
+        assert!(builds.packaged(), "and a fresh build of before is then no suspect of a crash");
     }
 }

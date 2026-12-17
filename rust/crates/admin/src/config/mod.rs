@@ -6,4 +6,6 @@ pub mod draft_file;
 pub mod extra;
 pub mod fields;
 pub mod shell;
+pub mod shown;
 pub mod text;
+pub mod threads;

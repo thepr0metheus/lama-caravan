@@ -1,0 +1,269 @@
+{
+  "about": "The files of the Qwen4-35B-A3B builds Strata runs (#529, epic #527), as a table of models says them (#437, docs/engine-packages.md «Таблица моделей»): carried by Strata's runner beside its package, whose model field names a GGUF's path and so takes no table of words (StrataRunner, rust/crates/admin/src/domain/runner/strata.rs). Each row is a build the caravan keeps, a set by `model` for an agent's import (engine_weights_download): its folder of the library, <name>/<author>/<build>, holds the build's .strata file, the PLE table Qwen4-35B-A3B-PLE-Q4.gguf, the Loop file Qwen4-35B-A3B-Loop.safetensors and four files of the tokenizer in tokenizer/, where Strata finds them beside the build; the walk of the library names the folder one model of Strata. Each file is listed by its path there, with the size and the checksum the hub gives for it at the commit the row pins (`revision`): sha256 (its lfs.oid) for a file in Git LFS, git-blob-sha1 (its oid) for any other. The repository holds more than the table keeps: the Ultra build (for a card of 32 GB), the MTP draft and the picture encoder (.strata files a build on one host does not read), the PLE-Q8_0 table and tokenizer/tiktoken.model, which Strata reads for reference only. Own keys of the table, which the format keeps and does not read: `build`, Strata's name of the build (the key of its BUILD_BYTES), and `vram_mib`, the video memory the build needs by window, Loop off and on, by Strata's rule `vram`; at its top `window`, the window of a build whose start names none, `ram`, the file of a build that stays in RAM, and `slots`, the numbers of Strata's rule of the requests a build holds at once (#580). A start of a build reads them (StrataRunner, #546): its line, the card it reserves, the RAM and the requests it tells the launcher. scripts/test_strata_qwen4_files.py holds every number to Strata's own lines at the commit `vram` names.",
+  "name": "Qwen4-35B-A3B",
+  "word_names": "model",
+  "whole": "files",
+  "default": "compact",
+  "sources": {
+    "strata-engine/Qwen4-35B-A3B-Strata": {
+      "date": "2026-12-07",
+      "from": "https://huggingface.co/api/models/strata-engine/Qwen4-35B-A3B-Strata/tree/e41f3637798568c4e0f7844bf14c217bbbe0f69e",
+      "how": "The hub's tree API at that commit, recursive (?recursive=true), no file downloaded: lfs.size and lfs.oid (its SHA-256) for a file in Git LFS, size and oid (its Git blob id) for any other. The HEAD of each file's address at the same commit, no redirect followed, answered the same numbers (x-linked-size, x-linked-etag, x-repo-commit); Strata pins the same bytes and SHA-256 at v0.2.28 (terminal/strata_control/qwen4_family.py, FILES and TOKENIZER_FILES)."
+    }
+  },
+  "vram": {
+    "from": "https://github.com/Niko1221/Strata/blob/e654c31512de7dce66cd767c210ffb28d8e26fb9/terminal/strata_control/qwen4_fit.py#L112-L126",
+    "how": "Strata v0.2.28's vram_need_gib(build, window, loop=…): the build's .strata file (BUILD_BYTES), the Loop file when Loop is on (LOOP_BYTES), the K/V and the indexer's cache of `window` tokens with Strata's default K/V of a .strata build (DEFAULT_KV fp16: 20 480 and 1 280 bytes a token), the fixed state of its 30 GDN layers (GDN_STATE_BYTES, 60 MiB) and WORK_GIB 1.5 GiB; no picture encoder, no MTP draft. In MiB, rounded up. The windows are CONTEXTS_STRATA, the ones a .strata build takes. Strata calls these figures estimates."
+  },
+  "window": {
+    "default": 131072,
+    "from": "https://github.com/Niko1221/Strata/blob/e654c31512de7dce66cd767c210ffb28d8e26fb9/terminal/strata_control/qwen4_fit.py#L51",
+    "how": "Strata v0.2.28's DEFAULT_CONTEXT, the window kv_gib weighs for a window of None (qwen4_fit.py:114). Strata's runner names it in the line of a build whose STRATA_CONTEXT is empty, so the window the card is weighed by is the window the build starts with; the largest window a start takes is the last of `vram_mib`, CONTEXTS_STRATA's."
+  },
+  "ram": {
+    "file": "Qwen4-35B-A3B-PLE-Q4.gguf",
+    "from": "https://github.com/Niko1221/Strata/blob/e654c31512de7dce66cd767c210ffb28d8e26fb9/terminal/strata_control/qwen4_fit.py#L9",
+    "how": "Strata v0.2.28 holds a build's PLE table in RAM on a discrete card, the build itself on the card (qwen4_fit.py:9; a build is resident while the RAM less the system's holds ple_gib, :294). The table keeps the Q4 table, PLE_BYTES Q4 (:24). Strata's runner reserves this file's bytes in RAM for a build, with RAM_OVERHEAD_MIB, its figure of Strata's process at every start."
+  },
+  "slots": {
+    "from": "https://github.com/Niko1221/Strata/blob/e654c31512de7dce66cd767c210ffb28d8e26fb9/terminal/strata_control/qwen4_family.py#L233-L340",
+    "how": "Strata v0.2.28's rule of the requests a .strata build holds at once where nobody chose a number (parallel_default, :325-332; with Loop on, one request: parallel_for, :335-340): 1 + (V - W - floor_gib) // S, at least 1 and at most cap. V is the card's free GiB after the trunk (parallel_free_gib, :289-300): free_by_card_gib gives it for three sizes of card, between two of them by a straight line; under the least size it is the card less free_under_least_gib, over the greatest it is the last free GiB and free_over_most_per_gib a GiB of card more. W is the GiB of the build's experts (experts_gib, PARALLEL_EXPERT_GIB). S is the GiB of one request at a window of C thousand tokens (parallel_slot_gib, :319-322): slot_base_gib + max(slot_min_kv_gib, slot_kv_gib_per_k * C). Strata reads the size of the first card nvidia-smi names, whatever card the start runs on (card_vram_gib(None), :303-316: the launcher passes no --device), and the window of --max-ctx. Strata's runner counts the same requests by the same card and tells them to the launcher (CARAVAN_STRATA_PARALLEL), which writes them as the config's `parallel`. On the card each request over the first takes slot_base_gib more, a request's own state (\"mixers' state 108 MiB\", :236-238): the card's figure of a build adds it to `vram_mib`, which weighs one request. The K/V of those requests grows with their contexts, out of the experts' room (qwen4_fit.py:141-142): no figure counts it.",
+    "free_by_card_gib": [
+      [
+        12.0,
+        9.0
+      ],
+      [
+        24.0,
+        20.5
+      ],
+      [
+        48.0,
+        43.6
+      ]
+    ],
+    "free_under_least_gib": 3.0,
+    "free_over_most_per_gib": 0.96,
+    "experts_gib": {
+      "Compact": 8.0,
+      "Balanced": 18.2
+    },
+    "floor_gib": 0.625,
+    "slot_base_gib": 0.105,
+    "slot_min_kv_gib": 0.078,
+    "slot_kv_gib_per_k": 0.0107,
+    "cap": 16
+  },
+  "rows": [
+    {
+      "word": "compact",
+      "label": "Qwen4-35B-A3B Compact",
+      "repo": "strata-engine/Qwen4-35B-A3B-Strata",
+      "variant": "compact",
+      "revision": "e41f3637798568c4e0f7844bf14c217bbbe0f69e",
+      "build": "Compact",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Compact.strata",
+          "bytes": 11489329152,
+          "checksum": {
+            "algorithm": "sha256",
+            "value": "57bd0ebba1813cbbc0677803fe63ea35a09bb6131273da765a8a2dde979a4829"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "Qwen4-35B-A3B-PLE-Q4.gguf",
+          "bytes": 11520226288,
+          "checksum": {
+            "algorithm": "sha256",
+            "value": "2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Loop.safetensors",
+          "bytes": 147355424,
+          "checksum": {
+            "algorithm": "sha256",
+            "value": "072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "tokenizer/tokenizer.json",
+          "bytes": 13305274,
+          "checksum": {
+            "algorithm": "sha256",
+            "value": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "tokenizer/tokenizer_config.json",
+          "bytes": 8645,
+          "checksum": {
+            "algorithm": "git-blob-sha1",
+            "value": "3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "tokenizer/chat_template.jinja",
+          "bytes": 11897,
+          "checksum": {
+            "algorithm": "git-blob-sha1",
+            "value": "b197b4ac286fe3d94b5958305738eb4467f7fd0c"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "tokenizer/generation_config.json",
+          "bytes": 201,
+          "checksum": {
+            "algorithm": "git-blob-sha1",
+            "value": "8fd7f7dbbded6006f8dd45e83fca0bafe48f4a04"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        }
+      ],
+      "vram_mib": [
+        {
+          "window": 8192,
+          "loop_off": 12724,
+          "loop_on": 12864
+        },
+        {
+          "window": 32768,
+          "loop_off": 13234,
+          "loop_on": 13374
+        },
+        {
+          "window": 65536,
+          "loop_off": 13914,
+          "loop_on": 14054
+        },
+        {
+          "window": 131072,
+          "loop_off": 15274,
+          "loop_on": 15414
+        },
+        {
+          "window": 262144,
+          "loop_off": 17994,
+          "loop_on": 18134
+        },
+        {
+          "window": 524288,
+          "loop_off": 23434,
+          "loop_on": 23574
+        }
+      ]
+    },
+    {
+      "word": "balanced",
+      "label": "Qwen4-35B-A3B Balanced",
+      "repo": "strata-engine/Qwen4-35B-A3B-Strata",
+      "variant": "balanced",
+      "revision": "e41f3637798568c4e0f7844bf14c217bbbe0f69e",
+      "build": "Balanced",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Balanced.strata",
+          "bytes": 22636199936,
+          "checksum": {
+            "algorithm": "sha256",
+            "value": "8f2ee55fe78b42653909e2d21caa8a120e7e9cf055b4af30506b2beca1340be7"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "Qwen4-35B-A3B-PLE-Q4.gguf",
+          "bytes": 11520226288,
+          "checksum": {
+            "algorithm": "sha256",
+            "value": "2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Loop.safetensors",
+          "bytes": 147355424,
+          "checksum": {
+            "algorithm": "sha256",
+            "value": "072faae7c344eaa807fa19c0e6c2a1d87bec7503452f5403be75d05e2210b7f2"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "tokenizer/tokenizer.json",
+          "bytes": 13305274,
+          "checksum": {
+            "algorithm": "sha256",
+            "value": "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "tokenizer/tokenizer_config.json",
+          "bytes": 8645,
+          "checksum": {
+            "algorithm": "git-blob-sha1",
+            "value": "3d4cff7c4b6ccdd4b1eecebdd23568b6508997ca"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "tokenizer/chat_template.jinja",
+          "bytes": 11897,
+          "checksum": {
+            "algorithm": "git-blob-sha1",
+            "value": "b197b4ac286fe3d94b5958305738eb4467f7fd0c"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        },
+        {
+          "name": "tokenizer/generation_config.json",
+          "bytes": 201,
+          "checksum": {
+            "algorithm": "git-blob-sha1",
+            "value": "8fd7f7dbbded6006f8dd45e83fca0bafe48f4a04"
+          },
+          "source": "strata-engine/Qwen4-35B-A3B-Strata"
+        }
+      ],
+      "vram_mib": [
+        {
+          "window": 8192,
+          "loop_off": 23354,
+          "loop_on": 23495
+        },
+        {
+          "window": 32768,
+          "loop_off": 23864,
+          "loop_on": 24005
+        },
+        {
+          "window": 65536,
+          "loop_off": 24544,
+          "loop_on": 24685
+        },
+        {
+          "window": 131072,
+          "loop_off": 25904,
+          "loop_on": 26045
+        },
+        {
+          "window": 262144,
+          "loop_off": 28624,
+          "loop_on": 28765
+        },
+        {
+          "window": 524288,
+          "loop_off": 34064,
+          "loop_on": 34205
+        }
+      ]
+    }
+  ]
+}

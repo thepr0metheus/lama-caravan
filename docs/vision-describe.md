@@ -20,6 +20,14 @@ The entry examines the content of chat messages, not just the endpoint. `MediaPa
 - If the input promise is **not said**, it is unknown, not a promise that images are unsupported. Do not infer vision capability from a model name or refuse on that basis; leave the provider to decide. An unknown promise and an unwired reader are different absences.
 - This rule decides images only. It does not introduce an audio refusal. Existing endpoint/job checks remain separate.
 
+Where a machine row's promise comes from (issue #297): a cell's facts name `inputs` only when its server actually said its
+modalities (`ModelFacts::cell_facts`). A runner the caravan only commands is never asked `/props`, so its modalities are
+silent, and that silence must stay silent: a chat that named its job but no inputs keeps the job — it serves chats and
+refuses paths it does not do — but its input promise is absent (`ModelKind`'s `unsaid`, `takes()` answers `None`). Writing
+`["text"]` for such a row turned silence into a text-only promise and sent every picture through the board's reader, even
+for a build started with vision on. Routing and `/v1/models` publish no `inputs` and no `architecture` for an unsaid chat,
+so the two pages say the same thing: the machine page's «pictures?» and Routing's absence are one fact.
+
 A pool **advertises** only what all rows that may serve can promise: that intersection is what `/v1/models` and Routing publish, and an unknown row cannot be turned into a text-only promise. A request is **served** by one row, so the promise a request is judged against is the serving row's, not the shared one. The two facts are kept apart: a mixed pool advertises text alone and still serves a picture from its vision row. A request may be refused only when no row that may serve reads the picture and no reader is wired; selection then has no candidate, and the pool refuses. See [Pools](pools.md).
 
 The row-selection step (`pool_steps/rows.rs`) asks each row's own promise (with `Wired::Nothing`: the question is the row's, not the wiring's) and is told by the entry whether the board's reader reads for this request (`PoolQuestion::reads`). A row that cannot read the picture is then a candidate marked `read_first` (`readFirst` in the pool's state); without a reader it is no candidate.
@@ -104,9 +112,11 @@ The rule is held by `scripts/check_media_parts.py`: the vocabulary is declared o
 
 What happens to a request that carries a picture, once its pool is known (`EntryModels::media`, `rules/src/media_reader.rs`):
 
-1. The entry asks the board's wiring, for this client and this pool, what it says about `image`. Only `Reads` names a reader to
-   ask (`Wired::reads`). Then the request goes (`MediaAnswer::Readable`) with what the reader reads of it: the pictures, in the
-   order they came, each with the client's message and part numbers and where its bytes are (`Reading::of`,
+1. The entry asks the board's wiring, for this client and this pool, what it says about `image` — but only when the board's
+   bypass switch is on (`EntryModels::reader_bypass`, issue #283; with it off the wiring answers as `Wired::Nothing`, so the
+   request is refused exactly as a board with no reader refuses it, and the name stays for the block). Only `Reads` names a
+   reader to ask (`Wired::reads`). Then the request goes (`MediaAnswer::Readable`) with what the reader reads of it: the
+   pictures, in the order they came, each with the client's message and part numbers and where its bytes are (`Reading::of`,
    `rules/src/media_reading.rs`). Any other answer keeps the refusals of step 1.
 2. The pool chooses its row as it always does — in its own order, with its limits and its queues. The entry does not prefer a
    row that reads pictures: only the row that has to answer now is looked at (the owner, 2026-11-06: «Надо смотреть только на
@@ -142,6 +152,30 @@ The values — pictures, question, words, the request rewritten, the refusals �
 `rust/crates/rules/tests/contract.rs`; the board-reader cases of the entry are in `contract/entry_models.json` (`media`); row
 selection is pinned in `rust/crates/proxy/src/pool_steps/tests.rs`. Held by `scripts/check_media_reading.py`, with its breakages
 in `scripts/test_guards_fail.py`.
+
+### The bypass switch (issue #283)
+
+The reader block on Routing carries a switch beside its head — «обходной путь» — and a line under the row that names what each
+state does to a picture: on, the picture is read and the model gets text; off, a request with a picture to a row that cannot
+read it does not go, and the client gets a refusal. The switch is the board's fact, kept in the cloud file under
+`EntryModels::READER_BYPASS_FIELD` (`readerBypass`) beside the reader's name:
+
+- Absent reads as on — the bypass is what the board has always done. Only an explicit `false` stops the reading; a non-boolean
+  is not a decision and is dropped (`CloudFileKeys::Shape::Flag` keeps `false`, unlike every other shape: a switch off is a
+  decision, not an absence).
+- Turning it off keeps the name. The door (`PoolDesk::set_reader`) writes the switch only when the body names it as a boolean,
+  so a cable cut — a save that does not name the switch — cannot reset it, and turning the bypass back on needs no re-naming.
+- The entry gates the reading by the same fact the block draws (`PoolDesk::reader` puts `bypass` beside `name` and `answer`),
+  so the toggle and what a client gets cannot part. The row's promise word stays the reader's own even with the bypass off:
+  the line under the row, not the row, says what will happen (the owner's variant B, 2026-11-28).
+- With the bypass off the refusal is the no-reader refusal — `media_unsupported`, journal `entry:media-unsupported` — not a
+  refusal of its own: one answer for one fact, whichever path asked it. A row that reads pictures itself is untouched by the
+  switch: it gets them as they came.
+
+The page reads the fact (`ReaderBlock.bypassOn`) and never works it out of the name or the answer; the body carries the switch
+only as a boolean (`ReaderBlock.body`). The cases are in `contract/media_reader_board.json` (`bypass`, `save`) and
+`contract/entry_models.json` (`media`), held by `scripts/check_media_reader_board.py` rule 12, with breakages in
+`scripts/test_guards_fail.py`.
 
 ## Future: an explicit describe node
 

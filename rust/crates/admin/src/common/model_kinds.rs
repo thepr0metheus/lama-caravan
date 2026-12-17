@@ -16,26 +16,31 @@ impl ModelFacts {
         value.filter(|value| value.as_i64().is_some_and(|size| size > 0))
     }
 
-    /// From the board's reading of the cell.
-    pub fn cell_facts(server: &Value) -> Map<String, Value> {
+    /// From the board's reading of the cell, and what its runner does (`runner_jobs`: its package's words, `RunnerRegistry::package_jobs`).
+    pub fn cell_facts(server: &Value, runner_jobs: &[&'static str]) -> Map<String, Value> {
         let config = server.get("slotConfig").filter(|config| config.is_object());
         let meta = server.get("cellMeta").filter(|meta| meta.is_object());
         let mut facts = Map::new();
-        let jobs = ModelJobs::cell_jobs(&ModelJobs::cell_runner_id(config), meta, config);
+        let jobs = ModelJobs::cell_jobs(runner_jobs, meta, config);
         if !jobs.is_empty() {
             facts.insert("jobs".to_string(), json!(jobs));
         }
         if jobs == ["llm"] {
-            let said = server.get("modalities").filter(|said| said.is_object());
-            let yes = |key: &str| Coerce::truthy(said.and_then(|said| said.get(key)));
-            let mut inputs = vec!["text"];
-            if yes("vision") {
-                inputs.push("image");
+            // Inputs are a promise the server made, not a default for a chat: a cell whose modalities are silent (the scout
+            // said none, `/props` unreachable) names no inputs, so the entry reads it as unknown and leaves the picture to the
+            // provider. Writing `["text"]` here turned that silence into a text-only promise and sent every picture through the
+            // reader (issue #297). Only a modalities object the server actually said becomes an inputs list.
+            if let Some(said) = server.get("modalities").filter(|said| said.is_object()) {
+                let yes = |key: &str| Coerce::truthy(said.get(key));
+                let mut inputs = vec!["text"];
+                if yes("vision") {
+                    inputs.push("image");
+                }
+                if yes("audio") {
+                    inputs.push("audio");
+                }
+                facts.insert("inputs".to_string(), json!(inputs));
             }
-            if yes("audio") {
-                inputs.push("audio");
-            }
-            facts.insert("inputs".to_string(), json!(inputs));
         }
         if let Some(languages) =
             meta.and_then(|meta| meta.get("langs")).and_then(Value::as_array).filter(|languages| !languages.is_empty())
@@ -96,11 +101,28 @@ mod tests {
     fn a_cell_says_what_it_does() {
         let facts = ModelFacts::cell_facts(
             &json!({"slotConfig": {"RUNNER": "vllm"}, "modalities": {"vision": true}, "ctxServed": 100, "cellMeta": {"langs": ["en", " "], "maxAudioMs": 5}}),
+            &["llm"],
         );
         assert_eq!(
             Value::Object(facts),
             json!({"jobs": ["llm"], "inputs": ["text", "image"], "languages": ["en"], "maxAudioMs": 5, "contextLength": 100})
         );
+    }
+
+    #[test]
+    fn a_silent_cell_names_no_inputs() {
+        // Issue #297: modalities absent or null is silence, not a text-only promise. The facts keep the jobs and leave
+        // inputs unsaid, so the entry reads the row as unknown rather than refusing its pictures or captioning them.
+        for server in [
+            json!({"slotConfig": {"RUNNER": "basalt"}, "ctxServed": 100}),
+            json!({"slotConfig": {"RUNNER": "basalt"}, "ctxServed": 100, "modalities": null}),
+        ] {
+            let facts = ModelFacts::cell_facts(&server, &["llm"]);
+            assert_eq!(Value::Object(facts), json!({"jobs": ["llm"], "contextLength": 100}), "{server}");
+        }
+        // A modalities object the server said still becomes a promise, vision false included: that is a stated «no», not silence.
+        let facts = ModelFacts::cell_facts(&json!({"slotConfig": {"RUNNER": "vllm"}, "modalities": {"vision": false}}), &["llm"]);
+        assert_eq!(Value::Object(facts), json!({"jobs": ["llm"], "inputs": ["text"]}));
     }
 
     #[test]

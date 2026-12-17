@@ -100,7 +100,7 @@ class DeliveryLockGuard:
         self.problems = []
 
     def git(self, words, **_):
-        """`git` for origin_main: the commit, without the network."""
+        """`git` for Commit.of_main: the commit, without the network."""
         return subprocess.CompletedProcess(words, 0, stdout=b"abc1234\n", stderr=b"")
 
     def entries(self):

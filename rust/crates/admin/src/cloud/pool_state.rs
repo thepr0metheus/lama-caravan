@@ -136,7 +136,35 @@ impl PoolDesk<'_> {
     pub fn reader(named: &EntryModels) -> Value {
         let operator = ClientDeny::clean(None);
         let answer = named.wired(&operator, None).promise(EntryModels::READER_WORD);
-        json!({"name": named.reader(), "answer": answer.word()})
+        // `bypass` (issue #283) is the board's switch, said beside the name and the promise: the page draws the toggle from it
+        // and never works it out, so the toggle and what a client gets cannot part. The promise word stays the reader's own.
+        json!({"name": named.reader(), "answer": answer.word(), "bypass": named.reader_bypass()})
+    }
+
+    /// What the board names as the reader of a part no pool's rows can take. The rule is asked before the write, so the
+    /// board's error and the entry's refusal are one answer, said by the same words: this file does not decide what a reader
+    /// is, and it does not write what the answer refuses.
+    ///
+    /// The key is the rule's name (`EntryModels::READER_FIELD`), so the door that writes it and the reading that reads it
+    /// say one word. Nothing named is written as nothing, not as an empty name: the absence is kept as the absence it is.
+    pub fn set_reader(&self, supplied: &Value) -> Result<Value, AppError> {
+        if !supplied.is_object() {
+            return Err(AppError::new("body must be an object"));
+        }
+        let mut data = self.cloud().load();
+        let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));
+        if let Some(refusal) = self.cloud().board_names(&data).can_write(&named) {
+            return Err(AppError::with_status(refusal.error.message, refusal.error.status));
+        }
+        let said = if named.is_empty() { Value::Null } else { json!(named) };
+        Coerce::put(&mut data, EntryModels::READER_FIELD, said.clone());
+        // The bypass switch (issue #283) is written only when the body names it as a boolean: cutting the cable sends a name
+        // (or nothing) and must not reset the switch, and toggling sends the switch beside the name so the name is kept.
+        if let Some(flag) = supplied.get(EntryModels::READER_BYPASS_FIELD).and_then(Value::as_bool) {
+            Coerce::put(&mut data, EntryModels::READER_BYPASS_FIELD, json!(flag));
+        }
+        self.cloud().save(&data)?;
+        Ok(said)
     }
 }
 
@@ -148,6 +176,12 @@ mod tests {
     /// The board's reading of a cloud file with one signed-in subscription that offers `gpt-6-luna`, whose facts say it takes
     /// `image` (the case `contract/media_reader.json` names for the door), and `reader` as the file says it.
     fn reading(reader: Option<&str>) -> EntryModels {
+        reading_flagged(reader, None)
+    }
+
+    /// The same reading with the bypass switch as the file holds it (issue #283): `None` is the file not naming it, which
+    /// reads as on — the bypass the board has always done.
+    fn reading_flagged(reader: Option<&str>, bypass: Option<bool>) -> EntryModels {
         let mut cloud = json!({
             "accounts": [{"id": "chatgpt-subscription", "accountType": "openai-subscription"}],
             "pools": [{"id": "pool-1", "name": "coder-auto", "steps": []}],
@@ -156,17 +190,41 @@ mod tests {
         if let Some(reader) = reader {
             Coerce::put(&mut cloud, EntryModels::READER_FIELD, json!(reader));
         }
+        if let Some(bypass) = bypass {
+            Coerce::put(&mut cloud, EntryModels::READER_BYPASS_FIELD, json!(bypass));
+        }
         let secrets = json!({"chatgpt-subscription": "key"});
         EntryModels::read(Some(&json!([])), Some(&cloud), &Credentials::read(Some(&secrets)), ModelCatalogue::default())
     }
 
     #[test]
     fn the_board_s_reader_is_the_name_the_file_holds_and_the_rule_s_word_for_it() {
-        assert_eq!(PoolDesk::reader(&reading(Some("gpt-6-luna"))), json!({"name": "gpt-6-luna", "answer": "reads"}));
+        assert_eq!(
+            PoolDesk::reader(&reading(Some("gpt-6-luna"))),
+            json!({"name": "gpt-6-luna", "answer": "reads", "bypass": true})
+        );
         // Negative: nothing named is said as nothing, with the name absent rather than empty — the block draws "not named"
         // from the absence, and an empty name would read as a reader named nothing.
-        assert_eq!(PoolDesk::reader(&reading(None)), json!({"name": null, "answer": "nothing"}));
+        assert_eq!(PoolDesk::reader(&reading(None)), json!({"name": null, "answer": "nothing", "bypass": true}));
         // Negative: a name the board has no facts about is drawn as what the rule says of it, not as a reader.
-        assert_eq!(PoolDesk::reader(&reading(Some("gpt-9-mira"))), json!({"name": "gpt-9-mira", "answer": "unknown"}));
+        assert_eq!(
+            PoolDesk::reader(&reading(Some("gpt-9-mira"))),
+            json!({"name": "gpt-9-mira", "answer": "unknown", "bypass": true})
+        );
+    }
+
+    #[test]
+    fn the_bypass_is_the_board_s_switch_beside_the_name_and_the_promise_stays_the_reader_s_own() {
+        // The switch off (issue #283) is said beside the name and the promise: the page draws the toggle from it and never
+        // works it out. The promise word is the reader's own even with the bypass off — the row is not renamed (variant B).
+        assert_eq!(
+            PoolDesk::reader(&reading_flagged(Some("gpt-6-luna"), Some(false))),
+            json!({"name": "gpt-6-luna", "answer": "reads", "bypass": false})
+        );
+        // Negative: the switch off with no reader named is still the switch's fact, not a reader: the name stays absent.
+        assert_eq!(
+            PoolDesk::reader(&reading_flagged(None, Some(false))),
+            json!({"name": null, "answer": "nothing", "bypass": false})
+        );
     }
 }

@@ -36,6 +36,8 @@ def en(key, **kw):
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import { pathToFileURL } from "node:url";
 const sb = await import(pathToFileURL(process.env.JS_ROOT + "/suspect-banner.js").href);
 // The banner's element: innerHTML becomes buttons with their data-* value,
@@ -66,7 +68,7 @@ const wire = () => globalThis.__fetchCalls.map((c) => [c.path, c.method, c.body]
 """
 
 HOST_ROW = ('<div class="llama-suspect-row" data-t="board-llama-suspect-row" data-t-id="box-a">'
-            '<span class="llama-suspect-msg">⚠ ' + en("llamaSuspectMsgHost", host="Box A", n=3) + ' · 2:11:20 PM</span>'
+            '<span class="llama-suspect-msg">⟦warn⟧ ' + en("llamaSuspectMsgHost", host="Box A", n=3) + ' · 2:11:20 PM</span>'
             '<button type="button" class="llama-suspect-restore" data-suspect-restore="box-a|0a0a0a0:1789996400:'
             '20260920-090000-def5678:29833331">' + en("llamaSuspectRestore") + ' b9900 (def5678)</button>'
             '<button type="button" class="llama-suspect-dismiss" data-suspect-dismiss="box-a|0a0a0a0:1789996400:'

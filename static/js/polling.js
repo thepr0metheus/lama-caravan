@@ -1,8 +1,10 @@
 // State loading and polling loops: loadState, monitors, live refresh.
+import { BOARD_VIEW } from "./board-view.js";
 import { formatEventTime } from "./charts.js";
 import { dirtyOptionalToggles } from "./constants.js";
 import { appPrompt } from "./dialogs.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { _nvidiaSmiSource } from "./remote-cells.js";
 import { setState, state, topology, ui } from "./state.js";
 import { renderProjectGitBranch } from "./system-panels.js";
@@ -34,18 +36,23 @@ export { formatCtxTokens } from "./utils.js";
 // single server ran and 1.5 s otherwise; that server went with the
 // controller's own cells in step 6.9, and 1.5 s is what the board has had.
 export const LIVE_REFRESH_MS = 1500;
+// The monitor's beat: the board polls the series once a second (startSystemMonitor), and /engines keeps its incidents block
+// on the same beat (engines-incidents.js) — one period, not a second one that drifts from it.
+export const MONITOR_BEAT_MS = 1000;
+// How often the on-demand groups are read (issue #304): the monitor's beat repaints what is held, a new reading comes this often.
+export const ON_DEMAND_BEAT_MS = 5000;
 
-// The beat reads the git chip only, from its own small address. It fetched the
-// whole /api/state for it: every 1.5 s per open tab the controller launched
-// llama-server twice and ran a dozen git/systemctl/journalctl commands. (The
-// classic page, which read the rest, went in step 6.9; so did state.time,
-// which nothing read.)
+// The board's beat reads the topology alone. It read the header's checkout chip
+// too, from /api/project-git, 17 times in 40 s on the live board (issue #84),
+// though the controller's checkout changes only with a deploy: the chip comes
+// with /api/state when the page opens and is read again when the page comes
+// back into view (CheckoutChip). Before step 6.9 the beat fetched the whole
+// /api/state for that chip: every 1.5 s per open tab the controller launched
+// llama-server twice and ran a dozen git/systemctl/journalctl commands.
 export async function refreshLiveState() {
   if (liveRefreshInflight) return;
   liveRefreshInflight = true;
   try {
-    state.projectGit = await api("/api/project-git");
-    renderProjectGitBranch();
     if (activeView === "topology") {
       await refreshTopology();
     }
@@ -56,7 +63,45 @@ export async function refreshLiveState() {
   }
 }
 
-// Routing's beat: the topology alone, as it has no git chip to keep. Its board is drawn from the topology and its cables from the monitor,
+// The header's chip names the controller's checkout — its branch, or the commit
+// of its image — and that changes only with a deploy, after which the owner
+// comes back to the tab: from the terminal (the window regains focus) or from
+// another tab (the page is shown again). Either return reads the chip once; the
+// two heard together are one reading, as a reading still on its way is.
+export class CheckoutChip {
+  constructor({ get = api, draw = renderProjectGitBranch, page = () => state, say = toast } = {}) {
+    this.get = get;       // the read: GET of a path, its answer as a value
+    this.draw = draw;     // the chip drawn again from the page's state
+    this.page = page;     // the page's state, or null before /api/state came
+    this.say = say;       // a refusal, in words
+    this.reading = false;
+  }
+
+  // A page whose state never came has no chip of its own to draw (its header
+  // says the build /health names, utils.js): nothing is read for it.
+  async read() {
+    const held = this.page();
+    if (this.reading || !held) return;
+    this.reading = true;
+    try {
+      held.projectGit = await this.get("/api/project-git");
+      this.draw();
+    } catch (err) {
+      this.say(err.message);
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  bind(doc, win) {
+    doc.addEventListener("visibilitychange", () => { if (!doc.hidden) this.read(); });
+    win.addEventListener("focus", () => this.read());
+  }
+}
+
+export const CHECKOUT_CHIP = new CheckoutChip();
+
+// Routing's beat: the topology alone, as the board's is (refreshLiveState). Its board is drawn from the topology and its cables from the monitor,
 // and until 1.3.691 nothing read the topology again once the page was open: a row's "Serving now" and a cell's state held what the page opened
 // with while the cables showed the requests moving on, after a row carried up or a limit reached alike (the owner, 2026-10-31: the words stay
 // on the row until the page is reloaded). A reading that moves nothing the board draws redraws nothing (applyTopologyUpdate): 19 readings over
@@ -93,6 +138,7 @@ export const monitorState = {};
 export const monitorInflight = {};
 export let systemMonitorTimer = null;
 export let systemMonitorInflight = false;
+let onDemandInflight = null;
 export let topologyMonitorTimer = null;
 
 export function monitorTarget(kind) {
@@ -145,7 +191,7 @@ export async function refreshMonitor(kind) {
       ? `/api/topology/client-monitor?hostId=${encodeURIComponent(_nvidiaSmiSource)}&kind=nvidia-smi`
       : `/api/monitor/${kind}`;
     const data = await api(url);
-    const stamp = new Date((data.time || Date.now() / 1000) * 1000).toLocaleTimeString();
+    const stamp = Dating.of(lang).clock(data.time || Date.now() / 1000);
     if (data.html) {
       target.innerHTML = `<span class="monitor-stamp">[${stamp}] ${data.source || kind}</span>\n\n${data.html}`;
     } else {
@@ -155,7 +201,7 @@ export async function refreshMonitor(kind) {
     const previous = target.innerHTML;
     const hasSnapshot = target.textContent.trim() && target.textContent.trim() !== "hover to start";
     if (hasSnapshot) {
-      const stamp = new Date().toLocaleTimeString();
+      const stamp = Dating.of(lang).clock(new Date());
       target.innerHTML = `<span class="monitor-stamp">[${stamp}] refresh failed: ${escapeHtml(err.message)}; keeping previous snapshot</span>\n\n${previous}`;
     } else {
       target.textContent = err.message;
@@ -293,6 +339,8 @@ export async function refreshSystemMonitor() {
   systemMonitorInflight = true;
   try {
     ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
+    // Read the groups before the monitor updates the list beside the lanes and the queue on Routing.
+    await refreshOnDemand();
     renderSystemMonitor(ui.latestSystemMonitor);
   } catch (err) {
     const status = $("systemMonitor")?.querySelector(".system-monitor-status");
@@ -305,7 +353,34 @@ export async function refreshSystemMonitor() {
 export function startSystemMonitor() {
   clearInterval(systemMonitorTimer);
   refreshSystemMonitor();
-  systemMonitorTimer = setInterval(refreshSystemMonitor, 1000);
+  systemMonitorTimer = setInterval(refreshSystemMonitor, MONITOR_BEAT_MS);
+}
+
+/** The groups of assemblies that share a machine's cards by turns (issue #304): read on the monitor's beat, because both of the
+ *  screens that show them — the groups beside the machine's lanes and the queue's reason on Routing — count seconds, and read nowhere else:
+ *  a page that draws neither asks for nothing. The beat is a second, the groups do not move that fast: a reading is taken when the
+ *  last one is older than ON_DEMAND_BEAT_MS. The figures that tick — how much of the slice is gone, how long a wait has waited —
+ *  are worked out of the reading's own moments against the page's clock, so they keep moving between the readings.
+ *
+ *  A controller that does not answer is held as what it is: the last answer stays where it is, and where there never was one the
+ *  screens say they are reading or that the controller does not answer — never "no groups". */
+export async function refreshOnDemand(force = false) {
+  if (!(BOARD_VIEW.isMachine || window.ROUTER_STANDALONE)) return;
+  if (onDemandInflight) {
+    if (!force) return;
+    // That request may have started before the write. Its result cannot settle a write.
+    await onDemandInflight;
+    return refreshOnDemand(true);
+  }
+  const held = ui.latestOnDemand;
+  if (!force && held && Date.now() - held.at < ON_DEMAND_BEAT_MS) return;
+  onDemandInflight = api("/api/on-demand/groups", { signal: AbortSignal.timeout(4000) }).then((answer) => {
+    ui.latestOnDemand = { answer, at: Date.now() };
+  }).catch((err) => {
+    if (!ui.latestOnDemand?.answer) ui.latestOnDemand = { answer: null, error: String(err?.message || err), at: Date.now() };
+  }).finally(() => { onDemandInflight = null; });
+  await onDemandInflight;
+  return !!ui.latestOnDemand?.answer && ui.latestOnDemand !== held;
 }
 
 export function stopSystemMonitor() {
@@ -321,6 +396,7 @@ export async function refreshTopologyMonitor() {
     // restart) leaves systemMonitorInflight stuck true and silently kills
     // this poll loop until the page is reloaded.
     ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
+    await refreshOnDemand();
     if (topology && !topologyPointerDrag) {
       refreshTopologyActivityState();
     }

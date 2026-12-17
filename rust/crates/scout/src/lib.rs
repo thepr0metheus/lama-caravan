@@ -14,6 +14,7 @@ pub use plumbing::http_client;
 pub mod identity;
 pub use plumbing::log;
 pub mod machine;
+pub mod measure;
 pub mod models;
 pub mod own_release;
 pub mod paths;

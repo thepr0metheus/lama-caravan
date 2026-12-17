@@ -1,0 +1,98 @@
+{
+ "leaderboard": {
+  "name": "4-1-0",
+  "title": "Terminal-Bench 4.1"
+ },
+ "rows": [
+  {
+   "rank": 1,
+   "metadata": {
+    "date": "2026-09-22",
+    "agent_org": {
+     "url": "https://www.anthropic.com",
+     "label": "Anthropic"
+    },
+    "model_org": {
+     "url": "https://www.anthropic.com",
+     "label": "Anthropic"
+    },
+    "display_date": "Sep 22, 2026",
+    "agent_display": {
+     "url": "https://claude.com/product/claude-code",
+     "label": "Claude Code"
+    },
+    "model_display": {
+     "url": "https://www.anthropic.com/claude-opus-5-5",
+     "label": "Opus 5.5"
+    },
+    "reasoning_effort": "max"
+   },
+   "metrics": {
+    "accuracy": 65.76,
+    "n_trials": 330,
+    "total_cost_usd": 4718.65
+   },
+   "status": "display"
+  },
+  {
+   "rank": 2,
+   "metadata": {
+    "date": "2026-09-28",
+    "agent_org": {
+     "url": "https://www.anthropic.com",
+     "label": "Anthropic"
+    },
+    "model_org": {
+     "url": "https://www.anthropic.com",
+     "label": "Anthropic"
+    },
+    "display_date": "Sep 28, 2026",
+    "agent_display": {
+     "url": "https://claude.com/product/claude-code",
+     "label": "Claude Code"
+    },
+    "model_display": {
+     "url": "https://www.anthropic.com/claude-sonnet-5-5",
+     "label": "Sonnet 5.5"
+    },
+    "reasoning_effort": "max"
+   },
+   "metrics": {
+    "accuracy": 63.94,
+    "n_trials": 330,
+    "total_cost_usd": 7333.64
+   },
+   "status": "display"
+  },
+  {
+   "rank": 3,
+   "metadata": {
+    "date": "2026-09-29",
+    "agent_org": {
+     "url": "https://openai.com",
+     "label": "OpenAI"
+    },
+    "model_org": {
+     "url": "https://openai.com",
+     "label": "OpenAI"
+    },
+    "display_date": "Sep 29, 2026",
+    "agent_display": {
+     "url": "https://openai.com/codex/",
+     "label": "Codex"
+    },
+    "model_display": {
+     "url": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+     "label": "GPT-6.1 Sol"
+    },
+    "reasoning_effort": "max"
+   },
+   "metrics": {
+    "accuracy": 60.91,
+    "n_trials": 330,
+    "total_cost_usd": 634.24
+   },
+   "status": "display"
+  }
+ ]
+}

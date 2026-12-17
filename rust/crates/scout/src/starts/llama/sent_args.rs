@@ -1,14 +1,22 @@
 //! The command the controller built for a llama cell, as it came: which of the cell's files it loads, and its words with this machine's paths put in.
 
-use super::Fetched;
 use crate::errors::AppError;
+use crate::starts::StartRequest;
 use rules::Coerce;
 use serde_json::{Map, Value};
+
+/// The files a launch reads, where they are on this machine.
+#[derive(Debug, Clone)]
+pub(crate) struct Fetched {
+    pub(crate) model: String,
+    pub(crate) mmproj: String,
+    pub(crate) spec: String,
+}
 
 /// The `args` of a start's payload: everything after the binary, with a placeholder where a path of this machine goes (variant 2: the controller is the single command builder). Which of a cell's files
 /// its command loads is the builder's to decide (rust/crates/admin/src/config/args/switches.rs), and this scout follows the words it was sent rather than reading the config a second time: a draft switched
 /// off stays named in the config beside SPEC_TYPE "none", the builder leaves it out, and a scout that went by the config copied, counted and reported gigabytes of a draft nothing read (2026-11-07).
-pub(super) struct SentArgs {
+pub(crate) struct SentArgs {
     /// `None` when the payload carried none: the launch refuses it, in its own words.
     words: Option<Vec<String>>,
 }
@@ -25,6 +33,19 @@ impl SentArgs {
     pub(super) fn of(payload: &Map<String, Value>) -> Self {
         let said = payload.get("args").and_then(Value::as_array);
         Self { words: said.map(|args| args.iter().map(|word| Coerce::text(Some(word))).collect()) }
+    }
+
+    /// The three files a llama start reads, by the names the controller gave them: the model, the projector, the draft — the last two empty
+    /// for a command that loads neither. Said once, here: the start asks the shelf for these (`Cells::asks`), and so is the shelf asked to
+    /// hold the copies of an assembly of an on-demand group before its first start (issue #303) — the same three, so that a shelf is never
+    /// told one set of files by a copy and another by the start that reads them.
+    pub(crate) fn wanted_files(payload: &Map<String, Value>, config: &Map<String, Value>) -> (String, String, String) {
+        let said = StartRequest::word_of(payload, "modelPath");
+        let model = if said.is_empty() { StartRequest::word_of(config, "MODEL_FILE") } else { said };
+        let args = Self::of(payload);
+        let mmproj = args.wanted(Self::PROJECTOR, StartRequest::word_of(config, "MMPROJ_FILE"));
+        let spec = args.wanted(Self::DRAFT, StartRequest::word_of(config, "SPEC_DRAFT_MODEL_FILE"));
+        (model, mmproj, spec)
     }
 
     /// `file` when the command loads what `placeholder` stands for, "" when it does not: a file the command never reads is not asked of the cache, fetched, counted in the start's weight or reported as

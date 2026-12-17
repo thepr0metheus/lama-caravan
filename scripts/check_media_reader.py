@@ -81,7 +81,7 @@ SAYS = [
     "Wired::of(name, found.is_some(), promise, for_pool)",
     "pub fn media(&self, deny: &ClientDeny, pool: &Pool, payload: &Value) -> MediaAnswer",
     # The board's reader that reads the word is asked by its answer, and only `Reads` names someone to ask.
-    "if let Some(reader) = wired.reads(Self::READER_WORD) {",
+    "if let Some(reader) = reading_wired.reads(Self::READER_WORD) {",
     "MediaAnswer::Readable(Reading::of(payload, reader.clone(), &pool.name))",
     # The word the board draws and the answer the board may write: said once, so a page cannot name the states again.
     'pub const READER_WORD: &\'static str = "image";',
@@ -94,8 +94,8 @@ SAYS = [
     'format!("The board asked to save `{reader}` as its reader.")',
     'EntryRefusal::wiring("the board", &answer, &here, Self::READER_WORD)',
     "if answer.writes() {",
-    "MayRead::Cannot => {",
-    "EntryRefusal::media(&pool.name, &carried.verdict(serving, &wired)).map_or(MediaAnswer::Goes, MediaAnswer::Refused)",
+    "MayRead::Cannot => EntryRefusal::media(&pool.name, &carried.verdict(serving, &reading_wired))",
+    ".map_or(MediaAnswer::Goes, MediaAnswer::Refused),",
 ]
 
 #: Who needs the fact, and what its file must say. A reader that does not say it is working the fact out again.
@@ -122,12 +122,12 @@ READERS = {
     "rust/crates/rules/src/entry_models.rs": ("the board's reader, read as an absence",
         ["reader: Option<String>", "file.get(Self::READER_FIELD)", "(!named.is_empty()).then_some(named)"]),
     # The board asks the same rule for the same word: the save before it writes, and the drawing before it draws a state.
-    "rust/crates/admin/src/cloud/pool_edits.rs": ("the save's answer, asked before the write",
-        ["self.cloud().board_names(&data).can_write(&named)",
+    # Both stand where the reader is read (`pool_state.rs`): the reader is the board's fact, not a pool's edit.
+    "rust/crates/admin/src/cloud/pool_state.rs": ("the word the board draws for its reader, and the save's answer asked before the write",
+        ["named.wired(&operator, None)", "named.reader()", "answer.word()",
+         "self.cloud().board_names(&data).can_write(&named)",
          'let named = Coerce::word(supplied.get(EntryModels::READER_FIELD));',
          'if named.is_empty() { Value::Null } else { json!(named) }']),
-    "rust/crates/admin/src/cloud/pool_state.rs": ("the word the board draws for its reader, from the rule's answer",
-        ["named.wired(&operator, None)", "named.reader()", "answer.word()"]),
     # The entry is asked for the request it took: it does not decide the part by itself.
     "rust/crates/proxy/src/front.rs": ("the entry's answer for a request",
                                        ["settings.models.media(&route.deny, &pool, &payload)", "MediaAnswer::Refused(refusal) => WithBody::Refuse(refusal)"]),

@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, node_search_paths, node_args  # noqa: E402
+from _js_pins import emit  # noqa: E402
 
 _fail = []
 
@@ -39,7 +40,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 const html = fs.readFileSync(process.env.PAGE, "utf8");
 const found = html.match(/<script>\s*\/\* Inline ON PURPOSE[\s\S]*?<\/script>/);
-if (!found) { console.log(JSON.stringify({ missing: true })); process.exit(0); }
+if (!found) {""" + emit("{ missing: true }") + r"""}
 const code = found[0].replace(/^<script>/, "").replace(/<\/script>$/, "");
 
 // One run of the guard against a stand-in window: `go(w)` plays what happens to the page, then the report.
@@ -95,8 +96,7 @@ const out = {
   dead_and_thrown: run((g) => { g.error({ target: win, error: err("Error", "boom") }); g.error({ target: { tagName: "SCRIPT", src: "http://caravan/js/a.js" } }); g.timer(); }),
   errored_by_the_app: run((g) => { g.body.dataset.tState = "error"; g.timer(); }),
 };
-console.log(JSON.stringify(out));
-"""
+""" + emit("out")
 
 
 def main():

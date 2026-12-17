@@ -27,18 +27,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _frozen_answers import FrozenAnswers, OwnWords  # noqa: E402
+from _frozen_answers import FrozenAnswers, OwnWords, keep_from_file  # noqa: E402
 from _ports import free_port  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "conformance-password"
 
-#: Fields whose values differ by nature, at any depth, by name.
-VOLATILE = {"time", "ageSeconds", "ageDays", "lastSeen", "createdAt", "updatedAt", "lastSeenAt", "startedAt", "pid", "sinceEpoch", "since", "uptime", "python", "apiKey", "keyTail", "key", "proxyRevisions", "now", "token", "fleetToken", "firstSeen", "at", "lastCheckedAt", "asOf", "creditAsOf", "backup", "backups", "ms", "lastCheckAt", "computedAt", "settingsPassphrase", "lastSeen", "checkedAt", "free", "freeGb", "totalGb", "total", "projectGit"}
-#: Paths a sweep does not call: they reach outside (a remote's tags, the local network), or start a build on this machine, or were compared in their own scenario.
-SWEEP_SKIPPED = {"/api/topology/client-llama/cache-off", "/api/topology/client-llama/cache-clear", "/scout/install.sh", "/scout/bundle.tar.gz", "/api/fleet/scout-release", "/api/fleet/scout-update", "/api/llamacpp", "/api/llamacpp/update", "/api/llamacpp/restore", "/api/topology/scout/scan", "/openapi.json", "/api/agent-port"}
+#: Fields whose values differ by nature, at any depth, by name. tookMs is the model card's measured
+#: round-trip (fleet/model_card.rs): 0 on an idle machine, a few ms on a busy one — the machine's
+#: moment, not the program's promise (2026-11-12: a loaded Mac kept it at 4–6 ms; the other *Ms in
+#: the answers are the fake world's canned words, and stay compared). snapshot/checked are the day a
+#: benchmarks/freshness reading was taken (issue #31): the reading's moment, which the calendar moves,
+#: not the program's promise — kept as a shape, its day is not compared. changesSince is the board's version a set of changes is
+#: reckoned from (issue #85, stage 4): this run's epoch, as stateVersion. stoppedAt is the moment a slot's run was heard to end
+#: (issue #158, fleet/server_cells/runs.rs): this run's clock at a report, as `at` of the board's lastStop.
+VOLATILE = {"time", "stateVersion", "changesSince", "ageSeconds", "ageDays", "lastSeen", "createdAt", "updatedAt", "lastSeenAt", "startedAt", "pid", "sinceEpoch", "since", "uptime", "python", "apiKey", "keyTail", "key", "proxyRevisions", "now", "token", "fleetToken", "firstSeen", "at", "lastCheckedAt", "asOf", "creditAsOf", "backup", "backups", "ms", "tookMs", "lastCheckAt", "computedAt", "settingsPassphrase", "lastSeen", "checkedAt", "free", "freeGb", "totalGb", "total", "projectGit", "changed", "editedAt", "snapshot", "checked", "stoppedAt"}
+#: Paths a sweep does not call: they reach outside (the local network), or were compared in their own scenario.
+SWEEP_SKIPPED = {"/api/topology/client-llama/cache-off", "/api/topology/client-llama/cache-clear", "/scout/install.sh", "/scout/bundle.tar.gz", "/api/fleet/scout-release", "/api/fleet/scout-update", "/api/topology/scout/scan", "/openapi.json", "/api/agent-port", "/api/cloud-accounts/qwen-night"}
 #: What a machine reads of itself at its own moment: the shape must agree, the figures cannot.
 SHAPE_ONLY = {"samples", "latest", "cpu", "memory", "newestSample", "correlatedActivity", "history", "tpsHistory", "assets"}
+#: A monitor sample's figures measured between two readings, by (part, figure): null where the two do not give one — the first sample after
+#: a start, a Mac with no /proc — and never a made-up 0 (issue #137). Which sample an answer meets first is the run's moment, not a promise:
+#: there null and a number are one shape.
+BETWEEN_READINGS = {("cpu", "total"), ("disk", "readBytesPerSec"), ("disk", "writeBytesPerSec"), ("net", "rxBytesPerSec"), ("net", "txBytesPerSec")}
 #: Fields no answer promises: (path, the fields, and why). They are not kept.
 UNPROMISED = {
     "/api/packages": {"runtime", "packages", "os"},  # what the running controller is made of: Python's packages, or none; the machine under it.
@@ -49,10 +60,18 @@ UNPROMISED = {
 }
 #: What a Mac cannot read of itself, and the kept answers are a Linux machine's: it has no /proc, and no `ss`.
 LINUX_ONLY = (".cpu", ".scan.hosts[0]", ".scan.hosts[0].ok")
+#: Whether this machine reads itself like the Linux the kept answers come from. Where it does not, these paths are skipped
+#: when comparing — and --write keeps the file's subtree there instead of this run's reading, or a re-freeze from a Mac
+#: writes a Mac's /proc-less answer over a Linux one and the Linux CI goes red on code that changed nothing (issue #294,
+#: twice at the #283 delivery: 160 stray diffs in 16 answers).
+READS_ITSELF = sys.platform == "linux"
 #: Answers that are the tree's own files, read by the program as they stand: that one comes is the promise, not its words, or every change of a page would be a difference.
-TREE_KINDS = ("text/html", "text/javascript", "application/javascript", "text/css", "image/svg+xml", "image/x-icon")
-#: Maps whose order is the file system's in the Python one, so that no order of theirs is a promise.
-ORDER_FREE = {"localFiles"}
+TREE_KINDS = ("text/html", "text/javascript", "application/javascript", "text/css", "image/svg+xml", "image/x-icon", "image/webp")
+#: Maps whose order is the file system's in the Python one, so that no order of theirs is a promise; and the groups of the cells' files
+#: (`GET /api/cell-assets`, `runners`), whose order is where the repository keeps a group — the program's list, then the packages' — so
+#: that an engine whose group moves into its package (#229) changes no promise: the scout reads the groups by name. Their names and
+#: their files stay compared.
+ORDER_FREE = {"localFiles", "runners"}
 
 
 class Fixture:
@@ -71,15 +90,18 @@ class Fixture:
         os.utime(path, (self.WHEN, self.WHEN))
 
     @staticmethod
-    def gguf(arch="qwen3", window=4096):
+    def gguf(arch="qwen3", window=4096, tensor=None):
         """A GGUF's header: enough for the reader to say what it says."""
         def text(word):
             raw = word.encode()
             return struct.pack("<Q", len(raw)) + raw
         pairs = [(f"general.architecture", 8, text(arch)), (f"{arch}.context_length", 4, struct.pack("<I", window)), (f"{arch}.attention.head_count", 4, struct.pack("<I", 8))]
-        out = b"GGUF" + struct.pack("<IQQ", 3, 0, len(pairs))
+        out = b"GGUF" + struct.pack("<IQQ", 3, int(tensor is not None), len(pairs))
         for key, kind, value in pairs:
             out += text(key) + struct.pack("<I", kind) + value
+        if tensor is not None:
+            out += text(tensor) + struct.pack("<IQIQ", 1, 32, 0, 0)
+            out += bytes(-len(out) % 32 + 128)
         return out
 
     def write(self):
@@ -97,6 +119,21 @@ class Fixture:
         self.file("models/templates/chat.jinja", b"{{ x }}")
         self.pricing()
         self.codex()
+        self.bench()
+
+    def legacy_aliases(self):
+        """A pre-upgrade dictionary with the stable IDs used by the launch settings scenario."""
+        ready = json.loads((ROOT / "contract" / "ready_aliases.json").read_text())
+        entries = {row["key"]: {"id": row["key"], "group": row["group"], "kind": row["template"],
+                                "memory": True, "carriers": {}}
+                   for row in ready["aliases"] if row["key"] != "all-experts-in-ram"}
+        self.file("state/admin.json", json.dumps({"paramEntries": entries}) + "\n")
+
+    def bench(self):
+        """One reading the benchmarks lookup cached, as it writes them: what /api/hf/bench-search and /api/hf/bench-search-many find by a model's
+        name (issue #94). Named so that no other question of the scenarios matches it: `qwen` finds nothing here, as before."""
+        self.file("state/bench-cache/acme_Zephyr-9B.json",
+                  json.dumps({"cached_at": self.WHEN, "data": {"repo": "acme/Zephyr-9B", "scores": {"aa_intelligence": 33, "mmlu_pro": 61.2}}}))
 
     def pricing(self):
         """The controller's copy of LiteLLM's price table, written fresh for its day: /api/model-pricing then answers this, never the internet. The
@@ -225,6 +262,8 @@ class FakeWorldHandler(BaseHTTPRequestHandler):
         with self.server.lock:
             self.server.asked.append({"path": self.path, "body": body})
         said = self.server.TAKEN.get(self.own_path())
+        if self.own_path() == "/api/llama-node/cache/work/hold":
+            return self.answer({"ok": True, "cellId": body["cellId"], "needBytes": 0, "files": 1})
         if self.own_path() == "/v1/audio/speech":
             raw = b"RIFF0000WAVE"
             self.send_response(200)
@@ -234,6 +273,46 @@ class FakeWorldHandler(BaseHTTPRequestHandler):
             self.wfile.write(raw)
             return
         self.answer(said if said is not None else {"ok": True, "path": self.path})
+
+
+class FakeHub(ThreadingHTTPServer):
+    """Hugging Face's hub, stood in for, so the freshness check answers without the internet (issue #675).
+
+    It answers 401 to every request — what the real hub says to a call that carries no token — so the check writes the same
+    `HTTP Error 401: Unauthorized` into its report as it does today and the frozen answers need no re-shoot. The run no longer
+    turns on whether the network reaches huggingface.co: without a stand-in, a box that cannot reach it failed the models, sweep
+    and settings scenarios on a connection error that never came from the controller. A run that reaches the real hub anyway would
+    reach this one, so what it was asked for is written down: FakeHub.SEEN is a run's own witness that the check came here.
+    The list is a class attribute, kept for the one run of a process, not a state that outlives it."""
+
+    daemon_threads = True
+    #: The paths the check came for, in the order they arrived: the evidence, printed by a finished run, that the check asked the stand-in.
+    SEEN = []
+
+    def __init__(self, port=None):
+        self.port = port or free_port()
+        super().__init__(("127.0.0.1", self.port), FakeHubHandler)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def url(self):
+        return f"http://127.0.0.1:{self.port}"
+
+
+class FakeHubHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def refuse(self):
+        self.server.SEEN.append(self.path)
+        raw = b"{}"
+        self.send_response(401)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    #: The hub refuses alike whatever the verb: the freshness check reads with GET, and nothing about the 401 turns on the method.
+    do_GET = do_POST = do_HEAD = do_PUT = do_DELETE = do_OPTIONS = do_PATCH = refuse
 
 
 class Controller:
@@ -249,10 +328,28 @@ class Controller:
             if key.startswith(("CARAVAN_", "LLAMA", "AGENT_PROXY", "CLOUD_PROVIDERS", "PROVIDER_SECRETS", "MODEL_CATALOG", "TOKEN_HISTORY")):
                 full.pop(key)
         full.update(env)
+        # The machines' histories take their samples on a tick of their own (issue #85): one that fell between a report and a read
+        # would put a history into an answer and the next run might not. A tick a day takes its one pass at the start, before any
+        # report; what the samples are is pinned by the program's own tests (rust/crates/admin/src/fleet/remote_cells.rs).
+        # The same for the tick of a watched board (stage 4): its pass saves the routers' outputs as they follow the board, and one that
+        # fell between a write and the end of a run would leave them saved on one run and not on the next. What it does is pinned by the
+        # program's own tests (rust/crates/admin/src/routes/topology.rs); a read shows the outputs so and saves nothing, a write saves them.
+        # The same for the switch of the on-demand groups (issue #375): a pass of it registers the cards an assembly holds, and writes
+        # the marks of the groups' outputs; one that fell between two requests of the scenario `on_demand` would change what the group
+        # says on one run and not on the next. What a pass does is pinned by the program's own tests (fleet/on_demand/switch/tests.rs).
         full.update({"CARAVAN_DATA_DIR": str(folder / "data"), "LLAMACPP_ADMIN_PORT": str(self.port), "LLAMACPP_ADMIN_HOST": "127.0.0.1",
-                     "LLAMA_TOPOLOGY_SERVER_IP": "127.0.0.1", "CARAVAN_ROOT": str(ROOT), "HOME": str(folder / "home"), "TZ": "UTC"})
+                     "LLAMA_TOPOLOGY_SERVER_IP": "127.0.0.1", "CARAVAN_ROOT": str(ROOT), "HOME": str(folder / "home"), "TZ": "UTC",
+                     "CARAVAN_HISTORY_TICK": "86400", "CARAVAN_BOARD_TICK": "86400", "CARAVAN_ON_DEMAND_TICK": "86400"})
         (folder / "home").mkdir(exist_ok=True)
         self.process = subprocess.Popen(argv, cwd=ROOT, env=full, stdout=self.log, stderr=subprocess.STDOUT)
+
+    def alias(self, old):
+        """The ID the alias the dictionary named `old` has now: the controller gives each of them a `u-` ID at its start (#651 step 7), and
+        writes the journal `aliasIdsMoved` (new ID → old ID) to its file at once. The scenarios name an alias by the key it had."""
+        if not hasattr(self, "moved"):
+            state = json.loads((self.folder / "data" / "state" / "admin.json").read_text())
+            self.moved = {was: now for now, was in state["aliasIdsMoved"].items()}
+        return self.moved[old]
 
     def ask(self, method, target, body=None, headers=None):
         """(status, head fields, the body's bytes)."""
@@ -314,27 +411,34 @@ class Comparison:
         self.differences = []
 
     @classmethod
+    def volatile(cls, key, row):
+        """'now' in a part's placement is a rule and its source, not a clock reading; 'key' in a verdict (`may` beside it: a lane of a part,
+        an assembly an on-demand group admits) is the key of a refusal's words, the page's to say them by, not a secret (#504)."""
+        return key in VOLATILE and not (key == "now" and "fileField" in row) and not (key == "key" and "may" in row)
+
+    @classmethod
     def no_order(cls, value):
         """A file's document in a settings bundle: which section was made first is no promise."""
         if isinstance(value, dict):
-            return {key: "<volatile>" if key in VOLATILE else cls.no_order(value[key]) for key in sorted(value)}
+            return {key: "<volatile>" if cls.volatile(key, value) else cls.no_order(value[key]) for key in sorted(value)}
         if isinstance(value, list):
             return [cls.no_order(item) for item in value]
         return value
 
     @classmethod
-    def shape(cls, value):
-        """What is kept of what a machine reads of itself: lists by their first row, numbers and words by their kind."""
+    def shape(cls, value, part=None):
+        """What is kept of what a machine reads of itself: lists by their first row, numbers and words by their kind. `part` is the key
+        `value` stands under: a figure measured between two readings (BETWEEN_READINGS) is said, a number or null."""
         if isinstance(value, dict):
-            return {key: cls.shape(item) for key, item in value.items()}
+            return {key: "<said>" if item is None and (part, key) in BETWEEN_READINGS else cls.shape(item, key) for key, item in value.items()}
         if isinstance(value, list):
-            return [cls.shape(item) for item in value[:1]]
+            return [cls.shape(item, part) for item in value[:1]]
         return None if value is None else "<said>"
 
     @classmethod
     def cleaned(cls, value):
         if isinstance(value, dict):
-            out = {key: ("<volatile>" if key in VOLATILE else cls.shape(item) if key in SHAPE_ONLY else cls.no_order(item) if key == "content" and isinstance(item, dict) else dict(sorted(cls.cleaned(item).items())) if key in ORDER_FREE and isinstance(item, dict) else cls.cleaned(item)) for key, item in value.items()}
+            out = {key: ("<volatile>" if cls.volatile(key, value) else cls.shape(item, key) if key in SHAPE_ONLY else cls.no_order(item) if key == "content" and isinstance(item, dict) else dict(sorted(cls.cleaned(item).items())) if key in ORDER_FREE and isinstance(item, dict) else cls.cleaned(item)) for key, item in value.items()}
             for row in out.get("sessions") if isinstance(out.get("sessions"), list) else ():
                 row["id"] = "<a session's own>"
             return out
@@ -409,6 +513,8 @@ class Comparison:
 
     def one(self, scenario, label, answer, sent=None):
         self.compared += 1
+        # A board's version (`<epoch>-<count>`, this run's) before a moment: its hex may hold what reads as a port of this run.
+        label = re.sub(r"since=[0-9a-f]+-[0-9]+", "since=<version>", label)
         key = f"{scenario} · {re.sub(r'since=[0-9]+', 'since=<moment>', self.own.words(label))}"
         now = self.form(label, answer, sent)
         kept = self.frozen.said(key, now)
@@ -417,7 +523,7 @@ class Comparison:
             return
         found = []
         self.differ("", kept, now, found)
-        self.differences.extend(f"{key}: {line}" for line in found if sys.platform == "linux" or not line.split(":", 1)[0].endswith(LINUX_ONLY))
+        self.differences.extend(f"{key}: {line}" for line in found if READS_ITSELF or not line.split(":", 1)[0].endswith(LINUX_ONLY))
 
 
 class Scenarios:
@@ -447,7 +553,13 @@ class Scenarios:
         self.ask(name, "POST", "/api/auth/setup", {"username": "owner", "password": "short"})
         self.program.cookie = self.ask(name, "POST", "/api/auth/setup", {"username": "owner", "password": PASSWORD})[1].get("set-cookie", "").split(";")[0]
         self.ask(name, "POST", "/api/auth/setup", {"username": "two", "password": PASSWORD})
-        for target in ("/api/auth/me", "/login", "/setup", "/board", "/", "/index.html", "/hf", "/routing", "/system", "/models", "/machine", "/router", "/router?x=1", "/favicon.ico", "/js/main.js", "/js/i18n/en.js", "/css/board.css", "/js/nope.js", "/js/../x.js", "/js/x.txt"):
+        for target in ("/api/auth/me", "/login", "/setup", "/board", "/", "/index.html", "/hf", "/routing", "/system", "/models", "/machine", "/router", "/router?x=1",
+                       # The engine catalog left /params for /engines (issue #74): an old ?tab=engines link follows it, keeping its engine,
+                       # encoded again so that a line break in a link cannot end the Location field; any other /params is the parameters page.
+                       "/engines", "/params?tab=engines", "/params?tab=engines&engine=llama-server", "/params?tab=engines&engine=a%0D%0Ab", "/params?tab=parameters",
+                       "/favicon.ico", "/js/main.js", "/js/i18n/en.js", "/css/board.css", "/js/nope.js", "/js/../x.js", "/js/x.txt",
+                       # A picture of a page's guide (issue #254): from img/ alone, and img/ gives nothing but pictures.
+                       "/img/engine-add-link.webp", "/img/nope.webp", "/img/main.js", "/img/../x.webp", "/js/engine-add-link.webp"):
             self.ask(name, "GET", target)
         self.ask(name, "POST", "/api/nope", {})
         self.ask(name, "POST", "/api/nope", b"[1]")
@@ -485,6 +597,18 @@ class Scenarios:
         """The models folder, as the pages read it and change it."""
         name = "models"
         self.signed_in()
+        # Issue #278 (pipeline #1869): the watcher's refused rows appear the moment a check answers, and the model list
+        # carries its walk for five seconds (ModelList::TTL). Checked in mid-run, the five seconds split the answers of
+        # one scenario between two worlds, wherever the wall clock lands them. The check runs here, before the reading,
+        # and the wait lets one walk happen over the finished report: from here every answer reads the same report.
+        self.ask(name, "POST", "/api/models/freshness/check", {})
+        for _ in range(150):
+            rows = json.loads(self.program.ask("GET", "/api/models/rows")[2])["models"]
+            if rows and all((row.get("fresh") or "") == "unknown" for row in rows):
+                break
+            time.sleep(0.1)
+        else:
+            raise SystemExit("the model list never read the freshness report")
         for target in ("/api/models", "/api/models/rows", "/api/models/freshness", "/api/models/disk", "/api/models/unused", "/api/model-notes", "/api/model-stores", "/api/model-stores/moves", "/api/model-stores/files", "/api/hf/token", "/api/hf/favorites", "/api/hf/download/jobs", "/api/hf/download/status", "/api/hf/download/status?job=x", "/api/hf/verify", "/api/hf/verify?repo=a/b", "/api/hf/files", "/api/hf/model-tree", "/api/hf/local-check", "/api/hf/local-check?repo=author/Qwen", "/api/hf/search", "/api/models/folder", "/api/models/folder?path=nope", "/api/models/folder?path=../..", "/api/models/folder?path=Qwen/author/NVFP4"):
             self.ask(name, "GET", target)
         for target in ("/api/models/download", "/api/models/download?path=nope", "/api/models/download?path=../../x", "/api/models/download?path=Qwen/author/Q4/qwen-Q4.gguf"):
@@ -495,7 +619,10 @@ class Scenarios:
         self.ask(name, "POST", "/api/model-notes", {"model": "a/b", "note": "x"})
         self.ask(name, "POST", "/api/model-rating", {"model": "Qwen", "rating": "like"})
         self.ask(name, "POST", "/api/model-rating", {"model": "Qwen", "rating": "love"})
+        self.ask(name, "POST", "/api/model-engines", {"model": "Qwen", "engines": ["llama-server", "vllm", "llama-server"]})
+        self.ask(name, "POST", "/api/model-engines", {"model": "Qwen", "engines": ["nope"]})
         self.ask(name, "GET", "/api/model-notes")
+        self.ask(name, "POST", "/api/model-engines", {"model": "Qwen", "engines": []})
         self.ask(name, "POST", "/api/models/freshness/watch", {"download": True})
         self.ask(name, "POST", "/api/models/freshness/watch", {})
         self.ask(name, "POST", "/api/models/staged/download", {"file": "nope"})
@@ -554,6 +681,24 @@ class Scenarios:
                 continue
             for method in operations:
                 self.ask(name, method.upper(), path, {} if method == "post" else None)
+        for method, path in (
+            ("POST", "/api/topology/client-llama/start"),
+            ("POST", "/api/topology/client-llama/stop"),
+            ("POST", "/api/param-bindings/put"),
+            ("POST", "/api/param-bindings/remove"),
+            ("GET", "/api/runner-presets"),
+            ("GET", "/api/runner-presets/fields"),
+            ("POST", "/api/runner-presets/put"),
+            ("POST", "/api/runner-presets/remove"),
+            # A llama.cpp build on the controller's machine left with #428: its reading, its update, its archive and their job.
+            ("GET", "/api/llamacpp"),
+            ("GET", "/api/llamacpp/builds"),
+            ("GET", "/api/llamacpp/update-status"),
+            ("POST", "/api/llamacpp/update"),
+            ("POST", "/api/llamacpp/restore"),
+        ):
+            status, _, raw = self.ask(name, method, path, {} if method == "POST" else None)
+            assert status == 404, (method, path, status, raw)
 
     def beat(self, name, report):
         """A scout's heartbeat, from the fake world."""
@@ -581,7 +726,7 @@ class Scenarios:
             "autostart": [own],
             "autostartRequests": {own: {"config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096"}, "modelPath": "Qwen/author/Q4/qwen-Q4.gguf", "cacheModels": False}} if host == "hotel" else {},
             "llamaNodes": nodes if nodes is not None else [
-                {"id": own, "running": True, "port": cell, "modelPath": "/models/Qwen/author/Q4/qwen-Q4.gguf", "pid": 4242, "pids": [4242, 4243], "uptimeSec": 100, "ramBytes": 1000, "phase": "ready", "promptTps": 10.5, "genTps": 20.5, "requestsProcessing": 1, "requestsWaiting": 0, "ctxMax": 4096, "ctxUsed": 100, "modalities": {"vision": True, "audio": False}, "listening": True},
+                {"id": own, "running": True, "port": cell, "modelPath": "/models/Qwen/author/Q4/qwen-Q4.gguf", "pid": 4242, "pids": [4242, 4243], "uptimeSec": 100, "ramBytes": 1000, "memory": {"chargeBytes": 45920743424, "highBytes": 49392123904, "maxBytes": None, "highEvents": 6642355, "stallMicros": 131265686}, "phase": "ready", "promptTps": 10.5, "genTps": 20.5, "requestsProcessing": 1, "requestsWaiting": 0, "ctxMax": 4096, "ctxUsed": 100, "modalities": {"vision": True, "audio": False}, "listening": True},
                 {"id": "c22011", "running": False, "port": None, "modelPath": "/models/Qwen/author/Q8/qwen-Q8-00001-of-00002.gguf", "lastError": "it fell", "phase": "stopped", "crash": {"kind": "oom", "at": 1}, "firewall": {"open": True}},
             ],
             "llamaSuspect": {"suspect": True, "crashes15m": 3, "builtAt": 5, "currentCommit": "abc", "firstSeenAt": 6, "lastSeenAt": 7, "restoreCandidate": {"id": "b1", "commit": "c", "version": "b1", "builtAt": 1, "sizeMb": 2}},
@@ -616,22 +761,34 @@ class Scenarios:
             # A cell is known by its id (Papyrus `caravan-scout-port-lease`, step 2): a new one gets one, `<cell>` here, and no port.
             ("/api/topology/server-slot/add", {}), ("/api/topology/server-slot/add", {"hostId": ""}),
             ("/api/topology/server-slot/note", {"cellId": "<cell>", "note": " a note "}), ("/api/topology/server-slot/note", {"cellId": "c9999", "note": "x"}), ("/api/topology/server-slot/note", {"port": 22020, "note": "x"}),
-            ("/api/topology/server-cell/save-config", {"cellId": "<cell>", "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096", "N_GPU_LAYERS": "99", "PORT": "22020"}, "cacheModels": True}),
-            ("/api/topology/server-cell/save-config", {"cellId": "<cell>", "config": {"MODEL_FILE": "../../x.gguf"}}),
+            ("/api/topology/server-cell/save-config", {"values": {self.program.alias("context"): "4096"}, "cellId": "<cell>", "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096", "N_GPU_LAYERS": "99", "PORT": "22020"}, "cacheModels": True}),
+            # Issue #110, #122: which kept cell a new save of a config would repeat, asked before a save by the save's own rule — the
+            # machine's first cell of that engine, model and settings by another name and place; none for another setting; none named, refused.
+            ("/api/topology/server-cell/same-assembly", {"config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096", "MODEL_NAME": "chat", "MAIN_GPU": "0"}}),
+            ("/api/topology/server-cell/same-assembly", {"config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096", "CACHE_PROMPT": "0"}}),
+            ("/api/topology/server-cell/same-assembly", {"hostId": "", "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}}),
+            ("/api/topology/server-cell/save-config", {"values": {}, "cellId": "<cell>", "config": {"MODEL_FILE": "../../x.gguf"}}),
             ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "start"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "stop"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "restart"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "enable"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "disable"}), ("/api/topology/server-cell/action", {"cellId": "<cell>", "action": "nope"}), ("/api/topology/server-cell/action", {"cellId": "c9999", "action": "start"}),
             ("/api/topology/server-cell/schedule", {"cellId": "<cell>", "schedule": {"enabled": True, "from": "08:00", "to": "20:00", "days": [0, 1, 2]}}), ("/api/topology/server-cell/schedule", {"cellId": "<cell>", "schedule": {"enabled": False}}), ("/api/topology/server-cell/schedule", {"cellId": "c9999", "schedule": {}}),
             # The port's controls are gone with the port: a cell holds one only while it runs.
             ("/api/topology/server-cell/reassign-port", {"cellId": "<cell>", "newPort": 22021}), ("/api/topology/server-cell/swap-port", {"cellId": "<cell>", "targetPort": 22030}),
-            ("/api/topology/client-llama/start", {"cellId": "<cell>", "modelPath": "Qwen/author/Q4/qwen-Q4.gguf", "gpuLayers": 99, "ctxSize": 4096, "cacheModels": False, "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}}),
-            ("/api/topology/client-llama/start", {"cellId": "<cell>"}), ("/api/topology/client-llama/stop", {"cellId": "<cell>"}), ("/api/topology/client-llama/stop", {}),
-            ("/api/engine-outputs/expose", {"kind": "ollama", "model": "llama3:8b", "exposed": True}), ("/api/engine-outputs/expose", {"kind": "ollama", "model": "nope", "exposed": True}), ("/api/engine-outputs/expose", {"kind": "ollama", "model": "llama3:8b", "exposed": False}),
-            ("/api/engines/unload", {"kind": "ollama", "model": "llama3:8b"}), ("/api/engines/delete", {"kind": "ollama", "model": "llama3:8b"}), ("/api/engines/start", {"kind": "ollama"}), ("/api/engines/stop", {"kind": "ollama"}), ("/api/engines/start", {"kind": "nope"}),
-            ("/api/topology/server-slot/delete", {"cellId": "<cell>"}), ("/api/topology/server-slot/delete", {"cellId": "c9999"}),
         ):
             body = json.loads(json.dumps({**hotel, **extra}).replace('"<cell>"', json.dumps(new_cell)))
             answer = self.ask(name, "POST", path, body)
             if path == "/api/topology/server-slot/add" and answer[0] == 200 and new_cell is None:
                 new_cell = (json.loads(answer[2]).get("cell") or {}).get("id")
+        # The engine probes below also return this cell's topology. Restore its fixture after the
+        # save/action probes above; the removed client-llama start used to replace the model here.
+        status, _, raw = self.program.ask("POST", "/api/topology/server-cell/save-config", {
+            **hotel, "cellId": new_cell, "values": {}, "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}, "cacheModels": False,
+        })
+        assert status == 200 and json.loads(raw)["cellId"] == new_cell, (status, raw)
+        for path, extra in (
+            ("/api/engine-outputs/expose", {"kind": "ollama", "model": "llama3:8b", "exposed": True}), ("/api/engine-outputs/expose", {"kind": "ollama", "model": "nope", "exposed": True}), ("/api/engine-outputs/expose", {"kind": "ollama", "model": "llama3:8b", "exposed": False}),
+            ("/api/engines/unload", {"kind": "ollama", "model": "llama3:8b"}), ("/api/engines/delete", {"kind": "ollama", "model": "llama3:8b"}), ("/api/engines/start", {"kind": "ollama"}), ("/api/engines/stop", {"kind": "ollama"}), ("/api/engines/start", {"kind": "nope"}),
+            ("/api/topology/server-slot/delete", {"cellId": new_cell}), ("/api/topology/server-slot/delete", {"cellId": "c9999"}),
+        ):
+            self.ask(name, "POST", path, {**hotel, **extra})
         self.ask(name, "GET", "/api/topology/client-llama/configs?hostId=hotel")
         self.ask(name, "POST", "/api/port-exclusions", {"add": [80], "remove": []})
         self.ask(name, "POST", "/api/topology/scout/scan", {"networks": "10.255.255.1", "port": cell})
@@ -639,7 +796,7 @@ class Scenarios:
         self.ask(name, "POST", "/api/topology/scout/scan", {"networks": "8.8.8.8"})
         self.ask(name, "POST", "/api/topology/scout/connect", {"address": "127.0.0.1", "port": cell})
         self.ask(name, "POST", "/api/topology/scout/connect", {"address": "bad address"})
-        self.ask(name, "POST", "/api/topology/server-cell/save-config", {"cellId": own, "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}})
+        self.ask(name, "POST", "/api/topology/server-cell/save-config", {"values": {self.program.alias("jinja"): False}, "cellId": own, "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}})
         for mode, ask in (("text-chat", {"text": "hi"}), ("text-chat", {"text": "hi", "history": [{"role": "user", "text": "before"}], "system": "be brief"}), ("text-chat", {}), ("speech", {"text": "hi", "voice": "ana"}), ("transcription", {"audio": "UklGRg=="}), ("heard-chat", {"audio": "UklGRg=="}), ("spoken-chat", {"text": "hi"}), ("speech-translation", {"audio": "!!"}), ("nope", {})):
             self.ask(name, "POST", "/api/cell-talk", {"cellId": own, "mode": mode, **ask})
         self.ask(name, "POST", "/api/cell-talk", {"cellId": "c9999", "mode": "text-chat", "text": "x"})
@@ -650,7 +807,9 @@ class Scenarios:
         self.ask(name, "POST", "/api/cell-talk/voice", {"cellId": own})
         self.ask(name, "GET", f"/api/cell-live?cell={own}")
         for runner, modes in (("voice-clone", ("speech",)), ("lfm-audio", ("spoken-chat", "speech")), ("qwen3-tts", ("speech",)), ("seamless", ("speech-translation",)), ("vllm", ("text-chat",)), ("strata", ("text-chat",)), ("custom", ("text-chat",))):
-            self.ask(name, "POST", "/api/topology/server-cell/save-config", {"cellId": own, "config": {"RUNNER": runner, "MODEL_FILE": "Qwen/author/NVFP4", "COMMAND": "run"}})
+            # A subsequent switch to a fields-only engine requires the old and new lines to agree.
+            values = {self.program.alias("kv-cache"): "int8", self.program.alias("draft-language"): "cyrillic"} if runner == "strata" else {}
+            self.ask(name, "POST", "/api/topology/server-cell/save-config", {"values": values, "cellId": own, "config": {"RUNNER": runner, "MODEL_FILE": "Qwen/author/NVFP4", "COMMAND": "run"}})
             for mode in modes:
                 self.ask(name, "POST", "/api/cell-talk", {"cellId": own, "mode": mode, "text": "hi", "audio": "UklGRg==", "voice": "ana"})
             self.ask(name, "GET", f"/api/cell-talk/voices?cell={own}")
@@ -666,6 +825,23 @@ class Scenarios:
         self.ask(name, "POST", "/api/topology/scout/disconnect", {"hostId": "india"})
         self.ask(name, "POST", "/api/topology/scout/disconnect", {"hostId": "nope"})
         self.ask(name, "GET", "/api/topology")
+        self.since(name)
+
+    def since(self, name):
+        """A page that holds the board's version asks what changed since (issue #85, stage 4), naming it in `If-None-Match` as well:
+        nothing did — 304 and no body; a machine's card moved — that machine and its report, the order of what there is; a version
+        this run never said — the whole picture. The machine let go before comes back for it and goes again after, and leaves the next
+        scenarios the board they had."""
+        india = self.report("india", nodes=[])
+        self.beat(name, india)
+        held = json.loads(self.program.ask("GET", "/api/topology")[2])["stateVersion"]
+        asked = {"If-None-Match": f'W/"{held}"'}
+        self.ask(name, "GET", f"/api/topology?since={held}", None, asked)
+        india["gpus"][0]["memoryUsedMiB"] = 4096
+        self.beat(name, india)
+        self.ask(name, "GET", f"/api/topology?since={held}", None, asked)
+        self.ask(name, "GET", "/api/topology?since=gone-1")
+        self.ask(name, "POST", "/api/topology/scout/disconnect", {"hostId": "india"})
 
     def machine(self):
         """The controller's own machine, read through the scout on it; the files it hands to scouts; a script under home."""
@@ -677,7 +853,7 @@ class Scenarios:
         self.beat(name, report)
         # What the sweep heard of this machine, that it has no scout, is remembered ten seconds (MachineScout::FAIL_PAUSE): what comes next is the scout's own word.
         time.sleep(10.5)
-        for target in ("/api/monitor/nvidia-smi", "/api/monitor/btop", "/api/gpu-driver", "/api/gpu-driver/update-status", "/api/state", "/api/controller-info", "/api/llamacpp/builds", "/api/llamacpp/update-status", "/api/topology", "/metrics"):
+        for target in ("/api/monitor/nvidia-smi", "/api/monitor/btop", "/api/gpu-driver", "/api/gpu-driver/update-status", "/api/state", "/api/controller-info", "/api/topology", "/metrics"):
             self.ask(name, "GET", target)
         self.ask(name, "POST", "/api/gpu-driver/update", {"package": "nvidia-driver-570"})
         for target in ("/api/cell-assets", "/api/cell-assets/file", "/api/cell-assets/file?name=nope", "/api/cell-assets/file?name=../x", "/api/cell-assets/file?name=transformers_server.py"):
@@ -830,10 +1006,10 @@ class Scenarios:
         for path, body in (
             ("/api/config-favorites", {"favorites": ["CTX_SIZE", "CTX_SIZE", "NOPE", 1]}), ("/api/config-favorites", {"favorites": "x"}),
             ("/api/parse-extra-args", {"extraArgs": "--temp 0.5 --mlock --no-mmap --flash-attn off --threads 8 --nope x"}), ("/api/parse-extra-args", {"text": "'unbalanced --mlock"}), ("/api/parse-extra-args", {}),
-            ("/api/llama-command-preview", {"config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096", "N_GPU_LAYERS": "99", "TEMPERATURE": "0.5", "MMPROJ_FILE": "Qwen/author/Q4/mmproj-qwen.gguf", "ENV": "A=1 B=2", "EXTRA_ARGS": "--mlock"}}),
+            ("/api/llama-command-preview", {"values": {self.program.alias("context"):"4096", self.program.alias("temperature"):"0.5"}, "config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": "4096", "N_GPU_LAYERS": "99", "TEMPERATURE": "0.5", "MMPROJ_FILE": "Qwen/author/Q4/mmproj-qwen.gguf", "ENV": "A=1 B=2", "EXTRA_ARGS": "--mlock"}}),
             ("/api/llama-command-preview", {"config": {"RUNNER": "vllm", "MODEL_FILE": "Qwen/author/NVFP4"}}), ("/api/llama-command-preview", {"config": "x"}),
             ("/api/cell-ram-plan", {"config": {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}}), ("/api/cell-ram-plan", {}),
-            ("/api/cell-ram-plan", {"config": {"RUNNER": "strata", "MODEL_FILE": "Qwen/author/NVFP4"}}), ("/api/cell-ram-plan", {"config": {"RUNNER": "strata", "MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}}), ("/api/cell-ram-plan", {"config": {"RUNNER": "vllm", "MODEL_FILE": "Qwen/author/NVFP4", "CPU_OFFLOAD_GB": "2", "TENSOR_PARALLEL": "2"}}), ("/api/cell-ram-plan", {"config": {"RUNNER": "voice-clone"}}),
+            ("/api/cell-ram-plan", {"config": {"RUNNER": "strata", "MODEL_FILE": "Qwen/author/NVFP4"}}), ("/api/cell-ram-plan", {"config": {"RUNNER": "strata", "MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf"}}), ("/api/cell-ram-plan", {"config": {"RUNNER": "vllm", "MODEL_FILE": "Qwen/author/NVFP4", "roleWords": {"cpu-offload": "2", "tensor-parallel": "2"}}}), ("/api/cell-ram-plan", {"config": {"RUNNER": "voice-clone"}}),
             ("/api/system-monitor/settings", {"retentionSeconds": 5}), ("/api/system-monitor/settings", {"retentionSeconds": "x"}),
             ("/api/aa-scores", {"models": ["openai/gpt-5.5", "claude-opus-4-8", " ", 5], "fetch": False}), ("/api/aa-scores", {"models": "x"}),
             ("/api/gpu-driver/auto", {"check": True}), ("/api/gpu-driver/auto", {"install": True}), ("/api/gpu-driver/auto", {}), ("/api/gpu-driver/update", {"package": "bad package!"}),
@@ -842,7 +1018,7 @@ class Scenarios:
             ("/api/repair/user-service", {}),
         ):
             self.ask(name, "POST", path, body)
-        for target in ("/api/hf/benchmarks", "/api/hf/benchmarks?repo=bad", "/api/hf/reference-models", "/api/hf/bench-search", "/api/hf/bench-search?q=ab", "/api/hf/bench-search?q=qwen", "/api/settings/backups", "/api/cell-assets", "/api/cell-assets/file", "/api/cell-assets/file?name=nope", "/api/script-preview", "/api/script-preview?path=/etc/hosts", "/api/gpu-driver", "/api/gpu-driver/update-status", "/api/llamacpp/update-status", "/api/llamacpp/builds", "/api/project-git", "/api/controller-info"):
+        for target in ("/api/hf/benchmarks", "/api/hf/benchmarks?repo=bad", "/api/hf/reference-models", "/api/hf/bench-search", "/api/hf/bench-search?q=ab", "/api/hf/bench-search?q=qwen", "/api/hf/bench-search?q=zephyr-9b", "/api/hf/bench-search-many?q=zephyr-9b&q=ab&q=qwen&q=zephyr_9b&q=zephyr-9b", "/api/settings/backups", "/api/cell-assets", "/api/cell-assets/file", "/api/cell-assets/file?name=nope", "/api/script-preview", "/api/script-preview?path=/etc/hosts", "/api/gpu-driver", "/api/gpu-driver/update-status", "/api/project-git", "/api/controller-info"):
             self.ask(name, "GET", target)
         bundle = json.loads(self.ask(name, "POST", "/api/settings/export", {"secrets": True})[2])["bundle"]
         self.ask(name, "POST", "/api/settings/import", {})
@@ -853,8 +1029,154 @@ class Scenarios:
             self.comparison.one(name, f"POST /api/settings/import dryRun={dry}", self.program.ask("POST", "/api/settings/import", {"bundle": bundle, "dryRun": dry}))
         self.ask(name, "GET", "/api/settings/backups")
 
+    def launch_settings(self):
+        """Portable sets and favorites, through the same routes the page uses."""
+        name = "launch-settings"
+        self.signed_in()
+        row = {"id": "s-integration", "name": "Long context", "source": "owner", "values": {self.program.alias("context"): 32768, self.program.alias("temperature"): 0.2}}
+        self.ask(name, "POST", "/api/launch-sets/put", {**row, "values": {self.program.alias("context"): "32768"}})
+        self.ask(name, "POST", "/api/launch-sets/put", row)
+        self.ask(name, "POST", "/api/launch-sets/put", {**row, "name": "Renamed", "values": {self.program.alias("context"): 4096, self.program.alias("thinking"): False}})
+        status, _, raw = self.program.ask("POST", "/api/aliases/put", {
+            "name": "Test setting", "group": "tabContext", "comment": "Only for a favorite",
+            "template": {"type": "boolean"}, "commands": {},
+        })
+        assert status == 200, (status, raw)
+        alias = json.loads(raw)["id"]
+        self.ask(name, "POST", "/api/param-favorites", {"id": alias, "starred": True})
+        self.ask(name, "POST", "/api/param-favorites", {"id": self.program.alias("context"), "starred": True})
+        assert alias in json.loads(self.program.ask("GET", "/api/launch-sets")[2])["paramFavorites"]
+        assert self.program.ask("POST", "/api/aliases/remove", {"id": alias})[0] == 200
+        assert alias not in json.loads(self.program.ask("GET", "/api/launch-sets")[2])["paramFavorites"]
+        draft = json.loads((ROOT / "contract/alias_places.json").read_text())
+        self.ask(name, "POST", "/api/aliases/preview", draft)
+        self.ask(name, "POST", "/api/aliases/put", draft)
+        catalog = json.loads(self.program.ask("GET", "/api/aliases")[2])
+        saved = next(row for row in catalog["aliases"] if row["name"] == draft["name"])
+        assert saved["commands"] == draft["commands"]
+        assert self.program.ask("POST", "/api/aliases/remove", {"id": saved["id"]})[0] == 200
+        self.ask(name, "POST", "/api/launch-sets/put", {**row, "values": {self.program.alias("temperature"): 1.5}})
+        self.ask(name, "GET", "/api/launch-sets")
+        self.ask(name, "POST", "/api/launch-sets/remove", {"id": row["id"]})
+        data = json.loads(self.program.ask("GET", "/api/launch-sets")[2])
+        maker = next(row for row in data["sets"] if row["source"] == "maker")
+        self.ask(name, "POST", "/api/launch-sets/put", {**maker, "values": {self.program.alias("temperature"): 0.3}, "confirm": "wrong"})
+        self.ask(name, "POST", "/api/launch-sets/put", {**maker, "values": {self.program.alias("temperature"): 0.3}, "confirm": maker["model"]})
+        self.ask(name, "POST", "/api/launch-sets/remove", {"id": maker["id"]})
+        self.ask(name, "POST", "/api/launch-sets/put", {**maker, "confirm": maker["model"]})
+        self.ask(name, "POST", "/api/auth/users", {"username": "param-reader", "password": PASSWORD, "role": "viewer"})
+        owner = self.program.cookie
+        login = self.program.ask("POST", "/api/auth/login", {"username": "param-reader", "password": PASSWORD})
+        self.program.cookie = login[1].get("set-cookie", "").split(";")[0]
+        self.ask(name, "GET", "/params")
+        self.ask(name, "GET", "/api/launch-sets")
+        self.ask(name, "POST", "/api/param-favorites", {"id": self.program.alias("context"), "starred": False})
+        for path, body in (("/api/launch-sets/put", row), ("/api/launch-sets/remove", {"id": row["id"]})):
+            self.ask(name, "POST", path, body)
+        self.program.cookie = owner
+        self.ask(name, "POST", "/api/auth/users", {"action": "delete", "username": "param-reader"})
+        # A new set may have an automatic title, and the opt-in preview uses the actual command-path runner.
+        next_name = "launch-settings-next"
+        automatic = {**row, "id": "s-auto-title", "name": ""}
+        self.ask(next_name, "POST", "/api/launch-sets/put", automatic)
+        self.ask(next_name, "GET", "/api/launch-sets")
+        self.ask(next_name, "POST", "/api/launch-sets/remove", {"id": automatic["id"]})
+        for config in (
+            {"RUNNER": "strata", "MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "STRATA_CONTEXT": "8192"},
+            {"RUNNER": "vllm", "VLLM_MODEL": "Qwen/author/NVFP4", "MAX_MODEL_LEN": "8192"},
+            {"RUNNER": "seamless", "MODEL_FILE": "Qwen/author/NVFP4", "SEAMLESS_TGT_LANG": "eng"},
+            {"RUNNER": "custom", "PORT": "22002", "ENV": "LABEL=two words", "WORKDIR": "~/my scripts", "COMMAND": 'exec bash "$HOME/run one.sh"'},
+        ):
+            self.ask(next_name, "POST", "/api/llama-command-preview", {"config": config, "runnerCommand": True, **({"values": {self.program.alias("context"):"8192"}} if config["RUNNER"] in ("vllm","strata") else {})})
+
+    def on_demand(self):
+        """A group of on-demand models whole (issue #375): a machine of two cards, an RTX 3090 (GPU 0, 24 GiB) and an RTX 5090 (GPU 1, 32
+        GiB), its group on GPU 0, and four assemblies — one running there, one that fits it and waits for it, one whose last run held more
+        than GPU 0 has, one never measured. The group is made off (issue #460) and the operator switches it on. With no request waiting,
+        each says which cards of the group take it (`cardFit`) and where a request would take it now (`goes`). The switch takes no pass
+        in the run (CARAVAN_ON_DEMAND_TICK): what the group says is the requests' own doing. The machine names no model at its entry and
+        no engine, so the routers' outputs stay as they were."""
+        name = "on_demand"
+        self.signed_in()
+        host = "foxtrot"
+        card = lambda index, model, mib: {"index": index, "uuid": f"GPU-F{index}", "name": model, "vendor": "nvidia", "driverStatus": "ok", "memoryTotalMiB": mib, "memoryUsedMiB": 0, "memoryFreeMiB": mib}
+        gpus = [card(0, "NVIDIA GeForce RTX 3090", 24576), card(1, "NVIDIA GeForce RTX 5090", 32607)]
+
+        # The machine holds llama.cpp as its package installs it, on a scout that runs a version's server (2.63.0): a start, and the
+        # copies a group asks of its shelf, go only on a version of the package (#424).
+        status, _, raw = self.program.ask("GET", "/api/engine-catalog")
+        assert status == 200, (status, raw)
+        pin = next(row["version"] for row in json.loads(raw)["engines"] if row["id"] == "llama-server")
+        installed = [{"engine": "llama-server", "version": pin, "state": "installed", "path": f"/home/foxtrot/engines/llama-server/{pin}"}]
+
+        def beat(nodes):
+            report = {**self.report(host, nodes=nodes), "gpus": gpus, "computeApps": [], "engines": [], "entryModels": [], "autostart": [],
+                      "scoutVersion": "2.63.0", "installedEngines": installed}
+            report["modelCache"]["work"] = {"dir": "/nvme/group-models", "chosen": True, "held": {"assemblies": 0, "cells": []}}
+            status, _, raw = self.program.ask("POST", "/api/topology/client-heartbeat", report, {"X-Caravan-Token": self.program.fleet_token()})
+            assert status == 200, (status, raw)
+
+        beat([])
+        assemblies = []
+        for ctx, device, model in (("4096", "CUDA0", "foxtrot-runs"), ("8192", "CUDA0", "foxtrot-fits"), ("131072", "CUDA1", "foxtrot-large"), ("16384", "CUDA0", "foxtrot-new")):
+            status, _, raw = self.program.ask("POST", "/api/topology/server-slot/add", {"hostId": host})
+            assert status == 200, (status, raw)
+            cell = json.loads(raw)["cell"]["id"]
+            config = {"MODEL_FILE": "Qwen/author/Q4/qwen-Q4.gguf", "CTX_SIZE": ctx, "DEVICE": device, "MODEL_NAME": model}
+            status, _, raw = self.program.ask("POST", "/api/topology/server-cell/save-config", {"hostId": host, "cellId": cell, "config": config, "values": {self.program.alias("context"): ctx}, "cacheModels": False})
+            assert status == 200, (status, raw)
+            assemblies.append(cell)
+        runs, fits, large, new = assemblies
+        ready = lambda card_index, mib: {"at": int(time.time()), "healthSeconds": 20.5, "vramMiB": [{"card": card_index, "mib": mib}], "ramMiB": 4096}
+        node = lambda cell, running, measured=None: {"id": cell, "running": running, "phase": "running" if running else "stopped", "pid": 5000 if running else None, "uptimeSec": 30 if running else 0, **({"ready": measured} if measured else {})}
+        # What each run held of its one card, as its scout measured it when it got ready; the one never measured says nothing.
+        beat([node(runs, True, ready(0, 9000)), node(fits, False, ready(0, 12000)), node(large, False, ready(1, 31744)), node(new, False)])
+        status, _, raw = self.ask(name, "POST", "/api/on-demand/group/create", {"hostId": host, "cards": [0], "cellIds": assemblies})
+        assert status == 200, (status, raw)
+        made = json.loads(raw)
+        copies = made["copies"]["copies"]
+        assert [row["cellId"] for row in copies if row["asked"]] == assemblies, copies
+        status, _, raw = self.ask(name, "POST", "/api/on-demand/group/switch", {"groupId": made["group"]["id"], "on": True})
+        assert status == 200, (status, raw)
+        self.ask(name, "GET", f"/api/on-demand/groups?hostId={host}")
+
+    def model_parts(self):
+        """The part sizes in the catalog and the placement rule in the plan for the same synthetic GGUF."""
+        self.signed_in()
+        fixture = Fixture(self.program.folder / "data")
+        first = "Split/author/Q4/split-Q4-00001-of-00002.gguf"
+        second = "Split/author/Q4/split-Q4-00002-of-00002.gguf"
+        fixture.file(f"models/{first}", fixture.gguf("qwen4exp", tensor="blk.0.ffn_up_exps.weight"))
+        fixture.file(f"models/{second}", fixture.gguf("qwen4exp", tensor="per_layer_token_embd.weight"))
+        for _ in range(150):
+            rows = json.loads(self.program.ask("GET", "/api/models/rows")[2])["models"]
+            if any(row["path"] == second for row in rows):
+                break
+            time.sleep(0.1)
+        else:
+            raise SystemExit("the model list never saw the sample split GGUF")
+        self.ask("model-parts", "GET", "/api/models/rows")
+        draft = json.loads((ROOT / "contract/alias_part.json").read_text())
+        draft["modelPath"] = first
+        route = "/api/aliases/preview"
+        status, _, raw = self.ask("model-parts", "POST", route, draft)
+        assert status == 200 and json.loads(raw)["partSize"] == {"pieces": 1, "bytes": 128}, raw
+        draft["part"]["masks"] = ["*", "*exps*"]
+        status, _, raw = self.ask("model-parts", "POST", route, draft)
+        assert status == 200 and json.loads(raw)["partSize"] == {"pieces": 2, "bytes": 256}, raw
+        draft["part"]["masks"] = ["not-found"]
+        status, _, raw = self.ask("model-parts", "POST", route, draft)
+        assert status == 200 and json.loads(raw)["partSize"] == {"pieces": 0, "bytes": None}, raw
+        assert self.program.ask("POST", route, {**draft, "modelPath": "../outside.gguf"})[0] == 400
+        assert self.program.ask("POST", route, {**draft, "modelPath": "/tmp/outside.gguf"})[0] == 400
+        # The old scout in fleet() reports just its cached copy of a.gguf. No index or original means no reading.
+        status, _, raw = self.ask("model-parts", "POST", route, {**draft, "modelPath": "a.gguf"})
+        assert status == 200 and json.loads(raw)["partSize"] == {"pieces": None, "bytes": None}, raw
+        config = {"MODEL_FILE": first, "roleWords": {"lazy-mode": "on", "load-mode": None}, "N_GPU_LAYERS": "0"}
+        self.ask("model-parts", "POST", "/api/cell-ram-plan", {"config": config})
+
     def all(self):
-        return [self.sign_in, self.models, self.sweep, self.fleet, self.machine, self.journal, self.clients, self.routing, self.settings]
+        return [self.sign_in, self.models, self.sweep, self.fleet, self.machine, self.journal, self.clients, self.routing, self.settings, self.launch_settings, self.on_demand, self.model_parts]
 
 
 class Folders:
@@ -916,18 +1238,21 @@ class Run:
 
     @classmethod
     def go(cls, program, only, writing):
-        frozen = FrozenAnswers("admin", writing=writing)
+        frozen = FrozenAnswers("admin", writing=writing, keep=None if READS_ITSELF else keep_from_file(LINUX_ONLY))
         with tempfile.TemporaryDirectory(prefix="admin-conformance-") as raw:
             base = Path(raw).resolve()
             (base / "program").mkdir()
-            Fixture(base / "program" / "data").write()
+            fixture = Fixture(base / "program" / "data")
+            fixture.write()
+            fixture.legacy_aliases()
             tools = base / "bin"
             tools.mkdir()
             fake = tools / "systemctl"
             fake.write_text("#!/bin/sh\necho 'ActiveState=inactive'\necho 'SubState=dead'\necho 'MainPID=0'\nexit 0\n")
             fake.chmod(0o755)
             world = FakeWorld()
-            controller = Controller("program", cls.argv(program), base / "program", {"PATH": f"{tools}:{os.environ.get('PATH', '')}"})
+            hub = FakeHub()
+            controller = Controller("program", cls.argv(program), base / "program", {"PATH": f"{tools}:{os.environ.get('PATH', '')}", "CARAVAN_TEST_ALIAS_IDS": "1", "CARAVAN_ALIASES_LANG": "ru", "CARAVAN_HUB_URL": hub.url()})
             try:
                 controller.wait()
                 comparison = Comparison(OwnWords({base / "program": "<own>", ROOT: "<repo>"}, {controller.port: "<own port>", world.port: "<world>"}), frozen)
@@ -936,10 +1261,15 @@ class Run:
                     if not only or only == scenario.__name__:
                         scenario()
                 if not only:
+                    # What it left once it ended (SIGTERM): a change of its last seconds waits for the admin document's writer, and goes to
+                    # the file on the way out (issue #105).
+                    controller.stop()
                     comparison.differences.extend(f"on the disk · {line}" for line in Folders(base / "program" / "data", comparison).compare())
                     comparison.differences.extend(f"{key}: kept, and nothing asked it" for key in frozen.unasked())
             finally:
                 controller.stop()
+            # The check's own witness (issue #675): the paths the stand-in was asked for, proving the freshness check reached it and not the internet.
+            print("hub saw: " + (", ".join(sorted(set(hub.SEEN))) or "nothing"))
         return comparison
 
 

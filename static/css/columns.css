@@ -17,7 +17,12 @@
 .board-col:has(> .board-col-body.scrolled) > .board-col-title {
   border-bottom-color: color-mix(in srgb, var(--line) 70%, transparent);
 }
-/* A section title inside a body — the cloud providers' under the machines — is not a column's: it scrolls with its section. */
+/* A column of more than one section names, in its title, the section its body shows at its top (board-heads.js; issue #83, 2026-11-14:
+   the machines' title stood over the cloud providers' accounts): a word for each section, the others' hidden — whatever display a later
+   rule gives the title's words. */
+.board-col-title [data-board-head-of][hidden] { display: none; }
+/* A section title inside a body — the cloud providers' under the machines — is not a column's: it scrolls with its section. Once it has
+   scrolled up to the top, the column's title says it (above). */
 .board-sub-title { padding: 0 2px; }
 .board-sub-title h2 { margin: 0; }
 @media (prefers-reduced-motion: reduce) {

@@ -1,0 +1,132 @@
+[
+ {
+  "name": "Test",
+  "results": [
+   {
+    "agent": "Sonar Foundation Agent",
+    "date": "2025-12-19",
+    "instance_cost": null,
+    "model_display": "Claude 4.5 Opus",
+    "model_org": "Anthropic",
+    "name": "Sonar Foundation Agent + Claude 4.5 Opus",
+    "os_model": false,
+    "resolved": 52.62,
+    "tags": [
+     "Model: claude-opus-4-5",
+     "Org: Sonar",
+     "System: Attempts - 1"
+    ]
+   },
+   {
+    "agent": "Salesforce AI Research SAGE",
+    "date": "2025-10-27",
+    "instance_cost": null,
+    "model_display": "Multiple",
+    "model_org": "Anthropic",
+    "name": "Salesforce AI Research SAGE (bash-only)",
+    "os_model": false,
+    "resolved": 44.25,
+    "tags": [
+     "Model: claude-sonnet-4.5",
+     "Model: gpt-5",
+     "Org: Salesforce AI Research",
+     "System: Attempts - 2+"
+    ]
+   },
+   {
+    "agent": "Atlassian Rovo Dev",
+    "date": "2025-06-05",
+    "instance_cost": null,
+    "model_display": "Undisclosed",
+    "model_org": null,
+    "name": "Atlassian Rovo Dev (2025-06-05)",
+    "os_model": false,
+    "resolved": 41.98,
+    "tags": [
+     "Org: Atlassian",
+     "System: Attempts - 1"
+    ]
+   },
+   {
+    "agent": "Amazon Q Developer Agent",
+    "date": "2025-05-22",
+    "instance_cost": null,
+    "model_display": "Undisclosed",
+    "model_org": null,
+    "name": "Amazon Q Developer Agent (v20250405-dev)",
+    "os_model": false,
+    "resolved": 37.1,
+    "tags": [
+     "Org: AWS",
+     "System: Attempts - 2+"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "Verified",
+  "results": [
+   {
+    "agent": "Sonar Foundation Agent",
+    "date": "2025-12-05",
+    "instance_cost": null,
+    "model_display": "Claude 4.5 Opus",
+    "model_org": "Anthropic",
+    "name": "Sonar Foundation Agent + Claude 4.5 Opus",
+    "os_model": false,
+    "resolved": 79.2,
+    "tags": [
+     "Model: claude-opus-4-5",
+     "Org: Sonar",
+     "System: Attempts - 1"
+    ]
+   },
+   {
+    "agent": "live-SWE-agent",
+    "date": "2025-12-15",
+    "instance_cost": null,
+    "model_display": "Claude 4.5 Opus",
+    "model_org": "Anthropic",
+    "name": "live-SWE-agent + Claude 4.5 Opus medium (20251101)",
+    "os_model": false,
+    "resolved": 79.2,
+    "tags": [
+     "Model: claude-opus-4-5-20251101",
+     "Org: UIUC",
+     "System: Attempts - 1"
+    ]
+   },
+   {
+    "agent": "TRAE",
+    "date": "2025-09-28",
+    "instance_cost": null,
+    "model_display": "Doubao-Seed-Code",
+    "model_org": "ByteDance",
+    "name": "TRAE + Doubao-Seed-Code",
+    "os_model": false,
+    "resolved": 78.8,
+    "tags": [
+     "Model: Doubao-Seed-Code",
+     "Model: Doubao-Seed-1.6",
+     "Org: ByteDance",
+     "System: Attempts - 2+"
+    ]
+   },
+   {
+    "agent": "live-SWE-agent",
+    "date": "2025-11-20",
+    "instance_cost": null,
+    "model_display": "Gemini 3 Pro Preview",
+    "model_org": "Google DeepMind",
+    "name": "live-SWE-agent + Gemini 3 Pro Preview (2025-11-18)",
+    "os_model": false,
+    "resolved": 77.4,
+    "tags": [
+     "Model: gemini-3-pro-preview",
+     "Org: UIUC",
+     "System: Attempts - 1"
+    ]
+   }
+  ]
+ }
+]

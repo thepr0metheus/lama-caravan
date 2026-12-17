@@ -4,7 +4,7 @@ use crate::process::cell_process::ProcessParts;
 use crate::process::host::HostProcesses;
 use crate::process::log::{CellLog, FileTimes};
 use os::Signals;
-use rules::Coerce;
+use rules::{Coerce, ScopeBound, ScopeSizing};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,17 +22,21 @@ impl<'a> Launcher<'a> {
         Self { parts }
     }
 
-    /// The child of `argv`, in its scope, writing to `log_path`, with the scout's environment, what the start adds over it, and the marks: the name of its cell and the port its run holds (`mark`),
-    /// whose it is. Nothing a start carries can take a mark away.
+    /// A launch. The `bound` is this machine's room for one more cell — its memory and what stood resident in it as this start
+    /// read it, what the cell's own previous scope still holds of that, and what the cell's neighbours promise — and the scope
+    /// the launch runs under is sized by `sizing`: the need inside that bound (issue #203) and the ceiling the cell's operator
+    /// wrote for it, where they wrote one (issue #192). `mark` is the name of its cell and the port its run holds, whose it is.
+    /// Nothing a start carries can take a mark away.
     pub(super) fn spawned(
         &self,
         argv: &[String],
         mark: (&str, Option<&Value>),
         extra: &Map<String, Value>,
         log_path: Option<&Path>,
-        ram_mib: f64,
+        sizing: &ScopeSizing,
+        bound: &ScopeBound,
     ) -> Result<Child, String> {
-        let wrapped = self.parts.scope.wrap(argv, ram_mib, self.parts.total_memory_mib);
+        let wrapped = self.parts.scope.wrap(argv, sizing, bound);
         let (program, rest) = wrapped.split_first().ok_or_else(|| "nothing to run".to_string())?;
         let log = CellLog::new(log_path.map(Path::to_path_buf), Arc::clone(&self.parts.patterns))
             .open_new(self.parts.clock.epoch() as i64)
@@ -58,14 +62,16 @@ impl<'a> Launcher<'a> {
         command.spawn().map_err(|error| error.to_string())
     }
 
-    pub(super) fn spec_of(argv: &[String], extra: &Map<String, Value>, log_path: Option<&Path>, ram_mib: f64) -> Value {
+    /// What a launch remembers of itself, so a restart after a crash repeats it: the words, the environment, the log, and the
+    /// memory the run was given room for — the sizing its scope was drawn from, which is what `ScopeSizing::kept` writes and
+    /// `ScopeSizing::repeated` reads back (issue #189 sized it by the need, #192 added the figure the operator named).
+    pub(super) fn spec_of(argv: &[String], extra: &Map<String, Value>, log_path: Option<&Path>, sizing: &ScopeSizing) -> Value {
         let mut spec =
             json!({"argv": argv, "extraEnv": extra, "log": log_path.map_or_else(String::new, |path| path.display().to_string())});
-        if ram_mib != 0.0
-            && let Some(fields) = spec.as_object_mut()
-        {
-            fields.insert("ramMiB".to_string(), json!(ram_mib.trunc() as i64));
-        }
+        let Some(fields) = spec.as_object_mut() else {
+            return spec;
+        };
+        fields.extend(sizing.kept());
         spec
     }
 

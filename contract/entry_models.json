@@ -13,6 +13,24 @@
    ],
    "jobs": [
     "llm"
+   ],
+   "inputs": [
+    "text"
+   ]
+  },
+  {
+   "id": "mm:silent",
+   "upstreamType": "machine",
+   "upstreamModel": "quiet",
+   "name": "quiet",
+   "hostId": "box-1",
+   "upstreamHost": "10.0.0.1",
+   "upstreamPort": 8092,
+   "copyPorts": [
+    22009
+   ],
+   "jobs": [
+    "llm"
    ]
   },
   {
@@ -1876,15 +1894,6 @@
      "owned_by": "caravan",
      "context_length": 2048,
      "max_model_len": 2048,
-     "architecture": {
-      "modality": "text->text",
-      "input_modalities": [
-       "text"
-      ],
-      "output_modalities": [
-       "text"
-      ]
-     },
      "caravan": {
       "jobs": [
        "llm"
@@ -1905,6 +1914,17 @@
        "text"
       ]
      },
+     "caravan": {
+      "jobs": [
+       "llm"
+      ]
+     }
+    },
+    {
+     "id": "quiet",
+     "object": "model",
+     "created": 0,
+     "owned_by": "caravan",
      "caravan": {
       "jobs": [
        "llm"
@@ -2821,15 +2841,6 @@
      "owned_by": "caravan",
      "context_length": 2048,
      "max_model_len": 2048,
-     "architecture": {
-      "modality": "text->text",
-      "input_modalities": [
-       "text"
-      ],
-      "output_modalities": [
-       "text"
-      ]
-     },
      "caravan": {
       "jobs": [
        "llm"
@@ -2852,6 +2863,19 @@
        "text"
       ]
      },
+     "caravan": {
+      "jobs": [
+       "llm"
+      ]
+     }
+    },
+    {
+     "id": "quiet",
+     "object": "model",
+     "created": 0,
+     "owned_by": "caravan",
+     "context_length": 16000,
+     "max_model_len": 16000,
      "caravan": {
       "jobs": [
        "llm"
@@ -3837,15 +3861,6 @@
      "owned_by": "caravan",
      "context_length": 2048,
      "max_model_len": 2048,
-     "architecture": {
-      "modality": "text->text",
-      "input_modalities": [
-       "text"
-      ],
-      "output_modalities": [
-       "text"
-      ]
-     },
      "caravan": {
       "jobs": [
        "llm"
@@ -3868,6 +3883,19 @@
        "text"
       ]
      },
+     "caravan": {
+      "jobs": [
+       "llm"
+      ]
+     }
+    },
+    {
+     "id": "quiet",
+     "object": "model",
+     "created": 0,
+     "owned_by": "caravan",
+     "context_length": 16000,
+     "max_model_len": 16000,
      "caravan": {
       "jobs": [
        "llm"
@@ -4814,15 +4842,6 @@
      "owned_by": "caravan",
      "context_length": 2048,
      "max_model_len": 2048,
-     "architecture": {
-      "modality": "text->text",
-      "input_modalities": [
-       "text"
-      ],
-      "output_modalities": [
-       "text"
-      ]
-     },
      "caravan": {
       "jobs": [
        "llm"
@@ -4843,6 +4862,17 @@
        "text"
       ]
      },
+     "caravan": {
+      "jobs": [
+       "llm"
+      ]
+     }
+    },
+    {
+     "id": "quiet",
+     "object": "model",
+     "created": 0,
+     "owned_by": "caravan",
      "caravan": {
       "jobs": [
        "llm"
@@ -5684,15 +5714,17 @@
      "owned_by": "caravan",
      "context_length": 2048,
      "max_model_len": 2048,
-     "architecture": {
-      "modality": "text->text",
-      "input_modalities": [
-       "text"
-      ],
-      "output_modalities": [
-       "text"
+     "caravan": {
+      "jobs": [
+       "llm"
       ]
-     },
+     }
+    },
+    {
+     "id": "quiet",
+     "object": "model",
+     "created": 0,
+     "owned_by": "caravan",
      "caravan": {
       "jobs": [
        "llm"
@@ -6244,6 +6276,88 @@
    "rows": [
     {
      "id": "a",
+     "output": "mm:silent"
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "x"
+       }
+      }
+     ]
+    }
+   ],
+   "refused": false,
+   "why": "issue #297: a chat that named its job but no inputs (the server was silent about modalities) leaves the picture unsaid — it goes to the provider, not refused as text-only"
+  },
+  {
+   "rows": [
+    {
+     "id": "a",
+     "output": "mm:silent"
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "what is wrong here?"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      }
+     ]
+    }
+   ],
+   "board_reader": "gpt-sub",
+   "board_reader_bypass": false,
+   "refused": false,
+   "read": false,
+   "why": "issue #297: the bypass off refuses a row that SAID it reads text alone, but a silent chat said nothing — its picture is unsaid and goes, so the switch refuses nothing here"
+  },
+  {
+   "rows": [
+    {
+     "id": "a",
+     "output": "mm:silent"
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "what is wrong here?"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      }
+     ]
+    }
+   ],
+   "board_reader": "gpt-sub",
+   "refused": false,
+   "read": true,
+   "why": "issue #297: the reader is wired for the board, so the entry answers Readable; whether the silent row is actually read for is the row's own question — it said nothing, so pool_steps leaves its picture as it came"
+  },
+  {
+   "rows": [
+    {
+     "id": "a",
      "output": "mm:a"
     }
    ],
@@ -6372,6 +6486,116 @@
    "refused": true,
    "read": false,
    "why": "the board's reader named as the pool the request is for: a caption cannot come from the row that cannot read the picture, so nothing reads for it and the entry refuses with `media_reader_self`"
+  },
+  {
+   "rows": [
+    {
+     "id": "a",
+     "output": "mm:a"
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "what is wrong here?"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      }
+     ]
+    }
+   ],
+   "board_reader": "gpt-sub",
+   "board_reader_bypass": false,
+   "refused": true,
+   "read": false,
+   "reason": "entry:media-unsupported",
+   "why": "the bypass off (issue #283) keeps the reader's name but stops the reading: the request is refused with the same words a board with no reader uses — one answer for one fact, not a refusal of its own"
+  },
+  {
+   "rows": [
+    {
+     "id": "a",
+     "output": "mm:a"
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "what is wrong here?"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      }
+     ]
+    }
+   ],
+   "board_reader": "gpt-sub",
+   "board_reader_bypass": true,
+   "refused": false,
+   "read": true,
+   "why": "the bypass named as on is the bypass the board has always done: the picture is read for the row that cannot read it"
+  },
+  {
+   "rows": [
+    {
+     "id": "a",
+     "output": "mm:vision"
+    },
+    {
+     "id": "b",
+     "accountId": "acc-key",
+     "model": "key-chat"
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "what is wrong here?"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      }
+     ]
+    }
+   ],
+   "board_reader": "gpt-sub",
+   "board_reader_bypass": false,
+   "refused": false,
+   "read": false,
+   "why": "the switch does not touch a row that reads the picture itself: the vision row gets the picture as it came, and nothing is read for it — the bypass is only the path around a row that cannot read"
+  },
+  {
+   "rows": [
+    {
+     "id": "a",
+     "output": "mm:a"
+    }
+   ],
+   "messages": "hi",
+   "board_reader": "gpt-sub",
+   "board_reader_bypass": false,
+   "refused": false,
+   "read": false,
+   "why": "the negative case for the switch: a request with no picture has nothing to read, and the bypass off refuses nothing — the work the pool exists for goes on"
   }
  ],
  "group": {

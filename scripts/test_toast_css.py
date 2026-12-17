@@ -17,8 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _css_rules import CssRules  # noqa: E402
 
 # The layers of the board's page that a toast is shown over: its dialogs, the request detail, the talk window, and the lanes
-# — a cell's window and its shade are drawn inside the lanes' layer.
-OVERLAYS = [".modal-overlay", ".topology-llama-edit-overlay", ".history-detail-overlay", ".talk-overlay",
+# — a cell's block and its shade are drawn inside the lanes' layer. (The cell editor's own dialog layer went with the
+# dialog, issue #195: the editor stands in the lanes now, and the toast is over them already.)
+OVERLAYS = [".modal-overlay", ".history-detail-overlay", ".talk-overlay",
             'html:not([data-board-view="machine"]) .topology-lanes > section',
             'html:not([data-board-view="machine"]) .topology-lanes > section:has(.topology-policy-overlay)']
 

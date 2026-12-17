@@ -111,16 +111,17 @@
     ]
   },
   "qwen-token": {
-    "name": "Qwen Token Plan",
-    "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
-    "model": "qwen3.7-plus",
+    "name": "QwenCloud Token Plan",
+    "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
+    "model": "qwen3.8-flash",
     "testPath": "/models",
     "authHeader": "Authorization",
     "authPrefix": "Bearer ",
     "extraHeaders": {},
     "authModes": [
       "apiKey"
-    ]
+    ],
+    "cabinet": true
   },
   "opencode-go": {
     "name": "OpenCode Go",

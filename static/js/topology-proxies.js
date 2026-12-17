@@ -1,3 +1,4 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Agent cards and the proxy routes' registry. A client has no port of its own (2026-11-07): the form that gave one left.
 import { _cvProxyToAgent } from "./canvas.js";
 import { t } from "./i18n.js";
@@ -46,7 +47,7 @@ export function topologyAgentCard(client, agent, routeMap, { fold = false } = {}
   const deleteBtn = `<button class="agent-remove-btn" type="button" data-t="agent-remove"
         title="${escapeHtml(t("agentRemoveTitle"))}"
         data-agent-delete-client="${escapeHtml(client.id)}"
-        data-agent-delete-id="${escapeHtml(agent.id)}">×</button>`;
+        data-agent-delete-id="${escapeHtml(agent.id)}">${CaravanIcon.html("close")}</button>`;
 
   const foldKey = CardFold.agentKey(client.id, agent.id);
   // When a request last came through the agent's ports (AgentRow.dot): its dot and its line's.
@@ -62,7 +63,7 @@ export function topologyAgentCard(client, agent, routeMap, { fold = false } = {}
   // An agent that goes nowhere says so. Its card used to be two quiet empty
   // frames — "primary +", "fallback +" — and read as an agent at rest.
   const noRoute = !primary && !fallback
-    ? `<div class="agent-noroute" data-t="agent-no-route">⚠ ${escapeHtml(t("agentNoRoute"))}</div>`
+    ? `<div class="agent-noroute" data-t="agent-no-route">${CaravanIcon.html("warn")} ${escapeHtml(t("agentNoRoute"))}</div>`
     : "";
   const card = (anchor) => `
     <div class="topology-agent ${escapeHtml(topologyAgentGroup(agent))} has-remove" data-topology-agent="1" data-host-id="${escapeHtml(client.id)}" data-agent-id="${escapeHtml(agent.id)}">
@@ -72,17 +73,17 @@ export function topologyAgentCard(client, agent, routeMap, { fold = false } = {}
         <div>
           <div class="agent-title-line">
           <strong>${escapeHtml(agent.name || agent.id)}</strong>
-          <!-- Rename the agent's block. The card used to have only a ✕: the
+          <!-- Rename the agent's block. The card used to have only a ${CaravanIcon.html("close")}: the
                name could be seen but not changed, even though the CLIENT
-               card has had a ✎ from the start. -->
+               card has had a ${CaravanIcon.html("edit")} from the start. -->
           <button class="client-rename-btn" type="button" data-t="agent-rename"
             title="${escapeHtml(t("topologyAgentRename"))}"
             data-agent-rename="${escapeHtml(agent.id || "")}"
             data-agent-rename-client="${escapeHtml(client?.id || "")}"
-            data-agent-rename-name="${escapeHtml(agent.name || agent.id || "")}">✎</button>
-          <!-- A client is one card: no ＋ for a second agent here — a card
-               per client, made with the lane's ＋ — and no "delete client":
-               the card's own × removes it. A red ✕ that removed the whole
+            data-agent-rename-name="${escapeHtml(agent.name || agent.id || "")}">${CaravanIcon.html("edit")}</button>
+          <!-- A client is one card: no ${CaravanIcon.html("add")} for a second agent here — a card
+               per client, made with the lane's ${CaravanIcon.html("add")} — and no "delete client":
+               the card's own × removes it. A red ${CaravanIcon.html("close")} that removed the whole
                client took ten agents with one press (2026-09-24). -->
           <!-- The agent's kind sits on the same line as its name, pushed to
                the right: on its own line it took up a whole row for two

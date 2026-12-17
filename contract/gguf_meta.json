@@ -122,8 +122,12 @@
    "poolingType": -1,
    "specBlockSize": 0,
    "expertCount": 0,
-   "expertBytes": 0,
-   "headerKeys": 13
+   "headerKeys": 13,
+   "fits": true,
+   "partSizes": {
+    "expert-layers-in-ram": null,
+    "lazy-mode": null
+   }
   }
  },
  "next": {
@@ -151,8 +155,12 @@
    "poolingType": -1,
    "specBlockSize": 0,
    "expertCount": 512,
-   "expertBytes": 5008,
-   "headerKeys": 10
+   "headerKeys": 10,
+   "fits": true,
+   "partSizes": {
+    "expert-layers-in-ram": 5008,
+    "lazy-mode": null
+   }
   }
  }
 }

@@ -48,9 +48,15 @@ impl AtomicFile {
         file.write_all(body)
     }
 
+    /// The temporary file of a write: the process's and the writing thread's own. Two threads that replace one file at once each write a
+    /// file of their own, and the last rename wins whole. With one name a process, one thread truncated the file another had written and
+    /// was renaming, and the other's rename found nothing (issue #85, 2026-11-15: a board read's save of the routers' outputs and the save
+    /// a report started, at once — the read showed the routers as stored, the next one as rewritten, and the board's version moved).
     fn temporary(path: &Path) -> PathBuf {
         let name = path.file_name().map_or_else(|| "file".into(), |name| name.to_string_lossy().into_owned());
-        path.with_file_name(format!("{name}.{}.tmp", std::process::id()))
+        // The thread's number, as its id says it (`ThreadId(7)`): no other thread of the process has it.
+        let thread: String = format!("{:?}", std::thread::current().id()).chars().filter(char::is_ascii_digit).collect();
+        path.with_file_name(format!("{name}.{}.{thread}.tmp", std::process::id()))
     }
 }
 
@@ -66,6 +72,25 @@ mod tests {
         AtomicFile::write(&path, b"two").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"two");
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn threads_that_replace_one_file_at_once_each_land_whole() {
+        let folder = std::env::temp_dir().join(format!("caravan-atomic-race-{}", std::process::id()));
+        let path = folder.join("routers.json");
+        let bodies: Vec<Vec<u8>> = (0..4u8).map(|n| vec![b'a' + n; 64 * 1024]).collect();
+        let failed: usize = std::thread::scope(|scope| {
+            let writers: Vec<_> = bodies
+                .iter()
+                .map(|body| scope.spawn(|| (0..200).filter(|_| AtomicFile::write(&path, body).is_err()).count()))
+                .collect();
+            writers.into_iter().map(|writer| writer.join().unwrap()).sum()
+        });
+        let now = fs::read(&path).unwrap();
+        assert_eq!(failed, 0, "every write lands: none finds its temporary file gone under it");
+        assert!(bodies.contains(&now), "the file is one whole body, not a mix of two");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "nothing is left beside it");
         fs::remove_dir_all(&folder).unwrap();
     }
 

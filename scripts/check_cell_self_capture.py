@@ -23,6 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CELLS = ROOT / "cells"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _cell_files import CellFiles  # noqa: E402
 
 #: Attributes that belong to the CELL. Reaching one through `self` inside a
 #: nested class means `self` is something else by then.
@@ -44,7 +46,8 @@ def offenders(tree):
 
 def main():
     errors = []
-    files = sorted(CELLS.glob("*.py"))
+    # The cells' files and the packages' own (engines/<id>/, [assets]).
+    files = CellFiles.all(".py")
     if not files:
         print("cell self capture: FAILED — в cells/ нет ни одного .py", file=sys.stderr)
         return 1

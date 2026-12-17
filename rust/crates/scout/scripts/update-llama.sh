@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # update-llama.sh — build/update llama.cpp (CUDA) on a caravan-scout host.
 #
-# SYNCED COPY of lama-caravan scripts/install-llama.sh (keep both in step);
-# invoked by the scout's POST /api/llama-node/update background job.
+# Invoked by the scout's POST /api/llama-node/update background job. It was a
+# synced copy of the controller's scripts/install-llama.sh, which left with #428.
 #
 # Usage:
-#   ./scripts/install-llama.sh [--llama-tag b9101] [--llama-dir DIR] [--force] [--no-restart]
+#   ./scripts/update-llama.sh [--llama-tag b9101] [--llama-dir DIR] [--force] [--no-restart]
 #
 # Idempotent: skips the build if llama-server already exists.
 # Use --force to rebuild even if the binary is present.
@@ -19,7 +19,10 @@ err()  { echo -e "${RED}[error]${NC}  $*" >&2; }
 have() { command -v "$1" &>/dev/null; }
 
 # ── defaults ──────────────────────────────────────────────────────────────────
-LLAMA_DIR="${HOME}/llama.cpp"
+# One engines root (issue #7): the rule rides beside this script (cells/engine_home.sh, synced) — a llama.cpp
+# already in ~/llama.cpp stays there; a new build goes to ~/engines/llama.cpp. --llama-dir overrules both.
+. "$(dirname "$0")/engine_home.sh"
+LLAMA_DIR="$(engine_home llama.cpp "$HOME/llama.cpp" "")"
 LLAMA_TAG=""
 FORCE=0
 
@@ -43,13 +46,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ── one build at a time in this tree ──────────────────────────────────────────
-# The controller's install-llama.sh and the scout's update-llama.sh build into
-# the same checkout on a machine that runs both, each guarded only inside its
-# own process. Two at once leave a binary half from one commit and half from
-# the other — the franken-build every crash was once traced to. Both take this
-# lock, next to the tree (inside it a fresh git clone would refuse the folder);
-# the second one says so and stops. Listing builds changes nothing and waits
-# for nobody. No flock (macOS) — no lock.
+# The scout's job and a run by hand over ssh (a restore's last resort) build
+# into the same checkout, each guarded only inside its own process; so did the
+# controller's install-llama.sh until #428. Two at once leave a binary half from
+# one commit and half from the other — the franken-build every crash was once
+# traced to. Each takes this lock, next to the tree (inside it a fresh git clone
+# would refuse the folder); the second one says so and stops. Listing builds
+# changes nothing and waits for nobody. No flock (macOS) — no lock.
 if [[ "$ACTION" != "list-builds" ]] && command -v flock >/dev/null 2>&1; then
   exec 9>"${LLAMA_DIR%/}.caravan-build.lock"
   if ! flock -n 9; then
@@ -63,7 +66,7 @@ fi
 #    a one-click restore instead of an ssh session. Keep = LLAMA_BUILDS_KEEP
 #    (default 5). Restore copies the archived bin/ back and checks the clone
 #    out at that commit, keeping chips/fleet-convergence coherent. ─────────────
-BUILDS_DIR="${LLAMA_BUILDS_DIR:-$HOME/.local/share/lama-caravan/llama-builds}"
+BUILDS_DIR="${LLAMA_BUILDS_DIR:-$(engine_home llama.cpp/builds "$HOME/.local/share/lama-caravan/llama-builds" "")}"
 BUILDS_KEEP="${LLAMA_BUILDS_KEEP:-5}"
 
 archive_current_build() {
@@ -211,8 +214,10 @@ if [[ -z "$LLAMA_TAG" ]]; then
       | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])" 2>/dev/null || echo "")
   fi
   if [[ -z "$LLAMA_TAG" ]]; then
-    LLAMA_TAG="master"
-    warn "Could not fetch latest tag — using master branch"
+    # No silent master: an operator who asked for the newest release gets it or a refusal, never an untested branch tip in its name
+    # (issue #306). An explicit `--llama-tag master` still builds master.
+    err "Could not read the newest llama.cpp release from GitHub — nothing was built. Name a tag or a commit."
+    exit 1
   else
     info "Latest tag: ${LLAMA_TAG}"
   fi
@@ -238,9 +243,11 @@ if [[ -d "${LLAMA_DIR}/.git" ]]; then
   # the checkout always lands on pristine upstream. The probe below re-applies
   # the workaround if this stack still needs it. Untracked files (downloaded
   # models under models/) are never touched by checkout.
+  # A tag or a commit that is not there is refused (issue #306): it used to land on master silently, and the build the operator named
+  # was reported as built while master was.
   git -C "$LLAMA_DIR" checkout -f "$LLAMA_TAG" -q 2>/dev/null \
     || git -C "$LLAMA_DIR" checkout -f "tags/${LLAMA_TAG}" -q 2>/dev/null \
-    || git -C "$LLAMA_DIR" checkout -f master -q
+    || { err "llama.cpp has no tag or commit '${LLAMA_TAG}' — nothing was built."; exit 1; }
 else
   info "Cloning llama.cpp @ ${LLAMA_TAG} ..."
   if [[ "$LLAMA_TAG" == "master" ]]; then
@@ -423,13 +430,6 @@ if [[ ! -f "$LLAMA_BIN" ]]; then
   err "Build finished but ${LLAMA_BIN} is missing."
   exit 1
 fi
-
-# ── faster-whisper ASR server ─────────────────────────────────────────────────
-# Provision it here too so a whisper "command" cell works straight from CARAVAN
-# with no extra setup. Non-fatal: a whisper hiccup must not fail the llama build.
-info "Provisioning faster-whisper ASR server ..."
-bash "$(dirname "$0")/install-whisper.sh" \
-  || warn "whisper provisioning failed (non-fatal) — run scripts/install-whisper.sh manually"
 
 info "Done. llama-server: ${LLAMA_BIN}"
 info "Run 'llama-server --version' to verify:"

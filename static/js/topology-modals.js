@@ -1,8 +1,11 @@
+import { CaravanIcon } from "./caravan-icons.js";
 // Detail/config modals: client detail, logs, priorities, schedule.
 import { SCHEDULE_DAY_LABELS, SCHEDULE_WEEKDAYS, scheduleOutputColor } from "./canvas.js";
 import { appPrompt } from "./dialogs.js";
 import { badge, option } from "./form.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
+import { RequestReasoning } from "./request-reasoning.js";
 import {
   modalitiesText,
   parseModelName,
@@ -20,7 +23,6 @@ import {
 import { topologyProxyOwner } from "./topology-proxies.js";
 import { refreshTopology, renderTopology } from "./topology-render.js";
 import { $, api, escapeHtml, pill, toast } from "./utils.js";
-
 export let topologyQueuePriorityModalOpen = false;
 export let topologyPriorityModalOpen = false;
 export let topologyPriorityOrder = [];
@@ -94,9 +96,9 @@ export function _renderQueueThresholdTimelines(globalCloudPct, globalPriorPct, g
     const abortSec = Math.round(wt * abortPct / 100);
 
     const events = [];
-    if (cloudSec !== null) events.push({ pct: cloudSec / wt * 100, cls: "cloud", icon: "↑☁", time: _fmtSec(cloudSec) });
+    if (cloudSec !== null) events.push({ pct: cloudSec / wt * 100, cls: "cloud", icon: CaravanIcon.html("to-cloud"), time: _fmtSec(cloudSec) });
     if (priorSec !== null) events.push({ pct: priorSec / wt * 100, cls: "crown", icon: topologyCrownSvg("crown-icon"), time: _fmtSec(priorSec) });
-    events.push({ pct: abortSec / wt * 100, cls: "abort", icon: "✕", time: _fmtSec(abortSec) });
+    events.push({ pct: abortSec / wt * 100, cls: "abort", icon: CaravanIcon.html("abort"), time: _fmtSec(abortSec) });
 
     const notches = events.map((e) =>
       `<span class="topology-tl-notch ${e.cls}" style="left:${e.pct.toFixed(1)}%" title="${escapeHtml(e.time)}">${e.icon}</span>`
@@ -117,32 +119,32 @@ export function _renderQueueThresholdTimelines(globalCloudPct, globalPriorPct, g
           <div class="topology-pct-handle cloud${!hasCloud ? " qp-handle-inactive" : ""}" style="left:${cloudPct}%"
               data-qp-proxy-handle="${escapeHtml(routeId)}" data-qp-pct-key="cloudFallbackPct" tabindex="0"
               title="${escapeHtml(hasCloud ? t("qpCloudFallbackTitle") : t("qpNoCloudTitle"))}">
-            <span class="qp-handle-icon">↑☁</span>
+            <span class="qp-handle-icon">${CaravanIcon.html("to-cloud")}</span>
             <span class="qp-handle-time">${_fmtSec(Math.round(wt * cloudPct / 100))}</span>
           </div>
           <div class="topology-pct-handle crown${!hasPriority ? " qp-handle-inactive" : ""}" style="left:${priorPct}%"
               data-qp-proxy-handle="${escapeHtml(routeId)}" data-qp-pct-key="priorityPreemptPct" tabindex="0"
               title="${escapeHtml(hasPriority ? t("qpPriorityTitle") : t("qpNoPriorityTitle"))}">
-            <span class="qp-handle-icon">👑</span>
+            <span class="qp-handle-icon">${CaravanIcon.html("priority")}</span>
             <span class="qp-handle-time">${_fmtSec(Math.round(wt * priorPct / 100))}</span>
           </div>
           <div class="topology-pct-handle abort" style="left:${abortPct}%"
               data-qp-proxy-handle="${escapeHtml(routeId)}" data-qp-pct-key="queueAbortPct"
               tabindex="0" title="${escapeHtml(t("qpQueueAbortTitle"))}">
-            <span class="qp-handle-icon">✕</span>
+            <span class="qp-handle-icon">${CaravanIcon.html("abort")}</span>
             <span class="qp-handle-time">${_fmtSec(Math.round(wt * abortPct / 100))}</span>
           </div>
         </div>
         <div class="qp-proxy-override-footer">
           <span class="qp-override-hint">${escapeHtml(t("qpOverrideHint", { wt }))}</span>
-          ${anyOverride ? `<button class="mini-link qp-override-reset" type="button" data-qp-proxy-reset="${escapeHtml(routeId)}" title="${escapeHtml(t("qpResetGlobalTitle"))}">${escapeHtml(t("qpResetGlobalBtn"))}</button>` : ""}
+          ${anyOverride ? `<button class="mini-link qp-override-reset" type="button" data-qp-proxy-reset="${escapeHtml(routeId)}" title="${escapeHtml(t("qpResetGlobalTitle"))}">${CaravanIcon.html("reset")} ${escapeHtml(t("qpResetGlobalBtn"))}</button>` : ""}
         </div>
       </div>`;
 
     return `
       <div class="qp-proxy-tl-row${anyOverride ? " has-override" : ""}" data-qp-proxy-row="${escapeHtml(routeId)}">
         <div class="qp-proxy-tl-head">
-          <span class="qp-proxy-tl-label">${escapeHtml(proxy.label || proxy.id || "")}${anyOverride ? `<span class="qp-override-dot" title="${escapeHtml(t("tmTitleCustomThresholds"))}">•</span>` : ""}</span>
+          <span class="qp-proxy-tl-label">${escapeHtml(proxy.label || proxy.id || "")}${anyOverride ? `<span class="qp-override-dot" title="${escapeHtml(t("tmTitleCustomThresholds"))}">${CaravanIcon.html("unchanged")}</span>` : ""}</span>
           <span class="qp-proxy-tl-wt">wait_timeout=${wt}s${isDefault ? " (default)" : ""}</span>
         </div>
         ${sliderSection}
@@ -160,7 +162,7 @@ export function _queuePctExampleText(cloudPct, priorPct, abortPct) {
   const cloudSec = Math.round(wt * cloudPct / 100);
   const priorSec = Math.round(wt * priorPct / 100);
   const abortSec = Math.round(wt * abortPct / 100);
-  return `${exProxy.label} · wait_timeout=${wt}s → ↑☁ ${cloudSec}s · 👑 ${priorSec}s · ✕ ${abortSec}s`;
+  return `${exProxy.label} · wait_timeout=${wt}s → cloud ${cloudSec}s · priority ${priorSec}s · abort ${abortSec}s`;
 }
 
 export function renderTopologyQueuePriorityModal() {
@@ -192,7 +194,7 @@ export function renderTopologyQueuePriorityModal() {
       <div class="topology-policy-modal queue-priority-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("topologyQueuePriorityTitle"))}">
         <div class="topology-card-head">
           <strong>${escapeHtml(t("topologyQueuePriorityTitle"))}</strong>
-          <button class="icon-action compact" type="button" data-topology-queue-priority-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">×</button>
+          <button class="icon-action compact" type="button" data-topology-queue-priority-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>
         </div>
 
         <div class="topology-modal-section-label">${escapeHtml(t("topologyQueueSection"))}</div>
@@ -201,14 +203,14 @@ export function renderTopologyQueuePriorityModal() {
         <div class="topology-pct-section">
           <div class="topology-pct-track" data-qp-track>
             <div class="topology-pct-fill" data-qp-fill style="width:${al}%"></div>
-            <div class="topology-pct-handle cloud" data-qp-handle="cloudFallbackPct" style="left:${cl}%" title="↑☁ Cloud fallback — transparently redirect to cloud at this % of wait_timeout" role="slider" aria-label="Cloud fallback %" aria-valuenow="${cloudPct}" aria-valuemin="0" aria-valuemax="100" tabindex="0">
-              <span class="qp-handle-icon">↑☁</span><span class="qp-handle-pct">${cloudPct}%</span>
+            <div class="topology-pct-handle cloud" data-qp-handle="cloudFallbackPct" style="left:${cl}%" title=" Cloud fallback — transparently redirect to cloud at this % of wait_timeout" role="slider" aria-label="Cloud fallback %" aria-valuenow="${cloudPct}" aria-valuemin="0" aria-valuemax="100" tabindex="0">
+              <span class="qp-handle-icon">${CaravanIcon.html("to-cloud")}</span><span class="qp-handle-pct">${cloudPct}%</span>
             </div>
-            <div class="topology-pct-handle priority" data-qp-handle="priorityPreemptPct" style="left:${pl}%" title="👑 Priority preempt — trigger preemption at this % of wait_timeout" role="slider" aria-label="Priority preempt %" aria-valuenow="${priorPct}" aria-valuemin="0" aria-valuemax="100" tabindex="0">
-              <span class="qp-handle-icon">👑</span><span class="qp-handle-pct">${priorPct}%</span>
+            <div class="topology-pct-handle priority" data-qp-handle="priorityPreemptPct" style="left:${pl}%" title=" Priority preempt — trigger preemption at this % of wait_timeout" role="slider" aria-label="Priority preempt %" aria-valuenow="${priorPct}" aria-valuemin="0" aria-valuemax="100" tabindex="0">
+              <span class="qp-handle-icon">${CaravanIcon.html("priority")}</span><span class="qp-handle-pct">${priorPct}%</span>
             </div>
-            <div class="topology-pct-handle abort" data-qp-handle="queueAbortPct" style="left:${al}%" title="✕ Queue abort — return 503 at this % of wait_timeout" role="slider" aria-label="Queue abort %" aria-valuenow="${abortPct}" aria-valuemin="1" aria-valuemax="100" tabindex="0">
-              <span class="qp-handle-icon">✕</span><span class="qp-handle-pct">${abortPct}%</span>
+            <div class="topology-pct-handle abort" data-qp-handle="queueAbortPct" style="left:${al}%" title=" Queue abort — return 503 at this % of wait_timeout" role="slider" aria-label="Queue abort %" aria-valuenow="${abortPct}" aria-valuemin="1" aria-valuemax="100" tabindex="0">
+              <span class="qp-handle-icon">${CaravanIcon.html("abort")}</span><span class="qp-handle-pct">${abortPct}%</span>
             </div>
           </div>
           <div class="topology-pct-axis"><span>0%</span><span>50%</span><span>100%</span></div>
@@ -217,7 +219,7 @@ export function renderTopologyQueuePriorityModal() {
 
         <div class="topology-policy-grid" style="margin-top:10px">
           <label title="Reserve the local slot for the same proxy N seconds after its request finishes. 0 = disabled.">${escapeHtml(t("topologyStickySlot"))}<input name="stickySlotSec" type="number" min="0" max="120" value="${escapeHtml(String(ss))}" data-topology-qp-policy="stickySlotSec"></label>
-          <label title="After 👑 preemption fires, how long to wait for the active request to release the slot after the stop signal before giving up.">${escapeHtml(t("topologyPreemptGrace"))}<input name="preemptGraceSec" type="number" min="1" max="300" value="${escapeHtml(String(pg))}" data-topology-qp-policy="preemptGraceSec"></label>
+          <label title="After preemption fires, how long to wait for the active request to release the slot after the stop signal before giving up.">${escapeHtml(t("topologyPreemptGrace"))}<input name="preemptGraceSec" type="number" min="1" max="300" value="${escapeHtml(String(pg))}" data-topology-qp-policy="preemptGraceSec"></label>
           <label class="topology-checkbox" style="grid-column:1/-1"><input name="preemptEnabled" type="checkbox"${pe ? " checked" : ""} data-topology-qp-policy="preemptEnabled"> ${escapeHtml(t("topologyPreemptCheckbox"))}</label>
         </div>
 
@@ -245,7 +247,7 @@ export function renderTopologyRawConfigModal() {
       <div class="topology-policy-modal raw-config-modal" role="dialog" aria-modal="true" aria-label="agent-proxies.json">
         <div class="topology-card-head">
           <strong>${escapeHtml(topologyRawConfigPath || "agent-proxies.json")}</strong>
-          <button class="icon-action compact" type="button" data-topology-raw-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">×</button>
+          <button class="icon-action compact" type="button" data-topology-raw-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>
         </div>
         <div class="topology-policy-hint">${t("policyStoredHint")}</div>
         <pre class="topology-raw-config">${escapeHtml(topologyRawConfigText || "(empty)")}</pre>
@@ -286,23 +288,23 @@ export function renderTopologyPriorityModal() {
     const hue = priorityHueForLevel(level);
     return `
       <div class="topology-priority-row" data-priority-row="${escapeHtml(proxy.id)}" draggable="true">
-        <span class="topology-priority-handle" aria-hidden="true" title="Drag to reorder">⠿</span>
+        <span class="topology-priority-handle" aria-hidden="true" title="Drag to reorder">${CaravanIcon.html("grip")}</span>
         <span class="topology-priority-badge" style="background:hsl(${hue},66%,42%)">${level}</span>
         <div class="topology-priority-meta">
           <strong>${escapeHtml(proxy.label || proxy.id || "")}</strong>
           <small>${escapeHtml(proxy.topologyRole || "route")}</small>
         </div>
-        <button class="icon-action compact" type="button" data-priority-remove="${escapeHtml(proxy.id)}" aria-label="Remove priority" title="Remove priority">×</button>
+        <button class="icon-action compact" type="button" data-priority-remove="${escapeHtml(proxy.id)}" aria-label="Remove priority" title="Remove priority">${CaravanIcon.html("close")}</button>
       </div>
     `;
-  }).filter(Boolean).join("") || `<div class="topology-priority-empty">${escapeHtml(t("topologyPriorityEmpty"))}</div>`;
+  }).filter(Boolean).join("") || `<div class="topology-priority-empty">${t("topologyPriorityEmpty", {}, true)}</div>`;
 
   return `
     <div class="topology-policy-overlay" data-topology-priority-overlay>
       <div class="topology-policy-modal queue-priority-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("topologyPrioritySection"))}">
         <div class="topology-card-head">
           <strong>${escapeHtml(t("topologyPrioritySection"))}</strong>
-          <button class="icon-action compact" type="button" data-topology-priority-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">×</button>
+          <button class="icon-action compact" type="button" data-topology-priority-close aria-label="${escapeHtml(t("topologyClose"))}" title="${escapeHtml(t("topologyClose"))}">${CaravanIcon.html("close")}</button>
         </div>
 
         <div class="topology-priority-hint">${escapeHtml(t("topologyPriorityHint"))}</div>
@@ -448,7 +450,7 @@ export async function savePriorityModal() {
 export function topologyLogSummary(row) {
   const item = row.item || {};
   const parts = [
-    row.timeIso || (row.time ? new Date(row.time * 1000).toLocaleString() : ""),
+    row.timeIso || (row.time ? Dating.of(lang).dateTime(row.time) : ""),
     row.event || "",
     row.route || item.route || "",
     item.status || row.status ? `status ${item.status || row.status}` : "",
@@ -462,6 +464,7 @@ export function renderTopologyLogDetail(row) {
   const status = item.status || row.status || 0;
   const isError = status >= 400 || item.error || row.error;
   const sections = [];
+  sections.push(RequestReasoning.details(item));
 
   // Error body from upstream (e.g. chatgpt.com 400 response)
   const errBody = row.upstreamErrorBody;
@@ -543,7 +546,7 @@ export function renderTopologyLogsModal() {
       <div class="topology-policy-modal topology-logs-modal" role="dialog" aria-modal="true" aria-label="Proxy logs">
         <div class="topology-card-head">
           <strong>Proxy Logs</strong>
-          <button class="icon-action compact" type="button" data-topology-logs-close aria-label="Close proxy logs" title="Close">×</button>
+          <button class="icon-action compact" type="button" data-topology-logs-close aria-label="Close proxy logs" title="Close">${CaravanIcon.html("close")}</button>
         </div>
         <div class="topology-logs-toolbar">
           <select data-topology-logs-date>
@@ -551,7 +554,7 @@ export function renderTopologyLogsModal() {
               ? dates.map((date) => `<option value="${escapeHtml(date)}"${date === activeDate ? " selected" : ""}>${escapeHtml(date)}</option>`).join("")
               : `<option value="${escapeHtml(activeDate)}">${escapeHtml(activeDate || t("todayWord"))}</option>`}
           </select>
-          <button class="icon-action compact" type="button" data-topology-logs-refresh aria-label="Refresh logs" title="Refresh">↻</button>
+          <button class="icon-action compact" type="button" data-topology-logs-refresh aria-label="Refresh logs" title="Refresh">${CaravanIcon.html("refresh")}</button>
         </div>
         <div class="topology-log-list">
           ${rows.length ? rows.map((row) => {
@@ -690,8 +693,8 @@ export function renderTopologyScheduleModal() {
     <div class="topology-policy-overlay" data-topology-schedule-overlay>
       <div class="topology-policy-modal schedule-modal">
         <div class="topology-policy-head">
-          <strong>⏱ Schedule — ${escapeHtml(t("topologyRouterTitle"))}</strong>
-          <button class="icon-action compact" type="button" data-schedule-close aria-label="Close" title="Close">×</button>
+          <strong>${CaravanIcon.html("schedule")} Schedule — ${escapeHtml(t("topologyRouterTitle"))}</strong>
+          <button class="icon-action compact" type="button" data-schedule-close aria-label="Close" title="Close">${CaravanIcon.html("close")}</button>
         </div>
         <div class="sched-hint">${escapeHtml(t("schedPaintHint"))}</div>
         <div class="schedule-palette">${palette}</div>

@@ -45,7 +45,7 @@ pub struct Proxy {
     pub efforts: EffortFit,
     /// What the board's reader said of the pictures it read, kept in memory (`captions.rs`).
     pub captions: Captions,
-    /// The way out when a new version comes.
+    /// The way out when the controller starts another one, or is gone.
     pub drain: Arc<Drain>,
     /// The clocks.
     pub clock: Arc<dyn Clock>,
@@ -89,7 +89,7 @@ impl Proxy {
             kept: Arc::new(KeptConnections::default()),
             efforts: EffortFit::default(),
             captions: Captions::default(),
-            drain: Arc::new(Drain::of_program(config.program.clone()).kept_by(config.keeper)),
+            drain: Arc::new(Drain::kept_by(config.keeper)),
             started_at: clock.epoch(),
             requests_seen: AtomicU64::new(0),
             board,

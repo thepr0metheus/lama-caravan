@@ -31,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _node import find_node, probe_args  # noqa: E402
+from _board_source import BoardSource  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
@@ -46,19 +47,37 @@ KEYS = ["modelCacheHead", "modelCacheKeepLabel", "modelCacheKeepHelp", "modelCac
         "modelCacheOffTitle", "modelCacheOffConfirm", "modelCacheIsOff", "modelCacheIsOn", "modelCacheOffWord", "modelCacheLibraryLabel", "modelCacheTurnOn", "modelCacheOnHelp",
         "modelCacheOnTitle", "modelCacheOnConfirm",
         "modelCacheThroughWord", "modelCacheUseFolder", "modelCacheUseThrough", "modelCacheThroughHelp", "modelCacheOffConfirmThrough", "modelCacheIsOffThrough",
-        "modelCacheLibraryNotSet", "modelCacheLibraryHelp", "modelCacheLibrarySave", "modelCacheLibraryIs"]
+        "modelCacheLibraryNotSet", "modelCacheLibraryHelp", "modelCacheLibrarySave", "modelCacheLibraryIs",
+        # Issue #119: a machine with no library is told so before any path is asked.
+        "modelCacheNoLibraryTitle", "modelCacheNoLibrary", "modelCacheNameFolder", "modelCacheKeepOn"]
 
 PROBE = r'''
 import "./_js_globals.mjs";
+import { IconSnapshot } from "./_icon_snapshot.mjs";
+IconSnapshot.useNames();
 import assert from "node:assert/strict";
 const en = (await import("../static/js/i18n/en.js")).default;
 const asked = [], toasts = [], refreshes = [], fieldsAsked = [];
 let answer = true, confirmHook = null, typed = null, chosen = "move", filled = null;
+// The answers of the confirms in turn, when a click asks more than one: the first that is not given here is `answer`.
+let answers = [];
 const prompted = [], choiceAsked = [];
 globalThis.__stubReturns = {
   "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, name) => (vars[name] === undefined ? `{${name}}` : vars[name])),
-  "dialogs.appConfirm": async (message, opts) => { asked.push({ message, opts }); if (confirmHook) confirmHook(); return answer; },
-  "dialogs.appPrompt": async (message, opts) => { prompted.push({ message, opts }); return typed; },
+  "dialogs.appConfirm": async (message, opts) => { asked.push({ message, opts }); if (confirmHook) confirmHook(); return answers.length ? answers.shift() : answer; },
+  // The prompt as the dialog's gate settles it (dialogs.js PromptGate, pinned by scripts/test_js_dialogs.py): an empty box that is needed
+  // never goes back, and a box the caller checks goes back only when the check lets it — otherwise the operator, shown the words, steps back.
+  "dialogs.appPrompt": async (message, opts) => {
+    const entry = { message, opts, checked: null };
+    prompted.push(entry);
+    if (typed === null) return null;
+    if (opts.needed && !String(typed).trim()) return null;
+    if (typeof opts.check === "function") {
+      entry.checked = await opts.check(typed);
+      if (entry.checked?.ok !== true) return null;
+    }
+    return typed;
+  },
   "dialogs.appConfirmChoice": async (message, opts) => { choiceAsked.push({ message, opts }); return chosen; },
   "dialogs.appConfirmFields": async (message, opts) => { fieldsAsked.push({ message, opts }); return filled; },
 };
@@ -67,6 +86,7 @@ globalThis.__fields = { toast: toastEl };
 const spoken = [];
 Object.defineProperty(toastEl, "textContent", { get() { return spoken.at(-1) ?? ""; }, set(v) { spoken.push(v); } });
 const st = await import("../static/js/state.js");
+st.ui.accountRole = "admin";
 const { ModelCacheLine } = await import("../static/js/model-cache.js");
 const { escapeHtml } = await import("../static/js/utils.js");
 const pass = [];
@@ -76,9 +96,24 @@ const GB = 2 ** 30;
 const FACTS = { keep: 1, managedBytes: 12 * GB, foreign: { files: 3, bytes: 67 * GB, folders: [{ folder: "hand-copied", files: 2, bytes: 61 * GB }, { folder: "speech", files: 1, bytes: 6 * GB }] },
                 disk: { totalBytes: 900 * GB, freeBytes: 400 * GB } };
 const node = (facts, id = "h1") => ({ id, name: "Box", modelCache: facts });
-const reset = () => { asked.length = 0; toasts.length = 0; refreshes.length = 0; spoken.length = 0; answer = true; confirmHook = null; typed = null; prompted.length = 0; choiceAsked.length = 0; chosen = "move"; fieldsAsked.length = 0; filled = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; };
+const reset = () => { asked.length = 0; toasts.length = 0; refreshes.length = 0; spoken.length = 0; answer = true; answers = []; confirmHook = null; typed = null; prompted.length = 0; choiceAsked.length = 0; chosen = "move"; fieldsAsked.length = 0; filled = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {}; };
 const refresh = async () => { refreshes.push(1); };
 const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c.method, body: JSON.parse(c.body) }));
+
+// One source for the drawer and disk details. A path belongs to one shelf even on the same disk.
+{
+  const file = "q/part", cache = { file, bytes: 0, inUse: true, lastRun: 123 }, work = { file, bytes: 8, inUse: false, lastRun: null };
+  const row = (fact) => ({ name: "q", bytes: fact.bytes, files: [file], fileFacts: [fact] });
+  for (const mount of ["/slow", "/fast"]) {
+    const line = ModelCacheLine.of(node({ keep: 2, disk: { mount: "/slow" }, inventory: [row(cache)],
+      work: { dir: "/ssd", chosen: true, disk: { mount }, inventory: [row(work)] } }));
+    eq(line.shelves.map(([name, source]) => [name, source.disk.mount, source.inventory[0].fileFacts]),
+      [["cache", "/slow", [cache]], ["work", mount, [work]]], "same relative name, distinct readings per shelf");
+  }
+  const old = ModelCacheLine.of(node({keep: 1, inventory: [{name: "q", bytes: 6, files: [file, "q/more"]}], work: {dir: "/ssd", chosen: false}}));
+  eq(old.shelves.map(([name, source]) => [name, source.inventory[0].fileFacts ?? null]), [["cache", null]], "no invented bytes or dates for legacy groups");
+  eq(ModelCacheLine.of(null).shelves, [], "missing inventory");
+}
 
 // ── for whom the line is drawn ──
 {
@@ -386,7 +421,7 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
         `negative: a disk ${why} draws no sign — the sign says only what the scout measured, and a disk that has not been measured is not called roomy either`);
   }
   const chip = line(1000, 60).diskChipHtml();
-  pin(chip.includes('class="node-disk-low" data-t="node-disk-low" data-t-id="h1"') && chip.includes("⚠ ") && chip.includes("<span data-live-diskpct>disk 94% full</span>"),
+  pin(chip.includes('class="node-disk-low" data-t="node-disk-low" data-t-id="h1"') && chip.includes("⟦warn⟧ ") && chip.includes("<span data-live-diskpct>disk 94% full</span>"),
       "the sign names its machine and says how full the disk is, with the live hook on the words");
   pin(chip.includes('title="The disk that holds this machine&#39;s model cache is almost full: 90% or more is used.') && chip.includes("out-of-space error"),
       "the tip says what the rule is (90 % or more) and why it matters — read from the class's threshold");
@@ -412,10 +447,10 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
   const found = { "[data-cache-keep]": boxes, "[data-cache-budget]": budgets, "[data-cache-work-budget]": limits, "[data-cache-dir]": folders, "[data-cache-delete-foreign]": buttons };
   const root = { querySelectorAll(selector) { asks.push(selector); return found[selector] || []; } };
   ModelCacheLine.bind(root, refresh);
-  pin(asks.join(",") === "[data-cache-keep],[data-cache-budget],[data-cache-work-budget],[data-cache-dir],[data-cache-clear],[data-cache-off],[data-cache-on],[data-cache-library],[data-cache-through],[data-cache-dir-remove],[data-cache-work],[data-cache-work-remove],[data-cache-delete-foreign]"
+  pin(asks.join(",") === "[data-work-inventory],[data-cache-keep],[data-cache-budget],[data-cache-work-budget],[data-cache-dir],[data-cache-clear],[data-cache-off],[data-cache-on],[data-cache-library],[data-cache-through],[data-cache-dir-remove],[data-cache-work],[data-cache-work-remove],[data-engine-data],[data-cache-delete-foreign],[data-cache-fold]"
       && [...boxes, ...budgets, ...limits].every((b) => typeof b.handlers.change === "function")
       && [...buttons, ...folders].every((b) => typeof b.handlers.click === "function"),
-      "every box and every button under the card's container gets its handler, found by its data attribute — the budget's box and the folder's button (2.38) too, and Strata's limit");
+      "every box and every button under the card's container gets its handler, found by its data attribute — the budget's box and the folder's button (2.38) too, and the SSD cache's limit");
   st.setTopology({ nodes: [node({ ...FACTS, foreign: { files: 1, bytes: 5 * GB, folders: [] } })] });
   reset();
   let stopped = 0;
@@ -435,7 +470,7 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
                  modelCacheFreed: "n,size", modelCacheNothingYet: "host",
                  diskLowChip: "pct", diskLowTitle: "limit",
                  modelCacheBudgetHelp: "n", modelCacheBudgetSet: "host,size", modelCacheBudgetOff: "host", modelCacheDirPrompt: "host",
-                 modelCacheMoved: "dir,host" };
+                 modelCacheMoved: "dir,host", modelCacheNoLibrary: "host,limit", modelCacheNoLibraryTitle: "", modelCacheNameFolder: "", modelCacheKeepOn: "" };
   const lacking = [], wrong = [], same = [];
   for (const lang of langs) {
     const m = (await import(`../static/js/i18n/${lang}.js`)).default;
@@ -452,6 +487,32 @@ const sent = () => globalThis.__fetchCalls.map((c) => ({ path: c.path, method: c
   eq(wrong, [], "every language fills the holes the code fills — host, number, size, free, total — and no other");
   eq(same, [], "no language is left with the English text");
   eq(Object.entries(want).filter(([key, h]) => holes(en[key]) !== h).map(([key]) => key), [], "and the English words have exactly those holes");
+}
+
+// #695: no folder budgets on the reserve-aware card, no implicit move on enable.
+{
+  const item = {name:"a/b",files:["a/b/m.gguf"],bytes:GB,loading:false,inUse:false,held:false,complete:true};
+  const facts = {...FACTS, reserveBytes:20*GB, off:true, dir:"/cache", budgetBytes:10*GB,
+    work:{dir:"/work",chosen:true,inventory:[item]}};
+  const give = (row) => st.setTopology({nodes:[node({...facts,work:{...facts.work,inventory:[row]}})]});
+  st.ui.accountRole = "viewer";
+  for (const report of [facts, FACTS]) pin(!/data-cache-/.test(ModelCacheLine.of(node(report)).html()), "read-only card has no mutating controls");
+  st.ui.accountRole = "admin";
+  reset();give(item);
+  await ModelCacheLine.turnOn("h1",refresh);
+  eq(sent().map(({body})=>body),[{hostId:"h1",off:false}],"enabling keeps both original paths and sends no old limits");
+  pin(asked.length===1&&!fieldsAsked.length,"a confirmation without folder or budget inputs");
+  for(const change of [{held:true},{inUse:true},{complete:false},{loading:true},{held:null},{inUse:null},{files:[]}]) {
+    reset();give({...item,...change});
+    await ModelCacheLine.deleteWorkQuant("h1",item.name,refresh);
+    eq([asked.length,sent().length],[0,0],"unknown or protected rows cannot be removed");
+  }
+  reset();give(item);confirmHook=()=>give({...item,held:true});
+  await ModelCacheLine.deleteWorkQuant("h1",item.name,refresh);
+  eq([asked.length,sent().length],[1,0],"a new group hold cancels the confirmed removal");
+  reset();give(item);confirmHook=()=>{item.bytes=2*GB;};
+  await ModelCacheLine.deleteWorkQuant("h1",item.name,refresh);
+  eq([asked.length,sent().length],[1,0],"a changed size cannot be substituted during confirmation");
 }
 
 for (const why of pass) console.log("  ok  " + why);
@@ -484,36 +545,105 @@ for (const why of pass) console.log("  ok  " + why);
   globalThis.__fetchReply["/api/topology/client-llama/cache-clear"] = { __status: 502, error: "h1 unreachable" };
   await ModelCacheLine.clear("h1", refresh);
   eq([spoken, refreshes.length], [["h1 unreachable"], 1], "negative: a refusal is said in its words");
+  // Turn off on a machine that cannot read a model through the controller (issue #119). Its scout knows no library: said at once, in words,
+  // with the two ways there are — and no path window opens.
+  const LOOK = (path) => `/api/topology/client-llama/cache-library?hostId=h1&path=${encodeURIComponent(path)}`;
+  const THERE = (path) => ({ ok: true, hostId: "h1", look: { ok: true, path, state: "folder", marked: true, name: "Main", models: 12, more: false } });
   reset();
-  typed = " /mnt/lib ";
-  globalThis.__fetchReply["/api/topology/client-llama/cache-off"] = { ok: true, result: { ok: true, off: true, library: "/mnt/lib", removed: 5, freedBytes: 95 * GB } };
-  await ModelCacheLine.turnOff("h1", refresh);
-  eq([prompted[0].message, asked[0].opts.title, asked[0].opts.detail, asked[0].opts.confirmLabel, asked[0].message.includes("95.0 GB"), asked[0].message.includes("6 minutes")],
-     ["Where does the library lie on Box? The full path of the folder on that machine:", "Turn off the model cache?", "/mnt/lib", "Turn off…", true, true],
-     "Turn off asks where the library lies, then names what a start will cost and what goes");
-  eq(sent(), [{ path: "/api/topology/client-llama/cache-off", method: "POST", body: { hostId: "h1", off: true, library: "/mnt/lib" } }], "yes: the machine, the switch and the library, trimmed");
-  eq(spoken, ["The model cache of Box is off: models are read from /mnt/lib · Freed 95.0 GB · files deleted: 5"], "it says from where it reads now and what went");
-  for (const [word, why] of [[null, "the question cancelled"], ["  ", "an empty path"]]) {
-    reset();
-    typed = word;
-    await ModelCacheLine.turnOff("h1", refresh);
-    eq([asked.length, sent().length, refreshes.length], [0, 0, 0], `negative: ${why} — no second question, nothing sent`);
-  }
-  reset();
-  typed = "/mnt/lib";
   answer = false;
   await ModelCacheLine.turnOff("h1", refresh);
-  eq([asked.length, sent().length], [1, 0], "negative: Cancel on the second question turns nothing off");
+  eq([asked.length, asked[0].opts.title, asked[0].opts.confirmLabel, asked[0].opts.cancelLabel, asked[0].opts.danger, prompted.length, sent(), refreshes.length],
+     [1, "Nowhere to read models from", "Name the folder…", "Keep the cache on", false, 0, [], 0],
+     "no library on the machine: Turn off says so at once and opens no path window; keeping the cache on sends nothing");
+  pin(asked[0].message.startsWith("There is no library folder on Box: with the cache off it would have nowhere to read models from.")
+      && asked[0].message.includes("Connect the library to this machine") && asked[0].message.includes("“At most” limits how much of the disk it takes"),
+      "the window says why in plain words, and the two real ways: connect the library, or keep the cache on — its limit named as its box names it");
+  const { budgetBytes: _noBudget, ...KEEPS } = ON;
+  st.setTopology({ nodes: [node(KEEPS)] });
   reset();
-  typed = "/mnt/lib";
+  answer = false;
+  await ModelCacheLine.turnOff("h1", refresh);
+  pin(asked[0].message.includes("“Keeps the last” limits"), "a scout that keeps the last models, not a size, is pointed at its own box");
+  st.setTopology({ nodes: [node(ON)] });
+  // He connected it: the folder is asked, and the scout looks at it before the last question.
+  reset();
+  answers = [true];
+  typed = " /Volumes/models ";
+  globalThis.__fetchReply[LOOK("/Volumes/models")] = THERE("/Volumes/models");
+  globalThis.__fetchReply["/api/topology/client-llama/cache-off"] = { ok: true, result: { ok: true, off: true, library: "/Volumes/models", removed: 5, freedBytes: 95 * GB } };
+  await ModelCacheLine.turnOff("h1", refresh);
+  const ask = prompted[0]?.opts || {};
+  eq([prompted[0]?.message, ask.value, ask.placeholder, ask.example, ask.needed, ask.confirmLabel],
+     ["Where does the library lie on Box? The full path of the folder on that machine:", "", "", true, "Type the full path of the folder first.", "Next"],
+     "the folder asked: the box empty, no placeholder for a machine whose system is not said, and Next waits for a path and says why");
+  eq([asked.length, asked[1]?.opts.title, asked[1]?.opts.detail, asked[1]?.opts.confirmLabel, asked[1]?.message.includes("95.0 GB"), asked[1]?.message.includes("6 minutes")],
+     [2, "Turn off the model cache?", "/Volumes/models", "Turn off…", true, true],
+     "the last question names the folder exactly as typed, trimmed — never a placeholder — what a start will cost and what goes");
+  pin(asked[1].message.startsWith("The folder is there on Box: it is the caravan's library “Main”; models in it: 12.\n\n"), "and first what the scout found there");
+  eq(sent().map((c) => [c.method, c.path, c.body]),
+     [["GET", LOOK("/Volumes/models"), null], ["POST", "/api/topology/client-llama/cache-off", { hostId: "h1", off: true, library: "/Volumes/models" }]],
+     "the scout looks at the folder before anything turns off; yes: the machine, the switch and the library");
+  eq(spoken, ["The model cache of Box is off: models are read from /Volumes/models · Freed 95.0 GB · files deleted: 5"], "it says from where it reads now and what went");
+  for (const [platform, example] of [["darwin", "/Volumes/…"], ["linux", "/mnt/…"], ["windows", ""], ["", ""]]) {
+    st.setTopology({ nodes: [{ ...node(ON), platform }] });
+    reset();
+    answers = [true];
+    await ModelCacheLine.turnOff("h1", refresh);
+    eq([prompted[0].opts.placeholder, prompted[0].opts.example, prompted[0].opts.value], [example, true, ""],
+       `the placeholder suits the machine's system (${platform || "none said"}): ${example || "none"} — an example Tab does not take, never a value`);
+  }
+  st.setTopology({ nodes: [node(ON)] });
+  reset();
+  answers = [true];
+  typed = "/Volumes/nope";
+  globalThis.__fetchReply[LOOK("/Volumes/nope")] = { ok: true, hostId: "h1", look: { ok: true, path: "/Volumes/nope", state: "missing" } };
+  await ModelCacheLine.turnOff("h1", refresh);
+  eq([prompted[0].checked, asked.length, sent().map((c) => c.method), refreshes.length],
+     [{ ok: false, words: "There is no such folder on Box. Is the library mounted? Type the folder where it is mounted." }, 1, ["GET"], 0],
+     "negative: a folder that is not there keeps the box open with the scout's answer in words — no last question, nothing turned off");
+  for (const [word, why] of [[null, "the question cancelled"], ["  ", "an empty box (Next waits for a path)"]]) {
+    reset();
+    answers = [true];
+    typed = word;
+    await ModelCacheLine.turnOff("h1", refresh);
+    eq([asked.length, sent().length, refreshes.length], [1, 0, 0], `negative: ${why} — the scout is not asked, no last question, nothing sent`);
+  }
+  reset();
+  answers = [true, false];
+  typed = "/Volumes/models";
+  globalThis.__fetchReply[LOOK("/Volumes/models")] = THERE("/Volumes/models");
+  await ModelCacheLine.turnOff("h1", refresh);
+  eq([asked.length, sent().map((c) => c.method)], [2, ["GET"]], "negative: Cancel on the last question turns nothing off");
+  reset();
+  answers = [true];
+  typed = "/Volumes/models";
+  globalThis.__fetchReply[LOOK("/Volumes/models")] = THERE("/Volumes/models");
   globalThis.__fetchReply["/api/topology/client-llama/cache-off"] = { __status: 502, error: "h1: library must be a folder on this machine" };
   await ModelCacheLine.turnOff("h1", refresh);
-  eq([spoken, refreshes.length], [["h1: library must be a folder on this machine"], 1], "negative: a folder that is not there is said in the scout's words");
-  st.setTopology({ nodes: [node(OFF)] });
+  eq([spoken, refreshes.length], [["h1: library must be a folder on this machine"], 1], "negative: what the scout still refuses at the end is said in its words — the last word stays its");
+  // A look that did not happen is said so, and is never a folder found there.
+  for (const [reply, words, why] of [
+    [{ ok: true, hostId: "h1", look: null }, "The folder is not checked: the scout of Box cannot look at folders yet — update it from the … menu.", "a scout of before"],
+    [{ __status: 502, error: "h1 unreachable: timed out" }, "The folder is not checked: h1 unreachable: timed out.", "a scout that could not be asked"],
+  ]) {
+    reset();
+    answers = [true];
+    typed = "/Volumes/models";
+    globalThis.__fetchReply[LOOK("/Volumes/models")] = reply;
+    await ModelCacheLine.turnOff("h1", refresh);
+    pin(asked[1]?.message.startsWith(`${words} The folder is checked once more when the cache turns off.\n\n`) && !asked[1].message.includes("The folder is there"),
+        `${why}: the last question says the folder was not checked — never that it is there`);
+  }
+  // The scout knows where the library lies: the box holds it, as a value, and it is looked at all the same.
+  st.setTopology({ nodes: [{ ...node({ ...ON, library: "/mnt/lib" }), platform: "linux" }] });
   reset();
-  typed = "";
+  typed = "/mnt/lib";
+  globalThis.__fetchReply[LOOK("/mnt/lib")] = THERE("/mnt/lib");
+  globalThis.__fetchReply["/api/topology/client-llama/cache-off"] = { ok: true, result: { ok: true, off: true, library: "/mnt/lib", removed: 0, freedBytes: 0 } };
   await ModelCacheLine.turnOff("h1", refresh);
-  eq([prompted.length, asked[0].opts.detail, sent()[0].body.library], [0, "/mnt/lib", "/mnt/lib"], "the scout found the library, or was told it: where it lies is not asked, and the question names it");
+  eq([asked.length, prompted[0].opts.value, prompted[0].opts.placeholder, asked[0].opts.detail, sent().map((c) => c.method)],
+     [1, "/mnt/lib", "/mnt/…", "/mnt/lib", ["GET", "POST"]],
+     "the library the machine knows: no window that says there is none; the box holds it as a value, the placeholder stays an example, and the scout looks first");
   // Turn on asks first, with the cache's folder and its limit in the same window (the owner, 2026-11-03: "it turns on at once — show such a window").
   const OFF_BUDGET = { ...OFF, budgetBytes: 50 * GB };
   st.setTopology({ nodes: [node(OFF_BUDGET)] });
@@ -524,8 +654,8 @@ for (const why of pass) console.log("  ok  " + why);
   eq([fieldsAsked[0].opts.title, fieldsAsked[0].opts.confirmLabel, fieldsAsked[0].opts.danger, fieldsAsked[0].opts.fields.map((f) => [f.key, f.value, f.kind || "text"])],
      ["Turn the model cache on?", "Turn on", false, [["dir", "/home/u/cache", "text"], ["budget", 50, "number"]]],
      "Turn on asks first, not in red, with the folder and the limit the cache has now in its boxes");
-  pin(fieldsAsked[0].message.startsWith("On Box, a model will be copied into this folder") && fieldsAsked[0].message.includes("Strata's folder is apart"),
-      "the question says what turning on does, and that Strata's folder is not touched");
+  pin(fieldsAsked[0].message.startsWith("On Box, a model will be copied into this folder") && fieldsAsked[0].message.includes("The SSD cache is apart"),
+      "the question says what turning on does, and that the SSD cache is not touched");
   eq([sent(), spoken, refreshes.length], [[{ path: "/api/topology/client-llama/cache-off", method: "POST", body: { hostId: "h1", off: false } }], ["The model cache of Box is on"], 1],
      "nothing changed in the boxes: only the switch is sent");
   reset();
@@ -612,27 +742,37 @@ for (const why of pass) console.log("  ok  " + why);
   st.setTopology({ nodes: [node(ON)] });
   reset();
   typed = " /mnt/lib ";
+  globalThis.__fetchReply[LOOK("/mnt/lib")] = THERE("/mnt/lib");
   globalThis.__fetchReply["/api/topology/client-llama/cache-off"] = { ok: true, result: { ok: true, off: false, library: "/mnt/lib" } };
   await ModelCacheLine.nameLibrary("h1", refresh);
-  eq([asked.length, prompted[0].opts.confirmLabel, sent(), spoken, refreshes.length],
-     [0, "Save", [{ path: "/api/topology/client-llama/cache-off", method: "POST", body: { hostId: "h1", off: false, library: "/mnt/lib" } }], ["The library of Box is at /mnt/lib"], 1],
-     "the library named: no second question, the cache stays as it is, and it is said");
+  eq([asked.length, prompted[0].opts.confirmLabel, prompted[0].opts.needed, prompted[0].opts.example, sent(), spoken, refreshes.length],
+     [0, "Save", "Type the full path of the folder first.", true,
+      [{ path: LOOK("/mnt/lib"), method: "GET", body: null }, { path: "/api/topology/client-llama/cache-off", method: "POST", body: { hostId: "h1", off: false, library: "/mnt/lib" } }],
+      ["The library of Box is at /mnt/lib"], 1],
+     "the library named: the same question as Turn off's, looked at by the scout first; no second question, the cache stays as it is, and it is said");
   for (const [word, why] of [[null, "cancelled"], ["  ", "empty"]]) {
     reset();
     typed = word;
     await ModelCacheLine.nameLibrary("h1", refresh);
     eq([sent().length, refreshes.length], [0, 0], `negative: ${why} — nothing sent`);
   }
+  reset();
+  typed = "/mnt/nope";
+  globalThis.__fetchReply[LOOK("/mnt/nope")] = { ok: true, hostId: "h1", look: { ok: true, path: "/mnt/nope", state: "missing" } };
+  await ModelCacheLine.nameLibrary("h1", refresh);
+  eq([prompted[0].checked?.ok, sent().map((c) => c.method), refreshes.length], [false, ["GET"], 0], "negative: a folder that is not there is not saved: the box stays open with the scout's words");
   st.setTopology({ nodes: [node(OFF)] });
   reset();
   typed = "/mnt/lib";
+  globalThis.__fetchReply[LOOK("/mnt/lib")] = THERE("/mnt/lib");
   await ModelCacheLine.nameLibrary("h1", refresh);
-  eq(sent().length, 0, "negative: the same folder — nothing sent");
+  eq([prompted[0].opts.value, sent().filter((c) => c.method === "POST").length], ["/mnt/lib", 0], "negative: the same folder — the box held it, and nothing is sent");
   reset();
   typed = "/mnt/other";
+  globalThis.__fetchReply[LOOK("/mnt/other")] = THERE("/mnt/other");
   globalThis.__fetchReply["/api/topology/client-llama/cache-off"] = { ok: true, result: { ok: true, off: true, library: "/mnt/other" } };
   await ModelCacheLine.nameLibrary("h1", refresh);
-  eq(sent()[0].body, { hostId: "h1", off: true, library: "/mnt/other" }, "with the cache off, another library leaves it off");
+  eq(sent().find((c) => c.method === "POST")?.body, { hostId: "h1", off: true, library: "/mnt/other" }, "with the cache off, another library leaves it off");
   const clicks = {};
   const button = (hook, id) => ({ dataset: { [hook]: id }, addEventListener: (_, fn) => { clicks[hook] = fn; } });
   ModelCacheLine.bind({ querySelectorAll: (sel) => ({ "[data-cache-clear]": [button("cacheClear", "h1")], "[data-cache-off]": [button("cacheOff", "h1")], "[data-cache-on]": [button("cacheOn", "h1")], "[data-cache-through]": [button("cacheThrough", "h1")], "[data-cache-library]": [button("cacheLibrary", "h1")] }[sel] || []) }, refresh);
@@ -647,19 +787,19 @@ def wiring():
     """The card, the redraw and the live patch go through the class: the group draws the line from it, the render binds it, fingerprints it and patches its
     figures — no handler, no fingerprint and no figure words of the board's own."""
     render = (ROOT / "static" / "js" / "topology-render.js").read_text(encoding="utf-8")
-    nodes = (ROOT / "static" / "js" / "topology-nodes.js").read_text(encoding="utf-8")
+    nodes = BoardSource.text()
     problems = []
-    group = nodes[nodes.index("export function nodeCaravanGroupHtml"):]
-    group = group[:group.index("\n}\n")]
-    if group.count("ModelCacheLine.of(n).html()") != 1 or not re.search(r"\$\{strip\}\$\{ModelCacheLine\.of\(n\)\.html\(\)\}\$\{add\}", group):
-        problems.append("nodeCaravanGroupHtml must draw the cache line once, between the strip and '+ Add model', from ModelCacheLine.of(n).html()")
+    group = nodes[nodes.index("static nodeCaravanGroupHtml"):]
+    group = group[:group.index("\n  }\n")]
+    if group.count("ModelCacheLine.of(n).html()") != 1 or not re.search(r"\$\{strip\}\$\{ModelCacheLine\.of\(n\)\.html\(\)\}\$\{said\}", group):
+        problems.append("nodeCaravanGroupHtml must draw the cache line once, between the strip and the 'models without a cell' line, from ModelCacheLine.of(n).html() (the '+ Add model' button is gone, issue #11)")
     if len(re.findall(r'ModelCacheLine\.bind\(\$\("topologyLlamaServers"\), refreshTopology\)', render)) != 1:
         problems.append("topology-render.js must bind the cache line of #topologyLlamaServers through ModelCacheLine.bind, once, with refreshTopology")
     if "ModelCacheLine.of(n).fingerprint()" not in render:
         problems.append("the structure fingerprint's hosts part must carry ModelCacheLine.of(n).fingerprint(): a setting changed elsewhere would not redraw the card")
     if '_liveSet(nodeEl, "[data-live-cachefigures]", ModelCacheLine.of(n).figures())' not in render:
         problems.append("syncTopologyLive must patch what the cache holds and what the disk has left from ModelCacheLine.of(n).figures()")
-    if len(re.findall(r"\$\{scoutOldChipHtml\(n\)\}\s*\$\{ModelCacheLine\.of\(n\)\.diskChipHtml\(\)\}", nodes)) != 2:
+    if len(re.findall(r"\$\{HostWords\.scoutOldChipHtml\(n\)\}\s*\$\{ModelCacheLine\.of\(n\)\.diskChipHtml\(\)\}", nodes)) != 2:
         problems.append("both heads of a machine (the main board's glance and the machine's own card) must draw ModelCacheLine.of(n).diskChipHtml() right after the scout-old chip, once each")
     if '_liveSet(nodeEl, "[data-live-diskpct]", ModelCacheLine.of(n).diskWords())' not in render:
         problems.append("syncTopologyLive must patch how full the disk is from ModelCacheLine.of(n).diskWords()")

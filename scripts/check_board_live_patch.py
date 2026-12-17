@@ -27,6 +27,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _board_source import BoardSource  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 
 #: Fact → (what it looks like in code, its sole source file, the function's name).
@@ -35,8 +38,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SHARED_FACTS = {
     "возраст отчёта скаута": (
         re.compile(r't\("nodeScoutLastReport"'),
-        "static/js/topology-nodes.js",
-        "hostAgeText",
+        "static/js/host-words.js",
+        "HostWords",
     ),
     # 1.3.588: whether a cell's line breathes or holds a speed. The builder and the patch both ask the class; a copy of the rule in either
     # would let the ring and the word `last` disagree after one poll tick.
@@ -53,12 +56,28 @@ SHARED_FACTS = {
         "static/js/cell-memory.js",
         "CellMemory",
     ),
+    # Issue #82 (2026-11-14): a machine's RAM in its processor's row — the figures, the bar's share, the line's hover word. The builder and
+    # the patch each read the report (`RAM ${ram.usedGb}/${ram.totalGb} GB` in both) and both drew a RAM nobody measured as an empty bar;
+    # both ask the class now (MachineCpu.rowHtml and .patch).
+    "RAM машины в строке процессора (цифры, полоса, подсказка)": (
+        re.compile(r"\bram\.usedGb\b"),
+        "static/js/machine-cpu.js",
+        "MachineCpu",
+    ),
+    # Issue #341: a machine's sensors in the head of its card — the hottest one, its words, its colour (held between readings), its dimness.
+    # The builder and the patch both ask the class; a second reading of `temperatures` would let the head change its word on a tick, and the
+    # colour it keeps at a limit (80 → 79 → 80) lives in the class's memory alone.
+    "датчики температуры машины в заголовке карточки (самый горячий, цвет, тусклость)": (
+        re.compile(r"\b(?:n|node)\.temperatures\b"),
+        "static/js/machine-heat.js",
+        "MachineHeat",
+    ),
 }
 
 #: Files that draw the board: the builder, the patcher, and everything in between.
 BOARD_FILES = ("static/js/topology-render.js", "static/js/topology-activity.js",
                "static/js/topology-proxies.js", "static/js/remote-cells.js",
-               "static/js/topology-nodes.js", "static/js/charts.js")
+               *BoardSource.FILES, "static/js/charts.js")
 
 
 def main():

@@ -32,6 +32,7 @@
     </header>
     <section><h2>Buttons</h2><div id="buttons" class="lineup"></div><p class="note">Main — one to an area · plain · quiet · danger — in a "⋯" menu, asking first · halt — the band's Stop · icon — with a label for a reader.</p></section>
     <section><h2>Switches, choices, filters</h2><div id="controls" class="lineup"></div></section>
+    <section><h2>A strip</h2><div id="strip" style="max-width: 420px; display: flex"></div><p class="note">One row that never wraps: what does not fit scrolls sideways — a swipe, the wheel — and an edge fades while more lies past it.</p></section>
     <section><h2>Badges</h2><div id="badges" class="lineup"></div><p class="note">Only for an exception; the normal gets none.</p></section>
     <section><h2>Status bands</h2><div id="bands" class="stack"></div></section>
     <section><h2>Meters</h2><div id="meters" class="grid"></div><p class="note">A colour per cell, hatching for the other processes, dashes for an estimate. No bar while the total is not known.</p></section>
@@ -40,7 +41,8 @@
     <section><h2>A window frame</h2><div id="frame" style="max-width: 720px"></div></section>
   </main>
   <script type="module">
-    import { Addr, Badge, Band, Button, Frame, Lane, Meter, Pill, Row, Seg, Switch, Tabs } from "../static/js/ui-parts.js";
+    import { Addr, Badge, Band, Button, Frame, Lane, Meter, Pill, Row, Seg, Strip, Switch, Tabs } from "../static/js/ui-parts.js";
+    import { UI_STRIPS } from "../static/js/ui-strips.js";
 
     const put = (id, parts) => { document.getElementById(id).innerHTML = parts.map((p) => (typeof p === "string" ? p : p.html())).join(""); };
     const theme = (name) => { document.documentElement.dataset.theme = name; paintThemes(); };
@@ -52,7 +54,7 @@
     paintThemes();
 
     put("buttons", [
-      new Button({ kind: "main", text: "Add model", icon: "plus" }), new Button({ text: "Open all settings…" }),
+      new Button({ kind: "main", text: "Add model", icon: "plus" }), new Button({ text: "Edit here" }),
       new Button({ kind: "quiet", text: "Log" }), new Button({ kind: "danger", text: "Delete…" }),
       new Button({ kind: "halt", text: "Stop" }), new Button({ kind: "icon", icon: "more", label: "More actions" }),
       new Button({ text: "Change the port…", disabled: true, title: "only a parked cell" })
@@ -63,6 +65,9 @@
       new Seg({ label: "State", options: [{ text: "All", count: 28, on: true }, { text: "Running", count: 1 }, { text: "Stopped", count: 27 }] }),
       new Pill({ text: "Chat", count: 15, on: true }), new Pill({ text: "Voice", count: 4 })
     ]);
+    put("strip", [new Strip({ key: "demo", body: ["All 73", "With an assembly here 31", "💬 LLM 64", "🧬 text → vectors 1", "🎧 speech → text 2", "🔊 text → speech 3",
+      "🗣️ speech → speech 3"].map((text, at) => new Pill({ text: text.replace(/ \d+$/, ""), count: text.match(/\d+$/)[0], on: at === 0 }).html()).join("") })]);
+    UI_STRIPS.bind();
     put("badges", [new Badge({ tone: "good", text: "autostart" }), new Badge({ tone: "busy", text: "will not fit now" }), new Badge({ tone: "bad", text: "crashed 4×" }),
                    new Badge({ tone: "act", text: "new" }), new Badge({ text: "old server" })]);
     put("bands", [
@@ -102,6 +107,12 @@
       tabs: new Tabs({ label: "Cell", cls: "ui-win-tabs", tabs: [{ text: "Overview", on: true }, { text: "Memory" }, { text: "Settings" }, { text: "Log" }, { text: "Talk" }] }).html(),
       body: '<p class="note" style="margin: 0">The tab\'s own content.</p>',
       foot: '<span style="flex: 1">Not applied: CTX_SIZE.</span>' + new Button({ text: "Discard" }).html() + new Button({ kind: "main", text: "Apply" }).html()
+    }), new Frame({
+      title: "llama.cpp", mark: "🦙", facts: "LLM", label: "Engine card: llama.cpp",
+      about: "Notes about the engine: the owner's words, on the lines he broke them on.",
+      band: new Band({ tone: "good", title: "Machines with the engine: 2 of 3" }).html(),
+      tabs: new Tabs({ label: "Engine", cls: "ui-win-tabs", tabs: [{ text: "Machines and versions", on: true }, { text: "Parameters" }, { text: "Description" }] }).html(),
+      body: '<p class="note" style="margin: 0">An engine\'s card (issue #227): its icon before the name, its notes under it.</p>'
     })]);
   </script>
 </body>

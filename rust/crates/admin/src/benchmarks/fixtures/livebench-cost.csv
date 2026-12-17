@@ -1,0 +1,3 @@
+model,design,research,browser,coding,nq_design,nq_research,nq_browser,nq_coding,avg_input_tokens,avg_output_tokens,input_price_per_million,output_price_per_million,out_design,out_research,out_browser,out_coding,long_agentic,nq_long_agentic,out_long_agentic,data_analysis,nq_data_analysis,out_data_analysis,reasoning,nq_reasoning,out_reasoning
+claude-fable-5.1,184.3886,454.5856,768.3499,126.7768,25,22,25,24,5149271,52458,10,50,59570,76812,21867,41078,1445.2861,18,349354,199.971390,150,25855.6,92.947380,202,8870.4
+claude-haiku-5.5,16.5782,44.6320,15.5069,28.0712,25,22,25,24,8997262,165503,0.1,0.5,171437,249671,54123,198189,292.4741,18,3216665,4.720797,150,61935.8,4.161384,202,40788.6

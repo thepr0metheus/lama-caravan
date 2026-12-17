@@ -5,6 +5,7 @@ use os::LocalTime;
 use rules::PythonJson;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The empty object a document starts as.
@@ -36,28 +37,36 @@ impl Unreadable {
     }
 }
 
-/// A document on disk, loaded once and changed in place.
+/// A document on disk, loaded once and changed in place; its file written only with a text it does not hold yet.
 pub struct Store {
     path: PathBuf,
     doc: Mutex<Document>,
+    /// The text the file holds: the last one written, or the file's own as it was read; none while there is no file to hold one. The lock
+    /// is also the writers' turn: two writes of two moments never cross.
+    held: Mutex<Option<String>>,
+    /// Whether the document was changed since the file last took it. A change cannot tell a look from a change of its own, so any says so;
+    /// the text compared before a write is what tells them apart.
+    touched: AtomicBool,
 }
 
 impl Store {
-    /// The file's contents, or empty for a missing file AND for an unreadable one: a corrupt document is a bad start, not a dead process. A file that holds no object reads as empty too.
-    pub fn read_file(path: &Path) -> Document {
+    /// The file's contents, or empty for a missing file AND for an unreadable one: a corrupt document is a bad start, not a dead process. A
+    /// file that holds no object reads as empty too. With the text it holds, when it holds one.
+    fn read_file(path: &Path) -> (Document, Option<String>) {
         let Ok(raw) = std::fs::read(path) else {
-            return Document::new();
+            return (Document::new(), None);
         };
-        match serde_json::from_slice(&raw) {
+        let doc = match serde_json::from_slice(&raw) {
             Ok(Value::Object(fields)) => fields,
             _ => Document::new(),
-        }
+        };
+        (doc, String::from_utf8(raw).ok())
     }
 
     /// The store of the file at `path`.
     pub fn open(path: PathBuf) -> Self {
-        let doc = Self::read_file(&path);
-        Self { path, doc: Mutex::new(doc) }
+        let (doc, held) = Self::read_file(&path);
+        Self { path, doc: Mutex::new(doc), held: Mutex::new(held), touched: AtomicBool::new(false) }
     }
 
     /// Where it lives.
@@ -74,28 +83,55 @@ impl Store {
         look(&self.locked())
     }
 
-    /// A change of the document, in memory: the save is the caller's.
+    /// A change of the document, in memory: the file takes it with its next write (`keep`).
     pub fn change<R>(&self, edit: impl FnOnce(&mut Document) -> R) -> R {
-        edit(&mut self.locked())
+        let mut doc = self.locked();
+        self.touched.store(true, Ordering::SeqCst);
+        edit(&mut doc)
     }
 
-    /// A copy of the document.
-    pub fn snapshot(&self) -> Document {
-        self.locked().clone()
+    /// Whether a change came since the file last took the document.
+    pub fn touched(&self) -> bool {
+        self.touched.load(Ordering::SeqCst)
     }
 
-    /// The document on disk: indent=2 because this file is read and hand-edited during incidents.
-    pub fn save(&self) -> std::io::Result<()> {
-        let text = PythonJson::indented(&Value::Object(self.snapshot()));
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
+    /// The document on disk as `shaped` makes it of a copy, unless the file holds that very text already; whether it wrote. Indented
+    /// because this file is read and hand-edited during incidents. A write that fails leaves the change waiting for the next one.
+    pub fn keep(&self, shaped: impl FnOnce(&mut Document)) -> std::io::Result<bool> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut doc = {
+            let doc = self.locked();
+            self.touched.store(false, Ordering::SeqCst);
+            doc.clone()
+        };
+        shaped(&mut doc);
+        let text = PythonJson::indented(&Value::Object(doc));
+        if held.as_deref() == Some(text.as_str()) {
+            return Ok(false);
         }
-        AtomicFile::write(&self.path, text.as_bytes())
+        let written = self
+            .path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| AtomicFile::write(&self.path, text.as_bytes()));
+        if let Err(error) = written {
+            self.touched.store(true, Ordering::SeqCst);
+            return Err(error);
+        }
+        *held = Some(text);
+        Ok(true)
     }
 
-    /// Replaces every value.
-    pub fn refill(&self, fresh: Document) {
+    /// The file replaced by `text`, as a settings import brings it, and the document by what it says, in the writers' turn: no write of
+    /// the document as it was can come between the two and undo the import.
+    pub fn replace(&self, text: &str) -> std::io::Result<()> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        self.path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+        AtomicFile::write(&self.path, text.as_bytes())?;
+        let (fresh, written) = Self::read_file(&self.path);
         *self.locked() = fresh;
+        *held = written;
+        Ok(())
     }
 
     /// A map under `name`, guaranteed to exist and to have `keys`: what a seed does. In place, and never over a value that is there.

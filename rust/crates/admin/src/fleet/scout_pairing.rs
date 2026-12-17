@@ -139,7 +139,9 @@ impl<'app> ScoutPairing<'app> {
             Ok(raw) => raw,
             Err(HttpError::Status(404, _)) => {
                 return Err(AppError::with_status(
-                    format!("a scout older than 2.0 answers at {url} — update it: git pull and ./install.sh on that machine"),
+                    format!(
+                        "a scout older than 2.0 answers at {url} — update it: run the command of ＋ Add scout on that machine"
+                    ),
                     409,
                 ));
             }
@@ -148,7 +150,9 @@ impl<'app> ScoutPairing<'app> {
             }
             Err(other_error) => {
                 return Err(AppError::with_status(
-                    format!("no scout answers at {url}: {other_error} — is ./install.sh done there, and is the port open?"),
+                    format!(
+                        "no scout answers at {url}: {other_error} — has the command of ＋ Add scout run there, and is the port open?"
+                    ),
                     502,
                 ));
             }
@@ -187,7 +191,7 @@ impl<'app> ScoutPairing<'app> {
         let kept = MachineSettings::of(self.app).kept(&Coerce::text(info.get("hostId")));
         let answer = self.post(&format!("{url}/api/controller-url"), &json!({"url": controller, "token": token}), 20).map_err(|failure| match &failure {
             HttpError::Status(401, _) => AppError::with_status(
-                format!("the scout at {url} is paired with another controller (it holds a different fleet token) — take it off there first, or on that machine run ./uninstall.sh and ./install.sh"),
+                format!("the scout at {url} is paired with another controller (it holds a different fleet token) — take it off there first, or on that machine run ~/caravan-scout/current/scripts/uninstall.sh, then the command of ＋ Add scout"),
                 409,
             ),
             HttpError::Status(..) => AppError::with_status(format!("the scout at {url} refused: {}", Self::words(&failure)), 502),

@@ -1,6 +1,8 @@
 //! Model stores: the controller's own models folder and the libraries beside it. A store's look is a child process: a share that hangs must not hang a page.
 
-use super::store_probe::StoreProbe;
+use super::library_headers::LibraryHeaders;
+use super::model_tables::ModelTables;
+use super::store_probe::{StoreListing, StoreProbe};
 use crate::app::App;
 use net::Randomness;
 use rules::{AppError, Coerce};
@@ -59,6 +61,14 @@ pub struct StoreMemory {
     cache: Mutex<BTreeMap<String, (String, StoreStatus, f64)>>,
     refreshing: Mutex<bool>,
     probe: StoreProbe,
+}
+
+impl StoreMemory {
+    /// The probe the looks are made with: the header pass (`models/library_headers.rs`) asks the same child that listed the files, so a store
+    /// is read by one program with one deadline, not by two that can disagree about where the folder is.
+    pub(crate) fn probe(&self) -> &StoreProbe {
+        &self.probe
+    }
 }
 
 /// The stores this controller knows.
@@ -131,6 +141,13 @@ impl<'app> StoreRegistry<'app> {
         self.memory().cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The memory of `store_id` is let go: the next look at the list is a look at the folder, not at what was measured up to `TTL` ago. A path
+    /// that changed inside a store is such a moment (issue #240, found on #238): the list names folders by what they are called now, and a page
+    /// that came back within the memory's time was shown the old name and said so, while the disk had the new one for a quarter of a minute.
+    pub fn forget(&self, store_id: &str) {
+        drop(self.cache().remove(store_id));
+    }
+
     /// Every store with its latest measurement.
     pub fn statuses(&self, force: bool) -> Vec<Value> {
         let stores = self.stores();
@@ -157,11 +174,15 @@ impl<'app> StoreRegistry<'app> {
 
     fn measure(&self, stale: &[ModelStore], now: f64) {
         const AT_ONCE: usize = 4;
+        // A library is listed by the formats of one weight file the packages declare (#435) and the folders their tables of models name
+        // (#437); the models folder is only weighed here.
+        let (formats, tables) = (&self.app.runners.weight_formats(), &ModelTables::new(&self.app.runners).folders());
         for group in stale.chunks(AT_ONCE) {
             let probe = &self.memory().probe;
             let looks: Vec<Value> = std::thread::scope(|scope| {
+                let listed = |store: &ModelStore| (store.role == "library").then_some(StoreListing { formats, tables });
                 let handles: Vec<_> =
-                    group.iter().map(|store| scope.spawn(move || probe.look(&store.path, store.role == "library"))).collect();
+                    group.iter().map(|store| scope.spawn(move || probe.look(&store.path, listed(store)))).collect();
                 handles
                     .into_iter()
                     .map(|handle| handle.join().unwrap_or_else(|_| json!({"ok": false, "error": "the probe failed"})))
@@ -186,6 +207,7 @@ impl<'app> StoreRegistry<'app> {
         }
         let now = self.app.now();
         let mut rows = Vec::new();
+        let tables = ModelTables::new(&self.app.runners);
         for store in self.stores().iter().filter(|store| store.role == "library") {
             let hit = self.cache().get(&store.id).filter(|(path, _, _)| *path == store.path).map(|(_, status, _)| status.clone());
             let status = hit.unwrap_or_else(|| StoreStatus::new("unknown", "not measured yet", 0));
@@ -194,18 +216,52 @@ impl<'app> StoreRegistry<'app> {
             for row in status.measured.get("entries").and_then(Value::as_array).into_iter().flatten() {
                 // absent-ok: a listing row with no time reads as old.
                 let mtime = row.get(2).and_then(Value::as_f64).unwrap_or_default();
-                found.push(json!({"path": row.get(0), "size": row.get(1), "ageDays": age(mtime), "mtime": mtime.trunc() as i64}));
+                let mut file = Coerce::fields(
+                    &json!({"path": row.get(0), "size": row.get(1), "ageDays": age(mtime), "mtime": mtime.trunc() as i64}),
+                );
+                if let Some(why) = self.unchecked(&store.id, &Coerce::text(row.get(0)), Coerce::whole(row.get(1))) {
+                    // absent-ok: a file whose tensors were checked stays quiet about it: the row's silence is the answer.
+                    file.insert("unchecked".to_string(), json!(why));
+                }
+                found.push(Value::Object(file));
             }
             for row in status.measured.get("dirs").and_then(Value::as_array).into_iter().flatten() {
                 // absent-ok: a listing row with no time reads as old.
                 let mtime = row.get(3).and_then(Value::as_f64).unwrap_or_default();
-                found.push(json!({"path": row.get(0), "kind": row.get(1), "size": row.get(2), "ageDays": age(mtime), "mtime": mtime.trunc() as i64}));
+                let mut folder = json!({"path": row.get(0), "kind": row.get(1), "size": row.get(2), "ageDays": age(mtime), "mtime": mtime.trunc() as i64});
+                if row.get(1).and_then(Value::as_str) == Some(ModelTables::KIND)
+                    && let Some(table) = tables.at(&Coerce::text(row.get(0)))
+                {
+                    Coerce::put(&mut folder, "runner", json!(table.row.id));
+                }
+                found.push(folder);
             }
             found.sort_by_key(|row| Coerce::text(row.get("path")));
             let count = |key: &str| Coerce::i64_or_zero(status.measured.get(key));
             rows.push(json!({"id": store.id, "name": if store.name.is_empty() { &store.id } else { &store.name }, "state": status.state, "path": store.path, "files": found, "more": count("entriesMore") + count("dirsMore")}));
         }
+        // Of what the rows above say about each file — that nobody has read its header — the page is told, and the reading is started behind
+        // this answer: the child that listed the files reads their headers, a chunk at a time (`models/library_headers.rs`, issue #173).
+        LibraryHeaders::of(self.app).read_behind(&rows);
         rows
+    }
+
+    /// Why nobody has checked what a library's file holds: `unread` — its header has not been read yet, and the pass behind this answer is
+    /// reading it; `noheader` — the header was read and says nothing about its tensors, whether because the file is no GGUF the reader knows
+    /// or because a tensor is of a kind whose size the reader does not have (`GgufHeader::fits`). Nothing when the header said whether the
+    /// tensors lie inside the file. And nothing for what this check is not about: a model folder is not a file, and a `.basalt` is not a GGUF
+    /// — its reader says what it holds its own way (`models/basalt_header.rs`). The one place this is worked out: the row says it, and the
+    /// pass takes its work from the row, so the two cannot disagree about which files are left (issue #173).
+    fn unchecked(&self, store_id: &str, rel: &str, size: i64) -> Option<&'static str> {
+        if !rel.to_lowercase().ends_with(".gguf") {
+            // absent-ok: no reason: this check does not reach this file, and does not need to.
+            return None;
+        }
+        match self.app.library_meta.lookup(store_id, rel, size) {
+            None => Some("unread"),
+            Some(said) if said.get("fits").is_some_and(|fits| !fits.is_null()) => None,
+            Some(_) => Some("noheader"),
+        }
     }
 
     /// Measures what is stale on a thread of its own: one at a time.

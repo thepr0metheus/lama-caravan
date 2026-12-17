@@ -1,13 +1,15 @@
 //! The process of one cell: a `llama-server`, or whatever a command cell runs. It knows nothing of ports or phases, only its process and the cell it carries the mark of. Started or adopted, then
 //! running, then stopped or crashed. All state is behind its lock.
 
+use crate::cells::ledger::Promises;
 use crate::process::held::{Held, Inner};
+use crate::process::host::HostProcesses;
 use crate::process::launcher::{LaunchFiles, Launcher, Stopping};
 use crate::process::log::{CellLog, LogPatterns};
 use crate::process::scope::MemoryScope;
 use os::Signals;
 use os::clock::Clock;
-use rules::Coerce;
+use rules::{Coerce, LlamaTree, ScopeCeiling, ScopeSizing};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -22,17 +24,24 @@ pub struct ProcessParts {
     pub scope: Arc<MemoryScope>,
     /// How a log is read.
     pub patterns: Arc<LogPatterns>,
-    /// The machine's memory, in MiB, when it says: `MemoryLedger.meminfo`.
-    pub total_memory_mib: Option<f64>,
+    /// The kernel's word on this machine's memory: the file, not a reading of it. Every start and restart reads it at its own
+    /// moment — the bound of a start belongs to the moment that start makes, after the old instance let its memory go — and
+    /// once at the scout's boot is how the landmine of issue #203 step A1.1 was armed (see `CellProcess::bound`).
+    pub meminfo: PathBuf,
+    /// The questions to the host: which process carries which cell's mark and which scope it stands in — what a starting cell
+    /// must let out of the residents' count, the footprint of its own previous run (issue #203, step A1.1).
+    pub processes: HostProcesses,
     /// This scout's folder, in the environment of what it starts.
     pub home: String,
 }
 
 /// One cell's process.
 pub struct CellProcess {
-    parts: ProcessParts,
+    // `pub(super)`: the machine's figures are read at the launch's moment in `bound` (issue #203), and that question
+    // is asked apart from this file — the file already carries the process, not the machine.
+    pub(super) parts: ProcessParts,
     /// The name of the cell whose mark it carries.
-    cell: String,
+    pub(super) cell: String,
     inner: Mutex<Inner>,
     /// One start or stop at a time. Apart from `inner`: a stop takes up to 15 seconds, every reading of a cell waits on `inner`, and `/api/state` reads them all.
     changes: Mutex<()>,
@@ -79,6 +88,7 @@ impl CellProcess {
         inner.held = Held::Adopted(pid);
         inner.config = config;
         inner.started_at = if started_at != 0 { started_at } else { now };
+        inner.launched_at = None;
         inner.last_error = String::new();
         inner.log_path = log_path;
         inner.exit_info = None;
@@ -99,6 +109,7 @@ impl CellProcess {
         inner.held = Held::Child(child);
         inner.config = config;
         inner.started_at = self.now();
+        inner.launched_at = Some(self.parts.clock.epoch());
         inner.last_error = String::new();
         inner.log_path = log_path;
         inner.exit_info = None;
@@ -106,8 +117,11 @@ impl CellProcess {
         json!({"ok": true, "pid": pid, "port": port})
     }
 
-    /// Launches `llama-server`. `args` is the full list after the binary; `config` is what `status` shows; `extra` is set over the scout's own environment and kept with the launch, so that a restart
-    /// after a crash starts it the same way.
+    /// Launches `llama-server`. `args` is the full list after the binary; `config` is what `status` shows; `extra` is set over the scout's own environment and kept with a restart
+    /// after a crash starts it the same way. `sizing`: what the scope above this launch is sized by — the need of the start and
+    /// the ceiling its operator named. `others`: what the machine's other cells of this scout promise now — with
+    /// the machine and its residents it bounds the scope this start lifts (issue #203).
+    #[allow(clippy::too_many_arguments, reason = "one launch: all of these are that launch's own")]
     pub fn start(
         &self,
         binary: &str,
@@ -115,17 +129,18 @@ impl CellProcess {
         config: Map<String, Value>,
         log_path: Option<PathBuf>,
         extra: &Map<String, Value>,
-        ram_mib: f64,
+        sizing: &ScopeSizing,
+        others: Promises,
     ) -> Value {
         let _one_change = self.one_change();
         let mut inner = self.inner();
         if inner.is_running() {
-            return json!({"ok": false, "error": "llama-server is already running", "port": inner.config.get("port")});
+            return json!({"ok": false, "error": format!("{} is already running", LlamaTree::SERVER_NAME), "port": inner.config.get("port")});
         }
         inner.held = Held::Nothing;
         let binary = Launcher::expanded(binary);
         if !binary.exists() {
-            return json!({"ok": false, "error": format!("llama-server binary not found: {}", binary.display())});
+            return json!({"ok": false, "error": format!("{} binary not found: {}", LlamaTree::SERVER_NAME, binary.display())});
         }
         let model = Coerce::text(config.get("modelPath"));
         if !model.is_empty() && !Path::new(&model).exists() {
@@ -133,17 +148,19 @@ impl CellProcess {
         }
         let mut argv = vec![binary.display().to_string()];
         argv.extend(args.iter().cloned());
-        self.launch_locked(&mut inner, argv, config, log_path, extra, ram_mib)
+        self.launch_locked(&mut inner, argv, config, log_path, extra, sizing, others)
     }
 
     /// Launches a command cell through bash: `line` is a whole shell line that sets `$PORT` and `exec`s the real process, so that the tracked pid is the server itself.
+    /// `sizing` and `others` are what they are in `start`, and a command cell is bounded and sized the same way.
     pub fn start_command(
         &self,
         line: &str,
         config: Map<String, Value>,
         log_path: Option<PathBuf>,
         extra: &Map<String, Value>,
-        ram_mib: f64,
+        sizing: &ScopeSizing,
+        others: Promises,
     ) -> Value {
         let _one_change = self.one_change();
         let mut inner = self.inner();
@@ -152,9 +169,10 @@ impl CellProcess {
         }
         inner.held = Held::Nothing;
         let argv = vec!["bash".to_string(), "-lc".to_string(), line.to_string()];
-        self.launch_locked(&mut inner, argv, config, log_path, extra, ram_mib)
+        self.launch_locked(&mut inner, argv, config, log_path, extra, sizing, others)
     }
 
+    #[allow(clippy::too_many_arguments, reason = "one launch holding its lock: all of these are that launch's own")]
     fn launch_locked(
         &self,
         inner: &mut Inner,
@@ -162,11 +180,20 @@ impl CellProcess {
         mut config: Map<String, Value>,
         log_path: Option<PathBuf>,
         extra: &Map<String, Value>,
-        ram_mib: f64,
+        sizing: &ScopeSizing,
+        others: Promises,
     ) -> Value {
-        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, config.get("port")), extra, log_path.as_deref(), ram_mib) {
+        let bound = self.bound(others);
+        match Launcher::new(&self.parts).spawned(
+            &argv,
+            (&self.cell, config.get("port")),
+            extra,
+            log_path.as_deref(),
+            sizing,
+            &bound,
+        ) {
             Ok(child) => {
-                let spec = Launcher::spec_of(&argv, extra, log_path.as_deref(), ram_mib);
+                let spec = Launcher::spec_of(&argv, extra, log_path.as_deref(), sizing);
                 config.insert("cmd".to_string(), json!(argv));
                 self.launched(inner, child, config, spec, log_path)
             }
@@ -178,13 +205,22 @@ impl CellProcess {
         }
     }
 
+    /// Whose figure the soft ceiling of this cell's scope is: `SAID_BY_OPERATOR` where the launch that started this cell kept one
+    /// of theirs, `SAID_BY_RULE` everywhere else — and that includes the cells this scout adopted rather than started and every
+    /// launch made before the field of issue #192 existed: no launch of theirs named a figure, so the scope they drew was the
+    /// rule's, which is the truth rather than a guess, and said as one figure and one word either way.
+    pub fn high_said(&self) -> &'static str {
+        self.inner().launch.as_ref().map_or(ScopeCeiling::SAID_BY_RULE, |launch| ScopeSizing::repeated(launch).high_said())
+    }
+
     /// How this cell was last launched; `None` when it never was here.
     pub fn launch_spec(&self) -> Option<Value> {
         self.inner().launch.clone()
     }
 
     /// The same launch again, after a crash: same argv, environment and log; the crashed run's log is kept aside, as on every start.
-    pub fn relaunch(&self) -> Value {
+    /// `others`: the neighbours' promises at the moment of this restart — the bound of a start is the bound of a restart (issue #203).
+    pub fn relaunch(&self, others: Promises) -> Value {
         let _one_change = self.one_change();
         let mut inner = self.inner();
         if inner.is_running() {
@@ -199,14 +235,30 @@ impl CellProcess {
         let log_path = Some(Coerce::text(spec.get("log"))).filter(|path| !path.is_empty()).map(PathBuf::from);
         // absent-ok: a launch of no extra environment has the scout's own.
         let extra = spec.get("extraEnv").and_then(Value::as_object).cloned().unwrap_or_default();
-        // absent-ok: a launch that promised no memory has no raised scope to size.
-        let ram_mib = spec.get("ramMiB").and_then(Value::as_f64).unwrap_or(0.0);
+        // The sizing of the launch being repeated, read back from what that launch kept: its need as it was weighed then, and
+        // the ceiling its operator named then — not the settings as they stand now, which the operator may have changed since
+        // (issue #192). The absences are that launch's own: a promise where no parts were weighed (#189), and no figure of an
+        // operator's where none was named, which is every launch before the field of #192 existed.
+        let sizing = ScopeSizing::repeated(&spec);
         let port = inner.config.get("port").cloned();
-        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, port.as_ref()), &extra, log_path.as_deref(), ram_mib) {
+        let bound = self.bound(others);
+        // A restart whose need does not stand under the machine's bound is refused before a process is made, in the very
+        // words the request refuses by (issue #203, step A3b), and so is one of no promise on a machine with too little free for
+        // it (issue #316): one rule, `ScopeSizing::refusal`. The reason stays on the cell as its last error, where the
+        // watchdog's note and the board's card read it — and the watchdog's own burst rule stops the tries once they all
+        // come to this same wall. A restart loop into a bound the machine cannot lift is the death cycle of step A1.1,
+        // restarted on the scout's own initiative; quiet death is the other silence this refusal came to end.
+        if let Some(words) = sizing.refusal(&bound) {
+            inner.last_error.clone_from(&words);
+            return json!({"ok": false, "error": words});
+        }
+        match Launcher::new(&self.parts).spawned(&argv, (&self.cell, port.as_ref()), &extra, log_path.as_deref(), &sizing, &bound)
+        {
             Ok(child) => {
                 let pid = child.id();
                 inner.held = Held::Child(child);
                 inner.started_at = self.now();
+                inner.launched_at = Some(self.parts.clock.epoch());
                 inner.last_error = String::new();
                 inner.log_path = log_path;
                 inner.exit_info = None;
@@ -251,7 +303,19 @@ impl CellProcess {
         inner.exit_info = Some(Map::new());
         inner.config = Map::new();
         inner.started_at = 0;
+        inner.launched_at = None;
         result
+    }
+
+    /// The run this scout launched and that runs now: its process's pid and the moment of its launch (`Inner::launched_at`); none for a
+    /// process it adopted, one being stopped, and none at all.
+    pub fn own_run(&self) -> Option<(i64, f64)> {
+        let mut inner = self.inner();
+        let launched = inner.launched_at?;
+        let Held::Child(child) = &mut inner.held else {
+            return None;
+        };
+        matches!(child.try_wait(), Ok(None)).then(|| (i64::from(child.id()), launched))
     }
 
     /// The log this process writes: a log of nothing before its first start.

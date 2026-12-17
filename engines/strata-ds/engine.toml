@@ -1,0 +1,131 @@
+# Strata for DeepSeek-V4.1-Flash (Niko1221/Strata, MIT): ISTA-DASLab's IST-DAS sets of 1.75, 2.00 and 2.25 bits on Strata's own engine
+# for the model, strata-dsv41, on the selected cards or all supported cards by default. A record of its own beside Strata's (the epic #220), frozen: Strata runs
+# DeepSeek up to 0.2.13.1 and refuses it from 0.2.14 on, so this package stays on that Strata and its engine while Strata's own package
+# moves on ([frozen] below). The format: docs/engine-packages.md. Its line, the RAM of its sets and the files it finds beside a set are
+# still the program's (StrataDeepSeekRunner, strata_ds.rs); its cards and what it takes of them are [devices] and [memory] (#410). Its
+# cells run the same launcher and wrapper as Strata's, which the package strata hands a scout (its [assets]).
+format = 1
+
+[engine]
+id = "strata-ds"
+jobs = ["llm"]
+icon = "\U0001FAA8"  # rock
+# Where it is made — Strata's too: a link to this repository finds both packages (#224).
+repository = "https://github.com/Niko1221/Strata"
+
+[words]
+label_key = "runnerStrataDs"
+benefits_key = "runnerStrataDsBenefits"
+minus_key = "runnerStrataDsMinus"
+needs_key = "runnerNeedsStrataDsGguf"
+
+[models]
+# The kind of a DeepSeek-V4.1 GGUF, named after the model: InferSSD reads it too (2026-11-03).
+artifacts = ["deepseek41-gguf"]
+formats = ["gguf"]
+model_field = "MODEL_FILE"
+shared_picker = "source"
+model_files = ["MODEL_FILE", "STRATA_ENGRAM_FILE", "STRATA_META_FILE", "SPEC_DRAFT_MODEL_FILE", "MMPROJ_FILE"]
+# The files Strata pins by name beside a set, found in the library when the cell is saved (StrataDeepSeekRunner::COMPANIONS, held
+# equal by a test).
+own_companions = ["STRATA_ENGRAM_FILE", "STRATA_META_FILE", "SPEC_DRAFT_MODEL_FILE", "MMPROJ_FILE"]
+gguf_archs = ["deepseek41"]
+# How the start hands it its model (#228): the first part of a GGUF set of the library; its other parts come beside
+# it, and the files it reads beside the set by their own fields.
+give = "file"
+
+[server]
+health = "/health"
+default_health_path = "/health"
+api = "openai"
+token_context = true
+
+[devices]
+gpu_only = true
+# The cards of a start are the ones STRATA_DEVICES names (`--cards`), every card where it names none (#410). The field is the
+# placement's, as llama.cpp's DEVICE is: no meaning carries it, and a portable set never copies it (#251).
+cards_by = "visible-gpus"
+cards_field = "STRATA_DEVICES"
+
+[cell]
+needs_models_dir = true
+work_folder = true
+# A set's first part names six parts and the library has five: the sixth is the Engram, named apart. Only a scout that copies what the
+# start asks for brings it (2.44.0).
+min_scout = "2.44.0"
+
+[talk]
+modes = ["text-chat"]
+
+# Strata's DeepSeek engine sizes its expert cache to what its cards have free (#410): no least is asked of them before a start. The RAM
+# of its sets is still its table in StrataDeepSeekRunner.
+[memory]
+rule = "free"
+ram = "resident"
+
+# The DeepSeek engine takes a window, and none of the Qwen engine's cache types or draft vocabularies.
+# The last Strata that runs DeepSeek, moved from v0.2.11 on the owner's word of 2026-11-22 (the newest versions, and DeepSeek on the
+# last one that still has it): the tag v0.2.13.1 of 2026-11-09, Terminal 0.2.13.1 — the release Strata 0.2.13 with its Linux hotfix,
+# Control 0.1.59.1 for an Intel Arc card in the desktop app; its DeepSeek steps and tables are those of v0.2.13 and of v0.2.11, the
+# files a set reads beside it the same (checked 2026-11-22). The scout fetches the tag alone and checks it out only at this commit.
+[source.git]
+url = "https://github.com/Niko1221/Strata.git"
+tag = "v0.2.13.1"
+commit = "628f74955a56fcba092495b800dd02af75373a0f"
+
+# The DeepSeek engine package of this release, strata-dsv41 0.1.59 for Linux x86-64 and CUDA 13 (sm_86, sm_89, sm_120 and PTX; driver
+# 580.65 or newer): the one the signed feed of every Strata since 0.2.13 names in its frozen DeepSeek part, by this address and this
+# SHA-256 (the feeds of 0.2.13, 0.2.17, 0.2.18 and 0.2.19 read on 2026-11-22, and the release's SHA256SUMS.txt). Pinned here by it — the
+# scout keeps it only at that sum, in the version's folder under this name, before the first step — then checked by Strata itself (a
+# step below): its manifest signed by a key Strata trusts, every file by its hash. A start fetches nothing: an engine fetched then would
+# be the feed's word of that day, not the one pinned here. Said here, not in a step's line, so that a copy of the version on the NAS
+# keeps it by the same pin (#225).
+[[fetch]]
+url = "https://github.com/Niko1221/Strata/releases/download/v0.2.13/strata-dsv41-0.1.59-linux-x86_64-cuda-cuda13.tar.gz"
+sha256 = "4440a62b6aaf51d740f8c37fcc0e7b28cf79ba37aaa199a214b98067c5bf36ad"
+name = "strata-dsv41-0.1.59-linux-x86_64-cuda-cuda13.tar.gz"
+say = "DeepSeek's engine of this release, 445 MB, at its pinned SHA-256"
+
+# No version to move to: from 0.2.14 Strata refuses a DeepSeek model before anything starts (its strata_control/retired.py), and every
+# release since keeps only the engine of 0.2.13 in its feed, frozen, for the installs of before. The format holds a frozen package to no
+# [[newer]], so an update of this package cannot take a DeepSeek cell to a Strata without DeepSeek.
+[frozen]
+why = "Strata runs DeepSeek-V4.1-Flash up to 0.2.13.1 and refuses it from 0.2.14 on, so this package stays on 0.2.13.1 and its engine strata-dsv41 0.1.59"
+
+[license]
+spdx = "MIT"
+models = """\
+  DeepSeek-V4.1-Flash's sets — ISTA-DASLab's IST-DAS, Unsloth's metadata part and DSpark drafter — carry the model's licence, as \
+  deepseek-ai publishes it on the model's card"""
+
+# What Strata's own setup does for DeepSeek (install_dsv41, steps 3 and 4), in the folder of this version: its Python and its pinned
+# packages, then the DeepSeek engine package fetched above. Strata's Qwen engine, its llama.cpp source and its CUDA libraries are no part
+# of it, as they are not in Strata's own DeepSeek install: nothing is compiled.
+[[install]]
+run = "python3 -m venv .venv"
+say = "Strata's own Python, where its launcher looks for it"
+
+[[install]]
+run = ".venv/bin/python -m pip install --no-input --disable-pip-version-check -r requirements.txt"
+say = "the packages Strata pins"
+
+# Unpacked into engine-dsv41/ beside the version's files, then let go: the folder keeps the engine, not its package.
+[[install]]
+run = ".venv/bin/python -c 'from pathlib import Path; import setup; raise SystemExit(0 if setup.get_dsv41_engine(Path(\"engine\"), False, \"strata-dsv41-0.1.59-linux-x86_64-cuda-cuda13.tar.gz\") else 1)' && rm strata-dsv41-0.1.59-linux-x86_64-cuda-cuda13.tar.gz"
+say = "Strata checks the engine's signature and every file, and puts it in engine-dsv41/"
+
+[needs]
+cuda = "13.0"
+python = "3.10"
+notes = """\
+  Linux x86-64 with NVIDIA cards of sm_86, sm_89 or sm_120 (newer ones through its PTX) and the driver 580.65 or newer: the DeepSeek \
+  engine package pinned here is linux-x86_64-cuda-cuda13; python3 with venv (on Debian, the python3-venv package). Nothing is \
+  compiled: the engine is Strata's ready-made package"""
+
+# Checked on the caravan's own machine (no machine names here, the card and the CUDA it ran).
+[[tested]]
+date = 2026-11-23
+card = "RTX 3090 + RTX 5090"
+cuda = "13.2"
+caravan = "2.1.47"
+notes = "IST-DAS 2.25 bpw (GSQ-RCO IQ2_XS) with the Engram IQ4_NL, the DSpark drafter and the picture reader, installed from the copy on the NAS: started on both cards (--tp 2), 4,565 of 15,360 experts on the cards; answered a chat request at 11.6 tokens/s"

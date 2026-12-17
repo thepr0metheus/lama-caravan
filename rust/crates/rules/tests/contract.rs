@@ -4,11 +4,12 @@
 
 use rules::{
     AnthropicToChat, AnthropicUsage, Carried, ChatLevers, ChatToAnthropic, ChatToResponses, ChunkFold, ClientAddress, ClientDeny,
-    Credentials, EffortFit, EntryModels, EntryRefusal, Keepalive, KeyEntry, KeyMiss, MayRead, MediaAnswer, MediaParts,
-    MediaReader, ModelCatalogue, ModelKind, ModelLevels, ModelSchedules, OpenAiDialect, OpenAiError, Part, Pick, Picture, Policy,
-    Pool, QueueLeave, Reader, Reading, RequestFields, RequestJson, RequestKind, RequestSummary, ResponseSummary,
-    ResponsesPassthrough, ResponsesTally, ResponsesToChat, Route, RowKind, Source, StreamFold, StreamTranslator, Told,
-    UpstreamFailure, UpstreamType, UsageReserve, UsageWindow, UsageWords, Verdict, WallClock, WeekWindows, Wired,
+    Credentials, EffortFit, EngineHome, EngineHomeFacts, EntryModels, EntryRefusal, Keepalive, KeyEntry, KeyMiss, MayRead,
+    MediaAnswer, MediaParts, MediaReader, ModelCatalogue, ModelKind, ModelLevels, ModelSchedules, OpenAiDialect, OpenAiError,
+    Part, Pick, Picture, Policy, Pool, QueueLeave, Reader, Reading, RequestFields, RequestJson, RequestKind, RequestSummary,
+    ResponseSummary, ResponsesPassthrough, ResponsesTally, ResponsesToChat, Route, RowKind, ScoutPlatform, Source, StreamFold,
+    StreamTranslator, Told, UpstreamFailure, UpstreamType, UsageReserve, UsageWindow, UsageWords, Verdict, WallClock,
+    WeekWindows, Wired,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -149,7 +150,7 @@ fn client_address() {
 fn route_in_table_words(route: &Route) -> Value {
     json!({
         "id": route.id, "label": route.label, "kind": route.kind, "deny": route.deny.keys().collect::<Vec<_>>(),
-        "upstreamHost": route.upstream_host, "upstreamPort": route.upstream_port, "enabled": route.enabled, "mode": route.mode,
+        "enabled": route.enabled, "mode": route.mode,
         "apiKey": route.api_key, "priority": route.priority,
         "clientTimeoutSeconds": route.client_timeout_seconds, "contextLength": route.context_limit, "contextAuto": route.context_auto,
     })
@@ -383,7 +384,9 @@ fn entry_models() {
         assert_eq!(json!(models.stopped(wanted)), row["stopped"], "{row}");
     }
     // A pool is asked row by row: the row that serves the request decides, not the pool's shared promise. A case may name the
-    // board's reader (`board_reader`): the reading is then the table's cloud with that name kept as the file keeps it.
+    // board's reader (`board_reader`): the reading is then the table's cloud with that name kept as the file keeps it. The
+    // bypass switch (`board_reader_bypass`, issue #283) is kept beside the name the same way: off stops the reading while the
+    // name stays, so the request is refused as a board with no reader refuses it.
     for row in rows(&data, "media") {
         let deny = ClientDeny::clean(row.get("deny"));
         let pool = Pool::read_one(&json!({"id": "media", "name": "media", "steps": row["rows"]})).unwrap();
@@ -391,9 +394,20 @@ fn entry_models() {
         if let Some(reader) = row.get("board_reader") {
             cloud[EntryModels::READER_FIELD] = reader.clone();
         }
+        if let Some(flag) = row.get("board_reader_bypass") {
+            cloud[EntryModels::READER_BYPASS_FIELD] = flag.clone();
+        }
         let answer = reading(Some(&cloud)).media(&deny, &pool, &json!({"messages": row["messages"]}));
         assert_eq!(json!(matches!(answer, MediaAnswer::Refused(_))), row["refused"], "{row}");
         assert_eq!(json!(matches!(answer, MediaAnswer::Readable(_))), *row.get("read").unwrap_or(&json!(false)), "{row}");
+        // A case may name the refusal's reason: the bypass off must refuse with the same words a board with no reader uses,
+        // not a refusal of its own — one answer for one fact, whichever path asked it.
+        if let Some(reason) = row.get("reason") {
+            match &answer {
+                MediaAnswer::Refused(refusal) => assert_eq!(json!(refusal.reason), *reason, "{row}"),
+                _ => panic!("the case names a refusal's reason, and the answer is not a refusal: {row}"),
+            }
+        }
     }
     for row in rows(&data, "lists") {
         let mut raw = row["route"].clone();
@@ -1059,5 +1073,220 @@ fn json_as_python_writes_it() {
         assert_eq!(json!(rules::PythonJson::spaced(value)), row["spaced"], "{row}");
         assert_eq!(json!(rules::PythonJson::spaced_letters(value)), row["letters"], "{row}");
         assert_eq!(json!(rules::PythonJson::compact(value)), row["compact"], "{row}");
+    }
+}
+
+#[test]
+fn scout_platforms() {
+    let data = table("scout_platforms");
+    let listed = rows(&data, "platforms");
+    for row in listed {
+        let platform = ScoutPlatform::of_build(row["os"].as_str().unwrap(), row["arch"].as_str().unwrap())
+            .unwrap_or_else(|| panic!("{row}"));
+        let said = json!({"platform": platform.word(), "uname": platform.uname(), "bundle": platform.bundle(), "facts": platform.facts()});
+        assert_eq!(
+            said,
+            json!({"platform": row["platform"], "uname": row["uname"], "bundle": row["bundle"], "facts": row["facts"]}),
+            "{row}"
+        );
+        assert_eq!(ScoutPlatform::read(platform.word()), Some(platform), "{row}");
+    }
+    let program: Vec<&str> = ScoutPlatform::ALL.iter().map(|platform| platform.word()).collect();
+    let tabled: Vec<&str> = listed.iter().map(|row| row["platform"].as_str().unwrap()).collect();
+    assert_eq!(program, tabled, "the program carries the platforms of the table, in its order");
+    assert_eq!(ScoutPlatform::UNSAID.word(), data["unsaid"], "the platform meant where none is said");
+    for row in rows(&data, "no_release") {
+        assert_eq!(ScoutPlatform::of_build(row["os"].as_str().unwrap(), row["arch"].as_str().unwrap()), None, "negative: {row}");
+    }
+    for word in rows(&data, "not_words") {
+        assert_eq!(ScoutPlatform::read(word.as_str().unwrap()), None, "negative: {word}");
+    }
+}
+
+#[test]
+fn a_renamed_model_file_keeps_its_ending_and_what_lies_in_a_place_follows_it() {
+    let data = table("store_rename");
+    for row in rows(&data, "ending") {
+        let said = rules::StorePath::keeps_ending(row["from"].as_str().unwrap(), row["to"].as_str().unwrap());
+        assert_eq!(json!(said), row["keeps"], "{}", row["say"]);
+    }
+    for row in rows(&data, "lies_in") {
+        let said = rules::StorePath::lies_in(row["path"].as_str().unwrap(), row["place"].as_str().unwrap());
+        assert_eq!(json!(said), row["lies"], "{}", row["say"]);
+    }
+}
+
+/// Where a start finds its engine on the machine (issues #7, #229): the launchers' shell rule (cells/engine_home.sh, by
+/// scripts/check_engine_home.py) and the scout's readers (`ScoutPaths::package_home`) are held to the same table.
+#[test]
+fn engine_home() {
+    let data = table("engine_home");
+    for case in rows(&data, "cases") {
+        let fact = |name: &str| case[name].as_bool().unwrap_or_else(|| panic!("{name}: not a fact of {case}"));
+        let facts =
+            EngineHomeFacts { said: fact("said"), package: fact("package"), legacy: fact("legacy"), versions: fact("versions") };
+        assert_eq!(EngineHome::of(facts).word(), case["home"], "{}", case["say"]);
+        assert_eq!(EngineHome::engine(text(&case["name"]).unwrap()), case["engine"], "{}", case["say"]);
+    }
+}
+
+/// The homes of before (issue #422): the table the program carries is the file's, row for row, and every home is of a package of the
+/// catalog — a home of an engine the catalog has not would be looked for on every machine for nothing.
+#[test]
+fn homes_before() {
+    let data = table("homes_before");
+    let carried = rules::HomesBefore::get();
+    let filed = rows(&data, "homes");
+    assert_eq!(carried.homes().len(), filed.len(), "the program carries the table's rows, no more and no fewer");
+    let catalog = folder().join("../engines");
+    for (home, row) in carried.homes().iter().zip(filed) {
+        assert_eq!(home.engine, row["engine"], "{row}");
+        assert_eq!(home.folder, row["folder"], "{row}");
+        assert_eq!(home.root.as_deref(), row["root"].as_str(), "{row}");
+        assert!(catalog.join(&home.engine).join("engine.toml").is_file(), "{row}: no package of the catalog is {}", home.engine);
+    }
+}
+
+/// Whether a copy of an engine's version is kept on the NAS (issue #225), by the SPDX licence of its package: the rule, not a field.
+#[test]
+fn engine_copy_licence() {
+    let data = table("engine_copy_licence");
+    for case in rows(&data, "cases") {
+        let said = rules::CopyLicence::judge(text(&case["spdx"]).unwrap());
+        let kept = case["kept"].as_bool().unwrap_or_else(|| panic!("kept: not said of {case}"));
+        match said {
+            Ok(()) => assert!(kept, "{}: kept, and the case says not", case["say"]),
+            Err(refusal) => {
+                assert!(!kept, "{}: refused ({refusal}), and the case keeps it", case["say"]);
+                assert_eq!(
+                    (json!(refusal.why.word()), json!(refusal.id)),
+                    (case["why"].clone(), case["id"].clone()),
+                    "{}",
+                    case["say"]
+                );
+                assert!(!refusal.to_string().is_empty(), "a refusal says itself in words");
+            }
+        }
+    }
+}
+
+/// What makes a folder one NLLB checkpoint (issue #228), by the transformers rule of the translator's table alone (#437): each case's
+/// files as a reader would find them — a file with text whole, one with none empty — and its index read by the rule's own reading. The
+/// same cases run over real folders through the controller's reader (admin's contract test) and through the cell's server
+/// (scripts/test_nllb_library.py), the words included.
+#[test]
+fn what_makes_a_folder_one_nllb_checkpoint() {
+    use rules::model_table::ModelTable;
+    use rules::whole_folder::{FolderLook, FoundFile};
+    struct Case<'a>(&'a serde_json::Map<String, Value>);
+    impl FolderLook for Case<'_> {
+        fn file(&self, name: &str) -> FoundFile {
+            match self.0.get(name).and_then(Value::as_str) {
+                None => FoundFile::Absent,
+                Some("") => FoundFile::Empty,
+                Some(_) => FoundFile::Whole,
+            }
+        }
+        fn bytes(&self, name: &str) -> Option<u64> {
+            self.0.get(name).and_then(Value::as_str).map(|text| text.len() as u64)
+        }
+        fn text(&self, name: &str) -> Option<String> {
+            self.0.get(name).and_then(Value::as_str).map(str::to_string)
+        }
+    }
+    let data = table("nllb_folders");
+    let nllb = ModelTable::read(include_str!("../../../../engines/translate/nllb_models.json")).unwrap();
+    let place = &nllb.pick("").unwrap().place;
+    for case in rows(&data, "folders") {
+        let files = case["files"].as_object().unwrap_or_else(|| panic!("files: not said of {case}"));
+        let said = nllb.whole.check(place, &Case(files));
+        match (&said, &case["loads"]) {
+            (Ok(loads), Value::Array(_)) => assert_eq!(json!(loads), case["loads"], "{}", case["say"]),
+            (Err(why), Value::Null) => assert_eq!(json!(why), case["why"], "{}", case["say"]),
+            _ => panic!("{}: the rule says {said:?}, the case {}", case["say"], case["loads"]),
+        }
+    }
+}
+
+/// A chip of the table as the scout's reading of `/sys/class/hwmon` hands it to the rule.
+fn hwmon_chip(raw: &Value) -> rules::HwmonChip {
+    let said = |value: &Value| value.as_str().map(str::to_string);
+    let fields = raw["fields"].as_array().unwrap().iter().map(|field| rules::HwmonField {
+        number: u32::try_from(field["number"].as_u64().unwrap()).unwrap(),
+        label: said(&field["label"]),
+        input: said(&field["input"]),
+        fault: said(&field["fault"]),
+        enable: said(&field["enable"]),
+    });
+    rules::HwmonChip {
+        folder: raw["folder"].as_str().unwrap().to_string(),
+        name: raw["name"].as_str().unwrap().to_string(),
+        device: said(&raw["device"]),
+        fields: fields.collect(),
+    }
+}
+
+#[test]
+fn a_machine_s_temperatures_are_each_part_once() {
+    let data = table("machine_temperatures");
+    for case in rows(&data, "readings") {
+        let chips: Vec<rules::HwmonChip> = case["chips"].as_array().unwrap().iter().map(hwmon_chip).collect();
+        let said = rules::Temperatures::of(&chips, case["cards"].as_array().unwrap()).to_json();
+        assert_eq!(said, case["said"], "{}", case["case"]);
+    }
+}
+
+/// Issue #371: why a list is empty is the scout's to say, in one vocabulary the page reads from the same table.
+#[test]
+fn an_empty_list_of_temperatures_says_why_in_the_table_s_words() {
+    let data = table("machine_temperatures");
+    let words: Vec<&str> = data["unreadWords"].as_array().unwrap().iter().map(|word| word.as_str().unwrap()).collect();
+    assert_eq!(rules::TemperaturesUnread::words(), words, "the scout's, the controller's and the page's words are the table's");
+    for case in rows(&data, "unreadOf") {
+        let flag = |key: &str| case[key].as_bool().unwrap();
+        let said = rules::TemperaturesUnread::of(flag("linux"), flag("mac"), flag("hwmon")).word();
+        assert_eq!(said, case["said"], "{}", case["case"]);
+    }
+    for case in rows(&data, "unreadKept") {
+        let kept = rules::TemperaturesUnread::kept(case.get("raw"), case.get("list"));
+        assert_eq!(kept.unwrap_or(Value::Null), case["kept"], "{}", case["case"]);
+    }
+}
+
+#[test]
+fn a_controller_keeps_the_rows_the_rule_writes() {
+    let data = table("machine_temperatures");
+    for case in rows(&data, "kept") {
+        let kept = rules::Temperatures::kept(case.get("raw"));
+        assert_eq!(kept.unwrap_or(Value::Null), case["kept"], "{}", case["case"]);
+    }
+}
+
+#[test]
+fn alias_roles_table_and_enum_are_equal_and_match_code_bounds() {
+    let data = table("alias_roles");
+    let raw_roles = rows(&data, "roles");
+    assert_eq!(raw_roles.len(), rules::AliasRole::ALL.len(), "every table row is one AliasRole variant");
+    let built = rules::AliasRoleTable::get();
+    assert_eq!(built.specs().len(), rules::AliasRole::ALL.len());
+    for (idx, (row, variant)) in raw_roles.iter().zip(rules::AliasRole::ALL.iter().copied()).enumerate() {
+        let id = row["id"].as_str().unwrap();
+        assert_eq!(variant.id(), id, "row {idx}: enum order must equal contract/alias_roles.json");
+        assert_eq!(rules::AliasRole::from_id(id), Some(variant));
+        assert_eq!(built.specs()[idx].role, variant);
+    }
+    match &built.spec(rules::AliasRole::ExpertsInRamGib).template {
+        rules::AliasRoleTemplate::Number { integer: true, min, max } => {
+            assert_eq!(*min, f64::from(rules::ExpertBudget::LEAST_GIB));
+            assert_eq!(*max, f64::from(rules::ExpertBudget::MOST_GIB));
+        }
+        other => panic!("experts-in-ram-gib must be an integer number role, got {other:?}"),
+    }
+    match &built.spec(rules::AliasRole::CacheRam).template {
+        rules::AliasRoleTemplate::Number { integer: true, min, max } => {
+            assert_eq!(*min, -1.0);
+            assert_eq!(*max, f64::from(rules::CacheRam::MOST_MIB));
+        }
+        other => panic!("cache-ram must be an integer number role, got {other:?}"),
     }
 }

@@ -1,0 +1,3736 @@
+{
+ "say": "Формат пакета движка (docs/engine-packages.md): поля, их вид и шаг эпика #220, который их читает. По этой таблице проверяют пакет и программа (rust/crates/admin/src/domain/runner/package/), и гвард scripts/check_engine_packages.py. Случаи внизу держат обоих одинаковыми: случай слоя schema отказывают оба, слоя program — только программа (правило /params, строка запуска, установка), а гвард такой пакет пропускает.",
+ "format": 1,
+ "fields": [
+  {
+   "name": "format",
+   "type": "integer",
+   "required": true,
+   "step": "#221"
+  },
+  {
+   "name": "engine",
+   "type": "table",
+   "required": true,
+   "fields": [
+    {
+     "name": "id",
+     "type": "id",
+     "required": true,
+     "step": "#221"
+    },
+    {
+     "name": "icon",
+     "type": "text",
+     "step": "#235"
+    },
+    {
+     "name": "jobs",
+     "type": "jobs",
+     "step": "#224"
+    },
+    {
+     "name": "repository",
+     "type": "git-url",
+     "step": "#224"
+    }
+   ]
+  },
+  {
+   "name": "words",
+   "type": "table",
+   "fields": [
+    {
+     "name": "label_key",
+     "type": "word",
+     "step": "#221"
+    },
+    {
+     "name": "benefits_key",
+     "type": "word",
+     "step": "#221"
+    },
+    {
+     "name": "minus_key",
+     "type": "word",
+     "step": "#221"
+    },
+    {
+     "name": "needs_key",
+     "type": "word",
+     "step": "#221"
+    },
+    {
+     "name": "note_key",
+     "type": "word",
+     "step": "#221"
+    },
+    {
+     "name": "name",
+     "type": "table",
+     "excludes": [
+      "label_key"
+     ],
+     "fields": [
+      {
+       "name": "en",
+       "type": "text",
+       "step": "#224",
+       "required": true
+      },
+      {
+       "name": "zh",
+       "type": "text",
+       "step": "#224"
+      },
+      {
+       "name": "es",
+       "type": "text",
+       "step": "#224"
+      },
+      {
+       "name": "de",
+       "type": "text",
+       "step": "#224"
+      },
+      {
+       "name": "ru",
+       "type": "text",
+       "step": "#224"
+      },
+      {
+       "name": "ar",
+       "type": "text",
+       "step": "#224"
+      }
+     ]
+    },
+    {
+     "name": "about",
+     "type": "table",
+     "fields": [
+      {
+       "name": "en",
+       "type": "text",
+       "step": "#224",
+       "required": true
+      },
+      {
+       "name": "zh",
+       "type": "text",
+       "step": "#224"
+      },
+      {
+       "name": "es",
+       "type": "text",
+       "step": "#224"
+      },
+      {
+       "name": "de",
+       "type": "text",
+       "step": "#224"
+      },
+      {
+       "name": "ru",
+       "type": "text",
+       "step": "#224"
+      },
+      {
+       "name": "ar",
+       "type": "text",
+       "step": "#224"
+      }
+     ]
+    },
+    {
+     "name": "benefits",
+     "type": "table",
+     "excludes": [
+      "benefits_key"
+     ],
+     "fields": [
+      {
+       "name": "en",
+       "type": "text",
+       "step": "#443",
+       "required": true
+      },
+      {
+       "name": "zh",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "es",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "de",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "ru",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "ar",
+       "type": "text",
+       "step": "#443"
+      }
+     ]
+    },
+    {
+     "name": "minus",
+     "type": "table",
+     "excludes": [
+      "minus_key"
+     ],
+     "fields": [
+      {
+       "name": "en",
+       "type": "text",
+       "step": "#443",
+       "required": true
+      },
+      {
+       "name": "zh",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "es",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "de",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "ru",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "ar",
+       "type": "text",
+       "step": "#443"
+      }
+     ]
+    },
+    {
+     "name": "needs",
+     "type": "table",
+     "excludes": [
+      "needs_key"
+     ],
+     "fields": [
+      {
+       "name": "en",
+       "type": "text",
+       "step": "#443",
+       "required": true
+      },
+      {
+       "name": "zh",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "es",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "de",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "ru",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "ar",
+       "type": "text",
+       "step": "#443"
+      }
+     ]
+    },
+    {
+     "name": "fields",
+     "type": "map",
+     "keys": "config-field",
+     "value": "table",
+     "fields": [
+      {
+       "name": "en",
+       "type": "text",
+       "step": "#443",
+       "required": true
+      },
+      {
+       "name": "zh",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "es",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "de",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "ru",
+       "type": "text",
+       "step": "#443"
+      },
+      {
+       "name": "ar",
+       "type": "text",
+       "step": "#443"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "models",
+   "type": "table",
+   "fields": [
+    {
+     "name": "artifacts",
+     "type": "words",
+     "step": "#221"
+    },
+    {
+     "name": "formats",
+     "type": "words",
+     "step": "#221, #435"
+    },
+    {
+     "name": "model_field",
+     "type": "config-field",
+     "step": "#221"
+    },
+    {
+     "name": "table",
+     "type": "file",
+     "step": "#437"
+    },
+    {
+     "name": "choices",
+     "type": "words",
+     "step": "#397, #398"
+    },
+    {
+     "name": "shared_picker",
+     "type": "word",
+     "step": "#221",
+     "choices": [
+      "source",
+      "carrier",
+      "aim",
+      "ignored"
+     ]
+    },
+    {
+     "name": "model_files",
+     "type": "config-fields",
+     "step": "#221"
+    },
+    {
+     "name": "own_companions",
+     "type": "config-fields",
+     "step": "#221"
+    },
+    {
+     "name": "gguf_archs",
+     "type": "words",
+     "meaning": "Architectures this engine declares it can read. A match adds preference and preserves other engines’ compatibility.",
+     "step": "#221"
+    },
+    {
+     "name": "st_archs",
+     "type": "words",
+     "meaning": "Architectures this engine declares it can read. A match adds preference and preserves other engines’ compatibility.",
+     "step": "#221"
+    },
+    {
+     "name": "format_requirements",
+     "type": "map",
+     "step": "#221",
+     "value": "number"
+    },
+    {
+     "name": "give",
+     "type": "word",
+     "step": "#228",
+     "choices": [
+      "file",
+      "folder"
+     ]
+    },
+    {
+     "name": "checkpoint_folders",
+     "type": "files",
+     "step": "#338"
+    }
+   ]
+  },
+  {
+   "name": "server",
+   "type": "table",
+   "fields": [
+    {
+     "name": "health",
+     "type": "path",
+     "step": "#221"
+    },
+    {
+     "name": "default_health_path",
+     "type": "path",
+     "step": "#221"
+    },
+    {
+     "name": "api",
+     "type": "word",
+     "step": "#221",
+     "choices": [
+      "raw",
+      "openai"
+     ]
+    },
+    {
+     "name": "token_context",
+     "type": "boolean",
+     "step": "#221"
+    }
+   ]
+  },
+  {
+   "name": "devices",
+   "type": "table",
+   "fields": [
+    {
+     "name": "gpu_only",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "cpu_only",
+     "type": "boolean",
+     "step": "#414",
+     "excludes": [
+      "gpu_only",
+      "one_card",
+      "auto_device",
+      "cards_by",
+      "cards_field"
+     ]
+    },
+    {
+     "name": "one_card",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "auto_device",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "cards_by",
+     "type": "word",
+     "step": "#410, #411",
+     "choices": [
+      "visible-gpus",
+      "tensor-parallel"
+     ],
+     "excludes": [
+      "one_card"
+     ]
+    },
+    {
+     "name": "cards_field",
+     "type": "config-field",
+     "step": "#410"
+    },
+    {
+     "name": "tensor_parallel_field",
+     "type": "config-field",
+     "step": "#651"
+    }
+   ]
+  },
+  {
+   "name": "cell",
+   "type": "table",
+   "fields": [
+    {
+     "name": "command_path",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "llama_config",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "free_form_command",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "needs_models_dir",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "editor_tab",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "engine_cell",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "work_folder",
+     "type": "boolean",
+     "step": "#221"
+    },
+    {
+     "name": "min_scout",
+     "type": "version",
+     "step": "#221"
+    }
+   ]
+  },
+  {
+   "name": "talk",
+   "type": "table",
+   "fields": [
+    {
+     "name": "modes",
+     "type": "words",
+     "required": true,
+     "step": "#221",
+     "choices": [
+      "spoken-chat",
+      "heard-chat",
+      "text-chat",
+      "speech",
+      "transcription",
+      "speech-translation"
+     ]
+    },
+    {
+     "name": "system",
+     "type": "text",
+     "step": "#221"
+    },
+    {
+     "name": "voices",
+     "type": "map",
+     "step": "#221",
+     "value": "words"
+    },
+    {
+     "name": "voice_field",
+     "type": "word",
+     "step": "#221"
+    },
+    {
+     "name": "turns",
+     "type": "integer",
+     "step": "#221",
+     "min": 1
+    },
+    {
+     "name": "answer_cue",
+     "type": "text",
+     "step": "#221"
+    },
+    {
+     "name": "text_noise",
+     "type": "text",
+     "step": "#221"
+    },
+    {
+     "name": "voices_path",
+     "type": "path",
+     "step": "#221"
+    },
+    {
+     "name": "clone",
+     "type": "boolean",
+     "step": "#221"
+    }
+   ]
+  },
+  {
+   "name": "live",
+   "type": "table",
+   "fields": [
+    {
+     "name": "path",
+     "type": "path",
+     "required": true,
+     "step": "#221"
+    },
+    {
+     "name": "protocol",
+     "type": "word",
+     "required": true,
+     "step": "#221",
+     "choices": [
+      "minicpm-omni"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "page",
+   "type": "table",
+   "fields": [
+    {
+     "name": "field",
+     "type": "config-field",
+     "required": true,
+     "step": "#221"
+    }
+   ]
+  },
+  {
+   "name": "launcher",
+   "type": "table",
+   "fields": [
+    {
+     "name": "launcher",
+     "type": "word",
+     "required": true,
+     "step": "#221"
+    },
+    {
+     "name": "args",
+     "type": "words",
+     "step": "#221"
+    },
+    {
+     "name": "folder_rule",
+     "type": "word",
+     "required": true,
+     "step": "#221",
+     "choices": [
+      "picked",
+      "entry"
+     ]
+    },
+    {
+     "name": "vram_mib",
+     "type": "integer",
+     "step": "#221",
+     "min": 0
+    },
+    {
+     "name": "vram_who",
+     "type": "text",
+     "step": "#221"
+    },
+    {
+     "name": "vram_why",
+     "type": "text",
+     "step": "#221"
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "required": true,
+     "step": "#221"
+    },
+    {
+     "name": "ram",
+     "type": "table",
+     "fields": [
+      {
+       "name": "keeps",
+       "type": "word",
+       "required": true,
+       "step": "#221",
+       "choices": [
+        "nothing",
+        "resident",
+        "free-less"
+       ]
+      },
+      {
+       "name": "reserve_mib",
+       "type": "integer",
+       "step": "#221",
+       "min": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "assets",
+   "type": "table",
+   "fields": [
+    {
+     "name": "files",
+     "type": "files",
+     "required": true,
+     "step": "#229"
+    }
+   ]
+  },
+  {
+   "name": "source",
+   "type": "table",
+   "one_of": [
+    "git",
+    "archive",
+    "pip"
+   ],
+   "fields": [
+    {
+     "name": "git",
+     "type": "table",
+     "fields": [
+      {
+       "name": "url",
+       "type": "git-url",
+       "required": true,
+       "step": "#222, #225"
+      },
+      {
+       "name": "tag",
+       "type": "text",
+       "required": true,
+       "step": "#222, #225"
+      },
+      {
+       "name": "commit",
+       "type": "commit",
+       "required": true,
+       "step": "#222, #225"
+      }
+     ]
+    },
+    {
+     "name": "archive",
+     "type": "table",
+     "fields": [
+      {
+       "name": "url",
+       "type": "https-url",
+       "required": true,
+       "step": "#222, #225"
+      },
+      {
+       "name": "sha256",
+       "type": "sha256",
+       "required": true,
+       "step": "#222, #225"
+      },
+      {
+       "name": "version",
+       "type": "word",
+       "required": true,
+       "step": "#222, #225"
+      }
+     ]
+    },
+    {
+     "name": "pip",
+     "type": "table",
+     "fields": [
+      {
+       "name": "packages",
+       "type": "pins",
+       "required": true,
+       "step": "#222, #225"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fetch",
+   "type": "tables",
+   "fields": [
+    {
+     "name": "url",
+     "type": "https-url",
+     "required": true,
+     "step": "#225"
+    },
+    {
+     "name": "sha256",
+     "type": "sha256",
+     "required": true,
+     "step": "#225"
+    },
+    {
+     "name": "name",
+     "type": "file",
+     "required": true,
+     "step": "#225"
+    },
+    {
+     "name": "say",
+     "type": "text",
+     "step": "#225"
+    }
+   ]
+  },
+  {
+   "name": "newer",
+   "type": "tables",
+   "fields": [
+    {
+     "name": "version",
+     "type": "word",
+     "required": true,
+     "step": "#229, #227"
+    },
+    {
+     "name": "date",
+     "type": "date",
+     "required": true,
+     "step": "#229, #227"
+    },
+    {
+     "name": "notes",
+     "type": "text",
+     "step": "#229, #227"
+    },
+    {
+     "name": "url",
+     "type": "https-url",
+     "step": "#306"
+    },
+    {
+     "name": "sha256",
+     "type": "sha256",
+     "step": "#306"
+    }
+   ]
+  },
+  {
+   "name": "frozen",
+   "type": "table",
+   "excludes": [
+    "newer"
+   ],
+   "fields": [
+    {
+     "name": "why",
+     "type": "text",
+     "required": true,
+     "step": "#229, #227"
+    }
+   ]
+  },
+  {
+   "name": "license",
+   "type": "table",
+   "fields": [
+    {
+     "name": "spdx",
+     "type": "spdx",
+     "required": true,
+     "step": "#233, #222"
+    },
+    {
+     "name": "models",
+     "type": "text",
+     "step": "#233"
+    }
+   ]
+  },
+  {
+   "name": "install",
+   "type": "tables",
+   "fields": [
+    {
+     "name": "run",
+     "type": "text",
+     "required": true,
+     "step": "#222"
+    },
+    {
+     "name": "say",
+     "type": "text",
+     "step": "#222"
+    },
+    {
+     "name": "fetches",
+     "type": "word",
+     "step": "#544",
+     "choices": [
+      "signed-feed"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "needs",
+   "type": "table",
+   "fields": [
+    {
+     "name": "tools",
+     "type": "words",
+     "step": "#222"
+    },
+    {
+     "name": "cuda",
+     "type": "release",
+     "step": "#222"
+    },
+    {
+     "name": "python",
+     "type": "release",
+     "step": "#222"
+    },
+    {
+     "name": "notes",
+     "type": "text",
+     "step": "#222"
+    }
+   ]
+  },
+  {
+   "name": "trial",
+   "type": "table",
+   "fields": [
+    {
+     "name": "context_field",
+     "type": "config-field",
+     "required": true,
+     "step": "#651",
+     "choices": [
+      "CTX_SIZE"
+     ]
+    },
+    {
+     "name": "parallel_field",
+     "type": "config-field",
+     "required": true,
+     "step": "#651",
+     "choices": [
+      "PARALLEL"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "start",
+   "type": "table",
+   "excludes": [
+    "launcher"
+   ],
+   "fields": [
+    {
+     "name": "command",
+     "type": "text",
+     "required": true,
+     "step": "#229, #397, #398"
+    },
+    {
+     "name": "fields",
+     "type": "config-fields",
+     "step": "#651"
+    },
+    {
+     "name": "switches",
+     "type": "config-fields",
+     "step": "#651"
+    },
+    {
+     "name": "display_name",
+     "type": "text",
+     "step": "#399"
+    },
+    {
+     "name": "args",
+     "type": "tables",
+     "fields": [
+      {
+       "name": "words",
+       "type": "words",
+       "required": true,
+       "step": "#397, #398"
+      },
+      {
+       "name": "unless",
+       "type": "words",
+       "step": "#397, #398"
+      },
+      {
+       "name": "when",
+       "type": "config-field",
+       "step": "#397, #398"
+      }
+     ]
+    },
+    {
+     "name": "folder_rule",
+     "type": "word",
+     "step": "#397, #398",
+     "choices": [
+      "picked",
+      "entry"
+     ]
+    },
+    {
+     "name": "env",
+     "type": "map",
+     "step": "#229, #397, #398",
+     "keys": "env",
+     "value": "text"
+    },
+    {
+     "name": "fields_line",
+     "type": "table",
+     "step": "#651",
+     "fields": [
+      {
+       "name": "command",
+       "type": "text",
+       "required": true,
+       "step": "#651"
+      },
+      {
+       "name": "args",
+       "type": "tables",
+       "step": "#651",
+       "fields": [
+        {
+         "name": "words",
+         "type": "words",
+         "required": true,
+         "step": "#651"
+        },
+        {
+         "name": "unless",
+         "type": "words",
+         "step": "#651"
+        },
+        {
+         "name": "when",
+         "type": "config-field",
+         "step": "#651"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "memory",
+   "type": "table",
+   "fields": [
+    {
+     "name": "rule",
+     "type": "word",
+     "step": "#223, #410, #411",
+     "choices": [
+      "gguf",
+      "fixed",
+      "free",
+      "share",
+      "measure"
+     ]
+    },
+    {
+     "name": "fixed_mib",
+     "type": "integer",
+     "step": "#223",
+     "min": 1
+    },
+    {
+     "name": "floor_mib",
+     "type": "integer",
+     "step": "#410",
+     "min": 0
+    },
+    {
+     "name": "reserve_mib",
+     "type": "integer",
+     "step": "#410",
+     "min": 0
+    },
+    {
+     "name": "share",
+     "type": "number",
+     "step": "#411"
+    },
+    {
+     "name": "who",
+     "type": "text",
+     "step": "#409"
+    },
+    {
+     "name": "why",
+     "type": "text",
+     "step": "#409"
+    },
+    {
+     "name": "ram",
+     "type": "word",
+     "step": "#409, #411",
+     "choices": [
+      "nothing",
+      "free-less",
+      "resident",
+      "offload"
+     ]
+    },
+    {
+     "name": "ram_reserve_mib",
+     "type": "integer",
+     "step": "#409",
+     "min": 0
+    },
+    {
+     "name": "vram_reserve_field",
+     "type": "config-field",
+     "step": "#651"
+    },
+    {
+     "name": "share_field",
+     "type": "config-field",
+     "step": "#651"
+    },
+    {
+     "name": "offload_field",
+     "type": "config-field",
+     "step": "#651"
+    }
+   ]
+  },
+  {
+   "name": "tested",
+   "type": "tables",
+   "fields": [
+    {
+     "name": "date",
+     "type": "date",
+     "required": true,
+     "step": "#223, #227"
+    },
+    {
+     "name": "card",
+     "type": "text",
+     "required": true,
+     "step": "#223, #227"
+    },
+    {
+     "name": "cuda",
+     "type": "release",
+     "required": true,
+     "step": "#223, #227"
+    },
+    {
+     "name": "caravan",
+     "type": "version",
+     "required": true,
+     "step": "#223, #227"
+    },
+    {
+     "name": "notes",
+     "type": "text",
+     "step": "#223, #227"
+    }
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "say": "own package rejects memory.vram_reserve_field (start)",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[memory]\nrule=\"free\"\nvram_reserve_field=\"STRATA_VRAM_RESERVE_MIB\"\n[start]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "memory.vram_reserve_field",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "own package rejects memory.offload_field (required)",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[memory]\nram=\"offload\"\n[start]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "memory.offload_field",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "own package rejects devices.tensor_parallel_field (required)",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[devices]\ncards_by=\"tensor-parallel\"\n[start]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "devices.tensor_parallel_field",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "own package rejects memory.share_field (start)",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[memory]\nrule=\"share\"\nshare=0.5\nshare_field=\"GPU_MEMORY_UTILIZATION\"\n[start]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "memory.share_field",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "own package rejects memory.share_field (excludes)",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[memory]\nrule=\"free\"\nshare_field=\"GPU_MEMORY_UTILIZATION\"\n[start]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "memory.share_field",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "linked trial rejects missing parallel",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "refused": {
+    "at": "trial.parallel_field",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "linked trial rejects same field",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"CTX_SIZE\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "refused": {
+    "at": "trial.parallel_field",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "linked trial rejects port",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"PORT\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "refused": {
+    "at": "trial.context_field",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "linked trial rejects model",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"MODEL_FILE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "refused": {
+    "at": "trial.context_field",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "linked trial rejects twice",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n[trial]\n",
+   "refused": {
+    "at": "",
+    "why": "toml"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "linked trial rejects absent",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n",
+   "refused": {
+    "at": "trial.parallel_field",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "linked trial rejects conditional",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\nunless = [\"1\"]\n",
+   "refused": {
+    "at": "trial.parallel_field",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "linked trial rejects commands",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[trial]\ncontext_field = \"CTX_SIZE\"\nparallel_field = \"PARALLEL\"\n[start]\ncommand = \"serve {commands} --port {port} --ctx {CTX_SIZE}\"\n[[start.args]]\nwords = [\"--slots\", \"{PARALLEL}\"]\n",
+   "refused": {
+    "at": "trial",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a package can describe its benefits, limits, requirements and a field it names",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\n\n[words.benefits]\nen = \"Runs locally\"\n\n[words.minus]\nen = \"Text only\"\n\n[words.needs]\nen = \"Needs one model\"\n\n[words.fields.MODEL_FILE]\nen = \"The file to open\"\n",
+   "reads": true
+  },
+  {
+   "say": "a package says benefits in its own words or by a key",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words]\nbenefits_key = \"sampleKey\"\n\n[words.benefits]\nen = \"Own words\"\n",
+   "layer": "schema",
+   "refused": {
+    "at": "words.benefits_key",
+    "why": "excludes"
+   }
+  },
+  {
+   "say": "a package says minus in its own words or by a key",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words]\nminus_key = \"sampleKey\"\n\n[words.minus]\nen = \"Own words\"\n",
+   "layer": "schema",
+   "refused": {
+    "at": "words.minus_key",
+    "why": "excludes"
+   }
+  },
+  {
+   "say": "a package says needs in its own words or by a key",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words]\nneeds_key = \"sampleKey\"\n\n[words.needs]\nen = \"Own words\"\n",
+   "layer": "schema",
+   "refused": {
+    "at": "words.needs_key",
+    "why": "excludes"
+   }
+  },
+  {
+   "say": "a field's English text is required",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.fields.MODEL_FILE]\nru = \"Файл модели\"\n",
+   "layer": "schema",
+   "refused": {
+    "at": "words.fields.MODEL_FILE.en",
+    "why": "required"
+   }
+  },
+  {
+   "say": "field help names a config field",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.fields.NOT_A_FIELD]\nen = \"The file to open\"\n",
+   "layer": "schema",
+   "refused": {
+    "at": "words.fields.NOT_A_FIELD",
+    "why": "vocabulary"
+   }
+  },
+  {
+   "say": "a package cannot say help for a field it does not use",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.fields.MODEL_FILE]\nen = \"The file to open\"\n",
+   "layer": "program",
+   "refused": {
+    "at": "words.fields.MODEL_FILE",
+    "why": "field-owner"
+   }
+  },
+  {
+   "say": "a launcher names a field through its argument",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[launcher]\nlauncher = \"run_sample.sh\"\nfolder_rule = \"picked\"\ndisplay_name = \"Sample\"\nargs = [\"--vision\", \"{BASALT_VISION}\"]\n\n[words.fields.BASALT_VISION]\nen = \"Load the vision model\"\n",
+   "reads": true
+  },
+  {
+   "say": "the least a package says: its format and its id; every other field is the default row's",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n",
+   "reads": true
+  },
+  {
+   "say": "every field of the format at once, each off its default, but the launcher's line, which a start line excludes",
+   "id": "sample",
+   "toml": "# Every field of the runner row, each set off its default: a reader that drops one is red.\nformat = 1\n\n[engine]\nid = \"sample\"\nicon = \"\\U0001F9EA\"\njobs = [\"llm\", \"embed\"]\nrepository = \"https://example.org/sample/sample-engine\"\n\n[words]\nlabel_key = \"runnerSample\"\nbenefits_key = \"runnerSampleBenefits\"\nminus_key = \"runnerSampleMinus\"\nneeds_key = \"runnerNeedsSample\"\nnote_key = \"runnerSampleNote\"\n\n[words.about]\nen = \"An engine every field of the format is said of.\"\nru = \"Движок, о котором сказано каждое поле формата.\"\n\n[models]\nartifacts = [\"sample-st\"]\nformats = [\"safetensors\"]\nmodel_field = \"MODEL_FILE\"\nchoices = [\"small\", \"large\"]\ntable = \"sample_models.json\"\nshared_picker = \"source\"\nmodel_files = [\"MODEL_FILE\", \"MMPROJ_FILE\"]\nown_companions = [\"MMPROJ_FILE\"]\ngguf_archs = [\"samplearch\"]\nst_archs = [\"sample_model\"]\ngive = \"folder\"\ncheckpoint_folders = [\"token2wav\"]\n\n[models.format_requirements]\nnvfp4 = 10.0\nfp8 = 8.9\n\n[server]\nhealth = \"/ready\"\ndefault_health_path = \"/ready\"\napi = \"openai\"\ntoken_context = true\n\n[devices]\ngpu_only = true\none_card = true\nauto_device = true\n\n[cell]\ncommand_path = false\nllama_config = true\nfree_form_command = true\nneeds_models_dir = true\neditor_tab = false\nengine_cell = true\nwork_folder = true\nmin_scout = \"2.44.0\"\n\n[talk]\nmodes = [\"spoken-chat\", \"speech\"]\nsystem = \"Answer in full sentences.\"\nvoice_field = \"speaker\"\nturns = 1\nanswer_cue = \"<tts_start>\"\ntext_noise = '<audio_\\d+>'\nvoices_path = \"/v1/audio/voices\"\nclone = true\n\n[talk.voices]\nspeech = [\"us_female\", \"us_male\"]\n\n[live]\npath = \"/backend\"\nprotocol = \"minicpm-omni\"\n\n[page]\nfield = \"PAGE_URL\"\n\n[assets]\nfiles = [\"run_sample.sh\", \"engine_home.sh\", \"sample_server.py\", \"sample_models.json\"]\n\n[source.git]\nurl = \"https://example.org/sample/sample-engine.git\"\ntag = \"v1.2.3\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[fetch]]\nurl = \"https://example.org/sample/kernels-1.2.3.tar.gz\"\nsha256 = \"4a1da42f87640d4d155f47f8b8e64f7d18f5b424c74b50f92e3c545c6617123e\"\nname = \"kernels-1.2.3.tar.gz\"\nsay = \"the kernels this release ships apart\"\n\n[[newer]]\nversion = \"v1.3.0\"\ndate = 2026-11-20\nnotes = \"a faster prompt\"\n\n[license]\nspdx = \"MIT OR Apache-2.0\"\nmodels = \"the weights of some models are CC-BY-NC-4.0\"\n\n[[install]]\nrun = \"python3 -m venv venv\"\nsay = \"the engine's own Python\"\n\n[[install]]\nrun = \"venv/bin/pip install sample-engine==1.2.3\"\n\n[needs]\ntools = [\"python3\", \"cmake\"]\ncuda = \"12.4\"\npython = \"3.10\"\nnotes = \"a compiler for the kernels\"\n\n[start]\nfields = [\"CTX_SIZE\", \"CACHE_TYPE_K\"]\nswitches = [\"ENABLE_JINJA\"]\ncommand = \"{home}/venv/bin/sample-server --host {host} --port {port} --model {model}\"\nfolder_rule = \"entry\"\n\n[[start.args]]\nwords = [\"--ctx-size\", \"{CTX_SIZE=4096}\"]\n\n[[start.args]]\nwords = [\"--cache-type\", \"{CACHE_TYPE_K}\"]\nunless = [\"f16\"]\n\n[[start.args]]\nwords = [\"--jinja\"]\nwhen = \"ENABLE_JINJA\"\n\n[[start.args]]\nwords = [\"--served-model-name\", \"{name}\"]\n\n[[start.args]]\nwords = [\"{extra}\"]\n\n[start.env]\nSAMPLE_CACHE = \"{home}/cache\"\n\n[memory]\nrule = \"gguf\"\n\n[[tested]]\ndate = 2026-11-21\ncard = \"RTX 5090\"\ncuda = \"12.8\"\ncaravan = \"2.1.45\"\nnotes = \"a short answer and a stream\"\n",
+   "reads": true,
+   "full": true,
+   "row": {
+    "id": "sample",
+    "icon": "🧪",
+    "label_key": "runnerSample",
+    "benefits_key": "runnerSampleBenefits",
+    "minus_key": "runnerSampleMinus",
+    "needs_key": "runnerNeedsSample",
+    "note_key": "runnerSampleNote",
+    "artifacts": [
+     "sample-st"
+    ],
+    "formats": [
+     "safetensors"
+    ],
+    "health": "/ready",
+    "api": "openai",
+    "gpu_only": true,
+    "cpu_only": false,
+    "one_card": true,
+    "auto_device": true,
+    "cards_by": null,
+    "format_requirements": [
+     [
+      "nvfp4",
+      10.0
+     ],
+     [
+      "fp8",
+      8.9
+     ]
+    ],
+    "model_field": "MODEL_FILE",
+    "model_table": "sample_models.json",
+    "model_choices": [
+     "small",
+     "large"
+    ],
+    "shared_picker": "source",
+    "gguf_archs": [
+     "samplearch"
+    ],
+    "st_archs": [
+     "sample_model"
+    ],
+    "model_files": [
+     "MODEL_FILE",
+     "MMPROJ_FILE"
+    ],
+    "own_companions": [
+     "MMPROJ_FILE"
+    ],
+    "give": "folder",
+    "checkpoint_folders": [
+     "token2wav"
+    ],
+    "min_scout": [
+     2,
+     44,
+     0
+    ],
+    "work_folder": true,
+    "token_context": true,
+    "command_path": false,
+    "llama_config": true,
+    "free_form_command": true,
+    "default_health_path": "/ready",
+    "needs_models_dir": true,
+    "editor_tab": false,
+    "engine_cell": true,
+    "talk": {
+     "modes": [
+      "spoken-chat",
+      "speech"
+     ],
+     "system": "Answer in full sentences.",
+     "voices": [
+      [
+       "speech",
+       [
+        "us_female",
+        "us_male"
+       ]
+      ]
+     ],
+     "voice_field": "speaker",
+     "turns": 1,
+     "answer_cue": "<tts_start>",
+     "text_noise": "<audio_\\d+>",
+     "voices_path": "/v1/audio/voices",
+     "clone": true
+    },
+    "live": {
+     "path": "/backend",
+     "protocol": "minicpm-omni"
+    },
+    "page": {
+     "field": "PAGE_URL"
+    },
+    "launcher": null,
+    "memory": {
+     "rule": "gguf",
+     "fixed_mib": null,
+     "floor_mib": null,
+     "reserve_mib": null,
+     "share": null,
+     "who": null,
+     "why": null,
+     "ram": null,
+     "ram_reserve_mib": null
+    },
+    "start": {
+     "command": "{home}/venv/bin/sample-server --host {host} --port {port} --model {model}",
+     "args": [
+      {
+       "words": [
+        "--ctx-size",
+        "{CTX_SIZE=4096}"
+       ],
+       "unless": [],
+       "when": null
+      },
+      {
+       "words": [
+        "--cache-type",
+        "{CACHE_TYPE_K}"
+       ],
+       "unless": [
+        "f16"
+       ],
+       "when": null
+      },
+      {
+       "words": [
+        "--jinja"
+       ],
+       "unless": [],
+       "when": "ENABLE_JINJA"
+      },
+      {
+       "words": [
+        "--served-model-name",
+        "{name}"
+       ],
+       "unless": [],
+       "when": null
+      },
+      {
+       "words": [
+        "{extra}"
+       ],
+       "unless": [],
+       "when": null
+      }
+     ],
+     "env": [
+      [
+       "SAMPLE_CACHE",
+       "{home}/cache"
+      ]
+     ],
+     "folder_rule": "entry"
+    }
+   }
+  },
+  {
+   "say": "the line of a launcher (`[launcher]`), each field off its default: the one part of the format the other full case cannot say",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[launcher]\nlauncher = \"run_sample.sh\"\nargs = [\"--context\", \"{CTX_SIZE=32768|0}\", \"{model}\"]\nfolder_rule = \"entry\"\ndisplay_name = \"Sample\"\n\n[devices]\ncards_by = \"visible-gpus\"\ncards_field = \"STRATA_DEVICES\"\n\n[memory]\nrule = \"fixed\"\nfixed_mib = 20480\nwho = \"Sample\"\nwhy = \"the model took 19.5 GB on an RTX 5090\"\nram = \"free-less\"\nram_reserve_mib = 512\n",
+   "reads": true,
+   "full": true,
+   "row": {
+    "id": "sample",
+    "icon": "",
+    "label_key": "",
+    "benefits_key": "",
+    "minus_key": "",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+     "*"
+    ],
+    "formats": [
+     "*"
+    ],
+    "health": "",
+    "api": "raw",
+    "gpu_only": false,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": {
+     "by": "visible-gpus",
+     "field": "STRATA_DEVICES"
+    },
+    "format_requirements": [],
+    "model_field": null,
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "ignored",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [],
+    "own_companions": [],
+    "give": null,
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+     "modes": [],
+     "system": "",
+     "voices": [],
+     "voice_field": "voice",
+     "turns": 8,
+     "answer_cue": "",
+     "text_noise": "",
+     "voices_path": "",
+     "clone": false
+    },
+    "live": {
+     "path": "",
+     "protocol": ""
+    },
+    "page": {
+     "field": ""
+    },
+    "launcher": {
+     "launcher": "run_sample.sh",
+     "args": [
+      "--context",
+      "{CTX_SIZE=32768|0}",
+      "{model}"
+     ],
+     "folder_rule": "entry",
+     "vram_mib": 20480,
+     "vram_who": "Sample",
+     "vram_why": "the model took 19.5 GB on an RTX 5090",
+     "display_name": "Sample",
+     "ram": {
+      "keeps": "free-less",
+      "reserve_mib": 512
+     }
+    },
+    "memory": {
+     "rule": "fixed",
+     "fixed_mib": 20480,
+     "floor_mib": null,
+     "reserve_mib": null,
+     "share": null,
+     "who": "Sample",
+     "why": "the model took 19.5 GB on an RTX 5090",
+     "ram": "free-less",
+     "ram_reserve_mib": 512
+    },
+    "start": null
+   }
+  },
+  {
+   "say": "an engine on the processor alone (`devices.cpu_only`, #414): the one field of the devices the other full cases cannot say beside theirs",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncpu_only = true\n",
+   "reads": true,
+   "full": true,
+   "row": {
+    "id": "sample",
+    "icon": "",
+    "label_key": "",
+    "benefits_key": "",
+    "minus_key": "",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+     "*"
+    ],
+    "formats": [
+     "*"
+    ],
+    "health": "",
+    "api": "raw",
+    "gpu_only": false,
+    "cpu_only": true,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": null,
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "ignored",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [],
+    "own_companions": [],
+    "give": null,
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+     "modes": [],
+     "system": "",
+     "voices": [],
+     "voice_field": "voice",
+     "turns": 8,
+     "answer_cue": "",
+     "text_noise": "",
+     "voices_path": "",
+     "clone": false
+    },
+    "live": {
+     "path": "",
+     "protocol": ""
+    },
+    "page": {
+     "field": ""
+    },
+    "launcher": null,
+    "memory": null,
+    "start": null
+   }
+  },
+  {
+   "say": "the line of values (`{commands}`, #651) beside the line of a build still on its fields, each field of the latter off its default: the one part of a start the other full cases cannot say",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[[start.args]]\nwords = [\"--draft\", \"{SPEC_DRAFT_MODEL_FILE}\"]\n\n[[start.args]]\nwords = [\"--\", \"{extra}\"]\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n\n[[start.fields_line.args]]\nwords = [\"--draft\", \"{SPEC_DRAFT_MODEL_FILE}\"]\nunless = [\"none\"]\n\n[[start.fields_line.args]]\nwords = [\"--trust-remote-code\"]\nwhen = \"TRUST_REMOTE_CODE\"\n\n[[start.fields_line.args]]\nwords = [\"--\", \"{extra}\"]\n",
+   "reads": true,
+   "full": true,
+   "row": {
+    "id": "sample",
+    "icon": "",
+    "label_key": "",
+    "benefits_key": "",
+    "minus_key": "",
+    "needs_key": "",
+    "note_key": "",
+    "artifacts": [
+     "*"
+    ],
+    "formats": [
+     "*"
+    ],
+    "health": "",
+    "api": "raw",
+    "gpu_only": false,
+    "cpu_only": false,
+    "one_card": false,
+    "auto_device": false,
+    "cards_by": null,
+    "format_requirements": [],
+    "model_field": "MODEL_FILE",
+    "model_table": null,
+    "model_choices": [],
+    "shared_picker": "ignored",
+    "gguf_archs": [],
+    "st_archs": [],
+    "model_files": [
+     "MODEL_FILE",
+     "SPEC_DRAFT_MODEL_FILE"
+    ],
+    "own_companions": [],
+    "give": null,
+    "checkpoint_folders": [],
+    "min_scout": null,
+    "work_folder": false,
+    "token_context": false,
+    "command_path": true,
+    "llama_config": false,
+    "free_form_command": false,
+    "default_health_path": "",
+    "needs_models_dir": false,
+    "editor_tab": true,
+    "engine_cell": false,
+    "talk": {
+     "modes": [],
+     "system": "",
+     "voices": [],
+     "voice_field": "voice",
+     "turns": 8,
+     "answer_cue": "",
+     "text_noise": "",
+     "voices_path": "",
+     "clone": false
+    },
+    "live": {
+     "path": "",
+     "protocol": ""
+    },
+    "page": {
+     "field": ""
+    },
+    "launcher": null,
+    "memory": null,
+    "start": {
+     "command": "bash $HOME/run_sample.sh {port} {commands} {model}",
+     "args": [
+      {
+       "words": [
+        "--draft",
+        "{SPEC_DRAFT_MODEL_FILE}"
+       ],
+       "unless": [],
+       "when": null
+      },
+      {
+       "words": [
+        "--",
+        "{extra}"
+       ],
+       "unless": [],
+       "when": null
+      }
+     ],
+     "env": [],
+     "folder_rule": "picked",
+     "fields_line": {
+      "command": "bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}",
+      "args": [
+       {
+        "words": [
+         "--draft",
+         "{SPEC_DRAFT_MODEL_FILE}"
+        ],
+        "unless": [
+         "none"
+        ],
+        "when": null
+       },
+       {
+        "words": [
+         "--trust-remote-code"
+        ],
+        "unless": [],
+        "when": "TRUST_REMOTE_CODE"
+       },
+       {
+        "words": [
+         "--",
+         "{extra}"
+        ],
+        "unless": [],
+        "when": null
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "say": "a package of the engine's own (#224): its name and what it is in its own words, English at least, and the jobs it does",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\njobs = [\"llm\"]\n\n[words.name]\nen = \"Sample\"\nzh = \"样例\"\nes = \"Muestra\"\nde = \"Beispiel\"\nru = \"Образец\"\nar = \"عينة\"\n\n[words.about]\nen = \"A fork that is faster between the card and the RAM.\"\n",
+   "reads": true
+  },
+  {
+   "say": "an empty name table is explicitly refused",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.name]\n",
+   "refused": {
+    "at": "words.name",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an empty English name is explicitly refused",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.name]\nen = \"\"\n",
+   "refused": {
+    "at": "words.name.en",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a language outside the name format is refused",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.name]\nen = \"Sample\"\nxx = \"Sample\"\n",
+   "refused": {
+    "at": "words.name.xx",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a package cannot give its name and a different dictionary signature",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words]\nlabel_key = \"runnerCustom\"\n\n[words.name]\nen = \"Sample\"\n",
+   "refused": {
+    "at": "words.label_key",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a name in its own words without English: English is the words shown where the reader's language is missing",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.name]\nru = \"Образец\"\n",
+   "refused": {
+    "at": "words.name.en",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a language the caravan does not speak",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words.about]\nen = \"Sample\"\nfr = \"Échantillon\"\n",
+   "refused": {
+    "at": "words.about.fr",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a job the vocabulary of model-jobs does not have: what the engine does is said in the caravan's words",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\njobs = [\"llm\", \"chat\"]\n",
+   "refused": {
+    "at": "engine.jobs[2]",
+    "why": "vocabulary"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a job said twice",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\njobs = [\"asr\", \"asr\"]\n",
+   "refused": {
+    "at": "engine.jobs",
+    "why": "repeat"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a field the format does not know is refused by name, not passed over",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[server]\nheath = \"/health\"\n",
+   "refused": {
+    "at": "server.heath",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a key at the top that is no section of the format",
+   "id": "sample",
+   "toml": "format = 1\ncolour = \"red\"\n\n[engine]\nid = \"sample\"\n",
+   "refused": {
+    "at": "colour",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a section the format does not know",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[gpu]\ncards = 2\n",
+   "refused": {
+    "at": "gpu",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a package without its engine",
+   "id": "sample",
+   "toml": "format = 1\n",
+   "refused": {
+    "at": "engine",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an engine without its id",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nicon = \"x\"\n",
+   "refused": {
+    "at": "engine.id",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a package without the format's version",
+   "id": "sample",
+   "toml": "[engine]\nid = \"sample\"\n",
+   "refused": {
+    "at": "format",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a version of the format this caravan does not read",
+   "id": "sample",
+   "toml": "format = 2\n\n[engine]\nid = \"sample\"\n",
+   "refused": {
+    "at": "format",
+    "why": "format"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a switch written as a word",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ngpu_only = \"yes\"\n",
+   "refused": {
+    "at": "devices.gpu_only",
+    "why": "type"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a number written as a word",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[talk]\nmodes = [\"speech\"]\nturns = \"1\"\n",
+   "refused": {
+    "at": "talk.turns",
+    "why": "type"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a list written as one word",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nartifacts = \"whisper-size\"\n",
+   "refused": {
+    "at": "models.artifacts",
+    "why": "type"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an empty word: nothing is said by leaving the field out",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[words]\nlabel_key = \"\"\n",
+   "refused": {
+    "at": "words.label_key",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an empty list: nothing is said by leaving the field out",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nartifacts = []\n",
+   "refused": {
+    "at": "models.artifacts",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an empty section: nothing is said by leaving it out",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\n",
+   "refused": {
+    "at": "models",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a word twice in one list",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nartifacts = [\"a-st\", \"a-st\"]\n",
+   "refused": {
+    "at": "models.artifacts",
+    "why": "repeat"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an API the caravan does not speak",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[server]\napi = \"grpc\"\n",
+   "refused": {
+    "at": "server.api",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a way of talking the voice window does not have",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[talk]\nmodes = [\"telepathy\"]\n",
+   "refused": {
+    "at": "talk.modes[1]",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a live protocol the board does not speak",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[live]\npath = \"/ws\"\nprotocol = \"walkie\"\n",
+   "refused": {
+    "at": "live.protocol",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an id in capitals: an engine's id is the RUNNER value, small letters",
+   "id": "Sample",
+   "toml": "format = 1\n\n[engine]\nid = \"Sample\"\n",
+   "refused": {
+    "at": "engine.id",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an id other than its folder's",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"other\"\n",
+   "refused": {
+    "at": "engine.id",
+    "why": "id"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a health path that is no path",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[server]\nhealth = \"health\"\n",
+   "refused": {
+    "at": "server.health",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a word with a space in it",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nartifacts = [\"whisper size\"]\n",
+   "refused": {
+    "at": "models.artifacts[1]",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a scout version of two numbers",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[cell]\nmin_scout = \"2.31\"\n",
+   "refused": {
+    "at": "cell.min_scout",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a line break inside a word of the board",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[talk]\nmodes = [\"speech\"]\nsystem = \"one\\ntwo\"\n",
+   "refused": {
+    "at": "talk.system",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a model field the config does not have",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"NO_SUCH_FIELD\"\n",
+   "refused": {
+    "at": "models.model_field",
+    "why": "vocabulary"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a way of giving an engine its model the format does not have: a file or a folder",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\ngive = \"archive\"\n",
+   "refused": {
+    "at": "models.give",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "the hub cache of before is no way of giving a model any more (#436), not even to the engines whose folders of the library the caches stood in: the library reads no hub cache",
+   "id": "translate",
+   "toml": "format = 1\n\n[engine]\nid = \"translate\"\n\n[models]\ngive = \"hf-cache\"\n",
+   "refused": {
+    "at": "models.give",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a format of one weight file written with its dot: the library writes the dot itself, and a walk for `..pack` finds no file (#435)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nformats = [\".pack\"]\n",
+   "refused": {
+    "at": "models.formats[1]",
+    "why": "form"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a format of one weight file in capitals: a walk reads an ending as it is written, in small letters (#435)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nformats = [\"gguf\", \"PACK\"]\n",
+   "refused": {
+    "at": "models.formats[2]",
+    "why": "form"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a format of one weight file beside any file: `*` names no ending, and declares no format (#435)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nformats = [\"pack\", \"*\"]\n",
+   "reads": true
+  },
+  {
+   "say": "a folder of a checkpoint is one name of its top, no path: the /hf plan takes it whole beside the weights (#338)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\ncheckpoint_folders = [\"token2wav/flow\"]\n",
+   "refused": {
+    "at": "models.checkpoint_folders[1]",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a hidden folder of a checkpoint is no folder an engine reads",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\ncheckpoint_folders = [\".cache\"]\n",
+   "refused": {
+    "at": "models.checkpoint_folders[1]",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a source of two kinds",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n[source.pip]\npackages = [\"e==1\"]\n",
+   "refused": {
+    "at": "source",
+    "why": "one-of"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a source of no kind",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source]\nkind = \"git\"\n",
+   "refused": {
+    "at": "source.kind",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a commit that is no commit: a tag can move, a commit cannot",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"v1\"\n",
+   "refused": {
+    "at": "source.git.commit",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an archive with no checksum of its own",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"https://example.org/e.tar.gz\"\nsha256 = \"abc\"\nversion = \"b1\"\n",
+   "refused": {
+    "at": "source.archive.sha256",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an archive fetched without TLS",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"http://example.org/e.tar.gz\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nversion = \"b1\"\n",
+   "refused": {
+    "at": "source.archive.url",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a repository named by an address git cannot take: a link to an engine is https:// or ssh://",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\nrepository = \"github.com/sample/sample-engine\"\n",
+   "refused": {
+    "at": "engine.repository",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an archive that says no version: the version names its folder, ~/engines/<id>/<version>",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"https://example.org/e.tar.gz\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n",
+   "refused": {
+    "at": "source.archive.version",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a tag that names no folder: the scout installs a version into ~/engines/<id>/<version>",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"release/1.0\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n",
+   "refused": {
+    "at": "source.git.tag",
+    "why": "folder"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a package of no exact version",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.pip]\npackages = [\"faster-whisper>=1.0\"]\n",
+   "refused": {
+    "at": "source.pip.packages[1]",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a licence that is no SPDX expression",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[license]\nspdx = \"MIT or Apache\"\n",
+   "refused": {
+    "at": "license.spdx",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a test date written as a word",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[[tested]]\ndate = \"2026-11-21\"\ncard = \"RTX 5090\"\ncuda = \"12.8\"\ncaravan = \"2.1.45\"\n",
+   "refused": {
+    "at": "tested[1].date",
+    "why": "type"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a test with no card",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[[tested]]\ndate = 2026-11-21\ncuda = \"12.8\"\ncaravan = \"2.1.45\"\n",
+   "refused": {
+    "at": "tested[1].card",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a test day with an hour: a day is said with no time",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[[tested]]\ndate = 2026-11-21T10:00:00\ncard = \"RTX 5090\"\ncuda = \"12.8\"\ncaravan = \"2.1.45\"\n",
+   "refused": {
+    "at": "tested[1].date",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a capability that is no finite number",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models.format_requirements]\nnvfp4 = inf\n",
+   "refused": {
+    "at": "models.format_requirements.nvfp4",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a number where a whole number is asked",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[talk]\nmodes = [\"speech\"]\nturns = 1.5\n",
+   "refused": {
+    "at": "talk.turns",
+    "why": "type"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a turn count below one",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[talk]\nmodes = [\"speech\"]\nturns = 0\n",
+   "refused": {
+    "at": "talk.turns",
+    "why": "range"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an environment name in small letters",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n[start.env]\npath = \"/x\"\n",
+   "refused": {
+    "at": "start.env.path",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a file that is no TOML",
+   "id": "sample",
+   "toml": "format = 1\n[engine\nid = \"sample\"\n",
+   "refused": {
+    "at": "",
+    "why": "toml"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "voices of a way of talking the engine does not have",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[talk]\nmodes = [\"transcription\"]\n[talk.voices]\nspeech = [\"us_female\"]\n",
+   "refused": {
+    "at": "talk.voices.speech",
+    "why": "voices"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "noise that is no pattern",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[talk]\nmodes = [\"spoken-chat\"]\ntext_noise = '(['\n",
+   "refused": {
+    "at": "talk.text_noise",
+    "why": "pattern"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a server that takes the free memory but says no reserve",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[launcher]\nlauncher = \"run_x.sh\"\nfolder_rule = \"picked\"\nvram_mib = 0\nvram_who = \"X\"\ndisplay_name = \"X\"\n[launcher.ram]\nkeeps = \"free-less\"\n",
+   "refused": {
+    "at": "launcher.ram.reserve_mib",
+    "why": "ram"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a reserve for a server that keeps nothing in memory",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[launcher]\nlauncher = \"run_x.sh\"\nfolder_rule = \"picked\"\nvram_mib = 0\nvram_who = \"X\"\ndisplay_name = \"X\"\n[launcher.ram]\nkeeps = \"nothing\"\nreserve_mib = 512\n",
+   "refused": {
+    "at": "launcher.ram.reserve_mib",
+    "why": "ram"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a fixed memory rule with no figure",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"fixed\"\n",
+   "refused": {
+    "at": "memory.fixed_mib",
+    "why": "memory"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a figure beside a rule that measures",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"measure\"\nfixed_mib = 512\n",
+   "refused": {
+    "at": "memory.fixed_mib",
+    "why": "memory"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "an install step with sudo: the system part is the owner's, in [needs]",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[[install]]\nrun = \"sudo apt-get install cmake\"\n",
+   "refused": {
+    "at": "install[1].run",
+    "why": "install"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a start line with a hole the caravan does not fill",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --gpu {gpu}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a start's display name is text",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\ndisplay_name = 12\n",
+   "refused": {
+    "at": "start.display_name",
+    "why": "type"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a start line that does not hear the caravan's port",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --host {host}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a start line that listens everywhere: cells listen on the loopback",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --host 0.0.0.0 --port {port}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "every IPv6 address is every address too",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --host :: --port {port}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "every address with a port to it",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --bind=[::]:{port}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the loopback is the address a cell listens on",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --bind 127.0.0.1:{port} --host {host}\"\n",
+   "reads": true
+  },
+  {
+   "say": "a shell variable in a start line is the shell's, no hole",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"${HOME}/bin/serve --port {port}\"\n",
+   "reads": true
+  },
+  {
+   "say": "a hole in the environment the caravan does not fill",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n[start.env]\nCACHE = \"{cache}/x\"\n",
+   "refused": {
+    "at": "start.env.CACHE",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a start line and a launcher's line in one package: two lines of one start",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[launcher]\nlauncher = \"run_x.sh\"\nfolder_rule = \"picked\"\nvram_mib = 0\nvram_who = \"X\"\ndisplay_name = \"X\"\n[launcher.ram]\nkeeps = \"nothing\"\n\n[start]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "launcher",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an empty list of groups: nothing is said by leaving it out",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\nargs = []\n",
+   "refused": {
+    "at": "start.args",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a group that says no words",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nunless = [\"0\"]\n",
+   "refused": {
+    "at": "start.args[1].words",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an empty word of a group",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"\"]\n",
+   "refused": {
+    "at": "start.args[1].words[1]",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a field of a group the format does not know",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--trust\"]\nif = \"TRUST_REMOTE_CODE\"\n",
+   "refused": {
+    "at": "start.args[1].if",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a switch that is no config field of the program's",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--trust\"]\nwhen = \"NO_SUCH_SWITCH\"\n",
+   "refused": {
+    "at": "start.args[1].when",
+    "why": "vocabulary"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a rule for the model's folder the format does not know",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} {model}\"\nfolder_rule = \"parent\"\n",
+   "refused": {
+    "at": "start.folder_rule",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an empty closed set of the model's values",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"TTS_ENGINE\"\nchoices = []\n",
+   "refused": {
+    "at": "models.choices",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a value twice in the closed set of the model's values",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"TTS_ENGINE\"\nchoices = [\"xtts\", \"xtts\"]\n",
+   "refused": {
+    "at": "models.choices",
+    "why": "repeat"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a package's table of models (`models.table`, #437) is a file of its folder by its name, no path",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\ntable = \"tables/sample_models.json\"\n\n[assets]\nfiles = [\"tables/sample_models.json\"]\n",
+   "refused": {
+    "at": "models.table",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a table of models gives the words of the field the package keeps its model in, and the package names none",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\ntable = \"sample_models.json\"\n\n[assets]\nfiles = [\"sample_models.json\"]\n",
+   "refused": {
+    "at": "models.model_field",
+    "why": "required"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a table of models is handed to the cell beside its server: its assets list it, so the cell and the controller read one file",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\ntable = \"sample_models.json\"\n\n[assets]\nfiles = [\"run_sample.sh\"]\n",
+   "refused": {
+    "at": "models.table",
+    "why": "asset"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a table of models gives the words of a closed set too: the field takes the set's words, the table says each one's folder (#437, the voice clone's engines)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"TTS_ENGINE\"\nchoices = [\"small\", \"large\"]\ntable = \"sample_models.json\"\n\n[assets]\nfiles = [\"sample_models.json\"]\n",
+   "reads": true
+  },
+  {
+   "say": "one command: ; starts a second",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}; rm -rf ~\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "one command: && runs a second",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"cd {home} && ./serve --port {port}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "one command: a pipe runs a second",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} | tee serve.log\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "one command: $( ) runs a second",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --name $(hostname)\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "one command: a backquote runs a second",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --name `hostname`\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "one command: a redirect is the shell's",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} > serve.log\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a comment would lose the words after it",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} # the server\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a quote that is not closed",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --name 'x\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a variable set where the command stands: the start's exec would take it for the command",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"HF_HUB_OFFLINE=1 serve --port {port}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "an operator in quotes is a letter of a word",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --stop '>' --sep ';'\"\n",
+   "reads": true
+  },
+  {
+   "say": "braces in quotes that make no hole are letters of a word",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --speculative-config '{\\\"method\\\":\\\"ngram\\\"}'\"\n",
+   "reads": true
+  },
+  {
+   "say": "a hole in quotes: the caravan quotes a hole's value itself",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --model \\\"{model}\\\"\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a hole inside a word",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"{home}/bin/serve --port={port} --model={model}\"\n",
+   "reads": true
+  },
+  {
+   "say": "a config field the package names nowhere",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE=4096}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a config field the package names, with a word for a field the settings lack and one for a field they leave empty",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\nfields = [\"CTX_SIZE\"]\ncommand = \"serve --port {port} --ctx {CTX_SIZE=32768|0}\"\n\n",
+   "reads": true
+  },
+  {
+   "say": "a file of the model the package names, in a group",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_files = [\"MMPROJ_FILE\"]\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--mmproj\", \"{MMPROJ_FILE}\"]\n",
+   "reads": true
+  },
+  {
+   "say": "an empty word for an absent field",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --ctx {CTX_SIZE=}\"\n\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the model's name may be none: it stands in a group",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} --name {name}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the operator's words may be none: they stand in a group",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port} {extra}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the operator's words are words of their own, never a piece of one",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--args={extra}\"]\n",
+   "refused": {
+    "at": "start.args[1].words[1]",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the operator's words stand once in the line",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"{extra}\"]\n\n[[start.args]]\nwords = [\"--\", \"{extra}\"]\n",
+   "refused": {
+    "at": "start.args[2].words[2]",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the model's name in the environment, where nothing leaves with it",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[start.env]\nSERVED_NAME = \"{name}\"\n",
+   "refused": {
+    "at": "start.env.SERVED_NAME",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the name and the operator's words, each in a group of its own",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--name\", \"{name}\"]\n\n[[start.args]]\nwords = [\"--\", \"{extra}\"]\n",
+   "reads": true
+  },
+  {
+   "say": "unless is said of the group's one config field: a group with none",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--kv\", \"auto\"]\nunless = [\"auto\"]\n",
+   "refused": {
+    "at": "start.args[1].unless",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "unless of the group's one config field: the engine's own default is said by leaving the flag out",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\nfields = [\"KV_CACHE_DTYPE\"]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--kv-cache-dtype\", \"{KV_CACHE_DTYPE}\"]\nunless = [\"auto\"]\n",
+   "reads": true
+  },
+  {
+   "say": "a group stands on a switch: a field of a number is none",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\nfields = [\"CTX_SIZE\"]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--long\"]\nwhen = \"CTX_SIZE\"\n",
+   "refused": {
+    "at": "start.fields",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a switch the package names nowhere",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--trust-remote-code\"]\nwhen = \"TRUST_REMOTE_CODE\"\n",
+   "refused": {
+    "at": "start.args[1].when",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a group that stands when the package's switch is on",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\nswitches = [\"TRUST_REMOTE_CODE\"]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--trust-remote-code\"]\nwhen = \"TRUST_REMOTE_CODE\"\n",
+   "reads": true
+  },
+  {
+   "say": "a rule of the model's folder beside a line with no model",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\nfolder_rule = \"entry\"\n",
+   "refused": {
+    "at": "start.folder_rule",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a group that listens everywhere",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[[start.args]]\nwords = [\"--host\", \"0.0.0.0\"]\n",
+   "refused": {
+    "at": "start.args[1].words[2]",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a variable that listens everywhere",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[start.env]\nHOST = \"0.0.0.0\"\n",
+   "refused": {
+    "at": "start.env.HOST",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a variable that runs a second command",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[start.env]\nNAME = \"$(hostname)\"\n",
+   "refused": {
+    "at": "start.env.NAME",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the quotes of a variable's value are its letters, and the shell's variables expand in it",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[start]\ncommand = \"serve --port {port}\"\n\n[start.env]\nGREETING = \"'hello'\"\nPATH = \"{home}/bin:${PATH}\"\n",
+   "reads": true
+  },
+  {
+   "say": "a line of values takes the commands of a build's aliases in its head, beside the line of a build still on its fields (#651)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "reads": true
+  },
+  {
+   "say": "a model's file in the line of values: no meaning carries it, and the line says it",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[[start.args]]\nwords = [\"--draft\", \"{SPEC_DRAFT_MODEL_FILE}\"]\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "reads": true
+  },
+  {
+   "say": "the commands of aliases are words of their own, never a piece of one",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} --flags={commands} {model}\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the commands of aliases stand once in the line",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model} {commands}\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the commands of aliases stand in the head, not in a group",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {model}\"\n\n[[start.args]]\nwords = [\"{commands}\"]\n",
+   "refused": {
+    "at": "start.args[1].words[1]",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the commands of aliases are no variable of the start",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[start.env]\nFLAGS = \"{commands}\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "refused": {
+    "at": "start.env.FLAGS",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the line of values names no field its aliases say: the line would say it twice",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} --context {CTX_SIZE} {model}\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "refused": {
+    "at": "start.command",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a group of the line of values names no field its aliases say",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[[start.args]]\nwords = [\"--context\", \"{CTX_SIZE}\"]\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "refused": {
+    "at": "start.args[1].words[2]",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a group of the line of values stands on no switch: its aliases turn it",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[[start.args]]\nwords = [\"--trust-remote-code\"]\nwhen = \"TRUST_REMOTE_CODE\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "refused": {
+    "at": "start.args[1].when",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "the line of a build on its fields stands only beside a head that takes the commands of aliases",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {model}\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "refused": {
+    "at": "start.fields_line",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the line of a build on its fields is the line of before: it takes no commands of aliases",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n",
+   "refused": {
+    "at": "start.fields_line.command",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the operator's words stand in both lines or in neither: a build keeps its own words when it moves",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[[start.args]]\nwords = [\"--\", \"{extra}\"]\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\n",
+   "refused": {
+    "at": "start.fields_line",
+    "why": "start"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the line of a build on its fields says its head",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[start.fields_line]\n\n[[start.fields_line.args]]\nwords = [\"--context\", \"{CTX_SIZE}\"]\n",
+   "refused": {
+    "at": "start.fields_line.command",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a field of the line of a build on its fields the format does not know",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\", \"SPEC_DRAFT_MODEL_FILE\"]\n\n[start]\ncommand = \"bash $HOME/run_sample.sh {port} {commands} {model}\"\n\n[start.fields_line]\ncommand = \"bash $HOME/run_sample.sh {port} --context {CTX_SIZE=32768|0} {model}\"\ndisplay_name = \"Sample\"\n",
+   "refused": {
+    "at": "start.fields_line.display_name",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a closed set of values for no model field",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nchoices = [\"xtts\", \"cosyvoice\", \"f5\"]\n",
+   "refused": {
+    "at": "models.model_field",
+    "why": "required"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the closed set of the model's values, the first the field's when it is empty",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[models]\nmodel_field = \"TTS_ENGINE\"\nchoices = [\"xtts\", \"cosyvoice\", \"f5\"]\n",
+   "reads": true
+  },
+  {
+   "say": "a file a scout fetches is one name, no path: it lands in the machine's $HOME by that name",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[assets]\nfiles = [\"../run_sample.sh\"]\n",
+   "refused": {
+    "at": "assets.files[1]",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a hidden name is no file a scout fetches",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[assets]\nfiles = [\".run_sample.sh\"]\n",
+   "refused": {
+    "at": "assets.files[1]",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "the package's description is no file of a cell",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[assets]\nfiles = [\"run_sample.sh\", \"engine.toml\"]\n",
+   "refused": {
+    "at": "assets.files[2]",
+    "why": "asset"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a newer version is a day of its release, not a moment",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[[newer]]\nversion = \"v2\"\ndate = 2026-11-20T10:00:00\n",
+   "refused": {
+    "at": "newer[1].date",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a newer version is not the one the source pins",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"https://example.org/sample-2.tar.gz\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nversion = \"2\"\n\n[[newer]]\nversion = \"2\"\ndate = 2026-11-20\n",
+   "refused": {
+    "at": "newer[1].version",
+    "why": "newer"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "an archive's newer version (#306) names its archive and its SHA-256, as [source.archive] does: the caravan installs it beside the pinned one",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"https://example.org/sample-2.tar.gz\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nversion = \"2\"\n\n[[newer]]\nversion = \"3\"\ndate = 2026-11-28\nurl = \"https://example.org/sample-3.tar.gz\"\nsha256 = \"3333333333333333333333333333333333333333333333333333333333333333\"\n",
+   "reads": true
+  },
+  {
+   "say": "an archive's newer version names its archive and its SHA-256 together: an archive with no sum would be installed unpinned",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"https://example.org/sample-2.tar.gz\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nversion = \"2\"\n\n[[newer]]\nversion = \"3\"\ndate = 2026-11-28\nurl = \"https://example.org/sample-3.tar.gz\"\n",
+   "refused": {
+    "at": "newer[1].sha256",
+    "why": "required"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a newer version of a package from git or pip names no archive: its version is a tag, or a pin",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[newer]]\nversion = \"v2\"\ndate = 2026-11-28\nurl = \"https://example.org/sample-2.tar.gz\"\nsha256 = \"3333333333333333333333333333333333333333333333333333333333333333\"\n",
+   "refused": {
+    "at": "newer[1].url",
+    "why": "excludes"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a newer version names the folder it installs into, as the source's version does",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"https://example.org/sample-2.tar.gz\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nversion = \"2\"\n\n[[newer]]\nversion = \"release/3\"\ndate = 2026-11-28\n",
+   "refused": {
+    "at": "newer[1].version",
+    "why": "folder"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a file beside the source (#225): fetched by its address under its name, kept only at its pinned SHA-256",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[fetch]]\nurl = \"https://example.org/e-kernels.bin\"\nsha256 = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nname = \"e-kernels.bin\"\n",
+   "reads": true
+  },
+  {
+   "say": "a file beside the source with no checksum: what is not pinned is not kept",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[fetch]]\nurl = \"https://example.org/e-kernels.bin\"\nname = \"e-kernels.bin\"\n",
+   "refused": {
+    "at": "fetch[1].sha256",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a file beside the source fetched without TLS",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[fetch]]\nurl = \"http://example.org/e-kernels.bin\"\nsha256 = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nname = \"e-kernels.bin\"\n",
+   "refused": {
+    "at": "fetch[1].url",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a file beside the source named with a folder: it lands in the version's folder itself",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[fetch]]\nurl = \"https://example.org/e-kernels.bin\"\nsha256 = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nname = \"lib/e-kernels.bin\"\n",
+   "refused": {
+    "at": "fetch[1].name",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a hidden file beside the source",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[fetch]]\nurl = \"https://example.org/e-kernels.bin\"\nsha256 = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nname = \".e-kernels.bin\"\n",
+   "refused": {
+    "at": "fetch[1].name",
+    "why": "form"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "two files beside the source under one name",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[fetch]]\nurl = \"https://example.org/a.bin\"\nsha256 = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nname = \"e.bin\"\n\n[[fetch]]\nurl = \"https://example.org/b.bin\"\nsha256 = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\nname = \"e.bin\"\n",
+   "refused": {
+    "at": "fetch[2].name",
+    "why": "repeat"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "files to fetch with no source: they land in the version's folder, which the source names",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[[fetch]]\nurl = \"https://example.org/e.bin\"\nsha256 = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nname = \"e.bin\"\n",
+   "refused": {
+    "at": "source",
+    "why": "required"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a step that fetches through its engine's signed feed says so (#544): the one step that downloads by itself",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[install]]\nrun = \"venv/bin/python -m sample.fetch https://example.org/releases/v1\"\nsay = \"the program of the release, through its signed feed\"\nfetches = \"signed-feed\"\n",
+   "reads": true
+  },
+  {
+   "say": "a step that downloads by another way than its engine's signed feed: the format takes no other",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[install]]\nrun = \"curl -LO https://example.org/e.bin\"\nfetches = \"curl\"\n",
+   "refused": {
+    "at": "install[1].fetches",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a frozen package says in its words why it stays on the version its source pins",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"https://example.org/sample-2.tar.gz\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nversion = \"2\"\n\n[frozen]\nwhy = \"the last release that runs the model\"\n",
+   "reads": true
+  },
+  {
+   "say": "a frozen package names no version to move to: an update would take it off what it stays for",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.archive]\nurl = \"https://example.org/sample-2.tar.gz\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nversion = \"2\"\n\n[frozen]\nwhy = \"the last release that runs the model\"\n\n[[newer]]\nversion = \"3\"\ndate = 2026-11-21\n",
+   "refused": {
+    "at": "newer",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a frozen package whose words say nothing",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[frozen]\nwhy = \"\"\n",
+   "refused": {
+    "at": "frozen.why",
+    "why": "empty"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an older gguf rule without llama.cpp settings still reads",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"gguf\"\n",
+   "reads": true
+  },
+  {
+   "say": "an older launcher memory declaration still reads",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[launcher]\nlauncher = \"run_x.sh\"\nfolder_rule = \"picked\"\nvram_mib = 7\nvram_who = \"X\"\ndisplay_name = \"X\"\n[launcher.ram]\nkeeps = \"nothing\"\n",
+   "reads": true
+  },
+  {
+   "say": "llama.cpp settings with a different rule",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[cell]\nllama_config = true\n[memory]\nrule = \"fixed\"\nfixed_mib = 512\n",
+   "refused": {
+    "at": "memory.rule",
+    "why": "excludes"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "RAM beside the implied GGUF rule",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[cell]\nllama_config = true\n[memory]\nram = \"resident\"\n",
+   "refused": {
+    "at": "memory.ram",
+    "why": "excludes"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "RAM beside a rule that measures",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"measure\"\nram = \"nothing\"\n",
+   "refused": {
+    "at": "memory.ram",
+    "why": "excludes"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "free-less without a reserve",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nram = \"free-less\"\n",
+   "refused": {
+    "at": "memory.ram_reserve_mib",
+    "why": "ram"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a resident rule with a reserve",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nram = \"resident\"\nram_reserve_mib = 512\n",
+   "refused": {
+    "at": "memory.ram_reserve_mib",
+    "why": "ram"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "an engine that takes what is free on its card, with the least a start needs there and what it leaves itself (#410)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"free\"\nfloor_mib = 6144\nreserve_mib = 256\nwho = \"Sample\"\nwhy = \"its smallest card is 6 GB\"\nram = \"resident\"\n\n",
+   "reads": true
+  },
+  {
+   "say": "an engine that takes what is free and names no least: a start asks its card nothing",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"free\"\n",
+   "reads": true
+  },
+  {
+   "say": "a floor beside a fixed rule",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"fixed\"\nfixed_mib = 512\nfloor_mib = 256\n",
+   "refused": {
+    "at": "memory.floor_mib",
+    "why": "memory"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a reserve of the card with no rule that takes what is free",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nreserve_mib = 256\n",
+   "refused": {
+    "at": "memory.reserve_mib",
+    "why": "memory"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a floor below nothing",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"free\"\nfloor_mib = -1\n",
+   "refused": {
+    "at": "memory.floor_mib",
+    "why": "range"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "the cards of a start named in a config field of the placement (#410)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ngpu_only = true\ncards_by = \"visible-gpus\"\ncards_field = \"STRATA_DEVICES\"\n",
+   "reads": true
+  },
+  {
+   "say": "cards named in no field",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncards_by = \"visible-gpus\"\n",
+   "refused": {
+    "at": "devices.cards_field",
+    "why": "required"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "cards named by a word the format does not take",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncards_by = \"nvlink\"\ncards_field = \"DEVICE\"\n",
+   "refused": {
+    "at": "devices.cards_by",
+    "why": "choice"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "the cards a field names beside one card",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\none_card = true\ncards_by = \"visible-gpus\"\ncards_field = \"STRATA_DEVICES\"\n",
+   "refused": {
+    "at": "devices.one_card",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "a field of the cards with no word of how it names them",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncards_field = \"STRATA_DEVICES\"\n",
+   "refused": {
+    "at": "devices.cards_by",
+    "why": "required"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "the cards named in a field the program does not have",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncards_by = \"visible-gpus\"\ncards_field = \"STRATA_DEVICE\"\n",
+   "refused": {
+    "at": "devices.cards_field",
+    "why": "vocabulary"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "the field of the cards carried by a meaning: a portable set would copy the placement (#251, #410)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncards_by = \"visible-gpus\"\ncards_field = \"STRATA_DEVICES\"\n\n\n[start]\nfields = [\"STRATA_DEVICES\"]\ncommand = \"serve {port} {STRATA_DEVICES}\"\n",
+   "refused": {
+    "at": "start.fields",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an engine on the processor alone said to take a card only",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncpu_only = true\ngpu_only = true\n",
+   "refused": {
+    "at": "devices.gpu_only",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an engine on the processor alone said to pick its device itself",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncpu_only = true\nauto_device = true\n",
+   "refused": {
+    "at": "devices.auto_device",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an engine on the processor alone said to run on one card",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncpu_only = true\none_card = true\n",
+   "refused": {
+    "at": "devices.one_card",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an engine on the processor alone with the cards of its start named in a field",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncpu_only = true\ncards_by = \"visible-gpus\"\ncards_field = \"STRATA_DEVICES\"\n",
+   "refused": {
+    "at": "devices.cards_by",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "an engine that takes a share of each card it lands on, keeps the weights the field of cpu-offload says of each in memory, and lands on the cards its tensor parallel counts (#411)",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ngpu_only = true\ncards_by = \"tensor-parallel\"\n\n[memory]\nrule = \"share\"\nshare = 0.9\nwho = \"Sample\"\nwhy = \"utilization\"\nram = \"offload\"\n\n\n[start]\ncommand = \"serve {port} {commands}\"\n",
+   "reads": true
+  },
+  {
+   "say": "a share no field of a start says: every start takes the package's own",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"share\"\nshare = 1\n",
+   "reads": true
+  },
+  {
+   "say": "a rule that takes a share of the card and says none",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"share\"\n",
+   "refused": {
+    "at": "memory.share",
+    "why": "memory"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a share beside a rule that takes what is free",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"free\"\nshare = 0.5\n",
+   "refused": {
+    "at": "memory.share",
+    "why": "memory"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a share above the whole card: the field of gpu-memory takes 0.01 to 1",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"share\"\nshare = 1.5\n",
+   "refused": {
+    "at": "memory.share",
+    "why": "range"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a share of nothing",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"share\"\nshare = 0\n",
+   "refused": {
+    "at": "memory.share",
+    "why": "range"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "a share written as a word",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"share\"\nshare = \"most\"\n",
+   "refused": {
+    "at": "memory.share",
+    "why": "type"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "weights kept by the field of cpu-offload, which the package carries in none",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"share\"\nshare = 0.9\nram = \"offload\"\n\n[start]\ncommand = \"serve {port}\"\n",
+   "refused": {
+    "at": "memory.offload_field",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "weights kept by a meaning carried by argument words, which no field says to the rule",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"fixed\"\nfixed_mib = 512\nram = \"offload\"\n\n\n[start]\ncommand = \"serve {port}\"\n",
+   "refused": {
+    "at": "memory.offload_field",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "weights kept by the field of cpu-offload beside a rule that measures",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[memory]\nrule = \"measure\"\nram = \"offload\"\n\n",
+   "refused": {
+    "at": "memory.ram",
+    "why": "excludes"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "cards counted by tensor parallel with no field of that meaning",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncards_by = \"tensor-parallel\"\n\n[start]\ncommand = \"serve {port}\"\n",
+   "refused": {
+    "at": "devices.tensor_parallel_field",
+    "why": "required"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "cards counted by tensor parallel and named in a field as well",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\ncards_by = \"tensor-parallel\"\ncards_field = \"DEVICE\"\n\n",
+   "refused": {
+    "at": "devices.cards_field",
+    "why": "excludes"
+   },
+   "layer": "program"
+  },
+  {
+   "say": "cards counted by tensor parallel beside one card",
+   "id": "sample",
+   "toml": "format = 1\n\n[engine]\nid = \"sample\"\n\n[devices]\none_card = true\ncards_by = \"tensor-parallel\"\n\n",
+   "refused": {
+    "at": "devices.one_card",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "Forbidden, unused or repeated declaration fields = [\"PORT\"]",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[start]\nfields = [\"PORT\"]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "start.fields",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "Forbidden, unused or repeated declaration fields = [\"CTX_SIZE\"]",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[start]\nfields = [\"CTX_SIZE\"]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "start.fields",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "Forbidden, unused or repeated declaration switches = [\"ENABLE_JINJA\"]",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[start]\nswitches = [\"ENABLE_JINJA\"]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "start.switches",
+    "why": "start"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "Forbidden, unused or repeated declaration fields = [\"CTX_SIZE\"]\nswitches = [\"CTX_SIZE\"]",
+   "id": "sample",
+   "toml": "format = 1\n[engine]\nid = \"sample\"\n[start]\nfields = [\"CTX_SIZE\"]\nswitches = [\"CTX_SIZE\"]\ncommand = \"serve --port {port}\"\n",
+   "refused": {
+    "at": "start.switches",
+    "why": "excludes"
+   },
+   "layer": "schema"
+  },
+  {
+   "say": "Historical package needs explicit declarations even with a default",
+   "id": "sample",
+   "toml": "format = 1\nmeanings.context.fields = [\"CTX_SIZE\"]\n[engine]\nid = \"sample\"\n[start]\ncommand = \"serve {port} {CTX_SIZE=4096}\"\n",
+   "refused": {
+    "at": "meanings",
+    "why": "unknown"
+   },
+   "layer": "schema"
+  }
+ ],
+ "protected_fields": [
+  "PORT",
+  "HOST",
+  "API_KEY",
+  "RUNNER",
+  "CELL_KIND",
+  "MODEL_NAME",
+  "MODEL_FILE",
+  "TTS_ENGINE",
+  "WHISPER_MODEL",
+  "MOONSHINE_MODEL",
+  "MMPROJ_FILE",
+  "CHAT_TEMPLATE_FILE",
+  "SPEC_DRAFT_MODEL_FILE",
+  "GR00T_BACKBONE",
+  "ALIAS",
+  "COMMAND",
+  "EXTRA_ARGS",
+  "HEALTH_PATH",
+  "WORKDIR",
+  "LLAMA_MODELS_DIR",
+  "MEMORY_CEILING_GB",
+  "PLACE_THREADS",
+  "N_GPU_LAYERS",
+  "DEVICE",
+  "MAIN_GPU",
+  "ENV"
+ ]
+}

@@ -6,7 +6,7 @@ this document's "Routing" all mean that page. Only what a person reads was renam
 `<title>`, the `<h1>`, the prose docs); a rename of the identifiers would break the testability contract
 (docs/testability.md) for nothing a person sees.
 
-The UI is 46 native ES modules under `static/js/`; six of them (`hf-*.js`) are the `/hf` page.
+The UI is 136 native ES modules under `static/js/`; eight of them (`hf-*.js`) are the `/hf` page.
 There is no bundler, no framework, no npm and no build step: the browser loads `/js/main.js` as a
 `type="module"` script and follows real `import` statements from there. The core was split out
 of a single 26,720-line `static/app.js`.
@@ -20,7 +20,7 @@ Six pages share the code:
 | `static/routing.html` | `/routing` (`/router` redirects) | `/js/main.js` | standalone router workspace; an inline classic script sets `window.ROUTER_STANDALONE = true` — it runs immediately, before the (deferred) module executes, so `main.js` sees the flag. Deep-link a router with `?id=<routerId>` (default `router:default`) |
 | `static/hf.html` | `/hf` | `/js/hf-page.js` | HuggingFace model browser: search and filters over the list on the left, the repository on the right, the selection and downloads in a dock along the bottom; imports only `utils.js` and `onboarding.js` from the shared code |
 | `static/models.html` | `/models` | `/js/models-page.js` | places (this disk, libraries), filters and the model tree in columns: what a model is for and its trained context, sizes here and in the library, cells, downloads, moves, cleanup |
-| `static/system.html` | `/system` | `/js/system-page.js` | Controller / llama.cpp / Security / Diagnostics tabs (the former System modal) |
+| `static/system.html` | `/system` | `/js/system-page.js` | Controller / vLLM / GPU driver / Security / Settings file / Diagnostics tabs (the former System modal) |
 
 Serving: the controller (`rust/crates/admin/src/routes/pages.rs`) serves every static file through
 `Exchange::send_file`, which sets an mtime+size `ETag` and `Cache-Control: no-cache` — the browser
@@ -98,7 +98,7 @@ history filters in history, the account window's busy flag in cloud.
   stack plus every modal shell, the nodes lane, GPU cards. It then re-binds all delegated handlers
   (`bindTopologyDragAndDrop()`) and per-render buttons. A full rebuild resets CSS animations and
   drops an in-progress drag, so it must not run on every background tick.
-- `refreshTopology()` — `GET /api/topology` → `TOPOLOGY_READINGS.land()` (a reading older than what the page holds is dropped: `state.js`) → `applyTopologyUpdate()`, which decides:
+- `refreshTopology()` — `GET /api/topology?since=<the version the page holds>` with `If-None-Match` (`TopologyAsk`, topology-ask.js, issue #85): a 304 keeps the copy, a set of changes is laid over it in one place (`TopologyMerge.apply`, topology-merge.js), a whole picture is taken as it is — the rest of the page always gets a whole picture → `TOPOLOGY_READINGS.land()` (a reading older than what the page holds is dropped: `state.js`) → `applyTopologyUpdate()`, which decides:
   1. user mid-interaction (`topologyPointerDrag`, proxy form open, canvas drag) → set
      `_topologyRenderPending` and do nothing; `flushPendingTopologyRender()` runs when the
      interaction ends;
@@ -123,13 +123,22 @@ since the card's redesign (June 2026), so the context used was never patched.
 Around rebuilds, `parkLaneStats()` / `mountNodeTelemetry()` (topology-nodes) move the live chart
 elements out of and back into the board so their canvases are never destroyed by `innerHTML`.
 
+**The card of a cell is classes (#687).** `nodeServerCardHtml(node, s, options)` of topology-nodes.js is one line over `ServerCard`
+(server-card.js), which builds the parts a card is made of, each reading the ones above it and no other: `CellLife` (where the cell stands: its
+phase, what is being done to it, its status line), `CellMake` (its settings, runner, jobs and engine), `CellChips`, `CellPlace` (where it
+computes, its memory badges), `CellLabel` (its names and library path), `CellBody` (the block of its model), `CellControls` (▶ ⏹ ↥ ✕ and the
+lifecycle bar), `CellError` (the words of a start's death and the error blocks) and `ServerLine` (its folded line, its window and its entry
+on the machine's page). `CellName`, `CellWay`, `LaidRow` and `LaunchFacts` are in cell-name.js, the details of a cell (`nodeServerDetailHtml`) in
+server-detail.js. `scripts/test_js_board_html.py` holds the whole HTML of the board's functions, byte for byte, to
+`tests/golden-board/topology-nodes.json`: a change of the board that is meant is written again with `--write`.
+
 Poll cadences:
 
 | endpoint | cadence | driver |
 |---|---|---|
 | `/api/state` | once, when the page opens | `polling.js` `loadState()` |
-| `/api/project-git` | 1.5 s — the live beat (self-rescheduling timeout) | `polling.js` `scheduleLiveRefresh()` |
-| `/api/topology` | piggybacks each live beat on the main board; on Routing the beat reads it alone (`refreshRoutingState`, 1.3.691: until then nothing read it again once the page was open); also refetched after most POSTs | `refreshLiveState()` → `refreshTopology()` |
+| `/api/project-git` | when the page comes back into view — the tab shown again, the window focused (the header's checkout chip; it comes with `/api/state` on opening, and the beat read it every 1.5 s until issue #84, 17 requests in 40 s, though it changes only with a deploy) | `polling.js` `CHECKOUT_CHIP` (`CheckoutChip`), bound in `main.js` |
+| `/api/topology` | 1.5 s — the live beat (self-rescheduling timeout) on the main board and a machine's page; on Routing too (`refreshRoutingState`, 1.3.691: until then nothing read it again once the page was open); also refetched after most POSTs. Each read names the version the page holds (`?since=` and `If-None-Match`, issue #85): nothing changed — 304 and no body; something did — only what changed | `scheduleLiveRefresh()` → `refreshLiveState()` → `refreshTopology()` |
 | `/api/models/rows` | only when the topology's `modelsStamp` differs from the page's — a model downloaded, moved or deleted since the page opened | `model-list.js` `MODEL_LIST.follow()` in `refreshTopology()` |
 | `/api/topology` (start watch) | every 2 s while a remote server is resolving/downloading/loading; stops itself | `remote-cells.js` `startRemoteStartWatch()` |
 | `/api/system-monitor` | 1 s while a monitor runs; feeds `ui.latestSystemMonitor`; the standalone Routing's only recurring poll (drives its live stats) | `polling.js` `startTopologyMonitor()` / `startSystemMonitor()` |
@@ -185,27 +194,57 @@ fall back to English via `t()`.
 - Owns: nothing mutable.
 - Key exports: `LANGS`, `messages`, `loadLanguage`, `translate` (the one lookup rule: the word in a
   language, else in English, else the key — `t()` and the brook's switch both ask it),
-  `storedLanguage` and `LANG_KEY` (where the chosen language is kept).
+  `storedLanguage` and `LANG_KEY` (where the chosen language is kept), `Counting` (the one rule of a
+  count, issue #135: a string says `{n, plural, one {# token} few {# токена} many {# токенов} other {# tokens}}`,
+  and `translate` writes it from the number `n` in the figures of the string's language and the form the
+  language gives that number — CLDR through `Intl`, Latin digits in every language; a var that is no
+  number leaves the block as written. `check_messages_i18n.py` holds every block to the forms of its language).
+  A number a person reads in a sentence goes in such a block, never through `toLocaleString()` before the
+  string sees it: that gives the browser's figures, and the word stays in one form.
+  The context row's hover (`cellRowCtxSet`/`cellRowCtxServed`, card-rows.js) counts this way since 2026-11-25
+  (issue #267): before, it passed a figure made before the string saw it, and the noun stood in one form — «1 токенов».
 
 ## i18n.js
 
 Language and theme. `lang`/`theme` are module-local lets persisted in localStorage
-(`llamacppAdminLang`/`llamacppAdminTheme`) and only written here (the dropdown handler sets `lang`
-then calls `renderAll()`). `applyLanguage()` walks the `data-i18n` attribute family. It sets an element's
+(`llamacppAdminLang`/`llamacppAdminTheme`) for the shared pages. `applyLanguage()` walks the `data-i18n` attribute family. It sets an element's
 text whole (`data-i18n` replaces `textContent`), so a label with a bold part and a note takes one element
 and one key per part. Text in the HTML without such an attribute is never translated: for the cell
 editor `scripts/check_cell_form_text.py` finds it.
 
-- Owns: `lang`, `theme`, the language dropdown.
+- Owns: `lang`, `theme`, the shared pages' response to a language change.
+- `header-preferences.js` supplies the theme preference and the language list to these pages and to /hf.
+  The latter reads its own words and reloads on selection. The code and the user name have their own spans,
+  so writing them cannot erase their icons.
+- `caravan-icons.js` holds the Caravan SVG paths by meaning (#693). Use `CaravanIcon.html(name)` for
+  controls built by JS. Keep PATHS valid JSON for `scripts/gen_header.py` and rerun that script when a header
+  drawing changes. The first paint includes only the drawings each page needs. Engine marks and user text stay separate.
+  The local paths come from the owner's choice B in #693. The masks for CSS and static controls use those paths too.
+  Register each mask in `CaravanIcon.install` and reference `var(--icon-name)` from CSS or a decorative `.caravan-mark`.
+  SVG and masks follow the control's color and ignore pointer events. Give the control its own accessible name.
+- Use `CaravanIcon.paint(element, name, text)` when a button changes state. Pass plain words and data.
+  Inside a translated sentence, `[[name|plain wording]]` supplies a drawing for `t(key, vars, true)` and words for
+  `t(key, vars)`. Only the former returns HTML. It escapes substitutions once and never reads icon names from them.
+  Keep native options, titles, inputs and accessible names plain. The separate `[[name]]` form is for local tour markup only.
+  A routing target carries a plain label and, for a rule, its type. Only the renderer adds the rule drawing.
+  Run `python3 scripts/test_interface_icons.py` to check the sources, masks, languages and real renderers. Text-only unit
+  probes can use `scripts/_icon_snapshot.mjs` to pin names. The board recording keeps the complete SVG markup.
 - Key exports: `t` (a face over `translate` in i18n-data.js), `fieldHelp`, `labelWithTip`, `helpTip`,
   `applyLanguage`, `applyTheme`, `setupLangSelect`.
 
+The words a package says of itself (#447, the format is #443) reach the page through `engine-words.js`: `EngineWords.said(row, part, language)` for
+`name`, `about`, `benefits`, `minus` and `needs`, `EngineWords.field` for one field, and `EngineWords.line` for the line a page draws — the
+package's words first, then the dictionary word the row names (`benefitsKey`, `minusKey`), else nothing. A package that said no word has
+none, and the page makes none up. `fieldHelp(field)` reads the rows the same way: `setState` (state.js) hands the registry rows to
+`fieldWords`, and `fieldHelp` asks it before the dictionary. A note of a panel that is about one field carries `data-words-field="FIELD"` beside
+its `data-i18n`: the package's words of that field, else the sentence its key names. The runner tab's tip, the panel under the tabs and the
+reason of a grey tab (`RunnerNeeds.refused`, `{ok: false, reason}`) are drawn from the same reader (`llama-edit.js`).
+
 ## onboarding.js / onboarding-tours.js / onboarding-strings.js
 
-Onboarding tours behind the `? Tour` header button (marked `data-ob-tour`;
-static HTML on index/hf, part of the standalone header template in routers.js
-in Routing — a document-level click delegation survives re-renders, with a
-floating fallback if no header button exists). `onboarding.js` is the
+Onboarding tours behind the Tour header button (marked `data-ob-tour`;
+generated for the board, Routing and /hf). A document-level click delegation survives re-renders, with a
+floating fallback if no header button exists. `onboarding.js` is the
 dependency-free engine (spotlight overlay + card, keyboard nav, skips steps
 whose anchor is missing/hidden, auto-start once per page via
 `caravanTourSeen:<page>` in localStorage, single active tour) — the /hf page
@@ -215,11 +254,18 @@ ring keeps to the window, and a target as tall as the window gets the card besid
 over it. The welcome step embeds an interface-language
 picker (`setLang` from i18n.js; on /hf the page's own list of all twenty). `onboarding-tours.js` declares the main board, a
 machine's page (`BOARD_VIEW.isMachine`; its own steps since 1.3.672 — it ran the main board's tour, with nothing of its own and a
-ring round the whole page), the config editor (the tr- modal, picked automatically when it is open) and Routing tours, and exports
+ring round the whole page), the config editor (the tr- form, picked automatically while its node stands shown in a
+cell's Settings tab — issue #195 removed the dialog whose opening used to pick it) and Routing tours, and exports
 them by page (`TOURS`) for the tests that hold every anchor to what its page draws: `test_js_onboarding_tours.py` (the machine's
-page rendered by `MachineHead`; the board's and the editor's against index.html, as a browser finds them, and no step on a
-`select` hidden behind its picker), `test_js_pool_board.py` (Routing's, with `scripts/_tour_anchors.mjs`). `onboarding-strings.js`
-holds every language's texts (`scripts/check_tour_i18n.py`) and is merged into `messages` as each language loads.
+page rendered by `MachineHead`; the board's against index.html, as a browser finds them; the editor's against the second half of the
+Settings tab as the browser shows it — `SecondHalfView`: the editor node of index.html in the tab's host, the tab's layers and the
+built tabs as the code draws them, the host's rules of fold.css and the tab's hiding style, so a step on a part the half hides fails
+the test instead of leaving the tour without a word; and no step on a `select` hidden behind its picker),
+`test_js_pool_board.py` (Routing's, with `scripts/_tour_anchors.mjs`). The editor's tour stands on that half's parts in its order
+(round 3 of #650): «‹ Alias values» — the engine ID and the alias rows are the first half's —, the service fields with the model, its
+place, its memory and the tools, the assembly fields with the model's companions, the own words, «New command (on the machine)», and
+Apply. `onboarding-strings.js` holds every language's texts (`scripts/check_tour_i18n.py`) and is merged into `messages` as each
+language loads.
 
 - Key exports: `createTour`, `initTourButtons`, `autoStartOnce` (engine); `initOnboarding`, `TOURS` (tours).
 
@@ -251,14 +297,18 @@ dimmed (`scripts/test_toast_css.py`).
 The parts every screen is built from (1.3.627, step 0 of the screens' redesign; the owner chose variant А with the memory
 map of В on 2026-10-25): the button, the switch, the segmented choice, the filter pill, the badge, the status band, the
 row, the meter, the lane of a memory map (`Lane`, 1.3.632: a card or the RAM as one wide bar of named blocks, a cell's a button
-that chooses it — the meter's shares, `Meter.cut` and `Meter.look`; an estimate in dashes, its cache in paler ones —
-`estimate-cache`, 1.3.635), the tabs, the address, the "⋯" menu (`Menu`, 1.3.630;
+that chooses it — the meter's shares, `Meter.cut` and `Meter.looks`; an estimate in dashes, its cache in paler ones —
+`estimate-cache`, 1.3.635), the tabs, the strip (`Strip`, issue #115: parts in one row that scrolls sideways, an edge fading while more
+lies past it; the wheel brought by ui-strips.js), the address, the "⋯" menu (`Menu`, 1.3.630;
 brought alive by ui-menus.js) and the window frame —
 a window's, or a page's own head (`Frame({kind: "page"})`: the same passport and band without a window's edge, the name the
 page's `<h1>`). The screens had grown a look each — a new function came with its own buttons, heights and colours — so a
 part now has one home: its markup and accessibility in `ui-parts.js`, its look in `ui.css`. The screens move onto them one by
 one: the machine's page first (its head since 1.3.630, machine-head.js; variant В «Карта памяти» since 1.3.632). A band
-said in a head's line beside a name is the same part, `inline` (`ui-band--inline`): the dot and the words, no frame.
+said in a head's line beside a name is the same part, `inline` (`ui-band--inline`): the dot and the words, no frame. An engine's card on
+/engines (issue #227) gives the frame its icon before the name (`mark`, hidden from a screen reader: the name says it) and its notes under
+the name (`about`); a frame with neither draws as before. A button that sends its form (`Button({submit: true})`, a comment's form, part 2
+of the issue) is `type="submit"`, so Enter in the form's line sends it too; every other button is `type="button"`.
 
 - A part decides nothing about what it shows. The caller hands it its words, already translated, and the attributes its
   handlers bind by (`attrs`, `open`); the part writes the classes, the roles (`role="switch"`, `aria-pressed`,
@@ -268,9 +318,14 @@ said in a head's line beside a name is the same part, `inline` (`ui-band--inline
   never the data's. A button that is only an icon needs a label, a row that opens needs one too.
 - Absence is not drawn as a value: a meter whose total is not known draws no bar (not an empty one), its non-positive parts
   are left out rather than drawn as zero, and an unknown series is refused.
+- A part's look is a list, not one choice (`Meter.looks`, `Meter.classes`, issue #185): a piece on a lane wears a kind's look *and* the
+  colour of the series it belongs to, so the dashes of a plan are hatched in the colour the block of that assembly will wear once it runs.
+  A plain piece of the first series names no colour — that colour is the part's own — while a hatched or dashed one names it even for the
+  first, since its own colour is the hatch or the accent. A part that names no series is nobody's: it takes no colour and says so.
 - The tokens (`--ui-*` in `ui.css`'s `:root`) build on the theme's own (`--bg`, `--panel`, `--text`, `--good`, … in
   `base.css`), so the `llm` theme recolours the parts with the rest of the page. The series colours of a meter (`--ui-series-1`
-  … `6`, one per cell holding memory) are the only colours of their own.
+  … `6`, one per cell holding memory) are the only colours of their own; a lane's block carries its colour in one variable (`--lane-blk`),
+  so its solid piece and a plan of the same cell are hatched in one colour, named in one place.
 - `scripts/check_ui_tokens.py`: the rules of `ui.css` take colours, font sizes and radii from the tokens only; a
   `var(--ui-…)` must be declared; every `ui-` class the parts draw — node draws every part in every kind — must be styled;
   no colour in an inline style a part writes. A screen moved onto the parts joins its `UI_CSS` list and takes no colour of
@@ -280,7 +335,7 @@ said in a head's line beside a name is the same part, `inline` (`ui-band--inline
   (`python3 -m http.server 8768`, then `http://localhost:8768/docs/ui-parts.html`).
 
 - Owns: nothing mutable.
-- Key exports: `Icon`, `Button`, `Switch`, `Seg`, `Pill`, `Badge`, `Band`, `Row`, `Meter`, `Tabs`, `Addr`, `Menu`, `Frame`.
+- Key exports: `Icon`, `Button`, `Switch`, `Check`, `Seg`, `Pill`, `Badge`, `Band`, `Row`, `Meter`, `Tabs`, `Strip`, `Addr`, `Menu`, `Frame`.
 
 ## ui-menus.js
 
@@ -294,27 +349,72 @@ the menu first. Pinned by `scripts/test_js_ui_menus.py`.
 - Owns: `UI_MENUS` (whether it is bound).
 - Key exports: `UiMenus`, `UI_MENUS`.
 
+## ui-strips.js
+
+The parts' strips take the mouse wheel here, for every screen at once (issue #115): one `mouseover` listener on the document, bound once by
+main.js. A strip (`Strip`, `[data-ui-strip]`) scrolls only sideways, and a mouse with no tilt wheel could not reach what lies past its edge:
+a turn up or down over a strip that holds more than it shows moves it sideways (`slide`: the turn's pixels, its lines at 16 px, its pages at
+the strip's width) and is kept from the page. A sideways turn is the browser's own; a strip whose parts all fit, and a strip at its end that
+way — within a pixel of it: a strip laid out in fractions stops half a pixel short —, leave the turn to the page, or the list of models' head
+coming down under the pointer as the list is scrolled back up would stop it. The wheel listener is each strip's own, given the first time the
+pointer comes onto it: one on the document that may cancel a scroll would make the browser wait for the page's script before any scroll.
+The look — one row, no scrollbar, the fades that follow the strip's own scroll — is ui.css's `.ui-strip`. The cell editor's tab bar (form.js)
+turns the wheel with a handler of its own, older than this module, which keeps the wheel at the bar's ends. Pinned by
+`scripts/test_js_ui_strips.py`.
+
+- Owns: `UI_STRIPS` (whether it is bound, and the strips that hold a wheel listener, let go with their drawing).
+- Key exports: `UiStrips`, `UI_STRIPS`.
+
+## The length of a module (#677)
+
+A module under `static/js` is no longer than 600 lines (`JS_FILE_LINES` in `scripts/check_oop_contract.py`, rule 4). The 37 modules that were
+longer on 2026-12-15 stand in `LONG_MODULES` with a ceiling, their length that day: such a module may fall and never grow. The ceiling does not
+shrink by itself: whoever cuts a module writes its new length there, and whoever brings it to 600 lines or less takes it off the list. The
+dictionaries (`i18n/`), `vendor/` and `*.min.js` are not measured. Cut a module by what changes for one reason, into classes that stay
+together; keep the old import (`export { X } from "./new.js"`) so no reader changes with the cut.
+
 ## machine-head.js / machine-models.js
 
-A machine's page, `/models` and `/system` have no frame since 1.3.699 (the owner, 2026-11-01: variant Р2, "as on /hf"): panes from edge to
-edge with a line between them, each scrolling by itself. On a machine's page the panes lie inside what the board draws anew, and
-`MachinePanes.replace` (machine-head.js) keeps their place; a drag moves its pane when the pointer leans on an edge
-(`PaneLean`, machine-plan.js). The rack stays in sight on a window of 780 px or more (machine.css), and the chosen cell's row is
-brought into view whichever way it was chosen (`MachinePick.bringRow`). Narrower than 1100 px (a machine's page) or 900 px (the other two), they are one column and the page scrolls.
+On the machine page (#699), `RackGauge` owns one clock for the rack. The metric name opens the five choices and the period.
+Only automatic advance skips Remaining without an open build. `RackFace` formats measured values, including sub-GiB sizes in MiB.
+`RackDisk` projects the two shelves onto their existing physical lanes. The open file comes out of the model total only on an
+unambiguous relative path with a known file size. The hatched reserve is part of free space. A group size cannot stand in
+for a file size in the detail table. Match `fileFacts` to `files` inside each inventory by exact relative path (#695).
+Active files show their status. Only confirmed `lastRun` seconds yield a date. Each shelf falls back independently
+when the scout omits its inventory. Both views read the display rows from `ModelCacheLine.shelves`. A partial inventory
+carries a warning. `DiskPlan` checks every raw row before estimating space. The drawer sorts groups by actual use.
+`ShelfGroup` indexes file facts within one group. A process using any of its files marks that copy as active.
+The group's `inUse` protects a requested copy from deletion even when a different shelf serves the process.
+Only older reports without per-file facts use the group flag for both roles. Keep the focused copy by shelf and name on reorder.
+The eleven standard drawings come from `CaravanIcon`. Only the 28 × 22 train uses a local path.
+The train occupies the last row even while empty. Its model wagon opens the existing GPU and split controls.
+Changes still travel through `MachineTrain` preview, revision check and explicit Apply. A changed proposal needs another press.
+Run `python3 scripts/test_js_machine_rack.py` with Chrome to exercise reports, focus, touch and delayed replies.
+Run `python3 scripts/test_js_machine_edge_drawers.py` with Chrome: each edge panel opens beside its tab and stays put under the pointer (#702).
+
+A machine's page, `/models` and `/system` have no frame since 1.3.699 (the owner, 2026-11-01: variant Р2, "as on /hf").
+On `/machine`, Models, Disk and Assemblies open over the map and builder on the right edge (#491, #671).
+`MachineDrawer` (machine-drawer.js) uses the board monitor's label dimensions. Hover and keyboard focus preview a panel.
+Click, tap, Enter or Space pins it. Press again, click outside, use the close button or press Escape to dismiss it.
+`MachinePanes.replace` (machine-head.js) keeps panel scroll positions and restores focus after a redraw.
+`MachineHeadLive` updates the running indicator from the same counts as the band.
+A drag scrolls the Models panel or the Assemblies list at its edge (`PaneLean`, machine-plan.js). During a drag the
+Assemblies panel starts below the lanes. Drag from the map over its label to open it and reach a group.
+The chosen cell's row is brought into view whichever way it was chosen (`MachinePick.bringRow`). At widths up to 1100 px the machine page itself scrolls.
 
 The head of a machine's page — variant В «Карта памяти» of the screens' redesign (1.3.632; the owner's choice of 2026-10-25, after
 1.3.630 drew variant А «Пульт» with the memory map of В). It replaces the machine card's header and its compute column on that page
 — the main board's glance keeps its own (`nodeComputeHtml`). Its parts:
 
 - `MachineHead` — the passport (`Frame({kind: "page"})`), one row (the owner's choice Б of 2026-11-08): the name as the page's heading, what it is
-  (role, platform, address, the scout's version), the old-scout chip, then how to read the map with all the cards' totals (`MachineMap.keyHtml`:
+  (role, platform, address, the scout's version), the old-scout chip and the hottest sensor's chip (`heatHtml` — the board's chip, drawn by
+  `MachineHeat`, in the board's order of chips; issue #359), then how to read the map with all the cards' totals (`MachineMap.keyHtml`:
   the dashes of the weights, the dots of the cache and buffers — a row too short loses their words first, then puts the facts under the name;
   under 1100 px the legend has a line of its own) and, at the right (`.machine-tools`), what the machine does now (`MachineBand`),
   the "⋯" `Menu` of what is rare and what cannot be undone — reboot, the power-off schedule, power off, letting the scout go (a
-  host only) — and Add model. The items carry the attributes the board's listeners already bind by (`data-reboot-host`,
+  host only). The items carry the attributes the board's listeners already bind by (`data-reboot-host`,
   `data-power-schedule-host`, `data-poweroff-host`, `data-scout-disconnect`) and the hooks they had (`node-reboot`, …), so they do
-  what the card's buttons did and ask the same typed confirmation. Add model is `data-caravan-add`, the card's own attribute,
-  shut while a cell is reserved (`_reservingCells`); its hook is `machine-add`. Under the line, the map.
+  what the card's buttons did and ask the same typed confirmation. The «＋ Add model» button that used to stand here is gone (issue #11). Under the line, the map.
 - `MachineBand` — what the machine does now, said in the head's line (`Band({inline: true})`): bad (the scout is silent, how
   long, in `data-live-hostage`), busy ("Starting n · running m of k": a cell copies its model, starts or loads its weights),
   good (cells running: n of m, a port with no model not counted), idle (none runs, or no cells yet). The use of the cards and
@@ -323,44 +423,98 @@ The head of a machine's page — variant В «Карта памяти» of the s
   measured share, named inside while the block is wide enough ("Qwen3-Embedding-0.6B", 3.0 GB; a cell nothing names by its id) —
   one colour per cell on every lane, in the order the cells were made, six colours in turn —; what else holds it hatched: a card's outside owners by name (`gpuOutsideOwners`,
   passed in by topology-nodes.js — the head importing it back would be a cycle) and the rest of its use as "other processes";
-  beside the label the card's name, size and temperature, at the right how much is free. The cells that hold memory are the
+  beside the label the card's name, size and temperature, at the right how much the machine says is free; only while a plan is in hand
+  does the lane say, in a word of its own, what that plan will leave (`MachineMap.claimsRoom` → `LaneRoom`: «≈4.0 left», «≈4.0 ост.»;
+  «≈23.7 free» under a plan of 25.1 GB in RAM was read as the RAM free before it and the plan as one above it, issue #153). The dashes of
+  a chosen cell that only stands are a look at where it would go, not a hold: they never take from the free figure — a stopped assembly
+  kept ≈28 GB of an empty card and a new one had nowhere to lie (issue #163). The words are short — the room is
+  76 px on one line and the bars keep the rest — and the room's hover says them whole («≈4.0 GB will be left after the start», «24.0 GB
+  free now»). The cells that hold memory are the
   ones whose phase holds it (`CellMemory.holds`: running, warming, broken — one list with the card's badges). The RAM's lane
-  draws only the cells that hold no card: a cell on a card maps its model file, the scout's RSS counts those pages and the
-  machine's "used" (MemTotal − MemAvailable) does not — drawn, they would fill the free RAM; a runner that keeps its weights in RAM
-  (`keepsRam`: Strata) is the exception, its RSS is its own piece. A cell is never drawn past what the
-  machine uses. A cell that holds memory and has no piece on any lane — nobody measured it — is still a row of the list beside the
+  draws what a cell lies there with by one rule (machine-plan.js `CellRam.lane`, read by the lane and by a row's size): a cell
+  that holds no card, or one whose runner keeps its weights in RAM (`keepsRam`: Strata, Basalt, vLLM's offload, InferSSD's expert
+  cache), lies here solid, by its RSS, and its row says both its cards and that piece ("31.1 GB on the cards + 50.6 GB in RAM",
+  issue #138). A cell whose weights are on a card lies here too, hatched in its own colour: the RAM its processes hold is not
+  those weights — its files, its cache, its buffers (issue #175, the owner: «модель какими то служебными что ли держит и в RAM,
+  хотя все веса на видеокарте… можно часть заштрихованной памяти на RAM помечать»); before, it was drawn as the system's, while
+  the same cell's own window said «RAM 2.9G держит сейчас». The hatch is `kind: "service"` (ui-parts.js `Meter.KINDS`), and a piece
+  on its way wears the hatch and a start's stripes at once (ui.css `--ui-hatch-service`, `--ui-stripes-loading`). Hatched or not,
+  a piece is clipped by what the machine says it uses: the RSS of a cell on a card counts the pages of its mapped model file,
+  which the machine's "used" (MemTotal − MemAvailable) does not count — so pieces are laid in the order they hold memory, and the
+  system keeps what is left, while a block's hover always says its own RSS whole. `CellRam.of` stays the rule a start counts on (a
+  stop's record, a plan's room, `MachineRoom.without`): of a cell on a card the kernel can take those pages back without it
+  stopping, so a plan does not promise itself that RAM — the lane says whose memory it is, the room a plan lays on is not, and that
+  difference is this sentence. A piece whose RSS nobody said is no 0 and no part of the system's: the lane's foot and the system
+  block's hover name it («RAM not measured: …»), and so does the row's size; its status column does not, because that column is the
+  state of the assembly and the absence would be said twice (#175). A cell that holds memory and has no piece on any lane — nobody measured it — is still a row of the list beside the
   lanes: its figure is not said, and the words say that nothing was measured and that there is no place yet, so none that runs is
   missing from the map. A lane whose size the scout does not report draws no bar
   and says why.
+  `RamLaneLimits` reads the assembly's Linux scope through `CellMemory.scopeOf`. The RAM block and the assembly row explain the scope
+  charge, each reported limit and the space to it or the amount above it. The bar draws a dashed upper mark for `MemoryHigh` and a solid
+  lower mark for a distinct `MemoryMax`. It uses the block's start as the origin for both the charge and limits on the machine scale.
+  A limit beyond the lane has no end mark. The overlay leaves the filled blocks, system hatching, free RAM and cell connectors in place.
+  Other processes can use the available RAM. The scheduler checks its own promises when planning a start. The existing live patch
+  updates the overlay and tooltips as the scout reports changes (#219).
 - The lanes stand as a rack (`MachineRack`, the owner's choice К1 of 2026-10-31: "which part of the cards is taken by which model, and by which
   part of it"; thin rows Д1 and the list П3 of 2026-11-02: 429 px of lanes for two cards, and the names beside them read as a heap). A lane is one row of
   26 px: its name, how much is free, its bar, on one scale for every device (`RackScale`; a RAM that would not fit the row on that scale takes the row on its
-  own). Beside the lanes `RackLegend` is one list, each holder once: the name, how much in all, where (`GPU 1–4 + RAM`), and what it is
-  doing — the speed when the cell answers a request, the words its line says for a cell on its way, and for a cell that holds memory while
-  nothing answers the absence named out loud. The cells on their way stand first, then the cells the largest first
-  (`machine-map-legend`, which chooses and can be dragged like a block): the row is the only place a cell is picked on the page, and the block of
-  the model that pick names stands inside «What lies where», under the legend, on the map's whole width (the owner's variant А of the mockups,
-  2026-11-06). So the map keeps its block and does not scroll: the pane that scrolls is the list of models, and a block inside it would have moved
-  away from under the lanes with every drawing of the board. A row that is not picked says nothing but its parts — what its makers keep is read on
-  the picked row, so the page never names one model twice. A piece's own words — which part of the cell it is,
-  which layers, the price of RAM — are in the hovers of its block and its row. A line sews one cell's pieces together, passing a lane it has nothing on; only
+  own). In Assemblies, `RackLegend` is one list, each holder once: the name, how much in all right after it with its unit (issue #92: «72.8 GB»;
+  no head of a column over the figures any more), where (`GPU 1–4 + RAM`), and what it is
+  doing — the speed when the cell answers a request, the ceiling of its own memory scope when that ceiling is what presses it (#183:
+  `CellMemory.squeezeWords`, said before the speed, since the speed is the symptom and the ceiling is what the operator can change),
+  the words its line says for a cell on its way, and for a cell that holds memory while nothing answers the absence named out loud. Since the owner's choice Б of 2026-11-08 (Papyrus `caravan-machine-page-room`) the list is the page's
+  one list of cells; since issue #22 it has three groups, in this order: Running — the cells that hold memory, the largest first, then other
+  processes; Coming — the cells on their way, a cell whose process runs and is still reading its model among them (issue #174, see below);
+  and, while a model is picked, that model's stopped assemblies (`MachineRack.legend`; each cell once). After the three, since issue #455, the
+  machine's on-demand groups, a section each (on-demand-list.js `OnDemandList`, handed in by topology-nodes.js `machineHeadOf` as `groups`): an
+  assembly a group names stands in its group's section and in none of the three — a running one in the very row it would have among Running
+  (`MachineRack.memberRow`), one that stands in a stopped assembly's row with no figure —, the group's card named as its lane names it
+  (`MachineMap.cardLabel`), each section ends with the place an assembly is dropped into it (issue #456, on-demand-drop.js), and the list ends with
+  the press that makes a group on each card no group holds. The live patch writes the list again
+  when its keys changed though the lanes did not (`MachineHeadLive.patch`), and leaves an item of a caller's markup alone while its sum is the same
+  (`MachineHeadLive.relist`, `RackLegend.sum`): a group's open panel and its «⋯» stay while the rows round them move.
+  Every group has one form (issue #157): its caption alone on its line (`MachineRack.group`), and under it its rows, each naming its own model as
+  it lies in storage — a stopped assembly's row adds its engine (`configRow`). Between a cell's dot and its name stands the mark of its engine
+  (issue #156, `MachineMap.engineMark`, engine-mark.js `EngineMark`): the runner it starts with (`runnerId`, said by the board's builder) as
+  the registry's rows draw it — the icon the Движки column and the engine step's cards show — or the one neutral ◌ (`EngineMark.NEUTRAL`, also the
+  catalog's and the engine step's for an engine with no icon) with its name in the hover; the dot keeps saying the row's state. After its figure a
+  stopped assembly's row says when it last stopped (issue #158, `MachineMap.lastStopOf`, last-stop.js `LastStop`): the controller's word on its
+  row (`lastStop`, rust/crates/admin/src/fleet/server_cells/runs.rs) — the moment its last run ended, said short in the page's language and its way
+  of writing a date, the year only when it is not this one, and whole in the hover; «not started yet» for one the controller made and heard no run
+  of; «time not known» for any other — never a moment made up. The path of the assembly chosen says the same after its «Stopped» (`PathPhase.ofCell`
+  `since`). A row (`machine-map-legend`, which chooses and can be dragged like a block) is the only place a cell is picked on the page; a press opens
+  it — the chosen cell's row — and its open part (`MachineMap.rowMoreHtml`, where the page has no launch block; where it has one, the row shows the
+  assembly in the block instead, issue #104) lies over the page under it, so nothing under the list moves, with its Stop bound as the board binds it
+  and its last line of places and plan.
+  A second press closes it. Escape dismisses an open drawer before it reaches `MachinePick.escaped`. A chosen cell that stands stays chosen while the page shows it somewhere besides its
+  dashes — its row among the picked model's stopped assemblies (`MachineMap.pickedReady`, the list's own rule) or the launch block
+  (`MachineBuild.inspected`); once neither does, the head lets it go and a plan of it that is not starting (`MachinePick.unseen`,
+  `machineHeadOf`), so a stopped assembly's dashes and room never stand through another model's steps (issue #130). A cell in error chosen
+  from the count beside the band (issue #95) is shown in the launch block, its model picked in the list (issue #152), and stays; a cell that
+  works stays chosen at a drawing. That is the drawing's rule; a press is another thing: a row of the list of models pressed lets go of the
+  assembly the launch block showed and of its choice, of any phase, as a second press on its row does (`MachinePick.release`, issue #152); the block
+  chose a draft under its own key, and it is the block that gives that choice back — with the lock taken off (`MachineBuild.fix`) or when the
+  drawing leaves it with no model picked (`MachineBuild.reset`, `unchoose`, issue #171). The open parts are drawn with every row at the board's drawing and shown in place, since
+  the board binds Start, Stop and ✎ only then; the live patch keeps the list's elements (`MachineHeadLive.relist`). A piece's own words — which part of the cell it is,
+  which layers, the price of RAM — are in the hovers of its block and its row. A block says what share of its lane it is (issue #522, `Meter.cut` gives each part its `share`, the words of `CardFigures.share`, the page's one rounding): after its figure («42.0 GB · 34%») where it has `Lane.ROOM.share` of the row, and in its hover, on a line under its words, wide or narrow (`Lane.hover`). A lane whose whole is not said has no bar, so no block and no share — never «0%» or a dash. A line sews one cell's pieces together, passing a lane it has nothing on; only
   the lines of what is to come, of the chosen cell and of the holder under the pointer are drawn (`MachinePick.light`, in the page, no drawing of the board).
   Before a lane's name stands the picture of its device (`LanePicture`, the owner's choice «заливка» of 2026-11-02: a graphics card, a memory stick, filled, in the page's colours,
   `aria-hidden`, one box lower than the lane, so a rack of six cards is as thin as it was; where the row is short the words after it are cut, and whole in their hover).
   At the end of a lane's row are the device's own figures (the owner's choice Ш1 of 2026-11-02): load, memory and power, each a value and a little chart, written by the
-  monitor's tick (`drawNodeTelemetry`, keys `gpu:<index>`, `mem:<index>`, `power:<index>`, `cpu`, `ram`) through one rule of words (`CardFigures`); all the cards together in the
-  page's head; a press opens the machine's chart. The list says how fast a model generates while it answers. The rack, with the block of the picked model
-  under its legend, stands across the whole page above the list of models and the column, which scroll by themselves; on a window too low for that,
-  the page scrolls as one. Narrower than 1180 px the little charts go, under 860 px the list goes under the lanes, under 620 px a lane's bar goes under its name.
-- A plan on the rack (`machine-plan.js`, 1.3.695). A cell's row in the list of models, a block or a row of the list beside the lanes dragged onto a lane lays a plan: the fields of
+  monitor's tick (`drawNodeTelemetry`, keys `gpu:<index>`, `mem:<index>`, `power:<index>`, `cpu`, `ram`) through one rule of words (`CardFigures`; the memory column reads as the share used, `68%`, `<1%` under one percent, `—` when the whole or the used is not said — the whole and the used stand in the lane's name and its free room, issue #521); all the cards together in the
+  page's head; a press opens the machine's chart. The figures are a size under the lane's words and their little charts 44×12, each column as wide as its
+  longest figure (2026-11-08). The list says how fast a model generates while it answers. Its frame
+  (`.machine-rack-list`) fills the Assemblies panel. Rows scroll inside it and keep their place across drawings (`MachinePanes`).
+  The map and launch builder share one full-width column, with no empty row below them on narrow screens.
+- A plan on the rack (`machine-plan.js`, 1.3.695). A block or a row of the Assemblies list dragged onto a lane lays a plan: the fields of
   its config that would change. `CellMove` knows them per family of runners: llama.cpp by `DEVICE` and `--fit-target` (`ComputeFields`,
   the form's own rule, and `PlacementPlan.fields`), a one-card server by its ENV's pin (`CardPin`), vLLM by its pin and what it then
   asks; where a cell cannot lie it is refused by name. `MachineMap` draws the machine as the plan would leave it (`MachineRoom.without`:
   what the cells that give way hold is free) through the same `CellFit` that draws a chosen stopped cell. A handle (`machine-map-grip`)
   sets a card's share by pointer or arrow keys (`RackShares`): the whole is kept, more here comes from RAM first and from the last
   card next, less here goes to the cards in use first, RAM next and an unused card last. A model that fits leaves the block under the
-  pointer alone; one that does not takes its place. A running cell dropped on the list of models gets its own Stop. The panel's buttons
-  (`machine-place`) lay the same plan for a keyboard or a touch screen. Nothing changes on the
+  pointer alone; one that does not takes its place. A running cell dropped on the list of models gets its own Stop. Nothing changes on the
   machine before the plan's Start (`MachinePlanStart`): it stops those that give way, waits until they have let go, saves the config
   and starts the cell; a step that fails says so and the plan stays, as a plan for a cell that stands once those that gave way are
   gone (`act` answers whether the cell was asked: `cellServiceAction` says its own reason and returns false, 1.3.696). While a start
@@ -368,38 +522,165 @@ The head of a machine's page — variant В «Карта памяти» of the s
   the cards' next reading does. It goes when the topology shows the start, at most after `SEEN_MS`. The right column of the page is as
   it was. All of this is checked end to end on the stand (`docs/stand.md`). While a cell is carried, every lane says whether it may lie
   there (`MachineDrag.targetsOf`, lit or dim from the moment it is taken), by the rule the ring of the lane under the pointer says
-  (`MachineDrag.lies`); the ring itself is drawn with a plan laid or not.
-- The launch builder (`machine-build.js`, the owner, 2026-11-06; its look since 2026-11-07, variant А «Ступени и рельс» of the shelf's
-  mockups, in two rows since the owner's variant Б of 2026-11-08), under the map: one rail of three places, which are the steps — the engine,
-  the carrier · quant, the setting (first what the model's maker stated once, `makers` of
-  `GET /api/runner-presets`: the preset a model's default cell became on 2026-11-07, its numbers named per field and offered only for an
-  engine that writes sampling flags of its own, the registry's `llamaConfig` — on another one they would sit in the config and change
-  nothing; then a saved set of the engine, kept per runner on the controller and shared by every machine; or the settings of a cell of the
-  model on that engine, less its name, files, engine and place; the quants are the model's files of kind `model`, a projector or a draft
-  is never one) — over one shelf that shows the cards of the step chosen and is swiped sideways; a place pressed shows its step, in the
-  strip too. While the launch is not whole the rail's end names the builder and holds the new-cell wizard of the model (`MachineModels.newHtml`,
-  the button the block of the model picked had). A card is pressed or carried up onto the rail, and the shelf goes on to the next step not done
-  (`nextStep`); a move up or down takes the card,
-  sideways a mouse drags the shelf and a finger is the browser's scroll (`MachineBuild.gesture`, the shelf's `touch-action: pan-x`). Where
-  the shelf was swiped to survives a drawing of the board (`mounted`), and a card in hand holds the drawing off (`busy`). A card that does not
-  go with what is picked is dim and says why, the owner's mark that an engine is not for the model only warns; ✕ empties a place. The engines offered are the wizard's (`RunnerOffer`, runner-offer.js) that take a file of the
-  model by `runnerAvailability`, told by the board's builder with the registry (`machineHeadOf`, `runners`): the machine page's modules read
-  no cell editor, and with nothing told no builder is drawn. An engine and a quant make the launch whole: a cell not made yet, with no
-  name and no port (it stands on the map and in the plan under `MachineBuild.KEY`, "new"), the rail made the strip carried as a cell is — by its handle and its gaps with a mouse (its places stay the steps, buttons of their own), by its handle with a finger; while it is carried the
-  page leans at the window's edge as the list's pane does (`MachineDrag.pageOf`), so a rack out of sight above comes to it. The board's builder tells its facts as a stopped cell's (`LaunchFacts`, the way
-  `CellWay` lays a cell of the list too), so the map's ghost, places, drag, plan and Start lay it as any cell; no list counts it. Start
-  fills the cell form for a new cell as the wizard does (`AddModel.formConfig`, under `CellForm.newKey(host)`), checks it as the form's
-  Apply does (`cellConfigChecked`), saves it with no cell's id — the controller makes the cell and answers its name — moves the plan to
-  that cell (`plan.becomes`) and starts it by its name; its scout leases the port at the start (2026-11-08). A start refused leaves the
-  plan on the cell made, so a second Start makes no second cell. The builder's places are empty as soon as the cell is made. Pinned by `scripts/test_js_machine_build.py`.
-- vLLM's weights in RAM (`CPU_OFFLOAD_GB`, 1.3.697). `VllmPlacement` counts them: what a card holds (`weightsOnCardGb`), what stays in RAM
-  (`ridesGb`), what must stay for the rest to fit (`offloadNeededGb`). `CellMove`'s vLLM move lays that much on a drop, never less than
-  the operator left, and its one handle, on the RAM, sets it (`canSet`): a card's share is its `GPU_MEMORY_UTILIZATION`. `AsksFit` answers
+  (`MachineDrag.lies`); the ring itself is drawn with a plan laid or not. Beside the lanes the same drag carries a row of the list into an
+  on-demand group or out of it (issue #456, `MachineDrag` `aside`, on-demand-drop.js `OnDemandDrop`): the places beside the lanes say whether
+  they carry a cell the lanes would not take (one on its way up or down — every lane then steps back and none lays a plan), which place the
+  element under the pointer is, whether it refuses the cell (the tag under the pointer turns red, `.machine-drag-tag.is-refused`), and what a
+  drop there does; the drop is told before the drag lets the carry go, and a cancel tells none. The pointer is one for a mouse and a finger: a
+  finger takes a row by its grip `⠿` (`RackLegend` `grip`, `touch-action: none`) in any direction, the rest of a row lets a finger scroll the list.
+- The launch block (`machine-build.js`, the owner, 2026-11-06), under the map, drawn since issue #104 as the owner's form 2 «Путь сбоку»
+  (2026-11-14): a path at the left (`launch-path.js` `LaunchPath`) and a stage at the right (`launch-stage.js` `LaunchStage`), one height
+  in every state (launch-path.css `--stage-height`, a floor of 274 px since issue #276; above it the block reaches the window's bottom,
+  issue #492; the ⤢ that raised the floor to 600 px is gone, issue #497), so the page under it never jumps. The path's nodes scroll in a room of their own (`data-build-nodes`) between its
+  state line, which stays at its top, and its foot, which stays at its bottom. The room reads top-down (the owner, 2026-11-15, note 2636 on
+  #104: «список — давай сверху вниз делать»): another path — another saved assembly, or a new draft (`MachineBuild.pathKey`: a draft's round
+  begins at every `reset`, another model picked among them) — stands at its top, its old room put there before the page reads where it stood
+  (`leaveRoom`, as `leave` does for the stage); the node the stage shows and what waits for the operator — the switch the state line asks to
+  turn (`PathPhase.waits`, drawn as `data-build-waits`: the lock on «Assembled», the power on «Ready», issue #133), else the next step — are
+  brought into sight only when they are out of it, and as low as the room holds them, so as many nodes before them as fit stay above; what
+  waits only so far as the node shown stays in sight beside it; a node the keyboard reaches too (`MachineBuild.reveal`, `sight`, `bring`: the
+  room alone scrolls, never the page). The same path keeps where the operator scrolled it across every drawing, carried by the
+  page as the other panes are: a full one (`MachinePanes.PANES`), and the live patch's path written again or block written whole
+  (`patchBuild`). On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
+  whose first step had the same name, so it was taken for the node already brought there. There is ONE
+  navigation, the path: its state line (a lamp, a phase word, a sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
+  2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch with its ▸ → Talk — each with its value, a dot of its
+  category's colour (filled once done), ✓ done, → and a frame for the next step (issue #88), ✕ for a place too small; then the foot.
+  `MachineBuild.step` is the node the stage shows (`LaunchPath.STEPS`); a node pressed shows it (`show`), a card put moves the stage on to the
+  next step not done (`nextStep`), the lock moves it to the place. The stage draws a node a method (`LaunchStage.DRAW`; a node nobody named
+  draws the how-to): with no model the three steps of a launch (`LaunchWorkspace.howHtml`, issue #86) and every step shut; the Model node the
+  model's facts — its repositories (`ModelSources`: one, or how many the folder has and who they are, issue #165; where the block shows a build,
+  that build's repository, `MachineBuild.shownRepo`), its work, its trained window, its size and the jump links — and its three texts as a list of
+  rows (`LaunchWorkspace.rows`, issue #276's variant 1; each naming its own absence: said, empty and dim, reading, unread; all three are written
+  here too — see `MachineModelsChoice` below, issue #186 for the comment, issue #276 for the other two); the Engine, Quant and Settings nodes their
+  cards in a grid (`cardHtml`: an engine's reason under its name, a quant's chip and card of issue #73 — the chip on a row of the card's own,
+  launch-path.css lays the card's rows out as a subgrid of its wrap, so a chip that wraps makes the card taller, issue #131), the axis of
+  the model's quants with a dot per quant at its average, each wearing its band's colour (`QuantCarousel.axisHtml`, issue #268 — the bands,
+  their colour and their words are `QuantName`'s, the same the chip of the card says and the Band column of `/quants` prints (the `/quants`
+  scale of 44 chips and the steps beside the launch's files are gone — issue #274); the verdict
+  itself is `HfQuant.band` by the AVERAGE bits, issue #274), «✕ Clear the pick» over them while
+  the assembly may be changed, the engine catalog's and the quant names' tiles last, the engine picked's note under the engines
+  (`LaunchWorkspace.enginePanel`), and the settings panel (`LaunchSettingsPanel`) mounted under the sets; the Place node the assembly as a
+  card carried onto a lane once it is locked (`data-machine-pick` under `MachineBuild.KEY`), the map's plan line with its Cancel
+  (`MachineMap.choiceHtml`, which the live patch writes anew while a drag lays a plan — the words of no plan stand after it and launch-path.css
+  hides them once it is a plan) and what it takes on the cards and in RAM (`PlaceEstimate`, issue #100; a share of RAM nobody weighs said as
+  such; a share laid by its launcher's rule says the rule, and a start its launcher would refuse for want of RAM says what is free and what it
+  needs, issue #144; a figure that is the engine's share of its cards — vLLM's GPU_MEMORY_UTILIZATION, machine-head.js `AsksFit.shared` —
+  said as that share, whatever the model weighs, with the model's own weight and, where it does not fit, why and what to change, issue
+  #147); the Power node of an assembly not started what a start still waits for (`PowerChecks`, a line a condition with its reason); the Talk
+  node that there is nobody to talk to yet. The state line, the list and the estimate are decided in `launch-path-state.js` from the facts the
+  switches are decided from (`MachineBuild.draftFacts`, read once a drawing): the list is all ticked exactly when the power switch is ready
+  (scripts/test_js_launch_path.py runs both against one table of every case). The switches keep `SwitchState` and are drawn in one form
+  (`LaunchSafety.html`: the case, and at its right the label over the line of what is happening now; the column form of the old strip went
+  with it, issue #104). A mouse carries a card onto the path (`gesture`), an engine between its
+  groups (`data-engine-group`); a finger is the stage's own scroll. The block is drawn three parts apart (`parts`: its own tag, the path, the
+  stage) and the live patch writes again only the part that changed (`MachineModels.patchBuild`), the stage keeping its scroll; a full drawing
+  keeps a scrolled stage of the same node (`MachinePanes.PANES`), and another node starts at the top (`leave`).
+  A saved assembly shown — its row pressed, a link `?cell=…&tab=…` (`CellDetailsControl.nodeOf` maps the old tabs to the nodes), the start that
+  made it — has the same block (issue #104, stage 2; `MachineBuild.cellView`): no window stands under the block and no tab strip any more. Its
+  path says what it stands on — its model, its engine, its quant, its settings (`MachineModels.moreOf`), where it lies (`MachineMap.whereOf`, the
+  lanes its row names, else the map's verdict), whether it can be talked to — its state line is read off its power switch (`PathPhase.ofCell`,
+  one table for every state `SwitchState.powerOfCell` gives). A model the library lacks (issue #149: `MachineModels.lack`, the Quant step's
+  verdict of issue #136 — a file no row of the library is, or a split build of parts missing; nothing for a runner that takes no library
+  file by name, a path outside the library or rows not read yet) is asked once a cell by the board's builder (topology-nodes.js, `lack` in
+  the cell's facts): its ▶ is withheld with the reason, its Quant node says what is lacking with ✕ and its power stands with the reason
+  (`lacks`), a plan's start withheld too, a failed one red. A file the library has never heard of is that verdict too, and since issue #170
+  the verdict may say where the model is instead of refusing: when the machine the cell lives on holds a copy of the file itself, the start
+  stays and the words say «copy on the machine» (dim, with no ✕) — `MachineModels.cachedOn` reads the node's `modelCache` (the names a
+  scout 2.49 or newer reads off its cache, and `more` when its cache holds more names than one report carries) and the cell's own `cacheModels`, the setting
+  that decides whether its start touches that copy at all. Nothing is promised on an absence: a machine whose scout says nothing of its cache,
+  a machine with the cache turned off, a cell that reads its models over the network, and a list the scout could not carry whole all keep the
+  refusal the library alone gives. Its foot has its one number, the record's (issue #110), and its ⋯ (`CellDetails.moreHtml`:
+  autostart, address, command, note, delete with the reason it is shut). Its stage (`CellStage`, launch-cell-stage.js) opens on the Power node —
+  the overview (its note, tiles, alerts, the requests it answers) beside the log — and keeps the node pressed for that assembly
+  (`MachineBuild.nodes`); the Engine node says how it is changed (stopped: release the lock, issue #49; working: stop it first) and the note on its
+  engine, the Quant node its quant's chip and card (issue #73), the Settings node its settings editor with what is not applied and its command
+  (`CellDetails.panel`, the board's builder makes the panels from what the cell's card has), the Place node the assembly as a card carried onto a
+  lane (`data-machine-pick`, the row's gesture), the map's line of what it holds or where it would go, the plan's line with its Start or Restart —
+  the way a working one is moved — and what it takes where a plan lays it, the Talk node its chat. Its shell carries its live figures
+  (`data-cell-details-live`, the board's tick writes the speed and the memory in place) and says what its nodes hold before they are drawn
+  (`data-cell-edits`: cell-settings.js fills its form when the Settings node is pressed; `data-cell-log`: cell-log.js reads its log when the
+  Power node is). The launch builder reads `GET /api/launch-sets` for the maker's set, the maker's current numbers (`makerNow`:
+  values by alias ID on the first llama.cpp engine ID, `makerEngineId`, with the flags no alias there takes in `makerSkipped`, #651)
+  and owner sets shared by the fleet. It also offers settings from cells of the model on the selected engine, excluding their
+  names, files, engines and placement. The quants are the model's files of kind `model`, read as the list reads them
+  (`MachineModels.build`): a build the library holds only some parts of is dim and refused, with how many parts lie there under its name and
+  where the rest is fetched in its hover — the build's own `partsMissing`, the one the list's size hover reads (issue #136); so is a file
+  its header shows cut short (`ggufMeta.fits` false, issue #155), the build's `lack` worded by library-lack.js; a file nobody checked is
+  offered, and never called whole. A file the picked engine will not read is dim too, with that engine's own word under it
+  (`runnerAvailability`, `runners.takes` — the same answer the engine cards are drawn with), and it is not taken either: issue #168 had llama.cpp
+  greyed on the shelf of a translator's model, «нужна LLM в GGUF» (`runnerNeedsLlmGguf`), and its card could still be picked, locked and started —
+  the shelf's caption, «Движки, которые не запускают этот файл, остаются в списке тусклыми» (`pathEngineHint`), was called a lie by a start that
+  died in the loader. A file already standing when an engine that cannot read it goes in beside it keeps its place, and the launch is not whole:
+  the state line sends the operator back to the engine, the lock says «choose engine and quant», the map gets no launch to lay — «there is nothing
+  to start» is said before the start, not by it. What the shelf offers is what the server lists, by the one rule of the models disk: a Hugging Face
+  cache is ONE card, named by the repository it holds (`LibraryPath.cacheRepo`), and none of its housekeeping is a card — the `snapshots` and
+  `.no_exist` of the server's old walk of its own are no rows at all (`models/checkpoints.rs`, `docs/backend-admin.md`).
+  A file that did not load on this machine with the engine picked, the last time (issue #155, part 2: the
+  machine's `loadFailures` of the topology, read with the machine's line of each engine by `LibraryLack.failures` and handed to the
+  builds as `failures`; `LibraryLack.of(build, runner)`, given the engine's row of the registry, picks the verdict — the library's first,
+  then that engine's failed load, none with no engine picked) is dim too, `data-t-state` «failed», with the cause, the engine and the
+  version it runs as on the machine, and the day under its name and the log's line in its hover — and is taken: the operator may try it
+  on purpose.
+  The launch carries its quant's verdict (`launch().lack`), and every start of such a file asks once, naming the error before its question:
+  the board's ▶ and a saved assembly's power by `data-node-cell-warn` (remote-cells.js `CellButton.warning`), a plan's Start by
+  `MachineMap.warnedOf` (the cell's or the launch's facts, `lack`). A saved assembly of the file says it on its Quant node, dim, and keeps
+  its start. Nothing is said of a file never tried: not checked, never «it loads». The engine is named by its row (`EngineWords`); the
+  version is the one the machine's chip of llama.cpp says (#429, `EngineStanding.runsAs`: the version of its package in use, else its
+  build of before by its number, `LlamaBuild.tag`, the one reading the chip has too), trusted over the version the controller kept the
+  failure by, which is said where the machine's line says none. The engine's ellipsis
+  opens `LaunchEngineCard` (`launch-engine-card.js`) through `LaunchSettingsPanel`: a 370 px inspector anchored to that card, clamped to the
+  viewport and repositioned on scroll and resize; the block button uses the stored model/runner choice, with one pending write per pair.
+  Every engine in the registry stays visible, the ones that run the model first; availability uses `RunnerOffer` and `runnerAvailability`,
+  told by the board's builder with the registry (`machineHeadOf`, `runners`): with nothing told no block is drawn. An engine and a quant make
+  the launch whole — when that engine reads that file, the one `whole()` answer the lock, the state line, the start list and the switch read
+  (issue #168); locked, it is a cell not made yet, with no name and no port (it stands on the map and in the plan under
+  `MachineBuild.KEY`, "new"), carried as a cell is; while it is carried the page leans at the window's edge as the list's pane does
+  (`MachineDrag.pageOf`). The board's builder tells its facts as a stopped cell's (`LaunchFacts`, the way `CellWay` lays a cell of the list
+  too), so the map's ghost, places, drag, plan and Start lay it as any cell; no list counts it. Start assembles the config of the cell to be
+  from the launch's data (`launch-config.js LaunchConfig.of`, issue #198: no form is filled), keeps a set taken from an assembly as that assembly's settings
+  whole (`MachineBuild.kept`: a setting it does not carry is no value, whatever the form put there; issue #122), checks it as the form's Apply
+  does (`cellConfigChecked`), and asks the controller which kept cell of the machine is that config's assembly
+  (`POST /api/topology/server-cell/same-assembly`, launch-target.js `LaunchTarget`): the page holds no rule of its own. None: it saves the
+  config with no cell's id — the controller makes the cell and answers its name. A kept one that stands: that one starts instead, the
+  question naming it by its record number and why (issue #110, #122); one that works is said, and nothing starts; no answer is said too, and
+  no copy is made on a guess. The plan then moves to that cell (`plan.becomes`) and it starts by its name; its scout leases the port at the
+  start (2026-11-08). A copy saved twice is marked by the controller's word on its row (`sameAs`).
+  A start refused leaves the plan on the cell made, so a second Start makes no second cell. The steps are empty as soon as the cell is made.
+  Pinned by `scripts/test_js_machine_build.py` and `scripts/test_js_launch_path.py`.
+  A model that loads with its own Python code (issue #154: openbmb/MiniCPM-o-4_5-awq on vLLM, whose start failed in the log with «contains
+  custom code which must be executed») is known before its start: the classes of that code stand under `auto_map`, and the controller asks every
+  file transformers reads it from — `config.json`, `tokenizer_config.json` and the processor's two (`models/model_code.rs`, issue #172). The
+  library's rows carry the answer as `customCode` — true, false, or left out when one of those files gave no answer —
+  and the build and the quant card picked keep it (`MachineModels.build`, `MachineBuild.quants`). The Settings node says it above the settings
+  (`LaunchSettingsPanel.codeHtml`, `MachineBuild.code`, `model-code.js` `ModelCode`): a warning while the start would be refused, with
+  «Trust model code» offered beside it — the dictionary's meaning `trust-model-code` written into the draft by that press alone, then standing
+  among the settings, where it is turned off or taken out; a quiet line once it is trusted; «not known» for a model whose files did not all
+  answer, never drawn as one that needs no code; nothing for a model that names none or an engine that carries no trust. Nothing turns the
+  trust on by itself: neither the caravan's defaults nor a seed. The Power of a launch that needs the code and does not trust it is refused
+  before anything is saved (`MachineBuild.refusal`, launch-target.js `refused`), in words that name the model and where the trust is turned
+  on; the controller refuses the same start, of any page, before the scout is asked (`domain::own_code` `OwnCode`), and the two copies of the
+  rule run one table of cases (`contract/model_code.json`; `scripts/test_js_model_code.py`, `rust/crates/admin/tests/contract.rs`).
+  A **saved** assembly reads the same rule of the model its config names (`ModelCode.ofConfig`, issue #167): its ▶ on the board and on the
+  machine's row is withheld and its hover says the reason (`topology-nodes.js`), and so is the Power of the assembly shown in the block
+  (`inspection().facts.code`, `SwitchState.powerOfCell`'s `code`, which withholds a start exactly as `lacks` does and keeps the model's own
+  lack of a file as the first word). The words are one key with the refusal of a start asked anyway — `startCodeRefused`, the model and the
+  field of the trust in its params — and it is the same key the controller's answer carries, so the operator the page stopped and the operator
+  whose ▶ reached the controller see the same sentence in their language (static/js/i18n.js `errorWords`; a key the tables do not hold still
+  shows the English it was said with). The cell's form says it too, above the box of the trust and in the Settings step's words
+  (`launchCodeNeeds`, llama-edit.js `renderOwnCodeNote`, pinned by `scripts/test_js_llama_edit.py`): a note under the box tells what it is for
+  (`vllmTrustNote`), and the line names this model — the form asks the same verdict while the fields are being edited, on every edit and on
+  every redraw of the panel, and says nothing it does not know (an empty note is hidden). No page turns the trust on.
+- vLLM's weights in RAM (`CPU_OFFLOAD_GB`, 1.3.697). `CardShare` counts them: what a card holds (`weightsOnCardGb`), what stays in RAM
+  (`ridesGb`), what must stay for the rest to fit (`offloadNeededGb`). `CellMove`'s move of the share family (`ShareMove`) lays that much
+  on a drop, never less than the operator left, and its one handle, on the RAM, sets it (`canSet`): a card's share is its
+  `GPU_MEMORY_UTILIZATION`. Since #417 both read the fields by meaning, as the engine's registry row carries them (`cpu-offload`,
+  `gpu-memory`); an engine whose row carries no `cpu-offload` field has no handle, and its drop writes only the pin. `AsksFit` answers
   the verdict `rides`, a fit whose price the panel names; the hover of the piece says it comes to the card (`machineNoteRides`), the
   opposite of llama.cpp's "the processor computes it". The KV cache is not in this count, as it is not in `weightsOver`.
-  What the trips cost (2026-11-03, the owner: «a rough counter when we lay the weights out»): `VllmPlacement.speed` asks `DecodeSpeed`
-  (decode-speed.js) and the line under the bar (`vllmRidesSpeed`) and the rack's words (`machineFitRidesSpeed`, carried by `CellFit.facts`,
-  `asksFor`, `VllmMove.laid` and `MachinePlan`) say "≈ 4.8 tokens/s, 40× slower". The rule: a token reads a card's share once from its
+  What the trips cost (2026-11-03, the owner: «a rough counter when we lay the weights out»): `CardShare.speed` asks `DecodeSpeed`
+  (decode-speed.js) and the line under the bar (`shareRidesSpeed`) and the rack's words (`machineFitRidesSpeed`, carried by `CellFit.facts`,
+  `asksFor`, `ShareMove.laid` and `MachinePlan`) say "≈ 4.8 tokens/s, 40× slower". The rule: a token reads a card's share once from its
   memory (a table of the makers' figures by the card's model) and what stays in RAM once over its bus (scout 2.45.0's `pcieGen` ×
   `pcieWidth`), the slowest card setting the pace. Checked on the 3090 at PCIe 4.0 x8 against the owner's two measurements of
   Cosmos-Reason2-2B: 192 by the rule and 182–184 measured, 4.8 and 5.2–5.3 with 3 GiB in RAM. It says nothing — the old words stand —
@@ -410,15 +691,28 @@ The head of a machine's page — variant В «Карта памяти» of the s
   their way stand in one list, and the two pill lines under the lanes (`machine-map-coming` and `machine-map-unplaced`) are gone with
   their names — a cell is named once. What each row says is what the cell's own line says: a copy with its file and its figures
   (`ModelCopy`, the card's own line), a cell that starts, loads or stops says what it does. 1.3.657 — the one line said "On their way:",
-  and the band "Starting 1" named no cell; one cell on its way is named in the band now (`MachineBand.nameOf`, the head's own name of a cell). `MachineMap.groupOf(phase)` is
-  the one rule of where a cell stands on the page — on the lanes while it holds memory, in the list beside them when it is on its way,
-  else only in the list of models (`bench`) —
-  and the board's builder hands each cell's group to the head with the rest.
-- `CellFit` — where a cell that stands would go if it started now (part 2 of В, 1.3.634, by size; the exact plan, 1.3.635). A
+  and the band "Starting 1" named no cell; one cell on its way is named in the band now (`MachineBand.nameOf`, the head's own name of a cell).
+  `MachineMap.groupOf(phase)` is the rule of where a cell lies — on the lanes while it holds memory, in the Assemblies list when it is on its
+  way, else only in the list of models (`bench`) —
+  and the board's builder hands each cell's group to the head with the rest. The second question, "is its start over", is one fact too:
+  `CellMemory.onItsWay(phase)`, read from the same list of phases the cell window's words come from (`ON_ITS_WAY`, cell-memory.js).
+- A cell that holds memory and is not up yet is a row of the Coming group, not of the Running one (issue #174, the owner, 2026-11-18: «"в
+  запущенных" уже та модель что слева видна как запускающаяся» — the card on the left said «Запускается · модель загружается», its power said
+  «запуск… 67%», and the Assemblies list still said Running, green, «unsloth/flint-GGUF · Q4_K_XL 23.2 GB»). The rack asked the wrong
+  question: `groupOf`, "does it hold memory", and a `warming` cell — its process up, its health still saying "loading" — answers yes. It holds,
+  so the fix is not to move it off the lanes: its pieces are measured and stay there, in their colour, and its row keeps that measured figure
+  with no `≈`. What changed is the row's group and its look: `MachineRack.note` marks a note of a cell `CellMemory.onItsWay` as `loading`, the
+  list puts it under «Starting» in the estimate's look (amber, `RackLegend.lookOf`), and its `doing` says «loading its weights» as before. A
+  cell the operator reads off this list is a cell he can already talk to; the same fact decides the machine's band ("Starting 1 · running 3
+  of 5") and the power switch's amber lamp, which had each written the five phases out again — they read `CellMemory.onItsWay` now. `broken`
+  stays among the running ones: its process is up and its start is over, and what is wrong with it the row says in its own words.
+- `CellFit` (cell-fit.js since #677, with its six ways and the table `FITS`; machine-head.js exports it on) — where a cell that stands would go if it started now (part 2 of В, 1.3.634, by size; the exact plan, 1.3.635). A
   llama.cpp cell whose model the library knows (its header gives its layers) is weighed whole — its files, its KV cache and its
   buffers under its stored fields (cell-plan.js) — and laid by the cell window's own plan, `PlacementPlan.from`, against the
   cards' free room now: way "plan". Its weights and its cache and buffers are told apart on every card and in RAM, and the
-  dashes on the lanes draw them so — the weights in the estimate's dashes, the cache paler (`estimate-cache`); its size says
+  dashes on the lanes draw them so — the weights in the estimate's dashes, the cache paler (`estimate-cache`), and both in the colour the
+  pieces of that assembly will wear once it runs (`MachineMap.seriesFor`, issue #185: the lane says whose memory a plan is before the cell
+  holds any; its lines between the lanes and its row in the list keep the accent, so the plan stays the chosen one at a glance); its size says
   "≈64.0 GB with the cache", a cache sent to RAM by KV_OFFLOAD says so ("kvRam"), and a plan that does not fit — a card given
   more than its room, more in RAM than the machine has free — says "won't fit now" and draws nothing. Any other cell is weighed
   by what its runner takes — the figure measured for it, vLLM's share of its cards (its weights cut evenly over them, the rest
@@ -430,79 +724,137 @@ The head of a machine's page — variant В «Карта памяти» of the s
   else card 0 — `CardPin`, the server's rule — whole or not at all, to RAM when it picks its device itself, the registry's
   `autoDevice`; a size nobody said is "unsized" for a server that runs on one card, the registry's `oneCard`, not "unknown": its
   card is known before its size — "goes to GPU 0" —, the lane says the cell starts on it in words and draws no block, 1.3.668;
-  any other runner's card would be a guess until it has a size); "free" (Strata: its card's free room less its reserve, while it has its floor — `FreeVramStart`; Strata · DeepSeek, whose registry plan says `everyCard`: the free room of every card, whatever a pin says — `FreeVramEvery`, "fits on the cards", since 2026-11-03; before, it read "fits on GPU 0" for a cell that filled both); "asks" (vLLM:
-  the share of each card it takes, worked out by the builder with the form's `VllmPlacement.from`). A size, a card or a RAM
+  any other runner's card would be a guess until it has a size; a runner whose launcher takes the machine's free RAM at its start, the
+  registry's `ramPlan` — InferSSD, issue #144 — lays that too, on top of its card: the free RAM less its reserve, `FreeRamStart`, "none"
+  when that leaves its launcher no more than its floor, and its share "not known" — never 0 — where the machine does not say its RAM,
+  `CellFit.withRam`); "free" (a Strata Flash-Next pack: its card's free room less its reserve, while it has its floor — `FreeVramStart`; Strata · DeepSeek, whose registry plan says `everyCard`: the free room of every card, whatever a pin says — `FreeVramEvery`, "fits on the cards", since 2026-11-03; before, it read "fits on GPU 0" for a cell that filled both); "asks" (an engine
+  whose registry row says a share of each card, `vramPlan.share` — vLLM, and any engine linked so, issue #417: the share of each card it
+  takes, worked out by the builder with the form's `CardShare.from`; `CellWay` gives that way and the family `share` by the row's rule,
+  never by the id). A size, a card or a RAM
   nobody said is "unknown", never a guess that it fits; a machine that cannot hold the cell now says "none".
+  Strata's registry row says "free" for two kinds of start, and a Qwen4 build is not of it (#574): its start reserves a fixed figure, its
+  window's and its Loop's. `LaidRow` (topology-nodes.js) tells it by the cell form's own rule, `Qwen4Build.of`, and gives the page that row
+  with the figure as a fixed one (the "card" way, `vram.reserveMiB` on the pinned card), for a cell of the list and for the launch being
+  built. The figure is `vram` of `POST /api/cell-ram-plan` — the page's data holds none — asked through `OnDemandCeilings.reserve`. While
+  nobody has said it (not answered yet, the question failed or was refused, a window the table does not weigh, a viewer, who may not ask) the
+  row has no rule at all: "size not known", "goes to GPU N" ("unsized"), the badge a dash — no "fits", no free-memory figure, no file size.
+  The answer's `vram` alone cannot tell the two kinds apart: the plan answers a Flash-Next pack too, with the least card it takes.
+  The same answer says the RAM the build's start reserves, `ram.reserveMiB` (#578), the figure its scout refuses a start by; `LaidRow` gives
+  it as a fixed `ramPlan`. Every line that spoke of the share says it: the size ("its start reserves 11.7 GB of RAM"), the Place node
+  ("+ ≈11.7 GB in RAM"), the dashes on the RAM lane, the Assemblies list (card and RAM summed, as for any start that takes both). It is
+  laid on top of its card and makes no verdict: whether the machine has it free is the scout's to say at the start. With no `ram` in the
+  answer, and wherever the page has no answer, the share stays "not known before it runs"; a Flash-Next pack's is said so as before.
   `CellFit.facts` is what the builder reads off a cell's stored config (through `CellFields.ofConfig`, with the controller's
   config behind an empty field), its runner's registry row and the library's rows by path (form.js `modelsByPath`) for it.
-- The list of models (`MachineModels`, machine-models.js, the pane under the map; the other part it draws — the block of the picked model — stands
-  inside the map, under its legend, the owner's variant А of the mockups of 2026-11-06; the owner's choices М1 and Н1 of 2026-11-02: "we still have that block
+- The list of models (`MachineModels`, machine-models.js, the pane under the map; the block of the picked model it drew inside the map, the owner's variant
+  А of the mockups of 2026-11-06, went with the owner's choice Б of 2026-11-08; the owner's choices М1 and Н1 of 2026-11-02: "we still have that block
   of cells for some reason. Move all that is useful into Models, and the cell rows there, and take nothing from them"; the bench of cards that stood
   there, 1.3.634, is gone, and "bench" is left only as the code's word for the cells of the machine and those that stand): a row per model's folder,
-  those with a cell here first, then by name. Neither a mark nor being open sorts: a row never moves under a press. A row says the model's name;
-  under it, in small print, the repository on Hugging Face its first cell's path names (`author/repo`, 1.3.677; the owner, 2026-10-27: "on the
-  cells themselves, in small print, ISTA-DASLab and Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF") — read by `LibraryPath.hfRepo` off the same path as the cell
-  window's /hf link, so a model whose cells name none has one line rather than a guessed author; its work, each with its mark (`jobWords`: `JOB_MARKS`,
-  one source); its sizes, or that it is not in the library; its count in a column of one width (`cellMarks`: a 📦 per cell, four fit, more is three
-  and `+N`, none a quiet dash, not a zero; the words in its hover and label); and the like and the dislike of the model (1.3.688; the owner,
-  2026-10-31: "likes or dislikes on the models, so that where we choose them and in the store these marks are seen"): 👍 and 👎, buttons of their
-  own beside the row's. The mark is the model's, one for all its quants, kept by its folder (`ModelRating`, `POST /api/model-rating`,
-  `topology.modelRatings`), so a press shows at once (`MachinePick.rate`), pressed again it is taken away, and refused it goes back and the reason is
-  said. A file with no folder has none. The mark also stands in the model picker and the new-cell wizard's rows, on the model's row at /models, and
+  by name whatever the case (`MachineModelsSort.byName`; issue #121, the owner: «Всех в одну сортировку по умолчанию, по имени модели» — until
+  then those with a cell here stood first). Neither a mark nor a pick sorts: a row never moves under a press. Every row wears one look: no
+  stripe or tint for a model with stopped assemblies and no quieter name for a model with no cell here, as until issue #121; the model picked is the one row that stands
+  out — a ring in the theme's accent with round corners and a light tint of it (machine.css, read off its press's `aria-pressed`), the
+  keyboard's focus the press's own ring apart from it. A row says the model's name;
+  under it, in small print, the repository on Hugging Face its files answer by (`author/repo`, 1.3.677; the owner, 2026-10-27: "on the
+  cells themselves, in small print, ISTA-DASLab and Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF"), or — of a folder whose files come from several authors —
+  that it has several and who they are («2 sources: unsloth, Qwen», `machineModelsSources`, issue #165): `ModelSources` reads the set off the model's own
+  files by `LibraryPath.hfRepo`, the same read as the cell window's /hf link, and until it did, a folder with two authors' builds named whichever
+  running cell came first, so the header of a build of one author carried the other's name; a model that names no repository has one line, no author
+  invented; its work, each with its mark (`jobWords`: `JOB_MARKS`,
+  one source); its sizes, or that it is not in the library; no 📦 column — it is gone (issue #260, the owner: «удаляем столбец с коробками»), as the
+  per-cell boxes of old (`cellMarks`) are; and the like and the dislike of the model, counted (1.3.688; the owner,
+  2026-10-31: "likes or dislikes on the models, so that where we choose them and in the store these marks are seen"; 2026-11-23, issue #180:
+  «можно ставить несколько лайков и дизлайков и чтобы было бы видно «×2»... нажал 2 раза лайк = 👍2, нажал после этого 1 дизлайк = 👍1»):
+  👍 and 👎, buttons of their own beside the row's, and after them `×8` — how many times they were pressed. The mark is the model's, one for all
+  its quants, kept by its folder as ONE number (`ModelRating`, `POST /api/model-rating`, `topology.modelRatings`): how many more times its like
+  was pressed than its dislike, its sign the kind and its size the depth — two presses of the like then one of the dislike are `×1`, ten of the
+  dislike then two of the like are 8 dislikes, and presses that balance to nothing leave no mark at all. A press shows at once
+  (`MachinePick.rate`) and is sent by its KIND, because the controller is what counts them (`ModelRatings::press`), and refused the number goes
+  back and the reason is said. A mark of one press draws no number: the bare glyph already says one. A file with no folder has none. The mark also stands in the model picker, on the model's row at /models, and
   on a repository's row at /hf, by the folder its files land in (`HfDownloads.modelOf`).
 
-  The block the map holds is drawn for one model, so a pick that moves it draws the page again (`show` says when); the list is shown in place. It holds
-  the picked model's parts, a row per its cell with its Window and Start or Stop, the cells whose model has no row to pick, and the button that makes a
-  new cell from it. With nothing picked it is still drawn, and the words say that nothing is: a row of the list is a press, not a way to have nothing
-  picked.
+  Since issue #92 (the owner's variant В of 2026-11-14) the list is a table: a head over each column — Model, Work, Engines, Context, Size, Rating (the 📦's
+  column with no head is gone, issue #260) — and the rows on the same grid (`MachineModels.COLUMNS`, one table for the heads and the cells, so they cannot stand in
+  two orders; machine.css `--machine-models-cols`; a narrow list puts the work under the name). The engine toggles of issue #23, which stood under the
+  row as its third line, are its Engines column, each engine's name in its hover. A head pressed sorts by its column (`MachineModelsSort`) the way it
+  is read first — names from A, the longest context, the smallest build, the liked first — again turns the order round, a third time gives the
+  usual order — by name — back; a row that says nothing of its column (no context stated, no size measured, no mark) stays at the end either way,
+  and ties of a column stand by name. The list's order has one home, `MachineModelsSort.order`: `MachineModels.lines` sorts nothing. A press on the
+  rest of a row — its work, context or size — picks its model as its name's press does (`MachineModelsChoice.pressed`); one on its engines or marks
+  is theirs. A mark press rewrites its row where it stands (`ModelEngines.markRow`), the fold of the row included: the engines the model is marked
+  for become the shown ones at once, and the hidden sizer keeps the place of those shown (issue #187 — the press wrote only the pressed state, so a
+  mark made beyond the three shown stayed among the hidden toggles until the row was drawn again, and a list narrowed to one work is never drawn
+  again: the row kept showing the grey trio it was drawn with while the mark was kept by the controller). A filter of the list writes no row, which
+  is why the press cannot count on a drawing.
+
+  A pick draws the page again: the launch builder and the Assemblies list are drawn for one model. The pick is one for the whole page
+  (issue #152, the owner: a press on an assembly among the running «чтобы он выделял модель внизу именно нужную»): an assembly shown in the
+  launch block — its row pressed in Assemblies, a block on a lane, the band's count of cells in error, a link, a drag that laid it — picks its
+  model in the list (`MachineBuild.inspect` → `pickModelOf`, the one funnel: the cell's `listed`; nothing picked, `drop`, when the list has no row
+  for it; a cell the board has not told of yet moves no pick, and neither does one while the launch's own start is being made). The builder
+  follows the pick at once, so the draft of the model picked before goes as it goes when another row is pressed; until then a choice on the rack
+  moved no pick, to keep that draft, and the page spoke of two models at once. The operator's filters, work and words stay; the row picked stands
+  among the rows they leave (`keeps`). After the drawing the row comes into the list's sight once a pick (`MachineModelsChoice.mounted`): the
+  list's pane alone (`MachineDrag.PANE`), never the page, below the list's head where it stands over the rows; a row in sight, hidden or not
+  drawn is not moved to. The other way round, a row of the list pressed lets go of the assembly shown and of its choice on the rack, with a plan
+  of it not carried out — on purpose: a plan belongs to its cell, and nothing would say it any more — while a plan whose start is under way stays
+  (`leave`, main.js; `MachinePick.release`): the path, the lanes and the list never speak of two models, and the two presses that show and choose
+  an assembly never go opposite ways.
+
+  A row is a switch (issue #151, the owner: «повторный клик на эту модель должен снять выделение»): the row picked pressed again lets the pick
+  go (`MachineModelsChoice.press`) — no row stands framed, the path goes back to «No model picked», and the draft of that model and its preview
+  on the lanes go with the pick (`MachineBuild.follow`); the row picked says so in its hover (`machineModelsHintPicked`). Until then a second
+  press did nothing, and only another model or a reload of the page took the pick away. A row framed because an assembly of its model is shown
+  is the row picked too: its press lets go of all of it — the pick, the assembly in the path and its choice on the rack — as a switch pressed
+  again does, and the page speaks of no model; the band's count of cells in error opens its assembly after it as before, its model picked.
+  What lets go of a choice lets go of all of it (issue #171): a draft is chosen on the rack under the builder's key, so the press that takes the
+  lock off and the drawing that leaves the block with no model picked give that choice back too — until then `MACHINE_PICK.cellId` stayed `"new"`
+  on a page showing no model: nothing read it today, and the next rule that does would draw a choice nobody made.
+
+  The model's three texts are written where they are looked at (issue #186 asked for the comment, issue #276 for all three: «Все три текста
+  пишутся здесь, тем же полем, которое Comment уже открывает»). An empty place is its absence in words and the press `＋ Add` — one word for all
+  three rows, the row's head naming the text; a text that has words carries a ✎; either press opens a box — the words the controller keeps, a word
+  of what to write there (each field's own hint, as /models writes it with), «Save» and «Cancel» — and a box stands only where a press opened one,
+  for one model and one of its texts (`LaunchWorkspace.boxOpen`; the same states and the same words as /models). Which map of the choice keeps
+  which text is one table (`MachineModelsChoice.TEXT_MAP`), so the box that opens and the answer that is kept read the same map. A text the page
+  has not read offers nothing to write: a box over a text it never read would save over it (`hf-comments.js` states that rule for /hf). What is
+  typed waits in `MachineModelsChoice.editing` and every drawing writes it out of there, so a beat of the board that rewrites the stage loses no
+  word; the caret is asked for before the block or the stage is written again and given back after (`LaunchWorkspace.typedIn` / `resume`, read by
+  both `MachinePanes.replace` and `MachineModels.patchBuild`) — before it, typing in that field stopped at the first beat. «Save» sends what was
+  typed once (a save on its way is drawn as itself, `data-t-state="saving"`, its press shut) and the page keeps what the controller answers, not
+  what was typed (`POST /api/model-notes`, the one endpoint /models and /hf write the same texts with; one text of each kind for the model,
+  whatever its quants); empty words take the text away, and the place is its words and its press again, never a field. A refusal leaves the box
+  with its words and says the controller's reason; Escape or «Cancel» lets the words go. Pinned by `test_js_machine_models.py`; the rows' look by
+  `test_model_texts_css.py`.
 
   What is shown is one rule, `MachineModelsChoice.keeps`: the filters (all, with a cell here, 👍), the work and the words typed, all at once, in place,
-  with no drawing; the word says when none is left. The work (`job`, `narrowJob`) is the second row under the head: the pills of the works the
-  machine's cells do (`benchJobs`), with their counts; a row stays when its model does the work, and a cell of another work is not said. A work none
-  of the cells does (chosen on another machine) narrows nothing — no pill would be left to let it go (`jobShown` at a drawing, `jobOn` in place). The
-  row that is picked stays whatever the list is narrowed to (`keeps`, `keepsCell`, `keepsRest`): it is the row the block under the legend is drawn for,
-  and pressing it off would leave the block showing a model the list says is not picked. A click on a block in the rack or on a row of the list beside
-  the lanes chooses a cell, and its model's row is brought into sight in its pane (`MachinePick.bringRow`; a press in the list moves nothing). The rows
-  that used to stand open are gone with `opens` and `pressed`: one model is shown, so one row answers for it.
+  with no drawing; the word says when none is left. The head is one row in every language (issue #115, the owner: «это давай в одну строку, а не
+  в 3. Пусть прокрутка будет»; `MachineModels.headHtml`): the title, a strip that scrolls sideways (ui-parts.js `Strip`, ui.css `.ui-strip`) with the
+  filters, the pills of work and the hint, and the box of words at its end, outside the strip, so it never scrolls away; nothing in it wraps, and an
+  edge of the strip fades while more lies past it. A drawing of the page puts the strip back where it was scrolled (`MachinePanes.readStrips`), and
+  the mouse wheel turns it sideways (ui-strips.js). Until then the pills of work were rows of their own under the head — three rows at 1600 px.
+  The work (`job`, `narrowJob`) is chosen by those pills: the works the
+  list's models do (`MachineModels.works`), each with how many models do it — models, as «All», «With a cell here» and 👍 beside them count (issue
+  #103: they counted the machine's cells, and the LLM pill went 36 → 35 → 36 around one rebuilt cell while no model changed); a row stays when its
+  model does the work. A model's work is its own — what its files say, by the rule /models reads (`ModelFacts`); its cells' words only for a model
+  the library does not list, and one nothing says anything of is said «not known», never a guessed chat. A work no model of the list does (chosen
+  on another machine) narrows nothing — no pill would be left to let it go (`MachineModels.workShown` at a drawing, `jobOn` in place). The
+  row that is picked stays whatever the list is narrowed to (`keeps`): it is the row the builder and the Assemblies list are drawn for. A click
+  on a block in the rack or on a row of the Assemblies list chooses a cell and opens its row there, brought into sight (`MachinePick.bringRow`);
+  where the page has the launch block it shows the assembly there, and its model is picked here (issue #152).
+  The list beside the lanes is narrowed by none of the list's filters.
 
-  A cell's row (`launchHtml`) stands on two lines between its name chip and its buttons: its runner, its build, the window it is set to and the most its
-  model was trained for (the line's own chip, `CellContext`, 1.3.648), what else it sets (`moreOf`); then (`benchSize`, `benchVerdict`, kept current by the
-  live patch, `data-machine-bench-size` and `-fit`) what a working cell holds and that it runs, loads its weights or is broken; what one on its way does, the
-  copy's figures included; what one that stands weighs and by what, and where it would go; a failed one says so with its reason in the hover, a cell with no
-  model says it has none; a working cell says its trouble too, that the controller does not reach it or that it crashed, in red or amber. The whole row says it too (1.3.671; the owner: "let the running cells be pleasantly greenish, or clear not only by the label"), and
-  so does the dot at its name: a running cell's row is tinted green, one loading or on its way has an amber edge, a broken or failed one a red edge — machine.css
-  reads the verdict's `data-t-state` with `:has()`, so the live patch, which keeps that state, keeps the row's look too, with no second copy of it. The dot is green,
-  amber or grey for running, on its way or standing, and red for a broken or failed cell, which is none of them. A click anywhere on the row chooses its cell
-  (`data-machine-pick`, the cell's id; the name chip is the same as a button, for a keyboard), and the chosen stopped cell is drawn dashed on the lanes where it would go
-  (`ui-lane-blk--estimate`); Window, Start and Stop only do that (`data-machine-own`, `MachineDrag.taken`, one rule for the click and the drag). The row can be
-  dragged up onto a lane, and a working cell dropped on the section stops.
+  A cell's row opened beside the lanes (`MachineMap.rowMoreHtml`, on a page with no launch block) says its id, its runner, its build, the window it
+  is set to and the most its model was trained for (the line's own chip, `CellContext`, 1.3.648), what a working cell holds (`benchSize`, kept current
+  by the live patch, `data-machine-bench-size`), its Stop with the attributes of the card's own button, and the map's last line for it
+  (`choiceHtml`). On the machine page the launch block says the rest, in its nodes: what it sets, where a standing one would go (`benchVerdict`,
+  `data-machine-bench-fit`), its note (`CellNote`), its Start. A cell whose model has no row in the list names itself and its work as the board
+  names them.
 
-  The chosen cell's row is where it is planned (`MachineMap.choiceHtml`, the owner, 2026-11-02: "remove that strip, and give its data and its functions to the row
-  below it, taking nothing from the row"): a third line with the places it can be laid on without a drag (`machine-place`), a failed cell's whole reason, and, with a
-  plan in hand, where it would lie (`→ GPU 1`), what that costs and changes, the plan's Cancel and Start here. The plan's Start stands in for the row's own by a rule
-  of machine.css, since the row's own would start the cell as it was; a working cell keeps its Stop. Every row has the line, hidden unless chosen, and the live
-  patch writes it whole when a plan changes (nothing in it is bound at a drawing; the row's own buttons are, so they are not written). So that the line can always be
-  reached, the chosen cell's row stands whatever the list is narrowed to (`MachineModelsChoice.keeps`, `keepsCell`, `keepsRest`), and a new choice lets go of a press
-  that closed its model (`chose`). It can be pressed closed again.
-
-  A model's row also says the longest context it was trained for (`MachineModels.contextHtml`): the rule of /models (`ModelFacts.windowSaid`), in the short figures and
-  under the 🎓 of its cells: a range when its builds differ, what a cell's own model says when the library lists none, "not known" for a model that takes a window nobody
-  stated, a dash for work with no window in tokens.
-
-  The cells of one model stand in the order this machine gave them: nothing sorts by port or by phase, and the repository under the model's name
-  reads the same list — `repo` names the first cell the page shows. Until 2026-11-07 a model's default cell stood first, marked by a background of
-  its own; it is the launch builder's maker's set now and no cell (`fleet/default_cells_retired.rs`), so no row names an origin.
-
-  The cells with no row of their own (`restHtml`) stand among the rows with a cell, before the models with none: a model named by its runner's own word or on
-  a disk of the machine, an engine's, said by their ports, and a port with no model yet. Each is a row like the others, with its name and work said as well,
-  since no model's row is over it: while it stands, there is nowhere else to choose it, start it or open its window. The work narrows them; words typed and 👍
-  take them away (`keepsRest`), as they have no model to find or mark.
-
-  What its makers said is read on the row that is picked (the owner, 2026-11-06, variant А of the mockups): what the maker stated once (`statedHtml`)
-  — the numbers the launch builder offers as the model's own set, each naming the field it belongs to — then what its makers recommend, as the owner keeps it on /models
-  (read once, and again when the row is picked; nothing when it says nothing, a word when it could not be read). A row that is not picked has nothing to
-  say but its parts, so the page never names one model twice, and the block under the legend has no prose in it. The button that makes a new cell stands
-  in the block, by its rows.
+  Description is read once and again when a model is picked. It is kept separately from the maker's recommendation text; the latter still
+  belongs to the settings card, and is never substituted for missing description. The automatic maker/temperature/top-p/top-k banner is
+  not drawn in the shared area. Rows keep only their parts and marks. The button that makes a new cell from the model picked stands at the end of the launch
+  builder's rail while the launch is not whole.
 - The panel of the chosen cell, under the lanes: a click on a block, a chip or a cell's row in the list chooses the cell, and its panel
   (`Band`) says what it does and holds — in the lanes' own figures: on the cards, else its RSS, else "memory not measured" — or,
   standing, what it weighs and where it would go, or what it is doing on its way. "Cell window" (`data-cell-window-open`, opened by
@@ -519,14 +871,14 @@ The head of a machine's page — variant В «Карта памяти» of the s
   on the page, so that trouble does not read as calm: a cell that crashed since it was last started by hand is amber and says how
   many times ("💥 crashed 2× since it was last started by hand"). (A cell the controller did not reach on its port was red until
   2026-11-08: the controller reaches every cell through its machine's scout now.)
-- `MachineSide` — the column at the right of the list of models, under the map (part 4 of В, 1.3.636; the owner chose "Б" for the charts: in
-  the column, always in sight, a line per chart). Four parts with their titles: the engines — the caravan's strip with llama.cpp's
-  build and its update (`nodeCaravanStripHtml`) and each engine's group with the models it holds that no cell serves, as on the
-  board's card — the model disk (the model cache's line, model-cache.js, or the words that the scout does not report it), the
-  incidents, and the activity (charts.js `nodeTelemetryRowsHtml`, a metric a line by the main board's glance rules,
-  topology-board.css); the driver's warnings over them, the controller machine's server stats under the charts. The incidents are
-  the board's own: the count lives in its `[data-board-incidents-count]`, which charts.js writes, a dash until the monitor has
-  answered, and "Open" (`SideIncidents` / `SIDE_INCIDENTS`, bound once by main.js) opens them as the bar's "⚠" does. The board's
+- `MachineSide` — the column in the Disk panel (#491). Two parts with their titles: the model disk (the model cache's line, model-cache.js,
+  or the words that the scout does not report it) and the activity (charts.js `nodeTelemetryRowsHtml`, a metric a line by the main
+  board's glance rules, topology-board.css); the driver's warnings over them, the controller machine's server stats under the charts.
+  The engines and the incidents that stood here moved to /engines (the owner, 2026-11-17): machine-engines.js `MachineEngines` draws
+  the engines per machine (since issue #227 in the card of the engine chosen there), engines-incidents.js `EnginesIncidents` the caravan's
+  incidents — the count on the monitor's beat
+  (polling.js `MONITOR_BEAT_MS`), a dash until the monitor has answered, and "Open" opens the board's own card in its modal
+  (topology-nodes.js `openIncidentsModal`, whose ways out `bindIncidentsModal` binds on the board and on /engines alike). The board's
   builder draws the parts (topology-nodes.js `machineSideHtml`) and hands the column to the head (`side`); the live patch keeps it
   as drawn — its figures move by the board's own data-live places. The old column of the machine's servers is gone from the page.
 - `MachinePick` / `MACHINE_PICK` — the choice and what the builder said of the cells (`know`),
@@ -541,18 +893,21 @@ alike. Between two drawings of the board `MACHINE_HEAD_LIVE.patch` (syncTopology
 The lanes' blocks are buttons, and the RAM's use moves with every reading: lanes written whole with every tick took the focus and
 the hover off the block under the pointer (1.3.633). So while the lanes hold the same blocks — `shapeOf` the page against `shape`
 of the figures: a cell by its id, another holder by its kind, the chips under them by their hook and id — their widths, words,
-hovers, the chosen one and the chips' words move in place (`fill`, by the part's own `Meter.cut` and `Lane.inner`); they are
-written whole only when the blocks change. The panels' words and the rows' sizes and verdicts change in place too (a failed cell's and a
+hovers, the chosen one and the chips' words move in place (`fill`, by the part's own `Meter.cut`, `Lane.inner` and `Lane.hover`); they are
+written whole only when the blocks change — the column of lanes alone: the Assemblies list keeps its elements, moved into the rows' order with their
+summaries written anew (`relist`), because its rows' open parts hold Start, Stop and ✎ bound at the board's drawing. The rows' sizes and verdicts change in place too (a failed cell's and a
 port's with no model left as drawn), the band drawn whole only when its tone changes. The layout is machine.css (on the tokens, in check_ui_tokens.py's `UI_CSS`). Pinned by
 `scripts/test_js_machine_head.py`, `scripts/test_js_machine_models.py` and, as drawn on the page, by `test_js_topology_nodes.py` (`machinepage_*`).
 
 - Owns: `MACHINE_HEAD_LIVE` (the lanes it last wrote, by element), `MACHINE_PICK` (the chosen cell, by its id, the builder's
-  word on the cells), `SIDE_INCIDENTS` (whether its listener is bound); machine-models.js `MACHINE_MODELS` (the filters, the work, the words typed, the
+  word on the cells); machine-models.js `MACHINE_MODELS` (the filters, the work, the words typed, the
   rows pressed, the makers' texts); machine-build.js `MACHINE_BUILD` (what is picked and held for the launch, the saved sets as read,
-  what the last drawing showed).
-- Key exports: `MachineHead`, `MachineBand`, `MachineMap`, `LanePicture`, `CellFit`, `MachineSide`, `SideIncidents`, `SIDE_INCIDENTS`, `MachinePick`,
-  `MACHINE_PICK`, `MachineHeadLive`, `MACHINE_HEAD_LIVE`; machine-models.js `MachineModels`, `MachineModelsChoice`, `MACHINE_MODELS`;
-  machine-build.js `MachineBuild`, `MACHINE_BUILD`; runner-offer.js `RunnerOffer`.
+  the node the stage shows, whether the block is made taller, what the last drawing showed and its three parts).
+- Key exports: `MachineHead`, `MachineBand`, `MachineMap`, `LanePicture`, `LaneRoom`, `CellFit` (re-exported from cell-fit.js), `MachineSide`, `MachinePick`,
+  `MACHINE_PICK`, `MachineHeadLive`, `MACHINE_HEAD_LIVE`; machine-models.js `MachineModels`, `MachineModelsSort`, `MachineModelsChoice`, `MACHINE_MODELS`;
+  machine-build.js `MachineBuild`, `MACHINE_BUILD`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`; launch-stage.js `LaunchStage`; launch-cell-stage.js `CellStage`;
+  cell-details.js `CellDetails`; cell-details-control.js `CellDetailsControl`, `CELL_DETAILS`; launch-path-state.js `PathPhase`,
+  `PowerChecks`, `PlaceEstimate`; runner-offer.js `RunnerOffer`.
 
 ## dialogs.js
 
@@ -583,7 +938,14 @@ gate — the settle itself holds it, so the dialog stays open. `opts.detail` put
 words (`confirmTypeName`) are the placeholder. It resolves true or false. A machine let go of (`disconnectScout`,
 also the "forget" of a silent scout), rebooted and powered off asks it, with the machine's name as the phrase.
 
-- Owns: the pending-dialog resolver, the pressed choice, the ticks and the typed words of the open dialog.
+`appPrompt` takes a gate (`PromptGate`, issue #119: an empty box went on, and the placeholder read as the path chosen):
+`opts.needed` keeps the confirm button off while the box is empty and says why in `#confirmInputWhy` beside it;
+`opts.check(value)` is asked before the dialog settles — the button off and the box read-only meanwhile, `opts.checking`
+beside it — and its `{ok: false, words}` keeps the dialog open with the words (in the colour of what is wrong) until the
+box changes; a late answer about a dialog that is gone settles nothing. `opts.example` says the placeholder is only an
+example: Tab does not take it. The settle holds the gate as it holds the typed words, so no key or call gets past it.
+
+- Owns: the pending-dialog resolver, the pressed choice, the ticks, the typed words and the prompt's gate of the open dialog.
 - Key exports: `appConfirm`, `appConfirmChoice`, `appConfirmChecks`, `appConfirmTyped`, `appPrompt`.
 
 ## dialog-llamas.js
@@ -608,11 +970,13 @@ its loop is seamless, and its pack is never the colour of the llama carrying it.
 The entry point for both board pages. On `DOMContentLoaded` it applies language/theme, then either
 runs `initRouterStandalonePage()` (when `window.ROUTER_STANDALONE` is set — Routing page: it reads
 the topology, draws the pools' board, pool-board.js, and starts the monitor) or wires the full
-board: modal buttons, the Escape/Ctrl+Enter keymap, the global `pointermove`/`pointerup` handlers
+board: modal buttons, the Escape keymap (confirm and drag; the cell editor's dialog Escape and Ctrl+Enter
+went with the dialog, issue #195), the global `pointermove`/`pointerup` handlers
 that drive cable drags (hit-testing via topology-dnd), resize/scroll/ResizeObserver cable
 redraws, then `loadState()` and the 60 s / 24 h stats intervals. The cell editor's own form
-listeners are bound by remote-cells.js when it opens; the classic form's and the controller cell
-editor's went with the controller's own cells in step 6.9.
+listeners are bound by remote-cells.js when the form is first filled; the classic form's and the controller cell
+editor's went with the controller's own cells in step 6.9, and the «Assembly settings» dialog's buttons and keys
+with the dialog in issue #195.
 
 The board marks which board it is first (`BOARD_VIEW.mark()`, board-view.js), binds the click on a
 machine's glance once on the static machines lane — the card itself opens the machine's window, no
@@ -645,6 +1009,20 @@ holds them to it, and main.js to its steps.
 
 - Owns: the name of the boot's current step.
 - Key exports: `BootStep`.
+
+## board-heads.js
+
+A column of the main board can hold more than one section — the machines, and the cloud providers under them — and its
+title stands over the body that scrolls. `ColumnHeads` makes the title name the section the body shows at its top (issue
+#83): `current(heads, first)` is the pure decision — the column's first section until the next section's own head reaches
+the body's top (within `REACHED_PX`, 1 px), then the last one reached; `follow(body)` reads the markup and shows that
+section's word in the title, hiding the others. The markup carries everything: the title `data-board-col-heads` (its first
+section) and a word per section `data-board-head-of` (the machines' tip with their word), a head inside the body
+`data-board-section-head`. `main.js` calls `COLUMN_HEADS.follow` from the one listener a column's scroll has; scroll
+anchoring keeps the answer when the cards above change height. Pinned by `test_js_board_heads.py`, the markup and the
+hiding rule by `test_columns_scroll_css.py`.
+
+- Key exports: `ColumnHeads` (`current`, `follow`), `COLUMN_HEADS`.
 
 ## board-view.js
 
@@ -688,13 +1066,20 @@ page I want to see at once what context a model supports and what it is for". Re
 from its own header through the cell editor's rows (`/api/models/rows`: `detectedFamily`, `ggufMeta.sttVariant`,
 `ggufMeta.contextLength`), a checkpoint folder's from its `config.json` through the page's listing (`/api/models/unused`
 rows of kind `safetensors` carry `arch` and `contextLength`, `rust/crates/admin/src/models/checkpoints.rs`), the job by the picker's rule
-(`model-jobs.js jobsForArtifact`). A branch says the jobs of its models in the vocabulary's order and one window or a range;
+(`model-jobs.js jobsForArtifact`). What a folder does is the word of the package that claims its architecture (`stArchs`, `jobs` of
+the runner rows `/api/model-notes` carries with the marks, #363); with those rows not read, a folder's job is not known. A branch
+says the jobs of its models in the vocabulary's order and one window or a range;
 "not known" is a model that takes a window in tokens and states none, a dash a job with no window in tokens (a recognizer,
-a voice), nothing a row with no model (a projector, a draft). A later part of a split GGUF says what its first part says
+a voice), nothing a row with no model (a projector, a draft). Which jobs take a window in tokens (`TOKEN_JOBS`) is read off
+the vocabulary's window of each job (`JOB_WINDOWS` in model-jobs.js), the one the board tells a speech cell by (#450).
+A later part of a split GGUF says what its first part says
 (`ModelCopy.part`): its own header names nothing, and fifteen of them read "LLM · not known" on the live page (2026-10-26);
-a later part whose first part is not listed is a fragment and says nothing. A translator's HF cache (`kind` translate in the
-page's listing) does translation, with the window its main snapshot's config states; a GGUF that is no model of its own (an
-importance matrix, a vocoder) is in no row (`rust/crates/admin/src/models/listing.rs`), and says nothing either.
+a later part whose first part is not listed is a fragment and says nothing. A folder a package's table of models names (#437) — a
+Whisper size, an NLLB checkpoint, a Moonshine language, a Qwen4 build of Strata's (#529) — does what the runner its row names does
+(the listing's `runner`, `model-jobs.js jobsOfRunner`, issue #441: the folder's `kind` is `table` since #438 and names no runner),
+with the window its `config.json` states where the listing read one, and "not known" for a
+job that takes one where it did not; a GGUF that is no model of its own (an importance matrix, a vocoder) is in no row
+(`rust/crates/admin/src/models/listing.rs`), and says nothing either.
 
 - Owns: nothing between drawings — one is made for every drawing from the last answers.
 - Key exports: `ModelFacts` (`of(rows, files)`, `take(branch, path)`, `keeps(path, {job, window})`, the two cells and
@@ -711,6 +1096,12 @@ deletion goes through
 `/api/models/gc`, which refuses referenced files server-side too. A model branch and an author
 branch carry 🤗 to `/hf`: an author branch is a repository (`/hf?q=<author>/<model>` opens it), a
 model branch searches its name; folders not laid out as `<model>/<author>/<quant>` have none.
+
+A model a live download is fetching but no place holds yet takes a grey, inactive row at its
+destination (`models-incoming-row`, issue #47): no checkbox and no move/update buttons, a "not here
+yet" word and the download's own bar, its branches opened so the progress is visible at once. The
+row leaves when the job ends — a finished file is picked up by the disk listing as a normal row
+(never doubled), a cancelled or failed one leaves nothing behind.
 
 The page is a side column and a main column. The side steers the list: the PLACES (drawn by
 `model-stores.js` — "All models", this disk, each library, with what it holds and its room), the
@@ -745,9 +1136,10 @@ The selection bar floats over the list only while something is picked.
   in its status, ⇢ sits in the last column of every file and branch that can move, and a folded
   branch carries its progress. The selection survives a redraw.
 - Everything that moves, deletes or writes over a model asks first: Delete selected, every move
-  (the button, ⇢ on a file, a branch or a library row, the list of libraries, Stop), "fetch new"
-  (it says whether the current build is kept) and "revert" (the newer file is deleted). A declined
-  question sends nothing.
+  (the button, ⇢ on a file, a branch or a library row, the list of libraries, Stop), a rename (✎ on
+  a file, a library row or a branch: the window that asks is the one that sends it, model-rename.js),
+  "fetch new" (it says whether the current build is kept) and "revert" (the newer file is deleted).
+  A declined question sends nothing.
 - Hands the panel what this disk holds and the model families of every place (`holds`): the tree
   already counted them, and a second measurement would be a second number that can disagree.
 - Carries three texts on each model and a mark, one of each for all its quants (the owner, 2026-10-19: "a comment on every model of the list,
@@ -755,7 +1147,8 @@ The selection bar floats over the list only while something is picked.
   developer" and "my own comment"; `NOTE_FIELDS`). A model is the first level of the tree, the top folder of
   `<model>/<author>/<quant>/<file>`; the texts are kept by the controller (`/api/model-notes`, `rust/crates/admin/src/models/notes.rs`, up to
   the `limits` that GET answers — 1000 characters, 4000 for the parameters, which the box reads from the answer and does not repeat). A folded model with a
-  description has a 💬 (the words in its tooltip) and its 👍 or 👎; an opened one reads each text above its authors, under its name, with a pencil, and
+  description has a 💬 (the words in its tooltip) and its 👍 or 👎, with `×8` once the presses count more than one (issue #180); an opened one
+  reads each text above its authors, under its name, with a pencil, and
   offers the ones it lacks (`＋ Description`, `＋ Recommended parameters`, `＋ My comment`) in one line with its like and dislike.
   The box (`noteEdit`) keeps what is typed in the page and not in the markup, because the tree is drawn anew after every answer; a
   redraw puts the words and the cursor back. Save sends the model and the words in one POST and draws what the server says it kept
@@ -763,10 +1156,19 @@ The selection bar floats over the list only while something is picked.
   row of the files lying straight in the models folder ("(root)") is many models and has none. A page that could not read the
   comments offers no box at all — a box that opened empty over a comment it did not read would save over it — and says so under
   the list; a refresh that fails keeps the comments read before it. Pinned by `test_js_models_page.py`.
+  The owner's comment is written on /hf too, where the model is looked at and where it downloads (2026-11-08, `hf-comments.js`): the
+  same text by the same folder, so a comment written there before a download waits under the folder's name and stands here the
+  moment the folder appears.
 - Draws the libraries' files in the same tree: a file only a library holds takes its place marked
   "📚 <library>" and has no checkbox (it is not here to delete); a file here that a library holds too
   gets a 📚 and its bytes in both size columns. It carries ⇢ like any other row, with its library as
-  the source — back to this disk, or on to another library.
+  the source — back to this disk, or on to another library. Such a file whose tensors nobody has
+  checked says so by its name, a grey ✱ with the reason in its hover (issue #173): `unread` — nobody
+  has read its header, and the controller is reading it behind this very list (`models/library_headers.rs`);
+  `noheader` — it was read and says nothing about the tensors. A checked file carries no mark, and
+  neither does a `.basalt` (not a GGUF) nor a model folder (not a file). It is no refusal: the file
+  starts as any other, and #155 pinned that a file nobody checked is not drawn like one cut short —
+  which is why the Quant step's cards show no such word. Pinned by `test_js_models_page.py`.
 
 ## model-stores.js
 
@@ -834,11 +1236,62 @@ goes by named, since removing a stopped cell's model breaks it silently, while �
 nobody has the file open — a stopped cell's model travels and its start brings it back. Such a row
 keeps its ✓, muted, and says so in its tooltip.
 
+A rename inside one store (issue #238) comes back in the same list of jobs: its row says where the
+path goes (`to`). It carries no bytes, so it is no file on its way — no bar, no count by the button;
+what it says on a row is `RenameJobs`'s (model-rename.js), and the tracker indexes, polls and redraws
+for it. When one ends, it tells the page to list the libraries again (`onChange({libraries: true})`):
+their last look would still show the old name.
+
+## model-rename.js
+
+Renaming a model's folder or file inside the place it lies in (issue #238; the server's half:
+#216, #237, #238). A row offers ✎ beside its name when what lies at its path is inside a model's
+folder (the model's own folder keeps its name: the notes on a model hang on it), is no folder whose
+name the server keeps and holds none — a hub's cache (`hub-cache`) and a folder a package's table of
+models names (`table-path`, issue #441): every folder kind of the listings but a checkpoint's
+(`RenameRule.keeps`; a table's folder is of the kind `table` since #438, whatever runner's table names it),
+and every branch above one (`RenamePlaces`, `kept`) — is no part of a split model, and ONE place holds it — a machine keeps its copy by the path alone,
+and the server will not guess whose copy it is (`other-store`). Nothing else may have a hand in it:
+no move or rename on its way there, no running assembly reading it as far as this disk's listing says.
+
+The question is the shared confirm window (dialogs.js, a prompt with a gate): what was (the place,
+a file or a folder, how much), the model's folder the new path stays in, a file's ending, and what
+follows the new path — the assemblies that name it (the listings' `referencedBy`; this disk's and,
+since #238, the libraries'), and the machines that report a copy (`GET /api/model-stores/copies?path=`
+reads the record the reports fill: which machines keep a cache and how many of their copies lie at or
+under the path, or `null` where a machine keeps a cache and does not say all it holds), each "not
+known" where it is not. The question is not asked of the board's picture: a read of `/api/topology`
+says a board is watched, and while one is the tick pulls every scout every five seconds (`BoardWatch`)
+— measured on the live board, 673 KB of body and 55 KB on the wire for a dialog three lines tall
+(issue #240). The box holds the path with its last name
+chosen; the window's button sends the rename (`POST /api/model-stores/move` with `as`), so a refusal
+stays in the window — in words by its code (`RenameWords`), the server's sentence in the line's hover.
+A file that would lose its ending is refused before any request, by the rule the server refuses it by
+(`other-ending`). Afterwards a row says the rename (`RenameJobs`): on its way, with Stop; renamed, on
+the new path — a button that shows what followed, machine by machine (`followed`: the assemblies that
+name the new path, each machine's copies renamed or kept under the old path — the outcome named by
+the `code` the server gives it, which the page says in the operator's own words (`RenameWords.copyLine`)
+and the server's English only where the page has no words for the code yet; not renamed,
+on the old path, and why. A note hides like a move's note.
+
+The page's copy of one of the program's rules — a file's ending (`keepsEnding`) — is held to the
+program's table, `contract/store_rename.json`, which `rules::StorePath` is run against too. Where a
+path lies (`StorePath::lies_in`) the page no longer keeps as its own copy: the server counts the
+machines' copies by it, and the page only asks the question (issue #240).
+
+- Owns: nothing between drawings — `RenamePlaces` is made from the page's last answers, and
+  `RenameJobs` from the tracker's last list of jobs.
+- Key exports: `RenameRule`, `RenamePlaces`, `RenameCopies`, `RenameWords`, `RenameQuestion`,
+  `RenameJobs` (classes).
+
 ## system-page.js
 
-`/system` page entry: tabs over the Controller / llama.cpp / Security / Diagnostics panels (the
-former System modal) plus a hero strip with the numbers an operator checks first. The section
-renderers are shared with `system-panels.js` — this file only orchestrates the page.
+`/system` page entry: tabs over the Controller / vLLM / GPU driver / Security / Settings file /
+Diagnostics panels (the former System modal) plus a hero strip with the numbers an operator checks
+first. The section renderers are shared with `system-panels.js` — this file only orchestrates the
+page: it asks the vLLM section again on each refresh and on a change of language, for the section
+keeps no answer of its own to repaint from (it was asked from inside the controller's llama.cpp
+block until #433 took the block away).
 
 - Owns: the tab state.
 - Key exports: none (page entry).
@@ -853,16 +1306,25 @@ recommendations, Qwen template autofill. `readConfigForm(pfx)` reads the DOM bac
 object — the read path of the cell editor (`tr-`). The prefix stays a parameter, so tests drive the
 same code with any prefix; the classic form's Gemma modes, raw view and static fields went in 6.9.
 
-`ModelChoices.items(pfx)` (1.3.638) is the list the model picker offers — the library's GGUF files, the safetensors folders,
-whisper's sizes, moonshine's languages, NLLB's checkpoints — each with its `window` where the model states the one its
-weights were trained with; the picker draws it ("up to N") and the new-cell wizard lists the same choices.
+`ModelChoices.items(pfx)` (1.3.638) is the list the model picker offers — the library's GGUF files, the safetensors folders and
+the rows of every package's table of models (whisper's sizes, Moonshine's languages, NLLB's checkpoints) — each with its `window`
+where the model states the one its weights were trained with; the picker draws it ("up to N"). A table is the `table` of its
+runner's registry row (#437), read by one class, `ModelTable` (library-path.js; issue #440: each of the three had code of its own,
+and Moonshine's was a copy of its languages, every one «on the disk»): a row each, `<name> · <label>`, standing for its library
+folder, sized by the library's row of that folder and dimmed while the controller's library does not hold its folders whole
+(`onDisk`). A runner that ignores the picker (`sharedPicker: "ignored"`: the voice clone) offers its table nowhere, and a folder a
+table names is no safetensors row besides. A pick sets the runner and its field to the row's word (llama-edit.js
+`wireModelRunnerFollow`), a saved field opens on its row's folder (`CellConfig.pickerModel`), and `ModelTable.choose` reads the field
+as the runner does — a repository no row lists in the folder of the table's `unlistedVariant`, a directory of the operator's own as
+it is —, held to the program's line by `contract/runner_lines.json`.
 
 - Owns: no cross-module state (form state lives in the DOM).
 - Key exports: `readConfigForm`, `renderFields`, `renderModelSelects`, `makeModelCombobox`, `modelsByPath`, `renderChatTemplateOptions`, `syncToggleLabel`, `ModelAlias`.
 - `ModelAlias.of(path, artifact)` is the alias a model gets while the operator gives none — what its server answers
   with and, unless the operator names the model (`MODEL_NAME`), what the machine's entry lists it by: a GGUF file
-  without `.gguf` and the part a split adds, a safetensors artifact by its model folder, a folder of HF's cache
-  (`whisper/models--Systran--faster-whisper-large-v3-turbo`) by its repository's name (1.3.629: it was the whole
+  without `.gguf` and the part a split adds, a safetensors artifact and a folder of a package's table of models by its model folder
+  (`medium-streaming-en/moonshine-ai/quantized_26_11_02` is `medium-streaming-en`, #440), a folder of HF's cache
+  (`whisper/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo`) by its repository's name (1.3.629: it was the whole
   cache folder's name), all in lower case. A saved alias is not rewritten when the form opens.
 - A file only a library holds is offered like any other picker row, in its place among the files
   of this disk, marked `📚 <library>` (`model-in-library`).
@@ -922,7 +1384,8 @@ neither gives nothing here), not total. Also resolves the compute target
 The rules the machine page reads too live in placement.js since 1.3.634, and stay importable from
 here: `CardPin` (the card a one-card start lands on), `CardRoom` (what a card has free) and `FreeVramStart`
 (what a Strata start takes; `FreeVramStart.of` gives a `FreeVramEvery` for a plan of `everyCard`, Strata's DeepSeek engine on
-every card), and the DEVICE reading (`PlacementPlan.devices`, which
+every card), `FreeRamStart` (the RAM a start takes whose launcher sizes it from the machine's free RAM: InferSSD's, by the registry's
+`ramPlan`, issue #144), and the DEVICE reading (`PlacementPlan.devices`, which
 `computeSelectedGpuIdx` calls). Since 1.3.635 the KV cache, the compute buffers and the reading of a cell's
 fields are cell-plan.js's (`KvCache`, `BatchBuffers`, `CellFields`): `estimateKvCacheGb`,
 `estimateBatchBuffersGb`, `kvLayout`, `kvCells`, `cacheBytesPerElement` and the rest keep their names here and
@@ -988,7 +1451,13 @@ the browser measures each word in its own language, no width is guessed (form.cs
 of its width until then). A card's handle is the most of it the
 model may take; it becomes the card's `--fit-target` margin, and the map follows the drag at once.
 Under the lanes: where the KV cache lives (`--no-kv-offload`), the verdict in the house's colours
-(fits, a part in RAM, does not fit, not known) and the flags the map writes. `PlacementPlan` places
+(fits, a part in RAM, does not fit, not known) and the flags the map writes. A "does not fit" is worded by which of its three
+causes it is (issue #176, the owner: "the verdict says 'Fit by the handles', but there is no button"; `verdictHtml` picks
+`placeOver` / `placeOverHeld` / `placeOverDraft`): a tensor split fits nothing and moves nothing to RAM, so its words name no
+control; a plan held by its own fields names the button the panel draws beside these words; a plan the handles already fit has
+filled the cards to their handles, and what stands past one is the draft — its words say so, give the figure the lane's red hatch
+carries, and point at the handle on this very panel (`placeUpTo`) or at keeping the draft's layers in RAM. **A verdict never sends
+the operator to a control the panel does not draw.** `PlacementPlan` places
 the model as llama.cpp's fitting does (common/fit.cpp, b1141): every layer dealt by the cards' free
 memory when that keeps each card within its handle, otherwise the cards filled from the LAST one back
 and the first layers left over in RAM. An MoE model's experts go before whole layers (1.3.620,
@@ -1008,23 +1477,96 @@ A speculative draft (cell-plan.js `CellDraft`, 2026-11-07) is no part of the fit
 and the draft after it with its own `--gpu-layers-draft`. So its part on the cards comes on top of what the model takes, dealt by
 the room each card has left then (`PlacementPlan.draftDealt`), and a card it overfills is over; its part in RAM is in RAM, and the
 lanes name it ("draft 1.3 GB"). A model fitted up to its handles leaves the draft llama.cpp's margin, 1 GiB by default — short of a
-1.28 GB MTP head, so the map says it does not fit until a handle leaves room, which the `--fit-target` it writes then keeps.
+1.28 GB MTP head, so the map says it does not fit until a handle leaves room, which the `--fit-target` it writes then keeps. A plan
+the handles fit cannot be overfilled by the model at all — `limits` keep every card at or under its ceiling — so an "over" of a
+fitted plan is the draft's, and its verdict says so (`placeOverDraft`) rather than offering a fitting the plan already has.
 `offloadSplit` reads the panel's own plan: the map and the line above the tabs are one estimate. No map
 for a CPU cell, another runner, or the row split. `mountPlacementMap(pfx, box)` draws it in any box —
-the dialog's (`refreshPlacementMap`) or the cell window's Memory tab (cell-settings.js) — by that one
+the editor's (`refreshPlacementMap`) or the cell block's Memory tab (cell-settings.js) — by that one
 rule; false, and the box emptied, for a cell that has none.
 
-**A runner that keeps its weights in the machine's memory has a plan on the RAM scale too** (1.3.574; the owner, 2026-10-18:
-"for Strata I do not see the planned amount of RAM on the scale on the right"). The estimate bar draws two pools; the cell's
-cost lands on one of them — VRAM for a GPU cell, RAM for a CPU one — and the other showed only what was in use. Strata keeps
-every expert of its pack in RAM, so the registry row says `keepsRam` (true for the runner that overrides `ram_reservation`, and
-for no other), and `refreshAsidePanels` asks the controller what a cell of the config in
-the form promises (`POST /api/cell-ram-plan`, `CellRamPlan`: the runner's own `ram_reservation`, the figure a start sends the
-scout). The asking is `RamPlanAsk` (ram-plan.js, one per form prefix: a moment after the last change, an answer for a config the
-form has left dropped, a failed request not repeated) and the answer a `RamPlan`; `renderAsideVramBar` draws it on the RAM pool by
-the scout's rule — the promise may be no more than what is free **less the 2 GiB the scout leaves the system**
-(`MemoryLedger.HEADROOM_MIB`, sent as `headroomMiB`), so "✗ won't fit" is exactly where the scout would refuse. A cell that runs
-already holds it, in the used figure, and nothing is added. A runner that promises nothing is drawn as before.
+**What a cell will take of its machine's memory is the controller's answer, and every form with the pools asks for it** (1.3.574; the
+owner, 2026-10-18: "for Strata I do not see the planned amount of RAM on the scale on the right"; issue #181, 2026-11-18: "the form
+must tell how much llama.cpp will take from the machine's RAM"). The estimate bar draws two pools; the cell's cost lands on one of them
+— VRAM for a GPU cell, RAM for a CPU one — and the other showed only what was in use. `refreshAsidePanels` asks the controller what a
+cell of the config in the form promises (`POST /api/cell-ram-plan`, `CellRamPlan`: the runner's own `ram_reservation`, the figure a
+start sends the scout), and with it the machine the form plans on (`formMachine(pfx)`: the cell form's `held.hostId`; "" where the form
+names none) — what of the model stays off the cards, and what the machine will let the assembly hold, are that machine's answers. The
+cell form names its cell too (`cellId`: the form's `held.cellId`, "" for a cell not made yet): the running copy of that cell is no
+neighbour of its own plan, whatever setting the form has changed (issue #376: an edited window made another assembly, and the
+controller, looking for the running copy by its assembly, weighed the cell against itself).
+
+**The asking is not fenced by who has a promise.** It used to be: the registry row's `keepsRam` flag (Strata, Basalt, vLLM with
+CPU_OFFLOAD_GB, InferSSD's expert cache) decided, and `llama.cpp` — the commonest cell there is, and one that has kept part of its model
+in memory since #166 — was never asked of, so its form never said how much. Now every form with the bars asks, and the answer says:
+a runner that promises nothing is answered with `ram: null` and is drawn exactly as before. That the row still says `keepsRam` is the
+cell-stop line's business (whose RAM on a machine is this cell's), not the form's.
+
+The asking is `RamPlanAsk` (ram-plan.js, one per form prefix: a moment after the last change, the config, the machine **and the cell** as one key,
+an answer for a config the form has left dropped, a failed request not repeated) and the answer a `RamPlan`; `renderAsideVramBar` draws it on the
+RAM pool by the scout's rule — the promise may be no more than what is free **less the 2 GiB the scout leaves the system**
+(`MemoryLedger.HEADROOM_MIB`, sent as `headroomMiB`), so "✗ won't fit" is exactly where the scout would refuse. A cell that runs already
+holds it, in the used figure, and nothing is added.
+
+**Under the promise stands the ceiling its machine will hold it to** (issue #183 step 3): `ceiling: {highMiB, maxMiB, totalMiB, raised,
+needMiB, reserveMiB, measured}` of the answer, `rules::ScopeCeiling` — the same rule the scout of that machine sizes the scope of a
+running assembly by (`MemoryScope::limits`, `MemoryHigh`), so the form cannot promise a ceiling the machine will not give — with one
+honest gap open since scout 2.52 (issue #203 step A1): the scout of a crowded machine now stops a *lifted* ceiling at the machine's own
+bound (its memory, less what stood resident in it, less its other cells' promises, less a named 2 GiB), while the form still sizes by
+the machine alone. On such a machine a lifted scope may come out under the number shown here until the same issue hands the bound to the
+form too (steps A2/A3).
+`RamPlan.ceilingWords()` says it as one line under the pool — «предел памяти 44.8 GB» — and its tip says how it was made: the need and
+the room above it where the need lifted the ceiling, the share of the machine where it did not. No ceiling is drawn where the answer says
+none: no machine named, a machine that never reported its memory, or no promise to size by. The figure is the scope's soft ceiling, the
+one that squeezes a working assembly — the Basalt cell of #183 held 42.4 GiB under a 42.3 GiB ceiling and answered twenty times slower
+for an evening, its form silent about the ceiling existing. The hard one (`maxMiB`) travels with the answer and is not drawn here: a cell
+that reaches it stops growing, and the board's memory badge of a running cell is where either one is read as held.
+
+**A promise is only the weights, and the form says the whole of what the cell will hold** (issue #189, the same Basalt cell a year on):
+`need: {weightsMiB, kvMiB, buffersMiB, draftMiB, totalMiB}` of the answer, `rules::MemoryNeed` — the cache of the window the cell asks
+for, `llama.cpp`'s buffers of its batches, a draft of its own, the same figures the estimate's chips are drawn from
+(`contract/llama_memory.json` holds the two copies to one table). `RamPlan.holdsWords()` draws them as a line of its own, brighter than
+the plan's, **only where the sum is bigger than the promise** — where there is nothing to add to the figure above it, the line is absent
+rather than a repeat of it — and its tip names the parts, «веса 46.0 GB, кэш 10.0 GB, буферы 1.69 GB, черновик нет». A part the
+controller could not weigh is named «не известно» and never a nought: a cache drawn as nothing is exactly the ceiling that squeezed this
+cell. The ceiling's tip says which figure it was sized from, since the room above differs — a GiB over a sum of weighed parts, two over
+a promise that may still be missing whole parts — and the scout sizes `MemoryHigh` by the same sum, so the line, the ceiling and the
+scope of the running cell are one reading of one answer.
+
+`llama.cpp`'s promise, now that the form asks for it, is what the START has carried since #166: the part of the model its plan leaves
+off the cards (`LlamaRam`) — the layers `N_GPU_LAYERS` does not place, the experts `--cpu-moe` and `--n-cpu-moe` keep on the host, and
+whatever the cards it sees cannot hold. Its own piece of the machine's RAM stays what it was: a cell that maps its model onto a card has
+none, since those pages are the kernel's to reclaim (#138) — the promise is what counts, not the RSS.
+
+Since #502 the promise weighs the model whole and leaves out what lies only on the disk. A model in parts is every part of it
+(`ModelHeader::of_whole`: the parts found beside the first, as llama.cpp finds them, their sizes and their expert tensors summed) —
+before, the rule weighed the first part alone, and a model of 20 + 12 GiB at `-ngl 0` promised 20. What llama.cpp reads from the disk
+row by row and keeps out of memory is no part of it (`LazyTable`): the table of n-grams (`per_layer_token_embd`) of `qwen4exp`,
+`deepseek41`, `gemma4` and `hy-v4-flash`, over 4 GiB (`--lazy-mode auto`, the server's default) or of any size where the start says
+`--lazy-mode on`, and only where the start maps the model — `--load-mode` empty, `auto` or `mmap`, and a model not read over the network
+(`LlamaArgs::load_mode_of`, the word the start line carries). The word of `--lazy-mode` is the line's too (#503): the field `LAZY_MODE`
+(the alias «Таблица n-грамм с диска»), then a word of the cell's own arguments after it, which leads; `off` keeps the table in memory and
+in the promise. The second part of the GPU machine's Qwen4 is such a table,
+10.7 GiB, and its cell held none of it in memory (2026-12-06). A running cell says beside its `readBytes` what it maps of each of its
+model files and how much of that is in memory (`mappedFiles`, scout 2.74: `[{path, mappedBytes, residentBytes}]`, a file it does not
+map is not in the list, null where nobody could look): the difference lives on the disk. Scouts 2.72 and 2.73 said one sum for the whole
+cell, which the controller no longer keeps (#516); the page reads neither yet.
+
+**How many of the experts lie on the disk (#661): the source of the figure is the engine's, and only one engine has it.** The page says a
+share of a build's experts that are read from the disk only where its engine says that figure itself, and each engine has its own source.
+Basalt (scout 2.76) says how many cells its experts map has and how many of them lie in the model file (`expertCells`: `{total, onDisk}`
+in the cell's row of `/api/topology`, from `experts_map.tier` of the engine, code 3 is the file; one cell is one sampled expert, so it is a
+sample's share, and it moves with the length of the request: it is «now», never a fact of the build). llama.cpp has only `mappedFiles`, the
+measure by file (above): it does not tell the experts inside one file from the rest, so it gives no share. Strata and InferSSD say no
+such figure yet (the live answers of the two were not read); vLLM has no disk side to show. **No bar is drawn for the engines together**:
+the bar of the other lane, the SSD cache, stays what it is, the size of the file, and is no share. The words of a build whose package keeps
+a RAM budget of experts (the role `experts-in-ram-gib`, `fit.fileSide` of `CellFit.facts`) are the package's, not the engine's name: the
+RAM piece (`free-words.js`) says the experts that do not fit in RAM are read from the file (`machineNoteExpertsFile`), and then, of a cell that runs, either
+how many of the sampled experts lie on the disk now (`machineNoteExpertsOnDisk`) or that the share is not measured (`machineNoteExpertsUnmeasured`): a
+figure that is no count, or none, reads «not measured», never 0 — the nought is said only as the engine said it, «0 of 640», which means
+the map was read and none lay there. A build without that role (Strata's) keeps the words «all its weights»
+(`machineNoteAllRam`). A next engine with a source for the figure takes the same path: its scout says the pair, the controller keeps it as
+`expertCells`, and its package keeps the role.
 
 The GPU tile also offers, under the card chips and **only while two cards or more are actually
 picked**, how the model is divided between them (`split-mode.js`). With one card there is nothing
@@ -1034,19 +1576,51 @@ split ("Tensor + KV") also writes `TENSOR_SPLIT` from the cards' sizes (`24,32` 
 Under the tile three lines say what the chosen mode does, what it gives and what it costs, with the
 fleet's own measurements; a fold beside them sets all three modes side by side (`SplitMode.details`).
 
-**vLLM on a machine with several cards** (`VllmPlacement`). vLLM has no chips: `TENSOR_PARALLEL` says how many
+**An engine that takes a share of each card, on a machine with several cards** (`CardShare`, issue #417; vLLM's, and any engine whose
+registry row says `vramPlan.share`). The class reads the build by role (`AliasRoles`, #650): a build on fields in the fields its row names
+for each role (`roleFields`), a build on values in the role words laid on it — `gpu-memory` (vLLM's `GPU_MEMORY_UTILIZATION`, else the row's
+own share), `tensor-parallel` (`TENSOR_PARALLEL`), `cpu-offload` (`CPU_OFFLOAD_GB`), `context` (`MAX_MODEL_LEN`) and `kv-cache`
+(`KV_CACHE_DTYPE`); a role the build does not hold is absent — one card, nothing in RAM, the row's share.
+vLLM, its fields named here, has no chips: `TENSOR_PARALLEL` says how many
 cards it takes — the first N, numbered from 0 — and with 1 it takes the one the ENV's `CUDA_VISIBLE_DEVICES`
 pins, else card 0 (the server's rule, `rust/crates/admin/src/domain/runner/mod.rs` `vram_reservation`). Each card is asked `GPU_MEMORY_UTILIZATION`
 (0.9) × its memory; under tensor parallel every card takes what the SMALLEST asks, because the workers size one
 KV cache (measured: 22.8 and 23.2 GB held on a 24.6 and a 32.6 GB card). The tile, the estimate bar (only those
 cards, by the exact rule) and `computeFitRuntimeGb` read it; the form drew util × EVERY card for any value, so a
 25.7 GB checkpoint on the default of 1 showed "50.3 of 55.8 GB" for a start that cannot hold its weights on one 24 GB
-card. `VllmPlacement.from(config, gpus, weightsGb)` is that rule over a stored config (the machine page, 1.3.634);
-`of(pfx)` reads the form's fields into it. When the picker names a checkpoint, its size is cut over the cards and held against what a card may give less
-1 GB for activations and graphs: if it does not fit, a line under the bar says so (`vllmWeightsOver`). A
+card. `CardShare.from(row, config, gpus, weightsGb, model, number)` is that rule over a stored config (the machine page, 1.3.634; `number`
+the engine ID the build is kept on, "" for its engine's first);
+`of(pfx)` reads the form's fields into it; both answer null for a row that says no share. When the picker names a checkpoint, its size is
+cut over the cards and held against what a card may give less 1 GB for activations and graphs: if it does not fit, a line under the bar
+says so (`shareWeightsOver`, naming the engine and its field of cards; `shareWeightsOverCard` where the row carries no such field; the KV
+line `shareKvOver` names the fields of the window, the share and the cache only where the row carries all three, and the cache's 8-bit
+value the alias holding `kv-cache` lists on the build's engine ID — vLLM's `fp8`, another engine's `fp8_e5m2` (`CardShare.eightBitOf`, #651
+step 5.4c: the role is the one link of a field and an alias, and the page reads no meaning of the dictionary); else `shareKvOverBare`: a
+list without one, such as `f16`, `q8_0`, a value of free text, or aliases not read yet get no value the engine may refuse). A
 hand-typed repo id has no size here, so nothing is claimed. A `TENSOR_PARALLEL` larger than the machine's cards, and
 a pin read under tensor parallel (vLLM sees only the pinned card then), are not checked — vLLM refuses those by
 itself.
+
+**An engine with no figure of its own: what its model weighs in the library** (`computeFitRuntimeGb`, `ServedModel`, issue #418). An
+engine whose row gives the bar no figure — no fixed plan, not llama.cpp's sum, no share, no free VRAM to take — is weighed by the model
+its cell serves, as the library holds it. Its row's model field names that model (`modelField`): a word of its package's table of models
+(`table`, #437: whisper's size, moonshine's language, NLLB's repository) names the folder the table's rule gives it (`ModelTable.choose`,
+#440) — the table's `default` for an empty field, a repository no row lists in the folder of the table's `unlistedVariant` (NLLB's), a
+directory of the operator's own as it is; any other field names the file or the folder by its place among the models. One rule for every engine, and no id in it: an engine
+added by link and its file are weighed as transcribe.cpp and its GGUF, and `CardShare` reads a share engine's weights by the same
+`ServedModel.of`. What the library does not hold, or holds with no size, and an engine that names none of it — a command of the
+operator's own, an engine of its own models (`sharedPicker: "ignored"`, whose hidden picker holds no model of its) — is not known:
+`computeFitRuntimeGb` answers null, and `renderAsideVramBar` says so above the pools (`estimateUnknown`,
+`data-t="cell-remote-estimate-unknown"`), where a 0 drew a cell that takes nothing. A Qwen4 build of Strata (#547) is not known
+either until the controller says it: its card is Strata's table figure for its window and its Loop. The bar reads it from the answer
+the form's RAM plan comes in (`vram` of `POST /api/cell-ram-plan`, #555; `CardReserve`, ram-plan.js) and draws `reserveMiB` on card
+`device` alone, exactly, with `who` and `why` under the bar (#565); a running cell is drawn by what it holds, without those words.
+While there is no answer, where `vram` is null or names a card the form does not hold, the bar says so in the build's own words
+(`estimateBuildAtStart`, the `unknown` option of `renderAsideVramBar`) beside the RAM the controller promised; the free-VRAM rule of
+the packs would draw another model's figure. The page's own figures are gone — whisper's table of
+sizes and moonshine's 250 MB (`whisperModelGb`, `moonshineModelGb`), which stood for models the library may not hold at all; a
+moonshine language has no row of a folder in the library (the list of folders holds no folder of a table of listed files,
+docs/backend-admin.md), so its estimate is not known. The measure of the assembly's last run would come first; the controller says none (#415 was closed so).
 
 A server that runs on ONE card (`oneCard` in the registry: Strata, GR00T, the five voice runners, whisper and seamless) has no card
 chips of llama.cpp's kind. On a machine with two cards or more it gets one chip a card under the tile
@@ -1058,7 +1632,7 @@ then measures the model against THAT card's memory, as the scout will when it ch
 names the machine's cards for the form's title ("RTX 3090 + RTX 5090", "2 × RTX 3090").
 
 - Owns: `_computeGpuDdOpen` (the multi-GPU dropdown's open state across re-renders).
-- Key exports: `cellModelOf`, `estimateKvCacheGb`, `estimateRuntimeMemoryGb`, `gpuFreeMiB`, `cellHolds`, `cellFreeMiB`, `computeSelectedGpus`, `VllmPlacement`, `vramFit`, `ramFit`, `applyComputeTarget`, `refreshComputeTarget`, `refreshPlacementMap`, `mountPlacementMap`, `CardPin`, `machineGpuLabel`.
+- Key exports: `cellModelOf`, `estimateKvCacheGb`, `estimateRuntimeMemoryGb`, `gpuFreeMiB`, `cellHolds`, `cellFreeMiB`, `computeSelectedGpus`, `CardShare`, `ServedModel`, `computeFitRuntimeGb`, `vramFit`, `ramFit`, `applyComputeTarget`, `refreshComputeTarget`, `refreshPlacementMap`, `mountPlacementMap`, `CardPin`, `machineGpuLabel`.
 
 ## cell-plan.js
 
@@ -1086,10 +1660,10 @@ placement plan, `filesGb` and `totalGb` — the one whole the form's estimate an
 
 `CellDraft.start` says the rest of the builder's speculation on the same table (2026-11-07): its `--spec-type` (`spec`: a draft file
 loaded, the model's own MTP head — `draft-mtp` with no file — or ngram-*; null with none), the depth of its draft (`nMax`, `nMin`;
-the head's default depth `HEAD_MAX`, 2). Every place that tells speculation reads it: the switch of the cell form and of the
-new-cell wizard is on while the start speculates (llama-edit.js, filling the form) and writes `OFF`, "none", when it is turned off —
+the head's default depth `HEAD_MAX`, 2). Every place that tells speculation reads it: the switch of the cell form
+is on while the start speculates (llama-edit.js, filling the form) and writes `OFF`, "none", when it is turned off —
 the draft file stays in its field, so turned on again the cell drafts with the same file by its own type (remote-cells.js; the
-wizard's switch writes the form through `CellForm.set`, which fires the same handler); the board's ⚡ mtp chip lights while the
+switch writes the form through `CellForm.set`, which fires the same handler); the board's ⚡ mtp chip lights while the
 start drafts (`CellDraft.drafts`, over the type and the file the cell started with); the board's command preview says the
 builder's flags (topology-nodes.js). The switch wrote an empty type for off until then, and a file named with no type is launched
 by the file's own type: "off" still loaded the draft. The preview drew `--model-draft` for "none", and the chip lit for any draft
@@ -1172,13 +1746,19 @@ occupied"). The card builds them once (`CellMemory.of({...}).html()`, topology-n
 solid: green for the GPU, blue for RAM), what it is **expected** to hold when it runs (`expected`, dashed, "≈"), that it holds **nothing**
 (`none`, a measured zero, or a CPU cell's GPU: plain "0"), and that the caravan is **not told** (`unknown` for a running cell, `idle` for a
 parked one with nothing to expect: a dash). A zero and a dash are never the same: "0" says the cell holds none, "—" says nobody measured.
+Since #183 a running cell wears a third chip beside the two, `cell-mem-limit` (`⇈ 38.0G/46.0G`): what its own memory scope holds — its charge —
+against the ceilings that scope was given. A squeeze of that kind is not a crash and not a slow model the caravan can blame: above the soft
+ceiling the kernel takes the cell's pages back while it works, and the GPU machine's Basalt cell, 42.4 GiB under a 42.3 GiB ceiling, ran twenty to fifty
+times slower for an evening while the board said nothing at all.
 
 The RAM is the scout's (2.35: `ramBytes` on each cell of `llamaNodes`, the RSS of its processes; `EngineReport.size` cleans it into the host
 record, `rust/crates/admin/src/topology/server/live.rs` carries it to the card): a scout older than 2.35 does not say it, and a running cell shows "RAM —". RSS counts memory-mapped
 model files the process has touched — a CPU cell's weights are in it, and a file two cells map is in both — and the badge's tip says so. The GPU
 is the controller's own sum of the compute apps by pid (`gpuMem`); a machine whose cards were not read (no NVIDIA driver, macOS) gives a running
 cell "GPU —", not 0. A parked cell shows the estimate where the card knows one: the runner's own measured figure, else the model file's size (a
-CPU cell's file is RAM, and its GPU is 0), else a dash. A runner that takes its card's free memory (Strata: `vramPlan.takesFree`) is expected to
+CPU cell's file is RAM, and its GPU is 0), else a dash. A Qwen4 build of Strata wears the figure of its start, as the controller says it, with
+the controller's words in the tip, and a dash until it does — never its file's size (#574, `LaidRow`). A start that takes its card's free memory (a
+Strata Flash-Next pack: `vramPlan.takesFree`) is expected to
 hold what the machine page lays it at — its card's free room less its reserve (`CellFit` "free", machine-head.js) — and a dash where its
 card or the card's room is not known; its files are no measure of it (it keeps its weights in RAM: an 87 GB pack read "GPU ≈87.2G" on a 32 GB
 card, 2026-10-26). Which card the tip names is one rule, `CellMemory.freeWords`: its own card, or every card of the
@@ -1205,6 +1785,27 @@ its window, change at the next drawing, while the badge's sum and tip follow eve
 `gpuMem` in cell-memory.js alone among the board's files; the patch over the real board is pinned by `test_js_cell_memory_live.py`
 (drawn by the builder, ticked, compared with the builder's drawing of the next report).
 
+The charge against the ceilings (#183). The scout (2.50: `memory` on each cell of `llamaNodes`, read from the cell's own cgroup) tells only
+measured numbers — `chargeBytes`, `highBytes`, `maxBytes`, `highEvents`, `stallMicros` — and no verdict: what a squeeze is is decided once, in
+`scopeOf`, and every place that shows it reads that one answer. `scopeOf` weighs the charge against the soft ceiling and, where the scope has
+none, against the hard one; without a charge there is no weighing at all — a scout older than 2.50 and a cell that runs in no scope of its own
+are `unknown`, drawn "⇈ —/—", never a silent absence and never a made-up figure. The ceilings are shown while there is still room (`room`): an
+approach the operator can see before the slowdown, not only the trouble after it. Over the ceiling the chip is `squeezed` — amber and filled,
+like the other chips that say «look here now» — and it is the squeeze that goes to the places where only a problem belongs: the cell's window's
+«worth knowing» line (`squeezeChip`), the machine's warning lines, one per squeezed cell with its name and figures
+(`nodeMemorySqueezeHtml`, `node-memory-squeeze`, beside the driver warnings), and the row of «Running», which says the ceiling before the speed —
+the speed is the symptom, the ceiling is what the operator can change (`MachineRack.doingOf` reads `CellMemory.squeezeWords`). The squeeze also
+says in words what it means and what the operator can do (`squeezeMeans`, `squeezeFix`, glued by `squeezeLine` to the figures): the machine's
+line carries the three together, and the chip's tip and the «Running» row's hover say the same two sentences — a person who sees the sign first
+learns from it what it is, not from the manual (issue #204); the folded running line says it under the ⚠ (`warnHint` in card-rows.js). The cell's window
+always has a tile of the charge while the cell runs (marked `data-live-cwscope`, `data-live-cwscopesub`); where the cell has no process yet to
+hold a charge the tile says its start, as its Speed and RAM tiles do (issue #99), and there is no chip: nothing to squeeze. The counters — how
+many times the charge crossed the ceiling, how long the kernel held the cell back — live in the chip's tip only: `highEvents` is a number that
+only grows and says nothing read alone. A squeeze is not a phase, so the live patch writes the chip and the tile as it comes and goes while the
+card stands; a report that stops telling the scope turns them back to the dash, so the room it was drawn with does not outlive the scope that
+said it. Styles `.mbadge-mem-limit`, `.mbadge-mem-squeezed` in modals.css. Pinned by `test_js_cell_memory.py`, `test_js_topology_nodes.py`,
+`test_js_machine_head.py`.
+
 - Owns: nothing mutable.
 - Key exports: `CellMemory`.
 
@@ -1230,6 +1831,64 @@ A cell whose server keeps no metrics (1.3.658: the scout 2.41 heard 404 or 501 o
 come, and the window's speed tile says so (`cwSpeedNoMetrics`) — with the words that a restart brings them (`cwSpeedNoMetricsNext`) when the controller
 says the cell's next start has them (`metricsNext`, by the builder's own `metrics_on`). It said "no request measured yet" on Hermes while Hermes answered.
 
+The same class names **the stage an answer is in** (issue #45, and since issue #182 the whole rack reads it from here): `CellSpeed.stageOf(server)` is prefill while
+the server reads the prompt (`promptTps`), decode while it writes the answer (`genTps`), and nothing while neither figure moves — reading wins while both move,
+since the prompt rate is the figure that moved last. The scout names both rates for every engine (llama.cpp's and Prism's gauges, vLLM's counters, Strata's
+live speeds). `stage` is the same fact per cell, and `stageTps` is the rate of that stage: the reading rate while the cell reads, the writing rate while it
+writes, 0 for a cell that does not run (a held rate is no rate of now, whichever rate it is). The blocks' drops were coloured by the stage before the line
+under a row ever said it in words (`MachineMap.stageOf` delegates to this one; `data-stage`, cables.css).
+
+## cell-output.js
+
+`CellOutput` — the way a cell's requests come to it: the router output of its machine's model, of which the cell is a copy (the model's
+`copies` in the machine's `entryModels`), read off one topology at a time and kept with it (`index`), its queue's name (`group`, the output's
+`slotGroup`) and the copies standing in one queue (`cellsIn`). It lived in topology-activity.js until 2026-11-08; a module of its own so that a
+machine's page reads it (`machineHeadOf`, topology-nodes.js, for the queue of a cell's model) without the activity module and all it imports.
+
+## cell-call.js
+
+`CellCall` — what a cell answers now, for the rack of its machine's page (Papyrus `caravan-machine-page-call`; the owner's pick of 2026-11-08:
+the board's drops along the blocks of a cell that answers a request, and on its dot in the list beside the rack the ring of a cable's dot with the
+line «1 request · 1 waiting · 42 t/s»). It answers while its server says a count above 0 — `CellSpeed`'s rule, the one the list's "what it is doing"
+goes by; a count not told is no call. `requests` are its server's; `stage` and `tps` are `CellSpeed`'s (`stageOf`, `stageTps`) — the stage its answer is
+in and the rate of that stage (issue #182: the line knew only the writing rate and stood silent, «в работе 1» with no figure, while the model read a
+prompt its journal was counting); `unmeasured` is why no rate can come. `waiting` are the requests in the queue of its model (the queue is the
+model's, the owner, 2026-10-26: every copy says the same number), `null` while the monitor has not said — not 0. `slots`, `batch`, `ubatch` are the
+sizes it reads its prompts in, from its own `slotConfig` (`PARALLEL`, `BATCH_SIZE`, `UBATCH_SIZE`) — `CellCall.size` keeps a whole number above 0 and
+calls the rest not said: `null`, which is neither 0 nor the engine's default. `CellCalls.of(servers, { agents,
+pools, outputOf, now })` gives the cells that answer, each once, by cellId: the monitor's rows of requests read into the models' queues by
+`ModelQueue.of`, a request put on a model by `ModelQueue.keyOf` (the rule Routing reads by, `PoolBoard.queueKey`), a cell's model by `outputOf`
+(`CellOutput.of`). `machineHeadOf` (topology-nodes.js) reads them at every drawing and live patch of the page, and `MachineMap.callOf` hands each
+cell's block the number of its requests, which the block says as `data-calls` (`Lane.calls`, ui-parts.js; written in place by
+`MachineHeadLive.fill`). The numbers come with the board's beat (1.5 s) and the scout's cache of the cell's metrics (about 2 s), so a request
+shorter than that can pass unseen, as on the cell's line. Pinned by `test_js_cell_call.py` and `test_js_machine_head.py`.
+
+The row of such a cell in the list beside the rack (variant B of the same pick) wears the ring of a cable's dot that carries a request round its
+dot (`.is-calling`, ui.css: cables.css `.flowing`'s 4 px, in the cell's colour) and has a line under it, «1 request · reading the prompt 8 t/s ·
+×4 2048/512» (`CellCall.words`: `machineCallOne` / `machineCallMany` — "in work {n}" in Russian and Arabic, whose plurals one form would not fit —,
+`machineCallWaiting` while someone waits, the stage signed with the rate of that stage (`cwPromptSpeed` / `cwGenSpeed`, the figure whole as the list's
+column has it) and, while the cell reads, the sizes it reads in. A rate that cannot be had is said as its reason, not as silence: `cwSpeedNoMetrics`
+when its server keeps no metrics, `cwSpeedNone` while no request has been measured — the same words the cell's own window says of the same absence
+(`CellDetails.speedSub`). The sizes are a notation, so hovering the line spells them out (`CellCall.batchHint`: `cwRowSlots`, `cwRowBatch`), and they
+ride the reading stage alone, since that is the stage they chop up. `RackLegend` draws the line for every row of a cell that
+works (`call`: `{on, words, hint}`, `callAttrs`: `data-legend-call`, `data-t="machine-map-call"`) and shows it while the cell answers (`.ui-legend-call.is-on`), so
+the live patch only flips the classes and the ring and the line come up over 600 ms and go down over 900 ms in place, the line keeping its last
+words while it goes; the row says `data-t-state="calling"` meanwhile. The list's "what it is doing" is as before.
+
+## rack-flow.js
+
+`RackFlow` — the drops along the blocks of a cell that answers a request, on the rack of a machine's page (Papyrus `caravan-machine-page-call`,
+variant A; the owner's pick of 2026-11-08 from the mockup). They are the board's own (`CableFlow`, cables.css `.cable-flow`), light on the block's
+colour (`--ui-flow-ink`, ui.css), in a layer as large as the column of lanes (`.machine-rack-flow`, machine.css): a block whose cell answers says
+how many requests (`data-calls`, cell-call.js), and a track runs along it for each, up to four, around its middle (`TRACKS`), from end to end of it.
+A track that a drop on it would cross the block's figure with (`DROP`, the stroke of `.cable-flow`) runs up to the figure and on after it, each
+run clear at its own ends; a run shorter than 16 px is not drawn. A cell split over a card and the RAM has drops on both. Its keys are its own
+scope (`rack:<cell>|<lane>|<track>|<run>`), so its drawing ends no cable's drops; its tracks are shifted in the lap. `draw(lanes)` makes the layer
+when it is missing (a drawing of the page writes the column anew) and writes it only when its drops change: a rack where nobody answers and
+nothing goes down is left alone. It is drawn at every live patch of the page (`MachineHeadLive.patch`) and every second of the monitor
+(`RackFlow.redraw`, called by `refreshTopologyActivityState` with the charts), so a block that stops answering has its drops go down where they
+were. Under prefers-reduced-motion the drops stand, as on the cables. Pinned by `test_js_rack_flow.py`.
+
 ## model-copy.js: ModelLoad
 
 `ModelLoad` — how far a loading cell has read its model, as its scout measures it (1.3.662, scout 2.43; the owner, 2026-10-26:
@@ -1239,8 +1898,8 @@ in the first, the pages of a mapped one, llama.cpp's default, only in the second
 (`readBytesPerSec`) and what its files weigh (`modelBytes`, measured by its start). `ModelLoad.now(s)` is `{done, total, pct,
 rate}` in the copy's own shape — done capped at the whole — or null while nothing is to be said: no reading told, or less than
 `SHOWN` (1 %) of the model that does not move (a mapped model already in memory costs no read and loads in seconds).
-`ModelLoad.words(s, phase)` is the label of a cell on its way (`label`: into VRAM, into RAM for a CPU cell, loading, starting
-with its log's note) and the figures in `ModelCopy.line`'s words. The card's status rows of a warming and a starting cell carry
+`ModelLoad.words(s, phase)` is the label of a cell on its way (`label`: into VRAM, into RAM for a CPU cell — `ModelLoad.onProcessor`:
+no layer on a card, or the registry row's `cpuOnly`, whatever the runner is called —, loading, starting with its log's note) and the figures in `ModelCopy.line`'s words. The card's status rows of a warming and a starting cell carry
 them with `data-live-load` and a bar at the share (looping while there is none); `_liveLoad` (topology-render.js) patches the
 words and the bar of the card and of the folded line between paints, for the phases `ModelLoad.ON_ITS_WAY`; the machine page's
 chips and verdicts say them too (`comingWords`, `benchVerdict`). Pinned by `test_js_start_strip.py`, `test_js_topology_nodes.py`,
@@ -1254,11 +1913,220 @@ the models page asked for the quant's folder (`/models?q=…/`, every file of it
 /hf asked for the repository the first two folders name (`/hf?q=<author>/<model>`). A path not laid out so asks the models page for itself and
 gives no /hf; a path of the machine's own disk, one that climbs out (`..`) and none give nothing. `LibraryPath.hfQuery` is the rule of the 🤗 on
 the models page's branches too. The cell window draws the two under what is said of the model (`CellWindow.modelLinksHtml`), in this tab as
-everything of the caravan (`check_same_tab_links.py`); the models page reads `?q=` when it opens. Pinned by `test_js_library_path.py`, `test_js_cell_window.py`, `test_js_topology_nodes.py`
+everything of the caravan (`check_same_tab_links.py`); the models page reads `?q=` when it opens. `cacheRepo(name)` reads a Hugging Face cache
+folder's name back into the repository it holds (`models--facebook--nllb-200-distilled-600M` is `facebook/nllb-200-distilled-600M`; the server
+read the ids out of the same names until a cache of before stopped counting, #436): the launch shelf's card and the list's size
+hover name such a build by what it holds, not by the markup of its folder (issue #168). Pinned by `test_js_library_path.py`, `test_js_cell_window.py`, `test_js_topology_nodes.py`
 and `test_js_models_page.py`.
 
 - Owns: nothing mutable.
 - Key exports: `CellSpeed`.
+
+## model-sources.js
+
+`ModelSources` — the repositories a model of the library answers by (issue #165; the owner, over a screenshot of the
+machine page: «почему справа одно имя, а слева другое»). The library keeps a model as a folder and its builds under it, `<model>/<author>/<quant>/<file>`, so each file
+names the repository of its own author (`LibraryPath.hfRepo`) — and one folder may hold builds of two authors: `Qwen3-Coder-Next-GGUF` kept
+unsloth's `Q4_K_XL` beside Qwen's `Q4_K_M`, while a cell of a third. The page still had to write one repository under the model's name, and wrote
+whichever running cell came first: the header of the build running from Qwen's file read «unsloth/…», its 🤗 opened unsloth's page, and
+«Запущенные», naming each cell by its own file, said Qwen. One model, two sources, and the one word was a guess.
+
+So the question is asked of the model's own files and answered three ways, the third said out loud: `of(paths)` gives the set — every file's
+repository, repeats dropped, in the order their first build lies in the library; `named(repos)` is the same set named outright, for a model the
+library does not list. `words(sources)` is what stands under the model's name: one repository whole; of several, how many they are and who
+(`machineModelsSources`, a counting string, authors rather than whole ids — the small print has no room for more, and the hover, `full`, has);
+and "" where the model names no repository at all, so there is no line rather than a guessed author. `hf(sources, name)` is what the 🤗 opens:
+the repository where there is one; the model's name where there are several — the same question the models page's model branch asks /hf
+(`LibraryPath.hfQuery(name)`), which lists every author's build instead of choosing one of them and calling it the model's; and "" where neither
+is a name /hf can be asked by. `author(repo)` is the one part two builds of one model differ by. A build is the narrower question and has one
+answer: the repository of its file, which is why the Model node names the build it shows (`MachineModels.shownLine`, `MachineBuild.shownRepo`)
+and a saved assembly names the file it runs (`MachineModels.inspection`). Pinned by `test_js_model_sources.py` and, on the row and the header,
+by `test_js_machine_models.py`.
+
+- Owns: nothing mutable.
+- Key exports: `ModelSources`.
+
+## model-engines.js
+
+`ModelEngines` — the owner's engine marks on a model and their one rule, for every page that shows one (issue #23; `ModelEngines` in
+`rust/crates/admin/src/models/notes.rs` keeps the set, shared by /models, the machine's Models list and /hf): the badges a list shows
+(`markHtml`) and the toggles that set them (`buttonsHtml`), drawn from the registry's rows read WITH the marks (`/api/model-notes`
+`engines` + `runners`), so no page keeps a vocabulary of its own. A model with no marks draws no badge: no mark is no opinion.
+`fold(kept, known)` says which toggles a row shows (issue #48, the owner: «изначально показывай его коротким где то в 3 первых серых…
+если же уже какой то выбрали — тогда показывай только выбранных»), and it is read by two writers: the drawing, and `markRow(box, engines)`,
+which rewrites a drawn row where it stands after a press — the pressed state, the fold and the hidden sizer that keeps the folded place
+(issue #187: with only the pressed state written, a mark made beyond the shown three stayed hidden while the row kept the grey trio it was
+drawn with, and a list narrowed to one work is drawn again never; a fold's box names its model, `data-model-engines-for`, for the press to
+find it). `mark(button, engines)` leaves the fold alone — it is the button's look, not the row's. Opened, the choice is ONE line (issue #177, the owner,
+2026-11-17: «хочу выбор этих значков не в 3 строки а в одну»): the old cap of 264 px made it three lines over the columns beside it and ran 174,1 px past
+the window on /models. Which way that line opens belongs to the page's line, and both ways are said where they were measured: `base.css` opens it toward the
+row's inside, where a model's row ends with the toggles, hf-page.css the other way in the repository's head, where the toggles come FIRST (940,2 px of room
+at the right against 40 px at the left). `test_model_engines_fold_css.py` pins the line and both edges by value. Pinned by `test_js_model_engines.py` and,
+on the machine's list, by `test_js_machine_models.py`.
+
+- Owns: nothing mutable.
+- Key exports: `ModelEngines`.
+
+## engines-page.js / engine-list.js / engine-card.js / engine-standing.js / engine-installed.js / engine-copy-view.js / engine-catalog-page.js / machine-engines.js / engine-comments.js / engine-version-acts.js / engine-update.js / engine-update-view.js / engine-install-job.js / engine-trial-view.js / engine-trial-follow.js / engine-trial-gate.js
+
+`/engines` in variant А «Список и карточка» (issue #227, part 1; the owner's choice of 2026-11-21): the list of engines at the left, the card
+of the chosen one at the right, the caravan's incidents above both (engines-incidents.js, unchanged). `EnginesPage` reads what the two stand on
+— the catalog (`/api/engine-catalog`), the dictionary its counts read (`/api/launch-sets`), who looks (`/api/auth/me`) and the controller's
+state (`/api/state`: its runners tell the list's groups apart, its llama.cpp the ⇪ of a machine) — and refuses in words when one of them did
+not come; then it draws the two and starts the machines and the incidents, each on its own beat. A part is drawn anew in its place — the
+rows on a search, the pills and the rows on a job, the card on a tab, the comments' figure, pinned and feed when a feed moved — and the
+control the keyboard was on is found again by its `data-engines-focus` key (`PageFocus`).
+
+- `EngineList` — the search (name, id, notes, jobs; every word), the jobs (the row's `jobs`, its package's `engine.jobs`, read through `EngineGroups.jobs`: the
+  vocabulary's own words, a job no engine does not offered) and the groups (`EngineGroups.shelf`: `own`, `foreign` — the registry's
+  `engineCell` runners, the engines next to the cells —, `group` — a catalog group with no runner). The group «In the catalog, not added yet»
+  comes with the state «added» (issue #224): until an engine can be added, it would lie or stand empty. A row is the catalog's (`EngineCatalogPage.rowHtml`, the `Row` part); the list hands it its
+  jobs, its figure and its two neighbours in the group, which its arrows move it past in the shared order.
+- `EngineCard` — the `Frame` every object wears: the passport (the icon in `mark`, the name, the jobs, the notes in `about` by the one rule of
+  `EngineNote.of`), the band (`Band`: where it stands) and the four tabs, redrawn to the variants the owner chose on 2026-11-28 (issue #298):
+  «Machines and versions» (variant В «Таблица и полоса NAS») is the comments pinned on the engine first — in a place that stands empty while
+  none is —, then `versionsHtml`: a row of `Машина · Версия · Состояние` for EVERY machine the controller asked (`EngineInstalled.fleet`), so a
+  machine that holds nothing says «no package» instead of going missing and a scout that says nothing of its installs is named as silent, which
+  is not the same absence; while that reading goes or failed, its own words stand instead of a table an empty one would be read as
+  «nowhere installed». Since #306 a machine that holds versions has a row for each in a body of its own (`machineVersionsHtml`), the one its
+  assemblies start on marked as the controller says it (`uses`: chosen for the machine, else the package's), a failed install with its
+  error, and since #649 the IDs that take it («Taken by: E5 · experts», `takesHtml`: never «nobody» while the list of IDs is not read);
+  an admin's «Delete version» on a row (off, with why, where an ID takes the version) and, under the machine's rows, «Update…» (only
+  where `EngineCard.updates` says the package offers a version: a frozen package says its reason instead); there is no «Use» and no
+  «Follow the package's version»: the version is the engine ID's choice, and a hint under the table says so (`idsHintHtml`); a
+  chosen version the machine lost, and the package's version it lacks, said in words; since #223 a version installed whole says its trial on
+  that machine in its own column (`EngineTrialView`), with an admin's «Run the trial»; under the table what the package offers
+  (`offerHtml`). Under it stands the copy on the NAS (`EngineCopyView`, issue #225), and under that the machines' boxes of a
+  registered runner. «Parameters» (variant А «Пустота по центру») counts the bindings and names its emptiness in a framed place of its own
+  when there are none, with the way to /params in it. «Comments · N» is the engine's feed (the figure once the feed is read, none before).
+  «Description» (variant А) is the passport `passportHtml` — licence, who added it and when (or that it stood here before), the link, tag and
+  commit it was read at, each licence agreed to, how it came — the word of a row in its own column and never inside its value; then
+  `EngineCatalogPage.editor`; then `dangerHtml`, the way out of the caravan at the very bottom. While a tab has nothing to say it says so in
+  words; what the epic had not built yet is still not drawn.
+- `EngineStanding` — where an engine stands as the machines' reports say it: the caravan's llama.cpp by the build a scout reports, PrismML by
+  the runtime its scout installed apart (`RUNTIMES`: the report's own field, `prismRuntime`, read by `RuntimeReport` — installed with its
+  release and archive, not installed, or not said; its `version` is the server's `--version` output with its error stream and is never read),
+  an engine next to the cells by the engines it reports; of any other engine nothing is said. The figure waits for the picture: before the
+  machines are read, and when the reading failed, there is none — the list's «2 of 3», the band and the tab read this one rule.
+- `EngineInstalled` — what every machine says it has installed from the engines' packages (`GET /api/engines/installed`): `versions(id)`, the
+  versions a machine reports; `fleet(id)`, every machine asked with what it says of the package (`said` false for a scout that never speaks of
+  its installs — which is not «nothing installed»), each with all its versions and what its assemblies start on (`use`, the controller's
+  `uses`; null where it says nothing of the engine there — never a made-up «the package's version»); `machine(id, hostId)` one of them;
+  `installs(id)` the figure of them; `need(what)` the controller's version of the scout. Since #223 a machine of `fleet(id)` says also
+  `tries` (its scout runs a version's trial), `trials` (the verdicts the controller keeps of the engine there, version → record, none kept an
+  empty table) and `trial` (the trial job its scout runs or ran last). One reading, and no page keeping a copy of it.
+- `EngineVersionActs` (issue #306) — the acts on a machine's versions: «Delete version» (`POST
+  /api/engines/uninstall`, in the danger window) and, since #223, «Run the trial» (`POST /api/engines/trial`): a trial that started is
+  followed by its status (`InstallJob` on `/api/engines/trial-status`, `trialOn(hostId)`), one refused before the machine was asked is kept
+  as it is and the machines read again. Each asks first; a refusal stays in the scout's words above the table; `busy` holds the acts while a
+  write goes and is let go on every way out.
+- `EngineUpdate` / `EngineUpdateView` (issue #306) — «Update…» of an engine on one machine, in a window of its own over the page: the
+  versions the package offers (the catalog row's `versions`: tags of its repository read by THIS machine's scout, newest first, or exactly
+  the versions of `[[newer]]`), the pin and the versions held marked, one held whole not offered again; the licence of the version chosen —
+  a tag's own licence file, a licence the caravan cannot name refused with no install —, its words first when it differs from the last
+  consent, the question only when nobody agreed to this exact version (`POST /api/engines/consent` before the install); the install with
+  `tag`, followed by `InstallJob`; then the version's trial (#223), which the machine's scout starts by itself once the version stands whole,
+  followed by `TrialFollow`; once the trial has ended, the two ways on (#649): «Reassign an engine ID…» for an ID of the engine and «＋ Engine ID
+  with <version>» for a new one, each opening the windows of the block «Engine IDs». Every step says where the trial stands — after the install,
+  running with its last line, passed, failed or refused with why and what it weighed, or that this machine's scout runs none. The window
+  wears the frame and footer of «＋ Add by link», whose install step says the trial the same way.
+- `EngineTrialView` (engine-trial-view.js, issue #223) — a version's trial in words: the cell of a version's row (the trial that runs now —
+  followed by the page, else the machine's own report, by its `engine@version` —, else the last one the controller keeps: passed, failed or
+  refused with why, its day and what it weighed; «no trial run yet» for none; a scout that runs none named with the version it needs; a record
+  that does not read with why), the figures (seconds to health and of the request, the card's memory or the processor, the machine's — «not
+  weighed» where a trial did not weigh one, never 0), the caches a trial saw grow in the scout's words (`caches`: a model it downloaded by
+  itself, which failed it, or a growth allowed — a compiler's kernels, pip's wheels; one not weighed said so, with no size), and the line of
+  the two install windows (`windowHtml`, its hooks `{line, figures, caches}`).
+- `TrialFollow` (engine-trial-follow.js, issue #223) — the trial of the version an install just put on a machine, as the two install windows
+  follow it: `planned` by the install's answer, it is followed from the moment the version stands whole; a record in that answer (refused
+  before any machine was asked) is its end; null — the machine's scout runs none. A job of another version is not this trial (`lost`).
+- `TrialGate` (engine-trial-gate.js, issue #223) — what a machine offers a new assembly of an engine, read off the controller's `engineGate`
+  of the board's host (rust `TrialGate`, the one rule): a version whose trial failed is held back, an engine added by link waits for a pass,
+  a version never tried is offered and says so. The form's runner tabs (`renderRunnerTabs`) and the machine's launch builder
+  (`topology-nodes.js` → `MachineBuild`) ask it, the tab the form is on kept its own; a machine whose gates do not read says so and offers
+  as before.
+- `InstallJob` (engine-install-job.js) — the follower of an install on a machine: its record and log a beat at a time from the line the
+  reader has, and the one reading of where it stands (`InstallJob.ended`: running, installed, failed, unanswered, lost). «＋ Add by link»
+  and the update window follow their installs by it; a version's trial is followed by the same class on its own status (`path`), read by its
+  verdict (`InstallJob.tried`: passed, failed, refused).
+- `EngineCopyView` — the copy of an engine's version on the NAS (issue #225): the card's one line of what it is and how it stands, and what the
+  line speaks of — the pieces of a copy kept and the last check of their hashes, the engine's other versions, why no copy can be kept (the
+  licence, no source, a store that takes none — in words, and no act the controller would refuse), and under the line the machine the copy comes
+  from (named; chosen by an admin only where more than one machine can make it, or where an archive may go without wheels) with the fill of the
+  copies' quota read beside it.
+- `EngineCatalogPage` — the selection, the operator's shared order (a row's arrows past its group's neighbours, a drag within its group, one
+  order for every page that lists engines) and the editor of a name and notes, with the ＋ of a new group. The words and the hook of deleting a
+  group the caravan made are its own `deleteHtml`, drawn by the card's danger zone below the fields (issue #298) — a removal is not one more
+  field of the form.
+- `MachineEngines` — the card's «Machines and versions» tab: a section per machine with the engine's part of the board's block
+  (`nodeCaravanStripHtml`, `nodeEngineGroupsHtml` given that engine alone, the board's `EngineStrip` for a runtime — its release, or that the
+  binary is the scout's own, and its archive) and the board's handlers; a structural change of the picture redraws the tab and is told to the
+  page (`moved`), which redraws the list's counts, the band and the comments' machines only when what they say changed — an open editor of the
+  notes is left as it is. For llama.cpp, under the caravan's strip of a machine, the build panel (llama-build-panel.js, below). The strip is
+  drawn without the board's ⇪ (`nodeCaravanStripHtml(n, { updateButton: false })`, issue #309): the panel's «Update…» is llama.cpp's one
+  update button on this page, and the tab binds no ⇪.
+- `LlamaBuildPanel` (llama-build-panel.js, issue #306) — llama.cpp's build on a machine: what it runs now (the release word or the build's
+  number, the commit, the day — `LlamaBuild` reads both forms of the server's `--version` line, «version: 9947 (abc1234)» and «version: 0.8.0-dev
+  (build 2744, commit 8642541b2)»), the newest release (`LlamaRelease`: the operator's browser asks GitHub once per page; «not known» with its
+  reason when it could not), «Update…» (the newest release filled in, or a tag or a commit typed; an empty box is the newest release when the
+  build starts; asked in words first → `POST /api/fleet/llama-update`), the job's words from the scout's heartbeat (`llamaUpdate`: building with
+  its last line, built, failed with the line it ended on — the line is patched at each beat, the rest redraws with the structure), and the
+  earlier builds the scout keeps (`LlamaArchives`: `GET /api/fleet/llama-builds` when their list is first opened), each with «Restore»
+  (`POST /api/fleet/llama-restore`) but the one the machine runs, which says «Now» (the update script archives every build it makes). An
+  empty tag — the newest release when the build starts — has words of its own in the question, the toast and the job's words, never «{tag}»
+  filled with a filler: Russian declines those words where a tag does not. The panel never compares the release's number with the machine's: a tag's «b12549» and a shallow clone's
+  «build 2744» count different histories, so it says both and judges neither. The board's chip and its ⇪ stay as they are on the board.
+  On /engines the strip stands without the ⇪ (issue #309): it was a second button on the same route, an icon every machine with a build
+  wore, up to date or not, and the owner read it as «there is an update» on a machine already on the newest release. The chip's ⬆ and ⏳ stay there.
+- `EngineComments` (part 2 of the issue) — the engines' comment feeds by id: the feed of the engine the card comes to is read (again when the
+  card comes back to it from another engine, not when the same engine is drawn again); a press, a sent form or typed words in a feed go to the
+  feed of the box they stand in (`data-comment-feed`); a feed that moved is told to the page (`moved(id)`), which draws its places anew.
+
+## comment-feed.js / comment-feed-view.js
+
+A subject's comment feed (issue #226): one part for every subject a feed is kept on — an engine's card on /engines now, a model's later by the
+owner's word. The controller keeps the feed and decides the rights (`GET /api/comments`, `POST /api/comments/add|edit|remove|pin`); the page
+reads them and decides nothing twice.
+
+- `FeedComment` — one comment of an answer, read strictly: one the page cannot read whole refuses the answer, never a half comment drawn; a
+  label or an edit not said is none (`""`, `null`), not a value.
+- `CommentFeed` — the feed of one subject: `asking` (read for the first time), `read`, or `failed` with the words; `count` is `null` until it is
+  read (no «0» over a feed not read), `why()` says why this reader may not add (`unknown`, `full`, `readonly`) from what the answer says. Every
+  write answers the feed whole and is taken whole; one write at a time (`busy`); a refused write keeps its words (`refusal`) and reads the feed
+  again; only the newest question lands — an older answer coming later says nothing.
+- `CommentFeedView` — the drawing: the comments first — the pinned first, then the newest — with their author, moment (`CommentMoment`: the
+  page's language, Latin digits), edit, labels and, only where `mayChange`, Pin, Edit and Delete (it asks first); where there are none, that
+  emptiness named in words (issue #298, variant А «Лента первой, форма по кнопке»). The form of a new comment stands behind a button and opens
+  by it — and stays open while it holds words typed and not sent or answers a refusal, so a redraw never folds it under the reader's hands: the
+  words are the form's (`mayAdd`: the words, «about version», «about machine» among the fleet's machines, both optional), the refusal is the
+  controller's. And `pinnedHtml`, the pinned apart, where the subject is acted on. What is typed — the form's words, an open edit — survives
+  every drawing. Its look is `static/css/comments.css`, a stylesheet of its own under `check_ui_tokens.py`, for every page that shows a feed.
+
+Pinned by `scripts/test_js_engines_page.py` (the page), `scripts/test_js_engines_layout.py` (the list, the card, the standing, the groups, the
+tab of versions), `scripts/test_js_machine_engines.py` (the tab), `scripts/test_js_comment_feed.py` (the feed, its drawing, the engines' feeds),
+`scripts/test_js_engine_copies.py` (the copy on the NAS) and `scripts/test_js_catalog_workspace.py` (the catalog's rows, editor and way out);
+their look by `scripts/test_engines_card_tabs_css.py` and `scripts/test_engines_list_scroll_css.py`, by value.
+
+- Owns: `EnginesPage` (the search, the job, the tab, the selection — each in its part); `CommentFeed` (a feed's answer, its write on its way,
+  its last refusal); `CommentFeedView` (what is typed, by feed).
+- Key exports: `EnginesPage`, `EngineList`, `EngineCard`, `EngineStanding`, `RuntimeReport`, `EngineCatalogPage`, `MachineEngines`,
+  `EngineComments`, `FeedComment`, `CommentFeed`, `CommentFeedView`, `CommentMoment`.
+
+## library-folder.js
+
+`LibraryFolder` — where the library lies on a machine, asked of the operator and looked at by the machine's scout before anything
+turns off (issue #119; not `LibraryPath`, which is where a model lies inside the library). `example(platform)` is the box's
+placeholder by the system the scout says: `/Volumes/…` on a Mac, `/mnt/…` on Linux, none for another. `verdict(host, answer,
+error)` turns the scout's look (`GET /api/topology/client-llama/cache-library`) into `{state, lets, words}`, four answers and not
+two: there (the library's mark and its name, how many models, «at least» when the count stopped at its bounds, empty), not there
+or nothing a library can be (a file, a relative path, silent for 5 s — the box stays open), and not checked (a scout of before,
+`look: null`, or one that could not be asked — said, and the operator goes on, for the scout's refusal stays the last word). `ask(line,
+confirmLabel)` is the prompt of Turn off… and of the library's Change… (model-cache.js): the library the machine knows as the box's
+value, the example placeholder, `needed` and `check` of the dialog's gate; it resolves `{path, seen}` or null. Pinned by
+`test_js_library_folder.py` and `test_js_model_cache.py`.
+
+- Owns: nothing mutable.
+- Key exports: `LibraryFolder`.
 
 ## voice-talk.js
 
@@ -1352,10 +2220,14 @@ its window the class `engine-<runner>` (`CellRow.launcher` admits only a lowerca
 they wear the launcher's colour; its window adds where the requests go — the engine's
 `127.0.0.1:<port>` (`cell-window-via`).
 
-`CellContext` is a token cell's context as a chip: 🪟 the window it is set to (served while it runs, its config's while it
-stands) / 🎓 the most its model was trained for, the whole numbers in its title, a window past the training warned as stretched
-(YaRN), a number nobody knows left out. One rule for the line (`cell-row-ctx`) and a cell's row on a machine's page
-(`machine-model-ctx`, 1.3.648): the owner asked for both, and two drawings of one fact drift apart.
+`CellContext` is a token cell's context as a chip: 🪟 the window it is set to / 🎓 the most its model was trained for, the whole
+numbers in its title, a window past the training warned as such, not as stretched (the caravan stretches no window by itself since
+#651: YaRN is only where the build holds it), a number nobody knows left out. The window is one of two
+facts and its words say which (issue #134): a request's, as the running server says it (`served`, its /props n_ctx — llama.cpp
+shares its whole window among its parallel requests), titled «Context per request», with «per request / trained» under the overview's
+tile; else the one its settings ask for, «Context set» and «set / trained». One rule for the line (`cell-row-ctx`), a cell's row on a
+machine's page (`machine-model-ctx`, 1.3.648) and the Power node's Context tile (`tile()`): the owner asked for them all, and two
+drawings of one fact drift apart — a gemma of 5000 for 3 read «5k», then «1.8k», under one «set».
 
 `nodeServerCardHtml(node, s, { fold })` and `topologyAgentCard(…, { fold })` take the lane's
 request; without it the card is drawn byte for byte as before. Styles: `static/css/fold.css`.
@@ -1421,8 +2293,8 @@ the window, the line and the full card cannot disagree.
 
 Phase 2 (1.3.623 on): the Log tab shows the server's own log (cell-log.js, below), the Talk tab
 of a chat cell a text chat (cell-chat.js, 1.3.624), and a llama.cpp cell with a model that may be
-configured now has its settings edited inside the window (cell-settings.js, 1.3.625; a port with no
-model picks one in the dialog first): the Settings tab's `editor`
+configured now has its settings edited inside its block (cell-settings.js, 1.3.625; since issue #195 every
+editable cell has the tab, and a cell with no model picks one in the same editor): the Settings tab's `editor`
 stands where the summary of the main fields stood, the Memory tab's `place` where the summary of the
 saved placement stood — beside the map it would tell another story while edits are not applied —
 and the window's `foot`, after the panels where no scrolling hides it, says what is not applied.
@@ -1491,89 +2363,221 @@ cell the controller could not reach on its port said so with the rule to run (`C
 - Key exports: `CellChat` (`HOOKS`, `MODE`, `offered`, `of`, `history`, `meta`, `html`, `draft`, `send`, `clear`, `paint`,
   `bind`), `CELL_CHAT`.
 
-## add-model.js
+## launch-config.js
 
-The new-cell wizard — «＋ Add model» on a machine's card and page (1.3.638). The owner chose variant А of the canvas with three
-changes: first what the model is for and what it must be able to do; every setting of llama.cpp within reach, the important
-ones in sight; the largest context a model takes, said on the model — then "А2 with the stars of А3". Three steps:
+The launch builder's headless form fill. The new-cell wizard that used to live here — «＋ Add model» / «New cell» on a machine's
+card and page and its three-step window (add-model.js, 1.3.638, the owner's variant А/А2 of 2026-10-25) — was removed whole on the
+owner's word of 2026-11-12 (issue #11): "давай эту 'New cell' полностью уберем и окно это тоже уберем". A stopped ready configuration
+with a Start is now the way to run a model again (#5/#6), and the cell editor's own form (remote-cells.js `CellForm`, the runner tabs
+of llama-edit.js) is where a runner is added and started (docs/adding-a-runner.md). Nothing of the window remains: no `AddModel`,
+no `ADD_MODEL`, no `WindowPick`, no `#addModelOverlay`.
 
-1. **What for, and the model** — a tile a job (model-jobs.js's vocabulary, with how many models of it the list has and the
-   runners they would run on), what a chat model must be able to do (a projector, a context from 262 144, a cell of it here
-   already), a search, and the list: each model with the window its weights were trained with ("not known" for one that takes
-   a window in tokens and states none, a dash for a job that takes none — model-facts.js's rule), what it weighs with its cache
-   at the window proposed and where it would go — the machine page's rule and words (machine-head.js `CellFit`, `MachineMap.sizeOf`,
-   `fitWords`) against the machine's cards now.
-2. **How it runs** — the runner made for the model (llama-edit.js `runnerNaming`, the form's own jump) with its words, the
-   others that can run it (`runnerAvailability`; not a runner that takes nothing from the model list — `sharedPicker`
-   "ignored": a voice clone, a command) and its projector and draft as the form offers them.
-3. **Where, and the settings** — the eight main fields of a llama.cpp cell beside the cell window's placement map: the window
-   (the usual ones up to the trained one, it marked "max", one stretched by YaRN, and one's own), the requests at once, the
-   cache's type (both fields), where it computes (memory.js `applyComputeMode`, the compute target's own rule), flash
-   attention; the reasoning, the temperature and the name for clients; then the starred fields. A smaller window is offered
-   when the one set does not fit whole. Under them all the settings of llama.cpp — the cell window's editor of the same form
-   (cell-settings.js), folded; any other runner is set in the full form.
+What the launch builder (machine-build.js) still needs is not a window, and since issue #198 it is not a form either.
+`LaunchConfig.of(launch, deps)` assembles the config of the cell to be from the launch's own data — its machine, engine, file and
+the settings it runs with (`MachineBuild.launch`, `MachineBuild.settings`) — by the rules the cell form writes its Save with:
+the defaults a new cell of that machine opens with (cell-defaults.js), what the model pick writes beside the model (cell-config.js
+`ModelPick.writes`: the alias, the projector, the draft and the speculation it asks for), the set's fields over them (written as
+`CellForm.set` writes them, `CellConfig.write`: a box written no value says nothing of itself — an optional toggle is left
+unstated, a box the form states keeps what the cell was opened with, issue #122), the same reading of every field the form's Save
+reads (`CellConfig.of`, with the launch's model already in its field: what a cell keeps may hang on its model, as the Loop of a
+Qwen4 build does, #547), and `LaunchModel.config` last, the runner's own answer of where its model stands. The Start's own save
+makes the cell; nothing is saved here, and a port handed along is no part of a cell to be (a cell has none until its scout leases
+one at the start). It returns null when no machine, file or engine is named, or the engine is none the caravan knows. Its parts
+come in through `deps` (the real modules by default, read at call time — the board's modules import one another in a ring); a test
+gives its own (scripts/test_js_launch_config.py, which also reads the built config back through the real `readConfigForm`: the cell
+the form would save, field for field). main.js wraps it as `launchConfig`: a set of exact settings — one taken from an assembly —
+is kept as it is (machine-build.js `MachineBuild.kept`, issue #122), and the config is checked as the form checks its own
+(remote-cells.js `cellConfigChecked`).
 
-A llama.cpp model picked into a form that pins no card gets "every card" written by the compute target's rule (`auto`, the
-cards' split): the wizard shows that choice, and a new cell's own `N_GPU_LAYERS` 999 — every layer forced onto the cards —
-made the map open the third step on its "set by hand" warning (2026-10-26). A card or the processor chosen is left alone.
+Before issue #198 this module filled the cell editor's form for the cell to be (`CellForm.fill(key, { pickModel: true, hidden: true })`)
+and read the config back out of its inputs. The rules were the form's, so the builder had to borrow the form to ask them: a Start was
+refused when the cell window held unsaved edits of another cell (the fill asked `mayFill` of it), and the config of a cell nobody had
+opened depended on what the page's DOM happened to hold.
 
-`WindowPick` lists the usual windows a model is offered, up to the one it was trained with; none is written by itself — an
-empty field starts the cell at the trained window (AskedWindow, 1.3.651), and a smaller one is a tip with a button. The wizard
-says no port (1.3.655; since 2026-11-08 a cell has none until its scout leases one at the start): a model is called by its name; a
-model already run here says how many cells run it (`amRowCell`). The wizard is no second
-form: it drives `CELL_FORM` filled for a new cell (`CellForm.newKey`) without its dialog — `pickModel` is the picker's own pick, a runner
-is `chooseRunner` (the tabs' own), every field `CELL_FORM.set` — so the checks, the companions, the command and the Apply stay
-the dialog's. Create is the dialog's Apply without its question (`save({confirmed: true})`), Create and start then the cell's
-own start (`cellServiceAction`); «Full form…» shows the dialog itself with everything set. Its parts come in through `deps`
-(the real modules by default, put together at first use — the board's modules import one another in a ring); a test gives its
-own (scripts/test_js_add_model.py).
+- Owns: the assembly order of one cell's config, and nothing else — every rule in it is shared with the form.
+- Key exports: `LaunchConfig` (`deps`, `of`).
 
-- Owns: the step, the job and the abilities chosen, the words typed, the folded list's state, what each model of the list was
-  figured to weigh this opening, and the layer over the page (`#addModelOverlay`).
-- Key exports: `AddModel`, `ADD_MODEL`, `WindowPick`.
+## cell-config.js
+
+A cell's config as data, with no form open (issue #198). The form and the launch builder write the same config, and each had its own
+way of saying so until the rules were moved here, out of the DOM:
+
+- `CellConfig.FIELDS` is the vocabulary — every field a cell's config keeps, one list from the field lists of constants.js (the form's
+  Save writes them all, empty included). `CellConfig.of(values, runners)` is the reading of them: words trimmed where the form trims
+  them, a box as "1" or "0", an optional box its config does not state as nothing at all (issue #122), `RUNNER` named by the cell kind
+  when the cell names none, `PAGE_URL` kept only by a runner that serves a page, and no llama.cpp model, projector or drafter carried
+  into a cell of a runner that reads its model elsewhere. `readConfigForm` (form.js) is this over the form's inputs; `LaunchConfig.of`
+  (launch-config.js) is this over the fields a launch set wrote.
+- `CellConfig.write(values, field, value)` is how a write lands on a field — `CellForm.set`'s rule, so the builder's fields and an
+  operator's typing are written the same way.
+- `Qwen4Build.of(row, model)` (#547) is a Qwen4-35B-A3B build of Strata's table: a runner whose row keeps the role `loop` in a field
+  (`roleFields.loop`) and a model whose name ends with `.strata`, trimmed and in any case. It is the program's rule
+  `Qwen4Builds::named` with `StrataRunner::BUILD_ENDING`; the page copies the ending because no answer names a build's files (the
+  table rides with Strata's runner, in no registry row), and scripts/test_js_llama_edit.py holds the copy to the program's constant.
+  The Loop switch is drawn by it (llama-edit.js `syncLoopSwitch`), and `CellConfig.of` keeps the Loop field «1» by it alone: a box
+  left ticked under a hidden switch keeps no Loop, so the controller never refuses a start for a setting the operator cannot see.
+- `Qwen4Build.takes(id, row, model)` (#556) is whether a launch of that model takes the meaning `id`. The parameter picker offers by it,
+  and the launch builder applies a set's values by it (`MachineBuild.applySet`, #561): a set is picked by engine, so a set with Loop
+  reached a Flash-Next pack, and one with a reserve reached a Qwen4 build, whose start refused it. Such a value is written into no field
+  of the launch, the settings, the set's card and the set's name say it is not applied, and the set keeps it.
+- `ModelPick.writes({model, row, runner, rowOf, artifact, current, follow, places})` is what a model pick writes beside the model: the
+  alias (`ModelAlias`), the projector and its offload, and the draft. `ModelPick.speculation({held, row, runner, rowOf, current,
+  draftChanged, places})` is what the fields of the speculation say about the draft the field HOLDS — the type it asks llama.cpp for
+  (`DraftFile.cellType`), written into the field of the role `draft-type` of the runner (none on an engine without it, #651), the
+  draft's layers on the cards (a pick of a draft file writes every layer, 999, into the field of the role `draft-layers`, as the line of
+  fields said it for every draft file — llama.cpp's own default is `auto`; a pick that takes the file away takes the number), the depth
+  (`DraftDepth`: the drafter's own block, else the model's own advice for `--spec-draft-n-max`) and whether the start speculates at all;
+  the form asks it again with what its picker kept, since a `<select>` drops a value it has no option for. The depth's alias is no role,
+  so `places` puts it by the one rule of advice (build-values.js `AdviceWrites`) into the fields of the alias of the build's engine ID
+  whose command writes the flag; a depth no alias takes is named (`unplaced`), and the form's insight says it (`cell-remote-draft-depth`).
+- `YarnAdvice.of(window, trained)` (#651) is YaRN for a window past the training as llama.cpp's flags: `--rope-scaling yarn`,
+  `--rope-scale` of the window over the trained one (rounded up to hundredths) and `--yarn-orig-ctx` of the trained window. The caravan
+  stretches no window by itself: the window field's chip (form.js `YarnChip`) writes it by the same rule of advice when pressed, reads
+  whether it is set by that rule, and takes its three values away when pressed again. The form's pick applies these to its inputs
+  (`maybeAutofillModelHelpersPfx`, form.js); the builder writes them into the config it assembles. `current` carries what the fields
+  hold and what the last pick wrote there, so a value the operator typed survives.
+- `ModelCompanions` is one rule for what the server pairs with a model, for what the pickers offer, for which saved companion is
+  stale, and for what a pick writes — so nothing can offer a file it then drops. A runner that names its companions itself
+  (`ownCompanions`) keeps the files the cell names.
+- `CellConfig.modelsDir(config)` is where a config's files are read from (command-preview.js `effectiveModelsDir` asks it).
+
+- Owns: the rules of a cell's config; the fields themselves are constants.js's, and the defaults a new cell opens with are cell-defaults.js's.
+- Key exports: `CellConfig` (`FIELDS`, `TICKED`, `write`, `modelsDir`, `of`), `ModelPick` (`writes`, `speculation`), `ModelCompanions`, `ModelAlias`,
+  `YarnAdvice`, `ToldWindow`, `YarnHeld`.
 
 ## cell-settings.js
 
-A llama.cpp cell's settings edited in its window (1.3.625): the Settings tab lists the fields by the
-dialog's own tabs (constants.js `advancedTabDefs`, EXTRA_ARGS closing the first), with a search by a
-field's name or its help and "only those set" (on by default); the Memory tab draws the placement
-map of the cards and RAM. Both edit the cell editor's form itself — `CellForm` (remote-cells.js),
-filled for the cell without its dialog — so the checks, the map's arithmetic and the command the
-cell will run stay the dialog's, in one place. A field is drawn as the form draws it: an optional
-toggle the config does not state shows the server's default and says "default", a cell has no port field
-(its scout leases one at each start), the closed choices are offered beside free text. A write
-is the form's own (`CellForm.set`: the value, then `input` and `change`), so the form's listeners
-redraw what reads it; a field they wrote as well is drawn again, the focus and caret kept. Leaving
-EXTRA_ARGS hands its flags with fields of their own to those fields, as leaving it in the dialog does.
-Each row carries a star (1.3.638): the starred fields are the favorites (favorites.js, given at `bind` as `favorites`) — one
-list for the dialog's Favorites tab, these rows and the new-cell wizard's main fields; EXTRA_ARGS has none, it is always there.
-The new-cell wizard (add-model.js) fills the form for a cell that does not exist yet and hands it here with `adopt(key)` — what
-the form holds is the start, the list opens full — and `release(key)` when it closes.
+A build's settings edited in the Settings node of its block (1.3.625). Since issue #195 this tab is the whole way to them — it draws for
+every editable build, a command's and a vLLM's and one with no model yet, and the cell's dialog is removed (issue #195, step 2). Since #650
+step 4 (the owner's mockups of 2026-12-12) the tab says a build by alias: a build picks an engine ID, not an engine, and the tab leads with
+that ID — its number and name, its engine and version, how many aliases have a command on it, how many the build sets, how many carry the
+model's advice, and the way to /engines. Under it the aliases with a command on the ID, by the groups and places of the /params page
+(`BuildValueFields.aliases`): a group head says how many of its rows hold a value; each row is the alias's star, name and comment, its
+value typed by its template (a number in a box with what the template takes under it, a switch in segments «on / off / not set» — «not
+set» only where the form can leave each field of the alias with no value (`CellForm.unsettable`: a toggle the form states itself is always
+on or off), a list as a choice among the command's words on the ID, a file or a text in a box), beside it the alias's command on the ID
+(`AliasLineWords.command`: the template, `--parallel {v}`; a switch both its commands, an empty one said «nothing» — «on --cont-batching ·
+off nothing»; an empty field shows its template too), and under the command what it writes into the line for that value
+(`AliasLineWords`: the words, `→ --parallel 2`, or «nothing» and why — no value, an empty «on»/«off» command — and the caravan's own values said as
+such: an unset window of a llama.cpp build is the model's, unset threads are the place's; a refused row says the line takes its fields'
+words as they are, as the line of today does), and the model's advice where one is placed by flag
+(`ModelAdvicePlaces`, a «Take» while the form holds the build). A row says `set`, `changed`, `empty`, `refused` (its fields say what the
+template does not take, or a pair of fields says two words — the word stays in the box, the hint says why, so a hand typing «-1» is not
+wiped at «-») or `unheld` (no field of the build keeps the alias's value until its engine moves to values: said, with no control). An
+advice no alias writes, or two write, or the template refuses, is named under the rows with the way to /params — on an ID with no command
+at all too, where every advice is one no alias places (`--top-k 20`), named and never written; a build of no engine ID (a command of its
+own) says it has no aliases' values. A build still on its fields of an engine ID whose builds start from values says the values the
+controller's move makes of its fields (`BuildDraft`), and its second half shows its service fields alone, as a build on values' does
+(#651 step 5.4c, the remainder's R3): its way onto its values is «Put the assembly onto these values», then «Apply». On an ID whose
+builds start from their fields the second half shows every field. The page reads no `aliasFields` of `GET /api/aliases` (R0,
+`scripts/check_front_dictionary_reads.py`): on a build on fields a field is an alias's only as the field of a role the alias holds.
 
-What differs from what the form was filled with is said at the window's foot, by name (four, then
-"and N more"), with Discard (the form filled again) and Apply (the dialog's own, its question and
-its save; a running cell keeps its old settings until it restarts, and the foot says so). The config
-sent becomes the new start: a field typed while the save was on its way stays not applied. The form
-is one, and holds one cell: the window is the keeper of its edits (`CellForm.keepBy`). The dialog of
-the same cell shows them as they stand; the form is filled for another cell — from its window, its
-dialog, or «＋ Add model» — only when the operator lets them go (`cwDirtyLeave`). A tab of another
-cell's window does not fill the form while edits here are not applied: its Open button asks. When
-the form is filled for another cell by any hand, the window held before is drawn idle — an editor
-left over from it writes nothing into a form that holds another cell.
+The picker of engine IDs lists them by engine (named by the page's one rule, `EngineWords.label`), each with its engine, its version and
+the version's rule — «package version» or «exact version» (`CellSettings.engineWords`) — or «no version»: the current one, the ones whose
+engine takes the form's model (`runnerAvailability`, the one check of the form), and apart the ones not offered, each with why — an ID of
+commands only says it has no engine. The row of the build's ID says the same, and so does step 1 of the build's path on the machine page
+(machine-build.js `engineStep`: «E1 · llama.cpp v1.1.0», the catalog read once by `AliasCatalogReader.PAGE`). Any ID but the current one
+is tried first, one of the build's own engine too (the owner's mockup 3: E1 → E2, both llama.cpp); the trial stands above the long list,
+its words and its buttons in sight at once. What it says of the line is what a save on that ID would keep the build on, asked of the
+controller for the config «Take» would leave (`POST /api/aliases/basis`, `BuildLineSources.basis`: the save's own decision, the code
+`LaunchLines::tried` runs without writing. A command engine needs explicit `values`; the answer of a trial that ended or another replaced is let go — round 3 of #650). The form
+says that config before the pick (`CellForm.readAs`, note 18165 of #651): the fields a runner's choice writes (`runnerChoiceWrites`) over
+its own, and the values taken into the fields of their aliases; a pick it cannot say before — an engine by link mounts its own fields, a
+choice of Strata fills its model's helpers — is not asked about, and the trial says where to check the line after the choice. On its
+values (`data-t-state="values"`): the line will be built by its commands, and the values of the set aliases with no command there stay in
+the build and leave the line (the owner's mockup 3). On its fields (`fields`): the caravan still builds the start command from the
+build's fields — neither promise. Not known (`unknown`: not answered yet, or the asking failed): where to check the line after the choice,
+the block «New command (on the machine)» by its name on the screen. In each it names every set alias with no command there with its value
+(«Continuous batching — off»; a long list of them scrolls in its own box), which values its commands do not take (a choice not on its
+list — not written into its fields), each advice it cannot place, and that a running build takes it at its next start; «Take» moves the form's runner with the ID (`CellForm.pick`) and writes the values into the new ID's fields. A pick is not
+applied until Apply, as a field is not: the foot names the engine ID, and the next save sends it (`engineId` of `save-config`). Under the
+rows the line of the build as the controller builds it (`/api/llama-command-preview`, `runnerCommand`, with the form's `engineId`: the
+controller checks the version that start runs on), each word coloured by its source (`BuildLineSources`: the service part — the
+launcher, where it listens, the model and its name, by the field the controller names for each word, and every word behind a flag the
+engine ID keeps for the caravan, its `reservedFlags` —, the build's fields, the aliases' commands, the build's own words), asked a moment
+after the last edit — one question per burst, the older answer dropped, the old words kept and dimmed while it is asked. A refusal is said
+in the controller's words (the one a start meets), no line yet as such, and a question not answered as that.
 
-The map is a second `PlacementPanel` drawn from the form into the Memory tab (memory.js
-`mountPlacementMap`, the dialog's rule of which cell has one): a cell on the CPU or split by rows
-says it has none. The board repaints the lane wholesale, so the cell, the search, the group and the
-edits are kept here, and the map is drawn again after every repaint (`remount`, from
-topology-render.js). The form's filling, saving and its dialog closing — by its ✕, Escape, the
-backdrop or a save, each only setting `hidden` — are heard through `CellForm.on`.
+The second half — the service fields, the build's own fields and its own words — is one button: it moves the one form node (the `hostId`
+seam of #196, remote-cells.js) into a host inside this tab, and the host it left stays empty; pressed again, the editor goes home
+(`#cellEditorHome`). The second half stands in place of the first (the owner's mockup 4, `data-cws-half="fields"`): «‹ Alias values» on
+top beside the pressed «Service fields and assembly fields ▾», then one column in the mockup's order — the service fields (the model and
+its name at the machine's entry, its place: the compute target, the map of the cards, what the model takes; the scout's cache; then the
+caravan's tools of the build: backups, the schedule, the model cache), the assembly's fields, its own words — and the line of the build
+last. Rules of the host give the editor's parts their order (its parts stand as the column's items, `display: contents`; the markup stays
+one node); the editor's header, its tabs, its search and its two old command panels are not drawn there, and neither are the fields the
+aliases already show or the runner tabs (the build picks an engine ID above); a build of no engine ID keeps its tabs, its only way to an
+engine. «Only set or advised» puts away the empty fields there, and the head of the fields says how many with «Show all»
+(`data-cws-more`). The line says the key of the engine's API by dots, `--api-key ••••`: the controller masks it in its answer
+(`ShownLine`), and the field «API key» is a password box (`secretFields`, constants.js) — the key itself stays in the build's config,
+which the form saves back. `CellSettings.mounted`, called by
+topology-render.js after each lane repaint, brings the editor back to a reopened tab and carries the caret across. A search by an alias's
+name, ID, comment, role or command, or by a value, and «only set or advised» (on by default) filter by class (`cws-off` hides, `cws-found` marks): never redrawn, so the caret survives. A value written redraws the rows once,
+and the box and its caret are given back, with the text typed: a value is read without the spaces at its edges, and the space typed
+before the next word stays in the box. The stars are the aliases' favorites of /params (alias-favorites.js): a starred row stands first
+in its group. «+ Add alias» goes to /params, and «Save as a set…» keeps the build's values as a set — by meaning, until the sets move to
+aliases (B11). The links go in this tab (`check_same_tab_links.py`). A form filled for a build by another hand (the launch builder's
+headless fill, launch-config.js) is handed here with `adopt(key)`, and `release(key)` when that hand lets it go.
 
-- Owns: `CELL_SETTINGS` — the cell the form holds for its window (`key`), the config it was filled
-  with (`base`) and what it says now (`values`), the search, "only those set", the group, whether a
-  save is under way, and whether it is bound.
-- Key exports: `CellSettings` (`HOOKS`, `NAMED`, `groups`, `note`, `changed`, `keepFocus`, `open`, `refill`, `settle`,
-  `keeps`, `leave`, `set`, `sync`, `apply`, `discard`, `html`, `footHtml`, `placeHtml`, `mountMap`, `remount`, `bind`),
-  `CELL_SETTINGS`.
+What differs from what the form was filled with is said at the tab's foot by name — the engine ID picked, an alias's field by the alias's
+name, any other field by its own (four, then "and N more") — with Discard (the form filled again) and Apply (the form's own save, its
+question and its answer; a running build keeps its old settings until it restarts, and the foot says so). While the save is on its way
+the foot is busy. The config sent becomes the new start: a field typed while the save was on its way stays not applied. The form is one,
+and holds one build: the tab keeps its edits and asks about them itself (`leave`), and a tab of another build does not fill the form while
+a field or an engine ID here is not applied. When the form is filled for another build by any hand, the tab held before is drawn idle.
+
+The map is a second `PlacementPanel` drawn from the form into the Memory tab (memory.js `mountPlacementMap`). The board repaints the lane
+wholesale, so the build, the search and the edits are kept here. The form's filling and saving are heard through `CellForm.on`, and the
+form moving between hosts — `moved` — redraws the tab so the button reads how the editor stands.
+
+- Owns: `CELL_SETTINGS` — the build the form holds for its window (`key`), the config and the engine ID it was filled with (`base`,
+  `baseId`) and what the form says now (`values`), the search, «only set or advised», the picker and its trial, the line as last answered,
+  whether a save is under way, and whether it is bound. The rules it draws with are build-values.js's.
+- Key exports: `CellSettings` (`HOOKS`, `NAMED`, `ENGINE`, `HOME`, `LINE_WAIT`, `changed`, `provenance`, `keepFocus`, `holds`, `fieldsOpen`,
+  `dirty`, `idChanged`, `pending`, `reading`, `numberOf`, `open`, `adopt`, `release`, `refill`, `settle`, `leave`, `setValue`, `takeAdvice`,
+  `sync`, `apply`, `discard`, `fields`, `saveAsSet`, `togglePicker`, `pickId`, `takeId`, `cancelTrial`, `html`, `valuesHtml`, `footHtml`,
+  `paint`, `paintFoot`, `askLine`, `mounted`, `bind`), `CELL_SETTINGS`.
+
+## build-values.js
+
+The values of a build by alias, as the build form reads, writes and shows them (#650 step 4). One job a class: `AliasValueCheck` — whether
+a template takes a value, the controller's verdict (template.rs `check_value`) for the same value; `BuildValueFields` — one engine ID's
+aliases in the order of /params and the fields each keeps its value in on a build still on its fields: the fields of the role it holds
+on the ID, by the engine's registry row (`roleFields`; #651 step 5.4c, R0: the role is the one link between a field and an alias, and
+an alias that holds no role keeps its value in no field) —, the reading of a config into values and refusals (`read`, the translation's
+`value_of`) and the fields to write for a value (`write`); `AliasLineWords` — what an alias writes into the line for a value, and the hint of its template;
+`ModelAdvicePlaces` — the model's advice (llama.cpp's flags, `advice` of a library row, models/advice.rs) placed in the one alias whose
+command writes the same flags, and the advice not placed, named; `BuildLineSources` — the source of each word of the line, by the field the
+controller says made it; `AliasCatalogReader` — the page's one reader of `GET /api/aliases` for the form; `CellLines` (#651) — the line a
+saved build of the llama.cpp family starts with, as the controller builds it, for the side panel of a node's server
+(topology-nodes.js `nodeServerDetailHtml`): the same asking as the Settings tab's «Новая команда (на машине)» (`BuildLineSources.ask`:
+the build's config without `roleWords`, its machine, its engine ID), made only while the operator keeps the block open
+(cell-details-control.js opens it), once per build as it stands, and drawn into the block when the answer comes. The page builds no line of
+its own any more: its copy of the builder drew, after #651 step 1, a line no start runs. `scripts/test_js_build_values.py`
+holds the reading, the writing and the checks to the controller's half in `contract/build_values.json`: saving the form gives the values
+the translation of the fields reads; `scripts/test_js_topology_nodes.py` holds the panel's asking (`server_detail_line_*`).
+
+- Owns: `CELL_LINES` — the last line asked of each cell, and the build it was asked for.
+- Key exports: `AliasValueCheck`, `BuildValueFields`, `AliasLineWords`, `ModelAdvicePlaces`, `BuildLineSources`, `AliasCatalogReader`,
+  `CellLines`, `CELL_LINES`.
+
+## alias-settings.js
+
+For a package with its own start line, the registry returns `start.fields` with both substitutions and switches, each once. The manifest separates the two lists.
+
+The rule for drawing one alias of a launch as a row in the launch builder's Settings step (launch-settings.js `LaunchSettingsPanel`,
+#651 step 5.4c). It took the place of `meaning-settings.js`, the drawing of the dictionary's meanings: the page reads no dictionary, so a
+row says the alias's own words — its name, its comment from /params, its template, the flags of its command on the launch's engine ID —
+and no field of a build stands behind it. `AliasSettings` is a rule without state; the builder holds the picked card and the edits and
+brings them. `source` names where a value came from: an edit beats everything (Edited), then the card the values stand on (a set, the
+maker's numbers, a draft, a saved build's own card of the same engine), otherwise the caravan. `defaultWord` says what the engine decides
+where an alias says no value, by the role the alias holds, never by its ID: the trained window for the holder of the window, the place's
+threads for the holders of the threads, the engine's own word for the rest. `field(...)` builds the row through string hooks
+(row/control/toggle/remove), so the host keeps its own markup. `value` reads a typed word as the value the launch keeps: an empty window
+is the model's own (0) only on an engine of llama.cpp's config. `skipped` names each value a card leaves unsent, with the page's words
+why — never dropped in silence.
+
+- Key exports: `AliasSettings` (`source`, `defaultWord`, `flags`, `field`, `skipped`, `value`).
 
 ## split-mode.js
 
@@ -1618,25 +2622,68 @@ dispatching its events. Drag-to-reorder included.
 
 ## command-preview.js
 
-Live llama-server command preview. The command is built by the single source of truth on the
-controller (`build_llama_args`): `renderCommandPreview(pfx)` debounces 160 ms, POSTs the current
-form to `/api/llama-command-preview`, discards stale responses via a per-prefix sequence counter,
-then LCS-diffs the returned tokens (the environment the start sets first, as `NAME="value"`, then the
-binary and its arguments) against a baseline — the cell's own current command set
-through `setEditCurrentCommand()`; a form that set none diffs against nothing. Changed tokens
-highlight, removed flags strike through, and the editor's Apply button gets `cmd-dirty`.
+The cell editor asks `/api/llama-command-preview` for the selected runner with `runnerCommand: true`, its current fields and its machine.
+`renderCommandPreview(pfx)` debounces edits for 160 ms and ignores stale replies. The command pane shows the controller's `command` text.
+The script pane takes its path from `tokens`. Without a command the editor shows one line with the reason.
+
+For llama.cpp cells the editor shows the returned tokens as a diff against the saved command. Hovering a token uses the controller's `owners` to identify the field.
+The baseline comes from `setEditCurrentCommand()` when the form opens and from `SavedCommand.drawClient()` after an Apply (#388).
 
 - Owns: `_cmdPreviewTimers`, `_cmdPreviewSeq`, `_cmdBaselineTokens` (per-prefix).
 - Key exports: `renderCommandPreview`, `renderPreviewTokens`, `splitCommand`, `lcsPreviewIndexes`, `effectiveModelsDir`.
+
+## alias-roles.js
+
+The page's one reader of what a build says for a role (#650 step 3) — the page's side of `BuildRoles` in
+`rust/crates/admin/src/domain/aliases/role_values.rs`, by the same three answers: a word; `unset`, an alias holds the role and the build
+gives it no value; `noHolder`, no alias holds the role. `AliasRoles.of(row, config)` reads a build of the engine of registry row `row`: a
+build on fields in the fields the row names for each role (`roleFields`, written by the controller's `BuildRoles::fields_by_role` — the
+page keeps no copy of that rule), a build on values in the role words the controller laid on its config (`roleWords`). `raw(role)` is what
+the build keeps for the role as a place read its field (`null` unset, `undefined` no holder), `value(role)` the answer, `word`, `on`,
+`pair` (the K and V halves of a cache), `unheld(roles)` the roles a reckoning took as an empty field. The role IDs the page asks by are
+written here and nowhere else on the page (`scripts/check_alias_roles.py`); `LLAMA_FIELDS` are llama.cpp's fields of the placement where
+no registry row is at hand (`placement.js`, `machine-plan.js`, `machine-head.js`), held equal to llama.cpp's row by
+`scripts/test_js_alias_roles.py`. A role no alias holds is said by name, never drawn as a nought: `unheldWords` under the share bar of a
+build on values (`CardShare.note`) and beside the parts of the RAM plan (`RamPlan`, the controller's `rolesUnheld`); `namedIn` lets
+`errorWords` (i18n.js) say a refusal the controller names by a role ID (`aliasRoleNoHolder`, `aliasRoleNoField`) by the role's name.
+
+- Owns: nothing; the facts are the registry row and the build's config.
+- Key exports: `AliasRoles`.
+
+## model-code.js
+
+Whether a model loads with its own Python code, and whether a start of it is refused for that (issue #154) — the browser's copy of
+`OwnCode` in `rust/crates/admin/src/domain/own_code.rs`; `rust/crates/admin/tests/contract.rs` and `scripts/test_js_model_code.py` run both
+against one table of cases (`contract/model_code.json`). `ModelCode.need(row)` is what a row of the library says — `customCode` true or false,
+null for a row that says nothing (a folder whose files did not all answer — not known, never "it needs none"); `ModelCode.field(runner)` the config field a registry row names for
+the role `trust-model-code` (`AliasRoles`; vLLM's `TRUST_REMOTE_CODE`, none for llama.cpp or a launcher of its own); a `ModelCode` of the
+need, the runner and the launch's fields says `refused` — the need known, the trust not on by role (`1`, `true`, `yes`, `on`, as the controller
+reads a switch; a role no alias holds gives no trust) — and `state`, what the Settings node says: `needs`, `trusted`, `unknown` or nothing. `ofConfig(config, runner, rows, artifacts,
+modelsDir)` (issue #167) is the same question put of a saved or edited config: the library's row of the model the runner's `modelField` names
+— by its place among the models or its path under `modelsDir` — and `null` where there is nothing to say: a runner that carries no trust, a
+model no row is (an HF repo id among them), a config.json nobody read. Nothing is refused on a guess, as nothing is by
+`fleet/start.rs trusts_its_code`. It is a static of this module, not of the list page: the board asks it of a cell, the cell's form of its
+fields. `refusal(name)` says why there is no
+start, in the key the controller's own answer names (`startCodeRefused`), and is the words a withheld ▶, a Power's line and the refusal's toast
+all say — `MachineBuild.refusal` keeps the launch's own key (`launchCodeRefused`) because while nothing is saved yet the trust is at the path's
+Settings step, and a saved assembly has no such step on its screen; the cell's form, where the field of the trust is the box in front of the
+operator, says the Settings step's words (`launchCodeNeeds`).
+
+- Owns: nothing; the facts are the library's rows and the launch's fields.
+- Key exports: `ModelCode`.
 
 ## kv-cache.js
 
 Which pair of flash attention and V cache type llama.cpp starts with — the twin of
 `KvCache` in `rust/crates/rules/src/cell_config.rs`; `rust/crates/admin/tests/contract.rs` and `scripts/test_js_kv_cache.py` run both
-against one table of cases (`contract/kv_cache.json`). `KvCache.refusedType(config)` is
-the quantized V cache type a config pairs with flash attention stated OFF, `""` when the pair starts.
+against one table of cases (`contract/kv_cache.json`), and `scripts/check_kv_cache_rule.py` holds the rule to one home per language.
+`KvCache.refusedType(roles)` is
+the quantized V cache type a build pairs with flash attention stated OFF, `""` when the pair starts; it reads the build by role
+(`AliasRoles`, #650), so a build on values is refused as its build on fields. `KvCache.refusedRole(roles)`
+names the role refused — the model's own `kv-cache` first, then the draft's `draft-kv-cache` (issue #202: the draft
+context is held to the same rule, and the K half of either cache needs no flash attention).
 `submitRemoteLlamaStart` (remote-cells.js) says it at Apply — "The V cache type q8_0 needs flash
-attention…" — before the confirm, for the llama.cpp runners only: the fields mean nothing to the
+attention…" for the model's own cache, the draft's own words (`kvDraftCacheNeedsFlash`) for the draft's — before the confirm, for the llama.cpp runners only: the fields mean nothing to the
 others. A new cell's form opens with flash attention ON (the machine's own setting, when it has
 one, wins): with the form's q8_0 caches it offered the pair llama.cpp stops at. A cell that did
 crash on it names the cause on its card: `classifyLlamaError(raw, tail)` reads the crashed run's last
@@ -1647,6 +2694,21 @@ could not be read as a vision projector at all ("The vision projector could not 
 model`): damaged, not a projector, of another model or a newer kind than this llama.cpp knows. And a split
 by rows this build cannot do ("This llama.cpp cannot split a model by rows": `device CUDA0 does not support split
 buffers`), whose hint names the tiles as the page does ("Pipeline", "Tensor + KV").
+
+Issue #161 added three more causes to the same reading, and took one guess away. An architecture this build does not know
+("The engine does not know this model's architecture": `unknown model architecture: 'qwen4exp-mtp'` of an MTP draft head) says
+that, and its hint says plainly that re-downloading the file changes nothing — what is old is llama.cpp, and an MTP head newer
+than the engine is dropped or the engine is updated. A start the machine could not begin ("The start command could not be run":
+`status=203`, `Failed to locate executable`) and a port another process holds ("The port is already in use": `address already in
+use`, `failed to bind`) are named from the log too, and `permission denied` is deliberately not among their needles: those words
+come from a directory as well as from a program, and guessing at them is the defect again. The guess that went is `failed to load
+model`: llama.cpp ends EVERY load that failed with that line, so it sat in the not-found rule and turned an unknown architecture,
+a bad tensor table and a model that did not fit into one sentence — "model file missing or unreadable — re-download it", and the
+operator went to re-download a whole file. A missing file still says itself (`No such file or directory`, `failed to open`), and
+now has a hint of its own, naming the path; what says nothing of itself stays the general "Model loading failed". The cousin
+causes llama.cpp words beside the architecture (`unknown tokenizer`, `unknown pre-tokenizer type`) are left unnamed on purpose:
+the controller's `LoadErrors` table names them where a table of known causes belongs, and a page that guesses where it does not
+know has paid for #161 once.
 
 Apply of a vLLM cell needs a model: a pick in the list is written to `VLLM_MODEL` as its place among the controller's models
 (`Qwen/nvidia/NVFP4`), which means the same on any machine, for the scout brings that model or shows it. With
@@ -1661,8 +2723,8 @@ The window a cell is started with — the twin of `AskedWindow` in `rust/crates/
 field left empty (or `"0"`) the window the model was trained for — the owner's word of 2026-10-26; `null` when
 neither is known or the field is not a number. The form's memory estimate and the cell window's plan count the KV
 cache of that window (`KvCache.gb`, cell-plan.js): counted as 0, a cell that starts with 262144 tokens was drawn
-keeping no cache. The add-model wizard weighs a model at it and only offers a smaller window the cards hold whole,
-as a button — it wrote that window into the field, a number nobody typed. `modelWindowFor(pfx)` (form.js) is the
+keeping no cache. The new-cell wizard (gone, issue #11) weighed a model at it and offered a smaller window the cards hold whole
+as a button — it wrote that window into the field, a number nobody typed; an empty field now starts the cell at the trained window (AskedWindow). `modelWindowFor(pfx)` (form.js) is the
 most a form's model takes, which every window field shows as its placeholder: the dialog's (`CTX_SIZE` by
 `updateCtxYarnHint`, the others by `syncWindowPlaceholder`, llama-edit.js) and the cell window's
 (`CellForm.windowField`/`modelWindow`).
@@ -1674,10 +2736,10 @@ Which speculative type a draft file is for, read from its path — the twin of
 `DraftFile(path).sidecarType` is the type the first word of the name says (`mtp`, `dflash`,
 `dspark`, `eagle3`), else `draft-mtp` for a file under a folder named `mtp`, else `""` — no sidecar,
 said rather than guessed; `launchType` adds the `draft-simple` a plain second model runs as.
-`DraftFile.cellType(draft, familyType)` is what the cell editor writes into `SPEC_TYPE`: the draft's
-own type, or with no draft the family's type for a model with an MTP head inside (else `draft-mtp`).
-Picking a model (form.js) and switching speculation on (remote-cells.js) both write it — the switch
-wrote the family's type over a DFlash sidecar until 2026-10-11; switched off it writes "none" (cell-plan.js
+`DraftFile.cellType(draft)` is what the cell editor writes into the field of the role `draft-type` (`SPEC_TYPE` on llama.cpp and
+PrismML): the draft's own type, or with no draft `draft-mtp` (`DraftFile.HEAD`) for a model with an MTP head inside. The family's
+type is gone with the family's defaults (#651). Picking a model (form.js) and switching speculation on (remote-cells.js) both write
+it — the switch wrote the family's type over a DFlash sidecar until 2026-10-11; switched off it writes "none" (cell-plan.js
 `CellDraft.OFF`) — and the cell window's command (topology-nodes.js) names a cell's empty type by `launchType`
 through `CellDraft.start`, as the server's builder launches it.
 
@@ -1720,7 +2782,10 @@ dot's own rule.) The title is `--board-head` (28 px, set on the board) high in b
 the two bodies start on one (its 22 px line, 6 px more, and the body's 6 px of padding: 12 px from a title to its first row, as
 before); a 1 px line under it is clear at rest and shows while the body is `scrolled`, the mark `main.js` puts on a body that is
 not at its top. The cloud providers' title under the machines is a `.board-sub-title` inside the machines' body, not a column's:
-it scrolls with its section. The layer of cables is `overflow: hidden` and cut at the head's height
+it scrolls with its section. Once it has scrolled up to the top, the column's title says «Cloud providers» instead of
+«Machines», and «Machines» again when the body is scrolled back (board-heads.js, `ColumnHeads`; issue #83, 2026-11-14: the
+machines' title stood over the providers' accounts): the title has a word for each section and shows the one whose content
+stands at the body's top, `main.js` asking on every scroll of a column. The layer of cables is `overflow: hidden` and cut at the head's height
 (`clip-path: inset(var(--board-head) 0 0 0)`), so a cable to a card scrolled out of its body runs off the board's edge, or
 under the titles, not across them; an element's scroll does not bubble, so `main.js` hears the bodies' scrolling on the way
 down (a capture listener on the document, only for `board-scroll`) and draws the cables again once a frame. A machine's own
@@ -1731,8 +2796,29 @@ and the page scrolls as one, no column by itself; the monitor's drawer goes ther
 still scrolls the whole board sideways, and its bar keeps the board's width and one line. Pinned by
 `test_columns_scroll_css.py` (the rules and the markup), `test_pages_fit_phone_css.py` (the phone) and `test_js_main.py` (the listener).
 
+The cell editor is not part of the lanes: one node that stands in a cell window's Settings tab, so neither the full drawing nor the live
+patch reaches it. `refreshTopology` therefore ends by telling the editor's form that the board was read again (`CELL_FORM.followBoard`, issue
+#377): the aside's saved command and history are drawn from the new row — drawn at once or held back, since a focused field of the editor holds the
+board's drawing back and «Apply» is the moment the hands are there. A reading outdated on its way is not followed. Pinned in `test_js_topology_render.py`.
+
 - Owns: `activeView`, `_topologyRenderPending` (setter `markTopologyRenderPending`), `_lastStructureFingerprint`, `_lastRuntimePanelHtml`.
 - Key exports: `renderAll`, `renderTopology`, `refreshTopology`, `applyTopologyUpdate`, `syncTopologyLive`, `topologyStructureFingerprint`, `topologyInteractionActive`, `flushPendingTopologyRender`.
+
+## topology-ask.js, topology-merge.js, board-clock.js
+
+How the board's picture is read without the whole of it coming again (issue #85). `TopologyAsk` asks
+`/api/topology?since=<version>` with `If-None-Match: W/"<version>"` (`path`, `options`) and lands what comes
+back on the copy the page holds (`landed`): null, a 304 — the copy stands, its `time` the controller's clock
+now; a set of changes (`changesSince`) — `TopologyMerge.apply`; a whole picture — taken as it is, its moment
+heard. `TopologyMerge.apply(held, changes)` is the one place a set of changes meets the copy, and the renderers
+never learn there were changes: the machines and the scouts' reports go by `order` (what went is what it no
+longer names), a changed machine's record replaces the held one and keeps its held cells, each machine's cells go
+by `order.cells` (a changed row replaces the held one; a machine whose cells came whole takes them whole), changed
+`parts` replace the held ones and `removedParts` go. Changes reckoned from another version, or naming an item the
+page does not hold, put nothing together (null): the copy stays, unconfirmed, without its version, and the next
+read is a whole one. `BOARD_CLOCK` (`BoardClock`, board-clock.js) is the controller's clock as the page heard it
+with the last picture: the ages the page draws count from it, so a 304 needs no moment of its own. Pinned by
+`test_js_topology_merge.py`, `test_js_board_clock.py` and `test_js_topology_render.py`.
 
 ## suspect-banner.js
 
@@ -1740,9 +2826,10 @@ The banner over the board when a fresh llama.cpp build crashes cells: `LlamaSusp
 one row per machine whose scout says so (`topology.hostSuspects`, scout 2.6+). The controller's
 own row went with its cells in step 6.9: its machine's verdict comes from that machine's scout,
 as one of these rows. A row offers the
-newest archived build of another commit through the System page's confirmation
-(`openRestoreBuildModal(id, build, host)` — with `host`, the machine's scout restores it) and a
-dismissal the machine remembers for that build. A row the operator acted on goes at once and
+newest archived build of another commit through the restore window of `system-panels.js`
+(`openRestoreBuildModal(id, build, host)` — the machine's scout restores it; the window has no
+restore of the controller's own since #428 and #433) and a dismissal the machine remembers for
+that build. A row the operator acted on goes at once and
 stays gone while its incident is the same (machine, build, candidate, minute of the last crash);
 the same rows are not redrawn on the next poll.
 
@@ -1761,6 +2848,8 @@ port, the GPU card from the requests in flight, slot pips fill in request order,
 one-line summary has no speed or context size (its exact speed is in the route's token history).
 Until step 6.9 the controller's own single server was read too — its busy slots, context, prompt
 cache and last timings — and drawn onto whichever card or request matched it by port or by time.
+An incident's likely cause (`IncidentCause`) follows what answered — a cloud provider, a model server on a machine, or nothing
+said, which gets no guess — and answers the cases of `contract/incident_cause.json` as the controller does (issue #77).
 The route window's Model card (`routeModelCardHtml`) links every path on which the port states its
 window, as the controller lists them (`windowLinks`): the model list, retrieve-model on a cloud
 port, `/props` and `/v1/props` on a cell's. `MODEL_CARD_LINK_TIPS` gives each question its tooltip.
@@ -1836,9 +2925,61 @@ Stateless — its open/editing flags live in `ui` (`topologyProxyFormOpen`, `top
   card, and the client goes with its last agent. The machine a scout reports is a node, not a
   card here.
 
+## machine-cpu.js
+
+A machine's processor and its memory: the first row of its Compute panel, which the machine's card (its page) and its
+glance (the main board) draw through `nodeComputeHtml` (topology-nodes.js) and the live patch writes again
+(`syncTopologyLive`, topology-render.js) — both through `MachineCpu`, so the first drawing and the next tick cannot
+differ (guard `check_board_live_patch.py`). The head is the processor with its own figure, its load (`loadWords`,
+nothing when unmeasured); the cells on the processor follow, by their names, with their hint — the board's only trace of a cell
+that runs with no card's help, which is why they keep their names while the GPU rows lost theirs (issue #188); the RAM is a line of its
+own — its word, its bar, its figures (`ramFigures`, a dash for what is not told) — with its hover word (`ramTitle`).
+Until issue #82 (2026-11-14) the RAM's bar stood under "CPU 0.9%" on the main board and 82% of the memory read as the
+processor's load; a RAM nobody measured was drawn as an empty bar — `ramShare` is `null` then, and the fill is hidden.
+
+- Key exports: `MachineCpu` (`of`, `loadWords`, `ramShare`, `ramFigures`, `ramTitle`, `rowHtml`, `patch`).
+
+## machine-heat.js
+
+The hottest sensor of a machine, in the head of its glance card on the main board (issue #341): "🌡 76 °C · processor". The scout (2.68)
+puts `nodes[].temperatures` in its report, each `{sensor, part, tempC}`; `MachineHeat` picks the hottest by `tempC` among all parts (no
+mean, no sum), says it as a whole degree with "°C" once, and lists every sensor in the hover, hottest first, one line each. The chip is
+called by its part in words; a part with no word is called by its sensor's name up to the "@". Each answer is its own word (#371):
+sensors; `[]` with the scout's reason `temperaturesUnread` — `no-sensors` "no sensors" (it read and found none), `no-hwmon` (Linux with
+no `/sys/class/hwmon`), `root-only` "needs root" (macOS gives its thermometers to root alone, and the scout runs without root), `no-reader`
+(another system) —; `[]` with no reason ("reason not said": a scout from before the reason, 2.68–2.70); no list at all ("not reported": a
+scout before 2.68). Why a list is empty is the scout's to say: the page never guesses it from the system's name. The reasons are the table's
+(`contract/machine_temperatures.json` `unreadWords`, `HEAT_REASONS`), and a machine that has not reported since the controller started
+draws nothing. `data-t-state` says which: `reading`, `none`, `unread`, `unexplained`, `silent`, `waiting`. The limits are the page's own numbers (`LIMITS` in the module):
+processor and card yellow 80 / red 90, disk 50 / 55, memory 55 / 65, the network and unknown parts never painted; a colour held lets go
+3 °C below its limit (`HeatTones` keeps it per machine and sensor), so 80 → 79 → 80 does not blink. A report older than 90 s (the
+controller keeps a machine online to 180 s) is shown dim. The page takes `/api/topology` every 1.5 s and the scout reports every 60 s,
+so `patch` writes the chip only when what it would say has changed (`data-heat-key`); the chip needs no request of its own.
+The machine's own page draws the same chip in its passport, after the scout's (`MachineHead.heatHtml`, `machine-head.js`, issue #359): the head
+is a one-line frame and the chip is one of its chips, asked of this class once — the page reads no `temperatures` of its own, keeps no limit and
+no dimness of its own, so the board and the page cannot come to say different things about one machine. The page's head stands inside the same
+`.node-card` as the glance card did, so `syncTopologyLive` writes it with the same `patch`, and writes nothing while the reading is the same.
+
+- Key exports: `MachineHeat` (`of`, `level`, `state`, `readings`, `hottest`, `words`, `title`, `tone`, `stale`, `html`, `patch`), `HeatTones`, `HEAT_TONES`.
+- Pins: `scripts/test_js_machine_heat.py` (the readings, the words, the colours, the patch, and the wiring: both heads ask the class once, and no
+  head keeps the report's field, a limit or a threshold of its own); the glance head: `machine_glance_head_hottest_sensor`, the machine's page:
+  `machine_page_head_hottest_sensor`, both in `scripts/test_js_topology_nodes.py`; the passport's chip: `js machine-head OK` in
+  `scripts/test_js_machine_head.py`.
+
+**The lane is classes too (#687, step 2).** What topology-nodes.js built besides the card is one class a part, each in a file of its own:
+`HostWords` (host-words.js: the age of a report, the silence of a machine, the firewall badge, the uptime, `machineAt`, the power words),
+`NodeGpu` (node-gpu.js: a GPU's row, its sparkline and who holds its memory), `NodeEngines` (node-engines.js: the strip and the shelf of each
+engine of a machine, the filter of cells), `NodeLaunchers` (node-launchers.js: the llama.cpp build chip, the group of caravan models, the
+driver warnings, the squeeze of memory), `MachineLane` (machine-lane.js: a machine's compute row, its head, its side and the view of its page),
+`NodesLane` (nodes-lane.js: the lane itself), `LaneIncidents` (lane-incidents.js: the parked statistics cards, the
+telemetry mount, the incidents window) and `NodeFold` (node-fold.js: which machines stand folded, kept in the browser). topology-nodes.js is
+left as the names the pages and their pins have always reached the board by, each a three-line face over its class (and `NodeFolding`, the click that
+folds a machine and the view mode, which runs nothing when the module loads) (`export function
+machineHeadOf(...args) { return MachineLane.machineHeadOf(...args); }`). A new part of the board goes into a class, not into this file.
+
 ## topology-nodes.js
 
-The host-centric nodes view: per-node cards with server cards (lifecycle bar, error
+The host-centric nodes view (the names below are faces over the classes of #687, above): per-node cards with server cards (lifecycle bar, error
 classification, uptime), GPU rows with VRAM bars and sparklines, and the incidents modal. The ways
 in to `/models` and to `/hf` are on each machine's caravan strip (2026-09-27; they were a bar over
 the machines), both in this tab (2026-10-17; they opened a new one). `parkLaneStats()` / `mountNodeTelemetry()` move the live Server
@@ -1865,7 +3006,7 @@ activity). Under them the page keeps only its cells' list, for their windows —
 reader, one reading for both cards.
 
 - Owns: `topologyNodesViewOn`, `_collapsedNodes`, `_incidentsModalOpen`.
-- Key exports: `nodesLaneHtml`, `machineHeadOf`, `machineSideHtml`, `nodeCaravanStripHtml`, `machinesLaneHtml`, `nodeComputeHtml`, `machineMissingHtml`, `nodeServerCardHtml`, `applyNodesViewMode`, `mountNodeTelemetry`, `parkLaneStats`, `classifyLlamaError`, `llamaBuildChipHtml`, `hostAgeText`, `hostSilenceHtml`, `isControllerMachine`, `hostPowerTextKey`, `engineRunnerOf`, `nodeCellFilter`, `gpuOutsideOwners`, `gpuWhoHtml`, `gpuOutsideBar`, `nodeLaunchersHtml`, `nodeCaravanGroupHtml`, `caravanModelsWithoutCell`, `nodeDriverWarningsHtml`, `nodeEngineGroupsHtml`, `nodeEngineStripHtml`, `nodeEngineShelfHtml`, `engineRamText`.
+- Key exports: `nodesLaneHtml`, `machineHeadOf`, `machineSideHtml`, `nodeCaravanStripHtml`, `machinesLaneHtml`, `nodeComputeHtml`, `machineMissingHtml`, `nodeServerCardHtml`, `applyNodesViewMode`, `mountNodeTelemetry`, `parkLaneStats`, `classifyLlamaError`, `llamaBuildChipHtml`, `hostAgeText`, `hostSilenceHtml`, `isControllerMachine`, `hostPowerTextKey`, `engineRunnerOf`, `nodeCellFilter`, `gpuOutsideOwners`, `gpuWhoHtml`, `gpuOutsideBar`, `nodeLaunchersHtml`, `nodeCaravanGroupHtml`, `caravanModelsWithoutCell`, `nodeDriverWarningsHtml`, `nodeMemorySqueezeHtml`, `nodeEngineGroupsHtml`, `nodeEngineStripHtml`, `nodeEngineShelfHtml`, `engineRamText`.
 - The words on a cell's card are two, each in its own line under the body (`topology.cellNotes` and `topology.cellModelNotes`, both by
   the cell's id). 💬 is the cell's own note, written in its window (up to 280 characters). 📖 is the comment on the cell's MODEL
   (the owner, 2026-10-19): one for every quant of it, written at `/models` (`rust/crates/admin/src/models/notes.rs`) and read here by the folder the cell's
@@ -1876,10 +3017,15 @@ reader, one reading for both cards.
   answer. Pinned by `test_js_topology_nodes.py` and `test_js_topology_render.py`.
 - A GPU row names who holds the memory that is no cell's (`outside` from the backend): an engine of
   the machine («Ollama 5.9 GB»), else the process's name, else «outside»; each owner from 64 MiB is a
-  hatched band laid after the fleet's share of the bar, and the «who» line lists the cells' ports AND
-  the owners (the ports used to hide an outside job). The first render and the live patcher write
-  both from one function each (`gpuWhoHtml`, `gpuOutsideBar` — the latter with a key, so the bands are
-  rewritten only when they change).
+  hatched band laid after the fleet's share of the bar, and the «who» line names those owners beside
+  the bar (the cells used to hide an outside job). The fleet's own cells are not named there (issue #188,
+  the owner: «давай все же уберем с этого места перепись запущенных моделей»): the glance carries the
+  machine's figures, while what runs is listed where it is read — the machine's own page («Запущенные»,
+  its Models list) and `/engines` — and four model names wrapped to two lines and stretched the card.
+  Absence is said, not drawn: the cells hold the card and no owner is named, the line is empty — «idle»
+  there would be a lie, and the figures above it say the card is busy; a card nobody holds still says so.
+  The first render and the live patcher write both from one function each (`gpuWhoHtml`, `gpuOutsideBar`
+  — the latter with a key, so the bands are rewritten only when they change).
 - A cell whose model runs inside an engine (a runner with `engineCell` in the registry — Ollama, LM
   Studio; reserved with its model, see remote-cells.js) has a body of its own (`cell-engine-model`):
   the model's name verbatim as the engine names it (`ENGINE_MODEL`), its job from the engine's report
@@ -1910,8 +3056,13 @@ reader, one reading for both cards.
 - What a machine's next boot does to its NVIDIA card is said at the head of its Compute column
   (`nodeDriverWarningsHtml`, `node-driver-warning`): the node's `driverWarnings`, concluded by the
   controller, only worded here — the card that will not come back after a reboot and the package
-  that brings it, or the driver installed but not yet loaded. A warning coming or going is in the
+  that brings it, or the driver installed and not yet loaded. A warning coming or going is in the
   board's structure fingerprint.
+- Cells squeezed by the ceiling of their own memory scope join that surface, one line each, from the
+  same numbers the cell's chip shows, and in the same words saying what the squeeze is and what to
+  do (`nodeMemorySqueezeHtml`, `node-memory-squeeze`, `data-t-id` the cell; cell-memory.js decides
+  and words the squeeze, this only shows it — #183, #204). No line while every cell of the machine
+  has room.
 - The caravan's group (round 10's A, 2026-09-27): a strip without a switch — the caravan starts its
   cells, not a server (`node-caravan`). Its first line: «llama.cpp» and the machine's build chip
   (`llamaBuildChipHtml`, moved from the machine's header on 2026-09-27, the operator's move): the build
@@ -1925,7 +3076,8 @@ reader, one reading for both cards.
   controller that has none was the words of one thing over the action of another). The reading is
   taken at the click; until the controller has said what it runs (no `state.llamaCpp.git`) ⇪ is not
   drawn. Its second line held 📦 Models and 🤗 Hugging Face until 2026-10-24; they are in the
-  bar of every page now (below), and the header keeps only the machine's power.
+  bar of every page now (below), and the header keeps only the machine's power. /engines draws the same strip
+  without ⇪ (`updateButton: false`, issue #309): its build panel's «Update…» is the one update button there; the board keeps ⇪.
   Under all the machine's launcher groups a divider, «Cells» (`node-cells-divider`, 2026-09-27,
   the operator's ask), parts what can be started from what is made — the chips and the cells.
   Under the strip stands the machine's model cache (`ModelCacheLine`, model-cache.js, 1.3.576; the owner,
@@ -1936,12 +3088,18 @@ reader, one reading for both cards.
   nothing may go yet), what the cache holds and what the disk has left (`node-cache-figures`; a part the
   scout did not measure is left out, never 0), and — when the folder holds files the scout did not download
   (copied by hand, or there before it kept a record; it never deletes them by itself) — a line with their
+  The same block names which library models the machine holds a copy of (`copies.files`, and `copies.more` when its cache holds more names
+  than one report carries) — not drawn here, but read by the board's one rule on an assembly's model (`MachineModels.lack`, issue #170: a
+  file the library lacks while the machine that holds the cell keeps it is started from that copy, and the path says so).
   number and size (`node-cache-foreign`) and a button (`node-cache-delete`) that asks in the confirm window
   and sends the size the window named (`expectBytes`, taken before the window opened): the scout deletes
   only if the files are still that size. A machine whose scout reports no `modelCache` (older than 2.34)
   has no such line. A scout that says `off` (the owner, 2026-11-02: clear it, and turn it off) gets two more buttons: **Clear** (`node-cache-clear`,
-  while the cache holds something; the window names how much goes, then `.../cache-clear`) and **Turn off…** (`node-cache-off`: where the library lies on
-  that machine, then a window that says what a start will cost and what goes, then `.../cache-off`). Off, the line says so, says where it reads from and
+  while the cache holds something; the window names how much goes, then `.../cache-clear`) and **Turn off…** (`node-cache-off`; issue #119: a machine that
+  cannot read a model through the controller and knows no library is told so first, and only «Name the folder…» goes on; then where the library lies on that
+  machine — `library-folder.js`: a library the machine knows stands in the box as a value, the placeholder is an example for its system, Next is off while
+  the box is empty — looked at by its scout (`.../cache-library`) before a window that says what the scout found, what a start will cost and what goes,
+  then `.../cache-off`). Off, the line says so, says where it reads from and
   offers **Turn on** (`node-cache-on`, no question: nothing goes); no limit and no folder stand there then. The setting and the foreign files are in the board's structure fingerprint; what the
   cache holds and the disk's free space move with every download and are patched in place
   (`[data-live-cachefigures]`). A scout of 2.38 keeps a budget in GB instead (1.3.649; the owner,
@@ -1952,7 +3110,7 @@ reader, one reading for both cards.
   asks again naming what goes — what the caravan downloaded into the old folder, with its size: the
   library's copies, which a cell's start brings into the new folder — before `.../cache-dir`. A scout
   older than 2.38 keeps the count's box and has no folder line. The class reads the node's `modelCache`, which the controller cleaned
-  (`rust/crates/admin/src/fleet/model_cache.rs`, `ModelCacheFacts`) and refreshes after each call, so a read a moment later shows the
+  (`rust/crates/admin/src/fleet/model_cache/facts.rs`, `ModelCacheFacts`) and refreshes after each call, so a read a moment later shows the
   new figures. The same figures give a sign in the machine's head — the main board's glance and the
   machine's own card, after the scout-old chip (`node-disk-low`, 1.3.577; the owner, 2026-10-18: «yes,
   a sign "disk almost full" on the machine's card»): «⚠ disk 94% full» when the cache folder's disk is
@@ -1960,9 +3118,8 @@ reader, one reading for both cards.
   the sign; the share is rounded down so a shown 90 % is 90 % or more). A disk the scout did not
   measure draws no sign. The sign coming or going redraws the head (the fingerprint); the percent is
   patched in place (`[data-live-diskpct]`); the tip says the rule, not the moving figures.
-  Under it, not the list of the caravan's models
-  but one line, «＋ Add model» (`node-caravan-add`). It opens the new-cell wizard for a new cell, which gets its name when it is
-  saved (add-model.js `ADD_MODEL`), shut while a reserve on the machine is under way, and counts the models the cell editor offers
+  Under it, the «＋ Add model» line (`node-caravan-add`) that opened the new-cell wizard is gone (issue #11; a stopped
+  configuration's Start runs a model again). What remains says the models the cell editor offers
   (`state.models`: this controller's and its libraries' — any machine runs any of them, its scout
   fetches the file) less the ones a cell of this machine names (`caravanModelsWithoutCell`). An empty
   list, or one whose every model has a cell here, is said under it; a list that has not come says
@@ -1979,31 +3136,44 @@ reader, one reading for both cards.
 
   A cell's note (cell-note.js, 2026-11-03; the owner: "sign the cells, a comment of my own, visible here") is the one
   the cell always had — kept by the controller in its slot (`set_note`, `POST /api/topology/server-slot/note`, at most
-  280 characters) and carried by the topology as `cellNotes` — drawn now in its row on the machine's page as well, under
-  its two lines (`machine-model-note`, 💬 as on its card; a press asks for it again) or, for a cell with none, a ✎ by its
-  buttons (`machine-model-note-add`). A cell a start moves to another port keeps it. Pinned by scripts/test_js_cell_note.py
-  and scripts/test_js_machine_models.py.
+  280 characters) and carried by the topology as `cellNotes` — drawn on the machine's page in a saved assembly's Power node
+  (`machine-model-note`, 💬 as on its card; a press asks for it again). One with none is written in the Settings node's
+  details (the note box of `nodeServerDetailHtml`); the ✎ that stood by the buttons of its row went with the row's old
+  form (issue #104). A cell a start moves to another port keeps it. Pinned by scripts/test_js_cell_note.py.
 
   On the machine's own page the same facts are drawn by `ModelDisk` (model-disk.js, 2026-11-03; the owner: "make it
-  prettier", and a folder for Strata's files of its own): the cache's head with its state and buttons, the disk as a bar
+  prettier", and an SSD cache of its own): the cache's head with its state and buttons, the disk as a bar
   (`Meter`: other files hatched, the cache in its colour; no bar while the disk was not measured), then a row per folder —
-  its name and buttons on one line, its path whole under them. `node-cache-work` is Strata's folder: red (`data-t-state`
-  `unset`) while none is chosen, when the controller starts no Strata cell (`RunnerRow.work_folder`, `ModelCache::
+  its name and buttons on one line, its path whole under them. `node-cache-work` is the SSD cache: red (`data-t-state`
+  `unset`) while none is chosen, when the controller starts no cell that needs it (`RunnerRow.work_folder`, `ModelCache::
   refuse_without_work`); `node-cache-work-set` chooses or changes it, `node-cache-work-remove` and `node-cache-dir-remove`
   remove a chosen folder. A change asks first the folder, then — when the old folder holds something — whether the files
   go with it or are deleted (`appConfirmChoice`); the actions live in `ModelCacheLine` (moveFolder, removeFolder,
   chooseWork, removeWork), so the board's card asks the same. A move under way (`node-cache-moving`) and the words of one
   that failed (`node-cache-move-error`) come from the scout's report; the bar and a move's progress are patched in place
-  (`ModelDisk.patch`, from the render's live patch), never redrawn. Strata's folder is a shelf of its own (the owner,
-  2026-11-03: its models stay there after a stop, up to a limit he changes): its row says what its models take, with
+  (`ModelDisk.patch`, from the render's live patch), never redrawn. The SSD cache is a shelf of its own (the owner,
+  2026-11-03: the engines' models stay there after a stop, up to a limit he changes): its row says what its models take, with
   their names in the tip, and has the limit's box (`node-cache-work-budget`, `ModelCacheLine.setWorkBudget`, empty for the
-  folder's own 300 GB); it says to choose an SSD (`node-cache-work-fast`, also while none is chosen) and what Strata
-  writes to the disk (`node-cache-work-wear`), and warns in red when the system says the disk spins
-  (`node-cache-work-hdd`) or when the disk has less free than the limit still leaves (`node-cache-work-short`). What the
+  folder's own 300 GB) with the most this disk can give it next to the box (`node-cache-limit-max`, `ModelDisk.maxNote` —
+  #164: the bound is the scout's, out of the same report, and the page counts none of its own, so the hint here and the
+  scout's refusal of a bigger number cannot disagree; no bound named, no ceiling shown); it says to choose an SSD (`node-cache-work-fast`, also while none is chosen) and what the engines
+  write to the disk (`node-cache-work-wear`), and warns in red when the system says the disk spins
+  (`node-cache-work-hdd`) or when the limit asks for more than the machine's disk can give (`node-cache-work-short`, measured
+  against that same reported bound). What the
   folder holds moves with a copy and is patched in place; its limit, its disk's kind, its models' names and the warning
   are in the fingerprint. It is a card of its own (`node-strata`) under the cache's, not a row under the cache's switch:
   Turn off and Clear are the cache's and never touch it; a move stands in the card of the folder that moves, and the last
-  move's failure under both. Pinned by scripts/test_js_model_disk.py.
+  move's failure under both. Its folds — an off cache's block folded to its compact line (issue #61), the SSD cache's quants
+  (issue #35) — are the operator's (`ModelCacheLine.cacheOffOpen`, `workQuantOpen`), and are in the fingerprint
+  (`ModelCacheLine.foldsOpened`): a caret's press asks for a redraw, and the redraw draws only what moved the fingerprint
+  (issue #125: the block stayed folded, the library's Change… under it out of reach). Under the SSD cache's card stands
+  the engine's own data folders (issue #258, `ModelDisk.engineDataCard`, `node-engine-data`): what an engine wrote outside
+  the library — Strata's `Strata-data` with its draft layer and packs — named by the operator (`ModelCacheLine.nameEngineData`,
+  the list comma-separated, an empty list forgets), weighed by the scout, never touched by the caravan: the paths whole with
+  their weight and file count, a gone folder in red (`exists: false`, not a zero), one button that names the list and no move
+  or delete. A scout from before the folders gets no card. The weight is in the fingerprint — an engine writes at a setup,
+  not with every serving chunk, so the card is drawn again when it changes, not patched. Pinned by scripts/test_js_model_disk.py
+  and the board's fingerprint by scripts/test_js_topology_render.py.
 - The shelf lists the models the engine holds that no cell of this engine serves (a cell's
   `ENGINE_MODEL`): held outside any cell first (they take memory now), then a model still a router
   output, then up to six others and «+N more installed»; the caption counts them all. A line: «+»,
@@ -2038,7 +3208,7 @@ reader, one reading for both cards.
   machine's name from.
 - `cellRunnerId(cfg)` — the runner that launches a cell (its RUNNER, a command cell's `custom`, or
   llama-server) — and `cellJobs(runner, cellMeta, cfg)` — what the cell does (an embedding server
-  first, then the live kinds over the runner table). Both live in model-jobs.js since 1.3.502, beside
+  first, then the live kinds over the words of its runner's package, `engine.jobs`). Both live in model-jobs.js since 1.3.502, beside
   the vocabulary, and topology-nodes.js re-exports them: the controller tells the proxy what each cell
   does by their twins in `rust/crates/admin/src/common/model_jobs.rs` (`cell_runner_id`, `cell_jobs`), one table of cases for both in
   scripts/test_model_jobs.py. The card, its detail window and the
@@ -2047,6 +3217,14 @@ reader, one reading for both cards.
   has no runner on record: its jobs are only its own live kinds — the controller asks the cell's
   /health then (`telemetry.remote_cell_about`), and its model name comes from there too — and with
   none, no job: the runner id's default, llama-server, made every such cell a chat model (2026-10-12).
+- A cell's window is said in what its work measures one request by (issue #450). A speech cell — one whose own report
+  says a window of sound (`maxAudioMs`), or whose jobs (`cellJobs`, read once per card) take their window as a length of
+  sound (`windowInSound`: `asr`, `speech-translate`) — shows that length or nothing, never the CTX_SIZE its config
+  inherits; any other cell shows its window in tokens, as before. The window of each job lives in the vocabulary's rows
+  (`JOB_WINDOWS` in model-jobs.js: tokens for `llm`, `embed`, `translate`, sound for the two that hear a recording, none
+  for a voice, a talk or a robot), the one /models reads too (model-facts.js `TOKEN_JOBS`). A list of four engine ids
+  decided it before: a typed command that said `asr` wore a token window, and a whisper cell that said `tts` wore none.
+  A runner row that says no jobs makes no speech cell: nothing is guessed from its id.
 - A host whose scout names no version (1.x) carries «scout 1.x — update» in its header
   (`scoutOldChipHtml`, `node-scout-old`).
 - Every machine with a scout is a node (role `host`), with or without GPUs — the ＋ that reserves a
@@ -2062,9 +3240,19 @@ reader, one reading for both cards.
   badge counts moved weights by the library's measure.
 - A starting cell shows a looping line with the stage its scout read from the cell's own lines
   (`status.progressNote`), and ⚠ with what the previous attempt died of while the scout brings a
-  crashed cell back (`status.lastError`). The measured load of the controller's own cells
+  crashed cell back (`status.lastError`). The ⚠ words that death by the same reading as the card's error block and the window's
+  log (`classifyLlamaError`, one place, issue #161): the controller sends the attempt's own lines, and what they name is what the
+  operator reads — in their language, and not one sentence kept aside for a kind of failure. The measured load of the controller's own cells
   (`cell-load.js`, `loadProgress`) and their journal-classified start failure (`status.error`,
   `errorAt`) went with those cells in step 6.9.
+- A cell the scout's watchdog is bringing back is drawn as what it is, and not as a dead end (issue #162).
+  The scout counts its own starts and says which one it owes the cell (`crash.retryTry`: the operator's own was
+  the first); between a death and the restart it scheduled, the cell is `error` to everything else, and there the
+  card's line says "restarting… · attempt 2" over a spinner, the row in the list says the same in the tint of a cell
+  on its way, and the cell's window logs it. The ⚠ carries the number while the attempt is being made. What the
+  scout owes it stops saying when the run's port is seen listening, so a cell that has served for a day is not "on
+  its second attempt". How soon the start is stays with the scout: `due` is its clock, and a countdown read from a
+  report goes stale between two of them.
 
 ## pace.js
 
@@ -2097,19 +3285,17 @@ same flex line (fold.css `.cell-row` wraps; test_cell_strip_css.py), the card wa
 `ModelCopy.part(path)` — a part of a split GGUF by its name (`index`, `count`, `first`), or null for a whole file: the picker
 offers first parts only by it and /models gives a later part its first part's facts.
 
-`ModelCopy` — how far the copy of a cell's model onto its machine has got, said for the WHOLE model and in the pages' own
-gigabytes (`2 ** 30` bytes, like the model list, the estimate and `/hf`). The scout reports the file it is on, so a model of
-two parts read "28.5/29.6 GB · 96%" for its first part and began again at 0 for the second; and the figures were decimal
-(`1e9`) where the list counts binary ones (the same pack: 54.4 on the list, 58.4 on the card). `ModelCopy.of(slot, rows)`
-gives `{done, total, pct}`: when the file the scout names (`downloadingFile`, which the server hands the card since 1.3.566 —
-it never did before, so the card always said "downloading model") is a part of the split model the cell is set to run
-(`slotConfig.MODEL_FILE`) and the model list holds every part (`parts` = `partsFound`), the parts before it count as done
-and the whole is the sum; the list must agree with the scout on the size of the file it is on, or it says nothing (the
-files are newer than the list). Otherwise the figures are the one file's, in the same gigabytes. `ModelCopy.line` words
-them for the line under the card's bar, drawn by `topology-nodes.js` and patched live by `topology-render.js`.
+`ModelCopy` — how far the copy of a cell's model onto its machine has got, said for the WHOLE volume the start must bring and in
+the pages' own gigabytes (`2 ** 30` bytes, like the model list, the estimate and `/hf`). The scout reports that whole — every part
+of a split model, the projector and the draft — and how much of it is here (issue #262), so the bar never falls back when the copy
+moves to the next file. Before, the scout reported only the file it was on: a model of two parts read "28.5/29.6 GB · 96%" for its
+first part and began again at 0 for the second, and the page added the parts up from the model list, which failed whenever the list
+disagreed with the scout. `ModelCopy.of(slot)` gives `{done, total, pct, rate}` straight from the record
+(`downloadedBytes`, `totalBytes`, `downloadBytesPerSec`); it adds nothing of its own and does not read the model list.
+`ModelCopy.line` words them for the line under the card's bar, drawn by `topology-nodes.js` and patched live by `topology-render.js`.
 
 - Owns: nothing mutable.
-- Key exports: `ModelCopy.now` (the record against the model list the page holds — the only call the two drawers make), `ModelCopy.of`, `ModelCopy.line`, `ModelCopy.gb`.
+- Key exports: `ModelCopy.now` (the record as the page holds it — the only call the two drawers make), `ModelCopy.of`, `ModelCopy.line`, `ModelCopy.gb`.
 
 ## pace-rule.js
 
@@ -2207,6 +3393,12 @@ keys, points, round, ghosts) and `test_cables_css.py` (the stylesheet it leans o
 - Owns: `CableFlow.seen` (the story of each cable that carried a request), `CableFlow.drawn` (what the drawing now under way has drawn), `CableFlow.serial` (the ids of the gradients).
 - Key exports: `CableFlow`.
 
+Since 2026-11-08 a page may hold more than one layer of drops — the main board's cables (`main:` keys), Routing's (`pb:`), a machine's
+rack (`rack:`, rack-flow.js) — and each draws with its own **scope**: `round(scope)` forgets only the keys that start with it, and
+`ghosts(now, scope)` draws the going down of only those, so one layer's drawing does not end the drops of another. No scope is every key, as
+before. `twin(…, { shift })` stands a twin `shift` ms away in the lap, so tracks laid side by side (a block's, one for each request its cell
+answers) do not stand in columns; a ghost keeps its shift. Pinned in `test_js_cable_flow.py`.
+
 ## pool-flow.js
 
 `PoolFlow.of({pools}, agents, now)` — which of Routing's cables carry a request now, read from the monitor's rows
@@ -2222,13 +3414,174 @@ value in `test_js_cable_flow.py` and `test_js_pool_board.py`.
 - Owns: nothing mutable.
 - Key exports: `PoolFlow`.
 
+## on-demand.js / on-demand-view.js
+
+The controller decides whose turn it is on the card and measures startup and queue times. The machine's group list, the
+assembly page and Routing read the same answer from `GET /api/on-demand/groups`.
+
+`OnDemand.of(answer, now)` reads `{ok, groups}`. `forHost(hostId)` joins groups to a machine, with `"skynet"` and
+`"controller"` representing the same machine. `byOutput(outKey)` joins a Routing model to the assembly by its output id.
+`reason(outKey)` gives Routing's `pb-queue-why` line. An off group refuses requests at once.
+
+`OnDemandGroup.lanes` reads `switch.lanes`, or the first card's lane for older controller answers. `turnOf(lane)` provides the
+slice figures where the controller gave a holder, a start time and a slice, and the group is on. `queue` is null when the proxy
+does not answer. `OnDemandWaits.words` translates the controller's wait reasons and keeps separate wording for a missing estimate.
+
+`OnDemandView` delegates the group list's controls and the assembly page's membership buttons on the document. It sends writes
+to the controller and reads the groups again after a write. On the monitor beat, `refreshOnDemand` updates the group reading
+before the render, and `paintList` updates countdowns in place between readings.
+
+The Summary & talk node on the assembly page shows the group and its cards, membership and the join or leave button
+(`on-demand-cell`). `OnDemandRefusal` reads the last start refusal (`startRefusal` on the assembly's server row) and shows it
+under the membership row (`on-demand-cell-refusal`). It uses the page's language for known keys and the controller's text otherwise.
+The next controller answer clears the refusal when it reports null.
+
+## on-demand-list.js
+
+The switch in the group's heading turns it on and off. Its status and any refusal appear next to the switch.
+The device lane shows the same «On demand» badge in both states. The lane caption takes the group's series colour when the
+group is on. The lane's caption key lets the live patch update it when the group changes (#457, #458).
+
+The on-demand groups of a machine in the list beside its lanes (issue #455; screen 1 of the mockup of #453, accepted by the owner on
+2026-12-02): a group is a section of the list «Running» heads, after the list's own groups, and there is no window. `OnDemandList` is made
+anew for each drawing of the page (on-demand-view.js `ON_DEMAND.list(node)`, from the reading the polling holds and what the view holds
+between two drawings — a panel open, the figures typed in it, a press on the wire, the words of a refusal) and hands machine-head.js
+`MachineRack` two things: `members()`, the assemblies its groups take out of the list's own groups, and `items({rowOf, cardOf})`, the list's
+items after them — per group its head (`«On demand · GPU 1 · RTX 5090»` and the «⋯»: «Slice and wait…» opens a panel of the two figures under
+the head, within `OnDemandGroup.FIGURES`; «Delete the group…» asks first), a row per assembly — the list's own row of it (`rowOf`), or a row of
+its name that picks nothing for one the machine does not list — with a line under it, and a foot that ends the section and tells an empty
+group how an assembly gets in; then a press per card no group holds (`create` with that card and no assembly). Each item's key says what it
+is: the group's figures in its head's, whether an assembly runs or stands in its row's (the live patch writes an item anew only when its key
+changes).
+
+`OnDemandMember` is one assembly of a group as the list says it: `state` — `card`, `leaving`, `coming`, `waiting`, `failed`, `stand`, `gone`,
+the section's order — and `words`, the line under its row («on the card · 2:28 more of 5:00», «waits its turn · 1 request, 14 s», «stands ·
+start ≈8 s»), with the controller's reason in its hover. What nobody said is said: a start never measured is «start: not measured», a proxy
+that says nothing is «its queue not counted», a slice with no clock is «on the card» with no figures, and a group switched off has its
+assemblies standing with no start promised. `OnDemandList.paint` writes a line in place; `ON_DEMAND.paintList` calls it on the monitor's beat,
+so the slice counts down and the wait counts up between two readings.
+
+While the groups are not read the list says so where they stand (`onDemandReading`, or the controller's words where it does not answer) on a
+machine with cards: a machine with no group would be a guess. A viewer reads the sections with no press in them. The presses
+(`OnDemandView.LIST_PRESSES`: `figures`, `cancel`, `delete`, `add`, by `data-od-list-press`; the panel's form by its submit) go to the
+controller one at a time (`listWrite`), their refusals stand under the head or the press in the controller's words — the page's own where it
+keyed them (`onDemandCardTaken`) —, and the reading is taken again and the page drawn again after each write. Words: `onDemandList*` and
+`onDemandCardTaken`, six languages (scripts/test_js_on_demand_list.py). Hooks: `on-demand-list-*` (docs/testability.md).
+
+A standing assembly says its memory ceiling in a second line under its name (issue #479, hook `on-demand-list-ceiling`, `data-t-state` and
+`data-t-whose`): what its machine will let it hold once it starts — `MemoryHigh`, said as `RamPlan.ceilingWords().sized` («The machine will
+let its assembly hold 8.33 GB of memory: …», or the operator's own `MEMORY_CEILING_GB` as theirs) — never what it holds now: it holds nothing,
+and a line of «from nought to the ceiling» beside the lanes was read as taken room (#478). No brackets are drawn on the machine's lane for it.
+The figure and the words are the Settings step's own: one question, `POST /api/cell-ram-plan`, through `RamPlanAsk` (`ceilingLine()` is
+the one mapping of its states, `none`, `memory` and `failed` among them, for this line and for the Settings step), of the config the assembly
+is saved with (`facts(cellId).slotConfig`). `OnDemandCeilings`, kept by `OnDemandView`, decides when: once per assembly, config and machine, so
+the next tick of the polling asks nothing; at most two on the wire, in the order the rows came; a row the page never showed is not asked. The
+same keeper answers what a start reserves on its card and in RAM (`reserve`, #574, #578): asked with or without a row, its answer draws the page again; a question that did
+not come through draws nothing and is asked again by the next drawing, a refused one (403) is not. The
+answer is written into its row in place (`OnDemandList.paintCeiling`). Whether it fits stays the controller's verdict, in the line's hover.
+An administrator's line only: the question is an administrator's.
+
+Since issue #456 (screen 2 of the mockup) an assembly gets into a group and out of it by the drag of its row (on-demand-drop.js). Every group of an
+administrator's list has the place an assembly is dropped on, after its rows (`dropItem`, `on-demand-list-drop`): «＋ Drag an assembly here — any
+from the list», or, for an empty group switched off, «＋ An empty group: drag assemblies here, then switch it on»; the foot says «No assembly in
+it yet» to a viewer only. While an assembly is carried (`carry`, the view's `drop.carry`) the place says the controller's verdict of an add
+(`data-t-state`: `ok` lit, `no` stepped back, `unknown` — the answer said none, `same` — its own group, `idle` while nothing is carried), and
+under the pointer (`data-od-over`) what the drop does or why not, the controller's own sentence of a refusal in its hover; its key carries a sum
+of its markup, so the live patch writes it anew as the drag moves. Over the group a carried assembly is in, outside its frame and with no mark of
+it, stands the place that takes it out (`outItem`, `on-demand-list-out`). `carriable` — an administrator's list, its groups read, one readable —
+is the one rule for the drag and for the grip the list's rows wear (machine-head.js `MachineRack.carryMarks`); the row being carried stands
+faint (`carried`, `is-carried`).
+
+## on-demand-drop.js
+
+An assembly carried into an on-demand group, or out of one, by the rack's own drag (issue #456; screen 2 of the mockup of #453). `OnDemandCarry`
+is what the drag carries and where the pointer is (`{cellId, runs, over: {groupId, way}}`), a value made anew at each move, and the one rule of
+what a place says: `verdict(group)` — `same`, or the controller's word of an add now read off `admits` of `GET /api/on-demand/groups`
+(`OnDemandGroup.admitOf`: `ok`, `no`) — or `unknown` where the answer says none for it (a controller of before #454, an assembly the last reading
+did not have), which is no «may not»; `inWords(group)` — what the drop does, a table by whether the group is switched off and whether the
+assembly runs (`OnDemandCarry.IN`), or why it may not (`onDemandDropNo` with the controller's words — the page's own where it keyed them,
+`onDemandJoin*`, `onDemandCardsHeld`), or that the controller answers the drop; `outWords` — the way out, and over it what comes of it.
+`OnDemandDrop` is the places beside the lanes the drag is told of (main.js binds `ON_DEMAND.drop` as `MachineDrag`'s `aside`): it carries an
+assembly only where the list takes one (`carries`; a viewer's drag of the lanes carries nothing here), reads whether the assembly runs off what
+the page's builder said of it (`runs`: on the lanes or on its way up, no stop asked), names the place under the pointer (`place`: the place
+out over a group before its section, any item of a group's section in), and sends the drop through the view's writes (`listWrite`, one per
+group at a time): into a group one `POST /api/on-demand/group/add {groupId, cellId}` — a stopped, running or stopping assembly alike, no
+`switchOn`: a group switched off stops a running one once its answers end, and the place says so before the drop —; a verdict «no» and its own
+group send nothing; out of its own group one `POST /api/on-demand/group/remove {groupId, cellId}`, a running one after the question «Take the
+assembly out of the group?» (it finishes its answers and stops; the group's next assembly takes the card, where the group is on and has one),
+one that stands with none. A refusal stands under the group's head in the controller's words, a stop the machine did not make is said there,
+and after a drop the controller took the fleet is read again (`reread`), so the lanes say the move at once. A viewer's drop sends nothing.
+The way in without a pointer is the row over an assembly's conversation (on-demand-cell.js, issue #335), open for a running and a stopped one
+alike since issue #456. Words: `onDemandDrop*`, `onDemandOutAsk*`, `onDemandDragTip`, `onDemandJoin*`, six languages
+(scripts/test_js_on_demand_list.py; the drag's side: scripts/test_js_machine_plan.py `section_aside`).
+
+## params-page.js / params-list.js / alias-*.js / engine-id-label.js
+
+`/params` since issue #649 (the owner's mockup a5 of 2026-12-12): the aliases of the launch parameters, the engine IDs they are written for
+and the groups — nothing else. The list stands at the left (one third of the width), the editor of the alias chosen at the right (two thirds).
+Everything the page shows is read from `GET /api/aliases` (the controller's #648), `GET /api/auth/me` and `GET /api/engine-catalog`; every write
+goes through `POST /api/aliases/{put,move,remove,role,role/preview,ready}` and `POST /api/param-groups/{put,remove,order}`.
+
+- `ParamsPage` (params-page.js) — reads, draws the three parts (the strip of engine IDs, the list, the editor), keeps the choice in the address
+  (`?alias=<id>`) and does every write. A refusal of the controller is said by `AliasRefusal`.
+- `ParamsList` (params-list.js) — the rows under their groups, the search (name, ID, comment, role, command words), the filter «System»
+  (the 34 roles, those with no alias first), the drag handles. The row's ID frame copies the ID. The engine icons of a row have four places
+  (`ParamsList.MARK_SLOTS`): an alias with more engines draws three and `+N` (`alias-engines-more`, its hover names the hidden engine IDs), so the name
+  and the label «system» keep the line (#666).
+- `AliasCatalog` (alias-catalog.js) — the answer of `GET /api/aliases` as one object: groups, aliases, roles and their holders, engine IDs.
+- `AliasDraft` (alias-draft.js) — what is typed before «Save»: dirty or not, what is still empty, the body of `put` (a held role never goes in it).
+- `AliasCommandText` (alias-command-text.js) — a command as one line and as the controller's words; `{v}` at the caret; the example line.
+- `AliasEditor` (alias-editor.js) — the right pane: name, the ID frame (one button that copies the ID), group, comment, role, the type tiles (`AliasTypeTiles`; a role chosen fixes the type and whole numbers at once; the bounds stay the alias's own inside the bounds of the role, the editor refuses a bound outside them and names them before «Save»), the tabs of engine IDs in the order of the engine IDs block and a panel each.
+- `AliasWindow` (alias-window.js) with `AliasRoleDialog` («Pass the role on») and `AliasEngineWindow` (behind «＋» of the tabs).
+- `AliasRefusal` (alias-refusal.js) — the controller's English refusals (they carry no `key`) said in the screen's language; an unknown one is
+  said by one general sentence and its English words stay in the hover (bug #494).
+- `EngineIdLabel` (engine-id-label.js) — «E2 · probe», and «E1» when it has no name; the engines page draws the same.
+
+Words: `params*` and `aliasRoles.*` (six languages). Hooks: `alias-*`, `params-strip`, `params-eid*` (docs/testability.md). Tests:
+scripts/test_js_params_page.py (the real modules, a fake DOM), scripts/test_params_layout_css.py (the widths).
+
+## engine-trust.js / engine-trust-view.js / engine-installer.js / engine-journal.js / engine-journal-view.js
+
+An agent's install of an engine, as the operator sees it (issue #330, epic #284; the controller's #296 and #390 keep every fact — the page copies
+none of their rules and says each absence as an absence). Four places, each pinned by value in `scripts/test_js_engine_trust.py`.
+
+1. **The packages agents asked to install** — a block over the list and the card of `/engines` (`#enginesTrust`, `EnginesPage.paintTrust`).
+   `EngineTrust` reads `GET /api/engines/trust-requests` with the page and sends `POST /api/engines/trust-requests/decide`; `EngineTrustView`
+   draws it. A request that waits is drawn whole: who asked and for which machine, the source (a link with its tag and pinned commit, or the
+   caravan's catalog), the licence, the SHA-256, the lines the install runs, what the machine must have, the package's own text to open, and a
+   note where it asks again because the package changed since an approval. «Approve» is held until the licence is ticked — the wizard's rule and its
+   words (`engineAddAgree`) — and sends `{id, decision: "approve", license: {spdx, version}}` (`null` where the package names none); «Refuse…» opens
+   the reason the agent will read and sends `{id, decision: "refuse", why}`. The controller's refusal (the package changed since, a licence other
+   than the package's, decided already) stays under the request in its words and nothing is drawn as decided; after an approval the page reads the
+   catalog and the machines again (it added an engine). The decided stand folded, with who decided and the reason as the controller wrote it
+   (`decided.by` null is the controller closing a request itself). A viewer reads and has no button; a reading that failed is a band, and no request
+   kept draws nothing.
+2. **Who installed a version** — `installers` of `GET /api/engines/installed` per machine (`EngineInstalled.fleet`), read by `EngineInstaller`
+   and drawn as a line under the version in the card's table («installed by agent Codex · day», the agent's id and operation in the hover; an
+   operator's account). Where the controller names nobody there is NO line: not known is never «by nobody». The row keeps its install state and its
+   trial beside it.
+3. **The journal of an agent's installs** — a block under the card's table, an administrator's (`GET /api/auth/agent-audit?engineId=&hostId=` is the
+   admin's). Shut and unread until it is pressed; read when it is opened and when a machine is chosen, never on a timer; a reading overtaken by a
+   newer one is dropped. It draws only the installs among the events (`engines.install`; the same journal holds the bindings an agent saved) and only
+   the last `EngineJournal.LIMIT` = 10 of them, with a line that says how many of how many the controller returned (it returns at most 100): the
+   whole journal is the agent panel's. Each entry: the time, the agent's account, the machine, the version and the package's SHA-256 (twelve letters,
+   whole in the hover), and the result in the journal's own words with its code.
+
+Words: `engineTrust*`, `engineInstaller*`, `engineJournal*` (six languages, no engine's name in any:
+`scripts/check_engine_names.py`). Hooks: `engine-trust`, `engine-trust-request`, `engine-trust-approve`, `engine-trust-refuse`, `engines-version-by`,
+`engine-journal`, `engine-journal-row` (docs/testability.md).
+
+- Owns: `EngineTrust` — the licence ticked, the reason typed, the request on the wire, the words of the last refusal; `EngineJournal` — whether it is
+  open, the machine chosen and the reading.
+- Key exports: `EngineTrust`, `EngineTrustView`, `EngineInstaller`, `EngineJournal`, `EngineJournalView`.
+
 ## model-queue.js
 
 `ModelQueue` — a local model's queue as Routing draws it (1.3.663; the owner, 2026-10-26: "several pools may go to one local model, so the
 queue is to be made on the model, not in the pool"; the mockups on canvas Wo63Az2b3Vc7C6sv6h3vyj). `ModelQueue.of(agents, keyOf, slots, now)`
 reads the monitor's rows of requests — the rows `PoolFlow` reads — into one queue per model, by the board's key of the model a request is on
-now (`PoolBoard.queueKey`: a pool's row names it, so a request that went on is the next row's; a direct route names its cell's output; a
-subscription's row has none): who holds the slots (`slotAt`, a served one) and who waits (`phase` queued with `queue.since`), the waiting in
+now (`ModelQueue.keyOf`, which Routing's `PoolBoard.queueKey` and a machine's page read: a pool's row names it, so a request that went on is
+the next row's; a direct route names its cell's output; a subscription's row has none): who holds the slots (`slotAt`, a served one) and who waits (`phase` queued with `queue.since`), the waiting in
 the proxy's order (`queue.position`). Each waiting request carries what the proxy decided for it (`rust/crates/rules/src/model_queue.rs`,
 `QueueLeave`): when it leaves (`leaveAt`) and where to (`leaveTo`: `next` — the pool's next ready row, `refuse` — a 503). Nothing of that is
 worked out here: a request that says no leave is drawn as one that does not leave by itself ("no limit", no bar, no end), a slot count
@@ -2473,7 +3826,12 @@ pools lead to (cables.js). It is small (the owner, 2026-10-13: "without listing 
 a help tip, and "Clients 6 · Pools 11" — how many clients there are, every one of which goes on to Routing since 1.3.675 (it was
 "4/6", the clients with a cable of all, 1.3.669), and how many pools there are. It
 does not name the pools: they stand in Routing, which a click on the card opens. It lights while a
-client's request runs. The caravan's two model pages are in the bar of every page (1.3.617; the owner, 2026-10-24: "move them
+client's request runs. A router with no outputs — no pool, no model on a machine — says so in words in place of the pools'
+count (issue #114; `routerOutputsState`, `data-t-state` of `board-routing-counts`): "no outputs: requests have nowhere to go"
+while the entry calls nothing at all (`topology.entryModels` read and empty), else "no outputs" — the entry may still call a
+subscription's own model, or its list was not read. Until then the controller kept such a router with a made-up output, «llama
+:8080»; a router whose outputs are no list says nothing and keeps the count. The words, longer than the counts in some languages,
+wrap on a narrow card (`.router-meta.no-outputs`) rather than run past its edge; the counts keep their one line. The caravan's two model pages are in the bar of every page (1.3.617; the owner, 2026-10-24: "move them
 into the row where the language switches"): 📦 Models (the models on the disks and in the libraries) and 🤗 Hugging Face (to
 download more), the first two pills of the bar's row, from its one template (scripts/gen_header.py, `BAR_PAGES`), each opening
 in this tab (2026-10-17); on its own page a link is lit (`aria-current="page"`). They had four homes: two wide buttons in the
@@ -2485,14 +3843,32 @@ After them stand 🔀 Routing and 🖥 Machines ▾ (1.3.684; the owner, 2026-10
 drop-down list is fine"). The button opens the machines, each a link to its page, the one a machine's page shows lit and one that does not
 answer said so (`static/js/header-machines.js`, `HeaderMachines`, started by each page's own script). The list is the controller's, read when
 the button is pressed by `GET /api/machines`, so a page nobody opens the list on asks nothing; reading, no machines, a refusal and an answer with
-no list each say what they are. On /hf the words come from its own table, the same keys with the same words (held by the same test). The row
-holds the words from 1430 px (measured on the six views of the pages in 20 languages; the owner's window is 1440 px); under that only the icons
-stay, each with its hover. The acronym under the brand wraps: as one line of 81 letters it pushed the language picker out of the window on the board.
-Where the bar's three groups do not fit on one line it folds (2026-11-07; the widest bar under 1430 px needs 1107 px): from 1180 px down the
-brand and the page's name stand on one line and the actions at the end of it or of the next; on a phone (720 px and down) the actions wrap among
-themselves, the acronym goes and the bar does not stick. Until then a phone drew every page 880–1200 px wide and cut the bar's end off. The main
-board's bar has the board's width and keeps its grid until the board folds. The bar's menus hang from logical sides, so a page written right to left
-folds and opens them the same way (`scripts/test_pages_fit_phone_css.py`).
+no list each say what they are. On /hf the words come from its own table, the same keys with the same words: /hf words every icon of the bar by the keys
+the bar itself names — its label and its hover (issue #106: a list of its own named three of the eight, and five had no hover) — and
+`scripts/check_i18n_calls.py` holds the table to every key the bar of hf.html names, with the shared words, language by language. The row
+holds the words only while the bar holds them on one line (issue #76, the owner's variant В of 2026-11-14; `static/js/header-fit.js`, `HeaderFit`,
+started by each page's own script): the bar is laid out with the words and read — its grid's tracks against the room inside it — and otherwise it
+keeps only the icons, each naming its page in its hover: its label, then what the page is for (`data-title-i18n` with two keys apart by a space,
+joined by `static/js/title-words.js`, `TitleWords`, on /hf too). It reads again on a resize, a language changed, the fonts come and anything in the bar
+changing (the account's name, the version, the brook's button come after the page is drawn) — at once, not at an animation frame, which a tab in
+the background never draws. Until it has read, or with no script, the bar shows the icons: the state that fits. Until then the words went below a
+width fixed once (1900 px, issue #10), and the four pages that joined the bar after that measurement made it up to 186 px wider than the window
+between 1900 and ~2181 px (measured on the stand: 2086 px of document on 1900 and 1956). The acronym under the brand stays on one line (issue #10).
+On the grid, `HeaderFit` measures the compact row too (#693). If the account, the brook and the other actions still do not fit beside
+the brand and title, the actions get the full second row. Each update measures a single row again so the actions can move back.
+Below 1280 px (1430 on the main board) flex layout wraps the groups as needed. On a phone (720 px and down) the actions wrap among
+themselves, the acronym goes and the bar does not stick. Until then a phone drew every page 880–1200 px wide and cut the bar's end off. A flex
+bar keeps only the icons, and `HeaderFit` tells it by its display, not by its columns: Chrome answers the columns of an element that is no grid
+as they were given, `1fr auto 1fr`, and until 2026-11-15 those read as two tracks of 1 px that fit any room — the folded bar kept its words, and
+a machine's page 1101 px wide stood 1447 px wide. A grid's tracks are read as px laid out or not at all. The page's own name in the middle gives way
+last (issue #120): with the icons it ends in an ellipsis where the bar leaves it no room (cards.css), its whole words in its hover and its name
+for a reader (`HeaderFit` writes both from the name's text, which nothing cuts, as `TitleWords.apply` writes an icon's); with the words it stays
+whole, so the reading sees the words against a whole name. A machine's page is named after its machine, and one of 31 letters stood the bar 52 px wider than a 1280-px window (72 in
+Russian): the middle column took the whole name and nothing in the bar could give. The main board's bar has the board's width and keeps its grid
+until the board folds. Every menu of the bar — the two lists of machines, the account's, the language's: whatever a button with `aria-haspopup`
+opens — hangs from the end of its button, toward the page's middle, at every width (`scripts/test_pages_fit_phone_css.py`). The lists of machines
+hung from their start until issue #120: at the end of the bar they ran off the window, on the hardware map at 1280 px by 33 and 80 px; with a
+machine of 31 letters by 67 and 114 there, and the machines' by 28 on every page with no tour, at every width (measured on the stand).
 The heads of Clients and Machines start on one line, and a title is as far from its first row of buttons in one column as in the
 other (1.3.540: the Machines head had a margin over it, from the days it stood under the pools in one column);
 `scripts/test_board_heads.py` reads the stylesheets and names a margin over one of them. The router detail popover and the router's
@@ -2563,6 +3939,29 @@ ticked and nothing else. Also closes the shared confirm modal (`closeConfirmModa
 `ui.pendingConfirm`). The controller's own cell editor (`te-`), its start-server.sh backups and
 snapshots, and the classic single-server confirmations went with its cells in step 6.9.
 
+The command aside's two panels that say what the cell has **saved** — «Current command» and the history of its commands — are
+`SavedCommand` (issue #377). They are read from the board's row of the cell (`slot.savedCommand`, falling back to the custom cell's
+`COMMAND`; `slot.commandHistory`), not from the form, so they follow the board: `renderCommandCellPreview` draws them on a typed field,
+a pick and a language change, and `CellForm.followBoard` (remote-cells.js) draws them at every reading of the board, which
+`refreshTopology` tells it of — also while a focused field holds the board's own drawing back. Drawn only on a typed field they kept the
+line the cell had before an Apply until the page was reloaded (v2.1.140: Apply at 14:14, and at 14:26 the block still said
+`--resident-budget-gib auto` while the controller served 30). A panel is written only when what it says changed — a reading comes
+every 1.5–5 s, and a rewrite would take the selection of a command being copied and the ↺ button from under the pointer; the history
+counts its words among what it says, so a language change draws it again. A form that holds no kept cell, or a cell the board shows no
+row of, draws nothing: a row that is not shown is not a command that was never saved. Pinned in `scripts/test_js_llama_edit.py`,
+`scripts/test_js_remote_cells.py` and (the call from `refreshTopology`) `scripts/test_js_topology_render.py`.
+
+The llama.cpp panels are the same thing (issue #388): «Command (on client)» (`tr-currentCmdline`) and the baseline `_cmdBaselineTokens` that «New
+command (on client)» is compared with. `setEditCurrentCommand` draws them at the form's **open**, from the form's fields (they have run the
+autofill, so an unedited form says «no changes»); the open also notes which saved config it drew from (`_editCmdKey`, `SavedCommand.configKey`).
+After that the cell saves something — «Apply» — and `CellForm.followBoard` → `SavedCommand.follow()` draws the panel and the baseline again from the
+row's `slotConfig`, asking the controller's `/api/llama-command-preview` for that config (not for the fields: a typed field that is not applied stays a
+change in «New command»). It asks only when the row's saved config is not the one noted, so a reading every 1.5–5 s costs nothing; until the answer
+comes the panel and the baseline keep what they hold (the open blanks them, a follow does not: a blank baseline marks every flag as added); no answer
+asks again at the next reading; an answer outdated by a newer open or follow (`_editCmdSeq`) is dropped. There is one call for «Current command», the
+history and these two, so no panel has its own way of noticing that «Apply» saved. Until #388 only the open drew them: after «Apply» the panel kept
+the command the cell had before it and «New command» marked what was saved as changed. Pinned in `scripts/test_js_remote_cells.py` (`client_command_*`).
+
 What the form shows of a field's words is decided in the markup and two places of code. A **note** is
 `<p class="field-note" data-i18n="…">` and is shown, compact, under its field; the editor's CSS
 (`monitor.css`, `.topo-edit-form .field p:not(.field-note)`) hides every other paragraph of a field —
@@ -2584,20 +3983,44 @@ page just loaded, and a toggle touched for one cell came stated into the next on
 
 - Owns: `_editCmdSeq`. The command tab has no presets (1.3.611): whisper and the TTS engines are runners, and a server
   is a runner, not a preset.
-- Key exports: `applyConfigToForm`, `applyCellKindUI`, `wireCellKindToggle`, `renderRunnerTabs`, `closeConfirmModal`, `setEditCurrentCommand`, `renderCellPreviews`, `buildLauncherCommandPreview`, `launcherModelFolder`.
+- Key exports: `applyConfigToForm`, `applyCellKindUI`, `wireCellKindToggle`, `renderRunnerTabs`, `closeConfirmModal`, `setEditCurrentCommand`, `renderCellPreviews`, `syncLoopSwitch`, `renderOwnCodeNote`.
 - The runner tabs read everything of a runner from the registry (`state.runners`, `rust/crates/admin/src/domain/runner/row_json.rs`): its words
   (`labelKey`, `benefitsKey`, `minusKey` — the costs in the tab's tip — and `needsKey` — why the tab is grey), whether it
-  has llama's flags (`llamaConfig`), a CPU mode (`gpuOnly`), whether it runs on one card (`oneCard`), and for a launcher runner (`LauncherCellMixin`) its
-  preview: `launcher`, `launcherArgs` and `folderRule` are all `buildLauncherCommandPreview` needs. The tables of runner
-  ids that each new runner had to be added to (the costs, the reasons, `nonLlama`) are gone.
-- `renderCellPreviews(pfx)` draws every preview of the form from its fields as they stand: the
-  controller's line for a llama.cpp cell, the page's own line for any other runner, and Strata's draft
-  line. Whoever writes fields a preview reads ends with it; `scripts/test_js_cell_previews.py` pins a
+  has llama's flags (`llamaConfig`), a CPU mode (`gpuOnly`), and whether it runs on one card (`oneCard`).
+- `runnerAvailability(runner, pfx, file)` is that one question — can this engine run this file — and the runner tabs, the launch builder's
+  engine shelf and its quant step all ask it, so no page calls a file good for an engine another page refuses. A file whose architecture
+  some engine claimed for itself (a runner's `stArchs`/`ggufArchs`, `ModelArtifact.declaredBy`) is not run by a wildcard either:
+  «accepts anything» is no evidence (issue #160 — the TTS checkpoint `qwen3_tts` had vLLM standing bright first in the shelf, its start dying
+  on «Transformers does not recognize this architecture» while 📢 Qwen3-TTS stood beside it equally bright and nobody could tell which of the
+  two to pick; the shelf caption had promised the dimming all along). The generic kinds — `safetensors`, `llm-gguf` — answer to no claim and stay open to the wildcard, and so does a file
+  the library holds no architecture for: the board greys what it knows cannot run the file, not what it has not read. A kind a package
+  declares — a folder its table of models names, a file of an ending its `formats` declare (`.basalt`) — is the first kind that package
+  names (`artifacts`), and only an engine that names that kind runs it: a wildcard has no reader for such a container (issue #440: the
+  page wrote the word `basalt` and three kinds of its own; one table of cases with the program, `contract/model_artifact_kinds.json`).
+  An engine that ignores the shared picker is not judged by the picker's model.
+- `renderCellPreviews(pfx)` draws the controller's launch preview for the selected runner, the Strata draft note and the Loop
+  switch of a Qwen4 build (`syncLoopSwitch`). Call it after writing fields the preview reads. `scripts/test_js_cell_previews.py` pins a
   pick, a pick that keeps the runner, a form opening, a backup load and a typed edit on the page's real
   listeners. A typed or chosen edit of ANY field reaches it through the form's own `input` and `change`
   listeners (remote-cells.js): nothing keeps a list of the fields a runner's command reads. A list
   of that kind, in `wireCellKindToggle`, had no `ALIAS`, no draft file, no language field and no port,
   so typing there left "New command" on the old text; it is gone.
+- `syncLoopSwitch(pfx)` (#547) shows the Loop switch of the Strata panel for a Qwen4-35B-A3B build alone (cell-config.js `Qwen4Build`,
+  the rule the config keeps the switch by) and hides it for a Flash-Next pack, a file beside the build and an engine whose row
+  carries no `loop`. Only `renderCellPreviews` calls it: every open, pick, edit and switch into Strata ends there. Under the switch
+  stand the field's help of #530 and one fact of Strata's: with thinking off a request skips Loop (`strataLoopEffortOff`).
+  `scripts/test_js_cell_previews.py` pins it on the page's real listeners: ticked, the line asks `STRATA_LOOP` «1» and the preview
+  shows `--loop on`; a saved build with Loop opens with the switch shown and ticked.
+- `syncBuildFields(pfx)` (#557) hides in the same panel what a Qwen4 build takes none of — the draft's picker and its line, the draft's
+  vocabulary, the reserve of the card — and shows a draft or a reserve the start would refuse. Under the panel a pack and a DeepSeek set
+  read `strataPanelNote`, which says the draft layer their start brings; a build reads `strataBuildPanelNote` (#563): its start brings
+  the build's files and no draft layer. Only `renderCellPreviews` calls it. `scripts/test_js_llama_edit.py` pins both.
+- `renderOwnCodeNote(pfx)` (issue #167) says above the box of the trust what the model these fields name says of its own Python code —
+  `ModelCode.ofConfig` read of the form's own fields (`readConfigForm`'s way: a ticked box is "1"), the Settings step's words
+  (`launchCodeNeeds`), nothing at all while nothing refuses the start. It runs from both redraws of the panel: `renderRunnerTabs`
+  (open, picked model, switched runner, language) and `renderCellPreviews` (every edit, the tick of the box among them), so the line
+  never outlives the field it was read from. `scripts/test_js_llama_edit.py` pins it, negative for an HF repo id, a row whose config.json
+  was not read, a runner that carries no trust and a panel with no such node.
 
 ## remote-cells.js
 
@@ -2621,40 +4044,81 @@ one reserve at a time on a machine. It sends through `postReserve` (the machine'
 new cell is on the board, its flash, the controller's refusal as the toast —
 `rust/crates/admin/src/fleet/engine_cells.rs` holds the words). The Reserve-cell stub under a machine's cells,
 with its "where does the new cell run" dialog (`reserveServerCell`, `reserveEngines`), left in
-1.3.393 (the operator's call): a caravan cell begins at «＋ Add model», an engine's at its shelf. `actOnEngineModel`
+1.3.393 (the operator's call): a caravan cell began at «＋ Add model» (the wizard is gone, issue #11), an engine's at its shelf. `actOnEngineModel`
 unloads a model (confirmed like a stop) or deletes it (the danger look, the machine named); it sends
 no other act — no model is loaded from the board. `cellServiceAction` asks when a start comes back
 `short` — a cell in an engine whose model would not fit into the cards' free memory: the numbers
 ("≥" when the need is the model's file alone), and on "start anyway" the same start with `force`.
 
-«＋ Add model» on a machine's card and page opens the new-cell wizard since 1.3.638 (add-model.js, below): it fills the `tr-` form
-for a new cell (`CellForm.newKey(host)`, "new:<machine>") without its dialog and drives it. The form's own pick still awaits a model the way the dialog opened
-for it did (`mcAwaitPick`): the field is empty, and `modelChoiceOf` — the form's one word on what is chosen, which the selects'
-redraw and memory.js's `selectedModelRows` both ask — answers "no model" for the model, projector and draft while the mark
-stands; the first model picked lifts it, and Apply without one says so before any confirm. Its Apply makes the cell —
-`save-config` with no cell's id makes the cell and answers its name, and a second Apply saves that same cell. No form has a
+The new-cell wizard that «＋ Add model» on a machine's card and page opened (add-model.js, 1.3.638) is gone (issue #11). What the launch
+builder's Start assembles the new cell's config from the launch data (launch-config.js `LaunchConfig.of`). The plan saves
+the config through `save-config` and starts the returned cell through `server-cell/action`. In the Settings tab the operator
+opens the model picker from its field. The picker and memory estimate read the form's model, projector and draft through
+`modelChoiceOf`. No form has a
 PORT field since 2026-11-08: a cell's port is leased by its scout at each start, and a command's preview says `{{PORT}}`
 (`LEASED_PORT`, the twin of `LlamaArgs::LEASED_PORT`). A saved cell reveals the caravan's
 cells on its machine's chips (`CARD_FOLD.reveal`), so the new cell is not saved out of sight.
 
-`CellForm` (`CELL_FORM`, 1.3.625) is the `tr-` form for the cell window's Settings and Memory tabs
-(cell-settings.js): `fill` (the cell's saved config, with or without the dialog), `holds`, `read`,
-`set` (as typing would), `checked`, `locked`, `settle` (what leaving a field does), `save` (the
-dialog's Apply, true when saved — `submitRemoteLlamaStart` answers it; `{confirmed: true}` skips its question when the
-button that called it asked it already — the wizard's Create), `show` (the dialog with the
-form as it stands), `placeMap`, and the events `filled`, `saved` (with the config sent) and `hidden`
-(the dialog closed by any hand, heard by its `hidden` attribute). Every method takes a cell's key — its id, or `new:<machine>`
-for a cell not made yet. `openCellForm(key)` asks its
-keeper first: the dialog of the cell whose edits the window keeps comes up as it stands, another
-cell's form is filled only when the operator lets those edits go.
+`CellForm` (`CELL_FORM`, 1.3.625) is the `tr-` form — the one editor of a cell's settings, standing in the Settings tab
+of its block (cell-settings.js): `fill` (the cell's saved config; `fillCellForm` does the filling and shows no screen of its own),
+`holds`, `read`, `set` (as typing would), `checked`, `locked`, `settle` (what leaving a field does), `save` (the
+editor's Apply, true when saved — `submitRemoteLlamaStart` answers it; `{confirmed: true}` skips its question when the
+caller asked it already), `placeMap`, and the events `filled`, `saved` (with the config sent) and `moved` (the host the
+editor came to and the one it left). Every method takes a cell's key — its id, or `new:<machine>`
+for a cell not made yet. The «Assembly settings» dialog that used to hold this form is removed whole (issue #195, step 2):
+its overlay, its header Apply and Cancel, `openCellForm`, `show`, the `hidden` event and the keeper negotiation went with it.
+The card's ⚙ and every other door lead to the machine's page with the Settings node of the cell
+(topology-nodes.js `openNodeServerDetail`); the tab asks about edits not applied itself (`CellSettings.leave`) before a filling.
+The form's Apply button is the tab's foot's (`data-cell-window-apply`); the busy signal while a save is on its way is the
+foot's own (its buttons disabled), not a header button's.
+
+The editor's DOM is one node, `#cellEditor` (index.html), waiting in its hidden home `#cellEditorHome` between mounts,
+and `mount(hostId)` is the only hand that places it; `hostId()` says where it stands ("" while nothing has placed it — an absence,
+not the home). One node and several hosts, moved rather than copied: copied into two tabs it would be two live editors of one cell —
+two sets of `tr-` ids, and `wired` wires only the first it meets. A node moved within the DOM keeps the listeners it was given,
+so the fields, the runner tabs and the command previews come along; that is why the seam moves the node instead of building it again.
+The form's parts are found under the node itself (llama-edit.js `_cellEditorRoot`), not under its current host — the runner tabs,
+the static tips and the running-cell beam work wherever the editor stands.
 
 A cell is keyed by its id across the module (2026-11-08): `cellServiceAction(cellId, action)`, `deleteServerSlot(cellId)`,
 `renderSchedulePanel(pfx, cellId, schedule)`; a cell's buttons carry `data-cell-id` and are read by `CellButton`. The port
 picker, its swap, the exclusions and the scan went with the port a cell held whether it ran or not, and so did the board's own
 "starting" record of a machine and its stop of every cell (`submitLlamaStop`).
 
-- Owns: the pending-op collections — `_stoppingHosts`, `_deletingSlots`, `_reservingCells` (by machine: a reserve has no cell yet), `_newReservedCells`, `_stoppingCells`, `_pendingCellActions` (by cell id) — plus `_remoteStartWatchTimer`, `_nvidiaSmiSource`, the `_tr*` form state (`_trHostId`, `_trCellId`), and `CELL_FORM` (its hearers and keeper).
-- Key exports: `reserveEngineCell`, `reserveEngineButton`, `preselectModel`, `actOnEngineModel`, `serveEngine`, `submitRemoteLlamaStart`, `cellServiceAction`, `startRemoteStartWatch`, `remoteStartupInFlight`, `openLlamaRemoteEdit`, `openCellForm`, `boardCell`, `formCell`, `bindServerSlotControls`, `formOnControllerMachine`, `CellForm`, `CELL_FORM`.
+A confirmed stop is held by `CELL_STOP_HOLD` (`CellStopHold`, issues #87 and #124): `begin` takes what the cell holds from the board's
+topology before the stop is asked (its figures leave the topology before its memory does), `until` reads the topology anew every 1.5 s
+until it says the cell let go and its card says the memory is free (cell-stop.js `CellStop.freed`) or 120 s pass, and `end` drops a
+refused or failed stop. Its records (`stops`) leave on every way out; the machine's page reads the machine through `over`
+(topology-nodes.js `machinePageView`).
+
+- Owns: the pending-op collections — `_stoppingHosts`, `_deletingSlots`, `_reservingCells` (by machine: a reserve has no cell yet), `_newReservedCells`, `_stoppingCells`, `_pendingCellActions` (by cell id) — plus `_remoteStartWatchTimer`, `_nvidiaSmiSource`, `CELL_FORM` (its hearers and what the form holds: `held` of cell id, machine, cards and CPU, `openedOn`, `wired`, `cachedModels`, `purging`, the editor's `node` and `host`), and `CELL_STOP_HOLD` (the stops under way and what each cell held).
+- Key exports: `reserveEngineCell`, `reserveEngineButton`, `preselectModel`, `actOnEngineModel`, `serveEngine`, `submitRemoteLlamaStart`, `cellServiceAction`, `startRemoteStartWatch`, `remoteStartupInFlight`, `fillCellForm`, `boardCell`, `formCell`, `bindServerSlotControls`, `formOnControllerMachine`, `CellForm`, `CELL_FORM`, `CellStopHold`, `CELL_STOP_HOLD`.
+
+## cell-stop.js
+
+`CellStop` (issue #124): a stop asked of a cell, from the moment it is asked until its machine's readings say its memory is free. No
+machine says "stopping": the scout reports a cell it stops as running, then as stopped once it dropped it, and the cell's own figures
+(`gpuMem`, `ramBytes`) fall apart before its memory goes — on the live page a card held 31 GB ~4 s after "stopped". The record keeps the
+machine as the board read it when the stop was asked: `cardsLeft` says what the cell still holds on each card (its own figure while the
+card measures it; else what the card holds past its other cells and past what was nobody's cell's there then, up to the most it held,
+0 below 256 MiB, null where a reading says nothing), `ramLeft` its own piece of the RAM by the RAM lane's rule (0 once its process is
+gone), `freed` whether every card let it go, `places` the lanes it held. `CellStop.over` is the machine as the stops leave it, as the
+machine's page reads it: each stopped cell's row in the page's phase `stopping` with what it still holds — a piece on a card is what the
+card still measures of it and what no name is on there and was not before, up to the most it held — and `stopping` = {places, measured,
+freed}. Issue #142: while a cell stops, the card's figure of its process is no whole of it — the scout reads the cards every 10 s and their
+processes every 5 s, and a process frees its memory before its card says so (Basalt's process said 6.3 GB while its card held 31.2) — and a
+process gone between two reads is one nvidia-smi cannot name (`CellStop.named`: processes that name themselves — an engine's by the
+engine — are someone's, unless the cell's own, unbound). A card where a piece took what no name is on keeps only the named processes in its `outside`, so the map draws that memory
+once, as the cell's block, never as «other processes». Issue #145: a named process is the cell's own too when the cell's row names no
+process (`namesProcess`: its pid, or any under it — what the controller binds a card's memory by). A report samples the card's processes
+before the cell's view (scout report.rs), and a stop that ends between the two leaves the row with no pid while the list still names the
+process holding the cell's memory — the controller binds it to no cell and lists it outside under its program's name («llama-server ·
+2.3 GB» for a second where the stopping assembly's block stood). Such a name — no engine's, and not one the card's outside carried when the
+stop was asked (`namedThen`) — is taken like what no name is on, up to what the cell held, in the order the cells were made; the card's
+`outside` keeps what no piece took. A row that still names its process keeps every named owner outside: the controller put only other pids
+there. Pure: nothing here touches a page.
+Pinned in `scripts/test_js_machine_head.py` (the issues' timelines, raw and as the page reads it), `scripts/test_js_topology_nodes.py` (the
+head through `machinePageView` with the board's owners) and `scripts/test_js_remote_cells.py`.
 
 ## cloud.js
 
@@ -2737,8 +4201,11 @@ The codex `client_version` the caravan sends to chatgpt.com (and where it came f
 ⚙ — in a subscription account's window (`codexVersionHtml`), not on the card (variant A); no line
 when it is unknown. `isSubscriptionAccount` is the one test for a ChatGPT subscription account.
 
-- Owns: `topologyCloudBusy`, `ACCOUNT_RETURN`, `POOL_CARDS`, `POOL_STEPS`, the reset cards.
-- Key exports: `renderTopologyCloudProviders`, `renderPoolStepDialog`, `poolsRuntimeKey`, `POOL_CARDS`, `POOL_STEPS`, `ACCOUNT_RETURN`, `AccountWindowReturn`, `openCloudPicker`, `openCloudAccountModal`, `finishCloudAccountWindow`, `closeCloudProviderModal`, `cloudAccountWindowState`, `cloudProviderName`, `cloudAccountIconHtml`, `cloudDeleteWords`, `cloudPrice`, `cloudMoney`, `cloudStepSpend`, `saveCloudAccount`, `startCloudOauthLogin`, `pollCloudOauth`, `cancelCloudAccountWindow`, `deleteCloudAccount`, `isSubscriptionAccount`, `codexVersionHtml`.
+- Owns: `topologyCloudBusy`, `ACCOUNT_RETURN`. The lane's singletons moved to their owners (issue
+  #208): `POOL_STEPS` in pool-step-dialog.js, `POOL_CARDS` in pools.js, `RESET_CARDS` in
+  subscription-resets.js — cloud.js imports them and re-exports `POOL_STEPS` / `POOL_CARDS` under the
+  same names, so the page calls them where it always did.
+- Key exports: `renderTopologyCloudProviders`, `renderPoolStepDialog`, `poolsRuntimeKey`, `POOL_CARDS` (re-export), `POOL_STEPS` (re-export), `ACCOUNT_RETURN`, `AccountWindowReturn`, `openCloudPicker`, `openCloudAccountModal`, `finishCloudAccountWindow`, `closeCloudProviderModal`, `cloudAccountWindowState`, `cloudProviderName`, `cloudAccountIconHtml`, `cloudDeleteWords`, `cloudPrice`, `cloudMoney`, `cloudStepSpend`, `saveCloudAccount`, `startCloudOauthLogin`, `pollCloudOauth`, `cancelCloudAccountWindow`, `deleteCloudAccount`, `isSubscriptionAccount`, `codexVersionHtml`, `drawLane`, `drawBoard`.
 
 ## provider-glances.js
 
@@ -2761,9 +4228,13 @@ whole — under the name when the card is narrow, "retry" at the end of the line
 labels run off to the right, past the screen" — the grid of cards has one column that may shrink, `minmax(0, 1fr)`,
 and the reason may break anywhere: test_board_cards_fit_css.py). The rest about an account stands in its window
 (cloud.js). Never its models: Routing has them. No provider — the line that says so.
-`mount(container)` draws into `#boardProviderCards`, binds the "＋"s, ✕, ↺ and ⚙ once on the column,
+`mount(container)` draws into `#boardProviderCards`, binds the "＋"s, ✕, ↺, ⚙ and the plan-limit banner's ▸ once on the column,
 and registers once on `READING_LANDED`: a reading that lands draws the blocks again, then the cables
 (their ends moved when a block grew).
+A row's status says whether the account can serve now (`stateOf`, issue #80): a subscription whose last reading says OpenAI
+refuses its requests (`SubscriptionVerdict`, usage-stats.js) reads "Limit until <moment>" in the warning colour, not
+"Connected"; the banner over its bars then says who refuses, one short line without the moment, and folds out what
+carries requests.
 
 **The credit left (credit-left.js; the owner, 2026-10-17, after adding an Anthropic key and a model: "why can't I
 see how much money is left on this API?").** The provider does not tell: Anthropic's Console shows
@@ -3131,7 +4602,7 @@ board is not drawn anew either.
 
 ## model-schedule.js
 
-When a model is open (1.3.498; the owner, 2026-10-12, visumap scheme caravan-model-schedule): the ⏱ on
+When a model is open (1.3.498; the owner, 2026-10-12, Papyrus scheme caravan-model-schedule): the ⏱ on
 each model of Routing's right column and the window it opens over the board. The window has a
 switch, a week of hours painted with the pointer — an hour open, part open or closed; a press on an
 open hour closes it and every hour the pointer passes, a press on a closed one opens them — and the
@@ -3223,8 +4694,9 @@ provider's icon, the bars, resets, the spend — are callbacks set by cloud.js, 
 know where they are read. The card's CSS (modals.css, `.subscription-pool`, `.pool-*`) sets every
 size itself: the global control sizes made the earlier card heavy.
 
-- Owns: the open steps (`open`), the open parts (`shown`); `carry` is the lane's StepCarry.
-- Key exports: `PoolCards`.
+- Owns: the open steps (`open`), the open parts (`shown`); `carry` is the lane's StepCarry; the lane's
+  one `POOL_CARDS` singleton, built here after the class (issue #208) and re-exported by cloud.js.
+- Key exports: `PoolCards`, `POOL_CARDS`.
 
 ## step-carry.js
 
@@ -3268,8 +4740,9 @@ A new pool also takes its name (the model's by default). `submit()` sends `POST 
 or `/api/pools/create`; a refusal keeps the window and what was chosen. It listens on the board's
 permanent container (`bind`, once) — the window inside is drawn over with every render.
 
-- Owns: `form`, the lists read in this window (`catalogues`).
-- Key exports: `PoolStepDialog`.
+- Owns: `form`, the lists read in this window (`catalogues`); the lane's one `POOL_STEPS` singleton,
+  built here after the class (issue #208) and re-exported by cloud.js.
+- Key exports: `PoolStepDialog`, `POOL_STEPS`.
 
 ## cloud-ref-words.js
 
@@ -3382,8 +4855,9 @@ Every client's cable goes on to Routing since 1.3.675: each sees every pool and 
 `ScoutRelease` is the machine's ⋯ menu item **Update the scout** (`node-scout-update`): one press. It reads
 `GET /api/fleet/scout-release?hostId=`, and `offer` decides from that value alone: no release on this
 controller, a scout that says no release and cannot replace itself, the same release already, the same
-program under another commit (`sameScout`, the rule the controller follows by itself after a delivery), or a new
-one. Only the last asks the operator; yes goes to `POST /api/fleet/scout-update`. A scout busy for now is taken over by the
+program under another commit (`sameScout`, the rule the controller follows by itself after a delivery), a release
+that carries scouts but none for the kind of machine this scout says it was built for (`platform` not among `platforms`:
+a Mac's scout, when the delivery could not build it), or a new one. Only the last asks the operator; yes goes to `POST /api/fleet/scout-update`. A scout busy for now is taken over by the
 controller's own cycle (the owner, 2026-11-08: the menu, with the cycle): the answer says `waiting`, and the words say how often and
 how long it is asked again — figures the answer does not give are dashes — and nothing is watched for. A scout that took the
 release while requests pass through it restarts once they are done: its answer says `waitsFor` (what it waits for, and `mostSec`,
@@ -3392,11 +4866,19 @@ longer; a wait the answer puts no figure on adds nothing to it. "It took the rel
 "it runs the release" are different words: the second comes only when the machine's next report says it,
 and a machine that does not report within a minute (and the wait it said) is named as such, not shown as done.
 
+## scout-platforms.js
+
+`ScoutPlatformNames`: the names on the board of the kinds of machine a release carries a scout for, by the
+words the controller says them in (`platform`, `platforms` of `GET /api/fleet/scout-release`;
+`contract/scout_platforms.json`). Product names, the same in every language; a word the page has no name for is
+shown as the controller said it, never taken for another kind.
+
 ## scout-add.js
 
 The Add scout box under the Machines head: the one way a machine that lends its GPU or CPU joins the
 fleet. `ScoutInstallLine` shows the one command that puts a scout on a new machine, as the controller
-names it (`GET /api/fleet/scout-release`, read when the box opens), with a copy button; a controller
+names it (`GET /api/fleet/scout-release`, read when the box opens), with a copy button, and under it the
+kinds of machine the command works on (`platforms`, `scoutInstallPlatforms`; none said, no line); a controller
 that carries no scout says so and shows no command. Its state is on it (`data-t-state` idle, loading,
 ready, copied, none, error). `ScoutAddForm` takes the address that command printed and pairs it
 (`POST /api/topology/scout/connect`); the box is static markup beside the lane, so a typed address
@@ -3429,8 +4911,11 @@ limits…" (`sub-usage-loading`). Until 1.3.463 a refresh forgot the reading fir
 vanished from the card until the answer came. A step's fold carries its account's "⇄ 30 days via the caravan" line
 (`proxySpendHtml`): requests, tokens and the total at API prices (cents below a hundred dollars, `Money.dollars`, money.js — it used to be whole
 dollars, and said "≈ $0" for $0.07), its hover saying on a
-subscription that the subscription covers it. The step's own model share stands in the step's head
-(`proxySpendOf` → `cloudStepSpend`, cloud.js).
+subscription that the subscription covers it. A model the price table does not know is named, never added in as $0
+(`SpendCost`, issue #79): "API price unknown: <models>" when no request had a price, "≈ $12 at API prices, without
+<models>: price unknown" when some had — the controller counts each model's requests with no price (`byModel[].unpriced`).
+The step's own model share stands in the step's head
+(`proxySpendOf` → `cloudStepSpend`, cloud.js). A limit bar's number says it is what is left, "49% left" (issue #81).
 
 A subscription step's limit bars carry the step's two levels (`subscriptionLimitRowHtml(id, lim,
 step)`; the operator, 2026-10-11): ▲ the stop under the bar, red, and ▼ the switch over it, yellow
@@ -3489,28 +4974,35 @@ error, and "—" for a duration it never had, not "0ms".
 
 The System page's sections: section tips, project git branch (an image build has none: the chip
 names its commit, `projectGit.baked` — it read "git: docker"), Known Problems, controller info,
-the llama.cpp check/update and archived builds, and the repair-user-service flow. (The
-controller's own service/runtime/CPU/GPU summaries and the start-server.sh revert went with its
-cells in step 6.9.) The vLLM section picks a machine (`#vllmHost` — its value is the machine
+the GPU driver, security, the models-disk GC and the repair-user-service flow, and the window the
+board's crash banner opens to restore a machine's archived llama.cpp build (`openRestoreBuildModal`,
+always with the machine). (The controller's own service/runtime/CPU/GPU summaries and the
+start-server.sh revert went with its cells in step 6.9; its own llama.cpp — the build's chips, its
+archive, the check and the update window — with #433, after #428 took the build and its
+`/api/llamacpp*` routes.) The vLLM section picks a machine (`#vllmHost` — its value is the machine
 shown; empty asks for the controller's own) and shows, updates and rolls back the vLLM in that
-machine's venv through its scout (`/api/fleet/vllm*`).
+machine's venv of before through its scout (`/api/fleet/vllm*`). A machine that holds a version of
+vLLM's package whole gets one line instead — the version its assemblies start on — and a link to
+/engines, where its versions are installed, chosen and deleted (#229); a machine still on its venv of
+before gets the line that vLLM comes from its package now under the old block.
 
 - Owns: nothing mutable.
-- Key exports: `openSystemInfoModal`, `checkLlamaCpp`, `openUpdateLlamaModal`, `loadVllmPanel`, `pollVllmUpdate`, `renderKnownProblems`, `renderProjectGitBranch`.
+- Key exports: `renderControllerInfo`, `loadDriverPanel`, `loadVllmPanel`, `pollVllmUpdate`, `openRestoreBuildModal`, `renderKnownProblems`, `renderProjectGitBranch`.
 
 ## polling.js
 
 State loading and every polling loop: `loadState()` against `/api/state`; the self-rescheduling
-live-refresh chain (every `LIVE_REFRESH_MS`, 1.5 s — the git chip from `/api/project-git`, then
-the board; it fetched the whole `/api/state` for that chip until step 6.9; on Routing the topology alone, `refreshRoutingState`); the
+live-refresh chain (every `LIVE_REFRESH_MS`, 1.5 s — the board's topology; it read the header's checkout chip from
+`/api/project-git` too until issue #84, and the whole `/api/state` for that chip until step 6.9; on Routing the topology as well,
+`refreshRoutingState`); the checkout chip read again when the page comes back into view (`CheckoutChip`); the
 hover-driven monitor drawer (nvidia-smi with a localStorage-persisted interval, routable to a
 remote client); and the 1 s system/topology monitors that feed `ui.latestSystemMonitor` (which in
 turn drives activity classes, runtime panels and Routing queue nodes). A partial monitor answer
 is appended to the samples, the incidents and the scouts' rows (`hosts`); the controller's own
 token-speed series (`tokenGenSamples`) went with its cells in step 6.9.
 
-- Owns: every timer and inflight guard — `liveRefreshTimer`, `liveRefreshInflight`, `monitorState`, `systemMonitorTimer`, `topologyMonitorTimer`.
-- Key exports: `loadState`, `scheduleLiveRefresh`, `refreshRoutingState`, `LIVE_REFRESH_MS`, `startTopologyMonitor`, `startSystemMonitor`, `bindMonitorDrawer`, `formatTps`, `formatCtxTokens`.
+- Owns: every timer and inflight guard — `liveRefreshTimer`, `liveRefreshInflight`, `monitorState`, `systemMonitorTimer`, `topologyMonitorTimer`, and the checkout chip's reading (`CHECKOUT_CHIP.reading`).
+- Key exports: `loadState`, `scheduleLiveRefresh`, `refreshRoutingState`, `LIVE_REFRESH_MS`, `CheckoutChip` / `CHECKOUT_CHIP`, `startTopologyMonitor`, `startSystemMonitor`, `bindMonitorDrawer`, `formatTps`, `formatCtxTokens`.
 
 ## charts.js
 
@@ -3522,6 +5014,25 @@ open). A node's route activity counts the requests its cells served (`nodeEndpoi
 controller's own machine (`controllerMachine`) also answers on 127.0.0.1 — the proxy on it reaches
 its cells over loopback. The monitor's correlations (every local route with a request in flight,
 whichever machine serves it) belong to the fleet-wide picture only.
+The Server card (`drawTopologyServerStats`, the controller's own machine) reads every figure through `ServerFigures`: the value over
+a chart and the chart's own line read one thing, the figure or `null` where the controller measured nothing — a memory it could not
+read (`memory.ok` false), a processor share or a rate no two readings gave (the first sample after a start; a Mac, which has no
+`/proc`). Its charts are drawn with `gaps`: `null` breaks the line and stands no bar (`drawMetricChart` leaves such a sample out of
+its bucket, for bars as for lines), and the value says «—»; a measured 0 stays 0. The value said «—» while the line drew 0 % used,
+an unmeasured machine drawn as an empty one (issue #137).
+The VRAM and Power charts (`drawTopologyVramHistory`, `drawTopologyPowerHistory`) read the cards' figures through the same
+`ServerFigures` (`vram`, `power`) and draw with `gaps`: a point no card measured breaks the line and says «—», a measured 0 stays 0,
+and the Power scale stands on measured watts alone. They drew an unread card as 0 % of memory and 0 W — an idle card nobody measured
+(issue #150). `NodeGpuTelemetry.sample` no longer invents a 0 % share for a memory nobody read: the share is missing, as the watts are.
+The GPU card's activity chip (`topologyGpuActivity`, the monitor's `correlatedActivity.gpu`) reads the card's load and VRAM share
+through `CardFigures.load` — the one rule of a device's figures, the same the node cards' rows read by: a figure the card never named
+says «—» («— GPU · — VRAM»), a measured 0 stays 0. It drew an unread card as «0% GPU» and dropped an unmeasured VRAM share silently
+(issue #211); the controller now names such a figure null (`gpu_sample`, `Activity::correlate`), as the scout's own rows do.
+The incidents panel (`IncidentRows`) draws the newest eight rows, one per incident the operator can tell apart: a kept record's
+`key` once, however many answers carried it, and requests the panel would draw alike (the same moment, words and way) as one row
+with "×N"; the board's "⚠" counts these rows (issue #78).
+The controller keeps the exit name in `exit` and passes `upstreamType` through to new incident records. Draw a cloud only for
+a cloud exit. Older records without a type keep their literal text. A leading cloud in a name can belong to the operator.
 A machine's GPU panel (`NodeGpuTelemetry`) is ONE panel for the machine, however many cards it has, and its figures are
 the machine's: the busiest card's load, the cards' memory and power added up ("4.8 / 55.8 GB", the title names each card),
 the history merged by time; a card the monitor did not read is "—", not 0. A machine with two cards used to show the
@@ -3754,7 +5265,7 @@ before. Pinned by `test_js_river_frogs.py`: only what can break unseen; how they
 - Pinned by `scripts/test_js_river.py`, `scripts/test_js_river_minnow.py`, `scripts/test_js_river_trout.py` and
   `scripts/test_js_river_frogs.py`.
 
-## hf-page.js / hf-catalog.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-text.js
+## hf-page.js / hf-catalog.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js
 
 The HuggingFace browser at `/hf`, as classes. Two columns and a dock: on the left the search, its
 filters, the HF token and the list with two tabs (results, ★ favorites); on the right the
@@ -3763,28 +5274,59 @@ repository; along the bottom the selection plan and the downloads. The header is
 - **hf-page.js** — the entry (`HfPage.boot` on `DOMContentLoaded`) and `HfDialog`, the page's own
   question. Clicks are delegated to containers that never change; `paint()` rewrites a container
   only when its markup changed and puts focus back; the list is not redrawn while a pointer is
-  held over it (a row replaced between mousedown and mouseup swallowed the click). A repository's
+  held over it (a row replaced between mousedown and mouseup swallowed the click); a comment box
+  being typed in is not rewritten — `paint()` hands the container to `HfPaint` to draw around it,
+  and when the new markup has no place for the box (its row left) the container waits until the box
+  is let go. One reading of `/api/model-notes` gives the list its marks and the boxes their comments;
+  it is read again when the page comes back into view (they are written at /models too, most likely in
+  another tab), and when a repository is opened after a reading that failed. A repository's
   file list and on-disk check are one request pair however many callers ask. Loads the token,
   the favorites and the jobs at start and marks the page ready with how many got nothing.
-- **hf-catalog.js** — `HfRepoFacts` (one repository: size read off the name as a whole token,
-  capabilities, format, date, what is on disk: GGUF files and checkpoint folders) and `HfCatalog` (results, server-kept favorites,
+- **hf-catalog.js** — `HfCheckpoint` (one folder a repository downloads whole, issue #441: a row of the answer's
+  `table` — a package's table of models that lists the repository, #437, the folder its runner reads — or the safetensors
+  checkpoint; what the row and the question before its download call it, its format or the word of its runner's field, and
+  which row a button names, by its kind and its folder; the keys of before, `ctranslate2` and `translate`, are not read),
+  `HfRepoFacts` (one repository: size read off the name as a whole token,
+  capabilities, format, date, what is on disk: GGUF files and checkpoint folders, what a box on the card can tick — `pickable`, the
+  files the caravan reads and the weights of a format it does not read, issue #483) and `HfCatalog` (results, server-kept favorites,
   filters, faceted chip counts, a stable sort by downloads/likes/size/date/AA/Open LLM). A filter
   that cannot tell yet does not count as a match, and the list says how many it hid. No DOM.
 - **hf-bench.js** — `HfBench`: benchmarks per repository (one request each, a background queue a
   newer queue replaces), the frontier list, and the AA Intelligence score drawn on the frontier's
   scale — ticks in the list rows, the model between its two neighbours in the repository header,
   the full panel with group names and descriptions in the page's language.
-- **hf-repo-view.js** — `HfQuant` (rank, bits, low quants, the quant in a file name — the `-00003-of-00006`
-  tail of a split model's parts is cut off first, as `rust/crates/admin/src/models/hf.rs` cuts it for the files of the listing; both are run
-  against the one table `contract/hf_quant.json`) and
-  `HfRepoView`: quants grouped by bit depth with the low groups folded, a split quant as one row (until 1.3.565 only
+- **hf-repo-view.js** — `HfQuant` (rank, bits, the average bits the one rank table holds, the quality band a quant
+  earns by those average bits (`band`, `isLow` asking it — issue #274, guarded by `scripts/check_quant_band.py`),
+  the quant in a file name — the pattern is built from the dictionary's
+  two lists, `quants` and `prefixes`, whose word-for-word mirrors stand here and `scripts/check_quant_rule.py` holds equal to the file;
+  the `-00003-of-00006` tail of a split model's parts is cut off first, as `rust/crates/admin/src/models/hf/quant.rs` cuts it for the files of the listing; both are run
+  against the one table `contract/hf_quant.json`, issue #217: a UD- variant keeps its prefix and is a label of its own) and
+  `HfRepoView`: the head (name, ☆, Verify, and under them the owner's comment on the model, drawn by the `HfComments`
+  it is given), quants grouped by bit depth, a group folded only when EVERY quant on it loses too much (issue #274:
+  the fold used to ask a bit-depth number of its own, so a whole shelf went away while a 3.8-bit first choice stood on it),
+  a split quant as one row (until 1.3.565 only
   `BF16` and the `IQ…` quants were: every part of a `Q8_0` or `Q4_K_M` model read its own tail as its quant, so each part
   was a row of its own on the page and, as a quant names the folder a file lands in, a folder of its own on the disk),
-  companions (every mmproj, the MTP nearest the chosen quant), our copy against Hugging Face
-  (✓ same / ⇪ another build / ? cannot tell, sha256 when verified), the safetensors checkpoint,
+  companions — every file the server's one rule (`ModelListing::gguf_kind`) does not call a model, which the page lists by
+  what it is and never as a quant: every mmproj, the MTP nearest the chosen quant, a model's vocabulary, its tokenizer, its
+  vocoder, each in a grey badge of its own word (#169: the page kept its own list of three kinds while the library kept its own rule,
+  and the two had drifted — LFM2.5-Audio's tokenizer, hidden in the library since #146, stood here as a second Q8_0 to download),
+  our copy against Hugging Face
+  (✓ same / ⇪ another build / ? cannot tell, sha256 when verified), the folders it downloads whole — a row of a package's
+  table of models for each folder a table gives the repository (its format's badge only where the answer names one, the two
+  Qwen4 builds as two rows, the button naming its folder) and the safetensors checkpoint —,
+  the weights of a format the caravan does not read (issue #483: the server's `otherWeights` — in a repository with no checkpoint, a
+  name ending in a framework's format, `.onnx`, `.bin`, `.pt` …, or in one of the caravan's behind a tail, unsloth's `.gguf_file`
+  Engram tables; they lay in the folded grey card beside the licence, with no box to tick) as an open section, a box on each, under
+  it where they land — `<model>/<author>/default/`, the folder the download names — and that the caravan neither lists nor starts
+  them; it has no column of what we have, since the page does not look for them on the disk and an empty column would read as "not
+  here"; no weights, no section —
   the model tree and the other files. What we have of a file is shown for this disk (✓ ⇪ ?, 🗑,
   Verify) and for every library holding a copy (📚 with the same comparison, a violet row when only a
-  library has it) — from `libraryFiles` of `/api/hf/local-check`. A checkpoint folder on this disk
+  library has it) — from `libraryFiles` of `/api/hf/local-check`. Beside the local count on the repository
+  list row, 🖥 names the machines that reported shelf copies in `localFiles[].alsoOn`, with the shelf
+  paths and sizes in the tooltip. Two parts of the same cached quant share one entry in that tooltip.
+  A checkpoint folder on this disk
   (`checkpointFolders`) gives a repository with no GGUF file the Verify button too, and the answer
   for it is one line per copy under the checkpoint row — counts of what matched by hash, differs, is
   missing, has the wrong size, or was held by size only because the hub gave no hash (a gated
@@ -3798,6 +5340,34 @@ repository; along the bottom the selection plan and the downloads. The header is
   whole is never "chosen", so it marks no companions. The page keeps the selection to the same rule at every repaint of the
   repository on show (`pruneSelection`, `HfDownloads.unpickWhere`): a file that landed since it was ticked, or that a verify found the
   same, leaves it. Files in a running job are not covered: the job's files are out of the selection, the box on them is not shut.
+- **hf-comments.js** — `HfComments`: the owner's own comment on a model, written where the model is looked at
+  and where it downloads (the owner, 2026-11-08: "while I look at a model or while it downloads, I want to write my
+  own comment about it right there"). It is the comment /models shows — `modelComments` in the admin document,
+  `POST /api/model-notes` with `field: "comment"`, one for the model whatever its quants — not a second store: a
+  repository's model is the folder its download lands in (`HfDownloads.modelOf`, the repository's name: the
+  same folder `LibraryPath.model` reads off the path of every file the download makes, pinned against it), and a
+  model not downloaded yet keeps its comment under that folder's name, which the controller takes whether the
+  folder is there or not. Nothing is moved when the download lands. Two authors of one model share it, as they
+  share its mark. The box stands in the repository's head, under its name and ☆ (`hf-repo-comment`), and in the
+  row of each download that names a repository (`hf-download-comment`); both draw from one state, so a comment
+  saved in one shows in the other. No box until the comments are read, nor after a reading that failed, which
+  says why: an empty box over a comment it did not read would save over it; a later reading that fails keeps
+  what was read. Typed words are kept in the object, not in the markup (a redraw shows them, a failed save keeps
+  them); letting the box go — a click elsewhere, or Enter, which lets it go — sends them, unless they were not
+  touched since the box opened (it may show a comment older than a reading that landed meanwhile, and must not
+  write it back) or are what is kept; Shift+Enter is a new line, an input method's Enter is its own, Escape puts
+  back what is kept. One save of a model at a time, the newest words last, so the controller keeps what was typed
+  last. Beside the box: saving, saved (it goes after 4 s), removed, or not saved and the controller's reason (a
+  viewer's "read-only account") with the words still in the box. The page draws again on the next turn, after the
+  focus has moved, so a press in another box is not drawn away. Its name and placeholder, and saved and removed,
+  are the models page's words, copied under the models page's keys (`mdl…`), which `check_i18n_calls.py` holds
+  equal language by language.
+- **hf-paint.js** — `HfPaint`: a container drawn anew around a field being typed in (`data-hf-keep`). The dock is
+  redrawn every poll of a running download, 600 ms apart, and a field rewritten under the person typing in it loses
+  what an element holds and markup cannot: the caret, the selection, undo, an input method's half-made word. So the
+  field and every element it sits in stay the same objects, each takes the attributes the new markup gives it, and
+  everything beside them is the new markup; the progress beside a comment box moves on while it is typed in. When
+  the new markup has no place for the field, or puts it in other elements, it writes nothing and says so.
 - **hf-downloads.js** — `HfDownloads`: a selection across repositories and its plan (where each
   file lands as `<model>/<author>/<quant>/`, whether it fits with room to assemble a split file,
   what it would write over); one job per repository; jobs polled while they run or retry, Cancel
@@ -3817,20 +5387,78 @@ repository; along the bottom the selection plan and the downloads. The header is
   Jobs survive a reload through the server's list, with this browser's copy as the fallback. A job the hub refused at a gated repository carries
   `access` (the repository's page, where its terms are accepted): the page that started the job
   opens it in a new window once, a job a reload brought back does not, and the row's "Open the
-  page" button opens it any time — also when the browser would not open the window.
-- **hf-text.js** — the page's words: `HF_LANGS` (a mirror of `LANGS`), the twenty-language `HFS`
+  page" button opens it any time — also when the browser would not open the window. A job's row carries the comment
+  of the model it downloads (`commentHtml`, the page's `HfComments`), a failed one too; an interrupted partial does not.
+- **hf-text.js** — the page's words: `HF_LANGS` (a mirror of `LANGS`), the six-language `HFS`
   table, `HF_TOUR`, `HfText` (`t`, `ago`, `tour`) and `HfFormat` (counts, sizes, `eta`). The page does not load the shared
   dictionary. `check_i18n_calls.py` holds the table to the shared rules (every key in every
   language, same placeholders, actually translated); `check_tour_i18n.py` the tour and the mirror.
   `HfFormat.eta` words a time left with the rule of `pace-rule.js` — the same rule the models page uses —
   and the table holds its three phrases (`moveEtaSeconds`, `moveEtaMinutes`, `moveEtaHours`) as copies of the
   shared dictionary's, which `check_i18n_calls.py` compares language by language, so one wait does not read
-  two ways on two screens.
+  two ways on two screens. The models page's words for the owner's comment are held so too.
 
 Nothing on disk is deleted or written over without a question: 🗑 asks, clearing the token asks, a
 download larger than the free space asks, and a download that would land on a file already there
 is refused by the server (`code: "exists"`) until the page has asked and resent it with
-`replace: true`. Snapshots: `scripts/test_js_hf_{catalog,repo_view,bench,downloads,page}.py`.
+`replace: true`. The owner's comment is the one text the page writes without a question, as /models does:
+it is the owner's own words, and Escape puts back what is kept until the box is let go.
+Snapshots: `scripts/test_js_hf_{catalog,repo_view,bench,downloads,comments,paint,page}.py`.
+
+## quants-page.js / quant-name.js / quant-carousel.js
+
+The pages that read a quant's name aloud. **quant-name.js** is the reading and nothing else: `parts` breaks a
+name into its tokens (an unreadable name is `null`, not a guess), `note` and `chipsHtml`'s chips, the legend and
+its groups (`legend`, `legendGroups` — each token answers exactly one of the groups' questions), the size as a
+share of an F16 file (`sizePct`), the steps up the table (`better`), and one `reading()` that carries all of it
+for a cell's window (issue #73). It also holds the WORDS a band wears — its short word (`BANDS`, `bandWord`),
+its colour's name (`tone`) and the order of the scale (`STEPS`, `step`) — and the FAMILIES the names fall into
+(`family`, `sharedTokens`, `variant`: what a row says that its family's header does not). The VERDICT is not
+here: `band()` asks `HfQuant.band()`, which decides by the AVERAGE bits the one rank table holds (issue #274;
+`scripts/check_quant_band.py` keeps both apart, and a page naming a band key is red).
+
+**quants-page.js** is `/quants`, redrawn by issue #274 to the owner's variant 1 «Поиск и одна таблица»: what a
+quant is, the owner's example of a choice (IQ4_XS against Q4_K_S) first, ONE list of the 44 weighed names after
+it, and only then the key to the columns and the formats. The list is grouped by family — a family's header is a
+row of its own, so what every name of it shares is said once and a row keeps what sets it apart (a token may say
+so with `row`: the legacy header already says «legacy», so `Q4_0` adds nothing and `Q4_1` adds only «+ offset»).
+An em dash is drawn where a row adds nothing, which is a said «nothing», not a blank indistinguishable from
+«unknown». A search finds by name,
+letter or number (every typed word must stand in the name), the family chips are the shared `Pill` of /engines,
+and a search that matches nothing says so with the words typed. Typing repaints `[data-t="quants-rows"]` and the
+count only — the field is not drawn again, so the caret survives. The bands' ranges stand under the table as one
+line read from the same table, which is why they cannot drift from the column beside them; the second list of 44
+band chips and the scale's steps are gone, and their styles with them. The list fits the width it is given
+(item 6): `table-layout: fixed` with the columns as shares of the page, no floor of px, nothing beside it
+scrolling sideways; under 760 px the page spends its room on the words — the narrow gap, the fact's size, the
+size bar beside its percent on one line — because measured at 390 px the desktop's numbers made every row
+85 px tall and the list 900 px longer than the same words need (`scripts/test_quants_css.py` holds the phone
+block to those four rules).
+
+**quant-carousel.js** is the launch's quant step (issue #263, drawn as the owner's «Микс A2», issue #268): the
+dot-axis of quality with a dot per quant the table weighs, placed by its average and wearing its band's token,
+and the short cards of the same quants, worst first. Its `chip()` and the machine page's chip print the same two
+facts because both ask `QuantName.reading`. Snapshots: `scripts/test_js_quants_page.py` (the page and, through its
+re-export, the reading of a name), `scripts/test_js_quant_carousel.py`, `scripts/test_js_quant_row.py`,
+`scripts/test_quants_css.py`, `scripts/test_quant_scale_css.py`.
+
+## launch-safety.js
+
+`LaunchAssembly` owns the optional fixed snapshot of a new launch, without creating a cell or saving a shared set.
+What each of the two guarded switches shows is decided by `SwitchState` (launch-switch-state.js, issue #87, the owner's
+variant Г): its state, where the lever stands, the lamp (grey, amber while starting or stopping, green, red), whether its cover
+is lifted and striped, the constant label, the line under it and its hover — from what the builder, the plan and the board
+know, with no DOM; the redesign of the block (issue #104) reused it as it was. `LaunchSafety.html` draws a `SwitchState` and nothing
+else, in one form — in the launch path among its steps (launch-path.js); `MachineBuild.switches` hands the decision its facts. Releasing the snapshot retains the builder's selected parts; a fixed
+launch alone supplies a virtual map cell. Power uses the existing plan or cell action and its confirmation, with no new API;
+a saved assembly has no Start or Stop of its own beside its power switch, and a cell dragged off the lanes presses that switch. A confirmed stop
+holds "stopping…" until the topology says the cell let go and its card says its memory is free (remote-cells.js `CellStopHold`, issue
+#124), so the switch never flips back on and no "ready to start" comes while the card still holds the cell's memory.
+The live machine patch writes again only the part of the block that changed (`MachineModels.patchBuild`: its own tag, the path, the
+stage) when placement or observed cell phase changes. The fixation cover closes while the saved assembly shown runs, and the circuit
+animation requires phase `running`.
+See [the selected behavior](launch-safety.md), `scripts/test_js_launch_safety.py` (states by value, negative transitions) and
+`scripts/test_launch_panel_css.py` (the look, and the six languages' words measured to fit).
 
 ## Invariants for contributors
 
@@ -3851,3 +5479,29 @@ is refused by the server (`code: "exists"`) until the page has asked and resent 
    unambiguous and greps trustworthy.
 6. One-line-body functions (`function f(x) { return y; }`) are fine — the splitter bug that once
    swallowed them into the preceding item is fixed. The split tooling ran once and is gone.
+
+`request-reasoning.js` owns per-request reasoning badges, requested/forwarded details and concurrent model request lists. `test_js_request_reasoning.py` checks absence, adaptation, budgets and parallel request identities.
+
+
+## engine-ids.js / engine-ids-view.js / engine-id-windows.js / engine-id-form.js / engine-ids-drag.js — the block «Engine IDs» on /engines (#649, step 2)
+
+The block over the list and the card of /engines (`<div id="enginesIds">`, anchor `#engine-ids`): the engine IDs the caravan keeps — the number
+it gives (`E1`…), an optional name, an engine and a rule of version («by package»: it follows the package's pin; «exact»: it stays on one
+version). Which version of an engine its assemblies start on is the ID's choice, not the machine's. The data is `GET /api/engine-ids` and the
+writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other route of its own.
+
+- `EngineIds` — the list as read, `state` (`asking` / `read` / `failed`: a list not read is never an empty list), `takers(engine, version)`,
+  the order a drop gives (a whole permutation, written at once), and `write(path, body)` that returns `{done, error}`: the refusal is the
+  caller's to say — a window says its own, the block keeps only the order's.
+- `EngineIdsView` — the table: grip, number and name (`EngineIdLabel`), engine, version with its rule, assemblies, commands, machines without
+  the version, and for an administrator «Name…», «Reassign…», «Delete»; folds; reading, failed and empty say so.
+- `EngineIdWindows` — the windows, each one native dialog (`AliasWindow`): «＋ Engine ID», «Reassign…» (both ask `preview` before they write and
+  draw «What moves»: was → becomes, assemblies, commands, the warning when the engine changes, machines without the version), «Name…» and
+  «Delete» (a refusal that names the assemblies the ID holds, else one question). A refusal of the controller is said inside the window by
+  `AliasRefusal` and the window stays.
+- `EngineIdChoices` / `EngineIdForm` — which engines (the ones added to the caravan) and versions (the pin, what a machine holds whole, what the
+  package names) can be chosen, and the body a preview or a write takes; an engine with no package versions has the version «none».
+- `EngineIdsDrag` — a row is dropped before the row it lands on (upper half), after it (lower half) or last.
+
+The card's versions and the update window read who takes a version from `EngineIds` (`EngineCard.takesHtml`, `EngineUpdateView.afterHtml`).
+Pinned by `scripts/test_js_engine_ids.py` and `scripts/test_js_engine_versions.py`.
