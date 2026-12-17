@@ -31,6 +31,7 @@ pub mod proxies;
 pub mod runner_presets;
 pub mod system;
 pub mod topology;
+pub(crate) mod weight_endings;
 
 use crate::web::RouteTable;
 
@@ -65,6 +66,8 @@ impl AllRoutes {
             hf::HfRoutes::ROUTES,
             fleet::FleetRoutes::ROUTES,
             engine_ids::EngineIdRoutes::ROUTES,
+            weight_endings::WeightEndingRoutes::ROUTES,
+            weight_endings::WeightEndingRoutes::AGENT_ROUTES,
             engine_installs::EngineInstallRoutes::ROUTES,
             engine_copies::EngineCopyRoutes::ROUTES,
             cells::CellRoutes::ROUTES,

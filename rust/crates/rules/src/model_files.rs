@@ -97,14 +97,16 @@ impl TableFolders {
     }
 }
 
-/// The formats of one weight file a library holds, by the ending of the file's name (#435): GGUF, the library's own, and the formats
-/// the engines' packages declare their engines read (`models.formats`, docs/engine-packages.md), each word an ending without its dot. The
-/// program writes no format but the library's own: the controller gathers the declared ones from its packages (admin
-/// `RunnerRegistry::weight_formats`) and tells them to what walks a folder without the packages at hand — the child that looks inside a
-/// store, a scout's look at a folder. A walk told none counts by GGUF alone; a format a package declares is seen by every walk at once.
+/// The formats of one weight file a library holds, by the ending of the file's name (#435): GGUF, the library's own, the formats
+/// the engines' packages declare their engines read (`models.formats`, docs/engine-packages.md), and the endings the operator added
+/// (#722), each word an ending without its dot. The program writes no format but the library's own: the controller gathers the declared
+/// ones and the added ones in one place (admin `RunnerRegistry::weight_formats`, the words it is told by `domain::WeightEndings`) and
+/// tells them to what walks a folder without the packages at hand — the child that looks inside a store, a scout's look at a folder. A
+/// walk told none counts by GGUF alone; a format once gathered is seen by every walk at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeightFormats {
-    /// The formats the packages declare, in small letters, each once, in the order said: never the library's own, never `*`.
+    /// The formats besides the library's own: those the packages declare and those the operator added (#722), in small letters, each
+    /// once, in the order said: never the library's own, never `*`.
     declared: Vec<String>,
 }
 

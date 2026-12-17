@@ -1021,6 +1021,40 @@ fn a_file_of_a_format_a_package_declares_is_a_model_and_every_row_says_its_forma
     stand.app.runners.linked(Vec::new());
 }
 
+/// Issue #722: an ending the operator added makes a file a weight the same way a package's word does — a row of kind `model` here, and one
+/// in a library the child walked — and the words of a table's folder still stand together: a Qwen4 build does not come apart into its
+/// `.strata` file and its PLE table. No word is the rule of before, when a `.strata` of no build was nobody's model.
+#[test]
+fn an_ending_the_operator_added_makes_a_strata_file_a_model_here_and_in_a_library_and_keeps_a_build_whole() {
+    let stand = Stand::new("spoken-ending");
+    let here = "Hy4-Flash-Strata/strata-engine/Hy4-Flash-SQ-64.strata";
+    let there = "Hy4-Flash-Strata/strata-engine/Hy4-Flash-Vision.strata";
+    stand.put(here, 62_030_467_072, &json!({}));
+    let build = put_build(&stand, "compact");
+    let libraries = [library(json!([{"path": there, "size": 934_092_800, "mtime": 1_780_000_000}]))];
+    let before = stand.rows(&libraries);
+    assert!(
+        !before.by.contains_key(here) && !before.by.contains_key(there),
+        "negative: no word yet, and the files are nobody's models"
+    );
+    stand.app.runners.spoken(vec!["strata".to_string()]);
+    let rows = stand.rows(&libraries);
+    for rel in [here, there] {
+        assert_eq!((&rows.by[rel]["kind"], &rows.by[rel]["format"]), (&json!("model"), &json!("strata")), "{rel}");
+    }
+    assert_eq!(rows.by[here]["size"], json!(62_030_467_072_i64), "a file of 62 GB is weighed as it is");
+    assert_eq!(rows.by[there]["libraryOnly"], json!(true), "the library's file came over the child's walk of the same endings");
+    let inside = format!("{}/", build.place.folder);
+    let of_build: Vec<&String> = rows.order.iter().filter(|path| path.starts_with(&inside)).collect();
+    assert_eq!(of_build.len(), 1, "negative: the word splits no build — one row of its folder, as before");
+    stand.app.runners.spoken(Vec::new());
+    let back = stand.rows(&libraries);
+    assert!(
+        !back.by.contains_key(here) && !back.by.contains_key(there),
+        "negative: the word back takes both files out of the list"
+    );
+}
+
 #[test]
 fn basalt_packs_are_library_models_even_when_their_metadata_has_no_gguf_runner() {
     let stand = Stand::new("basalt");

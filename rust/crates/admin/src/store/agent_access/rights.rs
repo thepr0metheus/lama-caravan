@@ -22,6 +22,8 @@ impl AgentRequest {
         ("params.read", &["groupId"]),
         ("aliases.write", &["groupId"]),
         ("sets.write", &["engineId"]),
+        // The operator's list of weight endings (#722): one list for the whole caravan, so a grant for it names no resource at all.
+        ("weightEndings.write", &[]),
         ("drafts.prepare", Self::PLACEMENT),
         ("assemblies.start", Self::PLACEMENT),
         ("assemblies.startAssigned", &["hostId", "engineId", "modelId", Self::GPU, "cellId"]),

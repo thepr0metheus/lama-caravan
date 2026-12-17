@@ -967,6 +967,30 @@ BREAKAGES = {
         ([], "rust/crates/admin/src/fleet/launch/migration.rs", "    /// A complete, self-contained start script.", '    fn models(llama_home: &std::path::Path) -> std::path::PathBuf { llama_home.join("models") }\n\n    /// A complete, self-contained start script.'),
         ([], "rust/crates/admin/src/fleet/launch/migration.rs", "    /// A complete, self-contained start script.", '    fn models(llama_home: &str) -> String { format!("{llama_home}/models") }\n\n    /// A complete, self-contained start script.'),
     ],
+    # The endings of one weight file are gathered once (issue #722): the page of downloads, the library and a scout must answer about one
+    # file one way. Each breakage is a way the second copy comes back, or the one collector stops reading the operator's words.
+    "check_weight_endings_rule": [
+        # A walk counts by a list it made itself: the library and the page part company on one file.
+        ([], "rust/crates/admin/src/models/gc.rs",
+         '        for path in Walker::ending_in_any(&models_dir, &self.app.runners.weight_formats().endings()) {',
+         '        let mine = rules::WeightFormats::of(["gguf", "strata"]);\n        for path in Walker::ending_in_any(&models_dir, &mine.endings()) {'),
+        # The document's key is read by a second file: who keeps the list stops being one question.
+        ([], "rust/crates/admin/src/routes/engine_ids.rs",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        let _said = app.admin.read(|doc| doc.get(\"weightEndings\").cloned());"),
+        # The registry is told the words by a second hand: a saved list can be half-told.
+        ([], "rust/crates/admin/src/routes/engine_ids.rs",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {",
+         "    fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {\n        app.runners.spoken(vec![\"strata\".to_string()]);"),
+        # The page is handed the controller's own key instead of the API's words: a second home of the same fact.
+        ([], "static/js/engine-ids.js",
+         '  static PATH = "/api/engine-ids";',
+         '  static PATH = "/api/engine-ids";\n  static KEY = "weightEndings";'),
+        # The collector stops reading the operator's words: the guard is then looking at nothing.
+        ([], "rust/crates/admin/src/domain/runner/mod.rs",
+         '        let (linked, spoken) = (self.linked.last(), self.spoken.last());',
+         '        let (linked, spoken) = (self.linked.last(), Default::default());'),
+    ],
     # The GC keeps the files a runner declares (issue #215): a list of its own knew three fields and called a live strata-ds set's Engram unused.
     # Each breakage is a way that second copy comes back, or the GC stops reading the declaration at all.
     "check_gc_runner_files": [

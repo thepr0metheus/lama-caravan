@@ -148,6 +148,13 @@ impl<'app> StoreRegistry<'app> {
         drop(self.cache().remove(store_id));
     }
 
+    /// Every store's memory is let go at once. A rule that decides which files are weights is seen by all of them together, so the moment
+    /// that rule changes is the moment each library must be looked at again, not the moment its last measurement falls due (#722: the
+    /// page of models showed the old set of files for a quarter of a minute after a save, on the way back from it as well).
+    pub fn forget_every(&self) {
+        self.cache().clear();
+    }
+
     /// Every store with its latest measurement.
     pub fn statuses(&self, force: bool) -> Vec<Value> {
         let stores = self.stores();

@@ -38,6 +38,7 @@ mod row_json;
 mod run_cards;
 pub use run_cards::{CardsBy, CardsField, ParallelCards, RunCards};
 mod specs;
+mod spoken;
 mod start_line;
 mod strata;
 mod strata_ds;
@@ -772,6 +773,9 @@ pub struct RunnerRegistry {
     catalog: BTreeMap<String, PackageFacts>,
     /// The packages added by link (#224), read once for the texts the controller's data holds (linked.rs).
     linked: linked::LinkedMemory,
+    /// The weight endings the operator says (#722), told by the controller from its own document (spoken.rs). `weight_formats` reads them
+    /// after the packages; nothing else counts by them.
+    spoken: spoken::SpokenMemory,
     /// The files the packages' cells fetch before they start (`[assets]`, #229).
     assets: PackageAssets,
 }
@@ -812,7 +816,14 @@ impl RunnerRegistry {
         let catalog = shelf.facts();
         let assets = shelf.assets()?;
         shelf.finish()?;
-        Ok(Self { runners, unknown: UnknownRunner::reading_as(&llama), catalog, linked: linked::LinkedMemory::default(), assets })
+        Ok(Self {
+            runners,
+            unknown: UnknownRunner::reading_as(&llama),
+            catalog,
+            linked: linked::LinkedMemory::default(),
+            spoken: spoken::SpokenMemory::default(),
+            assets,
+        })
     }
 
     /// The files the packages' cells fetch before they start, and the bytes of those their folders hold.
@@ -983,12 +994,15 @@ impl RunnerRegistry {
         dirs
     }
 
-    /// The formats of one weight file the packages declare their engines read (`models.formats`, #435): the catalog's, then those of the
-    /// packages added by link (#322), as the reading last made has them. Every walk of the library counts by these; the program writes no
-    /// format but the library's own.
+    /// What a file of one weight file is, by its name: GGUF, the library's own, then the formats the packages of the catalog declare
+    /// (`models.formats`, #435), then those of the packages added by link (#322), as the reading last made has them, then the endings the
+    /// operator said (#722). This is the one place the three sources come together: every page, walk, library child and scout counts by
+    /// what it answers, and no source is read anywhere else.
     pub fn weight_formats(&self) -> WeightFormats {
-        let linked = self.linked.last();
-        WeightFormats::of(self.rows_with(&linked).flat_map(|row| row.formats.iter().copied()))
+        let (linked, spoken) = (self.linked.last(), self.spoken.last());
+        WeightFormats::of(
+            self.rows_with(&linked).flat_map(|row| row.formats.iter().copied()).chain(spoken.iter().map(String::as_str)),
+        )
     }
 
     /// The kind a file of the declared format `format` is: the kind the first package that declares it names first (`models.artifacts`),

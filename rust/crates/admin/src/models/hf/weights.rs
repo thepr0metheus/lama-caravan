@@ -10,7 +10,8 @@ use super::*;
 /// package's word are rows of `files`, `.safetensors` a checkpoint's plan — while unsloth names its Engram tables and its importance
 /// matrix `.gguf_file` so that nothing takes them for a model, and an ONNX export keeps its weights beside its graph in `.onnx_data`.
 /// A tail stands behind `_` or `-`; a word inside a longer ending is another word: `.ptx` is CUDA's code, `.binary` no `.bin`. A format
-/// no list knows (`.strata`, `.ninfer`) names no weight here, until a package declares it and it becomes a row of `files` (#435).
+/// no list knows (`.strata`, `.ninfer`) names no weight here, until a package declares it (#435) or the operator adds the ending (#722),
+/// and it becomes a row of `files`.
 pub(super) struct OtherWeights {
     /// The caravan's own words, in small letters.
     own: Vec<String>,

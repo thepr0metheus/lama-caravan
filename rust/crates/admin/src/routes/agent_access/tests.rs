@@ -116,7 +116,9 @@ fn agent_access_proves_identity_without_granting_the_browser_or_fleet_roles() {
             "model_download_status",
             "model_files",
             "model_search",
-            "operation_status"
+            "operation_status",
+            "weight_endings_find",
+            "weight_endings_save"
         ]
     );
     let mut granted: Vec<&str> = identity["tools"]

@@ -198,6 +198,8 @@ jobs:
           python3 scripts/check_oauth_owner.py
           python3 scripts/check_subscription_resets.py
           python3 scripts/check_models_dir_source.py
+          # The endings of one weight file are gathered by one collector, and the operator's words reach it through one door (issue #722).
+          python3 scripts/check_weight_endings_rule.py
           python3 scripts/check_api_spec.py
           python3 scripts/check_public_leaks.py
           # A link to a Papyrus scheme names the scheme by the name the server answers (issue #292).

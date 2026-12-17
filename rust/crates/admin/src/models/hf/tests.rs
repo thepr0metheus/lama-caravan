@@ -76,6 +76,43 @@ fn robot_listing(name: &str) -> Value {
     HubBrowser::of(&app).list_files("org/Robot-3B")
 }
 
+/// Issue #722, on the page of downloads: `strata-engine/Hy4-Flash-Strata`, whose weights are `.strata` files no package declares. While
+/// no word stands they lie in the grey list, the hub's sizes with them. An ending the operator adds is the same third source of the one
+/// rule here as in the library: the three files come back as models of their own, and the repository's README stays where it was.
+#[test]
+fn an_ending_the_operator_added_turns_a_repository_of_strata_files_out_of_the_grey() {
+    let tree = vec![
+        TestHub::lfs("Hy4-Flash-SQ-64.strata", 62_030_467_072, &sha(1)),
+        TestHub::lfs("Hy4-Flash-Engram-Q8.strata", 67_584_905_216, &sha(2)),
+        TestHub::lfs("Hy4-Flash-Vision.strata", 934_092_800, &sha(3)),
+        TestHub::plain("README.md", 1_000, &git(1)),
+    ];
+    let (_folder, _hub, app) = stand("strata-repository", vec![TestHub::tree("strata-engine/Hy4-Flash-Strata", tree)]);
+    let repo = "strata-engine/Hy4-Flash-Strata";
+    let grey = by_path(HubBrowser::of(&app).list_files(repo).get("otherFiles"));
+    assert_eq!(
+        names(&grey),
+        ["Hy4-Flash-Engram-Q8.strata", "Hy4-Flash-SQ-64.strata", "Hy4-Flash-Vision.strata", "README.md"],
+        "negative: no word yet, and the files are grey, the model's own README among them"
+    );
+    app.runners.spoken(vec!["strata".to_string()]);
+    let got = HubBrowser::of(&app).list_files(repo);
+    let files = by_path(got.get("files"));
+    for (name, size) in [
+        ("Hy4-Flash-SQ-64.strata", 62_030_467_072_i64),
+        ("Hy4-Flash-Engram-Q8.strata", 67_584_905_216),
+        ("Hy4-Flash-Vision.strata", 934_092_800),
+    ] {
+        assert_eq!((&files[name]["kind"], &files[name]["size"]), (&json!("model"), &json!(size)), "{name}: the hub's own size");
+    }
+    assert_eq!(
+        names(&by_path(got.get("otherFiles"))),
+        ["README.md"],
+        "the word moves the weights out of the grey, and no paper with them"
+    );
+    assert!(got.get("otherWeights").is_none(), "negative: they are no longer weights of a format the caravan does not read");
+}
+
 #[test]
 fn the_plan_holds_the_weights_the_configs_and_a_folder_of_the_repository_by_their_path() {
     let got = robot_listing("plan");

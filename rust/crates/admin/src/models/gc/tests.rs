@@ -548,6 +548,27 @@ fn the_clean_up_takes_the_formats_the_packages_declare_and_no_other() {
     app.runners.linked(Vec::new());
 }
 
+/// Issue #722: the clean-up sees the files of an ending the operator added the same way it sees a package's format, and forgets them the
+/// moment the word goes back — a file the rule stopped naming is nobody's model to delete, and the operator is not offered to delete it.
+#[test]
+fn the_clean_up_lists_an_ending_the_operator_added_only_while_the_word_stands() {
+    let (_folder, app) = controller("spoken-ending-gc");
+    let rel = "Hy4-Flash-Strata/strata-engine/Hy4-Flash-Vision.strata";
+    let file = put(&app, rel, b"strata");
+    let listed =
+        |app: &App| ModelGc::of(app).list_unused()["files"].as_array().unwrap().iter().any(|row| row["path"] == json!(rel));
+    assert!(!listed(&app), "negative: no word yet, and the file is not offered");
+    app.runners.spoken(vec!["strata".to_string()]);
+    assert!(listed(&app), "the word stands: an unused model of the library, of the ending it is");
+    app.runners.spoken(Vec::new());
+    assert_eq!(
+        refused(&app, json!([rel])).map(|refusal| refusal.0),
+        Some(400),
+        "negative: the word back, and it is no longer deletable"
+    );
+    assert!(file.exists(), "and nothing went");
+}
+
 /// Issue #215: the files a runner declares are the files the GC keeps. A strata-ds set is five files the library keeps apart; the Engram
 /// (103 GiB) and the meta a live cell reads are not unused, and the operator is not offered to delete them. What nobody names still goes.
 #[test]

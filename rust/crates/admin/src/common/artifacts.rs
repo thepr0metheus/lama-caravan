@@ -1,7 +1,8 @@
 //! Which folders are models in their own right. A model is not always one file: a hub cache is a directory of blobs with a tree of links over it; a checkpoint is a directory of shards; a folder a package's table of models names is one model of its runner (#437). The manager, the mover and the library walk all have to agree on where such a folder starts, otherwise the page offers to move half of one. Nothing here opens a file.
 //!
-//! A model of one file is of a format the packages declare (`RunnerRegistry::weight_formats`, the rule `rules::WeightFormats`, #435): the
-//! program writes none of them but GGUF, the library's own, and a scout's look at a folder counts by the same words.
+//! A model of one file is of a format the packages declare (`RunnerRegistry::weight_formats`, the rule `rules::WeightFormats`, #435) or of
+//! an ending the operator added (#722): the program writes none of them but GGUF, the library's own, and a scout's look at a folder counts
+//! by the same words.
 
 use rules::{ModelFiles, TableFolders};
 use std::collections::BTreeSet;

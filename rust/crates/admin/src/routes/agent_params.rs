@@ -52,7 +52,7 @@ impl AgentParamRoutes {
         Ok(None)
     }
 
-    fn reading(
+    pub(super) fn reading(
         app: &App,
         h: &mut Exchange<'_>,
         read: impl FnOnce(&Document, &AgentCall<'_>) -> Result<Value, AppError>,

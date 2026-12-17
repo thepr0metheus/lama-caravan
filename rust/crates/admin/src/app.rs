@@ -197,8 +197,8 @@ impl App {
             &stamp,
             (env.aliases_lang(), &alias_ids),
         );
-        // Read linked packages once at start (#322); unreadable data is reported by the first page that reads it.
-        drop(admin.read(|doc| crate::domain::engine_adds::EngineAdds::linked(doc, &runners)));
+        // What the document tells the registry before the first request (#322, #722); a page that reads the fact says if it cannot.
+        crate::domain::at_start::ToldAtStart::of(&admin, &runners).read();
         let hub_memory = HubMemory::new()?;
         let chat_models = ChatModels::new()?;
         let bench = BenchMemory::new()?;

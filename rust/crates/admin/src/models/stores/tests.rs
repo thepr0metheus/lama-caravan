@@ -6,7 +6,10 @@ use super::super::locator::Locations;
 use super::super::model_list::ModelList;
 use super::super::store_probe::MARKER_NAME;
 use super::*;
+use crate::domain::author::Author;
+use crate::domain::weight_endings::WeightEndings;
 use crate::models::moves::follow::MoveFollow;
+use crate::routes::weight_endings::WeightEndingRoutes;
 use crate::tests::{HandClock, TestApp, TestFolder};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -428,6 +431,42 @@ fn a_path_that_changed_inside_a_store_lets_go_the_memory_of_how_the_store_looks(
     assert_eq!(files(stand.registry().statuses(false)), json!(1), "negative: within the memory no folder is gone to");
     drop(MoveFollow::of(&stand.app).all(&id, "library", "M/a/Q8_0", "M/a/Q8_0-old"));
     assert_eq!(files(stand.registry().statuses(false)), json!(2), "the rename let the memory go: the list is a look again");
+}
+
+/// Issue #722: the endings the operator adds decide which files are weights in every library at once, so saving the list is the moment
+/// each library must be looked at again. Within the memory of a look the page would be shown the files as they were counted before the
+/// word came — and as they were counted before it went, on the way back.
+#[test]
+fn a_saved_list_of_endings_lets_go_the_memory_of_every_library() {
+    let stand = Stand::new("endings-let-the-memory-go");
+    let look = |files: i64| json!({"ok": true, "exists": true, "writable": true, "free": 900 * GB, "total": 1000 * GB, "files": files, "bytes": GB, "folders": [], "more": 0});
+    let (id, root) = stand.library_saying("endings-nas", "NAS", &look(1));
+    let files = |rows: Vec<Value>| stand.row(&rows, &id)["files"].clone();
+    assert_eq!(files(stand.registry().statuses(false)), json!(1), "the first look is a look");
+    let mut after = look(2);
+    after["marker"] = json!({"id": id});
+    stand.says(&root, &after);
+    assert_eq!(files(stand.registry().statuses(false)), json!(1), "negative: within the memory no folder is gone to");
+    stand
+        .app
+        .admin
+        .saving(|doc| {
+            let answer = WeightEndings::save(
+                doc,
+                &stand.app.runners,
+                &json!({"endings": ["strata"]}),
+                &Author::Operator("owner"),
+                NOW as i64,
+            )?;
+            WeightEndingRoutes::look_again(&stand.app);
+            Ok::<Value, rules::AppError>(answer)
+        })
+        .unwrap();
+    assert_eq!(
+        files(stand.registry().statuses(false)),
+        json!(2),
+        "the save let every library's memory go: the list is a look again"
+    );
 }
 
 #[test]

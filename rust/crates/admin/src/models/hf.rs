@@ -57,13 +57,21 @@ pub struct HubBrowser<'app> {
 }
 
 impl<'app> HubBrowser<'app> {
-    const SKIP_REPO_FILES: [&'static str; 5] = [".gitattributes", "readme.md", "license", "license.txt", "notice.txt"];
-    const NOT_WEIGHTS: [&'static str; 7] = [".md", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".svg"];
+    pub(crate) const SKIP_REPO_FILES: [&'static str; 5] = [".gitattributes", "readme.md", "license", "license.txt", "notice.txt"];
+    pub(crate) const NOT_WEIGHTS: [&'static str; 7] = [".md", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".svg"];
     const ST_NAME_HINTS: [&'static str; 9] = ["NVFP4", "MXFP4", "AWQ", "GPTQ", "AUTOROUND", "FP8", "INT4", "W4A16", "BNB"];
     /// The endings of the formats the frameworks write weights in besides the caravan's own. Beside a safetensors checkpoint a file of
     /// one is a copy of its weights, which the plan leaves grey; in a repository with no checkpoint it is a weight of a format the
-    /// caravan does not read, offered as it is (`OtherWeights`, issue #483).
-    const DUPLICATE_WEIGHTS: [&'static str; 8] = [".pt", ".pth", ".bin", ".h5", ".msgpack", ".onnx", ".ckpt", ".tflite"];
+    /// caravan does not read, offered as it is (`OtherWeights`, issue #483). #722 asks the same list of a word the operator adds.
+    pub(crate) const DUPLICATE_WEIGHTS: [&'static str; 8] =
+        [".pt", ".pth", ".bin", ".h5", ".msgpack", ".onnx", ".ckpt", ".tflite"];
+
+    /// Whether `ending`, a word of a file's name with its dot and in small letters, is a repository's own paper and never a weight: the
+    /// endings `list_files` hides behind `otherFiles` (#722 asks these of an ending the operator adds, so a warning and the grey list
+    /// cannot say different things about the same word).
+    pub(crate) fn service(ending: &str) -> bool {
+        Self::NOT_WEIGHTS.contains(&ending) || Self::SKIP_REPO_FILES.iter().any(|paper| paper.ends_with(ending))
+    }
 
     /// The view.
     pub fn of(app: &'app App) -> Self {

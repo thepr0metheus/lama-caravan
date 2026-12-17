@@ -757,6 +757,26 @@ fn a_folder_is_looked_at_by_the_machine_s_scout_and_its_answer_comes_back_as_it_
     );
 }
 
+/// Issue #722: an ending the operator added goes to the machine with the packages' words, in the one list `weight_formats` gathers. A
+/// word taken back leaves the list as it was: the scout counts by what the caravan counts by, and by nothing of its own.
+#[test]
+fn the_scout_is_told_the_endings_the_operator_added_along_with_the_packages_ones() {
+    let with = "/api/llama-node/cache/library?path=%2Fmodels&formats=basalt%2Cstrata";
+    let back = "/api/llama-node/cache/library?path=%2Fmodels&formats=basalt";
+    let look =
+        json!({"ok": true, "path": "/models", "state": "folder", "marked": true, "name": "Main", "models": 13, "more": false});
+    let (_folder, app, scout) = machine("spoken-endings", vec![(with, ok_with(&look)), (back, ok_with(&look))]);
+    app.runners.spoken(vec!["strata".to_string()]);
+    ModelCache::of(&app).look_at_library("box", "/models").unwrap();
+    app.runners.spoken(Vec::new());
+    ModelCache::of(&app).look_at_library("box", "/models").unwrap();
+    assert_eq!(
+        scout.calls(),
+        [("GET".to_string(), with.to_string(), Value::Null), ("GET".to_string(), back.to_string(), Value::Null)],
+        "the packages' words first and the operator's after them; a word taken back leaves the list as it was"
+    );
+}
+
 #[test]
 fn a_scout_of_before_cannot_look_and_its_silence_is_no_folder() {
     let (_folder, app, scout) = machine("before", Vec::new());

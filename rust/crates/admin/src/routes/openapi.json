@@ -7807,6 +7807,187 @@
         "description": "Rewrites `place` across all engine IDs from `order`, a complete permutation of current `E<n>` numbers."
       }
     },
+    "/api/weight-endings": {
+      "get": {
+        "operationId": "get_api_weight_endings",
+        "summary": "Read the weight endings the operator adds",
+        "tags": [
+          "engines"
+        ],
+        "responses": {
+          "200": {
+            "description": "The endings the operator added, the warnings each of them carries, who saved them last (`changed`, the one shape the caravan says who did a thing), and `formats` — the endings every library, walk and scout of the caravan counts a weight file by, the library's own first (issue #722).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin",
+          "viewer"
+        ],
+        "description": "The endings the operator added, the warnings each of them carries, who saved them last (`changed`, the one shape the caravan says who did a thing), and `formats` — the endings every library, walk and scout of the caravan counts a weight file by, the library's own first (issue #722)."
+      }
+    },
+    "/api/weight-endings/save": {
+      "post": {
+        "operationId": "post_api_weight_endings_save",
+        "summary": "Save the weight endings the operator adds",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "endings"
+                ],
+                "properties": {
+                  "endings": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The whole list, each ending without its dot, at most 20."
+                  }
+                },
+                "description": "The list to keep, whole: a word missing from it is taken back."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new state, warnings among it: {ok, endings, warnings, changed, formats}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "Replaces the list of weight endings. Any ending the administrator writes is added, and none is refused by what it means: a refusal is only for what no rule can read — nothing, one dot, a slash, more than 20 words, a word longer than 16 letters and digits or made of other characters. A word is read once, here: its leading dot and its spaces off, its letters small, a word said twice kept once, so the page and an agent's tool cannot accept different things. A word that already means something is saved all the same and answered with a warning, `warnings` carrying each as {word, code, says}: `own` and `folder` are the library's own words, which change nothing; `package` an engine's package declares the format, so taking the word back here leaves the format in the rule; `framework` the weights another program writes, of which every file in every library begins to count as a model; `service` a repository's own papers, its README, its licence, its pictures; `beside` the files every model's folder keeps beside its weights, a config, a script, a chat template. A warning never keeps the list from being saved. Saving lets the memory of every library's listing go, so the next look at a folder is a look at the folder (#722)."
+      }
+    },
+    "/api/agent/weight-endings": {
+      "get": {
+        "operationId": "get_api_agent_weight_endings",
+        "summary": "Read the weight endings, as an agent",
+        "tags": [
+          "engines"
+        ],
+        "responses": {
+          "200": {
+            "description": "The endings the operator added, the warnings each of them carries, who saved them last (`changed`, the one shape the caravan says who did a thing), and `formats` — the endings every library, walk and scout of the caravan counts a weight file by, the library's own first (issue #722).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "The endings the operator added, the warnings each of them carries, who saved them last (`changed`, the one shape the caravan says who did a thing), and `formats` — the endings every library, walk and scout of the caravan counts a weight file by, the library's own first (issue #722). The reading asks the right to read the catalog (`catalog.read`): the list names no machine and no model.",
+        "x-caravan-agent-tool": "weight_endings_find",
+        "x-caravan-agent-actions": [
+          "catalog.read"
+        ]
+      }
+    },
+    "/api/agent/weight-endings/save": {
+      "post": {
+        "operationId": "post_api_agent_weight_endings_save",
+        "summary": "Save the weight endings, as an agent",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "endings"
+                ],
+                "properties": {
+                  "endings": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The whole list, each ending without its dot, at most 20."
+                  }
+                },
+                "description": "The list to keep, whole: a word missing from it is taken back."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new state, warnings among it: {ok, endings, warnings, changed, formats}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "Replaces the list of weight endings. Any ending the administrator writes is added, and none is refused by what it means: a refusal is only for what no rule can read — nothing, one dot, a slash, more than 20 words, a word longer than 16 letters and digits or made of other characters. A word is read once, here: its leading dot and its spaces off, its letters small, a word said twice kept once, so the page and an agent's tool cannot accept different things. A word that already means something is saved all the same and answered with a warning, `warnings` carrying each as {word, code, says}: `own` and `folder` are the library's own words, which change nothing; `package` an engine's package declares the format, so taking the word back here leaves the format in the rule; `framework` the weights another program writes, of which every file in every library begins to count as a model; `service` a repository's own papers, its README, its licence, its pictures; `beside` the files every model's folder keeps beside its weights, a config, a script, a chat template. A warning never keeps the list from being saved. Saving lets the memory of every library's listing go, so the next look at a folder is a look at the folder (#722). The write asks a grant of its own, `weightEndings.write`, naming no resource: one list changes what every library on every machine counts as a model, where the reading reaches no resource and asks only the catalog's.",
+        "x-caravan-agent-tool": "weight_endings_save",
+        "x-caravan-agent-actions": [
+          "weightEndings.write"
+        ]
+      }
+    },
     "/api/engines/install-status": {
       "get": {
         "operationId": "get_api_engines_install_status",
