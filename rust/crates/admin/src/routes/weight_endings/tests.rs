@@ -157,7 +157,9 @@ fn any_word_that_can_be_read_is_saved_and_only_nonsense_is_refused() {
         assert_eq!(refused["key"], json!("weightEndingsWord"), "and the page is given the key to say it by");
     }
     let too_many: Vec<String> = (1..=21).map(|number| format!("w{number}")).collect();
-    assert_eq!(stand.as_admin("POST", SAVE, Some(json!({"endings": too_many}))).0, 400, "negative: the list is one screen");
+    let (status, refused) = stand.as_admin("POST", SAVE, Some(json!({"endings": too_many})));
+    assert_eq!(status, 400, "negative: the list is one screen");
+    assert_eq!(refused["key"], json!("weightEndingsMost"), "and the page is given the limit to say it in the reader's language");
     assert_eq!(stand.saved(), before, "and none of them changed anything");
 
     let (status, empty) = stand.as_admin("POST", SAVE, Some(json!({})));

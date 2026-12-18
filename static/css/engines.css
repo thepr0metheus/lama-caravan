@@ -454,6 +454,7 @@
 .weight-ends-grow { flex: 1 1 auto; }
 .weight-ends-body { display: grid; gap: var(--ui-s2); padding: 0 var(--ui-s3) var(--ui-s3); }
 .weight-ends-state { margin: 0; padding: var(--ui-s2) 0; color: var(--ui-muted); }
+.weight-ends-retry { display: flex; }
 .weight-ends-note { margin: 0; color: var(--ui-muted); }
 .weight-ends-hint { margin: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
 .weight-ends-words { display: flex; flex-wrap: wrap; gap: var(--ui-s2); }

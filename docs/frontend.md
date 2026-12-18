@@ -5519,10 +5519,13 @@ none of the controller's rule — it sends the field as the person left it and k
   endings the rule counts by now, the controller's own first), `changedBy` (who saved the list last, in the one shape the caravan says who did
   a thing), and `add()` / `remove(word)`, each of which writes the WHOLE list and keeps what the answer says, not what was typed. One write at
   a time (`busy`); a refusal is kept in `refused` for the block to say, and the draft stays in the field; `load()` numbers its readings, so an
-  older answer never overwrites a newer. A viewer (`admin()` false) writes nothing.
+  older answer never overwrites a newer, and `reading` says one of ours is still on its way — `retry()` is the same reading for a list that did
+  not come, and it sends nothing while an answer is away. An answer that names no list is said by the block's own words for a list that did not
+  come, never by English of the page, and `save()` answers `done: false` for it, as it does for a refusal. A viewer (`admin()` false) writes nothing.
 - `WeightEndingsView` — the block: head with the arrow, the counter and «Add», one phrase of what the list is for, each word a tag with its dot
   and its own «×», the field with its button (the button is the form's own, so Enter in the field is the same press) and the hint of a word's
-  shape. Reading, failed and empty are three pictures; a viewer has no «×», no field, no «Add». A warned word is marked and its reason is said
+  shape. Reading, failed and empty are three pictures; the failed one offers «Read again», the same reading the page did when it opened, greyed
+  while an answer is away; a viewer has no «×», no field, no «Add» (the offer to read again is made to a viewer too — reading writes nothing). A warned word is marked and its reason is said
   under the list, in a warning and NOT in the red of a refusal — the write went through, and red would say it did not; a code of a warning the
   page has no words for is said by the general line, not by silence. The foot says what the rule counts by now and who saved the list last, and
   names no author where none saved.

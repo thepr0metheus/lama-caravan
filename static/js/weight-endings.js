@@ -9,7 +9,7 @@
 //
 // It draws nothing (WeightEndingsView draws the block) and keeps no second copy of the endings the rule counts (`formats` is the
 // controller's, and the block only says it).
-import { errorWords } from "./i18n.js";
+import { errorWords, t } from "./i18n.js";
 
 export class WeightEndings {
   static PATH = "/api/weight-endings";
@@ -17,7 +17,7 @@ export class WeightEndings {
   /** `get`: the page's api (path, {method, body}); `admin`: whether the person may write the list; `paint`: the block drawn anew. */
   constructor({ get, admin = () => false, paint = () => {} } = {}) {
     Object.assign(this, { get, admin, paint });
-    this.reads = 0;
+    this.reads = 0; this.reading = false;
     this.state = "asking"; this.words = []; this.warnings = []; this.formats = []; this.changedBy = null;
     this.error = ""; this.refused = null; this.busy = false; this.folded = false; this.draft = "";
   }
@@ -26,9 +26,10 @@ export class WeightEndings {
   get known() { return this.state === "read"; }
 
   /** The list read. Two readings may be on their way at once (a write's, the page's): only the last one asked is kept, so an older answer
-   *  never overwrites a newer. */
+   *  never overwrites a newer. While the one the block waits for is on its way, `reading` says so: the block offers no second reading then. */
   async load() {
     const mine = ++this.reads;
+    this.reading = true;
     try {
       const answer = await this.get(WeightEndings.PATH);
       if (mine !== this.reads) return;
@@ -37,14 +38,24 @@ export class WeightEndings {
       if (mine !== this.reads) return;
       this.state = "failed"; this.error = errorWords(error);
     }
+    this.reading = false;
     this.paint();
   }
 
+  /** The same reading the page did when it opened, for a list that did not come. Nothing is asked while an answer of ours is still on its
+   *  way, so a second press cannot put two readings on the wire; the block draws the button disabled by the same flag. */
+  retry() {
+    if (this.reading) return false;
+    this.load();
+    return true;
+  }
+
   /** The list as the controller answers it, both for a reading and for a save. An answer that names no list is a reading that failed,
-   *  never an empty list; the warnings, the endings the rule counts by now and the author of the last save are the controller's words,
+   *  never an empty list; the person is told so by the block's own words for a list that did not come, because to this code an answer it
+   *  cannot read IS that. The warnings, the endings the rule counts by now and the author of the last save are the controller's words,
    *  and a list that has none of them keeps no place of its own. */
   take(answer) {
-    if (!Array.isArray(answer?.endings)) throw new Error("weight endings: the answer has no list");
+    if (!Array.isArray(answer?.endings)) throw new Error(t("weightEndingsUnread"));
     this.words = answer.endings.map((one) => String(one));
     this.warnings = Array.isArray(answer.warnings) ? answer.warnings : [];
     this.formats = Array.isArray(answer.formats) ? answer.formats : [];
@@ -70,7 +81,8 @@ export class WeightEndings {
     return this.save(this.words.filter((one) => one !== word));
   }
 
-  /** POST /api/weight-endings/save with the whole list: what stands after the save is the answer's, not what was asked for. */
+  /** POST /api/weight-endings/save with the whole list: what stands after the save is the answer's, not what was asked for. `done` says
+   *  whether the list on the screen is the saved one: a refusal never is, and neither is an answer this code cannot read. */
   async save(words) {
     if (this.busy) return { done: false, error: null };
     this.busy = true; this.refused = null; this.paint();
@@ -85,8 +97,10 @@ export class WeightEndings {
     try {
       this.take(answer); this.draft = "";
     } catch (error) {
-      // A save the controller answered with something that is no list: the block keeps the list it had and says what came.
-      this.refused = error;
+      // A save the controller answered with something that is no list: the block keeps the list it had and says what came. The word may
+      // well be written — what is not done is showing the list as it stands now.
+      this.refused = error; this.paint();
+      return { done: false, error };
     }
     this.paint();
     return { done: true, error: null };

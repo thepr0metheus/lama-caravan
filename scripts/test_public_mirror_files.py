@@ -50,7 +50,7 @@ FRAMES = (
 )
 #: The acceptance's frames of a block of /engines (#722): drawn in a browser from written-out answers, in Russian,
 #: shown by no public file — the same door the mock-up frames go out by.
-ACCEPTANCE = ("722-endings-words", "722-endings-refused", "722-endings-empty", "722-endings-viewer")
+ACCEPTANCE = ("722-endings-words", "722-endings-refused", "722-endings-empty", "722-endings-viewer", "722-endings-retry")
 PLANS = (
     "docs/cell-workspace-plan.md", "docs/engine-catalog-plan.md", "docs/next-fixes-2026-11-11.md",
     "docs/basalt-security-2026-11-11.md", "docs/voice-acceptance.md", "docs/model-defaults-audit.md",

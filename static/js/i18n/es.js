@@ -5296,4 +5296,6 @@ export default {
   weightEndingsWarnBeside: "La carpeta de cada modelo guarda archivos de {ending} junto a sus pesos: una configuración, un script, una plantilla de chat",
   weightEndingsWarnOther: "La caravana tiene un aviso sobre el final {ending}",
   weightEndingsWord: "Un final es una palabra de minúsculas y cifras, sin punto ni barra: {ending}",
+  weightEndingsMost: "La lista admite como máximo {most} finales, y se han enviado {count}.",
+  weightEndingsRetry: "Volver a leer",
 };

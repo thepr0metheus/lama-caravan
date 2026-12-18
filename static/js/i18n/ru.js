@@ -5289,4 +5289,6 @@ export default {
   weightEndingsWarnBeside: "В папке каждой модели рядом с весами лежат файлы {ending}: конфиг, скрипт, шаблон чата",
   weightEndingsWarnOther: "У Каравана есть замечание про окончание {ending}",
   weightEndingsWord: "Окончание пишут одним словом из строчных букв и цифр, без точки и слэша: {ending}",
+  weightEndingsMost: "Окончаний можно задать не больше {most}, а отправлено {count}.",
+  weightEndingsRetry: "Перечитать",
 };

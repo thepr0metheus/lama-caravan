@@ -10,11 +10,14 @@ What is pinned:
   2. the block (`WeightEndingsView`): reading, failed and empty are three pictures, never one empty box; a word is a tag with its dot and
      its own «×», and a viewer has no «×», no field and no «Add»; the hint says the shape of a word; a warned word is marked and its reason
      is said under the list, as a warning and not as the red refusal (the write went through); a refusal is red and says the word; the foot
-     says what the rule counts by now and who saved the list last, and names no author where none saved; the block folds;
+     says what the rule counts by now and who saved the list last, and names no author where none saved; the block folds; a list that did not
+     come offers «Read again»;
   3. the presses: the arrow folds, «Add» of the head opens a folded block and puts the keyboard in the field, «×» takes a word back, Enter in
-     the field is the same press as its button, a press or a field that is not the block's is nobody's;
-  4. the words: every key the block says is in all six languages, and the controller's refusal of a word is said by `weightEndingsWord`,
-     with the word in it.
+     the field is the same press as its button, «Read again» does the reading the page did when it opened and disables itself while the answer
+     is away, a press or a field that is not the block's is nobody's;
+  4. the words: every key the block says is in all six languages; the controller's refusal of a word is said by `weightEndingsWord`, with
+     the word in it, its refusal of too many words by `weightEndingsMost`, with the limit and the number sent in it; and an answer the
+     page cannot read is said by the block's own words for a list that did not come, never by the page's English.
 
 Run: python3 scripts/test_js_weight_endings.py
 """
@@ -69,6 +72,7 @@ readError=new Error('the controller is not answering');const unread=new WeightEn
 assert.equal(unread.state,'failed');assert.ok(unread.error.includes('not answering'),'a reading that failed is said, not hidden');
 answer=Object.assign({},ANSWER,{endings:undefined});const odd=new WeightEndings({get});await odd.load();answer=ANSWER;
 assert.equal(odd.state,'failed','negative: an answer with no list is a reading that failed, never an empty list');
+assert.equal(odd.error,say('weightEndingsUnread'),"and it is said by the block's own words: a person is never shown the page's English");
 
 calls.length=0;await ends.add();
 assert.equal(calls.length,0,'negative: an empty field writes nothing');
@@ -94,6 +98,12 @@ assert.equal(gone.done,false);assert.ok(ends.refused,'the refusal is kept for th
 assert.equal(ends.draft,'..x','the word stays in the field');
 assert.deepEqual(ends.words,['wts','msgpack'],'the list under a refusal is the saved one, not what the person typed');
 saveError=null;ends.draft='';
+calls.length=0;answer=Object.assign({},ANSWER,{endings:undefined});
+const blind=await ends.save([...ends.words,'tile']);answer=ANSWER;
+assert.equal(calls[0][2],'POST','a save whose answer cannot be read was a real write');
+assert.equal(blind.done,false,'negative: it is not done: the block cannot say what stands now');
+assert.equal(blind.error.message,say('weightEndingsUnread'),"and it says why in the screen's words");
+assert.deepEqual(ends.words,['wts','msgpack'],'the list under it stays the one the block had');
 
 let hold,busyGets=0;const busy=new WeightEndings({get:()=>{busyGets++;return new Promise((r)=>{hold=r;});},admin:()=>true,paint:()=>{}});
 const first=busy.save(['a']);
@@ -129,6 +139,24 @@ ends.folded=false;
 assert.ok(new WeightEndingsView(new WeightEndings({get})).html().includes('data-t-state="reading"'),'a list not read yet says it is being read');
 const failedHtml=new WeightEndingsView(unread).html();
 assert.ok(failedHtml.includes('data-t-state="failed"')&&plain(failedHtml).includes('not answering'),'a list that failed says why, not an empty box');
+const pressOf=(act)=>({closest:(s)=>s==='[data-weight-endings-act]'?{dataset:{weightEndingsAct:act}}:null});
+assert.ok(failedHtml.includes('data-t="weight-endings-retry"')&&plain(failedHtml).includes(say('weightEndingsRetry')),
+  'a list that did not come offers to read it again, in the screen\'s words, and a viewer is offered it too');
+assert.ok(!failedHtml.includes('disabled'),'and the offer stands free while no answer is away');
+const failedView=new WeightEndingsView(unread,{});calls.length=0;
+assert.equal(failedView.clicked(pressOf('retry')),true,'«Read again» is the block\'s own press');
+assert.deepEqual(calls[0],['/api/weight-endings',undefined,'GET'],'and it asks the same reading the page asked when it opened');
+await settle(()=>unread.state==='read');
+let slowReads=0;let holdSlow;const slow=new WeightEndings({get:()=>{slowReads++;return new Promise((r)=>{holdSlow=r;});},admin:()=>true,paint:()=>{}});
+const slowFirst=slow.load();holdSlow({ok:true});await slowFirst;
+assert.equal(slow.reading,false,'the block knows the answer came, even an answer it cannot read');
+const slowView=new WeightEndingsView(slow,{});
+assert.ok(!slowView.html().includes('disabled'),'negative: no answer away, so nothing is greyed');
+slowView.clicked(pressOf('retry'));
+assert.ok(slowView.html().includes('data-t="weight-endings-retry" disabled'),'«Read again» is disabled while the answer is away');
+slowView.clicked(pressOf('retry'));
+assert.equal(slowReads,2,'negative: a second press while the reading is on its way sends nothing');
+holdSlow({endings:[]});await settle(()=>!slow.reading);
 const emptyHtml=new WeightEndingsView(await read({ok:true,endings:[],warnings:[],formats:[]})).html();
 assert.ok(emptyHtml.includes('data-t-state="empty"')&&plain(emptyHtml).includes(say('weightEndingsEmpty')),"an empty list says the caravan takes only the engines' formats");
 assert.ok(!emptyHtml.includes('data-t="weight-endings-words"'),'negative: and draws no list of words');
@@ -187,6 +215,8 @@ for(const code of ['own','folder','package','framework','service','beside']) use
 assert.ok(used.size>=21,`the block says ${used.size} words, and all of them are checked`);
 for(const key of used) for(const l of Object.keys(langs)) assert.ok(langs[l][key],`the key ${key} has no words in ${l}`);
 assert.ok(langs.en.weightEndingsWord.includes('{ending}')&&langs.ru.weightEndingsWord.includes('{ending}'),'the refusal of a word carries the word in it');
+for(const l of ['en','ru']) assert.ok(langs[l].weightEndingsMost.includes('{most}')&&langs[l].weightEndingsMost.includes('{count}'),
+  `the refusal of too many words carries the limit and the number sent in ${l}: ${langs[l].weightEndingsMost}`);
 assert.ok(!source.includes('warn.code')||source.includes('WARN'),'a warning the page has no words for is said by the general line, never by silence');
 
 console.log('weight endings: the list, the block, its presses and the words OK');

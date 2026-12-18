@@ -1958,6 +1958,7 @@ themselves.
 - `weight-endings-note`
 - `weight-endings-refused`
 - `weight-endings-remove`
+- `weight-endings-retry`
 - `weight-endings-saved`
 - `weight-endings-send`
 - `weight-endings-state`

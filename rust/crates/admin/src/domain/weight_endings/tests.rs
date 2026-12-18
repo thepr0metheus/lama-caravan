@@ -52,7 +52,12 @@ fn a_word_is_read_once_and_only_nonsense_is_refused() {
     assert_eq!(save(&mut doc, &runners, json!("strata")).unwrap_err().message, "endings must be a list of words");
     assert_eq!(save(&mut doc, &runners, json!(["strata", 7])).unwrap_err().message, "each ending must be a word");
     let full: Vec<String> = (0..21).map(|number| format!("f{number}")).collect();
-    assert_eq!(save(&mut doc, &runners, json!(full)).unwrap_err().message, "at most 20 endings");
+    let too_many = save(&mut doc, &runners, json!(full)).unwrap_err();
+    assert_eq!(too_many.message, "at most 20 endings, 21 were sent");
+    let said = too_many.said.as_ref().unwrap();
+    assert_eq!(said.key, "weightEndingsMost", "and the page says the limit in the reader's language, not in English");
+    assert_eq!(said.params["most"], "20", "the limit is a param of those words, not a word of them");
+    assert_eq!(said.params["count"], "21", "and so is how many rows came");
     assert_eq!(got["endings"], json!(["strata", "pack"]), "negative: a refusal changed nothing");
 }
 

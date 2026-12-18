@@ -91,8 +91,11 @@ impl WeightEndings {
     ) -> Result<Value, AppError> {
         let rows =
             asked.get("endings").and_then(Value::as_array).ok_or_else(|| AppError::new("endings must be a list of words"))?;
+        // The limit and the number of rows travel as params, not as words of the sentence: the page says this refusal in the reader's
+        // language (#722), and a limit changed here must not ask to rewrite six translations.
         if rows.len() > Self::MOST {
-            return Err(AppError::new(format!("at most {} endings", Self::MOST)));
+            return Err(AppError::new(format!("at most {} endings, {} were sent", Self::MOST, rows.len()))
+                .said("weightEndingsMost", [("most", Self::MOST.to_string()), ("count", rows.len().to_string())]));
         }
         let mut words: Vec<String> = Vec::new();
         for row in rows {

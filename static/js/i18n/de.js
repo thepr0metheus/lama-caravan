@@ -5296,4 +5296,6 @@ export default {
   weightEndingsWarnBeside: "Jeder Modellordner hält Dateien mit {ending} neben seinen Gewichten: eine Konfiguration, ein Skript, eine Chat-Vorlage",
   weightEndingsWarnOther: "Die Karawane hat einen Hinweis zu der Endung {ending}",
   weightEndingsWord: "Eine Endung ist ein Wort aus Kleinbuchstaben und Ziffern, ohne Punkt und Schrägstrich: {ending}",
+  weightEndingsMost: "Die Liste hält höchstens {most} Endungen, gesandt wurden {count}.",
+  weightEndingsRetry: "Erneut lesen",
 };

@@ -5288,4 +5288,6 @@ export default {
   weightEndingsWarnBeside: "Every model's folder keeps files of {ending} beside its weights: a config, a script, a chat template",
   weightEndingsWarnOther: "The caravan has a note about the ending {ending}",
   weightEndingsWord: "An ending is one word of lower-case letters and digits, with no dot and no slash: {ending}",
+  weightEndingsMost: "The list holds at most {most} endings, and {count} were sent.",
+  weightEndingsRetry: "Read again",
 };

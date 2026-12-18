@@ -5294,4 +5294,6 @@ export default {
   weightEndingsWarnBeside: "مجلد كل نموذج يحتفظ بملفات {ending} بجانب أوزانه: تهيئة، سكربت، قالب محادثة",
   weightEndingsWarnOther: "للقافلة تنبيه بشأن النهاية {ending}",
   weightEndingsWord: "النهاية كلمة من أحرف صغيرة وأرقام بلا نقطة ولا شرطة مائلة: {ending}",
+  weightEndingsMost: "لا تحمل القائمة أكثر من {most} نهاية، وقد أُرسل {count}.",
+  weightEndingsRetry: "إعادة القراءة",
 };

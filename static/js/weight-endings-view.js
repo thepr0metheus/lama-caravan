@@ -3,7 +3,8 @@
 // word, and a refusal of it stays in red with the word in it. A word the caravan already knows is saved all the same and stands marked,
 // with a yellow line under the list saying what it already means and that the same field takes it back — a warning is not a refusal, and
 // drawing it red would tell the operator the write failed when it did not. Reading, failed and empty are three different pictures, never
-// one empty box; a person who is not an administrator sees the list, the counter and the note, and has no field, no «×», no «Add».
+// one empty box; a list that did not come offers «Read again» — the same reading the page did when it opened — instead of asking the
+// person to reload the page. A person who is not an administrator sees the list, the counter and the note, and has no field, no «×», no «Add».
 // What it draws is WeightEndings' (the list) and the controller's (its warnings and the endings the rule counts by now); it writes nothing itself.
 import { Dating, Counting } from "./i18n-data.js";
 import { errorWords, lang, t } from "./i18n.js";
@@ -58,13 +59,22 @@ export class WeightEndingsView {
     const note = `<p class="weight-ends-note" data-t="weight-endings-note">${escapeHtml(t("weightEndingsNote"))}</p>`;
     const say = (state, words) => `<p class="weight-ends-state" data-t="weight-endings-state" data-t-state="${state}">${escapeHtml(words)}</p>`;
     if (ends.state === "asking") return note + say("reading", t("weightEndingsReading"));
-    if (ends.state === "failed") return note + say("failed", ends.error || t("weightEndingsUnread"));
+    if (ends.state === "failed") return note + say("failed", ends.error || t("weightEndingsUnread")) + this.retryHtml();
     // What the person asked for a moment ago is not what stands now: the list under a refusal is the saved one, and so is the list a warning came with.
     const list = ends.words.length ? `<div class="weight-ends-words" data-t="weight-endings-words">${ends.words.map((word) => this.wordHtml(word)).join("")}</div>`
       : say("empty", t("weightEndingsEmpty"));
     const refused = ends.refused ? `<p class="weight-ends-refused" data-t="weight-endings-refused">${escapeHtml(errorWords(ends.refused))}</p>` : "";
     const warned = ends.words.filter((word) => ends.warning(word));
     return `${note}${list}${this.warnHtml(warned)}${refused}${ends.admin() ? this.formHtml() : ""}${this.footHtml()}`;
+  }
+
+  /** «Read again» for a list that did not come: the same reading the page did when it opened, offered to the person instead of a reload.
+   *  It is disabled while an answer is on its way, so a second press cannot put two readings on the wire. A viewer is offered it too:
+   *  reading asks nothing of the person's right to write. */
+  retryHtml() {
+    return `<div class="weight-ends-retry">`
+      + `${new Button({ kind: "main", text: t("weightEndingsRetry"), disabled: !!this.endings.reading,
+        attrs: 'data-weight-endings-act="retry" data-engines-focus="weight-endings-retry" data-t="weight-endings-retry"' }).html()}</div>`;
   }
 
   /** One word as a tag: the ending with its dot, and the «×» that takes it back. A warned word is marked; its reason is said under the list. */
@@ -123,7 +133,8 @@ export class WeightEndingsView {
     return String(changed.kind === "agent" ? (changed.name || changed.agentId || "") : (changed.user || ""));
   }
 
-  /** A press in the block: the arrow folds it, «Add» opens it and puts the keyboard in the field, «×» takes a word back. */
+  /** A press in the block: the arrow folds it, «Add» opens it and puts the keyboard in the field, «×» takes a word back, «Read again»
+   *  reads the list anew. A press that starts a reading draws the block anew at once, so its own button greys while the answer is away. */
   clicked(target) {
     const press = target?.closest?.("[data-weight-endings-act]");
     if (!press) return false;
@@ -131,6 +142,7 @@ export class WeightEndingsView {
     if (act === "fold") this.endings.toggleFold();
     else if (act === "add") { this.endings.folded = false; this.paint(); this.doc.querySelector?.(WeightEndingsView.FIELD)?.focus?.(); }
     else if (act === "remove") this.endings.remove(word);
+    else if (act === "retry") { this.endings.retry(); this.paint(); }
     else return false;
     return true;
   }

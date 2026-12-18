@@ -5294,4 +5294,6 @@ export default {
   weightEndingsWarnBeside: "每个模型文件夹都在权重旁边放着 {ending} 的文件：配置、脚本、聊天模板",
   weightEndingsWarnOther: "车队对 {ending} 这个结尾有一条提示",
   weightEndingsWord: "结尾是一个由小写字母和数字组成的词，不带点和斜杠：{ending}",
+  weightEndingsMost: "列表最多保存 {most} 个结尾，本次发送了 {count} 个。",
+  weightEndingsRetry: "重新读取",
 };
