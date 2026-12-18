@@ -6933,7 +6933,7 @@
                     "type": "string"
                   },
                   "icon": {
-                    "description": "Controller override. Omit to keep it, null to reset it, a Unicode emoji string or a base64 image object to replace it.",
+                    "description": "Controller override. Absent to keep it, `null` to go back to the package's choice, a Unicode emoji, `{\"data\": …}` of a picture of up to 64 KiB, or `{\"url\": …}` of a picture to fetch by address of up to 2 MiB (#723). What is kept is the picture's central square, at most 128 pixels per side, as a PNG.",
                     "oneOf": [
                       {
                         "type": "string"
@@ -6952,6 +6952,20 @@
                             "type": "string",
                             "contentEncoding": "base64",
                             "maxLength": 87384
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "url"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "format": "uri",
+                            "maxLength": 2048
                           }
                         }
                       }
@@ -6986,7 +7000,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Permanent group id; administrators can rename registered integrations but cannot replace their runner identity. The optional note is the owner's description of the engine, kept by the id: a put that states no note keeps it, an empty note removes it, and it is shown on hover wherever the engine appears. An icon override can be one emoji or a static square PNG, WebP or SVG of up to 64 KiB. PNG and WebP may be up to 2048 pixels per side. SVG is rasterized. Null restores the package icon or the neutral mark."
+        "description": "Permanent group id; administrators can rename registered integrations but cannot replace their runner identity. The optional note is the owner's description of the engine, kept by the id: a put that states no note keeps it, an empty note removes it, and it is shown on hover wherever the engine appears. An icon override is one Unicode emoji, `null` to go back to the package icon or the neutral mark, `{\"data\": …}` of a PNG, WebP or SVG picture, or `{\"url\": …}` of a picture to fetch over `http` or `https` (#723). What the caravan keeps of a picture is its own central square, shrunk to at most 128 pixels per side and written out as a PNG; PNG and WebP may be up to 2048 pixels per side, SVG is rasterized. A file is at most 64 KiB. A picture by address is at most 2 MiB, is fetched with at most three redirects and only a code of 200, in 15 seconds all together; the address is at most 2048 bytes, and spaces, a user and a password, and the tail behind `#` are refused. Refusals: `engineIconInvalid` of nothing that reads as an emoji or a picture, `engineIconAnimated`, `engineIconStoredBig` `{kib}` of a picture still over 64 KiB after the shrinking, and by address `engineIconUrlHttp`, `engineIconUrlTimeout` `{seconds}`, `engineIconUrlStatus` `{code}`, `engineIconUrlRedirects` `{most}`, `engineIconUrlBig` `{mib}`."
       }
     },
     "/api/engine-catalog/remove": {
@@ -7198,7 +7212,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Exactly one of `engine` (an engine of the program or of its catalog, by its id) and `toml` (a package by link, the text of\nits `caravan-engine.toml` as the repository carries it or as a person finished it from a draft, docs/engine-packages.md).\n`link` is `{url, tag, commit}`: the repository the package was read from, the tag looked at and its commit; required with\n`toml`, and with `engine` the link that matched the catalog's package. `license` is `{spdx, version}`: the licence the page\nshowed and its version, agreed to; `null` for an engine of which the program says no licence. Who agreed and when is the\nsession's account and the controller's clock. A package by link is held to the format and to its own rules: its words its\nown (no key of the caravan's dictionary), `words.name`, a source and a licence, its source the link at that tag and commit;\na refusal of it is 400 with `key: enginePackageRefused` and `params` `{at, why, detail}`, the place in the package. Refused\nalso: neither or both of `engine` and `toml` (400), no engine of that id (404), the user's own engine next to the cells\n(409), a link that is the catalog's package — that engine is added, no new package comes (409), an id the caravan has of its\nown (400, `at: engine.id`), an id added by link from another repository (409), a licence other than the one the package says or\nnone where it says one (409). Adding an engine of the catalog added already records a licence agreed to at a version not agreed\nyet, and nothing else; a package by link added already takes the new text from its repository (#325), its consents kept. Answers `{ok, engine, added}`,\n`added` the set's entry: `{from, by, at, agreed: [{spdx, version, by, at}], link?}`. An icon override can be one emoji or a static square PNG, WebP or SVG of up to 64 KiB. PNG and WebP may be up to 2048 pixels per side. SVG is rasterized. Null restores the package icon or the neutral mark. For a package that names an image file, pass the signed packageIconFile returned by inspection at this pin."
+        "description": "Exactly one of `engine` (an engine of the program or of its catalog, by its id) and `toml` (a package by link, the text of\nits `caravan-engine.toml` as the repository carries it or as a person finished it from a draft, docs/engine-packages.md).\n`link` is `{url, tag, commit}`: the repository the package was read from, the tag looked at and its commit; required with\n`toml`, and with `engine` the link that matched the catalog's package. `license` is `{spdx, version}`: the licence the page\nshowed and its version, agreed to; `null` for an engine of which the program says no licence. Who agreed and when is the\nsession's account and the controller's clock. A package by link is held to the format and to its own rules: its words its\nown (no key of the caravan's dictionary), `words.name`, a source and a licence, its source the link at that tag and commit;\na refusal of it is 400 with `key: enginePackageRefused` and `params` `{at, why, detail}`, the place in the package. Refused\nalso: neither or both of `engine` and `toml` (400), no engine of that id (404), the user's own engine next to the cells\n(409), a link that is the catalog's package — that engine is added, no new package comes (409), an id the caravan has of its\nown (400, `at: engine.id`), an id added by link from another repository (409), a licence other than the one the package says or\nnone where it says one (409). Adding an engine of the catalog added already records a licence agreed to at a version not agreed\nyet, and nothing else; a package by link added already takes the new text from its repository (#325), its consents kept. Answers `{ok, engine, added}`,\n`added` the set's entry: `{from, by, at, agreed: [{spdx, version, by, at}], link?}`. An icon override here is one Unicode emoji or `{\"data\": …}` of a PNG, WebP or SVG picture of up to 64 KiB; `{\"url\": …}` of a picture by address is refused 400 `engineIconUrlAdded`, for an icon by address is set in the engine's editor (#723). What the caravan keeps of a picture is its own central square, shrunk to at most 128 pixels per side and written out as a PNG; PNG and WebP may be up to 2048 pixels per side, SVG is rasterized; `null` goes back to the package icon or the neutral mark. Refusals: `engineIconInvalid`, `engineIconAnimated`, `engineIconStoredBig` `{kib}`. For a package that names an image file, pass the signed packageIconFile returned by inspection at this pin."
       }
     },
     "/api/engines/consent": {

@@ -314,11 +314,12 @@ mod tests {
     #[test]
     fn package_refusal_keeps_only_the_category() {
         use crate::domain::engine_adds::EngineAdds;
+        use crate::domain::engine_icon::IconGiven;
         use crate::domain::runner::{RunnerDefaults, RunnerRegistry};
         use crate::store::base::Document;
         let registry = RunnerRegistry::new(&RunnerDefaults { models_dir: "/models".into(), home: "/home/test".into() }).unwrap();
         let asked = json!({"toml":"[example", "link":{"url":"https://example.test/demo","tag":"v1","commit":"0".repeat(40)}});
-        let error = EngineAdds::add(&mut Document::new(), &registry, &asked, "tester", 42).unwrap_err();
+        let error = EngineAdds::add(&mut Document::new(), &registry, &asked, "tester", 42, IconGiven::Kept).unwrap_err();
         let mut held = Held { at: 42, target: Journalled::target(&asked), status: Some(error.status), answer: None };
         held.capture(&error.answer());
         assert!(held.target.get("toml").is_none());

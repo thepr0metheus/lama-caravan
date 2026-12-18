@@ -4,6 +4,7 @@
 
 use super::{AskedPackage, EngineTrust, TrustAsk, TrustStanding};
 use crate::domain::engine_adds::EngineAdds;
+use crate::domain::engine_icon::IconGiven;
 use crate::domain::runner::{LinkSeen, RunnerDefaults, RunnerRegistry};
 use crate::store::base::Document;
 use serde_json::{Value, json};
@@ -88,7 +89,7 @@ fn a_package_trusted_otherwise_closes_its_request() {
     let pending = request(&asked(&mut doc, &registry, &ask("fast", "cmake -B build")));
     let add = json!({"toml": package("fast", "v2", "cmake -B build"), "link": {"url": URL, "tag": "v2", "commit": COMMIT},
         "license": {"spdx": "MIT", "version": "v2"}});
-    EngineAdds::add(&mut doc, &registry, &add, "owner", 150).unwrap();
+    EngineAdds::add(&mut doc, &registry, &add, "owner", 150, IconGiven::Kept).unwrap();
     assert_eq!(asked(&mut doc, &registry, &ask("fast", "cmake -B build")), TrustStanding::Trusted);
     let kept = EngineTrust::list(&doc).unwrap();
     assert_eq!((kept[0]["id"].clone(), kept[0]["state"].clone()), (pending["id"].clone(), json!("approved")));

@@ -9,6 +9,7 @@ use super::store::{CopyStore, StoreRefusal};
 use super::wheels::CopyWheels;
 use crate::app::App;
 use crate::domain::engine_adds::EngineAdds;
+use crate::domain::engine_icon::IconGiven;
 use crate::domain::runner::PackageShelf;
 use crate::tests::{CatalogBefore, StandIn, TestApp, TestFolder};
 use plumbing::HttpClient;
@@ -455,7 +456,7 @@ fn what_each_package_would_be_copied_as_is_said_or_why_not() {
          [source.git]\nurl = \"https://example.org/closed.git\"\ntag = \"v1\"\ncommit = \"{commit}\"\n\n[license]\nspdx = \"LicenseRef-Closed\"\n"
     );
     let body = json!({"toml": toml, "link": {"url": "https://example.org/closed", "tag": "v1", "commit": commit}, "license": {"spdx": "LicenseRef-Closed", "version": "v1"}});
-    app.admin.saving(|doc| EngineAdds::add(doc, &app.runners, &body, "owner", 1)).unwrap();
+    app.admin.saving(|doc| EngineAdds::add(doc, &app.runners, &body, "owner", 1, IconGiven::Kept)).unwrap();
     let closed = EngineCopies::of(&app).list().unwrap()["savable"]["closed-engine"].clone();
     assert_eq!((closed["savable"].clone(), closed["refused"]["why"].clone()), (json!(false), json!("own")), "{closed}");
     let refused = EngineCopies::of(&app).save(&json!({"engine": "closed-engine"}), "owner").unwrap_err();
@@ -643,7 +644,7 @@ fn a_save_asks_the_scout_of_the_machine_it_names() {
          [source.git]\nurl = \"https://example.org/open.git\"\ntag = \"v1\"\ncommit = \"{commit}\"\n\n[license]\nspdx = \"MIT\"\n"
     );
     let body = json!({"toml": toml, "link": {"url": "https://example.org/open", "tag": "v1", "commit": commit}, "license": {"spdx": "MIT", "version": "v1"}});
-    app.admin.saving(|doc| EngineAdds::add(doc, &app.runners, &body, "owner", 1)).unwrap();
+    app.admin.saving(|doc| EngineAdds::add(doc, &app.runners, &body, "owner", 1, IconGiven::Kept)).unwrap();
     let begun = EngineCopies::of(&app).save(&json!({"engine": "open-engine", "hostId": "box"}), "owner").unwrap();
     assert_eq!((begun["kind"].clone(), begun["tag"].clone()), (json!("save"), json!("open-engine@v1")));
     let status = ended(&app);

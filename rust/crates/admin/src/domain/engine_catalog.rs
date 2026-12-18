@@ -3,7 +3,7 @@
 use super::comments::CommentFeeds;
 use super::comments::subject::SubjectKind;
 use super::engine_adds::EngineAdds;
-use super::engine_icon::{EngineIcon, EngineIcons};
+use super::engine_icon::{EngineIcon, EngineIcons, IconGiven};
 use super::engine_versions::VersionOffer;
 use super::runner::{LinkedPackage, PackageFacts, RunnerRow};
 use super::{param_entries::ParamEntries, runner::RunnerRegistry};
@@ -240,12 +240,13 @@ impl EngineCatalog {
 
     /// Names are editable; executable identity remains the registry's, never a name-match guess. The owner's note (issue #52) is kept by
     /// the Permanent ID: a put that states no note keeps it, so a rename cannot erase it; a stated note replaces it, an empty one takes it away.
-    pub fn put(doc: &mut Document, registry: &RunnerRegistry, row: &Value) -> Result<Value, AppError> {
+    /// The icon comes ready (#723): whoever calls this has read the body's field, fetched what an address pointed at and made the
+    /// picture to size, so that nothing slow happens while the state is locked.
+    pub fn put(doc: &mut Document, registry: &RunnerRegistry, row: &Value, icon: IconGiven) -> Result<Value, AppError> {
         let id = row.get("id").and_then(Value::as_str).ok_or_else(|| AppError::new("engine id required"))?;
         Self::id(id)?;
         let name = ParamEntries::text(row, "name", 80)?;
         let stated = Self::note(row.get("note"))?;
-        let icon = row.get("icon").map(EngineIcon::asked).transpose()?;
         let mut stored = Self::stored(doc)?;
         let groups = &mut stored.groups;
         if !groups.contains_key(id) && groups.len() >= 128 {
@@ -263,9 +264,7 @@ impl EngineCatalog {
             Coerce::put(&mut entry, "note", json!(note));
         }
         groups.insert(id.into(), entry);
-        if let Some(icon) = icon {
-            EngineIcons::put(doc, id, icon);
-        }
+        icon.store(doc, id);
         doc.insert("engineCatalog".into(), stored.value());
         Self::list(doc, registry)
     }

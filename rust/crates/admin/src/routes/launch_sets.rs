@@ -2,6 +2,7 @@
 
 use crate::app::App;
 use crate::domain::engine_catalog::EngineCatalog;
+use crate::domain::engine_icon::{ByAddress, IconGiven};
 use crate::domain::launch_sets::LaunchSets;
 use crate::domain::param_entries::ParamEntries;
 use crate::domain::param_favorites::ParamFavorites;
@@ -82,7 +83,11 @@ impl LaunchSetRoutes {
     }
 
     fn engine_put(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&app.admin.saving(|doc| EngineCatalog::put(doc, &app.runners, &body))?);
+        // The icon is read, fetched and made to size here, outside the lock of the state (#723): one slow or dead address would
+        // otherwise hold up every reading and writing of the state on the whole controller — the board, the scouts' reports, the
+        // saving — for as long as it takes to answer.
+        let icon = IconGiven::of(&body, &app.http, app.clock.as_ref(), ByAddress::Editor)?;
+        h.ok(&app.admin.saving(|doc| EngineCatalog::put(doc, &app.runners, &body, icon))?);
         Ok(())
     }
 

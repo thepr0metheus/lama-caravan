@@ -9,6 +9,7 @@ use super::asked::Asked;
 use crate::app::App;
 use crate::domain::author::Author;
 use crate::domain::engine_adds::EngineAdds;
+use crate::domain::engine_icon::{ByAddress, IconGiven};
 use crate::domain::engine_standing::EngineStanding;
 use crate::domain::engine_trust::EngineTrust;
 use crate::fleet::engine_installs::EngineInstalls;
@@ -80,11 +81,14 @@ impl EngineInstallRoutes {
     }
 
     /// `{engine | toml, link?, license?}`: an engine added to the caravan by the session's account, its licence agreed to as it was shown.
+    /// An icon by address is refused here (#723): the same form of value two writings read, and the owner said the address way is the
+    /// engine's editor alone.
     fn add(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         let session = app.session_of(h)?.ok_or_else(|| AppError::with_status("authentication required", 401))?;
         EngineLooks::of(app).verify_file(&body)?;
+        let icon = IconGiven::of(&body, &app.http, app.clock.as_ref(), ByAddress::Adding)?;
         let now = app.now_whole();
-        h.ok(&app.admin.saving(|doc| EngineAdds::add(doc, &app.runners, &body, &session.user, now))?);
+        h.ok(&app.admin.saving(|doc| EngineAdds::add(doc, &app.runners, &body, &session.user, now, icon))?);
         Ok(())
     }
 

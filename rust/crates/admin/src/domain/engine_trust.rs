@@ -16,6 +16,7 @@ use super::engine_adds::EngineAdds;
 use super::engine_look::EngineLook;
 use super::param_entries::ParamEntries;
 use super::runner::RunnerRegistry;
+use crate::domain::engine_icon::IconGiven;
 use crate::store::base::Document;
 use net::Sha256;
 use rules::{AppError, Coerce};
@@ -190,7 +191,7 @@ impl EngineTrust {
             Self::put(doc, &id, row.clone())?;
             return Ok(json!({"ok": true, "request": row, "added": null}));
         }
-        let added = EngineAdds::add(doc, registry, &Self::addition(registry, &row, body)?, who, now)?;
+        let added = EngineAdds::add(doc, registry, &Self::addition(registry, &row, body)?, who, now, IconGiven::Kept)?;
         let row = Self::decided(row, Self::APPROVED, json!({"by": who, "at": now, "why": null}));
         Self::put(doc, &id, row.clone())?;
         Ok(json!({"ok": true, "request": row, "added": added.get("added").cloned().unwrap_or(Value::Null)})) // absent-ok: an add answers its entry

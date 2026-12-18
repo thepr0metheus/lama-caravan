@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod cases {
     use super::super::*;
+    use crate::domain::engine_icon::{ByAddress, IconGiven};
     use crate::domain::launch_sets::LaunchSets;
     use crate::domain::runner::RunnerDefaults;
     use crate::tests::CatalogBefore;
@@ -18,14 +19,19 @@ mod cases {
         let rows = EngineCatalog::list(&doc, &registry).unwrap();
         assert_eq!(rows["engines"].as_array().unwrap().len(), count);
         assert!(rows["engines"].as_array().unwrap().iter().all(|r| r["registered"] == true));
-        let answer =
-            EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex", "registered": true})).unwrap();
+        let answer = EngineCatalog::put(
+            &mut doc,
+            &registry,
+            &json!({"id": "vortex", "name": "Vortex", "registered": true}),
+            IconGiven::Kept,
+        )
+        .unwrap();
         let custom = answer["engines"].as_array().unwrap().iter().find(|r| r["id"] == "vortex").unwrap();
         assert_eq!(custom["registered"], false);
         assert_eq!(custom["arguments"], false);
         assert_eq!(registry.all().count(), count);
         assert!(!registry.all().any(|r| r.row().id == "vortex"));
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "My Vortex"})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "My Vortex"}), IconGiven::Kept).unwrap();
         assert_eq!(doc["engineCatalog"]["groups"]["vortex"]["id"], "vortex");
         assert_eq!(doc["engineCatalog"]["groups"]["vortex"]["name"], "My Vortex");
     }
@@ -152,7 +158,7 @@ mod cases {
     fn every_registered_identity_is_protected_even_after_renaming() {
         let registry = registry();
         let mut doc = Document::new();
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "llama-server", "name": "My llama"})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "llama-server", "name": "My llama"}), IconGiven::Kept).unwrap();
         for runner in registry.all() {
             let before = doc.clone();
             assert!(EngineCatalog::remove(&mut doc, &registry, runner.row().id).is_err());
@@ -165,7 +171,7 @@ mod cases {
     fn shared_order_survives_reopening_and_rejects_a_stale_or_partial_editor() {
         let registry = registry();
         let mut doc = Document::new();
-        let read = EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"})).unwrap();
+        let read = EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).unwrap();
         let mut ids: Vec<Value> = read["engines"].as_array().unwrap().iter().map(|row| row["id"].clone()).collect();
         ids.reverse();
         EngineCatalog::order(&mut doc, &registry, &json!(ids)).unwrap();
@@ -185,7 +191,7 @@ mod cases {
         let registry = registry();
         let mut doc = Document::new();
         crate::tests::OwnerAliases::put(&mut doc, &registry);
-        EngineCatalog::put(&mut doc, &registry, &json!({"id":"vortex","name":"Vortex"})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id":"vortex","name":"Vortex"}), IconGiven::Kept).unwrap();
         doc.insert("launchSets".into(), json!({"s":{"id":"s","values":{"context":4096}}}));
         let before = doc.clone();
         EngineCatalog::remove(&mut doc, &registry, "vortex").unwrap();
@@ -206,9 +212,16 @@ mod cases {
             &mut doc,
             &registry,
             &json!({"id": "llama-server", "name": "My llama", "note": "Runs on the GPU\nand likes long context"}),
+            IconGiven::Kept,
         )
         .unwrap();
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex", "note": "A group of my own"})).unwrap();
+        EngineCatalog::put(
+            &mut doc,
+            &registry,
+            &json!({"id": "vortex", "name": "Vortex", "note": "A group of my own"}),
+            IconGiven::Kept,
+        )
+        .unwrap();
         assert_eq!(doc["engineCatalog"]["groups"]["llama-server"]["note"], "Runs on the GPU\nand likes long context");
         let rows = EngineCatalog::list(&doc, &registry).unwrap();
         let llama = rows["engines"].as_array().unwrap().iter().find(|r| r["id"] == "llama-server").unwrap();
@@ -221,21 +234,30 @@ mod cases {
         assert_eq!(marked["note"], "Runs on the GPU\nand likes long context");
         assert!(marks.as_array().unwrap().iter().filter(|r| r["id"] != "llama-server").all(|r| r.get("note").is_none()));
         // A rename that states no note keeps it: the id is the home, not the name. Null states none either.
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "llama-server", "name": "Renamed llama"})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "llama-server", "name": "Renamed llama"}), IconGiven::Kept)
+            .unwrap();
         assert_eq!(doc["engineCatalog"]["groups"]["llama-server"]["note"], "Runs on the GPU\nand likes long context");
         assert_eq!(doc["engineCatalog"]["groups"]["llama-server"]["name"], "Renamed llama");
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex", "note": Value::Null})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex", "note": Value::Null}), IconGiven::Kept)
+            .unwrap();
         assert_eq!(doc["engineCatalog"]["groups"]["vortex"]["note"], "A group of my own");
         // A stated note replaces it; line ends are normalised and edges stripped, as every owner note.
         EngineCatalog::put(
             &mut doc,
             &registry,
             &json!({"id": "llama-server", "name": "Renamed llama", "note": "  new\r\nwords  "}),
+            IconGiven::Kept,
         )
         .unwrap();
         assert_eq!(doc["engineCatalog"]["groups"]["llama-server"]["note"], "new\nwords");
         // An empty note takes it away: no key is left, not an empty text.
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "llama-server", "name": "Renamed llama", "note": "   "})).unwrap();
+        EngineCatalog::put(
+            &mut doc,
+            &registry,
+            &json!({"id": "llama-server", "name": "Renamed llama", "note": "   "}),
+            IconGiven::Kept,
+        )
+        .unwrap();
         assert!(doc["engineCatalog"]["groups"]["llama-server"].get("note").is_none());
         let rows = EngineCatalog::list(&doc, &registry).unwrap();
         let llama = rows["engines"].as_array().unwrap().iter().find(|r| r["id"] == "llama-server").unwrap();
@@ -259,8 +281,9 @@ mod cases {
                 "negative: an engine with none says no key, not an empty one"
             );
         }
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "inferssd", "name": "InferSSD", "note": "Mine"})).unwrap();
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "inferssd", "name": "InferSSD", "note": "Mine"}), IconGiven::Kept)
+            .unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).unwrap();
         let catalog = EngineCatalog::list(&doc, &registry).unwrap()["engines"].clone();
         let marks = EngineCatalog::mark_rows(&doc, &registry).unwrap();
         for rows in [&catalog, &marks] {
@@ -284,7 +307,8 @@ mod cases {
             assert_eq!(row(base.clone(), runner.row().id), row(registered.clone(), runner.row().id), "{}", runner.row().id);
         }
         let original = row(base, "whisper");
-        EngineCatalog::put(&mut doc, &registry, &json!({"id":"whisper","name":"Whisper","icon":"🧪"})).unwrap();
+        let chosen = IconGiven::Chosen(EngineIcon::emoji("🧪").unwrap());
+        EngineCatalog::put(&mut doc, &registry, &json!({"id":"whisper","name":"Whisper"}), chosen).unwrap();
         for rows in [
             EngineCatalog::runner_rows(&doc, &registry),
             EngineCatalog::mark_rows(&doc, &registry).unwrap(),
@@ -292,10 +316,37 @@ mod cases {
         ] {
             assert_eq!(row(rows, "whisper"), "🧪");
         }
-        EngineCatalog::put(&mut doc, &registry, &json!({"id":"whisper","name":"Whisper renamed"})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id":"whisper","name":"Whisper renamed"}), IconGiven::Kept).unwrap();
         assert_eq!(row(EngineCatalog::runner_rows(&doc, &registry), "whisper"), "🧪");
-        EngineCatalog::put(&mut doc, &registry, &json!({"id":"whisper","name":"Whisper renamed","icon":null})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id":"whisper","name":"Whisper renamed"}), IconGiven::Cleared).unwrap();
         assert_eq!(row(EngineCatalog::runner_rows(&doc, &registry), "whisper"), original);
+    }
+
+    /// #723: what an address points at is fetched and made to size before the write is even begun, so a body whose icon is refused
+    /// never reaches it. The catalog and the icons stay as they were, and nothing of an address the person wrote is kept.
+    #[test]
+    fn an_icon_refused_before_the_write_leaves_the_state_as_it_was() {
+        let registry = registry();
+        let mut doc = Document::new();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).unwrap();
+        let mark = IconGiven::Chosen(EngineIcon::emoji("🧪").unwrap());
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), mark).unwrap();
+        let (catalog, icons) = (doc["engineCatalog"].clone(), doc["engineIcons"].clone());
+        let (http, clock) = (plumbing::HttpClient::new(), crate::tests::HandClock::at(0));
+        // Every one of these is refused before a socket is opened, so none of them knocks on the network.
+        for asked in [
+            json!({"icon": {"url": "ftp://example.org/logo.png"}}),
+            json!({"icon": {"url": "https://user:password@example.org/logo.png"}}),
+            json!({"icon": {"url": "https://example.org:0/logo.png"}}),
+            json!({"icon": {"url": ""}}),
+            json!({"icon": "🙂🙂"}),
+        ] {
+            let read = IconGiven::of(&asked, &http, clock.as_ref(), ByAddress::Editor);
+            assert!(read.is_err(), "{asked} is refused");
+        }
+        assert_eq!(doc["engineCatalog"], catalog, "no name was written");
+        assert_eq!(doc["engineIcons"], icons, "no icon was written");
+        assert!(!format!("{doc:?}").contains("example.org"), "and no address that was asked is kept");
     }
 
     #[test]
@@ -305,7 +356,10 @@ mod cases {
         let long = "x".repeat(ModelNotes::LIMIT + 1);
         for bad in [json!(1), json!(["a"]), json!({"a": 1}), json!(long)] {
             let before = doc.clone();
-            assert!(EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex", "note": bad})).is_err());
+            assert!(
+                EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex", "note": bad}), IconGiven::Kept)
+                    .is_err()
+            );
             assert_eq!(doc, before);
         }
         // A stored note that is not cleaned text refuses the reading, and no write overwrites it.
@@ -318,7 +372,9 @@ mod cases {
             let before = doc.clone();
             assert!(EngineCatalog::list(&doc, &registry).is_err());
             assert!(EngineCatalog::mark_rows(&doc, &registry).is_err());
-            assert!(EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"})).is_err());
+            assert!(
+                EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).is_err()
+            );
             assert_eq!(doc, before);
         }
     }
@@ -336,7 +392,7 @@ mod cases {
             doc.insert("engineCatalog".into(), malformed);
             let before = doc.clone();
             assert!(EngineCatalog::list(&doc, &registry).is_err());
-            assert!(EngineCatalog::put(&mut doc, &registry, &json!({"id": "test", "name": "Test"})).is_err());
+            assert!(EngineCatalog::put(&mut doc, &registry, &json!({"id": "test", "name": "Test"}), IconGiven::Kept).is_err());
             assert_eq!(doc, before);
         }
         assert!(RouteAccess::viewer_may("GET", "/api/engine-catalog"));
@@ -350,7 +406,7 @@ mod cases {
     fn removing_a_group_removes_its_old_binding_without_changing_aliases() {
         let registry = registry();
         let mut doc = Document::new();
-        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"})).unwrap();
+        EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).unwrap();
         crate::tests::OwnerAliases::put(&mut doc, &registry);
         doc.insert(
             "paramBindings".into(),

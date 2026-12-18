@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import struct
 import tempfile
 from pathlib import Path
 from test_rust_admin_conformance import Controller, Fixture, PASSWORD
@@ -30,9 +31,14 @@ class EngineCatalogApi:
         override = {"data": base64.b64encode(good).decode()}
         body = {"id": "whisper", "name": "whisper"}
         original = self.row("/api/engine-catalog", "engines", "whisper")["icon"]
-        for bad in ["text", {"data": "Z2FyYmFnZQ=="}, {"data": base64.b64encode(good.replace(b'0 0 8 8', b'0 0 8 4')).decode()}]:
+        for bad in ["text", {"data": "Z2FyYmFnZQ=="}]:
             self.ask("POST", "/api/engine-catalog/put", body | {"icon": bad}, status=400)
         assert self.row("/api/engine-catalog", "engines", "whisper")["icon"] == original
+        # #723: a drawing of unequal sides is taken and not refused: what is kept is the PNG of its central square.
+        wide = {"data": base64.b64encode(good.replace(b"0 0 8 8", b"0 0 8 4")).decode()}
+        self.ask("POST", "/api/engine-catalog/put", body | {"icon": wide})
+        cut = base64.b64decode(self.row("/api/engine-catalog", "engines", "whisper")["iconImage"].split(",")[1])
+        assert cut.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", cut[16:24]) == (120, 120), "the square drawn"
         self.ask("POST", "/api/engine-catalog/put", body | {"icon": override})
         image = self.row("/api/engine-catalog", "engines", "whisper")["iconImage"]
         assert image.startswith("data:image/png;base64,")

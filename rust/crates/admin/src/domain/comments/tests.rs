@@ -4,6 +4,7 @@
 use super::subject::SubjectKind;
 use super::*;
 use crate::domain::engine_catalog::EngineCatalog;
+use crate::domain::engine_icon::IconGiven;
 use crate::domain::runner::RunnerDefaults;
 use crate::web::access::{Access, RouteAccess};
 use rules::Coerce;
@@ -186,7 +187,7 @@ fn words_and_labels_are_read_by_one_rule_and_refused_in_words() {
 #[test]
 fn comments_outlive_their_engine_s_removal_and_come_back_with_it() {
     let (registry, mut doc, mut draw) = (registry(), Document::new(), draws());
-    EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"})).unwrap();
+    EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex"}), IconGiven::Kept).unwrap();
     let vortex = Subject::of("engine", "vortex").unwrap();
     let body = json!({"text": "Builds with CUDA 13", "version": "v2"});
     CommentFeeds::add(&mut doc, &registry, &vortex, &writer("alice"), &body, 100, &mut draw).unwrap();
@@ -204,7 +205,7 @@ fn comments_outlive_their_engine_s_removal_and_come_back_with_it() {
     );
     let edit = json!({"comment": FIRST, "text": "Builds with CUDA 13.1"});
     CommentFeeds::edit(&mut doc, &registry, &vortex, &writer("alice"), &edit, 300).unwrap();
-    EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex again"})).unwrap();
+    EngineCatalog::put(&mut doc, &registry, &json!({"id": "vortex", "name": "Vortex again"}), IconGiven::Kept).unwrap();
     let read = CommentFeeds::answer(&doc, &registry, &vortex, &writer("alice")).unwrap();
     assert_eq!((read["known"].clone(), read["mayAdd"].clone()), (json!(true), json!(true)));
     let comment = &read["comments"][0];

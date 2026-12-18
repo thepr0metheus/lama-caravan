@@ -4,6 +4,7 @@
 
 use super::EngineAdds;
 use crate::domain::engine_catalog::EngineCatalog;
+use crate::domain::engine_icon::{EngineIcon, IconGiven};
 use crate::domain::runner::{PackageShelf, RunnerDefaults, RunnerRegistry};
 use crate::store::base::Document;
 use crate::store::topology::Topology;
@@ -50,7 +51,7 @@ fn link(tag: &str) -> Value {
 }
 
 fn refused(doc: &mut Document, registry: &RunnerRegistry, body: &Value) -> (u16, String) {
-    let error = EngineAdds::add(doc, registry, body, "owner", 100).unwrap_err();
+    let error = EngineAdds::add(doc, registry, body, "owner", 100, IconGiven::Kept).unwrap_err();
     (error.status, error.message)
 }
 
@@ -66,11 +67,19 @@ fn an_engine_of_the_catalog_is_added_once_its_licence_is_agreed_to_as_it_was_sho
     assert_eq!(unasked, (409, "moonshine 0.1.6 is under MIT: it is added once its licence is agreed to".to_string()));
     let other = refused(&mut doc, &registry, &moonshine(json!({"spdx": "MIT", "version": "0.1.5"})));
     assert_eq!(other.0, 409, "another version than the one shown: {}", other.1);
-    let added =
-        EngineAdds::add(&mut doc, &registry, &moonshine(json!({"spdx": "MIT", "version": "0.1.6"})), "owner", 100).unwrap();
+    let added = EngineAdds::add(
+        &mut doc,
+        &registry,
+        &moonshine(json!({"spdx": "MIT", "version": "0.1.6"})),
+        "owner",
+        100,
+        IconGiven::Kept,
+    )
+    .unwrap();
     let consent = json!({"spdx": "MIT", "version": "0.1.6", "by": "owner", "at": 100});
     assert_eq!(added["added"], json!({"from": "catalog", "by": "owner", "at": 100, "agreed": [consent]}));
-    EngineAdds::add(&mut doc, &registry, &moonshine(json!({"spdx": "MIT", "version": "0.1.6"})), "other", 200).unwrap();
+    EngineAdds::add(&mut doc, &registry, &moonshine(json!({"spdx": "MIT", "version": "0.1.6"})), "other", 200, IconGiven::Kept)
+        .unwrap();
     assert_eq!(doc["addedEngines"]["moonshine"]["agreed"], json!([consent]), "one consent once");
     assert!(EngineAdds::agreed(&doc, "moonshine", "MIT", Some("0.1.6")).unwrap());
     assert!(!EngineAdds::agreed(&doc, "moonshine", "MIT", Some("0.1.7")).unwrap(), "negative: another version is not agreed to");
@@ -99,6 +108,7 @@ fn the_licence_of_another_version_is_agreed_to_as_an_add_records_one() {
         &json!({"engine": "strata", "license": {"spdx": "MIT", "version": "v0.2.19"}}),
         "owner",
         5,
+        IconGiven::Kept,
     )
     .unwrap();
     assert_eq!(
@@ -123,7 +133,7 @@ fn the_licence_of_another_version_is_agreed_to_as_an_add_records_one() {
     );
     assert!(EngineAdds::agreed(&doc, "strata", "Apache-2.0", Some("v0.2.23")).unwrap());
     assert!(!EngineAdds::agreed(&doc, "strata", "MIT", Some("v0.2.23")).unwrap(), "negative: a consent to another licence of it");
-    EngineAdds::add(&mut doc, &registry, &json!({"engine": "custom"}), "owner", 7).unwrap();
+    EngineAdds::add(&mut doc, &registry, &json!({"engine": "custom"}), "owner", 7, IconGiven::Kept).unwrap();
     assert_eq!(
         refused(&mut doc, json!({"engine": "custom", "version": "b9000"})),
         (409, "the program says no licence of custom: there is none to agree to".to_string())
@@ -133,7 +143,7 @@ fn the_licence_of_another_version_is_agreed_to_as_an_add_records_one() {
 #[test]
 fn an_engine_of_which_the_program_says_no_licence_is_added_with_none_agreed_to() {
     let (registry, mut doc) = (registry_with_whisper_sourceless(), Document::new());
-    let added = EngineAdds::add(&mut doc, &registry, &json!({"engine": "custom"}), "owner", 7).unwrap();
+    let added = EngineAdds::add(&mut doc, &registry, &json!({"engine": "custom"}), "owner", 7, IconGiven::Kept).unwrap();
     assert_eq!(added["added"]["agreed"], json!([]));
     let said = refused(&mut doc, &registry, &json!({"engine": "whisper", "license": {"spdx": "MIT"}}));
     assert_eq!(said, (409, "the program says no licence of whisper: there is none to agree to".to_string()));
@@ -158,7 +168,7 @@ fn a_link_that_is_a_package_of_the_catalog_adds_that_one_and_no_new_package_come
     assert_eq!(new.0, 409, "{}", new.1);
     assert!(new.1.contains("is the catalog's whisper"), "{}", new.1);
     let body = json!({"engine": "whisper", "link": link, "license": {"spdx": "MIT", "version": "v1.7"}});
-    let added = EngineAdds::add(&mut doc, &registry, &body, "owner", 9).unwrap();
+    let added = EngineAdds::add(&mut doc, &registry, &body, "owner", 9, IconGiven::Kept).unwrap();
     assert_eq!(added["added"]["link"], link, "the link it was added by");
     assert!(doc["addedEngines"]["whisper"].get("package").is_none(), "no package text: the catalog's own stands");
     let stranger = json!({"engine": "whisper", "link": {"url": URL, "tag": "v1", "commit": COMMIT}, "license": {"spdx": "MIT", "version": "v1.7"}});
@@ -194,8 +204,15 @@ fn a_link_to_the_repository_a_package_is_made_in_is_that_package_whatever_it_ins
     );
     assert_eq!(new.0, 409, "{}", new.1);
     assert!(new.1.contains("is the catalog's basalt"), "a link to it adds no new package: {}", new.1);
-    let added =
-        EngineAdds::add(&mut doc, &registry, &json!({"engine": "basalt", "link": link, "license": licence}), "owner", 9).unwrap();
+    let added = EngineAdds::add(
+        &mut doc,
+        &registry,
+        &json!({"engine": "basalt", "link": link, "license": licence}),
+        "owner",
+        9,
+        IconGiven::Kept,
+    )
+    .unwrap();
     assert_eq!(added["added"]["link"], link, "added by the link to the repository it is made in");
 }
 
@@ -212,7 +229,7 @@ fn a_repository_of_two_engines_is_a_link_to_either_and_to_no_new_package() {
     let link = json!({"url": "https://github.com/Niko1221/Strata", "tag": tag, "commit": commit});
     let licence = json!({"spdx": facts.license, "version": facts.version()});
     let body = json!({"engine": "strata-ds", "link": link, "license": licence});
-    let added = EngineAdds::add(&mut doc, &registry, &body, "owner", 9).unwrap();
+    let added = EngineAdds::add(&mut doc, &registry, &body, "owner", 9, IconGiven::Kept).unwrap();
     assert_eq!(added["added"]["link"], link, "the repository's second engine, by its link");
     let new = refused(&mut doc, &registry, &json!({"toml": package("strata-fork", tag), "link": link, "license": licence}));
     assert!(new.1.contains("is the catalog's strata, strata-ds: add one of them"), "{}", new.1);
@@ -222,7 +239,7 @@ fn a_repository_of_two_engines_is_a_link_to_either_and_to_no_new_package() {
 fn a_package_by_link_is_kept_with_its_link_and_read_as_an_engine_of_the_catalog() {
     let (registry, mut doc) = (registry(), Document::new());
     let body = json!({"toml": package("fast-engine", "v2"), "link": link("v2"), "license": {"spdx": "MIT", "version": "v2"}});
-    let added = EngineAdds::add(&mut doc, &registry, &body, "owner", 50).unwrap();
+    let added = EngineAdds::add(&mut doc, &registry, &body, "owner", 50, IconGiven::Kept).unwrap();
     assert_eq!((added["engine"].clone(), added["added"]["from"].clone()), (json!("fast-engine"), json!("link")));
     assert!(added["added"].get("package").is_none(), "the page reads the package's row, not its text");
     assert_eq!(doc["addedEngines"]["fast-engine"]["package"], json!(package("fast-engine", "v2")));
@@ -244,7 +261,7 @@ fn a_package_by_link_is_refused_by_its_place_when_it_is_not_its_own_or_not_what_
     let (registry, mut doc) = (registry(), Document::new());
     let ask = |toml: String, link: Value| json!({"toml": toml, "link": link, "license": {"spdx": "MIT", "version": "v2"}});
     let at = |doc: &mut Document, body: &Value| {
-        let error = EngineAdds::add(doc, &registry, body, "owner", 1).unwrap_err();
+        let error = EngineAdds::add(doc, &registry, body, "owner", 1, IconGiven::Kept).unwrap_err();
         error.said.map(|said| said.params["at"].clone()).unwrap_or_else(|| panic!("no place: {}", error.message))
     };
     let keyed = package("fast-engine", "v2").replace("[words.name]", "[words]\nlabel_key = \"runnerLlama\"\n\n[words.name]");
@@ -274,8 +291,14 @@ fn a_package_by_link_is_refused_by_its_place_when_it_is_not_its_own_or_not_what_
 fn an_engine_leaves_the_caravan_only_when_no_machine_has_a_version_of_it() {
     let (registry, mut doc) = (registry(), Document::new());
     let body = json!({"toml": package("fast-engine", "v2"), "link": link("v2"), "license": {"spdx": "MIT", "version": "v2"}});
-    EngineAdds::add(&mut doc, &registry, &body, "owner", 50).unwrap();
-    EngineCatalog::put(&mut doc, &registry, &json!({"id": "fast-engine", "name": "Fast", "note": "the owner's"})).unwrap();
+    EngineAdds::add(&mut doc, &registry, &body, "owner", 50, IconGiven::Kept).unwrap();
+    EngineCatalog::put(
+        &mut doc,
+        &registry,
+        &json!({"id": "fast-engine", "name": "Fast", "note": "the owner's"}),
+        IconGiven::Kept,
+    )
+    .unwrap();
     let installed =
         json!({"name": "Charlie", "installedEngines": [{"engine": "fast-engine", "version": "v2", "state": "failed"}]});
     Topology::of(&mut doc).hosts().insert("charlie".to_string(), installed);
@@ -290,7 +313,7 @@ fn an_engine_leaves_the_caravan_only_when_no_machine_has_a_version_of_it() {
     assert!(!rows.iter().any(|row| row["id"] == "fast-engine"), "a package by link leaves wholly, its name of the catalog too");
     assert!(!EngineCatalog::knows(&doc, &registry, "fast-engine").unwrap());
     assert_eq!(EngineAdds::remove(&mut doc, &json!({"engine": "fast-engine"})).unwrap_err().status, 404, "not added any more");
-    EngineAdds::add(&mut doc, &registry, &json!({"engine": "custom"}), "owner", 60).unwrap();
+    EngineAdds::add(&mut doc, &registry, &json!({"engine": "custom"}), "owner", 60, IconGiven::Kept).unwrap();
     EngineAdds::remove(&mut doc, &json!({"engine": "custom"})).unwrap();
     assert_eq!(row(&EngineCatalog::rows(&doc, &registry).unwrap(), "custom")["added"], json!(false), "in the catalog, not added");
 }
@@ -299,7 +322,7 @@ fn an_engine_leaves_the_caravan_only_when_no_machine_has_a_version_of_it() {
 fn the_catalog_s_own_door_does_not_take_a_package_by_link_away() {
     let (registry, mut doc) = (registry(), Document::new());
     let body = json!({"toml": package("fast-engine", "v2"), "link": link("v2"), "license": {"spdx": "MIT", "version": "v2"}});
-    EngineAdds::add(&mut doc, &registry, &body, "owner", 50).unwrap();
+    EngineAdds::add(&mut doc, &registry, &body, "owner", 50, IconGiven::Kept).unwrap();
     assert_eq!(EngineCatalog::remove(&mut doc, &registry, "fast-engine").unwrap_err().status, 409);
 }
 
@@ -376,7 +399,7 @@ fn linked_package_has_no_authority_to_replace_operator_aliases() {
     let entries = doc["paramEntries"].clone();
     let tag = "v1";
     let body = json!({"toml":package("fast-engine",tag),"link":link(tag),"license":{"spdx":"MIT","version":tag}});
-    EngineAdds::add(&mut doc, &registry, &body, "operator", 1000).unwrap();
+    EngineAdds::add(&mut doc, &registry, &body, "operator", 1000, IconGiven::Kept).unwrap();
     assert_eq!(doc["paramEntries"], entries);
 }
 
@@ -389,15 +412,14 @@ fn replacing_a_linked_package_keeps_the_icon_override_until_cleared() {
             "link": link(tag), "license": {"spdx": "MIT", "version": tag},
         })
     };
-    let mut first = add("v1", "🌙");
-    first["icon"] = json!("🧪");
-    EngineAdds::add(&mut doc, &registry, &first, "owner", 100).unwrap();
+    let first = add("v1", "🌙");
+    EngineAdds::add(&mut doc, &registry, &first, "owner", 100, IconGiven::Chosen(EngineIcon::emoji("🧪").unwrap())).unwrap();
     let second = add("v2", "🦙");
-    EngineAdds::add(&mut doc, &registry, &second, "owner", 200).unwrap();
+    EngineAdds::add(&mut doc, &registry, &second, "owner", 200, IconGiven::Kept).unwrap();
     let rows = EngineCatalog::rows(&doc, &registry).unwrap();
     assert_eq!(row(&rows, "fast-engine")["icon"], "🧪");
     assert_eq!(row(&rows, "fast-engine")["version"], "v2");
-    EngineCatalog::put(&mut doc, &registry, &json!({"id":"fast-engine","name":"Fast engine","icon":null})).unwrap();
+    EngineCatalog::put(&mut doc, &registry, &json!({"id":"fast-engine","name":"Fast engine"}), IconGiven::Cleared).unwrap();
     let rows = EngineCatalog::rows(&doc, &registry).unwrap();
     assert_eq!(row(&rows, "fast-engine")["icon"], "🦙");
 }
@@ -411,14 +433,14 @@ fn a_fork_added_by_link_takes_a_new_text_of_its_own_and_its_id_stays_its_package
     let fork = crate::domain::runner::LINKED_FORK;
     let fork_link = json!({"url": "https://example.org/sierra-fork", "tag": "v1", "commit": COMMIT});
     let body = |text: &str, link: &Value| json!({"toml": text, "link": link, "license": {"spdx": "MIT", "version": "v1"}});
-    EngineAdds::add(&mut doc, &registry, &body(fork, &fork_link), "owner", 100).unwrap();
+    EngineAdds::add(&mut doc, &registry, &body(fork, &fork_link), "owner", 100, IconGiven::Kept).unwrap();
     EngineAdds::linked(&doc, &registry).unwrap();
     assert!(
         registry.knows("sierra-fork") && !registry.own("sierra-fork"),
         "a runner of the registry, no engine of the program's own"
     );
     let renamed = fork.replace("en = \"Sierra fork\"", "en = \"Sierra fork, edited\"");
-    EngineAdds::add(&mut doc, &registry, &body(&renamed, &fork_link), "owner", 200).unwrap();
+    EngineAdds::add(&mut doc, &registry, &body(&renamed, &fork_link), "owner", 200, IconGiven::Kept).unwrap();
     assert_eq!(doc["addedEngines"]["sierra-fork"]["package"], json!(renamed), "the new text replaces its own");
     let elsewhere = json!({"url": "https://example.org/other-fork", "tag": "v1", "commit": COMMIT});
     let (status, words) = refused(

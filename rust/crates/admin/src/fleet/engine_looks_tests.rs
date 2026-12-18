@@ -5,6 +5,7 @@ mod cases {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test stops where it found something wrong")]
 
     use super::super::*;
+    use crate::domain::engine_icon::IconGiven;
     use crate::store::topology::Topology;
     use crate::tests::{StandIn, TestApp, TestFolder};
     use std::sync::Arc;
@@ -72,7 +73,7 @@ mod cases {
         let mut draft = json!({"toml":inspected["toml"],"link":{"url":URL,"tag":"v2","commit":COMMIT},
                                "packageIconFile":inspected["packageIconFile"],"license":{"spdx":"MIT","version":"v2"}});
         assert_eq!(looks.check(&draft).unwrap()["check"]["ok"], true);
-        app.admin.saving(|doc| EngineAdds::add(doc, &app.runners, &draft, "owner", 1)).unwrap();
+        app.admin.saving(|doc| EngineAdds::add(doc, &app.runners, &draft, "owner", 1, IconGiven::Kept)).unwrap();
         assert_eq!(looks.package("fast-engine").unwrap()["check"]["iconImage"], inspected["check"]["iconImage"]);
         draft["link"]["tag"] = json!("v3");
         assert_eq!(looks.check(&draft).unwrap_err().status, 400);

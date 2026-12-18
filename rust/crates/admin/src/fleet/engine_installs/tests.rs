@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::domain::author::Author;
+use crate::domain::engine_icon::IconGiven;
 use crate::fleet::reports::HostReport;
 use crate::tests::{TestApp, TestFolder};
 use std::io::{Read, Write};
@@ -232,7 +233,7 @@ fn an_engine_of_the_catalog_that_says_a_source_goes_to_its_machine_by_name() {
     let (_folder, app) = with_machine("installs-by-name", &scout.address, "2.56.0");
     let plan = app.runners.plan("moonshine").unwrap().clone();
     let agreed = json!({"engine": "moonshine", "license": {"spdx": "MIT", "version": plan.version()}});
-    app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &agreed, "owner", 1)).unwrap();
+    app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &agreed, "owner", 1, IconGiven::Kept)).unwrap();
     let started = EngineInstalls::of(&app)
         .install(&json!({"hostId": "box", "engine": "moonshine"}), &Author::Operator("owner"), None)
         .unwrap();
@@ -272,7 +273,7 @@ fn an_engine_not_added_or_whose_licence_nobody_agreed_to_is_not_installed() {
     );
     assert!(scout.asked().is_empty(), "nothing went to the machine");
     let agreed = json!({"engine": "moonshine", "license": {"spdx": "MIT", "version": "0.1.6"}});
-    app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &agreed, "owner", 6)).unwrap();
+    app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &agreed, "owner", 6, IconGiven::Kept)).unwrap();
     installs.install(&asked, &Author::Operator("owner"), None).unwrap();
     assert_eq!(scout.asked().len(), 1, "negative: agreed to, it goes");
 }
@@ -387,7 +388,7 @@ fn another_tag_of_a_git_package_is_looked_at_on_the_machine_and_installed_once_i
     let (_folder, app) = with_machine("installs-tag", &scout.address, "2.58.0");
     let pinned = app.runners.plan("strata").unwrap().clone();
     let added = json!({"engine": "strata", "license": {"spdx": "MIT", "version": pinned.version()}});
-    app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &added, "owner", 1)).unwrap();
+    app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &added, "owner", 1, IconGiven::Kept)).unwrap();
     let installs = EngineInstalls::of(&app);
     let asked = json!({"hostId": "box", "engine": "strata", "tag": "v0.2.23"});
     let unagreed = installs.install(&asked, &Author::Operator("owner"), None).unwrap_err();
@@ -440,7 +441,7 @@ fn a_tag_whose_licence_nobody_could_agree_to_or_that_no_scout_looks_at_is_refuse
         let scout = WholeScout::routed(&[("/api/engines/inspect", "200 OK", look_at("v0.2.23", licence))]);
         let (_folder, app) = with_machine("installs-tag-licence", &scout.address, "2.58.0");
         let added = json!({"engine": "strata", "license": {"spdx": "MIT", "version": "v0.2.19"}});
-        app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &added, "owner", 1)).unwrap();
+        app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &added, "owner", 1, IconGiven::Kept)).unwrap();
         let refused = EngineInstalls::of(&app)
             .install(&json!({"hostId": "box", "engine": "strata", "tag": "v0.2.23"}), &Author::Operator("owner"), None)
             .unwrap_err();
@@ -454,7 +455,7 @@ fn a_tag_whose_licence_nobody_could_agree_to_or_that_no_scout_looks_at_is_refuse
     let scout = WholeScout::routed(&[]);
     let (_folder, app) = with_machine("installs-tag-old", &scout.address, "2.57.0");
     let added = json!({"engine": "strata", "license": {"spdx": "MIT", "version": "v0.2.19"}});
-    app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &added, "owner", 1)).unwrap();
+    app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &added, "owner", 1, IconGiven::Kept)).unwrap();
     let old = EngineInstalls::of(&app)
         .install(&json!({"hostId": "box", "engine": "strata", "tag": "v0.2.23"}), &Author::Operator("owner"), None)
         .unwrap_err();
@@ -473,7 +474,7 @@ fn a_frozen_package_and_a_version_the_catalog_does_not_name_are_refused_and_an_a
     let (_folder, app) = with_machine("installs-other", &scout.address, "2.60.0");
     for (engine, version) in [("strata-ds", "v0.2.13.1"), ("moonshine", "0.1.6"), ("basalt", "0.5.5")] {
         let added = json!({"engine": engine, "license": {"spdx": "MIT", "version": version}});
-        app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &added, "owner", 1)).unwrap();
+        app.admin.change(|doc| EngineAdds::add(doc, &app.runners, &added, "owner", 1, IconGiven::Kept)).unwrap();
     }
     let installs = EngineInstalls::of(&app);
     let refused = |engine: &str, tag: &str| {

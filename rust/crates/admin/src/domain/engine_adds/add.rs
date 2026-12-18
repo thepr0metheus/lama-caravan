@@ -7,7 +7,7 @@
 
 use super::EngineAdds;
 use crate::domain::engine_catalog::EngineCatalog;
-use crate::domain::engine_icon::{EngineIcon, EngineIcons};
+use crate::domain::engine_icon::{EngineIcon, IconGiven};
 use crate::domain::engine_versions::EnginePackage;
 use crate::domain::runner::{LinkRules, LinkSeen, PackageFacts, PackageRefusal, RunnerRegistry};
 use crate::store::base::Document;
@@ -66,18 +66,24 @@ impl EngineAdds {
     }
 
     /// `{engine | toml, link?, license?}` added by `who` at `now`; answers `{ok, engine, added}`, the entry as a page reads it.
-    pub fn add(doc: &mut Document, registry: &RunnerRegistry, body: &Value, who: &str, now: i64) -> Result<Value, AppError> {
+    /// The icon comes ready and without an address (#723): the caller has read the body's field and made any picture to size, and an
+    /// icon by address is set in the engine's editor, so the adding refuses one.
+    pub fn add(
+        doc: &mut Document,
+        registry: &RunnerRegistry,
+        body: &Value,
+        who: &str,
+        now: i64,
+        icon: IconGiven,
+    ) -> Result<Value, AppError> {
         let asked = AddAsked::of(body)?;
-        let icon = body.get("icon").map(EngineIcon::asked).transpose()?;
         let mut set = Self::stored(doc)?;
         let (id, entry) = match (&asked.engine, &asked.toml) {
             (Some(engine), None) => Self::of_catalog(registry, &set, engine, &asked, who, now)?,
             (None, Some(text)) => Self::of_link(registry, &set, text, &asked, who, now)?,
             _ => return Err(AppError::new("say engine (an engine of the catalog) or toml (a package by link), one of the two")),
         };
-        if let Some(icon) = icon {
-            EngineIcons::put(doc, &id, icon);
-        }
+        icon.store(doc, &id);
         set.insert(id.clone(), entry.clone());
         doc.insert(Self::KEY.to_string(), Value::Object(set));
         if doc.contains_key(crate::domain::engine_ids::EngineIds::KEY) {
