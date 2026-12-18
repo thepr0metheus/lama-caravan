@@ -155,7 +155,8 @@ export class EngineAddView {
       ? new Button({ text: add.busy === "check" ? t("engineAddChecking") : t("engineAddCheck"), attrs: 'data-engine-add-act="recheck" data-t="engine-add-check-run"', disabled: !add.can("recheck") }).html()
         + new Button({ kind: "quiet", text: t("engineAddAgent"), attrs: `data-engine-add-act="brief" data-t="engine-add-agent" aria-expanded="${add.briefOpen}"` }).html()
       : "";
-    const body = found + facts + gaps + add.icon.html(add.check, !!add.busy) + editor + this.checkHtml() + `<div class="engine-add-tools">${tools}</div>` + this.briefHtml();
+    // No `address`: this window adds an engine, and the controller refuses an icon by address there (#723).
+    const body = found + facts + gaps + add.icon.html(add.check, { disabled: !!add.busy }) + editor + this.checkHtml() + `<div class="engine-add-tools">${tools}</div>` + this.briefHtml();
     const foot = EngineAddView.actions(this.backButton(), new Button({ kind: "main", text: t("engineAddNext"),
       attrs: 'data-engine-add-act="next" data-t="engine-add-next"', disabled: !add.can("next") }).html());
     return { body, foot };

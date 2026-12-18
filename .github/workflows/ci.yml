@@ -173,6 +173,8 @@ jobs:
           python3 scripts/test_js_engine_add.py
           # The window's guide (issue #254): where it opens, what it says, its facts held to the packages, the pictures and the six tables.
           python3 scripts/test_js_engine_add_guide.py
+          # The «Icon» field of an engine (issue #723, step 3): its ways, the address where it is asked for, no box the browser checks by itself, both ceilings in six languages, the two places that draw it.
+          python3 scripts/test_js_engine_icon_field.py
           # The copy of an engine's version on the NAS, in the card's «Machines and versions» (issue #225).
           python3 scripts/test_js_engine_copies.py
           # The versions of an engine on the machines (issue #306): the table, its acts, the update window and the install's follower.

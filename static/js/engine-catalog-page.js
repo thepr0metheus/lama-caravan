@@ -83,7 +83,8 @@ export class EngineCatalogPage {
       + label("engineGroupId", field("id", id, this.adding ? ' maxlength="80" pattern="[a-z0-9][a-z0-9\\-]*" placeholder="my-engine"' : " readonly"))
       + `<p class="engine-catalog-hint">${escapeHtml(t("engineGroupIdHint"))}</p>`
       + label("engineGroupNote", `<textarea name="note" data-engine-field="note" data-t="engine-catalog-note" rows="3" maxlength="1000" placeholder="${escapeHtml(hint)}"${editable ? "" : " disabled"}>${escapeHtml(note)}</textarea>`)
-      + (this.admin() ? this.icon.html(row, !editable) : "")
+      // The engine's editor is the one place an icon is set by address (#723); «Add by link» never asks for it.
+      + (this.admin() ? this.icon.html(row, { disabled: !editable, address: true }) : "")
       + (this.adding ? `<p>${escapeHtml(t("engineGroupNoLaunch"))}</p>` : this.statusHtml(row) ? `<div class="engine-catalog-editor-actions">${this.statusHtml(row)}</div>` : "")
       + (this.admin() ? `<footer><button type="submit"${editable ? "" : " disabled"} data-t="engine-catalog-save">${escapeHtml(t("save"))}</button>${this.adding ? `<button type="button" data-engine-cancel>${escapeHtml(t("cancel"))}</button>` : ""}</footer>` : "") + `</form>`;
   }
