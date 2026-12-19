@@ -1,6 +1,6 @@
 //! `/api/engine-ids` operations: list, preview reassignment impact, put (create, rename, reassign, copy commands), remove, and reorder.
 
-use super::{EngineIdRow, EngineIdVersion, EngineIds, EngineIdsState};
+use super::{EngineIdLaunch, EngineIdRow, EngineIdVersion, EngineIds, EngineIdsState};
 use crate::domain::aliases::{AliasCommandRule, AliasTemplate};
 use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::engine_adds::EngineAdds;
@@ -8,7 +8,7 @@ use crate::domain::engine_catalog::EngineCatalog;
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::runner::RunnerRegistry;
 use crate::store::base::Document;
-use rules::{AppError, Coerce};
+use rules::{AppError, Coerce, EngineFolder};
 use serde_json::{Map, Value, json};
 
 struct EngineIdDraft {
@@ -17,6 +17,7 @@ struct EngineIdDraft {
     name: Option<String>,
     engine: Option<String>,
     version: EngineIdVersion,
+    launch: Option<EngineIdLaunch>,
 }
 
 impl EngineIds {
@@ -28,12 +29,12 @@ impl EngineIds {
         Ok(json!({"ok": true, "engineIds": rows}))
     }
 
-    fn describe_row(doc: &Document, pins: &EnginePins<'_>, row: &EngineIdRow) -> Value {
+    pub(super) fn describe_row(doc: &Document, pins: &EnginePins<'_>, row: &EngineIdRow) -> Value {
         let resolved = row.engine.as_deref().and_then(|eng| row.version.resolved(pins.pin(eng)));
         let assemblies = Self::assemblies_of(doc, &row.number);
         let commands = Self::commands_of(doc, &row.number);
         let missing = Self::missing_machines(doc, row.engine.as_deref(), resolved);
-        json!({
+        let mut out = json!({
             "number": row.number,
             "name": row.name,
             "engine": row.engine,
@@ -43,7 +44,11 @@ impl EngineIds {
             "assemblies": assemblies.len(),
             "commands": commands.len(),
             "missingMachines": missing,
-        })
+        });
+        if let Some(launch) = &row.launch {
+            Coerce::put(&mut out, "launch", launch.view_json());
+        }
+        out
     }
 
     fn parse_draft(
@@ -83,22 +88,52 @@ impl EngineIds {
         {
             return Err(AppError::with_status(format!("engine id name {wanted:?} already belongs to {}", holder.number), 409));
         }
-        let engine = Self::parse_engine(doc, registry, fields, existing.as_ref())?;
+        let launch = Self::parse_launch(fields, existing.as_ref())?;
+        let has_launch = launch.is_some();
+        let engine = Self::parse_engine(doc, registry, fields, existing.as_ref(), has_launch)?;
+        if has_launch && engine.is_none() {
+            return Err(AppError::new("an engine id with custom launch must name an engine"));
+        }
         let pins = EnginePins::of(doc, registry)?;
-        let version =
-            if fields.contains_key("version") || existing.as_ref().map(|e| e.engine.as_deref()) != Some(engine.as_deref()) {
-                EngineIdVersion::read_input(fields.get("version"), engine.as_deref(), &pins)?
-            } else if let Some(prev) = &existing {
-                prev.version.clone()
-            } else {
-                EngineIdVersion::read_input(None, engine.as_deref(), &pins)?
-            };
+        let version = Self::parse_version(fields, existing.as_ref(), engine.as_deref(), &pins, has_launch)?;
         let copy_from = Self::parse_copy_from(state, body, existing.is_some())?;
         let reassigned = existing.as_ref().filter(|row| row.engine != engine).map(|row| row.number.as_str());
         if let Some(source) = copy_from.as_deref().or(reassigned) {
             Self::check_target_commands(doc, registry, source, engine.as_deref())?;
         }
-        Ok(EngineIdDraft { existing, copy_from, name, engine, version })
+        Ok(EngineIdDraft { existing, copy_from, name, engine, version, launch })
+    }
+
+    fn parse_launch(fields: &Map<String, Value>, existing: Option<&EngineIdRow>) -> Result<Option<EngineIdLaunch>, AppError> {
+        if !fields.contains_key("launch") {
+            return Ok(existing.and_then(|row| row.launch.clone()));
+        }
+        match fields.get("launch") {
+            None | Some(Value::Null) => Ok(None),
+            Some(said) => {
+                let prev_adapter = existing.and_then(|row| row.launch.as_ref()).and_then(|l| l.adapter.clone());
+                EngineIdLaunch::read_input(said, prev_adapter).map(Some)
+            }
+        }
+    }
+
+    fn parse_version(
+        fields: &Map<String, Value>,
+        existing: Option<&EngineIdRow>,
+        engine: Option<&str>,
+        pins: &EnginePins<'_>,
+        has_launch: bool,
+    ) -> Result<EngineIdVersion, AppError> {
+        if fields.contains_key("version") || existing.map(|e| e.engine.as_deref()) != Some(engine) {
+            EngineIdVersion::read_input(fields.get("version"), engine, pins, has_launch)
+        } else if let Some(prev) = existing {
+            if has_launch && engine.is_some_and(|eng| !pins.packaged(eng)) && prev.version.exact().is_none() {
+                return Err(AppError::new("custom launch outside the catalog requires an exact version"));
+            }
+            Ok(prev.version.clone())
+        } else {
+            EngineIdVersion::read_input(None, engine, pins, has_launch)
+        }
     }
 
     /// Check the raw commands that would reach the target before touching the ID, its slots or any alias.
@@ -132,9 +167,17 @@ impl EngineIds {
         registry: &RunnerRegistry,
         fields: &Map<String, Value>,
         existing: Option<&EngineIdRow>,
+        has_launch: bool,
     ) -> Result<Option<String>, AppError> {
         if !fields.contains_key("engine") {
-            return Ok(existing.and_then(|r| r.engine.clone()));
+            let kept = existing.and_then(|r| r.engine.clone());
+            if !has_launch && let Some(ref eng) = kept {
+                let linked = EngineAdds::linked(doc, registry)?;
+                if !registry.knows(eng) && linked.get(eng).is_none() {
+                    return Err(AppError::new(format!("cannot remove custom launch while engine {eng} is outside the catalog")));
+                }
+            }
+            return Ok(kept);
         }
         match fields.get("engine") {
             None | Some(Value::Null) => Ok(None),
@@ -143,12 +186,19 @@ impl EngineIds {
                 if trimmed.is_empty() {
                     return Ok(None);
                 }
-                EngineCatalog::id(trimmed)?;
                 let linked = EngineAdds::linked(doc, registry)?;
-                if !registry.knows(trimmed) && linked.get(trimmed).is_none() {
-                    return Err(AppError::with_status(format!("unknown engine {trimmed}"), 404));
+                if registry.knows(trimmed) || linked.get(trimmed).is_some() {
+                    EngineCatalog::id(trimmed)?;
+                    return Ok(Some(trimmed.to_string()));
                 }
-                Ok(Some(trimmed.to_string()))
+                if has_launch {
+                    if !EngineFolder::holds(trimmed) {
+                        return Err(AppError::new(format!("engine {trimmed:?} names no folder")));
+                    }
+                    return Ok(Some(trimmed.to_string()));
+                }
+                EngineCatalog::id(trimmed)?;
+                Err(AppError::with_status(format!("unknown engine {trimmed}"), 404))
             }
             Some(_) => Err(AppError::new("engine must be text or null")),
         }
@@ -197,10 +247,11 @@ impl EngineIds {
         if state.ids.len() >= Self::MOST && body.get("number").filter(|v| !v.is_null()).is_none() {
             return Err(AppError::new("engine id list is full"));
         }
-        let EngineIdDraft { existing, copy_from, name, engine, version } = Self::parse_draft(doc, registry, &state, body)?;
+        let EngineIdDraft { existing, copy_from, name, engine, version, launch } =
+            Self::parse_draft(doc, registry, &state, body)?;
         let saved = match existing {
             Some(prev) => {
-                let updated = EngineIdRow { number: prev.number.clone(), name, engine, version, place: prev.place };
+                let updated = EngineIdRow { number: prev.number.clone(), name, engine, version, place: prev.place, launch };
                 if let Some(slot) = state.ids.iter_mut().find(|r| r.number == prev.number) {
                     *slot = updated.clone();
                 }
@@ -208,7 +259,7 @@ impl EngineIds {
             }
             None => {
                 let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
-                let created = EngineIdRow { number: format!("E{}", state.next), name, engine, version, place };
+                let created = EngineIdRow { number: format!("E{}", state.next), name, engine, version, place, launch };
                 state.next += 1;
                 state.ids.push(created.clone());
                 created

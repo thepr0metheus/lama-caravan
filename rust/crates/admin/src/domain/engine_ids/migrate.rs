@@ -42,7 +42,7 @@ impl EngineIdsMove {
             } else {
                 (None, EngineIdVersion::None)
             };
-            ids.push(EngineIdRow { number: format!("E{next}"), name: None, engine, version, place });
+            ids.push(EngineIdRow { number: format!("E{next}"), name: None, engine, version, place, launch: None });
             next += 1;
         }
         Ok(EngineIdsState { next, ids })
@@ -166,7 +166,14 @@ impl EngineIdsMove {
             if registry.knows(id) || linked.get(id).is_some() {
                 let versioned = pins.packaged(id) && pins.pin(id).is_some();
                 let version = if versioned { EngineIdVersion::Package } else { EngineIdVersion::None };
-                ids.push(EngineIdRow { number: number.clone(), name: None, engine: Some(id.to_string()), version, place });
+                ids.push(EngineIdRow {
+                    number: number.clone(),
+                    name: None,
+                    engine: Some(id.to_string()),
+                    version,
+                    place,
+                    launch: None,
+                });
                 by_default.insert(id.to_string(), number);
                 for (ver, hosts) in exact_hosts.get(id).filter(|_| versioned).into_iter().flatten() {
                     let (exact_num, exact_place) = (format!("E{next}"), i64::try_from(next).unwrap_or(i64::MAX));
@@ -178,12 +185,20 @@ impl EngineIdsMove {
                         engine: Some(id.to_string()),
                         version: ver_rule,
                         place: exact_place,
+                        launch: None,
                     });
                     by_exact.insert((id.to_string(), ver.clone()), exact_num.clone());
                     notes.push(format!("{exact_num} ({id}@{ver}) from {}", hosts.join("+")));
                 }
             } else {
-                ids.push(EngineIdRow { number: number.clone(), name: None, engine: None, version: EngineIdVersion::None, place });
+                ids.push(EngineIdRow {
+                    number: number.clone(),
+                    name: None,
+                    engine: None,
+                    version: EngineIdVersion::None,
+                    place,
+                    launch: None,
+                });
                 custom_groups.insert(id.to_string(), number);
             }
         }
@@ -233,6 +248,7 @@ impl EngineIdsMove {
                     engine: Some(eng.clone()),
                     version: EngineIdVersion::Exact(ver.clone()),
                     place,
+                    launch: None,
                 });
                 by_exact.insert((eng.clone(), ver.clone()), num.clone());
                 notes.push(format!("{num} ({eng}@{ver}) from {}", hosts.join("+")));

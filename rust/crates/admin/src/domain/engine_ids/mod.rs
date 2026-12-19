@@ -2,10 +2,17 @@
 //! and an optional human name with an engine and its version rule (`package`, `exact`, or `none`). Assemblies reference an engine ID
 //! rather than a per-machine version choice, so two versions of one engine can run side by side on the same machine.
 
+mod adapter;
+mod adapter_ops;
+mod adapter_store;
 mod crud;
+mod launch;
 mod migrate;
 mod slots;
 
+pub use adapter::{AdapterFile, AdapterReview, AdapterRevision, EngineIdAdapter};
+pub use adapter_store::AdapterStore;
+pub use launch::EngineIdLaunch;
 pub use migrate::EngineIdsMove;
 
 #[cfg(test)]
@@ -72,7 +79,12 @@ impl EngineIdVersion {
         }
     }
 
-    pub(super) fn read_input(raw: Option<&Value>, engine: Option<&str>, pins: &EnginePins<'_>) -> Result<Self, AppError> {
+    pub(super) fn read_input(
+        raw: Option<&Value>,
+        engine: Option<&str>,
+        pins: &EnginePins<'_>,
+        has_launch: bool,
+    ) -> Result<Self, AppError> {
         let Some(eng) = engine else {
             return match raw {
                 None => Ok(Self::None),
@@ -83,6 +95,17 @@ impl EngineIdVersion {
             };
         };
         let versioned = pins.packaged(eng) && pins.pin(eng).is_some();
+        if has_launch && !pins.packaged(eng) {
+            return match raw {
+                Some(said) => match Self::read_stored(Some(said)).map_err(AppError::new)? {
+                    ver @ Self::Exact(_) => Ok(ver),
+                    Self::Package | Self::None => {
+                        Err(AppError::new(format!("{eng} has custom launch outside the catalog: version must be exact")))
+                    }
+                },
+                None => Err(AppError::new(format!("{eng} has custom launch outside the catalog: version must be exact"))),
+            };
+        }
         let parsed = match raw {
             None => return Ok(if versioned { Self::Package } else { Self::None }),
             Some(said) => Self::read_stored(Some(said)).map_err(AppError::new)?,
@@ -111,18 +134,24 @@ pub struct EngineIdRow {
     pub version: EngineIdVersion,
     /// Tab order position.
     pub place: i64,
+    /// Optional custom launch line, readiness path, and versioned adapter (#719).
+    pub launch: Option<EngineIdLaunch>,
 }
 
 impl EngineIdRow {
     /// Stored JSON representation of the record.
     pub fn json(&self) -> Value {
-        json!({
+        let mut out = json!({
             "number": self.number,
             "name": self.name,
             "engine": self.engine,
             "version": self.version.json(),
             "place": self.place,
-        })
+        });
+        if let Some(launch) = &self.launch {
+            Coerce::put(&mut out, "launch", launch.json());
+        }
+        out
     }
 }
 
@@ -226,10 +255,20 @@ impl EngineIds {
             }
             _ => return Err(Self::unreadable(&format!("{number}: bad name"))),
         };
+        let launch = match fields.get("launch") {
+            None | Some(Value::Null) => None,
+            Some(said) => Some(EngineIdLaunch::read_stored(said).map_err(|why| Self::unreadable(&format!("{number}: {why}")))?),
+        };
         let engine = match fields.get("engine") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) => {
-                EngineCatalog::id(s).map_err(|e| Self::unreadable(&format!("{number}: {}", e.message)))?;
+                if launch.is_some() {
+                    if !EngineFolder::holds(s) {
+                        return Err(Self::unreadable(&format!("{number}: engine {s:?} names no folder")));
+                    }
+                } else {
+                    EngineCatalog::id(s).map_err(|e| Self::unreadable(&format!("{number}: {}", e.message)))?;
+                }
                 Some(s.clone())
             }
             _ => return Err(Self::unreadable(&format!("{number}: bad engine"))),
@@ -241,7 +280,7 @@ impl EngineIds {
         }
         let place =
             fields.get("place").and_then(Value::as_i64).ok_or_else(|| Self::unreadable(&format!("{number}: bad place")))?;
-        Ok(EngineIdRow { number: number.to_string(), name, engine, version, place })
+        Ok(EngineIdRow { number: number.to_string(), name, engine, version, place, launch })
     }
 
     fn unreadable(why: &str) -> AppError {
@@ -284,8 +323,14 @@ impl EngineIds {
         let version =
             if pins.packaged(engine) && pins.pin(engine).is_some() { EngineIdVersion::Package } else { EngineIdVersion::None };
         let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
-        let row =
-            EngineIdRow { number: format!("E{}", state.next), name: None, engine: Some(engine.to_string()), version, place };
+        let row = EngineIdRow {
+            number: format!("E{}", state.next),
+            name: None,
+            engine: Some(engine.to_string()),
+            version,
+            place,
+            launch: None,
+        };
         state.next += 1;
         state.ids.push(row.clone());
         doc.insert(Self::KEY.to_string(), state.value());

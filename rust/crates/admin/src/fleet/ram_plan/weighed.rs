@@ -10,16 +10,49 @@ use crate::config::draft_file::Speculation;
 use crate::domain::aliases::{BuildRoles, RoleWriter};
 use crate::domain::build_fields::BuildFields;
 use crate::domain::build_fields::Field;
-use crate::domain::runner::RunnerRow;
+use crate::domain::engine_ids::EngineIds;
+use crate::domain::runner::{RunnerRegistry, RunnerRow};
 use crate::fleet::model_cache::ModelCache;
 use crate::models::basalt_header::BasaltHeader;
 use crate::models::headers::ModelHeader;
 use crate::models::locator::SplitParts;
-use rules::{AliasRole, BasaltMemory, CacheRam, Coerce, DraftPart, LlamaMemory, MemoryNeed, RoleWords};
+use rules::{AliasRole, BasaltMemory, CacheRam, Coerce, DraftPart, LlamaMemory, MemoryNeed, NeedFit, RoleWords};
 use serde_json::{Value, json};
 use std::path::Path;
 
 impl CellRamPlan {
+    /// First start without memory measurements for an engine ID with custom `launch` (#719): never guessed as llama.cpp
+    /// and never blocked in `ram_plan` before a first run records real figures.
+    pub(super) fn custom_launch_by_id(app: &App, id: &str) -> Option<Value> {
+        let row = app.admin.read(|doc| EngineIds::find(doc, &app.runners, id)).ok().flatten().filter(|r| r.launch.is_some())?;
+        Some(Self::unmeasured_custom(row.engine.as_deref().unwrap_or(id)))
+    }
+
+    /// Unmeasured custom-launch fallback when `config` names an unknown engine backed by a custom-launch engine ID.
+    pub(super) fn custom_launch_for_config(app: &App, config: &BuildFields) -> Option<Value> {
+        let runner_id = RunnerRegistry::runner_id(config);
+        if app.runners.knows(&runner_id) {
+            return None;
+        }
+        let has_custom = app.admin.read(|doc| {
+            EngineIds::rows(doc, &app.runners).ok().is_some_and(|rows| {
+                rows.iter().any(|r| r.launch.is_some() && r.engine.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(&runner_id)))
+            })
+        });
+        has_custom.then(|| Self::unmeasured_custom(&runner_id))
+    }
+
+    fn unmeasured_custom(runner: &str) -> Value {
+        json!({
+            "runner": runner,
+            "ram": null,
+            "need": null,
+            "headroomMiB": Self::HEADROOM_MIB,
+            "ceiling": null,
+            "needVsBound": {"said": NeedFit::NeedUnweighed.word()},
+        })
+    }
+
     /// A partial measurement can prove a shortfall, never a fit.
     pub(super) fn advice_fit(bound: &rules::ScopeBound, need: &MemoryNeed, partial: bool) -> Value {
         let fit = Self::need_vs_bound(bound, Some(need));

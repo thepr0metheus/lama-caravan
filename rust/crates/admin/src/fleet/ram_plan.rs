@@ -85,6 +85,9 @@ impl CellRamPlan {
         if id.is_empty() {
             return Ok(Self::of(app, config, host_id, cell));
         }
+        if let Some(answer) = Self::custom_launch_by_id(app, id) {
+            return Ok(answer);
+        }
         let aliases = crate::fleet::build_line::BuildLine::of(app).aliases()?;
         let form = part_places::WeightForm::Scalar(id, &aliases.roles);
         Ok(Self::answer(app, config, host_id, cell, Some(form)).0)
@@ -103,6 +106,9 @@ impl CellRamPlan {
         form: Option<part_places::WeightForm<'_>>,
     ) -> (Value, Option<MemoryNeed>) {
         let config_fields = BuildFields::of_value(config);
+        if let Some(answer) = Self::custom_launch_for_config(app, &config_fields) {
+            return (answer, None);
+        }
         let models_dir = app.models_dir().to_string_lossy().into_owned();
         let located = ScoutCellConfig::new(Some(config), &models_dir).located("");
         let found = CellCommand::of(app).model_paths(&located, Some(&ModelList::locations(app, false)));

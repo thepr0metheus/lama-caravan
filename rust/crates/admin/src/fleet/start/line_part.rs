@@ -1,13 +1,16 @@
 //! What a start runs: a command cell's line, or the words of `llama.cpp`'s own server and its forks (#229, #424, #651): the half of a
 //! start that says what runs, apart from start.rs, which builds the request.
 
-use super::ScoutStart;
+use super::{ScoutCellConfig, ScoutStart};
 use crate::config::builder::{CellCommand, FoundFiles};
 use crate::domain::build_fields::BuildFields;
 use crate::domain::build_fields::Field;
+use crate::domain::engine_ids::EngineIdRow;
+use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::build_line::BuildLine;
 use crate::fleet::launch::LaunchScript;
 use crate::fleet::model_cache::ModelCache;
+use crate::models::model_list::ModelList;
 use crate::models::model_tables::ModelTables;
 use rules::{AppError, Coerce, TrialPlan};
 use serde_json::{Map, Value, json};
@@ -115,6 +118,51 @@ impl ScoutStart<'_> {
             self.needs_scout(body, Self::RUNS_VERSIONS, &cannot)?;
             Coerce::put(payload, "engineHome", json!(folder));
         }
+        Ok(())
+    }
+
+    /// Custom launch half for an engine ID carrying `launch` (#719): verifies adapter review and minimum scout version,
+    /// expands `launch.command`, sets `healthPath`, `CARAVAN_ENGINE_HOME`, `CARAVAN_ADAPTER_DIR`, and `adapterAssets`,
+    /// and skips unmeasured RAM blocking on the first start.
+    pub(super) fn engine_id_launch_part(
+        &self,
+        payload: &mut Value,
+        body: &Value,
+        row: &EngineIdRow,
+        cell: &ScoutCellConfig,
+        model_path: &str,
+    ) -> Result<(), AppError> {
+        let Some(launch) = row.launch.as_ref() else {
+            return Err(AppError::with_status("engine id has no custom launch", 500));
+        };
+        let assets = AdapterAssets::of(self.app);
+        let adapter_assets = AdapterAssets::payload_assets(row)?;
+        if adapter_assets.is_some() {
+            self.needs_scout(body, Self::ADAPTER_ASSETS, "cannot sync engine id adapter files")?;
+        }
+        let host = self.host_record(body);
+        let host_id = Coerce::text(body.get("hostId"));
+        let home = if self.trying { Some(TrialPlan::HOME_MARK.to_string()) } else { assets.engine_home(row, &host, &host_id)? };
+        let (command, shell_line, env) = assets.build_start(row, launch, body, &cell.sent, model_path, home.as_deref())?;
+        if command.is_empty() {
+            return Err(AppError::new("launch.command expanded to an empty command"));
+        }
+        let located = cell.located(model_path);
+        let found = CellCommand::of(self.app).model_paths(&located, Some(&ModelList::locations(self.app, true)));
+        let hints: Map<String, Value> = found.iter().filter_map(|(_, at)| at.hint().map(|hint| (at.rel.clone(), hint))).collect();
+        Coerce::put(payload, "cellKind", json!("command"));
+        let model_files: Vec<String> = if model_path.is_empty() { Vec::new() } else { vec![model_path.to_string()] };
+        Coerce::put(payload, "modelFiles", json!(model_files));
+        Coerce::put(payload, "command", json!(command));
+        Coerce::put(payload, "shellLine", json!(shell_line));
+        Coerce::put(payload, "healthPath", json!(launch.health));
+        if !env.is_empty() {
+            Coerce::put(payload, "env", Value::Object(env));
+        }
+        if let Some(adapter_payload) = adapter_assets {
+            Coerce::put(payload, "adapterAssets", adapter_payload);
+        }
+        Coerce::put(payload, "inPlace", Value::Object(hints));
         Ok(())
     }
 }

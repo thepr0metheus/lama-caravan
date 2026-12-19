@@ -360,3 +360,394 @@ fn place_transfer_preserves_compatible_commands_and_ignores_other_ids() {
         assert_eq!(Aliases::list(&doc, &app.runners).unwrap()["unread"], 0);
     }
 }
+
+// ── Issue #719: custom launch, versioned adapters, review/self-review, start gating & unmeasured first start ──
+
+use super::{AdapterFile, AdapterStore, EngineIdLaunch};
+use crate::domain::author::Author;
+use crate::fleet::adapter_assets::AdapterAssets;
+use crate::fleet::ram_plan::{CellRamPlan, PlannedCell};
+use net::Sha256;
+
+#[test]
+fn old_admin_json_without_launch_reads_and_serializes_unchanged() {
+    let reg = registry();
+    let original = json!({
+        "next": 3,
+        "ids": [
+            {"number": "E1", "name": null, "engine": "vllm", "version": {"kind": "package"}, "place": 1},
+            {"number": "E2", "name": "fast", "engine": "llama-server", "version": {"kind": "exact", "value": "v1.1.0"}, "place": 2}
+        ]
+    });
+    let mut doc = Document::new();
+    doc.insert(EngineIds::KEY.into(), original.clone());
+    let rows = EngineIds::rows(&doc, &reg).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.launch.is_none()));
+    assert_eq!(rows[0].json().get("launch"), None, "launch key must be omitted when None");
+    let listed = EngineIds::list(&doc, &reg).unwrap();
+    assert!(listed["engineIds"][0].get("launch").is_none());
+    assert!(listed["engineIds"][1].get("launch").is_none());
+}
+
+#[test]
+fn custom_engine_outside_registry_requires_launch_and_exact_version() {
+    let reg = registry();
+    let mut doc = Document::new();
+    // Without launch, unknown engine is 404.
+    let err = EngineIds::put(&mut doc, &reg, &json!({"engine": "polystrata", "version": {"kind": "exact", "value": "v1"}}))
+        .unwrap_err();
+    assert_eq!(err.status, 404);
+    // With launch but package/none version, refused with 400.
+    for bad_ver in [json!({"kind": "package"}), json!({"kind": "none"})] {
+        let err = EngineIds::put(
+            &mut doc,
+            &reg,
+            &json!({
+                "engine": "polystrata",
+                "version": bad_ver,
+                "launch": {"command": "{home}/run.sh --port {port}"}
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(err.status, 400);
+    }
+    // Invalid folder name refused.
+    let err = EngineIds::put(
+        &mut doc,
+        &reg,
+        &json!({
+            "engine": "../evil",
+            "version": {"kind": "exact", "value": "v1"},
+            "launch": {"command": "{home}/run.sh --port {port}"}
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(err.status, 400);
+    // Valid custom engine + exact version + launch succeeds.
+    let out = EngineIds::put(
+        &mut doc,
+        &reg,
+        &json!({
+            "engine": "PolyStrata",
+            "name": "polystrata-15",
+            "version": {"kind": "exact", "value": "v0.2.20-poly.15"},
+            "launch": {
+                "command": "{adapter}/run.sh --home {home} --model {model} --host {host} --port {port} {commands}",
+                "health": "/readyz"
+            }
+        }),
+    )
+    .unwrap();
+    let eid = &out["engineId"];
+    assert_eq!(eid["engine"], "PolyStrata");
+    assert_eq!(eid["resolvedVersion"], "v0.2.20-poly.15");
+    assert_eq!(eid["launch"]["health"], "/readyz");
+    assert!(eid["launch"].get("adapter").is_none());
+}
+
+#[test]
+fn launch_command_and_health_validation_rejects_bad_inputs_and_adapter_has_no_conflict_with_packages() {
+    for bad_cmd in ["", "   ", "run\0x", "run\nnext", "run\rnext", "run {unknown}", "run {unclosed", "run stray}"] {
+        assert!(EngineIdLaunch::validate_command(bad_cmd).is_err(), "expected refusal for {bad_cmd:?}");
+    }
+    let ok = EngineIdLaunch::validate_command(
+        "env X=${FOO:-1} {adapter}/run.sh {home} {model} {host} {port} {name} {extra} {commands}",
+    )
+    .unwrap();
+    assert!(ok.contains("{adapter}"));
+    for bad_health in
+        ["health", "//evil/health", "/health?x=1", "/health#top", "/bad space", "http://127.0.0.1/health", "/bad\nline"]
+    {
+        assert!(EngineIdLaunch::validate_health(bad_health).is_err(), "expected refusal for {bad_health:?}");
+    }
+    assert_eq!(EngineIdLaunch::validate_health("").unwrap(), "/health");
+    assert_eq!(EngineIdLaunch::validate_health("/readyz").unwrap(), "/readyz");
+    // Verify `{adapter}` never appears in built-in engine packages.
+    for (_, text) in crate::domain::runner::PackageShelf::BUILT_IN {
+        assert!(!text.contains("{adapter}"), "built-in engine.toml must not conflict with {{adapter}}");
+    }
+}
+
+#[test]
+fn adapter_files_validation_content_store_review_self_review_ban_revert_and_10_rev_cap() {
+    let folder = TestFolder::new("engine-id-adapter-ops");
+    let store = AdapterStore::of(&folder.path);
+    let reg = registry();
+    let mut doc = Document::new();
+    let created = EngineIds::put(
+        &mut doc,
+        &reg,
+        &json!({
+            "engine": "polystrata",
+            "version": {"kind": "exact", "value": "v1"},
+            "launch": {"command": "{adapter}/run.sh --port {port}"}
+        }),
+    )
+    .unwrap();
+    let num = created["engineId"]["number"].as_str().unwrap().to_string();
+
+    // Negative filename validation.
+    for bad_name in ["", ".", "..", "../escape.sh", "sub/run.sh", "sub\\run.sh", "bad name.sh", "a$b.sh"] {
+        assert!(!AdapterFile::valid_name(bad_name), "{bad_name:?} must be rejected");
+        let err = EngineIds::adapter_save(
+            &mut doc,
+            &reg,
+            &store,
+            &json!({"number": num, "files": [{"name": bad_name, "content": "echo hi"}]}),
+            &Author::Operator("owner"),
+            100,
+        )
+        .unwrap_err();
+        assert_eq!(err.status, 400);
+    }
+    // Negative size & file count limits.
+    let too_big = "x".repeat(AdapterFile::MAX_BYTES + 1);
+    assert_eq!(
+        EngineIds::adapter_save(
+            &mut doc,
+            &reg,
+            &store,
+            &json!({"number": num, "files": [{"name": "big.py", "content": too_big}]}),
+            &Author::Operator("owner"),
+            100,
+        )
+        .unwrap_err()
+        .status,
+        400
+    );
+    let too_many: Vec<Value> = (0..17).map(|i| json!({"name": format!("f{i}.py"), "content": "pass"})).collect();
+    assert_eq!(
+        EngineIds::adapter_save(
+            &mut doc,
+            &reg,
+            &store,
+            &json!({"number": num, "files": too_many}),
+            &Author::Operator("owner"),
+            100
+        )
+        .unwrap_err()
+        .status,
+        400
+    );
+
+    // Save rev 1 authored by agent A1.
+    let agent_a = Author::Agent { id: "agent-a", name: "AgentA" };
+    let agent_b = Author::Agent { id: "agent-b", name: "AgentB" };
+    let saved = EngineIds::adapter_save(
+        &mut doc,
+        &reg,
+        &store,
+        &json!({"number": num, "files": [{"name": "run.sh", "content": "#!/bin/sh\necho v1\n", "executable": true}]}),
+        &agent_a,
+        1000,
+    )
+    .unwrap();
+    assert_eq!(saved["engineId"]["launch"]["adapter"]["current"], 1);
+    assert_eq!(saved["engineId"]["launch"]["adapter"]["ready"], false);
+    let sha1 = saved["engineId"]["launch"]["adapter"]["files"][0]["sha256"].as_str().unwrap().to_string();
+    assert_eq!(sha1, Sha256::of(b"#!/bin/sh\necho v1\n"));
+    assert!(store.root().join(&sha1).is_file(), "content-addressed blob written");
+
+    // Updating launch command via put preserves existing adapter!
+    let updated = EngineIds::put(
+        &mut doc,
+        &reg,
+        &json!({"number": num, "launch": {"command": "{adapter}/run.sh --host {host} --port {port}", "health": "/readyz"}}),
+    )
+    .unwrap();
+    assert_eq!(updated["engineId"]["launch"]["adapter"]["current"], 1, "put without adapter key preserves adapter");
+    assert_eq!(updated["engineId"]["launch"]["health"], "/readyz");
+
+    // Missing or invalid rev is rejected with 400 (I-1: rev is mandatory on review).
+    for bad in [
+        json!({"number": num}),
+        json!({"number": num, "rev": null}),
+        json!({"number": num, "rev": 0}),
+        json!({"number": num, "rev": "1"}),
+    ] {
+        assert_eq!(EngineIds::adapter_review(&mut doc, &reg, &bad, &agent_b, 1004).unwrap_err().status, 400, "bad={bad}");
+    }
+
+    // Agent A self-review is strictly forbidden (403).
+    let self_err = EngineIds::adapter_review(&mut doc, &reg, &json!({"number": num, "rev": 1}), &agent_a, 1005).unwrap_err();
+    assert_eq!(self_err.status, 403);
+
+    // Agent B review succeeds!
+    let reviewed = EngineIds::adapter_review(&mut doc, &reg, &json!({"number": num, "rev": 1}), &agent_b, 1010).unwrap();
+    assert_eq!(reviewed["engineId"]["launch"]["adapter"]["ready"], true);
+    assert_eq!(reviewed["engineId"]["launch"]["adapter"]["reviewedAt"], 1010);
+
+    // Save rev 2..12 -> retains at most 10 revisions, and rev 12 is unreviewed.
+    for r in 2..=12 {
+        EngineIds::adapter_save(
+            &mut doc,
+            &reg,
+            &store,
+            &json!({"number": num, "files": [{"name": "run.sh", "content": format!("echo v{r}\n")}]}),
+            &agent_a,
+            1000 + r,
+        )
+        .unwrap();
+    }
+    let row = EngineIds::find(&doc, &reg, &num).unwrap().unwrap();
+    let adapter = row.launch.as_ref().unwrap().adapter.as_ref().unwrap();
+    assert_eq!(adapter.revisions.len(), 10, "retains at most 10 revisions");
+    assert_eq!(adapter.current, 12);
+    assert!(!adapter.ready());
+
+    // Review rev 5 and revert to rev 5 -> ready becomes true again.
+    EngineIds::adapter_review(&mut doc, &reg, &json!({"number": num, "rev": 5}), &Author::Operator("owner"), 2000).unwrap();
+    let reverted = EngineIds::adapter_revert(&mut doc, &reg, &json!({"number": num, "rev": 5})).unwrap();
+    assert_eq!(reverted["engineId"]["launch"]["adapter"]["current"], 5);
+    assert_eq!(reverted["engineId"]["launch"]["adapter"]["ready"], true);
+
+    // Read file content back and verify corruption detection in AdapterStore.
+    let (rev_read, file_meta, bytes) = EngineIds::adapter_file(&doc, &reg, &store, &num, Some(5), "run.sh").unwrap();
+    assert_eq!(rev_read, 5);
+    assert_eq!(bytes, b"echo v5\n");
+    std::fs::write(store.root().join(&file_meta.sha256), b"tampered").unwrap();
+    assert_eq!(store.read(&file_meta.sha256).unwrap_err().status, 500, "tampered blob detected by sha256");
+}
+
+#[test]
+fn start_blocks_unreviewed_adapter_checks_min_scout_and_allows_first_start_without_ram() {
+    let folder = TestFolder::new("engine-id-launch-start");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(5000));
+    let store = AdapterAssets::of(&app).store();
+    let num = app.admin.saving(|doc| {
+        Topology::of(doc).hosts().insert("box".to_string(), json!({"name": "Box", "scoutVersion": "2.76.0", "gpus": []}));
+        let out = EngineIds::put(
+            doc,
+            &app.runners,
+            &json!({
+                "engine": "polystrata",
+                "version": {"kind": "exact", "value": "v1.0"},
+                "launch": {
+                    "command": "{adapter}/run.sh --home {home} --host {host} --port {port}",
+                    "health": "/readyz"
+                }
+            }),
+        )
+        .unwrap();
+        let num = out["engineId"]["number"].as_str().unwrap().to_string();
+        EngineIds::adapter_save(
+            doc,
+            &app.runners,
+            &store,
+            &json!({"number": num, "files": [{"name": "run.sh", "content": "#!/bin/sh\nexit 0\n", "executable": true}]}),
+            &Author::Agent { id: "a1", name: "Writer" },
+            5000,
+        )
+        .unwrap();
+        num
+    });
+
+    let body = json!({"hostId": "box", "cellId": "c22199", "engineId": num, "config": {"RUNNER": "polystrata"}});
+    // Unreviewed adapter is refused with 409 BEFORE contacting scout.
+    let refused = ScoutStart::of(&app).payload(&body).unwrap_err();
+    assert_eq!(refused.status, 409);
+    assert!(refused.message.contains("переходник не готов"), "{}", refused.message);
+    let kept_refused =
+        ScoutStart::of(&app).check_kept_start("box", &json!({"engineId": num, "config": {"RUNNER": "polystrata"}})).unwrap_err();
+    assert_eq!(kept_refused.status, 409);
+
+    // Review by another agent -> old scout 2.76.0 is refused cleanly with min scout version error.
+    app.admin.saving(|doc| {
+        EngineIds::adapter_review(
+            doc,
+            &app.runners,
+            &json!({"number": num, "rev": 1}),
+            &Author::Agent { id: "a2", name: "Reviewer" },
+            5001,
+        )
+        .unwrap();
+    });
+    let old_scout = ScoutStart::of(&app).payload(&body).unwrap_err();
+    assert!(old_scout.message.contains("2.77.0"), "{}", old_scout.message);
+
+    // Upgrade scout to 2.77.0 -> payload succeeds with env, healthPath, adapterAssets, and NO blocking RAM reservation!
+    app.admin.saving(|doc| {
+        Topology::of(doc).hosts().insert("box".to_string(), json!({"name": "Box", "scoutVersion": "2.77.0", "gpus": []}));
+    });
+    let payload = ScoutStart::of(&app).payload(&body).unwrap();
+    assert_eq!(payload["cellKind"], "command");
+    assert_eq!(payload["healthPath"], "/readyz");
+    assert_eq!(payload["env"]["CARAVAN_ENGINE_HOME"], "~/engines/polystrata/v1.0");
+    assert_eq!(payload["env"]["CARAVAN_ADAPTER_DIR"], format!("~/caravan-adapters/{num}"));
+    assert_eq!(payload["adapterAssets"]["engineId"], num);
+    assert_eq!(payload["adapterAssets"]["rev"], 1);
+    assert_eq!(payload["adapterAssets"]["files"][0]["name"], "run.sh");
+    assert!(payload.get("ram").is_none(), "first start without memory measurements carries no blocking ram promise");
+
+    // ram_plan does not block or misidentify custom engine as llama-server.
+    let plan = CellRamPlan::scalar(&app, &json!({"RUNNER": "polystrata"}), "box", &PlannedCell::Unnamed, &num).unwrap();
+    assert_eq!(plan["runner"], "polystrata");
+    assert!(plan["ram"].is_null());
+    assert_eq!(plan["needVsBound"]["said"], "needUnweighed");
+
+    // CellOps::scout_start_body builds start body without requiring a model when command doesn't use {model}.
+    let start_body = CellOps::of(&app)
+        .scout_start_body("box", "c22199", &json!({"engineId": num, "config": {"RUNNER": "polystrata"}}), true)
+        .unwrap();
+    assert_eq!(start_body["engineId"], num);
+}
+
+#[test]
+fn reviewing_stale_revision_never_approves_newer_current_revision() {
+    let folder = TestFolder::new("engine-id-stale-review");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(6000));
+    let store = AdapterAssets::of(&app).store();
+    let writer = Author::Agent { id: "a1", name: "Writer" };
+    let reviewer = Author::Agent { id: "a2", name: "Reviewer" };
+    let num = app.admin.saving(|doc| {
+        Topology::of(doc).hosts().insert("box".to_string(), json!({"name": "Box", "scoutVersion": "2.77.0", "gpus": []}));
+        let out = EngineIds::put(
+            doc,
+            &app.runners,
+            &json!({
+                "engine": "polystrata",
+                "version": {"kind": "exact", "value": "v1.0"},
+                "launch": {"command": "{adapter}/run.sh --port {port}", "health": "/readyz"}
+            }),
+        )
+        .unwrap();
+        let num = out["engineId"]["number"].as_str().unwrap().to_string();
+        // Writer saves v1, then saves v2 while reviewer was reading v1.
+        EngineIds::adapter_save(
+            doc,
+            &app.runners,
+            &store,
+            &json!({"number": num, "files": [{"name": "run.sh", "content": "#!/bin/sh\necho v1\n", "executable": true}]}),
+            &writer,
+            6001,
+        )
+        .unwrap();
+        EngineIds::adapter_save(
+            doc,
+            &app.runners,
+            &store,
+            &json!({"number": num, "files": [{"name": "run.sh", "content": "#!/bin/sh\necho v2-unread\n", "executable": true}]}),
+            &writer,
+            6002,
+        )
+        .unwrap();
+        num
+    });
+
+    // Reviewer approves stale v1 -> v1 is marked reviewed, but active v2 stays unreviewed and blocked from starting.
+    let answer = app
+        .admin
+        .saving(|doc| EngineIds::adapter_review(doc, &app.runners, &json!({"number": num, "rev": 1}), &reviewer, 6003).unwrap());
+    let adapter = &answer["engineId"]["launch"]["adapter"];
+    assert_eq!(adapter["current"], 2);
+    assert_eq!(adapter["ready"], false);
+    let revs = adapter["revisions"].as_array().unwrap();
+    assert_eq!(revs.iter().find(|r| r["rev"] == 1).unwrap()["reviewed"], true);
+    assert_eq!(revs.iter().find(|r| r["rev"] == 2).unwrap()["reviewed"], false);
+
+    let body = json!({"hostId": "box", "cellId": "c22200", "engineId": num, "config": {"RUNNER": "polystrata"}});
+    let refused = ScoutStart::of(&app).payload(&body).unwrap_err();
+    assert_eq!(refused.status, 409);
+    assert!(refused.message.contains("переходник не готов"), "{}", refused.message);
+}

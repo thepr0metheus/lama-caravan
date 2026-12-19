@@ -1,5 +1,6 @@
 //! The machines with a scout and their cells.
 
+pub mod adapter_assets;
 pub mod agent_engines;
 pub mod agent_run;
 pub mod backups;

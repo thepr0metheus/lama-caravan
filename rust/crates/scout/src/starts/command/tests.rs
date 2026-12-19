@@ -40,10 +40,10 @@ fn exec_goes_only_when_it_is_the_first_word() {
 }
 
 /// One machine of the test's own, with a controller that serves the model file.
-struct CommandRig {
-    folder: TestFolder,
+pub(super) struct CommandRig {
+    pub(super) folder: TestFolder,
     _controller: StandIn,
-    cells: Arc<Cells>,
+    pub(super) cells: Arc<Cells>,
 }
 
 impl CommandRig {
@@ -59,7 +59,7 @@ impl CommandRig {
     }
 
     /// The same, with a controller that serves what this test asks of it.
-    fn with_controller(name: &str, controller: StandIn) -> Self {
+    pub(super) fn with_controller(name: &str, controller: StandIn) -> Self {
         let folder = TestFolder::new(&format!("command-start-{name}"));
         let said = json!({"modelsBasePath": folder.path.join("cache"), "controllerUrl": controller.address()});
         std::fs::write(folder.path.join("config.json"), said.to_string()).unwrap();
@@ -276,4 +276,209 @@ fn a_command_start_says_the_whole_volume_it_brings_not_the_file_it_is_on() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(rig.cells.table.startup(CELL)["phase"], json!("running"), "the start goes all the way to its process");
+}
+
+// ── Issue #719: isolated adapter sync, SHA-256 verification, and fake-engine E2E with custom healthPath ──
+
+use crate::starts::StartRequest;
+use crate::starts::assets::{AdapterAssetsSpec, CellAssets};
+use net::Sha256;
+use serde_json::Map;
+use std::collections::BTreeMap;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::time::Instant;
+
+#[test]
+fn adapter_spec_rejects_traversal_bad_names_and_bad_engine_ids() {
+    let sha = Sha256::of(b"ok");
+    for bad_id in ["", "E0", "E", "../E1", "1", "e1"] {
+        let raw = json!({"engineId": bad_id, "rev": 1, "files": [{"name": "run.sh", "sha256": sha, "executable": true}]});
+        assert!(AdapterAssetsSpec::parse(Some(&raw)).is_err(), "engineId {bad_id:?} must fail");
+    }
+    for bad_name in ["", ".", "..", "../x.sh", "a/b.sh", "a\\b.sh", "run me.sh"] {
+        let raw = json!({"engineId": "E34", "rev": 1, "files": [{"name": bad_name, "sha256": sha, "executable": true}]});
+        assert!(AdapterAssetsSpec::parse(Some(&raw)).is_err(), "name {bad_name:?} must fail");
+    }
+    let bad_hash = json!({"engineId": "E34", "rev": 1, "files": [{"name": "run.sh", "sha256": "deadbeef", "executable": true}]});
+    assert!(AdapterAssetsSpec::parse(Some(&bad_hash)).is_err());
+}
+
+#[test]
+fn adapter_sync_fails_hard_on_hash_mismatch_and_http_error_and_cleans_stale_files() {
+    let good_bytes = b"#!/usr/bin/env bash\necho ok\n".to_vec();
+    let good_sha = Sha256::of(&good_bytes);
+    let helper_bytes = b"VALUE = 42\n".to_vec();
+    let helper_sha = Sha256::of(&helper_bytes);
+
+    let mut files = BTreeMap::new();
+    files.insert("run.sh".to_string(), good_bytes.clone());
+    files.insert("helper.py".to_string(), helper_bytes.clone());
+    files.insert("bad.sh".to_string(), b"corrupted bytes".to_vec());
+
+    let served = files.clone();
+    let controller = StandIn::serving(move |head| {
+        let target = head.split_whitespace().nth(1).unwrap_or_default();
+        let name = target.split('&').find_map(|p| p.strip_prefix("name=")).unwrap_or_default();
+        match served.get(name) {
+            Some(bytes) => StandIn::answer("200 OK", bytes),
+            None => StandIn::answer("404 Not Found", b"missing"),
+        }
+    });
+    let rig = CommandRig::with_controller("adapter-sync", controller);
+    let http = HttpClient::new();
+    let assets = CellAssets {
+        controller: rig.cells.config.text("controllerUrl"),
+        fields: Vec::new(),
+        home: rig.folder.path.clone(),
+        http: &http,
+    };
+
+    // Hash mismatch must fail hard (no silent fallback).
+    let bad_spec = AdapterAssetsSpec::parse(Some(&json!({
+        "engineId": "E34",
+        "rev": 1,
+        "files": [{"name": "bad.sh", "sha256": good_sha, "executable": true}]
+    })))
+    .unwrap()
+    .unwrap();
+    let err = assets.sync_adapter(&bad_spec).unwrap_err();
+    assert!(err.message.contains("hash mismatch"), "{}", err.message);
+    assert!(!rig.folder.path.join("caravan-adapters/E34/bad.sh").exists(), "mismatched file must not be committed");
+
+    // HTTP 404 must fail hard.
+    let missing_spec = AdapterAssetsSpec::parse(Some(&json!({
+        "engineId": "E34",
+        "rev": 1,
+        "files": [{"name": "nope.sh", "sha256": good_sha, "executable": true}]
+    })))
+    .unwrap()
+    .unwrap();
+    assert!(assets.sync_adapter(&missing_spec).is_err());
+
+    // Pre-seed stale file from older revision, then sync v2 -> isolated folder gets exact files + perms, stale file removed, $HOME untouched.
+    let dir = rig.folder.path.join("caravan-adapters/E34");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("stale_v1.py"), b"old").unwrap();
+    let good_spec = AdapterAssetsSpec::parse(Some(&json!({
+        "engineId": "E34",
+        "rev": 2,
+        "files": [
+            {"name": "run.sh", "sha256": good_sha, "executable": true},
+            {"name": "helper.py", "sha256": helper_sha, "executable": false}
+        ]
+    })))
+    .unwrap()
+    .unwrap();
+    let synced_dir = assets.sync_adapter(&good_spec).unwrap();
+    assert_eq!(synced_dir, dir);
+    assert!(!dir.join("stale_v1.py").exists(), "stale file from older revision must be removed");
+    assert!(!rig.folder.path.join("run.sh").exists(), "adapter must NOT be placed in $HOME root");
+    assert_eq!(fs::read(dir.join("run.sh")).unwrap(), good_bytes);
+    assert_eq!(fs::metadata(dir.join("run.sh")).unwrap().permissions().mode() & 0o111, 0o111, "executable bit set");
+    assert_eq!(fs::metadata(dir.join("helper.py")).unwrap().permissions().mode() & 0o111, 0, "non-executable file stays 0644");
+}
+
+#[test]
+fn end_to_end_fake_engine_with_adapter_and_custom_health_path_starts_and_answers_200() {
+    // 1. Adapter wrapper script that executes the fake engine server inside $CARAVAN_ENGINE_HOME using helper from $CARAVAN_ADAPTER_DIR.
+    let run_sh = b"#!/usr/bin/env bash\nset -euo pipefail\nexec python3 \"$CARAVAN_ENGINE_HOME/fake_server.py\" --port \"$PORT\" --adapter \"$CARAVAN_ADAPTER_DIR\"\n".to_vec();
+    let marker_txt = b"adapter-v1-ok\n".to_vec();
+    let run_sha = Sha256::of(&run_sh);
+    let marker_sha = Sha256::of(&marker_txt);
+
+    let run_served = run_sh.clone();
+    let marker_served = marker_txt.clone();
+    let controller = StandIn::serving(move |head| {
+        let target = head.split_whitespace().nth(1).unwrap_or_default();
+        if target.contains("/api/cell-assets/engine-id") && target.contains("name=run_fake.sh") {
+            StandIn::answer("200 OK", &run_served)
+        } else if target.contains("/api/cell-assets/engine-id") && target.contains("name=marker.txt") {
+            StandIn::answer("200 OK", &marker_served)
+        } else {
+            StandIn::answer("404 Not Found", b"not found")
+        }
+    });
+
+    let rig = CommandRig::with_controller("fake-engine-e2e", controller);
+
+    // 2. Place fake engine server in `<scout_home>/engines/fake-engine/v1.0/fake_server.py` serving `/readyz` (NOT `/health`).
+    let engine_home = rig.folder.path.join("engines/fake-engine/v1.0");
+    fs::create_dir_all(&engine_home).unwrap();
+    let fake_server = r#"#!/usr/bin/env python3
+import http.server, json, os, sys
+port = int(sys.argv[sys.argv.index("--port") + 1])
+adapter_dir = sys.argv[sys.argv.index("--adapter") + 1]
+marker = open(os.path.join(adapter_dir, "marker.txt"), encoding="utf-8").read().strip()
+engine_home = os.environ["CARAVAN_ENGINE_HOME"]
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_GET(self):
+        if self.path == "/readyz":
+            body = json.dumps({"ok": True, "marker": marker, "engineHome": engine_home, "adapterDir": adapter_dir}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_response(404)
+            self.end_headers()
+http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+"#;
+    fs::write(engine_home.join("fake_server.py"), fake_server).unwrap();
+
+    // 3. Pick an unused port range via ephemeral bind so parallel tests never collide.
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let free_port = probe.local_addr().unwrap().port() as i64;
+    drop(probe);
+
+    let payload_val = json!({
+        "cellId": "c22977",
+        "cellKind": "command",
+        "ports": {"base": free_port, "upper": free_port + 5},
+        "modelPath": "",
+        "modelFiles": [],
+        "command": "\"$CARAVAN_ADAPTER_DIR\"/run_fake.sh",
+        "shellLine": "set -euo pipefail; export PORT={{PORT}}; exec \"$CARAVAN_ADAPTER_DIR\"/run_fake.sh",
+        "healthPath": "/readyz",
+        "env": {
+            "CARAVAN_ENGINE_HOME": "~/engines/fake-engine/v1.0",
+            "CARAVAN_ADAPTER_DIR": "~/caravan-adapters/E34"
+        },
+        "adapterAssets": {
+            "engineId": "E34",
+            "rev": 1,
+            "files": [
+                {"name": "run_fake.sh", "sha256": run_sha, "executable": true},
+                {"name": "marker.txt", "sha256": marker_sha, "executable": false}
+            ]
+        },
+        "config": {"RUNNER": "fake-engine"}
+    });
+    let payload: Map<String, Value> = payload_val.as_object().unwrap().clone();
+    let started = StartRequest::of(std::sync::Arc::clone(&rig.cells), payload).run().unwrap();
+    assert_eq!(started["ok"], true, "{started}");
+    let leased_port = started["port"].as_i64().unwrap();
+
+    // 4. Wait for `/readyz` on 127.0.0.1:<leased_port> to return HTTP 200 with verified env & adapter marker!
+    let http = HttpClient::new();
+    let readyz_url = format!("http://127.0.0.1:{leased_port}/readyz");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut ready_json: Option<Value> = None;
+    while Instant::now() < deadline {
+        if let Ok(answer) = http.json("GET", &readyz_url, &[], &[], Duration::from_secs(1)) {
+            ready_json = Some(answer);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Always stop the cell process cleanly before asserting so no background process leaks.
+    let cell = rig.cells.table.at("c22977");
+    cell.process.stop();
+    let ready = ready_json.expect("fake engine did not answer 200 on custom healthPath /readyz");
+    assert_eq!(ready["ok"], true);
+    assert_eq!(ready["marker"], "adapter-v1-ok");
+    assert_eq!(ready["engineHome"], engine_home.display().to_string());
+    assert_eq!(ready["adapterDir"], rig.folder.path.join("caravan-adapters/E34").display().to_string());
 }

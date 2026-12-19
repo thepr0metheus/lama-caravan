@@ -224,11 +224,14 @@ export class EnginesPage {
     if (!press) return false;
     const { engineIdsAct: act, engineIdsId: number } = press.dataset;
     if (act === "fold") this.ids.toggleFold();
+    else if (act === "toggle-launch") this.ids.toggleExpand(number);
     else if (act === "goto") {
       this.ids.folded = false; this.paintIds();
       this.doc.getElementById?.("engine-ids")?.scrollIntoView?.({ block: "start" });
     } else if (this.role === "admin") {
       if (act === "new") this.idWindows.openNew();
+      else if (act === "launch") this.idWindows.openLaunch(number);
+      else if (act === "revert-adapter") void this.ids.write("adapter/revert", { number, rev: Number(press.dataset.engineIdsRev) }, { show: true });
       else if (act === "name") this.idWindows.openName(number);
       else if (act === "reassign") this.idWindows.openReassign(number);
       else if (act === "delete") this.idWindows.openDelete(number);

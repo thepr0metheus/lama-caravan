@@ -6,6 +6,7 @@ use crate::domain::engine_adds::EngineAdds;
 use crate::domain::engine_choices::{EngineChoices, EnginePins, EngineUse};
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::Runner;
+use crate::fleet::adapter_assets::AdapterAssets;
 use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 
@@ -22,15 +23,25 @@ impl ScoutStart<'_> {
     /// keeps as the controller's last word (`MachineCells`, `startRefused`), so that no path starts the engine on what the machine ran
     /// before the package.
     pub fn check_kept_start(&self, host_id: &str, slot: &Value) -> Result<(), AppError> {
-        let config = self.app.admin.read(|doc| {
+        let (config, launch_row) = self.app.admin.read(|doc| {
             let linked = EngineAdds::linked(doc, &self.app.runners)?;
-            let (engine, _, _) = EngineIds::slot_target(doc, &self.app.runners, slot)?;
+            let (engine, _, row) = EngineIds::slot_target(doc, &self.app.runners, slot)?;
             // A failed payload alone would let the scout reuse its previous request.
             if let Some(reason) = linked.assembly_refusal(&self.app.runners, &engine) {
                 return Err(AppError::with_status(reason, 409));
             }
-            Ok::<_, AppError>(EngineIds::slot_config(doc, &self.app.runners, slot))
+            let launch_row = row.filter(|r| r.launch.is_some());
+            Ok::<_, AppError>((EngineIds::slot_config(doc, &self.app.runners, slot), launch_row))
         })?;
+        if let Some(row) = launch_row {
+            let adapter_assets = AdapterAssets::payload_assets(&row)?;
+            let body = json!({"hostId": host_id, "engineId": slot.get("engineId")});
+            if adapter_assets.is_some() {
+                self.needs_scout(&body, Self::ADAPTER_ASSETS, "cannot sync engine id adapter files")?;
+            }
+            AdapterAssets::of(self.app).engine_home(&row, &self.host_record(&body), host_id)?;
+            return Ok(());
+        }
         self.preview_version(
             &json!({"hostId": host_id, "engineId": slot.get("engineId")}),
             self.app.runners.for_config(&config),

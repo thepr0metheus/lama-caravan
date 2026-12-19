@@ -160,6 +160,8 @@ jobs:
           python3 scripts/test_js_params_page.py
           # The block «Engine IDs» on /engines (issue #649, step 2): the list, the form, the windows, the drag, the words.
           python3 scripts/test_js_engine_ids.py
+          # Custom launch & adapters on engine IDs (issue #719, Variant A): expandable rows, launch window, custom engine creation, 6 languages.
+          python3 scripts/test_js_engine_ids_launch.py
           # The block «Weight endings» on /engines (issue #722, step 3): the list, the block, its presses, the words.
           python3 scripts/test_js_weight_endings.py
           # The engine catalog on its own page /engines; the parameters stay on /params (issue #74).

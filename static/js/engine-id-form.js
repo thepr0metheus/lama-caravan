@@ -35,9 +35,11 @@ export class EngineIdChoices {
 }
 
 export class EngineIdForm {
+  static CUSTOM = "__custom__";
+
   /** `number` "" for an ID not made yet. */
-  constructor({ number = "", engine = "", kind = "package", exact = "", name = "", from = "" } = {}) {
-    Object.assign(this, { number, engine, kind, exact, name, from });
+  constructor({ number = "", engine = "", kind = "package", exact = "", name = "", from = "", custom = false, customEngine = "", launchCommand = "", launchHealth = "/health" } = {}) {
+    Object.assign(this, { number, engine, kind, exact, name, from, custom, customEngine, launchCommand, launchHealth });
   }
 
   /** The form of ID row `row` of `GET /api/engine-ids`, to reassign it. */
@@ -56,6 +58,11 @@ export class EngineIdForm {
 
   /** The engine chosen: the rule of its version falls to what the engine can say. */
   pick(choices, engine) {
+    if (engine === EngineIdForm.CUSTOM) {
+      this.custom = true; this.engine = EngineIdForm.CUSTOM; this.kind = "exact"; this.exact = "";
+      return;
+    }
+    this.custom = false;
     this.engine = engine;
     const pinned = !!choices.pin(choices.row(engine));
     const versions = choices.versions(engine);
@@ -65,18 +72,24 @@ export class EngineIdForm {
 
   /** The rule of the version as the controller reads it. */
   version() {
+    if (this.custom) return { kind: "exact", value: this.exact.trim() };
     return this.kind === "exact" ? { kind: "exact", value: this.exact } : { kind: this.kind };
   }
 
   /** The body of a preview or a write. A new ID carries its name and the command to copy; a reassigned one only its engine and version. */
   body({ withName = false } = {}) {
-    const body = { engine: this.engine, version: this.version() };
+    const engine = this.custom ? this.customEngine.trim() : this.engine;
+    const body = { engine, version: this.version() };
+    if (this.custom) body.launch = { command: this.launchCommand.trim(), health: this.launchHealth.trim() || "/health" };
     if (this.number) body.number = this.number;
     else if (this.from) body.copyCommandsFrom = this.from;
     if (withName) body.name = this.name.trim() || null;
     return body;
   }
 
-  /** Whether the form can be written: an engine, and for «exact» a version. */
-  get ready() { return !!this.engine && (this.kind !== "exact" || !!this.exact); }
+  /** Whether the form can be written: an engine, and for «exact» a version; custom engine also needs a launch command. */
+  get ready() {
+    if (this.custom) return !!this.customEngine.trim() && !!this.exact.trim() && !!this.launchCommand.trim();
+    return !!this.engine && (this.kind !== "exact" || !!this.exact);
+  }
 }

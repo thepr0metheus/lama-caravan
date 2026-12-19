@@ -15,6 +15,7 @@ export class EngineIds {
     Object.assign(this, { call, admin, paint, changed });
     this.reads = 0;
     this.state = "asking"; this.rows = []; this.error = ""; this.refused = null; this.busy = ""; this.folded = false;
+    this.expanded = new Set();
   }
 
   /** Whether the list was read: only then can it say that nobody takes a version. */
@@ -47,6 +48,20 @@ export class EngineIds {
   of(engine) { return this.rows.filter((row) => row.engine === engine); }
 
   toggleFold() { this.folded = !this.folded; this.paint(); }
+
+  /** Expand or collapse the custom launch details row under engine ID `number` (#719, Variant A). */
+  toggleExpand(number) {
+    if (this.expanded.has(number)) this.expanded.delete(number);
+    else this.expanded.add(number);
+    this.paint();
+  }
+
+  /** Read one adapter file's UTF-8 content from the controller (`GET /api/engine-ids/adapter/file`). */
+  adapterFile(number, name, rev = null) {
+    const query = new URLSearchParams({ number, name });
+    if (rev !== null && rev !== undefined) query.set("rev", String(rev));
+    return this.call(`${EngineIds.PATH}/adapter/file?${query.toString()}`);
+  }
 
   /** What a write would move, written nowhere (POST /api/engine-ids/preview); the answer, or a refusal thrown. */
   preview(body) { return this.call(`${EngineIds.PATH}/preview`, { method: "POST", body }); }

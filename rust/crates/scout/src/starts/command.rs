@@ -10,11 +10,11 @@ use crate::log::Log;
 use crate::models::cache_off::LibraryFinder;
 use crate::models::{CacheKeeper, ModelFetcher};
 use crate::starts::StartRequest;
-use crate::starts::assets::CellAssets;
+use crate::starts::assets::{AdapterAssetsSpec, CellAssets};
 use crate::starts::models_root::ModelsRoot;
-use rules::{Coerce, ModelName, ScopeSizing};
+use rules::{Coerce, EngineHome, ModelName, ScopeSizing};
 use serde_json::{Map, Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The start on the request.
@@ -61,6 +61,7 @@ impl CommandStart {
         // Every refusal that needs no port comes before the lease: a refusal leaves the cell holding nothing.
         self.lines()?;
         let files = self.model_files()?;
+        let adapter_assets = AdapterAssetsSpec::parse(self.start.payload.get("adapterAssets"))?;
         self.start.process_env()?;
         let id = self.start.cell_id()?;
         let cell = self.start.cells.table.at(&id);
@@ -70,7 +71,6 @@ impl CommandStart {
         let (models, keeper) = self.start.shelf()?;
         let (models, keeper) = (Arc::clone(models), Arc::clone(keeper));
         let port = self.start.lease_port(&cell)?;
-        // The line, its command and its environment as they are with the port filled in.
         let (command, shell_line) = self.lines()?;
         let environment = self.start.process_env()?;
         let ram_mib = self.start.promised_ram();
@@ -78,7 +78,6 @@ impl CommandStart {
         let start = &self.start;
         let model_path = StartRequest::word_of(&start.payload, "modelPath");
         let name = ModelName::of(Some(&Value::Object(start.config.clone())), &model_path, &id);
-        // Its files stay or go as the controller asks, as a llama cell's do. Kept, a model is written to the disk once; not kept, every start writes it again.
         let cache_models = start.cache_models();
         {
             let mut facts = cell.facts();
@@ -87,7 +86,6 @@ impl CommandStart {
             facts.name.clone_from(&name);
             facts.cache_models = cache_models;
         }
-        // What this start asks of its shelf, told before the first byte is copied.
         start.cells.asks(&cell, &files, &keeper);
         let shown = files.first().cloned().unwrap_or_else(|| Coerce::first_letters(&command, 80).to_string());
         let now = start.cells.clock.epoch() as i64;
@@ -111,6 +109,7 @@ impl CommandStart {
             health_path,
             ram_mib,
             sizing,
+            adapter_assets,
         };
         start.in_background(&id, move || launch.run());
         Ok(json!({"ok": true, "status": "starting", "phase": "resolving", "cellId": id, "port": port}))
@@ -155,6 +154,8 @@ struct CommandLaunch {
     ram_mib: i64,
     /// What the scope above this launch is sized by, as the request said it: the need and the operator's ceiling (issue #192).
     sizing: ScopeSizing,
+    /// Optional per-engine-ID adapter files to sync into isolated `~/caravan-adapters/<engineId>/` (#719).
+    adapter_assets: Option<AdapterAssetsSpec>,
 }
 
 impl CommandLaunch {
@@ -200,12 +201,45 @@ impl CommandLaunch {
         Ok(scratch.display().to_string())
     }
 
+    /// Synchronize optional engine ID adapter files; fails hard on download/hash errors without silent fallback (#719).
+    fn sync_adapter(&self) -> Result<Option<PathBuf>, AppError> {
+        let Some(spec) = self.adapter_assets.as_ref() else {
+            return Ok(None);
+        };
+        let assets = CellAssets {
+            controller: self.cells.config.text("controllerUrl"),
+            fields: self.models.token_fields(),
+            home: self.cells.paths.home.clone(),
+            http: &self.cells.http,
+        };
+        assets.sync_adapter(spec).map(Some)
+    }
+
+    /// Expand a leading `~/` against this scout's own home directory so test and service homes stay isolated.
+    fn expand_home(&self, raw: &str) -> String {
+        if raw == "~" {
+            self.cells.paths.home.display().to_string()
+        } else if let Some(rest) = raw.strip_prefix("~/") {
+            self.cells.paths.home.join(rest).display().to_string()
+        } else {
+            raw.to_string()
+        }
+    }
+
     /// What the process starts with beside the scout's own environment: the controller's, where its line finds the models, said by this
     /// scout (`ModelsRoot`: the folder its file came to, or for a start of no file the library of this machine), and its scratch folder.
     /// Nothing of the hub: a line says its own switches off the network, and so do whisper's and NLLB's launchers and servers whatever
     /// line started them — until #436 this scout added them to those two launchers, for a line saved before #228 that read a hub cache.
-    fn environment_of(&self, held: &[String], scratch: String) -> Map<String, Value> {
+    fn environment_of(&self, held: &[String], scratch: String, adapter_dir: Option<&Path>) -> Map<String, Value> {
         let mut environment = self.environment.clone();
+        for key in [EngineHome::ENV, "CARAVAN_ADAPTER_DIR"] {
+            if let Some(val) = environment.get(key).and_then(Value::as_str).map(str::to_string) {
+                environment.insert(key.to_string(), json!(self.expand_home(&val)));
+            }
+        }
+        if let Some(dir) = adapter_dir {
+            environment.insert("CARAVAN_ADAPTER_DIR".to_string(), json!(dir.display().to_string()));
+        }
         let library = self.models.off.library();
         let root = ModelsRoot::of(&self.files, held.first().map(String::as_str), library.as_deref(), LibraryFinder::carries_mark);
         if let Some(words) = root.said(&self.id) {
@@ -237,9 +271,7 @@ impl CommandLaunch {
             Log::line(&format!("[llama-node] {id} start cancelled — the cell was stopped mid-download"));
             return;
         }
-        // `modelPath` is filled in for a second reason: the safe purge keeps the files of RUNNING cells by reading it (and `files`, the rest of them); left empty, a purge deletes the weights out from under a running cell.
-        // absent-ok: a command of no model files reads none.
-        let model_abs = held.first().cloned().unwrap_or_default();
+        let model_abs = held.first().cloned().unwrap_or_default(); // absent-ok: a command of no model files reads none.
         let mut runtime = Map::new();
         runtime.insert("modelPath".to_string(), json!(model_abs));
         runtime.insert("port".to_string(), json!(port));
@@ -254,6 +286,13 @@ impl CommandLaunch {
         self.cells.table.say(&id, &json!({"phase": "loading", "modelPath": shown, "downloadedBytes": 0, "totalBytes": 0, "error": "", "startedAt": now, "modelBytes": weight}));
         let log_path = self.cells.logs.path(CellLogs::COMMAND, &id);
         self.sync_assets();
+        let adapter_dir = match self.sync_adapter() {
+            Ok(dir) => dir,
+            Err(error) => {
+                self.say_failed(&error.message);
+                return;
+            }
+        };
         let scratch = match self.scratch() {
             Ok(scratch) => scratch,
             Err(error) => {
@@ -261,14 +300,13 @@ impl CommandLaunch {
                 return;
             }
         };
-        let environment = self.environment_of(&held, scratch);
+        let environment = self.environment_of(&held, scratch, adapter_dir.as_deref());
         let result = self.cell.process.start_command(
             &self.shell_line,
             runtime.clone(),
             Some(log_path.clone()),
             &environment,
             &self.sizing,
-            // what the machine's other cells promise right now bounds the scope this start lifts (issue #203)
             self.cells.promises_of_others(&self.id),
         );
         self.settle(runtime, &result, &log_path);

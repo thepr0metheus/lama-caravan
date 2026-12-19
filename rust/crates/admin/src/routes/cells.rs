@@ -8,6 +8,7 @@ use crate::config::fields::ConfigFields;
 use crate::config::shown::ShownLine;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::param_favorites::ParamFavorites;
+use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::build_line::{BuildLine, LineAliases, ValuesPreview};
 use crate::fleet::cell_assets::CellAssets;
 use crate::fleet::cell_live::CellLive;
@@ -38,6 +39,7 @@ impl CellRoutes {
             ("/api/cell-live", Self::live),
             ("/api/cell-assets", Self::assets),
             ("/api/cell-assets/file", Self::asset_file),
+            ("/api/cell-assets/engine-id", Self::engine_id_asset),
         ],
         post: &[
             ("/api/topology/server-slot/add", Self::slot_add),
@@ -81,6 +83,28 @@ impl CellRoutes {
     fn asset_file(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let data = CellAssets::of(app).bytes(&Asked::word(h, "name"))?;
         h.start(200, &[("Content-Type", "application/octet-stream".to_string()), ("Content-Length", data.len().to_string())]);
+        h.write(&data);
+        Ok(())
+    }
+
+    fn engine_id_asset(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        let id = Asked::word(h, "id");
+        let name = Asked::word(h, "name");
+        let rev = h
+            .parsed
+            .param("rev")
+            .and_then(|s| s.parse::<u64>().ok())
+            .filter(|r| *r >= 1)
+            .ok_or_else(|| AppError::new("rev must be a positive integer"))?;
+        let (_, file, data) = AdapterAssets::of(app).bytes(&id, Some(rev), &name)?;
+        h.start(
+            200,
+            &[
+                ("Content-Type", "application/octet-stream".to_string()),
+                ("Content-Length", data.len().to_string()),
+                ("X-Asset-Sha256", file.sha256),
+            ],
+        );
         h.write(&data);
         Ok(())
     }

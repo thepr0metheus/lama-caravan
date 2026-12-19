@@ -58,6 +58,9 @@ export class AgentAccessPanel {
     "engines.install": "agentActInstall", "models.download": "agentActDownload",
     // The operator's list of weight endings (#722): one list for the whole caravan, so the right names no resource.
     "weightEndings.write": "agentActWeightEndings",
+    // Custom launch & versioned adapters on engine IDs (#719): caravan-wide grants; agents cannot self-review.
+    "engine_ids.write": "agentActEngineIdsWrite",
+    "engine_ids.review": "agentActEngineIdsReview",
     "create": "agentAdd", "issue": "agentIssue", "rotate": "agentRotate", "revoke": "agentRevoke", "set-grants": "agentGrantsChanged",
   };
   static #fields = {

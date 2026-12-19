@@ -3,7 +3,6 @@
 use super::agent_access::AgentAccessRoutes;
 use crate::app::App;
 use crate::domain::aliases::{AliasIdMint, Aliases, agent::AgentAliases};
-use crate::domain::engine_ids::EngineIds;
 use crate::domain::launch_sets::ScopedSet;
 use crate::store::{agent_access::AgentCall, base::Document};
 use crate::web::{Exchange, Routes};
@@ -16,11 +15,7 @@ pub struct AgentParamRoutes;
 impl AgentParamRoutes {
     /// Routes authenticated only by an agent token.
     pub const ROUTES: Routes = Routes {
-        get: &[
-            ("/api/agent/aliases/find", Self::find),
-            ("/api/agent/engine-ids", Self::engine_ids),
-            ("/api/agent/launch-sets/schema", Self::schema),
-        ],
+        get: &[("/api/agent/aliases/find", Self::find), ("/api/agent/launch-sets/schema", Self::schema)],
         post: &[
             ("/api/agent/aliases/preview", Self::preview),
             ("/api/agent/aliases/save", Self::save),
@@ -87,10 +82,6 @@ impl AgentParamRoutes {
         Self::reading(app, h, |doc, call| {
             AgentAliases::new(&app.runners, call).find(doc, &query, group.as_deref(), role.as_deref())
         })
-    }
-
-    fn engine_ids(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        Self::reading(app, h, |doc, _| EngineIds::list(doc, &app.runners))
     }
 
     fn preview(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {

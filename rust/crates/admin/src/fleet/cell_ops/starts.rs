@@ -6,6 +6,7 @@ use crate::config::text::ConfigText;
 use crate::domain::aliases::{AliasRoles, BuildRoles, BuildValues};
 use crate::domain::build_fields::Field;
 use crate::domain::engine_ids::EngineIds;
+use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::server_cells::KeptCells;
 use crate::fleet::start::ScoutStart;
@@ -95,6 +96,12 @@ impl CellOps<'_> {
         } else if check {
             crate::fleet::ram_plan::train::Train::check_pack_words(self.app, slot)?;
         }
+        let launch_row = self.app.admin.read(|doc| {
+            EngineIds::slot_target(doc, &self.app.runners, slot)
+                .ok()
+                .and_then(|(_, _, row)| row)
+                .filter(|row| row.launch.is_some())
+        });
         let fields = self.app.admin.read(|doc| EngineIds::slot_config(doc, &self.app.runners, slot));
         let roles = BuildRoles::of(self.app.runners.for_config(&fields).row(), &fields);
         let ctx = match roles.word(AliasRole::Context) {
@@ -112,12 +119,7 @@ impl CellOps<'_> {
             if said.is_empty() { Coerce::stripped(Field::MODEL_FILE.in_value(&config)) } else { said }
         };
         if check {
-            let runner = self.app.runners.for_config(&fields);
-            if runner.row().command_path {
-                runner.preflight_start(&fields, &model)?;
-            } else if model.is_empty() {
-                return Err(AppError::new("cell has no saved model — configure it first"));
-            }
+            Self::preflight_slot(self.app, launch_row.as_ref(), &fields, &model)?;
         }
         let mut out = json!({
             "hostId": host_id, "cellId": id, "modelPath": model,
@@ -128,12 +130,34 @@ impl CellOps<'_> {
             Coerce::put(&mut out, "engineId", eng_id.clone());
         }
         // A build on values goes with its values: the controller builds its line from them (`ScoutStart::server_part`, #651).
-        let runner = self.app.runners.for_config(&fields);
-        if runner.starts_from_commands()
-            && let Some(values) = BuildValues::stored(slot)?
-        {
+        let uses_values = self.app.runners.for_config(&fields).starts_from_commands()
+            || launch_row.as_ref().and_then(|r| r.launch.as_ref()).is_some_and(|l| l.uses_commands());
+        if uses_values && let Some(values) = BuildValues::stored(slot)? {
             Coerce::put(&mut out, BuildValues::KEY, values.json());
         }
         Ok(out)
+    }
+
+    fn preflight_slot(
+        app: &crate::app::App,
+        launch_row: Option<&crate::domain::engine_ids::EngineIdRow>,
+        fields: &crate::domain::build_fields::BuildFields,
+        model: &str,
+    ) -> Result<(), AppError> {
+        if let Some(row) = launch_row {
+            AdapterAssets::payload_assets(row)?;
+            if row.launch.as_ref().is_some_and(|l| l.uses_model()) && model.is_empty() {
+                return Err(AppError::new("cell has no saved model — configure it first"));
+            }
+            return Ok(());
+        }
+        let runner = app.runners.for_config(fields);
+        if runner.row().command_path {
+            runner.preflight_start(fields, model)
+        } else if model.is_empty() {
+            Err(AppError::new("cell has no saved model — configure it first"))
+        } else {
+            Ok(())
+        }
     }
 }

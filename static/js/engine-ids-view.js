@@ -1,18 +1,43 @@
 import { CaravanIcon } from "./caravan-icons.js";
-// The block «Engine IDs» over the engines list and the card (#649, step 2, the owner's mockup a5 of 2026-12-12): one table, a row per ID —
-// its grip, its number and name, its engine, its version with the rule it follows («by package» or «exact»), how many assemblies take it,
-// in how many aliases it has a command, and the machines that lack its version — and an administrator's «Name…», «Reassign…» and
-// «Delete». The block folds. A list not read says so, and an empty list says it is empty: neither is drawn as a table with no rows.
-// What it draws is EngineIds' (the list) and the page's (the engines' names); it writes nothing.
+// The block «Engine IDs» over the engines list and the card (#649 step 2, #719 Variant A): one table, 6 columns (+ grip & actions).
+// Rows without `row.launch` (catalog/code engines) stay identical to before. Rows with `row.launch` gain a clickable status badge in
+// «Version» that expands a details card beneath the row (command with highlighted slots, health path, first-start memory note, adapter
+// files, review date without agent names, previous revisions with revert) and a «Launch…» button left of «Name…».
 import { AliasRefusal } from "./alias-refusal.js";
 import { EngineIdLabel } from "./engine-id-label.js";
-import { t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
+import { Dating } from "./i18n-data.js";
 import { Badge, Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class EngineIdsView {
   /** The hook of each act on a row, written whole so the registry of hooks finds it. */
-  static HOOKS = { name: "engine-ids-name", reassign: "engine-ids-reassign", delete: "engine-ids-delete" };
+  static HOOKS = { launch: "engine-ids-launch", name: "engine-ids-name", reassign: "engine-ids-reassign", delete: "engine-ids-delete" };
+  static SLOTS = /\{(home|adapter|model|host|port|name|extra|commands)\}/g;
+
+  /** Highlight Caravan launch placeholders safely inside escaped command HTML. */
+  static commandHtml(command) {
+    const raw = String(command || "");
+    let out = "", last = 0;
+    for (const match of raw.matchAll(EngineIdsView.SLOTS)) {
+      out += escapeHtml(raw.slice(last, match.index));
+      out += `<span class="eid-slot">${escapeHtml(match[0])}</span>`;
+      last = match.index + match[0].length;
+    }
+    return out + escapeHtml(raw.slice(last));
+  }
+
+  /** Format byte size compactly for adapter file chips (e.g. `1,1 KiB` / `820 B`). */
+  static sizeText(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return t("engineIdsSizeBytes", { n });
+    return t("engineIdsSizeKib", { n: (n / 1024).toFixed(1) });
+  }
+
+  /** Short calendar date without agent names (e.g. `18.12`). */
+  static shortDate(epoch) {
+    return Dating.of(lang).dayFigures(epoch) || "—";
+  }
 
   /** `ids`: EngineIds; `engineName`: an engine's id → its name as the page says it ("" for none). */
   constructor(ids, { engineName = (id) => id } = {}) { Object.assign(this, { ids, engineName }); }
@@ -42,12 +67,28 @@ export class EngineIdsView {
       + `<div class="engine-ids-foot"><span>${t("engineIdsFoot1", {}, true)}</span><span>${escapeHtml(t("engineIdsFoot2"))}</span></div>`;
   }
 
-  /** The words of an ID's version: the version it stands on and the rule it follows; «no version» for an engine that has none. */
-  versionHtml(row) {
-    if (!row.resolvedVersion) return `<span class="engine-ids-none">${escapeHtml(t("engineIdsNoVersion"))}</span>`;
+  /** Clickable status pill shown in «Version» only for rows with custom `row.launch` (#719 Variant A). */
+  launchBadgeHtml(row, open) {
+    const launch = row.launch;
+    if (!launch) return "";
+    const adapter = launch.adapter, arrow = CaravanIcon.html(open ? "down" : "right");
+    let cls = "eid-launch-badge", label = t("engineIdsLaunchOwn"), state = "own";
+    if (adapter) {
+      if (adapter.ready) { label = t("engineIdsLaunchAdapterRev", { n: adapter.current }); state = "ready"; }
+      else { cls = "eid-launch-badge is-busy"; label = t("engineIdsLaunchAdapterUnready"); state = "unready"; }
+    }
+    const number = escapeHtml(row.number);
+    return ` <button type="button" class="ui-badge ${cls}" data-engine-ids-act="toggle-launch" data-engine-ids-id="${number}"`
+      + ` aria-expanded="${open}" data-t="engine-ids-launch-badge" data-t-id="${number}" data-t-state="${state}">${arrow} ${escapeHtml(label)}</button>`;
+  }
+
+  /** The words of an ID's version: unchanged for code engines; custom-launch rows append the expandable badge. */
+  versionHtml(row, open = false) {
+    const badge = this.launchBadgeHtml(row, open);
+    if (!row.resolvedVersion) return `<span class="engine-ids-none">${escapeHtml(t("engineIdsNoVersion"))}</span>${badge}`;
     const exact = row.version?.kind === "exact";
     return `<code>${escapeHtml(row.resolvedVersion)}</code> ${new Badge({ tone: exact ? "act" : "good", text: t(exact ? "engineIdsRuleExact" : "engineIdsRulePackage"),
-      attrs: `data-t="engine-ids-rule" data-t-state="${exact ? "exact" : "package"}"` }).html()}`;
+      attrs: `data-t="engine-ids-rule" data-t-state="${exact ? "exact" : "package"}"` }).html()}${badge}`;
   }
 
   missingHtml(row) {
@@ -58,15 +99,68 @@ export class EngineIdsView {
       : `<span class="engine-ids-ok" data-t="engine-ids-missing" data-t-state="none">${escapeHtml(t("engineIdsMissingOk"))}</span>`;
   }
 
+  /** Expanded launch details row directly beneath a custom-launch engine ID row (#719 Variant A). */
+  detailRowHtml(row, admin) {
+    const launch = row.launch, adapter = launch.adapter || null, number = escapeHtml(row.number);
+    const unready = !!adapter && !adapter.ready;
+    const warn = unready
+      ? `<div class="eid-warn-band" data-t="engine-ids-launch-warn" data-t-id="${number}"><span><strong>${escapeHtml(t("engineIdsLaunchUnreadyHead"))}</strong> ${escapeHtml(t("engineIdsLaunchUnreadyBody", { n: adapter.current }))}</span>`
+        + (admin ? new Button({ kind: "plain", text: t("engineIdsLaunchOpenFiles"), attrs: `data-engine-ids-act="launch" data-engine-ids-id="${number}" data-t="engine-ids-launch-open"` }).html() : "")
+        + `</div>`
+      : "";
+    const healthRight = adapter
+      ? `<div><code>${escapeHtml(launch.health)}</code>${adapter.ready ? ` ${new Badge({ tone: "good", text: t("engineIdsHealth200") }).html()}` : ""}</div>`
+        + `<span class="eid-hint">${escapeHtml(t("engineIdsFirstStartMem"))}</span>`
+      : `<div><code>${escapeHtml(launch.health)}</code> · <span class="engine-ids-none">${escapeHtml(t("engineIdsAdapterNotNeeded"))}</span></div>`
+        + `<span class="eid-hint">${escapeHtml(t("engineIdsFirstStartMem"))}</span>`;
+    const adapterBox = adapter ? this.adapterBoxHtml(adapter) : "";
+    const foot = this.detailFootHtml(row, admin);
+    return `<tr class="eid-detail-row" data-t="engine-ids-launch-detail" data-t-id="${number}"><td colspan="8">`
+      + `<div class="eid-detail-card${unready ? " is-warn" : ""}">${warn}<div class="eid-detail-grid">`
+      + `<div class="eid-kv"><span class="eid-kv-label">${escapeHtml(t("engineIdsLaunchCommand"))}</span><pre class="eid-cmd">${EngineIdsView.commandHtml(launch.command)}</pre></div>`
+      + `<div class="eid-kv"><span class="eid-kv-label">${escapeHtml(t(adapter ? "engineIdsLaunchHealth" : "engineIdsLaunchHealthAndAdapter"))}</span>${healthRight}</div>`
+      + `</div>${adapterBox}${foot}</div></td></tr>`;
+  }
+
+  adapterBoxHtml(adapter) {
+    const chips = (adapter.files || []).map((f) =>
+      `<span class="eid-file-chip">${escapeHtml(f.name)} · ${escapeHtml(EngineIdsView.sizeText(f.size))}</span>`
+    ).join("");
+    // Strictly no agent name in the table — only verification status and short date.
+    const status = adapter.ready
+      ? new Badge({ tone: "good", text: t("engineIdsAdapterReviewedDate", { date: EngineIdsView.shortDate(adapter.reviewedAt) }), attrs: 'data-t="engine-ids-adapter-status" data-t-state="ready"' }).html()
+      : new Badge({ tone: "busy", text: t("engineIdsAdapterAwaiting"), attrs: 'data-t="engine-ids-adapter-status" data-t-state="pending"' }).html();
+    return `<div class="eid-adapter-box"><span class="eid-kv-label">${escapeHtml(t("engineIdsAdapterRevTitle", { n: adapter.current }))}</span>`
+      + `<div class="eid-files">${chips}${status}</div></div>`;
+  }
+
+  detailFootHtml(row, admin) {
+    const adapter = row.launch?.adapter, number = escapeHtml(row.number);
+    const prev = (adapter?.revisions || []).filter((r) => r.rev !== adapter.current).sort((a, b) => b.rev - a.rev);
+    const revsHtml = prev.length
+      ? `<div class="eid-revs"><span>${escapeHtml(t("engineIdsAdapterPrevRevs"))} ${prev.map((r) => `<code>v${r.rev}</code> (${escapeHtml(EngineIdsView.shortDate(r.createdAt))}, ${escapeHtml(t("engineIdsFileCount", { n: (r.files || []).length }))})`).join(", ")}</span>`
+        + (admin ? prev.map((r) => new Button({ kind: "plain", text: t("engineIdsAdapterRevertTo", { n: r.rev }),
+          attrs: `data-engine-ids-act="revert-adapter" data-engine-ids-id="${number}" data-engine-ids-rev="${r.rev}" data-t="engine-ids-adapter-revert" data-t-id="${number}:v${r.rev}"`,
+          disabled: !!this.ids.busy }).html()).join("") : "")
+        + `</div>`
+      : "<span></span>";
+    const editBtn = admin ? new Button({ kind: "plain", text: t("engineIdsEditLaunch"),
+      attrs: `data-engine-ids-act="launch" data-engine-ids-id="${number}" data-t="engine-ids-launch-edit"` }).html() : "";
+    if (!prev.length && !editBtn) return "";
+    return `<div class="eid-detail-foot">${revsHtml}${editBtn}</div>`;
+  }
+
   rowHtml(row, admin) {
-    const number = escapeHtml(row.number);
+    const number = escapeHtml(row.number), hasLaunch = !!row.launch, open = hasLaunch && this.ids.expanded?.has(row.number);
     const act = (kind, key, act) => new Button({ kind, text: t(key), attrs: `data-engine-ids-act="${act}" data-engine-ids-id="${number}" data-engines-focus="engine-ids-${act}:${number}" data-t="${EngineIdsView.HOOKS[act]}" data-t-id="${number}"`, disabled: !!this.ids.busy }).html();
-    const acts = admin ? `<td class="engine-ids-acts">${act("plain", "engineIdsName", "name")}${act("plain", "engineIdsReassign", "reassign")}${act("danger", "engineIdsDelete", "delete")}</td>` : "<td></td>";
+    const launchBtn = hasLaunch ? act("plain", "engineIdsLaunchBtn", "launch") : "";
+    const acts = admin ? `<td class="engine-ids-acts">${launchBtn}${act("plain", "engineIdsName", "name")}${act("plain", "engineIdsReassign", "reassign")}${act("danger", "engineIdsDelete", "delete")}</td>` : "<td></td>";
     const grip = admin ? `<span class="engine-ids-grip" title="${escapeHtml(t("engineIdsGrip"))}" aria-hidden="true">${CaravanIcon.html("grip")}</span>` : "";
     const engine = row.engine ? escapeHtml(this.engineName(row.engine)) : escapeHtml(t("paramsEngineNone"));
-    return `<tr${admin ? ` draggable="true" data-engine-id-drag="${number}" data-engine-id-drop="${number}"` : ""} data-t="engine-ids-row" data-t-id="${number}">`
-      + `<td class="engine-ids-gripcell">${grip}</td><td>${new EngineIdLabel(row).html()}</td><td>${engine}</td><td>${this.versionHtml(row)}</td>`
+    const mainRow = `<tr${open ? ' class="eid-row-open"' : ""}${admin ? ` draggable="true" data-engine-id-drag="${number}" data-engine-id-drop="${number}"` : ""} data-t="engine-ids-row" data-t-id="${number}">`
+      + `<td class="engine-ids-gripcell">${grip}</td><td>${new EngineIdLabel(row).html()}</td><td>${engine}</td><td>${this.versionHtml(row, open)}</td>`
       + `<td class="engine-ids-num" data-t="engine-ids-assemblies">${Number(row.assemblies) || 0}</td><td class="engine-ids-num" data-t="engine-ids-commands">${Number(row.commands) || 0}</td>`
       + `<td>${this.missingHtml(row)}</td>${acts}</tr>`;
+    return open ? mainRow + this.detailRowHtml(row, admin) : mainRow;
   }
 }

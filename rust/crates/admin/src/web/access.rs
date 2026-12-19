@@ -40,12 +40,13 @@ impl RouteAccess {
     const PUBLIC_POST: [&'static str; 3] = ["/api/auth/login", "/api/auth/setup", "/api/cabinet-bridge/session"];
     // `/api/fleet/speed`: the bytes a scout's network gauge pulls (the hardware page's «Замерить»).
     // `/api/engines/copies/piece`: a piece of an engine's copy, for the scout that installs from it (#225).
-    const MACHINE_GET: [&'static str; 7] = [
+    const MACHINE_GET: [&'static str; 8] = [
         "/api/models/download",
         "/api/engines/copies/piece",
         "/api/models/folder",
         "/api/cell-assets",
         "/api/cell-assets/file",
+        "/api/cell-assets/engine-id",
         "/api/fleet/cell-start",
         "/api/fleet/speed",
     ];
@@ -54,11 +55,16 @@ impl RouteAccess {
     const ADMIN_GET: [&'static str; 4] = ["/api/agent-proxies/raw", "/api/aliases/lines", "/api/cell-live", "/api/journal"];
     const AGENT_ADMIN: [(&'static str, &'static str); 3] =
         [("GET", "/api/auth/agents"), ("POST", "/api/auth/agents"), ("GET", "/api/auth/agent-audit")];
-    const AGENT: [(&'static str, &'static str); 31] = [
+    const AGENT: [(&'static str, &'static str); 36] = [
         ("GET", "/api/agent/me"),
         ("POST", "/api/agent/access-check"),
         ("GET", "/api/agent/aliases/find"),
         ("GET", "/api/agent/engine-ids"),
+        ("GET", "/api/agent/engine-ids/adapter/file"),
+        ("POST", "/api/agent/engine-ids/put"),
+        ("POST", "/api/agent/engine-ids/adapter/save"),
+        ("POST", "/api/agent/engine-ids/adapter/review"),
+        ("POST", "/api/agent/engine-ids/adapter/revert"),
         ("GET", "/api/agent/weight-endings"),
         ("POST", "/api/agent/weight-endings/save"),
         ("POST", "/api/agent/aliases/preview"),

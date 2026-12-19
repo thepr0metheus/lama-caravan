@@ -9,6 +9,7 @@ import { AliasRefusal } from "./alias-refusal.js";
 import { AliasWindow } from "./alias-window.js";
 import { EngineIdForm } from "./engine-id-form.js";
 import { EngineIdLabel } from "./engine-id-label.js";
+import { EngineIdLaunchWindow } from "./engine-id-launch-window.js";
 import { t } from "./i18n.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
@@ -24,12 +25,16 @@ export class EngineIdWindows {
   constructor({ doc, ids, choices }) {
     Object.assign(this, { doc, ids, choices });
     this.win = new AliasWindow(doc);
+    this.launchWin = new EngineIdLaunchWindow({ doc, ids });
     this.form = null; this.moves = null; this.error = null; this.token = 0; this.seen = false;
   }
 
-  get isOpen() { return this.win.isOpen; }
+  get isOpen() { return this.win.isOpen || this.launchWin.isOpen; }
 
-  close() { this.win.close(); }
+  close() { this.win.close(); this.launchWin.close(); }
+
+  /** Open the custom launch & adapter editor window for engine ID `number` (#719). */
+  openLaunch(number) { this.launchWin.open(number); }
 
   // ── «＋ Engine ID» and «Reassign…» ───────────────────────────────────────────────────────────────────
 
@@ -87,13 +92,25 @@ export class EngineIdWindows {
     const list = this.choices.list();
     // An ID whose engine is not offered (a command-only ID, an engine taken out of the caravan) keeps its own option: the select never
     // shows an engine the form does not hold.
-    const own = list.some((one) => one.id === this.form.engine) ? ""
+    const customOpt = this.isNew
+      ? `<option value="${EngineIdForm.CUSTOM}"${this.form.custom ? " selected" : ""}>${escapeHtml(t("engineIdsNewCustomEngine"))}</option>` : "";
+    const own = this.form.custom || list.some((one) => one.id === this.form.engine) ? ""
       : `<option value="${escapeHtml(this.form.engine)}" selected>${escapeHtml(this.form.engine ? this.choices.label(this.form.engine) : t("paramsEngineNone"))}</option>`;
-    return own + list.map((one) => `<option value="${escapeHtml(one.id)}"${one.id === this.form.engine ? " selected" : ""}>${escapeHtml(one.label)}</option>`).join("");
+    return own + list.map((one) => `<option value="${escapeHtml(one.id)}"${!this.form.custom && one.id === this.form.engine ? " selected" : ""}>${escapeHtml(one.label)}</option>`).join("") + customOpt;
+  }
+
+  customLaunchHtml() {
+    const f = this.form;
+    return `<div class="engine-id-two">`
+      + `<label><span>${escapeHtml(t("engineIdsCustomEngineFolder"))}</span><input data-engine-id-field="customEngine" data-t="engine-id-custom-engine" value="${escapeHtml(f.customEngine)}" placeholder="polystrata"></label>`
+      + `<label><span>${escapeHtml(t("engineIdsCustomVersionFolder"))}</span><input data-engine-id-field="customExact" data-t="engine-id-custom-exact" value="${escapeHtml(f.exact)}" placeholder="v0.2.20"></label></div>`
+      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsLaunchCommand"))}</label><textarea class="eid-textarea" data-engine-id-field="launchCommand" data-t="engine-id-custom-command" placeholder="{home}/run.sh --model {model} --host {host} --port {port} {commands}">${escapeHtml(f.launchCommand)}</textarea></div>`
+      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsLaunchHealth"))}</label><input class="eid-input" data-engine-id-field="launchHealth" data-t="engine-id-custom-health" value="${escapeHtml(f.launchHealth)}"></div>`;
   }
 
   /** The rule of the version: «by package — now …» and «exact» with its versions; an engine with no package versions says it has none. */
   versionHtml() {
+    if (this.form.custom) return this.customLaunchHtml();
     const form = this.form, pin = this.choices.pin(this.choices.row(form.engine));
     if (form.kind === "none") return `<p class="engine-id-note" data-t="engine-id-version-none">${escapeHtml(t("engineIdsVerNone"))}</p>`;
     // The version the ID stands on stays in the select even when no machine reports it now: it is what the form holds.
@@ -188,9 +205,18 @@ export class EngineIdWindows {
     this.seen = false; this.read();
   }
 
-  /** The name typed: kept as it is, the window not drawn anew (it would take the cursor). */
+  /** The name or custom-engine fields typed: kept as typed without stealing caret, and refreshes preview when custom fields change. */
   formTyped(target) {
-    if (target.dataset?.engineIdField === "name") this.form.name = String(target.value ?? "");
+    const field = target.dataset?.engineIdField;
+    if (field === "name") { this.form.name = String(target.value ?? ""); return; }
+    if (field === "customEngine") this.form.customEngine = String(target.value ?? "");
+    else if (field === "customExact") this.form.exact = String(target.value ?? "");
+    else if (field === "launchCommand") this.form.launchCommand = String(target.value ?? "");
+    else if (field === "launchHealth") this.form.launchHealth = String(target.value ?? "");
+    else return;
+    this.seen = false;
+    if (this.form.ready) void this.read();
+    else this.win.paint({ foot: this.formFoot() });
   }
 
   /** The write of a new ID or of a reassigned one: the window closes when it was done, and says the refusal when it was not. */

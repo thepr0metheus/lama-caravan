@@ -1,5 +1,6 @@
 //! A cell started on a scout's machine.
 
+use super::adapter_assets::AdapterAssets;
 use super::model_cache::{ModelCache, ShelfNeed};
 use super::on_demand::OnDemandGroups;
 use super::reports::FleetReads;
@@ -155,6 +156,8 @@ impl<'app> ScoutStart<'app> {
     /// older one runs what it ran before the package — llama.cpp's build of before (`llamaServerBin`), PrismML's runtime it downloads
     /// itself —, whatever the start says.
     pub const RUNS_VERSIONS: [u32; 3] = [2, 63, 0];
+    /// The scout that syncs engine ID adapter files into `~/caravan-adapters/<engineId>/` with SHA-256 verification (#719).
+    pub const ADAPTER_ASSETS: [u32; 3] = [2, 77, 0];
 
     /// The request that starts a cell on a scout's machine: sent by a start, and kept by the scout for a cell that starts with the machine.
     /// It names the cell, and the range its port is leased from; no port: the scout leases one (Papyrus `caravan-scout-port-lease`).
@@ -189,15 +192,31 @@ impl<'app> ScoutStart<'app> {
                 Coerce::put(&mut payload, key, kept.clone());
             }
         }
+        if let Some(launch_row) = AdapterAssets::of(self.app).launch_row(body)? {
+            self.engine_id_launch_part(&mut payload, body, &launch_row, &cell, &model_path)?;
+            return Ok(payload);
+        }
+        self.runner_payload(&mut payload, body, &id, &cell, &model_path)?;
+        Ok(payload)
+    }
+
+    fn runner_payload(
+        &self,
+        payload: &mut Value,
+        body: &Value,
+        id: &Value,
+        cell: &ScoutCellConfig,
+        model_path: &str,
+    ) -> Result<(), AppError> {
         let runner = self.app.runners.for_config(&cell.sent);
         let row = runner.row();
         let weighed = self.weighed(body, &cell.sent)?;
         if let Some((major, minor, patch)) = row.min_scout {
             self.needs_scout(body, [major, minor, patch], &format!("cannot start a {} cell", row.id))?;
         }
-        self.work_disk(body, &id, &mut payload, row)?;
+        self.work_disk(body, id, payload, row)?;
         if row.llama_config {
-            runner.preflight_start(&weighed, &model_path)?;
+            runner.preflight_start(&weighed, model_path)?;
         }
         if row.id == "prism" {
             let host = self.host_record(body);
@@ -205,18 +224,18 @@ impl<'app> ScoutStart<'app> {
                 return Err(AppError::new("This scout does not support PrismML yet — update caravan-scout and refresh the host"));
             }
         }
-        let located = cell.located(if row.command_path { "" } else { &model_path });
+        let located = cell.located(if row.command_path { "" } else { model_path });
         let found = CellCommand::of(self.app).model_paths(&located, Some(&ModelList::locations(self.app, true)));
         let mut hints: Map<String, Value> =
             found.iter().filter_map(|(_, at)| at.hint().map(|hint| (at.rel.clone(), hint))).collect();
         self.trusts_its_code(row, &weighed, &found)?;
         if row.command_path {
-            self.command_part(&mut payload, body, &weighed, &found, &mut hints)?;
+            self.command_part(payload, body, &weighed, &found, &mut hints)?;
         } else {
-            self.server_part(&mut payload, body, &cell.sent, &weighed, &found, &model_path)?;
+            self.server_part(payload, body, &cell.sent, &weighed, &found, model_path)?;
         }
-        Coerce::put(&mut payload, "inPlace", Value::Object(Self::with_parts(runner, &cell.sent, hints)));
-        Ok(payload)
+        Coerce::put(payload, "inPlace", Value::Object(Self::with_parts(runner, &cell.sent, hints)));
+        Ok(())
     }
 
     /// Build `config` of start `body` as the start weighs and checks it: its fields, and where it stands on values the role words of its

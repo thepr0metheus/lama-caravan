@@ -3365,7 +3365,7 @@
             "agentToken": []
           }
         ],
-        "description": "List the engine IDs and their current version selection for use in alias commands. Available to an authenticated agent.",
+        "description": "List engine IDs, version selections, and optional `launch` / adapter metadata (without file contents). Available to an authenticated agent.",
         "x-caravan-agent-tool": "engine_ids_list",
         "x-caravan-agent-actions": []
       }
@@ -7598,7 +7598,7 @@
           "admin",
           "viewer"
         ],
-        "description": "Returns `engineIds` sorted by `place`: permanent `number` (`E1`, `E2`, ...), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, and `missingMachines`."
+        "description": "Returns `engineIds` sorted by `place`: permanent `number` (`E1`, `E2`, ...), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, and optional `launch` (`command`, `health`, and `adapter` metadata without file contents)."
       }
     },
     "/api/engine-ids/preview": {
@@ -7690,6 +7690,9 @@
                   },
                   "copyCommandsFrom": {
                     "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  },
+                  "launch": {
+                    "description": "Optional custom launch `{command, health}` (preserves existing adapter unless `adapter: null`)."
                   }
                 },
                 "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
@@ -7720,7 +7723,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Without `number`, mints the next permanent `E<n>` ID (optionally copying alias commands from `copyCommandsFrom` in one write). With `number`, updates `name`, `engine`, or `version`; duplicate names are refused with 409 naming the holder. Copy and reassignment refuse a reserved flag with 400 before changing IDs, commands or assemblies."
+        "description": "Without `number`, mints the next permanent `E<n>` ID (optionally copying alias commands from `copyCommandsFrom` in one write). With `number`, updates `name`, `engine`, `version`, or optional `launch` (`command`, `health`) without erasing an existing `adapter` unless `adapter: null` is sent explicitly; duplicate names are refused with 409 naming the holder. With `launch`, an engine outside the catalog is accepted if its folder name is valid and `version` is `exact`."
       }
     },
     "/api/engine-ids/remove": {
@@ -19016,6 +19019,595 @@
         "x-caravan-roles": [
           "admin",
           "viewer"
+        ]
+      }
+    },
+    "/api/cell-assets/engine-id": {
+      "get": {
+        "operationId": "get_api_cell_assets_engine_id",
+        "summary": "Download one engine ID adapter file for a scout, raw",
+        "tags": [
+          "cell-assets"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw adapter file bytes with `X-Asset-Sha256` header.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "fleetToken": []
+          }
+        ],
+        "description": "Returns the raw bytes of one flat adapter file (`id`, `rev`, `name`) stored content-addressed on the controller, together with `X-Asset-Sha256`. Authenticated with the fleet token."
+      }
+    },
+    "/api/engine-ids/adapter/file": {
+      "get": {
+        "operationId": "get_api_engine_ids_adapter_file",
+        "summary": "Read one adapter file of an engine ID",
+        "tags": [
+          "engines"
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File metadata and UTF-8 content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin",
+          "viewer"
+        ],
+        "description": "Reads one adapter file by engine ID `number`, flat file `name`, and optional `rev` (defaults to active revision)."
+      }
+    },
+    "/api/engine-ids/adapter/save": {
+      "post": {
+        "operationId": "post_api_engine_ids_adapter_save",
+        "summary": "Save a new unreviewed adapter revision on an engine ID",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "description": "Engine ID number and list of flat adapter files (1..=16, <=256 KiB each, <=1 MiB total).",
+                "required": [
+                  "number",
+                  "files"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated engine ID and list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "Stores files content-addressed on disk, creates a new unreviewed adapter revision (retaining up to 10 revisions), and makes it active."
+      }
+    },
+    "/api/engine-ids/adapter/review": {
+      "post": {
+        "operationId": "post_api_engine_ids_adapter_review",
+        "summary": "Approve an engine ID adapter revision for launch",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "rev": {
+                    "type": "integer"
+                  }
+                },
+                "description": "Engine ID number and required adapter revision number.",
+                "required": [
+                  "number",
+                  "rev"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated engine ID and list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "Records review approval on the specified adapter revision (requires `number` and `rev`) so assemblies on that engine ID may start when that revision is active."
+      }
+    },
+    "/api/engine-ids/adapter/revert": {
+      "post": {
+        "operationId": "post_api_engine_ids_adapter_revert",
+        "summary": "Switch active engine ID adapter to a previous revision",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "rev": {
+                    "type": "integer"
+                  }
+                },
+                "description": "Engine ID number and retained revision number to restore.",
+                "required": [
+                  "number",
+                  "rev"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated engine ID and list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "Points `adapter.current` at an existing retained revision without modifying its files or review state."
+      }
+    },
+    "/api/agent/engine-ids/adapter/file": {
+      "get": {
+        "operationId": "get_api_agent_engine_ids_adapter_file",
+        "summary": "Read one engine ID adapter file as an agent",
+        "tags": [
+          "engines"
+        ],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File metadata and UTF-8 content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "Reads one adapter file for review or inspection. Requires `engine_ids.write`, `engine_ids.review`, or `catalog.read`.",
+        "x-caravan-agent-tool": "engine_ids_adapter_file",
+        "x-caravan-agent-actions": [
+          "engine_ids.write",
+          "engine_ids.review",
+          "catalog.read"
+        ]
+      }
+    },
+    "/api/agent/engine-ids/put": {
+      "post": {
+        "operationId": "post_api_agent_engine_ids_put",
+        "summary": "Create or update an engine ID and its launch line as an agent",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "engine": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "object"
+                  },
+                  "copyCommandsFrom": {
+                    "type": "string"
+                  },
+                  "launch": {
+                    "type": "object"
+                  }
+                },
+                "description": "Engine ID fields and optional custom `launch` (`command`, `health`)."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated engine ID and list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "Creates or updates an engine ID, including optional `launch` (`command`, `health`). Requires `engine_ids.write`.",
+        "x-caravan-agent-tool": "engine_ids_put",
+        "x-caravan-agent-actions": [
+          "engine_ids.write"
+        ]
+      }
+    },
+    "/api/agent/engine-ids/adapter/save": {
+      "post": {
+        "operationId": "post_api_agent_engine_ids_adapter_save",
+        "summary": "Save a new unreviewed engine ID adapter revision as an agent",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "description": "Engine ID number and list of flat adapter files.",
+                "required": [
+                  "number",
+                  "files"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated engine ID and list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "Creates a new unreviewed adapter revision authored by the calling agent. Requires `engine_ids.write`.",
+        "x-caravan-agent-tool": "engine_ids_adapter_save",
+        "x-caravan-agent-actions": [
+          "engine_ids.write"
+        ]
+      }
+    },
+    "/api/agent/engine-ids/adapter/review": {
+      "post": {
+        "operationId": "post_api_agent_engine_ids_adapter_review",
+        "summary": "Approve another agent adapter revision as an agent",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "rev": {
+                    "type": "integer"
+                  }
+                },
+                "description": "Engine ID number and required adapter revision number.",
+                "required": [
+                  "number",
+                  "rev"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated engine ID and list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "Marks the specified adapter revision (`rev` required) reviewed. Requires `engine_ids.review`. Self-review (`reviewedBy == createdBy`) is strictly forbidden (403).",
+        "x-caravan-agent-tool": "engine_ids_adapter_review",
+        "x-caravan-agent-actions": [
+          "engine_ids.review"
+        ]
+      }
+    },
+    "/api/agent/engine-ids/adapter/revert": {
+      "post": {
+        "operationId": "post_api_agent_engine_ids_adapter_revert",
+        "summary": "Revert active engine ID adapter to a previous revision as an agent",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "rev": {
+                    "type": "integer"
+                  }
+                },
+                "description": "Engine ID number and retained revision number to restore.",
+                "required": [
+                  "number",
+                  "rev"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated engine ID and list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "Switches `adapter.current` to an existing retained revision. Requires `engine_ids.write`.",
+        "x-caravan-agent-tool": "engine_ids_adapter_revert",
+        "x-caravan-agent-actions": [
+          "engine_ids.write"
         ]
       }
     }

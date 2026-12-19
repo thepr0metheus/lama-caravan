@@ -3,6 +3,7 @@
 pub mod agent_access;
 mod agent_assembly;
 mod agent_cells;
+mod agent_engine_ids;
 mod agent_engines;
 mod agent_models;
 mod agent_params;
@@ -50,6 +51,7 @@ impl AllRoutes {
             auth::AuthRoutes::ROUTES,
             agent_access::AgentAccessRoutes::ROUTES,
             agent_params::AgentParamRoutes::ROUTES,
+            agent_engine_ids::AgentEngineIdRoutes::ROUTES,
             agent_assembly::AgentAssemblyRoutes::ROUTES,
             agent_cells::AgentCellRoutes::ROUTES,
             agent_models::AgentModelRoutes::ROUTES,
