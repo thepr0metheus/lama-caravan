@@ -1051,7 +1051,10 @@ export function refreshAsidePanels(pfx = "", llamaGb = undefined, batchUnknown =
   // The build is asked of with the role words of the values the form holds laid over its fields (`_formRoles`): the controller reads them
   // as it reads a saved build on values (`BuildRoles`), and a change of the values is another question.
   const ramPlan = asking ? asking.planFor(_formRoles(pfx, readConfigForm(pfx)), () => refreshAsidePanels(pfx), formMachine(pfx), cell) : null;
-  const withPlan = (opts) => (ramPlan ? { ...opts, ramPlan } : opts);
+  // What the controller says of the most this build's runs held, in the answer the plan came in (issue #712): the peak is shown beside the
+  // plan, and only warns; an answer not here, or one of another config, is no peak.
+  const peak = asking?.answer?.peak ?? null;
+  const withPlan = (opts) => (ramPlan || peak ? { ...opts, ...(ramPlan ? { ramPlan } : {}), ...(peak ? { peak } : {}) } : opts);
   if (usesLlamaConfig(runner)) {
     if (!selectedModelRows(pfx).selected) {
       _asideFigures.delete(pfx);
@@ -1099,7 +1102,7 @@ export function refreshAsidePanels(pfx = "", llamaGb = undefined, batchUnknown =
   // refuses it at the first MiB short (starts.py: free >= reserved) — so the bar draws it on that card alone, exactly.
   const card = row?.oneCard ? computeTargetGpus(pfx).find((g) => String(g.index) === CardPin.card($(pfx + "ENV")?.value || "")) : null;
   if (card) renderAsideVramBar(pfx, computeFitRuntimeGb(pfx), true, withPlan({ hard: true, cards: [Number(card.index)] }));
-  else if (ramPlan) renderAsideVramBar(pfx, computeFitRuntimeGb(pfx), true, { ramPlan });
+  else if (ramPlan || peak) renderAsideVramBar(pfx, computeFitRuntimeGb(pfx), true, withPlan({}));
   else renderAsideVramBar(pfx, computeFitRuntimeGb(pfx), true);
 }
 

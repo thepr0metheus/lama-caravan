@@ -2,8 +2,8 @@
 
 use crate::api::answering::Answering;
 use crate::cells::{
-    Cells, CellsParts, autostart::Autostart, logs::CellLogs, migration::StateByCell, ready::ReadyWatch, reconcile::Reconcile,
-    suspect::CrashSuspect, watchdog::Watchdog,
+    Cells, CellsParts, autostart::Autostart, logs::CellLogs, migration::StateByCell, peak::PeakWatch, ready::ReadyWatch,
+    reconcile::Reconcile, suspect::CrashSuspect, watchdog::Watchdog,
 };
 use crate::commands::{Commands, SystemCommands};
 use crate::config::ScoutConfig;
@@ -335,7 +335,6 @@ impl Scout {
 
     /// Its watches, each on a thread of its own.
     pub fn start_watches(self: &Arc<Self>) {
-        const WATCH_REST: Duration = Duration::from_secs(2);
         let scout = Arc::clone(self);
         let started = std::thread::Builder::new().name("start-cells".to_string()).spawn(move || scout.start_cells());
         if let Err(error) = started {
@@ -343,8 +342,9 @@ impl Scout {
         }
         // A crashed cell comes back, as systemd brings the controller's; a run on its way is measured at its first healthy answer (#301).
         let watchdog = Arc::clone(&self.watchdog);
-        Ticking::in_background("watchdog", WATCH_REST, move || watchdog.tick());
+        Ticking::in_background("watchdog", Duration::from_secs(2), move || watchdog.tick());
         ReadyWatch::watch(&self.cells);
+        PeakWatch::watch(&self.cells);
         // A cell it started and lost track of, the scout was killed while it loaded, is held again, so that the board can stop it.
         let mut reconcile = Reconcile::new(Arc::clone(&self.cells));
         Ticking::in_background("reconcile", Duration::from_secs(Reconcile::INTERVAL_SEC), move || {

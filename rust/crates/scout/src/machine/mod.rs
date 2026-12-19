@@ -44,7 +44,7 @@ impl<T: Clone> Kept<T> {
 #[derive(Debug, Default)]
 struct Answers {
     cards: Kept<(Vec<Value>, String)>,
-    apps: Kept<Vec<Value>>,
+    apps: Kept<Option<Vec<Value>>>,
     listening: Kept<Option<BTreeSet<i64>>>,
     firewall: BTreeMap<String, Kept<Value>>,
     hardware: Kept<Value>,
@@ -165,13 +165,44 @@ impl Machine {
 
     /// Per-process memory on the cards, refreshed at most every 5 s.
     pub fn compute_apps(&self) -> Vec<Value> {
+        // absent-ok: the board draws a machine whose nvidia-smi did not answer as one with no process on its cards, as it always has.
+        self.compute_apps_read().unwrap_or_default()
+    }
+
+    /// The same, and none where `nvidia-smi` did not answer: a peak weighs cards it read, and a card it could not read is not one a run
+    /// left empty (#712). The one answer, cached for the report and for the watch over the peaks alike.
+    pub fn compute_apps_read(&self) -> Option<Vec<Value>> {
         let now = self.clock.epoch();
         if let Some(kept) = self.answers().apps.fresh(now, Self::APPS_LAST) {
             return kept;
         }
-        let apps = GpuProbe::apps(self.commands.as_ref());
+        let apps = GpuProbe::apps_read(self.commands.as_ref());
         self.answers().apps = Kept { answer: apps.clone(), at: now };
         apps
+    }
+
+    /// What the processes of `tree` hold on each card out of `apps` (`nvidia-smi`'s compute apps), by the board's number of the card,
+    /// MiB, the cards they hold nothing on left out; none where this machine names no card to number them by.
+    pub fn cards_held(&self, apps: &[Value], tree: &BTreeSet<i64>) -> Option<Vec<(i64, i64)>> {
+        let numbers: BTreeMap<String, i64> = self
+            .gpus()
+            .iter()
+            .filter_map(|gpu| Some((Coerce::text(gpu.get("uuid")), gpu.get("index").and_then(Coerce::int)?)))
+            .filter(|(uuid, _)| !uuid.is_empty())
+            .collect();
+        if numbers.is_empty() {
+            return None;
+        }
+        let mut held: BTreeMap<i64, i64> = BTreeMap::new();
+        for app in apps.iter().filter(|app| app.get("pid").and_then(Value::as_i64).is_some_and(|pid| tree.contains(&pid))) {
+            let (Some(card), Some(mib)) =
+                (numbers.get(&Coerce::text(app.get("gpuUuid"))), app.get("usedMiB").and_then(Value::as_i64))
+            else {
+                continue;
+            };
+            *held.entry(*card).or_default() += mib;
+        }
+        Some(held.into_iter().filter(|(_, mib)| *mib > 0).collect())
     }
 
     /// The TCP ports something listens on here, asked at most every 2 s for all the cells at once; `None` when the OS will not say.

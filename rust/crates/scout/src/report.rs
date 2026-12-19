@@ -61,7 +61,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.77.0";
+    pub const VERSION: &'static str = "2.78.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then

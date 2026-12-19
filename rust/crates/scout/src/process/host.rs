@@ -31,6 +31,12 @@ impl CellScope {
         said.split_whitespace().filter_map(|word| word.parse().ok()).collect()
     }
 
+    /// The most the group held since it was made, in MiB, rounded up: a peak is never told lower than the kernel kept it (#712).
+    pub fn peak_mib(&self) -> Option<i64> {
+        const MIB: i64 = 1 << 20;
+        ScopeMemory::peak_bytes(&self.folder).map(|bytes| (bytes + MIB - 1) / MIB)
+    }
+
     /// What the group's own accounting says of memory: its charge against the ceilings. `None` where it says nothing, which a
     /// cell that runs in no scope of its own, or on a system that accounts no memory here, is.
     pub fn memory(&self) -> Option<ScopeMemory> {

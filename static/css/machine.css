@@ -457,6 +457,14 @@
 .machine-model-ctx { color: var(--ui-muted); white-space: nowrap; }
 .machine-model-ctx.over { color: var(--warn); }
 .machine-bench-size { color: var(--ui-text-dim); font-variant-numeric: tabular-nums; }
+/* The most a build's runs held (issue #712): beside the size, in the size's own dim colour; an old one dimmer, one above the plan in the bad colour,
+   a build whose consumption nobody read in italics. «Forget peak» is the row's small button. */
+.machine-peak-wrap[hidden] { display: none; }
+.machine-peak-row { color: var(--ui-text-dim); font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; }
+.machine-peak-row.is-stale { opacity: .6; }
+.machine-peak-row.is-unknown { font-style: italic; text-decoration: none; }
+.machine-peak-row.is-below { color: var(--ui-bad); }
+.machine-peak-forget { padding: 0 6px; min-height: 0; margin-left: 4px; font-size: var(--ui-fs-fact); line-height: 1.5; }
 .machine-bench-fit { font: 600 var(--ui-fs-fact)/1.35 var(--ui-font); }
 .machine-bench-fit--good { color: var(--ui-good); }
 .machine-bench-fit--busy { color: var(--ui-busy); }

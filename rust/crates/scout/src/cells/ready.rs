@@ -14,13 +14,12 @@ use crate::machine::{GpuProbe, Machine};
 use crate::process::HostProcesses;
 use crate::ticking::Ticking;
 use rules::{CellDoor, Coerce, RunReady};
-use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// What a run took to get ready, as this scout measured it, and the run it was measured on.
 #[derive(Debug, Clone, PartialEq)]
@@ -104,30 +103,9 @@ impl ReadyWatch {
         RunReady { at: now as i64, health_seconds: (now - launched).max(0.0), vram_mib, ram_mib }
     }
 
-    /// What the processes of `tree` hold on each card, by its number on the board, MiB, the cards they hold nothing on left out; none
-    /// where `nvidia-smi` did not answer, or names no card to number them by.
+    /// What the processes of `tree` hold on each card, `nvidia-smi` asked now; none where it did not answer, or names no card.
     fn cards_held(&self, tree: &BTreeSet<i64>) -> Option<Vec<(i64, i64)>> {
         let apps = GpuProbe::apps_read(self.cells.commands.as_ref())?;
-        let numbers: BTreeMap<String, i64> = self
-            .cells
-            .machine
-            .gpus()
-            .iter()
-            .filter_map(|gpu| Some((Coerce::text(gpu.get("uuid")), gpu.get("index").and_then(Coerce::int)?)))
-            .filter(|(uuid, _)| !uuid.is_empty())
-            .collect();
-        if numbers.is_empty() {
-            return None;
-        }
-        let mut held: BTreeMap<i64, i64> = BTreeMap::new();
-        for app in apps.iter().filter(|app| app.get("pid").and_then(Value::as_i64).is_some_and(|pid| tree.contains(&pid))) {
-            let (Some(card), Some(mib)) =
-                (numbers.get(&Coerce::text(app.get("gpuUuid"))), app.get("usedMiB").and_then(Value::as_i64))
-            else {
-                continue;
-            };
-            *held.entry(*card).or_default() += mib;
-        }
-        Some(held.into_iter().filter(|(_, mib)| *mib > 0).collect())
+        self.cells.machine.cards_held(&apps, tree)
     }
 }

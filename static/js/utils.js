@@ -110,12 +110,12 @@ export function isStaleCopy(err) {
   return err?.status === 409 && err.data?.stale === true && !!err.data.topology;
 }
 
-export function toast(message, icon = "") {
+export function toast(message, icon = "", ms = 3200) {
   const el = $("toast");
   if (icon) CaravanIcon.paint(el, icon, message);
   else el.textContent = message;
   el.classList.add("show");
-  setTimeout(() => el.classList.remove("show"), 3200);
+  setTimeout(() => el.classList.remove("show"), ms);
 }
 
 // Gigabytes the way the pages print them: whole numbers from 100 GB up, one

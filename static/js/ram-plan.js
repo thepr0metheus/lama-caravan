@@ -16,6 +16,7 @@
 // (`rules::ScopeBound::weigh`, issue #203 step A3a). This page shows the word the answer gave and never counts the fit itself: the
 // page reading numbers into a verdict was the second arithmetic this whole line of work exists to remove.
 import { AliasRoles } from "./alias-roles.js";
+import { MachineSize } from "./machine-size.js";
 import { api, formatSizeGb } from "./utils.js";
 import { Counting } from "./i18n-data.js";
 import { lang, t } from "./i18n.js";
@@ -140,6 +141,19 @@ export class RamPlan {
     const text = [whole ? t("ramHoldsWhole", { gb: formatSizeGb(n.total / 1024), promise: formatSizeGb(this.reserveMiB / 1024) }) : "",
       this.conversation()].filter(Boolean).join(" · ");
     return text ? { text, title: this.partsWords("ramHoldsParts") } : null;
+  }
+
+  /** The options of the RAM pool of the cell window (form.js renderAsideVramBar) for the plan `planned` (null: none, or the cell runs already).
+   *  `promised`: that plan where it promises a weight on the pool (a GPU runner that keeps its weights in memory), else null — then the pool
+   *  says only what the cell holds and the ceiling, where the plan names a cache. What a cell will really hold while it works is its weights,
+   *  the cache of its window and the engine's buffers with them (issue #189: the form said 26.9 GB, the assembly went on to hold 42.4, and the
+   *  kernel took the pages back); what the machine will let the assembly hold once it runs is the ceiling its own scope gets for that need
+   *  (issue #183 step 3). */
+  static poolOptions(planned, promised) {
+    if (!promised) return planned?.conversation() ? { holds: planned.holdsWords(), ceiling: planned.ceilingWords() } : {};
+    return { exact: true, headroomGb: promised.headroomGb,
+      plan: t("ramKeepsResident", { gb: MachineSize.pageGb(promised.addGb), room: MachineSize.pageGb(promised.headroomGb) }),
+      holds: promised.holdsWords(), ceiling: promised.ceilingWords() };
   }
 
   /** The ceiling said under the RAM pool, with how it was made in its tip; null where there is no ceiling to say (`ceilingOf`). */

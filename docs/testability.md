@@ -1255,6 +1255,7 @@ themselves.
 **machine**
 - `machine-band`
 - `machine-band-errors`
+- `machine-bench-peak`
 - `machine-build`
 - `machine-build-add-parameter`
 - `machine-build-card`
@@ -1365,6 +1366,7 @@ themselves.
 - `machine-models-sort`
 - `machine-models-strip`
 - `machine-open`
+- `machine-peak-forget`
 - `machine-pick`
 - `machine-plan-cancel`
 - `machine-plan-start`
@@ -3147,3 +3149,11 @@ a number or a file, the tabs `alias-tab` (`data-t-state` = `ok` or `todo`) and `
 caravan: `alias-empty` with `alias-ready`.
 
 - `models-import` - opens the model import window on the Models page (`mdlImport`).
+
+**The most a build's runs held of memory (#712).** On the machine's page the line of a build says it last: the span `machine-bench-peak` (`data-t-id` = the cell's id, `title` the
+figures and the date of the peak) in `[data-machine-bench-peak="<cell id>"]`, with `data-t-state` `peak`, `stale` (an old peak: dim, with the word «outdated»), `below` (the memory's peak is above the figure the cell window calls «calculated» for the same build, which the controller puts in `ram.calcMiB` of the row: red, and the hover says so;
+no figure, no red) or `unknown` (an engine with no rule of its own that was never measured: «consumption unknown»); no span where nothing is said, and the wrapper stays, `hidden`.
+Beside it stands the button `machine-peak-forget` (`data-t-id` = the cell's id), only where a figure stands: it forgets the peak by `POST /api/topology/server-cell/forget-peak`, asks no
+question, and the span is rewritten at once from the answer; a refusal is said as a message, and the button is free again. The cell window draws the same peak under the scales of the
+memory: `[data-peak-line="ram"]` and `[data-peak-line="vram"]` (`data-t-state` as above) and a second tick beside the plan's one, and, where the controller says the peak may not fit
+(`peak.warn`), `[data-peak-warn]` (`role="status"`) under both: a warning, never a refusal — the start stays. The start's own warning is a message (12 s) in the same words.

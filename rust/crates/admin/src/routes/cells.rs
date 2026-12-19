@@ -17,7 +17,7 @@ use crate::fleet::cell_schedule::CellSchedule;
 use crate::fleet::cell_talk::CellTalk;
 use crate::fleet::launch::LaunchScript;
 use crate::fleet::launch_lines::LaunchLines;
-use crate::fleet::ram_plan::{CellRamPlan, PlannedCell};
+use crate::fleet::ram_plan::{CellRamPlan, PlannedCell, peak::PeakWarning};
 use crate::fleet::server_cells::ServerCells;
 use crate::fleet::start::ScoutStart;
 use crate::models::locator::Locations;
@@ -49,6 +49,7 @@ impl CellRoutes {
             ("/api/topology/server-cell/schedule", Self::schedule),
             ("/api/topology/server-cell/save-config", Self::save_config),
             ("/api/topology/server-cell/same-assembly", Self::same_assembly),
+            ("/api/topology/server-cell/forget-peak", Self::forget_peak),
             ("/api/cell-talk", Self::talk),
             ("/api/cell-talk/voice", Self::store_voice),
             ("/api/llama-command-preview", Self::command_preview),
@@ -123,6 +124,12 @@ impl CellRoutes {
         let id = ServerCells::asked_id(&body)?;
         let done = ServerCells::of(app).set_note(&id, body.get("note"))?;
         h.ok(&Asked::ok_with(done));
+        Ok(())
+    }
+
+    fn forget_peak(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        let id = ServerCells::asked_id(&body)?;
+        h.ok(&Asked::ok_with(ServerCells::of(app).forget_peak(&id)?));
         Ok(())
     }
 
@@ -206,18 +213,15 @@ impl CellRoutes {
     }
 
     fn ram_plan(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        let config = body.get("config").filter(|config| config.is_object()).cloned().unwrap_or_else(|| json!({}));
         // The machine the form plans on, "" where it names none: its cards say what cannot lie on them, its memory says what the
         // assembly will be allowed to hold. The cell it plans (`cellId`), none for a cell not made yet: the running copy of that
         // cell is no neighbour of it, whatever setting the form has edited (issue #376).
         let (host_id, cell) = (Coerce::text(body.get("hostId")), PlannedCell::asked(&body));
-        let plan = if crate::fleet::ram_plan::train::Train::editing(app, &body) {
-            crate::fleet::ram_plan::train::Train::prepare(app, &body, &host_id)?.preview(&host_id, &cell)?
-        } else {
-            crate::fleet::ram_plan::train::Train::check_pack_words(app, &body)?;
-            let config = crate::fleet::ram_plan::train::Train::scalar_config(app, &body, config)?;
-            CellRamPlan::scalar(app, &config, &host_id, &cell, &Coerce::text(body.get("engineId")))?
-        };
+        let plan = CellRamPlan::asked(app, &body, &host_id, &cell)?;
+        // What the assembly's runs held at most, against what the machine has free: a warning for the form to word, where one stands
+        // (#712) — beside the plan, never inside it, so a page cannot take it for the rule's «does not fit».
+        let peak = if host_id.is_empty() { None } else { PeakWarning::of_form(app, &body, &host_id, &cell) };
+        let plan = PeakWarning::beside(plan, peak);
         h.ok(&Asked::ok_with(plan));
         Ok(())
     }

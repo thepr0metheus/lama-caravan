@@ -9,7 +9,7 @@ use super::model_cache::ModelCacheFacts;
 use super::remote_cells::RemoteCells;
 use super::scout::ScoutAuth;
 use super::scout_follow::ScoutFollow;
-use super::server_cells::{AssemblyRuns, KeptCells, RunMeasure, ServerCells};
+use super::server_cells::{AssemblyRuns, KeptCells, PeakKeep, RunMeasure, ServerCells};
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::client::FleetClient;
@@ -144,6 +144,7 @@ impl<'app> FleetReads<'app> {
             AssemblyRuns::follow(&mut topology, &id, &previous, &report, now, ttl);
             if let Some(fields) = &fields {
                 RunMeasure::follow(&mut topology, fields, &id, &report);
+                PeakKeep::follow(&mut topology, fields, &id, &report);
             }
             // The memory of the loads reads the versions chosen for the machine and the engines added by link beside the topology.
             loads.follow(doc, &id, &previous, &report);

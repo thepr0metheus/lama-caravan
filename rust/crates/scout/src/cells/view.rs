@@ -43,6 +43,7 @@ impl Cells {
         let mut view = self.status_of(cell, look);
         view.insert("id".to_string(), json!(cell.id));
         Self::with_ready(cell, &mut view);
+        Self::with_peak(cell, &mut view);
         view
     }
 
@@ -54,6 +55,17 @@ impl Cells {
         let ready = cell.facts().ready.clone().filter(|note| Some(note.pid) == pid);
         if let Some(note) = ready {
             view.insert("ready".to_string(), note.figures.json());
+        }
+    }
+
+    /// The most the run held (`PeakWatch`, issue #712), said of the running process it was measured on, once anything of it was read —
+    /// no word at all before, nor of another run: the controller keeps the largest of the runs with the assembly.
+    fn with_peak(cell: &Cell, view: &mut Map<String, Value>) {
+        let running = view.get("running") == Some(&Value::Bool(true));
+        let pid = view.get("pid").and_then(Value::as_i64).filter(|_| running);
+        let peak = cell.facts().peak.clone().filter(|note| Some(note.pid) == pid);
+        if let Some(note) = peak {
+            view.insert("peak".to_string(), note.figures.json());
         }
     }
 

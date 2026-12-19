@@ -18,6 +18,7 @@ import { DiskActions } from "./disk-actions.js";
 import { ModelDisk } from "./model-disk.js";
 import { MachineDrawer } from "./machine-drawer.js";
 import { CellFit, MACHINE_PICK, MachineMap } from "./machine-head.js";
+import { PeakMark } from "./peak-mark.js";
 import { QUANT_CARD } from "./quant-card.js";
 import { QUANT_CAROUSEL } from "./quant-carousel.js";
 import { MACHINE_MODELS } from "./machine-models.js";
@@ -227,6 +228,13 @@ document.addEventListener("DOMContentLoaded", async () => {
                                   MACHINE_MODELS.engined(model, res.engines);
                                   return res;
                                 } });
+  // «Forget peak» on a build's row of the machine page (issue #712): the controller forgets the most the build's runs held, and the row the page holds
+  // says so, so that a drawing before the next reading does not bring it back. The answer is the block the row holds now.
+  PeakMark.bind(document, { notify: toast, forgetPeak: async (cellId) => {
+    await api("/api/topology/server-cell/forget-peak", { method: "POST", body: { cellId } });
+    const row = (machinePageNode()?.servers || []).find((item) => MachineMap.idOf(item) === String(cellId));
+    return row ? (row.peak = PeakMark.forgotten(row.peak)) : null;
+  } });
   // The list that picks a model (machine-models.js): a filter, a work, words typed, a row picked. The new-cell wizard it
   // used to open at the end of the launch builder's rail is gone (issue #11); a stopped configuration's Start runs a model again.
   // A row pressed takes the page to its model, or — the row picked pressed again — to none (issue #152, #151): the assembly the launch block

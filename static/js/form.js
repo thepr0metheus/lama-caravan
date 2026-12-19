@@ -1,4 +1,6 @@
 import { MachineSize } from "./machine-size.js";
+import { PeakMark } from "./peak-mark.js";
+import { RamPlan } from "./ram-plan.js";
 import { CaravanIcon } from "./caravan-icons.js";
 import { EngineWords } from "./engine-words.js";
 import { EngineMark } from "./engine-mark.js";
@@ -1014,8 +1016,9 @@ export function asidePools(pfx = "") {
 // RAM pool as the VRAM's is on the VRAM pool, by the scout's own rule: no more than what is free less the room the scout leaves the
 // system — and under it the ceiling the machine will hold that promise to, which is what the assembly may keep there once it runs.
 // A cell that runs already holds it, in the used figure.
+// peak (peak-mark.js PeakMark.scales, issue #712): the most this build's runs held, drawn beside the plan; it only warns, and stops no start.
 export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { hard = false, cards = null, vramNote = "", ramPlan = null,
-                                                                             unknown = "" } = {}) {
+                                                                             unknown = "", peak = null } = {}) {
   const el = asidePools(pfx);
   if (!el) return;
   if (!runtimeSizeGb && !allowEmpty) {
@@ -1046,7 +1049,7 @@ export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { har
   //   running → "this cell IS COSTING x" — its share is ALREADY inside the used
   //             figure, so it gets carved out of that block and highlighted
   //             rather than added; appending it would count the cell twice.
-  const pool = (icon, label, totalGb, freeGb, addGb, ownGb, note = "", { exact = false, plan = "", ceiling = null, holds = null, headroomGb = 0 } = {}) => {
+  const pool = (icon, label, totalGb, freeGb, addGb, ownGb, note = "", { exact = false, plan = "", ceiling = null, holds = null, headroomGb = 0, peakScale = null } = {}) => {
     if (!totalGb) return "";
     const usedGb = Math.max(0, totalGb - freeGb);
     const mine = Math.min(ownGb, usedGb);            // never wider than the used block
@@ -1055,6 +1058,7 @@ export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { har
     // headroomGb: what the scout leaves the system beyond a promise — it refuses at the first MiB past free less this.
     const overflow = addGb > freeGb - headroomGb + (exact ? 0 : 1);
     const addPct = Math.min(100 - othersPct - minePct, (addGb / totalGb) * 100);
+    const marks = peakScale?.({ totalGb, othersGb: usedGb - mine }) ?? { tick: "", line: "" };   // the peak's second mark and line (issue #712)
     const kind = overflow ? "bad" : (freeGb - headroomGb - addGb < 1 ? "warn" : "good");
     const head = mine
       ? `<span class="aside-pool-mine">this cell <strong>${MachineSize.pageGb(mine)}</strong></span>`
@@ -1065,15 +1069,15 @@ export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { har
           <span class="aside-pool-name">${icon} ${label}${note ? ` <span class="aside-pool-note">· ${escapeHtml(note)}</span>` : ""}</span>
           ${head}
         </div>
-        <div class="aside-vram-track" title="${MachineSize.pageGb(usedGb)} in use${mine ? ` (${MachineSize.pageGb(mine)} of it this cell)` : ""}${addGb ? ` · ${MachineSize.pageGb(addGb)} this cell would add` : ""} · ${MachineSize.pageGb(totalGb)} total ${label}">
+        <div class="aside-vram-scale">${marks.tick}<div class="aside-vram-track" title="${MachineSize.pageGb(usedGb)} in use${mine ? ` (${MachineSize.pageGb(mine)} of it this cell)` : ""}${addGb ? ` · ${MachineSize.pageGb(addGb)} this cell would add` : ""} · ${MachineSize.pageGb(totalGb)} total ${label}">
           <div class="aside-vram-fill used" style="width:${othersPct.toFixed(1)}%"></div>
           ${mine ? `<div class="aside-vram-fill mine" style="width:${minePct.toFixed(1)}%"></div>` : ""}
           ${addGb ? `<div class="aside-vram-fill ${kind}" style="width:${addPct.toFixed(1)}%"></div>` : ""}
-        </div>
+        </div></div>
         <div class="aside-vram-label">
           <span>${usedGb > 0.05 ? `${MachineSize.pageGb(usedGb)} used · ` : ""}${MachineSize.pageGb(freeGb)} free / ${MachineSize.pageGb(totalGb)}</span>
         </div>
-        ${plan ? `<div class="aside-vram-plan">${escapeHtml(plan)}</div>` : ""}
+        ${marks.line}${plan ? `<div class="aside-vram-plan">${escapeHtml(plan)}</div>` : ""}
         ${holds ? `<div class="aside-vram-plan aside-pool-holds" title="${escapeHtml(holds.title)}">${escapeHtml(holds.text)}</div>` : ""}
         ${ceiling ? `<div class="aside-vram-plan aside-pool-ceiling" title="${escapeHtml(ceiling.title)}">${escapeHtml(ceiling.text)}</div>` : ""}
       </div>`;
@@ -1090,23 +1094,16 @@ export function renderAsideVramBar(pfx, runtimeSizeGb, allowEmpty = false, { har
   // A promised weight on the RAM pool: the GPU runners that keep their weights in memory (a CPU target's own figure is the sum above).
   const planned = !live ? ramPlan : null;
   const promised = planned?.reserveMiB > 0 && !onCpu ? planned : null;
-  const ramOpts = promised
-    ? { exact: true, headroomGb: promised.headroomGb,
-        plan: t("ramKeepsResident", { gb: MachineSize.pageGb(promised.addGb), room: MachineSize.pageGb(promised.headroomGb) }),
-        // What the cell will really hold while it works — its weights and the cache of its window and the engine's buffers with them
-        // (issue #189: the form said 26.9 GB, the assembly went on to hold 42.4, and the kernel took the pages back).
-        holds: promised.holdsWords(),
-        // What the machine will let the assembly hold once it runs: the ceiling its own scope gets for this need (issue #183 step 3).
-        ceiling: promised.ceilingWords() }
-    : planned?.conversation() ? { holds: planned.holdsWords(), ceiling: planned.ceilingWords() } : {};
+  const ramOpts = RamPlan.poolOptions(planned, promised);
   // A size nobody knows adds nothing to either pool, and says so above them.
   const sizeGb = runtimeSizeGb ?? 0;
   const unknownLine = runtimeSizeGb === null
     ? `<div class="aside-vram-empty" data-t="cell-remote-estimate-unknown">${escapeHtml(unknown || t("estimateUnknown"))}</div>` : "";
+  const peaks = PeakMark.scales(peak, { ramPlan, sizeGb, onCpu, cards: gs.map((g) => Number(g.index)) });
   el.innerHTML = unknownLine + pool(CaravanIcon.html("ram"), "RAM", ramTotal, ramFree, (onCpu && !live) ? sizeGb : (promised ? promised.addGb : 0),
-                                (onCpu && live) ? sizeGb : 0, "", ramOpts)
+                                (onCpu && live) ? sizeGb : 0, "", { ...ramOpts, peakScale: peaks.ram })
     + pool(CaravanIcon.html("gpu"), "VRAM", vramTotal, vramFree, (!onCpu && !live) ? sizeGb : 0, ownVram, cardNote,
-           { exact: hard, plan: vramNote });
+           { exact: hard, plan: vramNote, peakScale: peaks.cards }) + peaks.warn;
 }
 
 export function renderModelInsight(pfx = "") {

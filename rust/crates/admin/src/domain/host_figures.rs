@@ -36,9 +36,10 @@ impl HostFigures {
     const RAM: [&'static str; 1] = ["usedGb"];
     /// Of each cell: what it holds, its charge against the ceilings of its own memory scope, its download and its reading of the
     /// weights, what it maps of each of its model files and how much of that is in memory (#502, #516), how many cells of Basalt's
-    /// experts map lie in its file (#661), its speed, its requests, what its window holds, the tail of its start's log. When its run started (`startedAt`) is no figure: the record keeps the
+    /// experts map lie in its file (#661), the most its run held of memory and cards (`peak`, #712: it rises with every report while a build loads, and
+    /// its slot keeps it), its speed, its requests, what its window holds, the tail of its start's log. When its run started (`startedAt`) is no figure: the record keeps the
     /// start, which a report says again as it was (`HostReport::steady`), not the uptime that moved with every report.
-    const CELL: [&'static str; 16] = [
+    const CELL: [&'static str; 17] = [
         "ramBytes",
         "memory",
         "downloadedBytes",
@@ -49,6 +50,7 @@ impl HostFigures {
         "readBytesPerSec",
         "mappedFiles",
         "expertCells",
+        "peak",
         "promptTps",
         "genTps",
         "requestsProcessing",
@@ -167,7 +169,8 @@ mod tests {
                             "memory": {"chargeBytes": at, "highBytes": 42000000000_i64, "maxBytes": 48000000000_i64, "highEvents": busy, "stallMicros": at},
                             "mappedFiles": [{"path": "/m/a-00001-of-00002.gguf", "mappedBytes": 4096, "residentBytes": at},
                                             {"path": "/m/a-00002-of-00002.gguf", "mappedBytes": 8192, "residentBytes": busy}],
-                            "expertCells": {"total": 640, "onDisk": busy}}],
+                            "expertCells": {"total": 640, "onDisk": busy},
+                            "peak": {"ramMiB": at, "ramAt": at, "vramMiB": [{"card": 0, "mib": at, "at": at}]}}],
             "llamaBinaryVersion": "b1", "prismRuntime": {"supported": true}, "llamaBinaryMtime": "t",
             "buildFlags": {"llama-server": {"state": "failed", "error": "e", "at": at}},
             "llamaUpdate": {"running": false, "lastLine": format!("{at}")}, "scoutVersion": "2.48.0", "autostart": ["c1"],
@@ -214,6 +217,10 @@ mod tests {
         assert!(
             kept["llamaNodes"][0].get("expertCells").is_none(),
             "how many cells of Basalt's map lie in its file moves with the length of a request (#661): it is no reason to write the record"
+        );
+        assert!(
+            kept["llamaNodes"][0].get("peak").is_none(),
+            "the most a run held rises with every report while its build loads (#712): it is no reason to write the record — its slot keeps it"
         );
         assert_eq!(kept["entryModels"][0]["copies"][0], json!({"id": "c1", "port": 22004, "state": "running", "slots": 2}));
         assert_eq!(

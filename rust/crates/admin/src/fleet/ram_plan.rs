@@ -10,6 +10,7 @@
 //! weighs it, the form reads the word it answers by, and neither the page nor this controller draws a bound of its own.
 
 mod part_places;
+pub(crate) mod peak;
 pub(crate) mod train;
 mod weighed;
 

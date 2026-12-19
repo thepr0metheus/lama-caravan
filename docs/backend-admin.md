@@ -111,7 +111,8 @@ writer (`admin-save`, every `AdminStore::WRITE_EVERY`, 5 s) writes the document 
 holds, so the changes of those seconds go in one write and a pass that finds nothing new writes nothing (`Store::keep`
 compares the text). A machine's record goes to the file without its figures (`HostFigures`, `domain/host_figures.rs`):
 what a report measures — a card's load and heat, the processor's load, a cell's speed and its requests, a download's
-bytes, the report's moment — lives in memory alone, and the scout says it again within seconds; what the machine is and
+bytes, the most a run held of memory and cards (`peak`, #712: it rises with every report while a build loads, and the build's slot keeps it),
+the report's moment — lives in memory alone, and the scout says it again within seconds; what the machine is and
 what runs on it — its cards, its cells and their phases, its entry's models, its engines, its cache's settings, its scout —
 is written when it changes, because the controller decides from it before the machine's first report after a restart.
 A process writes what waits on its way out (`leaving.rs`: a delivery, and a SIGTERM — Docker's stop, the NAS's shutdown);

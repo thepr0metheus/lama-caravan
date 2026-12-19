@@ -1406,3 +1406,20 @@
 /* The settings file that carries accounts and keys says so where it is made. */
 .settings-warn { color: var(--warn, #d29922); font-size: 12px; margin: 6px 0 0; }
 .settings-file-list { margin: 4px 0; padding-left: 18px; font-size: 12px; }
+
+/* The most this build's runs held of memory (issue #712, peak-mark.js): a second mark on the scale beside the plan's, the line under it, and
+   the warning under both scales. The marks stand over the track, which clips its fills: so they live in the scale around it. */
+.aside-vram-scale { position: relative; }
+.aside-peak-tick { position: absolute; top: 3px; width: 2px; height: 11px; margin-left: -1px; border-radius: 1px; pointer-events: none; box-shadow: 0 0 0 1px var(--bg, #0f1417); }
+.aside-peak-tick.is-calc { background: var(--text); opacity: .85; }
+.aside-peak-tick.is-peak { background: #4593ff; }
+.aside-peak-tick.is-stale { background: transparent; border: 1px dashed var(--muted); width: 4px; margin-left: -2px; opacity: .8; }
+.aside-peak-tick.is-below { background: var(--bad); }
+.aside-peak-line { font-variant-numeric: tabular-nums; }
+.aside-peak-line[title] { text-decoration: underline dotted; text-underline-offset: 3px; }
+.aside-peak-line.is-stale { opacity: .6; }
+.aside-peak-line.is-unknown { font-style: italic; }
+.aside-peak-line.is-below { color: var(--bad); }
+.aside-peak-warn { margin-top: 10px; padding: 6px 8px; font-size: 11px; line-height: 1.4; color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 6px; background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.aside-peak-warn svg { width: 12px; height: 12px; vertical-align: -2px; stroke: currentColor; }

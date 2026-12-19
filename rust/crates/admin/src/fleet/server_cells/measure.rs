@@ -10,6 +10,8 @@
 //! change does not make itself the measurement of the settings after it. Ugly as it is said: a run that got ready AFTER its settings
 //! were changed under it is kept with the print of the new ones — the window is a load's seconds, and the next start measures again.
 
+pub(super) mod peak;
+
 use super::*;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::build_fields::BuildFields;
@@ -43,6 +45,25 @@ impl RunMeasure {
         slot.get(Self::FIELD).and_then(RunReady::read).is_some()
     }
 
+    /// The print of what a run of the slot as it stands weighs by: the one a run's measurement or peak is kept with.
+    pub(super) fn print_now(fields: &AssemblyFields, slot: &Value) -> String {
+        Self::print(fields, &HostIds::canonical(&Coerce::stripped(slot.get("hostId"))), &Self::config(slot))
+    }
+
+    /// Whether what is `kept` (a record that carries the print of its run, `of`) is of a run of `config` with `values` on machine
+    /// `host`: `measured`, or `stale`. The one comparison every record of a run goes by, a measurement and a peak alike.
+    pub(super) fn state_of(
+        fields: &AssemblyFields,
+        host: &str,
+        config: &BuildFields,
+        values: Option<&Value>,
+        kept: &Value,
+    ) -> &'static str {
+        let config = AssemblyFields::with_values(config, values);
+        let printed = kept.get(Self::PRINT).and_then(Value::as_str);
+        if printed == Some(Self::print(fields, &HostIds::canonical(host), &config).as_str()) { "measured" } else { "stale" }
+    }
+
     /// The print of what a run of `config` weighs by, on machine `host`.
     fn print(fields: &AssemblyFields, host: &str, config: &BuildFields) -> String {
         let said = json!({"hostId": host, "fields": fields.weighed(config)}).to_string();
@@ -69,7 +90,7 @@ impl RunMeasure {
                 continue;
             }
             let mut record = ready.json();
-            Coerce::put(&mut record, Self::PRINT, json!(Self::print(fields, &host, &Self::config(slot))));
+            Coerce::put(&mut record, Self::PRINT, json!(Self::print_now(fields, slot)));
             Coerce::put(slot, Self::FIELD, record);
         }
     }
@@ -77,11 +98,11 @@ impl RunMeasure {
     /// A build the move put onto its values runs the line it ran (#651 step 5): a measurement that was its own by the settings it had
     /// (`before`) stays its own, printed by its settings now; a stale one stays stale.
     pub fn carried(fields: &AssemblyFields, slot: &mut Value, before: &Value) {
+        PeakKeep::carried(fields, slot, before);
         if Self::of(fields, before).get("state").and_then(Value::as_str) != Some("measured") {
             return;
         }
-        let host = HostIds::canonical(&Coerce::stripped(slot.get("hostId")));
-        let print = Self::print(fields, &host, &Self::config(slot));
+        let print = Self::print_now(fields, slot);
         if let Some(kept) = slot.get_mut(Self::FIELD) {
             Coerce::put(kept, Self::PRINT, json!(print));
         }
@@ -101,14 +122,11 @@ impl RunMeasure {
     /// assembly as a kept one (issue #349) is measured or stale by the very rule the group plans by, never by a second comparison of
     /// settings.
     pub fn against(fields: &AssemblyFields, host: &str, config: &BuildFields, values: Option<&Value>, slot: &Value) -> Value {
-        let config = AssemblyFields::with_values(config, values);
         let kept = slot.get(Self::FIELD);
         let Some(ready) = kept.and_then(RunReady::read) else {
             return json!({"state": "unmeasured"});
         };
-        let printed = kept.and_then(|kept| kept.get(Self::PRINT)).and_then(Value::as_str);
-        let state =
-            if printed == Some(Self::print(fields, &HostIds::canonical(host), &config).as_str()) { "measured" } else { "stale" };
+        let state = kept.map_or("stale", |kept| Self::state_of(fields, host, config, values, kept));
         let mut said = json!({"state": state});
         Coerce::extend(&mut said, &ready.json());
         said

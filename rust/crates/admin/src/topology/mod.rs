@@ -23,6 +23,7 @@ use crate::domain::trial_gate::TrialGate;
 use crate::fleet::engine_outputs::EngineOutputs;
 use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::on_demand::OnDemandSwitch;
+use crate::fleet::ram_plan::peak::PeakWarning;
 use crate::fleet::reports::FleetReads;
 use crate::fleet::server_cells::ServerCells;
 use crate::models::model_list::ModelList;
@@ -170,6 +171,7 @@ impl<'app> TopologyState<'app> {
     fn fleet_rows(&self) -> Result<Value, AppError> {
         let mut server_obj = TopologyServer::of(self.app).state();
         TopologyServer::mark_repeats(&mut server_obj, &ServerCells::of(self.app).repeated_assemblies()?);
+        PeakWarning::mark_rows(self.app, &mut server_obj);
         Ok(server_obj)
     }
 

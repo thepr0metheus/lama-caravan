@@ -160,6 +160,8 @@ jobs:
           python3 scripts/test_js_params_page.py
           # The notes beside the values of an alias (issue #692, step 3): the draft, the rows of /params, the build form's list and its keys, the words.
           python3 scripts/test_js_alias_notes.py
+          # The most a build's runs held of memory (issue #712, step 3): the states, the scales, the warning, the row, «Forget peak».
+          python3 scripts/test_js_peak_mark.py
           # The block «Engine IDs» on /engines (issue #649, step 2): the list, the form, the windows, the drag, the words.
           python3 scripts/test_js_engine_ids.py
           # Custom launch & adapters on engine IDs (issue #719, Variant A): expandable rows, launch window, custom engine creation, 6 languages.

@@ -17,16 +17,20 @@ use crate::tests::{HandClock, HandDisks, StandIn, TestFolder};
 use os::clock::Clock;
 use serde_json::{Value, json};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 /// The cell the tests start.
-const CELL: &str = "c0a1b2c3d";
+pub(in crate::cells) const CELL: &str = "c0a1b2c3d";
 
 /// The machine's tools: two cards, and the run's process where the test has named it — nothing at all while `mute`.
 #[derive(Default)]
-struct Tools {
-    run: Mutex<Option<i64>>,
-    mute: AtomicBool,
+pub(in crate::cells) struct Tools {
+    pub(in crate::cells) run: Mutex<Option<i64>>,
+    pub(in crate::cells) mute: AtomicBool,
+    /// Only `nvidia-smi` mute: the cards are not read, the machine's memory is.
+    pub(in crate::cells) no_cards: AtomicBool,
+    /// What the run holds on its card, MiB: the test moves it.
+    pub(in crate::cells) used_mib: AtomicI64,
 }
 
 impl Commands for Tools {
@@ -38,8 +42,10 @@ impl Commands for Tools {
         }
         match argv {
             ["ps", "-A", "-o", "pid=,ppid=,rss=,comm="] => ran(run.map_or_else(String::new, |pid| format!("{pid} 1 20480 sleep\n"))),
+            ["nvidia-smi", ..] if self.no_cards.load(Ordering::SeqCst) => Err(NoAnswer::NotFound),
             ["nvidia-smi", query, ..] if query.starts_with("--query-compute-apps") => {
-                ran(run.map_or_else(String::new, |pid| format!("GPU-b, {pid}, sleep, 31000\nGPU-a, 99999, Xorg, 300\n")))
+                let used = self.used_mib.load(Ordering::SeqCst);
+                ran(run.map_or_else(String::new, |pid| format!("GPU-b, {pid}, sleep, {used}\nGPU-a, 99999, Xorg, 300\n")))
             }
             ["nvidia-smi", query, ..] if query.starts_with("--query-gpu=index,name") => ran(
                 "0, NVIDIA GeForce RTX 3090, 24576, 300, 24276, 0, 41, 31.50, GPU-a\n1, NVIDIA GeForce RTX 5090, 32607, 31000, 1607, 0, 38, 20.10, GPU-b\n"
@@ -51,17 +57,17 @@ impl Commands for Tools {
 }
 
 /// One machine of the test's own, its cell's server standing in on the one port the start may lease.
-struct ReadyRig {
-    _folder: TestFolder,
-    cells: Arc<Cells>,
-    clock: Arc<HandClock>,
-    tools: Arc<Tools>,
+pub(in crate::cells) struct ReadyRig {
+    pub(in crate::cells) folder: TestFolder,
+    pub(in crate::cells) cells: Arc<Cells>,
+    pub(in crate::cells) clock: Arc<HandClock>,
+    pub(in crate::cells) tools: Arc<Tools>,
     ready: Arc<AtomicBool>,
     server: StandIn,
 }
 
 impl ReadyRig {
-    fn new(name: &str) -> Self {
+    pub(in crate::cells) fn new(name: &str) -> Self {
         let folder = TestFolder::new(&format!("ready-{name}"));
         let ready = Arc::new(AtomicBool::new(false));
         let says = Arc::clone(&ready);
@@ -76,6 +82,7 @@ impl ReadyRig {
         std::fs::write(folder.path.join("config.json"), said.to_string()).unwrap();
         let config = Arc::new(ScoutConfig::load(&folder.path.join("config.json")).unwrap());
         let tools = Arc::new(Tools::default());
+        tools.used_mib.store(31_000, Ordering::SeqCst);
         let clock = HandClock::at(1_000);
         let (commands, clocks): (Arc<dyn Commands>, Arc<dyn Clock>) = (tools.clone(), clock.clone());
         let paths = ScoutPaths {
@@ -87,7 +94,7 @@ impl ReadyRig {
             home: folder.path.clone(),
         };
         let machine = Machine::new(Arc::clone(&config), Arc::clone(&commands), Arc::clone(&clocks), &paths);
-        let cells = Cells::new(CellsParts {
+        let mut cells = Cells::new(CellsParts {
             machine: Arc::new(machine),
             config,
             state: Arc::new(ScoutState::load(&folder.path.join("state.json"), 0)),
@@ -99,7 +106,9 @@ impl ReadyRig {
             splits: Arc::new(SplitGguf::new().unwrap()),
             disks: Arc::new(HandDisks::default()),
         });
-        Self { _folder: folder, cells: Arc::new(cells), clock, tools, ready, server }
+        // The kernel's groups of the test's own, where a test lays the scope of its run (`PeakWatch` reads `memory.peak` there).
+        cells.processes = cells.processes.clone().groups_under(folder.path.join("cgroup"));
+        Self { folder, cells: Arc::new(cells), clock, tools, ready, server }
     }
 
     /// The server's port: the one the start leases.
@@ -108,7 +117,7 @@ impl ReadyRig {
     }
 
     /// Starts the cell, a process that only sleeps, waits until its start went all the way to the process, and names its pid to the tools.
-    fn started(&self) -> i64 {
+    pub(in crate::cells) fn started(&self) -> i64 {
         let port = self.port();
         let payload = json!({"cellId": CELL, "ports": {"base": port, "upper": port}, "cellKind": "command", "command": "exec sleep 30",
             "shellLine": "exec sleep 30", "healthPath": "/health", "modelFiles": [], "config": {"MODEL_NAME": "voice"}, "cacheModels": false});
@@ -125,11 +134,11 @@ impl ReadyRig {
         panic!("the start never came to its process: {:?}", self.cells.table.startup(CELL));
     }
 
-    fn view(&self) -> Value {
+    pub(in crate::cells) fn view(&self) -> Value {
         Value::Object(self.cells.view(&self.cells.table.at(CELL)))
     }
 
-    fn stop(&self) {
+    pub(in crate::cells) fn stop(&self) {
         self.cells.table.at(CELL).process.stop();
     }
 }

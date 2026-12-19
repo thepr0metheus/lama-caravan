@@ -1026,3 +1026,4 @@
 {"key": "sweep · POST /api/engine-ids/adapter/revert", "said": {"status": 400, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "number is required"}}}
 {"key": "sweep · POST /api/engine-ids/adapter/review", "said": {"status": 400, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "number is required"}}}
 {"key": "sweep · POST /api/engine-ids/adapter/save", "said": {"status": 400, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "number is required"}}}
+{"key": "sweep · POST /api/topology/server-cell/forget-peak", "said": {"status": 400, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "cellId is required"}}}

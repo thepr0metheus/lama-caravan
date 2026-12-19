@@ -2,6 +2,7 @@
 
 use super::engine_cells::EngineCellFit;
 use super::on_demand::OnDemandGroups;
+use super::ram_plan::peak::PeakWarning;
 use super::server_cells::{BuildSave, ServerCells};
 use super::set_provenance::SetProvenance;
 use super::start::ScoutStart;
@@ -321,6 +322,9 @@ impl<'app> CellOps<'app> {
         // The start is let through, and made, before the memory is weighed and before a restart stops anything: the cards of an
         // on-demand group switched on are its own, whatever the start forces (issues #333, #344).
         let made = if starts { Some(self.start_body(&host_id, &id, &slot)?) } else { None };
+        // What its runs held at most, against what the machine has free now — before a restart stops the copy that holds it: a warning the
+        // answer of the start carries, nothing more (#712).
+        let peak = if starts { PeakWarning::of_slot(self.app, &host_id, &id, &slot) } else { None };
         if starts && body.get("force") != Some(&json!(true)) {
             let host = self.app.admin.change(|doc| Topology::of(doc).hosts().get(&HostIds::canonical(&host_id)).cloned());
             if let Some(short) = EngineCellFit::short(self.app, host.as_ref(), slot.get("config")) {
@@ -344,7 +348,7 @@ impl<'app> CellOps<'app> {
                 );
             }
         }
-        Ok(answered(start.start(&start_body, &slot)?))
+        Ok(PeakWarning::beside(answered(start.start(&start_body, &slot)?), peak))
     }
 
     /// `os.path.realpath`: a path that is not there resolves as far as it goes.

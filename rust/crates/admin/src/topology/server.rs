@@ -39,10 +39,17 @@ mod slot_facts;
 mod live;
 use live::LiveRow;
 
-/// What a parked cell's weights weigh on disk, for a while.
+/// What a parked cell's weights weigh on disk, for a while, and the memory the plan of its build calculates (`calc`, #712).
 #[derive(Default)]
 pub struct SlotSizeMemory {
     held: Mutex<BTreeMap<String, (i64, f64)>>,
+    pub(crate) calc: crate::fleet::ram_plan::peak::calc::PeakCalcMemory,
+}
+
+impl SlotSizeMemory {
+    /// How long a figure kept of a slot stands: five minutes, seconds. The one time of both memories — a size read off a disk and a plan's
+    /// figure read off a machine's report move slowly, and a reading of the board must not work either out again.
+    pub(crate) const LIFE_S: f64 = 300.0;
 }
 
 /// The cells of this controller's fleet.

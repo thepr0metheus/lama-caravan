@@ -43,6 +43,7 @@ import {
   wireCellKindToggle,
 } from "./llama-edit.js";
 import { MachinePlanStart } from "./machine-plan.js";
+import { PeakMark } from "./peak-mark.js";
 import { cellHolds, machineGpuLabel, mountPlacementMap, refreshComputeTarget } from "./memory.js";
 import { startMonitor } from "./polling.js";
 import { setTopology, state, topology, ui } from "./state.js";
@@ -750,7 +751,7 @@ export async function cellServiceAction(cellId, actionName, { force = false } = 
       const raw = String((res.result && res.result.error) || res.error || t("cellActionFailed"));
       const busy = /already|in progress|already running/i.test(raw);
       toast(busy ? `${raw} — ${t("cellSlotBusyHint")}` : raw, "warn");
-    }
+    } else PeakMark.warn(res?.peak, actionName, toast);   // a start whose peak may not fit goes all the same, and says so (issue #712)
     if (actionName === "stop") {
       // Refused, nothing stops: the word goes at once. Asked, it stays until the topology says the cell let go and its memory is free
       // (CellStopHold), so the cell's switches go off once and do not flip back on while the scout is still stopping it. Not awaited: the

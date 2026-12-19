@@ -403,6 +403,24 @@ PINS = [
      'await (async () => { await rc.cellServiceAction("c22001", "start"); return ({ calls: calls(), toast: toastText(), pending: rc._pendingCellActions.get("c22001") ?? null, stopping: [...rc._stoppingCells] }); })()',
      '{"calls": [{"path": "/api/topology/server-cell/action", "method": "POST", "body": "{\\"cellId\\":\\"c22001\\",\\"action\\":\\"start\\"}"}], "toast": "", "pending": null, "stopping": []}',
      'defect-history: cellServiceAction: start — pending снят сразу после ответа, _stoppingCells пуст, тоста нет'),
+    ('csa_start_whose_peak_may_not_fit_goes_and_warns',
+     'globalThis.__fetchReply["/api/topology/server-cell/action"] = { ok: true, peak: { state: "measured", checked: true, warn: true,'
+     ' ram: { mib: 23040, at: 1797516300, needMiB: 24192, boundMiB: 23552, fit: "above" }, cards: null } };',
+     'await (async () => { try { await rc.cellServiceAction("c22001", "start"); const said = toastText();'
+     ' return { warned: said.includes("RAM may run short") && said.includes("23.7 GiB") && said.includes("23.0 GiB") && said.includes("22.5 GiB, 17.12.2026 14:05"),'
+     ' pending: rc._pendingCellActions.get("c22001") ?? null }; } finally { delete globalThis.__fetchReply["/api/topology/server-cell/action"]; } })()',
+     '{"warned": true, "pending": null}',
+     'issue #712, слово владельца 19.12.2026: старт, чей пик может не поместиться, идёт; ответ несёт предупреждение, и страница говорит его как предупреждение: '
+     'нужно с запасом 23,7 против предела 23,0, пик 22,5 и дата; отказа нет — pending снят, как после любого старта'),
+    ('csa_a_peak_that_fits_or_a_stop_says_nothing',
+     'globalThis.__fetchReply["/api/topology/server-cell/action"] = { ok: true, peak: { state: "measured", checked: true, warn: false,'
+     ' ram: { mib: 20000, at: 1797516300, needMiB: 21024, boundMiB: 51814, fit: "fits" }, cards: null } };',
+     'await (async () => { try { await rc.cellServiceAction("c22001", "start"); const fits = toastText();'
+     ' globalThis.__fetchReply["/api/topology/server-cell/action"] = { ok: true, peak: { state: "measured", checked: true, warn: true,'
+     ' ram: { mib: 23040, at: 1797516300, needMiB: 24192, boundMiB: 23552, fit: "above" }, cards: null } };'
+     ' await rc.cellServiceAction("c22001", "stop"); return { fits, stop: toastText() }; } finally { delete globalThis.__fetchReply["/api/topology/server-cell/action"]; } })()',
+     '{"fits": "", "stop": ""}',
+     'negative: пик, который помещается, ничего не говорит; и стоп не предупреждает, даже если ответ несёт warn — предупреждение только у запуска (start, restart)'),
     ('csa_body_carries_no_port_nor_machine',
      '',
      'await (async () => { await rc.cellServiceAction("c22001", "restart"); await rc.cellServiceAction("c3f9a02b1", "enable"); return calls().map((c) => Object.keys(JSON.parse(c.body))); })()',

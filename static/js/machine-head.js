@@ -29,6 +29,7 @@ import { SwitchState } from "./launch-switch-state.js";
 import { CellMemory } from "./cell-memory.js";
 import { CellSpeed } from "./cell-speed.js";
 import { CellFit } from "./cell-fit.js";
+import { PeakMark } from "./peak-mark.js";
 import { FreeWords } from "./free-words.js";
 import { ModelCopy, ModelLoad } from "./model-copy.js";
 import { ModelRating } from "./model-rating.js";
@@ -1335,10 +1336,9 @@ export class MachineMap {
       + `${new CellContext(cell.ctx).html({ cls: "machine-model-ctx", name: "machine-model-ctx", id: cellId })}</div>`;
   }
 
-  /** The size and verdict line, shared by the Place node of the launch block and the row: what the cell holds or weighs
-   *  (`data-machine-bench-size`, kept current by the live patch in every place it is drawn) and what it does now or where it would go
-   *  (`data-machine-bench-fit`). `place` says whether the placement verdict of a standing cell is drawn: the Place node says it; a row does
-   *  not (issue #50) — it keeps only a working cell's status, and a standing one's status is its row's own column. */
+  /** The size and verdict line, shared by the Place node of the launch block and the row: what the cell holds or weighs (`data-machine-bench-size`, kept current by the live
+   *  patch in every place it is drawn) and what it does now or where it would go (`data-machine-bench-fit`), and last the most its runs held (issue #712, peak-mark.js). `place`
+   *  says whether the placement verdict of a standing cell is drawn: the Place node says it; a row does not (issue #50) — it keeps only a working cell's status, and a standing one's is its row's own column. */
   benchLineHtml(server, { place = true } = {}) {
     const cellId = MachineMap.idOf(server);
     const id = escapeHtml(cellId);
@@ -1348,7 +1348,7 @@ export class MachineMap {
       ? `<span class="machine-bench-fit machine-bench-fit--${verdict.tone}" data-machine-bench-fit="${id}" data-t-state="${escapeHtml(verdict.state)}"`
         + `${verdict.state === "failed" && cell.reason ? ` title="${escapeHtml(String(cell.reason))}"` : ""}>${verdict.state === "crashed" ? CaravanIcon.html("crash") + " " : ""}${escapeHtml(verdict.words)}</span>`
       : "";
-    return `<div class="machine-model-line"><span class="machine-bench-size" data-machine-bench-size="${id}">${escapeHtml(this.benchSize(server))}</span>${fit}</div>`;
+    return `<div class="machine-model-line"><span class="machine-bench-size" data-machine-bench-size="${id}">${escapeHtml(this.benchSize(server))}</span>${fit}${PeakMark.rowOf(server.peak, cellId)}</div>`;
   }
 
   /** The compact lines of a cell's row in the list beside the rack (issue #50): the identity and the size, with a working cell's status.
@@ -2534,10 +2534,10 @@ export class MachineHeadLive {
     }
     for (const server of head.map.bench()) {
       const id = MachineMap.idOf(server).replace(/["\\]/g, "\\$&");
-      // One fact in every place it is drawn (issue #50): the size stands in the row and in the Place node of the launch block, the verdict in the node and a
-      // working cell's status in its row — each copy is written, so the two never tell two stories.
+      // One fact in every place it is drawn (issue #50): the size in the row and in the Place node, the verdict in the node and a working cell's status in its row — each copy is written, so they never tell two stories.
       const size = head.map.benchSize(server);
       for (const el of root?.querySelectorAll?.(`[data-machine-bench-size="${id}"]`) || []) MachineHeadLive.text(el, size);
+      PeakMark.patch(root, server);
       const verdict = head.map.benchVerdict(server);
       for (const el of root?.querySelectorAll?.(`[data-machine-bench-fit="${id}"]`) || []) {
         if (["failed", "reserved"].includes(el.dataset?.tState)) continue;

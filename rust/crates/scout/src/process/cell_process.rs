@@ -318,6 +318,16 @@ impl CellProcess {
         matches!(child.try_wait(), Ok(None)).then(|| (i64::from(child.id()), launched))
     }
 
+    /// The process of the run that runs now, launched by this scout or held again after a restart; none for one being stopped, and
+    /// none at all.
+    pub fn running_pid(&self) -> Option<i64> {
+        match &mut self.inner().held {
+            Held::Child(child) => matches!(child.try_wait(), Ok(None)).then(|| i64::from(child.id())),
+            Held::Adopted(pid) => Signals::alive(*pid).then_some(*pid),
+            Held::Nothing | Held::Stopping(_) => None,
+        }
+    }
+
     /// The log this process writes: a log of nothing before its first start.
     pub fn log(&self) -> CellLog {
         let path = self.inner().log_path.clone();

@@ -163,7 +163,7 @@ impl HostReport {
             "startingTail": tail,
             "launchDiskNewer": raw.get("launchDiskNewer").and_then(Value::as_array).map(|said| LaunchFiles::disk_newer(said)),
         });
-        Self::with_ready(node, raw)
+        PeakKeep::said_in(Self::with_ready(node, raw), raw)
     }
 
     /// What the run took to get ready, where its scout measured it (`ready`, issue #301, `RunMeasure`): no word at all from a scout that

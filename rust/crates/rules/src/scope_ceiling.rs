@@ -133,6 +133,18 @@ impl ScopeBound {
         let Some((need_mib, room_mib)) = ScopeCeiling::need_room(need) else {
             return NeedFit::NeedUnweighed;
         };
+        self.against(need_mib, room_mib)
+    }
+
+    /// The most a run of the cell held (`RunPeak`, #712) with its own margin already in it, weighed against this bound with no room
+    /// beside it: the margin is the owner's (5 %, not under 1 GiB), and no ceiling is sized by a peak, so the GiB a ceiling keeps over
+    /// a need is not asked of it a second time. The machine's own reserve stays: the bound subtracts it from every start.
+    pub fn weigh_peak(&self, peak_mib: f64) -> NeedFit {
+        if peak_mib > 0.0 { self.against(peak_mib, 0.0) } else { NeedFit::NeedUnweighed }
+    }
+
+    /// The one comparison `weigh` and `weigh_peak` make.
+    fn against(&self, need_mib: f64, room_mib: f64) -> NeedFit {
         // absent-ok: a machine that did not say both its figures leaves `highest_mib` silent, and this says so by its own word.
         let Some(bound_mib) = self.highest_mib() else {
             return NeedFit::MachineUnsaid;
@@ -787,6 +799,25 @@ mod tests {
             matches!(small, NeedFit::Fits { .. }),
             "a cell that never lifts its scope still fits, and that is a fact of its own"
         );
+    }
+
+    /// A peak (#712) is weighed by the bound the need is, and asked for no room beside it: it has its margin in it, and the reserve
+    /// the machine keeps for itself is the bound's, the same for every start.
+    #[test]
+    fn a_peak_is_weighed_by_the_same_bound_with_no_room_over_it() {
+        let machine = bound(Some(RESIDENTS), NEIGHBOURS);
+        assert!(
+            matches!(machine.weigh_peak(BOUND), NeedFit::Fits { need_mib, room_mib, bound_mib }
+                if need_mib == BOUND && room_mib == 0.0 && (bound_mib - BOUND).abs() < 1.0),
+            "at the bound it stands, with nothing added over the figure"
+        );
+        assert!(matches!(machine.weigh_peak(BOUND + 1.0), NeedFit::Above { .. }), "one MiB over it and the answer changes");
+        assert!(
+            matches!(machine.weigh(&measured(BOUND - 512.0, 0.0, 0.0, 0.0)), NeedFit::Above { .. }),
+            "negative: a need of the same figure keeps its GiB of room, and is above where the peak stands"
+        );
+        assert_eq!(ScopeBound::machine(None).weigh_peak(8_192.0), NeedFit::MachineUnsaid, "a machine that said nothing is named");
+        assert_eq!(machine.weigh_peak(0.0), NeedFit::NeedUnweighed, "a peak of nothing weighs nothing");
     }
 
     /// Both absences the answer may name, and the words it names them in. A machine that told its memory but not who lives

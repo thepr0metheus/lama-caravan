@@ -31,7 +31,7 @@ mod runs;
 pub use runs::AssemblyRuns;
 
 mod measure;
-pub use measure::RunMeasure;
+pub use measure::{RunMeasure, peak::PeakKeep};
 
 mod save;
 use save::BuildBefore;

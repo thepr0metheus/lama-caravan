@@ -3,6 +3,7 @@
 //! cell runs on is leased here, under the table's lock, so that two starts never take one (`PortLease`).
 
 use crate::cells::lease::PortLease;
+use crate::cells::peak::PeakNote;
 use crate::cells::ready::ReadyNote;
 use crate::cells::watchdog::CrashNote;
 use crate::errors::{AppError, PyRepr};
@@ -94,6 +95,9 @@ pub struct CellFacts {
     /// What its run took to get ready, once it was (`ReadyWatch`, issue #301): none while no run of it answered healthy, and a note of
     /// another run — its pid says which — is none of the run that runs now.
     pub ready: Option<ReadyNote>,
+    /// The most its run held, memory and cards (`PeakWatch`, issue #712): none while nothing was read of the run that runs now, and a
+    /// note of another run — its pid says which — is none of this one.
+    pub peak: Option<PeakNote>,
 }
 
 /// Permission to repeat this run. The watchdog asks over HTTP without the lock, then checks the run again
@@ -133,6 +137,7 @@ impl Cell {
             mapped: MapLook::default(),
             request: None,
             ready: None,
+            peak: None,
         };
         let process = CellProcess::new(parts, id);
         Self { id: id.to_string(), process, facts: Mutex::new(facts), restart: Mutex::default(), port: Mutex::new(None) }

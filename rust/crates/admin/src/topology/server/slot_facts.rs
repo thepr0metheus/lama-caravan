@@ -73,7 +73,7 @@ impl<'app> TopologyServer<'app> {
         let now = self.app.now();
         {
             let held = self.app.slot_sizes.held.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some((size, _)) = held.get(model_path).filter(|(_, at)| now - *at < 300.0) {
+            if let Some((size, _)) = held.get(model_path).filter(|(_, at)| now - *at < SlotSizeMemory::LIFE_S) {
                 return *size;
             }
         }

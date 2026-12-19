@@ -60,6 +60,13 @@ impl ScopeMemory {
         self.charge_bytes.max(0) as f64 / (1024.0 * 1024.0)
     }
 
+    /// The most the group held since it was made, bytes: the kernel's own `memory.peak` (Linux 5.19), counting what the charge counts,
+    /// the file cache and the shared pages with the rest. `None` where the file is not there — an older kernel, or a group the system
+    /// accounts no memory for: "not told" is not "nothing" (#712).
+    pub fn peak_bytes(folder: &Path) -> Option<i64> {
+        Self::bytes(folder, "memory.peak")
+    }
+
     /// A file of one figure. `max` is the system's word for no ceiling, and no figure: never a zero, which would read as a
     /// ceiling of nothing.
     fn bytes(folder: &Path, file: &str) -> Option<i64> {

@@ -3787,6 +3787,42 @@ mod tests {
         }
     }
 
+    /// #712, the owner 19.12.2026: «пусть не запрещает а просто предупреждает». An engine with no rule of its own for its memory whose peak
+    /// is above what the machine has free is started all the same, and the answer of the start carries the warning, with the figures.
+    #[test]
+    fn a_start_whose_peak_may_not_fit_goes_and_carries_the_warning() {
+        use crate::domain::assembly::AssemblyFields;
+        use crate::fleet::server_cells::PeakKeep;
+        let folder = TestFolder::new("launch-lines-peak-warn");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+        caravan(&app);
+        PinsHeld::on(&app, "box");
+        let scout = StartingScout::on_box(&app);
+        app.admin.saving(|doc| {
+            let mut topology = Topology::of(doc);
+            let host = topology.hosts().get_mut("box").unwrap();
+            Coerce::put(host, "cpu", json!({"ram": {"totalGb": 62.6, "usedGb": 10.0}}));
+            Coerce::put(host, "gpus", json!([{"index": 0, "uuid": "A", "memoryFreeMiB": 20_000}]));
+            topology.put_slot("c00000001", json!({"id": "c00000001", "hostId": "box", "config": {"RUNNER": "voice-clone"}}));
+        });
+        let fields = AssemblyFields::read(&app.runners).unwrap();
+        let report = json!({"host": {"id": "box"}, "llamaNodes": [{"id": "c00000001", "pid": 4242, "running": true, "peak":
+            {"ramMiB": 51_000, "ramAt": 900, "vramMiB": [{"card": 0, "mib": 10_000, "at": 900}]}}]});
+        app.admin.saving(|doc| PeakKeep::follow(&mut Topology::of(doc), &fields, "box", &report));
+        let started = CellOps::of(&app).action(&json!({"cellId": "c00000001", "action": "start", "force": true})).unwrap();
+        assert_eq!(started["ok"], json!(true), "the start goes: {started}");
+        assert_eq!(scout.starts().len(), 1, "and the scout is asked, with no word of the peak: the check is this controller's");
+        assert!(scout.starts()[0].get("peak").is_none(), "{}", scout.starts()[0]);
+        assert_eq!(
+            (started["peak"]["warn"].clone(), started["peak"]["ram"]["fit"].clone(), started["peak"]["ram"]["mib"].clone()),
+            (json!(true), json!("above"), json!(51_000)),
+            "the answer carries the warning and the figures it is worded by: {started}"
+        );
+        assert_eq!(started["peak"]["cards"][0]["fit"], "fits");
+        let stopped = CellOps::of(&app).action(&json!({"cellId": "c00000001", "action": "enable"}));
+        assert!(stopped.is_ok_and(|said| said.get("peak").is_none()), "negative: only a start or a restart weighs a peak");
+    }
+
     /// Repeated refusals must neither dispatch the old line nor change the decision.
     fn refused_twice(app: &App, cell: &str) {
         let scout = StartingScout::on_box(app);
