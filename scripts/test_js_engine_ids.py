@@ -124,6 +124,8 @@ assert.ok(/<code>v1\.1\.0<\/code> <span class="ui-badge ui-badge--good"[^>]*data
 assert.ok(html.includes(say('engineIdsNoVersion')),'an engine with no version says so, no made-up version');
 assert.ok(html.includes(say('engineIdsMissingOn',{machines:'Alpha'}))&&html.includes(say('engineIdsMissingOk')),'the machines without the version, or that there are none');
 assert.ok(html.includes('data-t="engine-ids-assemblies">6</td>')&&html.includes('data-t="engine-ids-commands">14</td>'),'the counts');
+assert.ok(html.includes('data-t="engine-ids-number-note"')&&html.includes(say('engineIdsFoot3')),'the block says a freed number goes to the next new row and what outlives a row (#708)');
+assert.ok(!say('engineIdsFoot3').includes('engineIdsFoot3')&&!say('engineIdsDeleteNumber',{id:'E4'}).includes('does not reuse'),'negative: the old promise of a number that never returns is gone');
 for(const act of ['name','reassign','delete']) assert.ok(html.includes(`data-engine-ids-act="${act}" data-engine-ids-id="E3"`),`an administrator has «${act}»`);
 assert.ok(html.includes('data-engine-ids-act="new"')&&html.includes('draggable="true" data-engine-id-drag="E1"'),'«＋ Engine ID» and the rows drag');
 admin=false;const seen=view.html();

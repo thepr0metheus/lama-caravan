@@ -64,7 +64,8 @@ export class EngineIdsView {
     const head = ["", t("engineIdsColId"), t("engineIdsColEngine"), t("engineIdsColVersion"), t("engineIdsColAssemblies"), t("engineIdsColCommands"), t("engineIdsColMissing"), ""]
       .map((word, at) => `<th scope="col"${at === 4 || at === 5 ? ' class="engine-ids-num"' : ""}>${escapeHtml(word)}</th>`).join("");
     return `${refused}<table class="engine-ids-table" data-t="engine-ids-table"><thead><tr>${head}</tr></thead><tbody>${ids.rows.map((row) => this.rowHtml(row, admin)).join("")}</tbody></table>`
-      + `<div class="engine-ids-foot"><span>${t("engineIdsFoot1", {}, true)}</span><span>${escapeHtml(t("engineIdsFoot2"))}</span></div>`;
+      + `<div class="engine-ids-foot"><span>${t("engineIdsFoot1", {}, true)}</span><span>${escapeHtml(t("engineIdsFoot2"))}</span></div>`
+      + `<div class="engine-ids-foot" data-t="engine-ids-number-note"><span>${escapeHtml(t("engineIdsFoot3"))}</span></div>`;
   }
 
   /** Clickable status pill shown in «Version» only for rows with custom `row.launch` (#719 Variant A). */

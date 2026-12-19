@@ -1,5 +1,5 @@
 //! Tests for Step 1 of issue #648: `engineIds` storage, CRUD, one-off migration from `engineCatalog` + `engineChoices`, two versions of
-//! one engine starting side by side on one machine, missing-version and engineless refusals, non-reused numbers, and golden snapshot
+//! one engine starting side by side on one machine, missing-version and engineless refusals, the number a deleted row frees (#708), and golden snapshot
 //! preservation.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
@@ -223,7 +223,7 @@ fn two_assemblies_of_one_engine_on_one_machine_start_from_two_version_folders_an
 }
 
 #[test]
-fn deleted_number_is_never_reused_duplicate_name_and_used_removal_are_refused() {
+fn duplicate_name_and_used_removal_are_refused() {
     let folder = TestFolder::new("engine-ids-rules");
     let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
 
@@ -241,7 +241,7 @@ fn deleted_number_is_never_reused_duplicate_name_and_used_removal_are_refused() 
     assert_eq!(dup.status, 409);
     assert!(dup.message.contains(&first), "{}", dup.message);
 
-    // Delete `first`, then create another: the caravan must NOT reuse `first`'s number.
+    // Delete `first`, then create another: it takes `first`'s number (#708).
     app.admin.saving(|doc| EngineIds::remove(doc, &app.runners, &json!({"number": first}))).unwrap();
     let after = app
         .admin
@@ -250,7 +250,7 @@ fn deleted_number_is_never_reused_duplicate_name_and_used_removal_are_refused() 
         .as_str()
         .unwrap()
         .to_string();
-    assert_ne!(after, first, "deleted engineId number must never be issued again");
+    assert_eq!(after, first, "a deleted engineId number goes to the next new row");
 
     // Attach an assembly to `after`: removal must refuse with 409 naming the assembly.
     ServerCells::of(&app)
@@ -273,6 +273,123 @@ fn deleted_number_is_never_reused_duplicate_name_and_used_removal_are_refused() 
     assert_eq!(preview["engineChanged"], json!(true));
     assert_eq!(preview["assemblies"].as_array().unwrap().len(), 1);
     assert!(Coerce::text(preview.get("warning")).contains("llama-server"), "{preview}");
+}
+
+fn numbers(app: &crate::app::App) -> Vec<String> {
+    let mut rows: Vec<String> =
+        app.admin.read(|doc| EngineIds::rows(doc, &app.runners)).unwrap().into_iter().map(|row| row.number).collect();
+    rows.sort_by_key(|number| EngineIds::number_index(number));
+    rows
+}
+
+fn put_row(app: &crate::app::App, engine: &str) -> String {
+    let body = json!({"engine": engine});
+    app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &body)).unwrap()["engineId"]["number"].as_str().unwrap().to_string()
+}
+
+fn remove_row(app: &crate::app::App, number: &str) {
+    app.admin.saving(|doc| EngineIds::remove(doc, &app.runners, &json!({"number": number}))).unwrap();
+}
+
+/// What a caravan of 2.2.5 reads strictly (`stored_strict`): `next` above every stored number, or the whole table is unreadable.
+fn assert_next_above_every_number(app: &crate::app::App) {
+    let stored = app.admin.read(|doc| doc[EngineIds::KEY].clone());
+    let next = stored["next"].as_u64().unwrap();
+    for row in stored["ids"].as_array().unwrap() {
+        let number = EngineIds::number_index(row["number"].as_str().unwrap()).unwrap();
+        assert!(number < next, "{} is not below next ({next}): {stored}", row["number"]);
+    }
+    app.admin.read(EngineIds::stored_strict).unwrap().unwrap();
+}
+
+#[test]
+fn a_new_row_takes_the_smallest_free_number_not_the_one_after_the_biggest() {
+    let folder = TestFolder::new("engine-ids-reuse-smallest");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+    let all = numbers(&app);
+    assert!(all.len() >= 4, "the seeded caravan has rows to make holes in: {all:?}");
+    let biggest = all.last().unwrap().clone();
+    let (low, middle, high) = (all[0].clone(), all[2].clone(), all[3].clone());
+
+    // Holes made in an order unlike their order of number.
+    for number in [&high, &low, &middle] {
+        remove_row(&app, number);
+    }
+    assert_eq!(put_row(&app, "llama-server"), low);
+    assert_eq!(put_row(&app, "llama-server"), middle);
+    assert_eq!(put_row(&app, "llama-server"), high);
+    // No hole left: the one after the biggest (negative: the smallest free number is not always a reuse).
+    let after = put_row(&app, "llama-server");
+    assert_eq!(EngineIds::number_index(&after), EngineIds::number_index(&biggest).map(|n| n + 1), "{after} after {biggest}");
+    assert_next_above_every_number(&app);
+}
+
+#[test]
+fn a_number_a_saved_assembly_names_is_not_issued_even_when_no_row_holds_it() {
+    let folder = TestFolder::new("engine-ids-reuse-assembly");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+    let all = numbers(&app);
+    let (named, other) = (all[1].clone(), all[0].clone());
+    remove_row(&app, &named);
+    remove_row(&app, &other);
+    // A document an older caravan or a hand left: an assembly names a number no row holds.
+    app.admin.saving(|doc| {
+        doc.insert("topology".into(), json!({"serverSlots": {"c22001": {"id": "c22001", "hostId": "box", "engineId": named}}}));
+    });
+    assert_eq!(put_row(&app, "llama-server"), other, "the smaller free number goes first");
+    let second = put_row(&app, "llama-server");
+    assert_ne!(second, named, "the number a saved assembly names is not issued again");
+    assert_ne!(second, other);
+    assert_next_above_every_number(&app);
+}
+
+#[test]
+fn a_row_that_comes_from_a_package_by_link_takes_the_freed_number_too() {
+    let folder = TestFolder::new("engine-ids-reuse-ensure");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+    let prism = app.admin.read(|doc| EngineIds::first_of_engine(doc, &app.runners, "prism")).unwrap().unwrap().number;
+    remove_row(&app, &prism);
+    let got = app.admin.saving(|doc| EngineIds::ensure_for_engine(doc, &app.runners, "prism")).unwrap().number;
+    assert_eq!(got, prism);
+    assert_next_above_every_number(&app);
+}
+
+#[test]
+fn a_reissued_number_has_none_of_the_commands_the_old_row_had() {
+    use crate::domain::aliases::Aliases;
+    let folder = TestFolder::new("engine-ids-reuse-commands");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+    let mut doc = app.admin.read(Clone::clone);
+    let old = EngineIds::put(&mut doc, &app.runners, &json!({"engine": "vllm", "name": "old"})).unwrap()["engineId"]["number"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let draft = json!({"name": "Plain", "comment": "Base only", "group": "tabMemory",
+        "template": {"type": "file", "extensions": [".gguf"]}, "commands": {&old: {"words": ["--old", "{v}"]}}});
+    let alias = Aliases::put(&mut doc, &app.runners, &app.alias_ids, &draft).unwrap()["id"].as_str().unwrap().to_string();
+    EngineIds::remove(&mut doc, &app.runners, &json!({"number": old})).unwrap();
+    let again = EngineIds::put(&mut doc, &app.runners, &json!({"engine": "vllm", "name": "new"})).unwrap()["engineId"]["number"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(again, old);
+    assert!(doc["paramEntries"][&alias]["commands"].get(&old).is_none(), "{}", doc["paramEntries"][&alias]);
+}
+
+#[test]
+fn a_reissued_number_gets_a_row_without_the_weight_formats_of_the_row_that_left() {
+    let folder = TestFolder::new("engine-ids-reuse-formats");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+    let body = json!({"engine": "llama-server", "weightFormats": ["strata"]});
+    let first = app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &body)).unwrap();
+    let number = first["engineId"]["number"].as_str().unwrap().to_string();
+    assert_eq!(first["engineId"]["weightFormats"], json!(["strata"]));
+    remove_row(&app, &number);
+    let again = app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &json!({"engine": "llama-server"}))).unwrap();
+    assert_eq!(again["engineId"]["number"], json!(number), "the freed number is the new row's");
+    assert!(again["engineId"].get("weightFormats").is_none(), "no format of the row that left: {again}");
+    let held = app.admin.read(|doc| EngineIds::find(doc, &app.runners, &number)).unwrap().unwrap();
+    assert!(held.weight_formats.is_empty(), "{:?}", held.weight_formats);
 }
 
 /// A clean ID with a valid base command and a card flag that only the destination reserves.

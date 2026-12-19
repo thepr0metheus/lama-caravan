@@ -272,6 +272,17 @@ impl EngineIds {
         out
     }
 
+    /// The numbers the saved assemblies name, whether or not a row still holds them: such a number is not issued again.
+    pub(super) fn named_by_assemblies(doc: &Document) -> Vec<String> {
+        let slots = doc.get("topology").and_then(|t| t.get("serverSlots")).and_then(Value::as_object);
+        slots
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, slot)| slot.get("engineId").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect()
+    }
+
     pub(super) fn commands_of(doc: &Document, number: &str) -> Vec<Value> {
         let entries = doc.get("paramEntries").and_then(Value::as_object);
         let mut out = Vec::new();

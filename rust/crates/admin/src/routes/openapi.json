@@ -7598,7 +7598,7 @@
           "admin",
           "viewer"
         ],
-        "description": "Returns `engineIds` sorted by `place`: permanent `number` (`E1`, `E2`, ...), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, optional `launch` (`command`, `health`, and `adapter` metadata without file contents), and optional `weightFormats` (omitted when empty)."
+        "description": "Returns `engineIds` sorted by `place`: `number` (`E1`, `E2`, ...; a deleted row's number goes to the next new row), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, optional `launch` (`command`, `health`, and `adapter` metadata without file contents), and optional `weightFormats` (omitted when empty)."
       }
     },
     "/api/engine-ids/preview": {
@@ -7795,7 +7795,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Without `number`, mints the next permanent `E<n>` ID (optionally copying alias commands from `copyCommandsFrom` in one write). With `number`, updates `name`, `engine`, `version`, optional `launch` (`command`, `health`) without erasing an existing `adapter` unless `adapter: null` is sent explicitly, or optional `weightFormats` (omitted preserves existing, `[]`/`null` clears); duplicate names are refused with 409 naming the holder. With `launch`, an engine outside the catalog is accepted if its folder name is valid and `version` is `exact`. Any valid word in `weightFormats` is saved (HTTP 200); when saved words carry a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists."
+        "description": "Without `number`, mints a new `E<n>` ID with the smallest number no engine ID holds and no saved assembly names (optionally copying alias commands from `copyCommandsFrom` in one write). With `number`, updates `name`, `engine`, `version`, optional `launch` (`command`, `health`) without erasing an existing `adapter` unless `adapter: null` is sent explicitly, or optional `weightFormats` (omitted preserves existing, `[]`/`null` clears); duplicate names are refused with 409 naming the holder. With `launch`, an engine outside the catalog is accepted if its folder name is valid and `version` is `exact`. Any valid word in `weightFormats` is saved (HTTP 200); when saved words carry a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists."
       }
     },
     "/api/engine-ids/remove": {
@@ -7844,7 +7844,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Removes `number` when no saved assembly references it (refused with 409 naming the assemblies otherwise). Its `E<n>` number is never reused."
+        "description": "Removes `number` when no saved assembly references it (refused with 409 naming the assemblies otherwise). Its `E<n>` number is freed and goes to the next new engine ID."
       }
     },
     "/api/engine-ids/order": {

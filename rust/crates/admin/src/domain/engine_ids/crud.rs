@@ -267,9 +267,7 @@ impl EngineIds {
             }
             None => {
                 let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
-                let created =
-                    EngineIdRow { number: format!("E{}", state.next), name, engine, version, place, launch, weight_formats };
-                state.next += 1;
+                let created = EngineIdRow { number: state.issue(doc), name, engine, version, place, launch, weight_formats };
                 state.ids.push(created.clone());
                 created
             }

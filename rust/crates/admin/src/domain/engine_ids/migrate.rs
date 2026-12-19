@@ -219,8 +219,7 @@ impl EngineIdsMove {
                     continue;
                 }
                 let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
-                let num = format!("E{}", state.next);
-                state.next += 1;
+                let num = state.issue(doc);
                 state.ids.push(EngineIdRow::bare(num.clone(), Some(eng.clone()), EngineIdVersion::Exact(ver.clone()), place));
                 by_exact.insert((eng.clone(), ver.clone()), num.clone());
                 notes.push(format!("{num} ({eng}@{ver}) from {}", hosts.join("+")));

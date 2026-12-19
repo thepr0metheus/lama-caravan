@@ -1,4 +1,4 @@
-//! Engine IDs (`engineIds` in `admin.json`, issue #648 step 1): each record pairs a permanent number from the caravan (`E1`, `E2`, …)
+//! Engine IDs (`engineIds` in `admin.json`, issue #648 step 1): each record pairs a number from the caravan (`E1`, `E2`, …: the smallest free one, a freed number goes to the next new row, #708)
 //! and an optional human name with an engine and its version rule (`package`, `exact`, or `none`). Assemblies reference an engine ID
 //! rather than a per-machine version choice, so two versions of one engine can run side by side on the same machine.
 
@@ -126,7 +126,7 @@ impl EngineIdVersion {
 /// One record in `engineIds.ids`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineIdRow {
-    /// Permanent number assigned by the caravan (`E1`, `E2`, …).
+    /// Number assigned by the caravan (`E1`, `E2`, …): it stays with the row until the row is deleted, then goes to the next new row.
     pub number: String,
     /// Optional human label (1–40 chars, unique).
     pub name: Option<String>,
@@ -173,6 +173,21 @@ pub(super) struct EngineIdsState {
 }
 
 impl EngineIdsState {
+    /// The number of the next new row: the smallest `E<n>` that no row holds and no saved assembly names (#708). A freed number goes
+    /// to the next new row, so the list keeps no hole. `next` is not a counter of numbers any more but a bound kept above every
+    /// number ever issued: a caravan of 2.2.5 refuses a table whose row is not below `next`, and a rollback must still read it.
+    pub(super) fn issue(&mut self, doc: &Document) -> String {
+        let mut taken: std::collections::HashSet<u64> =
+            self.ids.iter().filter_map(|row| EngineIds::number_index(&row.number)).collect();
+        taken.extend(EngineIds::named_by_assemblies(doc).iter().filter_map(|number| EngineIds::number_index(number)));
+        let mut free = 1;
+        while taken.contains(&free) {
+            free += 1;
+        }
+        self.next = self.next.max(free + 1);
+        format!("E{free}")
+    }
+
     pub(super) fn value(&self) -> Value {
         let mut sorted = self.ids.clone();
         sorted.sort_by_key(|row| (row.place, EngineIds::number_index(&row.number).unwrap_or(u64::MAX)));
@@ -338,7 +353,7 @@ impl EngineIds {
             if pins.packaged(engine) && pins.pin(engine).is_some() { EngineIdVersion::Package } else { EngineIdVersion::None };
         let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
         let row = EngineIdRow {
-            number: format!("E{}", state.next),
+            number: state.issue(doc),
             name: None,
             engine: Some(engine.to_string()),
             version,
@@ -346,7 +361,6 @@ impl EngineIds {
             launch: None,
             weight_formats: Vec::new(),
         };
-        state.next += 1;
         state.ids.push(row.clone());
         doc.insert(Self::KEY.to_string(), state.value());
         Ok(row)
