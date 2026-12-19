@@ -74,6 +74,11 @@ impl<'app> ModelList<'app> {
         self.held().map(|(rows, _)| rows)
     }
 
+    /// Drop the cached walk so the next look walks the disk and libraries immediately (e.g. when weight formats change, #719 step 4).
+    pub fn forget(&self) {
+        *self.app.model_list.rows.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     /// The rows and their stamp, of the same list.
     pub fn current(&self) -> (Arc<Vec<Value>>, String) {
         let rows = self.rows();

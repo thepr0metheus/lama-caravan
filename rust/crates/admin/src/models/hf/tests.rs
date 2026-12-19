@@ -113,6 +113,120 @@ fn an_ending_the_operator_added_turns_a_repository_of_strata_files_out_of_the_gr
     assert!(got.get("otherWeights").is_none(), "negative: they are no longer weights of a format the caravan does not read");
 }
 
+/// Issue #719 step 4: an extension declared on an engine ID turns files of that extension from grey `otherFiles` into downloadable
+/// `files` on `/hf`, and clearing or removing the engine ID puts them back in the grey list.
+#[test]
+fn an_engine_id_weight_format_moves_hf_files_between_grey_and_downloadable() {
+    let tree = vec![TestHub::lfs("Hy4-Flash-Q4.myext", 122_000_000_000, &sha(11)), TestHub::plain("README.md", 4_200, &git(11))];
+    let (_folder, _hub, app) = stand("engine-id-hf-format", vec![TestHub::tree("simplexai-labs/Hy4-Flash-PolyStrata", tree)]);
+    let repo = "simplexai-labs/Hy4-Flash-PolyStrata";
+
+    // Before declaration: `.myext` sits in the grey list without a checkbox.
+    let before = HubBrowser::of(&app).list_files(repo);
+    assert!(by_path(before.get("files")).is_empty());
+    assert_eq!(names(&by_path(before.get("otherFiles"))), ["Hy4-Flash-Q4.myext", "README.md"]);
+
+    // Engine ID declares `.myext` via EngineIds::put -> immediately downloadable.
+    let created = app.admin.saving(|doc| {
+        crate::domain::engine_ids::EngineIds::put(
+            doc,
+            &app.runners,
+            &json!({
+                "engine": "polystrata",
+                "version": {"kind": "exact", "value": "v0.2.20-poly.15"},
+                "launch": {"command": "{home}/polystrata --model {model} --port {port}"},
+                "weightFormats": [".myext"]
+            }),
+        )
+        .unwrap()
+    });
+    let num = created["engineId"]["number"].as_str().unwrap().to_string();
+    let after = HubBrowser::of(&app).list_files(repo);
+    let files = by_path(after.get("files"));
+    assert_eq!(
+        (&files["Hy4-Flash-Q4.myext"]["kind"], &files["Hy4-Flash-Q4.myext"]["size"]),
+        (&json!("model"), &json!(122_000_000_000_i64))
+    );
+    assert_eq!(names(&by_path(after.get("otherFiles"))), ["README.md"]);
+
+    // Clearing weightFormats returns `.myext` to the grey list.
+    app.admin.saving(|doc| {
+        crate::domain::engine_ids::EngineIds::put(doc, &app.runners, &json!({"number": num, "weightFormats": []})).unwrap();
+    });
+    let cleared = HubBrowser::of(&app).list_files(repo);
+    assert!(by_path(cleared.get("files")).is_empty());
+    assert_eq!(names(&by_path(cleared.get("otherFiles"))), ["Hy4-Flash-Q4.myext", "README.md"]);
+
+    // Re-declaring and then removing the engine ID also returns `.myext` to the grey list.
+    app.admin.saving(|doc| {
+        crate::domain::engine_ids::EngineIds::put(doc, &app.runners, &json!({"number": num, "weightFormats": ["myext"]}))
+            .unwrap();
+    });
+    assert!(by_path(HubBrowser::of(&app).list_files(repo).get("files")).contains_key("Hy4-Flash-Q4.myext"));
+    app.admin.saving(|doc| {
+        crate::domain::engine_ids::EngineIds::remove(doc, &app.runners, &json!({"number": num})).unwrap();
+    });
+    let removed = HubBrowser::of(&app).list_files(repo);
+    assert!(by_path(removed.get("files")).is_empty());
+    assert_eq!(names(&by_path(removed.get("otherFiles"))), ["Hy4-Flash-Q4.myext", "README.md"]);
+}
+
+/// Issue #719 step 4: input with a leading dot (`.myext`) and bare input (`myext`) normalize identically via `WeightEndings::word`
+/// (no double dot `..myext` in `WeightFormats::endings()`), making `weights.myext` downloadable on `/hf` and listed in `/models`.
+#[test]
+fn leading_dot_and_bare_weight_format_normalize_identically_for_hf_and_models() {
+    let tree = vec![TestHub::lfs("weights.myext", 4_096, &sha(12)), TestHub::plain("README.md", 128, &git(12))];
+    let (_folder, _hub, app) = stand("engine-id-dot-vs-bare", vec![TestHub::tree("org/demo-weights", tree)]);
+    let repo = "org/demo-weights";
+    let local_rel = "demo-weights/org/Q4/weights.myext";
+    let local_path = app.models_dir().join(local_rel);
+    std::fs::create_dir_all(local_path.parent().unwrap()).unwrap();
+    std::fs::write(&local_path, b"non-basalt weights bytes").unwrap();
+
+    let created = app.admin.saving(|doc| {
+        crate::domain::engine_ids::EngineIds::put(
+            doc,
+            &app.runners,
+            &json!({
+                "engine": "demo-eng",
+                "version": {"kind": "exact", "value": "v1.0"},
+                "launch": {"command": "{home}/serve --model {model} --port {port}"},
+                "weightFormats": [".myext"]
+            }),
+        )
+        .unwrap()
+    });
+    let num = created["engineId"]["number"].as_str().unwrap().to_string();
+    assert_eq!(created["engineId"]["weightFormats"], json!(["myext"]));
+    let dotted_endings = app.runners.weight_formats().endings();
+    assert!(dotted_endings.contains(&".myext".to_string()));
+    assert!(!dotted_endings.iter().any(|e| e.starts_with("..")), "never produce double-dotted ending: {dotted_endings:?}");
+
+    let dotted_hf = HubBrowser::of(&app).list_files(repo);
+    let dotted_models = crate::models::listing::ModelListing::of(&app)
+        .rows(&crate::domain::build_fields::BuildFields::new(), &crate::models::locator::Locations::new(&[], "/h"));
+    assert_eq!(by_path(dotted_hf.get("files"))["weights.myext"]["kind"], json!("model"));
+    assert!(
+        dotted_models
+            .iter()
+            .any(|r| r["path"] == json!(local_rel) && r["kind"] == json!("model") && r["format"] == json!("myext"))
+    );
+
+    // Now write bare `"myext"` (without leading dot) and verify identical storage, endings, /hf, and /models results.
+    let updated = app.admin.saving(|doc| {
+        crate::domain::engine_ids::EngineIds::put(doc, &app.runners, &json!({"number": num, "weightFormats": ["myext"]})).unwrap()
+    });
+    assert_eq!(updated["engineId"]["weightFormats"], json!(["myext"]));
+    assert_eq!(app.runners.weight_formats().endings(), dotted_endings);
+    let bare_hf = HubBrowser::of(&app).list_files(repo);
+    let bare_models = crate::models::listing::ModelListing::of(&app)
+        .rows(&crate::domain::build_fields::BuildFields::new(), &crate::models::locator::Locations::new(&[], "/h"));
+    assert_eq!(by_path(bare_hf.get("files"))["weights.myext"]["kind"], json!("model"));
+    assert!(
+        bare_models.iter().any(|r| r["path"] == json!(local_rel) && r["kind"] == json!("model") && r["format"] == json!("myext"))
+    );
+}
+
 #[test]
 fn the_plan_holds_the_weights_the_configs_and_a_folder_of_the_repository_by_their_path() {
     let got = robot_listing("plan");

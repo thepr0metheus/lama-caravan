@@ -751,3 +751,143 @@ fn reviewing_stale_revision_never_approves_newer_current_revision() {
     assert_eq!(refused.status, 409);
     assert!(refused.message.contains("переходник не готов"), "{}", refused.message);
 }
+
+#[test]
+fn engine_id_weight_formats_validate_persist_and_feed_registry() {
+    let reg = registry();
+    let mut doc = Document::new();
+
+    // Create two independent engine IDs for the same engine: one with weightFormats, one without.
+    let first = EngineIds::put(
+        &mut doc,
+        &reg,
+        &json!({
+            "engine": "polystrata",
+            "version": {"kind": "exact", "value": "v1.0"},
+            "launch": {"command": "{home}/polystrata --model {model} --port {port}"},
+            "weightFormats": [" .Strata ", "strata", "MYEXT"]
+        }),
+    )
+    .unwrap();
+    let first_num = first["engineId"]["number"].as_str().unwrap().to_string();
+    assert_eq!(first["engineId"]["weightFormats"], json!(["strata", "myext"]));
+    assert!(reg.weight_formats().of_name("org/model.strata").is_some());
+    assert!(reg.weight_formats().of_name("org/model.myext").is_some());
+
+    // Second ID of the same engine without weightFormats omits the field in JSON and stays independent.
+    let second = EngineIds::put(
+        &mut doc,
+        &reg,
+        &json!({
+            "engine": "polystrata",
+            "version": {"kind": "exact", "value": "v2.0"},
+            "launch": {"command": "{home}/polystrata --model {model} --port {port}"}
+        }),
+    )
+    .unwrap();
+    let second_num = second["engineId"]["number"].as_str().unwrap().to_string();
+    assert!(second["engineId"].get("weightFormats").is_none(), "empty weightFormats is omitted in API JSON");
+
+    // Engine ID without custom launch can also hold its own weightFormats.
+    let plain = EngineIds::put(&mut doc, &reg, &json!({"engine": "ollama", "weightFormats": [".ninfer"]})).unwrap();
+    let plain_num = plain["engineId"]["number"].as_str().unwrap().to_string();
+    assert_eq!(plain["engineId"]["weightFormats"], json!(["ninfer"]));
+    assert!(reg.weight_formats().of_name("org/model.ninfer").is_some());
+
+    // Updating another field without sending weightFormats preserves the existing list.
+    let renamed = EngineIds::put(&mut doc, &reg, &json!({"number": first_num, "name": "poly-1"})).unwrap();
+    assert_eq!(renamed["engineId"]["weightFormats"], json!(["strata", "myext"]));
+
+    // Setting weightFormats on second ID does not affect first ID.
+    let updated_second = EngineIds::put(&mut doc, &reg, &json!({"number": second_num, "weightFormats": [".alt"]})).unwrap();
+    assert_eq!(updated_second["engineId"]["weightFormats"], json!(["alt"]));
+    let rows = EngineIds::rows(&doc, &reg).unwrap();
+    assert_eq!(rows.iter().find(|r| r.number == first_num).unwrap().weight_formats, vec!["strata", "myext"]);
+    assert_eq!(rows.iter().find(|r| r.number == second_num).unwrap().weight_formats, vec!["alt"]);
+
+    // Invalid inputs return 400 and leave stored state untouched.
+    for bad in [
+        json!("strata"),
+        json!([123]),
+        json!([""]),
+        json!(["."]),
+        json!(["..strata"]),
+        json!(["a/b"]),
+        json!(["one two"]),
+        json!(["a.b"]),
+    ] {
+        let err = EngineIds::put(&mut doc, &reg, &json!({"number": first_num, "weightFormats": bad})).unwrap_err();
+        assert_eq!(err.status, 400, "bad input {bad} must return 400: {}", err.message);
+    }
+    let too_many: Vec<String> = (1..=21).map(|i| format!("f{i}")).collect();
+    let err = EngineIds::put(&mut doc, &reg, &json!({"number": first_num, "weightFormats": too_many})).unwrap_err();
+    assert_eq!(err.status, 400);
+
+    // Clearing via [] or null removes the key from JSON and updates registry.
+    let cleared = EngineIds::put(&mut doc, &reg, &json!({"number": first_num, "weightFormats": []})).unwrap();
+    assert!(cleared["engineId"].get("weightFormats").is_none());
+    assert!(reg.weight_formats().of_name("org/model.strata").is_none());
+    assert!(reg.weight_formats().of_name("org/model.myext").is_none());
+    assert!(reg.weight_formats().of_name("org/model.alt").is_some());
+
+    let cleared_null = EngineIds::put(&mut doc, &reg, &json!({"number": second_num, "weightFormats": null})).unwrap();
+    assert!(cleared_null["engineId"].get("weightFormats").is_none());
+    assert!(reg.weight_formats().of_name("org/model.alt").is_none());
+
+    // Removing an engine ID removes its formats from the registry.
+    EngineIds::remove(&mut doc, &reg, &json!({"number": plain_num})).unwrap();
+    assert!(reg.weight_formats().of_name("org/model.ninfer").is_none());
+}
+
+#[test]
+fn engine_id_weight_formats_return_warnings_on_put_and_preview_without_refusal() {
+    let reg = registry();
+    let mut doc = Document::new();
+
+    // Preview with meaningful endings returns warnings in the #722 shape without refusing.
+    let preview_warned = EngineIds::preview(
+        &doc,
+        &reg,
+        &json!({
+            "engine": "ollama",
+            "weightFormats": [".JSON", "gguf", "md", "py", "txt"]
+        }),
+    )
+    .unwrap();
+    let preview_warnings = preview_warned["warnings"].as_array().expect("preview warnings present");
+    let preview_pairs: Vec<(&str, &str)> = preview_warnings
+        .iter()
+        .map(|w| {
+            assert!(!w["says"].as_str().unwrap_or("").is_empty(), "warning must include says: {w}");
+            (w["word"].as_str().unwrap(), w["code"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(preview_pairs, vec![("json", "beside"), ("gguf", "own"), ("md", "service"), ("py", "beside"), ("txt", "service")]);
+
+    // Preview with a clean extension omits `warnings` completely.
+    let preview_clean = EngineIds::preview(&doc, &reg, &json!({"engine": "ollama", "weightFormats": ["myext"]})).unwrap();
+    assert!(preview_clean.get("warnings").is_none(), "clean preview must omit warnings key");
+
+    // Put saves `json` and `gguf` (never refusing by word meaning) and carries warnings.
+    let put_warned = EngineIds::put(&mut doc, &reg, &json!({"engine": "ollama", "weightFormats": [".json", "GGUF"]})).unwrap();
+    assert_eq!(put_warned["engineId"]["weightFormats"], json!(["json", "gguf"]));
+    let num = put_warned["engineId"]["number"].as_str().unwrap().to_string();
+    let put_warnings = put_warned["warnings"].as_array().expect("put warnings present");
+    let put_pairs: Vec<(&str, &str)> = put_warnings
+        .iter()
+        .map(|w| {
+            assert!(!w["says"].as_str().unwrap_or("").is_empty(), "warning must include says: {w}");
+            (w["word"].as_str().unwrap(), w["code"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(put_pairs, vec![("json", "beside"), ("gguf", "own")]);
+
+    // Updating to a clean extension omits `warnings` completely.
+    let put_clean = EngineIds::put(&mut doc, &reg, &json!({"number": num, "weightFormats": ["myext"]})).unwrap();
+    assert_eq!(put_clean["engineId"]["weightFormats"], json!(["myext"]));
+    assert!(put_clean.get("warnings").is_none(), "clean put must omit warnings key");
+
+    // Clearing weightFormats also omits `warnings`.
+    let put_empty = EngineIds::put(&mut doc, &reg, &json!({"number": num, "weightFormats": []})).unwrap();
+    assert!(put_empty.get("warnings").is_none(), "empty weightFormats must omit warnings key");
+}

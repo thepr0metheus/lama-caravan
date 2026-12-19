@@ -5320,6 +5320,8 @@ export default {
   "engineIdsLaunchCommand": "Startbefehl",
   "engineIdsLaunchHealth": "Bereitschaftspfad",
   "engineIdsLaunchHealthAndAdapter": "Bereitschaftspfad und Adapter",
+  "engineIdsWeightFormats": "Gewichtsformate",
+  "engineIdsWeightFormatsHint": "Dateierweiterungen für Gewichte, die dieser Motor liest, durch Leerzeichen oder Komma getrennt, z. B. .wts. Die Karawane zählt solche Dateien in allen Bibliotheken aller Maschinen als Modelle. Leer — nur Formate der Karawane.",
   "engineIdsHealth200": "Antwort 200",
   "engineIdsFirstStartMem": "Erster Start ohne Speicherwert — der Speicher wird nach dem ersten Lauf erfasst.",
   "engineIdsAdapterNotNeeded": "kein Adapter nötig",

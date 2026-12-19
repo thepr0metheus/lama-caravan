@@ -1088,3 +1088,39 @@ fn a_packs_row_names_its_sections_and_a_file_that_is_no_pack_names_none() {
     std::fs::write(&path, b"not a pack at all").unwrap();
     assert!(stand.rows(&[]).by[rel].get("sections").is_none(), "negative: a table that does not read says nothing");
 }
+
+/// Issue #719 step 4: a file whose extension is declared by an engine ID (e.g. `.myext` or `.strata`) becomes a normal model row
+/// (`kind = "model"`) and is NEVER parsed as a Basalt pack (`BasaltHeader::sections` is skipped even if the bytes start with BASALTMF).
+#[test]
+fn an_engine_id_declared_format_lists_as_model_without_basalt_pack_parsing() {
+    let stand = Stand::new("engine-id-weight-format");
+    let plain_rel = "PolyStrata-Demo/org/Q4/fake-model.myext";
+    let spoof_rel = "PolyStrata-Demo/org/Q8/spoofed-basalt.myext";
+    let plain_path = stand.app.models_dir().join(plain_rel);
+    let spoof_path = stand.app.models_dir().join(spoof_rel);
+    std::fs::create_dir_all(plain_path.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(spoof_path.parent().unwrap()).unwrap();
+    std::fs::write(&plain_path, b"arbitrary non-basalt weights payload").unwrap();
+    let kv = json!({"general.architecture": "qwen4exp", "qwen4exp.block_count": 48});
+    std::fs::write(&spoof_path, crate::tests::basalt_pack(&kv, &[("dense", 128), ("experts", 256)])).unwrap();
+
+    // Before any engine ID declares `.myext`, neither file appears in the model listing.
+    let before = stand.rows(&[]);
+    assert!(!before.by.contains_key(plain_rel));
+    assert!(!before.by.contains_key(spoof_rel));
+
+    // Engine ID declares `.myext` -> both appear as ordinary `model` rows with format `myext` and NO Basalt `sections`.
+    stand.app.runners.id_formats(vec!["myext".to_string()]);
+    let after = stand.rows(&[]);
+    for rel in [plain_rel, spoof_rel] {
+        let row = &after.by[rel];
+        assert_eq!((&row["kind"], &row["format"]), (&json!("model"), &json!("myext")), "{rel}: {row}");
+        assert!(row.get("sections").is_none(), "negative: {rel} must never be parsed through BasaltHeader::sections");
+    }
+
+    // Clearing engine ID formats removes them from the listing again.
+    stand.app.runners.id_formats(Vec::new());
+    let gone = stand.rows(&[]);
+    assert!(!gone.by.contains_key(plain_rel));
+    assert!(!gone.by.contains_key(spoof_rel));
+}

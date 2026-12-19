@@ -5320,6 +5320,8 @@ export default {
   "engineIdsLaunchCommand": "Línea de inicio",
   "engineIdsLaunchHealth": "Ruta de disponibilidad",
   "engineIdsLaunchHealthAndAdapter": "Ruta de disponibilidad y adaptador",
+  "engineIdsWeightFormats": "Formatos de pesos",
+  "engineIdsWeightFormatsHint": "Extensiones de archivos de pesos que lee este motor, separadas por espacio o coma, p. ej. .wts. La caravana cuenta esos archivos como modelos en todas las bibliotecas de todas las máquinas. Vacío — solo formatos de la caravana.",
   "engineIdsHealth200": "respuesta 200",
   "engineIdsFirstStartMem": "Primer inicio sin medición de memoria — se registrará tras el primer arranque.",
   "engineIdsAdapterNotNeeded": "no necesita adaptador",

@@ -824,6 +824,9 @@ themselves.
 - `engine-id-launch-revert`
 - `engine-id-launch-review`
 - `engine-id-launch-save`
+- `engine-id-launch-weight-formats`
+- `engine-id-launch-weight-warn`
+- `engine-id-launch-weight-warns`
 - `engine-id-moves`
 - `engine-id-name`
 - `engine-id-name-clear`
@@ -858,6 +861,7 @@ themselves.
 - `engine-ids-row`
 - `engine-ids-rule`
 - `engine-ids-table`
+- `engine-ids-weight-formats`
 - `engine-install-log-latest`
 - `engine-journal`
 - `engine-journal-host`

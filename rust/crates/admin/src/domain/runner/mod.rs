@@ -776,6 +776,8 @@ pub struct RunnerRegistry {
     /// The weight endings the operator says (#722), told by the controller from its own document (spoken.rs). `weight_formats` reads them
     /// after the packages; nothing else counts by them.
     spoken: spoken::SpokenMemory,
+    /// The weight formats declared by engine IDs (#719 step 4), told by the controller from `engineIds` at startup and after writes.
+    id_formats: spoken::SpokenMemory,
     /// The files the packages' cells fetch before they start (`[assets]`, #229).
     assets: PackageAssets,
 }
@@ -822,6 +824,7 @@ impl RunnerRegistry {
             catalog,
             linked: linked::LinkedMemory::default(),
             spoken: spoken::SpokenMemory::default(),
+            id_formats: spoken::SpokenMemory::default(),
             assets,
         })
     }
@@ -996,12 +999,15 @@ impl RunnerRegistry {
 
     /// What a file of one weight file is, by its name: GGUF, the library's own, then the formats the packages of the catalog declare
     /// (`models.formats`, #435), then those of the packages added by link (#322), as the reading last made has them, then the endings the
-    /// operator said (#722). This is the one place the three sources come together: every page, walk, library child and scout counts by
-    /// what it answers, and no source is read anywhere else.
+    /// operator said (#722), then the formats declared by engine IDs (#719 step 4). This is the one place the four sources come together:
+    /// every page, walk, library child and scout counts by what it answers, and no source is read anywhere else.
     pub fn weight_formats(&self) -> WeightFormats {
-        let (linked, spoken) = (self.linked.last(), self.spoken.last());
+        let (linked, spoken, id_formats) = (self.linked.last(), self.spoken.last(), self.id_formats.last());
         WeightFormats::of(
-            self.rows_with(&linked).flat_map(|row| row.formats.iter().copied()).chain(spoken.iter().map(String::as_str)),
+            self.rows_with(&linked)
+                .flat_map(|row| row.formats.iter().copied())
+                .chain(spoken.iter().map(String::as_str))
+                .chain(id_formats.iter().map(String::as_str)),
         )
     }
 

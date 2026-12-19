@@ -7,6 +7,7 @@ use super::agent_params::AgentParamRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
 use crate::domain::weight_endings::WeightEndings;
+use crate::models::model_list::ModelList;
 use crate::models::stores::StoreRegistry;
 use crate::store::agent_access::AgentCall;
 use crate::web::{Exchange, Routes};
@@ -79,6 +80,7 @@ impl WeightEndingRoutes {
     /// (#722). The words themselves the registry is told by `WeightEndings::save`.
     pub(crate) fn look_again(app: &App) {
         StoreRegistry::of(app).forget_every();
+        ModelList::of(app).forget();
     }
 }
 

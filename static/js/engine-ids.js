@@ -66,21 +66,21 @@ export class EngineIds {
   /** What a write would move, written nowhere (POST /api/engine-ids/preview); the answer, or a refusal thrown. */
   preview(body) { return this.call(`${EngineIds.PATH}/preview`, { method: "POST", body }); }
 
-  /** A write: the list read again after it. Returns `{done, error}`: the refusal as it came (AliasRefusal says it), never thrown. With
+  /** A write: the list read again after it. Returns `{done, error, answer}`: the refusal as it came (AliasRefusal says it), never thrown. With
    *  `show` the block keeps it (`refused`) and says it itself, for a write no window asked (the order); a window says its own. */
   async write(path, body, { show = false } = {}) {
-    if (this.busy) return { done: false, error: null };
+    if (this.busy) return { done: false, error: null, answer: null };
     this.busy = path; this.refused = null; this.paint();
     try {
-      await this.call(`${EngineIds.PATH}/${path}`, { method: "POST", body });
+      const answer = await this.call(`${EngineIds.PATH}/${path}`, { method: "POST", body });
       this.busy = "";
       await this.load();
-      return { done: true, error: null };
+      return { done: true, error: null, answer };
     } catch (error) {
       this.busy = ""; this.refused = show ? error : null; this.paint();
       // An order refused because the list changed meanwhile: the list as it is now stands under the refusal.
       if (show) await this.load();
-      return { done: false, error };
+      return { done: false, error, answer: null };
     }
   }
 

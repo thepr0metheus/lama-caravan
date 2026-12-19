@@ -5318,6 +5318,8 @@ export default {
   "engineIdsLaunchCommand": "启动命令",
   "engineIdsLaunchHealth": "就绪检查路径",
   "engineIdsLaunchHealthAndAdapter": "就绪检查路径与适配器",
+  "engineIdsWeightFormats": "权重格式",
+  "engineIdsWeightFormatsHint": "此引擎读取的权重文件扩展名，用空格或逗号分隔，例如 .wts。车队会在所有机器的所有模型库中将此类文件算作模型。留空则仅使用车队格式。",
   "engineIdsHealth200": "返回 200",
   "engineIdsFirstStartMem": "首次启动无内存测量值——首次运行后将自动记录内存占用。",
   "engineIdsAdapterNotNeeded": "无需适配器",

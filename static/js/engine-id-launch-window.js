@@ -8,15 +8,30 @@ import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { Badge, Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
+import { WeightEndingsView } from "./weight-endings-view.js";
 
 export class EngineIdLaunchWindow {
+  /** Parse space- or comma-separated weight format words from the input text (#719 step 4). */
+  static parseFormats(text) {
+    return String(text || "").split(/[\s,]+/).map((s) => s.trim()).filter((s) => s.length > 0);
+  }
+
+  /** Format stored weight format words as `.strata, .ninfer` for the input field. */
+  static formatText(list) {
+    if (!Array.isArray(list) || !list.length) return "";
+    return list.map((w) => {
+      const clean = String(w || "").trim();
+      return clean.startsWith(".") ? clean : `.${clean}`;
+    }).join(", ");
+  }
+
   /** `doc`: document; `ids`: EngineIds. */
   constructor({ doc, ids }) {
     Object.assign(this, { doc, ids });
     this.win = new AliasWindow(doc);
-    this.number = ""; this.command = ""; this.health = "/health"; this.mode = "none";
+    this.number = ""; this.hasLaunch = false; this.command = ""; this.health = "/health"; this.weightFormatsText = ""; this.mode = "none";
     this.hadAdapter = false; this.adapterRev = null; this.files = []; this.selected = -1; this.filesDirty = false;
-    this.loadingFile = false; this.error = null;
+    this.loadingFile = false; this.error = null; this.weightWarnings = [];
   }
 
   get isOpen() { return this.win.isOpen; }
@@ -28,13 +43,15 @@ export class EngineIdLaunchWindow {
     const launch = row.launch || { command: "", health: "/health", adapter: null };
     const adapter = launch.adapter || null;
     this.number = row.number;
+    this.hasLaunch = !!row.launch;
     this.command = launch.command || "";
     this.health = launch.health || "/health";
+    this.weightFormatsText = EngineIdLaunchWindow.formatText(row.weightFormats);
     this.hadAdapter = !!adapter;
     this.adapterRev = Number.isInteger(adapter?.current) && adapter.current >= 1 ? adapter.current : null;
     this.mode = adapter ? "files" : "none";
     this.files = (adapter?.files || []).map((f) => ({ name: f.name, size: f.size, executable: !!f.executable, content: null, loaded: false }));
-    this.selected = -1; this.filesDirty = false; this.loadingFile = false; this.error = null;
+    this.selected = -1; this.filesDirty = false; this.loadingFile = false; this.error = null; this.weightWarnings = [];
     this.win.open({
       title: t("engineIdsLaunchWinTitle", { id: new EngineIdLabel(row).text }),
       hook: "engine-id-launch", closeHook: "engine-id-launch-close", cls: "engine-id-window is-launch",
@@ -74,10 +91,30 @@ export class EngineIdLaunchWindow {
       + `<p class="eid-hint">${escapeHtml(t("engineIdsLaunchSlotsHint"))} ${slots}</p></div>`
       + `<div class="eid-field"><label>${escapeHtml(t("engineIdsLaunchHealth"))}</label>`
       + `<input class="eid-input" type="text" data-eid-launch-field="health" data-t="engine-id-launch-health" value="${escapeHtml(this.health)}"></div>`
+      + `<div class="eid-field"><label>${escapeHtml(t("engineIdsWeightFormats"))}</label>`
+      + `<input class="eid-input" type="text" data-eid-launch-field="weightFormats" data-t="engine-id-launch-weight-formats" value="${escapeHtml(this.weightFormatsText)}" placeholder=".wts">`
+      + `<p class="eid-hint">${escapeHtml(t("engineIdsWeightFormatsHint"))}</p>${this.weightWarningsHtml()}</div>`
       + `<div class="eid-field"><label>${escapeHtml(t("engineIdsAdapterSection"))}</label>`
       + `<div class="eid-radio-row">${radio("none", "engineIdsAdapterModeNone")}${radio("files", "engineIdsAdapterModeFiles")}</div>`
       + (this.mode === "files" ? this.filesSectionHtml(adapter) : "") + `</div>`
       + (adapter ? this.revisionsHtml(adapter) : "");
+  }
+
+  /** Render weight-format warnings returned by `put` using the shared `WeightEndingsView.WARN` keys with fallback to `says` (#719, #722). */
+  weightWarningsHtml() {
+    if (!this.weightWarnings.length) return "";
+    const line = (warn) => {
+      const word = String(warn?.word || "");
+      const code = String(warn?.code || "");
+      const key = WeightEndingsView.WARN[code];
+      const text = key
+        ? t(key, { ending: `.${word}` })
+        : (warn?.says ? String(warn.says) : t("weightEndingsWarnOther", { ending: `.${word}` }));
+      return `<li data-t="engine-id-launch-weight-warn" data-t-state="${escapeHtml(code || "other")}">${escapeHtml(text)}</li>`;
+    };
+    return `<div class="weight-ends-warn" data-t="engine-id-launch-weight-warns">`
+      + `<ul>${this.weightWarnings.map(line).join("")}</ul>`
+      + `<p class="weight-ends-warn-undo">${escapeHtml(t("weightEndingsWarnUndo"))}</p></div>`;
   }
 
   filesSectionHtml(adapter) {
@@ -118,7 +155,8 @@ export class EngineIdLaunchWindow {
   }
 
   footHtml() {
-    const save = new Button({ kind: "main", text: t("engineIdsSaveLaunch"), disabled: !this.command.trim() || !!this.ids.busy,
+    const canSave = this.hasLaunch ? !!this.command.trim() : true;
+    const save = new Button({ kind: "main", text: t("engineIdsSaveLaunch"), disabled: !canSave || !!this.ids.busy,
       attrs: 'data-eid-launch-act="save" data-t="engine-id-launch-save"' }).html();
     return `${new Button({ kind: "quiet", text: t("cancel"), attrs: "data-win-close" }).html()}${save}`;
   }
@@ -147,6 +185,7 @@ export class EngineIdLaunchWindow {
     const field = target.dataset?.eidLaunchField;
     if (field === "command") { this.command = String(target.value ?? ""); this.win.paint({ foot: this.footHtml() }); }
     else if (field === "health") this.health = String(target.value ?? "");
+    else if (field === "weightFormats") this.weightFormatsText = String(target.value ?? "");
     else if (field === "file-name" && this.files[this.selected]) { this.files[this.selected].name = String(target.value ?? ""); this.filesDirty = true; }
     else if (field === "file-content" && this.files[this.selected]) { this.files[this.selected].content = String(target.value ?? ""); this.files[this.selected].loaded = true; this.filesDirty = true; }
   }
@@ -188,11 +227,30 @@ export class EngineIdLaunchWindow {
 
   async save() {
     this.error = null;
-    const launch = { command: this.command.trim(), health: this.health.trim() || "/health" };
-    if (this.mode === "none" && this.hadAdapter) launch.adapter = null;
-    const put = await this.ids.write("put", { number: this.number, launch });
+    this.weightWarnings = [];
+    const weightFormats = EngineIdLaunchWindow.parseFormats(this.weightFormatsText);
+    const body = { number: this.number, weightFormats };
+    const cmd = this.command.trim();
+    if (this.hasLaunch || cmd) {
+      const launch = { command: cmd, health: this.health.trim() || "/health" };
+      if (this.mode === "none" && this.hadAdapter) launch.adapter = null;
+      body.launch = launch;
+    }
+    const put = await this.ids.write("put", body);
     if (!put.done) { this.error = put.error; this.repaint(); return; }
-    if (this.mode === "files" && (this.filesDirty || !this.hadAdapter)) {
+    const warnings = Array.isArray(put.answer?.warnings) ? put.answer.warnings : [];
+    this.weightWarnings = warnings;
+    if (put.answer?.engineId) {
+      this.weightFormatsText = EngineIdLaunchWindow.formatText(put.answer.engineId.weightFormats);
+    }
+    if (body.launch) {
+      this.hasLaunch = true;
+      if (this.mode === "none") {
+        this.hadAdapter = false;
+        this.adapterRev = null;
+      }
+    }
+    if (body.launch && this.mode === "files" && (this.filesDirty || !this.hadAdapter)) {
       try {
         await this.ensureAllLoaded();
       } catch (error) {
@@ -201,7 +259,12 @@ export class EngineIdLaunchWindow {
       const files = this.files.map((f) => ({ name: f.name.trim(), content: f.content ?? "", executable: !!f.executable }));
       const saved = await this.ids.write("adapter/save", { number: this.number, files });
       if (!saved.done) { this.error = saved.error; this.repaint(); return; }
+      const adapter = saved.answer?.engineId?.launch?.adapter || this.row()?.launch?.adapter || null;
+      this.hadAdapter = !!adapter;
+      this.adapterRev = Number.isInteger(adapter?.current) && adapter.current >= 1 ? adapter.current : null;
+      this.filesDirty = false;
     }
+    if (warnings.length) { this.repaint(); return; }
     this.win.close();
   }
 

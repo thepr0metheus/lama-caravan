@@ -12,6 +12,7 @@
 //! raise a ceiling the whole fleet counts on.
 
 use super::engine_adds::EngineAdds;
+use super::engine_ids::EngineIds;
 use super::runner::RunnerRegistry;
 use super::weight_endings::WeightEndings;
 use crate::store::admin::AdminStore;
@@ -28,9 +29,10 @@ impl<'a> ToldAtStart<'a> {
         Self { admin, runners }
     }
 
-    /// Both readings: the packages added by link first, as the pages that draw their tabs ask for them first, then the operator's endings.
+    /// All startup readings: packages added by link first, then operator weight endings, then per-engine-ID weight formats (#719 step 4).
     pub fn read(&self) {
         drop(self.admin.read(|doc| EngineAdds::linked(doc, self.runners)));
         self.admin.read(|doc| WeightEndings::tell(doc, self.runners));
+        self.admin.read(|doc| EngineIds::tell_formats(doc, self.runners));
     }
 }

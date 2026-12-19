@@ -302,4 +302,24 @@ impl EngineIds {
         }
         out
     }
+
+    pub(super) fn sync_slot_runners(doc: &mut Document, saved: &EngineIdRow) {
+        let Some(engine) = saved.engine.as_deref() else {
+            return;
+        };
+        let Some(slots) = doc.get_mut("topology").and_then(|t| t.get_mut("serverSlots")).and_then(Value::as_object_mut) else {
+            return;
+        };
+        for slot in slots.values_mut() {
+            if slot.get("engineId").and_then(Value::as_str) != Some(saved.number.as_str()) {
+                continue;
+            }
+            if let Some(mut cfg) = slot.get("config").filter(|config| config.is_object()).map(BuildFields::of_value)
+                && RunnerRegistry::runner_id(&cfg) != engine
+            {
+                cfg.put(Field::RUNNER, json!(engine));
+                slot["config"] = cfg.to_value();
+            }
+        }
+    }
 }

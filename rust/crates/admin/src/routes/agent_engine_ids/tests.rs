@@ -180,3 +180,134 @@ fn agent_scopes_self_review_ban_viewer_restrictions_and_scout_asset_download() {
     let want_sha = Sha256::of(script.as_bytes());
     assert!(head.contains(&format!("X-Asset-Sha256: {want_sha}")), "missing X-Asset-Sha256 in {head}");
 }
+
+/// Issue #719 step 4: admin and agent `engine-ids/put` and `remove` immediately update `RunnerRegistry::weight_formats`,
+/// invalidate model caches so `/api/models` sees `.myext` right away (without Basalt parsing), and persist across restart via `ToldAtStart::read`.
+#[test]
+fn engine_id_weight_formats_http_admin_agent_cache_invalidation_and_restart() {
+    let stand = Stand::new("engine-id-weight-formats-http");
+    let rel = "PolyStrata/org/Q4/fake-model.myext";
+    let file = stand.app.models_dir().join(rel);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"non-basalt binary weights").unwrap();
+
+    // Warm the model list cache BEFORE declaring `.myext`.
+    let (status, before) = stand.as_admin("GET", "/api/models/rows", None);
+    assert_eq!(status, 200);
+    let has_model = |resp: &Value| {
+        resp["models"].as_array().unwrap().iter().any(|row| row["path"] == json!(rel) && row["kind"] == json!("model"))
+    };
+    assert!(!has_model(&before), "unregistered .myext must not appear in /api/models/rows");
+
+    // Agent with `engine_ids.write` creates an engine ID declaring `.myext`.
+    let writer = stand.agent("FormatWriter", json!([{"action": "engine_ids.write", "target": {}}]));
+    let (status, created) = stand.as_agent(
+        &writer,
+        "POST",
+        "/api/agent/engine-ids/put",
+        Some(json!({
+            "engine": "polystrata",
+            "version": {"kind": "exact", "value": "v0.2.20-poly.15"},
+            "launch": {"command": "{home}/polystrata --model {model} --port {port}"},
+            "weightFormats": [".MYEXT", "myext"]
+        })),
+    );
+    assert_eq!(status, 200, "{created}");
+    assert_eq!(created["engineId"]["weightFormats"], json!(["myext"]));
+    let num = created["engineId"]["number"].as_str().unwrap().to_string();
+
+    // Immediately visible in /api/models/rows (cache invalidated on write, even within 5s TTL and same HandClock).
+    let (status, after) = stand.as_admin("GET", "/api/models/rows", None);
+    assert_eq!(status, 200);
+    let row = after["models"].as_array().unwrap().iter().find(|r| r["path"] == json!(rel)).expect("model listed immediately");
+    assert_eq!((&row["kind"], &row["format"]), (&json!("model"), &json!("myext")));
+    assert!(row.get("sections").is_none());
+
+    // Restarting a fresh controller over the same folder picks up `.myext` via `ToldAtStart::read`.
+    assert!(stand.app.admin.save_if_touched());
+    let restarted = TestApp::with_clock(&stand._folder.path, &[], HandClock::at(2_000));
+    assert_eq!(restarted.runners.weight_formats().of_name(rel), Some("myext"));
+
+    // Admin clears weightFormats via POST /api/engine-ids/put -> immediately disappears from /api/models/rows.
+    let (status, cleared) = stand.as_admin("POST", "/api/engine-ids/put", Some(json!({"number": num, "weightFormats": []})));
+    assert_eq!(status, 200, "{cleared}");
+    assert!(cleared["engineId"].get("weightFormats").is_none());
+    let (status, after_clear) = stand.as_admin("GET", "/api/models/rows", None);
+    assert_eq!(status, 200);
+    assert!(!has_model(&after_clear), "clearing weightFormats immediately removes file from /api/models/rows");
+
+    // Admin sets `.myext` again, then removes the engine ID -> immediately disappears again.
+    let (status, _) = stand.as_admin("POST", "/api/engine-ids/put", Some(json!({"number": num, "weightFormats": ["myext"]})));
+    assert_eq!(status, 200);
+    assert!(has_model(&stand.as_admin("GET", "/api/models/rows", None).1));
+    let (status, _) = stand.as_admin("POST", "/api/engine-ids/remove", Some(json!({"number": num})));
+    assert_eq!(status, 200);
+    assert!(!has_model(&stand.as_admin("GET", "/api/models/rows", None).1), "removing engine ID immediately drops its formats");
+}
+
+/// Issue #719 step 4 (I1): admin preview/put and agent put return #722 `warnings` for `json` and `gguf` with HTTP 200,
+/// save the words without refusing by meaning, and omit `warnings` when the list is clean.
+#[test]
+fn engine_id_weight_formats_warnings_on_admin_preview_put_and_agent_put() {
+    let stand = Stand::new("engine-id-weight-formats-warnings");
+    let writer = stand.agent("WarnWriter", json!([{"action": "engine_ids.write", "target": {}}]));
+
+    let check_json_gguf_warnings = |resp: &Value, label: &str| {
+        let warnings = resp["warnings"].as_array().unwrap_or_else(|| panic!("{label}: missing warnings in {resp}"));
+        let pairs: Vec<(&str, &str)> = warnings
+            .iter()
+            .map(|w| {
+                assert!(!w["says"].as_str().unwrap_or("").is_empty(), "{label}: empty says in {w}");
+                (w["word"].as_str().unwrap(), w["code"].as_str().unwrap())
+            })
+            .collect();
+        assert_eq!(pairs, vec![("json", "beside"), ("gguf", "own")], "{label}: unexpected warnings {resp}");
+    };
+
+    // 1. POST /api/engine-ids/preview with json + gguf -> 200 + warnings; with myext -> 200 without warnings key.
+    let (status, prev_warn) =
+        stand.as_admin("POST", "/api/engine-ids/preview", Some(json!({"engine": "ollama", "weightFormats": ["json", "gguf"]})));
+    assert_eq!(status, 200, "{prev_warn}");
+    check_json_gguf_warnings(&prev_warn, "admin preview");
+
+    let (status, prev_clean) =
+        stand.as_admin("POST", "/api/engine-ids/preview", Some(json!({"engine": "ollama", "weightFormats": ["myext"]})));
+    assert_eq!(status, 200, "{prev_clean}");
+    assert!(prev_clean.get("warnings").is_none(), "clean preview must omit warnings: {prev_clean}");
+
+    // 2. POST /api/engine-ids/put with json + gguf -> 200 (not 400), saved, with warnings; then clean -> 200 without warnings.
+    let (status, admin_put) =
+        stand.as_admin("POST", "/api/engine-ids/put", Some(json!({"engine": "ollama", "weightFormats": ["json", "gguf"]})));
+    assert_eq!(status, 200, "{admin_put}");
+    assert_eq!(admin_put["engineId"]["weightFormats"], json!(["json", "gguf"]));
+    check_json_gguf_warnings(&admin_put, "admin put");
+    let admin_num = admin_put["engineId"]["number"].as_str().unwrap().to_string();
+
+    let (status, admin_clean) =
+        stand.as_admin("POST", "/api/engine-ids/put", Some(json!({"number": admin_num, "weightFormats": ["myext"]})));
+    assert_eq!(status, 200, "{admin_clean}");
+    assert_eq!(admin_clean["engineId"]["weightFormats"], json!(["myext"]));
+    assert!(admin_clean.get("warnings").is_none(), "clean admin put must omit warnings: {admin_clean}");
+
+    // 3. POST /api/agent/engine-ids/put with json + gguf -> 200 (not 400), saved, with warnings; then clean -> 200 without warnings.
+    let (status, agent_put) = stand.as_agent(
+        &writer,
+        "POST",
+        "/api/agent/engine-ids/put",
+        Some(json!({"engine": "ollama", "weightFormats": [".json", ".GGUF"]})),
+    );
+    assert_eq!(status, 200, "{agent_put}");
+    assert_eq!(agent_put["engineId"]["weightFormats"], json!(["json", "gguf"]));
+    check_json_gguf_warnings(&agent_put, "agent put");
+    let agent_num = agent_put["engineId"]["number"].as_str().unwrap().to_string();
+
+    let (status, agent_clean) = stand.as_agent(
+        &writer,
+        "POST",
+        "/api/agent/engine-ids/put",
+        Some(json!({"number": agent_num, "weightFormats": ["myext"]})),
+    );
+    assert_eq!(status, 200, "{agent_clean}");
+    assert_eq!(agent_clean["engineId"]["weightFormats"], json!(["myext"]));
+    assert!(agent_clean.get("warnings").is_none(), "clean agent put must omit warnings: {agent_clean}");
+}

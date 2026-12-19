@@ -5312,6 +5312,8 @@ export default {
   "engineIdsLaunchCommand": "Launch command",
   "engineIdsLaunchHealth": "Readiness path",
   "engineIdsLaunchHealthAndAdapter": "Readiness path and adapter",
+  "engineIdsWeightFormats": "Weight formats",
+  "engineIdsWeightFormatsHint": "Weight file extensions this engine reads, space- or comma-separated, e.g. .wts. The caravan counts such files as models in every library on every machine. Empty — Caravan formats only.",
   "engineIdsHealth200": "HTTP 200",
   "engineIdsFirstStartMem": "First start without memory estimate — memory will be recorded after the first run.",
   "engineIdsAdapterNotNeeded": "no adapter needed",

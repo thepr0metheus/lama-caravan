@@ -992,8 +992,8 @@ BREAKAGES = {
          '  static PATH = "/api/engine-ids";\n  static words(answer) { return answer.weightEndings || []; }'),
         # The collector stops reading the operator's words: the guard is then looking at nothing.
         ([], "rust/crates/admin/src/domain/runner/mod.rs",
-         '        let (linked, spoken) = (self.linked.last(), self.spoken.last());',
-         '        let (linked, spoken) = (self.linked.last(), Default::default());'),
+         '        let (linked, spoken, id_formats) = (self.linked.last(), self.spoken.last(), self.id_formats.last());',
+         '        let (linked, spoken, id_formats) = (self.linked.last(), Default::default(), self.id_formats.last());'),
     ],
     # The GC keeps the files a runner declares (issue #215): a list of its own knew three fields and called a live strata-ds set's Engram unused.
     # Each breakage is a way that second copy comes back, or the GC stops reading the declaration at all.

@@ -42,7 +42,7 @@ impl EngineIdsMove {
             } else {
                 (None, EngineIdVersion::None)
             };
-            ids.push(EngineIdRow { number: format!("E{next}"), name: None, engine, version, place, launch: None });
+            ids.push(EngineIdRow::bare(format!("E{next}"), engine, version, place));
             next += 1;
         }
         Ok(EngineIdsState { next, ids })
@@ -166,39 +166,18 @@ impl EngineIdsMove {
             if registry.knows(id) || linked.get(id).is_some() {
                 let versioned = pins.packaged(id) && pins.pin(id).is_some();
                 let version = if versioned { EngineIdVersion::Package } else { EngineIdVersion::None };
-                ids.push(EngineIdRow {
-                    number: number.clone(),
-                    name: None,
-                    engine: Some(id.to_string()),
-                    version,
-                    place,
-                    launch: None,
-                });
+                ids.push(EngineIdRow::bare(number.clone(), Some(id.to_string()), version, place));
                 by_default.insert(id.to_string(), number);
                 for (ver, hosts) in exact_hosts.get(id).filter(|_| versioned).into_iter().flatten() {
                     let (exact_num, exact_place) = (format!("E{next}"), i64::try_from(next).unwrap_or(i64::MAX));
                     next += 1;
                     let ver_rule = EngineIdVersion::Exact(ver.clone());
-                    ids.push(EngineIdRow {
-                        number: exact_num.clone(),
-                        name: None,
-                        engine: Some(id.to_string()),
-                        version: ver_rule,
-                        place: exact_place,
-                        launch: None,
-                    });
+                    ids.push(EngineIdRow::bare(exact_num.clone(), Some(id.to_string()), ver_rule, exact_place));
                     by_exact.insert((id.to_string(), ver.clone()), exact_num.clone());
                     notes.push(format!("{exact_num} ({id}@{ver}) from {}", hosts.join("+")));
                 }
             } else {
-                ids.push(EngineIdRow {
-                    number: number.clone(),
-                    name: None,
-                    engine: None,
-                    version: EngineIdVersion::None,
-                    place,
-                    launch: None,
-                });
+                ids.push(EngineIdRow::bare(number.clone(), None, EngineIdVersion::None, place));
                 custom_groups.insert(id.to_string(), number);
             }
         }
@@ -242,14 +221,7 @@ impl EngineIdsMove {
                 let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
                 let num = format!("E{}", state.next);
                 state.next += 1;
-                state.ids.push(EngineIdRow {
-                    number: num.clone(),
-                    name: None,
-                    engine: Some(eng.clone()),
-                    version: EngineIdVersion::Exact(ver.clone()),
-                    place,
-                    launch: None,
-                });
+                state.ids.push(EngineIdRow::bare(num.clone(), Some(eng.clone()), EngineIdVersion::Exact(ver.clone()), place));
                 by_exact.insert((eng.clone(), ver.clone()), num.clone());
                 notes.push(format!("{num} ({eng}@{ver}) from {}", hosts.join("+")));
             }

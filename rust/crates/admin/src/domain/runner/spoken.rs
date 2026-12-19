@@ -32,6 +32,12 @@ impl RunnerRegistry {
         self.spoken.tell(words);
     }
 
+    /// The weight file formats declared by engine IDs (`domain::EngineIds`, #719 step 4): told once at startup and again after every
+    /// engine ID write (`put`, `remove`), joining packages and operator endings in `weight_formats`.
+    pub fn id_formats(&self, words: Vec<String>) {
+        self.id_formats.tell(words);
+    }
+
     /// The formats of the packages alone, the catalog's and those added by link, without the operator's words: what a word the operator
     /// adds would repeat (#722: the warning that says so asks this, never `weight_formats`, or the word's own list answers it).
     pub fn package_formats(&self) -> rules::WeightFormats {
@@ -80,5 +86,17 @@ mod tests {
             "a word said twice, by a package or by the operator, is one"
         );
         assert_eq!(registry.package_formats().declared(), ["basalt"], "and the packages' list does not grow by it");
+    }
+
+    /// Issue #719 step 4: engine IDs provide a fourth source in `weight_formats`, independent of packages and operator endings.
+    #[test]
+    fn engine_id_formats_join_weight_formats_independently() {
+        let registry = registry();
+        registry.spoken(vec!["spoken1".to_string()]);
+        registry.id_formats(vec!["strata".to_string(), "basalt".to_string()]);
+        assert_eq!(registry.weight_formats().declared(), ["basalt", "spoken1", "strata"]);
+        assert_eq!(registry.package_formats().declared(), ["basalt"]);
+        registry.id_formats(Vec::new());
+        assert_eq!(registry.weight_formats().declared(), ["basalt", "spoken1"]);
     }
 }

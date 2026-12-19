@@ -27,7 +27,7 @@ impl WeightEndings {
     /// The section of `admin.json`.
     pub const KEY: &'static str = "weightEndings";
     /// How many words the field holds: enough for the formats a fleet meets, few enough that the list is one screen.
-    const MOST: usize = 20;
+    pub(crate) const MOST: usize = 20;
     /// How long one word is: `strata`, `msgpack`, `safetensors` — longer is a name, not an ending.
     const LONGEST: usize = 16;
     /// The endings every model's folder keeps beside its weights: a config, a script, a chat template. No rule of the caravan names these
@@ -111,7 +111,7 @@ impl WeightEndings {
 
     /// One word as the rule reads it: its leading dot and its spaces off, its letters small. A refusal says what a word is in the one
     /// shape this file writes it, and carries the key the page says it by (#722).
-    fn word(said: &str) -> Result<String, AppError> {
+    pub(crate) fn word(said: &str) -> Result<String, AppError> {
         let said = Coerce::strip(said);
         // One leading dot at most: a page writes `.strata`, a person writes `strata`, and `..strata` is not a word anyone meant.
         let bare = said.strip_prefix('.').unwrap_or(said).to_lowercase();
@@ -129,7 +129,7 @@ impl WeightEndings {
     }
 
     /// The warnings of a saved list, word by word, in its order: `[]` for a word the caravan had no reason to know.
-    fn warnings(words: &[String], runners: &RunnerRegistry) -> Vec<Value> {
+    pub(crate) fn warnings(words: &[String], runners: &RunnerRegistry) -> Vec<Value> {
         words
             .iter()
             .filter_map(|word| Self::meaning(word, runners).map(|(code, says)| json!({"word": word, "code": code, "says": says})))

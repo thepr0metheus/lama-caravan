@@ -5313,6 +5313,8 @@ export default {
   "engineIdsLaunchCommand": "Строка запуска",
   "engineIdsLaunchHealth": "Адрес проверки готовности",
   "engineIdsLaunchHealthAndAdapter": "Адрес проверки готовности и переходник",
+  "engineIdsWeightFormats": "Форматы весов",
+  "engineIdsWeightFormatsHint": "Расширения файлов весов, которые читает этот движок, через пробел или запятую, например .wts. Караван считает такие файлы моделями во всех библиотеках всех машин. Пусто — только форматы Каравана.",
   "engineIdsHealth200": "ответ 200",
   "engineIdsFirstStartMem": "Первый старт без замера памяти — объём памяти запишется после первого запуска.",
   "engineIdsAdapterNotNeeded": "переходник не нужен",

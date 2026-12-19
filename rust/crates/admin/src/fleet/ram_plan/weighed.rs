@@ -279,7 +279,7 @@ impl CellRamPlan {
         let path = Path::new(&at.path);
         // The model whole, every part of it (#502): a rule that weighs the first part of a model in parts weighs a part of the model.
         let mut meta = Self::role_header(app, path, config);
-        if app.runners.weight_formats().of_name(&at.rel).is_some_and(|format| format != rules::WeightFormats::OWN)
+        if app.runners.package_formats().of_name(&at.rel).is_some_and(|format| format != rules::WeightFormats::OWN)
             && let Some(sections) = BasaltHeader::sections(path)
         {
             Coerce::put(&mut meta, "sections", serde_json::to_value(sections).unwrap_or_default()); // absent-ok: a table of no sizes says no parts, as no table does

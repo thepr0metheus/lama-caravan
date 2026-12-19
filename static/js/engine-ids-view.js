@@ -113,13 +113,17 @@ export class EngineIdsView {
         + `<span class="eid-hint">${escapeHtml(t("engineIdsFirstStartMem"))}</span>`
       : `<div><code>${escapeHtml(launch.health)}</code> · <span class="engine-ids-none">${escapeHtml(t("engineIdsAdapterNotNeeded"))}</span></div>`
         + `<span class="eid-hint">${escapeHtml(t("engineIdsFirstStartMem"))}</span>`;
+    const formats = Array.isArray(row.weightFormats) && row.weightFormats.length
+      ? `<div class="eid-kv" data-t="engine-ids-weight-formats" data-t-id="${number}"><span class="eid-kv-label">${escapeHtml(t("engineIdsWeightFormats"))}</span>`
+        + `<div class="eid-files">${row.weightFormats.map((f) => `<code class="eid-file-chip">.${escapeHtml(f)}</code>`).join("")}</div></div>`
+      : "";
     const adapterBox = adapter ? this.adapterBoxHtml(adapter) : "";
     const foot = this.detailFootHtml(row, admin);
     return `<tr class="eid-detail-row" data-t="engine-ids-launch-detail" data-t-id="${number}"><td colspan="8">`
       + `<div class="eid-detail-card${unready ? " is-warn" : ""}">${warn}<div class="eid-detail-grid">`
       + `<div class="eid-kv"><span class="eid-kv-label">${escapeHtml(t("engineIdsLaunchCommand"))}</span><pre class="eid-cmd">${EngineIdsView.commandHtml(launch.command)}</pre></div>`
       + `<div class="eid-kv"><span class="eid-kv-label">${escapeHtml(t(adapter ? "engineIdsLaunchHealth" : "engineIdsLaunchHealthAndAdapter"))}</span>${healthRight}</div>`
-      + `</div>${adapterBox}${foot}</div></td></tr>`;
+      + `</div>${formats}${adapterBox}${foot}</div></td></tr>`;
   }
 
   adapterBoxHtml(adapter) {

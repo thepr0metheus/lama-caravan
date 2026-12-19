@@ -3365,7 +3365,7 @@
             "agentToken": []
           }
         ],
-        "description": "List engine IDs, version selections, and optional `launch` / adapter metadata (without file contents). Available to an authenticated agent.",
+        "description": "List engine IDs, version selections, optional `launch` / adapter metadata (without file contents), and optional `weightFormats` (omitted when empty). Available to an authenticated agent.",
         "x-caravan-agent-tool": "engine_ids_list",
         "x-caravan-agent-actions": []
       }
@@ -7598,7 +7598,7 @@
           "admin",
           "viewer"
         ],
-        "description": "Returns `engineIds` sorted by `place`: permanent `number` (`E1`, `E2`, ...), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, and optional `launch` (`command`, `health`, and `adapter` metadata without file contents)."
+        "description": "Returns `engineIds` sorted by `place`: permanent `number` (`E1`, `E2`, ...), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, optional `launch` (`command`, `health`, and `adapter` metadata without file contents), and optional `weightFormats` (omitted when empty)."
       }
     },
     "/api/engine-ids/preview": {
@@ -7629,6 +7629,9 @@
                   },
                   "copyCommandsFrom": {
                     "description": "Source engine ID for a new ID. Checks the commands against the target engine."
+                  },
+                  "weightFormats": {
+                    "description": "Optional list of weight file extensions declared by this engine ID (normalized like weight endings; omitted preserves existing, `[]` or `null` clears)."
                   }
                 },
                 "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
@@ -7638,11 +7641,44 @@
         },
         "responses": {
           "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "description": "Preview of affected assemblies, commands, missing machines, and optional `warnings` (present only when `weightFormats` triggers at least one warning).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  "type": "object",
+                  "properties": {
+                    "warnings": {
+                      "type": "array",
+                      "description": "Present in the response only when at least one warning exists for `weightFormats`; omitted when empty.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "word": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "own",
+                              "folder",
+                              "package",
+                              "framework",
+                              "service",
+                              "beside"
+                            ]
+                          },
+                          "says": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "word",
+                          "code",
+                          "says"
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -7659,7 +7695,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Validates a draft engine ID change without writing: returns affected assemblies, alias commands, machines lacking the target version, and a warning when `engine` changes. Copy and reassignment reject incompatible commands, including file places, just as put does."
+        "description": "Validates a draft engine ID change without writing: returns affected assemblies, alias commands, machines lacking the target version, and a warning when `engine` changes. When `weightFormats` carries words that already have a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists. Copy and reassignment reject incompatible commands, including file places, just as put does."
       }
     },
     "/api/engine-ids/put": {
@@ -7693,6 +7729,9 @@
                   },
                   "launch": {
                     "description": "Optional custom launch `{command, health}` (preserves existing adapter unless `adapter: null`)."
+                  },
+                  "weightFormats": {
+                    "description": "Optional list of weight file extensions declared by this engine ID (e.g. `[\"strata\"]`); omitted preserves existing list, `[]` or `null` clears."
                   }
                 },
                 "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
@@ -7702,11 +7741,44 @@
         },
         "responses": {
           "200": {
-            "description": "The answer. Not described yet: the shape of this value is level 2 of the API description.",
+            "description": "Updated engine ID, full list, and optional `warnings` (present only when `weightFormats` triggers at least one warning).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Not described yet: the shape of this value is level 2 of the API description."
+                  "type": "object",
+                  "properties": {
+                    "warnings": {
+                      "type": "array",
+                      "description": "Present in the response only when at least one warning exists for `weightFormats`; omitted when empty.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "word": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "own",
+                              "folder",
+                              "package",
+                              "framework",
+                              "service",
+                              "beside"
+                            ]
+                          },
+                          "says": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "word",
+                          "code",
+                          "says"
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -7723,7 +7795,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Without `number`, mints the next permanent `E<n>` ID (optionally copying alias commands from `copyCommandsFrom` in one write). With `number`, updates `name`, `engine`, `version`, or optional `launch` (`command`, `health`) without erasing an existing `adapter` unless `adapter: null` is sent explicitly; duplicate names are refused with 409 naming the holder. With `launch`, an engine outside the catalog is accepted if its folder name is valid and `version` is `exact`."
+        "description": "Without `number`, mints the next permanent `E<n>` ID (optionally copying alias commands from `copyCommandsFrom` in one write). With `number`, updates `name`, `engine`, `version`, optional `launch` (`command`, `health`) without erasing an existing `adapter` unless `adapter: null` is sent explicitly, or optional `weightFormats` (omitted preserves existing, `[]`/`null` clears); duplicate names are refused with 409 naming the holder. With `launch`, an engine outside the catalog is accepted if its folder name is valid and `version` is `exact`. Any valid word in `weightFormats` is saved (HTTP 200); when saved words carry a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists."
       }
     },
     "/api/engine-ids/remove": {
@@ -19403,20 +19475,60 @@
                   },
                   "launch": {
                     "type": "object"
+                  },
+                  "weightFormats": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Optional list of weight file extensions declared by this engine ID (omitted preserves existing, `[]` or `null` clears)."
                   }
                 },
-                "description": "Engine ID fields and optional custom `launch` (`command`, `health`)."
+                "description": "Engine ID fields, optional custom `launch` (`command`, `health`), and optional `weightFormats`."
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Updated engine ID and list.",
+            "description": "Updated engine ID, full list, and optional `warnings` (present only when `weightFormats` triggers at least one warning).",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "warnings": {
+                      "type": "array",
+                      "description": "Present in the response only when at least one warning exists for `weightFormats`; omitted when empty.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "word": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "own",
+                              "folder",
+                              "package",
+                              "framework",
+                              "service",
+                              "beside"
+                            ]
+                          },
+                          "says": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "word",
+                          "code",
+                          "says"
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -19430,7 +19542,7 @@
             "agentToken": []
           }
         ],
-        "description": "Creates or updates an engine ID, including optional `launch` (`command`, `health`). Requires `engine_ids.write`.",
+        "description": "Creates or updates an engine ID, including optional `launch` (`command`, `health`) and optional `weightFormats`. Any valid word in `weightFormats` is saved (HTTP 200); when saved words carry a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists. Requires `engine_ids.write`.",
         "x-caravan-agent-tool": "engine_ids_put",
         "x-caravan-agent-actions": [
           "engine_ids.write"

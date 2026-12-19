@@ -1,8 +1,7 @@
 //! `/api/engine-ids` operations: list, preview reassignment impact, put (create, rename, reassign, copy commands), remove, and reorder.
 
-use super::{EngineIdLaunch, EngineIdRow, EngineIdVersion, EngineIds, EngineIdsState};
+use super::{EngineIdFormats, EngineIdLaunch, EngineIdRow, EngineIdVersion, EngineIds, EngineIdsState};
 use crate::domain::aliases::{AliasCommandRule, AliasTemplate};
-use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::engine_adds::EngineAdds;
 use crate::domain::engine_catalog::EngineCatalog;
 use crate::domain::engine_choices::EnginePins;
@@ -18,6 +17,7 @@ struct EngineIdDraft {
     engine: Option<String>,
     version: EngineIdVersion,
     launch: Option<EngineIdLaunch>,
+    weight_formats: Vec<String>,
 }
 
 impl EngineIds {
@@ -47,6 +47,9 @@ impl EngineIds {
         });
         if let Some(launch) = &row.launch {
             Coerce::put(&mut out, "launch", launch.view_json());
+        }
+        if !row.weight_formats.is_empty() {
+            Coerce::put(&mut out, "weightFormats", json!(row.weight_formats));
         }
         out
     }
@@ -101,7 +104,8 @@ impl EngineIds {
         if let Some(source) = copy_from.as_deref().or(reassigned) {
             Self::check_target_commands(doc, registry, source, engine.as_deref())?;
         }
-        Ok(EngineIdDraft { existing, copy_from, name, engine, version, launch })
+        let weight_formats = EngineIdFormats::parse_field(fields, existing.as_ref())?;
+        Ok(EngineIdDraft { existing, copy_from, name, engine, version, launch, weight_formats })
     }
 
     fn parse_launch(fields: &Map<String, Value>, existing: Option<&EngineIdRow>) -> Result<Option<EngineIdLaunch>, AppError> {
@@ -207,7 +211,8 @@ impl EngineIds {
     /// Preview what a `put` would move (`POST /api/engine-ids/preview`), writing nothing.
     pub fn preview(doc: &Document, registry: &RunnerRegistry, body: &Value) -> Result<Value, AppError> {
         let state = Self::state(doc, registry)?;
-        let EngineIdDraft { existing, name, engine, version, .. } = Self::parse_draft(doc, registry, &state, body)?;
+        let EngineIdDraft { existing, name, engine, version, weight_formats, .. } =
+            Self::parse_draft(doc, registry, &state, body)?;
         let pins = EnginePins::of(doc, registry)?;
         let resolved = engine.as_deref().and_then(|eng| version.resolved(pins.pin(eng)));
         let missing = Self::missing_machines(doc, engine.as_deref(), resolved);
@@ -225,7 +230,7 @@ impl EngineIds {
                 (json!(prev.number), assemblies, commands, eng_changed, ver_changed, warn)
             }
         };
-        Ok(json!({
+        let mut out = json!({
             "ok": true,
             "number": number,
             "name": name,
@@ -238,7 +243,9 @@ impl EngineIds {
             "assemblies": assemblies,
             "commands": commands,
             "missingMachines": missing,
-        }))
+        });
+        EngineIdFormats::attach_warnings(&mut out, &weight_formats, registry);
+        Ok(out)
     }
 
     /// Create, rename, or reassign an engine ID (`POST /api/engine-ids/put`).
@@ -247,11 +254,12 @@ impl EngineIds {
         if state.ids.len() >= Self::MOST && body.get("number").filter(|v| !v.is_null()).is_none() {
             return Err(AppError::new("engine id list is full"));
         }
-        let EngineIdDraft { existing, copy_from, name, engine, version, launch } =
+        let EngineIdDraft { existing, copy_from, name, engine, version, launch, weight_formats } =
             Self::parse_draft(doc, registry, &state, body)?;
         let saved = match existing {
             Some(prev) => {
-                let updated = EngineIdRow { number: prev.number.clone(), name, engine, version, place: prev.place, launch };
+                let updated =
+                    EngineIdRow { number: prev.number.clone(), name, engine, version, place: prev.place, launch, weight_formats };
                 if let Some(slot) = state.ids.iter_mut().find(|r| r.number == prev.number) {
                     *slot = updated.clone();
                 }
@@ -259,13 +267,15 @@ impl EngineIds {
             }
             None => {
                 let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
-                let created = EngineIdRow { number: format!("E{}", state.next), name, engine, version, place, launch };
+                let created =
+                    EngineIdRow { number: format!("E{}", state.next), name, engine, version, place, launch, weight_formats };
                 state.next += 1;
                 state.ids.push(created.clone());
                 created
             }
         };
         doc.insert(Self::KEY.to_string(), state.value());
+        Self::tell_formats(doc, registry);
         Self::sync_slot_runners(doc, &saved);
         if let Some(source) = copy_from {
             Self::copy_commands(doc, &source, &saved.number)?;
@@ -273,27 +283,8 @@ impl EngineIds {
         let mut out = Self::list(doc, registry)?;
         let pins = EnginePins::of(doc, registry)?;
         Coerce::put(&mut out, "engineId", Self::describe_row(doc, &pins, &saved));
+        EngineIdFormats::attach_warnings(&mut out, &saved.weight_formats, registry);
         Ok(out)
-    }
-
-    fn sync_slot_runners(doc: &mut Document, saved: &EngineIdRow) {
-        let Some(engine) = saved.engine.as_deref() else {
-            return;
-        };
-        let Some(slots) = doc.get_mut("topology").and_then(|t| t.get_mut("serverSlots")).and_then(Value::as_object_mut) else {
-            return;
-        };
-        for slot in slots.values_mut() {
-            if slot.get("engineId").and_then(Value::as_str) != Some(saved.number.as_str()) {
-                continue;
-            }
-            if let Some(mut cfg) = slot.get("config").filter(|config| config.is_object()).map(BuildFields::of_value)
-                && RunnerRegistry::runner_id(&cfg) != engine
-            {
-                cfg.put(Field::RUNNER, json!(engine));
-                slot["config"] = cfg.to_value();
-            }
-        }
     }
 
     fn parse_copy_from(state: &EngineIdsState, body: &Value, is_edit: bool) -> Result<Option<String>, AppError> {
@@ -356,6 +347,7 @@ impl EngineIds {
         }
         state.ids.retain(|r| r.number != number);
         doc.insert(Self::KEY.to_string(), state.value());
+        Self::tell_formats(doc, registry);
         if let Some(entries) = doc.get_mut("paramEntries").and_then(Value::as_object_mut) {
             for entry in entries.values_mut() {
                 if let Some(cmds) = entry.get_mut("commands").and_then(Value::as_object_mut) {

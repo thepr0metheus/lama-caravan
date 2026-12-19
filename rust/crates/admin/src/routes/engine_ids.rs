@@ -3,6 +3,7 @@
 //! are enforced by `RouteAccess`.
 
 use super::asked::Asked;
+use super::weight_endings::WeightEndingRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
 use crate::domain::engine_ids::EngineIds;
@@ -70,12 +71,22 @@ impl EngineIdRoutes {
     }
 
     fn put(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&app.admin.saving(|doc| EngineIds::put(doc, &app.runners, &body))?);
+        let answer = app.admin.saving(|doc| {
+            let answer = EngineIds::put(doc, &app.runners, &body)?;
+            WeightEndingRoutes::look_again(app);
+            Ok::<Value, AppError>(answer)
+        })?;
+        h.ok(&answer);
         Ok(())
     }
 
     fn remove(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
-        h.ok(&app.admin.saving(|doc| EngineIds::remove(doc, &app.runners, &body))?);
+        let answer = app.admin.saving(|doc| {
+            let answer = EngineIds::remove(doc, &app.runners, &body)?;
+            WeightEndingRoutes::look_again(app);
+            Ok::<Value, AppError>(answer)
+        })?;
+        h.ok(&answer);
         Ok(())
     }
 

@@ -6,12 +6,14 @@ mod adapter;
 mod adapter_ops;
 mod adapter_store;
 mod crud;
+mod formats;
 mod launch;
 mod migrate;
 mod slots;
 
 pub use adapter::{AdapterFile, AdapterReview, AdapterRevision, EngineIdAdapter};
 pub use adapter_store::AdapterStore;
+use formats::EngineIdFormats;
 pub use launch::EngineIdLaunch;
 pub use migrate::EngineIdsMove;
 
@@ -136,9 +138,16 @@ pub struct EngineIdRow {
     pub place: i64,
     /// Optional custom launch line, readiness path, and versioned adapter (#719).
     pub launch: Option<EngineIdLaunch>,
+    /// Optional weight file extensions declared by this engine ID (#719 step 4). Omitted from JSON when empty.
+    pub weight_formats: Vec<String>,
 }
 
 impl EngineIdRow {
+    /// Construct a plain row with no name, custom launch, or weight formats (used by seeding and migration).
+    pub(super) fn bare(number: String, engine: Option<String>, version: EngineIdVersion, place: i64) -> Self {
+        Self { number, name: None, engine, version, place, launch: None, weight_formats: Vec::new() }
+    }
+
     /// Stored JSON representation of the record.
     pub fn json(&self) -> Value {
         let mut out = json!({
@@ -150,6 +159,9 @@ impl EngineIdRow {
         });
         if let Some(launch) = &self.launch {
             Coerce::put(&mut out, "launch", launch.json());
+        }
+        if !self.weight_formats.is_empty() {
+            Coerce::put(&mut out, "weightFormats", json!(self.weight_formats));
         }
         out
     }
@@ -280,7 +292,9 @@ impl EngineIds {
         }
         let place =
             fields.get("place").and_then(Value::as_i64).ok_or_else(|| Self::unreadable(&format!("{number}: bad place")))?;
-        Ok(EngineIdRow { number: number.to_string(), name, engine, version, place, launch })
+        let weight_formats = EngineIdFormats::read_stored(fields.get("weightFormats"))
+            .map_err(|why| Self::unreadable(&format!("{number}: {why}")))?;
+        Ok(EngineIdRow { number: number.to_string(), name, engine, version, place, launch, weight_formats })
     }
 
     fn unreadable(why: &str) -> AppError {
@@ -330,10 +344,21 @@ impl EngineIds {
             version,
             place,
             launch: None,
+            weight_formats: Vec::new(),
         };
         state.next += 1;
         state.ids.push(row.clone());
         doc.insert(Self::KEY.to_string(), state.value());
         Ok(row)
+    }
+
+    /// Pass every weight format declared by engine IDs in `doc` to `runners` (#719 step 4).
+    /// Called at controller startup (`ToldAtStart::read`) and after every engine ID write (`put`, `remove`).
+    pub fn tell_formats(doc: &Document, runners: &RunnerRegistry) {
+        let words = match Self::stored_strict(doc) {
+            Ok(Some(state)) => EngineIdFormats::collect(&state.ids),
+            Ok(None) | Err(_) => Vec::new(),
+        };
+        runners.id_formats(words);
     }
 }

@@ -5318,6 +5318,8 @@ export default {
   "engineIdsLaunchCommand": "أمر التشغيل",
   "engineIdsLaunchHealth": "مسار فحص الجاهزية",
   "engineIdsLaunchHealthAndAdapter": "مسار الجاهزية والمحول",
+  "engineIdsWeightFormats": "صيغ الأوزان",
+  "engineIdsWeightFormatsHint": "امتدادات ملفات الأوزان التي يقرؤها هذا المحرك، مفصولة بمسافة أو فاصلة، مثل .wts. تعدّ القافلة هذه الملفات نماذج في جميع مكتبات جميع الأجهزة. اتركه فارغاً لصيغ القافلة فقط.",
   "engineIdsHealth200": "استجابة 200",
   "engineIdsFirstStartMem": "التشغيل الأول دون قياس الذاكرة — سيتم تسجيل حجم الذاكرة بعد أول تشغيل.",
   "engineIdsAdapterNotNeeded": "لا حاجة لمحول",

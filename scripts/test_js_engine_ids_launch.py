@@ -47,6 +47,7 @@ const LIST = [
   {
     number: 'E34', name: 'polystrata-15', engine: 'PolyStrata', version: { kind: 'exact', value: 'v0.2.20-poly.15' },
     resolvedVersion: 'v0.2.20-poly.15', place: 2, assemblies: 0, commands: 8, missingMachines: [],
+    weightFormats: ['strata'],
     launch: {
       command: '{adapter}/run_polystrata.sh --home {home} --model {model} --host {host} --port {port} {commands}',
       health: '/health',
@@ -85,6 +86,7 @@ const LIST = [
 
 const calls = [];
 let failNext = null;
+let putResponse = null;
 const call = async (path, opts = {}) => {
   calls.push([path, opts.method || 'GET', opts.body]);
   if (failNext && path === failNext[0]) {
@@ -95,6 +97,11 @@ const call = async (path, opts = {}) => {
   if (path === '/api/engine-ids') return { ok: true, engineIds: LIST };
   if (path.startsWith('/api/engine-ids/adapter/file')) return { ok: true, number: 'E34', rev: 2, name: 'run_polystrata.sh', executable: true, content: '#!/bin/sh\necho v2\n' };
   if (path === '/api/engine-ids/preview') return { ok: true, number: null, engine: opts.body.engine, version: opts.body.version, resolvedVersion: opts.body.version?.value || null, assemblies: [], commands: [], missingMachines: [] };
+  if (path === '/api/engine-ids/put' && putResponse) {
+    const out = putResponse;
+    putResponse = null;
+    return out;
+  }
   return { ok: true };
 };
 
@@ -135,6 +142,8 @@ assert.ok(!openHtml.includes('AgentA') && !openHtml.includes('AgentB') && !openH
 assert.ok(openHtml.includes('Вернуть v1'), 'previous revision revert button');
 assert.ok(openHtml.includes('eid-warn-band') && openHtml.includes('Переходник не готов:'), 'E35 amber warning band');
 assert.ok(openHtml.includes('переходник не нужен'), 'E36 no adapter note');
+assert.ok(openHtml.includes('data-t="engine-ids-weight-formats" data-t-id="E34"') && openHtml.includes('Форматы весов') && openHtml.includes('.strata'), 'E34 detail card shows declared weightFormats');
+assert.ok(!openHtml.includes('data-t="engine-ids-weight-formats" data-t-id="E36"'), 'negative: E36 without weightFormats does not draw an extra weight formats row');
 
 // 3. Viewer sees no Launch… or Revert buttons
 admin = false;
@@ -166,21 +175,66 @@ win.open('E34');
 assert.equal(win.isOpen, true);
 assert.equal(win.mode, 'files');
 assert.equal(win.files.length, 2);
+assert.equal(win.weightFormatsText, '.strata', 'prefills weightFormats from row');
+assert.ok(win.bodyHtml().includes('data-t="engine-id-launch-weight-formats"') && win.bodyHtml().includes('Форматы весов') && win.bodyHtml().includes('во всех библиотеках всех машин'), 'Launch window renders weightFormats field and fleet-wide scope hint');
+assert.ok(!win.bodyHtml().includes('data-t="engine-id-launch-weight-warns"'), 'no warning block before save');
 calls.length = 0;
 await win.pickFile(0);
 assert.ok(calls.some(([p]) => p === '/api/engine-ids/adapter/file?number=E34&name=run_polystrata.sh&rev=2'), 'lazy-loaded file content pinned to opened rev');
 assert.equal(win.files[0].content, '#!/bin/sh\necho v2\n');
 
-// Saving edited file calls put + adapter/save (loading remaining files first)
+// Saving edited file and weightFormats calls put (with parsed weightFormats) + adapter/save (loading remaining files first)
+win.typed({ dataset: { eidLaunchField: 'weightFormats' }, value: ' .strata, ninfer  .myext ' });
 win.typed({ dataset: { eidLaunchField: 'file-content' }, value: '#!/bin/sh\necho v3\n' });
 calls.length = 0;
 await win.save();
-assert.ok(calls.some(([p, m]) => p === '/api/engine-ids/put' && m === 'POST'), 'saved launch command/health');
+const putCall = calls.find(([p, m]) => p === '/api/engine-ids/put' && m === 'POST');
+assert.ok(putCall, 'saved launch command/health');
+assert.deepEqual(putCall[2].weightFormats, ['.strata', 'ninfer', '.myext'], 'parsed space/comma-separated weightFormats sent on put');
 const saveCall = calls.find(([p, m]) => p === '/api/engine-ids/adapter/save' && m === 'POST');
 assert.ok(saveCall, 'saved new adapter revision');
 assert.equal(saveCall[2].files.length, 2);
 assert.equal(saveCall[2].files[0].content, '#!/bin/sh\necho v3\n');
 assert.equal(win.isOpen, false, 'window closes after clean save');
+
+// Opening on an engine ID without custom launch saves weightFormats without inventing a launch block
+win.open('E1');
+assert.equal(win.hasLaunch, false);
+assert.equal(win.weightFormatsText, '');
+win.typed({ dataset: { eidLaunchField: 'weightFormats' }, value: '.custom' });
+calls.length = 0;
+await win.save();
+const plainPut = calls.find(([p, m]) => p === '/api/engine-ids/put' && m === 'POST');
+assert.deepEqual(plainPut?.[2], { number: 'E1', weightFormats: ['.custom'] }, 'ID without launch saves weightFormats without adding launch');
+
+// Saving weightFormats that return warnings keeps window open, refreshes table, renders weightEndingsWarn* and says fallback
+win.open('E1');
+win.typed({ dataset: { eidLaunchField: 'weightFormats' }, value: '.json, .gguf, .mystery' });
+putResponse = {
+  ok: true,
+  engineIds: LIST,
+  engineId: { ...LIST[0], weightFormats: ['json', 'gguf', 'mystery'] },
+  warnings: [
+    { word: 'json', code: 'beside', says: 'config beside weights' },
+    { word: 'gguf', code: 'own', says: 'already counted' },
+    { word: 'mystery', code: 'future_code', says: 'custom server fallback text' },
+  ],
+};
+calls.length = 0;
+await win.save();
+assert.equal(win.isOpen, true, 'window stays open when save returns weightFormats warnings');
+assert.ok(calls.some(([p, m]) => p === '/api/engine-ids' && m === 'GET'), 'table under window is reloaded after save with warnings');
+const warnHtml = win.bodyHtml();
+assert.ok(warnHtml.includes('data-t="engine-id-launch-weight-warns"'), 'warning box rendered under weightFormats field');
+assert.ok(warnHtml.includes('data-t="engine-id-launch-weight-warn" data-t-state="beside"') && warnHtml.includes(say('weightEndingsWarnBeside', { ending: '.json' })), 'beside warning uses weightEndingsWarnBeside');
+assert.ok(warnHtml.includes('data-t="engine-id-launch-weight-warn" data-t-state="own"') && warnHtml.includes(say('weightEndingsWarnOwn', { ending: '.gguf' })), 'own warning uses weightEndingsWarnOwn');
+assert.ok(warnHtml.includes('data-t="engine-id-launch-weight-warn" data-t-state="future_code"') && warnHtml.includes('custom server fallback text'), 'unknown code falls back to server says');
+assert.ok(warnHtml.includes(ru.weightEndingsWarnUndo), 'warning box shows undo note');
+// Replacing warned formats with a clean word closes the window
+win.typed({ dataset: { eidLaunchField: 'weightFormats' }, value: '.myext' });
+calls.length = 0;
+await win.save();
+assert.equal(win.isOpen, false, 'clean follow-up save without warnings closes window');
 
 // Refusal keeps window open and shows error
 win.open('E35');
@@ -234,12 +288,29 @@ assert.equal(AgentAccessPanel.actionLabel('engine_ids.review'), ru.agentActEngin
 const requiredKeys = [
   'agentActEngineIdsWrite', 'agentActEngineIdsReview', 'engineIdsLaunchBtn', 'engineIdsLaunchOwn',
   'engineIdsLaunchAdapterRev', 'engineIdsLaunchAdapterUnready', 'engineIdsLaunchCommand', 'engineIdsLaunchHealth',
+  'engineIdsWeightFormats', 'engineIdsWeightFormatsHint',
   'engineIdsFirstStartMem', 'engineIdsAdapterReviewedDate', 'engineIdsAdapterAwaiting', 'engineIdsSaveLaunch',
   'engineIdsNewCustomEngine', 'engineIdsCustomEngineFolder', 'engineIdsCustomVersionFolder',
 ];
+const expectedHintFragments = {
+  ru: 'во всех библиотеках всех машин',
+  en: 'in every library on every machine',
+  de: 'in allen Bibliotheken aller Maschinen',
+  es: 'en todas las bibliotecas de todas las máquinas',
+  ar: 'في جميع مكتبات جميع الأجهزة',
+  zh: '所有机器的所有模型库',
+};
+assert.equal(
+  ru.engineIdsWeightFormatsHint,
+  'Расширения файлов весов, которые читает этот движок, через пробел или запятую, например .wts. Караван считает такие файлы моделями во всех библиотеках всех машин. Пусто — только форматы Каравана.',
+  'exact Russian hint text for engineIdsWeightFormatsHint',
+);
 for (const code of ['ru', 'en', 'de', 'es', 'zh', 'ar']) {
   const dict = (await import(`../static/js/i18n/${code}.js`)).default;
   for (const key of requiredKeys) assert.ok(dict[key], `${code}.js missing ${key}`);
+  assert.ok(dict.engineIdsWeightFormatsHint.includes('.wts'), `${code}.js engineIdsWeightFormatsHint keeps neutral .wts example`);
+  assert.ok(dict.engineIdsWeightFormatsHint.includes(expectedHintFragments[code]), `${code}.js engineIdsWeightFormatsHint states fleet-wide library scope`);
+  assert.ok(!/айдишника|engine ID|Engine-ID|ID de motor|للمعرّف|لهذا المعرّف|引擎 ID/i.test(dict.engineIdsWeightFormatsHint), `${code}.js engineIdsWeightFormatsHint does not scope to engine ID`);
 }
 console.log('js engine ids launch: ok');
 '''

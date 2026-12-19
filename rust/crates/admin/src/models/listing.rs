@@ -144,10 +144,12 @@ impl<'app> ModelListing<'app> {
         }
     }
 
-    /// The section table of a pack this walk reads from its own disk: a file of a format a package declares, whose table the pack reader
-    /// reads by its own mark (`BasaltHeader::sections`) — no name decides it. `None` for a GGUF, a library's file, or a file that is no such pack.
+    /// The section table of a package-declared pack this walk reads from its own disk (`BasaltHeader::sections`). `None` for GGUF,
+    /// formats declared only by engine IDs or operator endings, a library's file, or a file that is no such pack.
     fn pack_sections(&self, entry: &Found) -> Option<BTreeMap<String, u64>> {
-        if entry.store.is_some() || !self.formats.of_name(&entry.rel).is_some_and(|format| format != WeightFormats::OWN) {
+        if entry.store.is_some()
+            || !self.app.runners.package_formats().of_name(&entry.rel).is_some_and(|format| format != WeightFormats::OWN)
+        {
             return None;
         }
         BasaltHeader::sections(entry.path.as_deref()?)

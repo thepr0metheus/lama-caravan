@@ -6,6 +6,7 @@
 use super::agent_access::AgentAccessRoutes;
 use super::agent_params::AgentParamRoutes;
 use super::engine_ids::EngineIdRoutes;
+use super::weight_endings::WeightEndingRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
 use crate::domain::engine_ids::EngineIds;
@@ -50,7 +51,9 @@ impl AgentEngineIdRoutes {
         AgentParamRoutes::saving(app, h, |doc, call| {
             call.perform("engine_ids.write", json!({}), |call| {
                 call.require("engine_ids.write", &json!({}))?;
-                EngineIds::put(doc, &app.runners, &body)
+                let answer = EngineIds::put(doc, &app.runners, &body)?;
+                WeightEndingRoutes::look_again(app);
+                Ok(answer)
             })
         })
     }
