@@ -609,3 +609,29 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
   .fr-knob { transition: none; }
   .cell-row, .agent-row { transition: none; }
 }
+
+/* ── the value of a list, a number, a file or a text that has notes (#692): a field with its list of values and their comments, and the
+   comment of the value chosen under it; a switch has the comment under its segments. The list opens over the rows below it. ── */
+.vc { position: relative; display: grid; gap: 4px; min-width: 0; max-width: 340px; }
+.vc-field { position: relative; display: flex; align-items: center; }
+.cwm .vc-input { padding-right: 30px; }
+.cwm .vc-input[readonly] { cursor: pointer; }
+.vc-input:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+.vc-toggle { position: absolute; right: 2px; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); cursor: pointer; }
+.vc.is-open .vc-toggle svg { transform: rotate(180deg); }
+.vc-pop { position: absolute; z-index: 20; top: 34px; left: 0; min-width: 100%; width: max-content; max-width: min(460px, 86vw); border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); box-shadow: 0 10px 28px rgba(0, 0, 0, .45); }
+.vc-pop[hidden] { display: none; }
+.vc-pop ul { margin: 0; padding: 4px; list-style: none; max-height: 260px; overflow-y: auto; }
+.vc-opt { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr) 16px; align-items: baseline; gap: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.vc-opt:hover { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.vc-opt.is-active { background: color-mix(in srgb, var(--accent) 24%, transparent); outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.vc-val { font: 650 12.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
+.vc-val.is-unset { color: var(--muted); font-weight: 500; font-family: inherit; }
+.vc-hint { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.vc-check { color: var(--accent-strong); }
+.vc-foot { padding: 6px 12px 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+.vc-note { padding-left: 8px; border-left: 3px solid var(--accent); color: var(--muted); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.vc-note b { color: var(--text); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+

@@ -70,6 +70,7 @@ impl TrialCommands {
                 template: row.template.clone(),
                 commands: BTreeMap::from([(engine.to_string(), command)]),
                 part: None,
+                notes: crate::domain::aliases::ValueNotes::none(),
                 was: None,
             });
         }

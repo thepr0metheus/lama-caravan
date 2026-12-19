@@ -1,7 +1,7 @@
 //! The 98 ready aliases and 12 groups (`contract/ready_aliases.json`, issue #648 step 4, plan #627 step B4), shared by the one-time
 //! migration (`AliasesMove`) and the empty-caravan loader (`POST /api/aliases/ready`).
 
-use super::{AliasCommand, AliasCommandRule, AliasIdMint, AliasRecord, AliasTemplate, Aliases};
+use super::{AliasCommand, AliasCommandRule, AliasIdMint, AliasRecord, AliasTemplate, Aliases, ValueNotes};
 use crate::domain::engine_ids::{EngineIdRow, EngineIds};
 use crate::domain::param_entries::ParamEntries;
 use crate::domain::runner::RunnerRegistry;
@@ -233,6 +233,7 @@ impl Aliases {
                 template: row.template.clone(),
                 commands,
                 part: row.part.clone(),
+                notes: ValueNotes::none(),
                 was: None,
             };
             ParamEntries::section(doc, "paramEntries")?.insert(id, rec.json());

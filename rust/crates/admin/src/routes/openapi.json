@@ -11170,7 +11170,7 @@
           "admin",
           "viewer"
         ],
-        "description": "Returns everything `/params` needs in one response: `groups` in order, `aliases` sorted by group and `place`, `roles` (all 35 system roles with their current `holder` alias ID or `null`, and the `template` the role requires of its holder, as `contract/alias_roles.json` writes it: `type`, and `integer`/`min`/`max` or `requiredChoices`), and `engineIds` with each engine's `reservedFlags`, `fromCommands`, whether a build on the ID starts from the commands of its aliases — from its values, which the build form edits (#651 step 5) — or from its fields: false for a command-only ID; and `serviceFields`, the fields a build on values of the ID keeps beside its values — its model's files, the service part of its line, the caravan's own —, which the build form shows alone for it (#651 step 5): null where the ID's builds start from their fields, and for a command-only ID. A number or list can carry `part` with full-name `masks` and optional `unit`. File and part commands may include the complete optional `places` object beside `words` for each engine ID."
+        "description": "Returns everything `/params` needs in one response: `groups` in order, `aliases` sorted by group and `place`, `roles` (all 35 system roles with their current `holder` alias ID or `null`, and the `template` the role requires of its holder, as `contract/alias_roles.json` writes it: `type`, and `integer`/`min`/`max` or `requiredChoices`), and `engineIds` with each engine's `reservedFlags`, `fromCommands`, whether a build on the ID starts from the commands of its aliases — from its values, which the build form edits (#651 step 5) — or from its fields: false for a command-only ID; and `serviceFields`, the fields a build on values of the ID keeps beside its values — its model's files, the service part of its line, the caravan's own —, which the build form shows alone for it (#651 step 5): null where the ID's builds start from their fields, and for a command-only ID. A number or list can carry `part` with full-name `masks` and optional `unit`. File and part commands may include the complete optional `places` object beside `words` for each engine ID. An alias with notes on its values carries `valueNotes` (#692): rows `{value, note}` in the order written, one note to a value for every engine ID; an alias with none has no such field."
       }
     },
     "/api/aliases/lines": {
@@ -11257,6 +11257,9 @@
                   },
                   "part": {
                     "$ref": "#/components/schemas/AliasPart"
+                  },
+                  "valueNotes": {
+                    "$ref": "#/components/schemas/AliasValueNotes"
                   },
                   "modelPath": {
                     "type": "string",
@@ -11361,6 +11364,9 @@
                   },
                   "part": {
                     "$ref": "#/components/schemas/AliasPart"
+                  },
+                  "valueNotes": {
+                    "$ref": "#/components/schemas/AliasValueNotes"
                   }
                 },
                 "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
@@ -11391,7 +11397,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Without `id`, mints a fresh `u-<uuid>` ID; with an unknown `id`, refuses 404. `comment` (1-4000 chars) is mandatory, duplicate `name` refuses 409 naming the holder ID, and `role` may claim a free system role whose template and bounds fit (occupied role or changing an existing holder's role refuses 409). Send the complete commands map. An optional `part` on a number or list carries `masks` and optionally `unit` (ГиБ for numbers). A file or part command may include `places` with arrays for `card`, `ram` and `ssd`. Returns the saved alias and the same examples as preview."
+        "description": "Without `id`, mints a fresh `u-<uuid>` ID; with an unknown `id`, refuses 404. `comment` (1-4000 chars) is mandatory, duplicate `name` refuses 409 naming the holder ID, and `role` may claim a free system role whose template and bounds fit (occupied role or changing an existing holder's role refuses 409). Send the complete commands map. An optional `part` on a number or list carries `masks` and optionally `unit` (ГиБ for numbers). A file or part command may include `places` with arrays for `card`, `ram` and `ssd`. Optional `valueNotes` (#692) is the whole list of `{value, note}` rows: a save without it (or with `null`) keeps the notes the alias has, and an empty list `[]` clears them. A kept note must still pass the alias's own bounds. Returns the saved alias and the same examples as preview."
       }
     },
     "/api/aliases/move": {
@@ -22716,6 +22722,32 @@
           },
           "part": {
             "$ref": "#/components/schemas/AliasPart"
+          },
+          "valueNotes": {
+            "$ref": "#/components/schemas/AliasValueNotes"
+          }
+        }
+      },
+      "AliasValueNotes": {
+        "type": "array",
+        "maxItems": 64,
+        "description": "What each value of the alias is for (#692), rows in the order written, one note to a value for every engine ID. A number, file or text row is a hint the build form offers: the value must pass the alias's own bounds, endings or length (400 with a `key` of the refusal otherwise). A boolean has only the values `on` and `off`. A list row names a variant of `commands[E].choices`; a row with an empty note is not kept for a list or a boolean. A save without the field (or with `null`) keeps the notes the alias has; an empty list `[]` clears them. A kept note must still pass the alias's own bounds, and an alias that changes its kind of value keeps none. Absent from an alias that has none.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "description": "The value as the build form takes it, once in the list."
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 400,
+              "description": "What the value is good for. May be empty or absent."
+            }
           }
         }
       },

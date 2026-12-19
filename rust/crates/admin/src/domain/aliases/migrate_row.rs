@@ -2,7 +2,7 @@
 
 use super::migrate::AliasesMove;
 use super::ready::{AliasesLang, ReadyAliasRow, ReadyAliasesTable};
-use super::{AliasCommand, AliasCommandRule, AliasIdMint, AliasRecord, AliasTemplate, Aliases};
+use super::{AliasCommand, AliasCommandRule, AliasIdMint, AliasRecord, AliasTemplate, Aliases, ValueNotes};
 use crate::domain::engine_ids::EngineIdRow;
 use crate::domain::runner::RunnerRegistry;
 use crate::store::base::Document;
@@ -108,6 +108,7 @@ impl AliasesMove {
             template,
             commands,
             part: ready.and_then(|row| row.part.clone()),
+            notes: ValueNotes::none(),
             was: None,
         })
     }
@@ -230,6 +231,7 @@ impl AliasesMove {
             template: row.template.clone(),
             commands,
             part: None,
+            notes: ValueNotes::none(),
             was: None,
         };
         Ok((rec, new_id))

@@ -33,6 +33,7 @@ import { runnerAvailability, runnerRegistry, usesLlamaConfig } from "./llama-edi
 import { MachineBuild } from "./machine-build.js";
 import { LaunchThreads } from "./placement.js";
 import { Icon } from "./ui-parts.js";
+import { ValueCombo } from "./value-combo.js";
 export class CellSettings {
   /** The data-t names of the tab (docs/testability.md); data-t-id = the build's key (its id); a row's, a star's and an advice's add
    *  ":<alias ID>", an engine ID's ":<number>". The view says idle (the form holds another build, or none) or open; a row says set,
@@ -849,12 +850,9 @@ export class CellSettings {
       control = LaunchFields.segments({ label: alias.name, current: word,
         options: [{ value: "1", label: t("bvOn") }, { value: "0", label: t("bvOff") }, { value: "", label: t("bvUnset") }],
         attrs: (one) => `data-cell-settings-value="${id}" data-cell-settings-word="${escapeHtml(one)}"` });
-    } else if (alias.template?.type === "list") {
-      const choices = row.command?.choices || [];
-      control = `<select class="am-input" ${attrs}><option value="">${escapeHtml(t("bvUnset"))}</option>`
-        + choices.map((one) => `<option value="${escapeHtml(one)}"${one === word ? " selected" : ""}>${escapeHtml(one)}</option>`).join("")
-        + (word && !choices.includes(word) ? `<option value="${escapeHtml(word)}" selected>${escapeHtml(word)}</option>` : "") + `</select>`;
-    } else control = LaunchFields.input({ value: word, attrs, numeric: alias.template?.type === "number" });
+    } else if (ValueCombo.takes(alias)) control = ValueCombo.field(alias, row, word, attrs);
+    else control = LaunchFields.input({ value: word, attrs, numeric: alias.template?.type === "number" });
+    const under = ValueCombo.under(alias, word, row.held && held);   // the note of the value a switch, or a row said in words, has (a combo draws its own)
     const hint = row.refusal ? t(row.refusal.key, row.refusal) : AliasLineWords.hint(alias, row.command, reading.number);
     // Beside the field: the alias's command, then what it writes into the line now — an empty field shows its command too, and why the
     // line gets no flag.
@@ -874,7 +872,7 @@ export class CellSettings {
     return `<div class="cwm bv-row" data-cw-alias="${id}" data-t="${H.alias}" data-t-id="${k}:${id}" data-t-state="${row.state}">${star}`
       + `<div class="bv-name"><b title="${escapeHtml(alias.comment || "")}">${escapeHtml(alias.name)}</b>`
       + `<span class="bv-comment">${escapeHtml(comment)}</span></div>`
-      + `<div class="bv-input">${control}<span class="am-hint${row.refusal ? " warn" : ""}">${escapeHtml(hint)}</span></div>`
+      + `<div class="bv-input">${control}${under}<span class="am-hint${row.refusal ? " warn" : ""}">${escapeHtml(hint)}</span></div>`
       + `<div class="bv-words">${command ? `<code class="bv-command">${escapeHtml(command)}</code>` : ""}`
       + `<code class="bv-result${row.line.words ? " is-words" : ""}">${escapeHtml(line)}</code>${advice}</div></div>`;
   }
@@ -1360,6 +1358,7 @@ export class CellSettings {
       });
     }
     doc.addEventListener("click", (e) => this.onClick(e, doc));
+    ValueCombo.bind(doc);   // the list of a value (#692): its keys, its presses, its outside click
     doc.addEventListener("input", (e) => this.onInput(e, doc));
     doc.addEventListener("change", (e) => this.onChange(e, doc));
     // The editor remembers where its hands are: the drawing that recreates the host under it gives the typing back (mounted).
@@ -1447,8 +1446,6 @@ export class CellSettings {
       this.applyFilter(doc);
       return this.onlySet;
     }
-    const value = e.target?.closest?.("[data-cell-settings-value]");
-    if (value && this.mine(value) && value.tagName === "SELECT") return this.setValue(value.dataset.cellSettingsValue, value.value, doc);
     return null;
   }
 

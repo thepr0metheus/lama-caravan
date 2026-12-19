@@ -26,6 +26,7 @@ mod cases {
             template,
             commands: BTreeMap::from([(E.to_string(), command)]),
             part: None,
+            notes: ValueNotes::none(),
             was: None,
         }
     }

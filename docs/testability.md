@@ -304,7 +304,6 @@ themselves.
 - `agent-stores`
 
 **alias**
-- `alias-command-choices`
 - `alias-command-line`
 - `alias-command-off`
 - `alias-command-on`
@@ -354,7 +353,19 @@ themselves.
 - `alias-new`
 - `alias-new-empty`
 - `alias-note`
+- `alias-note-choice`
+- `alias-note-choice-add`
+- `alias-note-choice-note`
+- `alias-note-choice-remove`
+- `alias-note-hint`
+- `alias-note-hint-add`
+- `alias-note-hint-note`
+- `alias-note-hint-remove`
+- `alias-note-lock`
+- `alias-note-shared`
+- `alias-note-switch`
 - `alias-notes`
+- `alias-notes-problem`
 - `alias-number-integer`
 - `alias-number-locked`
 - `alias-number-max`
@@ -395,6 +406,11 @@ themselves.
 - `alias-type-locked`
 - `alias-types`
 - `alias-undo`
+- `alias-value-row`
+- `alias-values`
+- `alias-values-hints`
+- `alias-values-list`
+- `alias-values-switch`
 - `alias-warnings`
 
 **app**
@@ -1980,6 +1996,11 @@ themselves.
 - `tokens-window`
 - `tokens-window-sect`
 
+**value**
+- `value-combo`
+- `value-combo-own`
+- `value-note`
+
 **weight**
 - `weight-endings`
 - `weight-endings-add`
@@ -2327,7 +2348,7 @@ Since #651 step 5 the tab edits the build's values by alias: each row is a
 `cell-settings-alias` (`data-t-state` set, empty, changed, refused — a value its
 template or command does not take, which Apply sends and the controller
 refuses —, draft — the value a build still on its fields would take on its move,
-not editable — or unheld — the form holds no values). A build of an engine that
+not editable — or unheld — the form holds no values). A list, and a number, file or text with hints (#692), draw their field as a `value-combo` (`data-vc-kind` list or free; the field is `role=combobox`, its list `role=listbox` with `role=option` rows, `value-combo-own` is the line «or type your own»); the comment of the value chosen stands in `value-note`, and under a switch too. A build of an engine that
 starts from alias commands, still on its fields, shows `cell-settings-draft`
 (`data-t-state` fields — the form not filled yet —, asking, ready, failed or
 taken); ready carries `data-cell-settings-draft-take`, which puts the values in
@@ -3119,7 +3140,7 @@ engine IDs and groups only. The strip of engine IDs: `params-strip` with `params
 `alias-role-new`. The editor: `alias-editor` (`data-t-state` = `new`, `clean`, `dirty` or `viewer`) with `alias-name`, `alias-id-frame`,
 `alias-group-select`, `alias-comment`, `alias-role`, `alias-role-move`, the tiles `alias-type` (`data-t-state` = `on` or `off`), the settings of
 a number or a file, the tabs `alias-tab` (`data-t-state` = `ok` or `todo`) and `alias-tab-add`, the panel `alias-panel` with its command fields
-(`alias-command-line`, `alias-command-on`, `alias-command-off`, `alias-command-choices`), `alias-insert-v`, `alias-notes`, `alias-example`,
+(`alias-command-line`, `alias-command-on`, `alias-command-off`), the notes beside the values (#692: `alias-values` with `alias-values-list` in the panel of a list, `alias-values-hints` of a number, a file or a text, `alias-values-switch` of a switch; a row `alias-value-row` with its `alias-note-choice`, `alias-note-choice-note`, `alias-note-hint`, `alias-note-hint-note`, `alias-note-switch`, the acts `alias-note-choice-add`, `alias-note-choice-remove`, `alias-note-hint-add`, `alias-note-hint-remove`, the marks `alias-note-shared` and `alias-note-lock`, and `alias-notes-problem`), `alias-insert-v`, `alias-notes`, `alias-example`,
 `alias-copy-to` and `alias-tab-remove`, and the foot `alias-foot` with `alias-state`, `alias-undo`, `alias-save`, `alias-delete` or
 `alias-delete-system`. A refusal stands in `alias-message`. The windows: `alias-role-window` (`alias-role-to`, `alias-role-preview`,
 `alias-role-go-values`, `alias-role-go-role`) and `alias-engine-window` (`alias-slot`, `alias-engine-from`, `alias-engine-add`). The empty

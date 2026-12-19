@@ -61,7 +61,7 @@ export class AliasCommandText {
     // Keep alternatives even on a blank base line so validation can name the error.
     const places = type !== "text" && typed.places;
     if (!words.length && !places) return null;
-    const command = type === "list" ? { words, choices: typed.choices || [] } : { words };
+    const command = type === "list" ? { words, choices: (typed.choices || []).map((one) => one.trim()).filter(Boolean) } : { words };   // a blank row of the variants is no variant
     if (places) command.places = places;
     return command;
   }

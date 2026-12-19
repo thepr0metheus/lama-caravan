@@ -11,18 +11,26 @@ import { EngineGroups } from "./engine-groups.js";
 import { EngineIdLabel } from "./engine-id-label.js";
 import { ParamsList } from "./params-list.js";
 import { AliasTypeTiles } from "./alias-type-tiles.js";
+import { AliasValuesPane } from "./alias-values-pane.js";
 import { Button, Icon, Tabs } from "./ui-parts.js";
 import { errorWords, t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
 
 export class AliasEditor {
   /** The hooks of the fields that are many of one kind, each written whole (the registry of hooks reads them as they stand). */
-  static HOOKS = { min: "alias-number-min", max: "alias-number-max", unit: "alias-number-unit", line: "alias-command-line", on: "alias-command-on", off: "alias-command-off", choices: "alias-command-choices" };
+  static HOOKS = { min: "alias-number-min", max: "alias-number-max", unit: "alias-number-unit", line: "alias-command-line", on: "alias-command-on", off: "alias-command-off" };
 
   constructor({ catalog, engines, admin }) {
     Object.assign(this, { catalog, engines, admin });
     this.draft = null; this.tab = ""; this.message = ""; this.sample = ""; this.busy = false;
+    this.values = new AliasValuesPane(this);
   }
+
+  /** The rows of the notes of the values (#692): typed into the draft, pressed, and what stops «Save» in them. */
+  notesInput(el) { this.values.input_(el); }
+  notesPress(button) { return this.values.press(button); }
+  problemHtml() { return this.values.problemHtml(); }
+  get notesWrong() { return !!this.draft?.noteProblem; }
 
   /** The draft `draft` stands in the pane; the first engine ID it has a command for is the tab shown. */
   open(draft) { this.modelPath = ""; this.probe = null; this.draft = draft; this.tab = this.tabs[0] || ""; this.message = ""; this.sample = ""; }
@@ -158,7 +166,13 @@ export class AliasEditor {
     const lock = this.locked ? `<p class="alias-hint" data-t="alias-type-locked">${escapeHtml(t("paramsTypeLocked", { role: AliasCatalog.roleName(d.role) }))}</p>` : "";
     return `<div class="alias-block" data-t="alias-type-block"><h3>${escapeHtml(t("paramsFieldType"))}</h3>${tiles}${lock}${this.templateHtml()}</div>`
       + this.partHtml()
+      + this.valuesHtml()
       + `<div class="alias-block" data-t="alias-commands">${this.commandsHtml()}</div>`;
+  }
+
+  /** The block of the notes of the values, above the commands; a list has its rows in the tabs, so it has the problem line only. */
+  valuesHtml() {
+    return `<div class="alias-block" data-alias-values="" data-t="alias-values">${this.values.html()}<div data-alias-notes-problem="">${this.problemHtml()}</div></div>`;
   }
 
   partHtml() {
@@ -246,7 +260,7 @@ export class AliasEditor {
     if (d.type === "boolean") fields = area("on", "paramsCommandOn", typed.on || "") + area("off", "paramsCommandOff", typed.off || "");
     else {
       fields = area("line", "paramsCommand", typed.line || "");
-      if (d.type === "list") fields += area("choices", "paramsChoices", (typed.choices || []).join(", "));
+      if (d.type === "list") fields += this.values.choicesHtml(number);
     }
     const insert = d.type !== "boolean" && this.admin
       ? `<div class="alias-insert">${new Button({ kind: "plain", text: t("paramsInsertValue"), attrs: 'data-alias-insert-v="" data-t="alias-insert-v"' }).html()}<span class="alias-hint">${escapeHtml(t("paramsWhyValue"))}</span></div>` : "";
@@ -302,7 +316,7 @@ export class AliasEditor {
     const missing = d.missing;
     const status = d.isNew ? (missing.length ? t("paramsLeft", { what: missing.map((key) => t(`paramsMissing.${key}`)).join(", ") }) : t("paramsReadyToSave"))
       : d.dirty ? t("paramsUnsaved") : t("paramsAllSaved");
-    const save = new Button({ kind: "main", text: t("save"), icon: "save", disabled: !d.dirty || missing.length > 0 || this.boundsWrong || this.busy, attrs: 'data-alias-save="" data-t="alias-save"' }).html();
+    const save = new Button({ kind: "main", text: t("save"), icon: "save", disabled: !d.dirty || missing.length > 0 || this.boundsWrong || this.notesWrong || this.busy, attrs: 'data-alias-save="" data-t="alias-save"' }).html();
     const undo = new Button({ kind: "plain", text: t("paramsUndo"), disabled: !d.dirty || this.busy, attrs: 'data-alias-undo="" data-t="alias-undo"' }).html();
     const del = d.isNew ? ""
       : d.heldRole ? new Button({ kind: "quiet", icon: "locked", text: t("paramsSystemNoDelete"), attrs: 'data-alias-delete-system="" data-t="alias-delete-system"' }).html()

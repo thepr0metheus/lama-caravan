@@ -109,7 +109,8 @@ impl<'a, 'b> AgentAliases<'a, 'b> {
         let mut body = draft.clone();
         let fields = body.as_object_mut().ok_or_else(|| AppError::new("alias must be an object"))?;
         if fields.keys().any(|key| {
-            !["id", "name", "comment", "group", "template", "part", "commands", "place", "role"].contains(&key.as_str())
+            !["id", "name", "comment", "group", "template", "part", "commands", "place", "role", "valueNotes"]
+                .contains(&key.as_str())
         }) {
             return Err(AppError::new("unknown alias field"));
         }

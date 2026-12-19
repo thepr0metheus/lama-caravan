@@ -29,6 +29,7 @@ mod role_values;
 mod roles;
 mod service_fields;
 pub mod template;
+mod value_notes;
 mod values;
 pub use placed::{Destination, PlacedValue};
 
@@ -47,6 +48,7 @@ pub use ready::{AliasesLang, ReadyAliasesTable};
 pub use role_values::{AliasRoles, BuildRoles, RoleRefusal, RoleWriter};
 pub use service_fields::ServiceFields;
 pub use template::AliasTemplate;
+pub use value_notes::{ValueNote, ValueNotes};
 pub use values::{BuildValue, BuildValues};
 
 #[cfg(test)]
@@ -89,6 +91,8 @@ pub struct AliasRecord {
     pub part: Option<AliasPart>,
     /// Per-engine-ID commands (`"E1" -> AliasCommand`).
     pub commands: BTreeMap<String, AliasCommand>,
+    /// What each value is for (#692): one note to a value for every engine ID. None for an alias nobody wrote a note for.
+    pub notes: ValueNotes,
     /// The ID the alias was moved from (`aliasIdsMoved`, #651 step 7): none for an alias no move gave its ID. Read, never written back.
     pub was: Option<String>,
 }
@@ -119,6 +123,9 @@ impl AliasRecord {
         });
         if let Some(part) = &self.part {
             Coerce::put(&mut row, "part", part.json());
+        }
+        if !self.notes.is_none() {
+            Coerce::put(&mut row, "valueNotes", self.notes.json());
         }
         row
     }
@@ -221,10 +228,11 @@ impl Aliases {
         let template = AliasTemplate::read(raw.get("template"))?;
         let part = AliasPart::read(raw.get("part"), &template)?;
         let commands = Self::parse_commands(raw.get("commands"), &template, part.as_ref(), engine_ids, registry, true)?;
+        let notes = ValueNotes::read(raw.get("valueNotes"), &template)?;
         if let Some(r) = role {
             Self::stored_role_fit(r, &template, &commands)?;
         }
-        Ok(AliasRecord { id: key.to_string(), name, comment, group, place, role, template, part, commands, was: None })
+        Ok(AliasRecord { id: key.to_string(), name, comment, group, place, role, template, part, commands, notes, was: None })
     }
 
     pub(super) fn parse_commands(

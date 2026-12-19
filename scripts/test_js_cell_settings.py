@@ -618,7 +618,7 @@ out.openHtml = {
   context: [input(held, "context"), /inputmode="decimal" id="bv-context"/.test(held)],
   topP: [input(held, "top-p"), hint(held, "top-p")],
   flash: [...rowOf(held, "flash-attention").matchAll(/aria-pressed="(true|false)" data-cell-settings-value="flash-attention" data-cell-settings-word="([01]?)">([^<]*)</g)].map((m) => [m[2], m[1] === "true", m[3]]),
-  kv: [...rowOf(held, "kv-cache").matchAll(/<option value="([^"]*)"( selected)?>/g)].map((m) => [m[1], !!m[2]]),
+  kv: [...rowOf(held, "kv-cache").matchAll(/role="option" aria-selected="(true|false)"[^>]* data-vc-value="([^"]*)"/g)].map((m) => [m[2], m[1] === "true"]),
   lora: [input(held, "lora-adapter"), rows(held).find(([id]) => id === "lora-adapter")?.[1]],
   draft: [draftAsks.length, noteOf(held)],
   take: [...held.matchAll(/data-cell-settings-advice="([^"]+)" data-t="cell-settings-advice" data-t-id="c1:[^"]+"/g)].map((m) => m[1]),
@@ -1201,6 +1201,29 @@ out.openGone = [await cs.open("c0ffee", P.doc), cs.key, cs.holds("c1")];
   out.starClick = { now, toggled, favs: favorites.ids, foreign };
 }
 
+// ── the notes beside the values (#692): a list and the hints are a combo with a note under the value; a switch has its note under it ──
+{
+  const noted = { ...ANSWER, aliases: ANSWER.aliases.map((alias) => ({ ...alias,
+    ...(alias.id === "kv-cache" ? { valueNotes: [{ value: "f16", note: "full precision" }, { value: "q8_0", note: "half the memory" }] } : {}),
+    ...(alias.id === "context" ? { valueNotes: [{ value: "8192", note: "enough for chat" }, { value: "32768", note: "a long document" }] } : {}),
+    ...(alias.id === "flash-attention" ? { valueNotes: [{ value: "on", note: "needs a quantised V cache" }] } : {}) })) };
+  const fs = fresh();
+  const SP = page();
+  const SC = SP.cell("c1");
+  const sc = new CellSettings({ catalog: new Catalog({ meanings: DICT }), aliases: new Aliases(noted), admin: () => true });
+  sc.bind(SP.doc, { form: fs, confirm });
+  await sc.open("c1", SP.doc);
+  const held = SC.view._outer;
+  const kv = rowOf(held, "kv-cache"), ctx = rowOf(held, "context"), fa = rowOf(held, "flash-attention");
+  out.notes = {
+    kvCombo: [/role="combobox"/.test(kv), /readonly/.test(kv), /role="listbox"/.test(kv), (kv.match(/role="option"/g) || []).length,
+              (kv.match(/<div class="vc-note" data-t="value-note"><b>f16<\/b> — full precision<\/div>/g) || []).length, /q8_0<\/span><span class="vc-hint">half the memory/.test(kv)],
+    ctxCombo: [/role="combobox"/.test(ctx), !/readonly/.test(ctx), (ctx.match(/role="option"/g) || []).length, /data-t="value-combo-own"/.test(ctx), /<b>32768<\/b> — a long document/.test(ctx), /id="bv-context"/.test(ctx)],
+    switchNote: [/data-cell-settings-word="1"/.test(fa), /<b>on<\/b> — needs a quantised V cache/.test(fa)],
+    plain: [!/role="combobox"/.test(rowOf(held, "response-length")), /id="bv-response-length"/.test(rowOf(held, "response-length"))],
+  };
+}
+
 // ── adopt and release: a form filled by another hand (the launch builder), edited here as it stands ──
 {
   const fs = fresh();
@@ -1242,10 +1265,11 @@ out.openGone = [await cs.open("c0ffee", P.doc), cs.key, cs.holds("c1")];
   fs.calls.length = 0;
   const puts = () => fs.calls.filter((c) => c[0] === "values").map((c) => c[1]);
   sc.onInput({ target: inView({ match: "[data-cell-settings-value]", tagName: "INPUT", value: "8192", dataset: { cellSettingsValue: "context" } }) }, SP.doc);
-  const sel = inView({ match: "[data-cell-settings-value]", tagName: "SELECT", value: "q8_0", dataset: { cellSettingsValue: "kv-cache" } });
+  // A list is a readonly field of the combo (#692): the choice reaches the tab as an input, the way a typed value does.
+  const sel = inView({ match: "[data-cell-settings-value]", tagName: "INPUT", value: "q8_0", dataset: { cellSettingsValue: "kv-cache" } });
   sc.onInput({ target: sel }, SP.doc);
-  out.onSelectInput = puts().length;
   sc.onChange({ target: sel }, SP.doc);
+  out.onSelectInput = puts().length;
   out.onSelect = puts().map((one) => [one.context, one["kv-cache"]]);
   sc.onClick({ target: inView({ match: "[data-cell-settings-word]", dataset: { cellSettingsValue: "flash-attention", cellSettingsWord: "0" } }) }, SP.doc);
   out.onWord = puts().at(-1)?.["flash-attention"] ?? null;
@@ -1593,7 +1617,7 @@ def main():
     check(pv["rule"] == ["absent", "named", "gone", "gone"], "правило трёх состояний — значениями")
 
     print("открытие:")
-    check(got["bound"] == {"listeners": {"filled": 1, "saved": 1, "moved": 1}, "doc": ["click", "input", "change", "focusin"], "editor": True},
+    check(got["bound"] == {"listeners": {"filled": 1, "saved": 1, "moved": 1}, "doc": ["click", "keydown", "mousedown", "click", "input", "change", "focusin"], "editor": True},
           "bind: вкладка слышит «заполнена», «сохранена», «переехал»; слушатели страницы — один раз (negative: второй bind не добавляет)")
     check(got["noKeeper"] == ["undefined", "undefined"], "negative: хранитель правок диалога ушёл вместе с диалогом — вопрос задаёт вкладка")
     check(got["readState"] == {"reads": [False, True], "data": True},
@@ -1609,7 +1633,7 @@ def main():
           "переключатель — сегментами «вкл / выкл / не задано», нажат тот, что сказан (#651 шаг 5: значение может не быть задано — "
           "команда тогда не пишет флага; поля, которое форма пишет всегда, больше нет)")
     check(oh["kv"] == [["", False], ["f16", True], ["q8_0", False], ["q4_0", False]],
-          "список — выбором из слов команды на E1, со словом «не задано»; выбран тот, что сказан")
+          "список — комбо из слов команды на E1 (role=option), со словом «не задано»; выбран тот, что сказан")
     check(oh["lora"] == ["", "empty"], "алиас без поля сборки (LoRA) получает поле ввода, пустое: значение сборка держит, как любое")
     check(oh["draft"] == [0, None], "negative: сборка на значениях не спрашивает черновика и не рисует заметки")
     check(oh["take"] == ["top-p", "temperature"] or oh["take"] == ["temperature", "top-p"],
@@ -1982,9 +2006,17 @@ def main():
     check(rl == {"other": False, "mine": True, "key": "", "holds": False, "editorHome": "cellEditorHome", "again": False, "leave": True},
           "вкладка отпущена — редактор дома, правки ничьи; negative: чужую или уже отпущенную не отпускают")
 
+    print("пояснения к значениям (#692):")
+    nt = got["notes"]
+    check(nt["kvCombo"] == [True, True, True, 4, 1, True],
+          "список — комбо: поле только для чтения, listbox, 4 строки (не задано, f16, q8_0, q4_0), под выбранным f16 — его пояснение, у q8_0 пояснение в строке")
+    check(nt["ctxCombo"] == [True, True, 2, True, True, True],
+          "подсказки числа — комбо с вводом своего значения (поле не readonly), 2 строки и подпись «или введите своё»; окно сборки 32768 — под полем его пояснение; id поля прежний")
+    check(nt["switchNote"] == [True, True], "под переключателем — пояснение выбранного значения («вкл — …»)")
+    check(nt["plain"] == [True, True], "negative: алиас без пояснений — обычное поле, без комбо")
     print("обработчики:")
-    check(got["onSelectInput"] == 1 and got["onSelect"] == [["8192", "f16"], ["8192", "q8_0"]],
-          "поле ввода пишет на input, список — на change, не на input")
+    check(got["onSelectInput"] == 2 and got["onSelect"] == [["8192", "f16"], ["8192", "q8_0"]],
+          "поле ввода и список (поле комбо) пишут на input; negative: change ничего не пишет второй раз")
     check(got["onWord"] is False and got["onAdvice"] == "0.7",
           "сегмент переключателя несёт своё слово; «Взять» — совет своего алиаса")
     check(got["onPicker"] == [True, True] and got["onPick"] == [True, "E2"] and got["onCancel"] == [True, ""]

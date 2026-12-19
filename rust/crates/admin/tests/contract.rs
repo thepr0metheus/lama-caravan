@@ -1139,6 +1139,7 @@ fn the_values_a_build_s_fields_say_and_the_fields_the_form_writes_for_them() {
                 })
                 .collect(),
             part: row.part.clone(),
+            notes: admin::domain::aliases::ValueNotes::none(),
             was: None,
         })
         .collect();

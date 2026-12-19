@@ -160,3 +160,33 @@ button.alias-id-frame:focus-visible { outline: 2px solid var(--ui-act-strong); o
 .alias-check output { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .alias-masks textarea, .alias-command code { font-family: var(--ui-mono); overflow-wrap: anywhere; }
 .alias-command code:empty { display: none; }
+
+/* ── the notes beside the values of an alias (#692): a row is a value and its comment; a list's rows stand in the tab of its engine ID,
+   the hints of a number, a file or a text and a switch's two rows above the tabs, as the owner drew them (3A, 3B). ── */
+.alias-values { display: flex; flex-direction: column; gap: var(--ui-s2); min-width: 0; padding: var(--ui-s3); border: 1px dashed var(--ui-act); border-radius: var(--ui-r3);
+  background: color-mix(in srgb, var(--ui-act) 6%, transparent); }
+.alias-values > h4 { margin: 0; color: var(--ui-text); font: 650 var(--ui-fs-body)/1.3 var(--ui-font); }
+.alias-vhead, .alias-vrow { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 3fr) var(--ui-h-plain); align-items: center; gap: var(--ui-s2); }
+.alias-vhead { color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); letter-spacing: .04em; text-transform: uppercase; }
+.alias-vhead > span:last-child { grid-column: 2 / 4; }
+.alias-vrow .alias-vinput { min-width: 0; }
+.alias-vrow .alias-vinput[readonly] { color: var(--ui-muted); }
+.alias-vrow.is-fixed { grid-template-columns: minmax(96px, 1fr) minmax(0, 3fr); }
+.alias-vrow.is-fixed + .alias-vrow.is-fixed, .alias-vrow + .alias-vrow { margin-top: 0; }
+.alias-vfixed { padding: var(--ui-s1) var(--ui-s2); border-radius: var(--ui-r2); background: var(--ui-well); font-weight: 650; }
+.alias-shared { margin-left: var(--ui-s1); padding: 0 var(--ui-s2); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); color: var(--ui-muted); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.alias-vbtn, .alias-vlock { display: inline-flex; align-items: center; justify-content: center; width: var(--ui-h-plain); height: var(--ui-h-plain); padding: 0; border: 0; border-radius: var(--ui-r2);
+  background: transparent; color: var(--ui-muted); }
+.alias-vbtn { cursor: pointer; }
+.alias-vbtn:hover { color: var(--ui-bad); }
+.alias-vbtn:focus-visible, .alias-vadd:focus-visible, .alias-vinput:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.alias-vadd { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--ui-s1); padding: var(--ui-s1) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2);
+  background: var(--ui-well); color: var(--ui-text); font: 500 var(--ui-fs-fact)/1.2 var(--ui-font); cursor: pointer; }
+.alias-vadd:hover:not(:disabled) { border-color: var(--ui-act); }
+.alias-vadd:disabled { opacity: .5; cursor: default; }
+@media (max-width: 560px) {
+  .alias-vhead { display: none; }
+  .alias-vrow, .alias-vrow.is-fixed { grid-template-columns: minmax(0, 1fr) var(--ui-h-plain); }
+  .alias-vrow > :first-child { grid-column: 1 / 3; }
+  .alias-vrow.is-fixed > :last-child { grid-column: 1 / 3; }
+}

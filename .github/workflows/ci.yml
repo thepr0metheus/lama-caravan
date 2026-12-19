@@ -158,6 +158,8 @@ jobs:
           python3 scripts/test_js_catalog_workspace.py
           # /params as a list and a card (issue #496): the search, the card, the form in the card, the flag checked, the sets applied to an assembly.
           python3 scripts/test_js_params_page.py
+          # The notes beside the values of an alias (issue #692, step 3): the draft, the rows of /params, the build form's list and its keys, the words.
+          python3 scripts/test_js_alias_notes.py
           # The block «Engine IDs» on /engines (issue #649, step 2): the list, the form, the windows, the drag, the words.
           python3 scripts/test_js_engine_ids.py
           # Custom launch & adapters on engine IDs (issue #719, Variant A): expandable rows, launch window, custom engine creation, 6 languages.

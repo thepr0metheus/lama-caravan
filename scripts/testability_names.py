@@ -44,6 +44,16 @@ COMPOSED = {
     "machine-build-settings": "launch-settings.js: stable settings root remounted in the workspace; engine inspector above the page",
     "launch-set-editor": "launch-set-editor.js: native dialog owned by the shared editor",
     "param-group-editor": "param-group-editor.js: native dialog owned by the group editor",
+    # static/js/alias-values-pane.js — the rows of the notes of values (#692): AliasValuesPane.HOOKS, by the row's field or act
+    "alias-note-choice": "alias-values-pane.js: AliasValuesPane.HOOKS — a variant's word (list, tab of an engine ID)",
+    "alias-note-choice-note": "alias-values-pane.js: AliasValuesPane.HOOKS — the comment of a variant",
+    "alias-note-hint": "alias-values-pane.js: AliasValuesPane.HOOKS — a hint's value (number, file, text)",
+    "alias-note-hint-note": "alias-values-pane.js: AliasValuesPane.HOOKS — the comment of a hint",
+    "alias-note-switch": "alias-values-pane.js: AliasValuesPane.HOOKS — the comment of a switch's value (on, off)",
+    "alias-note-choice-add": "alias-values-pane.js: AliasValuesPane.HOOKS — «Add a row» of the variants",
+    "alias-note-choice-remove": "alias-values-pane.js: AliasValuesPane.HOOKS — the remove of a variant row",
+    "alias-note-hint-add": "alias-values-pane.js: AliasValuesPane.HOOKS — «Add a row» of the hints",
+    "alias-note-hint-remove": "alias-values-pane.js: AliasValuesPane.HOOKS — the remove of a hint row",
     # static/js/alias-window.js — the windows of /params and /engines: `data-t="${hook}"` and `data-t="${hook}-close"` of AliasWindow.open
     "alias-role-window": "alias-window.js: AliasWindow.open({hook}) — the window «Pass the role on» (#649)",
     "alias-role-window-close": "alias-window.js: AliasWindow.open({hook}) — its ✕",
@@ -72,7 +82,6 @@ COMPOSED = {
     "alias-command-line": "alias-editor.js: AliasEditor.panelHtml() — the command's line",
     "alias-command-on": "alias-editor.js: AliasEditor.panelHtml() — the command of a switch when on",
     "alias-command-off": "alias-editor.js: AliasEditor.panelHtml() — the command of a switch when off",
-    "alias-command-choices": "alias-editor.js: AliasEditor.panelHtml() — the allowed values of a list",
     "on-demand-cell-refusal": "on-demand-cell.js: OnDemandRefusal.html(…, {hook}) under the group's row of an assembly's page (#360)",
 
     # static/js/model-disk.js — the machine page's model disk (2026-11-03): a row's and a button's data-t handed to the part by name

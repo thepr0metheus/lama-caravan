@@ -227,6 +227,7 @@ mod tests {
                     AliasCommand::Words { words: vec![flag.to_string(), "{v}".to_string()] },
                 )]),
                 part: None,
+                notes: crate::domain::aliases::ValueNotes::none(),
                 was: None,
             };
             let number = AliasTemplate::Number { integer: true, min: Some(0.0), max: Some(1_048_576.0), unit: None };
@@ -1391,6 +1392,7 @@ mod tests {
                     AliasCommand::Words { words: vec!["--main-gpu".to_string(), "{v}".to_string()] },
                 )]),
                 part: None,
+                notes: crate::domain::aliases::ValueNotes::none(),
                 was: None,
             };
             ParamEntries::section(doc, "paramEntries").unwrap().insert(card.id.clone(), card.json());
@@ -1518,6 +1520,7 @@ mod tests {
                     AliasCommand::Words { words: vec!["--chat-template-kwargs".to_string(), "{v}".to_string()] },
                 )]),
                 part: None,
+                notes: crate::domain::aliases::ValueNotes::none(),
                 was: None,
             };
             ParamEntries::section(doc, "paramEntries").unwrap().insert(words.id.clone(), words.json());
@@ -3439,6 +3442,7 @@ mod tests {
                     AliasCommand::Words { words: vec!["--ctx".to_string(), "{v}".to_string()] },
                 )]),
                 part: None,
+                notes: crate::domain::aliases::ValueNotes::none(),
                 was: None,
             };
             ParamEntries::section(doc, "paramEntries").unwrap().insert(window.id.clone(), window.json());

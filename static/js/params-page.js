@@ -163,6 +163,7 @@ export class ParamsPage {
     if (root) root.dataset.tState = !this.admin ? "viewer" : this.editor.draft.isNew ? "new" : this.editor.draft.dirty ? "dirty" : "clean";
     swap("[data-alias-tabs]", this.editor.tabsHtml());
     swap("[data-alias-bounds]", this.editor.boundsHtml());
+    swap("[data-alias-notes-problem]", this.editor.problemHtml());
     if (this.editor.tab) {
       swap("[data-alias-notes]", this.editor.notesHtml(this.editor.tab));
       const line = card.querySelector('[data-t="alias-example-line"]');
@@ -204,7 +205,7 @@ export class ParamsPage {
 
   async save() {
     const d = this.editor.draft;
-    if (!this.admin || !d || !d.dirty || d.missing.length || this.editor.boundsWrong || this.editor.busy) return;
+    if (!this.admin || !d || !d.dirty || d.missing.length || this.editor.boundsWrong || this.editor.notesWrong || this.editor.busy) return;
     this.editor.busy = true; this.editor.message = ""; this.paintLive();
     try {
       const answer = await this.write("/api/aliases/put", d.payload());
@@ -335,6 +336,7 @@ export class ParamsPage {
       this.part("card")?.querySelector("[data-t=alias-message]")?.remove();
     }
     const key = el.dataset.aliasField;
+    if (el.dataset.aliasNotesField) return this.editor.notesInput(el);
     if (el.dataset.aliasPlace) return d.placeLine(this.editor.tab, el.dataset.aliasPlace, el.value);
     if (key === "part-model") { this.editor.modelPath = el.value; return; }
     if (key === "is-part") return d.selectPart(el.checked);
@@ -405,6 +407,7 @@ export class ParamsPage {
     if (target.closest("[data-alias-tab-add]")) return this.engineWindow.open(this.editor);
     if (by("alias-tab-remove") !== null) return this.removeTab(by("alias-tab-remove"));
     if (target.closest("[data-alias-insert-v]")) return this.insertValue();
+    if (target.closest("[data-alias-notes-act]")) return this.pressNotes(target.closest("[data-alias-notes-act]"));
     if (by("alias-copy-to") !== null) { this.editor.draft.copyCommand(this.editor.tab, by("alias-copy-to")); this.editor.tab = by("alias-copy-to"); return this.paintCard(); }
     if (target.closest("[data-alias-save]")) return this.save();
     if (target.closest("[data-alias-undo]")) return this.undo();
@@ -417,6 +420,15 @@ export class ParamsPage {
   setType(type) {
     const d = this.editor.draft; if (!this.admin || !d || this.editor.locked) return;
     d.setType(type); this.sampleReset(); this.paintCard(); this.paintRows();
+  }
+
+  /** «+» or the remove of a row of the notes of values: the rows are drawn again, and a new row takes the caret. */
+  pressNotes(button) {
+    if (!this.admin || !this.editor.draft || !this.editor.notesPress(button)) return;
+    this.paintCard();
+    const add = button.dataset.aliasNotesAct.endsWith("-add");
+    const boxes = this.part("card")?.querySelectorAll?.(`[data-alias-notes-field="${button.dataset.aliasNotesAct.startsWith("choice") ? "choice" : "hint"}"]`);
+    if (add && boxes?.length) boxes[boxes.length - 1].focus?.();
   }
 
   sampleReset() { this.editor.sample = ""; }
@@ -449,11 +461,11 @@ export class ParamsPage {
       const el = event.target;
       if (el.matches?.("[data-alias-query]")) { this.list.query = el.value; this.paintRows(); return; }
       if (el.matches?.("[data-alias-sample]")) { this.editor.sample = el.value; this.paintLive(); return; }
-      if (el.matches?.("[data-alias-field], [data-alias-command], [data-alias-place]") && !el.closest("dialog")) { this.field(el); this.paintLive(); }
+      if (el.matches?.("[data-alias-field], [data-alias-command], [data-alias-place], [data-alias-notes-field]") && !el.closest("dialog")) { this.field(el); this.paintLive(); }
     });
     this.doc.addEventListener("change", (event) => {
       const el = event.target;
-      if (el.closest?.("dialog") || !el.matches?.("[data-alias-field], [data-alias-command], [data-alias-place]")) return;
+      if (el.closest?.("dialog") || !el.matches?.("[data-alias-field], [data-alias-command], [data-alias-place], [data-alias-notes-field]")) return;
       this.field(el);
       if (el.matches("select, [type=checkbox]")) this.paintCard(); else this.paintLive();
     });

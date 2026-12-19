@@ -119,7 +119,7 @@ const groups=[{id:'g-mem',label:'Memory'},{id:'g-other',label:'Other'}];
 const longId='u-7c1e9a40-1234-4abc-8def-0123456789ab';
 const aliases=()=>[
  {id:longId,name:'Context',comment:'The window of tokens',group:'g-mem',place:1,role:'context',template:{type:'number',integer:true,min:0,max:10485760},commands:{E1:{words:['--ctx-size','{v}']},E2:{words:['--max-model-len','{v}']}}},
- {id:'u-flash',name:'Flash attention',comment:'Turns flash attention on',group:'g-mem',place:2,role:null,template:{type:'boolean'},commands:{E1:{on:['--flash-attn'],off:[]}}},
+ {id:'u-flash',name:'Flash attention',comment:'Turns flash attention on',group:'g-mem',place:2,role:null,template:{type:'boolean'},commands:{E1:{on:['--flash-attn'],off:[]}},valueNotes:[{value:'on',note:'needs a quantised V cache'}]},
  {id:'u-scale',name:'Scale',comment:'RoPE scale',group:'g-other',place:1,role:null,template:{type:'number',integer:false,min:0,max:2},commands:{}}];
 const templates={context:{type:'number',integer:true,min:0,max:10485760},parallel:{type:'number',integer:true,min:1,max:999999},jinja:{type:'boolean'}};
 const roles=()=>['context','parallel','jinja'].map((id)=>({id,holder:id==='context'?longId:null,template:templates[id]}));
@@ -148,14 +148,14 @@ const stored=aliases()[0];
 const draft=AliasDraft.of(stored);
 assert.equal(draft.dirty,false);assert.deepEqual(draft.missing,[]);assert.equal(draft.heldRole,'context');
 assert.deepEqual(draft.payload(),{id:longId,name:'Context',comment:'The window of tokens',group:'g-mem',template:{type:'number',integer:true,min:0,max:10485760},
-  commands:{E1:{words:['--ctx-size','{v}']},E2:{words:['--max-model-len','{v}']}}},'a held role is never in the payload');
+  commands:{E1:{words:['--ctx-size','{v}']},E2:{words:['--max-model-len','{v}']}},valueNotes:[]},'a held role is never in the payload; an alias with no note says so, with an empty list: a save with no field would keep what is stored (#692)');
 draft.name='Context length';assert.equal(draft.dirty,true);draft.markSaved();assert.equal(draft.dirty,false);
 const fresh=AliasDraft.blank('g-mem');
 assert.equal(fresh.isNew,true);assert.deepEqual(fresh.missing,['name','comment','type'],'what is empty is named, in the order of the form');
 fresh.name=' Mine ';fresh.comment='Why';fresh.setType('number');assert.deepEqual(fresh.missing,['command']);
 fresh.addTab('E1');fresh.typed.E1={line:'--mine {v}'};assert.deepEqual(fresh.missing,[]);
 fresh.role='parallel';
-assert.deepEqual(fresh.payload(),{name:'Mine',comment:'Why',group:'g-mem',template:{type:'number',integer:false},commands:{E1:{words:['--mine','{v}']}},role:'parallel'},'a new alias has no id; a free role is claimed once');
+assert.deepEqual(fresh.payload(),{name:'Mine',comment:'Why',group:'g-mem',template:{type:'number',integer:false},commands:{E1:{words:['--mine','{v}']}},valueNotes:[],role:'parallel'},'a new alias has no id; a free role is claimed once');
 fresh.markSaved();assert.equal(fresh.payload().role,undefined,'a role saved is not sent again');
 fresh.setType('boolean');assert.deepEqual(fresh.typed.E1,{on:'',off:''},'another kind of value: a switch does not keep a line with {v}');
 fresh.addTab('E2','E1');assert.deepEqual(fresh.typed.E2,fresh.typed.E1);assert.notEqual(fresh.typed.E2,fresh.typed.E1,'a copy is a copy');
@@ -308,6 +308,19 @@ assert.ok(card().includes(say('paramsRefuseNameTaken'))&&card().includes('role="
 assert.ok(!card().replace(/title="[^"]*"/g,'').includes('already belongs to alias'),'negative: the controller\'s English is not printed');
 assert.equal(page.editor.draft.name,'Scale','and the draft stays');refusal=null;page.undo();
 
+// the notes of the values (#692): a save of another field sends them whole, a value written twice is caught before the write
+writes.length=0;page.field({dataset:{aliasField:'comment'},value:'Flash again'});await page.save();
+assert.deepEqual(writes[0][1].valueNotes,[{value:'on',note:'needs a quantised V cache'}],'editing another field of the alias leaves its notes in the save');
+await page.choose(longId);writes.length=0;
+page.pressNotes({dataset:{aliasNotesAct:'hint-add'}});page.pressNotes({dataset:{aliasNotesAct:'hint-add'}});
+assert.equal(page.editor.draft.notes.length,2,'«+» adds a row of hints');
+page.field({dataset:{aliasNotesField:'hint',aliasNotesAt:'0'},value:'1.5',closest:()=>null});page.field({dataset:{aliasNotesField:'hint',aliasNotesAt:'1'},value:'1.5',closest:()=>null});
+assert.equal(page.editor.draft.noteProblem.key,'paramsNotesTwice');assert.ok(/data-alias-save=""[^>]*disabled/.test(page.editor.footHtml()),'a value twice: «Save» is off');
+await page.save();assert.equal(writes.length,0,'negative: the page says no, the controller is not asked, and its English is never seen');
+page.paintCard();assert.ok(card().includes(say('paramsNotesTwice',{value:'1.5'})),'the page says it in the screen\'s words');
+page.field({dataset:{aliasNotesField:'hint',aliasNotesAt:'1'},value:'1.75',closest:()=>null});
+await page.save();assert.deepEqual(writes[0][1].valueNotes,[{value:'1.5',note:''},{value:'1.75',note:''}],'once the value is its own the notes are sent whole');
+page.undo();
 // a new alias: in the right pane, no popup, and what is left is named
 dialogs.length=0;
 await page.newAlias('g-other');

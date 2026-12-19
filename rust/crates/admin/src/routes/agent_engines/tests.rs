@@ -668,6 +668,67 @@ fn the_agent_and_editor_store_identical_alias_rows() {
 }
 
 #[test]
+fn an_agent_reads_and_writes_the_notes_of_alias_values_as_the_editor_does() {
+    let stand = Stand::new("agent-alias-value-notes");
+    let write = json!({"action": "aliases.write", "target": {"groupId": "tabChat"}});
+    let read = json!({"action": "params.read", "target": {"groupId": "tabChat"}});
+    let (_, token) = stand.agent("Editor", json!([write, read]));
+    let notes =
+        json!([{"value": "Answer briefly.", "note": "short answers"}, {"value": "Think first.", "note": "slower, better"}]);
+    let draft = json!({"name": "System prompt", "comment": "Text before the chat.", "group": "tabChat", "template": {"type": "text"},
+                       "valueNotes": notes});
+    let (status, preview) = stand.as_agent(&token, "POST", "/api/agent/aliases/preview", Some(draft.clone()));
+    assert_eq!((status, preview["ok"].clone()), (200, json!(true)), "{preview}");
+    let (status, saved) = stand.as_agent(&token, "POST", "/api/agent/aliases/save", Some(draft.clone()));
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["alias"]["valueNotes"], notes);
+    let (_, found) = stand.as_agent(&token, "GET", "/api/agent/aliases/find?q=System", None);
+    assert_eq!(found["aliases"][0]["valueNotes"], notes, "the agent reads what it wrote");
+    let operator = stand.as_admin("GET", "/api/aliases", None).1;
+    let listed = operator["aliases"].as_array().unwrap().iter().find(|row| row["id"] == saved["id"]).unwrap();
+    assert_eq!(listed["valueNotes"], notes, "the page reads what the agent wrote");
+    // The same draft again changes nothing; the same draft with one note changed is a change.
+    let (_, again) = stand.as_agent(
+        &token,
+        "POST",
+        "/api/agent/aliases/save",
+        Some(json!({"id": saved["id"], "name": "System prompt",
+        "comment": "Text before the chat.", "group": "tabChat", "template": {"type": "text"}, "valueNotes": notes})),
+    );
+    assert_eq!(again["unchanged"], json!(true), "{again}");
+    // An agent that leaves the field out does not wipe the words of the owner: the alias is as it was.
+    let (_, left_out) = stand.as_agent(
+        &token,
+        "POST",
+        "/api/agent/aliases/save",
+        Some(json!({"id": saved["id"], "name": "System prompt",
+        "comment": "Text before the chat.", "group": "tabChat", "template": {"type": "text"}})),
+    );
+    assert_eq!(
+        (left_out["unchanged"].clone(), left_out["alias"]["valueNotes"].clone()),
+        (json!(true), notes.clone()),
+        "{left_out}"
+    );
+    // A value the alias's own rule refuses is the same keyed 400 on the agent's path.
+    let mut long = draft;
+    long["id"] = saved["id"].clone();
+    long["valueNotes"] = json!([{"value": "x".repeat(161), "note": "too long"}]);
+    let (status, refused) = stand.as_agent(&token, "POST", "/api/agent/aliases/save", Some(long));
+    assert_eq!((status, refused["key"].clone()), (400, json!("bvTextLength")), "{refused}");
+    // A token that may only read cannot write a note.
+    let (_, reader) = stand.agent("Reader", json!([{"action": "params.read", "target": {"groupId": "tabChat"}}]));
+    let (status, _) = stand.as_agent(
+        &reader,
+        "POST",
+        "/api/agent/aliases/save",
+        Some(json!({"id": saved["id"], "name": "System prompt",
+        "comment": "Text before the chat.", "group": "tabChat", "template": {"type": "text"}, "valueNotes": []})),
+    );
+    assert_eq!(status, 403);
+    assert_eq!(stand.app.admin.read(|doc| doc["paramEntries"][saved["id"].as_str().unwrap()]["valueNotes"].clone()), notes);
+}
+
+#[test]
 fn the_journal_is_searched_by_engine_and_machine() {
     let stand = Stand::new("agent-engines-journal");
     let (id, token) = stand.agent("Codex", json!([install_right("box", "maya"), install_right("box", "moonshine")]));

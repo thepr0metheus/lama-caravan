@@ -34,6 +34,7 @@ mod cases {
             template: AliasTemplate::Text,
             commands: BTreeMap::from([(E.to_string(), AliasCommand::Words { words: vec!["--x".into(), "{v}".into()] })]),
             part: None,
+            notes: ValueNotes::none(),
             was: None,
         }
     }

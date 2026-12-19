@@ -1,7 +1,7 @@
 //! `/api/aliases` write and preview operations: `preview`, `put` (create with server-minted `u-<uuid>` ID or update existing), `move_alias`
 //! (drag-and-drop reorder within or across groups in one save), and `remove` (refused while referenced by assemblies or launch sets).
 
-use super::{AliasIdMint, AliasPart, AliasRecord, AliasTemplate, Aliases};
+use super::{AliasIdMint, AliasPart, AliasRecord, AliasTemplate, Aliases, ValueNotes};
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::param_entries::ParamEntries;
 use crate::domain::param_favorites::ParamFavorites;
@@ -46,7 +46,10 @@ impl Aliases {
             }
             Some(ref tmpl) => match AliasPart::read(fields.get("part"), tmpl).and_then(|parsed| {
                 part = parsed;
-                Self::parse_commands(fields.get("commands"), tmpl, part.as_ref(), &engine_ids, registry, false)
+                let cmds = Self::parse_commands(fields.get("commands"), tmpl, part.as_ref(), &engine_ids, registry, false)?;
+                let before = own_id.as_deref().and_then(|id| existing.iter().find(|r| r.id == id));
+                ValueNotes::resolve(fields.get("valueNotes"), before.map(|r| (&r.template, &r.notes)), tmpl)?;
+                Ok(cmds)
             }) {
                 Ok(cmds) => {
                     if let Err(e) = Self::resolve_put_role(&existing, own_id.as_deref(), prev_role, fields, tmpl, &cmds) {
@@ -132,7 +135,9 @@ impl Aliases {
         let template = AliasTemplate::read(fields.get("template"))?;
         let part = AliasPart::read(fields.get("part"), &template)?;
         let commands = Self::parse_commands(fields.get("commands"), &template, part.as_ref(), &engine_ids, registry, false)?;
-        let prev_role = existing.iter().find(|r| r.id == id).and_then(|r| r.role);
+        let before = existing.iter().find(|r| r.id == id);
+        let notes = ValueNotes::resolve(fields.get("valueNotes"), before.map(|r| (&r.template, &r.notes)), &template)?;
+        let prev_role = before.and_then(|r| r.role);
         let role = Self::resolve_put_role(&existing, Some(id.as_str()), prev_role, fields, &template, &commands)?;
         Self::check_saved_sets_compatible(doc, &id, &template, &commands)?;
 
@@ -143,7 +148,8 @@ impl Aliases {
 
         let warnings = Self::duplicate_flag_warnings(&existing, Some(id.as_str()), &commands);
         let examples: Map<String, Value> = commands.iter().map(|(eid, c)| (eid.clone(), c.preview_example(&template))).collect();
-        let record = AliasRecord { id: id.clone(), name, comment, group, place, role, template, part, commands, was: None };
+        let record =
+            AliasRecord { id: id.clone(), name, comment, group, place, role, template, part, commands, notes, was: None };
         let value = record.json();
         ParamEntries::section(doc, "paramEntries")?.insert(id.clone(), value.clone());
         Ok(json!({
