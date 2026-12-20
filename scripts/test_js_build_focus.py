@@ -39,6 +39,8 @@ ROOT = Path(__file__).resolve().parent.parent
 HARNESS = r"""<!doctype html><html><body><div id="topologyLlamaServers"></div>
 <script type="module">
 const R = "/static/js/";
+const { BOARD_VIEW } = await import(R + "board-view.js");
+BOARD_VIEW.mark();
 const { MACHINE_BUILD: b } = await import(R + "machine-build.js");
 const { MachinePanes } = await import(R + "machine-head.js");
 const { MachineModels } = await import(R + "machine-models.js");
@@ -59,10 +61,10 @@ const lane = document.getElementById("topologyLlamaServers");
 let asked = 0;
 // What renderTopology does with the lane (static/js/topology-render.js): the lane drawn whole, then the builder told the page is drawn.
 let drawn = 0;
-const draw = () => { drawn += 1; MachinePanes.replace(lane, `<div class="machine">${b.html(line, "box", ctx)}</div>`); b.mounted(document); };
+const draw = () => { drawn += 1; MachinePanes.replace(lane, `<div class="machine">${b.html(line, BOARD_VIEW.machine, ctx)}</div>`); b.mounted(document); };
 b.bind(document, { redraw: draw, config: async () => { asked += 1; return null; }, aliases: async () => null,
   preview: async () => null });
-b.html(line, "box", ctx);
+b.html(line, BOARD_VIEW.machine, ctx);
 // The engine step picks an engine ID (issue #720): E1, llama-server's in the contract's engine IDs.
 b.pick("engine", "E1"); b.pick("quant", line.files[0]); b.pick("params", "set:s-test");
 b.step = "params";
@@ -84,15 +86,28 @@ window.__ready = true;
 class Quiet(http.server.SimpleHTTPRequestHandler):
     """Serves this tree and the page above; nothing else of the machine, and no log."""
 
+    ROUTES = ("/__harness__.html",)
+
     def translate_path(self, path):
         name = path.split("?")[0]
-        if name == "/__harness__.html":
+        if name in self.ROUTES:
             return str(self.server.harness)
         target = (ROOT / name.lstrip("/")).resolve()
         return str(target) if ROOT in target.parents else str(ROOT / "__missing__")
 
     def log_message(self, *args):
         pass
+
+
+class BoardPage(Quiet):
+    """BoardView reads the route once, when the first module imports it (#706)."""
+
+    MACHINE = "/machine"
+    ROUTES = ("/", MACHINE)
+
+    @classmethod
+    def machine_url(cls, server):
+        return f"http://127.0.0.1:{server.server_port}{cls.MACHINE}?host=box"
 
 
 class Chrome:
@@ -201,6 +216,7 @@ class BuildFocusTest:
             time.sleep(.2)
         else:
             raise RuntimeError("the test page did not come up")
+        self.expect("the builder opens on a machine", c.eval("document.documentElement.dataset.boardView"), "machine")
         c.click(self.FIELD)
         c.eval("window.__focus()")
         self.expect("the click gives the field the keyboard", self.state()["active"], True)
@@ -249,13 +265,13 @@ class Runner:
         harness = Path(tempfile.mkdtemp(prefix="caravan-focus-page-")) / "page.html"
         harness.write_text(HARNESS, encoding="utf-8")
         http.server.ThreadingHTTPServer.request_queue_size = 512
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), BoardPage)
         server.daemon_threads = True
         server.harness = harness
         threading.Thread(target=server.serve_forever, daemon=True).start()
         chrome = Chrome(binary)
         try:
-            chrome.open(f"http://127.0.0.1:{server.server_address[1]}/__harness__.html")
+            chrome.open(BoardPage.machine_url(server))
             problems = BuildFocusTest(chrome).run()
         except RuntimeError as error:
             problems = [str(error)]

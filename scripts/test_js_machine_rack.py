@@ -9,7 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
-from test_js_build_focus import Chrome, Quiet, ROOT
+from test_js_build_focus import BoardPage, Chrome, ROOT
 
 PAGE = r"""
 <body><main class="app-view topology-view active"><section class="topology-board">
@@ -19,6 +19,8 @@ PAGE = r"""
 </div></section></div></div></section></main>
 <script type="module">
 try {
+const {BOARD_VIEW} = await import("/static/js/board-view.js");
+BOARD_VIEW.mark();
 const {MACHINE_PICK, MachineHeadLive, MachinePanes} = await import("/static/js/machine-head.js");
 const {MACHINE_BUILD:b} = await import("/static/js/machine-build.js");
 const {MachineDrag, MACHINE_PLAN} = await import("/static/js/machine-plan.js");
@@ -41,7 +43,11 @@ setTopology({nodes:[node]});
 const charts=[];
 MACHINE_PICK.bind(document,{openChart:key=>charts.push(key)});
 const root=document.querySelector("#topologyLlamaServers"), live=new MachineHeadLive();
-const draw=()=>{MachinePanes.replace(root,NodesLane.nodesLaneHtml("box"));b.mounted(document);drawNodeTelemetry()};
+const draw=()=>{
+  MachinePanes.replace(root, BOARD_VIEW.isMachine ? NodesLane.nodesLaneHtml(BOARD_VIEW.machine) : MachineLane.machinesLaneHtml());
+  b.mounted(document);
+  drawNodeTelemetry();
+};
 const patch=()=>{live.patch(root,MachineLane.machineHeadOf(node));drawNodeTelemetry()};
 const report=()=>{node.gpus[0].memoryFreeMiB--;patch()};
 let resolve, writes=[], requests=[];
@@ -88,6 +94,11 @@ class RackTest:
         self.c = chrome
         self.output = os.getenv("RACK_SHOTS")
 
+    def screenshot(self, name):
+        if self.output:
+            data = self.c.call("Page.captureScreenshot")["data"]
+            Path(self.output, f"{name}.png").write_bytes(base64.b64decode(data))
+
     def measure(self, step):
         result = self.c.eval("""(()=>{
           const rect=s=>document.querySelector(s)?.getBoundingClientRect();
@@ -98,9 +109,7 @@ class RackTest:
             rect('.ui-lane-line')?.width,rect('.ui-lane-bar')?.width,rect('.machine-rack-lanes')?.width];
         })()""")
         print(self.width, step, result)
-        if self.output:
-            data = self.c.call("Page.captureScreenshot")["data"]
-            Path(self.output, f"{self.width}-{step}.png").write_bytes(base64.b64decode(data))
+        self.screenshot(f"{self.width}-{step}")
         if step == "empty":
             self.initial = result
         else:
@@ -158,6 +167,23 @@ class RackTest:
                 break
             time.sleep(.1)
         assert c.eval("!!window.draw"), c.eval("window.problem")
+
+    def memory_total(self, machine):
+        self.prepare(1440)
+        scope = ".machine-map-totals" if machine else ".machine-glance"
+        for lang, unit in (("ru", "ГиБ"), ("en", "GiB")):
+            self.c.eval(f"setLang('{lang}').then(draw)")
+            url, actual, total = self.c.eval(f"""(async () => {{
+              const el = document.querySelector('{scope} [data-node-metric-val="box:vram"]');
+              const rect = el?.getBoundingClientRect();
+              const visible = el?.checkVisibility({{opacityProperty:true, visibilityProperty:true}})
+                && document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2) === el;
+              return [location.href, (await import('/static/js/i18n.js')).lang, visible ? el.innerText : null];
+            }})()""")
+            print(url, actual, total)
+            self.screenshot(f"total{scope}-{lang}")
+            expected = "1.0 / 48.0 " + (unit if machine else "GB")
+            assert (actual, total) == (lang, expected), (url, actual, total, lang, expected)
 
     def run(self, width):
         self.prepare(width)
@@ -888,10 +914,10 @@ class Runner:
         links = [line.replace('href="/css/', 'href="/static/css/') for line in
                  (ROOT / "static/index.html").read_text().splitlines() if 'href="/css/' in line]
         http.server.ThreadingHTTPServer.request_queue_size = 512
-        with tempfile.TemporaryDirectory() as directory, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet) as server:
+        with tempfile.TemporaryDirectory() as directory, http.server.ThreadingHTTPServer(("127.0.0.1", 0), BoardPage) as server:
             server.harness = Path(directory, "page.html")
             viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">' if touch else ""
-            server.harness.write_text('<!doctype html><html data-board-view="machine">' + viewport + "".join(links) + PAGE)
+            server.harness.write_text('<!doctype html><html>' + viewport + "".join(links) + PAGE)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             chrome = Chrome(binary)
             try:
@@ -906,7 +932,7 @@ class Runner:
                             widths = (1440, 1024, 390)
                         devices = [(w, False) for w in widths] + ([(390, True)] if touch else [])
                         for width, mobile in devices:
-                            chrome.open(f"http://127.0.0.1:{server.server_port}/__harness__.html")
+                            chrome.open(BoardPage.machine_url(server))
                             try:
                                 if touch:
                                     RackTouch(chrome).run(width, mobile, case)
@@ -920,8 +946,12 @@ class Runner:
                                 chrome.call("Page.close")
                     assert not failures, failures
                     return
+                for machine, url in ((True, BoardPage.machine_url(server)), (False, f"http://127.0.0.1:{server.server_port}/")):
+                    chrome.open(url)
+                    RackTest(chrome).memory_total(machine)
+                    chrome.call("Page.close")
                 for width in (1440, 1409, 1024, 390):
-                    chrome.open(f"http://127.0.0.1:{server.server_port}/__harness__.html")
+                    chrome.open(BoardPage.machine_url(server))
                     RackTest(chrome).run(width)
             finally:
                 chrome.close()

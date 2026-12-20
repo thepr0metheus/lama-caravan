@@ -25,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from test_js_build_focus import Chrome, Quiet, ROOT
+from test_js_build_focus import BoardPage, Chrome, ROOT
 from test_js_machine_rack import PAGE
 
 #: A row of each panel's list: what a person goes to the panel for. The page here has no group of assemblies: «Сборки» shows its note.
@@ -111,9 +111,9 @@ class Runner:
                  (ROOT / "static/index.html").read_text().splitlines() if 'href="/css/' in line]
         problems = []
         http.server.ThreadingHTTPServer.request_queue_size = 512
-        with tempfile.TemporaryDirectory() as directory, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet) as server:
+        with tempfile.TemporaryDirectory() as directory, http.server.ThreadingHTTPServer(("127.0.0.1", 0), BoardPage) as server:
             server.harness = Path(directory, "page.html")
-            server.harness.write_text('<!doctype html><html data-board-view="machine">' + "".join(links)
+            server.harness.write_text('<!doctype html><html>' + "".join(links)
                                       + PAGE.replace("setState({models:[],artifacts:[]});", MODELS))
             server.daemon_threads = True
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -121,7 +121,7 @@ class Runner:
             try:
                 for width in (1440, 1024, 390):
                     for tab in ROWS:
-                        chrome.open(f"http://127.0.0.1:{server.server_port}/__harness__.html")
+                        chrome.open(BoardPage.machine_url(server))
                         problems += EdgeDrawerTest(chrome, width).run(tab)
                         chrome.call("Page.close")
             except RuntimeError as error:
