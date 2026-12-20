@@ -642,7 +642,10 @@ PINS = [
         // What a drop sends, in the drag's own order: the drop told, the drag over at once (`end`), then the request on its way.
         const run = async (cellId, facts, place, over = {}) => { const v = viewOf({ shown, ...over });
           v.view.drop.take(cellId, facts); v.view.drop.hover(place); const sent = v.view.drop.drop(place); v.view.drop.end(); const took = await sent;
-          await settle(); return { took, writes: v.log.writes, asks: v.log.asks, opts: v.log.opts, rereads: v.log.rereads, words: [...v.view.listWords.values()] }; };
+          await settle();
+          const words = [...v.view.listWords.values()];
+          if (v.view.drop.refusal) words.push(v.view.drop.refusal.words);
+          return { took, writes: v.log.writes, asks: v.log.asks, opts: v.log.opts, rereads: v.log.rereads, words }; };
         const IN = { groupId: "g1a2b3c4d", way: "in" }; const OUT = { groupId: "g1a2b3c4d", way: "out" };
         const keyed = Object.assign(new Error("c7 runs on GPU 0, the group holds GPU 1"), { data: { key: "onDemandJoinCard", params: { cell: "c7", runs: "GPU 0", holds: "GPU 1" } } });
         const lone = viewOf({ shown: [group({ cells: [cell("c1", "Flash-Basalt", { mark: "open" })] })] });
@@ -662,7 +665,7 @@ PINS = [
                       offView.view.drop.question(offView.view.groups().forHost("hotel")[0], new OnDemandCarry({ cellId: "c1", runs: true }))] }; })()''',
      '''{"stoppedIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": [], "opts": [], "rereads": 1, "words": []},
         "runningIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": [], "opts": [], "rereads": 1, "words": []},
-        "refusedIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
+        "refusedIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": ["The assembly did not join the group: this assembly starts on GPU 0, 1 at once. In a group an assembly runs on one card."]},
         "sameIn": {"took": false, "writes": [], "asks": [], "opts": [], "rereads": 0, "words": []},
         "unknownIn": {"took": true, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c5"}]], "asks": [], "opts": [], "rereads": 1, "words": []},
         "controllerSaysNo": {"took": false, "writes": [["/api/on-demand/group/add", {"groupId": "g1a2b3c4d", "cellId": "c7"}]], "asks": [], "opts": [], "rereads": 0,
@@ -682,10 +685,45 @@ PINS = [
         "questions": ["Flash-Basalt finishes its answers and stops.", "Flash-Basalt finishes its answers and stops."]}''',
      "бросок шлёт один запрос: в группу — add {groupId, cellId} для остановленной и работающей одинаково, без вопроса и без switchOn; из группы "
      "— remove, работающая — после вопроса словами макета («доведёт ответы и остановится», «Вынести и остановить»), стоящая — без вопроса; "
-     "после принятого — флот читается заново; отказ контроллера — под головой группы словами страницы по его ключу; машина не остановила — "
+     "после принятого — флот читается заново; отказ при добавлении виден отдельно от состояния карты; машина не остановила — "
      "так и сказано; без вердикта (unknown) спрашивается контроллер; negative: вердикт «нельзя» и своя группа не шлют ничего, «нет» на вопрос — "
      "ничего, «вынести» не своей группы, чужая группа, зритель и бросок без несомой сборки — ничего; у выключенной и одинокой группы вопрос не "
      "обещает, что карту возьмёт следующая"),
+
+    ("drop_conflict_and_cancel", '',
+     '''await (async () => {
+        const params = { cell:"c7", twin:"c2", name:"<shared>", host:"sabre" };
+        const place = { groupId:"g1a2b3c4d", way:"in" };
+        const refused = { cellId:"c7", may:false, key:"onDemandJoinTwin", params };
+        const {view,log} = viewOf({shown:[group({admits:[refused]})]});
+        const missing = [];
+        try {
+          for (const lang of ["ar","de","en","es","ru","zh"]) {
+            await I.setLang(lang);
+            for (const key of ["onDemandJoinTwin","onDemandJoinMachineTwin"]) {
+              refused.key = key;
+              view.drop.take("c7");
+              view.drop.hover(place);
+              await view.drop.drop(place);
+              view.drop.end();
+              const html = headOf(view.list(NODE)).html;
+              if (!["c7","c2","&lt;shared&gt;","MODEL_NAME",'role="alert"'].every(x => html.includes(x))
+                  || html.includes("<shared>")) missing.push([lang,key]);
+            }
+          }
+        } finally { await I.setLang("en"); }
+        const late = viewOf({shown:[group({admits:ADMITS})],fail:new Error("late")});
+        let release;
+        late.log.gate = new Promise(resolve=>{release=resolve;});
+        late.view.drop.take("c7");
+        const sent = late.view.drop.drop(place);
+        late.view.drop.end();
+        late.view.drop.take("c8"); late.view.drop.hover(place); late.view.drop.end();
+        release(); await sent;
+        return [missing,log.writes.length,late.view.drop.refusal];
+      })()''',
+     '''[[],0,null]''',
+     "#732: оба номера и общее имя на шести языках, разметка экранирована. Поздний ответ не выдаёт отмену нового переноса за отказ"),
 
     ("drop_words_ru", '',
      '''await (async () => { await I.setLang("ru");

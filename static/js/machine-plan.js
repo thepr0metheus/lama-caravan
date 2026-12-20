@@ -699,7 +699,7 @@ export class MachineDrag {
     // The lanes take a stopped cell that can start and a working one that can stop; the places beside them may take one the lanes would not.
     const lanes = standing ? !!facts.launch : facts.group === "holds" && !!facts.stop;
     if (!lanes && !this.aside.carries(cellId)) return;
-    this.press = { cellId, x: e.clientX, y: e.clientY, moved: !standing, lanes };
+    this.press = { cellId, x: e.clientX, y: e.clientY, moved: !standing, lanes, fromList: el.closest?.(MachineDrawer.BUILDS) };
   }
 
   /** What a press on a part's grip takes (`PART`): the part in hand where some lane takes it, else nothing — a part every lane refuses, or one
@@ -793,7 +793,7 @@ export class MachineDrag {
   }
 
   begin() {
-    const { cellId, moved, lanes, part = null } = this.press;
+    const { cellId, moved, lanes, fromList, part = null } = this.press;
     this.drag = { cellId, moved, lanes, part, saved: this.plan.snapshot(), key: null, result: null, beside: null };
     this.press = null;
     this.plan.dragging = true;
@@ -802,9 +802,10 @@ export class MachineDrag {
     this.plan.says = part ? part.says(this.node()) : null;
     if (!part) this.aside.take(cellId, this.factsOf(cellId) || {});
     this.doc.documentElement?.classList?.add?.("machine-dragging");
-    // Leave room below the lanes for the group targets, even with the phone's wrapped header.
-    const map = !part && this.doc.querySelector?.(".machine-map");
-    if (map?.getBoundingClientRect?.().bottom > this.doc.defaultView?.innerHeight * 0.6) map.scrollIntoView({ block: "start" });
+    if (fromList) {
+      MachineDrawer.show(fromList, "pinned");
+      this.doc.documentElement.classList.add("machine-from-builds");
+    } else if (!part) MachineDrawer.exposeMap(this.doc);
     this.tag = this.doc.createElement?.("div") || null;
     if (this.tag) {
       this.tag.className = "machine-drag-tag";
@@ -821,7 +822,7 @@ export class MachineDrag {
    *  (`BLOCK`), or {beside} — a place beside the lanes (`aside`) —, or nothing. */
   under(x, y) {
     let el = this.doc.elementFromPoint?.(x, y);
-    if (!this.drag?.part && MachineDrawer.carry(this.doc, el)) el = this.doc.elementFromPoint?.(x, y);
+    if (!this.drag?.part && MachineDrawer.carry(this.doc, el, y)) el = this.doc.elementFromPoint?.(x, y);
     // A part in hand lies on a shelf of the machine's disks too: the shelf is a lane of the disk then, by its word ("shelf:cache").
     const shelf = this.drag?.part ? el?.closest?.('[data-t="machine-map-shelf"]') : null;
     if (shelf) return { target: `shelf:${String(shelf.dataset.tId || "")}`, occupant: "" };
@@ -953,7 +954,7 @@ export class MachineDrag {
     this.plan.targets = null;
     this.plan.says = null;
     this.aside.end();
-    this.doc.documentElement?.classList?.remove?.("machine-dragging");
+    this.doc.documentElement?.classList?.remove?.("machine-dragging", "machine-from-builds");
     this.tag?.remove?.();
     this.tag = null;
   }

@@ -133,6 +133,8 @@
 .machine-rack-flow { position: absolute; left: 0; top: 0; z-index: 3; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .machine-rack-flow .cable-flow { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--ui-flow-ink) 75%, transparent)); }
 .machine-rack-flow .cable-flow-stop { stop-color: var(--ui-flow-ink); }
+/* Chrome would undo edge scrolling when the live patch replaces the row it anchored to. */
+.machine-from-builds .machine-rack-list > .ui-legend { overflow-anchor: none; }
 .machine-rack-list .ui-legend-item { position: static; }
 .machine-rack-list .ui-legend-more { top: auto; translate: 0 calc(-1 * var(--legend-scroll, 0px)); }
 /* Every phase one compact row (issue #69, the owner: «да, норм. И шрифт еще там можно по меньше чтобы помещалось»): the dot says the phase —
@@ -560,15 +562,15 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
   font: 650 var(--ui-fs-body)/1.3 var(--ui-font); }
 .machine-panel-head button { width: 32px; height: 32px; padding: 0; color: inherit; }
 .machine-drawer .machine-builds { width: min(430px, calc(100vw - 42px)); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
-.machine-dragging .machine-drawer .machine-builds {
+.machine-dragging:not(.machine-from-builds) .machine-drawer .machine-builds {
   --start: max(var(--map-bottom, 0px), var(--machine-drawer-top));
   top: calc(var(--start) - var(--machine-drawer-top));
   max-height: calc(100dvh - var(--start) - 8px);
   transition: none;
 }
 @media (max-height: 484px) {
-  .machine-dragging .machine-builds .machine-panel-head { display: none; }
-  .machine-dragging .machine-drawer .machine-builds { padding-block: 0; }
+  .machine-dragging:not(.machine-from-builds) .machine-builds .machine-panel-head { display: none; }
+  .machine-dragging:not(.machine-from-builds) .machine-drawer .machine-builds { padding-block: 0; }
   .machine-drawer { gap: 2px; }
   .machine-drawer .edge-label { min-height: 0; height: calc((100dvh - var(--machine-drawer-top) - 10px) / 3); }
   .machine-drawer .edge-label span { max-height: 100%; }
@@ -1104,3 +1106,24 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
 .rack-smart dl { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(48%); column-gap: var(--ui-s2); margin: var(--ui-s1) 0; }
 .rack-smart dt { color: var(--ui-muted); }
 .rack-smart dd { margin: 0; text-align: end; }
+
+/* A fixed notice leaves the row under the pointer in place, including in a scrolled list. */
+.on-demand-drop-notice {
+  position: fixed; z-index: 3; top: 35dvh; right: 480px; width: min(400px, calc(100vw - 496px));
+  max-height: 60dvh; overflow: auto; overscroll-behavior: contain;
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--ui-s2);
+  padding: var(--ui-s3); border-radius: var(--ui-r2); border: 1px solid var(--ui-bad);
+  background: var(--panel); color: var(--ui-text); box-shadow: var(--shadow);
+  font: 500 var(--ui-fs-fact)/1.5 var(--ui-font); text-align: start; white-space: normal; overflow-wrap: anywhere;
+}
+.on-demand-drop-notice > span { grid-column: 1 / -1; }
+.on-demand-drop-notice > strong { color: var(--ui-bad); }
+.machine-builds:has(.on-demand-drop-notice) { transition: none; }
+.on-demand-list-drop[data-od-over][data-t-state="no"]::before {
+  content: ""; display: inline-block; width: 1em; height: 1em; background: currentColor; mask: var(--icon-blocked) center / contain no-repeat;
+}
+.machine-dragging .on-demand-drop-notice { pointer-events: none; }
+.machine-dragging:has(.on-demand-drop-notice) .machine-drag-tag { visibility: hidden; }
+@media (max-width: 800px) {
+  .on-demand-drop-notice { top: 8px; right: 42px; width: calc(100vw - 52px); max-height: 45dvh; }
+}

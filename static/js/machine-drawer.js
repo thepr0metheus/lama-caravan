@@ -102,14 +102,27 @@ export class MachineDrawer {
     });
   }
 
+  /** Leave room below the lanes for the group targets, even with the phone's wrapped header. */
+  static exposeMap(doc) {
+    const map = doc.querySelector?.(".machine-map");
+    if (map?.getBoundingClientRect?.().bottom > doc.defaultView?.innerHeight * 0.6) map.scrollIntoView({ block: "start" });
+  }
+
   /** Touch can capture the pointer on its source. Read the real drop surface, including a tab reached from a lane. */
-  static carry(doc, el) {
+  static carry(doc, el, y) {
     const tab = el?.closest?.(".edge-label")?.closest?.(MachineDrawer.TAB);
     if (tab && tab.dataset.open !== "pinned") MachineDrawer.show(tab, "pinned");
     const builds = doc.querySelector?.(MachineDrawer.BUILDS);
     if (!builds) return false;
+    // Keep a list drag over its original rows. Going above the panel exposes the lanes even on a phone.
+    const fromList = doc.documentElement?.classList?.contains?.("machine-from-builds");
+    if (fromList) {
+      if (y >= builds.querySelector(".machine-builds").getBoundingClientRect().top) return false;
+      MachineDrawer.exposeMap(doc);
+      doc.documentElement.classList.remove("machine-from-builds");
+    }
     const bottom = doc.querySelector(".machine-map").getBoundingClientRect().bottom + "px";
-    if (builds.style.getPropertyValue("--map-bottom") === bottom) return false;
+    if (builds.style.getPropertyValue("--map-bottom") === bottom) return !!fromList;
     builds.style.setProperty("--map-bottom", bottom);
     return true;
   }

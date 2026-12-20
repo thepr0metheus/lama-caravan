@@ -66,7 +66,7 @@ export class OnDemandView {
   list(node) {
     const openMenu = this.doc.querySelector?.('[data-t="on-demand-list-menu"] > .ui-menu-list:not([hidden])')?.parentElement?.dataset?.tId;
     return new OnDemandList({ groups: node ? this.groups().forHost(node.id) : [], said: this.read(), node, admin: this.admin(),
-                              panels: this.panels, typed: this.typed, busy: this.listBusy, words: this.listWords, carry: this.drop.carry,
+                              panels: this.panels, typed: this.typed, busy: this.listBusy, words: this.listWords, carry: this.drop.carry, refusal: this.drop.refusal,
                               blocked: this.listBlocked, openMenu, choice: this.listChoice, name: this.name, facts: this.facts, ceilings: this.ceilings });
   }
 
@@ -167,6 +167,7 @@ export class OnDemandView {
   chooseTransfer(groupId, way) {
     if (!this.listGroup(groupId) || this.listBusy.has(OnDemandList.groupKey(groupId))) return;
     this.listWords.delete(OnDemandList.menuKey(groupId));
+    this.drop.clearFeedback();
     this.listChoice = way ? { groupId, way } : null;
     this.redraw();
     this.focusTransfer(groupId, way);
@@ -224,6 +225,11 @@ OnDemandView.LIST_PRESSES = {
   switch: (view, said) => view.switchGroup(said.odListGroup, "switch", "", said.odListOn === "true"),
   "take-and-switch": (view, said) => view.switchGroup(said.odListGroup, "take-and-switch", said.odListCell),
   "stop-and-switch": (view, said) => view.switchGroup(said.odListGroup, "stop-and-switch", said.odListCell),
+  "dismiss-drop": (view, said) => {
+    view.drop.clearFeedback();
+    view.redraw();
+    view.focusTransfer(said.odListGroup, null);
+  },
   "choose-in": (view, said) => view.chooseTransfer(said.odListGroup, "in"),
   "choose-out": (view, said) => view.chooseTransfer(said.odListGroup, "out"),
   "choose-back": (view, said) => view.chooseTransfer(said.odListGroup, null),
@@ -264,6 +270,7 @@ OnDemandView.prototype.submitted = function submitted(event) {
 /** One write per group, from confirmation through the next reading. `feedback` says where the controller's refusal belongs. */
 OnDemandView.prototype.listWrite = async function listWrite(key, path, body, {
   refused, taken = () => {}, feedback = key, confirm = null, reread = false, rereadOnRefusal = false, focus = null,
+  showRefusal = (err) => this.listWords.set(feedback, refused(err)),
 }) {
   if (this.listBusy.has(key)) return false;
   this.listBusy.add(key);
@@ -280,7 +287,7 @@ OnDemandView.prototype.listWrite = async function listWrite(key, path, body, {
       took = true;
       taken(said);
     } catch (err) {
-      this.listWords.set(feedback, refused(err));
+      showRefusal(err);
     }
     await this.refresh();
     if (reread && (took || rereadOnRefusal)) await this.reread();

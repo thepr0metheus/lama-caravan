@@ -3609,8 +3609,9 @@ group at a time): into a group one `POST /api/on-demand/group/add {groupId, cell
 `switchOn`: a group switched off stops a running one once its answers end, and the place says so before the drop —; a verdict «no» and its own
 group send nothing; out of its own group one `POST /api/on-demand/group/remove {groupId, cellId}`, a running one after the question «Take the
 assembly out of the group?» (it finishes its answers and stops; the group's next assembly takes the card, where the group is on and has one),
-one that stands with none. A refusal stands under the group's head in the controller's words, a stop the machine did not make is said there,
-and after a drop the controller took the fleet is read again (`reread`), so the lanes say the move at once. A viewer's drop sends nothing.
+one that stands with none. A refused add stays visible in a separate notice after release (#732), whether the controller supplied the
+reason in `admits` or in its response to the write. A new drag clears it. The group header keeps its card status. A failed stop is reported
+under the header. A successful drop refreshes the fleet (`reread`). A viewer's drop sends nothing.
 The way in without a pointer is the row over an assembly's conversation (on-demand-cell.js, issue #335), open for a running and a stopped one
 alike since issue #456. Words: `onDemandDrop*`, `onDemandOutAsk*`, `onDemandDragTip`, `onDemandJoin*`, six languages
 (scripts/test_js_on_demand_list.py; the drag's side: scripts/test_js_machine_plan.py `section_aside`).

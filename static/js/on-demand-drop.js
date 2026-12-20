@@ -16,6 +16,27 @@
 // assembly taken in (`switchOn`), or with the one outside it stopped first (`group/switch` with `stopCellId`) — is the group's switch, not a drop.
 import { OnDemandList } from "./on-demand-list.js";
 import { errorWords, t } from "./i18n.js";
+import { Button } from "./ui-parts.js";
+import { escapeHtml } from "./utils.js";
+
+/** A refused add survives redraws without displacing the target or replacing the card holder's warning. */
+class DropRefusal {
+  constructor(groupId, cellId, error) {
+    Object.assign(this, { groupId, cellId, error });
+  }
+
+  get words() {
+    return t("onDemandJoinRefused", { error: errorWords(this.error) });
+  }
+
+  html(group, card) {
+    if (this.groupId !== group.id || group.member(this.cellId)) return "";
+    const close = new Button({ kind: "icon", icon: "close", label: t("close"),
+      attrs: `data-od-list-press="dismiss-drop" data-od-list-group="${escapeHtml(group.id)}"` });
+    return `<div class="on-demand-drop-notice" role="alert"><strong>${escapeHtml(card)}</strong>${close.html()}`
+      + `<span>${escapeHtml(this.words)}</span></div>`;
+  }
+}
 
 /** What the rack's drag carries beside the lanes, and the place under the pointer: a value made anew at each move, read by the list to draw its
  *  places (on-demand-list.js) and by the drop to decide what it sends. `runs` — whether the assembly runs now, as the page reads it
@@ -95,13 +116,19 @@ export class OnDemandCarry {
 
 /** The places beside the lanes the rack's drag carries an assembly to (machine-plan.js MachineDrag `aside`): a group's section, which takes it
  *  in, and the place over its own group, which takes it out. It holds the carry while a drag lasts (`carry`, null between two drags) and sends
- *  the drop through the view's writes (on-demand-view.js `listWrite`): one at a time per group, refused in the controller's words under the
- *  group's head, the reading of the groups and of the fleet taken again after a write the controller took. */
+ *  the drop through the view's writes (on-demand-view.js `listWrite`): one at a time per group, with fresh readings after a successful write. */
 export class OnDemandDrop {
   /** `view` — the screen of the groups (on-demand-view.js OnDemandView): its reading, its writes, its question and its page. */
   constructor(view) {
     this.view = view;
+    this.clearFeedback();
     this.carry = null;
+  }
+
+  /** A late write belongs to its own drag, never to a newer attempt or its cancellation. */
+  clearFeedback() {
+    this.latest = null;
+    this.refusal = null;
   }
 
   /** Whether the drag may carry an assembly beside the lanes now: the list of this page takes assemblies into its groups and out of them
@@ -120,6 +147,7 @@ export class OnDemandDrop {
   /** The drag took the assembly `cellId`; `facts` — what the page's builder said of it. Carried to the groups only where the list takes it: the
    *  lanes take a viewer's drag too (a start or a stop is not the account's to say there, the controller refuses it), and the groups must not. */
   take(cellId, facts = {}) {
+    this.clearFeedback();
     this.carry = this.carries() ? new OnDemandCarry({ cellId, runs: OnDemandDrop.runs(facts) }) : null;
   }
 
@@ -164,15 +192,22 @@ export class OnDemandDrop {
     return place.way === "out" ? this.takeOut(group, carry) : this.takeIn(group, carry);
   }
 
-  /** Into `group`: one add. Its own group and a verdict that refuses it send nothing — the place said why; one nobody gave a verdict of is asked
-   *  of the controller all the same, and its refusal stands under the group's head. */
+  /** Only a release records a refusal. Hover and Escape never do. Use the same wording for a failed write. */
   async takeIn(group, carry, menu = null) {
-    if (["same", "no"].includes(carry.verdict(group))) return false;
+    const verdict = carry.verdict(group);
+    if (verdict === "same") return false;
+    if (!menu) this.latest = carry;
+    const show = (err) => {
+      if (this.latest === carry) this.refusal = new DropRefusal(group.id, carry.cellId, err);
+    };
+    if (verdict === "no") {
+      if (!menu) show(group.admitOf(carry.cellId));
+      return false;
+    }
     const key = OnDemandList.groupKey(group.id);
     const confirm = menu && carry.runs ? () => this.inQuestion(group, carry) : null;
     return this.view.listWrite(key, "/api/on-demand/group/add", { groupId: group.id, cellId: carry.cellId }, {
-      ...menu, confirm, reread: true,
-      refused: menu ? errorWords : (err) => t("onDemandJoinRefused", { error: errorWords(err) }),
+      ...menu, confirm, reread: true, refused: errorWords, showRefusal: menu ? undefined : show,
     });
   }
 

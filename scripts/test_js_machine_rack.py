@@ -9,6 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
+from rack_drop import RackDrop
 from rack_health import DiskHealthTest
 from test_js_build_focus import BoardPage, Chrome, ROOT
 
@@ -82,7 +83,8 @@ const finish=(error=false,count=1)=>{
 b.read="read"; b.warnings={}; b.sets=[];
 b.bind(document,{admin:()=>true,write,trainNode:()=>node,patch,redraw:draw,saved:()=>{},notes:()=>({texts:{},unread:false})});
 MachineDrawer.bind(document,()=>false);
-new MachineDrag().bind(document,{node:()=>node,cells:()=>MACHINE_PICK.cells,parts:(id,key)=>b.carryOf(id,key),patch});
+const {ON_DEMAND} = await import("/static/js/on-demand-view.js");
+new MachineDrag().bind(document,{aside:ON_DEMAND.drop,name:id=>MACHINE_PICK.nameOf(id),node:()=>node,cells:()=>MACHINE_PICK.cells,parts:(id,key)=>b.carryOf(id,key),patch});
 draw();
 Object.assign(window,{charts,draw,patch,report,finish,writes,requests,b,node,selectCell:(id)=>{b.inspect(id);draw()},setLang});
 } catch(e){window.problem=e.stack}
@@ -909,7 +911,7 @@ class RackTouch(RackReview):
 
 
 class Runner:
-    def run(self, review=False, touch=False, health=False):
+    def run(self, review=False, touch=False, health=False, drop=False):
         binary = Chrome.find()
         if not binary:
             print("SKIPPED: Chrome not found")
@@ -924,6 +926,14 @@ class Runner:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             chrome = Chrome(binary)
             try:
+                if drop:
+                    for width, height in ((1432, 952), (1432, 480), (390, 640)):
+                        chrome.open(BoardPage.machine_url(server))
+                        rack = RackTest(chrome)
+                        rack.prepare(width)
+                        RackDrop(rack).run(width, height)
+                        chrome.call("Page.close")
+                    return
                 if review or touch or health:
                     failures = []
                     cases = RackTouch.cases if touch else (
@@ -962,6 +972,7 @@ class Runner:
 
 
 if __name__ == "__main__":
+    Runner().run(drop=True)
     Runner().run(health=True)
     Runner().run(touch=True)
     Runner().run(review=True)

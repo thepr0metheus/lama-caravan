@@ -334,14 +334,15 @@ export class OnDemandList {
    * @param blocked the groups whose last switch was refused because an outside assembly held the card
    * @param openMenu the id of the menu the operator opened; `choice` is its choice of transfers, or null
    * @param name names an assembly as the machine page names it
+   * @param refusal the last refused drop, kept across redraws until dismissal or another transfer
    * @param carry the assembly the rack's drag carries and the place under the pointer (on-demand-drop.js OnDemandCarry); null while none is
    * @param facts (cellId) → the assembly as the page holds it, with its saved `slotConfig`: the config the ceiling of a standing row is asked of
    * @param ceilings the page's OnDemandCeilings: where the ceilings of the standing rows are asked and kept; none — no row says a ceiling
    */
   constructor({ groups = [], said = null, node = null, admin = false, panels = new Set(), typed = new Map(), busy = new Set(), words = new Map(),
-                blocked = new Set(), openMenu = "", choice = null, name = null, carry = null, facts = null, ceilings = null } = {}) {
+                blocked = new Set(), openMenu = "", choice = null, name = null, carry = null, refusal = null, facts = null, ceilings = null } = {}) {
     Object.assign(this, { groups: Array.isArray(groups) ? groups : [], said, node: node || {}, admin: !!admin, panels, typed, busy, words,
-                          blocked, openMenu, choice, name, carry, facts, ceilings });
+                          blocked, openMenu, choice, name, carry, refusal, facts, ceilings });
   }
 
   /** Whether the list takes an assembly into its groups and out of them (issue #456): an administrator's, its groups read, one of them
@@ -459,12 +460,13 @@ export class OnDemandList {
     const busy = this.busy.has(OnDemandList.groupKey(group.id));
     const status = group.unreadable ? null : this.status(group, card, state, press, busy);
     const menu = press ? this.menu(group, card, busy) : null;
+    const notice = press && !this.carry && this.refusal ? this.refusal.html(group, card) : "";
     const top = cap + (status?.switch || "");
     const line = status?.line || "";
     const heading = `<div class="on-demand-list-line">${top}${menu?.html() || ""}</div>${line}`;
     const html = `<div class="on-demand-list-top" data-t="on-demand-list-group" data-t-id="${id}">`
-      + `${heading}${press && this.panels.has(group.id) ? this.panel(group) : ""}${broken}${words}</div>`;
-    const key = `od:${group.id}:${group.sliceMinutes}:${group.waitSeconds}:${RackLegend.sum(top + line + (menu?.contentHtml() || "") + broken + words)}`;
+      + `${heading}${press && this.panels.has(group.id) ? this.panel(group) : ""}${broken}${words}${notice}</div>`;
+    const key = `od:${group.id}:${group.sliceMinutes}:${group.waitSeconds}:${RackLegend.sum(top + line + (menu?.contentHtml() || "") + broken + words + notice)}`;
     return OnDemandList.itemOf(group, "top", { key, html });
   }
 
@@ -740,13 +742,14 @@ export class OnDemandList {
   /** The hint overlays the group's rows. The title gives the full text if the list is too narrow to show it all. */
   dropItem(group, count, state) {
     const id = escapeHtml(group.id);
-    const carry = this.carry;
-    const over = carry.overs(group, "in");
+    const over = this.carry.overs(group, "in");
     const prompt = t(count === 0 && group.on === false ? "onDemandDropEmpty" : "onDemandDropHere");
-    const words = over ? carry.inWords(group) : prompt;
-    const title = (over && carry.inTitle(group)) || words;
+    const words = over ? this.carry.inWords(group) : prompt;
+    const title = (over && this.carry.inTitle(group)) || words;
+    const message = over && state === "no"
+      ? `<span class="on-demand-drop-notice" role="status">${escapeHtml(words)}</span>` : escapeHtml(words);
     const html = `<div class="on-demand-list-drop" data-od-drop="${id}" data-t="on-demand-list-drop" data-t-id="${id}" data-t-state="${state}"`
-      + `${over ? " data-od-over" : ""} title="${escapeHtml(title)}">${over ? "" : `<b aria-hidden="true">${CaravanIcon.html("add")}</b> `}${escapeHtml(words)}</div>`;
+      + `${over ? " data-od-over" : ""} title="${escapeHtml(title)}">${over ? "" : `<b aria-hidden="true">${CaravanIcon.html("add")}</b> `}${message}</div>`;
     return OnDemandList.itemOf(group, "drop", { key: `od-drop:${group.id}:${state}:${RackLegend.sum(html)}`, html });
   }
 
