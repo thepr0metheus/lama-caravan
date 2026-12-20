@@ -3,6 +3,7 @@
 
 mod catalog;
 mod draft;
+mod draft_line;
 mod draft_model;
 mod drafts;
 mod engine;

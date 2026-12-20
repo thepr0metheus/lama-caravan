@@ -2412,7 +2412,8 @@ unstated, a box the form states keeps what the cell was opened with, issue #122)
 reads (`CellConfig.of`, with the launch's model already in its field: what a cell keeps may hang on its model, as the Loop of a
 Qwen4 build does, #547), and `LaunchModel.config` last, the runner's own answer of where its model stands. The Start's own save
 makes the cell; nothing is saved here, and a port handed along is no part of a cell to be (a cell has none until its scout leases
-one at the start). It returns null when no machine, file or engine is named, or the engine is none the caravan knows. Its parts
+one at the start). It returns null when no machine, file or engine is named, or the engine is none the caravan knows — save an engine
+whose engine ID starts by its own line (`deps.ownRow`: the line's stand-in row, own-line.js `OwnLine`, #721). Its parts
 come in through `deps` (the real modules by default, read at call time — the board's modules import one another in a ring); a test
 gives its own (scripts/test_js_launch_config.py, which also reads the built config back through the real `readConfigForm`: the cell
 the form would save, field for field). main.js wraps it as `launchConfig`: a set of exact settings — one taken from an assembly —
@@ -2426,6 +2427,40 @@ opened depended on what the page's DOM happened to hold.
 
 - Owns: the assembly order of one cell's config, and nothing else — every rule in it is shared with the form.
 - Key exports: `LaunchConfig` (`deps`, `of`).
+
+## own-line.js / launch-engine-verdict.js
+
+`OwnLine` — an engine ID that starts by its own line (issue #719), as the controller tells the build window (#721): `ownLine` of the ID's
+row of `GET /api/aliases`, `{refusal, modelField, roleFields}`. `refusal` is the start's own answer (`LineRefusal` of the controller):
+`noAdapter`, `unreviewed`, null while a start on the line goes; a word the page has no words of, and a row that says nothing of
+`refusal`, are a refusal all the same (`engineIdLineRefused`), never a start. `row()` is the stand-in of the registry's row for a build
+on the line of an engine the registry has no row of: the engine's id, the field the model file goes in (`modelFiles` that field alone)
+and the fields of each alias role (`roleFields`, which the controller works out by the rule of the engine's runner row,
+`RunnerRow::role_fields`) — the line is the start. `MachineBuild.engineRow` and `LaunchConfig.parts` (`deps.ownRow`) read it, so the
+window goes the whole way on such an ID: quant, settings, place, save, power. `PlannedBuild.made` (build-values.js) is the one rule
+that places a build's values: the registry's row where it says the fields of its roles, else the stand-in — a new build (the window's
+Start) and a kept one (`PlannedBuild.of` calls it: `MachineBuild.keptBuild`, `PlannedBuild.read`) alike; an `ownLine` without
+`roleFields` (a controller of before) leaves the build unplaced (`machinePlanNoRow`), never placed by a guess. The settings step's command asks `/api/llama-command-preview` with the build's
+`engineId` and `hostId` (`LaunchSettingsPanel.readCommand`): the ID picks the line where two IDs keep two versions of one engine, the
+machine the folder of its version. The Quant step judges the picked file again on a switch of the ID (`MachineBuild.whole()` asks
+the file's card): a file the new ID does not read keeps the build unfinished and stays picked, a file it reads keeps the build
+whole. The board reads the refusal of now on a cell's row of `GET /api/topology` (`ownLine`, the same block): `CellControls`
+withholds ▶ and says `why()` before any start is asked, and gives it back once the adapter is marked as read; the history of
+refusals stays `startRefusal`. The row carries the weight formats the ID declares its engine reads
+(`weightFormats`, #719 step 4), and `formatWhy(row, build)` is why the Quant step does not offer a build for it: the controller's word for
+the build's file (`format` of its library row, `MachineModels.build`) is none of them. An ID that declares none is offered every file the
+library counts as a model, as any engine since #720; a registry row is never refused by them. An agent's draft says the same
+(`engine_id_format`, `DraftLine::format_reason`).
+
+`LaunchEngineVerdict` — what the build window says of one engine ID's card (`MachineBuild.engines`): `registered` — the registry has the
+engine's row, or the ID's line starts it —, `ok`, `why` and `blockable`. A card is refused only by what the controller refuses as well:
+an engine the registry lacks and no line of its ID starts («Launch is not connected»), a line the controller refuses (`OwnLine.why`), the
+owner's block of the engine for the model, the machine's trial gate (#223). The owner's block is kept by the registry's engines
+(`domain/runner_presets.rs`): an engine without a row of it is never blocked, and its inspector (`launch-engine-card.js`) offers no
+block. Pinned by `test_js_machine_build.py` (`section_own_line`; its negative: `registered` read off the registry row alone fails it).
+
+- Owns: the reading of a line's word; the verdict of an engine card.
+- Key exports: `OwnLine`, `LaunchEngineVerdict`.
 
 ## cell-config.js
 

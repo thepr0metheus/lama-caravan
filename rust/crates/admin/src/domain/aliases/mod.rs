@@ -270,9 +270,11 @@ impl Aliases {
         let groups = ParamGroups::list(doc)?;
         let (aliases, unread) = Self::rows(doc, registry)?;
         let mut eid_list = EngineIds::list(doc, registry)?;
+        let id_rows = EngineIds::rows(doc, registry)?;
         if let Some(items) = eid_list.get_mut("engineIds").and_then(Value::as_array_mut) {
             for item in items {
-                FormIdRow::put(item, registry);
+                let number = Coerce::stripped(item.get("number"));
+                FormIdRow::put(item, id_rows.iter().find(|row| row.number == number), registry);
             }
         }
         let roles = Self::roles_json(&aliases);

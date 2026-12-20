@@ -7,14 +7,18 @@
 use crate::app::App;
 use crate::config::args::LlamaArgs;
 use crate::config::shell::ShellSplit;
+use crate::config::shown::ShownLine;
 use crate::domain::aliases::{AliasLine, BuildValues, CaravanValues, OwnPlace, ServicePart, ZeroWindow};
 use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::engine_choices::{EngineChoices, EnginePins, EngineUse};
-use crate::domain::engine_ids::{AdapterFile, AdapterStore, EngineIdLaunch, EngineIdRow, EngineIds};
+use crate::domain::engine_ids::{
+    AdapterFile, AdapterStore, EngineIdAdapter, EngineIdLaunch, EngineIdRow, EngineIds, LineRefusal,
+};
 use crate::domain::installed_engines::InstalledEngines;
 use crate::domain::runner::MODELS_ROOT;
 use crate::fleet::build_line::BuildLine;
 use crate::fleet::launch::LaunchScript;
+use crate::fleet::start::ScoutStart;
 use rules::{AppError, CellDoor, Coerce, EngineHome, EnvField, ShellWord};
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -29,8 +33,8 @@ impl<'app> AdapterAssets<'app> {
     pub const ADAPTER_ENV: &'static str = "CARAVAN_ADAPTER_DIR";
     /// Prefix under the scout's home directory where adapters live.
     pub const ADAPTER_ROOT_REL: &'static str = "caravan-adapters";
-    /// Refusal message returned before contacting the scout when an adapter lacks review.
-    pub const UNREVIEWED_MSG: &'static str = "переходник не готов: ждёт проверки другим агентом";
+    /// Refusal message returned before contacting the scout when an adapter lacks review (`LineRefusal::UNREVIEWED`).
+    pub const UNREVIEWED_MSG: &'static str = LineRefusal::UNREVIEWED;
 
     /// Adapter assets bound to `app`.
     pub fn of(app: &'app App) -> Self {
@@ -74,17 +78,18 @@ impl<'app> AdapterAssets<'app> {
         })
     }
 
-    /// Validate adapter readiness and build the `adapterAssets` payload object for the scout, or `None` when no adapter is attached.
+    /// Refuse a start the row alone refuses (`EngineIdLaunch::refusal`, the same answer the build window closes the ID's card by),
+    /// and build the `adapterAssets` payload object for the scout, or `None` when no adapter is attached.
     pub fn payload_assets(row: &EngineIdRow) -> Result<Option<Value>, AppError> {
-        let Some(adapter) = row.launch.as_ref().and_then(|l| l.adapter.as_ref()) else {
+        let Some(launch) = row.launch.as_ref() else {
             return Ok(None);
         };
-        let Some(active) = adapter.active() else {
-            return Err(AppError::with_status(Self::UNREVIEWED_MSG, 409));
-        };
-        if active.review.is_none() {
-            return Err(AppError::with_status(Self::UNREVIEWED_MSG, 409));
+        if let Some(refusal) = launch.refusal() {
+            return Err(refusal.error(&row.number));
         }
+        let Some(active) = launch.adapter.as_ref().and_then(EngineIdAdapter::active) else {
+            return Ok(None);
+        };
         let files: Vec<Value> =
             active.files.iter().map(|f| json!({"name": f.name, "sha256": f.sha256, "executable": f.executable})).collect();
         Ok(Some(json!({
@@ -117,6 +122,27 @@ impl<'app> AdapterAssets<'app> {
         Ok(Some(format!("~/engines/{engine}/{ver}")))
     }
 
+    /// What the line block shows of a start of `row`'s own line (`/api/llama-command-preview`, #721): the line as the start expands it for
+    /// request `body` and build `config` (`build_start`) — the variables it exports, then its command —, with the version folder the start
+    /// resolves on the machine `body` names (`engine_home`). Its refusals are the start's (`LineRefusal`, `{home}` unresolved); a line
+    /// that names `{model}` of a build with no model yet shows no words, as the line of a build's fields shows none then.
+    pub fn preview(&self, row: &EngineIdRow, body: &Value, config: &BuildFields) -> Result<ShownLine, AppError> {
+        let Some(launch) = row.launch.as_ref() else {
+            return Err(AppError::with_status("engine id has no custom launch", 500));
+        };
+        let model = self.app.runners.for_config(config).model_ref(config);
+        if launch.uses_model() && model.is_empty() {
+            return Ok(ShownLine::joined(Vec::new()));
+        }
+        let host = ScoutStart::of(self.app).host_record(body);
+        let home = self.engine_home(row, &host, &Coerce::text(body.get("hostId")))?;
+        let (command, _, env) = self.build_start(row, launch, body, config, &model, home.as_deref())?;
+        let mut tokens: Vec<String> = env.iter().map(|(name, value)| format!("{name}={}", Coerce::text(Some(value)))).collect();
+        let before = tokens.len();
+        tokens.extend(ShellSplit::split(&command).map_err(AppError::new)?);
+        Ok(ShownLine::shell(tokens, before, command, false))
+    }
+
     /// Relative path `~/caravan-adapters/<engineId>` for `CARAVAN_ADAPTER_DIR`.
     pub fn adapter_dir_word(engine_id: &str) -> String {
         format!("~/{}/{engine_id}", Self::ADAPTER_ROOT_REL)
@@ -138,11 +164,8 @@ impl<'app> AdapterAssets<'app> {
                 409,
             ));
         }
-        if launch.uses_adapter() && launch.adapter.is_none() {
-            return Err(AppError::with_status(
-                format!("launch command of {} uses {{adapter}}, but no adapter is attached", row.number),
-                409,
-            ));
+        if let Some(refusal) = launch.refusal() {
+            return Err(refusal.error(&row.number));
         }
         let command = self.expand_command(row, launch, body, config, model_path)?;
         let adapter_dir = Self::adapter_dir_word(&row.number);

@@ -316,8 +316,11 @@ export class LaunchSettingsPanel {
           { values: filled.values, engineId: launch.engineId });
         this.ceiling = { key, state: "fed" };
       }
-      // The line of a launch on values is the line of its values (#651 step 5.4c): the one its start sends.
-      const said = await this.deps.preview(filled.config, filled.values ?? null);
+      // The line of a launch on values is the line of its values (#651 step 5.4c): the one its start sends. Asked with the engine ID the
+      // window put it on and the machine it is built for, as the memory above: the controller shows that ID's line — of two IDs of one
+      // engine, the one picked; its own line where it has one (#721) — run from the folder of its version on that machine, and says the
+      // refusal its start would meet (the review of !1202, finding 2: the line went with neither, and was another ID's).
+      const said = await this.deps.preview(filled.config, filled.values ?? null, launch.engineId, launch.host);
       if (!said?.ok) {
         // The controller's refusal, kept whole: its words are said where it is drawn (commandHtml).
         refusal = said?.ok === false ? said : null;

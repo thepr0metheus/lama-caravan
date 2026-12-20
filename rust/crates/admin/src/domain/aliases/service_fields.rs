@@ -3,7 +3,8 @@
 //! of P5 in `fleet/launch_lines.rs`), and a form that showed one would draw a word nothing reads as a setting of the build.
 
 use super::{CaravanValues, OwnWords};
-use crate::domain::runner::{CardsBy, Runner};
+use crate::domain::engine_ids::OwnLine;
+use crate::domain::runner::{CardsBy, Runner, RunnerRow};
 use rules::NAMED_HIGH_FIELD;
 
 /// The fields of the builds on values of one runner (`serviceFields` of an engine ID's row of `GET /api/aliases`).
@@ -26,15 +27,30 @@ impl ServiceFields {
         if !runner.starts_from_commands() {
             return None;
         }
-        let row = runner.row();
-        let cards = row.cards_by.and_then(CardsBy::named_in).map(|cards| cards.field());
         let own = runner.takes_extra_args().then_some(OwnWords::FIELD);
+        Some(Self::kept(runner.row(), runner.service_fields(), own))
+    }
+
+    /// The fields of the builds on values of an engine ID's own line (`OwnLine::keeps_values`, #721), each once: what the line's start
+    /// reads of them (`AdapterAssets::build_start`) — the model's field and files and the cards' field of the runner the line starts
+    /// with, the fields the caravan computes the values of `{commands}` by, the build's own words where the line takes `{extra}`, and
+    /// the caravan's. No runner's service part: the line stands in its place. None for a line whose builds start from their fields.
+    pub fn of_line(line: &OwnLine) -> Option<Vec<&'static str>> {
+        if !line.keeps_values() {
+            return None;
+        }
+        let own = line.takes_own_words().then_some(OwnWords::FIELD);
+        Some(Self::kept(line.runner().row(), Vec::new(), own))
+    }
+
+    fn kept(row: &RunnerRow, service: Vec<&'static str>, own: Option<&'static str>) -> Vec<&'static str> {
+        let cards = row.cards_by.and_then(CardsBy::named_in).map(|cards| cards.field());
         let every = row
             .model_field
             .into_iter()
             .chain(row.model_files.iter().copied())
             .chain(cards)
-            .chain(runner.service_fields())
+            .chain(service)
             .chain(CaravanValues::FIELDS)
             .chain(own)
             .chain(Self::CARAVAN);
@@ -44,6 +60,6 @@ impl ServiceFields {
                 fields.push(field);
             }
         }
-        Some(fields)
+        fields
     }
 }

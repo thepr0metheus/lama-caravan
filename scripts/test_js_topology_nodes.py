@@ -1341,6 +1341,22 @@ PINS = [
      '[(h.match(/<button[^>]*data-t="cell-start"[^>]*>/) || [""])[0].includes("data-node-cell-launch"), h.includes("data-node-cell-library")]',
      '[true,false]',
      'negative: ▶ ячейки с моделью в библиотеке несёт только старт — без имени библиотеки и списка файлов для вопроса «с диска или из библиотеки»: скаут читает модель на месте'),
+    # The review of !1202, finding 4: a build on an engine ID that starts by its own line (#721) whose start the controller refuses now — no
+    # adapter, or one nobody else has read (`ownLine` of its row, OwnLine::form) — has the ▶ withheld, saying why in the build window's
+    # words; the next reading after the adapter is marked as read says no refusal, and the ▶ is back. The last refused start (`startRefusal`,
+    # history) withholds nothing: it is the group row's to say.
+    ('own_line_refusal_withholds_the_start',
+     'const start = (extra) => { const h = norm(m.nodeServerCardHtml(node, mk({ phase: "stopped", model: "m.gguf", engineId: "E34", ...extra })));'
+     '   const b = (h.match(/<button[^>]*>⟦start⟧/) || [""])[0]; return [b.includes("data-node-cell-launch"), (b.match(/title="([^"]*)"/) || [])[1] ?? null]; };',
+     '[start({ ownLine: { refusal: "noAdapter", modelField: "MODEL_FILE" } }), start({ ownLine: { refusal: "unreviewed", modelField: "MODEL_FILE" } }),'
+     ' start({ ownLine: { refusal: null, modelField: "MODEL_FILE" } }), start({}),'
+     ' start({ ownLine: { refusal: null, modelField: "MODEL_FILE" }, startRefusal: { error: "refused", key: "", params: {}, at: 1 } })]',
+     '[[false,"The launch command uses an adapter, and this engine ID has none. Add one on the “Engines” page."],'
+     '[false,"The adapter awaits review by another agent. Assemblies on this engine ID will not start until reviewed."],'
+     '[true,"Start server"],[true,"Start server"],[true,"Start server"]]',
+     '!1202 находка 4: у сборки на айдишнике со своей строкой старт, который контроллер сейчас отклонит (нет переходника, переходник не '
+     'проверен), не предлагается: ▶ закрыт и говорит причину словами окна сборки; после отметки «проверено» причины нет — ▶ снова открыт; '
+     'negative: сборка без своей строки — как раньше; прошлый отказ старта (startRefusal) ▶ не закрывает — это история, её говорит строка группы'),
     ('library_chip_absent',
      'const a = norm(m.nodeServerCardHtml(node, mk({ model: "m.gguf" }))).includes("mbadge-lib");'
      ' const b = norm(m.nodeServerCardHtml(node, mk({ model: "m.gguf", modelStore: null }))).includes("mbadge-lib");'

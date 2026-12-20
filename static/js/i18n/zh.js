@@ -5419,4 +5419,8 @@ export default {
   fitOpenEngines: "打开“引擎”",
   fitGridHostNone: "机器 {host} 上没有为此模型安装的引擎 ID。请切换到“全部”，或在“引擎”页面安装一个版本。",
   fitGridNone: "没有任何带引擎的引擎 ID。请在“引擎”页面创建。",
+  engineIdLineNoAdapter: "启动命令使用适配器，但此引擎 ID 没有适配器。请在“引擎”页面添加。",
+  engineIdLineUnreviewed: "适配器正在等待其他代理审核。在审核通过前，此引擎 ID 上的实例无法启动。",
+  engineIdLineRefused: "控制器拒绝按此引擎 ID 的启动命令启动。",
+  launchQuantIdFormats: "此引擎 ID 只读取 {formats} 文件，见“引擎”页面上它的“权重格式”。",
 };

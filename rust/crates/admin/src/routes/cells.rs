@@ -181,6 +181,8 @@ impl CellRoutes {
 
     fn preview_answer(shown: Result<Shown, AppError>, preview: &Preview<'_>) -> Value {
         let (line, owners, extra) = match shown {
+            // An engine ID's own line names no field and no alias as the owner of a word: its words are the line's.
+            Ok(Shown::Line(line)) => (line, Vec::new(), json!({})),
             Ok(Shown::Values(shown)) => {
                 (shown.line, shown.owners, json!({"basis": "values", "sources": shown.sources, "aliases": shown.aliases}))
             }
@@ -252,8 +254,9 @@ impl CellRoutes {
 }
 
 /// What the line block is shown of a build: the line of its values, or the line of its fields — with why, for a build of a moved engine
-/// its save would keep on them.
+/// its save would keep on them —, or the own line of its engine ID, which its start runs (#719, #721).
 enum Shown {
+    Line(ShownLine),
     Values(ValuesPreview),
     Fields { built: ShownLine, config: BuildFields },
 }
@@ -299,6 +302,10 @@ impl Preview<'_> {
         let tried = LaunchLines::of(app).tried(config, &engine_id, body.get("values")).map_err(|error| {
             if error.said.as_ref().is_some_and(|said| said.key == "buildValuesRequired") { error } else { Self::refused() }
         })?;
+        // A build on an engine ID with its own line starts by the line, its engine's runner or not (#719): the block shows that line.
+        if let Some(row) = AdapterAssets::of(app).launch_row(body)? {
+            return Ok(Shown::Line(AdapterAssets::of(app).preview(&row, body, &tried.config)?));
+        }
         let original = config;
         let config = &tried.config;
         let runner = app.runners.for_config(config);

@@ -15,9 +15,8 @@ import { DefaultCard, LaunchCards } from "./launch-cards.js";
 import { LaunchSettingsPanel } from "./launch-settings.js";
 import { LaunchPreferences } from "./launch-preferences.js";
 import { EngineIdGrid } from "./engine-id-grid.js";
-import { EngineMark } from "./engine-mark.js";
-import { EngineNote } from "./engine-note.js";
-import { RunnerOffer } from "./runner-offer.js";
+import { OwnLine } from "./own-line.js";
+import { LaunchEngineVerdict } from "./launch-engine-verdict.js";
 import { LaunchAssembly } from "./launch-safety.js";
 import { SwitchState } from "./launch-switch-state.js";
 import { LaunchPath } from "./launch-path.js";
@@ -37,7 +36,6 @@ import { LibraryLack } from "./library-lack.js";
 import { LibraryPath } from "./library-path.js";
 import { CellFit, MachineMap } from "./machine-head.js";
 import { MACHINE_PLAN } from "./machine-plan.js";
-import { ModelFits } from "./model-fits.js";
 import { cellRunnerId } from "./model-jobs.js";
 import { PartCarry, PartLine, PartPlanAsk, PartRows } from "./part-places.js";
 import { escapeHtml, toast } from "./utils.js";
@@ -267,6 +265,12 @@ export class MachineBuild {
     return (this.drawn.runners?.rows || []).find((r) => r.id === id) || null;
   }
 
+  /** The row the launch's engine runs by: the registry's, or the stand-in of the picked engine ID's own line for an engine the registry
+   *  has no row of (own-line.js OwnLine, #721): the controller starts such a build by the line. null while no engine is picked. */
+  engineRow() {
+    return this.row(this.runner) || (this.runner ? OwnLine.rowOf(this.aliasesRead().data, this.picked.engine, this.runner) : null);
+  }
+
   /** The engine the picked engine ID runs by (`picked.engine` is the ID's number since issue #720): the runner of the card it was picked
    *  with, "" while none is picked. Every rule of the engine — its row, its sets, its drafts, the owner's block — reads this. */
   get runner() {
@@ -280,30 +284,12 @@ export class MachineBuild {
 
   /** The engine IDs the launch may run by (issue #720, the owner's variant Б): a card for each ID with an engine of the page's one reading
    *  of the aliases, in the order the model's marks put them (EngineIdGrid.cards) — seen working, said, the rest; on this machine before
-   *  the others. None is refused for the model's file: the engine finds out at its start, and its log says it (the dropped refusals of
-   *  #720). A card is refused only by what the controller refuses as well, each saying why: an engine the registry lacks, the owner's
-   *  block of the engine for this model (unread: not known to be allowed), and the machine's trial gate of its version (#223). None while
-   *  the aliases are not read. */
+   *  the others —, each with the window's verdict on it (LaunchEngineVerdict, #721). None while the aliases are not read. */
   engines() {
     const runners = this.drawn.runners?.rows || [];
-    return EngineIdGrid.cards(this.aliasesRead().data?.engineIds, { marks: this.ids.marks(), host: this.host, runners, words: t, language: lang }).map((card) => {
-      const runner = this.row(card.runner);
-      const catalog = (Array.isArray(this.engineCatalog) ? this.engineCatalog : []).find((group) => group?.id === card.runner) || null;
-      const mark = EngineMark.from(runner || catalog);
-      const choice = runner ? this.engineState(this.model, runner.id) : "";
-      const gate = runner ? this.drawn.runners.gate(runner) : { ok: false };
-      const unwanted = choice === "blocked";
-      // The machine's trial gate says why in its own words (#223); an engine that takes no file of the library (RunnerOffer: its own
-      // weights, or an engine of its own) is not refused — it says so.
-      const gated = gate.ok ? "" : gate.reason || t(gate.reasonKey || "machineBuildCannotRun");
-      const why = !runner ? t("engineGroupNoLaunch") : unwanted ? t("machineBuildUnwanted")
-        : choice === "unread" ? t(this.read === "failed" ? "machineBuildEnginesUnread" : "machineBuildEnginesReading")
-          : gated || (RunnerOffer.offered(runner) ? "" : t("machineBuildOwnWeights"));
-      // The engine is named as the catalog names it — the owner's own name first (EngineGroups.label) — and found by it too.
-      const named = { ...card.named, engine: String(catalog?.name || "") || card.named.engine };
-      return { ...card, named, words: ModelFits.words(card.row, named), kind: "engine", name: named.engine, note: EngineNote.of(catalog || runner, t),
-               mark: mark.glyph, markHtml: mark.html(), registered: !!runner, ok: !!runner && choice === "allowed" && gate.ok, unwanted, why };
-    });
+    const verdict = new LaunchEngineVerdict(this);
+    return EngineIdGrid.cards(this.aliasesRead().data?.engineIds, { marks: this.ids.marks(), host: this.host, runners, words: t, language: lang })
+      .map((card) => verdict.of(card));
   }
 
   /** The card of the engine ID picked, as the cards are now (`engines`): null while none is picked, or the ID is gone from the table. */
@@ -327,7 +313,8 @@ export class MachineBuild {
 
   /** The model's builds as the list reads them (machine-models.js MachineModels.build), each by its quant and what it weighs. No file is
    *  refused for the engine ID picked (issue #720: the refusals by a file's name or kind went — an engine that cannot read a file says so
-   *  at its start, in its log and in the loads that failed, #155). A build the library holds only some parts of (issue #136: one part of
+   *  at its start, in its log and in the loads that failed, #155) — but by the weight formats an engine ID of its own line declares (#721,
+   *  own-line.js OwnLine.formatWhy): the operator's word of what that engine reads, where the caravan's code describes no engine. A build the library holds only some parts of (issue #136: one part of
    *  nine was a card like any other, to be picked, locked and placed, and its start would fail) is dim and refused: under its name, where a
    *  size stands, how many of its parts lie there — a size it has none — and in its hover where the rest is fetched; so is a file its header
    *  shows cut short (issue #155). The verdict is the build's own with the engine picked (LibraryLack.of, given the engine's row: the parts
@@ -337,12 +324,14 @@ export class MachineBuild {
    *  nobody checked or tried is no verdict, and is offered. The owner's block of the engine picked for this model refuses every file. */
   quants() {
     const line = this.drawn.line;
-    const engine = this.row(this.runner);
+    const engine = this.engineRow();
     return (line?.builds || []).map((build) => {
       const file = build.file;
       const size = Number(build.gb);
       // The build's own verdict (machine-models.js `build`): parts missing (issue #136), a file cut short or a failed load (issue #155).
       const lack = LibraryLack.of(build, engine);
+      // An engine ID's own line whose ID declares the weight formats its engine reads is offered the files of those alone (#721).
+      const off = OwnLine.formatWhy(engine, build);
       // What its folder says of the model's own code (issue #154) rides the card as it was picked: the Settings step and the start read it.
       // A cache folder is named by what it holds (LibraryPath.cacheRepo), not by the markup of its name (#168).
       const at = String(file).split("/").pop();
@@ -350,8 +339,8 @@ export class MachineBuild {
                sizeGb: size > 0 ? size : 0,
                customCode: build.customCode ?? null, lack, failed: !!lack && !LibraryLack.refuses(lack),
                detail: lack ? LibraryLack.short(lack) : size > 0 ? MachineSize.compact(size) : "",
-               ok: !LibraryLack.refuses(lack) && (!engine || this.engineState(this.model, engine.id) === "allowed"),
-               why: LibraryLack.words(lack) };
+               ok: !off && !LibraryLack.refuses(lack) && (!engine || this.engineState(this.model, engine.id) === "allowed"),
+               why: off || LibraryLack.words(lack) };
     });
   }
 
@@ -703,11 +692,15 @@ export class MachineBuild {
 
   /** Whether the cards standing in the steps make a launch: an engine ID and a file, the engine ID's card one that may be picked now —
    *  asked again here and not guessed from the pick: the owner's block put on its engine since, or the machine's trial gate closed on its
-   *  version, takes the launch apart (issue #168: «there is nothing to start» is said before the start, not by it). No file is refused for
-   *  an engine ID (issue #720): the engine reads it at its start. The lock, the state line, the start list and the switch all read this one
-   *  answer. */
+   *  version, takes the launch apart (issue #168: «there is nothing to start» is said before the start, not by it). The file's card is
+   *  asked again the same way (`quants`, with the engine ID standing now): an ID of its own line takes the files of the weight formats it
+   *  declares alone (#721), so a file picked for another ID stays picked, its card dim and saying why, and makes no launch until a file
+   *  that ID reads, or an ID that reads the file, stands (the review of !1202, finding 3). A file the step shows no card of is judged by
+   *  none here: no other refusal of a file by its engine was ever the window's (issue #720). The lock, the state line, the start list and
+   *  the switch all read this one answer. */
   whole() {
-    return !!this.picked.quant && !!this.engineCard()?.ok;
+    if (!this.picked.quant || !this.engineCard()?.ok) return false;
+    return this.quants().find((card) => card.key === this.picked.quant)?.ok !== false;
   }
 
   /** What the builder is at, as its drawing says (`data-t-state`): "none" — no model picked, so nothing can stand in its places yet;

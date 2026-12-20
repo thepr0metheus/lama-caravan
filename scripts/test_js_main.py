@@ -570,6 +570,28 @@ PINS = [
      '["error","controller is down",1,"controller is down",false,false,false]',
      "negative: топологию не прочитать — состояние error с причиной, лоадер спрятан, тост; ни рендера, ни монитора"),
     ("standalone_confirm_and_escape", 'globalThis.ROUTER_STANDALONE = true;', 'await (async () => { await bootBoard(); E("confirmOverlay").hidden = false; docFire("keydown", { key: "Escape" }); fire("confirmCancel", "click"); return names().filter((x) => x === "closeConfirmModal").length; })()', '2', "Маршрутизация: общий confirm закрывается Escape и отменой"),
+    # The review of !1202, finding 2: the line of the Settings step went to the controller with no engine ID and no machine, so the controller
+    # showed the line of the engine's first ID and checked no version folder there. The panel's own reading (`readCommand`) of the launch the
+    # builder holds, through the page's preview: the request it sends, as the page sends it — on fields and on values.
+    ("board_settings_line_names_the_engine_id_and_the_machine", '',
+     'await (async () => { const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href); const b = mb.MACHINE_BUILD; const out = {};'
+     ' const ask = async (values) => { await bootBoard(); b.reset(); onE1();'
+     '   Object.assign(b, { warnings: {}, host: "box", model: "Zeta", sets: [], picked: { engine: "E1", quant: "Zeta/Q4/z.gguf", params: "" },'
+     '     held: { engine: { key: "E1", runner: "llama-server", name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: null } });'
+     '   b.drawn.runners = { rows: [{ id: "llama-server", modelField: "MODEL_FILE" }], gate: () => ({ ok: true }) };'
+     '   setv("launch-config.LaunchConfig", { of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true, values, skipped: [] }) });'
+     '   globalThis.__stubReturns["remote-cells.cellConfigChecked"] = (config) => ({ config, refused: "" });'
+     '   globalThis.__fetchReply["/api/llama-command-preview"] = { ok: true, tokens: ["llama-server"], owners: [null] };'
+     '   b.panel.root = null; b.panel.commandKey = ""; await b.panel.readCommand();'
+     '   const r = globalThis.__fetchCalls.filter((c) => c.path === "/api/llama-command-preview").map((c) => JSON.parse(c.body)); reset(); return r; };'
+     ' out.fields = await ask(null); out.values = await ask({ "u-window": "16384" }); b.reset(); return out; })()',
+     json.dumps({
+         "fields": [{"config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server"}, "runnerCommand": True, "engineId": "E1", "hostId": "box"}],
+         "values": [{"config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server"}, "runnerCommand": True, "values": {"u-window": "16384"},
+                     "engineId": "E1", "hostId": "box"}],
+     }),
+     "!1202 находка 2: строка шага настроек спрошена у контроллера с айдишником, который выбрало окно, и машиной, для которой собран запуск, "
+     "и на полях, и на значениях — тело запроса страницы; раньше в нём не было ни айдишника, ни машины"),
 ]
 
 

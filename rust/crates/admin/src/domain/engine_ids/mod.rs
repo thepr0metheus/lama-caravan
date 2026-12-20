@@ -9,13 +9,15 @@ mod crud;
 mod formats;
 mod launch;
 mod migrate;
+mod own_line;
 mod slots;
 
 pub use adapter::{AdapterFile, AdapterReview, AdapterRevision, EngineIdAdapter};
 pub use adapter_store::AdapterStore;
 use formats::EngineIdFormats;
-pub use launch::EngineIdLaunch;
+pub use launch::{EngineIdLaunch, LineRefusal};
 pub use migrate::EngineIdsMove;
+pub use own_line::OwnLine;
 
 #[cfg(test)]
 mod tests;

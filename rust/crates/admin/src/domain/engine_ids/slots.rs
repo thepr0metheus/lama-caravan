@@ -1,7 +1,7 @@
 //! Assembly and machine resolution over `EngineIds`: mapping saved slots, start bodies, and host-level engine checks to an engine ID
 //! and its version rule.
 
-use super::{EngineIdRow, EngineIdVersion, EngineIds};
+use super::{EngineIdRow, EngineIdVersion, EngineIds, OwnLine};
 use crate::domain::aliases::{AliasRoles, BuildValues};
 use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::engine_adds::EngineAdds;
@@ -143,11 +143,15 @@ impl EngineIds {
         config: &mut BuildFields,
     ) -> Result<(), AppError> {
         AliasRoles::unlay(config.as_map_mut());
-        if !registry.for_config(config).starts_from_commands() {
+        // Whether the build keeps values: the one answer of the save, the start and the build window (`OwnLine::values_kept`) — its
+        // engine ID's own line's word where the ID has one (`{commands}`, #721), its runner's else. A build of an engine the registry has
+        // no row of, on such a line, kept its values and showed no role of them (the review of !1202: an agent's assembly on it).
+        let target = Self::slot_target(doc, registry, slot);
+        if !OwnLine::values_kept(target.as_ref().ok().and_then(|(_, _, row)| row.as_ref()), registry.for_config(config)) {
             return Ok(());
         }
         let Some(values) = BuildValues::stored(slot)? else { return Ok(()) };
-        let Some(row) = Self::slot_target(doc, registry, slot)?.2 else { return Ok(()) };
+        let Some(row) = target?.2 else { return Ok(()) };
         AliasRoles::of(doc, registry)?.lay(config, &values, &row.number);
         Ok(())
     }

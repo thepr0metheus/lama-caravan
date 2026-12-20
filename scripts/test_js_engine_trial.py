@@ -449,6 +449,8 @@ class Wiring:
         self.edit = JsSource.of(ROOT, "llama-edit.js")
         self.nodes = JsSource.of(ROOT, "machine-lane.js")
         self.build = JsSource.of(ROOT, "machine-build.js")
+        #: The build window's verdict on an engine ID's card, cut out of machine-build.js in #721 (`LaunchEngineVerdict`).
+        self.verdict = JsSource.of(ROOT, "launch-engine-verdict.js")
         self.engines = JsSource.of(ROOT, "engines-page.js")
         #: The two windows are read for the hook each gives the trial's caches: the hook IS a string, so these pages are read as
         #: they are written, not through the mask that hides what a page quotes.
@@ -482,12 +484,14 @@ class Wiring:
         return ""
 
     def card_says_the_gates_words(self):
-        """machine-build.js: when a card says why a runner is refused, it says the gate's words; the key of a reason the gate left
-        unworded is the fallback. One card says it, the engine ID's: since issue #720 an engine ID the gate holds back is not picked, so
-        no file's card stands under it to say it again, and a second way of saying it is not expected."""
-        if len(GATE_WORDS.findall(self.build.mask)) != 1:
-            return ("machine-build.js: a card held back by the gate must say the gate's words, not a key's "
-                    "(the verdict's own `reason` before its `reasonKey`, on the engine ID's card)")
+        """launch-engine-verdict.js: when a card says why a runner is refused, it says the gate's words; the key of a reason the gate
+        left unworded is the fallback. One card says it, the engine ID's: since issue #720 an engine ID the gate holds back is not picked,
+        so no file's card stands under it to say it again, and a second way of saying it is not expected — in the verdict, nor back in
+        the window it was cut out of (machine-build.js, #721): the two are counted together."""
+        said = sum(len(GATE_WORDS.findall(page.mask)) for page in (self.build, self.verdict))
+        if said != 1:
+            return ("launch-engine-verdict.js: a card held back by the gate must say the gate's words, not a key's "
+                    "(the verdict's own `reason` before its `reasonKey`, on the engine ID's card, once with machine-build.js)")
         return ""
 
     def card_is_told_the_scouts_version(self):

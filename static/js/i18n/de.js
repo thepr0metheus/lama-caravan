@@ -5421,4 +5421,8 @@ export default {
   fitOpenEngines: "„Engines“ öffnen",
   fitGridHostNone: "Auf der Maschine {host} ist keine passende Engine-ID für dieses Modell installiert. Wechseln Sie zu „Alle“ oder installieren Sie eine Version auf der Seite „Engines“.",
   fitGridNone: "Es gibt keine Engine-ID mit einer Engine. Sie werden auf der Seite „Engines“ angelegt.",
+  engineIdLineNoAdapter: "Die Startzeile nutzt einen Adapter, und diese Engine-ID hat keinen. Legen Sie ihn auf der Seite „Engines“ an.",
+  engineIdLineUnreviewed: "Der Adapter wartet auf Prüfung durch einen anderen Agenten. Bis zur Freigabe startet keine Baugruppe auf dieser ID.",
+  engineIdLineRefused: "Der Controller verweigert einen Start mit der Startzeile dieser Engine-ID.",
+  launchQuantIdFormats: "Diese Engine-ID liest nur {formats}-Dateien, so steht es in ihren „Gewichtsformaten“ auf der Seite „Engines“.",
 };

@@ -111,7 +111,7 @@ impl<'app> ScoutStart<'app> {
         })
     }
 
-    fn host_record(&self, body: &Value) -> Value {
+    pub(crate) fn host_record(&self, body: &Value) -> Value {
         let id = Coerce::text(body.get("hostId"));
         self.app.admin.change(|doc| Topology::of(doc).hosts().get(&id).cloned()).unwrap_or_else(|| json!({}))
     }

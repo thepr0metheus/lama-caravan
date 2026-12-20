@@ -194,6 +194,7 @@
 "library_chip_names_every_library": [["nodeServerCardHtml", 4747, "b258c77aab2c756b"]],
 "library_chip_escapes_the_name": [["nodeServerCardHtml", 4732, "a17a5e6772911a4d"]],
 "library_cell_start_asks_nothing": [["nodeServerCardHtml", 4741, "80d6b42347a1482c"]],
+"own_line_refusal_withholds_the_start": [["nodeServerCardHtml", 4373, "1664d396bc52b4ce"], ["nodeServerCardHtml", 4381, "8dc4f736a1a0306e"], ["nodeServerCardHtml", 4428, "146d91ab353fcc2f"], ["nodeServerCardHtml", 4428, "146d91ab353fcc2f"], ["nodeServerCardHtml", 4428, "146d91ab353fcc2f"]],
 "library_chip_absent": [["nodeServerCardHtml", 4428, "146d91ab353fcc2f"], ["nodeServerCardHtml", 4428, "146d91ab353fcc2f"], ["nodeServerCardHtml", 4428, "146d91ab353fcc2f"]],
 "model_stale_same_and_unknown_and_absent": [["nodeServerCardHtml", 4428, "146d91ab353fcc2f"], ["nodeServerCardHtml", 4428, "146d91ab353fcc2f"], ["nodeServerCardHtml", 4428, "146d91ab353fcc2f"]],
 "stale_current_none": [["nodeServerCardHtml", 4219, "e4e012628b7fc685"]],

@@ -10,11 +10,12 @@
 // writes beside the model, the fields of the set over them, and the runner's own answer of where its model stands. The same rules the form
 // writes its Save with — one home for each, no form open.
 import { AliasRoles } from "./alias-roles.js";
-import { AdviceValues, AdviceWrites, BuildAliasValues, PlannedBuild } from "./build-values.js";
+import { AdviceValues, AdviceWrites, AliasCatalogReader, BuildAliasValues, PlannedBuild } from "./build-values.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { CellConfig, ModelCompanions, ModelPick } from "./cell-config.js";
 import { t } from "./i18n.js";
 import { LaunchModel } from "./launch-model.js";
+import { OwnLine } from "./own-line.js";
 import { modelsByPath } from "./form.js";
 import { runnerRegistry } from "./llama-edit.js";
 import { state } from "./state.js";
@@ -50,6 +51,9 @@ export class LaunchConfig {
       // AdviceWrites), the fields of their roles named by `row`, the runner's registry row; null while the page has not read them
       // (main.js launchConfig reads them first).
       aliases: (runner, row, said = "") => AdviceWrites.aliasesOf(said, runner, row),
+      // The stand-in of the registry's row for a launch on engine ID `said` of an engine the registry has no row of, where that ID starts
+      // by its own line (own-line.js OwnLine, #721): the controller starts the build by the line. null for any other ID.
+      ownRow: (runner, said) => OwnLine.rowOf(AliasCatalogReader.PAGE.data, said, runner),
     };
   }
 
@@ -108,14 +112,14 @@ export class LaunchConfig {
     return { state: "values", id: aliases.number, values: LaunchValues.of({ ...launch, exact: false, values: {} }, aliases, pick).values };
   }
 
-  /** What a launch is assembled from: the engine's registry row, the model's row, the aliases of the engine ID the cell is put on — the
-   *  launch's own (`engineId`) while it is of its engine — (null
+  /** What a launch is assembled from: the engine's registry row — or the stand-in of its engine ID's own line (`ownRow`, #721) —, the
+   *  model's row, the aliases of the engine ID the cell is put on — the launch's own (`engineId`) while it is of its engine — (null
    *  while unread), and `pick` (current, places) → what the model pick writes over `current`, advice placed by `places` (ModelPick.writes
-   *  for the launch's model). null where no machine, file or engine is named, or the engine is none the caravan knows. */
+   *  for the launch's model). null where no machine, file or engine is named, or the engine is none the caravan knows nor starts by a line. */
   static parts(launch, deps) {
     const { host, file, runner } = launch || {};
     if (!host || !file || !runner) return null;
-    const row = deps.runners().find((one) => one.id === runner) || null;
+    const row = deps.runners().find((one) => one.id === runner) || deps.ownRow?.(runner, String(launch.engineId || "")) || null;
     if (!row) return null;
     const model = deps.rowOf(file);
     const aliases = deps.aliases ? deps.aliases(runner, row, String(launch.engineId || "")) : null;

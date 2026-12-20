@@ -320,9 +320,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     defaults: () => state.config || {}, notes: () => ({ texts: MACHINE_MODELS.texts, unread: MACHINE_MODELS.unread }),
     config: launchConfig,
     // The line of a build as it is (the review's point 3 on !1149): its values by alias ID where it keeps them, its engine ID where its record
-    // names one — a line of a moved engine is said of its values, never made again out of its fields.
-    preview: (config, values = null, engineId = "") => api("/api/llama-command-preview", { method: "POST",
-      body: { config, runnerCommand: true, ...(values ? { values } : {}), ...(engineId ? { engineId } : {}) } }),
+    // names one — a line of a moved engine is said of its values, never made again out of its fields —, and the machine it starts on where
+    // the asker names one (`hostId`: the folder of the version there, the review of !1202, finding 2).
+    preview: (config, values = null, engineId = "", hostId = "") => api("/api/llama-command-preview", { method: "POST",
+      body: { config, runnerCommand: true, ...(values ? { values } : {}), ...(engineId ? { engineId } : {}), ...(hostId ? { hostId } : {}) } }),
     write: (path, body, signal) => api(path, { method: "POST", body, signal }), admin: () => ui.accountRole === "admin",
     // The group's row over an assembly's conversation (issue #335) is the on-demand screen's, drawn from the reading it holds.
     groupRow: (cellId) => ON_DEMAND.rowHtml(cellId),

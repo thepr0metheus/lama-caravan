@@ -23,6 +23,8 @@ struct ScoutBook {
     starts: usize,
     stops: usize,
     slow_ms: u64,
+    /// The starts it took, as the controller sent them.
+    sent: Vec<Value>,
 }
 
 /// A scout that reads each request whole, and answers by its book: a start `ok`, `refuse`, or `lost` — taken, and its answer never sent.
@@ -35,8 +37,15 @@ impl FakeScout {
     fn new() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
-        let book =
-            Arc::new(Mutex::new(ScoutBook { start: "ok", state: true, nodes: Vec::new(), starts: 0, stops: 0, slow_ms: 0 }));
+        let book = Arc::new(Mutex::new(ScoutBook {
+            start: "ok",
+            state: true,
+            nodes: Vec::new(),
+            starts: 0,
+            stops: 0,
+            slow_ms: 0,
+            sent: Vec::new(),
+        }));
         let kept = Arc::clone(&book);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -76,6 +85,7 @@ impl FakeScout {
             let mut book = book.lock().unwrap();
             let answer = if line.starts_with("POST /api/llama-node/start") {
                 book.starts += 1;
+                book.sent.push(body.clone());
                 let cell = body["cellId"].clone();
                 match book.start {
                     "refuse" => Some(json!({"ok": false, "error": "no room on the card"})),
@@ -836,5 +846,152 @@ fn a_bound_draft_keeps_the_second_id_and_a_new_one_uses_the_first() {
         let view = stand.app.admin.read(|doc| crate::domain::engine_ids::EngineIds::slot_config(doc, &stand.app.runners, &slot));
         assert_eq!(view["roleWords"]["context"], "16384");
         assert_eq!(slot["values"]["context"], "16384");
+    }
+}
+
+/// #721: an agent drafts and starts an assembly on an engine the caravan's code does not describe, where its engine ID keeps its own
+/// start line — the path the build window takes. Until another agent reads the line's adapter, the plan says why in the window's words
+/// (`engine_line_refused`, `unreviewed`) and nothing starts; read, the start goes by the line, its adapter handed to the scout.
+#[test]
+fn an_agent_drafts_and_starts_an_assembly_on_an_engine_id_with_its_own_line() {
+    use crate::domain::author::Author;
+    use crate::domain::engine_ids::EngineIds;
+    use crate::fleet::adapter_assets::AdapterAssets;
+    let stand = Stand::new("agent-run-own-line");
+    let runners = &stand.app.runners;
+    let line = json!({"command": "bash {adapter}/run.sh --host {host} --port {port} --model {model}", "health": "/health"});
+    let number = stand.app.admin.saving(|doc| {
+        let made = EngineIds::put(
+            doc,
+            runners,
+            &json!({"engine": "lineengine", "version": {"kind": "exact", "value": "v1.0"}, "launch": line}),
+        );
+        made.unwrap()["engineId"]["number"].as_str().unwrap().to_string()
+    });
+    let store = AdapterAssets::of(&stand.app).store();
+    let file = json!({"name": "run.sh", "content": "#!/bin/sh\nexit 0\n", "executable": true});
+    stand.app.admin.saving(|doc| {
+        let saved = json!({"number": number, "files": [file]});
+        EngineIds::adapter_save(doc, runners, &store, &saved, &Author::Agent { id: "a1", name: "Writer" }, 1_000).unwrap();
+    });
+    let target = json!({"hostId": "box", "engineId": "lineengine", "modelId": MODEL, "gpuUuids": ["GPU-a"]});
+    let (_, token) =
+        stand.agent(json!([{"action": "drafts.prepare", "target": target}, {"action": "assemblies.start", "target": target}]));
+
+    let (status, planned) = stand.post(&token, "/api/agent/drafts/preview", target.clone());
+    assert_eq!(status, 200, "no \"Unknown engine\": {planned}");
+    assert_eq!(
+        planned["reasons"],
+        json!([{"code": "engine_line_refused", "engineId": number, "refusal": "unreviewed"}]),
+        "{planned}"
+    );
+    let (status, saved) = stand.post(&token, "/api/agent/drafts/save", target.clone());
+    assert_eq!(status, 200, "{saved}");
+    let (draft, revision) = (saved["draft"]["id"].as_str().unwrap().to_string(), saved["draft"]["revision"].as_u64().unwrap());
+    let (status, refused) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "unread"));
+    assert_eq!((status, refused["code"].clone()), (409, json!("plan_unavailable")), "negative: an unread adapter starts nothing");
+    assert_eq!(stand.scout.book().starts, 0, "{refused}");
+
+    stand.app.admin.saving(|doc| {
+        let read = json!({"number": number, "rev": 1});
+        EngineIds::adapter_review(doc, runners, &read, &Author::Agent { id: "a2", name: "Reviewer" }, 1_001).unwrap();
+    });
+    let (status, started) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "read"));
+    assert_eq!(status, 200, "{started}");
+    let sent = stand.scout.book().sent.first().cloned().unwrap();
+    assert!(sent["shellLine"].as_str().unwrap().contains("/run.sh"), "the start goes by the line: {sent}");
+    assert_eq!(sent["adapterAssets"]["engineId"], json!(number), "{sent}");
+}
+
+/// #721, the review of !1202: an agent's assembly on an engine ID whose own line takes the commands of the aliases (`{commands}`, as
+/// PolyStrata's E34): the draft keeps the agent's value, the start saves the assembly with it on that ID, the stored value read again is
+/// the same, and the line the scout is sent carries its words.
+#[test]
+fn an_agent_saves_an_assembly_on_an_engine_id_whose_line_takes_the_commands_and_reads_its_value_again() {
+    use crate::domain::author::Author;
+    use crate::domain::engine_ids::EngineIds;
+    use crate::fleet::adapter_assets::AdapterAssets;
+    let stand = Stand::new("agent-run-own-line-commands");
+    let runners = &stand.app.runners;
+    let line = json!({"command": "bash {adapter}/run.sh --host {host} --port {port} --model {model} -- {commands}", "health": "/health"});
+    let number = stand.app.admin.saving(|doc| {
+        let said = json!({"engine": "lineengine", "version": {"kind": "exact", "value": "v1.0"}, "launch": line});
+        let number = EngineIds::put(doc, runners, &said).unwrap()["engineId"]["number"].as_str().unwrap().to_string();
+        doc.get_mut("paramEntries").unwrap()["context"]["commands"][number.as_str()] = json!({"words": ["--ctx-size", "{v}"]});
+        number
+    });
+    let store = AdapterAssets::of(&stand.app).store();
+    let file = json!({"name": "run.sh", "content": "#!/bin/sh\nexit 0\n", "executable": true});
+    stand.app.admin.saving(|doc| {
+        let saved = json!({"number": number, "files": [file]});
+        EngineIds::adapter_save(doc, runners, &store, &saved, &Author::Agent { id: "a1", name: "Writer" }, 1_000).unwrap();
+        let read = json!({"number": number, "rev": 1});
+        EngineIds::adapter_review(doc, runners, &read, &Author::Agent { id: "a2", name: "Reviewer" }, 1_001).unwrap();
+    });
+    let target = json!({"hostId": "box", "engineId": "lineengine", "modelId": MODEL, "gpuUuids": ["GPU-a"]});
+    let grants = json!([{"action": "drafts.prepare", "target": target}, {"action": "assemblies.start", "target": target},
+        {"action": "params.read", "target": {"groupId": "tabContext"}}]);
+    let (_, token) = stand.agent(grants);
+
+    let mut asked = target.clone();
+    asked["values"] = json!({"context": "16384"});
+    let (status, saved) = stand.post(&token, "/api/agent/drafts/save", asked);
+    assert_eq!(
+        (status, saved["draft"]["values"]["context"].clone()),
+        (200, json!("16384")),
+        "the draft keeps the value: {saved}"
+    );
+    let (draft, revision) = (saved["draft"]["id"].as_str().unwrap().to_string(), saved["draft"]["revision"].as_u64().unwrap());
+    let (status, started) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "commands"));
+    assert_eq!(status, 200, "{started}");
+    let cell = started["operation"]["cellId"].as_str().unwrap_or_else(|| panic!("{started}")).to_string();
+    let slot = stand.app.admin.change(|doc| Topology::of(doc).slot(&cell));
+    assert_eq!((&slot["engineId"], &slot["values"]["context"]), (&json!(number), &json!("16384")), "the stored assembly: {slot}");
+    let view = stand.app.admin.read(|doc| EngineIds::slot_config(doc, runners, &slot));
+    assert_eq!(view["roleWords"]["context"], json!("16384"), "the value read again: {view:?}");
+    let sent = stand.scout.book().sent.first().cloned().unwrap();
+    let shell = sent["shellLine"].as_str().unwrap();
+    assert!(shell.contains("/run.sh") && shell.contains("--ctx-size 16384"), "the line carries the words of the value: {sent}");
+}
+
+/// #721: an engine ID of its own line for an engine the caravan's code does not describe takes the files of the weight formats it
+/// declares (#719 step 4), for an agent as for the build window (`OwnLine.formatWhy` of the page): a draft of a file of another format says
+/// why (`engine_id_format`), and its start would be refused by it; an ID that declares the file's format, or none, takes it.
+#[test]
+fn an_agent_draft_on_an_engine_id_with_its_own_line_takes_the_files_of_its_weight_formats() {
+    use crate::domain::author::Author;
+    use crate::domain::engine_ids::EngineIds;
+    use crate::fleet::adapter_assets::AdapterAssets;
+    let stand = Stand::new("agent-run-own-line-formats");
+    let runners = &stand.app.runners;
+    let line = json!({"command": "bash {adapter}/run.sh --host {host} --port {port} --model {model}", "health": "/health"});
+    let number = stand.app.admin.saving(|doc| {
+        let said = json!({"engine": "lineengine", "version": {"kind": "exact", "value": "v1.0"}, "launch": line, "weightFormats": ["strata"]});
+        EngineIds::put(doc, runners, &said).unwrap()["engineId"]["number"].as_str().unwrap().to_string()
+    });
+    let store = AdapterAssets::of(&stand.app).store();
+    let file = json!({"name": "run.sh", "content": "#!/bin/sh\nexit 0\n", "executable": true});
+    stand.app.admin.saving(|doc| {
+        let saved = json!({"number": number, "files": [file]});
+        EngineIds::adapter_save(doc, runners, &store, &saved, &Author::Agent { id: "a1", name: "Writer" }, 1_000).unwrap();
+    });
+    stand.app.admin.saving(|doc| {
+        let read = json!({"number": number, "rev": 1});
+        EngineIds::adapter_review(doc, runners, &read, &Author::Agent { id: "a2", name: "Reviewer" }, 1_001).unwrap();
+    });
+    let target = json!({"hostId": "box", "engineId": "lineengine", "modelId": MODEL, "gpuUuids": ["GPU-a"]});
+    let (_, token) = stand.agent(json!([{"action": "drafts.prepare", "target": target}]));
+
+    let (status, planned) = stand.post(&token, "/api/agent/drafts/preview", target.clone());
+    assert_eq!(status, 200, "{planned}");
+    assert_eq!(
+        planned["reasons"],
+        json!([{"code": "engine_id_format", "engineId": number, "formats": ["strata"], "format": "gguf"}]),
+        "negative: a GGUF on an engine ID of .strata files: {planned}"
+    );
+    for formats in [json!(["gguf", "strata"]), json!([])] {
+        stand.app.admin.saving(|doc| EngineIds::put(doc, runners, &json!({"number": number, "weightFormats": formats})).unwrap());
+        let (status, planned) = stand.post(&token, "/api/agent/drafts/preview", target.clone());
+        assert_eq!((status, planned["reasons"].clone()), (200, json!([])), "formats {formats}: {planned}");
     }
 }

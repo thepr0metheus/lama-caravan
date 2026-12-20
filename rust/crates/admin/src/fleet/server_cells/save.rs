@@ -3,7 +3,7 @@
 use super::*;
 use crate::domain::aliases::{Aliases, ServiceFields};
 use crate::domain::build_fields::Field;
-use crate::domain::engine_ids::EngineIdRow;
+use crate::domain::engine_ids::{EngineIdRow, OwnLine};
 use crate::store::base::Document;
 
 /// What one save of a build sends, each part where the request sends it: its fields, its values by alias ID, its model, its name on
@@ -63,12 +63,11 @@ impl<'req> BuildSave<'req> {
         if config.is_none() && (!changed || previous.is_none()) {
             return Ok(());
         }
-        let engine = match target {
-            Some(id) => EngineIds::find(doc, registry, id)?.and_then(|row| row.engine),
-            None => config.as_ref().map(RunnerRegistry::runner_id),
-        };
+        let row = target.map(|id| EngineIds::find(doc, registry, id)).transpose()?.flatten();
+        let engine = target
+            .map_or_else(|| config.as_ref().map(RunnerRegistry::runner_id), |_| row.as_ref().and_then(|r| r.engine.clone()));
         if let Some(engine) = engine
-            && registry.get(&engine).starts_from_commands()
+            && OwnLine::values_kept(row.as_ref(), registry.get(&engine))
         {
             return Err(AppError::new(format!("{engine} needs alias values. Refresh the page and save again."))
                 .said("buildValuesRequired", [("engine", engine)]));
@@ -114,13 +113,13 @@ impl<'req> BuildSave<'req> {
         };
         let values = BuildValues::read(Some(sent))?;
         let (engine, _, row) = EngineIds::slot_target(doc, registry, slot)?;
-        let runner = registry.get(&engine);
+        let keeps = OwnLine::values_kept(row.as_ref(), registry.get(&engine));
         match row.as_ref().map(|row: &EngineIdRow| row.number.as_str()) {
-            Some(engine_id) if runner.starts_from_commands() => {
+            Some(engine_id) if keeps => {
                 values.check(&Aliases::rows(doc, registry)?.0, engine_id)?;
                 Ok(Some(values))
             }
-            _ if values.is_empty() && !runner.starts_from_commands() => Ok(None),
+            _ if values.is_empty() && !keeps => Ok(None),
             Some(_) => Err(AppError::new(format!("{engine} starts by its fields: a save of its build sends no values"))),
             None => Err(AppError::new(format!("{engine} has no engine ID: values are read by the commands of one"))),
         }

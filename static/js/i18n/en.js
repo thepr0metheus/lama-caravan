@@ -5413,4 +5413,8 @@ export default {
   fitOpenEngines: "Open “Engines”",
   fitGridHostNone: "Machine {host} has no installed engine ID for this model. Switch to “All”, or put a version on it on the “Engines” page.",
   fitGridNone: "There is no engine ID with an engine. They are made on the “Engines” page.",
+  engineIdLineNoAdapter: "The launch command uses an adapter, and this engine ID has none. Add one on the “Engines” page.",
+  engineIdLineUnreviewed: "The adapter awaits review by another agent. Assemblies on this engine ID will not start until reviewed.",
+  engineIdLineRefused: "The controller refuses a start by the launch command of this engine ID.",
+  launchQuantIdFormats: "This engine ID reads only {formats} files, as its “Weight formats” on the “Engines” page say.",
 };

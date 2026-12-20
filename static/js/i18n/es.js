@@ -5421,4 +5421,8 @@ export default {
   fitOpenEngines: "Abrir «Motores»",
   fitGridHostNone: "La máquina {host} no tiene ningún ID de motor instalado para este modelo. Cambie a «Todos» o instale una versión en la página «Motores».",
   fitGridNone: "No hay ningún ID de motor con motor. Se crean en la página «Motores».",
+  engineIdLineNoAdapter: "La línea de arranque usa un adaptador y este ID de motor no tiene ninguno. Añádalo en la página «Motores».",
+  engineIdLineUnreviewed: "El adaptador espera revisión por otro agente. Ningún ensamblaje arrancará en este ID hasta aprobarse.",
+  engineIdLineRefused: "El controlador rechaza un arranque con la línea de arranque de este ID de motor.",
+  launchQuantIdFormats: "Este ID de motor solo lee archivos {formats}, como dicen sus «Formatos de pesos» en la página «Motores».",
 };

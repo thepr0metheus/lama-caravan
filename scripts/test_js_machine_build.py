@@ -1472,10 +1472,125 @@ out.setting = ["CTX_SIZE", "TEMPERATURE", "RUNNER", "MODEL_FILE", "MMPROJ_FILE",
   Object.assign(reader, kept);
   out.keptBuild = { values: read.values, laid: { config: laid.config, values: laid.values }, reading, unread: unread.refusal };
 }
+// Issue #721: an engine ID that starts by its own line (#719) — of an engine the page's registry has no row of — is offered by what the
+// controller says of the line (`ownLine` of its row of GET /api/aliases; own-line.js OwnLine): read and marked, its card is open and the
+// window goes all the way — engine, quant, a launch whose config is made on the line's row (LaunchConfig.of), its values kept beside the
+// fields the controller names; refused, the card is dim and says why in the line's words, a refusal the page has no words of included;
+// an ID with no line is no launch, as before. The owner's block is offered for an engine of the registry alone. The Quant step offers
+// such an ID every file of the model while the ID declares no weight formats, and the files of its formats alone once it does (#719 step 4).
+{
+  const { setState } = await import("../static/js/state.js");
+  const { LaunchConfig } = await import("../static/js/launch-config.js");
+  const { LaunchEngineCard } = await import("../static/js/launch-engine-card.js");
+  const { LaunchTarget } = await import("../static/js/launch-target.js");
+  const { PlannedBuild } = await import("../static/js/build-values.js");
+  const lined = (number, ownLine) => ({ number, engine: "lineengine", name: null, missingMachines: [], resolvedVersion: "v1.0",
+    launch: { command: "bash {adapter}/run.sh --model {model} -- {commands}", health: "/health" }, fromCommands: true,
+    serviceFields: ["MODEL_FILE", "RUNNER", "CELL_KIND", "MODEL_NAME", "ALIAS", "ENV", "LLAMA_MODELS_DIR"], ownLine });
+  // The line as the controller says it since the review of !1202 (finding 1): with the fields its runner keeps each role in (`roleFields`,
+  // OwnLine::form — the rule of a registry row's). E10 is the word of a controller before it: no `roleFields`.
+  const read = { refusal: null, modelField: "MODEL_FILE", roleFields: { context: ["CTX_SIZE"] } };
+  const STRATA = "Zeta-GGUF/unsloth/strata/zeta.strata";
+  // The Temperature alias has a command on E5 (the commands of the ID's aliases go into its line, `{commands}`); no default of the caravan
+  // stands under it, so a launch with no edit keeps no value.
+  const aliases = ON_FIELDS.aliases.map((alias) => (alias.id === "temperature" ? { ...alias, commands: { ...alias.commands, E5: { words: ["--temp", "{v}"] } } } : alias));
+  PAGE_ALIASES.PAGE.data = { ...ON_FIELDS, aliases, engineIds: [...ENGINE_IDS, lined("E5", read), lined("E6", { ...read, refusal: "unreviewed" }),
+    lined("E7", { ...read, refusal: "noAdapter" }), lined("E8", { modelField: "MODEL_FILE" }), { ...lined("E9", read), weightFormats: ["strata"] },
+    lined("E10", { refusal: null, modelField: "MODEL_FILE" })] };
+  setState({ runners: ROWS, models: [{ path: Q4, kind: "model", sizeGb: 17.6, format: "gguf" }, { path: STRATA, kind: "model", sizeGb: 9.1, format: "strata" }],
+             artifacts: [] });
+  // The model's line with a build of the ID's declared format beside the GGUF one: the Quant step reads the builds of the line it is drawn.
+  const OWN = lineOf("Zeta-GGUF", [{ path: Q4, sizeGb: 17.6, format: "gguf" }, { path: STRATA, sizeGb: 9.1, format: "strata" }]);
+  const L = page({ admin: true });
+  const draw = () => L.draw(OWN);
+  await L.b.readOnce();
+  draw();
+  const engines = L.b.engines();
+  const cards = Object.fromEntries(engines.map((card) => [card.key, [card.ok, card.registered, card.blockable, card.why]]));
+  const inspector = (key) => new LaunchEngineCard(L.b).html(engines.find((card) => card.key === key), { admin: true, pending: false });
+  const offers = (key) => ({ pick: /data-launch-pick/.test(inspector(key)), block: /data-launch-warning/.test(inspector(key)) });
+  const quantsOf = () => Object.fromEntries(cardsOf(draw(), "quant").map(([key, state, title]) => [key, [state, unescape(title)]]));
+  L.click(L.card("engine", "E5"));
+  draw();
+  const quantsE5 = quantsOf();
+  const quant = cardsOf(draw(), "quant").find(([key]) => key === Q4) || null;
+  L.click(L.card("quant", Q4));
+  draw();
+  const launch = L.b.launch();
+  const [picked, state] = [L.b.picked.engine, L.b.state()];
+  let made = null;
+  const deps = { ...LaunchConfig.deps(), runners: () => ROWS, rowOf: () => null, artifactOf: () => null, defaults: () => ({}) };
+  try {
+    const config = launch && LaunchConfig.of(launch, deps);
+    made = config && { RUNNER: config.config.RUNNER, MODEL_FILE: config.config.MODEL_FILE, values: config.values, keys: Object.keys(config.config).sort() };
+  } catch (error) { made = { error: String(error.message || error) }; }
+  // The review of !1202, findings 1 and 2: what the window sends for the launch, read off the calls themselves — the plan's Start as the
+  // page wires it (main.js: LaunchTarget asks the controller which kept assembly it is, MachinePlanStart saves and starts it), the place's
+  // ENV laid by the plan, and the line of the Settings step (the panel's `readCommand`). Each dep writes down what it was handed, no more.
+  const sent = async () => {
+    const said = [], same = [], saved = [], acted = [], previews = [];
+    const plan = new P.MachinePlan();
+    plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });
+    const target = await new LaunchTarget({ launch: () => L.b.launch(), config: async (one) => LaunchConfig.of(one, deps),
+      same: async (hostId, config, values, engineId) => { same.push({ hostId, engineId, ENV: config?.ENV ?? null, values }); return { ok: true, hostId, cellId: null }; },
+      map: () => ({ node: {}, launch: {}, planQuestion: () => "make it?" }), seen: () => null, notify: (words) => said.push(words),
+      refused: (config) => L.b.refusal(config) }).of(plan);
+    if (target) {
+      await new P.MachinePlanStart({ save: async (body) => { saved.push({ hostId: body.hostId, engineId: body.engineId, ENV: body.config?.ENV ?? null,
+        RUNNER: body.config?.RUNNER, MODEL_FILE: body.config?.MODEL_FILE, values: body.values ?? null }); return { ok: true, cellId: "c3f9a02b1" }; },
+      act: async (cell, action) => { acted.push([action, String(cell)]); return true; }, phase: async () => "starting", pause: async () => {}, now: () => 0 }).run({ plan, ...target });
+    }
+    L.b.panel.deps.config = async (one) => LaunchConfig.of(one, deps);
+    L.b.panel.deps.preview = async (...args) => { const [config, values, engineId, hostId] = args;
+      previews.push({ hostId: hostId ?? null, engineId: engineId ?? null, MODEL_FILE: config?.MODEL_FILE ?? null, values: values ?? null }); return { ok: true, tokens: ["serve"], owners: [null] }; };
+    L.b.panel.commandKey = "";
+    await L.b.panel.readCommand();
+    return { said, same, saved, acted, previews };
+  };
+  const sentEmpty = await sent();
+  L.b.edit("temperature", 0.6);
+  const sentFilled = await sent();
+  // Finding 3: the engine ID changed while a file stands picked — E9 reads .strata alone: the GGUF stays picked, its card dim, and the
+  // launch is not whole until a file E9 reads, or an ID that reads the GGUF, stands. A file the new ID reads stays picked, and is whole.
+  L.click(L.card("engine", "E9"));
+  draw();
+  const switched = { engine: L.b.picked.engine, file: L.b.picked.quant, state: L.b.state(), launch: !!L.b.launch() };
+  L.click(L.card("engine", "E5"));
+  draw();
+  L.click(L.card("quant", STRATA));
+  draw();
+  L.click(L.card("engine", "E9"));
+  draw();
+  const fits = L.b.launch();
+  const switchedFit = { engine: L.b.picked.engine, file: L.b.picked.quant, state: L.b.state(), launch: fits && { engineId: fits.engineId, file: fits.file } };
+  // Finding 1, the kept half: a saved build on the ID re-placed by a plan (PlannedBuild.of — the builder's `keptBuild`, and the page's
+  // reading, main.js plannedBuild, which hands `{ id }` where the registry has no row): placed by the stand-in of its ID's line, its values
+  // kept, the plan's ENV in its config. A line the controller says no `roleFields` of (E10, a controller before the review) stays refused.
+  const keptOn = (engineId) => ({ cellId: "c3f9a02b1", engineId, slotConfig: { RUNNER: "lineengine", MODEL_FILE: Q4 }, slotValues: { temperature: "0.6" } });
+  const laidOf = (build) => { if (!build) return null; if (build.refusal) return { refusal: build.refusal };
+    const laid = build.laid({ ENV: "CUDA_VISIBLE_DEVICES=1" }); return { ENV: laid.config.ENV ?? null, values: laid.values }; };
+  const keptBuilds = { builder: laidOf(L.b.keptBuild(keptOn("E5"), "Zeta · Q4")),
+                       page: laidOf(await PlannedBuild.read({ server: keptOn("E5"), row: { id: "lineengine" }, cell: "Zeta · Q4" })),
+                       old: laidOf(L.b.keptBuild(keptOn("E10"), "Zeta · Q4")) };
+  // The same model on the ID that declares its weight formats (`weightFormats: ["strata"]`).
+  L.b.unpick("quant");
+  L.b.unpick("engine");
+  draw();
+  L.click(L.card("engine", "E9"));
+  draw();
+  const quantsE9 = quantsOf();
+  out.ownLine = { cards, offers: { E5: offers("E5"), E1: offers("E1") }, quant: quant && quant.slice(0, 2), picked, state,
+                  launch: launch && { runner: launch.runner, engineId: launch.engineId, file: launch.file }, made, quantsE5, quantsE9, e9: L.b.picked.engine,
+                  sentEmpty, sentFilled, switched, switchedFit, keptBuilds };
+  PAGE_ALIASES.PAGE.data = ON_FIELDS;
+  setState({ runners: [], models: [], artifacts: [] });
+}
 ''' + emit("out")
 
 Q4 = "Zeta-GGUF/unsloth/Q4_K_M/zeta-Q4_K_M.gguf"
 Q8 = "Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf"
+#: A build of the same model in a format an engine ID declares its own (#719 step 4): the Quant step of issue #721 offers it by the ID's word.
+STRATA = "Zeta-GGUF/unsloth/strata/zeta.strata"
 
 
 def section_drawing(got):
@@ -2435,6 +2550,76 @@ def section_cells(got):
           "negative: у собираемой сборки нет ни живого номера, ни номера записи, ни ⋯, ни правил панелей сохранённой")
 
 
+def section_own_line(got):
+    """Issue #721: an engine ID with its own start line, of an engine the page's registry has no row of."""
+    ol = got["ownLine"]
+    c = ol["cards"]
+    check(c["E5"] == [True, True, False, ""],
+          "#721: айдишник со строкой запуска без строки реестра — карточка открыта (registered, ok), причины нет, блокировки владельца нет "
+          f"(получено {c['E5']})")
+    check(c["E6"][:2] == [False, True] and c["E6"][3] == "The adapter awaits review by another agent. Assemblies on this engine ID will not start until reviewed.",
+          f"#721 negative: переходник без отметки «проверено» — карточка тусклая и говорит причину словами строки (получено {c['E6']})")
+    check(c["E7"][:2] == [False, True] and "has none" in c["E7"][3],
+          f"#721 negative: строка берёт переходник, а его нет — карточка тусклая, причина своя (получено {c['E7']})")
+    check(c["E8"][:2] == [False, True] and c["E8"][3] == "The controller refuses a start by the launch command of this engine ID.",
+          f"#721 negative: контроллер не сказал о строке ничего — это не старт, а отказ (получено {c['E8']})")
+    check(c["E3"][:3] == [False, False, False] and c["E3"][3] == "Launch is not connected",
+          f"#721 negative: айдишник без строки запуска и без строки реестра — карточка закрыта, «Launch is not connected», как раньше (получено {c['E3']})")
+    check(c["E1"] == [True, True, True, ""],
+          f"#721: движок с описанием в коде — как раньше: открыт, блокировку владельца предлагает (получено {c['E1']})")
+    check(ol["offers"] == {"E5": {"pick": True, "block": False}, "E1": {"pick": True, "block": True}},
+          f"#721: в окошке карточки строки — кнопка выбора и нет блокировки; у движка реестра — обе (получено {ol['offers']})")
+    check(ol["quant"] == [Q4, "ok"] and ol["picked"] == "E5" and ol["state"] == "whole",
+          f"#721: окно проходит шаги «Айдишник» и «Квант», сборка целая (получено {ol['quant']}, {ol['picked']!r}, {ol['state']!r})")
+    check(ol["launch"] == {"runner": "lineengine", "engineId": "E5", "file": Q4},
+          f"#721: запуск несёт движок, айдишник строки и файл (получено {ol['launch']})")
+    made = ol["made"] or {}
+    allowed = {"MODEL_FILE", "RUNNER", "CELL_KIND", "MODEL_NAME", "ALIAS", "ENV", "LLAMA_MODELS_DIR"}
+    check(made.get("RUNNER") == "lineengine" and made.get("MODEL_FILE") == Q4 and made.get("values") == {}
+          and set(made.get("keys", [])) <= allowed and made.get("keys"),
+          "#721: конфиг сборки строится на строке айдишника: движок, файл модели в поле строки, значения алиасов рядом и только поля, "
+          f"которые назвал контроллер (получено {made})")
+    e5 = {key: state for key, (state, _) in ol["quantsE5"].items()}
+    check(e5 == {Q4: "ok", STRATA: "ok"},
+          f"#721: айдишник строки без «Форматов весов» — шаг «Квант» даёт все файлы модели, как с #720 (получено {ol['quantsE5']})")
+    e9 = ol["quantsE9"]
+    check(ol["e9"] == "E9" and e9.get(STRATA, [None])[0] == "ok",
+          f"#721: айдишник строки с «Форматами весов» [strata] — файл .strata предложен (получено {ol['e9']!r}, {e9})")
+    check(e9.get(Q4, [None, ""])[0] == "dim" and ".strata" in e9.get(Q4, [None, ""])[1],
+          f"#721 negative: файл GGUF айдишнику с форматами [strata] не предложен: карточка тусклая и называет его форматы (получено {e9})")
+    section_own_line_sent(ol)
+
+
+def section_own_line_sent(ol):
+    """The review of !1202: what the window sends for a build on an engine ID with its own `{commands}` line (findings 1 and 2), a file
+    picked for another ID (finding 3), and a kept build on such an ID re-placed by a plan (finding 1, the kept half)."""
+    place = "CUDA_VISIBLE_DEVICES=0"
+    for name, values in (("sentEmpty", {}), ("sentFilled", {"temperature": "0.6"})):
+        got = ol[name]
+        check(got["said"] == [] and got["acted"] == [["start", "c3f9a02b1"]],
+              f"!1202 находка 1 ({name}): старт плана не отказывает сборке на строке айдишника и запускает её (получено {got['said']}, {got['acted']})")
+        check(got["same"] == [{"hostId": "box", "engineId": "E5", "ENV": place, "values": values}],
+              f"!1202 находка 1 ({name}): вопрос «та же сборка?» несёт машину, айдишник, ENV места и значения окна (получено {got['same']})")
+        check(got["saved"] == [{"hostId": "box", "engineId": "E5", "ENV": place, "RUNNER": "lineengine", "MODEL_FILE": Q4, "values": values}],
+              f"!1202 находка 1 ({name}): тело сохранения несёт машину, айдишник, ENV места, движок, файл и значения окна (получено {got['saved']})")
+        check(got["previews"] == [{"hostId": "box", "engineId": "E5", "MODEL_FILE": Q4, "values": values}],
+              f"!1202 находка 2 ({name}): предпросмотр строки в шаге настроек несёт машину и айдишник окна (получено {got['previews']})")
+    sw = ol["switched"]
+    check(sw == {"engine": "E9", "file": Q4, "state": "building", "launch": False},
+          "!1202 находка 3: айдишник сменили на E9 (читает только .strata) при выбранном GGUF — файл остаётся выбранным, сборка не готова, "
+          f"запуска нет (получено {sw})")
+    fit = ol["switchedFit"]
+    check(fit == {"engine": "E9", "file": STRATA, "state": "whole", "launch": {"engineId": "E9", "file": STRATA}},
+          f"!1202 находка 3 negative: подходящий файл .strata при смене на E9 остаётся выбранным, сборка готова (получено {fit})")
+    kept = ol["keptBuilds"]
+    laid = {"ENV": "CUDA_VISIBLE_DEVICES=1", "values": {"temperature": "0.6"}}
+    check(kept["builder"] == laid and kept["page"] == laid,
+          "!1202 находка 1: сохранённую сборку на строке айдишника план размещает (окно и чтение страницы): значения на месте, ENV плана "
+          f"в конфиге (получено {kept['builder']}, {kept['page']})")
+    check("lineengine" in str((kept["old"] or {}).get("refusal", "")),
+          f"!1202 находка 1 negative: строка без roleFields (контроллер до правки) — план по-прежнему отказывает словами (получено {kept['old']})")
+
+
 def main():
     node = find_node()
     if node is None:
@@ -2498,6 +2683,7 @@ def main():
     section_waits(got)
     section_distinct(got)
     section_follows_pick(got)
+    section_own_line(got)
     kb = got["keptBuild"]
     check(kb["values"] == {"u-window": "16384"} and kb["laid"]["values"] == {"u-window": "8192"}
           and kb["laid"]["config"] == {"RUNNER": "llama-server", "MODEL_FILE": "m.gguf", "DEVICE": "CUDA1"}

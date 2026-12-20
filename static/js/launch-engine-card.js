@@ -9,8 +9,9 @@ import { EngineGroups } from "./engine-groups.js";
 export class LaunchEngineCard {
   constructor(builder) { this.builder = builder; }
 
-  /** What the card's state line says: an engine the registry lacks, the owner's block, the choices not read, a refusal of the machine's
-   *  trial gate; else the model's mark of the ID — seen working, said — or that nobody marked it and it may be tried. */
+  /** What the card's state line says: an engine the registry lacks and no line of its ID starts (`registered`), the owner's block, the
+   *  choices not read, a refusal of the line or of the machine's trial gate; else the model's mark of the ID — seen working, said — or
+   *  that nobody marked it and it may be tried. An engine the registry has no row of is never blocked (`blockable`): no block is offered. */
   status(card) {
     if (card.registered === false) return { cls: "", mark: CaravanIcon.html("unregistered"), title: t("engineGroupOnly"), detail: t("engineGroupNoLaunch") };
     if (card.unwanted) return { cls: "is-blocked", mark: CaravanIcon.html("blocked"), title: t("machineBuildUnwanted"), detail: t("launchEngineBlockedHint") };
@@ -29,7 +30,7 @@ export class LaunchEngineCard {
       + `${b.warnings === null && b.read === "failed" ? `<button type="button" data-launch-retry>${escapeHtml(t("cloudTryAgain"))}</button>` : ""}`
       + `<p><a href="${escapeHtml(EngineGroups.href("parameters", card.runner || card.key))}" data-launch-catalog>${escapeHtml(t("engineGroupParameters"))} ${CaravanIcon.html("external")}</a></p>`
       + `${admin && !saved && b.warnings !== null && card.registered !== false ? `<footer>${card.ok ? `<button type="button" class="launch-engine-pick" data-launch-pick${b.starting() || pending ? " disabled" : ""}><span aria-hidden="true">${CaravanIcon.html("done")}</span>${escapeHtml(t(card.fit ? "launchEnginePick" : "launchEngineTry"))}</button>` : ""}`
-        + `<button type="button" class="launch-engine-block" data-launch-warning="${escapeHtml(card.runner || card.key)}" aria-pressed="${card.unwanted}"${pending || b.starting() ? " disabled" : ""}><span aria-hidden="true">${card.unwanted ? CaravanIcon.html("restore") : CaravanIcon.html("blocked")}</span>${escapeHtml(t(card.unwanted ? "launchEngineUnblock" : "machineBuildBlockEngine"))}</button></footer>` : ""}`;
+        + `${card.blockable === false ? "" : `<button type="button" class="launch-engine-block" data-launch-warning="${escapeHtml(card.runner || card.key)}" aria-pressed="${card.unwanted}"${pending || b.starting() ? " disabled" : ""}><span aria-hidden="true">${card.unwanted ? CaravanIcon.html("restore") : CaravanIcon.html("blocked")}</span>${escapeHtml(t(card.unwanted ? "launchEngineUnblock" : "machineBuildBlockEngine"))}</button>`}</footer>` : ""}`;
   }
 
   /** Width is set before measuring height: long translations and a short viewport must not push the popover off screen. */

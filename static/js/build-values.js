@@ -8,6 +8,7 @@ import { AliasRoles } from "./alias-roles.js";
 import { CellFields } from "./cell-plan.js";
 import { toggleFields } from "./constants.js";
 import { errorWords, t } from "./i18n.js";
+import { OwnLine } from "./own-line.js";
 import { api, escapeHtml } from "./utils.js";
 /** Whether a template takes a value, as the controller checks it (template.rs `check_value`): the same verdict for the same value, pinned
  *  by `contract/build_values.json` («checks»). A refusal is the key of its words and what they name; null is a value the template takes. */
@@ -198,18 +199,18 @@ export class PlannedBuild {
   /** The launch built under the map (machine-build.js) as the plan's Start saves it (#651 step 5.4c): with the values the builder placed
    *  on its engine ID (`values`, by alias ID: launch-config.js LaunchValues) where that ID starts from its values, the plan's roles placed
    *  in them as in a kept build's — the aliases of the ID (`aliases`, a BuildAliasValues) and the engine's registry row (`row`) to place
-   *  them by. On its fields where the ID, read, starts from its fields. Refused, as a kept build is (`of`): while the aliases are not
-   *  read (`aliases` null) — which ID it is put on and what that starts from are not known, and a start by its fields would stop its
-   *  neighbours and save no values (the reader's Important 3 on !1149) —, and where the row says no roles: which fields of the plan keep
-   *  a role is not known, and a place on the cards that went into the config alone would leave the line of values unsaid. `cell` names
-   *  the launch in the words of the refusal; `engineId` the ID it is put on, the build window's pick (#720), which the save names. */
+   *  them by, or where that says no roles the stand-in of the ID's own line that says them (own-line.js OwnLine.row, #721: the controller
+   *  starts such a build by the line). On its fields where the ID, read, starts from its fields. Refused, as a kept build is (`of`): while
+   *  the aliases are not read (`aliases` null) — which ID it is put on and what that starts from are not known, and a start by its fields
+   *  would stop its neighbours and save no values (the reader's Important 3 on !1149) —, and where neither row says roles: which fields of
+   *  the plan keep a role is not known, and a place on the cards that went into the config alone would leave the line of values unsaid.
+   *  `cell` names the launch in the words of the refusal; `engineId` the ID it is put on, the build window's pick (#720), which the save names. */
   static made({ config, values = null, aliases = null, row = null, cell = "", engineId = "" }) {
     if (!aliases) return new PlannedBuild({ config, refusal: t("machinePlanUnread", { cell: String(cell) }) });
     if (!values) return PlannedBuild.onFields(config, engineId);
-    if (!PlannedBuild.object(row?.roleFields)) {
-      return new PlannedBuild({ config, refusal: t("machinePlanNoRow", { cell: String(cell), engine: String(row?.id || "") }) });
-    }
-    return new PlannedBuild({ config, values, aliases, row, engineId });
+    const placing = [row, OwnLine.of(aliases.row)?.row()].find((one) => PlannedBuild.object(one?.roleFields));
+    if (placing) return new PlannedBuild({ config, values, aliases, row: placing, engineId });
+    return new PlannedBuild({ config, refusal: t("machinePlanNoRow", { cell: String(cell), engine: String(row?.id || "") }) });
   }
 
   /** The same build with config `config`: the one a start keeps of a launch (main.js launchConfig — MachineBuild.kept, the start's own
@@ -227,7 +228,7 @@ export class PlannedBuild {
     return PlannedBuild.of({ server, row, catalog, cell });
   }
 
-  /** The same, its aliases read: `catalog` an AliasCatalog, null while they are not. */
+  /** The same, its aliases read: `catalog` an AliasCatalog, null while they are not. A build on values is placed as `made` places one. */
   static of({ server, row = null, catalog = null, cell = "" }) {
     const config = PlannedBuild.object(server?.slotConfig) || {};
     const values = PlannedBuild.object(server?.slotValues);
@@ -236,8 +237,7 @@ export class PlannedBuild {
     const aliases = new BuildAliasValues(catalog, catalog.buildId(String(server?.engineId || ""), String(row?.id || "")));
     if (!aliases.fromCommands) return new PlannedBuild({ config });
     if (!values) return refused("machinePlanOnFields");
-    if (!PlannedBuild.object(row?.roleFields)) return refused("machinePlanNoRow", { engine: String(row?.id || "") });
-    return new PlannedBuild({ config, values, aliases, row });
+    return PlannedBuild.made({ config, values, aliases, row, cell });
   }
 
   constructor({ config = {}, values = null, aliases = null, row = null, refusal = "", engineId = "" } = {}) {

@@ -5,6 +5,7 @@
 //! field (`DraftModel`), a path of the library or a word of the engine's own. What cannot be planned now is named in `reasons`; a draft
 //! outside the agent's grants is refused before anything of its target is read.
 
+use super::draft_line::DraftLine;
 use super::draft_model::DraftModel;
 use super::engine::EngineStanding;
 use super::fleet_view::FleetView;
@@ -179,24 +180,24 @@ impl DraftAsk {
     ) -> Result<DraftPlan, AppError> {
         call.require(action, &self.target())?;
         let engine = self.word("engineId");
-        if !registry.knows(engine) {
-            return Err(AppError::with_status("Unknown engine", 404));
-        }
+        let line = DraftLine::of(doc, registry, DraftLine::slot(doc, call, self.id())?, engine)?;
         let runner = registry.get(engine);
         let values = self.values(doc, registry)?;
-        let mut config = self.own_fields(runner, &values)?;
+        let mut config = self.own_fields(runner, line.keeps_values(), &values)?;
         let named = DraftModel::read(runner.row(), self.word("modelId"))?;
         let host = view.host(self.word("hostId"));
         let mut reasons = host.reasons();
         let pins = EnginePins::of(doc, registry)?;
-        let standing = EngineStanding::new(registry, &pins).of(doc, &host, engine);
+        let standing = line.standing(engine).unwrap_or_else(|| EngineStanding::new(registry, &pins).of(doc, &host, engine));
         reasons.extend(standing.get("reasons").and_then(Value::as_array).into_iter().flatten().cloned());
+        reasons.extend(line.reason());
         let unknowns = EngineStanding::unknowns(&standing);
         reasons.extend(named.reasons(view));
+        reasons.extend(line.format_reason(registry, &named));
         config.put(Field::RUNNER, json!(engine));
         config.put_named(named.field().to_string(), json!(named.word()));
         let (config, cards) = self.placed(config, runner, &host, &mut reasons);
-        let (build, weighed) = self.projection(doc, registry, call, &values, &config)?;
+        let (build, weighed) = self.projection(doc, registry, call, &line, &values, &config)?;
         if let Some(config) = &weighed
             && let Err(refused) = runner.preflight_start(config, named.word())
         {
@@ -234,24 +235,23 @@ impl DraftAsk {
         doc: &Document,
         registry: &RunnerRegistry,
         call: &AgentCall<'_>,
+        line: &DraftLine,
         values: &Map<String, Value>,
         config: &Option<BuildFields>,
     ) -> Result<(Value, Option<BuildFields>), AppError> {
         let mut weighed = config.clone();
-        let build = if registry.get(self.word("engineId")).starts_from_commands() {
-            self.commands(doc, registry, call, values, weighed.as_mut())?
-        } else {
-            json!({})
-        };
+        let build =
+            if line.keeps_values() { self.commands(doc, registry, call, values, weighed.as_mut())? } else { line.build() };
         Ok((build, weighed))
     }
 
     fn own_fields(
         &self,
         runner: &dyn crate::domain::runner::Runner,
+        keeps_values: bool,
         values: &Map<String, Value>,
     ) -> Result<BuildFields, AppError> {
-        if runner.starts_from_commands() {
+        if keeps_values {
             if self.fields.is_some() {
                 return Err(AppError::new("This engine takes alias values. Remove fields and send values instead."));
             }
@@ -290,8 +290,7 @@ impl DraftAsk {
         config: Option<&mut BuildFields>,
     ) -> Result<Value, AppError> {
         let engine = self.word("engineId");
-        let draft = self.id().map(|id| super::AgentDrafts::owned(doc, id, call)).transpose()?.flatten();
-        let slot = draft.and_then(|row| row["cellId"].as_str()).and_then(|id| doc.get("topology")?.get("serverSlots")?.get(id));
+        let slot = DraftLine::slot(doc, call, self.id())?;
         let number = EngineIds::existing_for_engine(doc, registry, slot, engine)?
             .ok_or_else(|| AppError::new(format!("Configure an engine ID for {engine} before starting a draft")))?
             .number;

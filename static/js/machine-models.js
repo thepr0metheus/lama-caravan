@@ -576,7 +576,7 @@ export class MachineModels {
    *
    *  `customCode` is what the build's folder says of its own Python code (issue #154, ModelCode.need): true, false, or null — not known, as
    *  for a folder whose config.json is not there or was not read (#172: the tokenizer's and the processor's files name it too); the Settings
-   *  step of the launch builder says it, and its start is refused by it. */
+   *  step of the launch builder says it, and its start is refused by it. `format` is the controller's word for the file's format (its row's `format`: gguf, a declared ending, or null), which the Quant step reads against an engine ID's weight formats (#721). */
   static build(row, failures = []) {
     const parts = Number(row?.parts) || ModelCopy.part(row?.path)?.count || 1;
     const said = Number(row?.partsFound);
@@ -586,7 +586,7 @@ export class MachineModels {
     const broken = row?.ggufMeta?.fits === false;
     const lack = partsMissing ? { state: "parts", found, parts } : broken ? { state: "broken" } : null;
     const file = String(row?.path ?? "");
-    return { file, gb: found === parts && gb > 0 ? gb : null, parts, found, partsMissing, broken, lack,
+    return { file, format: row?.format ?? null, gb: found === parts && gb > 0 ? gb : null, parts, found, partsMissing, broken, lack,
              failures: Array.isArray(failures) ? failures.filter((one) => one && one.file === file) : [], customCode: ModelCode.need(row) };
   }
 

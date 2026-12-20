@@ -169,4 +169,53 @@ impl EngineIdLaunch {
     pub fn uses_commands(&self) -> bool {
         self.command.contains("{commands}")
     }
+
+    /// Whether `command` references `{extra}`: the operator's own words of a build go into the line.
+    pub fn uses_extra(&self) -> bool {
+        self.command.contains("{extra}")
+    }
+
+    /// Why a start on this line is refused now by the row alone (`LineRefusal`); none when it may start.
+    pub fn refusal(&self) -> Option<LineRefusal> {
+        match &self.adapter {
+            Some(adapter) if !adapter.ready() => Some(LineRefusal::Unreviewed),
+            Some(_) => None,
+            None if self.uses_adapter() => Some(LineRefusal::NoAdapter),
+            None => None,
+        }
+    }
+}
+
+/// Why a start on an engine ID's own line is refused by the ID's row alone, before the scout is asked (#719). The start answers it with
+/// 409, and the build window closes the ID's card with it (#721): one answer for both, so the window never offers a start the controller
+/// refuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineRefusal {
+    /// The line names `{adapter}`, and the ID keeps no adapter.
+    NoAdapter,
+    /// The adapter's current revision is not marked as read by another agent.
+    Unreviewed,
+}
+
+impl LineRefusal {
+    /// What a start answers for an adapter whose current revision nobody else has read.
+    pub const UNREVIEWED: &'static str = "переходник не готов: ждёт проверки другим агентом";
+
+    /// The word the build window says it by.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::NoAdapter => "noAdapter",
+            Self::Unreviewed => "unreviewed",
+        }
+    }
+
+    /// The start's refusal of a build on engine ID `number`: 409, before the scout is asked.
+    pub fn error(self, number: &str) -> AppError {
+        match self {
+            Self::NoAdapter => {
+                AppError::with_status(format!("launch command of {number} uses {{adapter}}, but no adapter is attached"), 409)
+            }
+            Self::Unreviewed => AppError::with_status(Self::UNREVIEWED, 409),
+        }
+    }
 }

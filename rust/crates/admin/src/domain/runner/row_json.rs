@@ -43,11 +43,7 @@ impl RowJson {
         out.insert("ggufArchs".to_string(), json!(row.gguf_archs));
         out.insert("stArchs".to_string(), json!(row.st_archs));
         // The fields a build on fields keeps each role in (#650 step 3): the page reads a role by them, the window among them.
-        let mut fields = BuildRoles::fields_by_role(row);
-        for (role, field) in row.memory_fields.bindings() {
-            fields.insert(role.id().into(), json!([field]));
-        }
-        out.insert("roleFields".to_string(), Value::Object(fields));
+        out.insert("roleFields".to_string(), Value::Object(row.role_fields()));
         out.insert("vramPlan".to_string(), plan);
         out.insert("keepsRam".to_string(), json!(keeps_ram));
         // Said only when there is something to say (issue #144): a row with no rule of its RAM reads as before.
@@ -157,6 +153,17 @@ impl RowJson {
 }
 
 impl RunnerRow {
+    /// The fields a build of this engine keeps each role in (#650 step 3: `BuildRoles::fields_by_role`, and the fields of its memory),
+    /// as a page reads them (`roleFields`): the registry's row says them, and so does an engine ID's own line of an engine the registry has
+    /// no row of (`OwnLine::form`, #721), by which a plan of the machine's map places a build on the line (the review of !1202, finding 1).
+    pub fn role_fields(&self) -> Map<String, Value> {
+        let mut fields = BuildRoles::fields_by_role(self);
+        for (role, field) in self.memory_fields.bindings() {
+            fields.insert(role.id().into(), json!([field]));
+        }
+        fields
+    }
+
     /// Puts the word of the engine's own description (issue #143) on a row the pages read — the registry's, a mark's, an engine catalog's —
     /// when it has one: no description, no key. The page says it where the owner's note stands until he writes one (engine-note.js).
     pub fn say_note_key(&self, out: &mut Value) {

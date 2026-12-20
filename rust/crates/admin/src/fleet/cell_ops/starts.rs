@@ -5,7 +5,7 @@ use super::CellOps;
 use crate::config::text::ConfigText;
 use crate::domain::aliases::{AliasRoles, BuildRoles, BuildValues};
 use crate::domain::build_fields::Field;
-use crate::domain::engine_ids::EngineIds;
+use crate::domain::engine_ids::{EngineIds, OwnLine};
 use crate::fleet::adapter_assets::AdapterAssets;
 use crate::fleet::on_demand::OnDemandGroups;
 use crate::fleet::server_cells::KeptCells;
@@ -130,8 +130,7 @@ impl CellOps<'_> {
             Coerce::put(&mut out, "engineId", eng_id.clone());
         }
         // A build on values goes with its values: the controller builds its line from them (`ScoutStart::server_part`, #651).
-        let uses_values = self.app.runners.for_config(&fields).starts_from_commands()
-            || launch_row.as_ref().and_then(|r| r.launch.as_ref()).is_some_and(|l| l.uses_commands());
+        let uses_values = OwnLine::values_kept(launch_row.as_ref(), self.app.runners.for_config(&fields));
         if uses_values && let Some(values) = BuildValues::stored(slot)? {
             Coerce::put(&mut out, BuildValues::KEY, values.json());
         }

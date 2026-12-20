@@ -5,6 +5,7 @@ import { t } from "./i18n.js";
 import { LibraryLack } from "./library-lack.js";
 import { MachineModels } from "./machine-models.js";
 import { ModelCode } from "./model-code.js";
+import { OwnLine } from "./own-line.js";
 import { state } from "./state.js";
 import { topologyServerUpstreamHost } from "./topology-proxies.js";
 import { escapeHtml } from "./utils.js";
@@ -69,8 +70,15 @@ export class CellControls {
     // the operator's word, and this page never turns it on.
     const code = engineRunner || isCmdCell || isReserved ? null
       : ModelCode.ofConfig(_scfg, linkRow, state.models, state.artifacts, state.paths?.modelsDir);
+    // A build on an engine ID that starts by its own line (#721): the controller refuses its start now while the line names an adapter the
+    // ID keeps none of, or one nobody else has read, and says so of the build's row (`ownLine`, the build window's reading of the line,
+    // own-line.js OwnLine) at every reading — none the reading after the adapter is marked as read. The switch withholds that start and
+    // says why in the window's words (the review of !1202, finding 4), as for a model's own code; the last refused start (`startRefusal`)
+    // is history, the group row's to say, and withholds nothing.
+    const line = OwnLine.of(s);
+    const lineWhy = line && !line.starts ? line.why() : "";
     const startable = (phase === "stopped" || (isError && !retryWait)) && !isCellBusy && !isDeleting;
-    const canPlay = startable && !LibraryLack.refuses(lack) && !code?.refused;
+    const canPlay = startable && !LibraryLack.refuses(lack) && !code?.refused && !lineWhy;
     // What a start needs to know, once: the card's ▶ and the folded line's ▶
     // are the same start, and two copies of these attributes would drift. A
     // model in a library asks nothing more: the scout reads it where it is.
@@ -78,10 +86,12 @@ export class CellControls {
     const launchAttrs = `data-node-cell-launch="${escapeHtml(cellHostId)}" data-cell-id="${escapeHtml(cellId)}" data-node-cell-runner="${escapeHtml(cellRunner)}"${nameAttr}`
       + (warned ? ` data-node-cell-warn="${escapeHtml(warned)}"` : "");
     // Why the start is on or off, once: the card's ▶ and the line's switch say it alike — a file the library lacks by its own words, a model
-    // whose own code the assembly does not trust, and a start offered over a load that failed with them after it.
+    // whose own code the assembly does not trust, a line the controller refuses now, and a start offered over a load that failed with them
+    // after it.
     const playTitle = canPlay ? [t("nodeStartServer"), LibraryLack.words(lack)].filter(Boolean).join(" · ")
       : startable && lack ? LibraryLack.words(lack)
         : startable && code?.refused ? code.refusal(askedName)
+          : startable && lineWhy ? lineWhy
           : retryWait && isError ? t("nodeStartRetryWait", { n: String(retryWait.try) })
           : isReserved ? t("nodeConfigureFirst") : t("nodeNotStopped");
     const playBtn = `<button class="node-action-btn ${canPlay ? "ok" : "muted"}" type="button"
