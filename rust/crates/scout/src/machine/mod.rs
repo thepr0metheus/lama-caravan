@@ -1,6 +1,7 @@
 //! The machine a scout runs on, as its OS tells it: the cards and the processes on them, CPU and memory, how hot its parts are, who the
 //! firewall lets in, what listens, and which address faces the controller.
 
+mod drives;
 mod gpus;
 mod hardware;
 mod listeners;
@@ -43,6 +44,7 @@ impl<T: Clone> Kept<T> {
 /// What the probes last answered.
 #[derive(Debug, Default)]
 struct Answers {
+    drives: drives::Drives,
     cards: Kept<(Vec<Value>, String)>,
     apps: Kept<Option<Vec<Value>>>,
     listening: Kept<Option<BTreeSet<i64>>>,

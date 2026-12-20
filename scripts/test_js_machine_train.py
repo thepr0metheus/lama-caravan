@@ -40,6 +40,18 @@ assert.equal(shelves(volume,{...volume,device:"other"}).length,2);
 const anonymous={totalBytes:G,freeBytes:G};
 assert.equal(shelves(anonymous,anonymous).length,2);
 const {RackGauge}=await import("../static/js/rack-gauge.js");
+const {RackHealth}=await import("../static/js/rack-health.js");
+const health = drives => new RackHealth(drives).html().match(/class="rack-health"[^>]*>([^<]*)/)[1];
+for (const [wear,expected] of [[0,"100%"],[17,"83%"],[100,"0%"],[101,"0%"],[255,"0%"],[256,"—"],[-1,"—"],[null,"—"]]) {
+  assert.equal(health([{percent_used:wear}]),expected);
+}
+assert.equal(health([{percent_used:17},{percent_used:28}]),"72%");
+assert.equal(health([{}, {percent_used:0}]),"—");
+assert.equal(health(undefined),"—");
+assert.equal(health([]),"—");
+const sata=new RackHealth([{serial:"<demo>",temperature:295.15,badSectors:0}]).html();
+assert.ok(sata.includes("22.0 °C") && sata.includes("Bad sectors</dt><dd><bdi>0") && sata.includes("&lt;demo&gt;"));
+assert.ok(sata.includes("Wear</dt><dd><bdi>—"));
 assert.equal(RackGauge.room(volume.freeBytes),163*G);
 assert.equal(RackGauge.shortage(volume.freeBytes,200*G),37*G);
 assert.equal(RackGauge.shortage(null,200*G),null);

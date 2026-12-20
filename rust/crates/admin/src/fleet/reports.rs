@@ -505,6 +505,31 @@ mod tests {
     }
 
     #[test]
+    fn disk_health_survives_both_reports_only_for_the_said_disk() {
+        let drives = json!([{"name":"nvme0n1","model":"Test","serial":"DEMO-A","percent_used":17,
+            "avail_spare":100,"spare_thresh":10,"media_errors":0,"num_err_log_entries":1,"unsafe_shutdowns":2,
+            "hours":3,"temperature":317.0,"wctemp":355,"cctemp":358,"total_data_written":115735327232000_u64,
+            "total_data_read":41647457792000_u64,"warnings":0},{"name":"nvme1n1","percent_used":28}]);
+        let mut disk = json!({"device":"md127","mount":"/mnt/nvme","totalBytes":100,"freeBytes":20,"drives":drives});
+        disk["drives"][1]["secret"] = json!("not a reading");
+        disk["drives"][1]["hours"] = json!(-1);
+        let state =
+            json!({"host":{"id":"box"},"modelCache":{"keep":1,"disk":disk,"work":{"chosen":true,"dir":"/ssd","disk":disk}}});
+        let folder = crate::tests::TestFolder::new("disk-health");
+        let app = crate::tests::TestApp::with_clock(&folder.path, &[], crate::tests::HandClock::at(1000));
+        for payload in [&state, &HostReport::of_state(&state, "http://a:1", 100)] {
+            let record = HostReport::of(payload, 100).unwrap();
+            assert_eq!(record["modelCache"]["disk"]["drives"], drives);
+            assert_eq!(record["modelCache"]["work"]["disk"]["drives"], drives);
+            let nodes = crate::topology::nodes::TopologyNodes::of(&app).rows(&json!({}), &[record]);
+            assert_eq!(nodes[0]["modelCache"]["disk"]["drives"], drives);
+        }
+        disk.as_object_mut().unwrap().remove("drives");
+        let old = HostReport::of(&json!({"host":{"id":"box"},"modelCache":{"keep":1,"disk":disk}}), 100).unwrap();
+        assert_eq!(old["modelCache"]["disk"], disk);
+    }
+
+    #[test]
     fn a_cell_s_refusal_keeps_its_advice_and_a_runaway_one_is_still_bounded() {
         let words = format!(
             "model download failed: no room for {}.gguf (1/2): it takes 36.5 GB, more than the 10.0 GB the SSD cache may keep. Nothing was copied. Raise its limit on the machine's page (Model disk → SSD cache), or stop a cell that uses it.",

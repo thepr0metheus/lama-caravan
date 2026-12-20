@@ -61,7 +61,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.78.0";
+    pub const VERSION: &'static str = "2.79.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
@@ -79,6 +79,12 @@ impl Report {
             "macos" => "darwin",
             other => other,
         }
+    }
+
+    fn cache(&self) -> Value {
+        let mut cache = Value::Object(self.cells.cache_facts());
+        self.machine.shelf_drives(&mut cache);
+        cache
     }
 
     /// Everything this scout reports, for `/api/state`.
@@ -138,7 +144,7 @@ impl Report {
         // The machine's models as `GET /v1/models` lists them: a controller names a model of this machine by its name, as a client of the entry does.
         out.insert("entryModels".to_string(), json!(self.entry_models.listing()));
         // The model cache: how many of the last models it keeps, what it holds, what of that this scout did not download, what the disk has left.
-        out.insert("modelCache".to_string(), Value::Object(self.cells.cache_facts()));
+        out.insert("modelCache".to_string(), self.cache());
         out.insert("time".to_string(), json!(self.clock.epoch() as i64));
         out
     }

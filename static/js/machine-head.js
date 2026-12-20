@@ -151,7 +151,7 @@ export class ShelfLanes {
     const room = disk ? LaneRoom.of(disk.freeBytes / GIB, 0) : LaneRoom.UNSAID;
     const own = blocks.reduce((sum, block) => sum + block.value * GIB, 0);
     return {
-      device: "shelf", shared, deviceName: mount || folder, contents: blocks, held, freeBytes: disk?.freeBytes,
+      device: "shelf", shared, drives: disk?.drives, deviceName: mount || folder, contents: blocks, held, freeBytes: disk?.freeBytes,
       // Which shelf it is: a part of a model carried onto the rack judges a shelf by it (part-places.js PartCarry, "shelf:<which>", issue #504).
       which,
       label: t(mount ? "hardwareDisk" : which === "cache" ? "machineShelfCache" : "machineShelfWork"),

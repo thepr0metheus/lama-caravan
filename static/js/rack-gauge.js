@@ -1,5 +1,6 @@
 import { CaravanIcon } from "./caravan-icons.js";
 // One clock for the whole machine. Reports may replace every lane while the clock keeps its deadline.
+import { RackHealth } from "./rack-health.js";
 import { RackFace } from "./rack-face.js";
 import { Counting } from "./i18n-data.js";
 import { lang, t } from "./i18n.js";
@@ -71,7 +72,8 @@ export class RackGauge {
     }
     const left = Number.isFinite(lane.needBytes) && Number.isFinite(lane.freeBytes) ? lane.freeBytes - lane.needBytes : null;
     const disk = lane.shelf && Number.isFinite(lane.freeBytes) ? ` data-disk-free="${lane.freeBytes}"` : "";
-    return `<span class="rack-now"${Number.isFinite(lane.freeBytes) ? "" : ` title="${esc(t("noData"))}"`}${disk}>${lane.estimatedFree ? "≈" : ""}${Number.isFinite(lane.freeBytes) ? esc(RackGauge.size(lane.freeBytes)) : "—"}</span>`
+    return (lane.shelf ? new RackHealth(lane.drives).html() : "")
+      + `<span class="rack-now"${Number.isFinite(lane.freeBytes) ? "" : ` title="${esc(t("noData"))}"`}${disk}>${lane.estimatedFree ? "≈" : ""}${Number.isFinite(lane.freeBytes) ? esc(RackGauge.size(lane.freeBytes)) : "—"}</span>`
       + `<span class="rack-left">${left == null ? "—" : esc(RackGauge.size(left))}</span>`
       + `<span class="rack-open">${esc(t("rackOpen"))}</span>`
       + `<span class="rack-missing" title="${esc(t("noData"))}">—</span>`
@@ -92,6 +94,15 @@ export class RackGauge {
     if (this.map !== map) {
       this.map = map;
       if (!map) return this.stop();
+      map.onpointerover = e => {
+        if (e.pointerType === "touch" || this.detail) return;
+        const tip = e.target.closest(".ui-lane")?.querySelector(".rack-smart");
+        if (tip?.showPopover && !tip.matches(":popover-open")) tip.showPopover();
+      };
+      map.onpointerout = e => {
+        const lane = e.target.closest(".ui-lane");
+        if (lane && !lane.contains(e.relatedTarget)) lane.querySelector(".rack-smart")?.hidePopover?.();
+      };
       map.onchange = ({target}) => {
         if (!target.matches("[data-rack-period]")) return;
         this.seconds = Number(target.value);
@@ -186,6 +197,9 @@ export class RackGauge {
   }
 
   key(e) {
+    if (e.key === "Escape" && !this.detail) {
+      for (const tip of this.map?.querySelectorAll(".rack-smart[popover]") || []) tip.hidePopover?.();
+    }
     if (this.menu) {
       if (e.key === "Escape") { e.preventDefault(); this.toggle(false); }
       return;
@@ -218,6 +232,7 @@ export class RackGauge {
     if (e.target.closest("[data-rack-close]")) return this.close();
     const lane = e.target.closest(".ui-lane");
     if (!lane || e.target.closest("button,[data-machine-chart]")) return;
+    lane.querySelector(".rack-smart")?.hidePopover?.();
     this.detail = lane.dataset.tId;
     this.details();
     this.arm();
@@ -247,7 +262,8 @@ export class RackGauge {
       box.firstChild.focus({preventScroll:true});
     }
     const body = box.lastChild;
-    const info = lane.querySelector(".rack-notes").innerHTML;
+    const smart = lane.querySelector(".rack-smart");
+    const info = (smart ? `<div class="rack-smart">${smart.innerHTML}</div>` : "") + lane.querySelector(".rack-notes").innerHTML;
     const facts = [".rack-now", ".rack-left", ".train-caption", ".rack-warning"].map((selector,i) => {
       if (i === 1 && !this.opened) return "";
       const fact = lane.querySelector(selector);

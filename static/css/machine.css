@@ -1030,6 +1030,12 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
 .train-commit button:disabled { opacity: .65; cursor: default; }
 [data-machine-train] button:is([aria-pressed="true"], :hover, [data-train-action="save"]) {
   background: color-mix(in srgb, var(--ui-act) 20%, var(--ui-surface)); border-color: var(--ui-act); }
+@container rack (width > 1190px) {
+  .rack-facts .rack-disk-key { grid-area: 1 / 3; display: block; justify-self: end; z-index: 3; pointer-events: none;
+    margin-inline-end: var(--ui-s5);
+    padding: 0 var(--ui-s2); background: var(--ui-well); border-radius: var(--ui-r1); font-size: var(--ui-fs-label); }
+  .rack-disk-key span { display: none; }
+}
 @container rack (max-width: 1190px) {
   .machine-rack-lanes [data-t="machine-map-shelf"] { height: 55px; grid-template-rows: 30px 21px; }
   .machine-rack-lanes [data-t="machine-map-shelf"] .ui-lane-line { height: 15px; }
@@ -1085,3 +1091,16 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
   content: attr(title); position: absolute; z-index: 7; inset-inline-start: 0; bottom: 100%;
   width: min(400px, 100%); padding: var(--ui-s2); overflow-wrap: anywhere;
   border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r2); background: var(--ui-surface); }
+
+/* A shelf retains the free and projected amounts for details and the launch plan. */
+.machine-rack-lanes [data-t="machine-map-shelf"] .rack-facts > :is(.rack-now,.rack-left,.rack-missing,.rack-open) { display: none; }
+.rack-facts .rack-health { display: block; cursor: pointer; }
+.rack-smart:popover-open, .rack-detail .rack-smart {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 290px),1fr)); gap: var(--ui-s3);
+  font: 500 var(--ui-fs-label)/1.35 var(--ui-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+  color: var(--ui-text); background: var(--ui-surface); }
+.rack-smart:popover-open { box-sizing: border-box; pointer-events: none; padding: var(--ui-s3); width: min(760px, 96vw);
+  max-height: 94vh; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-r3); }
+.rack-smart dl { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(48%); column-gap: var(--ui-s2); margin: var(--ui-s1) 0; }
+.rack-smart dt { color: var(--ui-muted); }
+.rack-smart dd { margin: 0; text-align: end; }

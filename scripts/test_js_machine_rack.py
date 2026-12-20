@@ -9,6 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
+from rack_health import DiskHealthTest
 from test_js_build_focus import BoardPage, Chrome, ROOT
 
 PAGE = r"""
@@ -334,6 +335,8 @@ class RackReview(RackTest):
         if self.output:
             self.output = Path(self.output, case)
             self.output.mkdir(exist_ok=True)
+        if case == "health":
+            return DiskHealthTest(c).run(width)
         if case.startswith("visual"):
             return self.visual(case)
         if case == "forecast":
@@ -906,7 +909,7 @@ class RackTouch(RackReview):
 
 
 class Runner:
-    def run(self, review=False, touch=False):
+    def run(self, review=False, touch=False, health=False):
         binary = Chrome.find()
         if not binary:
             print("SKIPPED: Chrome not found")
@@ -921,14 +924,14 @@ class Runner:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             chrome = Chrome(binary)
             try:
-                if review or touch:
+                if review or touch or health:
                     failures = []
                     cases = RackTouch.cases if touch else (
                         "stale", "hold", "holdEscape", "holdFailure", "holdLate", "cancel", "apply",
                         "replace", "changed", "outside", "covered", "chart", "disk", "copies", "controls", "forecast", "visualName", "visualFill")
-                    for case in cases:
+                    for case in (("health",) if health else cases):
                         widths = (1409, 390, 320) if case.startswith("visual") else (1440, 390)
-                        if case.startswith("alias"):
+                        if case.startswith("alias") or case == "health":
                             widths = (1440, 1024, 390)
                         devices = [(w, False) for w in widths] + ([(390, True)] if touch else [])
                         for width, mobile in devices:
@@ -959,6 +962,7 @@ class Runner:
 
 
 if __name__ == "__main__":
+    Runner().run(health=True)
     Runner().run(touch=True)
     Runner().run(review=True)
     Runner().run()

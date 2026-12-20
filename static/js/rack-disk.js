@@ -38,6 +38,7 @@ export class RackDisk {
   }
 
   constructor(lane, reserve, { files, models, cacheBytes, partial, found, quant }) {
+    this.free = lane.freeBytes;
     this.files = files.sort((a,b) => (b.bytes ?? -1) - (a.bytes ?? -1));
     this.blocks = [];
     this.models = models;
@@ -100,7 +101,8 @@ export class RackDisk {
       const amount = block.tone === "models" ? " · " + RackFace.amount(block.value * 2 ** 30, false) : "";
       return `<span data-disk-tone="${block.tone}">${esc(block.name + amount)}</span>`;
     });
-    return `<div class="rack-disk-key">${keys.join("")}</div>`;
+    const free = Number.isFinite(this.free) ? RackFace.amount(this.free) : "—";
+    return `<div class="rack-disk-key"><b>${esc(t("rackFree"))} · ${esc(free)}</b>${keys.join("")}</div>`;
   }
 
   table() {

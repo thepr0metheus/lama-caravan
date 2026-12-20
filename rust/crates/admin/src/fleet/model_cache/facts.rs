@@ -333,7 +333,54 @@ impl ModelCacheFacts {
         let device = raw.get("device").and_then(Value::as_str).map(Coerce::strip);
         if let Some(device) = device.filter(|device| !device.is_empty() && !device.contains('/')) {
             Coerce::put(&mut out, "device", json!(device.chars().take(100).collect::<String>()));
+            if let Some(rows) = raw.get("drives").and_then(Value::as_array).filter(|rows| !rows.is_empty() && rows.len() <= 128)
+                && let Some(drives) = rows.iter().map(Self::drive).collect::<Option<Vec<_>>>()
+            {
+                Coerce::put(&mut out, "drives", Value::Array(drives));
+            }
         }
         out
+    }
+
+    /// Keep a missing reading missing. Losing an entire member would make the volume look healthier.
+    fn drive(raw: &Value) -> Option<Value> {
+        let name = raw.get("name")?.as_str().filter(|s| !s.is_empty() && s.len() <= 100 && !s.contains('/'))?;
+        let mut out = json!({"name":name});
+        for key in ["model", "serial"] {
+            if let Some(text) = raw.get(key).and_then(Value::as_str) {
+                Coerce::put(&mut out, key, json!(text.chars().take(128).collect::<String>()));
+            }
+        }
+        for key in [
+            "percent_used",
+            "avail_spare",
+            "spare_thresh",
+            "media_errors",
+            "num_err_log_entries",
+            "unsafe_shutdowns",
+            "total_data_written",
+            "total_data_read",
+            "wctemp",
+            "cctemp",
+            "hours",
+            "warnings",
+            "badSectors",
+        ] {
+            if let Some(n) = raw.get(key).and_then(Value::as_u64) {
+                let valid = match key {
+                    "percent_used" => n <= 255,
+                    "avail_spare" | "spare_thresh" => n <= 100,
+                    "wctemp" | "cctemp" => (1..65535).contains(&n),
+                    _ => true,
+                };
+                if valid {
+                    Coerce::put(&mut out, key, json!(n));
+                }
+            }
+        }
+        if let Some(k) = raw.get("temperature").and_then(Value::as_f64).filter(|k| *k > 0.0 && *k < 65535.0) {
+            Coerce::put(&mut out, "temperature", json!(k));
+        }
+        Some(out)
     }
 }
