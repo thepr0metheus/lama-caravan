@@ -12,6 +12,7 @@ import { LibraryPath, ModelTable } from "./library-path.js";
 import { state } from "./state.js";
 import { cellRunnerId } from "./model-jobs.js";
 import { AliasRoles } from "./alias-roles.js";
+import { CompanionTaking } from "./companion-taking.js";
 
 /**
  * The alias a cell's model gets while the operator gives none — what its server answers with and, unless the operator names the model, what
@@ -43,9 +44,8 @@ export class ModelAlias {
  * draft, last, the drafts whose header says they are made for the model's architecture wherever the library keeps them). Strata's
  * catalog list additionally requires its packed MTP format. For other runners, a model the server does not list falls back to its own folder.
  *
- * Until 2026-10-17 the pickers kept only the model's own folder while the server suggested from the others: the suggested draft had no
- * option, a <select> drops a value it has no option for, the field stayed empty, and the speculative type — set from the suggestion — stayed
- * "draft-mtp": a cell that asked llama.cpp for MTP layers its model does not have (gemma-4-12B Q5_K_M, "model doesn't contain MTP layers").
+ * Until 2026-10-17 the pickers kept only the model's own folder while the server suggested from the others: the suggested draft had no option,
+ * a <select> drops such a value, the field stayed empty and the type stayed "draft-mtp" — MTP layers the model does not have (gemma-4-12B Q5_K_M).
  */
 export class ModelCompanions {
   /** The config field each kind of companion is kept in. */
@@ -309,15 +309,15 @@ export class ModelPick {
       if (follow || !cur || cur === current.autoAlias) writes.ALIAS = derived;
     }
 
-    // MMPROJ — always overwrite (clear if none found), unless the runner names it itself.
-    if (!companions.owned("mmproj")) writes.MMPROJ_FILE = row?.suggestedMmproj || "";
-    // OFFLOAD_MMPROJ — the projector offloaded when there is one to offload.
+    // MMPROJ — always overwrite (clear if none found), unless the runner names it itself or takes none (#712). OFFLOAD_MMPROJ follows the suggestion.
+    if (!companions.owned("mmproj") && CompanionTaking.takes(runner, ModelCompanions.FIELD.mmproj)) writes.MMPROJ_FILE = row?.suggestedMmproj || "";
     writes.OFFLOAD_MMPROJ = row?.suggestedMmproj ? "1" : "0";
 
     // SPEC_DRAFT_MODEL_FILE and the draft's type — always written together; a drafter the runner names itself stays, and the type follows it.
     const previous = String(values.SPEC_DRAFT_MODEL_FILE || "");
     const keepStrata = companions.strata && keepDraft && previous && companions.keeps("draft", previous);
-    const held = companions.owned("draft") || keepStrata ? previous : companions.suggestedDraft();
+    const taken = CompanionTaking.takes(runner, ModelCompanions.FIELD.draft);
+    const held = companions.owned("draft") || keepStrata || !taken ? previous : companions.suggestedDraft();
     const draftChanged = previous !== held;
     writes.SPEC_DRAFT_MODEL_FILE = held;
     const speculation = ModelPick.speculation({ held, row, runner, rowOf, current, draftChanged, places });

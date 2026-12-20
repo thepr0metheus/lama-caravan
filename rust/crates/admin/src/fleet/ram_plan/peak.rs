@@ -740,6 +740,32 @@ mod tests {
     }
 
     #[test]
+    fn a_companion_file_the_build_saved_is_part_of_its_print_and_a_form_that_blanks_it_asks_of_another_build() {
+        let folder = TestFolder::new("peak-warn-window-companion");
+        let saved = "O/o/IQ2_XS/mtp-q2_0.gguf";
+        let config = json!({"RUNNER": "polystrata", "MODEL_FILE": "m.gguf", "SPEC_DRAFT_MODEL_FILE": saved});
+        let values = json!({"a1": "32768"});
+        let app = rig(&folder, &config, None);
+        let id = poly(&app);
+        adopt(&app, &id);
+        on_values(&app, &values);
+        heard(&app, 4242, 60_000, 30_000);
+        let state = |config: &Value| {
+            let body = window(config, Some(&values), &id);
+            PeakWarning::of_form(&app, &body, "box", &PlannedCell::Named(CELL.to_string())).unwrap()["state"].clone()
+        };
+        assert_eq!(state(&config), "measured", "the window that asks with the file as saved asks of the saved build");
+        // What the cell form did by itself before issue #712 (I6): a companion its engine takes none of was put right to the model's own
+        // suggestion — none — at every opening, and the build was another build to the controller.
+        assert_eq!(state(&json!({"RUNNER": "polystrata", "MODEL_FILE": "m.gguf", "SPEC_DRAFT_MODEL_FILE": ""})), "stale");
+        assert_eq!(
+            state(&json!({"RUNNER": "polystrata", "MODEL_FILE": "m.gguf", "SPEC_DRAFT_MODEL_FILE": "O/o/other/mtp.gguf"})),
+            "stale",
+            "negative: a file the operator picked is another build: its peak is not measured yet"
+        );
+    }
+
+    #[test]
     fn a_window_of_another_engine_id_than_the_peak_was_measured_under_only_shows_it() {
         let folder = TestFolder::new("peak-warn-engine-id");
         let config = json!({"RUNNER": "polystrata"});

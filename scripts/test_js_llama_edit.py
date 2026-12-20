@@ -1349,6 +1349,23 @@ PINS += [
      json.dumps([[None, None, ""], [None, None, ""], [None, "2048", "d/mtp.gguf"], ["fr", "2048", "d/mtp.gguf"], ["cyrillic", "", ""]]),
      '#557: в конфиг сборки не идут словарь черновика (строка сборки его не говорит) и пустой резерв; значения, которым старт откажет, '
      'конфиг держит — их видно в панели, и молча выбор не пропадает; negative: у пакета Flash-Next конфиг как раньше'),
+    ('a_runner_that_takes_no_companion_keeps_the_saved_one',
+     _RUNNERS,
+     'await (async () => { const cfg = ' + _CFG + '; const taking = await import(pathToFileURL(process.env.JS_ROOT + "/companion-taking.js").href);'
+     ' const row = { compatibleMmprojs: ["M/q/mmproj.gguf"], suggestedMmproj: "M/q/mmproj.gguf",'
+     ' compatibleDrafts: [], suggestedDraft: "" }; const rowOf = () => null;'
+     ' const held = { values: { MMPROJ_FILE: "H/other/mmproj-h.gguf", SPEC_DRAFT_MODEL_FILE: "H/other/mtp-h.gguf" } };'
+     ' return ["basalt", "llama-server", "strata", "strata-ds", "vllm"].map((id) => { const runner = st.state.runners.find((r) => r.id === id);'
+     ' const take = (field) => taking.CompanionTaking.takes(runner, field); const F = cfg.ModelCompanions.FIELD;'
+     ' const w = cfg.ModelPick.writes({ model: "M/q/m.gguf", row, runner, rowOf, current: held, keepDraft: true }).writes;'
+     ' return [id, take(F.mmproj), take(F.draft), Object.hasOwn(w, "MMPROJ_FILE") ? w.MMPROJ_FILE : "unwritten", w.SPEC_DRAFT_MODEL_FILE]; }); })()',
+     json.dumps([["basalt", False, False, "unwritten", "H/other/mtp-h.gguf"], ["llama-server", True, True, "M/q/mmproj.gguf", ""],
+                 ["strata", False, True, "unwritten", "H/other/mtp-h.gguf"], ["strata-ds", True, True, "unwritten", "H/other/mtp-h.gguf"],
+                 ["vllm", True, True, "M/q/mmproj.gguf", ""]]),
+     'issue #712 (I6): открытие формы и выбор модели пишут проектор и черновик только там, где движок их берёт (его ряд называет файл): у Basalt '
+     'сохранённые файлы остаются и ничего не пишется, у Strata — проектор не пишется (её ряд его не называет), черновик держится; negative: '
+     'llama.cpp получает предложение модели, как раньше; ряд без списка файлов (vLLM) не говорит, что не берёт, — всё как раньше; набор '
+     'DeepSeek держит проектор и черновик, которые назвала сама сборка'),
     ('build_takes_no_draft_the_library_pairs',
      _RUNNERS + _LOOP_PAGE,
      'await (async () => { const cfg = ' + _CFG + '; const runner = st.state.runners.find((r) => r.id === "strata");'

@@ -9,6 +9,7 @@ import { renderCommandPreview } from "./command-preview.js";
 import { AdviceValues, AdviceWrites, AliasCatalogReader, OwnWordsMove } from "./build-values.js";
 import { AliasRoles } from "./alias-roles.js";
 import { DraftFile } from "./draft-file.js";
+import { CompanionTaking } from "./companion-taking.js";
 import { CellConfig, ModelCompanions, ModelPick, Qwen4Build, ToldWindow, YarnAdvice, YarnHeld } from "./cell-config.js";
 import {
   advancedGroups,
@@ -909,15 +910,17 @@ function drawModelPickers(pfx = "") {
 
   // The companions this model may launch with (ModelCompanions): the server's lists.
   const selectedRow = models.find((row) => row.kind === "model" && row.path === currentModel);
-  const companions = new ModelCompanions(selectedRow, currentModel, runnerRow(pfx), (path) => byPath.get(path));
+  const companions = new ModelCompanions(selectedRow, currentModel, runner, (path) => byPath.get(path));
+  const takes = (kind) => CompanionTaking.takes(runner, ModelCompanions.FIELD[kind]);
 
-  // Auto-correct stale companions: files that are not this model's companions — a companion the runner names itself is not stale.
+  // Auto-correct stale companions: files that are not this model's companions — a companion the runner names itself is not stale, and one it
+  // takes none of is not put right at all (CompanionTaking, issue #712): the file the build holds there is the build's own.
   if (currentModel) {
-    if (currentMmproj && !companions.keeps("mmproj", currentMmproj)) {
+    if (currentMmproj && takes("mmproj") && !companions.keeps("mmproj", currentMmproj)) {
       currentMmproj = selectedRow?.suggestedMmproj || "";
       if (mmprojEl) mmprojEl.value = currentMmproj;
     }
-    if (currentDraft ? !companions.keeps("draft", currentDraft) : companions.strata) {
+    if (takes("draft") && (currentDraft ? !companions.keeps("draft", currentDraft) : companions.strata)) {
       currentDraft = companions.suggestedDraft();
       if (draftEl) draftEl.value = currentDraft;
     }

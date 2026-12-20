@@ -2467,7 +2467,11 @@ way of saying so until the rules were moved here, out of the DOM:
   hold and what the last pick wrote there, so a value the operator typed survives.
 - `ModelCompanions` is one rule for what the server pairs with a model, for what the pickers offer, for which saved companion is
   stale, and for what a pick writes — so nothing can offer a file it then drops. A runner that names its companions itself
-  (`ownCompanions`) keeps the files the cell names.
+  (`ownCompanions`) keeps the files the cell names. A runner that takes no companion at all (`CompanionTaking.takes`: its registry row lists the
+  files the engine reads, `modelFiles`, and neither names the field nor says it by `ownCompanions`, `start.fields` or `llamaConfig` — Basalt's)
+  has none put right, and a pick writes none for it: the file its saved build holds there is the build's own, and a form that changed it by
+  itself made the build another build to the controller (its peak read `stale`, issue #712). A row with no list of files (vLLM's folder, a
+  command) is put right as before.
 - `CellConfig.modelsDir(config)` is where a config's files are read from (command-preview.js `effectiveModelsDir` asks it).
 
 - Owns: the rules of a cell's config; the fields themselves are constants.js's, and the defaults a new cell opens with are cell-defaults.js's.
@@ -2779,6 +2783,17 @@ it — the switch wrote the family's type over a DFlash sidecar until 2026-10-11
 through `CellDraft.start`, as the server's builder launches it.
 
 - Key exports: `DraftFile` (`sidecarType`, `launchType`, `cellType`).
+
+## companion-taking.js
+
+Whether a runner takes a kind of companion at all, asked by the field it keeps (`ModelCompanions.FIELD`). `CompanionTaking.takes(runner, field)`
+reads the runner's row, never an engine's id: true when the row's `modelFiles` (the fields whose files the engine reads, the package's
+`models.model_files`), `ownCompanions` or `start.fields` names the field, or the row is a llama.cpp config (`llamaConfig`), or when the row lists no
+files at all (vLLM's folder, a command) or there is no row. The form (form.js `drawModelPickers`, which puts a stale saved companion right) and a
+model pick (`ModelPick.writes`) ask it before they touch the saved projector or draft: a runner that takes none, Basalt, keeps the file its build
+was saved with (issue #712). Strata's row names the draft but not the projector, so a pick writes no projector for it.
+
+- Key exports: `CompanionTaking` (`takes`).
 
 **Board**
 

@@ -1027,12 +1027,12 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
     { path: "H/c/Q4/mmproj-h.gguf", kind: "mmproj", sizeGb: 1 }, { path: "H/c/Q4/mtp-h.gguf", kind: "draft", sizeGb: 1 },
     { path: "Z/q/mmproj-z.gguf", kind: "mmproj", sizeGb: 1 }, { path: "Z/other/mmproj-z2.gguf", kind: "mmproj", sizeGb: 1 },
     { path: "Z/q/mtp-z.gguf", kind: "draft", sizeGb: 1 }, { path: "Z/other/mtp-z2.gguf", kind: "draft", sizeGb: 1 }];
-  const draw = (model, mmproj = "", draft = "", rows = ROWS) => {
+  const draw = (model, mmproj = "", draft = "", rows = ROWS, runner = null) => {
     const [pm, pp, pd] = [picker(), picker(), picker()];
     pp.sel.value = mmproj; pd.sel.value = draft; pm.sel.value = model;
     st.setState({ ...st.state, config: {}, artifacts: [], models: rows });
-    globalThis.__fields = { MODEL_FILE: pm.sel, MMPROJ_FILE: pp.sel, SPEC_DRAFT_MODEL_FILE: pd.sel };
-    (globalThis.__stubReturns ||= {})["llama-edit.runnerRegistry"] = () => [];
+    globalThis.__fields = { MODEL_FILE: pm.sel, MMPROJ_FILE: pp.sel, SPEC_DRAFT_MODEL_FILE: pd.sel, ...(runner ? { RUNNER: { value: runner.id } } : {}) };
+    (globalThis.__stubReturns ||= {})["llama-edit.runnerRegistry"] = () => (runner ? [runner] : []);
     const made = document.createElement, keepCss = globalThis.CSS;
     globalThis.CSS = { escape: (x) => String(x) };
     document.createElement = () => ({ className: "", dataset: {}, style: {}, classList: { add() {}, toggle() {} }, setAttribute() {},
@@ -1051,6 +1051,16 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
     labels: [a.emptyMmproj === en.textOnlyOption, a.emptyDraft === en.noDraftOption, a.emptyDraft === en.textOnlyOption, en.noDraftOption !== en.textOnlyOption],
     // A companion of another repository: replaced by the model's own suggestion; one of a sibling quant folder: kept.
     stale: [draw(q5, "H/c/Q4/mmproj-h.gguf", "H/c/Q4/mtp-h.gguf"), draw(q5, "G/b/Q8/mmproj-g.gguf", "G/b/default/mtp-d.gguf")].map((d) => [d.heldMmproj, d.heldDraft]),
+    // issue #712 (I6): the form puts right only the companions its runner takes. A saved companion of an engine that takes none (Basalt: its
+    // line names no draft and no projector) is held as saved — the form changing it by itself made the build another build to the controller,
+    // and the window's peak "stale". The same files under a runner that takes them (llama.cpp, a package whose line names the field) go.
+    other: ["H/c/Q4/mmproj-h.gguf", "H/c/Q4/mtp-h.gguf"],
+    taken: [{ id: "llama-server", llamaConfig: true, modelFiles: ["MODEL_FILE", "MMPROJ_FILE", "SPEC_DRAFT_MODEL_FILE"] },
+            { id: "pkg", modelFiles: ["MODEL_FILE"], start: { fields: ["SPEC_DRAFT_MODEL_FILE", "MMPROJ_FILE"] } },
+            { id: "basalt", modelFiles: ["MODEL_FILE"], start: { fields: ["CTX_SIZE", "PARALLEL"] } },
+            { id: "pkg-half", modelFiles: ["MODEL_FILE"], start: { fields: ["MMPROJ_FILE"] } },
+            { id: "unlisted", start: { fields: ["CTX_SIZE"] } }]
+      .map((runner) => [runner.id, ...(({ heldMmproj, heldDraft }) => [heldMmproj, heldDraft])(draw(q5, "H/c/Q4/mmproj-h.gguf", "H/c/Q4/mtp-h.gguf", ROWS, runner))]),
     unknownModel: (({ mmproj, draft }) => [mmproj, draft])(draw("Z/q/z.gguf")),
     noRow: (({ mmproj, draft }) => [mmproj, draft])(draw(q5, "", "", ROWS.map(({ compatibleMmprojs, compatibleDrafts, ...r }) => r))),
     errors: [a.error],
@@ -1104,6 +1114,23 @@ out.ctxNative.applyNothing = [m.applyCtxNative("te-"), globalThis.__fields["te-C
   globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => [];
   const f = globalThis.__fields;
   out.pickThenWrite = [f["tr-MMPROJ_FILE"].value, f["tr-SPEC_DRAFT_MODEL_FILE"].value, f["tr-SPEC_TYPE"].value, f["tr-SPEC_ENABLED"].checked];
+  // The form OPENED on a saved build (issue #712, I6): the same autofill runs without a human pick. A runner that takes no companion keeps the
+  // files the build holds — the pickers offer them as «current, not in the list» and the <select> holds them —, and what Save reads is what
+  // the build was saved with; a runner that takes them has them put right, as before. The model is picked by nobody here: its companions are
+  // those of the list, and the saved ones are of another repository.
+  const opening = (runner) => {
+    st.setState({ ...st.state, config: {}, artifacts: [], models: ROWS });
+    globalThis.__fields = { "tr-MODEL_FILE": select("G/b/Q5/g-Q5.gguf"), "tr-RUNNER": { value: runner.id },
+                            "tr-MMPROJ_FILE": select("H/c/Q4/mmproj-h.gguf"), "tr-SPEC_DRAFT_MODEL_FILE": select("H/c/Q4/mtp-h.gguf"),
+                            "tr-SPEC_TYPE": { value: "" }, "tr-SPEC_ENABLED": { checked: false, closest: () => null } };
+    globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => [runner];
+    let failed = null;
+    try { m.maybeAutofillModelHelpersPfx("tr-"); } catch (e) { failed = String((e && e.stack) || e).split("\n").slice(0, 3).join(" | "); }
+    globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => [];
+    const g = globalThis.__fields;
+    return [runner.id, g["tr-MMPROJ_FILE"].value, g["tr-SPEC_DRAFT_MODEL_FILE"].value, failed];
+  };
+  out.opened = [opening({ id: "basalt", modelFiles: ["MODEL_FILE"], start: { fields: ["CTX_SIZE", "PARALLEL"] } }), opening(LLAMA)];
   // A runner that names its companions itself (the registry's ownCompanions: Strata's DeepSeek sets, 2026-11-03): the drafter and the
   // picture reader the cell names stay through the form's open — of another repository, paired with the model by no list — and are
   // offered by name; the same files under another runner are another repository's: stale, and the list's suggestion (none) goes over them.
@@ -1709,6 +1736,14 @@ check(comp["labels"] == [True, True, False, True],
 check(comp["stale"] == [["G/b/Q8/mmproj-g.gguf", "G/b/Q8/mtp-g.gguf"], ["G/b/Q8/mmproj-g.gguf", "G/b/default/mtp-d.gguf"]],
       "положительный и отрицательный: сохранённые компаньоны чужого репозитория заменены предложением модели; компаньоны из соседней папки "
       f"кванта и из default/ — это компаньоны модели, они остаются (got {comp['stale']})")
+check(comp["taken"] == [["llama-server", "G/b/Q8/mmproj-g.gguf", "G/b/Q8/mtp-g.gguf"], ["pkg", "G/b/Q8/mmproj-g.gguf", "G/b/Q8/mtp-g.gguf"],
+                        ["basalt", "H/c/Q4/mmproj-h.gguf", "H/c/Q4/mtp-h.gguf"], ["pkg-half", "G/b/Q8/mmproj-g.gguf", "H/c/Q4/mtp-h.gguf"],
+                        ["unlisted", "G/b/Q8/mmproj-g.gguf", "G/b/Q8/mtp-g.gguf"]],
+      "issue #712 (I6): форма поправляет только тех спутников, которых берёт движок сборки. У Basalt (его ряд называет файлом только модель, "
+      "строка — ни черновика, ни проектора) сохранённые файлы другого репозитория остаются, как сохранены: форма сама не делает сборку другой; negative: те же файлы "
+      "у llama.cpp и у пакета, чья строка называет оба поля, заменены предложением модели, как раньше; пакет, чья строка называет только "
+      f"проектор, поправляет проектор и держит черновик; ряд без списка файлов (vLLM, команда) не говорит, что не берёт: поправляет, как раньше "
+      f"(получено {comp['taken']})")
 check(got["pairedDraft"] == [[["O/o/IQ2_XS/mtp-q2_0.gguf"], "O/o/IQ2_XS/mtp-q2_0.gguf"], [["O/o/IQ2_XS/mtp-q2_0.gguf"], ""], [[], ""]],
       "defect-history (2026-10-17): the Coder's pack has no draft in its own repository; the server lists the original's draft layer for it "
       "(by architecture), and the picker OFFERS that other repository's file and KEEPS it when the cell holds it; negative: with nothing "
@@ -1721,6 +1756,10 @@ check(comp["noRow"] == [[], []],
 check(got["pickThenWrite"] == ["G/b/Q8/mmproj-g.gguf", "G/b/Q8/mtp-g.gguf", "draft-mtp", True],
       "выбор модели пишет проектор и черновик в пикеры, у которых уже варианты ЭТОЙ модели (соседняя папка кванта): значения остались, "
       f"тип — draft-mtp, ускорение включено; пикеры с вариантами прежней модели значения сбросили бы (got {got['pickThenWrite']}, {got.get('pickThenWriteError')})")
+check(got["opened"] == [["basalt", "H/c/Q4/mmproj-h.gguf", "H/c/Q4/mtp-h.gguf", None], ["llama-server", "G/b/Q8/mmproj-g.gguf", "G/b/Q8/mtp-g.gguf", None]],
+      "issue #712 (I6): форма, открытая на сохранённой сборке Basalt, держит проектор и черновик, как они сохранены, — Сохранить не сотрёт их, "
+      "и отпечаток вопроса окна тот же; negative: у llama.cpp те же чужие файлы заменены предложением модели, как раньше "
+      f"(получено {got['opened']})")
 own = got["ownCompanions"]
 check(own["strataDs"] == ["D/i/default/mmproj-d.gguf", "U/u/Q8_0/dspark-d.gguf", "", ["", "U/u/Q8_0/dspark-d.gguf"],
                          ["U/u/Q8_0/dspark-d.gguf"], None],
