@@ -29,6 +29,7 @@ use crate::models::fits::ModelFits;
 use crate::store::base::Document;
 use rules::{AppError, Coerce, EngineFolder};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// Which version an engine ID runs on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -337,6 +338,12 @@ impl EngineIds {
     /// Find one engine ID by its `number` (`E1`, …).
     pub fn find(doc: &Document, registry: &RunnerRegistry, number: &str) -> Result<Option<EngineIdRow>, AppError> {
         Ok(Self::rows(doc, registry)?.into_iter().find(|row| row.number == number))
+    }
+
+    /// The engines an engine ID starts by its own line (#719): the controller starts a build on such an ID by the line, whether or not
+    /// its code describes the engine as a runner (`OwnLine`). The trial gate offers them as engines of the program's (#721).
+    pub fn own_line_engines(doc: &Document, registry: &RunnerRegistry) -> Result<BTreeSet<String>, AppError> {
+        Ok(Self::rows(doc, registry)?.into_iter().filter(|row| row.launch.is_some()).filter_map(|row| row.engine).collect())
     }
 
     /// First engine ID of `engine` in place order.

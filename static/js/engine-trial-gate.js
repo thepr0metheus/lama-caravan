@@ -1,7 +1,8 @@
 // What a machine offers a new assembly of an engine, by the trial of the version its assemblies start on there (issue #223), as the
 // controller says it on each machine of the board (`engineGate`, rust/crates/admin/src/domain/trial_gate.rs — the one rule; this
-// class only reads it): a version whose trial failed is not offered, an engine added by link is offered once its version passed, and a
-// version never tried is offered and says it has no trial run yet. The form's runner tabs (llama-edit.js) and the machine's launch builder
+// class only reads it): a version whose trial failed is not offered, an engine added by link is offered once its version passed, an engine
+// an engine ID starts by its own line is offered as one of the program's (#721), and a version never tried is offered — the form's tab
+// says it has no trial run yet. The form's runner tabs (llama-edit.js) and the machine's launch builder
 // (machine-build.js, by topology-nodes.js) ask this one class, so the two cannot offer one engine two ways. The gate holds new assemblies
 // back and nothing else: the runner a form is already on stays its own, and no running assembly is touched. A machine whose gates the
 // controller could not read (`engineGateError`) says that, and offers as before: nothing is held back by a guess.

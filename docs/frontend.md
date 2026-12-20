@@ -2072,9 +2072,10 @@ control the keyboard was on is found again by its `data-engines-focus` key (`Pag
   before any machine was asked) is its end; null — the machine's scout runs none. A job of another version is not this trial (`lost`).
 - `TrialGate` (engine-trial-gate.js, issue #223) — what a machine offers a new assembly of an engine, read off the controller's `engineGate`
   of the board's host (rust `TrialGate`, the one rule): a version whose trial failed is held back, an engine added by link waits for a pass,
-  a version never tried is offered and says so. The form's runner tabs (`renderRunnerTabs`) and the machine's launch builder
-  (`topology-nodes.js` → `MachineBuild`) ask it, the tab the form is on kept its own; a machine whose gates do not read says so and offers
-  as before.
+  an engine an engine ID starts by its own line is offered as one of the program's (#721), a version never tried is offered — the form's
+  tab says it has no trial run yet, the builder's card says nothing of the trial, as of no engine. The form's runner tabs
+  (`renderRunnerTabs`) and the machine's launch builder (`topology-nodes.js` → `MachineBuild`) ask it, the tab the form is on kept its own;
+  a machine whose gates do not read says so and offers as before.
 - `InstallJob` (engine-install-job.js) — the follower of an install on a machine: its record and log a beat at a time from the line the
   reader has, and the one reading of where it stands (`InstallJob.ended`: running, installed, failed, unanswered, lost). «＋ Add by link»
   and the update window follow their installs by it; a version's trial is followed by the same class on its own status (`path`), read by its

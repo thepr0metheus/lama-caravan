@@ -1,6 +1,7 @@
 //! The gate of new assemblies by the trial of the version they would start on (#223): a failed trial holds a catalog engine back, an
 //! engine added by link stays back until its version passed, a version never tried is offered and says so, an engine that starts on no
-//! version of its package has no gate.
+//! version of its package has no gate. An engine an engine ID starts by its own line (#721) is held to contract/trial_gate.json
+//! (tests/contract.rs), the table the build window's test reads the gate from as well.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test may stop where it found something wrong")]
 
 use super::TrialGate;

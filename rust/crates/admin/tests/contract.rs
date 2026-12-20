@@ -1446,3 +1446,55 @@ fn train_placement_contract() {
         assert_eq!(Destination::read(&gestures[key]).unwrap(), Destination::Card(card));
     }
 }
+
+/// The gate of new assemblies on a machine by the trial of the version they would start on (#223), as the board reads it (`engineGate`
+/// of GET /api/topology), held to the build window's test (scripts/test_js_machine_build.py) by contract/trial_gate.json: an engine an
+/// engine ID starts by its own line (#719) is offered until its version's trial fails, as an engine of the program's (#721); one added
+/// by link with no line of its own waits for a pass. The table keeps that ID's row of GET /api/aliases as well (`idRow`), which the
+/// window offers the ID by: the window's test reads the machine, its gate and the ID as the controller says them.
+#[test]
+fn the_gate_of_new_assemblies_by_the_trial_of_the_version_they_start_on() {
+    use admin::domain::aliases::Aliases;
+    use admin::domain::engine_trials::EngineTrials;
+    use admin::domain::trial_gate::TrialGate;
+    use admin::store::base::Document;
+    use rules::TrialVerdict;
+    let registry = registry();
+    // The controller's data of the table: its machine, its engine IDs, and the verdicts `trials` kept for the machine.
+    let doc_of = |data: &Value, trials: &Value| {
+        let mut doc = Document::new();
+        doc.insert("topology".into(), json!({"hosts": {"box": data["record"]}}));
+        doc.insert("engineIds".into(), data["engineIds"].clone());
+        for said in trials.as_array().unwrap() {
+            let verdict = TrialVerdict::read(said).unwrap();
+            let at = said["startedAt"].as_i64().unwrap();
+            EngineTrials::keep(&mut doc, "box", &verdict, EngineTrials::record(&verdict, None, "x", at)).unwrap();
+        }
+        doc
+    };
+    let gate_of = |data: &Value, case: &Value| {
+        let mut hosts = vec![data["record"].clone()];
+        TrialGate::annotate(&doc_of(data, &case["trials"]), &registry, &mut hosts);
+        hosts.remove(0)["engineGate"].clone()
+    };
+    let id_row = |data: &Value| {
+        let listed = Aliases::list(&doc_of(data, &json!([])), &registry).unwrap();
+        listed["engineIds"].as_array().unwrap().iter().find(|row| row["launch"].is_object()).cloned().unwrap()
+    };
+    let mut data = table("trial_gate");
+    if writing() {
+        data = TableFile::named("trial_gate").rewrite(|data| {
+            let read: &Value = data;
+            let gates: Vec<Value> = rows(read, "cases").iter().map(|case| gate_of(read, case)).collect();
+            let row = id_row(read);
+            data["idRow"] = row;
+            for (case, gate) in data["cases"].as_array_mut().unwrap().iter_mut().zip(gates) {
+                case["gate"] = gate;
+            }
+        });
+    }
+    assert_eq!(id_row(&data), data["idRow"], "the ID's row of GET /api/aliases");
+    for case in rows(&data, "cases") {
+        assert_eq!(gate_of(&data, case), case["gate"], "{}", text(&case["say"]));
+    }
+}

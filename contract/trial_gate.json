@@ -1,0 +1,298 @@
+{
+ "why": "One table of cases for the gate of new assemblies by the trial of the version they would start on (#223): rust/crates/admin/src/domain/trial_gate.rs builds it (TrialGate::annotate, `engineGate` of a machine of GET /api/topology), and the build window reads it as the board wires it (static/js/engine-trial-gate.js TrialGate.takes over the machine's record, static/js/machine-lane.js; scripts/test_js_machine_build.py). `record` is a machine as the live caravan said it on 2026-12-20: PolyStrata's version installed whole, with no trial of it, and a version of an engine nothing of the caravan starts (`linked`: no package a runner takes, no line of its own — what the gate calls added by link). `engineIds` is the stored table of engine IDs: PolyStrata's ID starts by its own line (#719), with a reviewed adapter; the ID of `linked` has no line. `idRow` is that ID's row of GET /api/aliases, which the window offers the ID by (`ownLine`, #721). Each case keeps its trials (`trials`, verdicts a scout says) and the gate the controller builds of them (`gate`): an engine an engine ID starts by its own line is offered until its version's trial fails, as an engine of the program's (#721); one nothing starts waits for a pass, which its trial never gives.",
+ "record": {
+  "id": "box",
+  "installedEngines": [
+   {
+    "engine": "polystrata",
+    "version": "v0.2.20-poly.15",
+    "state": "installed",
+    "path": "/home/u/engines/polystrata/v0.2.20-poly.15",
+    "sizeBytes": 1250660958,
+    "commit": "d729601e0ee36f772df3b39a35c6ef296f0e8745",
+    "source": {
+     "git": {
+      "url": "https://example.org/polystrata.git",
+      "tag": "v0.2.20-poly.15",
+      "commit": "d729601e0ee36f772df3b39a35c6ef296f0e8745"
+     }
+    },
+    "error": ""
+   },
+   {
+    "engine": "linked",
+    "version": "v1",
+    "state": "installed",
+    "path": "/home/u/engines/linked/v1",
+    "error": ""
+   }
+  ]
+ },
+ "engineIds": {
+  "next": 36,
+  "ids": [
+   {
+    "number": "E34",
+    "name": null,
+    "engine": "polystrata",
+    "version": {
+     "kind": "exact",
+     "value": "v0.2.20-poly.15"
+    },
+    "place": 34,
+    "launch": {
+     "command": "bash {adapter}/polystrata.sh {home} --host {host} --port {port} --model {model} -- {commands} {extra}",
+     "health": "/health",
+     "adapter": {
+      "current": 2,
+      "revisions": [
+       {
+        "rev": 1,
+        "createdAt": 1797465600,
+        "createdBy": {
+         "kind": "agent",
+         "agentId": "a1",
+         "name": "Writer"
+        },
+        "review": null,
+        "files": [
+         {
+          "name": "polystrata.sh",
+          "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "size": 2048,
+          "executable": true
+         }
+        ]
+       },
+       {
+        "rev": 2,
+        "createdAt": 1797469200,
+        "createdBy": {
+         "kind": "agent",
+         "agentId": "a1",
+         "name": "Writer"
+        },
+        "review": {
+         "reviewedAt": 1797472800,
+         "reviewedBy": {
+          "kind": "agent",
+          "agentId": "a2",
+          "name": "Reviewer"
+         }
+        },
+        "files": [
+         {
+          "name": "polystrata.sh",
+          "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "size": 2304,
+          "executable": true
+         },
+         {
+          "name": "polystrata.env",
+          "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+          "size": 256,
+          "executable": false
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   {
+    "number": "E35",
+    "name": null,
+    "engine": "linked",
+    "version": {
+     "kind": "exact",
+     "value": "v1"
+    },
+    "place": 35
+   }
+  ]
+ },
+ "idRow": {
+  "number": "E34",
+  "name": null,
+  "engine": "polystrata",
+  "version": {
+   "kind": "exact",
+   "value": "v0.2.20-poly.15"
+  },
+  "resolvedVersion": "v0.2.20-poly.15",
+  "place": 34,
+  "assemblies": 0,
+  "commands": 0,
+  "missingMachines": [],
+  "launch": {
+   "command": "bash {adapter}/polystrata.sh {home} --host {host} --port {port} --model {model} -- {commands} {extra}",
+   "health": "/health",
+   "adapter": {
+    "current": 2,
+    "ready": true,
+    "reviewedAt": 1797472800,
+    "files": [
+     {
+      "name": "polystrata.sh",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "size": 2304,
+      "executable": true
+     },
+     {
+      "name": "polystrata.env",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "size": 256,
+      "executable": false
+     }
+    ],
+    "revisions": [
+     {
+      "rev": 1,
+      "createdAt": 1797465600,
+      "reviewed": false,
+      "reviewedAt": null,
+      "files": [
+       {
+        "name": "polystrata.sh",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "size": 2048,
+        "executable": true
+       }
+      ]
+     },
+     {
+      "rev": 2,
+      "createdAt": 1797469200,
+      "reviewed": true,
+      "reviewedAt": 1797472800,
+      "files": [
+       {
+        "name": "polystrata.sh",
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "size": 2304,
+        "executable": true
+       },
+       {
+        "name": "polystrata.env",
+        "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "size": 256,
+        "executable": false
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "reservedFlags": [
+   "--host",
+   "--port",
+   "--model",
+   "-m",
+   "--config",
+   "--engine",
+   "--engine-help"
+  ],
+  "ownLine": {
+   "refusal": null,
+   "modelField": "MODEL_FILE",
+   "roleFields": {
+    "context": [
+     "CTX_SIZE"
+    ]
+   }
+  },
+  "fromCommands": true,
+  "serviceFields": [
+   "MODEL_FILE",
+   "MMPROJ_FILE",
+   "SPEC_DRAFT_MODEL_FILE",
+   "PLACE_THREADS",
+   "DEVICE",
+   "N_GPU_LAYERS",
+   "EXTRA_ARGS",
+   "RUNNER",
+   "CELL_KIND",
+   "MODEL_NAME",
+   "ALIAS",
+   "ENV",
+   "WORKDIR",
+   "LLAMA_MODELS_DIR",
+   "HEALTH_PATH",
+   "MEMORY_CEILING_GB"
+  ]
+ },
+ "cases": [
+  {
+   "say": "no trial of either version yet: PolyStrata's own line is offered and says it has no trial run yet, the engine added by link waits",
+   "trials": [],
+   "gate": {
+    "linked": {
+     "offered": false,
+     "trial": "untried",
+     "version": "v1"
+    },
+    "polystrata": {
+     "offered": true,
+     "trial": "untried",
+     "version": "v0.2.20-poly.15"
+    }
+   }
+  },
+  {
+   "say": "a trial of PolyStrata's version refused: no pass, and no failure either — its own line stays offered",
+   "trials": [
+    {
+     "engine": "polystrata",
+     "version": "v0.2.20-poly.15",
+     "job": "",
+     "model": "",
+     "state": "refused",
+     "why": "polystrata is added by link, and nothing starts it: its package says no start line ([start]) and its cells are not llama.cpp's (`cell.llama_config`)",
+     "startedAt": 1797476400,
+     "endedAt": 1797476400
+    }
+   ],
+   "gate": {
+    "linked": {
+     "offered": false,
+     "trial": "untried",
+     "version": "v1"
+    },
+    "polystrata": {
+     "offered": true,
+     "trial": "refused",
+     "version": "v0.2.20-poly.15",
+     "why": "polystrata is added by link, and nothing starts it: its package says no start line ([start]) and its cells are not llama.cpp's (`cell.llama_config`)"
+    }
+   }
+  },
+  {
+   "say": "the trial of PolyStrata's version failed: held back, with the reason",
+   "trials": [
+    {
+     "engine": "polystrata",
+     "version": "v0.2.20-poly.15",
+     "job": "llm",
+     "model": "m",
+     "state": "failed",
+     "why": "the engine ended before it answered its health: exit code 3",
+     "startedAt": 1797480000,
+     "endedAt": 1797480060
+    }
+   ],
+   "gate": {
+    "linked": {
+     "offered": false,
+     "trial": "untried",
+     "version": "v1"
+    },
+    "polystrata": {
+     "offered": false,
+     "trial": "failed",
+     "version": "v0.2.20-poly.15",
+     "why": "the engine ended before it answered its health: exit code 3"
+    }
+   }
+  }
+ ]
+}

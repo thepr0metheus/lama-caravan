@@ -1472,6 +1472,32 @@ out.setting = ["CTX_SIZE", "TEMPERATURE", "RUNNER", "MODEL_FILE", "MMPROJ_FILE",
   Object.assign(reader, kept);
   out.keptBuild = { values: read.values, laid: { config: laid.config, values: laid.values }, reading, unread: unread.refusal };
 }
+// The review of !1202, findings 1 and 2: what the window of page `L` sends for its launch, its configs made by `deps`, read off the calls
+// themselves — the plan's Start as the page wires it (main.js: LaunchTarget asks the controller which kept assembly it is, MachinePlanStart
+// saves and starts it), the place's ENV laid by the plan, and the line of the Settings step (the panel's `readCommand`). Each dep writes
+// down what it was handed, no more.
+const sentBy = async (L, deps) => {
+  const { LaunchConfig } = await import("../static/js/launch-config.js");
+  const { LaunchTarget } = await import("../static/js/launch-target.js");
+  const said = [], same = [], saved = [], acted = [], previews = [];
+  const plan = new P.MachinePlan();
+  plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });
+  const target = await new LaunchTarget({ launch: () => L.b.launch(), config: async (one) => LaunchConfig.of(one, deps),
+    same: async (hostId, config, values, engineId) => { same.push({ hostId, engineId, ENV: config?.ENV ?? null, values }); return { ok: true, hostId, cellId: null }; },
+    map: () => ({ node: {}, launch: {}, planQuestion: () => "make it?" }), seen: () => null, notify: (words) => said.push(words),
+    refused: (config) => L.b.refusal(config) }).of(plan);
+  if (target) {
+    await new P.MachinePlanStart({ save: async (body) => { saved.push({ hostId: body.hostId, engineId: body.engineId, ENV: body.config?.ENV ?? null,
+      RUNNER: body.config?.RUNNER, MODEL_FILE: body.config?.MODEL_FILE, values: body.values ?? null }); return { ok: true, cellId: "c3f9a02b1" }; },
+    act: async (cell, action) => { acted.push([action, String(cell)]); return true; }, phase: async () => "starting", pause: async () => {}, now: () => 0 }).run({ plan, ...target });
+  }
+  L.b.panel.deps.config = async (one) => LaunchConfig.of(one, deps);
+  L.b.panel.deps.preview = async (...args) => { const [config, values, engineId, hostId] = args;
+    previews.push({ hostId: hostId ?? null, engineId: engineId ?? null, MODEL_FILE: config?.MODEL_FILE ?? null, values: values ?? null }); return { ok: true, tokens: ["serve"], owners: [null] }; };
+  L.b.panel.commandKey = "";
+  await L.b.panel.readCommand();
+  return { said, same, saved, acted, previews };
+};
 // Issue #721: an engine ID that starts by its own line (#719) — of an engine the page's registry has no row of — is offered by what the
 // controller says of the line (`ownLine` of its row of GET /api/aliases; own-line.js OwnLine): read and marked, its card is open and the
 // window goes all the way — engine, quant, a launch whose config is made on the line's row (LaunchConfig.of), its values kept beside the
@@ -1482,7 +1508,6 @@ out.setting = ["CTX_SIZE", "TEMPERATURE", "RUNNER", "MODEL_FILE", "MMPROJ_FILE",
   const { setState } = await import("../static/js/state.js");
   const { LaunchConfig } = await import("../static/js/launch-config.js");
   const { LaunchEngineCard } = await import("../static/js/launch-engine-card.js");
-  const { LaunchTarget } = await import("../static/js/launch-target.js");
   const { PlannedBuild } = await import("../static/js/build-values.js");
   const lined = (number, ownLine) => ({ number, engine: "lineengine", name: null, missingMachines: [], resolvedVersion: "v1.0",
     launch: { command: "bash {adapter}/run.sh --model {model} -- {commands}", health: "/health" }, fromCommands: true,
@@ -1524,29 +1549,7 @@ out.setting = ["CTX_SIZE", "TEMPERATURE", "RUNNER", "MODEL_FILE", "MMPROJ_FILE",
     const config = launch && LaunchConfig.of(launch, deps);
     made = config && { RUNNER: config.config.RUNNER, MODEL_FILE: config.config.MODEL_FILE, values: config.values, keys: Object.keys(config.config).sort() };
   } catch (error) { made = { error: String(error.message || error) }; }
-  // The review of !1202, findings 1 and 2: what the window sends for the launch, read off the calls themselves — the plan's Start as the
-  // page wires it (main.js: LaunchTarget asks the controller which kept assembly it is, MachinePlanStart saves and starts it), the place's
-  // ENV laid by the plan, and the line of the Settings step (the panel's `readCommand`). Each dep writes down what it was handed, no more.
-  const sent = async () => {
-    const said = [], same = [], saved = [], acted = [], previews = [];
-    const plan = new P.MachinePlan();
-    plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });
-    const target = await new LaunchTarget({ launch: () => L.b.launch(), config: async (one) => LaunchConfig.of(one, deps),
-      same: async (hostId, config, values, engineId) => { same.push({ hostId, engineId, ENV: config?.ENV ?? null, values }); return { ok: true, hostId, cellId: null }; },
-      map: () => ({ node: {}, launch: {}, planQuestion: () => "make it?" }), seen: () => null, notify: (words) => said.push(words),
-      refused: (config) => L.b.refusal(config) }).of(plan);
-    if (target) {
-      await new P.MachinePlanStart({ save: async (body) => { saved.push({ hostId: body.hostId, engineId: body.engineId, ENV: body.config?.ENV ?? null,
-        RUNNER: body.config?.RUNNER, MODEL_FILE: body.config?.MODEL_FILE, values: body.values ?? null }); return { ok: true, cellId: "c3f9a02b1" }; },
-      act: async (cell, action) => { acted.push([action, String(cell)]); return true; }, phase: async () => "starting", pause: async () => {}, now: () => 0 }).run({ plan, ...target });
-    }
-    L.b.panel.deps.config = async (one) => LaunchConfig.of(one, deps);
-    L.b.panel.deps.preview = async (...args) => { const [config, values, engineId, hostId] = args;
-      previews.push({ hostId: hostId ?? null, engineId: engineId ?? null, MODEL_FILE: config?.MODEL_FILE ?? null, values: values ?? null }); return { ok: true, tokens: ["serve"], owners: [null] }; };
-    L.b.panel.commandKey = "";
-    await L.b.panel.readCommand();
-    return { said, same, saved, acted, previews };
-  };
+  const sent = () => sentBy(L, deps);
   const sentEmpty = await sent();
   L.b.edit("temperature", 0.6);
   const sentFilled = await sent();
@@ -1582,6 +1585,49 @@ out.setting = ["CTX_SIZE", "TEMPERATURE", "RUNNER", "MODEL_FILE", "MMPROJ_FILE",
   out.ownLine = { cards, offers: { E5: offers("E5"), E1: offers("E1") }, quant: quant && quant.slice(0, 2), picked, state,
                   launch: launch && { runner: launch.runner, engineId: launch.engineId, file: launch.file }, made, quantsE5, quantsE9, e9: L.b.picked.engine,
                   sentEmpty, sentFilled, switched, switchedFit, keptBuilds };
+  PAGE_ALIASES.PAGE.data = ON_FIELDS;
+  setState({ runners: [], models: [], artifacts: [] });
+}
+// Issue #721, the trial gate (20.12.2026): a machine as the live caravan said it — PolyStrata's version installed whole and never tried,
+// its engine ID starting by its own `{commands}` line with a reviewed adapter —, the gate the controller builds of it (`TrialGate::annotate`)
+// and the ID's row of GET /api/aliases, all three from contract/trial_gate.json, which the program is held to as well
+// (rust/crates/admin/tests/contract.rs). The window asks the machine's gate as the board wires it (machine-lane.js: TrialGate.takes over the
+// machine's record). Never tried, or its trial refused, the ID's card is open and says no refusal and nothing of the trial — as no card of
+// the window does —, and the window goes through the Quant, Settings and Place steps to the body of the save; its trial failed, the card
+// is dim and says so.
+{
+  const { setState } = await import("../static/js/state.js");
+  const { LaunchConfig } = await import("../static/js/launch-config.js");
+  const { TrialGate } = await import("../static/js/engine-trial-gate.js");
+  const TG = JSON.parse((await import("node:fs")).readFileSync(new URL("../contract/trial_gate.json", import.meta.url), "utf8"));
+  const ID = TG.idRow;
+  // The Temperature alias has a command on the ID, as the aliases of the live one have: its line takes them (`{commands}`).
+  const aliases = ON_FIELDS.aliases.map((alias) => (alias.id === "temperature" ? { ...alias, commands: { ...alias.commands, [ID.number]: { words: ["--temp", "{v}"] } } } : alias));
+  PAGE_ALIASES.PAGE.data = { ...ON_FIELDS, aliases, engineIds: [...ENGINE_IDS, ID] };
+  setState({ runners: ROWS, models: [{ path: Q4, kind: "model", sizeGb: 17.6, format: "gguf" }], artifacts: [] });
+  const OWN = lineOf("Zeta-GGUF", [{ path: Q4, sizeGb: 17.6, format: "gguf" }]);
+  const G = page({ admin: true });
+  const choice = '<div class="machine-pick" data-machine-panel="new" data-machine-own data-t="machine-pick" data-t-id="new"></div>';
+  let host = null;
+  const draw = () => G.draw(OWN, { runners: { rows: ROWS, gate: (row) => TrialGate.takes(host, row, { ok: true }) }, choice, on: true });
+  const onCase = (gateCase) => { host = { ...TG.record, engineGate: gateCase.gate }; return draw(); };
+  const verdict = () => { const card = G.b.engines().find((one) => one.key === ID.number); return card ? [card.ok, card.registered, card.blockable, card.why] : null; };
+  const faceOf = (html) => unescape((html.match(new RegExp(`<button[^>]*data-build-key="${ID.number}"[\\s\\S]*?</button>`)) || [""])[0]);
+  await G.b.readOnce();
+  const cases = TG.cases.map((gateCase) => { const html = onCase(gateCase); return { say: gateCase.say, gate: gateCase.gate.polystrata, card: verdict(), face: faceOf(html) }; });
+  const html = onCase(TG.cases[0]);
+  const stages = [];
+  G.click(G.card("engine", ID.number));
+  stages.push(stageOf(draw()));
+  G.click(G.card("quant", Q4));
+  stages.push(stageOf(draw()));
+  G.b.edit("temperature", 0.6);
+  G.b.fix();
+  const placed = draw();
+  stages.push(stageOf(placed));
+  const deps = { ...LaunchConfig.deps(), runners: () => ROWS, rowOf: () => null, artifactOf: () => null, defaults: () => ({}) };
+  out.trialGate = { cases, reason: (html.match(new RegExp(`data-build-key="${ID.number}"[\\s\\S]*?<span class="fit-card-reason[^"]*">([^<]*)<`)) || [])[1] || null,
+                    stages, picked: { ...G.b.picked }, state: G.b.state(), cargo: /data-machine-pick="new"/.test(cargo(placed)), sent: await sentBy(G, deps) };
   PAGE_ALIASES.PAGE.data = ON_FIELDS;
   setState({ runners: [], models: [], artifacts: [] });
 }
@@ -2620,6 +2666,42 @@ def section_own_line_sent(ol):
           f"!1202 находка 1 negative: строка без roleFields (контроллер до правки) — план по-прежнему отказывает словами (получено {kept['old']})")
 
 
+def section_trial_gate(got):
+    """Issue #721, the trial gate: the live machine of contract/trial_gate.json, its gate as the controller builds it, its engine ID with
+    its own line as GET /api/aliases says it — the window offers the ID and goes to the body of the save."""
+    tg = got["trialGate"]
+    untried, refused, failed = tg["cases"]
+    check(untried["gate"] == {"offered": True, "trial": "untried", "version": "v0.2.20-poly.15"} and untried["card"] == [True, True, False, ""],
+          "#721: версия движка со своей строкой установлена целиком, пробного запуска не было — ворота контроллера пускают, карточка E34 "
+          f"открыта, причины нет (получено {untried['gate']}, {untried['card']})")
+    face = untried["face"]
+    words = ["added by link", "has no trial run yet", "trial", "Launch is not connected", "does not run this file", "adapter",
+             "refuses a start", "Blocked for this model"]
+    check(not [word for word in words if word in face] and 'aria-disabled' not in face and "is-dim" not in face,
+          "#721: на карточке E34 нет слов отказа, «добавлен по ссылке» и слов о пробном запуске — как у Strata и Basalt "
+          f"(получено {face!r})")
+    check(tg["reason"] == "Can be picked and tried",
+          f"#721: строка причины E34 — та же, что у карточки без отметки: «Can be picked and tried» (получено {tg['reason']!r})")
+    check(refused["gate"]["offered"] is True and refused["gate"]["trial"] == "refused" and refused["card"] == [True, True, False, ""],
+          f"#721: пробный запуск отказан — это не провал: карточка E34 открыта (получено {refused['gate']}, {refused['card']})")
+    check(failed["gate"]["offered"] is False and failed["card"][:3] == [False, True, False]
+          and "failed on this machine" in failed["card"][3] and "exit code 3" in failed["card"][3],
+          f"#721 negative: пробный запуск версии провален — карточка E34 тусклая и говорит причину (получено {failed['gate']}, {failed['card']})")
+    check(tg["stages"] == ["quant", "params", "place"] and tg["picked"].get("engine") == "E34" and tg["picked"].get("quant") == Q4
+          and tg["state"] == "whole" and tg["cargo"],
+          "#721: окно проходит шаги «Квант», «Настройки», «Место»: сборка целая, её карточку несут на линию "
+          f"(получено {tg['stages']}, {tg['picked']}, {tg['state']!r}, груз {tg['cargo']})")
+    sent = tg["sent"]
+    values = {"temperature": "0.6"}
+    check(sent["previews"] == [{"hostId": "box", "engineId": "E34", "MODEL_FILE": Q4, "values": values}],
+          f"#721: строка шага «Настройки» спрошена для машины и айдишника окна (получено {sent['previews']})")
+    check(sent["said"] == [] and sent["same"] == [{"hostId": "box", "engineId": "E34", "ENV": "CUDA_VISIBLE_DEVICES=0", "values": values}]
+          and sent["acted"] == [["start", "c3f9a02b1"]],
+          f"#721: старт плана не отказывает и запускает сборку на E34 (получено {sent['said']}, {sent['same']}, {sent['acted']})")
+    check(sent["saved"] == [{"hostId": "box", "engineId": "E34", "ENV": "CUDA_VISIBLE_DEVICES=0", "RUNNER": "polystrata", "MODEL_FILE": Q4, "values": values}],
+          f"#721: тело сохранения несёт машину, E34, ENV места, движок polystrata, файл и значения окна (получено {sent['saved']})")
+
+
 def main():
     node = find_node()
     if node is None:
@@ -2684,6 +2766,7 @@ def main():
     section_distinct(got)
     section_follows_pick(got)
     section_own_line(got)
+    section_trial_gate(got)
     kb = got["keptBuild"]
     check(kb["values"] == {"u-window": "16384"} and kb["laid"]["values"] == {"u-window": "8192"}
           and kb["laid"]["config"] == {"RUNNER": "llama-server", "MODEL_FILE": "m.gguf", "DEVICE": "CUDA1"}
