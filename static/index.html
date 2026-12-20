@@ -730,6 +730,12 @@
               </div>
             </div>
             <div id="tr-conversationSlot" style="display:none" data-t="cell-remote-conversation-cache"></div>
+            <!-- The memory ceiling of a build of any engine other than llama.cpp's three: the one input of the llama.cpp tabs, moved here by
+                 field-slots.js, with the group's own words (issue #730). -->
+            <section id="tr-ceilingSlot" class="advanced-group" style="display:none" data-t="cell-remote-memory-ceiling">
+              <h3 data-i18n="grpScope">Memory ceiling</h3>
+              <div id="tr-ceilingGrid" class="advanced-grid"></div>
+            </section>
             <div class="field gr00t-cell-fields" id="tr-gr00tFields" style="display:none" data-t="cell-remote-gr00t-fields">
               <div class="runner-field" data-field="GR00T_BACKBONE">
                 <div class="label-row" style="margin-top:8px"><label for="tr-GR00T_BACKBONE">GR00T_BACKBONE</label></div>

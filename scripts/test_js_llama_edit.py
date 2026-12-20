@@ -1459,6 +1459,20 @@ PINS += [
      '__cachePanel()',
      json.dumps([["slot",""]] * 3 + [["tabs","none"]] * 3),
      'одно поле кэша переходит между панелью движка и вкладкой llama.cpp'),
+    # Issue #730: the memory ceiling is one input and one value. It stands in the llama.cpp tabs for llama.cpp and its two variants, and in the
+    # build's own block (the slot under «Поля сборки») for every other engine — whatever the engine's start, built-in form or package.
+    ('memory_ceiling_follows_the_runner',
+     _REG + ' globalThis.__ceilingPanel = () => { const field = {}; let where; const runner = {}; const grid = {append(node){if(node===field)where="slot";}};'
+     ' const slot = {style:{}};'
+     ' F({cellEditor:{dataset:{}, style:{removeProperty(){}, setProperty(){}}, prepend(){}, querySelector:()=>null, querySelectorAll:()=>[]},'
+     ' "tr-CELL_KIND":{value:""}, "tr-RUNNER":runner, "tr-ceilingSlot":slot, "tr-ceilingGrid":grid, "tr-MEMORY_CEILING_GB":{closest:()=>field},'
+     ' "tr-ceilingHome":{after(node){if(node===field)where="tabs";}}});'
+     ' return ["strata","strata-ds","basalt","vllm","whisper","custom","llama-server","prism"].map(value=>{ runner.value=value; where=null;'
+     ' try { le.applyCellKindUI("tr-"); } catch(e) { if(!where) throw e; } return [where,slot.style.display]; }); };',
+     '__ceilingPanel()',
+     json.dumps([["slot", ""]] * 6 + [["tabs", "none"]] * 2),
+     'одно поле предела памяти переходит между блоком «Поля сборки» любого движка и вкладкой llama.cpp, PrismML (реестр контракта знает эти два); '
+     'negative: у них оно во вкладке, а не в двух местах'),
     ('st_kind_from_the_registry',
      _REG,
      '[(le.stOwner("seamless_m4t_v2") || {}).id, (le.stOwner("seamless_m4t") || {}).id, le.stOwner(""), '
@@ -1487,6 +1501,16 @@ PINS.append(('basalt_budget_opens_and_saves_for_basalt_alone', _REG,
     '["30","","30",null,null]',
     '#337: поле бюджета экспертов открывается значением сборки и пустым у сборки без него (не цифрой, оставшейся от другой); '
     'Save хранит его у Basalt; negative: пустое поле — не значение, бюджет считает караван; сборка llama.cpp поле не хранит'))
+
+# #730: a Basalt build that keeps a memory ceiling opens with the figure in the field, and one that keeps none opens empty — never a figure left
+# by the build opened before (the field is the same input for every build).
+PINS.append(('memory_ceiling_opens_as_the_build_saved_it', _REG,
+    '(() => { const input = { id: "tr-MEMORY_CEILING_GB", type: "number", tagName: "INPUT", value: "17" };'
+    ' const open = (config) => { F({ "tr-MEMORY_CEILING_GB": input });'
+    ' try { le.applyConfigToForm(config, "tr-"); } catch (e) {} return input.value; };'
+    ' return [open({ RUNNER: "basalt", MEMORY_CEILING_GB: "44" }), open({ RUNNER: "basalt" }), open({ RUNNER: "vllm", MEMORY_CEILING_GB: "40" })]; })()',
+    '["44","","40"]',
+    '#730: сборка Basalt с пределом 44 открывает форму с числом 44, сборка без предела — с пустым полем; negative: число прежней сборки не остаётся'))
 
 # #651 step 5.4c (R3): Basalt's image input on a build on fields keeps the word the build says and offers no other. The words a build may
 # choose are its alias's on its engine ID — the form's values once the build stands on them —; the page reads no meaning of the dictionary

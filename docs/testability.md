@@ -570,6 +570,7 @@ themselves.
 - `cell-remote-kv-cache-dtype`
 - `cell-remote-max-model-len`
 - `cell-remote-max-num-seqs`
+- `cell-remote-memory-ceiling`
 - `cell-remote-mmproj`
 - `cell-remote-model`
 - `cell-remote-model-name`

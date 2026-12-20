@@ -15,6 +15,7 @@ import {
 import { dirtyOptionalToggles, modelFields, numericFields, optionalToggleFields, toggleFields } from "./constants.js";
 import { NewCellDefaults } from "./cell-defaults.js";
 import { CellConfig, Qwen4Build } from "./cell-config.js";
+import { FieldSlots } from "./field-slots.js";
 import { CellDraft, CellFields } from "./cell-plan.js";
 import {
   maybeAutofillModelHelpersPfx,
@@ -790,16 +791,7 @@ export function applyCellKindUI(pfx, config) {
   const basaltFields = $(pfx + "basaltFields");
   if (basaltFields) basaltFields.style.display = runner === "basalt" ? "" : "none";
   // One input and one value. Command runners hide the llama tabs, so move the field with its help.
-  const slot = $(pfx + "conversationSlot");
-  const home = $(pfx + "conversationHome");
-  const cache = $(pfx + "CACHE_RAM");
-  if (slot && home && cache) {
-    const here = nonLlama && CellConfig.carriesCache(row);
-    slot.style.display = here ? "" : "none";
-    const field = cache.closest(".field");
-    if (here) slot.append(field);
-    else home.after(field);
-  }
+  FieldSlots.place(pfx, row, nonLlama);
   // A runner that keeps its models in a folder of its own (the registry's workFolder: Strata, InferSSD, Basalt) keeps them by that folder's limit,
   // whatever the cell's switch says: the switch is not shown, and the words say where they are (the owner, 2026-11-03).
   const keepsByFolder = !!_rmeta.workFolder;

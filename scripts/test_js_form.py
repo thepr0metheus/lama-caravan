@@ -157,6 +157,23 @@ globalThis.__fields = { "tr-PLACE_THREADS": { value: " 16 " }, "tr-THREADS": { v
 out.placeThreads = (({ PLACE_THREADS, THREADS }) => ({ PLACE_THREADS, THREADS }))(m.readConfigForm("tr-"));
 globalThis.__fields = {};
 out.placeThreadsNone = m.readConfigForm("tr-").PLACE_THREADS;
+// Issue #730: the memory ceiling is read off the form for a build of ANY engine — a built-in form (Basalt), llama.cpp, and a package whose
+// start line stands alone (no builtInForm, no launcher). "" is kept as "" (the caravan sizes the ceiling), never "0".
+out.ceilingNames = [cst.numericFields.includes(cst.MEMORY_CEILING_FIELD), cst.advancedGroups.find((g) => g.titleKey === "grpScope").fields.includes(cst.MEMORY_CEILING_FIELD)];
+out.ceiling = (() => {
+  const rows = [{ id: "basalt", start: { fields: ["CTX_SIZE"], builtInForm: true } }, { id: "llama-server", llamaConfig: true },
+                { id: "pkgx", start: { fields: ["CTX_SIZE"], extra: false } }];
+  globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => rows;
+  const read = (runner, box) => {
+    globalThis.__fields = { "tr-RUNNER": { value: runner }, ...(box === null ? {} : { "tr-MEMORY_CEILING_GB": { value: box } }) };
+    const config = m.readConfigForm("tr-");
+    return Object.hasOwn(config, "MEMORY_CEILING_GB") ? config.MEMORY_CEILING_GB : null;
+  };
+  const got = { basalt44: read("basalt", " 44 "), basalt40: read("basalt", "40"), basaltEmpty: read("basalt", ""),
+    llama: read("llama-server", "44"), pkg44: read("pkgx", " 44 "), pkgEmpty: read("pkgx", ""), pkgNoBox: read("pkgx", null) };
+  globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => JSON.parse(process.env.RUNNERS_JSON);
+  return got;
+})();
 out.deepseekDevices = [
   F({ RUNNER: { value: "strata-ds" }, STRATA_DEVICES: { value: " CUDA1 " } }).STRATA_DEVICES,
   F({ RUNNER: { value: "strata-ds" } }).STRATA_DEVICES ?? null,
@@ -1331,6 +1348,17 @@ check(rc["pageOnLlama"]["PAGE"] == "" and rc["pageOnMinicpm"]["PAGE"] == "" and 
 check(rc["vllm"]["VLLM"] == "org/m", "VLLM_MODEL обрезан")
 check(all(rc[r]["MODEL_FILE"] == "a.gguf" and rc[r]["MMPROJ_FILE"] == "mm.gguf" and rc[r]["DRAFT"] == "d.gguf" for r in ("seamless", "transcribe")),
       "seamless/transcribe СОХРАНЯЮТ модель — как есть, не в списке сброса")
+
+print("readConfigForm — предел памяти (#730):")
+ce = got["ceiling"]
+check(ce["basalt44"] == "44" and ce["basalt40"] == "40" and ce["llama"] == "44",
+      "предел памяти сохраняется у сборки Basalt (44, затем 40) и у llama.cpp (44) — обрезанным от пробелов")
+check(ce["basaltEmpty"] == "" and ce["pkgEmpty"] == "",
+      "negative: пустое поле хранится пустым, не «0»: предел считает Караван")
+check(got["ceilingNames"] == [True, True],
+      "одно имя поля предела памяти: константа, список numericFields и группа grpScope называют одно и то же")
+check(ce["pkg44"] == "44" and ce["pkgNoBox"] is None,
+      "движок с пакетным запуском (строка реестра с `start` без builtInForm и launcher) сохраняет предел; нет поля на форме — нет и ключа")
 
 print("readConfigForm — каталог моделей:")
 check(rc["llama"]["DIR"] == "/srv/models", "без поля — state.paths.modelsDir, хвостовой слеш срезан")

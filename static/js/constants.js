@@ -3,6 +3,9 @@ import { NewCellDefaults } from "./cell-defaults.js";
 // No PORT among them: a cell's port is leased by its scout at each start (Papyrus caravan-scout-port-lease), so no form shows
 // one, and a config the form makes carries none. No HOST either: a cell listens on its machine's loopback, the caravan's word
 // (step 7 of the same plan, 2026-11-08).
+// The memory ceiling of a build, GiB: kept by a build of every engine (the controller reads it from any), shown by field-slots.js. The two lists
+// below name it as a literal, as scripts/check_field_homes.py reads them; test_js_form.py holds that the three agree.
+export const MEMORY_CEILING_FIELD = "MEMORY_CEILING_GB";
 export const numericFields = [
   "CTX_SIZE", "THREADS", "THREADS_BATCH", "PLACE_THREADS", "BATCH_SIZE",
   "UBATCH_SIZE", "PARALLEL", "N_GPU_LAYERS", "CACHE_TYPE_K", "CACHE_TYPE_V",

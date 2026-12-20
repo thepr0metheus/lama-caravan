@@ -10,11 +10,13 @@ import { AdviceValues, AdviceWrites, AliasCatalogReader, OwnWordsMove } from "./
 import { AliasRoles } from "./alias-roles.js";
 import { DraftFile } from "./draft-file.js";
 import { CompanionTaking } from "./companion-taking.js";
+import { FieldSlots } from "./field-slots.js";
 import { CellConfig, ModelCompanions, ModelPick, Qwen4Build, ToldWindow, YarnAdvice, YarnHeld } from "./cell-config.js";
 import {
   advancedGroups,
   advancedTabDefs,
   dirtyOptionalToggles,
+  MEMORY_CEILING_FIELD,
   fieldChoices,
   modelFields,
   numericFields,
@@ -1614,7 +1616,7 @@ export function renderFields(pfx = "") {
   const ctPanel = document.getElementById((pfx || "") + "chatTemplatePanel");
   wrap.innerHTML = "";
   // The previous render may have moved this input outside the tabs to a package panel.
-  $(pfx + "conversationSlot")?.replaceChildren();
+  FieldSlots.clear(pfx);
 
   const tabsEl = document.createElement("div");
   tabsEl.className = "advanced-tabs";
@@ -1705,12 +1707,8 @@ export function renderFields(pfx = "") {
       section.innerHTML = `<h3 data-i18n="${group.titleKey}">${t(group.titleKey)}</h3><div class="advanced-grid"></div>`;
       const grid = section.querySelector(".advanced-grid");
       group.fields.forEach((field) => {
-        if (field === "CACHE_RAM" && $(pfx + "conversationSlot")) {
-          const home = document.createElement("span");
-          home.id = pfx + "conversationHome";
-          home.hidden = true;
-          grid.appendChild(home);
-        }
+        const home = FieldSlots.homeFor(field, pfx);
+        if (home) grid.appendChild(home);
         grid.appendChild(renderField(field, pfx));
       });
       panel.appendChild(section);
@@ -1831,7 +1829,7 @@ export function readConfigForm(pfx = "", over = {}) {
   const row = Object.hasOwn(over, "RUNNER") ? runnerRegistry().find((r) => r.id === over.RUNNER) || null : runnerRow(pfx);
   if (CellConfig.packageStart(row)) {
     const values = { ...PackageFields.at(pfx)?.values(), RUNNER: row.id };
-    for (const field of ["LLAMA_MODELS_DIR", "MODEL_NAME", "ENV", "HEALTH_PATH", row.page?.field]) {
+    for (const field of ["LLAMA_MODELS_DIR", "MODEL_NAME", "ENV", "HEALTH_PATH", MEMORY_CEILING_FIELD, row.page?.field]) {
       const input = field && $(pfx + field);
       if (input && (field !== "HEALTH_PATH" || !Object.hasOwn(values, field))) values[field] = input.value;
     }

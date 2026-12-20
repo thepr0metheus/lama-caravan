@@ -5,7 +5,7 @@
 // question of the data — it filled the cell editor's form hidden and read the inputs back, so a cell could only be made by borrowing the
 // window of another cell's edits. The rules below are those inputs' rules moved out of the DOM: the fields a config keeps and how a value
 // stands in it, the alias and the companions a model pick writes beside the model. Both hands call these; neither has an opinion of its own.
-import { modelFields, numericFields, toggleFields, optionalToggleFields, runnerPanelFields } from "./constants.js";
+import { MEMORY_CEILING_FIELD, modelFields, numericFields, toggleFields, optionalToggleFields, runnerPanelFields } from "./constants.js";
 import { CellDraft, CellFields } from "./cell-plan.js";
 import { DraftFile } from "./draft-file.js";
 import { LibraryPath, ModelTable } from "./library-path.js";
@@ -552,7 +552,7 @@ export class CellConfig {
       const config = { RUNNER: runner, CELL_KIND: "", LLAMA_MODELS_DIR: CellConfig.modelsDir(values),
         MODEL_NAME: trimmed("MODEL_NAME"), HEALTH_PATH: trimmed("HEALTH_PATH"), ENV: text("ENV") };
       // The model and the served page have their own bindings. Every engine setting comes from the line's own fields.
-      for (const field of [...CellConfig.startFields(start), row.modelField, row.page?.field]) {
+      for (const field of [...CellConfig.startFields(start), MEMORY_CEILING_FIELD, row.modelField, row.page?.field]) {
         if (field && !Object.hasOwn(config, field) && Object.hasOwn(values, field)) config[field] = trimmed(field);
       }
       return config;

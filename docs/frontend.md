@@ -2463,6 +2463,19 @@ block. Pinned by `test_js_machine_build.py` (`section_own_line`; its negative: `
 - Owns: the reading of a line's word; the verdict of an engine card.
 - Key exports: `OwnLine`, `LaunchEngineVerdict`.
 
+## field-slots.js
+
+The fields of the llama.cpp tabs that a build of another engine keeps as well (issue #730; the cache field before it). The tabs sit in a block
+that every engine but llama.cpp and PrismML puts away, so such a field is ONE input moved between its home in a tab and a slot of the build's own
+block («Поля сборки» in the window of the build, `#tr-ceilingSlot`, `#tr-conversationSlot`). One table, `FieldSlots.TABLE`, a row a field.
+
+- `FieldSlots.place(pfx, row, nonLlama)` is the move, called by llama-edit.js `applyCellKindUI`; `clear` lets the slots go before the tabs are
+  drawn again (form.js `renderFields`); `homeFor(field, pfx)` is the marker a tab keeps where the input comes back to.
+- The memory ceiling (`MEMORY_CEILING_GB`) is kept by a build of every engine, so its row is `nonLlama`: the controller reads it from any
+  build (rust/crates/rules/src/scope_ceiling.rs). A package whose start line stands alone saves it too: `readConfigForm` and
+  `CellConfig.of` read `MEMORY_CEILING_FIELD` on that path (constants.js).
+- Owns: where an input of a tab stands for a given engine. Key exports: `FieldSlots`. Test: scripts/test_js_llama_edit.py, test_js_form.py.
+
 ## cell-config.js
 
 A cell's config as data, with no form open (issue #198). The form and the launch builder write the same config, and each had its own
