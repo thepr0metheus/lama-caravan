@@ -12,7 +12,7 @@ import { t } from "./i18n.js";
 import { CELL_STOP_HOLD, _reservingCells, topologyHost } from "./remote-cells.js";
 import { TrialGate } from "./engine-trial-gate.js";
 import { state, topology, ui } from "./state.js";
-import { runnerAvailability, runnerRegistry } from "./llama-edit.js";
+import { runnerRegistry } from "./llama-edit.js";
 import { ModelCacheLine } from "./model-cache.js";
 import { ModelDisk } from "./model-disk.js";
 import { ON_DEMAND } from "./on-demand-view.js";
@@ -148,10 +148,10 @@ export class MachineLane {
       calls: CellCalls.of(n.servers, { agents: ui.latestSystemMonitor?.latest?.agentProxies?.agents ?? null, pools: topology?.pools,
                                        outputOf: (cellId) => CellOutput.of(cellId), now: Date.now(),
                                        rowOf: (server) => runnerRegistry().find((r) => r.id === cellRunnerId(server?.slotConfig || {})) || null }),
-      // The launch builder's engines: the registry the runner tabs and the wizard read, and the rule they answer which file a runner takes by —
-      // with the machine's gate by the trial of each engine's version (issue #223), as the form's tabs ask it.
-      runners: { rows: runnerRegistry(), takes: (row, file) => TrialGate.takes(topologyHost(n.id), row, runnerAvailability(row, "", file)) },
-      library: { rows: state.models, artifacts: state.artifacts, ratings: topology?.modelRatings, engines: MACHINE_MODELS.engines, engineRows: MACHINE_MODELS.engineRows },
+      // The launch builder's engines: the registry the runner tabs read, and the machine's gate by the trial of each engine's version (issue
+      // #223), as the form's tabs ask it. No rule of which file an engine takes (issue #720): an engine ID is refused by no file's name.
+      runners: { rows: runnerRegistry(), gate: (row) => TrialGate.takes(topologyHost(n.id), row, { ok: true }) },
+      library: { rows: state.models, artifacts: state.artifacts, ratings: topology?.modelRatings, engineRows: MACHINE_MODELS.engineRows },
     });
   }
 

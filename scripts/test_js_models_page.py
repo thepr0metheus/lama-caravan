@@ -96,7 +96,16 @@ STUBS = ("dialogs,dialog-llamas,polling,canvas,topology-dnd,topology-render,char
          "model-stores,model-moves")
 
 PAGE_READS = ["/api/models/unused", "/api/models/freshness", "/api/hf/download/jobs", "/api/model-stores/files", "/api/model-notes",
-              "/api/models/rows"]
+              "/api/models/rows", "/api/engine-ids", "/api/model-fits"]
+
+#: The engine IDs and the marks of issue #720 the two pins of the marks read: qwen is marked for E1 (seen working) and E2 (said), listed
+#: in the other order, and for E6, an ID of no engine; the row of the files straight in the models folder and a model the page does not
+#: list are marked too, and /api/model-notes still carries a mark of #23 by engine name for llama — none of these four may show.
+FIT_FIXTURE = (
+    'globalThis.__fetchReply["/api/model-notes"] = { ...NOTES({}), ratings: {}, engines: { llama: ["vllm"] }, runners: [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }] };'
+    ' globalThis.__fetchReply["/api/engine-ids"] = { ok: true, engineIds: [{ number: "E1", engine: "llama-server", name: "" }, { number: "E2", engine: "vllm", name: "" }, { number: "E6", engine: "", name: "" }] };'
+    ' globalThis.__fetchReply["/api/model-fits"] = { ok: true, fits: { qwen: { E2: { source: "manual", at: null }, E1: { source: "auto", at: 1766102400 }, E6: { source: "manual", at: null } },'
+    ' "(root)": { E1: { source: "manual", at: null } }, nobody: { E1: { source: "auto", at: 1 } } } };')
 
 PREAMBLE = r"""
 import "./_js_globals.mjs";
@@ -130,6 +139,9 @@ document.querySelectorAll = (sel) => {
   return [];
 };
 await import(pathToFileURL(process.env.JS_ROOT + "/models-page.js").href);
+// The page's reading of the marks of the engine IDs (issue #720) is one object of model-fits.js, not of the page: a reading that fails
+// keeps the marks the last one gave, so each pin starts with none read (see reset).
+const { ModelFitsReading } = await import(pathToFileURL(process.env.JS_ROOT + "/model-fits.js").href);
 const cls = () => { const s = new Set(); return { add: (...c) => c.forEach((x) => s.add(x)), remove: (...c) => c.forEach((x) => s.delete(x)), has: (c) => s.has(c), toggle: (c, on) => (on === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (on ? s.add(c) : s.delete(c))) } };
 const mkEl = (onWipe) => ({ textContent: "", _html: "", writes: 0, get innerHTML() { return this._html; }, set innerHTML(v) { this._html = v; this.writes += 1; if (onWipe && !String(v).includes("<details")) onWipe(); }, hidden: false, disabled: false, value: "", classList: cls(), listeners: {}, focused: 0, clicked: 0, addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }, setAttribute() {}, focus() { this.focused += 1; }, click() { this.clicked += 1; (this.listeners.click || []).forEach((fn) => fn({})); }, contains: () => false });
 const IDS = ["mdlJobs", "mdlWindows", "mdlTree", "mdlPicked", "mdlDelete", "mdlUnused", "mdlStores", "mdlMovesSum", "mdlMove", "mdlMoveTo", "confirmCancel", "confirmDelete", "confirmOverlay", "mdlSelectAll", "toast", "userChipName", "userChip", "userMenu", "userChipBtn", "userMenuLogout", "mdlFreshCheck", "mdlFreshAuto", "mdlFreshStamp", "mdlFreshGet", "mdlFreshKeep", "mdlFoot", "mdlSummary", "mdlFilters", "mdlSearch"];
@@ -154,7 +166,7 @@ const boot = async (files = FILES(), disk = { ok: true, freeGb: 120 }, fresh = u
   for (const fn of docListeners.DOMContentLoaded) await fn(); await settle(); globalThis.__fetchCalls.length = 0;
 };
 const reset = () => { globalThis.__fields = Object.fromEntries(IDS.map((id) => [id, mkEl(id === "mdlTree" ? _wipeScroll : null)])); globalThis.__boxes = []; globalThis.__openBranches = []; st.ui.pendingConfirm = null;
-  globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false } }; globalThis.__stubReturns = { "dialogs.appConfirm": async () => true,
+  ModelFitsReading.PAGE.fits = null; globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = { "/api/auth/me": { enabled: false } }; globalThis.__stubReturns = { "dialogs.appConfirm": async () => true,
   // The stores band is a module of its own; a pin that does not care about it
   // still needs the shape the page talks to.
   "model-stores.mountStores": () => ({ stores: [], render() {}, refresh() {}, holds() {} }) }; };
@@ -202,6 +214,21 @@ const noteBox = () => { const m = /<textarea class="mdl-note-input"[^>]*>([^<]*)
 const idsOf = (h, hook) => [...h.matchAll(new RegExp(`data-t="${hook}" data-t-id="([^"]*)"`, "g"))].map((m) => m[1]);
 const textsOf = (h, hook = "models-note") => [...h.matchAll(new RegExp(`<div class="mdl-note" data-t="${hook}" data-t-id="([^"]*)"><span class="mdl-note-mark" aria-hidden="true">[^<]*</span><span class="mdl-note-head">[^<]*</span><span class="mdl-note-text">([^<]*)</span>`, "g"))].map((m) => [m[1], m[2]]);
 const chipsOf = (h) => [...h.matchAll(/data-t="models-note-chip" data-t-id="([^"]*)" title="([^"]*)"/g)].map((m) => [m[1], m[2]]);
+// The marks of the engine IDs (issue #720). A folded row's chips, each "model:number source"; the box of an opened model's foot up to its
+// first </div> — the chips, their ×, «+ Engine ID» and the picker's rows when it is open (rows hold no divs), null with no box —; whether the
+// picker of a model is open and what its search holds; a press on «+ Engine ID», on a chip's × or a picker's row; words typed into the search.
+const fitRow = (m) => [...branchOf(tree(), m).matchAll(/data-t="model-fit" data-t-id="([^"]*)" data-t-state="([a-z]*)"/g)].map((x) => `${x[1]} ${x[2]}`);
+const fitFoot = (m) => { const h = tree(), at = h.indexOf(`data-t="models-fits" data-t-id="${m}"`); if (at < 0) return null;
+  const f = h.slice(at, h.indexOf("</div>", at));
+  return { chips: idsOf(f, "model-fit"), off: idsOf(f, "model-fit-off"), add: idsOf(f, "model-fit-add"),
+           picks: [...f.matchAll(/data-t="model-fit-pick" data-t-id="([^"]*)" aria-pressed="(true|false)" title="[^"]*"( hidden)?>/g)].map((x) => [x[1], x[2] === "true", !!x[3]]) }; };
+const fitOpen = (m) => tree().includes(`data-fit-add="${m}" data-t="model-fit-add" data-t-id="${m}" aria-expanded="true"`);
+const fitQuery = (m) => { const at = tree().indexOf(`data-fit-search="${m}" value="`); return at < 0 ? null : tree().slice(at).split('value="')[1].split('"')[0]; };
+const fitEl = (data, sel) => { const el = { dataset: data, disabled: false, closest: (s) => (s === sel ? el : null) }; return el; };
+const fitAdd = (m) => fitEl({ fitAdd: m }, "[data-fit-add]");
+const fitSet = (m, number, to) => fitEl({ fitSet: number, fitFor: m, fitTo: to }, "[data-fit-set]");
+const fitClick = async (el) => { await F().mdlTree.listeners.click[0]({ target: el }); await settle(); };
+const fitType = (m, text) => { const el = { value: text, dataset: { fitSearch: m }, closest: (s) => (s === "[data-fit-search]" ? el : null) }; F().mdlTree.listeners.input[0]({ target: el }); };
 """
 
 PINS = [
@@ -932,30 +959,49 @@ PINS = [
                  "refused": [["dislike"], "no such model"]}, ensure_ascii=False),
      "хранилище показывает оценку строки модели её числом нажатий (issue #180: 👍 ×3), а нажатие из открытой модели шлёт свой вид — число считает контроллер; у равных нажатий оценки нет; "
       "negative: у строки россыпью и у модели не из списка значка нет, а отказ оставляет оценку прежней и говорит почему"),
-    ("a_models_engine_marks_on_the_list",
-     'globalThis.__fetchReply["/api/model-notes"] = { ...NOTES({}), ratings: {}, engines: { qwen: ["llama-server", "vllm"], "(root)": ["vllm"], nobody: ["vllm"] }, runners: [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }] };',
-     r"""await (async () => { await boot(); const h = tree();
-       const badges = [...h.matchAll(/data-t="model-engine" data-t-id="([^"]+)"/g)].map((m) => m[1]);
-       const pressed = (m) => [...tree().matchAll(new RegExp(`aria-pressed="true" data-model-engine="([a-z-]+)" data-model-engine-for="${m}"`, "g"))].map((x) => x[1]);
-       const buttons = [pressed("qwen"), pressed("llama"), idsOf(h, "models-engines").sort()];
-       const button = (id, model) => { const el = { dataset: { modelEngine: id, modelEngineFor: model }, closest: (s) => (s === "[data-model-engine]" ? el : null) }; return el; };
-       const click = async (id, model) => { await F().mdlTree.listeners.click[0]({ target: button(id, model) }); await settle(); };
-       globalThis.__fetchReply["/api/model-engines"] = { ok: true, model: "llama", engines: ["vllm"] }; globalThis.__fetchCalls.length = 0;
-       await click("vllm", "llama"); const set = [calls(), pressed("llama"), [...tree().matchAll(/data-t="model-engine" data-t-id="llama:([a-z-]+)"/g)].map((m) => m[1])];
-       globalThis.__fetchReply["/api/model-engines"] = { ok: true, model: "qwen", engines: ["llama-server"] }; globalThis.__fetchCalls.length = 0;
-       await click("vllm", "qwen"); const taken = [calls(), pressed("qwen")];
-       globalThis.__fetchReply["/api/model-engines"] = { ok: true, model: "qwen", engines: [] }; globalThis.__fetchCalls.length = 0;
-       await click("llama-server", "qwen"); const cleared = [calls(), pressed("qwen"), [...tree().matchAll(/data-t="model-engine" data-t-id="qwen:([a-z-]+)"/g)].length];
-       globalThis.__fetchReply["/api/model-engines"] = { __status: 400, error: "engines must be runner ids of the registry; \"nope\" is not one" }; await click("vllm", "llama"); const refused = [pressed("llama"), F().toast.textContent];
-       return { badges, buttons, set, taken, cleared, refused }; })()""",
-     json.dumps({"badges": ["qwen:llama-server", "qwen:vllm"],
-                 "buttons": [["llama-server", "vllm"], [], ["llama:llama-server", "llama:vllm", "qwen:llama-server", "qwen:vllm"]],
-                 "set": [[{"path": "/api/model-engines", "method": "POST", "body": {"model": "llama", "engines": ["vllm"]}}], ["vllm"], ["vllm"]],
-                 "taken": [[{"path": "/api/model-engines", "method": "POST", "body": {"model": "qwen", "engines": ["llama-server"]}}], ["llama-server"]],
-                 "cleared": [[{"path": "/api/model-engines", "method": "POST", "body": {"model": "qwen", "engines": []}}], [], 0],
-                 "refused": [["vllm"], "engines must be runner ids of the registry; \"nope\" is not one"]}, ensure_ascii=False),
-     "пометки движков модели (issue #23): значки на строке — несколько сразу, переключатели в открытой модели ставят и снимают по одному, пустой набор снимает все; "
-     "ответ контроллера — набор как сохранён, дерево пишет его в прочитанную карту без второго похода; negative: у строки россыпью и у модели не из списка значков нет, а отказ оставляет пометки прежними и говорит почему"),
+    ("a_models_engine_id_marks_on_the_list",
+     FIT_FIXTURE,
+     r"""await (async () => { await boot();
+       const all = [...new Set(idsOf(tree(), "model-fit"))].sort();
+       const rows = { qwen: fitRow("qwen"), llama: fitRow("llama"), boxes: idsOf(tree(), "model-fits") };
+       const feet = { qwen: fitFoot("qwen"), llama: fitFoot("llama"), root: fitFoot("(root)") };
+       await fitClick(fitAdd("llama")); const opened = [fitFoot("llama"), idsOf(tree(), "model-fit-pop"), fitOpen("llama")];
+       fitType("llama", "vllm");
+       globalThis.__fetchReply["/api/model-fits"] = { ok: true, model: "llama", engineId: "E2", fit: true, fits: { E2: { source: "manual", at: 1766188800 } } }; globalThis.__fetchCalls.length = 0;
+       await fitClick(fitSet("llama", "E2", "on")); const set = [calls(), fitRow("llama"), fitFoot("llama"), fitQuery("llama")];
+       globalThis.__fetchReply["/api/model-fits"] = { ok: true, model: "qwen", engineId: "E2", fit: false, fits: { E1: { source: "auto", at: 1766102400 } } }; globalThis.__fetchCalls.length = 0;
+       await fitClick(fitSet("qwen", "E2", "off")); const taken = [calls(), fitRow("qwen")];
+       globalThis.__fetchReply["/api/model-fits"] = { ok: true, model: "llama", engineId: "E2", fit: false, fits: {} }; globalThis.__fetchCalls.length = 0;
+       await fitClick(fitSet("llama", "E2", "off")); const cleared = [calls().length, fitRow("llama"), idsOf(tree(), "model-fits")];
+       globalThis.__fetchReply["/api/model-fits"] = { __status: 400, error: "no engine id E9" }; await fitClick(fitSet("qwen", "E9", "on"));
+       const refused = [fitRow("qwen"), F().toast.textContent];
+       F().mdlTree.listeners.keydown[0]({ key: "Escape", target: { closest: () => null } }); await settle(); const shut = [idsOf(tree(), "model-fit-pop"), fitOpen("llama")];
+       return { all, rows, feet, opened, set, taken, cleared, refused, shut }; })()""",
+     json.dumps({"all": ["qwen:E1", "qwen:E2"],
+                 "rows": {"qwen": ["qwen:E1 auto", "qwen:E2 manual"], "llama": [], "boxes": ["qwen"]},
+                 "feet": {"qwen": {"chips": ["qwen:E1", "qwen:E2"], "off": ["qwen:E1", "qwen:E2"], "add": ["qwen"], "picks": []},
+                          "llama": {"chips": [], "off": [], "add": ["llama"], "picks": []}, "root": None},
+                 "opened": [{"chips": [], "off": [], "add": ["llama"], "picks": [["llama:E1", False, False], ["llama:E2", False, False]]}, ["llama"], True],
+                 "set": [[{"path": "/api/model-fits", "method": "POST", "body": {"model": "llama", "engineId": "E2", "fit": True}}], ["llama:E2 manual"],
+                         {"chips": ["llama:E2"], "off": ["llama:E2"], "add": ["llama"], "picks": [["llama:E2", True, False], ["llama:E1", False, True]]}, "vllm"],
+                 "taken": [[{"path": "/api/model-fits", "method": "POST", "body": {"model": "qwen", "engineId": "E2", "fit": False}}], ["qwen:E1 auto"]],
+                 "cleared": [1, [], ["qwen"]],
+                 "refused": [["qwen:E1 auto"], "no engine id E9"],
+                 "shut": [[], False]}, ensure_ascii=False),
+     "айдишники движков модели (issue #720): на свёрнутой строке — фишка на пометку, «видели в работе» раньше «сказано»; в открытой модели — "
+     "фишки с ×, «+ Айдишник движка» открывает выбор, строка выбора ставит пометку, × снимает, ответ контроллера ложится в прочитанное без второго "
+     "похода, набранное в поиске выбора переживает перерисовку, Escape закрывает; negative: у строки россыпью, у модели не из списка, у айдишника "
+     "без движка и у пометки #23 из /api/model-notes фишек нет, а отказ оставляет пометки прежними и говорит почему"),
+    ("a_models_engine_id_marks_for_a_viewer",
+     FIT_FIXTURE + ' globalThis.__fetchReply["/api/auth/me"] = { enabled: true, authenticated: true, role: "viewer", user: "v" };',
+     r"""await (async () => { await boot();
+       const seen = { qwen: fitRow("qwen"), feet: [fitFoot("qwen"), fitFoot("llama")], buttons: [...tree().matchAll(/data-fit-(?:set|add)=/g)].length };
+       globalThis.__fetchCalls.length = 0; await fitClick(fitSet("qwen", "E1", "off")); const posts = calls().length;
+       return { ...seen, posts }; })()""",
+     json.dumps({"qwen": ["qwen:E1 auto", "qwen:E2 manual"], "feet": [{"chips": ["qwen:E1", "qwen:E2"], "off": [], "add": [], "picks": []}, None],
+                 "buttons": 0, "posts": 0}),
+     "зритель видит пометки айдишников (issue #720) и не может их менять: фишки без ×, нет «+ Айдишник движка», у модели без пометок нет и "
+     "рамки; negative: нажатие × из старой разметки ничего не шлёт"),
     ("cancel_and_escape_leave_nothing_behind",
      'globalThis.__fetchReply["/api/model-notes"] = NOTES({ qwen: "kept" });',
      r"""await (async () => { await boot(); globalThis.__fetchCalls.length = 0;

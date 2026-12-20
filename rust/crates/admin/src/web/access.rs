@@ -55,7 +55,7 @@ impl RouteAccess {
     const ADMIN_GET: [&'static str; 4] = ["/api/agent-proxies/raw", "/api/aliases/lines", "/api/cell-live", "/api/journal"];
     const AGENT_ADMIN: [(&'static str, &'static str); 3] =
         [("GET", "/api/auth/agents"), ("POST", "/api/auth/agents"), ("GET", "/api/auth/agent-audit")];
-    const AGENT: [(&'static str, &'static str); 36] = [
+    const AGENT: [(&'static str, &'static str); 38] = [
         ("GET", "/api/agent/me"),
         ("POST", "/api/agent/access-check"),
         ("GET", "/api/agent/aliases/find"),
@@ -67,6 +67,8 @@ impl RouteAccess {
         ("POST", "/api/agent/engine-ids/adapter/revert"),
         ("GET", "/api/agent/weight-endings"),
         ("POST", "/api/agent/weight-endings/save"),
+        ("GET", "/api/agent/model-fits"),
+        ("POST", "/api/agent/model-fits"),
         ("POST", "/api/agent/aliases/preview"),
         ("POST", "/api/agent/aliases/save"),
         ("POST", "/api/agent/aliases/role/preview"),

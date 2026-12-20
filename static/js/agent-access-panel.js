@@ -61,6 +61,8 @@ export class AgentAccessPanel {
     // Custom launch & versioned adapters on engine IDs (#719): caravan-wide grants; agents cannot self-review.
     "engine_ids.write": "agentActEngineIdsWrite",
     "engine_ids.review": "agentActEngineIdsReview",
+    // The engine IDs a model is marked for (#720): one set of marks for the whole caravan, so the right names no resource.
+    "model_fits.write": "agentActModelFitsWrite",
     "create": "agentAdd", "issue": "agentIssue", "rotate": "agentRotate", "revoke": "agentRevoke", "set-grants": "agentGrantsChanged",
   };
   static #fields = {

@@ -186,7 +186,7 @@ impl EngineIdsMove {
 
     #[allow(clippy::type_complexity, reason = "internal tuple matching build_initial when extending existing engineIds")]
     fn extend_existing(
-        doc: &Document,
+        doc: &mut Document,
         registry: &RunnerRegistry,
         mut state: EngineIdsState,
         choices: &BTreeMap<String, BTreeMap<String, String>>,

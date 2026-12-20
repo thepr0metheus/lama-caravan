@@ -45,10 +45,11 @@ export class LaunchConfig {
       artifactOf: (path) => (state.artifacts || []).find((one) => one.path === path),
       // What the controller itself runs with: the form opens a new cell from these where the cell's own config says nothing.
       defaults: () => state.config || {},
-      // The aliases of the engine ID a new cell of `runner` is put on — its engine's first — where the advice the pick writes by itself
-      // goes (build-values.js AdviceWrites), the fields of their roles named by `row`, the runner's registry row; null while the page has
-      // not read them (main.js launchConfig reads them first).
-      aliases: (runner, row) => AdviceWrites.aliasesOf("", runner, row),
+      // The aliases of the engine ID a new cell of `runner` is put on — the one the launch names (`said`, the build window's pick, issue
+      // #720) while it is of that engine, else its engine's first — where the advice the pick writes by itself goes (build-values.js
+      // AdviceWrites), the fields of their roles named by `row`, the runner's registry row; null while the page has not read them
+      // (main.js launchConfig reads them first).
+      aliases: (runner, row, said = "") => AdviceWrites.aliasesOf(said, runner, row),
     };
   }
 
@@ -83,7 +84,7 @@ export class LaunchConfig {
     const config = said.values && !launch.exact ? LaunchConfig.serviceOnly(made, aliases) : made;
     const view = said.values ? { ...config, [AliasRoles.KEY]: AliasRoles.laidOf(aliases.catalog, aliases.number, said.values) } : config;
     return { config, view, cacheModels: NewCellDefaults.CACHE_MODELS, values: said.values, skipped: said.skipped,
-             build: PlannedBuild.made({ config, values: said.values, aliases, row, cell: launch.name || file }) };
+             build: PlannedBuild.made({ config, values: said.values, aliases, row, cell: launch.name || file, engineId: aliases?.number || "" }) };
   }
 
   /** `config` with only the fields the controller names for a build on values of the engine ID of `aliases` (BuildAliasValues
@@ -107,7 +108,8 @@ export class LaunchConfig {
     return { state: "values", id: aliases.number, values: LaunchValues.of({ ...launch, exact: false, values: {} }, aliases, pick).values };
   }
 
-  /** What a launch is assembled from: the engine's registry row, the model's row, the aliases of the engine ID the cell is put on (null
+  /** What a launch is assembled from: the engine's registry row, the model's row, the aliases of the engine ID the cell is put on — the
+   *  launch's own (`engineId`) while it is of its engine — (null
    *  while unread), and `pick` (current, places) → what the model pick writes over `current`, advice placed by `places` (ModelPick.writes
    *  for the launch's model). null where no machine, file or engine is named, or the engine is none the caravan knows. */
   static parts(launch, deps) {
@@ -116,7 +118,7 @@ export class LaunchConfig {
     const row = deps.runners().find((one) => one.id === runner) || null;
     if (!row) return null;
     const model = deps.rowOf(file);
-    const aliases = deps.aliases ? deps.aliases(runner, row) : null;
+    const aliases = deps.aliases ? deps.aliases(runner, row, String(launch.engineId || "")) : null;
     const pick = (current, places) => ModelPick.writes({ model: file, row: model, runner: row, rowOf: deps.rowOf, artifact: deps.artifactOf(file),
                                                          current, places });
     return { row, model, aliases, pick };

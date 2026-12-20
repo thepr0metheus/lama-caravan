@@ -155,7 +155,7 @@ export class LaunchSettingsPanel {
   /** Where a value came from — the rule of alias-settings.js, with this builder's card as its facts. */
   source(id) {
     const b = this.builder, held = b.held.params;
-    return AliasSettings.source(id, { edits: b.edits, held, engine: b.picked.engine, applied: held ? b.applySet(held) : null,
+    return AliasSettings.source(id, { edits: b.edits, held, engine: b.runner, applied: held ? b.applySet(held) : null,
                                       named: (card) => LaunchCards.name(card, b) });
   }
 
@@ -182,7 +182,7 @@ export class LaunchSettingsPanel {
     if (b.read !== "read") return `<p>${escapeHtml(t(b.read === "failed" ? "machineBuildSetsUnread" : "machineBuildSetsReading"))}</p><button type="button" data-launch-retry>${escapeHtml(t("cloudTryAgain"))}</button>`;
     // The rows the step draws (MachineBuild.fields): a value not sent that has its row says why beside its field, and not again below.
     const rows = b.fields(applied), drawn = new Set(rows.map((row) => row.id));
-    return `${b.assembly.fixed ? `<p class="launch-frozen-note">${escapeHtml(t("launchSafetyFrozen"))}</p>` : ""}<fieldset class="launch-edit-fields"${b.assembly.fixed ? " disabled" : ""}><div class="launch-body">${this.codeHtml()}<div class="launch-layout">${this.actionsHtml()}<div class="launch-carousel"><a class="launch-parameter-add" data-launch-catalog href="${escapeHtml(EngineGroups.href("parameters", b.picked.engine))}" data-t="machine-build-parameter-catalog" aria-label="${escapeHtml(t("launchParamsPage"))}">${Icon.svg("plus")}</a><div class="launch-fields" role="group" aria-label="${escapeHtml(t("launchParamsPage"))}">${rows.length ? rows.map((row) => this.field(row)).join("") : `<p class="launch-fields-none" data-t="machine-build-values" data-t-state="none">${escapeHtml(t("pathParamsNone"))}</p>`}</div></div></div>`
+    return `${b.assembly.fixed ? `<p class="launch-frozen-note">${escapeHtml(t("launchSafetyFrozen"))}</p>` : ""}<fieldset class="launch-edit-fields"${b.assembly.fixed ? " disabled" : ""}><div class="launch-body">${this.codeHtml()}<div class="launch-layout">${this.actionsHtml()}<div class="launch-carousel"><a class="launch-parameter-add" data-launch-catalog href="${escapeHtml(EngineGroups.href("parameters", b.runner))}" data-t="machine-build-parameter-catalog" aria-label="${escapeHtml(t("launchParamsPage"))}">${Icon.svg("plus")}</a><div class="launch-fields" role="group" aria-label="${escapeHtml(t("launchParamsPage"))}">${rows.length ? rows.map((row) => this.field(row)).join("") : `<p class="launch-fields-none" data-t="machine-build-values" data-t-state="none">${escapeHtml(t("pathParamsNone"))}</p>`}</div></div></div>`
       + `${b.preferences.state === "failed" ? `<p class="launch-warning" role="alert">${escapeHtml(t("launchPreferencesFailed"))}</p>` : ""}`
       + `${AliasSettings.skipped(applied, b.launchAliases()?.catalog || null).filter((row) => !drawn.has(row.id)).map((row) => `<p class="launch-warning">${escapeHtml(row.label)}: ${escapeHtml(row.value)} - ${escapeHtml(row.why)}</p>`).join("")}`
       + `${this.flagWarnings(applied)}${this.ceilingHtml()}`
@@ -198,7 +198,7 @@ export class LaunchSettingsPanel {
   codeHtml() {
     const b = this.builder, code = b.code();
     if (!code.state) return "";
-    const engine = EngineWords.label(b.row(b.picked.engine), lang, t) || b.picked.engine;
+    const engine = EngineWords.label(b.row(b.runner), lang, t) || b.runner;
     const words = t({ needs: "launchCodeNeeds", trusted: "launchCodeTrusted", unknown: "launchCodeUnknown" }[code.state], { engine });
     const aliases = b.launchAliases();
     const holder = aliases ? AliasRoles.holderOf(aliases.catalog, aliases.number, AliasRoles.TRUST_MODEL_CODE) : null;
@@ -215,8 +215,8 @@ export class LaunchSettingsPanel {
 
   /** What the machine's engine is asked to know: the flags of the values the launch sends — a value of nothing sends none (SetOnEngine.empty). */
   flagWarnings(applied) {
-    const b = this.builder, report = b.flags?.[b.host]?.[b.picked.engine];
-    const known = report?.state === "read" ? report : b.row(b.picked.engine)?.llamaConfig ? b.fallback : null;
+    const b = this.builder, report = b.flags?.[b.host]?.[b.runner];
+    const known = report?.state === "read" ? report : b.row(b.runner)?.llamaConfig ? b.fallback : null;
     const flags = [...new Set(applied.applied.filter((row) => !SetOnEngine.empty(row.value)).flatMap((row) => AliasSettings.flags(row.command)))];
     if (!flags.length) return "";
     const missing = known ? flags.filter((flag) => !known.flags.includes(flag.split('=')[0])) : [];
@@ -256,7 +256,7 @@ export class LaunchSettingsPanel {
     if (!card) { this.card = ""; return ""; }
     const rows = this.kind === "params" ? LaunchCards.rows(card, b) : [];
     const admin = this.deps.admin?.();
-    if (this.kind === "engine") return this.engineCard.html(card, { admin, pending: this.blocking.has(JSON.stringify([b.model, card.key])), saved: !!b.inspected });
+    if (this.kind === "engine") return this.engineCard.html(card, { admin, pending: this.blocking.has(JSON.stringify([b.model, card.runner])), saved: !!b.inspected });
     return `<header><h3>${escapeHtml(LaunchCards.name(card, b))}</h3><button type="button" data-launch-close aria-label="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button></header><div class="launch-body">`
       + `${rows.length ? `<dl>${rows.map((row) => `<dt${row.why ? ' class="is-off"' : ""}>${escapeHtml(row.label)}</dt><dd${row.why ? ' class="is-off"' : ""}>${escapeHtml(row.value)} <small>${escapeHtml(row.why || t("launchApplies"))}</small></dd>`).join("")}</dl>` : ""}`
       + `${card.detail ? `<p>${escapeHtml(card.detail)}</p>` : ""}${!card.ok && card.why ? `<p class="launch-warning">${escapeHtml(card.why)}</p>` : ""}${card.text ? `<details><summary>${escapeHtml(t("machineBuildMaker"))}</summary><p class="launch-maker-text">${escapeHtml(card.text)}</p></details>` : ""}`
@@ -338,7 +338,7 @@ export class LaunchSettingsPanel {
     if (input?.matches?.("[data-launch-value]")) {
       const b = this.builder, alias = b.launchAliases()?.catalog.alias(input.dataset.launchValue);
       if (!alias) return;
-      b.edit(alias.id, AliasSettings.value(alias, input.value, { llama: !!b.row(b.picked.engine)?.llamaConfig }));
+      b.edit(alias.id, AliasSettings.value(alias, input.value, { llama: !!b.row(b.runner)?.llamaConfig }));
       input.closest("[data-launch-field]")?.setAttribute("title", t("launchDraft"));
       this.paint();
     }
@@ -348,7 +348,7 @@ export class LaunchSettingsPanel {
     const target = event.target;
     const more = target?.closest?.("[data-launch-more]");
     if (more) { this.showCard(more.dataset.launchKind, more.dataset.launchMore); return true; }
-    const action = target?.closest?.("[data-launch-retry], [data-launch-open], [data-launch-close], [data-launch-pick], [data-launch-set], [data-launch-reset], [data-launch-save], [data-launch-new], [data-launch-edit], [data-launch-delete], [data-launch-restore], [data-launch-warning], [data-launch-add], [data-launch-remove], [data-launch-rename], [data-launch-discard], [data-launch-group], [data-launch-trust]");
+    const action = target?.closest?.("[data-launch-retry], [data-launch-open], [data-launch-close], [data-launch-pick], [data-launch-set], [data-launch-reset], [data-launch-save], [data-launch-new], [data-launch-edit], [data-launch-delete], [data-launch-restore], [data-launch-warning], [data-launch-add], [data-launch-remove], [data-launch-rename], [data-launch-discard], [data-launch-trust]");
     if (!action) return false;
     const b = this.builder;
     if (action.hasAttribute("data-launch-retry")) this.reload();
@@ -361,12 +361,11 @@ export class LaunchSettingsPanel {
     if (action.hasAttribute("data-launch-reset")) b.resetEdit(action.dataset.launchReset);
     if (action.hasAttribute("data-launch-remove")) this.confirmRemove(action.dataset.launchRemove);
     // «Add to this run» locks the aliases a row holds, and only those: a value no row holds is offered again (the review's Important F).
-    if (action.hasAttribute("data-launch-add")) this.editor.choose({ runner: b.picked.engine, values: Object.fromEntries(b.fields().map((row) => [row.id, row.value])),
-      takes: (id) => Qwen4Build.takes(DefaultCard.catalog()?.alias(id)?.role || "", b.row(b.picked.engine), b.picked.quant), apply: values => b.addParameters(values) });
-    if (action.hasAttribute("data-launch-group")) { b.moveEngine(this.card, action.dataset.launchGroup); this.close(); }
+    if (action.hasAttribute("data-launch-add")) this.editor.choose({ runner: b.runner, values: Object.fromEntries(b.fields().map((row) => [row.id, row.value])),
+      takes: (id) => Qwen4Build.takes(DefaultCard.catalog()?.alias(id)?.role || "", b.row(b.runner), b.picked.quant), apply: values => b.addParameters(values) });
     const card = this.card ? b.cards(this.kind).find((card) => card.key === this.card) : b.held.params;
     if (action.hasAttribute("data-launch-save")) {
-      const model = b.model, runner = b.picked.engine, held = this.card ? card : b.held.params;
+      const model = b.model, runner = b.runner, held = this.card ? card : b.held.params;
       const snapshot = JSON.stringify(b.preferences.draft(model, runner));
       const base = b.sets.find(set => set.source === "owner" && set.id === (held?.baseId || (held?.source === "owner" ? held.id : "")));
       const values = held?.key === b.picked.params ? b.application().values : held?.values || {};
@@ -374,9 +373,9 @@ export class LaunchSettingsPanel {
         if (held?.source === "draft" && JSON.stringify(b.preferences.draft(model, runner)) === snapshot) b.preferences.forget(model, runner);
       } });
     }
-    if (action.hasAttribute("data-launch-new")) this.editor.open({ runner: b.picked.engine });
+    if (action.hasAttribute("data-launch-new")) this.editor.open({ runner: b.runner });
     if (action.hasAttribute("data-launch-rename")) this.editor.rename({ name: b.preferences.name(b.model, card?.key), apply: name => { b.preferences.rename(b.model, card.key, name); b.redraw(); } });
-    if (action.hasAttribute("data-launch-discard")) { b.preferences.forget(b.model, b.picked.engine); if (b.picked.params === "draft") b.unpick("params"); this.close(); b.redraw(); }
+    if (action.hasAttribute("data-launch-discard")) { b.preferences.forget(b.model, b.runner); if (b.picked.params === "draft") b.unpick("params"); this.close(); b.redraw(); }
     if (action.hasAttribute("data-launch-edit")) this.editor.open({ set: card?.id ? card : null, values: card?.values || {}, maker: card?.source === "maker", model: b.model });
     if (action.hasAttribute("data-launch-delete")) this.editor.remove(card);
     if (action.hasAttribute("data-launch-restore")) this.editor.restore(card, b.makerNow[card.model]);
@@ -386,10 +385,10 @@ export class LaunchSettingsPanel {
   }
 
   async confirmRemove(id) {
-    const b = this.builder, model = b.model, runner = b.picked.engine, selection = b.picked.params;
+    const b = this.builder, model = b.model, runner = b.runner, selection = b.picked.params;
     const alias = b.launchAliases()?.catalog.alias(id);
     if (!(await appConfirm(t("launchRemoveParameterConfirm", { name: String(alias?.name || id) })))) return;
-    if (b.model === model && b.picked.engine === runner && b.picked.params === selection) b.removeParameter(id);
+    if (b.model === model && b.runner === runner && b.picked.params === selection) b.removeParameter(id);
   }
 
   async blockEngine(input) {

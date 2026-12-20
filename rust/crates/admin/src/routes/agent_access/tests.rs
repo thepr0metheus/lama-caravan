@@ -120,6 +120,8 @@ fn agent_access_proves_identity_without_granting_the_browser_or_fleet_roles() {
             "model_download_cancel",
             "model_download_status",
             "model_files",
+            "model_fits_find",
+            "model_fits_set",
             "model_search",
             "operation_status",
             "weight_endings_find",

@@ -328,38 +328,107 @@ main {
 .model-mark-count { flex: none; font-size: 11px; line-height: 1; opacity: .85; font-variant-numeric: tabular-nums; }
 .model-mark-count[hidden] { display: none; }
 
-/* The engines a model is marked for (static/js/model-engines.js, issue #23), wherever they are shown: unmarked, its toggles are grey and
-   quiet, so the marks set are what the eye finds. The badges are the marks themselves, one an engine, its name in hover and label. */
-.model-engines { flex: none; display: inline-flex; align-items: center; gap: 1px; margin: 0 3px; font-size: 12px; line-height: 1; }
-.model-engine { flex: none; }
-.model-engine-btn {
-  flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent;
-  font-size: 13px; line-height: 1; cursor: pointer; filter: grayscale(1); opacity: .45;
+/* The engine IDs a model is marked for (issue #720: model-fits.js, engine-id-grid.js), on every page that shows them, in place of the engine
+   marks of #23 (the accepted mockup, docs/mockups/720-model-engine-fit.html). A chip a mark — seen working green, said by a person in the
+   accent's blue —, «+ Engine ID» dashed, and its picker a box of rows under it, each with its star (#final-models, #final-hf,
+   #final-machine-models). The grid of a build's first step and of a saved build's settings: a search, three filters and the cards, the marked
+   first, a star in each card's corner (#final-build). Sizes and colours are the tokens of ui.css, loaded by every page that draws them. */
+.model-fits { flex: none; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1); margin: 0 3px; }
+.fit-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fit-chip {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 0; padding: 2px 8px; border: 1px solid var(--ui-line); border-radius: 999px;
+  background: var(--ui-well); color: var(--ui-text); font: 500 var(--ui-fs-label)/1.4 var(--ui-font); white-space: nowrap;
 }
-.model-engine-btn:hover { opacity: .85; }
-.model-engine-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.model-engine-btn.is-on { filter: none; opacity: 1; background: color-mix(in srgb, var(--accent) 16%, transparent); }
-/* The row of engine toggles, folded (issue #48): the marks set show, or the first few grey ones when none; hover or focus opens the whole
-   row over the layout. A hidden sizer keeps the folded place so nothing shifts when the row opens; the row itself is the overlay. */
-.model-engines-fold { position: relative; display: inline-flex; align-items: center; gap: 1px; vertical-align: middle; }
-.model-engines-sizer { display: inline-flex; align-items: center; gap: inherit; visibility: hidden; }
-.model-engines-sizer .model-engine-btn { display: inline-grid; place-items: center; }
-/* Which edge of the fold the opened line stands at (issue #177, the owner, 2026-11-17: «хочу выбор этих значков не в 3 строки а в одну») belongs to the
-   page's line, not to the toggles, and both ways are said where the room was measured. Here the toggles end the line: on /models the fold's right edge is
-   14 px from the window's (23 toggles are 601,7 px), on the machine's list they stand before the marks column — so the line opens leftward, along the name
-   column. /hf puts them FIRST in the repository's head and says the other way (hf-page.css). Folded, the row holds the same toggles as the sizer, so the
-   edge moves nothing (measured on all three pages: the row's left edge against the sizer, 0 px before and after). One edge, not both: an absolutely
-   positioned box anchored at both is over-constrained, `left` wins quietly — measured with the branch's edge put over the live board's own `left: 0`, the
-   line stayed 512 px past the window. */
-.model-engines-row { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: inherit; z-index: 5; }
-.model-engines-row .model-engine-btn { display: none; }
-.model-engines-row .model-engine-btn.is-shown { display: inline-grid; place-items: center; }
-/* Opened, the choice is ONE line (issue #177): wrapped into three it stood over the columns beside it — measured 264 × 81,9 px, 10 + 10 + 3 toggles —
-   and on /models the window's edge cut 174,1 px of it away, for `.mdl-main` hides what runs past it. Only the window can still be too narrow for the
-   whole set of toggles; then the line scrolls by itself rather than an ancestor hiding some toggles for good, and the line is still one line. */
-.model-engines-fold:hover .model-engines-row, .model-engines-fold:focus-within .model-engines-row {
-  z-index: 40; width: max-content; max-width: calc(100vw - 12px); background: var(--panel); padding: 3px; border-radius: 8px; box-shadow: var(--shadow);
-  flex-wrap: nowrap; overflow-x: auto;
+.fit-chip .caravan-icon, .fit-pop-row .caravan-icon, .fit-badge .caravan-icon { width: 12px; height: 12px; }
+.fit-chip.is-auto { border-color: color-mix(in srgb, var(--ui-good) 50%, var(--ui-line)); background: color-mix(in srgb, var(--ui-good) 11%, var(--ui-well)); }
+.fit-chip.is-manual { border-color: color-mix(in srgb, var(--ui-act) 50%, var(--ui-line)); background: color-mix(in srgb, var(--ui-act) 11%, var(--ui-well)); }
+.fit-chip.is-add { border-style: dashed; color: var(--ui-muted); cursor: pointer; }
+.fit-chip.is-add:hover, .fit-chip.is-add[aria-expanded="true"] { color: var(--ui-text); border-color: var(--ui-act); }
+.fit-chip-x {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; min-height: 0; margin-inline-end: -4px; padding: 0; border: 0;
+  border-radius: 50%; background: transparent; color: var(--ui-muted); cursor: pointer;
 }
-.model-engines-fold:hover .model-engines-row .model-engine-btn, .model-engines-fold:focus-within .model-engines-row .model-engine-btn { display: inline-grid; place-items: center; }
-@media (prefers-reduced-motion: reduce) { .model-engines-row { transition: none; } }
+.fit-chip-x:hover { color: var(--ui-text); background: color-mix(in srgb, var(--ui-text) 12%, transparent); }
+.fit-chip-x:disabled, .fit-pop-row:disabled, .fit-card-star:disabled { cursor: progress; opacity: .6; }
+:is(.fit-chip, .fit-chip-x, .fit-pop-row, .fit-pill, .fit-card-star):focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+.fit-pop {
+  flex: 1 1 100%; box-sizing: border-box; margin-top: 2px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--ui-act) 45%, var(--ui-line));
+  border-radius: var(--ui-r2); background: var(--ui-surface);
+}
+.fit-pop-search, .fit-grid-search {
+  box-sizing: border-box; height: 29px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--bg);
+  color: var(--ui-text); font: 400 var(--ui-fs-fact)/1 var(--ui-font);
+}
+.fit-pop-search { width: 100%; }
+.fit-pop-search:focus, .fit-grid-search:focus { outline: none; border-color: var(--ui-act); }
+.fit-pop-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin-top: 7px; }
+.fit-pop-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 0; margin: 0; padding: 5px 8px; border: 1px solid var(--ui-line);
+  border-radius: 6px; background: var(--bg); color: var(--ui-text); font: 400 var(--ui-fs-label)/1.35 var(--ui-font); text-align: start; cursor: pointer;
+}
+.fit-pop-row:hover:not(:disabled) { border-color: var(--ui-act); }
+.fit-pop-row.is-on { border-color: color-mix(in srgb, var(--ui-act) 55%, var(--ui-line)); background: color-mix(in srgb, var(--ui-act) 8%, var(--bg)); }
+.fit-star { flex: none; display: inline-flex; color: var(--ui-muted); line-height: 1; }
+/* The stars are icons (caravan-icons.js `favorite`, `favorite-add`), as the favourites of /hf: a size of their own, larger than a sign. */
+.fit-star .caravan-icon, .fit-card-star .caravan-icon { width: 14px; height: 14px; }
+.fit-pop-row.is-on .fit-star, .fit-card-star.is-on { color: var(--yellow); }
+/* A mark is a filled star, the empty star to press an outline: the mockup's ★ and ☆ (#720). A card's lit star is a pressed button, whose own
+   icon the rule of #693 above gives the accent: its icon takes the yellow itself, at that rule's weight and after it (test_fit_star_css.py). */
+:is(.fit-chip, .fit-badge, .fit-star, .fit-card-star) .caravan-icon[data-icon="favorite"] { fill: currentColor; }
+.fit-card-star.is-on > .caravan-icon { color: var(--yellow); }
+.fit-pop-none { margin: 7px 0 0; color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.35 var(--ui-font); }
+.fit-grid-box { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fit-grid-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fit-grid-search { flex: 1 1 170px; min-width: 150px; }
+.fit-pill {
+  min-height: 0; margin: 0; padding: 4px 10px; border: 1px solid var(--ui-line); border-radius: 999px; background: var(--ui-well); color: var(--ui-text-dim);
+  font: 600 var(--ui-fs-label)/1.2 var(--ui-font); cursor: pointer;
+}
+.fit-pill.is-on { border-color: var(--ui-act); background: color-mix(in srgb, var(--ui-act) 20%, var(--ui-well)); color: var(--ui-text); }
+.fit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.fit-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.fit-card-name {
+  display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ui-text); font: 700 var(--ui-fs-fact)/1.25 var(--ui-font);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fit-card-eid { flex: none; padding: 2px 5px; border-radius: 5px; background: var(--ui-well); color: var(--ui-text); font: 700 var(--ui-fs-label)/1.1 var(--ui-mono); }
+.fit-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.3 var(--ui-font); }
+.fit-card-meta code { color: var(--ui-text-dim); font: 500 var(--ui-fs-label)/1.2 var(--ui-mono); }
+.fit-card-reason { color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.35 var(--ui-font); white-space: normal; }
+.fit-card-reason.is-why { color: color-mix(in srgb, var(--ui-busy) 70%, var(--ui-text)); }
+.fit-badge {
+  --fit-tone: var(--ui-idle); display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--ui-r1);
+  background: color-mix(in srgb, var(--fit-tone) 15%, transparent); color: color-mix(in srgb, var(--fit-tone) 62%, var(--ui-text));
+  font: 600 var(--ui-fs-label)/1 var(--ui-font); white-space: nowrap;
+}
+.fit-badge.is-auto { --fit-tone: var(--ui-good); }
+.fit-badge.is-manual { --fit-tone: var(--ui-act); }
+.fit-badge.is-off { --fit-tone: var(--ui-bad); }
+/* A card's star stands in its top corner, beside the card's button, never inside it: a press on it sets the mark, not the card. A viewer's
+   lit star is a sign, not a button. */
+.fit-card-star {
+  position: absolute; top: 7px; inset-inline-end: 7px; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; margin: 0;
+  padding: 0; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-well); color: var(--ui-muted); line-height: 1; cursor: pointer;
+}
+.fit-card-star.is-on { border-color: color-mix(in srgb, var(--ui-act) 60%, var(--ui-line)); background: color-mix(in srgb, var(--ui-act) 18%, var(--ui-well)); }
+span.fit-card-star { border-color: transparent; background: transparent; cursor: default; }
+.fit-grid-empty {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px dashed var(--ui-line-strong);
+  border-radius: var(--ui-r2); background: var(--bg); color: var(--ui-muted); font: 400 var(--ui-fs-label)/1.4 var(--ui-font);
+}
+.fit-grid-empty[data-t-state="host"] { border-color: color-mix(in srgb, var(--ui-busy) 48%, var(--ui-line)); }
+.fit-grid-empty-acts { display: flex; flex: none; gap: 6px; }
+/* A saved build's settings draw the grid's cards themselves (cell-settings.js): the whole card a button, its star beside it. The build
+   window's cards are its own cards of the build (launch-path.css). */
+.fit-card-wrap { position: relative; display: flex; min-width: 0; }
+.fit-card-wrap > .fit-card {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; min-height: 0; margin: 0; padding: 9px 10px;
+  padding-inline-end: 36px; border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--bg); color: var(--ui-text);
+  font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); text-align: start; cursor: pointer;
+}
+.fit-card-wrap > .fit-card:hover:not(:disabled) { border-color: var(--ui-act); }
+.fit-card-wrap > .fit-card.is-auto { border-color: color-mix(in srgb, var(--ui-good) 48%, var(--ui-line)); background: color-mix(in srgb, var(--ui-good) 6%, var(--bg)); }
+.fit-card-wrap > .fit-card.is-manual { border-color: color-mix(in srgb, var(--ui-act) 48%, var(--ui-line)); background: color-mix(in srgb, var(--ui-act) 7%, var(--bg)); }
+.fit-card-wrap > .fit-card.is-current { box-shadow: 0 0 0 1.5px var(--ui-act); }
+.fit-card-wrap > .fit-card.is-trial { box-shadow: 0 0 0 1.5px var(--ui-busy); }
+.fit-card-wrap > .fit-card:is(.is-dim, :disabled) { opacity: .6; cursor: not-allowed; }

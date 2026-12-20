@@ -4,29 +4,32 @@ import { escapeHtml } from "./utils.js";
 import { t } from "./i18n.js";
 import { EngineGroups } from "./engine-groups.js";
 
-/** The engine's small inspector, anchored to its own shelf card. Availability still belongs to the builder. */
+/** The engine ID's small inspector, anchored to its own card of the grid (issue #720). What may be picked still belongs to the builder:
+ *  the card says it — its mark, why it is refused —, and the owner's block of an engine for a model is set here, by the card's engine. */
 export class LaunchEngineCard {
   constructor(builder) { this.builder = builder; }
 
+  /** What the card's state line says: an engine the registry lacks, the owner's block, the choices not read, a refusal of the machine's
+   *  trial gate; else the model's mark of the ID — seen working, said — or that nobody marked it and it may be tried. */
   status(card) {
     if (card.registered === false) return { cls: "", mark: CaravanIcon.html("unregistered"), title: t("engineGroupOnly"), detail: t("engineGroupNoLaunch") };
     if (card.unwanted) return { cls: "is-blocked", mark: CaravanIcon.html("blocked"), title: t("machineBuildUnwanted"), detail: t("launchEngineBlockedHint") };
     if (this.builder.warnings === null) return { cls: "", mark: CaravanIcon.html("info"), title: card.why, detail: "" };
-    return card.compatible ? { cls: "is-ready", mark: CaravanIcon.html("done"), title: t("launchEngineFits"), detail: "" }
-      : { cls: "", mark: CaravanIcon.html("info"), title: t("launchEngineUnavailable"), detail: card.why };
+    if (!card.ok) return { cls: "", mark: CaravanIcon.html("info"), title: t("launchEngineUnavailable"), detail: card.why };
+    return card.fit ? { cls: "is-ready", mark: CaravanIcon.html("done"), title: t(card.fit.source === "auto" ? "fitReasonAuto" : "fitReasonManual"), detail: "" }
+      : { cls: "", mark: CaravanIcon.html("info"), title: t("fitReasonNone"), detail: "" };
   }
 
   html(card, { admin, pending, saved = false }) {
     const status = this.status(card), b = this.builder;
-    return `<header><span class="launch-engine-emblem">${b.constructor.cardIcon(card)}</span><div class="launch-engine-title"><small>${escapeHtml(t("machineBuildEngine"))}</small><h3>${escapeHtml(card.name)}</h3></div>`
+    return `<header><span class="launch-engine-emblem">${b.constructor.cardIcon(card)}</span><div class="launch-engine-title"><small>${escapeHtml(t("machineBuildEngine"))}</small><h3>${escapeHtml(`${card.name} · ${card.named?.label || card.key}`)}</h3></div>`
       + `<button type="button" class="launch-engine-close" data-launch-close aria-label="${escapeHtml(t("close"))}">${Icon.svg("close")}</button></header>`
       + `<div class="launch-engine-status ${status.cls}" role="status"><span aria-hidden="true">${status.mark}</span>${escapeHtml(status.title)}</div>`
       + `${status.detail ? `<p class="launch-engine-reason">${escapeHtml(status.detail)}</p>` : ""}`
       + `${b.warnings === null && b.read === "failed" ? `<button type="button" data-launch-retry>${escapeHtml(t("cloudTryAgain"))}</button>` : ""}`
-      + `${card.ok && !saved ? `<div class="launch-engine-groups" aria-label="${escapeHtml(t("launchEngineGroup"))}">${["main", "other", "auto"].map(group => `<button type="button" data-launch-group="${group}"${b.starting() || pending ? " disabled" : ""}>${escapeHtml(t({ main: "launchGroupMain", other: "launchGroupOther", auto: "launchGroupAuto" }[group]))}</button>`).join("")}</div>` : ""}`
-      + `<p><a href="${escapeHtml(EngineGroups.href("parameters", card.key))}" data-launch-catalog>${escapeHtml(t("engineGroupParameters"))} ${CaravanIcon.html("external")}</a></p>`
-      + `${admin && !saved && b.warnings !== null && card.registered !== false ? `<footer>${card.ok ? `<button type="button" class="launch-engine-pick" data-launch-pick${b.starting() || pending ? " disabled" : ""}><span aria-hidden="true">${CaravanIcon.html("done")}</span>${escapeHtml(t(card.compatible ? "launchEnginePick" : "launchEngineTry"))}</button>` : ""}`
-        + `<button type="button" class="launch-engine-block" data-launch-warning="${escapeHtml(card.key)}" aria-pressed="${card.unwanted}"${pending || b.starting() ? " disabled" : ""}><span aria-hidden="true">${card.unwanted ? CaravanIcon.html("restore") : CaravanIcon.html("blocked")}</span>${escapeHtml(t(card.unwanted ? "launchEngineUnblock" : "machineBuildBlockEngine"))}</button></footer>` : ""}`;
+      + `<p><a href="${escapeHtml(EngineGroups.href("parameters", card.runner || card.key))}" data-launch-catalog>${escapeHtml(t("engineGroupParameters"))} ${CaravanIcon.html("external")}</a></p>`
+      + `${admin && !saved && b.warnings !== null && card.registered !== false ? `<footer>${card.ok ? `<button type="button" class="launch-engine-pick" data-launch-pick${b.starting() || pending ? " disabled" : ""}><span aria-hidden="true">${CaravanIcon.html("done")}</span>${escapeHtml(t(card.fit ? "launchEnginePick" : "launchEngineTry"))}</button>` : ""}`
+        + `<button type="button" class="launch-engine-block" data-launch-warning="${escapeHtml(card.runner || card.key)}" aria-pressed="${card.unwanted}"${pending || b.starting() ? " disabled" : ""}><span aria-hidden="true">${card.unwanted ? CaravanIcon.html("restore") : CaravanIcon.html("blocked")}</span>${escapeHtml(t(card.unwanted ? "launchEngineUnblock" : "machineBuildBlockEngine"))}</button></footer>` : ""}`;
   }
 
   /** Width is set before measuring height: long translations and a short viewport must not push the popover off screen. */

@@ -27,10 +27,12 @@ note) and an engine on fields (its note); the aliases unread (said, retried) and
 asked with the values, by source, once per edit burst, the older answer dropped; the filter over rows, groups and the second half's
 fields (dimming, never redrawing); a value written into the values the form holds (no field touched, the foot names the alias, one
 drawing, the caret given back), a word typed that the template refuses (kept in the box, nothing written into the line), a switch set,
-unset and a list, an alias no field ever kept, the advice taken; the picker (by engine, each ID with its version and the version's rule,
-refusals named), the ID the build is on closing it, the trial of any other ID — of the build's own engine as well (#650, the owner's
-mockup 3): what leaves the line, each alias with its value, the values it does not take, the advice it cannot place — above the list,
-asked with the values «Take» keeps, and its taking; the draft of a build on its fields (asked, ready with why, taken, applied, discarded,
+unset and a list, an alias no field ever kept, the advice taken; the picker — the grid of engine IDs of the build window (issue #720,
+the owner's variant Б: every ID with an engine, none refused for the model's file, an engine the registry lacks refused in words; the
+build's model's marks first, then the IDs on its machine; the filters, the search, a star that marks and picks nothing; a build of no
+model file with no stars and no fault) —, the ID the build is on closing it, the trial of any other ID — of the build's own engine as
+well (#650, the owner's mockup 3): what leaves the line, each alias with its value, the values it does not take, the advice it cannot
+place — above the grid, asked with the values «Take» keeps, and its taking; the draft of a build on its fields (asked, ready with why, taken, applied, discarded,
 failed and retried, a late answer let go); the fields button (the editor moves, the old host stands empty, the second half stands in
 place of the first, «only set» over its fields with the count it puts away and «Show all»), the redraw of the board giving the node and
 the caret back, «Save as a set…» behind the admin's hand, the form changed by another hand, Apply (and its refusal while a value is
@@ -185,7 +187,8 @@ const LLAMA_ROLES = __LLAMA_ROLES__;
 const SEAMLESS_ROLES = __SEAMLESS_ROLES__;
 
 // The neighbours the tab asks, stubbed by the harness and answered here: the engines the caravan has, whether an engine takes the form's
-// model (basalt does not, strata says why), whether an engine's window of 0 is the model's, and the library's model with its advice.
+// model (basalt does not, strata says why — the form's own rule, which the picker no longer asks: issue #720 offers both, and the grid
+// pins it), whether an engine's window of 0 is the model's, and the library's model with its advice.
 // The rows as `/api/state` gives them: the dictionary word of `labelKey` (llama.cpp, vLLM), a package's own name (`words.name`), and a
 // legacy row's label. The picker names an engine as the page does everywhere (`EngineWords.label`), never by its id.
 const REGISTRY = [{ id: "llama-server", modelField: "MODEL_FILE", labelKey: "runnerLlama" }, { id: "vllm", labelKey: "runnerVllm" },
@@ -201,8 +204,10 @@ globalThis.__stubReturns = {
 };
 
 const { CellSettings } = await import(pathToFileURL(root + "/cell-settings.js").href);
+const { ModelFitsReading } = await import(pathToFileURL(root + "/model-fits.js").href);
+const { SettingsIdGrid } = await import(pathToFileURL(root + "/settings-id-grid.js").href);
 const en = (await import(pathToFileURL(root + "/i18n/en.js").href)).default;
-const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => /^(bv|cwSet|cwDirty|launchSaveAs|cloudTryAgain|paramsStarTip|lastStopUnknown|engineIdsNoVersion$)/.test(k))) };
+const out = { en: Object.fromEntries(Object.entries(en).filter(([k]) => /^(bv|cwSet|cwDirty|launchSaveAs|cloudTryAgain|paramsStarTip|lastStopUnknown|engineIdsNoVersion$|engineIdsMissingOn$|machineBuildOwnWeights$|fit)/.test(k))) };
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // The answer of GET /api/aliases the tab reads: the controller's table — and E5, a second ID of llama.cpp with commands of five aliases,
@@ -373,8 +378,18 @@ const rowOf = (html, id) => String(html).split('<div class="cwm bv-row"').find((
 const said = (html, id) => (rowOf(html, id).match(/<code class="bv-result[^"]*">([^<]*)<\/code>/) || [])[1] ?? null;
 // The alias's command beside its field (#650): the words with {v}, or a switch's two commands.
 const command = (html, id) => (rowOf(html, id).match(/<code class="bv-command">([^<]*)<\/code>/) || [])[1] ?? null;
-// What a trial says, in order: its paragraphs and the items of its list of the aliases that leave the line; the picker's list after it aside.
-const trialWords = (html) => [...String(html).split('<div class="cws-eid-list"')[0].matchAll(/<(p|li)(?: class="[^"]*")?>([^<]*)<\/\1>/g)].map((m) => m[2]);
+// What a trial says, in order: its paragraphs and the items of its list of the aliases that leave the line; the picker's grid after it aside.
+const trialWords = (html) => [...String(html).split('<div class="fit-grid-box"')[0].matchAll(/<(p|li)(?: class="[^"]*")?>([^<]*)<\/\1>/g)].map((m) => m[2]);
+// The cards of the picker's grid (issue #720), in order: the ID, its state, whether it is disabled, and its words in order — the engine,
+// the ID, the version, the badges, the reason or the refusal, the count of its aliases and «now».
+const cardWords = (inner) => String(inner).replace(/<[^>]+>/g, "|").split("|").map((one) => one.trim()).filter(Boolean);
+const idCards = (html) => [...String(html).matchAll(/data-cell-settings-pick="([^"]+)" data-t="cell-settings-pick" data-t-id="[^"]+" data-t-state="([a-z]+)" aria-pressed="(?:true|false)"( disabled)?>(.*?)<\/button>/g)]
+  .map((m) => [m[1], m[2], !!m[3], cardWords(m[4])]);
+// The grid's filters as drawn: [filter, pressed, words]; its stars: [ID, model, what a press says]; the cards the search hides.
+const pills = (html) => [...String(html).matchAll(/data-fit-filter="([a-z]+)" aria-pressed="(true|false)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[1], m[2] === "true", m[3]]);
+const fitStars = (html) => [...String(html).matchAll(/data-fit-set="([^"]+)" data-fit-for="([^"]+)" data-fit-to="(on|off)"/g)].map((m) => [m[1], m[2], m[3]]);
+const unfound = (html) => [...String(html).matchAll(/<div class="fit-card-wrap" data-fit-words="[^"]*"( hidden)?><button type="button" class="[^"]*" data-cell-settings-pick="([^"]+)"/g)]
+  .filter((m) => m[1]).map((m) => m[2]);
 // What the trial says the line is made from after the choice (#650 round 3): "values", "fields" or "unknown"; null with no trial drawn.
 const trialState = (html) => (String(html).match(/data-t="cell-settings-trial" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || [])[1] ?? null;
 const value = (html, id) => (rowOf(html, id).match(/<span class="am-value">([^<]*)<\/span>/) || [])[1] ?? null;
@@ -592,7 +607,9 @@ globalThis.__fields = { ...(globalThis.__fields || {}), toast: TOAST };
 CellSettings.LINE_WAIT = 0;
 let P = page();
 let A = P.cell("c1");
-cs = new CellSettings({ catalog: cat, aliases: ALIASES, admin: () => adminYes, line: lineAsk, basis: basisAsk, draft: draftAsk });
+// The marks of the models as the controller keeps them (GET /api/model-fits): none of c1's model here; the grid's own block pins them.
+const NO_FITS = () => new ModelFitsReading({ get: async () => ({ ok: true, fits: {} }), post: async () => ({ ok: false, error: "not here" }) });
+cs = new CellSettings({ catalog: cat, aliases: ALIASES, admin: () => adminYes, line: lineAsk, basis: basisAsk, draft: draftAsk, fits: NO_FITS() });
 cs.bind(P.doc, { form, confirm, admin: () => adminYes, catalog: cat, write: (cfg) => { writesSeen.push(cfg); return true; } });
 cs.bind(P.doc, { form, confirm });
 out.bound = { listeners: Object.fromEntries(Object.entries(form.listeners).map(([k, v]) => [k, v.length])),
@@ -810,17 +827,16 @@ out.advice.back = cs.valuesDirty();
 out.noField = form.calls.filter((c) => c[0] !== "values" && c[0] !== "fill").length;
 form.onWrite = null;
 
-// ── the engine ID: the picker by engine; any other ID tried first, with the values «Take» keeps; taken, applied with the values ──
+// ── the engine ID: the picker is the grid of engine IDs (#720); any other ID tried first, with the values «Take» keeps; taken, applied ──
 {
-  const options = (html) => [...String(html).matchAll(/data-cell-settings-pick="([^"]+)" data-t="cell-settings-pick" data-t-id="c1:[^"]+" data-t-state="([a-z]+)"( disabled)?>.*?<span class="cws-eid-engine">([^<]*)<\/span><\/button>/g)]
-    .map((m) => [m[1], m[2], !!m[3], m[4]]);
   out.picker = { opened: cs.togglePicker(P.doc) };
   const html = A.layer("engine-id")._outer;
   out.picker.state = state(html);
-  out.picker.options = options(html);
-  out.picker.heads = [...html.matchAll(/<p class="cws-eid-head">([^<]*)<\/p>/g)].map((m) => m[1]);
+  out.picker.cards = idCards(html);
+  out.picker.pills = pills(html);
+  out.picker.grid = (html.match(/data-fit-grid="([^"]+)"/) || [])[1] ?? null;
   const calls = form.calls.length;
-  out.picker.refused = [cs.pickId("E3", P.doc), cs.pickId("E6", P.doc), cs.pickId("E9", P.doc), form.calls.length - calls];
+  out.picker.refused = [cs.pickId("E6", P.doc), cs.pickId("E9", P.doc), form.calls.length - calls];
   // The ID the build is on: the picker closes, nothing is tried or taken.
   out.picker.current = [cs.pickId("E1", P.doc), cs.picking, cs.trial, form.calls.length - calls];
   // An ID of the build's own engine is tried first, as any other (the owner's mockup 3: E1 → E2, both llama.cpp): the aliases with a value
@@ -841,8 +857,8 @@ form.onWrite = null;
   const sameTrial = A.layer("engine-id")._outer;
   out.picker.sameState = trialState(sameTrial);
   out.picker.sameWords = trialWords(sameTrial);
-  out.picker.sameAbove = sameTrial.indexOf('class="cws-trial"') > 0 && sameTrial.indexOf('class="cws-trial"') < sameTrial.indexOf('class="cws-eid-list"');
-  out.picker.sameMarked = /class="cws-eid-option is-trial" data-cell-settings-pick="E5"/.test(sameTrial);
+  out.picker.sameAbove = sameTrial.indexOf('class="cws-trial"') > 0 && sameTrial.indexOf('class="cws-trial"') < sameTrial.indexOf('class="fit-grid-box"');
+  out.picker.sameMarked = /class="fit-card cws-eid-card[^"]* is-trial[^"]*" data-cell-settings-pick="E5"/.test(sameTrial);
   out.picker.sameButtons = [/data-cell-settings-take="E5"/.test(sameTrial), /data-cell-settings-trial-cancel="c1"/.test(sameTrial)];
   out.picker.same = { took: cs.takeId("E5", P.doc), calls: form.calls.slice(calls), picking: cs.picking, dirty: cs.dirty(), values: cs.valuesDirty(),
                       idChanged: cs.idChanged(), foot: A.foot.innerHTML };
@@ -909,6 +925,107 @@ form.onWrite = null;
   form.unsaid.delete("vllm");
   cs.cancelTrial(P.doc);
   cs.togglePicker(P.doc);
+}
+
+// ── the picker's grid (#720, the owner's variant Б): the build's model's marks order it — seen working, said, then the IDs on the build's
+// machine —; the filters and the search; a star sets the mark and picks nothing; no ID is refused for the model's file (basalt and strata,
+// which the form's own rule refuses here, are offered and tried); an engine the registry lacks is refused in words; a build of no model
+// file draws no star and says no fault ──
+{
+  const posts = [];
+  const FITS = { m: { E4: { source: "auto", at: 1766102400 }, E2: { source: "manual", at: null } }, other: { E1: { source: "manual", at: null } } };
+  const reader = new ModelFitsReading({
+    get: async () => ({ ok: true, fits: FITS }),
+    post: async (path, body) => {
+      posts.push([path, body]);
+      const now = { ...(reader.fits?.[body.model] || {}) };
+      if (body.fit) now[body.engineId] = { source: "manual", at: null }; else delete now[body.engineId];
+      return { ok: true, model: body.model, engineId: body.engineId, fit: body.fit, fits: now };
+    },
+  });
+  const ghost = { ...ANSWER, engineIds: [...ANSWER.engineIds, { number: "E10", engine: "ghost", name: "", version: { kind: "package" },
+                                                                resolvedVersion: "v9", fromCommands: true, aliasFields: {} }] };
+  const fg = fresh();
+  const G = page();
+  const GC = G.cell("c1");
+  let admin = true;
+  const cg = new CellSettings({ catalog: cat, aliases: new Aliases(ghost), admin: () => admin, basis: () => new Promise(() => {}), fits: reader });
+  cg.bind(G.doc, { form: fg, confirm });
+  await cg.open("c1", G.doc);
+  const opened = cg.togglePicker(G.doc);
+  const before = idCards(GC.layer("engine-id")._outer).map(([id]) => id);
+  await tick();
+  const html = GC.layer("engine-id")._outer;
+  out.grid = { opened, before, state: reader.state, cards: idCards(html), pills: pills(html), stars: fitStars(html),
+               lit: (html.match(/class="fit-card-star is-on"/g) || []).length, empty: /data-t="fit-grid-empty"[^>]*data-t-state="filter" data-fit-none hidden/.test(html) };
+  const box = { dataset: { fitGrid: "settings:c1" }, querySelectorAll: () => [], querySelector: () => null };
+  const view = { dataset: { cellSettingsView: "c1" } };
+  const inGrid = (match, dataset, extra = {}) => {
+    const el = { dataset, ...extra };
+    el.closest = (sel) => (sel === match ? el : sel === "[data-fit-grid]" ? box : sel === "[data-cell-settings-view]" ? view : null);
+    return el;
+  };
+  const shown = () => idCards(GC.layer("engine-id")._outer).map(([id]) => id);
+  // The filters: the marked, the machine's, all again by «Show all».
+  out.grid.fit = [cg.onClick({ target: inGrid("[data-fit-filter]", { fitFilter: "fit" }) }, G.doc), shown(), pills(GC.layer("engine-id")._outer)];
+  out.grid.host = [cg.onClick({ target: inGrid("[data-fit-filter]", { fitFilter: "host" }) }, G.doc), shown()];
+  out.grid.reset = [cg.onClick({ target: inGrid("[data-fit-reset]", {}) }, G.doc), cg.grid.filter, shown()];
+  // A word typed into the search: kept, and the cards it does not find hidden in place — and at the next drawing alike; another grid's search
+  // (the build window's) is not this tab's.
+  const typed = inGrid("[data-fit-grid-search]", {}, { value: "basalt", matches: (sel) => sel === "[data-fit-grid-search]" });
+  const elsewhere = { value: "vllm", matches: (sel) => sel === "[data-fit-grid-search]", dataset: {},
+                      closest: (sel) => (sel === "[data-fit-grid]" ? { dataset: { fitGrid: "build" } } : sel === "[data-cell-settings-view]" ? view : null) };
+  out.grid.search = [cg.onInput({ target: typed }, G.doc), cg.onInput({ target: elsewhere }, G.doc), cg.grid.query];
+  cg.paint(G.doc);
+  out.grid.found = unfound(GC.layer("engine-id")._outer);
+  cg.onClick({ target: inGrid("[data-fit-reset]", {}) }, G.doc);
+  // A star: the mark set at the controller for the build's model, the button held meanwhile; nothing picked or tried; the grid drawn again
+  // in the order the marks put it now. Taken off, the ID goes back among the rest.
+  const on = inGrid("[data-fit-set]", { fitSet: "E1", fitFor: "m", fitTo: "on" }, { disabled: false });
+  const picks = () => fg.calls.filter((call) => call[0] === "pick").length;
+  out.grid.star = { pressed: cg.onClick({ target: on }, G.doc), held: on.disabled, trial: cg.trial, picks: picks() };
+  await tick();
+  out.grid.star.order = shown();
+  const off = inGrid("[data-fit-set]", { fitSet: "E2", fitFor: "m", fitTo: "off" }, { disabled: false });
+  out.grid.star.off = cg.onClick({ target: off }, G.doc);
+  await tick();
+  out.grid.star.after = shown();
+  out.grid.star.posts = posts;
+  out.grid.star.picksAfter = picks();
+  // A viewer sees the lit stars of the marks and nothing to press; a press of hers says nothing to the controller.
+  admin = false;
+  cg.paint(G.doc);
+  const viewer = GC.layer("engine-id")._outer;
+  const sent = posts.length;
+  out.grid.viewer = { buttons: fitStars(viewer).length, lit: (viewer.match(/<span class="fit-card-star is-on" aria-hidden="true">⟦favorite⟧<\/span>/g) || []).length,
+                      press: cg.onClick({ target: inGrid("[data-fit-set]", { fitSet: "E5", fitFor: "m", fitTo: "on" }, { disabled: false }) }, G.doc),
+                      posts: posts.length - sent };
+  admin = true;
+  // No ID is refused for the model's file: basalt, which the form's rule refuses for this file, is tried as any other; the engine the
+  // registry lacks is refused, in words.
+  out.grid.tried = [cg.pickId("E3", G.doc), cg.trial, /data-t="cell-settings-trial"/.test(GC.layer("engine-id")._outer), cg.pickId("E10", G.doc)];
+  cg.cancelTrial(G.doc);
+  // A build of no model file (15 builds of 91 on the live caravan, 2026-12-19): no marks, no star, no words of a fault — the IDs on the
+  // machine first, in the table's order.
+  fg.fields.MODEL_FILE = "";
+  cg.paint(G.doc);
+  const bare = GC.layer("engine-id")._outer;
+  out.grid.noModel = { order: idCards(bare).map(([id]) => id), stars: fitStars(bare).length, lit: (bare.match(/fit-card-star/g) || []).length,
+                       pills: pills(bare), marked: (bare.match(/class="fit-badge is-(auto|manual)"/g) || []).length };
+  fg.fields.MODEL_FILE = SAVED.c1.MODEL_FILE;
+  cg.togglePicker(G.doc);
+  out.grid.closed = [cg.picking, /data-fit-grid=/.test(GC.layer("engine-id")._outer)];
+  // An engine that takes no file of the library (its own weights: no tab in the editor, or a picker it ignores) is offered, its card saying
+  // so in the reason's place — the words the build window's card says (machine-build.js `engines`): ghost, given a registry row of its own.
+  const registry = globalThis.__stubReturns["llama-edit.runnerRegistry"];
+  globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => [...REGISTRY, { id: "ghost", editorTab: false }];
+  cg.togglePicker(G.doc);
+  await tick();
+  const ownCard = idCards(GC.layer("engine-id")._outer).find(([id]) => id === "E10");
+  globalThis.__stubReturns["llama-edit.runnerRegistry"] = () => [...REGISTRY, { id: "ghost", sharedPicker: "ignored" }];
+  out.grid.own = { card: ownCard, ignored: SettingsIdGrid.offer({ engine: "ghost" }), plain: SettingsIdGrid.offer({ engine: "vllm" }) };
+  globalThis.__stubReturns["llama-edit.runnerRegistry"] = registry;
+  cg.togglePicker(G.doc);
 }
 
 // ── the line again: one asking per burst of edits, the older answer dropped, the words kept while asking, a refusal said ──
@@ -1769,19 +1886,21 @@ def main():
     print("айдишник движка: выбор, проба, взятие:")
     pk = got["picker"]
     n_on = {eid: len(on(eid)) for eid in ("E1", "E2", "E3", "E4")}
-    check(pk["opened"] is True and pk["state"] == "open"
-          and pk["heads"] == ["llama.cpp", "vLLM", esc(en["bvIdRefusedHead"])],
-          "выбор открыт; айдишники — по движкам, названным как на вкладках раннера; не предложенные — отдельно")
-    check(pk["options"] == [["E1", "current", False, f"llama.cpp v1.1.0 · {en['bvIdRulePackage']} · {n_on['E1']} aliases · now"],
-                            ["E5", "offered", False, f"llama.cpp b9000 · {en['bvIdRuleExact']} · 5 aliases"],
-                            ["E2", "offered", False, f"vLLM {esc(en['engineIdsNoVersion'])} · {n_on['E2']} aliases"],
-                            ["E3", "refused", True, f"Basalt {esc(en['engineIdsNoVersion'])} · {n_on['E3']} aliases · {esc(en['bvIdRefused'])}"],
-                            ["E4", "refused", True, f"Strata {esc(en['engineIdsNoVersion'])} · {n_on['E4']} aliases · needs a Strata pack"],
-                            ["E6", "refused", True, f"1 alias · {esc(en['bvIdNoEngine'])}"]],
-          "у каждого: движок, версия и её правило (#650: «версия пакета» или «точная версия»; без версии — правила нет), число алиасов; "
-          "нынешний — «сейчас»; движок не берёт модель — почему его словами; "
-          f"айдишник без движка — так и сказано, один раз (получено {pk['options']})")
-    check(pk["refused"] == [False, False, False, 0], "negative: не предложенный, без движка и несуществующий айдишник не выбираются")
+    none, maybe, novers = en["fitNone"], en["fitReasonNone"], esc(en["engineIdsNoVersion"])
+    check(pk["opened"] is True and pk["state"] == "open" and pk["grid"] == "settings:c1"
+          and pk["pills"] == [["all", True, "All · 5"], ["fit", False, "Fitting · 0"], ["host", False, "On h1 · 2"]],
+          "issue #720: выбор открыт — сетка айдишников, как в окне сборки: поиск и три фильтра с числами; «На h1» — машина сборки "
+          f"(получено {pk['pills']})")
+    check(pk["cards"] == [["E1", "current", False, ["llama.cpp", "E1", "v1.1.0", none, maybe, f"{n_on['E1']} aliases · now"]],
+                          ["E5", "offered", False, ["llama.cpp", "E5 · probe", "b9000", none, maybe, "5 aliases"]],
+                          ["E2", "offered", False, ["vLLM", "E2", novers, none, maybe, f"{n_on['E2']} aliases"]],
+                          ["E3", "offered", False, ["Basalt", "E3", novers, none, maybe, f"{n_on['E3']} aliases"]],
+                          ["E4", "offered", False, ["strata", "E4", novers, none, maybe, f"{n_on['E4']} aliases"]]],
+          "у каждой карточки: движок, айдишник, версия, «не отмечен», «можно выбрать и попробовать», число алиасов; у нынешнего — «сейчас»; "
+          "первыми — айдишники, чья версия есть на машине сборки; negative: Basalt и Strata, которых правило формы не пускает к этому "
+          "файлу, предлагаются — отказа по файлу нет (#720); айдишник без движка (E6) не нарисован. Strata названа по id: строка реестра "
+          f"теста старая, без labelKey (получено {pk['cards']})")
+    check(pk["refused"] == [False, False, 0], "negative: айдишник без движка и несуществующий айдишник не выбираются")
     check(pk["current"] == [True, False, "", 0], "айдишник, на котором сборка, закрывает выбор: ни пробы, ни смены")
     check(pk["sameTried"] == {"tried": True, "trial": "E5", "calls": 0, "idChanged": False},
           "#650: айдишник того же движка — сначала проба, как любой другой (макет 3: E1 → E2, оба llama.cpp); negative: форма не тронута, "
@@ -1810,7 +1929,7 @@ def main():
           "его не оставит; советы, что E5 не запишет, и что работающая возьмёт со следующего старта "
           f"(получено {pk['sameState']}, {pk['sameWords']})")
     check(pk["sameAbove"] and pk["sameMarked"] and pk["sameButtons"] == [True, True],
-          "предупреждение и кнопки «Взять E5» и «Отмена» стоят над длинным списком — видны сразу; выбранный в списке отмечен")
+          "предупреждение и кнопки «Взять E5» и «Отмена» стоят над сеткой — видны сразу; выбранный в сетке отмечен")
     sm = pk["same"]
     c1_values = {"context": "32768", "parallel": "2", "flash-attention": True, "kv-cache": "f16", "all-experts-in-ram": False, "expert-layers-in-ram": "12"}
     check(sm["took"] is True and sm["calls"] == [["pick", "E5", "llama-server"], ["values", c1_values]] and sm["picking"] is False
@@ -1869,6 +1988,55 @@ def main():
           "выбор раннера, конфиг которого форма не скажет до выбора (старт пакета ставит свои поля), не спрошен: проба говорит, где "
           "проверить строку после выбора (заметка 18165); negative: спрошенный на полях прежнего раннера ответ мог обещать значения, "
           f"а сохранение — оставить поля (получено {us})")
+
+    print("сетка айдишников в настройках сборки (#720, вариант Б владельца):")
+    gr = got["grid"]
+    order = [c[0] for c in gr["cards"]]
+    check(gr["opened"] is True and gr["state"] == "read" and gr["before"] == ["E1", "E5", "E10", "E2", "E3", "E4"]
+          and order == ["E4", "E2", "E1", "E5", "E10", "E3"],
+          "отметки модели спрошены, когда выбор открыт; пока их нет — порядок таблицы, айдишники с версией на машине первыми; пришли — "
+          f"сначала «запускалась», потом «отмечен», потом остальные (получено {gr['before']}, {order})")
+    e4, e2, e10 = gr["cards"][0], gr["cards"][1], gr["cards"][4]
+    check(e4[3][3].startswith("⟦done⟧ " + en["fitAuto"] + " · ") and e4[3][4] == en["fitReasonAuto"]
+          and e2[3][3:5] == ["⟦favorite⟧ " + en["fitManual"], en["fitReasonManual"]],
+          f"метки и причины карточек: значок «запускалась · день» и значок «отмечен», иконками (получено {e4}, {e2})")
+    check(e10 == ["E10", "refused", True, ["ghost", "E10", "v9", en["fitNone"], en["bvIdNoRunner"].replace("{engine}", "ghost"), "0 aliases"]],
+          f"движка нет в реестре — карточка закрыта и говорит почему, на месте причины (получено {e10})")
+    check(gr["pills"] == [["all", True, "All · 6"], ["fit", False, "Fitting · 2"], ["host", False, "On h1 · 3"]] and gr["empty"] is True,
+          f"фильтры с числами; пустое состояние нарисовано скрытым — его показывает поиск на месте (получено {gr['pills']})")
+    check(gr["stars"] == [["E4", "m", "off"], ["E2", "m", "off"], ["E1", "m", "on"], ["E5", "m", "on"], ["E10", "m", "on"], ["E3", "m", "on"]]
+          and gr["lit"] == 2,
+          f"звезда у каждой карточки — для модели сборки (папка её файла, m); у отмеченных горит и снимает отметку (получено {gr['stars']})")
+    check(gr["fit"] == [True, ["E4", "E2"], [["all", False, "All · 6"], ["fit", True, "Fitting · 2"], ["host", False, "On h1 · 3"]]]
+          and gr["host"] == [True, ["E1", "E5", "E10"]] and gr["reset"] == [True, "all", ["E4", "E2", "E1", "E5", "E10", "E3"]],
+          f"фильтры «Подходят» и «На h1» показывают свои карточки; «Показать все» возвращает все (получено {gr['fit']}, {gr['host']}, {gr['reset']})")
+    check(gr["search"] == ["basalt", None, "basalt"] and gr["found"] == ["E4", "E2", "E1", "E5", "E10"],
+          "слово в поиске запомнено, и при следующей отрисовке скрыты карточки, которых оно не находит; negative: поиск чужой сетки "
+          f"(окна сборки) вкладка не слышит (получено {gr['search']}, {gr['found']})")
+    st = gr["star"]
+    check(st["pressed"] is True and st["held"] is True and st["trial"] == "" and st["picks"] == 0 and st["picksAfter"] == 0
+          and st["posts"] == [["/api/model-fits", {"model": "m", "engineId": "E1", "fit": True}],
+                              ["/api/model-fits", {"model": "m", "engineId": "E2", "fit": False}]]
+          and st["order"] == ["E4", "E1", "E2", "E5", "E10", "E3"] and st["off"] is True and st["after"] == ["E4", "E1", "E5", "E10", "E2", "E3"],
+          "звезда ставит отметку модели у контроллера, кнопка ждёт ответа, и ничего не выбрано: ни пробы, ни смены айдишника; сетка "
+          f"перерисована — E1 среди отмеченных; снятая отметка возвращает E2 к остальным (получено {st})")
+    check(gr["viewer"] == {"buttons": 0, "lit": 2, "press": False, "posts": 0},
+          f"negative: зритель видит горящие звёзды отметок и нажать их не может (получено {gr['viewer']})")
+    check(gr["tried"] == [True, "E3", True, False],
+          "issue #720: Basalt, которого правило формы не пускает к этому файлу, выбирается в пробу, как любой айдишник; negative: движок, "
+          f"которого нет в реестре, не выбирается (получено {gr['tried']})")
+    nm = gr["noModel"]
+    check(nm == {"order": ["E1", "E5", "E10", "E2", "E3", "E4"], "stars": 0, "lit": 0, "marked": 0,
+                 "pills": [["all", True, "All · 6"], ["fit", False, "Fitting · 0"], ["host", False, "On h1 · 3"]]},
+          "сборка без файла модели (15 из 91 на живом караване, 19.12.2026): ни отметок, ни звёзд, ни слов об ошибке — сначала айдишники "
+          f"на машине (получено {nm})")
+    check(gr["closed"] == [False, False], "выбор закрыт — сетки нет")
+    own = gr["own"]
+    check(own["card"] == ["E10", "offered", False, ["ghost", "E10", "v9", en["fitNone"], en["machineBuildOwnWeights"], "0 aliases"]]
+          and own["ignored"] == {"ok": True, "why": en["machineBuildOwnWeights"]} and own["plain"] == {"ok": True},
+          "движок своих весов (нет вкладки в редакторе или выбор файла ему не нужен) предложен, и карточка говорит об этом на месте причины "
+          "теми же словами, что карточка окна сборки; negative: обычный движок причины не получает "
+          f"(получено {own})")
 
     print("сборка на полях: черновик значений (#651 шаг 5):")
     reason = esc('TOP_P = "1.5": the template does not take it')

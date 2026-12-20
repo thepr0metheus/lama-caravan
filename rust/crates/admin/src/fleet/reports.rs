@@ -18,6 +18,7 @@ use crate::domain::engine::EngineReport;
 use crate::domain::host::HostRecord;
 use crate::domain::installed_engines::InstalledEngines;
 use crate::fleet::machine_settings::MachineSettings;
+use crate::models::fits::ModelFits;
 use crate::models::model_list::ModelList;
 use crate::proxies::config::ProxiesConfig;
 use crate::store::admin::AdminStore;
@@ -142,6 +143,8 @@ impl<'app> FleetReads<'app> {
             hosts.insert(id.clone(), report.clone());
             MachineSettings::remember(&mut topology, &id, &report);
             AssemblyRuns::follow(&mut topology, &id, &previous, &report, now, ttl);
+            // The runs that got ready first in this report, read before their measurement keeps them: the marks of their models (#720).
+            let fresh = RunMeasure::fresh(&mut topology, &id, &report);
             if let Some(fields) = &fields {
                 RunMeasure::follow(&mut topology, fields, &id, &report);
                 PeakKeep::follow(&mut topology, fields, &id, &report);
@@ -150,6 +153,7 @@ impl<'app> FleetReads<'app> {
             loads.follow(doc, &id, &previous, &report);
             // The verdict of the machine's last trial (#223), kept once, whether or not a page followed the trial.
             TrialReports::heard(doc, &self.app.runners, (&caravan, now), &id, &report);
+            ModelFits::followed(doc, &self.app.runners, &fresh);
             Some(previous)
         });
         let Some(previous) = held else {

@@ -175,15 +175,18 @@ assert.ok(assembly.fix(original));original.fields.CTX_SIZE='1';
 const copy=assembly.read();copy.fields.CTX_SIZE='2';
 assert.equal(assembly.read().fields.CTX_SIZE,'8192');
 assert.equal(assembly.fix({fields:{}}),false);assembly.release();assert.equal(assembly.read(),null);
+// The engine IDs the page has read (GET /api/aliases): the build window picks llama.cpp's E1 (issue #720).
+const {AliasCatalogReader}=await import('../static/js/build-values.js');
+AliasCatalogReader.PAGE.data={groups:[],aliases:[],roles:[],unread:0,engineIds:[{number:'E1',engine:'llama-server'}]};
 const b=new MachineBuild();b.warnings={};b.plan=new MachinePlan();b.panel.deps.admin=()=>true;
 // A model's line as the list hands it: its builds read by the list's rule (MachineModels.build), which the quant cards read, and its files.
 const lineOf=(name,rows,launches=[])=>{const builds=rows.map(row=>MachineModels.build(row));return {name,builds,files:builds.map(b=>b.file),sizes:builds.map(b=>b.gb),launches};};
 const line=lineOf('Model',[{path:'Model/owner/Q8/model.gguf',sizeGb:4}]);
-const options={runners:{rows:[{id:'llama-server',labelKey:'runnerLlama'}],takes:()=>({ok:true})}};
+const options={runners:{rows:[{id:'llama-server',labelKey:'runnerLlama'}],gate:()=>({ok:true})}};
 b.html(line,'demo',options);
 assert.equal(b.fix(),false);assert.equal(b.server(),null);
 assert.deepEqual([b.switches().fix.state,b.switches().power.state],['missing','lockFirst']);
-b.pick('engine','llama-server');b.pick('quant',line.files[0]);
+b.pick('engine','E1');b.pick('quant',line.files[0]);
 assert.ok(b.whole());assert.ok(b.launch());assert.equal(b.server(),null);
 assert.deepEqual([b.switches().fix.state,b.switches().power.state],['lockable','lockFirst']);
 const selections={...b.picked},fields={...b.launch().fields};
@@ -242,7 +245,7 @@ assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left'
   const saved=JSON.stringify(server.slotConfig);
   const rline=lineOf('Model',[{path:file,sizeGb:4}],[server]);
   const insp={id:'c42',name:'Model',line:rline,server,cell:{}};
-  const ropts={runners:{rows:[{id:'llama-server',labelKey:'runnerLlama'}],takes:()=>({ok:true})}};
+  const ropts={runners:{rows:[{id:'llama-server',labelKey:'runnerLlama'}],gate:()=>({ok:true})}};
   const choice=new MachineModelsChoice();choice.picked='Other';r.models=choice;
   // The stopped cell's lock: cover open, toggle live, and the hover invites release — not "go to Settings".
   r.html(rline,'demo',{...ropts,inspection:insp});r.inspected='c42';
@@ -254,7 +257,7 @@ assert.equal(b.switches({inspection}).power.words,'starting… 50% · ~5 s left'
   // Releasing: the saved assembly becomes an editable draft, the inspection lets go, and the list picks the cell's model.
   assert.ok(r.fix());
   assert.equal(r.inspected,'');assert.equal(r.model,'Model');assert.equal(choice.picked,'Model');
-  assert.equal(r.picked.engine,'llama-server');assert.equal(r.picked.quant,file);assert.equal(r.picked.params,'draft');
+  assert.equal(r.picked.engine,'E1');assert.equal(r.picked.quant,file);assert.equal(r.picked.params,'draft');
   assert.equal(r.held.params.source,'draft');assert.equal(r.held.params.fields.CTX_SIZE,'8192');assert.equal(r.held.params.fields.PARALLEL,'2');
   assert.ok(!Object.hasOwn(r.held.params.fields,'MODEL_NAME')&&!Object.hasOwn(r.held.params.fields,'PORT')&&!Object.hasOwn(r.held.params.fields,'MAIN_GPU'));
   assert.ok(r.editable());assert.ok(r.edit('context',4096));assert.equal(r.edits.context,4096);

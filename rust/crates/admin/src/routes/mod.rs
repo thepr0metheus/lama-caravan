@@ -24,6 +24,7 @@ pub mod health;
 pub mod hf;
 pub mod journal;
 pub mod launch_sets;
+pub mod model_fits;
 pub mod models;
 pub mod on_demand;
 pub mod pages;
@@ -61,6 +62,8 @@ impl AllRoutes {
             pages::PageRoutes::ROUTES,
             benchmarks::BenchRoutes::ROUTES,
             models::ModelRoutes::ROUTES,
+            model_fits::ModelFitRoutes::ROUTES,
+            model_fits::ModelFitRoutes::AGENT_ROUTES,
             runner_presets::RunnerPresetRoutes::ROUTES,
             aliases::AliasRoutes::ROUTES,
             launch_sets::LaunchSetRoutes::ROUTES,

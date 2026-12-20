@@ -56,6 +56,10 @@ const st = await import(pathToFileURL(process.env.JS_ROOT + "/state.js").href);
 const bv = await import(pathToFileURL(process.env.JS_ROOT + "/build-values.js").href);
 // The aliases of a caravan with no engine ID (GET /api/aliases): a build there keeps its config alone (PlannedBuild).
 const NO_IDS = { ok: true, groups: [], aliases: [], roles: [], engineIds: [], unread: 0 };
+// The same caravan with llama.cpp's one engine ID: the launch built under the map is put on an engine ID (issue #720), its card the
+// builder's to hold — read before the builder is drawn, and answered so again.
+const E1_ONLY = { ...NO_IDS, engineIds: [{ number: "E1", engine: "llama-server" }] };
+const onE1 = () => { bv.AliasCatalogReader.PAGE.data = E1_ONLY; globalThis.__fetchReply["/api/aliases"] = E1_ONLY; };
 st.setState({ config: {} }); st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 let now = 0; const timers = []; let tid = 0;
 globalThis.setTimeout = (fn, ms) => { timers.push({ id: ++tid, at: now + (Number(ms) || 0), fn, every: 0 }); return tid; };
@@ -247,8 +251,8 @@ PINS = [
      '   const set = exact ? { kind: "params", key: "cell:c22007", source: "cell", runner: "llama-server", fields: { CTX_SIZE: "5000", CACHE_PROMPT: "" }, values: {}, ok: true }'
      '     : fromSet ? { kind: "params", key: "set:cool", source: "owner", id: "cool", name: "Cool set", values: {}, ok: true } : null;'
      '   const form = exact ? { CTX_SIZE: "5000", CACHE_PROMPT: "0", BATCH_SIZE: "1024" } : {};'
-     '   Object.assign(b, { warnings: blocked ? { Zeta: { "llama-server": true } } : {}, host: "box", model: "Zeta", picked: { engine: "llama-server", quant: "Zeta/Q4/z.gguf", params: set ? set.key : "" }, held: { engine: { name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: set }, sets: fromSet ? [{ id: "cool", name: "Cool set", source: "owner", values: {} }] : [] });'
-     '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], takes: () => ({ok:true}) }; b.fix();'
+     '   onE1(); Object.assign(b, { warnings: blocked ? { Zeta: { "llama-server": true } } : {}, host: "box", model: "Zeta", picked: { engine: "E1", quant: "Zeta/Q4/z.gguf", params: set ? set.key : "" }, held: { engine: { key: "E1", runner: "llama-server", name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: set }, sets: fromSet ? [{ id: "cool", name: "Cool set", source: "owner", values: {} }] : [] });'
+     '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], gate: () => ({ok:true}) }; b.fix();'
      '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
      '     [KEPT, { name: "Zeta · Q4", fullName: "acme/Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
      '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
@@ -403,8 +407,8 @@ PINS = [
      '   servers: [{ cellId: "c3f9a02b1", phase: "stopped", slotConfig: { MODEL_FILE: "Zeta/Q4/z.gguf", RUNNER: "llama-server" }, cacheModels: true }] };'
      ' const plan = pl.MACHINE_PLAN; const b = mb.MACHINE_BUILD; const out = {};'
      ' const press = async (view) => { await bootBoard(); plan.clear(); b.reset();'
-     '   Object.assign(b, { warnings: {}, host: "box", model: "Zeta", picked: { engine: "llama-server", quant: "Zeta/Q4/z.gguf", params: "" }, held: { engine: { name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: null } });'
-     '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], takes: () => ({ok:true}) }; b.fix();'
+     '   onE1(); Object.assign(b, { warnings: {}, host: "box", model: "Zeta", picked: { engine: "E1", quant: "Zeta/Q4/z.gguf", params: "" }, held: { engine: { key: "E1", runner: "llama-server", name: "llama.cpp" }, quant: { name: "Q4", sizeGb: 1 }, params: null } });'
+     '   b.drawn.runners = { rows: [{id: "llama-server", modelField: "MODEL_FILE"}], gate: () => ({ok:true}) }; b.fix();'
      '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
      '     ["c3f9a02b1", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
      '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'

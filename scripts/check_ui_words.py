@@ -84,6 +84,7 @@ class UiWords:
             self.table(lang)
         self.blocks("static/js/onboarding-strings.js")
         self.blocks("static/js/hf-text.js")
+        self.blocks("static/js/hf-tour.js")
         for lang in sorted(set(self.OLD) - self.seen):
             self.problems.append(f"язык {lang}: ни одной строки не прочитано — охранять нечего")
         return self.problems

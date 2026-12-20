@@ -57,10 +57,12 @@ what was read. A box being typed in is not rewritten: paint() hands its containe
 hf-paint.js (pinned over a real tree in test_js_hf_paint.py; here a stand-in records the
 call), and waits when it answers that the box has no place in the new markup.
 
-The engine marks (issue #23): the same reading feeds them and the registry rows they are
-drawn with; a repository's row shows its model's badges, several at once; a toggle pressed
-in the head keeps the set by the model (POST /api/model-engines), the answer is the set as
-kept, an empty one takes the marks away, and a refusal says why and changes nothing.
+The engine IDs a model is marked for (issue #720, model-fits.js, pinned in test_js_model_fits.py):
+read with the notes (/api/engine-ids, /api/model-fits), drawn with the registry rows the notes
+carry; a repository's row shows its model's chips; the head shows them with their × and
+«+ Engine ID», whose picker sets a mark (POST /api/model-fits), the answer is written into what
+was read, a refusal is said in the page's own toast and changes nothing; a viewer sees the
+chips and has nothing to press. The marks of #23 by engine name are no longer drawn.
 
 Run: python3 scripts/test_js_hf_page.py
 """
@@ -101,6 +103,21 @@ const REPOS = () => [
   { id: M, downloads: 900, likes: 3, createdAt: "2025-01-10T00:00:00.000Z", tags: ["mlx"] },
 ];
 const NOTES = (comments = {}, ratings = {}) => ({ ok: true, notes: {}, params: {}, comments, ratings, limits: { note: 1000, params: 4000, comment: 1000 }, limit: 1000, root: "(root)" });
+// The engine IDs and the marks of issue #720 the pins of the marks read: the model G downloads into is marked for E1 (seen working) and E2
+// (said), listed in the other order, and for E6, an ID of no engine, which no page shows; E3 has no mark. The registry rows the engines are
+// named by come with the notes.
+const GM = "gemma-4-12B-it-GGUF";
+const FIT_READS = () => ({ "/api/engine-ids": { ok: true, engineIds: [{ number: "E1", engine: "llama-server", name: "" }, { number: "E2", engine: "vllm", name: "" },
+    { number: "E3", engine: "llama-server", name: "probe" }, { number: "E6", engine: "", name: "" }] },
+  "/api/model-fits": { ok: true, fits: { [GM]: { E2: { source: "manual", at: null }, E1: { source: "auto", at: 1766102400 }, E6: { source: "manual", at: null } } } } });
+const RUNNERS = () => [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }];
+// The marks a list row draws ("number source"), and the box of the repository's head up to its first </div>: its chips, their ×, «+ Engine
+// ID» and the picker's rows when it is open ([number, pressed, hidden]; rows hold no divs) — null with no box.
+const rowFits = (html) => [...html.matchAll(/data-t="model-fit" data-t-id="[^"]*:([^":]+)" data-t-state="([a-z]+)"/g)].map((m) => `${m[1]} ${m[2]}`);
+const headFits = (html) => { const at = html.indexOf(`data-t="hf-fits" data-t-id="${GM}"`); if (at < 0) return null; const f = html.slice(at, html.indexOf("</div>", at));
+  const ids = (hook) => [...f.matchAll(new RegExp(`data-t="${hook}" data-t-id="[^"]*:([^"]+)"`, "g"))].map((m) => m[1]);
+  return { chips: ids("model-fit"), off: ids("model-fit-off"), add: (f.match(/data-t="model-fit-add"/g) || []).length,
+           picks: [...f.matchAll(/data-t="model-fit-pick" data-t-id="[^"]*:([^"]+)" aria-pressed="(true|false)" title="[^"]*"( hidden)?>/g)].map((x) => [x[1], x[2] === "true", !!x[3]]) }; };
 // The comment box of a place, its state and its words, as the page drew them.
 const boxState = (h, hook, id) => (h.match(new RegExp(`data-t="${hook}" data-t-id="${id}" data-t-state="(\\w+)"`)) || [])[1] ?? null;
 const boxWords = (h, hook, id) => (h.match(new RegExp(`data-t="${hook}" data-t-id="${id}" rows="1"[^>]*>([^<]*)</textarea>`)) || [])[1] ?? null;
@@ -271,7 +288,8 @@ PINS = [
           disk: [e.diskCard.hidden, e.diskCard.innerHTML],
           dock: [e.dock.hidden, e.dock.innerHTML], frontier: [e.frontier.hidden, e.frontier.innerHTML] }; })()""",
      J({"paths": sorted(["GET /api/auth/me", f"GET {BENCH_G}", "GET /api/hf/download/jobs", "GET /api/hf/favorites", f"GET {FILES_G}", f"GET {LOCAL_G}",
-                         "GET /api/hf/reference-models", "GET /api/hf/token", "GET /api/model-notes", "GET /api/model-stores", "GET /health"]),
+                         "GET /api/hf/reference-models", "GET /api/hf/token", "GET /api/model-notes", "GET /api/model-stores", "GET /health",
+                         "GET /api/engine-ids", "GET /api/model-fits"]),
         "text": ["author/repo or search words…", "Search Hugging Face", "Number of results", "Number of results", "Search", "Model size", "Capabilities", "name contains…",
                  "Filter by file name", "Sort order", "Hugging Face access token", "Save", "Change", "Clear", "Pages"],
         "bar": [["headerMachinesBtn", "Machines — The machines connected to the caravan", True, "Machines"],
@@ -933,40 +951,55 @@ PINS = [
      J([True, True, False, {}]),
      "/hf: строка репозитория показывает оценку модели той папки, куда он скачивается (владелец, 2026-10-28), и её число нажатий (issue #180: 👍 ×7); negative: у другой модели значка нет, а непрочитанные оценки — это никаких значков, не падение"),
 
-    ("a_repository_says_the_engine_marks_of_its_model", "",
-     r"""await (async () => { const rows = [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }];
-        await boot({ "/api/model-notes": { ok: true, ratings: {}, engines: { "gemma-4-12B-it-GGUF": ["llama-server", "vllm"] }, runners: rows } });
-        const of = (id, model) => page.rowHtml({ id, author: "x", model, has: () => false, countLabel: () => "1", libraryNames: [] });
-        const said = of(G, "gemma-4-12B-it-GGUF"), none = of("x/none-GGUF", "none-GGUF");
-        const badges = [...said.matchAll(/data-t="model-engine" data-t-id="gemma-4-12B-it-GGUF:([a-z-]+)"/g)].map((m) => m[1]);
-        page.engines = {}; page.engineRows = []; await boot({ "/api/model-notes": new Error("down") }); const after = [page.engines, page.engineRows];
-        return [badges, none.includes("model-engine"), after]; })()""",
-     J([["llama-server", "vllm"], False, [{}, []]]),
-     "/hf: строка репозитория показывает пометки движков модели — несколько значков сразу (issue #23); negative: у другой модели значков нет, а непрочитанные пометки — это никаких значков, не падение"),
+    ("a_repository_says_the_engine_id_marks_of_its_model", "",
+     r"""await (async () => { const of = (id, model) => page.rowHtml({ id, author: "x", model, has: () => false, countLabel: () => "1", libraryNames: [] });
+        await boot({ "/api/model-notes": { ok: true, ratings: {}, runners: RUNNERS() }, "/api/engine-ids": { ok: false, error: "down" }, "/api/model-fits": { ok: false, error: "down" } });
+        const unread = [rowFits(of(G, GM)), page.fits.reading.state, page.engineIds];
+        await boot({ "/api/model-notes": { ok: true, ratings: {}, engines: { "none-GGUF": ["vllm"] }, runners: RUNNERS() }, ...FIT_READS() });
+        const said = of(G, GM), none = of("x/none-GGUF", "none-GGUF");
+        return [unread, rowFits(said), said.includes(`data-t="model-fits" data-t-id="${GM}"`), none.includes("model-fit")]; })()""",
+     J([[[], "failed", None], ["E1 auto", "E2 manual"], True, False]),
+     "/hf: строка репозитория показывает айдишники движков, на которые помечена модель его папки (issue #720): «видели в работе» раньше «сказано»; "
+     "negative: непрочитанные пометки — никаких фишек, не падение; у айдишника без движка, у другой модели и у пометки #23 из /api/model-notes фишек нет"),
 
-    ("an_engine_pressed_in_the_head_is_kept_for_the_model", "",
-     r"""await (async () => { const rows = [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }];
-        await boot({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: true, engines: { "gemma-4-12B-it-GGUF": ["vllm"] }, runners: rows } });
+    ("an_engine_id_marked_in_the_head_is_kept_for_the_model", "",
+     r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: true, runners: RUNNERS() }, ...FIT_READS() });
         const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
-        const head = e.repo.innerHTML;
-        const start = [head.includes('data-t="hf-engines"'), [...head.matchAll(/is-on(?: is-shown)?" aria-pressed="true" data-model-engine="([a-z-]+)"/g)].map((m) => m[1])];
-        const press = async (id, reply) => { replies["/api/model-engines"] = reply; globalThis.__fetchCalls.length = 0;
-          await fire(node(e.repo, { modelEngine: id, modelEngineFor: "gemma-4-12B-it-GGUF" }), "click"); await settle(); };
-        await press("llama-server", { ok: true, model: "gemma-4-12B-it-GGUF", engines: ["vllm", "llama-server"] });
-        const joined = [calls(), page.engines["gemma-4-12B-it-GGUF"], /is-on(?: is-shown)?" aria-pressed="true" data-model-engine="llama-server"/.test(e.repo.innerHTML)];
-        await press("vllm", { ok: true, model: "gemma-4-12B-it-GGUF", engines: ["llama-server"] });
-        const left = [calls()[0][2], page.engines["gemma-4-12B-it-GGUF"]];
-        await press("llama-server", { ok: true, model: "gemma-4-12B-it-GGUF", engines: [] });
-        const cleared = "gemma-4-12B-it-GGUF" in page.engines;
-        await press("vllm", { ok: false, error: "no such model" });
-        const refused = [page.engines["gemma-4-12B-it-GGUF"], doc.els.hfToast.textContent];
-        return [start, joined, left, cleared, refused]; })()""",
-     J([[True, ["vllm"]],
-        [[["POST", "/api/model-engines", {"model": "gemma-4-12B-it-GGUF", "engines": ["vllm", "llama-server"]}]], ["vllm", "llama-server"], True],
-        [{"model": "gemma-4-12B-it-GGUF", "engines": ["llama-server"]}, ["llama-server"]],
-        False, [None, "no such model"]]),
-     "пометка движка в шапке репозитория (issue #23): движок входит в набор модели, повторный выходит, пустой набор снимает пометки; ответ контроллера — набор как сохранён, "
-     "значки списка следуют за ним; negative: отказ говорит почему и не меняет прочитанное"),
+        const row = () => rowFits(page.rowHtml({ id: G, author: "x", model: GM, has: () => false, countLabel: () => "1", libraryNames: [] }));
+        const start = headFits(e.repo.innerHTML);
+        await fire(node(e.repo, { fitAdd: GM }), "click"); const opened = headFits(e.repo.innerHTML);
+        const box = node(e.repo, { fitSearch: GM }); box.value = "vllm"; await fire(box, "input");
+        const press = async (number, to, reply) => { replies["/api/model-fits"] = reply; globalThis.__fetchCalls.length = 0;
+          await fire(node(e.repo, { fitSet: number, fitFor: GM, fitTo: to }), "click"); await settle(); };
+        await press("E2", "off", { ok: true, model: GM, engineId: "E2", fit: false, fits: { E1: { source: "auto", at: 1766102400 } } });
+        const taken = [calls(), headFits(e.repo.innerHTML), row(), (e.repo.innerHTML.match(new RegExp(`data-fit-search="${GM}" value="([^"]*)"`)) || [])[1]];
+        await press("E9", "on", { ok: false, error: "no engine id E9" });
+        const refused = [headFits(e.repo.innerHTML).chips, doc.els.hfToast.textContent];
+        await press("E1", "off", { ok: true, model: GM, engineId: "E1", fit: false, fits: {} });
+        const cleared = [GM in page.fits.reading.fits, headFits(e.repo.innerHTML).chips, row()];
+        await fire(e.repo, "keydown", { key: "Escape" }); const shut = headFits(e.repo.innerHTML).picks;
+        return { start, opened, taken, refused, cleared, shut }; })()""",
+     J({"start": {"chips": ["E1", "E2"], "off": ["E1", "E2"], "add": 1, "picks": []},
+        "opened": {"chips": ["E1", "E2"], "off": ["E1", "E2"], "add": 1, "picks": [["E1", True, False], ["E2", True, False], ["E3", False, False]]},
+        "taken": [[["POST", "/api/model-fits", {"model": "gemma-4-12B-it-GGUF", "engineId": "E2", "fit": False}]],
+                  {"chips": ["E1"], "off": ["E1"], "add": 1, "picks": [["E1", True, True], ["E2", False, False], ["E3", False, True]]}, ["E1 auto"], "vllm"],
+        "refused": [["E1"], "no engine id E9"],
+        "cleared": [False, [], []],
+        "shut": []}),
+     "айдишники движков в шапке репозитория (issue #720): фишки с ×, «+ Айдишник движка» открывает выбор (айдишник без движка не предложен), × снимает "
+     "пометку — ответ контроллера ложится в прочитанное, строка списка следует за ним, набранное в поиске выбора переживает перерисовку, последняя снятая "
+     "убирает модель из прочитанного, Escape закрывает выбор; negative: отказ говорит почему своим тостом страницы и не меняет прочитанное"),
+
+    ("a_viewer_sees_the_engine_id_marks_in_the_head_and_cannot_change_them", "",
+     r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), "/api/model-notes": { ok: true, runners: RUNNERS() }, ...FIT_READS(),
+          "/api/auth/me": { enabled: true, authenticated: true, user: "operator", role: "viewer" } });
+        const e = page.el; page.catalog.setResults(REPOS()); await page.select(G); await settle();
+        const seen = [headFits(e.repo.innerHTML), /data-fit-(?:set|add)=/.test(e.repo.innerHTML)];
+        globalThis.__fetchCalls.length = 0; await fire(node(e.repo, { fitSet: "E1", fitFor: GM, fitTo: "off" }), "click"); await settle();
+        return [...seen, calls().length, GM in page.fits.reading.fits]; })()""",
+     J([{"chips": ["E1", "E2"], "off": [], "add": 0, "picks": []}, False, 0, True]),
+     "зритель видит в шапке репозитория айдишники движков модели (issue #720) и не может их менять: фишки без × и без «+ Айдишник движка»; "
+     "negative: нажатие × из старой разметки ничего не шлёт и не меняет прочитанное"),
 
     ("the_comment_stands_in_the_head_and_in_the_downloads_row", "",
      r"""await (async () => { await boot({ [FILES_URL(G)]: FILES(), [FILES_URL(Q)]: FILES(), "/api/model-notes": NOTES({ "gemma-4-12B-it-GGUF": "fast on a 5090" }) });
@@ -1024,8 +1057,9 @@ PINS = [
         for (const fn of seen) fn({}); await settle(); const back = [calls().map(([m, p]) => `${m} ${p}`), page.comments.kept("gemma-4-12B-it-GGUF"), page.ratings];
         replies["/api/model-notes"] = { ok: false, error: "restarting" }; for (const fn of seen) fn({}); await settle();
         return [seen.length, hidden, back, [page.comments.read, page.comments.kept("gemma-4-12B-it-GGUF"), page.ratings]]; })()""",
-     J([1, 0, [["GET /api/model-notes"], "written at /models", {"gemma-4-12B-it-GGUF": "like"}], ["ok", "written at /models", {"gemma-4-12B-it-GGUF": "like"}]]),
-     "страница вернулась на экран — комментарии и оценки читаются снова: написанное на /models в другой вкладке видно здесь; "
+     J([1, 0, [["GET /api/engine-ids", "GET /api/model-notes", "GET /api/model-fits"], "written at /models", {"gemma-4-12B-it-GGUF": "like"}],
+        ["ok", "written at /models", {"gemma-4-12B-it-GGUF": "like"}]]),
+     "страница вернулась на экран — комментарии, оценки и пометки айдишников движков (issue #720) читаются снова: написанное на /models в другой вкладке видно здесь; "
      "negative: скрытая страница не спрашивает, позднее неудачное чтение не отнимает прочитанное"),
 
     ("a_reading_that_failed_offers_no_box_and_asks_again", "",

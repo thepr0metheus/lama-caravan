@@ -266,6 +266,11 @@ COMPOSED = {
     # A cell's context — the window set and the most its model was trained for — is one chip with two places (1.3.648).
     "cell-row-ctx": "card-rows.js: CellContext.html() on a cell's line, its default name",
     "machine-model-ctx": "machine-models.js: launchHtml() names CellContext's chip on a saved launch",
+    # The engine IDs a model is marked for, with the way to change them (issue #720): one helper draws the box on three pages, its hook
+    # handed in by the page — ModelFits.editHtml(…, {hook}), data-t-id = the model's folder.
+    "models-fits": "models-page.js: ModelFits.editHtml(…, {hook: \"models-fits\"}) — the opened model's foot on /models",
+    "hf-fits": "hf-repo-view.js: ModelFits.editHtml(…, {hook: \"hf-fits\"}) — the repository's head on /hf",
+    "machine-model-fits": "machine-models.js: ModelFits.editHtml(…, {hook: \"machine-model-fits\"}) — the column of the machine's Models list",
     # The acts on a machine's versions of an engine on /engines (issue #306): one helper draws each, its hook by the act it names.
     "engines-version-delete": "engine-card.js: EngineCard.VERSION_HOOKS, versionActsHtml()",
     "engines-version-update": "engine-card.js: EngineCard.VERSION_HOOKS, machineFootHtml()",

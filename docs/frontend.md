@@ -373,7 +373,7 @@ shrink by itself: whoever cuts a module writes its new length there, and whoever
 dictionaries (`i18n/`), `vendor/` and `*.min.js` are not measured. Cut a module by what changes for one reason, into classes that stay
 together; keep the old import (`export { X } from "./new.js"`) so no reader changes with the cut.
 
-## machine-head.js / machine-models.js
+## machine-head.js / machine-models.js / machine-models-sort.js / build-id-grid.js
 
 On the machine page (#699), `RackGauge` owns one clock for the rack. The metric name opens the five choices and the period.
 Only automatic advance skips Remaining without an open build. `RackFace` formats measured values, including sub-GiB sizes in MiB.
@@ -607,13 +607,13 @@ The head of a machine's page — variant В «Карта памяти» of the s
   (`MachineModels.build`): a build the library holds only some parts of is dim and refused, with how many parts lie there under its name and
   where the rest is fetched in its hover — the build's own `partsMissing`, the one the list's size hover reads (issue #136); so is a file
   its header shows cut short (`ggufMeta.fits` false, issue #155), the build's `lack` worded by library-lack.js; a file nobody checked is
-  offered, and never called whole. A file the picked engine will not read is dim too, with that engine's own word under it
-  (`runnerAvailability`, `runners.takes` — the same answer the engine cards are drawn with), and it is not taken either: issue #168 had llama.cpp
-  greyed on the shelf of a translator's model, «нужна LLM в GGUF» (`runnerNeedsLlmGguf`), and its card could still be picked, locked and started —
-  the shelf's caption, «Движки, которые не запускают этот файл, остаются в списке тусклыми» (`pathEngineHint`), was called a lie by a start that
-  died in the loader. A file already standing when an engine that cannot read it goes in beside it keeps its place, and the launch is not whole:
-  the state line sends the operator back to the engine, the lock says «choose engine and quant», the map gets no launch to lay — «there is nothing
-  to start» is said before the start, not by it. What the shelf offers is what the server lists, by the one rule of the models disk: a Hugging Face
+  offered, and never called whole. No file is refused for the engine ID picked any more (issue #720, the owner's variant Б of 2026-12-19):
+  the builder used to dim a file the picked engine would not read (`runnerAvailability`, `runners.takes`, issue #168), and the owner dropped
+  that refusal — the marks of the engine IDs a model is marked for order the cards instead (model-fits.js), and the engine finds out at its
+  start, its log saying why. A card is refused only for what the controller refuses as well: an engine the registry lacks, the owner's block
+  of the engine for the model, the machine's trial gate of the version (#223); a launch whose engine card is refused is not whole — the state
+  line sends the operator back to the engine, the lock says «choose engine and quant», the map gets no launch to lay: «there is nothing to
+  start» is said before the start, not by it. What the shelf offers is what the server lists, by the one rule of the models disk: a Hugging Face
   cache is ONE card, named by the repository it holds (`LibraryPath.cacheRepo`), and none of its housekeeping is a card — the `snapshots` and
   `.no_exist` of the server's old walk of its own are no rows at all (`models/checkpoints.rs`, `docs/backend-admin.md`).
   A file that did not load on this machine with the engine picked, the last time (issue #155, part 2: the
@@ -631,8 +631,11 @@ The head of a machine's page — variant В «Карта памяти» of the s
   failure by, which is said where the machine's line says none. The engine's ellipsis
   opens `LaunchEngineCard` (`launch-engine-card.js`) through `LaunchSettingsPanel`: a 370 px inspector anchored to that card, clamped to the
   viewport and repositioned on scroll and resize; the block button uses the stored model/runner choice, with one pending write per pair.
-  Every engine in the registry stays visible, the ones that run the model first; availability uses `RunnerOffer` and `runnerAvailability`,
-  told by the board's builder with the registry (`machineHeadOf`, `runners`): with nothing told no block is drawn. An engine and a quant make
+  The Engine step is the grid of every engine ID with an engine (engine-id-grid.js, the owner's variant Б of issue #720; drawn by
+  build-id-grid.js `BuildIdGrid` — the model's marks, the grid's filter and search, the card and its star —, made on its first use): a search, the
+  filters «all», «marked», «on this machine» with their counts, the cards in the order of the model's marks — seen working, said, the rest,
+  the ones whose version is on the machine first — and a star on each card, an administrator's press that sets the mark or takes it off and
+  picks nothing. The registry comes from the board's builder (`machineHeadOf`, `runners`): with nothing told no block is drawn. An engine and a quant make
   the launch whole — when that engine reads that file, the one `whole()` answer the lock, the state line, the start list and the switch read
   (issue #168); locked, it is a cell not made yet, with no name and no port (it stands on the map and in the plan under
   `MachineBuild.KEY`, "new"), carried as a cell is; while it is carried the page leans at the window's edge as the list's pane does
@@ -775,17 +778,18 @@ The head of a machine's page — variant В «Карта памяти» of the s
 
   Since issue #92 (the owner's variant В of 2026-11-14) the list is a table: a head over each column — Model, Work, Engines, Context, Size, Rating (the 📦's
   column with no head is gone, issue #260) — and the rows on the same grid (`MachineModels.COLUMNS`, one table for the heads and the cells, so they cannot stand in
-  two orders; machine.css `--machine-models-cols`; a narrow list puts the work under the name). The engine toggles of issue #23, which stood under the
-  row as its third line, are its Engines column, each engine's name in its hover. A head pressed sorts by its column (`MachineModelsSort`) the way it
+  two orders; machine.css `--machine-models-cols`; a narrow list puts the work under the name). Its Engines column holds the engine IDs the
+  model is marked for (issue #720; the engine toggles of #23 stood there before): the chips as a folded row draws them — the engine's icon, the
+  ID, the sign of its source, the engine's name in the hover; no × (the owner's mockup «#final-machine-models») — and for an administrator «＋»
+  beside them («＋ Engine ID» where there are none), which opens the picker over the rows below (model-fits.js `ModelFits.editHtml`, `compact`). A head pressed sorts by its column (`MachineModelsSort`) the way it
   is read first — names from A, the longest context, the smallest build, the liked first — again turns the order round, a third time gives the
   usual order — by name — back; a row that says nothing of its column (no context stated, no size measured, no mark) stays at the end either way,
   and ties of a column stand by name. The list's order has one home, `MachineModelsSort.order`: `MachineModels.lines` sorts nothing. A press on the
   rest of a row — its work, context or size — picks its model as its name's press does (`MachineModelsChoice.pressed`); one on its engines or marks
-  is theirs. A mark press rewrites its row where it stands (`ModelEngines.markRow`), the fold of the row included: the engines the model is marked
-  for become the shown ones at once, and the hidden sizer keeps the place of those shown (issue #187 — the press wrote only the pressed state, so a
-  mark made beyond the three shown stayed among the hidden toggles until the row was drawn again, and a list narrowed to one work is never drawn
-  again: the row kept showing the grey trio it was drawn with while the mark was kept by the controller). A filter of the list writes no row, which
-  is why the press cannot count on a drawing.
+  is theirs. A mark press in the picker draws the page again once the controller answers (`FitHands`, its `redraw` the page's), the list's
+  sort, filters and pick kept, so the mark is seen at once under any filter — the fault of issue #187, a mark kept by the controller while the
+  row still showed the toggles it was drawn with, has no row-local writer left to come back by. Sorted by Engines, a row stands by the places
+  of its marked IDs in the table of engine IDs.
 
   A pick draws the page again: the launch builder and the Assemblies list are drawn for one model. The pick is one for the whole page
   (issue #152, the owner: a press on an assembly among the running «чтобы он выделял модель внизу именно нужную»): an assembly shown in the
@@ -904,8 +908,9 @@ port's with no model left as drawn), the band drawn whole only when its tone cha
   rows pressed, the makers' texts); machine-build.js `MACHINE_BUILD` (what is picked and held for the launch, the saved sets as read,
   the node the stage shows, whether the block is made taller, what the last drawing showed and its three parts).
 - Key exports: `MachineHead`, `MachineBand`, `MachineMap`, `LanePicture`, `LaneRoom`, `CellFit` (re-exported from cell-fit.js), `MachineSide`, `MachinePick`,
-  `MACHINE_PICK`, `MachineHeadLive`, `MACHINE_HEAD_LIVE`; machine-models.js `MachineModels`, `MachineModelsSort`, `MachineModelsChoice`, `MACHINE_MODELS`;
-  machine-build.js `MachineBuild`, `MACHINE_BUILD`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`; launch-stage.js `LaunchStage`; launch-cell-stage.js `CellStage`;
+  `MACHINE_PICK`, `MachineHeadLive`, `MACHINE_HEAD_LIVE`; machine-models.js `MachineModels`, `MachineModelsChoice`, `MACHINE_MODELS`;
+  machine-models-sort.js `MachineModelsSort` (its own module since #720: the list's file stays under its ceiling, #677; the choice makes it
+  on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`; launch-stage.js `LaunchStage`; launch-cell-stage.js `CellStage`;
   cell-details.js `CellDetails`; cell-details-control.js `CellDetailsControl`, `CELL_DETAILS`; launch-path-state.js `PathPhase`,
   `PowerChecks`, `PlaceEstimate`; runner-offer.js `RunnerOffer`.
 
@@ -1946,26 +1951,50 @@ by `test_js_machine_models.py`.
 - Owns: nothing mutable.
 - Key exports: `ModelSources`.
 
-## model-engines.js
+## model-fits.js
 
-`ModelEngines` — the owner's engine marks on a model and their one rule, for every page that shows one (issue #23; `ModelEngines` in
-`rust/crates/admin/src/models/notes.rs` keeps the set, shared by /models, the machine's Models list and /hf): the badges a list shows
-(`markHtml`) and the toggles that set them (`buttonsHtml`), drawn from the registry's rows read WITH the marks (`/api/model-notes`
-`engines` + `runners`), so no page keeps a vocabulary of its own. A model with no marks draws no badge: no mark is no opinion.
-`fold(kept, known)` says which toggles a row shows (issue #48, the owner: «изначально показывай его коротким где то в 3 первых серых…
-если же уже какой то выбрали — тогда показывай только выбранных»), and it is read by two writers: the drawing, and `markRow(box, engines)`,
-which rewrites a drawn row where it stands after a press — the pressed state, the fold and the hidden sizer that keeps the folded place
-(issue #187: with only the pressed state written, a mark made beyond the shown three stayed hidden while the row kept the grey trio it was
-drawn with, and a list narrowed to one work is drawn again never; a fold's box names its model, `data-model-engines-for`, for the press to
-find it). `mark(button, engines)` leaves the fold alone — it is the button's look, not the row's. Opened, the choice is ONE line (issue #177, the owner,
-2026-11-17: «хочу выбор этих значков не в 3 строки а в одну»): the old cap of 264 px made it three lines over the columns beside it and ran 174,1 px past
-the window on /models. Which way that line opens belongs to the page's line, and both ways are said where they were measured: `base.css` opens it toward the
-row's inside, where a model's row ends with the toggles, hf-page.css the other way in the repository's head, where the toggles come FIRST (940,2 px of room
-at the right against 40 px at the left). `test_model_engines_fold_css.py` pins the line and both edges by value. Pinned by `test_js_model_engines.py` and,
-on the machine's list, by `test_js_machine_models.py`.
+`ModelFits` — the engine IDs a model is marked for, and their one rule for every page that shows them (issue #720; they replaced the engine
+marks of #23 by engine name, which no page draws or sends any more). A mark is the owner's word «this model runs on such an engine ID»
+(`manual`, ★) or the caravan's own «it got ready there» (`auto`, ✓, with its day), kept by the controller by the model's folder and the
+engine ID's number (`rust/crates/admin/src/models/fits/mod.rs`, `GET`/`POST /api/model-fits`). A mark is a hint the build window sorts by,
+never a refusal. A page hands in what it reads — the engine IDs (`engineIds` of `/api/engine-ids` or `/api/aliases`), the registry's rows
+the engines' icons and names come from, its words (/hf keeps its own dictionary) and how it writes a day — and keeps no rule of its own:
+`chipsHtml` is the folded row (/models' row, /hf's list row), `editHtml` the box that changes them (/models' foot, /hf's head, the
+machine's Models list with `compact`: no engine's name and no ×, the owner's mockup «#final-machine-models»), `popHtml` the picker under
+«＋ Engine ID», whose row draws its mark's sign only where its lit star does not say it already (`rowSignHtml`: a said mark's sign is
+that star, and the mockup's row «E34 · PolyStrata ★» has one). A mark of an ID with no engine, or of a number the table does not name,
+draws nothing. A build of no model file
+(`LibraryPath.model()` of an empty `MODEL_FILE` is "") has no marks, and that is no fault.
 
-- Owns: nothing mutable.
-- Key exports: `ModelEngines`.
+`FitPicker` keeps which model's picker is open and the words typed into its search, so a drawing does not shut it. `FitHands` is a page's
+hands on the box — «＋» opens or shuts the picker, a × or a row sends one word, a word typed filters the rows in place with the caret kept,
+Escape shuts the picker; a refusal is said by `refused(words)`, the shared toast of `utils.js`, which /hf has not: it hands in a toast of
+its own. `ModelFitsReading` is a page's reading of the marks (`fits` null until an answer came: not known is not «no marks») and its words on
+them; the controller's answer replaces the model's marks, so no second trip. `ModelFitsReading.PAGE` is the machine page's one reading — its
+Models list, its build window and a saved build's settings read it, so a star pressed in one is the mark the others draw. Pinned by
+`test_js_model_fits.py` and, on the pages, by `test_js_models_page.py`, `test_js_hf_page.py`, `test_js_hf_repo_view.py` and
+`test_js_machine_models.py`.
+
+- Owns: `ModelFitsReading.PAGE` (the machine page's marks); a page's `FitPicker`.
+- Key exports: `ModelFits`, `FitPicker`, `FitHands`, `ModelFitsReading`.
+
+## engine-id-grid.js
+
+`EngineIdGrid` — the one grid of every engine ID a build can run by (issue #720, the owner's variant Б of 2026-12-19): the build window's
+Engine step on a machine's page (`machine-build.js` through build-id-grid.js `BuildIdGrid`, box `build`) and the «Engine ID» field of a saved
+build's settings (`cell-settings.js` through settings-id-grid.js `SettingsIdGrid`, box `settings:<key>`) draw their choice by it. No engine ID with an engine is refused for the model's file: the marks only order the cards —
+seen working, said, the rest, the ones whose version is on the machine before the others (`ModelFits.ordered`) — and a star on each card
+(`starHtml`, an administrator's press with the chips' own `data-fit-set`) sets the mark or takes it off where it stands. A search and three
+filters — all, marked, on this machine — say how many each shows; a filter that shows nothing says so and how to get back (`emptyHtml`:
+`none`, `host`, `filter`). What a page refuses on its own — the owner's block of an engine for a model, the machine's trial gate (#223), an
+engine the registry lacks — it hands in as the card's reason (`why`); the grid decides nothing of it. The card itself — the button the page
+picks by, its hooks, its ⋯ — is the page's (`card` of `html`), drawn round `innerHtml` and `starHtml` with `wordsAttr` on its outer node, so
+a search typed into the grid (`typed`) hides the cards it does not find in place, by the rule the drawing hides them by. An ID with no
+resolved version is not «on this machine». Pinned by `test_js_engine_id_grid.py`, and on its pages by `test_js_machine_build.py` and
+`test_js_cell_settings.py`.
+
+- Owns: its filter and its search, per box.
+- Key exports: `EngineIdGrid`.
 
 ## engines-page.js / engine-list.js / engine-card.js / engine-standing.js / engine-installed.js / engine-copy-view.js / engine-catalog-page.js / machine-engines.js / engine-comments.js / engine-version-acts.js / engine-update.js / engine-update-view.js / engine-install-job.js / engine-trial-view.js / engine-trial-follow.js / engine-trial-gate.js
 
@@ -2445,7 +2474,7 @@ way of saying so until the rules were moved here, out of the DOM:
 - Key exports: `CellConfig` (`FIELDS`, `TICKED`, `write`, `modelsDir`, `of`), `ModelPick` (`writes`, `speculation`), `ModelCompanions`, `ModelAlias`,
   `YarnAdvice`, `ToldWindow`, `YarnHeld`.
 
-## cell-settings.js
+## cell-settings.js / settings-id-grid.js
 
 A build's settings edited in the Settings node of its block (1.3.625). Since issue #195 this tab is the whole way to them — it draws for
 every editable build, a command's and a vLLM's and one with no model yet, and the cell's dialog is removed (issue #195, step 2). Since #650
@@ -2472,10 +2501,15 @@ controller's move makes of its fields (`BuildDraft`), and its second half shows 
 builds start from their fields the second half shows every field. The page reads no `aliasFields` of `GET /api/aliases` (R0,
 `scripts/check_front_dictionary_reads.py`): on a build on fields a field is an alias's only as the field of a role the alias holds.
 
-The picker of engine IDs lists them by engine (named by the page's one rule, `EngineWords.label`), each with its engine, its version and
-the version's rule — «package version» or «exact version» (`CellSettings.engineWords`) — or «no version»: the current one, the ones whose
-engine takes the form's model (`runnerAvailability`, the one check of the form), and apart the ones not offered, each with why — an ID of
-commands only says it has no engine. The row of the build's ID says the same, and so does step 1 of the build's path on the machine page
+The picker of engine IDs is the build window's grid (engine-id-grid.js, issue #720, the owner's variant Б; `settings:<key>` its box),
+drawn by `SettingsIdGrid` (settings-id-grid.js: the marks it orders by, the grid, the cards and `offer`, what the picker offers; made on
+its first use, `ids`, as a member of `CELL_SETTINGS` must be — test_js_boot.py):
+a search, the filters «all», «marked», «on this machine» with their counts, a card per engine ID with an engine — its engine (named by the
+page's one rule, `EngineWords.label`), its version and the version's rule, «package version» or «exact version»
+(`CellSettings.engineWords`), or «no version» —, the ones the build's model is marked for first, then the ones whose version is on the
+build's machine, and a star on each card for an administrator. No ID is refused for the model's file any more (`runnerAvailability` is
+not asked); an ID whose engine the registry lacks is dim, with why, and an ID of commands only starts nothing and is not drawn. A build of
+no model file (an empty `MODEL_FILE`) has no model, so no marks and no stars, and that is no fault. The row of the build's ID says the same, and so does step 1 of the build's path on the machine page
 (machine-build.js `engineStep`: «E1 · llama.cpp v1.1.0», the catalog read once by `AliasCatalogReader.PAGE`). Any ID but the current one
 is tried first, one of the build's own engine too (the owner's mockup 3: E1 → E2, both llama.cpp); the trial stands above the long list,
 its words and its buttons in sight at once. What it says of the line is what a save on that ID would keep the build on, asked of the
@@ -2536,7 +2570,8 @@ form moving between hosts — `moved` — redraws the tab so the button reads ho
 - Key exports: `CellSettings` (`HOOKS`, `NAMED`, `ENGINE`, `HOME`, `LINE_WAIT`, `changed`, `provenance`, `keepFocus`, `holds`, `fieldsOpen`,
   `dirty`, `idChanged`, `pending`, `reading`, `numberOf`, `open`, `adopt`, `release`, `refill`, `settle`, `leave`, `setValue`, `takeAdvice`,
   `sync`, `apply`, `discard`, `fields`, `saveAsSet`, `togglePicker`, `pickId`, `takeId`, `cancelTrial`, `html`, `valuesHtml`, `footHtml`,
-  `paint`, `paintFoot`, `askLine`, `mounted`, `bind`), `CELL_SETTINGS`.
+  `paint`, `paintFoot`, `askLine`, `mounted`, `bind`), `CELL_SETTINGS`; settings-id-grid.js `SettingsIdGrid` (`fits`, `read`, `grid`,
+  `offer`, `html`, `cardHtml`).
 
 ## build-values.js
 
@@ -3987,8 +4022,9 @@ page just loaded, and a toggle touched for one cell came stated into the next on
 - The runner tabs read everything of a runner from the registry (`state.runners`, `rust/crates/admin/src/domain/runner/row_json.rs`): its words
   (`labelKey`, `benefitsKey`, `minusKey` — the costs in the tab's tip — and `needsKey` — why the tab is grey), whether it
   has llama's flags (`llamaConfig`), a CPU mode (`gpuOnly`), and whether it runs on one card (`oneCard`).
-- `runnerAvailability(runner, pfx, file)` is that one question — can this engine run this file — and the runner tabs, the launch builder's
-  engine shelf and its quant step all ask it, so no page calls a file good for an engine another page refuses. A file whose architecture
+- `runnerAvailability(runner, pfx, file)` is that one question — can this engine run this file — and the form's runner tabs ask it. The
+  launch builder and the «Engine ID» field of a saved build's settings stopped asking it in issue #720 (the owner's variant Б): they refuse
+  no engine ID for the model's file, the marks of the engine IDs order their cards, and the engine finds out at its start. A file whose architecture
   some engine claimed for itself (a runner's `stArchs`/`ggufArchs`, `ModelArtifact.declaredBy`) is not run by a wildcard either:
   «accepts anything» is no evidence (issue #160 — the TTS checkpoint `qwen3_tts` had vLLM standing bright first in the shelf, its start dying
   on «Transformers does not recognize this architecture» while 📢 Qwen3-TTS stood beside it equally bright and nobody could tell which of the
@@ -5265,7 +5301,7 @@ before. Pinned by `test_js_river_frogs.py`: only what can break unseen; how they
 - Pinned by `scripts/test_js_river.py`, `scripts/test_js_river_minnow.py`, `scripts/test_js_river_trout.py` and
   `scripts/test_js_river_frogs.py`.
 
-## hf-page.js / hf-catalog.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js
+## hf-page.js / hf-catalog.js / hf-bench.js / hf-repo-view.js / hf-downloads.js / hf-comments.js / hf-paint.js / hf-text.js / hf-tour.js
 
 The HuggingFace browser at `/hf`, as classes. Two columns and a dock: on the left the search, its
 filters, the HF token and the list with two tabs (results, ★ favorites); on the right the
@@ -5390,7 +5426,8 @@ repository; along the bottom the selection plan and the downloads. The header is
   page" button opens it any time — also when the browser would not open the window. A job's row carries the comment
   of the model it downloads (`commentHtml`, the page's `HfComments`), a failed one too; an interrupted partial does not.
 - **hf-text.js** — the page's words: `HF_LANGS` (a mirror of `LANGS`), the six-language `HFS`
-  table, `HF_TOUR`, `HfText` (`t`, `ago`, `tour`) and `HfFormat` (counts, sizes, `eta`). The page does not load the shared
+  table, `HfText` (`t`, `ago`, `tour`) and `HfFormat` (counts, sizes, `eta`); the tour is hf-tour.js's (`HF_TOUR`, `HfTour.of`), its own
+  module since #720 so the table's file stays under its ceiling (#677). The page does not load the shared
   dictionary. `check_i18n_calls.py` holds the table to the shared rules (every key in every
   language, same placeholders, actually translated); `check_tour_i18n.py` the tour and the mirror.
   `HfFormat.eta` words a time left with the rule of `pace-rule.js` — the same rule the models page uses —

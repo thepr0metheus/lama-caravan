@@ -6,7 +6,7 @@ Sources of truth and the checks against them:
   - TOUR_STRINGS in static/js/onboarding-strings.js must cover exactly the
     LANGS codes, and every language must carry exactly the key set of `en`
     (a missing key would surface as a raw key name in the tour card);
-  - HF_TOUR in static/js/hf-text.js must cover exactly the LANGS codes, each
+  - HF_TOUR in static/js/hf-tour.js (since #720; hf-text.js before) must cover exactly the LANGS codes, each
     with the nav labels and the same number of steps, anchored to the same
     elements, as `en`;
   - HF_LANGS in static/js/hf-text.js is an inline mirror of LANGS (the /hf page
@@ -72,10 +72,10 @@ for code in sorted(set(tour_blocks) - set(LANGS)):
     fail(f"TOUR_STRINGS: language `{code}` is not in LANGS (dead translation)")
 
 # ── HF_TOUR: the /hf page tour ───────────────────────────────────────────────
-hf = read("static/js/hf-text.js")
+hf = read("static/js/hf-tour.js")
 hf_src = re.search(r"^export const HF_TOUR = \{\n(.*?)\n\};", hf, re.S | re.M)
 if not hf_src:
-    sys.exit("check_tour_i18n: HF_TOUR not found in static/js/hf-text.js")
+    sys.exit("check_tour_i18n: HF_TOUR not found in static/js/hf-tour.js")
 hf_blocks = dict(re.findall(r"^  (\w+): \{\n(.*?)\n  \},", hf_src.group(1), re.S | re.M))
 if "en" not in hf_blocks:
     sys.exit("check_tour_i18n: could not parse HF_TOUR (no `en` block)")
@@ -113,7 +113,7 @@ for code in sorted(set(hf_blocks) - set(LANGS)):
     fail(f"HF_TOUR: language `{code}` is not in LANGS (dead translation)")
 
 # ── HF_LANGS: the /hf page's inline mirror of LANGS ──────────────────────────
-hf_langs_src = re.search(r"^export const HF_LANGS = \[(.*?)\n\];", hf, re.S | re.M)
+hf_langs_src = re.search(r"^export const HF_LANGS = \[(.*?)\n\];", read("static/js/hf-text.js"), re.S | re.M)
 if not hf_langs_src:
     sys.exit("check_tour_i18n: HF_LANGS not found in static/js/hf-text.js")
 hf_langs = re.findall(r'\["(\w+)"', hf_langs_src.group(1))

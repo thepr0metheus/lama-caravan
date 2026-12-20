@@ -105,10 +105,16 @@ const { currentComputeMode } = await import(pathToFileURL(process.env.JS_ROOT + 
 const mh = await import(pathToFileURL(process.env.JS_ROOT + "/machine-head.js").href);
 const mb = await import(pathToFileURL(process.env.JS_ROOT + "/machine-build.js").href);
 const mp = await import(pathToFileURL(process.env.JS_ROOT + "/machine-plan.js").href);
-// A launch on the rack is explicitly fixed; engine + quant alone remain an editable draft.
+// A launch on the rack is explicitly fixed; engine + quant alone remain an editable draft. A scenario names the launch's engine by its
+// runner; the launch is put on that engine's one engine ID, as the build window picks it (issue #720), read for the page until `reset`.
+const PAGE_IDS = (await import(pathToFileURL(process.env.JS_ROOT + "/build-values.js").href)).AliasCatalogReader.PAGE;
 const fixBuild = () => {
-  mb.MACHINE_BUILD.drawn.runners = { rows: [{id: mb.MACHINE_BUILD.picked.engine}], takes: () => ({ok:true}) };
-  mb.MACHINE_BUILD.fix();
+  const b = mb.MACHINE_BUILD, runner = b.held.engine?.runner || b.picked.engine;
+  PAGE_IDS.data = { groups: [], aliases: [], roles: [], unread: 0, engineIds: [{ number: "E1", engine: runner }] };
+  b.picked = { ...b.picked, engine: "E1" };
+  b.held = { ...b.held, engine: { key: "E1", runner, name: runner } };
+  b.drawn.runners = { rows: [{ id: runner }], gate: () => ({ ok: true }) };
+  b.fix();
 };
 const mmods = await import(pathToFileURL(process.env.JS_ROOT + "/machine-models.js").href);
 const od = await import(pathToFileURL(process.env.JS_ROOT + "/on-demand-view.js").href);
@@ -131,6 +137,7 @@ const reset = () => { st.setState({ config: {}, runners: marks, artifacts: [], m
   cf.CARD_FOLD.pinned.clear(); cf.CARD_FOLD.densities = {}; cf.CARD_FOLD.peekKey = ""; cf.CARD_FOLD.openKey = ""; cf.CARD_FOLD.hideIdle.clear(); cf.CARD_FOLD.launchers = {};
 
   mh.MACHINE_PICK.cellId = ""; mh.MACHINE_PICK.know(new Map()); mb.MACHINE_BUILD.reset(); mb.MACHINE_BUILD.warnings = {}; mp.MACHINE_PLAN.clear(); mmods.MACHINE_MODELS.picked = "";
+  PAGE_IDS.data = null; PAGE_IDS.asking = null;
   for (const c of [rc._stoppingHosts, rc._stoppingCells, rc._deletingSlots, rc._newReservedCells, rc._pendingCellActions, rc._reservingCells]) c?.clear?.(); };
 const node = { id: "h1", name: "Host", ip: "10.0.0.5", role: "host", gpus: [{ index: 0, name: "RTX", memoryTotalMiB: 24576 }] };
 // A cell of the board (2026-11-08): known by its id; it holds a port only while it runs (its run's lease) — a parked one has none.

@@ -484,6 +484,10 @@ jobs:
           python3 scripts/test_launch_field_css.py
           # The rows of a machine's models wear one look; the model picked alone is ringed in the accent (issue #121).
           python3 scripts/test_machine_models_rows_css.py
+          # The engine IDs' marks and their picker keep base.css's look on /hf: the page's element rules leave them out (issue #720).
+          python3 scripts/test_hf_marks_css.py
+          # A mark of the engine IDs is a filled star and a card's lit star yellow, over base.css's pressed icon, as the mockup's ★ (issue #720).
+          python3 scripts/test_fit_star_css.py
           # The launch panel's switches meet the engine shelf on one bottom line, and their state changes run smoothly (issue #4).
           python3 scripts/test_launch_panel_css.py
           # The selected model's three texts stand as a segmented tab card in the launch workspace (issue #12).
@@ -517,10 +521,10 @@ jobs:
           python3 scripts/test_path_dim_css.py
           # The star on a cell: kept with its slot, said with the topology, set by one route (1.3.680).
           python3 scripts/test_js_model_rating.py
-          # The engines a model is marked for: several at once, one set shared by /models, the machine's Models list and /hf (issue #23).
-          python3 scripts/test_js_model_engines.py
-          # The opened choice of those toggles is one line at the fold's right edge, not three over the columns beside it (issue #177).
-          python3 scripts/test_model_engines_fold_css.py
+          # The engine IDs a model is marked for, one set shared by /models, /hf, the machine's list, its build window and a build's settings (issue #720).
+          python3 scripts/test_js_model_fits.py
+          # The grid of engine IDs the build window and a saved build's settings pick by: marks first, filters, search, star (issue #720).
+          python3 scripts/test_js_engine_id_grid.py
           # The one rule for what an engine's hover says: the name and the owner's note, no note is the name alone (issue #52).
           python3 scripts/test_js_engine_note.py
           # The breathing is the busy switch's only, and a held speed is quiet (1.3.588).

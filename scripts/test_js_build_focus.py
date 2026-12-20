@@ -54,7 +54,7 @@ b.sets = [{ id: "s-test", name: "Portable", source: "owner", values: { context: 
 b.notes = () => ({ texts: { Model: "x" }, unread: false });
 const built = [MachineModels.build({ path: "Model/a/Q4/model.gguf", sizeGb: 8 })];
 const line = { name: "Model", builds: built, files: built.map(x => x.file), sizes: built.map(x => x.gb), launches: [], window: { hi: 131072 } };
-const ctx = { runners: { rows, takes: () => ({ ok: true }) } };
+const ctx = { runners: { rows, gate: () => ({ ok: true }) } };
 const lane = document.getElementById("topologyLlamaServers");
 let asked = 0;
 // What renderTopology does with the lane (static/js/topology-render.js): the lane drawn whole, then the builder told the page is drawn.
@@ -63,7 +63,8 @@ const draw = () => { drawn += 1; MachinePanes.replace(lane, `<div class="machine
 b.bind(document, { redraw: draw, config: async () => { asked += 1; return null; }, aliases: async () => null,
   preview: async () => null });
 b.html(line, "box", ctx);
-b.pick("engine", "llama-server"); b.pick("quant", line.files[0]); b.pick("params", "set:s-test");
+// The engine step picks an engine ID (issue #720): E1, llama-server's in the contract's engine IDs.
+b.pick("engine", "E1"); b.pick("quant", line.files[0]); b.pick("params", "set:s-test");
 b.step = "params";
 draw();
 const field = () => document.querySelector('[data-launch-value="context"]');

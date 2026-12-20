@@ -35,11 +35,10 @@ impl BasaltRunner {
     }
 
     fn validate(&self, config: &BuildFields) -> Result<(), AppError> {
-        // The pack is the file its package says it reads (`models.formats`): no GGUF, whatever its header.
-        let model = config.word(Field::MODEL_FILE).to_lowercase();
-        if !self.row().formats.iter().any(|format| model.ends_with(&format!(".{format}"))) {
-            let packs = self.row().formats.iter().map(|format| format!(".{format}")).collect::<Vec<_>>().join(" or ");
-            return Err(AppError::new(format!("Basalt needs a {packs} pack; a GGUF cannot be served directly")));
+        // Any file a build names is tried, whatever its ending (#720): what Basalt cannot read fails its start, in its log, where a guess
+        // by the name would have kept the owner from trying. A build that names no file has nothing to start.
+        if config.word(Field::MODEL_FILE).is_empty() {
+            return Err(AppError::new("Basalt cell has no model — configure it first"));
         }
         let roles = BuildRoles::of(self.row(), config);
         let words = roles.words();
@@ -655,7 +654,7 @@ mod tests {
         assert_eq!(runner.talk_model(&config).unwrap().as_deref(), Some("Qwen pack.basalt"));
         assert!(runner.talk_model(&BuildFields::new()).is_err());
         let gguf = serde_json::from_value(json!({"MODEL_FILE":"model/author/Q8/a.gguf"})).unwrap();
-        assert!(runner.talk_model(&gguf).is_err());
+        assert_eq!(runner.talk_model(&gguf).unwrap().as_deref(), Some("a.gguf"), "#720: any file is tried, and named as it is");
     }
     #[test]
     fn a_pack_has_typed_settings_and_never_claims_gguf() {
@@ -680,7 +679,12 @@ mod tests {
         assert!(runner.command(&config).is_ok(), "negative: one it offers");
         config.insert("PARALLEL".into(), json!("2"));
         config.insert("MODEL_FILE".into(), json!("a.gguf"));
-        assert!(runner.command(&config).is_err());
+        assert!(
+            runner.command(&config).is_ok(),
+            "#720: a file is not refused by its ending; Basalt's start says what it cannot read"
+        );
+        config.insert("MODEL_FILE".into(), json!(""));
+        assert!(runner.command(&config).is_err(), "negative: a build of no file has nothing to start");
         assert!(runner.row().gguf_archs.is_empty());
         let reservation = runner.vram_reservation(&BuildFields::new(), &[json!({"index":0,"memoryTotalMiB":32768})]).unwrap();
         assert_eq!(reservation["reserveMiB"], json!(256));
@@ -713,5 +717,22 @@ mod tests {
             runner.ram_reservation(&BuildFields::new(), &sizes, None, &json!({})).is_none(),
             "negative: a pack whose table was never read promises nothing"
         );
+    }
+
+    /// Issue #720: a build may try any file on Basalt — a GGUF, a Strata pack —, and what Basalt cannot read fails its start, in its log;
+    /// the caravan no longer guesses by the ending of a name what an engine takes. A build that names no file is still refused before
+    /// the scout is asked: there is nothing to start.
+    #[test]
+    fn a_file_of_any_ending_is_tried_and_a_build_of_none_is_refused() {
+        let registry = registry();
+        let runner = registry.get("basalt");
+        for model in
+            ["Qwen/author/Q4/qwen-Q4.gguf", "Hy4-Flash-Strata/strata-engine/Hy4-Flash-SQ-64.strata", "Qwen/author/IQ1/q.basalt"]
+        {
+            let config: BuildFields = serde_json::from_value(json!({"MODEL_FILE": model})).unwrap();
+            assert!(runner.preflight_start(&config, model).is_ok(), "{model}: no refusal by the ending");
+        }
+        let none = runner.preflight_start(&BuildFields::new(), "").unwrap_err();
+        assert!(none.message.contains("no model"), "negative: a build of no file is refused in words: {}", none.message);
     }
 }

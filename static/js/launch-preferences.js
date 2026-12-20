@@ -1,4 +1,6 @@
-// Personal browser state is separate from shared launch sets. Selecting a set never writes a draft.
+// Personal browser state is separate from shared launch sets. Selecting a set never writes a draft. `groups` — the engine groups a
+// person once moved engines between — is kept in the stored shape only: the build window draws one grid of engine IDs since issue #720,
+// and a browser's stored state with its groups is still read for the drafts and names beside them.
 export class LaunchPreferences {
   constructor() {
     this.data = { version: 1, order: [], groups: {}, drafts: {}, names: {} };
@@ -52,12 +54,6 @@ export class LaunchPreferences {
     catch { this.state = "failed"; return false; }
   }
 
-  group(model, runner, automatic) { return this.data.groups[this.pair(model, runner)] || automatic; }
-  move(model, runner, group) {
-    const key = this.pair(model, runner);
-    if (group === "auto") delete this.data.groups[key]; else this.data.groups[key] = group;
-    return this.save();
-  }
   draft(model, runner) {
     const value = this.data.drafts[this.pair(model, runner)];
     return value ? structuredClone(value) : null;

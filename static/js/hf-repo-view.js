@@ -17,7 +17,7 @@ import { DIFFERS, compareLocalFile, freshMark } from "./model-freshness.js";
 import { escapeHtml } from "./utils.js";
 import { HfFormat, hfT, hfText } from "./hf-text.js";
 import { HfDownloads } from "./hf-downloads.js";
-import { ModelEngines } from "./model-engines.js";
+import { ModelFits } from "./model-fits.js";
 const QUANT_RANK = {
   IQ1_S: 0.5, IQ1_M: 0.6,
   IQ2_XXS: 1, IQ2_XS: 1.2, IQ2_S: 1.4, IQ2_M: 1.6,
@@ -352,13 +352,13 @@ export class HfRepoView {
     return hfT("inLibraryNoPick", { places: [...places].join(", ") });
   }
 
-  // `comments` draws the owner's comment on the repository's model (HfComments), under its name. `engines` reads the engine marks and the
-  // registry rows they are drawn with (issue #23): a live reading of the page's, so a mark kept since the view was made is the one it draws.
-  constructor({ bench, catalog, comments, engines = () => ({ marks: {}, rows: [] }) }) {
+  // `comments` draws the owner's comment on the repository's model (HfComments), under its name. `fits` reads the marks of the engine IDs,
+  // their table, the registry rows, the picker and who may change them (issue #720) — a live reading of the page's: a mark kept since is drawn.
+  constructor({ bench, catalog, comments, fits = () => ({ fits: null, ids: null, runners: [], picker: null, editable: false }) }) {
     this.bench = bench;
     this.catalog = catalog;
     this.comments = comments;
-    this.engines = engines;
+    this.fits = fits;
   }
 
   // state: { picks: Set of paths, lowOpen: Set of bits, benchOpen, treeOpen,
@@ -403,13 +403,13 @@ export class HfRepoView {
       + `</header>`;
   }
 
-  // The engines the repository's model is marked for (issue #23): the registry's toggles, one pressed while the model is marked for it.
-  // A reading that brought no registry rows offers no marks it cannot draw; the marks themselves are kept by the model's folder, the same
-  // the list's badges and /models read.
+  // The engine IDs the repository's model is marked for (issue #720, model-fits.js): a chip a mark with its ×, and «+ Engine ID» with its
+  // picker; a viewer sees the chips alone. A reading that brought no table of engine IDs draws nothing; the marks are kept by the model's
+  // folder, the same the list's chips, /models and a machine's page read.
   enginesHtml(facts) {
-    const { marks, rows } = this.engines();
-    const buttons = ModelEngines.buttonsHtml(HfDownloads.modelOf(facts.id), marks, rows, hfT, { language: hfText.lang, cls: "hfp-engines", hook: 'data-t="hf-engines"' });
-    return buttons ? `<div class="hfp-engine-row">${buttons}</div>` : "";
+    const { fits, ids, runners, picker, editable } = this.fits(), model = HfDownloads.modelOf(facts.id);
+    const html = ModelFits.editHtml(model, ModelFits.of(fits, model), ids, runners, hfT, { language: hfText.lang, day: ModelFits.day(hfText.lang), picker, hook: "hf-fits", editable });
+    return html ? `<div class="hfp-engine-row">${html}</div>` : "";
   }
 
   nameHtml(facts) {

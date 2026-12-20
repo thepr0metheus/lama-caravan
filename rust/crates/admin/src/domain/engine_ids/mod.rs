@@ -23,6 +23,7 @@ mod tests;
 use super::engine_catalog::EngineCatalog;
 use super::engine_choices::EnginePins;
 use super::runner::RunnerRegistry;
+use crate::models::fits::ModelFits;
 use crate::store::base::Document;
 use rules::{AppError, Coerce, EngineFolder};
 use serde_json::{Value, json};
@@ -176,7 +177,8 @@ impl EngineIdsState {
     /// The number of the next new row: the smallest `E<n>` that no row holds and no saved assembly names (#708). A freed number goes
     /// to the next new row, so the list keeps no hole. `next` is not a counter of numbers any more but a bound kept above every
     /// number ever issued: a caravan of 2.2.5 refuses a table whose row is not below `next`, and a rollback must still read it.
-    pub(super) fn issue(&mut self, doc: &Document) -> String {
+    /// The number given starts with no mark of a model (#720): every mark of it left in `doc` goes in the same write.
+    pub(super) fn issue(&mut self, doc: &mut Document) -> String {
         let mut taken: std::collections::HashSet<u64> =
             self.ids.iter().filter_map(|row| EngineIds::number_index(&row.number)).collect();
         taken.extend(EngineIds::named_by_assemblies(doc).iter().filter_map(|number| EngineIds::number_index(number)));
@@ -185,7 +187,9 @@ impl EngineIdsState {
             free += 1;
         }
         self.next = self.next.max(free + 1);
-        format!("E{free}")
+        let number = format!("E{free}");
+        ModelFits::forget_number(doc, &number);
+        number
     }
 
     pub(super) fn value(&self) -> Value {

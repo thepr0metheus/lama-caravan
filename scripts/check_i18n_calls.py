@@ -88,6 +88,9 @@ HF_CALL = re.compile(r'\bhfT\(\s*"([A-Za-z][\w.]*)"(?!\s*\+)')
 SAY_CALL = re.compile(r'\bsay\(\s*"([A-Za-z]\w*)"')
 #: The prefix of the models page's words: a key of the /hf table that carries it is the models page's word, copied.
 MODELS_WORD = "mdl"
+#: The prefix of the words of the engine IDs' marks (issue #720): a key of the /hf table that carries it is the shared word, copied —
+#: the chips and the picker stand on /models, the machine page and /hf, and one mark must not read two ways.
+MARKS_WORD = "fit"
 #: Other words of the shared pages that /hf copies under the same key: the link to /quants stands on
 #: /models, the machine page and /hf (issue #17) — one question must not read three ways on three screens.
 #: The engine badges' label (issue #23) stands on the same three screens.
@@ -241,8 +244,8 @@ def check_models_words(blocks) -> list:
     page's words, copied into its own table under the same keys (`mdl…`). A copy that drifts calls one comment two things
     on two screens; a key the shared dictionary does not have is no copy of anything. Both are found here, language by
     language; a language's own block missing the key is check_hf_table's to say. COPIED_WORDS holds the same account for
-    words that are not the models page's own (the /quants link, issue #17)."""
-    keys = sorted(key for key in blocks.get("en", {}) if key.startswith(MODELS_WORD) or key in COPIED_WORDS)
+    words that are not the models page's own (the /quants link, issue #17), MARKS_WORD for the engine IDs' marks (#720)."""
+    keys = sorted(key for key in blocks.get("en", {}) if key.startswith((MODELS_WORD, MARKS_WORD)) or key in COPIED_WORDS)
     problems = []
     for code in re.findall(r'code: "(\w+)"', LANGS_SRC.read_text(encoding="utf-8")):
         shared, own = shared_block(code), blocks.get(code, {})

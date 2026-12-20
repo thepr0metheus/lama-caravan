@@ -42,7 +42,30 @@ impl RunMeasure {
     /// Whether a run of the assembly of `slot` was measured ready, its settings those of now or not: its model is one the caravan saw
     /// work (#313).
     pub fn got_ready(slot: &Value) -> bool {
-        slot.get(Self::FIELD).and_then(RunReady::read).is_some()
+        Self::kept(slot).is_some()
+    }
+
+    /// The last run of the assembly of `slot` measured ready, its settings those of now or not; none where no run of it is kept.
+    pub fn kept(slot: &Value) -> Option<RunReady> {
+        slot.get(Self::FIELD).and_then(RunReady::read)
+    }
+
+    /// The runs a `report` of machine `host` says got ready that their slots do not keep yet, by cell: each said by the first report of
+    /// its run, at a moment other than the one kept. A report that says a run again says no new one, and a node of a cell that is no slot
+    /// of this machine says none. One rule for whoever follows a new run: its measurement (`follow`), and the mark of the model it ran on
+    /// its engine ID (`ModelFits::followed`, #720), which a report saying the same run again must not put back once somebody took it off.
+    pub fn fresh(topology: &mut Topology, host: &str, report: &Value) -> Vec<(String, RunReady)> {
+        let host = HostIds::canonical(host);
+        AssemblyRuns::nodes(report)
+            .into_iter()
+            .filter_map(|(cell, node)| {
+                let ready = node.get("ready").and_then(RunReady::read)?;
+                let slot = topology.find_slot(&cell)?;
+                let here = HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host;
+                let new = Self::kept(slot).is_none_or(|kept| kept.at != ready.at);
+                (here && new).then_some((cell, ready))
+            })
+            .collect()
     }
 
     /// The print of what a run of the slot as it stands weighs by: the one a run's measurement or peak is kept with.
@@ -72,23 +95,14 @@ impl RunMeasure {
     }
 
     /// Keeps, in the slots of machine `host`, the measurement each node of its `report` says of its run: a run measured for the first
-    /// time here is kept with the print of its slot as it stands; one kept already (the same moment) is left as it was. A node of a cell
-    /// that is no slot of this machine keeps nothing, as a run of it is no run of an assembly here.
+    /// time here (`fresh`) is kept with the print of its slot as it stands; one kept already (the same moment) is left as it was. A node of
+    /// a cell that is no slot of this machine keeps nothing, as a run of it is no run of an assembly here.
     pub fn follow(topology: &mut Topology, fields: &AssemblyFields, host: &str, report: &Value) {
         let host = HostIds::canonical(host);
-        for (cell, node) in AssemblyRuns::nodes(report) {
-            let Some(ready) = node.get("ready").and_then(RunReady::read) else {
-                continue;
-            };
+        for (cell, ready) in Self::fresh(topology, &host, report) {
             let Some(slot) = topology.find_slot(&cell) else {
                 continue;
             };
-            if HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) != host {
-                continue;
-            }
-            if slot.get(Self::FIELD).and_then(RunReady::read).is_some_and(|kept| kept.at == ready.at) {
-                continue;
-            }
             let mut record = ready.json();
             Coerce::put(&mut record, Self::PRINT, json!(Self::print_now(fields, slot)));
             Coerce::put(slot, Self::FIELD, record);

@@ -52,8 +52,9 @@ there — Models keeps only the picking". Pinned, by value:
     new-cell click opens nothing; a stopped configuration's Start runs a model again;
   * a press on a mark: works for a model with no cell, turns by what stands on its buttons, comes back when refused, and the row and the 👍
     count follow at once;
-  * the engine marks (issue #23): a strip of the registry's toggles under the row, several at once, read with the texts from /api/model-notes;
-    a press joins the set or leaves it, is kept by the controller, comes back when refused, and picks nothing; a file with no folder has none;
+  * the engine IDs a model is marked for (issue #720, model-fits.js): the column's chips, seen working first, an ID of no engine never shown;
+    an admin's × and «+» with its picker, whose row sets a mark by the page's one reading and picks nothing; the marks read again with the
+    texts; a viewer has nothing to press; a file with no folder has none, and nothing is drawn before the table of engine IDs is read;
   * a drawing of the page keeps the choice, the caret in the search box and the scroll;
   * the longest context a model was trained for, on the parts a model says of itself (the owner, 2026-11-02: "there is no word here on the
     largest context the model can take"): 🎓 and the window; a range when its builds differ; what its cell's model says when the library lists
@@ -108,7 +109,8 @@ globalThis.__stubReturns = {
   "i18n.t": (key, vars = {}) => Counting.written("en", String(en[key] ?? `?${key}`), vars).replace(/\{(\w+)\}/g, (_, name) => (vars[name] === undefined ? `{${name}}` : vars[name])),
 };
 const st = await import("../static/js/state.js");
-const { MachineModels, MachineModelsChoice, MachineModelsSort } = await import("../static/js/machine-models.js");
+const { MachineModels, MachineModelsChoice } = await import("../static/js/machine-models.js");
+const { MachineModelsSort } = await import("../static/js/machine-models-sort.js");
 const { LibraryLack } = await import("../static/js/library-lack.js");
 const { EngineStanding } = await import("../static/js/engine-standing.js");
 const { ModelCode } = await import("../static/js/model-code.js");
@@ -158,15 +160,25 @@ const MAP = {
   works: (s) => s.phase === "running",
 };
 const choice = () => new MachineModelsChoice();
-// The engine marks' vocabulary (issue #23): the registry rows as /api/model-notes carries them.
+// The registry rows the engines are named by, as /api/model-notes carries them.
 const ENGINE_ROWS = [
   { id: "llama-server", icon: "🦙", labelKey: "runnerLlama" },
   { id: "vllm", icon: "⚡", labelKey: "runnerVllm" },
 ];
+// The engine IDs of issue #720, as the builder's reading of the aliases carries them (the one the list reads, AliasCatalogReader.PAGE), and the
+// marks, as the page's one reading holds them (ModelFitsReading.PAGE): Alpha on E2 (said) and on E6, an ID of no engine; Zeta on E1 (seen
+// working) and E2, listed the other way; stt on E1.
+const { AliasCatalogReader } = await import("../static/js/build-values.js");
+const { ModelFitsReading } = await import("../static/js/model-fits.js");
+const ENGINE_IDS = [{ number: "E1", engine: "llama-server", name: "" }, { number: "E2", engine: "vllm", name: "" }, { number: "E6", engine: "", name: "" }];
+const FITS = { "Alpha-GGUF": { E2: { source: "manual", at: null }, E6: { source: "manual", at: null } },
+  "Zeta-GGUF": { E2: { source: "manual", at: null }, E1: { source: "auto", at: 1766102400 } }, "stt-GGUF": { E1: { source: "manual", at: null } } };
+AliasCatalogReader.PAGE.data = { engineIds: ENGINE_IDS };
+ModelFitsReading.PAGE.fits = FITS;
 // The list in the pane that scrolls, as it is drawn. Until the owner's choice Б of 2026-11-08 a block of the model picked stood over it; what it said of
 // a cell is the cell's row opened in the list beside the rack now (machine-head.js, pinned in test_js_machine_head.py).
 const pageOf = (m) => m.listHtml();
-const list = (over = {}) => { const m = new MachineModels({ map: MAP, rows: ROWS, artifacts: ARTIFACTS, ratings: { "Alpha-GGUF": -3, "stt-GGUF": 2 }, engines: { "Alpha-GGUF": ["vllm"], "Zeta-GGUF": ["llama-server", "vllm"], "stt-GGUF": ["llama-server"] }, engineRows: ENGINE_ROWS, choice: choice(), ...over }); return Object.assign(m, { html: () => pageOf(m) }); };
+const list = (over = {}) => { const m = new MachineModels({ map: MAP, rows: ROWS, artifacts: ARTIFACTS, ratings: { "Alpha-GGUF": -3, "stt-GGUF": 2 }, engineRows: ENGINE_ROWS, choice: choice(), ...over }); return Object.assign(m, { html: () => pageOf(m) }); };
 
 // What is a row, and in what order: the rows as the list stands them in its usual order (MachineModelsSort), the one home of the order.
 const usual = (rows) => new MachineModelsSort().order(rows);
@@ -483,12 +495,34 @@ pin(!row(html, "Cosmos").includes("⟦models⟧") && rowTag(html, "Cosmos").star
 pin(row(html, "Alpha-GGUF").includes('data-model-rate="dislike" data-model-rate-for="Alpha-GGUF"') && /is-on" aria-pressed="true" data-model-rate="dislike"/.test(row(html, "Alpha-GGUF")), "a row has the model's mark pressed");
 pin(!/is-on/.test(row(html, "Cosmos")) && row(html, "Cosmos").includes('aria-pressed="false" data-machine-model-choose="Cosmos"'), "a model with no mark has nothing pressed, and its row is not the picked one");
 pin(row(html, "loose.gguf").includes("2.0 GiB") && !row(html, "loose.gguf").includes("data-model-rate") && row(html, "loose.gguf").includes('<span class="machine-model-rate"></span>'), "a file straight in the library: its size, no mark buttons, their place kept for the columns");
-// The engine marks (issue #23): a strip of the registry's toggles under the row, several at once, the marked ones pressed; a press keeps a mark and picks nothing.
-pin(row(html, "Alpha-GGUF").includes('data-t="machine-model-engines"') && /is-on(?: is-shown)?" aria-pressed="true" data-model-engine="vllm" data-model-engine-for="Alpha-GGUF"/.test(row(html, "Alpha-GGUF")), "a row has the engine toggles, the marked one pressed");
-pin([...row(html, "Zeta-GGUF").matchAll(/is-on(?: is-shown)?" aria-pressed="true" data-model-engine="([a-z-]+)"/g)].map((m) => m[1]), ["llama-server", "vllm"], "several engines at once: both marks stand pressed, in the order kept");
-pin(row(html, "Cosmos").includes('data-model-engine="llama-server"') && !/is-on(?: is-shown)?" aria-pressed="true" data-model-engine/.test(row(html, "Cosmos")), "a model with no engine marks has the toggles, none pressed");
-pin(!row(html, "loose.gguf").includes("data-model-engine"), "negative: a file straight in the library has no engine marks to keep, and no strip");
-pin(!list({ engineRows: [] }).html().includes("data-model-engine"), "negative: the vocabulary not read — no toggles offered that cannot be drawn");
+// The engine IDs a model is marked for (issue #720): the column's chips, seen working first; an admin's × on each and «+» with its picker.
+const fitChips = (text) => [...text.matchAll(/data-t="model-fit" data-t-id="([^"]*)" data-t-state="([a-z]+)"/g)].map((m) => `${m[1]} ${m[2]}`);
+const fitButtons = (text) => [(text.match(/data-t="model-fit-off"/g) || []).length, (text.match(/data-t="model-fit-add"/g) || []).length];
+eq([fitChips(row(html, "Alpha-GGUF")), fitChips(row(html, "Zeta-GGUF")), fitChips(row(html, "stt-GGUF"))],
+   [["Alpha-GGUF:E2 manual"], ["Zeta-GGUF:E1 auto", "Zeta-GGUF:E2 manual"], ["stt-GGUF:E1 manual"]],
+   "a row shows the engine IDs its model is marked for, several at once, seen working before said; negative: the mark on E6, an ID of no engine, is not shown");
+eq([fitButtons(row(html, "Zeta-GGUF")), row(html, "Cosmos").includes('<span class="machine-model-fits"></span>')], [[0, 0], true],
+   "a viewer's list: the chips and nothing to press, and a model with no marks an empty place");
+{
+  const admin = choice(); admin.admin = () => true;
+  const own = list({ choice: admin }).html();
+  eq([fitChips(row(own, "Zeta-GGUF")), fitButtons(row(own, "Zeta-GGUF")), fitButtons(row(own, "Cosmos")),
+      row(own, "Zeta-GGUF").includes(`aria-label="${en.fitAdd}">⟦add⟧</button>`), row(own, "Cosmos").includes(`>⟦add⟧ ${en.fitAdd}</button>`),
+      row(own, "Zeta-GGUF").includes(" E2 ⟦favorite⟧</span>") && !row(own, "Zeta-GGUF").includes("· E2 ⟦favorite⟧")],
+     [["Zeta-GGUF:E1 auto", "Zeta-GGUF:E2 manual"], [0, 1], [0, 1], true, true, true],
+     "an admin's list, as the mockup's #final-machine-models draws it: the chips as a folded row draws them — the ID and its sign, no engine's name, "
+     + "no × (a mark is taken off in the picker, by its star) — and «+»: the sign alone beside chips, its words where the row has none");
+  admin.fits.picker.toggle("Cosmos");
+  const picking = list({ choice: admin }).html();
+  eq([...row(picking, "Cosmos").matchAll(/data-t="model-fit-pick" data-t-id="Cosmos:([^"]+)"/g)].map((m) => m[1]), ["E1", "E2"],
+     "«+» opens the picker of its row: the engine IDs a build can run by, in the table's order; negative: E6, an ID of no engine, is not offered");
+  admin.fits.picker.close();
+}
+pin(!row(html, "loose.gguf").includes("data-t=\"model-fit") && row(html, "loose.gguf").includes('<span class="machine-model-fits"></span>'),
+    "negative: a file straight in the library has no folder to keep a mark by: no chips, its place kept");
+AliasCatalogReader.PAGE.data = null;
+pin(!list().html().includes('data-t="model-fit'), "negative: the table of engine IDs not read — no chip drawn, no picker offered that could not be filled");
+AliasCatalogReader.PAGE.data = { engineIds: ENGINE_IDS };
 
 // Issue #92, the owner's variant В: a table — a head over each column, the rows on the same grid, sorted by a column.
 {
@@ -519,13 +553,15 @@ pin(!list({ engineRows: [] }).html().includes("data-model-engine"), "negative: t
      "issue #92: the columns in the owner's order — Model | Work | Engines | Context | Size | Rating — the work kept by the name; the ⟦models⟧ column is gone (issue #260)");
   eq(names.map((name) => kids(rowOuter(drawn, name)).length), names.map(() => MachineModels.COLUMNS.length),
      "issue #92: every row draws one element a column — with a cell or none, marks or none, a file with no folder — so it stands on its heads' grid");
-  eq(kids(rowOuter(drawn, "Zeta-GGUF")), ["machine-model-choose", "machine-model-job", "machine-model-engines model-engines-fold", "machine-model-context", "machine-model-sizes", "machine-model-rate model-mark-box"],
+  eq(kids(rowOuter(drawn, "Zeta-GGUF")), ["machine-model-choose", "machine-model-job", "machine-model-fits", "machine-model-context", "machine-model-sizes", "machine-model-rate model-mark-box"],
      "issue #92: a row's cells in the order of the columns: the name's press, the work, the engines, the context, the size, the marks "
      + "(issue #180: the marks' box carries the shared class of a mark's drawing beside the page's own; the ⟦models⟧ column is gone, issue #260)");
-  eq(kids(rowOuter(drawn, "loose.gguf")), ["machine-model-choose", "machine-model-job", "machine-model-engines", "machine-model-context is-dim", "machine-model-sizes", "machine-model-rate"],
+  eq(kids(rowOuter(drawn, "loose.gguf")), ["machine-model-choose", "machine-model-job", "machine-model-fits", "machine-model-context is-dim", "machine-model-sizes", "machine-model-rate"],
      "issue #92: a file with no folder keeps the empty places of the engines and the marks, not a column less");
-  eq(kids(rowOuter(list({ engineRows: [] }).html(), "Zeta-GGUF")).length, MachineModels.COLUMNS.length,
-     "negative: the engines' vocabulary not read — no toggles, and their place kept all the same");
+  AliasCatalogReader.PAGE.data = null;
+  eq(kids(rowOuter(list().html(), "Zeta-GGUF")).length, MachineModels.COLUMNS.length,
+     "negative: the table of engine IDs not read — no chips, and their place kept all the same");
+  AliasCatalogReader.PAGE.data = { engineIds: ENGINE_IDS };
   pin(!drawn.includes("machine-model-engine-row") && !drawn.includes("machine-model-row\""),
       "negative (issue #92): no strip of engines under the row and no inner row: the third floor of a row is gone");
   // The heads, over the rows: in the list's top, after the pills of work; a press each, every column with a head (the 📦's empty head went with its column, issue #260).
@@ -554,7 +590,7 @@ pin(!list({ engineRows: [] }).html().includes("data-model-engine"), "negative: t
   s.press("name"); s.press("name"); s.press("context");
   eq([s.by, s.down, s.ascending()], ["context", false, false], "another head starts its own column its first way — the longest context first, the arrow down");
   const ls = list().lines();
-  const by = (column, down = false) => { const o = new MachineModelsSort(); o.press(column); if (down) o.press(column); return o.order(ls, { engines: list().engines, engineRows: ENGINE_ROWS }).map((l) => l.name); };
+  const by = (column, down = false) => { const o = new MachineModelsSort(); o.press(column); if (down) o.press(column); return o.order(ls, { fits: FITS, ids: ENGINE_IDS }).map((l) => l.name); };
   const thrice = new MachineModelsSort(); thrice.press("size"); thrice.press("size"); thrice.press("size");
   eq([new MachineModelsSort().order(ls).map((l) => l.name), thrice.order(ls).map((l) => l.name)],
      [["Alpha-GGUF", "Cosmos", "Gone-GGUF", "loose.gguf", "stt-GGUF", "Zeta-GGUF"], ["Alpha-GGUF", "Cosmos", "Gone-GGUF", "loose.gguf", "stt-GGUF", "Zeta-GGUF"]],
@@ -579,7 +615,8 @@ pin(!list({ engineRows: [] }).html().includes("data-model-engine"), "negative: t
      "by the rating: the liked first, no mark (no opinion) between, the disliked after; a file with no folder to keep a mark by at the end");
   eq(by("rating", true), ["Alpha-GGUF", "Cosmos", "Gone-GGUF", "Zeta-GGUF", "stt-GGUF", "loose.gguf"], "turned round; the file with no folder still at the end");
   eq(by("engines"), ["stt-GGUF", "Zeta-GGUF", "Alpha-GGUF", "Cosmos", "Gone-GGUF", "loose.gguf"],
-     "by the engines: in the registry's order — llama.cpp alone, llama.cpp and vLLM, vLLM alone; no engine marked after them, by name");
+     "by the engine IDs (issue #720): in the table's order — E1 alone, E1 and E2, E2 alone (Alpha's mark on E6, an ID of no engine, counts for nothing); "
+     + "no mark after them, by name");
   eq(by("engines", true), ["Alpha-GGUF", "Zeta-GGUF", "stt-GGUF", "Cosmos", "Gone-GGUF", "loose.gguf"], "turned round; the unmarked still after the marked");
   eq(by("job"), ["Alpha-GGUF", "Cosmos", "Gone-GGUF", "loose.gguf", "Zeta-GGUF", "stt-GGUF"], "by the work: in the vocabulary's order, the models of one work by name");
   // The key of a range: the smallest build and the longest context — two lines whose ranges cross say which end is read.
@@ -616,9 +653,9 @@ pin(!list({ engineRows: [] }).html().includes("data-model-engine"), "negative: t
   eq([MachineModelsChoice.pressed(inRow(false)), MachineModelsChoice.pressed(inRow(true)), MachineModelsChoice.pressed({ closest: () => null })], ["Cosmos", null, null],
      "issue #92: a press on the work, the context or the size picks the row's model, as the whole row did before it had columns; negative: one on an engine or a mark "
      + "is that control's, and one outside every row is not the list's");
-  pin(MachineModelsChoice.ROW_CONTROLS.split(", ").includes(".machine-model-engines") && MachineModelsChoice.ROW_CONTROLS.split(", ").includes(".machine-model-rate")
+  pin(MachineModelsChoice.ROW_CONTROLS.split(", ").includes(".machine-model-fits") && MachineModelsChoice.ROW_CONTROLS.split(", ").includes(".machine-model-rate")
       && MachineModelsChoice.ROW_CONTROLS.split(", ").includes("button"),
-      "the controls a row's press leaves alone: every button and link, and the whole cells of the engines and of the marks — a slip between two toggles picks nothing");
+      "the controls a row's press leaves alone: every button and link, and the whole cells of the engine IDs and of the marks — a slip between two chips picks nothing");
 }
 
 // A model with stopped assemblies wears a row like any other (issue #121, the owner: «Не надо выделять тех, у кого ящики»): until then a class
@@ -1490,21 +1527,36 @@ descriptions.read=async()=>({params:{},notes:{Model:"Description two"}});await d
 eq([descriptions.descriptions,descriptionDraws],[{Model:"Description two"},2],"a changed description redraws even when recommendations have not changed");
 const missingDescription=choice();missingDescription.read=async()=>({params:{}});await missingDescription.readTexts();
 eq([missingDescription.descriptions,missingDescription.descriptionUnread],[null,true],"a missing description response is unread, not an empty description");
-// The engine marks and their registry rows are read with the texts (issue #23): one answer, the same every page reads.
+// The registry rows the engine IDs are named by are read with the texts: one answer, the same every page reads.
 const engineReader = choice();
 let engineDraws = 0;
 engineReader.redraw = () => { engineDraws += 1; };
-engineReader.read = async () => ({ params: {}, engines: { M: ["vllm"] }, runners: ENGINE_ROWS });
-eq([await engineReader.readTexts(), engineReader.engines, engineReader.engineRows, engineDraws], [true, { M: ["vllm"] }, ENGINE_ROWS, 1], "the engine marks and the rows they are drawn with are read with the texts");
-engineReader.read = async () => ({ params: {}, engines: { M: ["llama-server"] }, runners: ENGINE_ROWS });
-eq([await engineReader.readTexts(), engineDraws], [true, 2], "changed engine marks redraw even when the texts have not changed");
+engineReader.read = async () => ({ params: {}, runners: ENGINE_ROWS });
+eq([await engineReader.readTexts(), engineReader.engineRows, engineDraws], [true, ENGINE_ROWS, 1], "the rows the engines are named by are read with the texts");
 engineReader.read = async () => ({ params: {} });
-eq([await engineReader.readTexts(), engineReader.engines, engineDraws], [false, { M: ["llama-server"] }, 2], "negative: an answer that says nothing of the marks keeps what was read");
-engineReader.engined("M", ["llama-server", "vllm"]);
-eq(engineReader.engines.M, ["llama-server", "vllm"], "a press kept: the map the list draws from follows at once");
-engineReader.engined("M", []);
-eq("M" in engineReader.engines, false, "an empty set takes the marks away");
-eq([choice().engines, choice().engineRows], [null, null], "negative: a reading not made yet is null, not an empty map drawn as known");
+eq([await engineReader.readTexts(), engineReader.engineRows, engineDraws], [false, ENGINE_ROWS, 1], "negative: an answer that says nothing of the rows keeps what was read");
+eq(choice().engineRows, null, "negative: a reading not made yet is null, not an empty list drawn as known");
+// The marks of the engine IDs (issue #720) are read again with the texts, fresh, by the page's one reading: set on /models, /hf or by a start
+// meanwhile, they are drawn. A list not bound asks nothing.
+{
+  const turns = async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setImmediate(r)); };
+  const asked = () => globalThis.__fetchCalls.filter((c) => c.path === "/api/model-fits").map((c) => c.method);
+  globalThis.__fetchCalls.length = 0;
+  await engineReader.readTexts(); await turns();
+  const unbound = asked();
+  let freshDraws = 0;
+  const fresh = choice();
+  fresh.bind({ addEventListener: () => {} }, { read: async () => ({ params: {} }), redraw: () => { freshDraws += 1; } });
+  globalThis.__fetchReply["/api/model-fits"] = { ok: true, fits: { ...FITS, Cosmos: { E1: { source: "manual", at: null } } } };
+  await fresh.readTexts(); await turns();
+  const changed = [asked(), Object.keys(ModelFitsReading.PAGE.fits).includes("Cosmos"), freshDraws];
+  await fresh.readTexts(); await turns();
+  eq([unbound, changed, [asked().length, freshDraws]], [[], [["GET"], true, 2], [2, 2]],
+     "bound, the marks are read again with the texts, and new ones draw the list; negative: a list not bound asks nothing, and the same marks again draw nothing "
+     + "(the texts' own answer drew once)");
+  delete globalThis.__fetchReply["/api/model-fits"];
+  ModelFitsReading.PAGE.fits = FITS;
+}
 
 // The listeners.
 const listeners = {};
@@ -1684,56 +1736,33 @@ const hasCell = rateButton(cellBox, "Has-Cell", "dislike");
 const hasSaves = [];
 await pick.rate(hasCell, { root: { querySelectorAll: () => [hasCell] }, save: async (m, k) => { hasSaves.push(k); return { rating: 2, ratings: {} }; } });
 eq([hasSaves, pick.cells.get("1").rating, cellBox.count.textContent], [["dislike"], 2, "×2"], "a model with a cell turns by the cell's number, as before");
-// An engine mark pressed (issue #23): the set is read off the model's buttons, the press joins or leaves it, a refusal goes back to what stood.
-// Issue #187: and the row says it at once, the fold included. Writing only the pressed state left the mark the operator had just made among
-// the toggles the fold hides, so the row kept showing the grey trio it was drawn with — and a list narrowed to one work is never drawn again.
-const engineButton = (model, id, pressed = false, shown = false) => {
-  const b = { dataset: { modelEngineFor: model, modelEngine: id }, attrs: { "aria-pressed": String(pressed) }, on: new Set(shown ? ["is-shown"] : []),
-              innerHTML: id[0], setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; } };
-  b.classList = { toggle: (cls, on) => (on ? b.on.add(cls) : b.on.delete(cls)) };
-  return b;
-};
-// A fold's box as `buttonsHtml` draws it: its toggles in the order the registry gave them, and the hidden sizer that keeps the folded place —
-// a span per toggle shown, the same markup the drawing writes.
-const sizerHtml = (ids) => ids.map((id) => `<span class="model-engine-btn" aria-hidden="true">${id[0]}</span>`).join("");
-const engineBox = (model, buttons, sizerIds = []) => {
-  const box = { dataset: { modelEnginesFor: model }, sizer: { innerHTML: sizerHtml(sizerIds) },
-                querySelectorAll: () => buttons, querySelector: () => box.sizer };
-  box.shown = () => buttons.filter((b) => b.on.has("is-shown")).map((b) => b.dataset.modelEngine);
-  return box;
-};
-// Four engines are known, three of them shown folded, and the model is marked for the second — a press on the fourth is the owner's case:
-// the mark would land among the hidden toggles.
-const e1 = engineButton("Bare", "llama-server", false, true), e2 = engineButton("Bare", "vllm", true, true);
-const e3 = engineButton("Bare", "whisper", false, true), e4 = engineButton("Bare", "vllm-omni");
-const eBox = engineBox("Bare", [e1, e2, e3, e4], ["l", "v", "w"]);
-const eOther = engineButton("Elsewhere", "llama-server"), eOtherBox = engineBox("Elsewhere", [eOther], ["llama-server"]);
-const engineRoot = { querySelectorAll: () => [eBox, eOtherBox] };
-const eSaves = [], eHeard = [];
-eq(await pick.engine(e1, { root: engineRoot, saveEngines: async (m, s) => { eSaves.push([m, s]); }, engined: (m, s) => eHeard.push([m, s]) }), true, "a model takes an engine mark");
-eq(eSaves, [["Bare", ["vllm", "llama-server"]]], "the press kept: the engine joins what stood on the buttons");
-eq([e1.attrs["aria-pressed"], e2.attrs["aria-pressed"], eHeard], ["true", "true", [["Bare", ["vllm", "llama-server"]]]], "both buttons say so, and the list hears");
-eq(eBox.shown(), ["llama-server", "vllm"], "issue #187: the row shows the marked engines at once, the press included, and lets the grey defaults go");
-eq(eBox.sizer.innerHTML, sizerHtml(["llama-server", "vllm"]),
-   "and the hidden place of the folded row keeps the very toggles now shown, in the registry order as a drawing would, so hover does not shift it");
-eq([eOther.attrs["aria-pressed"], eOther.on.has("is-shown"), eOtherBox.sizer.innerHTML], ["false", false, sizerHtml(["llama-server"])], "negative: another model's fold is not touched");
-eq(await pick.engine(e4, { root: engineRoot, saveEngines: async (m, s) => { eSaves.push([m, s]); } }), true, "and the engine the fold hid");
-eq([e4.attrs["aria-pressed"], e4.on.has("is-shown"), eBox.shown()], ["true", true, ["llama-server", "vllm", "vllm-omni"]],
-   "issue #187, the case of the task: the mark made beyond the folded trio shows at once, where the row is, filter or no filter");
-eq(await pick.engine(e4, { root: engineRoot, saveEngines: async (m, s) => { eSaves.push([m, s]); } }), true, "pressed again");
-eq([eSaves[2], e4.on.has("is-shown"), eBox.shown()], [["Bare", ["llama-server", "vllm"]], false, ["llama-server", "vllm"]], "the same engine again leaves the set, and the row");
-eq(await pick.engine(e1, { root: engineRoot, saveEngines: async (m, s) => { eSaves.push([m, s]); } }), true, "and the marks let go one by one");
-eq([eSaves[3], eBox.shown(), eBox.sizer.innerHTML], [["Bare", ["vllm"]], ["vllm"], sizerHtml(["vllm"])],
-   "the last mark but one left: the row still names its mark, and folds back only when none is left");
-eq(await pick.engine(e2, { root: engineRoot, saveEngines: async (m, s) => { eSaves.push([m, s]); } }), true, "the last mark let go");
-eq([eSaves[4], e2.attrs["aria-pressed"], e2.on.has("is-on"), eBox.shown()], [["Bare", []], "false", false, ["llama-server", "vllm", "whisper"]],
-   "no marks left: back to the first three grey, the fold's own rule, not the row left with a pressed ghost");
-const eRefused = [];
-e1.on.delete("is-on");   // the row stands marked again before the refusal below
-eq(await pick.engine(e1, { root: engineRoot, saveEngines: async () => { throw new Error("no"); }, notify: (m) => eRefused.push(m), engined: () => {} }), false, "refused");
-eq([e1.attrs["aria-pressed"], e2.attrs["aria-pressed"], e1.on.has("is-on"), eBox.shown(), eRefused],
-   ["false", "false", false, ["llama-server", "vllm", "whisper"], ["no"]], "refused: back to what stood, said, and the row back to its fold");
-eq(await pick.engine({ dataset: {} }, { root: engineRoot }), false, "a button that names nothing does nothing");
+// A press on the engine IDs of a row (issue #720): the list's own listener hands it to the marks' hands (model-fits.js FitHands) — «+» opens the
+// picker of its row, a row of the picker sets a mark by the page's one reading, whose answer the list draws, and Escape shuts the picker; none
+// of them picks the row's model. A viewer's press sends nothing.
+{
+  const turns = async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setImmediate(r)); };
+  const heard = {};
+  let draws = 0, admin = true;
+  const hands = choice();
+  hands.bind({ addEventListener: (type, fn) => { heard[type] = fn; } }, { read: async () => ({ params: {} }), redraw: () => { draws += 1; }, admin: () => admin });
+  const press = (sel, data) => heard.click({ preventDefault() {}, target: { dataset: data, closest(s) { return s === sel ? this : null; } } });
+  press("[data-fit-add]", { fitAdd: "Cosmos" });
+  const opened = [hands.fits.picker.model, hands.picked, draws];
+  globalThis.__fetchCalls.length = 0;
+  globalThis.__fetchReply["/api/model-fits"] = { ok: true, model: "Cosmos", engineId: "E2", fit: true, fits: { E2: { source: "manual", at: 1766188800 } } };
+  press("[data-fit-set]", { fitSet: "E2", fitFor: "Cosmos", fitTo: "on" }); await turns();
+  const set = [globalThis.__fetchCalls.map((c) => [c.method, c.path, JSON.parse(c.body)]), ModelFitsReading.PAGE.fits.Cosmos, hands.picked, draws];
+  heard.keydown({ key: "Escape", target: { closest: () => null } });
+  const shut = [hands.fits.picker.model, draws];
+  admin = false; globalThis.__fetchCalls.length = 0;
+  press("[data-fit-set]", { fitSet: "E2", fitFor: "Cosmos", fitTo: "off" }); await turns();
+  eq([opened, set, shut, globalThis.__fetchCalls.length], [["Cosmos", "", 1],
+     [[["POST", "/api/model-fits", { model: "Cosmos", engineId: "E2", fit: true }]], { E2: { source: "manual", at: 1766188800 } }, "", 2], ["", 3], 0],
+     "«+» opens its row's picker, a row of it sets the mark and the list draws the answer, Escape shuts the picker — no row picked by any of them; "
+     + "negative: a viewer's press sends nothing");
+  delete globalThis.__fetchReply["/api/model-fits"];
+  ModelFitsReading.PAGE.fits = FITS;
+}
 
 // A drawing of the page.
 const caret = [];
@@ -1768,7 +1797,7 @@ eq(noDoc.innerHTML, "<new>", "a root with no document still draws");
 // that picks it; the bench is no more.
 const pageCells = new Map([["c22030", cell({ model: "Zeta-GGUF", launch: 'data-start-a="c22030"', playTitle: "go" })]]);
 const pageNode = { id: "hotel", name: "hotel", servers: [{ cellId: "c22030", port: null, phase: "stopped", slotConfig: {} }] };
-const headOf = (picked) => new MachineHead(pageNode, { cells: pageCells, choice: picked, library: { rows: ROWS, artifacts: ARTIFACTS, ratings: { "Zeta-GGUF": 2 }, engines: { "Zeta-GGUF": ["vllm"] }, engineRows: ENGINE_ROWS } }).html();
+const headOf = (picked) => new MachineHead(pageNode, { cells: pageCells, choice: picked, library: { rows: ROWS, artifacts: ARTIFACTS, ratings: { "Zeta-GGUF": 2 }, engineRows: ENGINE_ROWS } }).html();
 const headHtml = headOf(choice());
 pin(headHtml.indexOf("data-machine-legend") > headHtml.indexOf("data-machine-map") && !headHtml.includes("machine-chosen") && headHtml.indexOf("data-machine-map") < headHtml.indexOf('data-t="machine-models"'),
     "the map with the list beside its lanes, then the list of models; negative (the owner's choice Б, 2026-11-08): no block of the model picked between them");
@@ -1777,7 +1806,7 @@ pin(!headHtml.includes('data-t="machine-map-group" data-t-id="picked-configs"'),
 pin(headHtml.includes('<span class="machine-models-hint">pick a model</span>'), "the list says what its rows are for: the picking");
 pin(!headHtml.includes("machine-bench\"") && !headHtml.includes("machine-bench-card") && !headHtml.includes("machine-bench-slot"), "negative: no block of cells is drawn any more");
 pin(headHtml.includes('data-machine-model="Zeta-GGUF"') && headHtml.includes('data-model-rate-for="Zeta-GGUF"'), "the row of the library's model, with its mark");
-pin(headHtml.includes('data-model-engine-for="Zeta-GGUF"') && /is-on(?: is-shown)?" aria-pressed="true" data-model-engine="vllm"/.test(headHtml), "and its engine marks, the marked one pressed (issue #23)");
+eq(fitChips(row(headHtml, "Zeta-GGUF")), ["Zeta-GGUF:E1 auto", "Zeta-GGUF:E2 manual"], "and the engine IDs its model is marked for (issue #720)");
 // A pick names a group of the list beside the rack: the same head drawn for the model picked shows its cell that stands, its row opening with the
 // buttons the builder gave that cell.
 const pickedHead = headOf((() => { const c = choice(); c.pick("Zeta-GGUF"); return c; })());
@@ -1927,7 +1956,7 @@ def check_wiring():
     nodes = BoardSource.text()
     render = (ROOT / "static/js/topology-render.js").read_text(encoding="utf-8")
     main = (ROOT / "static/js/main.js").read_text(encoding="utf-8")
-    for text, needle, why in ((nodes, "library: { rows: state.models, artifacts: state.artifacts, ratings: topology?.modelRatings, engines: MACHINE_MODELS.engines, engineRows: MACHINE_MODELS.engineRows }", "the head is given the library, the marks and the engine marks with their registry rows (issue #23)"),
+    for text, needle, why in ((nodes, "library: { rows: state.models, artifacts: state.artifacts, ratings: topology?.modelRatings, engineRows: MACHINE_MODELS.engineRows }", "the head is given the library, the marks and the registry rows the engine IDs are named by (issue #720)"),
                               (nodes, 'quant: heldRef ? heldRef.quant() : ""', "the builder says which build a cell runs"),
                               (nodes, 'listed: heldRef ? heldRef.listed() : ""', "and what the list calls its model, from the library's row and nothing else"),
                               (nodes, 'const heldRef = libraryRef || (vllmArt && BoardEngines.isVllm(_runner) ? new LibraryPath(vllmArt.path) : null)', "a vLLM cell's model through the library's row"),
@@ -1944,8 +1973,8 @@ def check_wiring():
                               (main, "marked: (model, presses) => MACHINE_MODELS.marked(document, model, presses)", "the list hears how deep a mark is (issue #180)"),
                               (main, "save: async (model, kind) => {\n                                  const res = await api(\"/api/model-rating\", { method: \"POST\", body: { model, rating: kind } });",
                                "issue #180: a press is sent by its kind, because the controller counts the presses of a model"),
-                              (main, "engined: (model, engines) => MACHINE_MODELS.engined(model, engines)", "the list hears of an engine mark (issue #23)"),
-                              (main, 'const res = await api("/api/model-engines", { method: "POST", body: { model, engines } });', "an engine mark is kept by the controller, and the answer is the set as kept"),
+                              (main, 'MACHINE_MODELS.bind(document, { read: () => api("/api/model-notes"), redraw: renderTopology, admin: () => ui.accountRole === "admin",',
+                               "a mark of an engine ID in the list is an admin's word (issue #720)"),
                               (main, "if (!document.hidden && BOARD_VIEW.isMachine) MACHINE_MODELS.readTexts()", "a machine's page come back into view reads the marks again, as /hf does"),
                               (main, 'MACHINE_PICK.bind(document, { redraw: renderTopology, notify: toast, openChart: openChartModal,',
                                "a choice of a cell is the map's own listener: the model follows the assembly shown through the builder (MachineBuild.inspect, issue #152)")):
@@ -2000,7 +2029,7 @@ def check_look():
                        "issue #92: a narrow list (the page between 1101 and ~1440 px) puts the work under the name, its column and head gone: one track fewer"),
                       (phone and int(phone.group(1)) == 479 and re.fullmatch(r"minmax\(0, 1fr\) \d+px \d+px", phone.group(2))
                        and re.search(r'\.machine-models-sort\[data-machine-models-sort="engines"\], \.machine-models-sort\[data-machine-models-sort="rating"\]\s*\{\s*display:\s*none;', phone.group(3))
-                       and re.search(r"\.machine-model-engines\s*\{\s*grid-column:\s*1;\s*grid-row:\s*3;", phone.group(3))
+                       and re.search(r"\.machine-model-fits\s*\{\s*grid-column:\s*1;\s*grid-row:\s*3;", phone.group(3))
                        and re.search(r"\.machine-model-rate\s*\{\s*grid-column:\s*1;\s*grid-row:\s*4;", phone.group(3)),
                        "issue #280: a phone's list (container 479 px and less) folds to the name, the context and the size — the engines and the marks under the name, "
                        "their heads gone, so the page does not scroll sideways (it did: 374 px of tracks in a 330 px box, the page 404 px at a 390 px window; "

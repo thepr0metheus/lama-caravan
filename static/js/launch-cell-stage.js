@@ -71,13 +71,15 @@ export class CellStage {
   }
 
   /** The engine as its own card (issue #279, variant 3): the catalog's mark and the jobs it does beside its name, and the «…» that opens the
-   *  engine's inspector — the same hooks the draft's card carries (`data-launch-more`/`data-launch-kind`), so one inspector answers both. The
-   *  facts are the catalog row's (EngineMark, EngineGroups), read by the engine's Permanent ID; a row the catalog does not name falls back to
-   *  the registry rows the page already carries. The port address it runs in (`via`) stays beside the name. No engine named: the path's own
+   *  inspector of its engine ID — the same hooks the draft's card carries (`data-launch-more`/`data-launch-kind`, keyed by the ID's number
+   *  since issue #720), so one inspector answers both; while the aliases are unread there is no ID's card to open, and no «…». The facts
+   *  are the catalog row's (EngineMark, EngineGroups), read by the engine's Permanent ID; a row the catalog does not name falls back to the
+   *  registry rows the page already carries. The port address it runs in (`via`) stays beside the name. No engine named: the path's own
    *  part line, as before. */
   static engineCardHtml(view) {
     const runner = String(view.details?.runner || "");
     const words = view.nodes.engine.words;
+    const number = String(view.nodes.engine.number || "");
     const via = view.details?.via ? `<span class="launch-cell-part-more">${escapeHtml(view.details.via)}</span>` : "";
     if (!runner) return CellStage.partHtml("engine", words, via);
     const row = (view.builder.engineCatalog || []).find((one) => one && one.id === runner) || EngineNote.rowOf(view.engineRows, runner);
@@ -88,7 +90,7 @@ export class CellStage {
     return `<div class="launch-card-wrap is-engine is-cell-engine"><div class="machine-build-card is-engine is-on launch-cell-engine" data-t="machine-build-card" data-t-id="engine:${id}" data-t-state="on" aria-current="true">`
       + `<span class="machine-build-mark" aria-hidden="true">${mark.html()}</span>`
       + `<span class="machine-build-words"><strong>${escapeHtml(name)}</strong>${kind ? `<small>${escapeHtml(kind)}</small>` : ""}${via}</span></div>`
-      + `<button type="button" class="launch-card-more" data-launch-more="${id}" data-launch-kind="engine" data-t="machine-build-card-more" data-t-id="engine:${id}" aria-label="${escapeHtml(t("launchDetails"))}" aria-expanded="${view.builder.panel.card === runner}">${CaravanIcon.html("more")}</button></div>`;
+      + `${number ? `<button type="button" class="launch-card-more" data-launch-more="${escapeHtml(number)}" data-launch-kind="engine" data-t="machine-build-card-more" data-t-id="engine:${id}" aria-label="${escapeHtml(t("launchDetails"))}" aria-expanded="${view.builder.panel.card === number}">${CaravanIcon.html("more")}</button>` : ""}</div>`;
   }
 
   /** The quant it loads, as the whole line the draft's step shows (issue #263), drawn as the carousel (issue #268): every quant of the model,

@@ -554,7 +554,7 @@ PINS = [
        const build = PlannedBuild.of({ server, row: { id: "translate", roleFields: {} }, catalog: MAP_CATALOG, cell: "nllb" });
        return [build.refusal, build.laid({ ENV: "CUDA_VISIBLE_DEVICES=1" })];
      })()""",
-     '["",{"config":{"RUNNER":"translate","MODEL_FILE":"nllb","ENV":"CUDA_VISIBLE_DEVICES=1"},"values":null,"unwritten":[]}]',
+     '["",{"config":{"RUNNER":"translate","MODEL_FILE":"nllb","ENV":"CUDA_VISIBLE_DEVICES=1"},"values":null,"unwritten":[],"engineId":""}]',
      "сборка движка, который стартует по полям, — только конфиг с полями плана, без `values`: так её сохранение и ждёт; "
      "negative: отказа нет"),
 
@@ -581,7 +581,7 @@ PINS = [
        const down = await PlannedBuild.read({ server: MAP_ON_VALUES, row: MAP_ROW, cell: "gemma", reader: reader(null, true) });
        return [onFields, ok.refusal, ok.laid({ DEVICE: "CUDA1" }).values, down.refusal];
      })()""",
-     '[{"config":{"MODEL_FILE":"m.gguf","DEVICE":"CUDA1"},"values":null,"unwritten":[]},"",'
+     '[{"config":{"MODEL_FILE":"m.gguf","DEVICE":"CUDA1"},"values":null,"unwritten":[],"engineId":""},"",'
      '{"u-window":"16384","split-mode":"layer","experts":"8","temperature":"0.7"},'
      '"The aliases could not be read: the plan cannot write the values of gemma. Nothing was stopped or started."]',
      "запуск, который собирают под картой, — поля плана поверх его конфига, без значений (значения строителя — 5.4c); "

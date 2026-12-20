@@ -151,25 +151,30 @@
 /* A step's cards in a grid where the shelf swiped them sideways: each card takes its cell, its words wrap, its mark and its "…" stay. */
 .launch-stage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: start; gap: var(--ui-s2); }
 .launch-stage-grid.is-sets { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
-.launch-stage-group { display: grid; gap: var(--ui-s2); min-height: 44px; }
-.launch-stage-sub { margin: 0; color: var(--ui-muted); font: 700 var(--ui-fs-caption)/1.3 var(--ui-font); letter-spacing: .06em; text-transform: uppercase; }
-.launch-stage-fold { align-self: flex-start; min-height: 0; padding: var(--ui-s1) 0; border: 0; background: none; cursor: pointer; }
-.launch-stage-fold:hover { color: var(--ui-text); }
-.launch-stage-fold:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 2px; }
 .launch-stage-grid .launch-card-wrap { flex-wrap: wrap; max-width: none; }
 .launch-stage-grid .launch-card-wrap .machine-build-card { flex: 1 1 100%; max-width: none; min-height: 44px; touch-action: pan-y; }
 .launch-stage-grid .machine-build-card .machine-build-words { flex-direction: column; align-items: flex-start; gap: 1px; }
 .launch-stage-grid .machine-build-card .machine-build-words strong, .launch-stage-grid .machine-build-card .machine-build-words small { max-width: 100%; white-space: normal;
   overflow-wrap: anywhere; }
 .launch-stage-grid .machine-build-card .machine-build-words small::before { content: none; }
+/* The engine IDs' grid of the first step (issue #720, engine-id-grid.js; the mockup's #final-build): a card a cell of the grid, its words in
+   three lines — the engine and its ID, the version and the marks, why it may be picked —, its star in the top corner (base.css), its "…"
+   under the star and the tick of the card picked at the bottom. A card seen working wears the good colour, one said by a person the
+   accent's; the card picked keeps the engine's colour round it. */
+.fit-grid > .launch-card-wrap { max-width: none; }
+.fit-grid .launch-card-wrap .machine-build-card { flex: 1 1 auto; max-width: none; flex-direction: column; align-items: stretch; gap: var(--ui-s1);
+  padding: 9px 10px; padding-inline-end: 36px; border-radius: var(--ui-r2); }
+.fit-grid .machine-build-card.is-auto:not(.is-blocked, .is-dim) { border-color: color-mix(in srgb, var(--ui-good) 48%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-good) 6%, var(--ui-surface)); }
+.fit-grid .machine-build-card.is-manual:not(.is-blocked, .is-dim) { border-color: color-mix(in srgb, var(--ui-act) 48%, var(--ui-line));
+  background: color-mix(in srgb, var(--ui-act) 7%, var(--ui-surface)); }
+.fit-grid .machine-build-card.is-on { box-shadow: 0 0 0 1.5px var(--build-kind); }
+.fit-grid .machine-build-card .machine-build-tick { position: absolute; inset-inline-end: 12px; bottom: 9px; }
 .launch-stage-tile { display: flex; align-items: center; justify-content: center; gap: var(--ui-s2); min-height: 44px; box-sizing: border-box; padding: var(--ui-s2) var(--ui-s3);
   border: 1px dashed var(--ui-line-strong); border-radius: var(--ui-r3); color: var(--ui-text-dim); text-decoration: none; font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); }
 .launch-stage-tile > span:first-child { font: 700 var(--ui-fs-section)/1 var(--ui-font); }
-.launch-stage-tile.is-engine { border-color: var(--ui-build-engine); color: var(--ui-build-engine-ink); }
 .launch-stage-tile.is-quant { border-color: var(--ui-build-quant); color: var(--ui-build-quant-ink); }
 .launch-stage-tile:hover { background: color-mix(in srgb, var(--ui-text) 5%, transparent); }
-.launch-stage-drop { align-self: stretch; display: grid; place-items: center; min-height: 44px; box-sizing: border-box; padding: var(--ui-s2); border: 1px dashed var(--ui-line);
-  border-radius: var(--ui-r3); color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.3 var(--ui-font); }
 
 /* The quant step as one line you scroll sideways (issue #268, the owner's «Микс A2»): a dot-axis of quality on top, a carousel of
    equal-width short cards under it, and one line naming the selected below. The axis and the cards wear the bands' token colours — the
@@ -251,7 +256,6 @@
 /* A last load that failed is said and still taken, an unverified one reads quietly — the same marks the grid's cards wear (machine.css,
    launch-settings.css), on the short card's own ground. */
 .launch-quant-card.is-failed { color: var(--ui-muted); background: transparent; }
-.launch-quant-card.is-unverified { background: transparent; border-color: var(--ui-line); color: var(--ui-muted); }
 .launch-quant-card:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
 /* The status badge (issue #268, the owner's chosen «Вариант 1»): the state in words + colour + shape on the card itself. A here file wears a
    green solid pill; a lacking one a grey dashed pill with the download mark. The words are the line's own (quantRowHere / quantRowDownload),

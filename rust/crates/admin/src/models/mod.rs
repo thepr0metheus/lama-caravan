@@ -7,6 +7,7 @@ pub mod checkpoints;
 pub mod defaults;
 pub mod downloads;
 pub mod family_advice;
+pub mod fits;
 pub mod folder;
 pub mod gc;
 pub mod gguf_header;

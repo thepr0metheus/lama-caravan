@@ -29,9 +29,12 @@ import { LaunchFields } from "./launch-fields.js";
 import { LaunchSetEditor } from "./launch-set-editor.js";
 import { LaunchSetNames } from "./launch-set-names.js";
 import { LastStop } from "./last-stop.js";
-import { runnerAvailability, runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
+import { LibraryPath } from "./library-path.js";
+import { runnerRegistry, usesLlamaConfig } from "./llama-edit.js";
 import { MachineBuild } from "./machine-build.js";
+import { FitPicker } from "./model-fits.js";
 import { LaunchThreads } from "./placement.js";
+import { SettingsIdGrid } from "./settings-id-grid.js";
 import { Icon } from "./ui-parts.js";
 import { ValueCombo } from "./value-combo.js";
 export class CellSettings {
@@ -39,7 +42,8 @@ export class CellSettings {
    *  ":<alias ID>", an engine ID's ":<number>". The view says idle (the form holds another build, or none) or open; a row says set,
    *  changed, empty, refused (the build's value is one its alias does not take), draft (a value the fields of a build on fields say, not
    *  yet the build's) or unheld (the build keeps no value for it: it starts by its fields); the picker says closed or open, an engine ID
-   *  in it current, offered or refused; the line says asking, ready or none. The note of a build that keeps no values (`draft`) says
+   *  in it current, offered or refused (its engine is not in the registry) — the grid of engine IDs it is (issue #720) keeps the hooks of
+   *  engine-id-grid.js —; the line says asking, ready or none. The note of a build that keeps no values (`draft`) says
    *  fields (idle: it starts by its fields), asking, ready, taken or failed (the values its fields say, asked of the controller, shown,
    *  put in the form's hands, or not read), or engine (its engine starts every build by its fields). The fields' button and its host say
    *  idle or open — whether the engine editor stands in this tab. The provenance line says absent (the config keeps no mark of a set) or
@@ -102,7 +106,10 @@ export class CellSettings {
     const id = el?.id && el.closest?.("[data-cell-settings-view]") ? el.id : "";
     const at = id && typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd] : null;
     const typed = id && typeof el.value === "string" ? el.value : null;
+    // The search of the engine IDs' grid has no id: it is given back by its grid's name (FitPicker, issue #720).
+    const searched = FitPicker.typedIn(doc);
     paint();
+    FitPicker.resume(doc, searched);
     if (!id) return;
     const again = doc.getElementById?.(id);
     if (!again || again === el) return;
@@ -111,7 +118,7 @@ export class CellSettings {
     if (at && typeof again.setSelectionRange === "function") again.setSelectionRange(at[0], at[1]);
   }
 
-  constructor({ catalog = null, aliases = null, admin = () => false, line = null, basis = null, draft = null } = {}) {
+  constructor({ catalog = null, aliases = null, admin = () => false, line = null, basis = null, draft = null, fits = null } = {}) {
     // The page's readers: the launch sets and the stars (launch-catalog.js) and the aliases (`GET /api/aliases`). A reader handed in is kept
     // as given; the page's own launch reader is read through the accessor below, at the moment a row is drawn — never while this class is
     // built: `CELL_SETTINGS` is built as its module evaluates, and that reader stands across an import cycle (`launch-catalog.js` →
@@ -119,6 +126,8 @@ export class CellSettings {
     // (build-values.js stands in that cycle too); so is the asking of the basis a trial says.
     this.given = catalog;
     this.aliasReader = aliases;
+    // The marks' reader handed in (issue #720), for the picker's grid of engine IDs (`ids`), made at its first use for the same reason.
+    this.fitsReader = fits;
     this.admin = admin;
     this.lineAsk = line;
     this.basisAsk = basis;
@@ -241,9 +250,14 @@ export class CellSettings {
     return catalog?.buildId(said, this.engineOf(key)) || "";
   }
 
+  /** The path of a config's model file in the library; "" for a build of none. The one reading of the field here. */
+  static modelFile(fields) {
+    return String(fields?.MODEL_FILE || "");
+  }
+
   /** The model row of the library for a config, null where the library does not list its model. */
   static modelOf(fields) {
-    return modelsByPath().get(String(fields?.MODEL_FILE || "")) || null;
+    return modelsByPath().get(CellSettings.modelFile(fields)) || null;
   }
 
   /** The config the tab reads for build `key`, whole: the form's while it holds the build, else the one the board last drew. The model and
@@ -598,13 +612,31 @@ export class CellSettings {
 
   // ── the engine ID ───────────────────────────────────────────────────────────────────────────────────
 
-  /** The picker opened or closed. */
+  /** The picker opened or closed. Opened, it asks for the marks of the models once for the page (SettingsIdGrid.read). */
   togglePicker(doc = globalThis.document) {
     if (!this.holds(this.key)) return false;
     this.picking = !this.picking;
     this.dropTrial();
+    if (this.picking) this.ids.read(() => this.paint(doc));
     this.paint(doc);
     return this.picking;
+  }
+
+  /** The picker's grid of engine IDs and the marks of the models it orders by (settings-id-grid.js, issue #720), made at its first use. */
+  get ids() {
+    this.idGrid ??= new SettingsIdGrid(this.fitsReader);
+    return this.idGrid;
+  }
+
+  /** The picker's grid of the build the form holds: its filter and its words searched. */
+  get grid() {
+    return this.ids.grid(this.key);
+  }
+
+  /** The model the build's marks are of (issue #720): the folder of its model file in the library, as the controller keys them; "" for a
+   *  build of no model file — it has no marks to draw or set, and that is no fault. */
+  static fitModel(fields) {
+    return new LibraryPath(CellSettings.modelFile(fields)).model();
   }
 
   /** The trial ends — cancelled, taken, the picker closed, the form filled again or let go: an answer on its way for it is let go. */
@@ -620,7 +652,7 @@ export class CellSettings {
   pickId(number, doc = globalThis.document) {
     const catalog = this.catalogOfAliases();
     const row = catalog?.engineId(String(number));
-    if (!this.holds(this.key) || !row?.engine || !this.offer(row).ok) return false;
+    if (!this.holds(this.key) || !row?.engine || !SettingsIdGrid.offer(row).ok) return false;
     if (row.number === this.numberOf(this.key, catalog)) {
       this.picking = false;
       this.dropTrial();
@@ -677,7 +709,7 @@ export class CellSettings {
   takeId(number, doc = globalThis.document) {
     const catalog = this.catalogOfAliases();
     const row = catalog?.engineId(String(number));
-    if (!this.holds(this.key) || !row?.engine || !this.offer(row).ok) return false;
+    if (!this.holds(this.key) || !row?.engine || !SettingsIdGrid.offer(row).ok) return false;
     const before = this.reading(this.key);
     this.writing = true;
     try {
@@ -695,16 +727,6 @@ export class CellSettings {
     this.dropTrial();
     this.paint(doc);
     return true;
-  }
-
-  /** Whether the build may be put on engine ID `row`: an ID with an engine whose runner takes the form's model (runnerAvailability, the
-   *  one check of the form). {ok, why}: why is the words of a refusal. */
-  offer(row) {
-    if (!row?.engine) return { ok: false, why: t("bvIdNoEngine") };
-    const runner = runnerRegistry().find((one) => one.id === row.engine);
-    if (!runner) return { ok: false, why: t("bvIdNoRunner", { engine: row.engine }) };
-    const said = runnerAvailability(runner, "tr-");
-    return said.ok ? { ok: true } : { ok: false, why: said.reason || t(said.reasonKey || "bvIdRefused") };
   }
 
   // ── the drawing ─────────────────────────────────────────────────────────────────────────────────────
@@ -727,7 +749,8 @@ export class CellSettings {
       + `<a class="cws-eid-link" href="/engines">${escapeHtml(t("bvEnginesPage"))} ${CaravanIcon.html("external")}</a></div>`
       // The trial first, under the row: what changes and its buttons stand in sight, not under the long list (the owner's mockup 3).
       + (held && this.trial ? this.trialHtml(key, reading) : "")
-      + (held && this.picking ? this.pickerHtml(key, reading) : "");
+      + (held && this.picking ? this.ids.html(key, reading, { model: CellSettings.fitModel(reading.fields), host: String(this.form?.held?.hostId || ""),
+                                                              trial: this.trial, editable: !!this.admin(), hook: H.pick }) : "");
   }
 
   /** The name of engine `engine` by the page's one rule for it (`EngineWords.label`: its package's name, a label the row still carries,
@@ -744,33 +767,6 @@ export class CellSettings {
     const engine = CellSettings.engineName(row.engine);
     if (!row.resolvedVersion) return `${engine} ${t("engineIdsNoVersion")}`;
     return `${engine} ${row.resolvedVersion} · ${t(row.version?.kind === "exact" ? "bvIdRuleExact" : "bvIdRulePackage")}`;
-  }
-
-  /** The list of engine IDs by engine: each the number, the name, the engine and its version, how many aliases have a command on it;
-   *  an ID whose engine does not take the model, and an ID of commands only, stand apart, not offered. */
-  pickerHtml(key, reading) {
-    const k = escapeHtml(String(key));
-    const H = CellSettings.HOOKS;
-    const offered = [], refused = [];
-    for (const row of reading.catalog.engineIds) (this.offer(row).ok ? offered : refused).push(row);
-    const option = (row) => {
-      const said = this.offer(row);
-      const current = row.number === reading.number;
-      const n = reading.catalog.aliases.filter((alias) => alias.commands?.[row.number]).length;
-      // An ID of no engine says so once, by its refusal, not again in place of an engine's name.
-      const words = [row.engine ? this.engineWords(row) : "", t("bvIdAliases", { n }), current ? t("bvIdNow") : said.ok ? "" : said.why]
-        .filter(Boolean).join(" · ");
-      const tried = row.number === this.trial ? " is-trial" : "";
-      return `<button type="button" class="cws-eid-option${current ? " is-current" : ""}${tried}" data-cell-settings-pick="${escapeHtml(row.number)}"`
-        + ` data-t="${H.pick}" data-t-id="${k}:${escapeHtml(row.number)}" data-t-state="${current ? "current" : said.ok ? "offered" : "refused"}"`
-        + `${said.ok ? "" : " disabled"}>${new EngineIdLabel(row).html()} <span class="cws-eid-engine">${escapeHtml(words)}</span></button>`;
-    };
-    const engines = [...new Set(offered.map((row) => row.engine))];
-    return `<div class="cws-eid-list" role="listbox">`
-      + engines.map((engine) => `<p class="cws-eid-head">${escapeHtml(CellSettings.engineName(engine))}</p>`
-        + offered.filter((row) => row.engine === engine).map(option).join("")).join("")
-      + (refused.length ? `<p class="cws-eid-head">${escapeHtml(t("bvIdRefusedHead"))}</p>${refused.map(option).join("")}` : "")
-      + `</div>`;
   }
 
   /** Whether a row says something «only those set and advised» keeps in sight: a value, a word its template refuses — Apply waits until
@@ -1398,6 +1394,10 @@ export class CellSettings {
     if (all && this.mine(all)) return this.showAllFields(doc);
     const picker = target?.closest?.("[data-cell-settings-picker]");
     if (picker && this.mine(picker)) return this.togglePicker(doc);
+    // The picker's grid (issue #720): a filter or «Show all» draws it again; a star sets the model's mark or takes it off, and picks nothing.
+    if (this.mine(target) && this.grid.clicked(target)) { this.paint(doc); return true; }
+    const fit = target?.closest?.("[data-fit-set]");
+    if (fit && this.mine(fit) && this.grid.boxOf(fit)) return this.ids.fits.press(fit, { editable: !!this.admin(), done: () => this.paint(doc) });
     const pick = target?.closest?.("[data-cell-settings-pick]");
     if (pick && this.mine(pick)) return this.pickId(pick.dataset.cellSettingsPick, doc);
     const take = target?.closest?.("[data-cell-settings-take]");
@@ -1428,6 +1428,8 @@ export class CellSettings {
   }
 
   onInput(e, doc = globalThis.document) {
+    // A word typed into the picker's search filters its cards in place (EngineIdGrid.typed): the search keeps its caret.
+    if (this.mine(e.target) && this.grid.typed(e.target)) return this.grid.query;
     const query = e.target?.closest?.("[data-cell-settings-query]");
     if (query && this.mine(query)) {
       this.query = query.value;

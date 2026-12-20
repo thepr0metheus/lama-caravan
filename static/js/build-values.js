@@ -191,8 +191,8 @@ export class BuildAliasValues {
 export class PlannedBuild {
   /** A build that keeps no values: the plan's fields over its config — the launch built under the map on an engine ID that starts from
    *  its fields, or while the aliases are not read (launch-config.js LaunchConfig). */
-  static onFields(config) {
-    return new PlannedBuild({ config });
+  static onFields(config, engineId = "") {
+    return new PlannedBuild({ config, engineId });
   }
 
   /** The launch built under the map (machine-build.js) as the plan's Start saves it (#651 step 5.4c): with the values the builder placed
@@ -202,20 +202,20 @@ export class PlannedBuild {
    *  read (`aliases` null) — which ID it is put on and what that starts from are not known, and a start by its fields would stop its
    *  neighbours and save no values (the reader's Important 3 on !1149) —, and where the row says no roles: which fields of the plan keep
    *  a role is not known, and a place on the cards that went into the config alone would leave the line of values unsaid. `cell` names
-   *  the launch in the words of the refusal. */
-  static made({ config, values = null, aliases = null, row = null, cell = "" }) {
+   *  the launch in the words of the refusal; `engineId` the ID it is put on, the build window's pick (#720), which the save names. */
+  static made({ config, values = null, aliases = null, row = null, cell = "", engineId = "" }) {
     if (!aliases) return new PlannedBuild({ config, refusal: t("machinePlanUnread", { cell: String(cell) }) });
-    if (!values) return PlannedBuild.onFields(config);
+    if (!values) return PlannedBuild.onFields(config, engineId);
     if (!PlannedBuild.object(row?.roleFields)) {
       return new PlannedBuild({ config, refusal: t("machinePlanNoRow", { cell: String(cell), engine: String(row?.id || "") }) });
     }
-    return new PlannedBuild({ config, values, aliases, row });
+    return new PlannedBuild({ config, values, aliases, row, engineId });
   }
 
   /** The same build with config `config`: the one a start keeps of a launch (main.js launchConfig — MachineBuild.kept, the start's own
    *  checks) over the one the builder placed its values with. */
   over(config) {
-    return new PlannedBuild({ config, values: this.values, aliases: this.aliases, row: this.row, refusal: this.refusal });
+    return new PlannedBuild({ config, values: this.values, aliases: this.aliases, row: this.row, refusal: this.refusal, engineId: this.engineId });
   }
 
   /** The build of the board's row `server` (its `slotConfig`, `slotValues`, `engineId`) of the engine of registry row `row` (`{ id }` alone
@@ -240,19 +240,19 @@ export class PlannedBuild {
     return new PlannedBuild({ config, values, aliases, row });
   }
 
-  constructor({ config = {}, values = null, aliases = null, row = null, refusal = "" } = {}) {
+  constructor({ config = {}, values = null, aliases = null, row = null, refusal = "", engineId = "" } = {}) {
     // The role words the controller laid on the board's config are a view of the values (AliasRoles.KEY), never saved.
     const { [AliasRoles.KEY]: _view, ...fields } = config || {};
-    Object.assign(this, { config: fields, values, aliases, row, refusal: String(refusal || "") });
+    Object.assign(this, { config: fields, values, aliases, row, refusal: String(refusal || ""), engineId: String(engineId || "") });
   }
 
-  /** What the save keeps of the build with the plan's fields `fields` laid over it: `{ config, values, unwritten }` — `values` null for a
-   *  build that keeps none (the save is sent none), `unwritten` the words naming each role the plan changes that the build's engine ID
-   *  takes no value of (AliasRoles.unwritten: no alias holds it there, or its holder refuses the word). Throws the refusal. */
+  /** What the save keeps of the build with the plan's fields `fields` laid over it: `{ config, values, unwritten, engineId }` — `values` null for a
+   *  build that keeps none (the save is sent none), `unwritten` the words naming each role the plan changes that the build's engine ID takes no
+   *  value of (AliasRoles.unwritten: no alias holds it there, or its holder refuses the word), `engineId` as `made` says. Throws the refusal. */
   laid(fields = {}) {
     if (this.refusal) throw new Error(this.refusal);
     const plan = PlannedBuild.object(fields) || {};
-    if (!this.values) return { config: { ...this.config, ...plan }, values: null, unwritten: [] };
+    if (!this.values) return { config: { ...this.config, ...plan }, values: null, unwritten: [], engineId: this.engineId };
     const kept = CellFields.roleByField(this.row);
     const now = CellFields.ofConfig({ [AliasRoles.KEY]: AliasRoles.laidOf(this.aliases.catalog, this.aliases.number, this.values) }, {}, this.row);
     const config = { ...this.config };
@@ -264,7 +264,7 @@ export class PlannedBuild {
     }
     const placed = this.aliases.placeRoles(roles);
     return { config, values: BuildAliasValues.written(this.values, placed.writes),
-             unwritten: AliasRoles.unwritten(placed, placed.id, t).map((one) => one.words) };
+             unwritten: AliasRoles.unwritten(placed, placed.id, t).map((one) => one.words), engineId: this.engineId };
   }
 
   /** The question of a plan's Start (`question`) with the roles the plan's fields `fields` leave unwritten said before it (`laid`), as

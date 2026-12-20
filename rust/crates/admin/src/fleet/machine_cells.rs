@@ -21,8 +21,14 @@ impl SlotModel {
 
     /// The model it names.
     pub fn path(app: &App, slot: &Value) -> String {
+        Self::named(&app.runners, slot)
+    }
+
+    /// The model it names, by the runners alone: the model field of the runner of its config, else the model its build was saved with.
+    /// What a reader with no controller reads by — the document's move at its opening (`ModelFitsMove`, #720) — and the board alike.
+    pub fn named(runners: &RunnerRegistry, slot: &Value) -> String {
         let config = Self::config_of(slot);
-        let named = app.runners.for_config(&config).model_ref(&config);
+        let named = runners.for_config(&config).model_ref(&config);
         if named.is_empty() { Coerce::text(slot.get("model")) } else { named }
     }
 

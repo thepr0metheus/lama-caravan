@@ -8,8 +8,12 @@ KV cache, presets, autostart, logs, health, slots and OpenAI-compatible routing.
 
 Update caravan-scout before using this runner. The controller checks the scout's
 `prismRuntime.supported` capability and refuses an old scout instead of silently
-starting the stock binary. Selecting a file named PQ2_0/PTQ1_0 selects PrismML in
-the editor; a stock runner refuses these filenames with a specific explanation.
+starting the stock binary. Selecting a file named PQ2_0/PTQ1_0 in the cell
+editor's form selects PrismML, and the form's stock llama.cpp tab stays grey
+with a specific explanation. Since issue #720 the controller does not refuse
+such a file for the stock llama.cpp, and neither do the build window on a
+machine's page and the «Engine ID» field of a saved build: the stock llama.cpp
+refuses the file itself while it reads the header, and the build's log says why.
 Renamed GGUF files may need manual runner selection.
 
 A PrismML cell runs on the version of PrismML's package in use on its machine —

@@ -30,7 +30,7 @@ import { fetchQuestion as stagedQuestion, reportKeyFor, stagedPost } from "./sta
 import { HfPaint } from "./hf-paint.js";
 import { HfRepoView } from "./hf-repo-view.js";
 import { ModelRating } from "./model-rating.js";
-import { ModelEngines } from "./model-engines.js";
+import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { StoreCard } from "./store-card.js";
 import { HF_LANGS, HfFormat, LANG_KEY, hfT, hfText } from "./hf-text.js";
 
@@ -101,10 +101,17 @@ export class HfPage {
       later: this.later,
       onChange: () => { this.renderRepo(); this.renderDock(); },
     });
+    // The engine IDs each model is marked for (issue #720, model-fits.js), asked through the page's own ways: the reading, the picker open
+    // under «+ Engine ID», and the presses on them; only an admin changes a mark, and a refusal is said in the page's own toast. The
+    // repository's head draws them with a live reading.
+    this.fits = new FitHands({
+      reading: new ModelFitsReading({ get: (url) => this.getJson(url), post: (url, body) => this.postJson(url, body) }),
+      editable: () => this.role === "admin",
+      redraw: () => { this.renderList(); this.renderRepo(); },
+      refused: (words) => this.toast(words),
+    });
     this.view = new HfRepoView({ bench: this.bench, catalog: this.catalog, comments: this.comments,
-      // The engine marks and the registry rows they are drawn with (issue #23), read with the ratings: a live reading, so a mark kept
-      // since the view was made is the one it draws.
-      engines: () => ({ marks: this.engines, rows: this.engineRows }) });
+      fits: () => ({ fits: this.fits.reading.fits, ids: this.engineIds, runners: this.engineRows, picker: this.fits.picker, editable: this.fits.editable() }) });
     this.downloads = new HfDownloads({
       commentHtml: (repoId, id) => this.comments.html(repoId, "job", id),
       // The 🤗 by a downloading model opens its repository right here, the download strip staying (issue #46).
@@ -136,9 +143,12 @@ export class HfPage {
     this.listPending = false;
     this.painted = new Map();
     this.ratings = {};
-    // The engines each model is marked for, and the registry rows the marks are drawn with (issue #23), read with the ratings.
-    this.engines = {};
+    // The registry rows the engines' names and icons are drawn with, read with the ratings; the engine IDs a model can be marked for
+    // (GET /api/engine-ids), null until a reading brought them — no table, no marks drawn and no «+ Engine ID» (issue #720).
     this.engineRows = [];
+    this.engineIds = null;
+    // Who reads the page, as /api/auth/me says it: "admin" (also where the caravan has no accounts), "viewer", or "" while it is not known.
+    this.role = "";
   }
 
   // ── requests ──────────────────────────────────────────────────────────────
@@ -219,21 +229,32 @@ export class HfPage {
   }
 
   // What the owner keeps on the models (/api/model-notes): the marks (the owner, 2026-10-28: "and I would see these marks at /models
-  // and /hf"), the engine marks with the registry rows they are drawn with (issue #23) and the comments. A first reading that fails leaves
-  // no marks — a repository with none says nothing either way — and no comment box until a reading succeeds (HfComments.lost); a later one
-  // that fails keeps what was read. Read again when the page comes back into view: both are written at /models too, most likely in another tab.
+  // and /hf"), the registry rows the engines are drawn with and the comments; and the engine IDs each model is marked for (issue #720,
+  // `readFits`). A first reading that fails leaves no marks — a repository with none says nothing either way — and no comment box until a
+  // reading succeeds (HfComments.lost); a later one that fails keeps what was read. Read again when the page comes back into view: they are
+  // written at /models and on a machine's page too, most likely in another tab.
   readNotes() {
+    this.readFits();
     return this.getJson("/api/model-notes")
       .then((answer) => {
         if (answer && answer.ok) {
           this.ratings = answer.ratings || {};
-          this.engines = answer.engines || {};
           this.engineRows = Array.isArray(answer.runners) ? answer.runners : [];
         }
         this.comments.take(answer);
       })
       .catch((err) => this.comments.lost(err))
       .then(() => this.renderAll());
+  }
+
+  // The engine IDs a model can be marked for and the marks (issue #720): a table that did not come keeps the one read before, and marks
+  // that did not come draw none — not «no marks».
+  readFits() {
+    return Promise.all([this.getJson("/api/engine-ids").catch(() => null), this.fits.reading.read(true).catch(() => null)]).then(([ids]) => {
+      if (ids?.ok && Array.isArray(ids.engineIds)) this.engineIds = ids.engineIds;
+      this.renderList();
+      this.renderRepo();
+    });
   }
 
   // Words the markup ships in English, set in the page's language once.
@@ -332,6 +353,9 @@ export class HfPage {
     });
     e.repo.addEventListener("click", (ev) => this.onRepoClick(ev));
     e.repo.addEventListener("change", (ev) => this.onRepoChange(ev));
+    // A word typed into the engine IDs' picker filters its rows in place; Escape shuts it (issue #720).
+    e.repo.addEventListener("input", (ev) => this.fits.typed(ev.target));
+    e.repo.addEventListener("keydown", (ev) => this.fits.escaped(ev));
     e.dock.addEventListener("click", (ev) => this.onDockClick(ev));
     // The comment boxes of the repository's head and of the downloads' rows.
     for (const box of [e.repo, e.dock]) {
@@ -412,11 +436,8 @@ export class HfPage {
   }
 
   onRepoClick(ev) {
-    const engine = ev.target.closest("[data-model-engine]");
-    if (engine && this.activeId) {
-      this.toggleEngine(HfDownloads.modelOf(this.activeId), engine.dataset.modelEngine);
-      return;
-    }
+    // The engine IDs of the repository's model (issue #720): «+ Engine ID», a chip's ×, a row of its picker.
+    if (this.fits.clicked(ev.target)) return;
     const target = ev.target.closest("[data-act]");
     if (!target || !this.activeId) return;
     const id = this.activeId;
@@ -459,27 +480,6 @@ export class HfPage {
         break;
       }
       default: break;
-    }
-  }
-
-  // An engine pressed on the repository's model (issue #23): it joins the model's set, or leaves it when it was already there. The controller
-  // answers the set as it kept it, and the page writes that into the map it read — the list's badges and the head's toggles say the same thing
-  // without a second trip. A refusal says why and changes nothing.
-  async toggleEngine(model, id) {
-    const now = ModelEngines.pressed(ModelEngines.of(this.engines, model, this.engineRows), id);
-    let answer;
-    try {
-      answer = await this.postJson("/api/model-engines", { model, engines: now });
-    } catch {
-      answer = { ok: false, error: hfT("networkError") };
-    }
-    if (answer && answer.ok && Array.isArray(answer.engines)) {
-      if (answer.engines.length) this.engines[model] = answer.engines;
-      else delete this.engines[model];
-      this.renderList();
-      this.renderRepo();
-    } else {
-      this.toast((answer && answer.error) || hfT("errorWord"));
     }
   }
 
@@ -865,6 +865,9 @@ export class HfPage {
       }
     }).catch(() => {});
     this.getJson("/api/auth/me").then((me) => {
+      // Who may change a mark of the engine IDs (issue #720): an admin, and anyone where the caravan keeps no accounts.
+      this.role = !me?.enabled ? (me ? "admin" : "") : me.authenticated ? String(me.role || "") : "";
+      this.renderRepo();
       if (!me || !me.enabled || !me.authenticated) return;
       const chip = $("userChip");
       const menu = $("userMenu");
@@ -1101,7 +1104,7 @@ export class HfPage {
       + (facts.format ? `<span class="hfp-badge is-fmt">${escapeHtml(facts.format)}</span>` : "")
       + `<span class="hfp-icons">${caps}</span>`
       + `<button type="button" class="hfp-star${fav ? " is-on" : ""}" data-act="star" data-t="hf-star" data-t-id="${escapeHtml(facts.id)}" aria-pressed="${fav}" title="${escapeHtml(hfT(fav ? "favRemove" : "favAdd"))}" aria-label="${escapeHtml(hfT(fav ? "favRemove" : "favAdd"))}">${fav ? CaravanIcon.html("favorite") : CaravanIcon.html("favorite-add")}</button></div>`
-      + `<div class="hfp-row-bot"><span class="hfp-meta">${meta.join(`<span class="hfp-dot">·</span>`)}</span><span class="grow"></span>${ModelRating.markHtml(ModelRating.of(this.ratings, HfDownloads.modelOf(facts.id)), hfT)}${ModelEngines.markHtml(HfDownloads.modelOf(facts.id), this.engines, this.engineRows, hfT, hfText.lang)}${local}${shelf}${library}${this.bench.rowHtml(facts.id)}</div>`
+      + `<div class="hfp-row-bot"><span class="hfp-meta">${meta.join(`<span class="hfp-dot">·</span>`)}</span><span class="grow"></span>${ModelRating.markHtml(ModelRating.of(this.ratings, HfDownloads.modelOf(facts.id)), hfT)}${ModelFits.chipsHtml(HfDownloads.modelOf(facts.id), ModelFits.of(this.fits.reading.fits, HfDownloads.modelOf(facts.id)), this.engineIds, this.engineRows, hfT, { language: hfText.lang, day: ModelFits.day(hfText.lang) })}${local}${shelf}${library}${this.bench.rowHtml(facts.id)}</div>`
       + `</div>`;
   }
 
@@ -1140,7 +1143,10 @@ export class HfPage {
     const facts = this.activeId ? this.catalog.repo(this.activeId) : null;
     if (facts && this.pruneSelection(facts.id)) this.renderDock();
     const state = facts ? { ...this.stateFor(facts.id), picks: this.downloads.picks(facts.id) } : {};
+    // The search of the engine IDs' picker, typed in, keeps its caret across the drawing (issue #720).
+    const searching = FitPicker.typedIn(this.doc);
     this.paint(this.el.repo, this.view.html(facts, state));
+    FitPicker.resume(this.el.repo, searching);
   }
 
   renderDock() {

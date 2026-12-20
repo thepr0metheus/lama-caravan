@@ -219,14 +219,6 @@ document.addEventListener("DOMContentLoaded", async () => {
                                   const res = await api("/api/model-rating", { method: "POST", body: { model, rating: kind } });
                                   if (topology) topology.modelRatings = res.ratings;
                                   return res;
-                                },
-                                // An engine mark is the model's too (issue #23): the answer is the set as the controller kept it, written
-                                // into the map the list reads, so a drawing before the next reading does not undo it.
-                                engined: (model, engines) => MACHINE_MODELS.engined(model, engines),
-                                saveEngines: async (model, engines) => {
-                                  const res = await api("/api/model-engines", { method: "POST", body: { model, engines } });
-                                  MACHINE_MODELS.engined(model, res.engines);
-                                  return res;
                                 } });
   // «Forget peak» on a build's row of the machine page (issue #712): the controller forgets the most the build's runs held, and the row the page holds
   // says so, so that a drawing before the next reading does not bring it back. The answer is the block the row holds now.
@@ -240,7 +232,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   // A row pressed takes the page to its model, or — the row picked pressed again — to none (issue #152, #151): the assembly the launch block
   // showed goes from the block, and its choice from the rack with a plan of it not carried out (MachinePick.release) — the path, the lanes and
   // the list speak of one model, or of none.
-  MACHINE_MODELS.bind(document, { read: () => api("/api/model-notes"), redraw: renderTopology,
+  // A mark of an engine ID in the list's column (issue #720) is an admin's word.
+  MACHINE_MODELS.bind(document, { read: () => api("/api/model-notes"), redraw: renderTopology, admin: () => ui.accountRole === "admin",
                                   // A text of the model picked, written where it is looked at (issue #186): the comment /models and /hf keep —
                                   // one for the model, whatever its quants — sent by the one endpoint every page writes it with, and refused in
                                   // the controller's own words, which are said as they are.

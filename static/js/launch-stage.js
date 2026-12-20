@@ -8,7 +8,6 @@ import { CaravanIcon } from "./caravan-icons.js";
 // `noneWords` and `setsWords`), never drawn as an empty card.
 import { t } from "./i18n.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
-import { EngineGroups } from "./engine-groups.js";
 import { QuantCarousel } from "./quant-carousel.js";
 import { escapeHtml } from "./utils.js";
 
@@ -71,34 +70,19 @@ export class LaunchStage {
       + LaunchWorkspace.rows(line.name, view.notes);
   }
 
-  /** The engines: every engine of the registry in a grid, the ones that run the model first; the other group under its own head, where an
-   *  engine carried by a mouse is moved to (`data-engine-group`, machine-build.js `up`); the catalog's tile last. Under them the owner's
-   *  note on the engine picked (issue #53), or that one is to be picked. */
+  /** The engine IDs (issue #720, the owner's variant Б): one grid of every engine ID with an engine (engine-id-grid.js) — the ones the model
+   *  is marked for first, a search, three filters, a star on each card —, each card the builder's (`cardHtml`). While the aliases are not
+   *  read there is no grid, and which absence that is is said: reading, or failed. Under them the owner's note on the engine picked (issue
+   *  #53), or that one is to be picked. */
   static engineHtml(view) {
     const b = view.builder;
-    const cards = b.cards("engine");
-    const main = cards.filter((card) => card.group !== "other");
-    const other = cards.filter((card) => card.group === "other");
-    const catalog = `<a href="${escapeHtml(EngineGroups.href("engines"))}" class="launch-stage-tile is-engine" data-launch-catalog data-t="machine-build-engine-catalog"`
-      + ` aria-label="${escapeHtml(t("engineCatalogOpen"))}" title="${escapeHtml(t("engineCatalogOpen"))}"><span aria-hidden="true">${CaravanIcon.html("add")}</span><span>${escapeHtml(t("pathEngineCatalog"))}</span></a>`;
-    // An empty main group is still where an engine is carried to: it says so.
-    const lead = main.length ? main.map((card) => b.cardHtml(card)).join("") : `<span class="launch-stage-drop">${escapeHtml(t("launchGroupMain"))}</span>`;
-    const words = [...(cards.length ? [] : [b.noneWords("engine")]), ...(view.line?.files?.length ? [] : [b.noneWords("quant")])];
-    const id = b.picked.engine;
+    const reader = b.aliasesRead();
+    const grid = reader.data ? b.ids.grid.html(b.cards("engine"), { host: b.host, words: t, card: (card) => b.cardHtml(card) }) : "";
+    const words = [...(reader.data ? [] : [reader.unreadWords()]), ...(view.line?.files?.length ? [] : [b.noneWords("quant")])];
+    const id = b.runner;
     const note = id ? LaunchWorkspace.enginePanel(id, view.engineRows, view.notes).html
       : `<p class="cw-empty" data-t="cell-engine-note" data-t-state="none">${escapeHtml(t("pathEngineNoteFirst"))}</p>`;
-    // The engines that do not run the model fold under their head (the live page, 2026-11-15: fifteen dim cards took most of the stage under
-    // the four real choices): the head says how many, a press opens them, each with its reason on its card, and the page keeps the choice
-    // (`othersOpen`). Folded or not, the group is where an engine carried by a mouse is moved to (machine-build.js `up`).
-    const open = !!b.othersOpen;
-    const head = other.length
-      ? `<button type="button" class="launch-stage-sub launch-stage-fold" data-build-others data-machine-own aria-expanded="${open}" data-t="machine-build-others"`
-        + ` data-t-state="${open ? "open" : "shut"}">${escapeHtml(t("machineBuildUnavailable"))} · ${other.length} <span aria-hidden="true">${open ? CaravanIcon.html("down") : CaravanIcon.html("right")}</span></button>`
-      : `<h4 class="launch-stage-sub">${escapeHtml(t("machineBuildUnavailable"))}</h4>`;
-    const others = open || !other.length ? `<div class="launch-stage-grid">${other.map((card) => b.cardHtml(card)).join("")}</div>` : "";
-    return `${LaunchStage.pickedHtml(view, "engine")}${LaunchStage.headHtml("bvEngineId", "pathEngineHint")}`
-      + `<div class="launch-stage-grid" data-engine-group="main">${lead}${catalog}</div>`
-      + `<div class="launch-stage-group${open ? " is-open" : ""}" data-engine-group="other">${head}${others}</div>`
+    return `${LaunchStage.pickedHtml(view, "engine")}${LaunchStage.headHtml("bvEngineId", "pathEngineHint")}${grid}`
       + `${LaunchStage.wordsHtml("engine", words)}<div class="launch-stage-note" data-t="machine-build-engine-note">${note}</div>`;
   }
 

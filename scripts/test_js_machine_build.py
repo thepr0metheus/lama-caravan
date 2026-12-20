@@ -6,19 +6,24 @@ switch → 4 Place → the «Power» switch → Talk — and the stage at the ri
 The owner: a launch is built of three parts — the engine (a turbine), the carrier · quant (a cartridge), the setting (sliders). Each part is
 a step of the path, its cards a grid in the stage; a card is pressed, or carried to the path, and the stage moves on to the next step. Once an
 engine and a quant stand there, the lock makes the launch movable: the Place node holds it as a card carried onto a lane as a cell is. The
-builder decides nothing a cell decides: which engine takes which file is the rule it is told (the board's builder tells it, with the
-registry), which engines accept library-file selection is RunnerOffer's (runner-offer.js), and the locked assembly is a cell that is not made
+builder decides nothing a cell decides: the engine step is the grid of the engine IDs (issue #720, the owner's variant Б: engine-id-grid.js),
+the marks of the model — ran, marked, each with its icon — put first (model-fits.js), and no file is refused for its name or kind: the engine reads the file at
+its start and says what it says in the assembly's log; what refuses a card is what the controller refuses too — no engine in the registry, the
+owner's block of the engine for the model, the machine's trial of the engine's version (#223, the gate the board tells it). Which engines take
+no file of the library is RunnerOffer's (runner-offer.js): such a card says so and is not refused. The locked assembly is a cell that is not made
 yet: no cellId and no port, laid on the map under the builder's own key (2026-11-08: a cell is named when it is made and holds a port only
 while it runs). What the path says beside its switches is decided in launch-path-state.js and pinned by scripts/test_js_launch_path.py.
 
 Pinned by value, each claim with its negative:
   * nothing is drawn when no engines were told; with no model picked, every step is shut and the stage says how a launch is made;
   * the path: its steps in order, numbered, each with its value, the first step shown; the stage holds the node shown and no other;
-  * every engine remains visible; incompatible or self-selecting engines cannot be picked; quants by their folder and weight;
-    settings only after an engine;
+  * every engine ID with an engine stands in one grid: marked first, then those on the machine, then the rest; three filters with their
+    counts, a filter with nothing saying so, a word typed hiding the cards it does not find; the star of a card marks the model for the
+    engine ID at the controller and the grid stands in the new order; a viewer has no star; quants by their folder and weight, none refused
+    for the engine ID; settings only after an engine;
   * a node pressed shows its content, the model, the place, the power, the talk too; a node nobody named is refused;
-  * a card put in its place moves the stage on to the next step not done; a card that does not go with what is picked is dim, says why, and
-    is refused; the owner's per-model block refuses selection and keeps the card visible in red;
+  * a card put in its place moves the stage on to the next step not done; a card refused is dim, says why in its reason's place, and is
+    not taken; the owner's per-model block refuses selection and keeps the card visible in red;
   * the choice of the launch on the rack is the builder's: the press that fixes takes it, the press that releases the lock and the drawing
     that leaves the block with nothing picked give it back (issue #171);
   * engine + quant make the launch whole; locked, it is chosen on the map under the builder's key, the stage on the place, the card carried
@@ -89,8 +94,9 @@ const out = {};
 // The page's timers are the harness's and do not keep node alive: a wait is node's own.
 const pause = (await import("node:timers/promises")).setTimeout;
 
-// The registry as the board's builder tells it, and a stand-in for the rule a runner takes a file by (llama-edit.js runnerAvailability is
-// pinned on its own): a GGUF to the GGUF runners, llama.cpp refusing PQ2_0, a folder to vLLM.
+// The registry as the board's builder tells it, and the machine's trial gate of an engine's version (#223; engine-trial-gate.js
+// TrialGate.takes is pinned on its own): it holds nothing back here, a scenario that closes it says so. No rule of which file an engine
+// takes (issue #720): an engine ID is refused by no file's name — PQ2_0 is a file like another under llama.cpp.
 // llama.cpp's row says the fields of its roles as the program does (contract/controller.json `roleFields`): a card of a build on fields
 // is named by its window field, read by the role (#651 step 5.4c).
 const LLAMA_ROLES = JSON.parse((await import("node:fs")).readFileSync(new URL("../contract/controller.json", import.meta.url), "utf8"))
@@ -103,12 +109,8 @@ const ROWS = [
   { id: "ollama", labelKey: "runnerWhisper", artifacts: ["*"], editorTab: false },
   { id: "whisper", labelKey: "runnerWhisper", artifacts: ["whisper-size"] },
 ];
-const takes = (row, file) => {
-  const kind = String(file).endsWith(".gguf") ? "gguf" : "safetensors";
-  if (row.id === "llama-server" && /PQ2_0/.test(file)) return { ok: false, reasonKey: "llamaErrUnsupportedQuantHint" };
-  return (row.artifacts || []).some((a) => a === "*" || a === kind) ? { ok: true } : { ok: false, reasonKey: "runnerNeedsGguf" };
-};
-const runners = { rows: ROWS, takes };
+const gate = () => ({ ok: true });
+const runners = { rows: ROWS, gate };
 const Q4 = "Zeta-GGUF/unsloth/Q4_K_M/zeta-Q4_K_M.gguf";
 const Q8 = "Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf";
 const PQ = "Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf";
@@ -116,7 +118,7 @@ const PQ = "Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf";
 // (MachineModels.build) — what the quant cards read, each with its parts' verdict (issue #136) — and their files and sizes in the same order.
 const lineOf = (name, rows, rest = {}) => {
   const builds = rows.map((row) => MachineModels.build(row));
-  return { name, builds, files: builds.map((build) => build.file), sizes: builds.map((build) => build.gb), launches: [], ...rest };
+  return { name, rated: true, builds, files: builds.map((build) => build.file), sizes: builds.map((build) => build.gb), launches: [], ...rest };
 };
 // The model's cells by their names (cellId): stopped, so none holds a port. The first one's config still names a PORT, as a config saved
 // before 2026-11-07 may: a port is no setting another launch takes. A row that names no cell is none of them.
@@ -150,12 +152,25 @@ const element = (dataset = {}, inside = {}) => {
 // scenario of llama.cpp moved onto values says so (`ON_VALUES`). The launch sets answer says no dictionary: the page reads none.
 const { AliasCatalogReader: PAGE_ALIASES } = await import("../static/js/build-values.js");
 const BV = JSON.parse((await import("node:fs")).readFileSync(new URL("../contract/build_values.json", import.meta.url), "utf8"));
-const ON_FIELDS = { groups: BV.groups, aliases: BV.aliases, unread: 0, engineIds: BV.engineIds,
+// The engine IDs as /api/aliases says them (issue #720): the contract's four, each with the version it resolves to and the machines that
+// lack it — vLLM's is not on "box". Basalt's engine is none the registry of this page knows: its card is no launch.
+const ENGINE_IDS = BV.engineIds.map((row) => ({ ...row, name: null, missingMachines: row.engine === "vllm" ? [{ hostId: "box", name: "Box" }] : [],
+  resolvedVersion: { "llama-server": "v1.1.1", vllm: "0.30.0", basalt: "0.8.0", strata: "v0.2.33" }[row.engine] || null }));
+const ON_FIELDS = { groups: BV.groups, aliases: BV.aliases, unread: 0, engineIds: ENGINE_IDS,
                     roles: BV.aliases.filter((alias) => alias.role).map((alias) => ({ id: alias.role, holder: alias.id })) };
-const ON_VALUES = { ...ON_FIELDS, engineIds: BV.engineIds.map((row) => ({ ...row, fromCommands: row.number === "E1" })) };
+const ON_VALUES = { ...ON_FIELDS, engineIds: ENGINE_IDS.map((row) => ({ ...row, fromCommands: row.number === "E1" })) };
 PAGE_ALIASES.PAGE.data = ON_FIELDS;
+// The marks of the models (GET /api/model-fits, issue #720), read for the page: none of Zeta's at first — the cards stand in the table's
+// order, the ones on the machine first. A word on a mark is the controller's answer (`FITS.post`).
+const { ModelFitsReading } = await import("../static/js/model-fits.js");
+const FITS = ModelFitsReading.PAGE;
+Object.assign(FITS, { fits: {}, state: "read" });
+const fitsSaid = [];
+FITS.post = async (path, body) => { fitsSaid.push([path, body]); const marks = { ...(FITS.fits[body.model] || {}) };
+  if (body.fit) marks[body.engineId] = { source: "manual", at: 1797552000 }; else delete marks[body.engineId];
+  return { ok: true, model: body.model, engineId: body.engineId, fit: body.fit, fits: marks }; };
 let answer = { sets: [{ id: 'cool', name: 'cool', source: 'owner', values: { temperature: 0.2, 'prompt-cache': true, 'top-k': 40 } }], warnings: { "Zeta-GGUF": { strata: true } }, unread: 2 };
-const page = ({ ask = null, models = null } = {}) => {
+const page = ({ ask = null, models = null, admin = false } = {}) => {
   const listeners = {};
   const log = [];
   const plan = new P.MachinePlan();
@@ -174,7 +189,7 @@ const page = ({ ask = null, models = null } = {}) => {
   b.warnings = {}; // This fixture knows the choices; first-read and failed-read absence are pinned separately.
   b.bind(doc, { ask: ask || (async () => { at.asked += 1; if (answer instanceof Error) throw answer; return answer; }),
                 choose: (key) => log.push(["choose", key]), unchoose: (key) => log.push(["unchoose", key]),
-                redraw: () => log.push(["redraw"]), plan, models });
+                redraw: () => log.push(["redraw"]), plan, models, admin: () => admin });
   const fire = (type, e) => (listeners[type] || []).forEach((fn) => fn(e));
   const draw = (line = LINE, extra = {}) => b.html(line, "box", { cells: CELLS, runners, ...extra });
   // A card of the stage: a press on it, or a press that moves.
@@ -189,9 +204,11 @@ const page = ({ ask = null, models = null } = {}) => {
   const x = (kind) => element({ buildEmpty: kind }, { "[data-build-empty]": "self" });
   const click = (target) => fire("click", { target });
   // A launch made whole by presses, as the operator would: the sets read, the engine, the quant.
-  const whole = async () => { await b.readOnce(); draw(); click(card("engine", "llama-server")); draw(); click(card("quant", Q4)); draw(); log.length = 0; };
+  const whole = async () => { await b.readOnce(); draw(); click(card("engine", "E1")); draw(); click(card("quant", Q4)); draw(); log.length = 0; };
   return { b, log, plan, at, panel, rail, stage, ghosts, listeners, doc, fire, draw, whole, card, step, x, click };
 };
+// The engine IDs' cards a typed word hides (issue #720): their outer node says it, by the words the search finds them by.
+const hiddenOf = (html) => [...html.matchAll(/<div class="launch-card-wrap is-engine is-fit" data-fit-words="[^"]*" hidden><button[^>]*data-build-key="([^"]+)"/g)].map((m) => m[1]);
 const cardsOf = (html, kind) => [...html.matchAll(new RegExp(`data-build-card="${kind}" data-build-key="([^"]*)"[^>]*data-t-state="([a-z]+)"(?: title="([^"]*)")?`, "g"))].map((m) => [m[1], m[2], m[3] || ""]);
 const words = (html, id) => [...html.matchAll(new RegExp(`data-t="machine-build-none" data-t-id="${id}(?:-\\d+)?">([^<]*)<`, "g"))].map((m) => m[1]);
 const unescape = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -220,21 +237,28 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.binds = (A.listeners.click || []).length;
   const html = A.draw();
   const partsSame = html === `${A.b.parts.shell}${A.b.parts.path}${A.b.parts.stage}</section>`;
-  // The engines that do not run the model fold under their head (the live page, 2026-11-15); a press on it opens them, the page keeps it.
-  const fold = (h) => (h.match(/data-t="machine-build-others" data-t-state="([a-z]+)">([^<]*)</) || []).slice(1);
-  const folded = { head: fold(html), shown: cardsOf(html, "engine").map(([key]) => key) };
+  // The engine IDs (issue #720, the owner's variant Б): one grid of every engine ID with an engine — the ones whose version is on the
+  // machine first —, its filters with how many each shows, a filter that shows nothing saying so, «Show all», a word typed, and a press in
+  // another grid's box, which is not this one's.
+  const grid = (h) => ({ cards: cardsOf(h, "engine").map(([key, state]) => [key, state]), hidden: hiddenOf(h),
+    pills: [...h.matchAll(/data-fit-filter="([a-z]+)" aria-pressed="(true|false)" data-t="fit-grid-filter" data-t-id="[a-z]+">([^<]*)</g)].map((m) => [m[1], m[2] === "true", m[3]]),
+    empty: (h.match(/data-t="fit-grid-empty" data-t-state="([a-z]+)"( data-fit-none)?( hidden)?/) || []).slice(1).map((one) => one || "") });
+  const inGrid = (data, at, id = "build") => element(data, { "[data-fit-grid]": { dataset: { fitGrid: id } }, [at]: "self" });
+  const seen = { first: grid(html) };
   A.log.length = 0;
-  A.click(element({}, { "[data-build-others]": "self" }));
-  const opened = A.draw();
-  folded.opened = { open: A.b.othersOpen, log: A.log.splice(0), head: fold(opened), shown: cardsOf(opened, "engine").map(([key]) => key),
-                    kept: fold(A.draw())[0], reasons: [...opened.split('data-engine-group="other"')[1].matchAll(/data-build-key="([^"]+)"[\s\S]*?<small[^>]*>([^<]*)<\/small>/g)].map((m) => [m[1], m[2] !== ""]) };
-  A.click(element({}, { "[data-build-others]": "self" }));
-  folded.again = [A.b.othersOpen, fold(A.draw())[0]];
-  A.log.length = 0;
-  out.folded = folded;
-  A.b.othersOpen = true;
+  A.click(inGrid({ fitFilter: "host" }, "[data-fit-filter]"));
+  seen.host = { ...grid(A.draw()), log: A.log.splice(0) };
+  A.click(inGrid({ fitFilter: "fit" }, "[data-fit-filter]"));
+  seen.fit = { ...grid(A.draw()), log: A.log.splice(0) };
+  A.click(inGrid({}, "[data-fit-reset]"));
+  seen.reset = { ...grid(A.draw()), log: A.log.splice(0), filter: A.b.ids.grid.filter };
+  A.b.ids.grid.search("strata");
+  seen.typed = grid(A.draw());
+  A.b.ids.grid.reset();
+  A.click(inGrid({ fitFilter: "fit" }, "[data-fit-filter]", "c22011"));
+  seen.other = { filter: A.b.ids.grid.filter, log: A.log.splice(0) };
+  out.grid = seen;
   const all = A.draw();
-  A.b.othersOpen = false;
   out.fresh = { steps: steps(html), stage: stageOf(html), engines: cardsOf(all, "engine"), quantCards: cardsOf(html, "quant").length, paramCards: cardsOf(html, "params").length,
                 state: (html.match(/data-t="machine-build" data-t-id="[^"]*" data-t-state="([a-z]+)"/) || [])[1], next: nexts(html), shut: shut(html), cargo: cargo(html) !== "",
                 path: /<nav class="launch-path" aria-label="The launch path" data-t="machine-build-path"/.test(html), workspace: /data-launch-workspace/.test(html),
@@ -329,24 +353,26 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                  words: [...html.matchAll(/data-build-card="quant"[\s\S]*?launch-quant-card-name">([^<]*)<\/span>/g)].map((m) => m[1]),
                  title: MachineModels.sizesTitle(pair) };
 }
-// The main way: an engine, the stage on to the quants, a dim card refused, the quant — whole, the stage on to the settings; a set; another engine.
+// The main way: an engine ID, the stage on to the quants, no file refused, the quant — whole, the stage on to the settings; a set; another
+// engine ID.
 {
   const C = page();
   await C.b.readOnce();
   C.draw();
   C.log.length = 0;
-  C.click(C.card("engine", "llama-server"));
+  C.click(C.card("engine", "E1"));
   let html = C.draw();
   out.engine = { picked: { ...C.b.picked }, launch: C.b.launch(), server: C.b.server(), step: C.b.step, log: C.log.splice(0), stage: stageOf(html), quants: cardsOf(html, "quant"),
                  steps: steps(html), next: nexts(html) };
-  out.dimPress = [C.b.press("quant", PQ), C.b.picked.quant];
-  // Issue #168: the file was taken while no engine stood there, then llama.cpp went in under it and cannot read it. The file keeps its
-  // place, the launch is not whole — the state line says step one again, the lock has nothing to fix, the map gets no launch to lay.
+  // Issue #720: no file is refused for an engine ID — PQ2_0 is taken under llama.cpp and the launch is whole with it; the engine reads the
+  // file at its start, and its log and the loads that failed (#155) say what it says.
+  out.dimPress = [C.b.press("quant", PQ), C.b.picked.quant, C.b.state()];
+  // Issue #168, as #720 leaves it: a file taken while no engine ID stood there keeps its place, and an engine ID put beside it makes the
+  // launch whole.
   C.b.unpick("engine");
-  C.b.press("quant", PQ);
   C.draw();
   C.log.length = 0;
-  C.b.press("engine", "llama-server");
+  C.b.press("engine", "E1");
   html = C.draw();
   out.engineAfterQuant = { picked: { ...C.b.picked }, state: C.b.state(), launch: C.b.launch(), server: C.b.server(), log: C.log.splice(0),
                            phase: (html.match(/data-t="machine-build-phase" data-t-state="([a-z]+)"/) || [])[1],
@@ -354,14 +380,12 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                            lock: (html.match(/data-t="launch-safety-toggle" data-t-id="new:fix" data-t-state="([a-z]+)"/) || [])[1] || null };
   C.b.unpick("quant");
   C.click(C.step("engine"));
-  C.b.othersOpen = true;
   html = C.draw();
-  C.b.othersOpen = false;
-  out.engineAgain = { unwanted: cardsOf(html, "engine").find(([key]) => key === "strata"), llama: cardsOf(html, "engine").find(([key]) => key === "llama-server")?.[1],
-                      tick: /data-build-key="llama-server"[^>]*>[\s\S]*?machine-build-tick/.test(html.split("data-build-key=\"strata\"")[0]),
+  out.engineAgain = { unwanted: cardsOf(html, "engine").find(([key]) => key === "E4"), llama: cardsOf(html, "engine").find(([key]) => key === "E1")?.[1],
+                      tick: /data-build-key="E1"[^>]*>[\s\S]*?machine-build-tick/.test(html.split('data-build-key="E3"')[0]),
                       picked: (html.match(/<div class="launch-stage-picked"><span>Picked: <b>([^<]*)<\/b><\/span><button type="button" class="launch-stage-empty" data-build-empty="engine" data-machine-own data-t="machine-build-empty" data-t-id="engine">/) || [])[1] ?? null,
                       press: (html.match(/data-build-empty="engine"[^>]*>([\s\S]*?)<\/button>/) || [])[1] ?? null,
-                      why: (html.match(/data-build-key="strata"[\s\S]*?<small>([^<]*)<\/small>/) || [])[1] ?? null };
+                      why: (html.match(/data-build-key="E4"[\s\S]*?<span class="fit-card-reason is-why">([^<]*)<\/span>/) || [])[1] ?? null };
   // Issue #132: what the press over a step's cards says in each language, beside the two things its old words were taken for — the «4 · Place»
   // node of the path and the disk clean-up's «Free up space…».
   out.pressWords = {};
@@ -404,7 +428,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   C.click(C.step("engine"));
   C.b.engineBlock("Zeta-GGUF", "strata", false);
   C.log.length = 0;
-  C.click(C.card("engine", "strata"));
+  C.click(C.card("engine", "E4"));
   html = C.draw();
   out.otherEngine = { picked: { ...C.b.picked }, server: C.b.server(), step: C.b.step, log: C.log.splice(0) };
 }
@@ -427,12 +451,12 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   // llama.cpp's E1 starts from its values here: the maker's numbers go on as values (#651 step 5.4c).
   PAGE_ALIASES.PAGE.data = ON_VALUES;
   const M = page({ ask: async () => ({ ...answer, makerNow: { "Zeta-GGUF": { temperature: 1.0, "top-k": 64 }, "Other-GGUF": { "top-p": 0.9 } } }) });
-  const llama = { rows: ROWS.map((r) => (r.id === "llama-server" ? { ...r, llamaConfig: true } : r)), takes };
+  const llama = { rows: ROWS.map((r) => (r.id === "llama-server" ? { ...r, llamaConfig: true } : r)), gate };
   const drawn = (line = LINE) => M.draw(line, { runners: llama });
   const paramsStage = (line = LINE) => { drawn(line); M.click(M.step("params")); return drawn(line); };
   await M.b.readOnce();
   drawn();
-  M.click(M.card("engine", "llama-server"));
+  M.click(M.card("engine", "E1"));
   let html = paramsStage();
   const offered = cardsOf(html, "params").map(([key]) => key);
   const words = M.b.params().find((card) => card.key === "maker").values;
@@ -444,12 +468,12 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   // Another model picked empties the steps (follow): its engine is picked again, and its settings read.
   const other = { ...LINE, name: "Nameless-GGUF" };
   drawn(other);
-  M.click(M.card("engine", "llama-server"));
+  M.click(M.card("engine", "E1"));
   out.makerOtherModel = cardsOf(paramsStage(other), "params").map(([key]) => key);
   const plain = page({ ask: async () => ({ ...answer, makerNow: { "Zeta-GGUF": { temperature: 1.0 } } }) });
   await plain.b.readOnce();
   plain.draw();
-  plain.click(plain.card("engine", "llama-server"));
+  plain.click(plain.card("engine", "E1"));
   plain.draw();
   plain.click(plain.step("params"));
   out.makerNoFlags = cardsOf(plain.draw(), "params").map(([key]) => key);
@@ -461,11 +485,11 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
 {
   const SET = { ...LINE, launches: [{ cellId: "c22007", port: null, slotConfig: { RUNNER: "llama-server", MODEL_FILE: Q4, MODEL_NAME: "zeta", MAIN_GPU: "0",
     CTX_SIZE: "5000", PARALLEL: "3", TEMPERATURE: "1.0", TOP_K: "040", CACHE_PROMPT: "", ENABLE_THINKING: "", MMAP: "", ENABLE_WEBUI: "0" } }] };
-  const llama = { rows: ROWS.map((r) => (r.id === "llama-server" ? { ...r, llamaConfig: true } : r)), takes };
+  const llama = { rows: ROWS.map((r) => (r.id === "llama-server" ? { ...r, llamaConfig: true } : r)), gate };
   const W = page();
   const drawn = () => W.draw(SET, { runners: llama });
   await W.b.readOnce();
-  drawn(); W.click(W.card("engine", "llama-server")); drawn(); W.click(W.card("quant", Q4)); drawn(); W.click(W.step("params"));
+  drawn(); W.click(W.card("engine", "E1")); drawn(); W.click(W.card("quant", Q4)); drawn(); W.click(W.step("params"));
   const hovers = Object.fromEntries(cardsOf(drawn(), "params").map(([key, , title]) => [key, unescape(title)]));
   W.click(W.card("params", "cell:c22007"));
   const own = W.b.launch();
@@ -597,7 +621,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   await G.b.readOnce();
   G.draw();
   G.log.length = 0;
-  const llama = G.card("engine", "llama-server");
+  const llama = G.card("engine", "E1");
   G.fire("pointerdown", { button: 0, pointerType: "mouse", clientX: 100, clientY: 100, target: llama });
   G.fire("pointermove", { buttons: 1, clientX: 102, clientY: 101 });
   out.carrySlop = { carrying: G.panel.classes.has("is-carrying"), ghosts: G.ghosts.length, busy: G.b.busy };
@@ -626,11 +650,12 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   G.fire("pointerup", { clientX: 110, clientY: 300 });
   out.offPath = { quant: G.b.picked.quant, log: G.log.splice(0) };
   await pause(5);
-  G.fire("pointerdown", { button: 0, pointerType: "mouse", clientX: 100, clientY: 100, target: G.card("quant", PQ, { dim: true }) });
+  // A dim card — Basalt's engine ID, whose engine this page's registry does not know (issue #720: no file is dim for its name any more).
+  G.fire("pointerdown", { button: 0, pointerType: "mouse", clientX: 100, clientY: 100, target: G.card("engine", "E3", { dim: true }) });
   G.at.under = G.rail;
   G.fire("pointermove", { buttons: 1, clientX: 100, clientY: 200, preventDefault() {} });
   G.fire("pointerup", { clientX: 100, clientY: 200 });
-  out.dimCarry = { quant: G.b.picked.quant, carrying: G.panel.classes.has("is-carrying"), ghosts: G.ghosts.length, log: G.log.splice(0) };
+  out.dimCarry = { engine: G.b.picked.engine, quant: G.b.picked.quant, carrying: G.panel.classes.has("is-carrying"), ghosts: G.ghosts.length, log: G.log.splice(0) };
   // Sideways a mouse carries too: the shelf it once dragged along is a grid now, and a move in any way is the card's.
   const q4 = G.card("quant", Q4);
   G.at.under = null;
@@ -652,7 +677,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
 {
   const K = page();
   K.draw();
-  const llama = K.card("engine", "llama-server");
+  const llama = K.card("engine", "E1");
   K.at.under = K.rail;
   K.fire("pointerdown", { button: 0, pointerType: "mouse", clientX: 100, clientY: 100, target: llama });
   K.fire("pointermove", { buttons: 1, clientX: 101, clientY: 160, preventDefault() {} });
@@ -715,8 +740,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const bindings = [];
   // An assembly whole and drawn, the stage on its engines.
   models.buildRailHtml();
-  build.picked = { engine: "llama-server", quant: Q4, params: "" };
-  build.held = { engine: build.cards("engine").find((c) => c.key === "llama-server"), quant: build.cards("quant").find((c) => c.key === Q4), params: null };
+  build.picked = { engine: "E1", quant: Q4, params: "" };
+  build.held = { engine: build.cards("engine").find((c) => c.key === "E1"), quant: build.cards("quant").find((c) => c.key === Q4), params: null };
   build.step = "engine";
   models.buildRailHtml();
   // Nothing changed: nothing written.
@@ -744,7 +769,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   root.ownerDocument.activeElement = { matches: (sel) => sel === "[data-model-text-input]", dataset: { modelTextFor: "Zeta-GGUF", modelTextField: "comment" },
                                        selectionStart: 5, selectionEnd: 5 };
   build.engineCatalog = [{ id: "llama-server", name: "My llama", note: "fast", labelKey: "runnerLlama", registered: true },
-                         { id: "vllm", name: "vLLM", note: "", labelKey: "runnerVllm", registered: true }];
+                         { id: "vllm", name: "vLLM", note: "batches", labelKey: "runnerVllm", registered: true }];
   models.patchBuild(root, () => {});
   out.patchTyped = { writes: writes.map(([w]) => w), ...typed };
   root.ownerDocument.activeElement = null;
@@ -761,7 +786,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   await H.whole();
   H.b.made();
   out.made = { picked: { ...H.b.picked }, launch: H.b.launch(), server: H.b.server(), owns: H.b.owns("new"), model: H.b.model, host: H.b.host, step: H.b.step };
-  H.click(H.card("engine", "llama-server"));
+  H.click(H.card("engine", "E1"));
   const alpha = lineOf("Alpha", []);
   H.b.html(alpha, "box", { cells: CELLS, runners });
   out.otherModel = { picked: { ...H.b.picked }, model: H.b.model, step: H.b.step };
@@ -770,66 +795,68 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const quantWords = words(H.b.html(alpha, "box", { cells: CELLS, runners }), "quant");
   out.noFiles = { engines: engineWords, quants: quantWords };
 }
-// issue #52: the owner's engine note rides on the catalog rows; an engine card's hover says the name and the note, no note is the name alone.
+// issue #52: the owner's engine note rides on the catalog rows; an engine ID's card names its engine as the catalog does — the owner's own
+// name first — and its hover says that name, the ID and the note; no note is the name alone. Issue #156: an engine with no icon of its own
+// wears the one neutral mark of every page that draws an engine (engine-mark.js).
 {
   const N = page();
   N.b.engineCatalog = [
     { id: "llama-server", name: "My llama", note: "Runs on the GPU", labelKey: "runnerLlama", registered: true },
     { id: "vllm", name: null, labelKey: "runnerVllm", registered: true },
-    { id: "vortex", name: "Vortex", note: "A group of my own", registered: false },
-    // issue #143: a runner that describes itself, with no note of the owner's (this page's registry has no InferSSD: the card is dim).
-    { id: "inferssd", name: null, labelKey: "runnerInferssd", noteKey: "runnerInferssdNote", registered: true },
+    { id: "basalt", name: "Basalt", note: "A group of my own", registered: false },
   ];
-  N.draw();
-  N.b.othersOpen = true;
-  out.engineNotes = cardsOf(N.draw(), "engine");
-  out.inferssdNote = en.runnerInferssdNote;
-  // Issue #156: an engine with no icon of its own wears the one neutral mark of every page that draws an engine (engine-mark.js).
+  const html = N.draw();
+  out.engineNotes = cardsOf(html, "engine");
+  out.engineNames = [...html.matchAll(/data-build-key="(E\d)"[^>]*><span class="fit-card-top"><span class="fit-card-name">([^<]*)<\/span><span class="fit-card-eid">([^<]*)</g)].map((m) => m.slice(1));
   out.engineMarks = { cards: Object.fromEntries(N.b.engines().map((card) => [card.key, card.mark])),
                       neutral: (await import("../static/js/engine-mark.js")).EngineMark.NEUTRAL };
-  N.b.othersOpen = false;
 }
-// #482 and #484: the real form rule, the registry sent by the controller, and the reported library header.
+// Issue #720 over #482 and #484: the engine IDs stand in the order of the table and the marks — whatever the order of the registry and
+// whatever the model's header says —, and the Qwen4 file of #484 is taken under llama.cpp: no engine is refused for a file.
 {
-  const { runnerAvailability } = await import("../static/js/llama-edit.js");
   const { setState } = await import("../static/js/state.js");
   const registry = JSON.parse((await import("node:fs")).readFileSync(new URL("../contract/controller.json", import.meta.url), "utf8")).runners;
-  const llama = "llama-server";
-  const test = (arch, file, ids, pickLlama) => {
-    const rows = registry.filter(({ id }) => ids.includes(id));
-    const meta = { path: file, kind: "model", sizeGb: 16, parts: 2, partsFound: 2,
-      ggufMeta: { architecture: arch, sttVariant: "" } };
-    const line = lineOf("architecture-offers", [meta]);
-    const N = page();
-    setState({ runners: rows, models: [meta], artifacts: [] });
-    const draw = (order) => N.draw(line, { runners: { rows: order, takes: (row, path) => runnerAvailability(row, "", path) } });
-    const keys = (html) => cardsOf(html, "engine").map(([key]) => key);
-    const ordered = keys(draw(rows));
-    const reversed = keys(draw([...rows].reverse()));
-    if (!pickLlama) return [ordered, reversed];
-    N.click(N.card("engine", llama));
-    const quants = cardsOf(draw(rows), "quant");
-    N.click(N.card("quant", file));
-    draw(rows);
-    return [ordered, reversed, quants, N.b.picked.quant];
-  };
   const qwen = "Qwen4-35B-A3B-GGUF/unsloth/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf";
-  out.qwen484 = [qwen, test("qwen4exp", qwen, [llama, "strata"], true)];
-  // #482, the report's second step: the llama.cpp tile itself, «Other engines» open — its group, its state, whether it is refused and
-  // what stands under its name (the speech hint stood there). A header with no width is one Strata claims; 2048 is the width of
-  // Unsloth's own file, which Strata does not (#546).
-  out.qwen482tile = [{}, { embeddingLength: 2048 }].map((width) => {
-    const rows = registry.filter(({ id }) => [llama, "strata"].includes(id));
-    const meta = { path: qwen, kind: "model", sizeGb: 16, parts: 2, partsFound: 2, ggufMeta: { architecture: "qwen4exp", sttVariant: "", ...width } };
-    const N = page();
-    N.b.othersOpen = true;
-    setState({ runners: rows, models: [meta], artifacts: [] });
-    const html = N.draw(lineOf("architecture-offers", [meta]), { runners: { rows, takes: (row, path) => runnerAvailability(row, "", path) } });
-    const [card = "", group = ""] = html.match(/data-engine-group="([a-z]+)"><button[^>]*data-build-key="llama-server"[\s\S]*?<\/button>/) || [];
-    return [group, (card.match(/data-t-state="([a-z]+)"/) || [])[1] || "", card.includes('aria-disabled="true"'), unescape((card.match(/<small>([^<]*)<\/small>/) || [])[1] || "")];
-  });
-  out.deepseek484 = test("deepseek41", "DeepSeek-V4.1/author/IQ1_M/d-00001-of-00002.gguf", [llama, "strata-ds", "inferssd"], false);
+  const meta = { path: qwen, kind: "model", sizeGb: 16, parts: 2, partsFound: 2, ggufMeta: { architecture: "qwen4exp", sttVariant: "" } };
+  const line = lineOf("architecture-offers", [meta]);
+  const rows = registry.filter(({ id }) => ["llama-server", "strata"].includes(id));
+  setState({ runners: rows, models: [meta], artifacts: [] });
+  const N = page();
+  const keys = (order) => cardsOf(N.draw(line, { runners: { rows: order, gate } }), "engine").map(([key, state]) => [key, state]);
+  const ordered = keys(rows), reversed = keys([...rows].reverse());
+  N.click(N.card("engine", "E1"));
+  const quants = cardsOf(N.draw(line, { runners: { rows, gate } }), "quant").map(([key, state]) => [key, state]);
+  N.click(N.card("quant", qwen));
+  out.anyFile = { ordered, reversed, quants, picked: N.b.picked.quant, state: N.b.state() };
   setState({ runners: [], models: [], artifacts: [] });
+}
+// The machine's trial gate of an engine's version (#223) refuses a card, saying why in the reason's place: the controller refuses that start
+// too. Its card is dim and not picked.
+{
+  const G2 = page();
+  const closed = { rows: ROWS, gate: (row) => (row.id === "strata" ? { ok: false, reason: "Strata v0.2.33 failed its trial here" } : { ok: true }) };
+  const html = G2.draw(LINE, { runners: closed });
+  out.gated = { card: cardsOf(html, "engine").find(([key]) => key === "E4"), why: (html.match(/data-build-key="E4"[\s\S]*?<span class="fit-card-reason is-why">([^<]*)</) || [])[1] ?? null,
+                pick: G2.b.pick("engine", "E4"), picked: G2.b.picked.engine };
+}
+// Issue #720: the star of a card marks the model for the engine ID at the controller (POST /api/model-fits) and the grid stands in the order
+// the marks put it now — the marked card first; the star again takes the mark off. A viewer has no star to press.
+{
+  const S2 = page({ admin: true });
+  const first = S2.draw();
+  const stars = (h) => [...h.matchAll(/class="fit-card-star( is-on)?" data-fit-set="([^"]+)" data-fit-for="([^"]+)" data-fit-to="(on|off)"/g)].map((m) => [m[2], m[3], m[4]]);
+  const star = (number, to) => element({ fitSet: number, fitFor: "Zeta-GGUF", fitTo: to }, { '[data-fit-grid="build"] [data-fit-set]': "self" });
+  S2.log.length = 0;
+  S2.click(star("E2", "on"));
+  await pause(0);
+  const after = S2.draw();
+  out.star = { first: stars(first), said: fitsSaid.splice(0), log: S2.log.splice(0), order: cardsOf(after, "engine").map(([key]) => key), stars: stars(after),
+               badge: (after.match(/data-build-key="E2"[\s\S]*?<span class="fit-badge is-manual">([^<]*)</) || [])[1] ?? null };
+  S2.click(star("E2", "off"));
+  await pause(0);
+  out.starOff = { said: fitsSaid.splice(0), order: cardsOf(S2.draw(), "engine").map(([key]) => key) };
+  out.starViewer = stars(page().draw()).length;
+  Object.assign(FITS, { fits: {} });
 }
 // A file straight in the library: its card is named by the file, which is the model's name — the launch is not called "x · x".
 {
@@ -838,7 +865,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   await L.b.readOnce();
   const line = lineOf(flat, [{ path: flat, sizeGb: 5 }]);
   L.draw(line);
-  L.click(L.card("engine", "llama-server"));
+  L.click(L.card("engine", "E1"));
   L.draw(line);
   L.click(L.card("quant", flat));
   out.flatName = L.b.launch()?.name ?? null;
@@ -865,11 +892,11 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   D.click(D.card("quant", SHORT));
   const press = { picked: D.b.picked.quant, step: D.b.step, log: D.log.splice(0) };
   const pick = D.b.pick("quant", SHORT);
-  // An engine that does not take the file: the card says the parts first, then the engine's reason, and stays dim.
-  D.click(D.card("engine", "vllm"));
+  // Another engine ID: the card says its parts alone — no engine refuses a file (issue #720) — and stays dim for them.
+  D.click(D.card("engine", "E2"));
   D.click(D.step("quant"));
   const vllm = D.draw(deep);
-  D.click(D.card("engine", "llama-server"));
+  D.click(D.card("engine", "E1"));
   D.click(D.step("quant"));
   D.draw(deep);
   D.click(D.card("quant", WHOLE));
@@ -903,10 +930,10 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   F.draw(tried);
   F.click(F.step("quant"));
   const noEngine = F.draw(tried);
-  F.click(F.card("engine", "strata"));
+  F.click(F.card("engine", "E4"));
   F.click(F.step("quant"));
   const strata = F.draw(tried);
-  F.click(F.card("engine", "llama-server"));
+  F.click(F.card("engine", "E1"));
   F.click(F.step("quant"));
   const llama = F.draw(tried);
   F.click(F.card("quant", TRIED));
@@ -928,7 +955,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     if (read !== "") await R.b.readOnce();
     R.draw();
     R.b.warnings = {};
-    R.click(R.card("engine", "strata"));
+    R.click(R.card("engine", "E4"));
     R.click(R.step("params"));
     return words(R.draw(), "params");
   };
@@ -938,7 +965,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   const f = page({ ask: async () => { throw new Error("down"); } });
   await f.b.readOnce();
   f.draw();
-  f.click(f.card("engine", "llama-server"));
+  f.click(f.card("engine", "E1"));
   f.click(f.step("params"));
   const h = f.draw();
   out.failed = { read: f.b.read, words: words(h, "params"), cards: cardsOf(h, "params").map(([k]) => k) };
@@ -1020,6 +1047,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     const capOf = (h) => (h.match(/data-build-step="engine"[^>]*>[\s\S]*?<small>([^<]*)<\/small>/) || [])[1] ?? null;
     const engineOf = (h) => (steps(h).find(([kind]) => kind === "engine") || []).slice(1);
     const kept = { cell: { runnerId: "llama-server" }, server: { engineId: "E2" } };
+    const pageData = reader.data;
     reader.data = { groups: [], aliases: [], roles: [], unread: 0, engineIds: [
       { number: "E1", name: "", engine: "llama-server", version: { kind: "package" }, resolvedVersion: "v1.1.0" },
       { number: "E2", name: "probe", engine: "llama-server", version: { kind: "exact" }, resolvedVersion: "b12854" },
@@ -1028,6 +1056,10 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     const strayId = drawCell(insp("running", { cell: { runnerId: "llama-server" }, server: { engineId: "E3" } }));
     reader.data = null;
     const unread = drawCell(insp("running", kept));
+    // The page's reading as the scenarios after this one know it — the builder's engine IDs are its cards (issue #720) —, once the reading
+    // the unread drawing asked for has answered (it would write over it).
+    await reader.asking?.catch(() => null);
+    reader.data = pageData;
     out.cells.engineId = { onE2: [engineOf(onE2), capOf(onE2)], stray: engineOf(strayId), unread: [engineOf(unread), capOf(unread)] };
   }
   // Issue #149: a saved assembly whose model the library lacks — the board said so once a cell (`lack`, MachineModels.lack, the Quant
@@ -1342,7 +1374,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   await W.b.readOnce();
   const twin = { ...LINE, launches: [...LINE.launches, { cellId: "c5a5a5a5a", port: null, slotConfig: { ...LINE.launches[0].slotConfig, PORT: "22013" } }] };
   W.draw(twin);
-  W.click(W.card("engine", "llama-server"));
+  W.click(W.card("engine", "E1"));
   W.draw(twin);
   out.distinctWired = W.b.cards("params").map((card) => card.key).filter((key) => key.startsWith("cell:"));
   out.setKey = [B.MachineBuild.setKey({ b: 1, a: 2 }) === B.MachineBuild.setKey({ a: 2, b: 1 }), B.MachineBuild.setKey({ a: 1 }) === B.MachineBuild.setKey({ a: 2 })];
@@ -1362,7 +1394,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   await M.b.readOnce();
   const drawFor = (line) => M.b.html(line, "box", { cells: told, runners });
   drawFor(LINE);
-  M.click(M.card("engine", "llama-server")); drawFor(LINE);
+  M.click(M.card("engine", "E1")); drawFor(LINE);
   M.click(M.card("quant", Q4)); drawFor(LINE);
   const draft = { ...M.b.picked };
   // An assembly of the model picked: the pick stays, and so does its draft.
@@ -1424,7 +1456,7 @@ out.setting = ["CTX_SIZE", "TEMPERATURE", "RUNNER", "MODEL_FILE", "MMPROJ_FILE",
   const reader = AliasCatalogReader.PAGE;
   const kept = { data: reader.data, asking: reader.asking };
   const kb = new B.MachineBuild();
-  kb.drawn = { ...kb.drawn, runners: { rows: [{ id: "llama-server", roleFields: { context: ["CTX_SIZE"] } }], takes } };
+  kb.drawn = { ...kb.drawn, runners: { rows: [{ id: "llama-server", roleFields: { context: ["CTX_SIZE"] } }], gate } };
   const server = { cellId: "c1", engineId: "E1", slotConfig: { RUNNER: "llama-server", MODEL_FILE: "m.gguf" }, slotValues: { "u-window": "16384" } };
   reader.data = { groups: [{ id: "g", label: "G" }], unread: 0, roles: [{ id: "context", holder: "u-window" }],
     aliases: [{ id: "u-window", name: "u-window", group: "g", place: 1, template: { type: "number", integer: true, min: 0 }, commands: { E1: { words: ["--ctx-size", "{v}"] } } }],
@@ -1443,6 +1475,7 @@ out.setting = ["CTX_SIZE", "TEMPERATURE", "RUNNER", "MODEL_FILE", "MMPROJ_FILE",
 ''' + emit("out")
 
 Q4 = "Zeta-GGUF/unsloth/Q4_K_M/zeta-Q4_K_M.gguf"
+Q8 = "Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf"
 
 
 def section_drawing(got):
@@ -1467,18 +1500,28 @@ def section_drawing(got):
     check([s[4] for s in f["steps"]] == ["Zeta-GGUF", "Select engine", "Select quant", "No set", "after the lock", "when it runs"]
           and [s[3] for s in f["steps"]] == ["done", "next", "open", "open", "open", "open"],
           f"узел модели называет модель; шаги говорят, что не выбрано; негатив: место «после фиксации», разговор «когда заработает» (получено {f['steps']})")
-    check([k for k, _, _ in f["engines"]] == ["llama-server", "strata", "vllm", "voice-clone", "ollama", "whisper"],
-          f"видны все движки реестра, включая несовместимые и выбирающие собственные веса (получено {f['engines']})")
-    fo = got["folded"]
-    check(fo["head"] == ["shut", "Other engines · 4 "] and fo["shown"] == ["llama-server", "strata"],
-          f"движки, что модель не запускают, свёрнуты под своей шапкой «Other engines · 4 ▸» (живая страница, 2026-11-15: пятнадцать тусклых карточек "
-          f"заняли сцену); negative: на виду только те, что её запускают (получено {fo['head']}, {fo['shown']})")
-    op = fo["opened"]
-    check(op["open"] is True and op["log"] == [["redraw"]] and op["head"] == ["open", "Other engines · 4 "]
-          and op["shown"] == ["llama-server", "strata", "vllm", "voice-clone", "ollama", "whisper"] and op["kept"] == "open"
-          and all(said for _, said in op["reasons"]) and fo["again"] == [False, "shut"],
-          f"нажатие на шапку раскрывает их, карточки те же, со своими причинами; страница держит выбор между рисунками; второе нажатие сворачивает "
-          f"(получено {op}, {fo['again']})")
+    check(f["engines"] == [["E1", "ok", "llama.cpp · E1"], ["E3", "dim", "basalt · E3 · Launch is not connected"], ["E4", "ok", "Strata · E4"],
+                           ["E2", "ok", "vLLM · E2"]],
+          "issue #720: в сцене — единая сетка всех айдишников с движком, без групп и сворачивания; сначала те, чья версия есть на машине, "
+          "айдишник без движка в реестре — тусклый и говорит почему; наведение называет движок и айдишник "
+          f"(получено {f['engines']})")
+    g = got["grid"]
+    check(g["first"]["cards"] == [["E1", "ok"], ["E3", "dim"], ["E4", "ok"], ["E2", "ok"]] and g["first"]["hidden"] == []
+          and g["first"]["pills"] == [["all", True, "All · 4"], ["fit", False, "Fitting · 0"], ["host", False, "On box · 3"]],
+          "issue #720: над сеткой три фильтра со счётом — «все», «подходят», «на машине»; сначала «все» "
+          f"(получено {g['first']})")
+    check(g["host"]["cards"] == [["E1", "ok"], ["E3", "dim"], ["E4", "ok"]] and g["host"]["log"] == [["redraw"]]
+          and [one[1] for one in g["host"]["pills"]] == [False, False, True],
+          f"issue #720: фильтр «на машине» оставляет айдишники, чья версия на машине есть, — vLLM нет на box (получено {g['host']})")
+    check(g["fit"]["cards"] == [] and g["fit"]["empty"][0] == "filter" and g["fit"]["log"] == [["redraw"]],
+          f"issue #720: фильтр без единой карточки говорит это словами и предлагает «Показать все» (получено {g['fit']})")
+    check(g["reset"]["cards"] == g["first"]["cards"] and g["reset"]["filter"] == "all" and g["reset"]["log"] == [["redraw"]],
+          f"issue #720: «Показать все» возвращает фильтр «все» и все карточки (получено {g['reset']})")
+    check(g["typed"]["hidden"] == ["E1", "E3", "E2"] and [one[0] for one in g["typed"]["cards"]] == ["E1", "E3", "E4", "E2"],
+          "issue #720: набранное слово прячет карточки, что под него не подходят, — по словам самой карточки; карточки остаются в разметке, "
+          f"чтобы поиск работал на месте без перерисовки (получено {g['typed']})")
+    check(g["other"] == {"filter": "all", "log": []},
+          f"negative: нажатие в сетке другого окна (настроек сборки c22011) этой сетки не трогает (получено {g['other']})")
     check(f["quantCards"] == 0 and f["paramCards"] == 0, "negative: в сцене карточки одного шага — квантов и настроек там нет")
     check(f["state"] == "building" and f["next"] == ["engine"] and not f["cargo"] and not f["workspace"] and not f["wizard"],
           f"сборка идёт, в рамке движок — следующий шаг (issue #88); negative: груза ещё нет — нечего нести, отдельной области под блоком нет, мастера нет "
@@ -1826,22 +1869,23 @@ def section_steps(got):
 def section_picking(got):
     print("выбор:")
     e = got["engine"]
-    check(e["picked"] == {"engine": "llama-server", "quant": "", "params": ""} and e["launch"] is None and e["server"] is None and e["log"] == [["redraw"]],
-          "движок встал на место; negative: без кванта запуск не целый — карте нечего класть, на ней ничего не выбрано")
+    check(e["picked"] == {"engine": "E1", "quant": "", "params": ""} and e["launch"] is None and e["server"] is None and e["log"] == [["redraw"]],
+          "айдишник движка встал на место — выбран номером (issue #720); negative: без кванта запуск не целый — карте нечего класть, на ней ничего не выбрано")
     check(e["step"] == "quant" and e["stage"] == "quant", "сцена сама перешла к следующему шагу — квантам")
     check([st[1] for st in e["steps"]][1:4] == ["⟦done⟧", "⟦next⟧", ""] and [st[2] for st in e["steps"]][1:4] == [False, True, False],
           f"выбранный движок отмечен галочкой, квант — показан и следующий (→) (получено {e['steps']})")
-    check(e["quants"][2] == ["Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf", "dim", "Use a runtime that supports this GGUF. For PQ2_0/PTQ1_0, select PrismML."] and e["quants"][0][1] == "ok",
-          "квант, который движок не читает, тусклый с причиной — словами правила — и в руки не берётся (issue #168: он стоял «не проверено», "
-          "и его всё равно можно было поставить, зафиксировать и запустить — запуск умирал в загрузчике); negative: остальные годны")
-    check(e["steps"][1][4] == "E1 · llama.cpp no version" and e["steps"][2][4] == "Select quant", f"шаг движка называет выбранный, шаг кванта — что он не выбран (получено {e['steps']})")
+    check([one[:2] for one in e["quants"]] == [[Q4, "ok"], [Q8, "ok"], ["Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf", "ok"]],
+          "issue #720: ни один квант не отвергнут по имени файла — PQ2_0 под llama.cpp годен, как остальные; файл читает движок при старте, "
+          f"а его отказ виден в журнале сборки (получено {e['quants']})")
+    check(e["steps"][1][4] == "E1 · llama.cpp v1.1.1" and e["steps"][2][4] == "Select quant", f"шаг движка называет выбранный айдишник с версией, шаг кванта — что он не выбран (получено {e['steps']})")
     check(e["next"] == ["quant"] and got["nextAfterQuant"] == ["params"] and got["upcomingAll"] == "" and got["nextAllDrawn"] == [],
           f"issue #88: рамка идёт за выбором — после движка квант, после кванта настройки (их можно не выбирать, но выбрать дальше — их); "
           f"negative: всё выбрано — рамки нет (получено {e['next']}, {got['nextAfterQuant']}, {got['upcomingAll']!r})")
     ea = got["engineAgain"]
-    check(ea["unwanted"] == ["strata", "blocked", "Strata · Blocked for this model"] and ea["llama"] == "on" and ea["tick"],
-          "ручная блокировка запрещает выбор: карточка остаётся в сетке красной, подсказка называет движок и причину; выбранный разрешённый движок отмечен галкой")
-    check(ea["picked"] == "E1 · llama.cpp no version" and ea["why"] == "Blocked for this model",
+    check(ea["unwanted"] == ["E4", "blocked", "Strata · E4 · Blocked for this model"] and ea["llama"] == "on" and ea["tick"],
+          "ручная блокировка запрещает выбор: карточка остаётся в сетке красной, подсказка называет движок, айдишник и причину; выбранный разрешённый айдишник отмечен галкой "
+          f"(получено {ea['unwanted']}, {ea['llama']!r}, {ea['tick']})")
+    check(ea["picked"] == "E1 · llama.cpp v1.1.1" and ea["why"] == "Blocked for this model",
           f"над карточками — что выбрано и «✕ Убрать выбор»; причина неподходящего движка видна под его именем (получено {ea['picked']!r}, {ea['why']!r})")
     check(ea["press"] == '<span aria-hidden="true">⟦close⟧</span> Clear the pick',
           f"issue #132: кнопка над карточками говорит, что она делает с выбором, — «✕ Clear the pick» (получено {ea['press']!r})")
@@ -1860,15 +1904,15 @@ def section_picking(got):
           "issue #132: на всех шести языках кнопка, снимающая выбор шага, не называет узел «4 · Место» и не говорит словами очистки диска "
           "(«Освободить место…», gcOpen); negative: прежние «Освободить место», «Empty this place», «清空此位置», «Vaciar este sitio», "
           f"«Diesen Platz leeren», «تفريغ هذا المكان» называли место (называет место: {names_place}, слова очистки: {says_cleanup})")
-    check(got["dimPress"] == [False, ""],
-          "issue #168: квант, который движок не читает, не берут и для пробного пуска — на нём сборка не складывается, «готово к пуску» не "
-          "показывается (прежде он был «серый, но выбрать можно»; пробный пуск остался у файла, чья прошлая загрузка сорвалась, — тот «failed\")")
+    check(got["dimPress"] == [True, "Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf", "whole"],
+          "issue #720: квант PQ2_0 под llama.cpp берётся, и сборка с ним целая — запрета по имени файла больше нет "
+          f"(получено {got['dimPress']})")
     q = got["engineAfterQuant"]
-    check(q["picked"] == {"engine": "llama-server", "quant": "Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf", "params": ""}
-          and q["state"] == "building" and q["launch"] is None and q["server"] is None and q["log"] == [["redraw"]]
-          and q["phase"] == "building" and q["says"].startswith("step 1") and q["lock"] == "missing",
-          "issue #168: файл, взятый раньше движка, остаётся на месте, когда под него встаёт движок, что его не читает, — но сборка не целая: "
-          "строка состояния зовёт обратно к движку, замок — «выберите движок и квант», карте нечего класть, пуска не предлагается "
+    check(q["picked"] == {"engine": "E1", "quant": "Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf", "params": ""}
+          and q["state"] == "whole" and (q["launch"] or {}).get("file") == "Zeta-GGUF/unsloth/PQ2_0/zeta-PQ2_0.gguf" and q["launch"].get("engineId") == "E1"
+          and q["server"] is None and q["log"] == [["redraw"]] and q["phase"] == "building" and q["says"].startswith("step 3") and q["lock"] == "lockable",
+          "issue #168, как его оставил #720: файл, взятый раньше движка, остаётся на месте, и айдишник рядом с ним делает сборку целой — "
+          "её можно зафиксировать; negative: до фиксации на карте её нет "
           f"(получено {q})")
     check(got["unfixed"] == {"server": None, "movable": False, "stage": "params"}, "готовая, но не зафиксированная сборка не появляется на карте и не перетаскивается")
     w = got["whole"]
@@ -1881,12 +1925,12 @@ def section_picking(got):
           "(список отпустил модель) и с другой моделью отдают; negative: отдавая, сборщик всегда называет свой ключ — чужого выбора не трогает")
     check(w["step"] == "place" and w["stage"] == "place" and w["fixedClass"] and w["state"],
           "после фиксации сцена на месте: оттуда сборку несут на дорожку")
-    check([s[0] for s in w["steps"]] == ["model", "engine", "quant", "params", "place", "talk"] and [s[4] for s in w["steps"]][1:4] == ["E1 · llama.cpp no version", "Q4_K_M · 17.6 GiB", "No set"]
+    check([s[0] for s in w["steps"]] == ["model", "engine", "quant", "params", "place", "talk"] and [s[4] for s in w["steps"]][1:4] == ["E1 · llama.cpp v1.1.1", "Q4_K_M · 17.6 GiB", "No set"]
           and w["next"] == ["place"],
           f"шаги остаются на пути во всех состояниях, со значениями; в рамке — место, пока план её не положит (получено {w['steps']}, {w['next']})")
-    check(w["launch"] == {"host": "box", "runner": "llama-server", "file": Q4, "name": "Zeta-GGUF · Q4_K_M", "sizeGb": 17.6, "fields": {}, "exact": False,
+    check(w["launch"] == {"host": "box", "runner": "llama-server", "engineId": "E1", "file": Q4, "name": "Zeta-GGUF · Q4_K_M", "sizeGb": 17.6, "fields": {}, "exact": False,
                           "values": {}, "under": {}, "laid": None, "lack": None, "set": None},
-          f"запуск: машина, движок, файл, вес; настроек нет — настройки движка по умолчанию, не точный набор сборки, и значений по ID "
+          f"запуск: машина, движок и его айдишник (issue #720), файл, вес; настроек нет — настройки движка по умолчанию, не точный набор сборки, и значений по ID "
           f"алиаса нет (#651 шаг 5.4c): ни своих, ни умолчаний каравана — в словаре этой страницы их нет; у кванта нет вердикта "
           f"(issue #155: ни недостающего, ни неудачной загрузки); набор не выбран — метки набора нет (issue #205); negative: ни порта, ни имени ячейки "
           f"(получено {w['launch']})")
@@ -1914,14 +1958,14 @@ def section_picking(got):
                               "skipped": [["temperature", "launchSetOnFields"], ["prompt-cache", "launchSetOnFields"], ["top-k", "launchSetOnFields"]]},
           f"#651 R1: сохранённый набор на ID, что стоит на полях, — значения запуска, каждое названо и не уходит; поля из набора не пишутся "
           f"(получено {got['savedSet']})")
-    check(got["stepKeeps"] == {"picked": {"engine": "llama-server", "quant": Q4, "params": "set:cool"}, "step": "engine", "log": [["redraw"]]},
-          "шаг нажат — сцена на нём; negative: ничего не освобождено и сборка не выбрана заново")
+    check(got["stepKeeps"] == {"picked": {"engine": "E1", "quant": Q4, "params": "set:cool"}, "step": "engine", "log": [["redraw"]]},
+          f"шаг нажат — сцена на нём; negative: ничего не освобождено и сборка не выбрана заново (получено {got['stepKeeps']})")
     x = got["emptyParams"]
     check(x["picked"]["params"] == "" and x["picked"]["quant"] == Q4 and x["server"] is None and x["step"] == "params" and x["log"] == [["redraw"]],
           "«✕ Убрать выбор» освобождает свой шаг; без фиксации запуска на карте нет")
     o = got["otherEngine"]
-    check(o["picked"]["params"] == "" and o["picked"]["engine"] == "strata" and o["server"] is None and o["step"] == "params",
-          "другой движок уносит набор прежнего; перенос требует фиксации")
+    check(o["picked"]["params"] == "" and o["picked"]["engine"] == "E4" and o["server"] is None and o["step"] == "params",
+          f"другой айдишник движка уносит набор прежнего; перенос требует фиксации (получено {o})")
     mk = got["maker"]
     check(mk["offered"] == ["maker", "defaults", "set:cool", "cell:c22011", "cell:c3f9a02b1"], f"числа создателей модели — первый набор, перед сохранёнными и настройками ячеек (получено {mk['offered']})")
     check(mk["words"] == {"temperature": 1.0, "top-k": 64}, f"карточка называет каждое число своим полем (получено {mk['words']})")
@@ -1975,7 +2019,7 @@ def section_picking(got):
           "negative: числа производителя без сохранённого набора за ними — не набор: метки нет")
     check(got["planGoes"] == {"on": False, "params": "set:cool"}, "план, положенный для запуска, уходит, когда запуск меняется: он был для другой ячейки")
     check(got["otherPlanStays"] == {"on": True, "cellId": "c22011", "params": "cell:c22011"}, "negative: план другой ячейки остаётся")
-    check(got["busy"] == {"quant": Q4, "engine": "llama-server", "whole": True, "on": True, "busy": True, "log": [], "emptyShown": False},
+    check(got["busy"] == {"quant": Q4, "engine": "E1", "whole": True, "on": True, "busy": True, "log": [], "emptyShown": False},
           "пока запуск запускается, сборка не меняется — ни другим квантом, нажатым или перенесённым на путь, ни снятием этого, ни «✕»; кнопки «✕» и нет; "
           "defect-history: перенесённая карточка меняла запуск и снимала план, который старт ещё выполнял")
     check(got["busyEmpty"] == {"during": False, "after": True},
@@ -1983,8 +2027,8 @@ def section_picking(got):
     m = got["emptied"]
     check(m["picked"]["quant"] == "" and m["owns"] is False and m["launch"] is None and m["server"] is None and not m["movable"] and m["step"] == "quant",
           "квант нажат ещё раз — шаг пуст, груза нет, ключ сборки больше ничего не называет, сцена на квантах")
-    check(got["nodeKeeps"] == {"picked": {"engine": "llama-server", "quant": "", "params": ""}, "step": "engine", "log": [["redraw"]]},
-          "занятый шаг нажат, пока запуск собирается, — сцена на нём; negative: шаг не освобождён (это делает «✕»)")
+    check(got["nodeKeeps"] == {"picked": {"engine": "E1", "quant": "", "params": ""}, "step": "engine", "log": [["redraw"]]},
+          f"занятый шаг нажат, пока запуск собирается, — сцена на нём; negative: шаг не освобождён (это делает «✕») (получено {got['nodeKeeps']})")
     check(got["xEmpties"]["picked"] == {"engine": "", "quant": "", "params": ""} and got["xEmpties"]["step"] == "engine" and got["xEmpties"]["log"] == [["redraw"]],
           "«✕» движка освобождает шаг; без движка нет и набора; сцена на движках")
 
@@ -2016,12 +2060,13 @@ def section_carry(got):
     check(co["ghost"] == {"cls": ["machine-build-ghost"], "t": None, "hidden": "true", "at": "translate(98px, 10px)", "width": "150px"},
           f"под указателем — копия карточки, там, где её взяли, без своего data-t и скрыта от чтения экрана (получено {co['ghost']})")
     c = got["carried"]
-    check(c["picked"] == "llama-server" and c["step"] == "quant" and not c["carrying"] and c["kind"] is None and c["rail"] == [] and c["lifted"] == [] and c["ghostGone"] and not c["busy"]
+    check(c["picked"] == "E1" and c["step"] == "quant" and not c["carrying"] and c["kind"] is None and c["rail"] == [] and c["lifted"] == [] and c["ghostGone"] and not c["busy"]
           and c["log"] == [["redraw"]],
           "отпущена над путём — поставлена, сцена на следующем шаге; копия и подсветка сняты; negative: клик в конце переноса не второе нажатие (иначе снял бы её)")
-    check(got["sameAgain"] == {"picked": "llama-server", "log": []}, "negative: карточка, что уже стоит на месте, перенесена снова — ничего не меняется и не перерисовано")
+    check(got["sameAgain"] == {"picked": "E1", "log": []}, "negative: карточка, что уже стоит на месте, перенесена снова — ничего не меняется и не перерисовано")
     check(got["offPath"] == {"quant": "", "log": []}, "negative: отпущена не над путём — ничего")
-    check(got["dimCarry"] == {"quant": "", "carrying": False, "ghosts": 3, "log": []}, "negative: тусклую не берут в руку — и новой копии нет (три — от трёх прежних переносов)")
+    check(got["dimCarry"] == {"engine": "E1", "quant": "", "carrying": False, "ghosts": 3, "log": []},
+          f"negative: тусклую не берут в руку — и новой копии нет (три — от трёх прежних переносов) (получено {got['dimCarry']})")
     check(got["sideways"] == {"busy": True, "carrying": True, "ghosts": 4} and got["sidewaysEnd"] == {"quant": "", "busy": False, "log": []},
           f"мышью вбок — тоже перенос: полки, которую тянули вбок, больше нет, сетка не едет; отпущена не над путём — ничего, и клик после — не нажатие "
           f"(получено {got['sideways']}, {got['sidewaysEnd']})")
@@ -2067,16 +2112,19 @@ def section_life(got):
           "другая модель — выбранное для прежней не переносится, сцена с начала")
     check(got["noFiles"] == {"engines": ["The library holds no file of this model."], "quants": ["The library holds no file of this model."]},
           "у модели нет файлов в библиотеке — об этом сказано на обоих шагах, движки остаются видны")
-    own = got["inferssdNote"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
-    check(got["engineNotes"] == [["llama-server", "ok", "My llama\nRuns on the GPU"],
-                                 ["vllm", "unverified", "vLLM · needs a GGUF model"],
-                                 ["vortex", "dim", "Vortex\nA group of my own · Launch is not connected"],
-                                 ["inferssd", "dim", f"InferSSD\n{own} · Launch is not connected"]],
-          "issue #52: подсказка карточки движка — имя и пометка владельца; negative: без пометки только имя, причина отказа остаётся рядом; "
-          f"issue #143: без пометки у описанного раннера — его собственное описание (получено {got['engineNotes']})")
+    check(got["engineNotes"] == [["E1", "ok", "My llama · E1\nRuns on the GPU"],
+                                 ["E3", "dim", "Basalt · E3\nA group of my own · Launch is not connected"],
+                                 ["E4", "ok", "Strata · E4"],
+                                 ["E2", "ok", "vLLM · E2"]],
+          "issue #52 и #720: подсказка карточки айдишника — имя движка, как его назвал владелец в каталоге, айдишник и пометка владельца; "
+          "negative: без пометки — только имя и айдишник, причина отказа остаётся рядом "
+          f"(получено {got['engineNotes']})")
+    check(got["engineNames"] == [["E1", "🦙 My llama", "E1"], ["E3", "Basalt", "E3"], ["E4", "Strata", "E4"], ["E2", "⚡ vLLM", "E2"]],
+          "issue #720: на карточке — значок движка реестра, имя движка из каталога (своё имя владельца первым, иначе слово реестра) и айдишник "
+          f"(получено {got['engineNames']})")
     em = got["engineMarks"]
-    check(em["neutral"] == "◌" and em["cards"] == {"llama-server": "🦙", "vllm": "⚡", "vortex": em["neutral"], "inferssd": em["neutral"]},
-          "issue #156: движок, которого нет в реестре этой страницы (группа каталога без раннера, InferSSD), носит один нейтральный знак — тот же, "
+    check(em["neutral"] == "◌" and em["cards"] == {"E1": "🦙", "E2": "⚡", "E3": em["neutral"], "E4": em["neutral"]},
+          "issue #156: движок, которого нет в реестре этой страницы (группа каталога без раннера), носит один нейтральный знак — тот же, "
           f"что у строки сборки на машине (engine-mark.js); negative: у движка реестра — его собственный значок (получено {em!r})")
     fl = got["failed"]
     check(fl["read"] == "failed" and fl["words"] == ["The saved sets could not be read."] and fl["cards"] == ["maker", "defaults", "cell:c22011", "cell:c3f9a02b1"],
@@ -2101,7 +2149,7 @@ def section_unlock(got):
     q8 = "Zeta-GGUF/unsloth/Q8_0/zeta-Q8_0.gguf"
     check(u["releasable"] and u["lockedStage"],
           "замок остановленной сборки снимается: переключатель живой; сборка нарисована в блоке своим путём и сценой (issue #104, этап 2)")
-    check(u["released"] and u["picked"] == {"engine": "llama-server", "quant": q8, "params": "draft"} and u["stage"] == "params" and not u["cellState"],
+    check(u["released"] and u["picked"] == {"engine": "E1", "quant": q8, "params": "draft"} and u["stage"] == "params" and not u["cellState"],
           f"снятие фиксации кладёт сохранённую конфигурацию в сборку черновиком: шаги заняты, сцена на настройках (получено {u['picked']}, {u['stage']})")
     check(u["draftFields"] == {"CTX_SIZE": "65536", "PARALLEL": "2", "TEMPERATURE": "0.6"},
           f"настройки ячейки — в черновике словами конфига, без имени, файлов и места (получено {u['draftFields']})")
@@ -2114,7 +2162,7 @@ def section_follows_pick(got):
     print("сборка на показе выбирает свою модель в списке (issue #152):")
     f = got["followsPick"]
     q4 = "Zeta-GGUF/unsloth/Q4_K_M/zeta-Q4_K_M.gguf"
-    check(f["draft"]["engine"] == "llama-server" and f["draft"]["quant"] == q4, f"черновик Zeta-GGUF собран: движок и квант (получено {f['draft']})")
+    check(f["draft"]["engine"] == "E1" and f["draft"]["quant"] == q4, f"черновик Zeta-GGUF собран: движок и квант (получено {f['draft']})")
     check(f["same"] == ["Zeta-GGUF", f["draft"], "c22011"],
           f"сборка выбранной модели: выбор модели тот же, черновик цел, на показе — она (получено {f['same']})")
     check(f["other"] == ["Gemma-GGUF", {"engine": "", "quant": "", "params": ""}, "Gemma-GGUF", "c22021", "power", ["like", "asr", "zet"]],
@@ -2250,8 +2298,9 @@ def section_parts_missing(got):
     check(m["press"] == {"picked": "", "step": "quant", "log": []} and m["pick"] is False,
           f"нажатие на недокачанный квант ничего не ставит и не перерисовывает, `pick` его отказывает — до фиксации и места дело не дойдёт "
           f"(получено {m['press']}, pick {m['pick']})")
-    check(m["vllm"] == [short, "dim", f"{said} · needs a GGUF model"],
-          f"движок, который файл не берёт, добавляет свою причину после частей; карточка остаётся тусклой (получено {m['vllm']})")
+    check(m["vllm"] == [short, "dim", said],
+          "issue #720: под другим айдишником (vLLM) карточка говорит только о частях — ни один движок не отвергает файл по виду; "
+          f"тусклая она из-за частей (получено {m['vllm']})")
     check(m["whole"] == whole, "negative: целый квант рядом с ним ставится как прежде")
     check(m["hover"] == ["mrfakename/Q8_0 · 473.1 GiB", "unsloth/Q8_K_XL · 1 of 9 parts in the library — size not known", "bartowski/Q4_K_M · size not known"]
           and m["verdicts"] == [False, True, False],
@@ -2404,14 +2453,31 @@ def main():
         print(proc.stderr[-2000:])
         return 1
     got = json.loads(proc.stdout.strip().splitlines()[-1])
-    qwen, offers = got["qwen484"]
-    check(offers == [["strata", "llama-server"], ["strata", "llama-server"], [[qwen, "ok", ""]], qwen],
-          f"#482: Strata идёт первой, llama.cpp позволяет выбрать UD-Q3_K_XL (получено {offers})")
-    check(got["qwen482tile"] == [["main", "ok", False, ""]] * 2,
-          "#482: плитка llama.cpp у GGUF qwen4exp с пустым sttVariant — в основной группе, активна, под именем нет подсказки; и когда "
-          f"Strata заявляет файл, и при ширине 2048 файла Unsloth (получено {got['qwen482tile']})")
-    check(got["deepseek484"] == [["inferssd", "strata-ds", "llama-server"]] * 2,
-          f"#484: обе заявки deepseek41 идут первыми по id при любом порядке реестра (получено {got['deepseek484']})")
+    af = got["anyFile"]
+    qwen = "Qwen4-35B-A3B-GGUF/unsloth/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"
+    check(af["ordered"] == [["E1", "ok"], ["E3", "dim"], ["E4", "ok"], ["E2", "dim"]] and af["reversed"] == af["ordered"],
+          "issue #720 поверх #482/#484: айдишники стоят по таблице и отметкам — сначала те, что есть на машине, — при любом порядке реестра и "
+          "что бы ни говорил заголовок модели; айдишник без движка в реестре страницы — тусклый, но в сетке "
+          f"(получено {af['ordered']}, {af['reversed']})")
+    check(af["quants"] == [[qwen, "ok"]] and af["picked"] == qwen and af["state"] == "whole",
+          "issue #720: файл Qwen4 #484 под llama.cpp берётся — ни один движок не отвергает файл по имени или виду; "
+          f"сборка целая (получено {af['quants']}, {af['picked']!r}, {af['state']!r})")
+    gd = got["gated"]
+    check(gd["card"][:2] == ["E4", "dim"] and gd["why"] == "Strata v0.2.33 failed its trial here" and gd["picked"] == "",
+          "#223 остаётся: пробный пуск машины отказывает айдишнику — карточка тусклая, причина стоит на месте строки «почему здесь», "
+          f"выбрать её нельзя (получено {gd})")
+    st = got["star"]
+    check(len(st["first"]) == 4 and all(to == "on" and model == "Zeta-GGUF" for _, model, to in st["first"]),
+          f"issue #720: у администратора звёздочка на каждой карточке айдишника, все погашены (получено {st['first']})")
+    check(st["said"] == [["/api/model-fits", {"model": "Zeta-GGUF", "engineId": "E2", "fit": True}]] and ["redraw"] in st["log"],
+          f"issue #720: звёздочка отмечает модель для айдишника у контроллера (POST /api/model-fits) и перерисовывает сетку (получено {st['said']}, {st['log']})")
+    check(st["order"] == ["E2", "E1", "E3", "E4"] and ["E2", "Zeta-GGUF", "off"] in st["stars"] and st["badge"] == "⟦favorite⟧ marked",
+          "issue #720: отмеченный айдишник встаёт первым — даже тот, которого нет на машине; его звёздочка горит и снимает отметку, "
+          f"на карточке значок «marked» с иконкой звезды (получено {st['order']}, {st['stars']}, {st['badge']!r})")
+    so = got["starOff"]
+    check(so["said"] == [["/api/model-fits", {"model": "Zeta-GGUF", "engineId": "E2", "fit": False}]] and so["order"] == ["E1", "E3", "E4", "E2"],
+          f"issue #720: звёздочка ещё раз снимает отметку, айдишник уходит на своё место (получено {so})")
+    check(got["starViewer"] == 0, f"negative: у зрителя звёздочки нажать нечем (получено {got['starViewer']})")
     section_drawing(got)
     section_room()
     section_quant_chip()

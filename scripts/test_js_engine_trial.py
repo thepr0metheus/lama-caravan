@@ -201,8 +201,9 @@ GATE_WORDS = re.compile(rf"\b({NAME})\s*\.\s*ok\s*\?\s*(?:\"\"|'')\s*:\s*\1\s*\.
 #: the name is called is not a fact either.
 SCOUT_NEED = re.compile(rf"\bneed\s*:\s*\(\s*({NAME})\s*\)\s*=>\s*this\s*\.\s*installed\s*\.\s*need\s*\(\s*\1\s*\)")
 #: The rule the board hands the launch builder, which must be the one that asks the gate: a rule the builder was never given asks
-#: nothing, however correctly it is written.
-BUILDERS_RULE = re.compile(rf"takes\s*:\s*\(\s*{NAME}\s*,\s*{NAME}\s*\)\s*=>\s*$")
+#: nothing, however correctly it is written. Since issue #720 it is the gate alone, asked of an engine's row — no file is weighed: an
+#: engine ID is refused by no file's name.
+BUILDERS_RULE = re.compile(rf"gate\s*:\s*\(\s*({NAME})\s*\)\s*=>\s*$")
 
 
 class Ask(NamedTuple):
@@ -428,9 +429,11 @@ class JsSource:
         return not through or any(JsSource(machine).calls(through) for one in asked for machine in one.args)
 
     def handed_to_the_builder(self, ask):
-        """Whether this ask is what the `takes(row, file)` rule returns: the rule the board hands the launch builder, so the wizard
-        and the machine's card offer what the form's tabs offer. An ask the builder was never given is a rule nobody runs."""
-        return BUILDERS_RULE.search(self.mask[:ask.at]) is not None
+        """Whether this ask is what the `gate(row)` rule returns, about the row it is handed: the rule the board hands the launch
+        builder, so the machine's card holds back what the form's tabs hold back. An ask the builder was never given is a rule nobody
+        runs; an ask about another row than the one the builder asks of holds back an engine nobody asked about."""
+        rule = BUILDERS_RULE.search(self.mask[:ask.at])
+        return rule is not None and len(ask.args) > 1 and ask.args[1].strip() == rule.group(1)
 
 
 class Wiring:
@@ -471,20 +474,20 @@ class Wiring:
         return ""
 
     def builder_asks_by_the_machine_of_the_page(self):
-        """machine-lane.js (the machine's page, cut out of topology-nodes.js in #687): the rule the board hands the launch builder asks the gate by the machine of the page, weighing the
-        runner it is asked about."""
+        """machine-lane.js (the machine's page, cut out of topology-nodes.js in #687): the rule the board hands the launch builder asks the
+        gate by the machine of the page, about the engine's row the builder asks of (issue #720: no file is weighed beside it)."""
         asked = self.nodes.calls("TrialGate.takes")
-        if not asked or not all(self.nodes.asks_by_the_machine(one) and one.weighs("runnerAvailability")
-                                and self.nodes.handed_to_the_builder(one) for one in asked):
+        if not asked or not all(self.nodes.asks_by_the_machine(one) and self.nodes.handed_to_the_builder(one) for one in asked):
             return "machine-lane.js: the launch builder's engines must ask TrialGate by the machine of the page"
         return ""
 
     def card_says_the_gates_words(self):
         """machine-build.js: when a card says why a runner is refused, it says the gate's words; the key of a reason the gate left
-        unworded is the fallback. Two cards say it, the engine's and the file's, and a third way of saying it is not expected."""
-        if len(GATE_WORDS.findall(self.build.mask)) != 2:
+        unworded is the fallback. One card says it, the engine ID's: since issue #720 an engine ID the gate holds back is not picked, so
+        no file's card stands under it to say it again, and a second way of saying it is not expected."""
+        if len(GATE_WORDS.findall(self.build.mask)) != 1:
             return ("machine-build.js: a card held back by the gate must say the gate's words, not a key's "
-                    "(the verdict's own `reason` before its `reasonKey`, on the engine's card and on the file's)")
+                    "(the verdict's own `reason` before its `reasonKey`, on the engine ID's card)")
         return ""
 
     def card_is_told_the_scouts_version(self):

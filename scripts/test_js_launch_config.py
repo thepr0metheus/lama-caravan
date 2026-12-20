@@ -199,6 +199,15 @@ const out = { panel: cd.NewCellDefaults.PANEL, fields: cc.CellConfig.FIELDS };
                  otherValues: otherSet.values, kind: alias.template };
 }
 {
+  // Issue #720: the launch names the engine ID the build window picked (`engineId`), and the build the plan's Start saves names it too
+  // (PlannedBuild.made → laid().engineId) while it is an ID of the launch's engine; none, or another engine's ID, is the engine's first.
+  const two = { ...CATALOG, engineIds: [...CATALOG.engineIds, { number: "E9", engine: "llama-server", name: "probe" }] };
+  bv.AliasCatalogReader.PAGE.data = two;
+  const on = (engineId) => LaunchConfig.of({ host: "hotel", runner: "llama-server", file: HERMES, engineId }).build?.laid({}).engineId ?? null;
+  out.engineId = { picked: on("E9"), none: on(""), other: on("E3") };
+  bv.AliasCatalogReader.PAGE.data = CATALOG;
+}
+{
   // #651 step 5.4c, part 1: a field of one engine's panel is kept by the line that engine starts with — the fields its registry row's
   // `start` reads —, never by a meaning of the dictionary. A row whose line reads the fields keeps them with no carrier said; a row
   // whose carriers name them and whose line does not keeps none; an empty field is no value either way.
@@ -544,6 +553,9 @@ def main():
     bounds = field and re.search(r'type="number" min="(\d+)" max="(\d+)" step="1"', field.group(0))
     check(bounds is not None and [int(bounds.group(1)), int(bounds.group(2))] == [budget["kind"]["min"], budget["kind"]["max"]],
           f"#337: поле бюджета — целое число внутри панели Basalt, его границы — шаблон алиаса в каталоге ({budget['kind']})")
+    check(got["engineId"] == {"picked": "E9", "none": "E1", "other": "E1"},
+          "issue #720: запуск несёт айдишник, который выбрали в окне сборки, и сохранение плана называет его; negative: без айдишника "
+          f"или с айдишником другого движка — первый айдишник движка запуска (получено {got['engineId']})")
     check(got["strata"] == ["", "Original/ISTA/IQ2_XS/mtp-q2_0.gguf", "Original/ISTA/IQ2_XS/mtp-q2_0.gguf",
                             "/scout/models/manual-packed.gguf"],
           "Strata chooses only a catalogued packed MTP layer, including for a stale override, and keeps an explicit scout path")

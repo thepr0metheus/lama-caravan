@@ -23,9 +23,9 @@ worst standing of its parts.
 
 The markup: no repository, loading, error; the header's star, the verify button
 only with files on disk and its progress; the created date only when the search
-gave one; the engine marks of the repository's model (issue #23): the registry's
-toggles under the comment, the marked ones pressed, none when the vocabulary was
-not read; low groups folded with their names listed, opened by state; a chosen
+gave one; the engine IDs the repository's model is marked for (issue #720): under the
+comment, a chip a mark with its × and «+ Engine ID» with its picker, the chips alone for
+a viewer, nothing before the table of engine IDs is read; low groups folded with their names listed, opened by state; a chosen
 quant is checked and names what the companions are for; the recommended mark;
 delete buttons only on files on disk; the fetch-new button beside a differing
 copy's ⇪ mark (issue #266); the checkpoint row; "no GGUF files"; the
@@ -243,22 +243,27 @@ PINS = [
      "шапка: комментарий владельца к модели репозитория — сразу под строкой имени и ☆, до строки с загрузками; он есть и пока файлы грузятся, и при ошибке файлов "
      "(комментарий о модели, не о списке файлов); negative: без репозитория его нет, и в теле под шапкой второго нет"),
 
-    ("header_offers_the_engine_marks_of_its_model", "",
-     r"""(() => { const rows = [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }];
-        const withEngines = new V.HfRepoView({ bench, catalog, comments, engines: () => ({ marks: { "gemma-4-12B-it-GGUF": ["vllm"] }, rows }) });
-        const head = withEngines.html(repo(), state());
-        const pressed = [...head.matchAll(/is-on(?: is-shown)?" aria-pressed="true" data-model-engine="([a-z-]+)" data-model-engine-for="gemma-4-12B-it-GGUF"/g)].map((m) => m[1]);
-        const empty = new V.HfRepoView({ bench, catalog, comments, engines: () => ({ marks: {}, rows }) }).html(repo(), state());
-        const unread = view.html(repo(), state());
-        const live = { marks: {}, rows }; const living = new V.HfRepoView({ bench, catalog, comments, engines: () => live });
-        living.html(repo(), state()); live.marks = { "gemma-4-12B-it-GGUF": ["llama-server"] };
-        const after = living.html(repo(), state());
-        return [head.includes('data-t="hf-engines"'), pressed, (head.match(/data-model-engine="/g) || []).length,
-                empty.includes('data-t="hf-engines"'), /aria-pressed="true" data-model-engine/.test(empty),
-                unread.includes("data-model-engine"), /is-on(?: is-shown)?" aria-pressed="true" data-model-engine="llama-server"/.test(after)]; })()""",
-     '[true,["vllm"],2,true,false,false,true]',
-     "шапка: пометки движков модели (issue #23) — по переключателю на движок реестра, помеченный нажат, под комментарием; чтение живое: пометка, сохранённая после "
-     "создания вида, — та, что он рисует; negative: словарь не прочитан — переключателей нет, пометок нет — ни один не нажат"),
+    ("header_offers_the_engine_id_marks_of_its_model", "",
+     r"""(() => { const M = "gemma-4-12B-it-GGUF", picker = { model: "", query: "" };
+        const runners = [{ id: "llama-server", icon: "🦙", labelKey: "runnerLlama" }, { id: "vllm", icon: "⚡", labelKey: "runnerVllm" }];
+        const ids = [{ number: "E1", engine: "llama-server", name: "" }, { number: "E2", engine: "vllm", name: "" }, { number: "E6", engine: "", name: "" }];
+        const read = { fits: { [M]: { E2: { source: "manual", at: null }, E6: { source: "manual", at: null } } }, ids, runners, picker, editable: true };
+        const marked = new V.HfRepoView({ bench, catalog, comments, fits: () => read });
+        const chips = (h) => [...h.matchAll(/data-t="model-fit" data-t-id="[^"]*:([^"]+)" data-t-state="([a-z]+)"/g)].map((m) => `${m[1]} ${m[2]}`);
+        const count = (h, hook) => (h.match(new RegExp(`data-t="${hook}"`, "g")) || []).length;
+        const head = marked.html(repo(), state()), box = head.indexOf(`data-t="hf-fits" data-t-id="${M}"`);
+        const placed = [head.includes('<div class="hfp-engine-row"><div class="fit-chips" data-t="hf-fits"'), box > head.indexOf("data-stand-in"), box < head.indexOf('class="hfp-repo-sub"')];
+        read.fits[M].E1 = { source: "auto", at: 1766102400 }; const live = chips(marked.html(repo(), state()));
+        picker.model = M; const opened = [...marked.html(repo(), state()).matchAll(/data-t="model-fit-pick" data-t-id="[^"]*:([^"]+)"/g)].map((m) => m[1]); picker.model = "";
+        read.editable = false; const seen = marked.html(repo(), state()); const viewer = [chips(seen), /data-fit-(?:set|add)=/.test(seen)];
+        read.fits = {}; const nothing = marked.html(repo(), state()).includes("hf-fits");
+        read.editable = true; const bare = marked.html(repo(), state());
+        return [placed, chips(head), count(head, "model-fit-off"), count(head, "model-fit-add"), live, opened, viewer, nothing,
+                [count(bare, "model-fit"), count(bare, "model-fit-add")], view.html(repo(), state()).includes("hf-fits")]; })()""",
+     '[[true,true,true],["E2 manual"],1,1,["E1 auto","E2 manual"],["E1","E2"],[["E1 auto","E2 manual"],false],false,[0,1],false]',
+     "шапка: айдишники движков модели репозитория (issue #720) — под комментарием, до строки с загрузками: фишка на пометку с ×, «+ Айдишник движка», "
+     "выбор предлагает айдишники с движком; чтение живое: пометка, поставленная после создания вида, — та, что он рисует; зритель видит фишки без кнопок; "
+     "negative: айдишник без движка не показан и не предложен, у зрителя без пометок рамки нет, без прочитанной таблицы айдишников — ничего"),
 
     ("header_counts_known_or_dash", "",
      r"""(() => { const known = view.html(repo(), state());

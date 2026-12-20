@@ -4,6 +4,7 @@
 
 use super::base::{Document, Store};
 use super::cell_ids::SlotsByCell;
+use super::marks::MigrationMarks;
 use crate::config::threads::LaunchThreads;
 use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::{
@@ -14,6 +15,7 @@ use crate::domain::{
     param_favorites::ParamFavorites,
     runner::RunnerRegistry,
 };
+use crate::models::fits::ModelFitsMove;
 use crate::paths::{CONTROLLER_HOST_ID, HostIds};
 use plumbing::Log;
 use rules::Coerce;
@@ -209,12 +211,15 @@ impl AdminStore {
             )
         });
         let engine_ids = EngineIdsMove::apply_on_store(&self.store, runners, stamp, existed);
+        // The marks of the models (#720) read the engine IDs the move above gave the slots, and go into the copy the aliases' move keeps.
+        let fits = ModelFitsMove::apply_on_store(&self.store, runners);
         let aliases_moved = AliasesMove::apply_on_store(&self.store, runners, stamp, existed, aliases_lang, alias_ids);
         let dirty = [seeded, engine_ids, aliases_moved, rekeyed, !by_cell.is_empty(), !dropped.is_empty(), !split.is_empty()]
             .into_iter()
             .any(|x| x)
             || unsaid.is_some()
-            || placed.is_some();
+            || placed.is_some()
+            || fits;
         if dirty && let Err(error) = self.save() {
             Log::line(&format!("store: migrated, not saved: {error}"));
         }
@@ -295,9 +300,7 @@ impl AdminStore {
 
     /// A one-off over every slot's config, done once by its `mark` in the document's `migrations`: `None` when the mark is there; else the keys of the slots `change` said it changed, and the mark is written.
     fn once(doc: &mut Document, mark: &str, mut change: impl FnMut(&mut BuildFields) -> bool) -> Option<Vec<String>> {
-        let done = doc.get("migrations").cloned();
-        let list = done.as_ref().and_then(Value::as_array);
-        if list.is_some_and(|marks| marks.iter().any(|said| said.as_str() == Some(mark))) {
+        if MigrationMarks::has(doc, mark) {
             return None;
         }
         let mut changed = Vec::new();
@@ -310,11 +313,7 @@ impl AdminStore {
                 }
             }
         }
-        let mut kept: Vec<String> = list.into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-        kept.push(mark.to_string());
-        kept.sort();
-        kept.dedup();
-        doc.insert("migrations".to_string(), json!(kept));
+        MigrationMarks::put(doc, mark);
         Some(changed)
     }
 

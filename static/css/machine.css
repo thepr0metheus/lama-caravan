@@ -302,10 +302,12 @@
    order of machine-models.js MachineModels.COLUMNS — the name, the work, the engines, the context, the size, the marks (the 📦 column went,
    issue #260). Every column but the name's has its width and the name takes the rest, so rows with marks or without stand even under their
    heads; the name keeps 160 px, and the work's column gives way first. A row of the list is a press and nothing else but its marks — what a
-   press does is pick a model, so there is no open state here to draw. */
+   press does is pick a model, so there is no open state here to draw. The engines' column holds the engine IDs the model is marked for
+   (issue #720): 176 px stand two chips and the «+» on one line, as the owner's mockup #final-machine-models draws them — the 96 px of the
+   three icon toggles of #23 stood them one under another. */
 .machine-models { container: models / inline-size; }
 .machine-models-heads, .machine-model {
-  --machine-models-cols: minmax(160px, 1fr) minmax(0, 150px) 96px 80px 84px 78px;
+  --machine-models-cols: minmax(160px, 1fr) minmax(0, 150px) 176px 80px 84px 78px;
   display: grid;
   grid-template-columns: var(--machine-models-cols);
   align-items: center;
@@ -392,7 +394,7 @@
 @container models (max-width: 479px) {
   .machine-models-heads, .machine-model { --machine-models-cols: minmax(0, 1fr) 64px 68px; }
   .machine-models-sort[data-machine-models-sort="engines"], .machine-models-sort[data-machine-models-sort="rating"] { display: none; }
-  .machine-model-engines { grid-column: 1; grid-row: 3; padding-bottom: 3px; }
+  .machine-model-fits { grid-column: 1; grid-row: 3; padding-bottom: 3px; }
   .machine-model-rate { grid-column: 1; grid-row: 4; padding-bottom: 3px; }
   .machine-models-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--ui-s1) var(--ui-s2); }
   .machine-models-title { grid-column: 1; grid-row: 1; }
@@ -420,11 +422,18 @@
 .machine-model-context:not(.is-dim) { color: var(--ui-text-dim); }
 /* Its place in the column: the box and the number of presses are the shared drawing (base.css `.model-mark-box`). */
 .machine-model-rate { justify-content: flex-end; justify-self: end; cursor: default; }
-/* The engines a model is marked for (issue #23), in their column (issue #92): one toggle an engine of the registry, the engine's name in its
-   hover. A press keeps the mark and picks nothing; folded, the row shows the marks set (model-engines.js, base.css), and opens over the
-   columns beside it. */
-.machine-model-engines { display: inline-flex; justify-self: start; gap: 2px; min-width: 0; cursor: default; }
-.machine-model-engines .model-engine-btn { width: 22px; height: 22px; border-radius: var(--ui-r1); font-size: var(--ui-fs-fact); }
+/* The engine IDs a model is marked for (issue #720), in their column (issue #92): the chips and «+» of model-fits.js (base.css), smaller to
+   stand in the column's width: two marks and «+» on one line, a third wraps to the next. The picker «+» opens is the compact search of the mockup's
+   #final-machine-models: it stands over the rows under its «+», one row an ID, so the row's columns keep their places. A press marks and
+   picks nothing. */
+.machine-model-fits { position: relative; display: flex; justify-self: start; min-width: 0; cursor: default; }
+.machine-model-fits .fit-chips { gap: var(--ui-s1); }
+.machine-model-fits .fit-chip { padding: 1px 6px; }
+/* The picker over the rows below (issue #720): one column of engine IDs, as many as the caravan has — on the stand of 2026-12-20 24 of them stood
+   838 px tall, past the list's foot — so the column scrolls in its own 288 px (about eight rows) and the search stays in sight. 330 px hold
+   the search's words whole («Поиск айдишника: E32, Strata, PolyStrata…» was cut at 280). */
+.machine-model-fits .fit-pop { position: absolute; top: calc(100% + 2px); inset-inline-start: 0; z-index: 30; width: 330px; max-width: 70vw; box-shadow: var(--ui-shadow-pop); }
+.machine-model-fits .fit-pop-list { grid-template-columns: minmax(0, 1fr); max-height: 288px; overflow-y: auto; overscroll-behavior: contain; }
 /* A cell's row opened in the list beside the rack (the owner's choice Б, 2026-11-08; machine-head.js MachineMap.moreHtml): what the block of the
    model picked said of the cell — its name, runner, build and windows; what else it sets; what it holds or where it would go — its note, its
    buttons, and its last line with the places and the plan. Its frame is the list's own (ui.css .ui-legend-more): over the page, under its row. */

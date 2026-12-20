@@ -128,11 +128,12 @@ const line = { name: "MiniCPM-o-4_5-awq", launches: [], window: { hi: 0 },
   builds: [MachineModels.build({ path: files.needs, sizeGb: 4.1, customCode: true }), MachineModels.build({ path: files.none, sizeGb: 16, customCode: false }),
            MachineModels.build({ path: files.unknown, sizeGb: 8 })] };
 line.files = line.builds.map((build) => build.file);
+// A launch on the engine's ID of this catalog (issue #720: the build window picks an engine ID): vLLM's E3, llama.cpp's E1.
 const built = (engine, file) => {
   const b = new MachineBuild(); b.read = "read"; b.warnings = {}; b.defaults = () => ({ TRUST_REMOTE_CODE: "1" });
   b.panel.deps.admin = () => true;
-  b.html(line, "box", { runners: { rows, takes: () => ({ ok: true }) } });
-  assert.ok(b.pick("engine", engine) && b.pick("quant", file));
+  b.html(line, "box", { runners: { rows, gate: () => ({ ok: true }) } });
+  assert.ok(b.pick("engine", ALIASES.engineIds.find((row) => row.engine === engine).number) && b.pick("quant", file));
   return b;
 };
 const notice = (b) => { const html = b.panel.html(); const at = html.match(/<div class="launch-code[^"]*"[^>]*>.*?<\/div>/s); return at ? at[0] : ""; };

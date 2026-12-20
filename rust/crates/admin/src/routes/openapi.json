@@ -12165,7 +12165,201 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "`model` is the model's folder (the first level of the /models tree) and `engines` is a list\nof runner ids of the registry, kept as a set: a repeat is one mark, an id the registry does\nnot name refuses the whole list, and an empty list takes the marks away. One set for all its\nquants, seen and chosen at /models, on a machine's page in its Models list and at /hf. Answers\n`{ok, model, engines}` with the set as kept; 400 for a `model` that is no folder name of the\nlist or `engines` that is no list of the registry's ids."
+        "description": "`model` is the model's folder (the first level of the /models tree) and `engines` is a list\nof runner ids of the registry, kept as a set: a repeat is one mark, an id the registry does\nnot name refuses the whole list, and an empty list takes the marks away. One set for all its\nquants. No page draws or sends these marks since issue #720: the pages mark engine IDs (`/api/model-fits`).\nThe marks kept here before were carried onto the engine IDs of each engine once, when the controller of #720 first\nopened its document; a mark set here since is carried nowhere. Answers\n`{ok, model, engines}` with the set as kept; 400 for a `model` that is no folder name of the\nlist or `engines` that is no list of the registry's ids."
+      }
+    },
+    "/api/model-fits": {
+      "get": {
+        "operationId": "get_api_model_fits",
+        "summary": "List the engine IDs each model is marked for",
+        "tags": [
+          "model-engines"
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ok, fits}`: `fits` by model folder, each model's marks by engine ID number as `{source, at}` — `source` `auto` where a build of the model on that engine ID got ready (`at` the moment it did), `manual` where a person or an agent set it (`at` the moment they did, `null` for a mark carried from the engines' marks of #23, whose moment nobody kept). A mark taken off is not shown, nor a mark of a number no engine ID has, and a model of no mark left is not named.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin",
+          "viewer"
+        ],
+        "description": "The engine IDs each model is marked for (issue #720): one mark a model folder and an engine ID, for every file of the folder. The caravan sets a mark itself when a build of the model on the engine ID first says ready; a person or an agent sets one and takes one off. A mark is a hint the build window sorts by, never a refusal: a build takes any engine ID with an engine."
+      },
+      "post": {
+        "operationId": "post_api_model_fits",
+        "summary": "Set or take off a model's mark for an engine ID",
+        "tags": [
+          "model-engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "engineId",
+                  "fit"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "The model's folder: the first level of the models list, no slash."
+                  },
+                  "engineId": {
+                    "type": "string",
+                    "description": "The number of an engine ID with an engine, such as E3."
+                  },
+                  "fit": {
+                    "type": "boolean",
+                    "description": "true sets the mark, false takes it off."
+                  }
+                },
+                "description": "One mark: the model, the engine ID, and whether it fits."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ok, model, engineId, fit, fits}`: the word as read, and `fits` the model's marks as a read shows them now. 400 for a `model` that is no folder name of the list, an `engineId` that is no number or a `fit` that is not true or false; 404 for an engine ID there is not; 409 for one with no engine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "Sets or takes off one mark of a model for an engine ID (issue #720), checked in this order: `model`, `engineId`, `fit`. Set over a mark the caravan saw working, the mark stays `auto`: a word does not make a run unseen. Taken off, the mark is kept as `removed` and shown as none, so the caravan never puts back by itself what somebody took off; only a word sets it again. Who set or took it off is kept with it. An engine ID removed takes every mark of its number with it."
+      }
+    },
+    "/api/agent/model-fits": {
+      "get": {
+        "operationId": "get_api_agent_model_fits",
+        "summary": "List the engine IDs each model is marked for, as an agent",
+        "tags": [
+          "model-engines"
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ok, fits}`: `fits` by model folder, each model's marks by engine ID number as `{source, at}` — `source` `auto` where a build of the model on that engine ID got ready (`at` the moment it did), `manual` where a person or an agent set it (`at` the moment they did, `null` for a mark carried from the engines' marks of #23, whose moment nobody kept). A mark taken off is not shown, nor a mark of a number no engine ID has, and a model of no mark left is not named.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "The engine IDs each model is marked for (issue #720): one mark a model folder and an engine ID, for every file of the folder. The caravan sets a mark itself when a build of the model on the engine ID first says ready; a person or an agent sets one and takes one off. A mark is a hint the build window sorts by, never a refusal: a build takes any engine ID with an engine. The reading asks any one of four grants: `catalog.read`, `model_fits.write`, `engine_ids.write` or `drafts.prepare` — each is a right to know which engine IDs a model was seen or said to run on.",
+        "x-caravan-agent-tool": "model_fits_find",
+        "x-caravan-agent-actions": [
+          "catalog.read",
+          "model_fits.write",
+          "engine_ids.write",
+          "drafts.prepare"
+        ]
+      },
+      "post": {
+        "operationId": "post_api_agent_model_fits",
+        "summary": "Set or take off a model's mark for an engine ID, as an agent",
+        "tags": [
+          "model-engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "engineId",
+                  "fit"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "The model's folder: the first level of the models list, no slash."
+                  },
+                  "engineId": {
+                    "type": "string",
+                    "description": "The number of an engine ID with an engine, such as E3."
+                  },
+                  "fit": {
+                    "type": "boolean",
+                    "description": "true sets the mark, false takes it off."
+                  }
+                },
+                "description": "One mark: the model, the engine ID, and whether it fits."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ok, model, engineId, fit, fits}`: the word as read, and `fits` the model's marks as a read shows them now. 400 for a `model` that is no folder name of the list, an `engineId` that is no number or a `fit` that is not true or false; 404 for an engine ID there is not; 409 for one with no engine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "description": "Sets or takes off one mark of a model for an engine ID (issue #720), checked in this order: `model`, `engineId`, `fit`. Set over a mark the caravan saw working, the mark stays `auto`: a word does not make a run unseen. Taken off, the mark is kept as `removed` and shown as none, so the caravan never puts back by itself what somebody took off; only a word sets it again. Who set or took it off is kept with it. An engine ID removed takes every mark of its number with it. The write asks a grant of its own, `model_fits.write`, naming no resource: one set of marks for the whole caravan. The agent's journal names the write, and a refused one, with an empty target.",
+        "x-caravan-agent-tool": "model_fits_set",
+        "x-caravan-agent-actions": [
+          "model_fits.write"
+        ]
       }
     },
     "/api/model-notes": {
@@ -12199,7 +12393,7 @@
           "admin",
           "viewer"
         ],
-        "description": "`notes` maps a model's folder (the first level of the /models tree) to its description, `params`\nto the launch parameters its developer recommends, `comments` to the owner's own comment and\n`ratings` to `like` or `dislike`. `engines` maps the folder to the runner ids the model is marked\nfor, and `runners` carries the registry rows those marks are drawn with (`id`, `icon`, `labelKey`,\nin the editor's order, the runners of the engines added by link last, as in `/api/state` `runners` (#452);\n`words.name` (language to text) when the package names itself; the owner's engine `note` when he keeps one, and `noteKey`, the word of the\nengine's own description, when its runner has one; `stArchs`, the safetensors architectures its package claims, and `jobs`, what its package says\nits engine does, by which a page tells what a folder of the library does), so every page reads the marks and their\nvocabulary in one call. `limits`\nsays the longest text of each field (`note`, `params`, `comment`) in characters, `limit` the\ndescription's, and `root` the name of the row of the files that lie straight in the models folder,\nwhich takes none. Runner marks carry the resolved emoji in icon and a custom image, when present, in iconImage, as in GET /api/engine-catalog."
+        "description": "`notes` maps a model's folder (the first level of the /models tree) to its description, `params`\nto the launch parameters its developer recommends, `comments` to the owner's own comment and\n`ratings` to `like` or `dislike`. `engines` maps the folder to the runner ids the model is marked\nfor (the marks of #23, which no page draws since issue #720: `/api/model-fits` keeps the marks of engine IDs),\nand `runners` carries the registry rows a page draws engines with (`id`, `icon`, `labelKey`,\nin the editor's order, the runners of the engines added by link last, as in `/api/state` `runners` (#452);\n`words.name` (language to text) when the package names itself; the owner's engine `note` when he keeps one, and `noteKey`, the word of the\nengine's own description, when its runner has one; `stArchs`, the safetensors architectures its package claims, and `jobs`, what its package says\nits engine does, by which a page tells what a folder of the library does), so every page reads the engines'\nvocabulary with the texts in one call. `limits`\nsays the longest text of each field (`note`, `params`, `comment`) in characters, `limit` the\ndescription's, and `root` the name of the row of the files that lie straight in the models folder,\nwhich takes none. Runner marks carry the resolved emoji in icon and a custom image, when present, in iconImage, as in GET /api/engine-catalog."
       },
       "post": {
         "operationId": "post_api_model_notes",

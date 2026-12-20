@@ -27,6 +27,8 @@ impl AgentRequest {
         // Engine ID custom launch & versioned adapters (#719): caravan-wide grants, with strict self-review prohibition on agents.
         ("engine_ids.write", &[]),
         ("engine_ids.review", &[]),
+        // The engine IDs a model is marked for (#720): one set of marks for the whole caravan, so a grant for it names no resource.
+        ("model_fits.write", &[]),
         ("drafts.prepare", Self::PLACEMENT),
         ("assemblies.start", Self::PLACEMENT),
         ("assemblies.startAssigned", &["hostId", "engineId", "modelId", Self::GPU, "cellId"]),

@@ -231,7 +231,7 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
    them: backups, the schedule, the model cache —, the assembly's fields, its own words. The node's own box, its
    header, its tabs and its two old command panels are not drawn here: the line under the node says the command. Rules of the host only:
    the node keeps its markup (one node, moved, never copied: #196); its parts become the column's items (display: contents), ordered. */
-.cws[data-cws-half="fields"] > :is([data-cw-layer="engine-id"], .cws-eid-list, .cws-trial, .cw-lead, [data-cw-layer="top"], [data-cw-layer="values"]) { display: none; }
+.cws[data-cws-half="fields"] > :is([data-cw-layer="engine-id"], .fit-grid-box, .cws-trial, .cw-lead, [data-cw-layer="top"], [data-cw-layer="values"]) { display: none; }
 .cws[data-cws-half="fields"] > .cws-engine { order: 1; }
 .cws[data-cws-half="fields"] > [data-cw-layer="line"] { order: 2; }
 .cws-engine #cellEditor {
@@ -286,24 +286,18 @@ a.cw-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .cws-eid-engine { font-size: 11.5px; color: var(--muted); }
 .cws-eid-note { flex: 1 1 200px; min-width: 0; font-size: 11.5px; color: var(--muted); }
 .cws-eid-link { font-size: 12px; color: var(--accent); text-decoration: none; }
-.cws-eid-list, .cws-trial {
-  display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 9px;
+.cws > .fit-grid-box, .cws-trial {
+  display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-radius: 9px;
   border: 1px solid var(--line); background: var(--panel);
 }
-.cws-eid-head { margin: 6px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
-.cws .cws-eid-option {
-  display: flex; align-items: baseline; gap: 6px; min-height: 0; padding: 5px 8px; border: 0; border-radius: 7px;
-  background: transparent; color: var(--text); font: 500 12.5px/1.3 inherit; text-align: start; cursor: pointer;
-}
-.cws .cws-eid-option:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 9%, transparent); }
-.cws .cws-eid-option.is-current { background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.cws .cws-eid-option:disabled { cursor: default; opacity: .55; }
+/* The picker of the engine ID is the grid of the build window (issue #720, engine-id-grid.js; the cards' look in base.css): its card says,
+   under the reason, how many aliases have a command on the ID and whether the build is on it now. */
+.cws-eid-count { color: var(--muted); font-size: 11px; line-height: 1.3; }
 .cws-trial { border-color: color-mix(in srgb, var(--yellow) 55%, var(--line)); font-size: 12.5px; line-height: 1.45; }
 .cws-trial p { margin: 0; }
 .cws-trial .cws-trial-warn { color: color-mix(in srgb, var(--yellow) 80%, var(--text)); }
 /* The aliases that leave the line, each with its value; a long list scrolls in its own box, so the buttons under it stay in sight. */
 .cws-trial-lost { margin: 0; padding-inline-start: 18px; max-height: 10.5em; overflow-y: auto; }
-.cws .cws-eid-option.is-trial { background: color-mix(in srgb, var(--yellow) 14%, transparent); }
 .cws-trial-head { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--yellow); }
 .cws-group { display: flex; flex-direction: column; gap: 6px; }
 .cws-group.cws-off { display: none; }

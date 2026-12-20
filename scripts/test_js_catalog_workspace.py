@@ -131,14 +131,41 @@ const build=new MachineBuild();build.preferences.attach('test',()=>({getItem:()=
 // A model's line as the list hands it: its builds read by the list's rule (MachineModels.build), which the quant cards read, and its files.
 const {MachineModels}=await import('../static/js/machine-models.js');
 const built=[MachineModels.build({path:'M/a/Q4/m.gguf',sizeGb:2})];
+// The engine IDs the page has read (GET /api/aliases): the contract's, which the build window picks from (issue #720).
+const {AliasCatalogReader}=await import('../static/js/build-values.js');
+const BV=JSON.parse(readFileSync('./contract/build_values.json','utf8'));
+AliasCatalogReader.PAGE.data={groups:BV.groups,aliases:BV.aliases,unread:0,roles:[],engineIds:BV.engineIds};
 build.read='read';build.warnings={};build.drawn={line:{name:'M',builds:built,files:built.map(b=>b.file),sizes:built.map(b=>b.gb)},cells:new Map(),
- runners:{rows:registry,takes:row=>({ok:['llama-server','strata'].includes(row.id)})}};
-build.follow(build.drawn.line,'h');build.pick('engine','llama-server');build.pick('quant','M/a/Q4/m.gguf');
+ runners:{rows:registry,gate:()=>({ok:true})}};
+build.follow(build.drawn.line,'h');build.pick('engine','E1');build.pick('quant','M/a/Q4/m.gguf');
 build.edit('context',5000);build.step='params';build.rememberReturn();
 const returning=new MachineBuild();returning.preferences=build.preferences;returning.read='read';returning.warnings={};
 returning.meanings=build.meanings;let picked='';assert.equal(returning.resume({picked:'',pick:n=>picked=n},'h'),true);assert.equal(picked,'M');
 returning.drawn=build.drawn;returning.follow(build.drawn.line,'h');returning.restore();
-assert.equal(returning.picked.engine,'llama-server');assert.equal(returning.picked.quant,'M/a/Q4/m.gguf');
+assert.equal(returning.picked.engine,'E1');assert.equal(returning.picked.quant,'M/a/Q4/m.gguf');
+// A return kept before issue #720 names its engine by the runner: the engine is not put back — no ID of that number —, the quant is.
+const stale=new MachineBuild();stale.read='read';stale.warnings={};
+stale.preferences.attach('old',()=>({getItem:()=>JSON.stringify({version:1,order:[],groups:{},drafts:{},names:{},
+  returns:{h:{model:'M',picked:{engine:'llama-server',quant:'M/a/Q4/m.gguf',params:''},step:'quant'}}}),setItem(){}}));
+assert.equal(stale.resume({picked:'',pick:()=>{}},'h'),true);
+stale.drawn=build.drawn;stale.follow(build.drawn.line,'h');stale.restore();
+assert.deepEqual([stale.picked.engine,stale.picked.quant],['','M/a/Q4/m.gguf'],'a return of the runner\'s name puts no engine back, and its quant');
+// The engine IDs being asked: the return waits for them, and is put back once they are read.
+const waiting=new MachineBuild();waiting.preferences=build.preferences;build.rememberReturn();waiting.read='read';waiting.warnings={};
+assert.equal(waiting.resume({picked:'',pick:()=>{}},'h'),true);
+const ids=AliasCatalogReader.PAGE.data;AliasCatalogReader.PAGE.data=null;AliasCatalogReader.PAGE.asking=new Promise(()=>{});
+waiting.drawn=build.drawn;waiting.follow(build.drawn.line,'h');waiting.restore();
+assert.deepEqual([waiting.picked.engine,waiting.picked.quant,!!waiting.returning],['','',true],'while the engine IDs are asked, the return waits');
+AliasCatalogReader.PAGE.data=ids;AliasCatalogReader.PAGE.asking=null;waiting.restore();
+assert.deepEqual([waiting.picked.engine,waiting.picked.quant,waiting.returning],['E1','M/a/Q4/m.gguf',null],'read, the return is put back whole');
+// Nothing to put back: a drawing asks the controller no engine IDs. The page reads them when a view needs them (the engine step, a build,
+// a return): read at the first drawing, a reading that failed there would leave the window deaf to the one a view asks later.
+const quiet=new MachineBuild();quiet.read='read';quiet.warnings={};quiet.bound=true;quiet.drawn=build.drawn;quiet.follow(build.drawn.line,'h');
+const keptIds=AliasCatalogReader.PAGE.data,keptCall=AliasCatalogReader.PAGE.call;let idsCalls=0;
+AliasCatalogReader.PAGE.data=null;AliasCatalogReader.PAGE.call=()=>{idsCalls+=1;return new Promise(()=>{});};
+quiet.restore();
+assert.deepEqual([idsCalls,quiet.idsAsked],[0,null],'negative: a drawing with no return to put back asks no engine IDs');
+AliasCatalogReader.PAGE.data=keptIds;AliasCatalogReader.PAGE.call=keptCall;AliasCatalogReader.PAGE.asking=null;
 assert.equal(returning.application().values.context,5000);assert.equal(returning.step,'params');
 const dict=[{id:'context',kind:{type:'integer'},carriers:{'llama-server':{fields:['CTX_SIZE'],main:true}}}];
 build.meanings=dict;const values=JSON.stringify(build.application());

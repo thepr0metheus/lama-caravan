@@ -50,7 +50,7 @@ export class LaunchCards {
    *  an engine of llama.cpp's config, stands over the caravan's defaults: the rest are those. "" for the caravan's own card, which names
    *  them, and for one that names nothing. */
   static rest(card, builder, named) {
-    const engine = builder.picked.engine;
+    const engine = builder.runner;
     if (SetOnEngine.exact(card, engine)) {
       const more = (card.omitted || []).length;
       return more ? t("launchCardOwnFields", { n: more }) : "";

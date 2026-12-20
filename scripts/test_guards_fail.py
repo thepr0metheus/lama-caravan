@@ -1252,6 +1252,10 @@ BREAKAGES = {
         ([], "static/js/hf-text.js",
          '    modelEnginesTitle: "Движки, для которых помечена модель",',
          '    modelEnginesTitle: "Движки этой модели",'),
+        # A mark of the engine IDs drifted on /hf from the shared pages (issue #720): one mark reads two ways on two screens.
+        ([], "static/js/hf-text.js",
+         '    fitManual: "отмечен",',
+         '    fitManual: "помечен",'),
     ],
     "check_cell_form_text": [
         # A label written as plain text again: the cache switch's stood in English on every
@@ -1311,12 +1315,14 @@ BREAKAGES = {
         ([], "static/js/hf-text.js",
          '    modelsPageSub: "Everything the controller can serve — sizes, which assemblies use what,',
          '    modelsPageSub: "Everything the controller can serve — sizes, which cells use what,'),
+        # The /hf tour, in a module of its own since #720 (hf-tour.js): the old word in its first step.
+        ([], "static/js/hf-tour.js", "models directory — every assembly whose engine reads GGUF", "models directory — every cell whose engine reads GGUF"),
     ],
     "check_tour_i18n": [
         ([], "static/js/onboarding-strings.js",
          '  tourCfgBuildB:', '  tourCfgBuildBRENAMED:'),
         # A step of the /hf tour still in English in another language.
-        ([], "static/js/hf-text.js",
+        ([], "static/js/hf-tour.js",
          '       "Was ausgew\u00e4hlt ist, wohin es kommt, ob es passt und ob etwas \u00fcberschrieben w\u00fcrde \u2014 bevor Sie auf Download klicken. Laufende Downloads (mit Abbrechen) und unterbrochene (mit Fortsetzen) sind ebenfalls hier zu finden. Die Zeile eines Downloads hat dasselbe [[comment]]-Feld: Schreiben Sie \u00fcber das Modell, w\u00e4hrend es l\u00e4dt."],',
          '       "What is selected, where it lands, whether it fits and whether anything would be written over \u2014 before you press Download. Running downloads (with Cancel) and interrupted ones (with Resume) live here too. A download\'s row has the same [[comment]] box: write about the model while it downloads."],'),
         # The sign-in page's own list drifting from the app's: a label, and a language left in its table.

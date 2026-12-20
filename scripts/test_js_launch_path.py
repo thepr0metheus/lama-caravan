@@ -375,7 +375,7 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
   b.engineCatalog = [{ id: "basalt", name: "Basalt", registered: true, icon: "🌋", jobs: ["llm"] }];
   const at = (over = {}) => CellStage.engineHtml({
     builder: b, key: "cell-1", releasable: false,
-    details: { runner: "basalt", via: ":22001" }, nodes: { engine: { words: "Basalt" } },
+    details: { runner: "basalt", via: ":22001" }, nodes: { engine: { words: "Basalt", number: "E7" } },
     engineRows: [{ id: "basalt", icon: "🌋", labelKey: "runnerBasalt" }], notes: { editing: null, limits: { comment: 1000 } },
     power: SwitchState.powerOfCell({ phase: "running", stop: 'data-machine-stop="cell-1"' }),
     fix: SwitchState.lockOfCell({ releasable: false }), ...over,
@@ -387,9 +387,13 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     "the Power press stands by the lock words and carries the rail toggle's own stop action");
   assert.ok(working.includes('data-t="machine-build-switch" data-t-id="fix"'), "the Lock assembly press stands beside it");
   assert.ok(btn(working, "fix").includes("disabled"), "negative: a working cell's lock may not be released — its press is shut");
-  // The engine card carries the catalog's mark and the jobs it does, and the «…» that opens the inspector (the draft card's own hooks).
-  assert.ok(working.includes("🌋") && working.includes("LLM") && working.includes('data-launch-more="basalt" data-launch-kind="engine"'),
-    "the engine card wears the catalog's mark and kind and the inspector's «…»");
+  // The engine card carries the catalog's mark and the jobs it does, and the «…» that opens the inspector (the draft card's own hooks) —
+  // of the build's engine ID, keyed by its number since issue #720.
+  assert.ok(working.includes("🌋") && working.includes("LLM") && working.includes('data-launch-more="E7" data-launch-kind="engine"'),
+    "the engine card wears the catalog's mark and kind and the inspector's «…» of its engine ID");
+  const unread = at({ nodes: { engine: { words: "Basalt", number: "" } } });
+  assert.ok(unread.includes("🌋") && !unread.includes("data-launch-more="),
+    "negative: while the aliases are unread the build has no engine ID's card to open — the card is drawn, no «…»");
   // The note's absence is one line with the press that writes it, naming the engine and the field the page's one text handler answers.
   assert.ok(working.includes('data-t-state="empty"') && working.includes('data-t="machine-build-engine-note-add"') && working.includes("⟦add⟧ Add note"),
     "the engine note's absence is named with the ⟦add⟧ Add note press");

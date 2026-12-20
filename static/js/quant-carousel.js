@@ -125,7 +125,7 @@ export class QuantCarousel {
     if (entry.here) {
       const card = entry.card || {};
       const state = MachineBuild.cardState(card, on);
-      const cls = `launch-quant-card is-quant${on ? " is-on" : ""}${card.ok && card.group === "other" ? " is-unverified" : ""}${card.ok && card.failed ? " is-failed" : ""}${card.ok ? "" : card.unwanted ? " is-blocked" : " is-dim"}`;
+      const cls = `launch-quant-card is-quant${on ? " is-on" : ""}${card.ok && card.failed ? " is-failed" : ""}${card.ok ? "" : card.unwanted ? " is-blocked" : " is-dim"}`;
       const title = card.why ? ` title="${escapeHtml(card.why)}"` : "";
       const refused = !card.ok;
       const hook = pressable ? ` data-build-card="quant" data-build-key="${key}"` : "";

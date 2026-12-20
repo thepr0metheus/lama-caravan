@@ -19,102 +19,14 @@ import { ModelFacts } from "./model-facts.js";
 import { LAUNCH_SAFETY_MOTION } from "./launch-safety.js";
 import { JOBS, JOB_LABELS, JOB_ICONS, JOB_MARKS, cellRunnerId } from "./model-jobs.js";
 import { ModelRating } from "./model-rating.js";
+import { MachineModelsSort } from "./machine-models-sort.js";
 import { ModelSources } from "./model-sources.js";
-import { ModelEngines } from "./model-engines.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
+import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { EngineNote } from "./engine-note.js";
 import { Button, Pill, Strip } from "./ui-parts.js";
 import { state } from "./state.js";
 import { escapeHtml, formatCtxTokens } from "./utils.js";
-/**
- * The order of the list (issue #92, the owner's variant В: a table with a head over each column, sorted by a column). `by` names a column of
- * COLUMNS, or is "" — the usual order: by the model's name, every model alike (issue #121, the owner: «Всех в одну сортировку по умолчанию, по
- * имени модели»; until then the models with an assembly here stood first, and only then came the name). A head pressed sorts by its column
- * the way that column is read first (`up`: names from A, works in the vocabulary's order, the engines in the registry's, the smallest size;
- * the longest context and the liked first the other way); the same head again turns the order round, and a third press gives the usual order
- * back. Names are compared one way wherever they are (`byName`): in the usual order, in the name's column and between the ties of any other.
- *
- * A row that does not say what its column holds — a context nobody stated, a size nobody measured or no file of it here, no work said, no
- * engine marked, a file with no folder to keep a mark by — sorts after every row that says it, whichever way the column is turned: an
- * absence is neither the least nor the most of anything (patterns, «absence drawn as normality»). A model with no mark is no opinion, and
- * stands between the liked and the disliked.
- *
- * Sorted by its rating or its engines, a row moves when its mark changes — at the next drawing of the page, never under the press itself.
- */
-export class MachineModelsSort {
-  /** Each sortable column: the way it is read first, and what a row says there — null when it says nothing. Keys of one column are of one
-   *  kind: a word, a number, or a list of numbers read in order. */
-  static COLUMNS = {
-    name: { up: true, key: (line) => String(line.name) },
-    job: { up: true, key: (line) => (line.shownJobs?.length ? line.shownJobs.map((job) => JOBS.indexOf(job)) : null) },
-    engines: { up: true, key: (line, { engines, engineRows }) => {
-      if (!line.rated) return null;
-      const rows = ModelEngines.rows(engineRows);
-      const kept = ModelEngines.of(engines, line.name, rows).map((id) => rows.findIndex((row) => row.id === id)).sort((a, b) => a - b);
-      return kept.length ? kept : null;
-    } },
-    context: { up: false, key: (line) => (line.window?.hi > 0 ? line.window.hi : null) },
-    size: { up: true, key: (line) => {
-      const known = (line.sizes || []).filter((gb) => Number(gb) > 0).map(Number);
-      return known.length ? Math.min(...known) : null;
-    } },
-    rating: { up: false, key: (line) => (line.rated ? ModelRating.number(line.mark) : null) },
-  };
-  /** How two names compare (issue #121): by their letters whatever their case — "loose.gguf" stands between "Gone-GGUF" and "Zeta-GGUF",
-   *  not after every capital — and by one collation on every page, so the list reads in one order in all six languages. */
-  static NAMES = new Intl.Collator("en", { sensitivity: "base" });
-
-  constructor() {
-    this.by = "";
-    this.down = false;
-  }
-
-  /** Two names in the list's order of names. Two that differ by their case alone still stand one way, so an order never rests on the
-   *  order the rows came in. */
-  static byName(a, b) {
-    const [x, y] = [String(a), String(b)];
-    return MachineModelsSort.NAMES.compare(x, y) || (x < y ? -1 : x > y ? 1 : 0);
-  }
-
-  /** Two keys of one column, in its own way. */
-  static compare(a, b) {
-    if (Array.isArray(a)) {
-      for (let i = 0; i < Math.min(a.length, b.length); i += 1) if (a[i] !== b[i]) return a[i] - b[i];
-      return a.length - b.length;
-    }
-    return typeof a === "string" ? MachineModelsSort.byName(a, b) : a - b;
-  }
-
-  /** A head pressed: its column the first way, the same again turned round, a third time the usual order. A head that names no column of
-   *  COLUMNS sorts nothing. Says whether the order changed. */
-  press(column) {
-    const id = String(column ?? "");
-    if (!Object.prototype.hasOwnProperty.call(MachineModelsSort.COLUMNS, id)) return false;
-    if (this.by !== id) [this.by, this.down] = [id, false];
-    else if (!this.down) this.down = true;
-    else [this.by, this.down] = ["", false];
-    return true;
-  }
-
-  /** Whether the column sorted by runs from the least to the most now: what its head's arrow says. */
-  ascending() {
-    const column = MachineModelsSort.COLUMNS[this.by];
-    return !!column && column.up !== this.down;
-  }
-
-  /** The rows in the order chosen: by the column sorted by, its ties by name; in the usual order by name alone. Whatever order `lines` came in,
-   *  they leave in this one. `ctx` is what a key reads besides the row: the engine marks and the registry rows they are drawn with. */
-  order(lines, ctx = {}) {
-    const column = MachineModelsSort.COLUMNS[this.by];
-    const turn = this.ascending() ? 1 : -1;
-    const byColumn = (a, b) => (!column ? 0
-      : Number(a.key === null) - Number(b.key === null) || (a.key === null ? 0 : turn * MachineModelsSort.compare(a.key, b.key)));
-    return lines.map((line) => ({ line, key: column ? column.key(line, ctx) : null }))
-      .sort((a, b) => byColumn(a, b) || MachineModelsSort.byName(a.line.name, b.line.name))
-      .map(({ line }) => line);
-  }
-}
-
 /**
  * What the owner chose on the models, and the texts on them. `only` is a filter of FILTERS' ("" is all of them), `query` the words
  * typed, `job` the work it is narrowed to, `picked` the model the builder and the list beside the rack are drawn for ("" is nothing picked,
@@ -130,7 +42,7 @@ export class MachineModelsChoice {
 
   /** What a press inside a row acts with on its own (issue #92): a click there is that control's, and never picks the row's model. The
    *  rest of the row — its work, its context, its size — is a press that picks, as the whole row was before it had columns. */
-  static ROW_CONTROLS = "button, a, input, select, textarea, label, .machine-model-engines, .machine-model-rate";
+  static ROW_CONTROLS = "button, a, input, select, textarea, label, .machine-model-fits, .machine-model-rate";
 
   /** Which map of this choice keeps each model text (LaunchWorkspace.FIELDS `id` → the map's own name here): one place the three are joined,
    *  so the box that opens and the answer that is kept read the same map (issue #276: all three texts are written here). */
@@ -140,7 +52,6 @@ export class MachineModelsChoice {
     this.only = "";
     this.query = "";
     this.job = "";
-    this.sort = new MachineModelsSort();
     // The model picked. One field, because one model is shown: what a row of the list is pressed for is this, and what an assembly shown picks
     // (issue #152). An empty string is not a model with no name: it names that nothing is picked.
     this.picked = "";
@@ -157,10 +68,12 @@ export class MachineModelsChoice {
     // The text being written on this page: which model's, which of the three, what is typed, and whether a save of it is on its way. One box
     // at a time, as on /models (its `noteEdit`); its words wait for the operator where they were typed until a save or Escape lets them go.
     this.editing = null;
-    // The engines each model is marked for (issue #23), and the registry rows the marks are drawn with, read with the texts from
-    // /api/model-notes. Null is a reading not made yet; {} and [] are readings that found nothing — the two are not the same.
-    this.engines = null;
+    // The registry rows the engines' names and icons are drawn with, read with the texts from /api/model-notes. Null is a reading not made
+    // yet; [] is a reading that found nothing — the two are not the same. The marks of the engine IDs are the page's one reading (`fits`).
     this.engineRows = null;
+    // Whether the person may change a mark (issue #720): an admin's hand, handed in by `bind`.
+    this.admin = () => false;
+    this.hands = null;
     this.unread = false;
     this.reading = null;
     this.bound = false;
@@ -168,6 +81,10 @@ export class MachineModelsChoice {
     this.redraw = () => {};
     this.leave = () => {};
   }
+
+  /** The order of the list (issue #92, machine-models-sort.js), made on first use and kept: a page that enters the ring of imports from
+   *  machine-models-sort.js runs this module before that class exists, and `MACHINE_MODELS` is built as this module evaluates. */
+  get sort() { return this._sort ??= new MachineModelsSort(); }
 
   /** Whether what does `jobs` stays while the list is narrowed to `job`. */
   static does(jobs, job) {
@@ -311,12 +228,20 @@ export class MachineModelsChoice {
     this.show(root);
   }
 
-  /** An engine mark pressed on a model (issue #23): the map the list draws from follows at once, so the next drawing keeps what the press
-   *  left; the buttons themselves are written in place by the pick that heard the press. An empty set takes the marks away. */
-  engined(model, engines) {
-    const kept = (this.engines ||= {});
-    if (Array.isArray(engines) && engines.length) kept[model] = engines;
-    else delete kept[model];
+  /** The hands on the marks of the engine IDs in the list's column (issue #720, model-fits.js FitHands): the page's one reading of the marks —
+   *  the build window reads it too, so a mark set here moves its grid —, the picker open under a row's «+», and an admin's presses. Made at
+   *  its first use, never while the modules evaluate. */
+  get fits() {
+    this.hands ??= new FitHands({ reading: ModelFitsReading.PAGE, editable: () => this.admin(), redraw: () => this.redraw() });
+    return this.hands;
+  }
+
+  /** The marks as the page holds them (null while they are not read), asked once for the page while the list is bound, and the list drawn
+   *  again when they come. */
+  marks() {
+    const reading = this.fits.reading;
+    if (this.bound && !reading.fits && reading.state === "") reading.read().then(() => this.redraw(), () => this.redraw());
+    return reading.fits;
   }
 
   // ── a text of the model written here (issue #186) ─────────────────────────
@@ -423,6 +348,9 @@ export class MachineModelsChoice {
    *  (issue #276), and a reading that lands while a box is open must not un-know what the operator typed. An answer that
    *  says nothing new draws nothing. A failure keeps what was read; with nothing read, it is said where the text would stand. */
   async readTexts() {
+    // The marks of the engine IDs are read again with the texts (issue #720): set on /models, /hf or by a start meanwhile, they are drawn.
+    const marked = JSON.stringify(this.fits.reading.fits);
+    if (this.bound) this.fits.reading.read(true).then((fits) => { if (JSON.stringify(fits) !== marked) this.redraw(); }, () => {});
     this.reading ||= Promise.resolve().then(() => this.read()).finally(() => { this.reading = null; });
     let answer = null;
     try {
@@ -435,21 +363,18 @@ export class MachineModelsChoice {
     const comments = answer?.comments && typeof answer.comments === "object" ? answer.comments : null;
     const limits = answer?.limits && typeof answer.limits === "object" ? answer.limits : null;
     const descriptionUnread = !descriptions && !this.descriptions;
-    const engines = answer?.engines && typeof answer.engines === "object" ? answer.engines : null;
     const engineRows = Array.isArray(answer?.runners) ? answer.runners : null;
     const unread = !params && !this.texts;
     const same = (params ? JSON.stringify(params) === JSON.stringify(this.texts) : unread === this.unread)
       && (descriptions ? JSON.stringify(descriptions) === JSON.stringify(this.descriptions) : descriptionUnread === this.descriptionUnread)
       && JSON.stringify(comments || this.comments) === JSON.stringify(this.comments)
       && JSON.stringify(limits || this.limits) === JSON.stringify(this.limits)
-      && JSON.stringify(engines || this.engines) === JSON.stringify(this.engines)
       && JSON.stringify(engineRows || this.engineRows) === JSON.stringify(this.engineRows);
     if (same) return false;
     this.texts = params;
     if (descriptions) this.descriptions = descriptions;
     if (comments) this.comments = comments;
     if (limits) this.limits = limits;
-    if (engines) this.engines = engines;
     if (engineRows) this.engineRows = engineRows;
     this.descriptionUnread = descriptionUnread;
     this.unread = unread;
@@ -498,13 +423,19 @@ export class MachineModelsChoice {
    *  — the assembly shown in the launch block and its choice on the rack (main.js). A text of the picked model written here (issue #186) goes
    *  through `write(model, field, text)` and says what came of it by `notify(words)`, the same two the rack's marks are written with. The
    *  new-cell wizard the list used to open (`newCell`) is gone (issue #11); a stopped configuration's Start runs a model again. */
-  bind(doc, { read = async () => null, redraw = () => {}, leave = () => {}, write = async () => null, notify = () => {} } = {}) {
+  bind(doc, { read = async () => null, redraw = () => {}, leave = () => {}, write = async () => null, notify = () => {}, admin = () => false } = {}) {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
     this.read = read;
     this.redraw = redraw;
     this.leave = leave;
+    this.admin = admin;
     doc.addEventListener("click", (e) => {
+      // The engine IDs of a row's model (issue #720): «+», a chip's ×, a row of its picker — no row press, and nothing picked.
+      if (this.fits.clicked(e.target)) {
+        e.preventDefault?.();
+        return;
+      }
       // A text of the model picked, written where it is looked at (issue #186): its box stands in the launch block, above the list, and a press
       // in it is nobody's row press — it must be answered before the rows are asked. A control that names no model and no text is not this
       // list's, and goes back to being the page's.
@@ -562,6 +493,8 @@ export class MachineModelsChoice {
       }
     });
     doc.addEventListener("input", (e) => {
+      // A word typed into the engine IDs' picker filters its rows in place (issue #720).
+      if (this.fits.typed(e.target)) return;
       // What is typed into a box of a model text is kept without a drawing — the next drawing reads the words out of here, and drawing on every
       // keystroke would write the stage again under the operator's hands.
       if (e.target?.matches?.("[data-model-text-input]")) {
@@ -576,6 +509,7 @@ export class MachineModelsChoice {
     // Escape in a box lets its words go; every other key is the field's own, and Enter is a line of the text, not a save (the press that saves
     // is the button beside the box, as it is on /models).
     doc.addEventListener("keydown", (e) => {
+      if (this.fits.escaped(e)) return;
       if (!this.escapeText(e)) return;
       e.preventDefault?.();
       this.redraw();
@@ -597,16 +531,16 @@ export class MachineModels {
 
   /** `build` is the launch builder under the map (machine-build.js), taken as a param for the reason `choice` is: a snapshot draws one without
    *  writing to the one the page holds. `runners` is what the board's builder told of the engines (the registry's rows and what each takes),
-   *  for the builder; null draws no builder. `engines` and `engineRows` are the model marks of issue #23 and the registry rows they are drawn
-   *  with, read with the texts from /api/model-notes — not the builder's registry, so the list and every other page read one answer. */
-  constructor({ map, rows = [], artifacts = [], ratings = {}, engines = {}, engineRows = [], reserving = false, choice = MACHINE_MODELS, build = MACHINE_BUILD, runners = null } = {}) {
+   *  for the builder; null draws no builder. `engineRows` are the registry rows the engines are drawn with, read with the texts from
+   *  /api/model-notes — not the builder's registry, so the list and every other page read one answer; the marks of the engine IDs are the
+   *  choice's (`choice.fits`), the table of engine IDs the builder's reading of the aliases (issue #720). */
+  constructor({ map, rows = [], artifacts = [], ratings = {}, engineRows = [], reserving = false, choice = MACHINE_MODELS, build = MACHINE_BUILD, runners = null } = {}) {
     this.map = map;
     this.rows = rows || [];
     // Whether the library's rows were read at all: before /api/models/rows answers, no row is no answer (AssemblyParts).
     this.libraryRead = Array.isArray(rows);
     this.artifacts = artifacts || [];
     this.ratings = ratings || {};
-    this.engines = engines || {};
     this.engineRows = engineRows || [];
     // The same rows as a folder's job reads them (ModelFacts.of): rows not read stay null there, and a folder's job is not known —
     // an empty list would read as "no runner claims it" and draw every folder a chat.
@@ -869,12 +803,22 @@ export class MachineModels {
       + ` data-t="machine-model-choose" data-t-id="${id}" title="${escapeHtml(t(picked ? "machineModelsHintPicked" : "machineModelsHint"))}">${MachineModels.titleHtml(line)}</button>`;
   }
 
-  /** The engines a model is marked for (issue #23), in their column (issue #92): the registry's toggles, the engine's name in each one's hover;
-   *  a press keeps a mark and picks nothing. A file with no folder has no marks to keep, and the vocabulary not read offers none it cannot
-   *  draw: their empty place keeps the columns even. */
+  /** The engine IDs a model is marked for (issue #720), in their column (issue #92), as the mockup's #final-machine-models draws them: a
+   *  chip a mark — the engine's icon, the ID, the sign of its source —, and «+» that opens the picker under it, said in words while the
+   *  model has no mark; a mark is set and taken off in the picker, by its star. A viewer sees the chips alone. A press marks and picks
+   *  nothing. A file with no folder has no marks to keep, and the table of engine IDs not read offers none it cannot draw: their empty place
+   *  keeps the columns even. */
   enginesHtml(line) {
-    const engines = line.rated ? ModelEngines.buttonsHtml(line.name, this.engines, this.engineRows, t, { language: lang, cls: "machine-model-engines", hook: 'data-t="machine-model-engines"' }) : "";
-    return engines || '<span class="machine-model-engines"></span>';
+    const marks = line.rated ? ModelFits.of(this.choice.marks(), line.name) : {};
+    const html = line.rated ? ModelFits.editHtml(line.name, marks, this.engineIds(), this.engineRows, t, { language: lang, day: ModelFits.day(lang),
+      picker: this.choice.fits.picker, hook: "machine-model-fits", editable: this.choice.admin(), compact: true }) : "";
+    return `<span class="machine-model-fits">${html}</span>`;
+  }
+
+  /** The engine IDs a model can be marked for: the builder's reading of the aliases (machine-build.js `aliasesRead`, asked once while it is
+   *  bound), null while it is not read. */
+  engineIds() {
+    return this.build?.aliasesRead?.()?.data?.engineIds ?? null;
   }
 
   /** The owner's mark on a model: its two buttons and, once the presses count, their number (issue #180). A file with no folder has no mark
@@ -1010,7 +954,9 @@ export class MachineModels {
     // A box of a model text being typed in (issue #186) is written again with the block or the stage, so its caret is asked for before either
     // is replaced and given back after — the words themselves are not asked: the drawing writes them from the page's draft.
     const typed = LaunchWorkspace.typedIn(root.ownerDocument);
-    const keepText = (part) => { if (typed) LaunchWorkspace.resume(part, typed); };
+    // The search of the engine IDs' grid (issue #720) is written again with the stage too: its caret is given back the same way.
+    const fit = FitPicker.typedIn(root.ownerDocument);
+    const keepText = (part) => { if (typed) LaunchWorkspace.resume(part, typed); if (fit) FitPicker.resume(part, fit); };
     const before = { html: this.build.rendered, parts: this.build.parts };
     const html = this.buildRailHtml();
     if (!html || html === before.html) return;
@@ -1154,7 +1100,7 @@ export class MachineModels {
     const { lines, job } = this.shown();
     const title = t("machineModelsTitle");
     const shown = lines.some((line) => this.choice.keeps(line, job));
-    const ordered = this.choice.sort.order(lines, { engines: this.engines, engineRows: this.engineRows });
+    const ordered = this.choice.sort.order(lines, { fits: this.choice.marks(), ids: this.engineIds() });
     return `<section class="machine-models" aria-label="${escapeHtml(title)}" data-t="machine-models" data-t-state="${lines.length ? "models" : "empty"}">`
       + `<div class="machine-models-top">${this.headHtml(job, lines)}`
       + `<output data-model-count>${escapeHtml(this.choice.found(lines, job))}</output>${lines.length ? this.headsHtml() : ""}</div>`

@@ -43,8 +43,8 @@ const rows=[{id:'llama-server',llamaConfig:true,roleFields:LLAMA_ROLES},{id:'vll
 const { MachineModels } = await import('../static/js/machine-models.js');
 const built=[MachineModels.build({path:'Model/a/Q4/model.gguf',sizeGb:8})];
 const line={name:'Model',builds:built,files:built.map(b=>b.file),sizes:built.map(b=>b.gb),launches:[],window:{hi:131072}};
-b.html(line,'box',{runners:{rows,takes:()=>({ok:true})}});
-b.pick('engine','llama-server'); b.pick('quant',line.files[0]); b.pick('params','set:s-test');
+b.html(line,'box',{runners:{rows,gate:()=>({ok:true})}});
+b.pick('engine','E1'); b.pick('quant',line.files[0]); b.pick('params','set:s-test');
 // #651 step 5.4c: a set's values go on as values by alias ID, and no field of an alias is written out of them — the launch's fields are
 // the caravan's table of llama.cpp's config alone, and its start keeps the service part of it (launch-config.js `serviceOnly`).
 assert.equal(b.launch().fields.CTX_SIZE,'','#651 step 5.4c: the set\'s window is no field of the launch');
@@ -64,7 +64,7 @@ assert.equal(b.launch().set,null);
 assert.deepEqual(b.panel.source('context'),{cls:'is-edit',text:'Edited'});
 assert.equal(b.panel.source('temperature').cls,'is-edit');
 b.resetEdit('context'); assert.equal(b.launch().values.context,8192);
-b.edit('context',65536); b.edit('temperature',.2); b.pick('engine','strata');
+b.edit('context',65536); b.edit('temperature',.2); b.pick('engine','E4');
 // #651 step 5.4c, R1: an engine ID still on its fields takes no value of a set or of an edit: each is named, and none is written into a
 // field of the engine — the draft's window is no STRATA_CONTEXT.
 assert.equal(b.launch().fields.STRATA_CONTEXT ?? '','');
@@ -76,7 +76,7 @@ assert.deepEqual(b.application().skipped.map(row=>[row.id,row.why]),[['context',
 assert.deepEqual([b.launch().values,b.launch().under],[{context:65536,temperature:.2},{}]);
 assert.equal(b.edits.temperature,.2);
 assert.ok(b.application().skipped.some(row=>row.id==='temperature'));
-b.pick('engine','llama-server');
+b.pick('engine','E1');
 assert.deepEqual([b.launch().values.temperature,b.application().skipped],[.2,[]],'back on llama.cpp\'s ID on values, the kept edit goes on as a value');
 // Issue #127: threads left unset are not the engine's to decide — the place gives them — and the settings say so; any other unset setting is
 // the engine's. An alias is read by the role it holds (R0), never by its ID.
@@ -230,7 +230,9 @@ assert.ok(!b.panel.commandState.tokens.some(tok=>/Portable|s-test/.test(String(t
   said={state:'values',id:'E1',values:{context:'16384',parallel:'1','kv-cache':'q8_0'}};
   assert.ok(!LaunchCards.summary(card(),b).includes('+'),'negative: three values are all on the card, with no «+N»');
   said={state:'values',id:'E1',values:set};
-  bvm.AliasCatalogReader.PAGE.data=null;
+  // A reading whose aliases cannot be read (no list of them): the engine IDs of the launch still stand (issue #720: the launch is put on
+  // one of them), the values have no alias to be named by.
+  bvm.AliasCatalogReader.PAGE.data={...data,aliases:null};
   assert.deepEqual(LaunchCards.rows(card(),b),[],'values with no aliases to name them by make no row');
   assert.equal(card().detail,en.bvCatalogUnread,'negative: such a card says the aliases are not read, never shows an empty card');
   bvm.AliasCatalogReader.PAGE.data=data;
@@ -323,11 +325,11 @@ shelf.hover(null);
     'issue #207: a promise the machine never paired with its memory is named as that absence — no share is drawn of a machine that never spoke');
   // The states before any answer: no whole launch to ask of, and a question still on its way.
   const bare = new MachineBuild(); bare.read = 'read'; bare.warnings = {};
-  bare.html(line, 'box', { runners: { rows, takes: () => ({ ok: true }) } });
+  bare.html(line, 'box', { runners: { rows, gate: () => ({ ok: true }) } });
   const first = bare.panel.ceilingHtml();
   assert.ok(!bare.launch() && first.includes('data-t-state="incomplete"') && first.includes(escapeHtml(en.launchCeilingIncomplete)),
     'negative: no whole launch to ask of is said as the absence it is — the node invents no ceiling for an unfinished choice');
-  bare.pick('engine', 'llama-server'); bare.pick('quant', line.files[0]);
+  bare.pick('engine', 'E1'); bare.pick('quant', line.files[0]);
   const going = bare.panel.ceilingHtml();
   assert.ok(going.includes('data-t-state="asking"') && going.includes(escapeHtml(en.launchCeilingAsking)),
     'issue #207: between the launch and its answer the node says the question is on its way, and promises nothing else meanwhile');
@@ -363,29 +365,36 @@ shelf.hover(null);
   assert.ok(panelSource.includes('.ceilingLine()') && planSource.includes('this.plan.ceilingWords()') && !panelSource.includes('formatSizeGb'),
     'issue #207, #479: the node\'s line is the asking\'s ceilingLine() (ceilingWords() inside it) — the list of the on-demand groups says its states through the same one; no second arithmetic of the ceiling lives in the page (it would be a second copy of the fact)');
 }
-// A stored block is per model, shared with another machine, and cannot be bypassed by a direct pick or carry's put.
+// A stored block is per model, shared with another machine, and cannot be bypassed by a direct pick or carry's put. The engine IDs are
+// the grid's cards (issue #720): the contract's four and one each for an engine of its own weights, one with no editor tab and one that
+// once took no file — none of them refused for that: only the owner's block and what the controller refuses too refuse a card.
+const WIDER={...ALIASES,engineIds:[...ALIASES.engineIds,{number:'E5',engine:'self'},{number:'E6',engine:'own'},{number:'E7',engine:'incompatible'}]};
+bvm.AliasCatalogReader.PAGE.data=WIDER;
 const blocked=new MachineBuild();blocked.read='read';
-blocked.html(line,'other-box',{runners:{rows:[...rows,{id:'self',sharedPicker:'ignored'},{id:'own',editorTab:false},{id:'incompatible'}],takes:row=>({ok:row.id!=='incompatible',reasonKey:'runnerNeedsGguf'})}});
-assert.equal(blocked.pick('engine','llama-server'),false); // Unknown choices cannot appear as permission.
-blocked.read='failed';assert.equal(blocked.pick('engine','llama-server'),false);
-blocked.panel.kind='engine';blocked.panel.card='llama-server';assert.ok(blocked.panel.cardHtml().includes('data-launch-retry'));
+blocked.html(line,'other-box',{runners:{rows:[...rows,{id:'self',sharedPicker:'ignored'},{id:'own',editorTab:false},{id:'incompatible'}],gate:()=>({ok:true})}});
+assert.equal(blocked.pick('engine','E1'),false); // Unknown choices cannot appear as permission.
+blocked.read='failed';assert.equal(blocked.pick('engine','E1'),false);
+blocked.panel.kind='engine';blocked.panel.card='E1';assert.ok(blocked.panel.cardHtml().includes('data-launch-retry'));
 blocked.panel.card='';blocked.read='read';
 blocked.warnings={Model:{strata:true}};
-assert.equal(blocked.engines().length,6);
-assert.deepEqual(blocked.engines().map(card=>card.key),['llama-server','vllm','strata','self','own','incompatible']);
-assert.equal(blocked.pick('engine','strata'),false);
-assert.equal(blocked.put('engine','strata'),false);
-assert.equal(blocked.press('engine','strata'),false);
-assert.equal(blocked.pick('engine','self'),true);
-assert.equal(blocked.pick('engine','own'),true);
-assert.equal(blocked.pick('engine','incompatible'),true);
-assert.ok(blocked.cardHtml(blocked.engines().find(card=>card.key==='strata')).includes('is-blocked'));
-assert.ok(blocked.cardHtml(blocked.engines().find(card=>card.key==='strata')).includes('aria-disabled="true"'));
+assert.equal(blocked.engines().length,7);
+assert.deepEqual(blocked.engines().map(card=>card.key),['E1','E2','E3','E4','E5','E6','E7']);
+assert.equal(blocked.engines().find(card=>card.key==='E3').ok,false,'Basalt\'s engine is none of this registry: its ID is no launch');
+assert.equal(blocked.pick('engine','E4'),false);
+assert.equal(blocked.put('engine','E4'),false);
+assert.equal(blocked.press('engine','E4'),false);
+assert.equal(blocked.pick('engine','E5'),true);
+assert.equal(blocked.engines().find(card=>card.key==='E5').why,en.machineBuildOwnWeights,'an engine of its own weights says so, and is not refused');
+assert.equal(blocked.pick('engine','E6'),true);
+assert.equal(blocked.pick('engine','E7'),true);
+assert.ok(blocked.cardHtml(blocked.engines().find(card=>card.key==='E4')).includes('is-blocked'));
+assert.ok(blocked.cardHtml(blocked.engines().find(card=>card.key==='E4')).includes('aria-disabled="true"'));
 blocked.engineBlock('Other','llama-server',true);
 blocked.engineBlock('Model','llama-server',true);
-assert.deepEqual(blocked.engines().map(card=>card.key),['vllm','llama-server','strata','self','own','incompatible']);
+assert.deepEqual(blocked.engines().map(card=>[card.key,card.unwanted]).slice(0,2),[['E1',true],['E2',false]],
+  'issue #720: a blocked engine\'s ID keeps its place in the grid — the marks and the machine order it — and stands red');
 blocked.engineBlock('Model','llama-server',false);
-assert.equal(blocked.pick('engine','llama-server'),true);
+assert.equal(blocked.pick('engine','E1'),true);
 blocked.pick('quant',line.files[0]);assert.ok(blocked.launch());
 blocked.warnings.Model['llama-server']=true;assert.equal(blocked.launch(),null); // A stale held card cannot launch a now-blocked engine.
 delete blocked.warnings.Model['llama-server'];
@@ -397,23 +406,23 @@ const toggle={dataset:{launchWarning:'llama-server'},disabled:false};
 await blocked.panel.blockEngine(toggle);
 assert.deepEqual(writes,[{path:'/api/model-runner-warning',model:'Model',runner:'llama-server',unwanted:true}]);
 assert.equal(blocked.picked.engine,'');assert.equal(blocked.picked.quant,line.files[0]);assert.equal(blocked.step,'engine');assert.equal(blocked.launch(),null);
-assert.equal(blocked.pick('engine','llama-server'),false);
-await blocked.panel.blockEngine(toggle);assert.equal(blocked.pick('engine','llama-server'),true);assert.ok(blocked.launch());
+assert.equal(blocked.pick('engine','E1'),false);
+await blocked.panel.blockEngine(toggle);assert.equal(blocked.pick('engine','E1'),true);assert.ok(blocked.launch());
 blocked.panel.deps.admin=()=>false;await blocked.panel.blockEngine(toggle);assert.equal(writes.length,2);
-blocked.panel.kind='engine';blocked.panel.card='strata';assert.ok(!blocked.panel.cardHtml().includes('data-launch-warning'));
+blocked.panel.kind='engine';blocked.panel.card='E4';assert.ok(!blocked.panel.cardHtml().includes('data-launch-warning'));
 blocked.panel.deps.admin=()=>true;assert.ok(blocked.panel.cardHtml().includes('data-launch-warning'));
 const compact=blocked.panel.cardHtml();
 assert.ok(!compact.includes('<dl>')&&!compact.includes('type="checkbox"'));
 assert.ok(compact.includes('aria-pressed="true"')&&compact.includes(en.launchEngineUnblock));
-blocked.panel.card='llama-server';assert.ok(blocked.panel.cardHtml().includes('data-launch-pick'));
-blocked.panel.card='incompatible';assert.ok(blocked.panel.cardHtml().includes('data-launch-pick'));
+blocked.panel.card='E1';assert.ok(blocked.panel.cardHtml().includes('data-launch-pick'));
+blocked.panel.card='E7';assert.ok(blocked.panel.cardHtml().includes('data-launch-pick'));
 // Polling may replace the button during a write. A second button must not send the same pending choice again.
 let finishWrite;
 blocked.panel.deps.write=async(path,body)=>{writes.push({path,...body});await new Promise(resolve=>{finishWrite=resolve});stored={...stored,[body.model]:{...stored[body.model],[body.runner]:body.unwanted}}};
 const pending=blocked.panel.blockEngine(toggle);
 await blocked.panel.blockEngine({dataset:{launchWarning:'llama-server'},disabled:false});
 assert.equal(writes.length,3);assert.equal(blocked.panel.blocking.size,1);
-blocked.panel.card='llama-server';assert.ok(blocked.panel.cardHtml().includes(' disabled'));
+blocked.panel.card='E1';assert.ok(blocked.panel.cardHtml().includes(' disabled'));
 finishWrite();await pending;assert.equal(blocked.panel.blocking.size,0);
 globalThis.__fields={toast:{textContent:'',classList:{add(){},remove(){}}}};
 blocked.panel.deps.write=async()=>{throw new Error('Save failed')};
@@ -425,21 +434,22 @@ globalThis.__fields={};
 // Anchor geometry, not fixed guessed heights: right edge, short screen, and a scrolled shelf all remain on screen.
 const engineCard=new LaunchEngineCard(blocked), surface={style:{},getBoundingClientRect:()=>({height:220})};
 let anchor={left:180,top:160,bottom:196};
-const anchorDoc={defaultView:{innerWidth:1280,innerHeight:800},querySelectorAll:()=>[{dataset:{launchMore:'llama-server'},closest:()=>({getBoundingClientRect:()=>anchor})}],querySelector:()=>null};
-engineCard.place(surface,anchorDoc,'llama-server');
+const anchorDoc={defaultView:{innerWidth:1280,innerHeight:800},querySelectorAll:()=>[{dataset:{launchMore:'E1'},closest:()=>({getBoundingClientRect:()=>anchor})}],querySelector:()=>null};
+engineCard.place(surface,anchorDoc,'E1');
 assert.deepEqual(surface.style,{width:'370px',maxHeight:'776px',left:'180px',top:'204px'});
-anchor={left:1200,top:720,bottom:758};engineCard.place(surface,anchorDoc,'llama-server');
+anchor={left:1200,top:720,bottom:758};engineCard.place(surface,anchorDoc,'E1');
 assert.equal(surface.style.left,'902px');assert.equal(surface.style.top,'492px');
 anchorDoc.defaultView={innerWidth:320,innerHeight:280};anchor={left:-200,top:100,bottom:138};
-engineCard.place(surface,anchorDoc,'llama-server');
+engineCard.place(surface,anchorDoc,'E1');
 assert.deepEqual(surface.style,{width:'304px',maxHeight:'256px',left:'8px',top:'12px'});
+bvm.AliasCatalogReader.PAGE.data=ALIASES;
 const unknown=new MachineBuild();unknown.ask=async()=>({sets:[]});
-unknown.html(line,'box',{runners:{rows,takes:()=>({ok:true})}});await unknown.readOnce();
-assert.equal(unknown.read,'failed');assert.equal(unknown.warnings,null);assert.equal(unknown.pick('engine','llama-server'),false);
+unknown.html(line,'box',{runners:{rows,gate:()=>({ok:true})}});await unknown.readOnce();
+assert.equal(unknown.read,'failed');assert.equal(unknown.warnings,null);assert.equal(unknown.pick('engine','E1'),false);
 // The same live root moves into the reserved slot on the settings step; a page drawing remounts it, not its inputs.
 const embedded=new MachineBuild();embedded.read='read';embedded.warnings={};
-embedded.html(line,'box',{runners:{rows,takes:()=>({ok:true})}});
-embedded.pick('engine','llama-server');embedded.pick('quant',line.files[0]);embedded.step='params';
+embedded.html(line,'box',{runners:{rows,gate:()=>({ok:true})}});
+embedded.pick('engine','E1');embedded.pick('quant',line.files[0]);embedded.step='params';
 const makeSlot=()=>({hasAttribute:name=>name==='data-launch-workspace-params',appendChild(node){node.parentElement=this;}});
 let slot=makeSlot(),writesToRoot=0;
 const body={appendChild(node){node.parentElement=this;}};
@@ -453,13 +463,13 @@ assert.ok(liveRoot.html.includes('machine-build-command')&&!liveRoot.html.includ
 const firstWrites=writesToRoot;slot=makeSlot();embedded.panel.mounted(embeddedDoc);
 assert.equal(embedded.panel.root,liveRoot);assert.equal(liveRoot.parentElement,slot);assert.equal(writesToRoot,firstWrites);
 embedded.show('engine');embedded.panel.mounted(embeddedDoc);assert.ok(liveRoot.hidden);
-embedded.panel.showCard('engine','llama-server');assert.ok(!embedded.panel.inline&&liveRoot.parentElement===body&&!liveRoot.hidden);
+embedded.panel.showCard('engine','E1');assert.ok(!embedded.panel.inline&&liveRoot.parentElement===body&&!liveRoot.hidden);
 embedded.show('params');embedded.panel.mounted(embeddedDoc);assert.ok(embedded.panel.inline&&embedded.panel.shown&&!liveRoot.hidden);
 embedded.panel.dismiss();assert.ok(!liveRoot.hidden); // Escape is not a close action for a permanent section.
 // A saved assembly reads its engine through the same inspector (issue #279, variant 3): the engine card stays while its engine node is shown,
 // and goes when another node is — the params surface is still the cell's own, never this panel's.
 embedded.inspected="c1";embedded.nodes.set("c1","engine");
-embedded.panel.showCard('engine','llama-server');embedded.panel.mounted(embeddedDoc);
+embedded.panel.showCard('engine','E1');embedded.panel.mounted(embeddedDoc);
 assert.ok(!liveRoot.hidden,"issue #279: a saved assembly's engine card stays open in the inspector while its engine node is shown");
 embedded.nodes.set("c1","params");embedded.panel.mounted(embeddedDoc);
 assert.ok(liveRoot.hidden,"negative: another node of the saved assembly closes the engine inspector");
@@ -472,7 +482,7 @@ const { LaunchSetEditor } = await import('../static/js/launch-set-editor.js');
 const storage = { rows:new Map(),getItem(key){return this.rows.get(key) ?? null},setItem(key,value){this.rows.set(key,value)} };
 const fresh = () => {
  const build=new MachineBuild();build.read='read';build.warnings={};build.defaults=()=>({});build.makerNow={Model:{temperature:1}};
- build.html(line,'box',{runners:{rows,takes:()=>({ok:true})}});build.pick('engine','llama-server');build.pick('quant',line.files[0]);return build;
+ build.html(line,'box',{runners:{rows,gate:()=>({ok:true})}});build.pick('engine','E1');build.pick('quant',line.files[0]);return build;
 };
 const draft=fresh();draft.preferences.attach('alice',()=>storage);
 draft.pick('params','defaults');draft.edit('context',5000);draft.edit('temperature',.4);
@@ -492,8 +502,10 @@ reopened.removeParameter('context');assert.equal(reopened.application().values.c
 assert.equal(LaunchSetNames.of({source:'owner',values:{context:5000}},draft),'window 5000');
 assert.equal(LaunchSetNames.of({source:'owner',values:{context:32768}},draft),'window 32k');
 assert.equal(LaunchSetNames.of({source:'owner',name:'Mine',values:{context:5000}},draft),'Mine');
-assert.equal(LaunchSetNames.of({source:'caravan',values:{}},Object.assign(Object.create(draft),{picked:{engine:'nothing'},row:()=>({id:'nothing',roleFields:{context:['CTX_SIZE']}})})),'Basic');
-assert.equal(LaunchSetNames.of({source:'caravan',values:{}},Object.assign(Object.create(draft),{picked:{engine:'inferssd'},row:()=>({id:'inferssd',roleFields:{context:['CTX_SIZE']},launcherArgs:['--context','32768']})})),'window 32k');
+// An engine with no engine ID of this catalog — the launch's engine (`runner`) is its, the ID picked none of its.
+const onEngine=(runner,row)=>Object.create(draft,{runner:{value:runner},picked:{value:{engine:'',quant:'',params:''}},row:{value:()=>row}});
+assert.equal(LaunchSetNames.of({source:'caravan',values:{}},onEngine('nothing',{id:'nothing',roleFields:{context:['CTX_SIZE']}})),'Basic');
+assert.equal(LaunchSetNames.of({source:'caravan',values:{}},onEngine('inferssd',{id:'inferssd',roleFields:{context:['CTX_SIZE']},launcherArgs:['--context','32768']})),'window 32k');
 // Issue #363 named a set by its package's legacy settings in the order written; the page reads no carriers of a registry row now (#651 step
 // 5.4c, 5.5 takes them off): the values after the window name a set in the cards' one order (DefaultCard.order) — the slots and the KV cache
 // by their roles, then the order of /params —, less what the caravan sets under the set anyway, two at most.
@@ -515,14 +527,10 @@ assert.equal(LaunchSetNames.of({source:'owner',values:{temperature:.4,thinking:t
     'finding 2: a card no builder places reads its window by the holder too');
   bvm.AliasCatalogReader.PAGE.data = ALIASES;
 }
-// A rank is stable inside either group; moving an engine is personal and model-specific, never a block.
-draft.engineCatalog=['strata','llama-server','vllm'].map(id=>({id,labelKey:id,registered:true}));draft.moveEngine('strata','other');
-assert.deepEqual(draft.engines().map(card=>card.key),['llama-server','vllm','strata']);
-assert.equal(draft.pick('engine','strata'),true);
-draft.moveEngine('strata','main');assert.equal(draft.engines()[0].key,'strata');
-assert.equal(draft.preferences.group('Other','strata','other'),'other');
-draft.moveEngine('strata','auto');assert.equal(draft.engines()[0].key,'strata');
-draft.engineBlock('Model','strata',true);assert.equal(draft.moveEngine('strata','main'),false);assert.equal(draft.pick('engine','strata'),false);
+// Issue #720: no group of engines is kept per person any more — the grid's order is the marks' and the machine's —; the owner's block of
+// an engine for the model refuses its ID's card.
+draft.engineBlock('Model','strata',true);assert.equal(draft.pick('engine','E4'),false);
+draft.engineBlock('Model','strata',false);assert.equal(draft.pick('engine','E4'),true);
 const otherUser=new LaunchPreferences();otherUser.attach('bob',()=>storage);assert.equal(otherUser.draft('Model','llama-server'),null);
 draft.preferences.attach('bob',()=>storage);assert.equal(draft.preferences.draft('Model','llama-server'),null);
 const broken=new LaunchPreferences();storage.rows.set('caravan.launch.v1:broken','{corrupt');
@@ -531,15 +539,6 @@ const denied=new LaunchPreferences();assert.equal(denied.attach('private',()=>{t
 const quota=new LaunchPreferences();quota.attach('quota',()=>({getItem:()=>null,setItem:()=>{throw Error('full')}}));
 assert.equal(quota.remember('Model','llama-server',{values:{context:5000},fields:{},runner:'llama-server',baseId:''}),false);
 assert.equal(quota.state,'failed');assert.equal(quota.draft('Model','llama-server').values.context,5000);
-// Dropping either way changes the personal group, and does not pick that engine for the launch.
-const dragGroups=fresh();let targetGroup='other';
-const dropTarget={get dataset(){return {engineGroup:targetGroup}},closest:selector=>selector==='[data-engine-group]'?dropTarget:null};
-dragGroups.doc={elementFromPoint:()=>dropTarget};
-for(const group of ['other','main']) {
- targetGroup=group;dragGroups.carry={kind:'engine',key:'strata',mode:'carry',moved:true,over:false};
- dragGroups.up({clientX:10,clientY:10});assert.equal(dragGroups.engines().find(card=>card.key==='strata').group,group);
- assert.equal(dragGroups.picked.engine,'llama-server');
-}
 // An incompatible choice binds the explicit file; a runner's default model must never take its place.
 const registry=JSON.parse(readFileSync(new URL('../contract/controller.json',import.meta.url),'utf8')).runners;
 for(const id of ['llama-server','strata','transcribe','gr00t','vllm']) {
@@ -592,7 +591,7 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
 {
   bvm.AliasCatalogReader.PAGE.data={...ALIASES,engineIds:BV.engineIds};
   const own=fresh();own.sets=b.sets;
-  own.html({...line,launches:[{cellId:'c22007',slotConfig:{RUNNER:'llama-server',MODEL_FILE:line.files[0],CTX_SIZE:'5000',CACHE_PROMPT:''}}]},'box',{runners:{rows,takes:()=>({ok:true})}});
+  own.html({...line,launches:[{cellId:'c22007',slotConfig:{RUNNER:'llama-server',MODEL_FILE:line.files[0],CTX_SIZE:'5000',CACHE_PROMPT:''}}]},'box',{runners:{rows,gate:()=>({ok:true})}});
   assert.ok(own.pick('params','cell:c22007'));
   assert.deepEqual(own.launch().under,{},'#651 step 5.4c: a launch of an assembly\'s exact settings stands on no defaults of the caravan');
   assert.equal(own.settings().fields.CACHE_PROMPT,'','the assembly left the prompt cache to the engine, and so does the launch');
@@ -617,7 +616,7 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   const own=fresh();own.sets=b.sets;
   own.html({...line,launches:[{cellId:'c22007',slotConfig:{RUNNER:'llama-server',MODEL_FILE:line.files[0],CTX_SIZE:'5000',CACHE_PROMPT:''}},
     {cellId:'c22008',slotConfig:{RUNNER:'llama-server',MODEL_FILE:line.files[0],CTX_SIZE:'5000'},slotValues:{context:'5000',jinja:false}}]},
-    'box',{runners:{rows,takes:()=>({ok:true})}});
+    'box',{runners:{rows,gate:()=>({ok:true})}});
   const onFields=own.cards('params').find(card=>card.key==='cell:c22007');
   const words=en.launchCardOnFields.replace('{id}','E1');
   assert.ok(onFields && onFields.ok===false && onFields.why===words && own.cardHtml(onFields).includes(words.slice(0,40)),
@@ -641,7 +640,7 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
 // none of. An engine of no llama.cpp config stands on none of the caravan's defaults, even one that carries a field of them.
 {
   const own=fresh();own.sets=b.sets;
-  own.html({...line,launches:[{cellId:'c22007',slotConfig:{RUNNER:'llama-server',MODEL_FILE:line.files[0]},slotValues:{context:'5000'}}]},'box',{runners:{rows,takes:()=>({ok:true})}});
+  own.html({...line,launches:[{cellId:'c22007',slotConfig:{RUNNER:'llama-server',MODEL_FILE:line.files[0]},slotValues:{context:'5000'}}]},'box',{runners:{rows,gate:()=>({ok:true})}});
   assert.ok(own.pick('params','cell:c22007'));
   const asked=[];own.caravan=(launch)=>{asked.push(launch);return {state:'values',id:'E1',values:{}};};
   own.cards('params');
@@ -649,9 +648,10 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   assert.equal(asked.at(-1).exact,false,'#651 step 5.4d: a launch of an assembly\'s exact settings is asked as no assembly\'s own');
   assert.ok(Object.keys(own.underValues()).length>0,'the caravan has defaults for llama.cpp');
   assert.deepEqual(asked.at(-1).under,own.underValues(),'and they stand under it, though the exact launch itself stands on none of them');
+  bvm.AliasCatalogReader.PAGE.data={...ALIASES,engineIds:[...ALIASES.engineIds,{number:'E5',engine:'other'}]};
   const other=fresh();
-  other.html(line,'box',{runners:{rows:[...rows,{id:'other',roleFields:{parallel:['PARALLEL']}}],takes:()=>({ok:true})}});
-  assert.ok(other.pick('engine','other'));
+  other.html(line,'box',{runners:{rows:[...rows,{id:'other',roleFields:{parallel:['PARALLEL']}}],gate:()=>({ok:true})}});
+  assert.ok(other.pick('engine','E5'));
   assert.deepEqual(other.underValues(),{},
     '#651 step 5.4d, negative: an engine of no llama.cpp config stands on none of the caravan\'s defaults, even one that carries a field of them');
   // vLLM's ID starting from its values, its roles in the fields of llama.cpp's table, and an alias of the window and of the slots on it:
@@ -659,13 +659,13 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   // a line of `--max-model-len 0` (Runner::zero_window).
   bvm.AliasCatalogReader.PAGE.data={...ALIASES,engineIds:BV.engineIds.map(row=>({...row,fromCommands:['E1','E2'].includes(row.number)}))};
   const vllm=fresh();
-  vllm.html(line,'box',{runners:{rows:rows.map(row=>row.id==='vllm'?{...row,roleFields:{context:['CTX_SIZE'],parallel:['PARALLEL']}}:row),takes:()=>({ok:true})}});
-  assert.ok(vllm.pick('engine','vllm') && vllm.launchAliases()?.number==='E2' && vllm.launchAliases()?.fromCommands===true);
+  vllm.html(line,'box',{runners:{rows:rows.map(row=>row.id==='vllm'?{...row,roleFields:{context:['CTX_SIZE'],parallel:['PARALLEL']}}:row),gate:()=>({ok:true})}});
+  assert.ok(vllm.pick('engine','E2') && vllm.launchAliases()?.number==='E2' && vllm.launchAliases()?.fromCommands===true);
   assert.deepEqual([vllm.underValues(),vllm.defaultValues()],[{},{}],
     '#651 R2, negative: an engine outside llama.cpp\'s config, on an ID of values with the roles\' aliases, gets no default of the caravan and no window of 0');
   const llama=fresh();
-  llama.html(line,'box',{runners:{rows,takes:()=>({ok:true})}});
-  assert.ok(llama.pick('engine','llama-server'));
+  llama.html(line,'box',{runners:{rows,gate:()=>({ok:true})}});
+  assert.ok(llama.pick('engine','E1'));
   assert.deepEqual(llama.defaultValues(),{...UNDER,context:0},'and llama.cpp\'s card «По умолчанию» gives the defaults by role and the trained window');
   bvm.AliasCatalogReader.PAGE.data=ALIASES;
 }
@@ -683,8 +683,8 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   const offered=(file)=>{
     const launch=new MachineBuild();launch.read='read';launch.warnings={};launch.defaults=()=>({});
     const built=[MachineModels.build({path:file,sizeGb:8})];
-    launch.html({name:'Model',builds:built,files:[built[0].file],sizes:[8],launches:[],window:{}},'box',{runners:{rows:registry,takes:()=>({ok:true})}});
-    launch.pick('engine','strata');launch.pick('quant',built[0].file);
+    launch.html({name:'Model',builds:built,files:[built[0].file],sizes:[8],launches:[],window:{}},'box',{runners:{rows:registry,gate:()=>({ok:true})}});
+    launch.pick('engine','E4');launch.pick('quant',built[0].file);
     launch.panel.editor=new LaunchSetEditor({doc,catalog:()=>DefaultCard.catalog(),admin:()=>true,write:async()=>({}),reload:async()=>{}});
     const action={hasAttribute:name=>name==='data-launch-add',closest:selector=>selector.includes('[data-launch-add]')?action:null};
     launch.panel.clicked({target:action});
@@ -714,12 +714,12 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   const BUILD=JSON.parse(readFileSync(new URL('./fixtures/strata-qwen4-places.json',import.meta.url),'utf8')).sets.compact.find(path=>path.endsWith('.strata'));
   const PACK=JSON.parse(readFileSync(new URL('../contract/runner_lines.json',import.meta.url),'utf8')).lines.find(line=>line.runner==='strata').config.MODEL_FILE;
   const deps={...LaunchConfig.deps(),runners:()=>registry,rowOf:()=>undefined,artifactOf:()=>undefined,defaults:()=>({})};
-  const standing=(values,{file=PACK,engine='strata',launches=[],pick='set:s-561'}={})=>{
+  const standing=(values,{file=PACK,engine='strata',number='E4',launches=[],pick='set:s-561'}={})=>{
     const launch=new MachineBuild();launch.read='read';launch.warnings={};launch.defaults=()=>({});
     launch.sets=[{id:'s-561',name:'With all',source:'owner',engine,values}];
     const built=[PACK,BUILD].map(path=>MachineModels.build({path,sizeGb:8}));
-    launch.html({name:'Model',builds:built,files:built.map(one=>one.file),sizes:[8,8],launches,window:{}},'box',{runners:{rows:registry,takes:()=>({ok:true})}});
-    launch.pick('engine',engine);if(file)launch.pick('quant',built.find(one=>one.file.endsWith(file.split('/').pop())).file);
+    launch.html({name:'Model',builds:built,files:built.map(one=>one.file),sizes:[8,8],launches,window:{}},'box',{runners:{rows:registry,gate:()=>({ok:true})}});
+    launch.pick('engine',number);if(file)launch.pick('quant',built.find(one=>one.file.endsWith(file.split('/').pop())).file);
     assert.ok(launch.pick('params',pick),`the condition of this pin: ${pick} stands among the sets`);
     return launch;
   };
@@ -745,8 +745,11 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   assert.deepStrictEqual(seen(standing({loop:true},{file:BUILD}),'loop'),applied(true,true),'a Qwen4 build takes Loop of a set');
   assert.deepStrictEqual(seen(standing({'vram-reserve':2048}),'vram-reserve'),applied(2048,'2048'),'a Flash-Next pack takes the reserve of a set');
   assert.deepStrictEqual(seen(standing({'draft-language':'en'}),'draft-language'),applied('en','en'),'a Flash-Next pack takes the vocabulary of a set');
-  // Strata · DeepSeek has no engine ID of this catalog: it takes no value of a set (#651 R1), each named.
-  const ds=standing({'vram-reserve':2048,'draft-language':'en',loop:true},{engine:'strata-ds'});
+  // Strata · DeepSeek's engine ID starts from its fields: it takes no value of a set (#651 R1), each named.
+  const ids=bvm.AliasCatalogReader.PAGE.data;
+  bvm.AliasCatalogReader.PAGE.data={...ids,engineIds:[...ids.engineIds,{number:'E9',engine:'strata-ds',fromCommands:false}]};
+  const ds=standing({'vram-reserve':2048,'draft-language':'en',loop:true},{engine:'strata-ds',number:'E9'});
+  bvm.AliasCatalogReader.PAGE.data=ids;
   assert.deepStrictEqual(ds.application().skipped.map(row=>[row.id,row.why]),
     [['vram-reserve','launchSetOnFields'],['draft-language','launchSetOnFields'],['loop','launchSetOnFields']],'DeepSeek: no value of a set, each named');
   // The set keeps the value: what a save takes still has it, and another model of the same launch takes it.
@@ -789,8 +792,8 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   const catalog=DefaultCard.catalog(), named=(id)=>catalog.alias(id).name, decides='llama-server decides';
   const builder=(sets=[])=>{
     const one=new MachineBuild();one.read='read';one.warnings={};one.sets=sets;one.defaults=()=>({});one.notes=()=>({texts:{},unread:false});
-    one.html(line,'box',{runners:{rows:registry,takes:()=>({ok:true})}});
-    one.pick('engine','llama-server');one.pick('quant',line.files[0]);
+    one.html(line,'box',{runners:{rows:registry,gate:()=>({ok:true})}});
+    one.pick('engine','E1');one.pick('quant',line.files[0]);
     assert.ok(one.pick('params',sets.length?`set:${sets[0].id}`:'defaults'),'the condition of this pin: the card stands');
     return one;
   };
@@ -889,7 +892,7 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   assert.deepStrictEqual([drawn(odd,'kv-cache'),sent(odd,'kv-cache').value],[{field:true,remove:true,hint:['',comment('kv-cache')],said:[]},'f16'],
     'F: added again, the value stands in its row and goes');
 }
-console.log('launch next OK: draft isolation/reload/none, storage failures, names, ranking/groups/block, explicit model binding and save retry');
+console.log('launch next OK: draft isolation/reload/none, storage failures, names, engine IDs and the block, explicit model binding and save retry');
 console.log('launch settings OK: edit/reset, retained unsupported edits, four maker states, role controls, preview, focus and filters');
 '''
         probe = ROOT / 'scripts/.probe_launch_settings.tmp.mjs'

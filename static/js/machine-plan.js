@@ -1097,8 +1097,9 @@ export class MachinePlanStart {
     plan.letGone();
     // The mark rides beside the config, never in it: a field of the config is a setting the engine runs (issue #205). Values go with a
     // build that keeps them, as they are, and with no other: a save of its config alone made a build on values over again from its fields.
-    const body = { config: laid.config, ...(laid.values ? { values: laid.values } : {}), cacheModels: !!cacheModels,
-                   ...(setProvenance ? { setProvenance } : {}) };
+    // A launch built under the map names the engine ID it was built on (issue #720); a kept build names none and stays on its own.
+    const body = { config: laid.config, ...(laid.values ? { values: laid.values } : {}), ...(laid.engineId ? { engineId: laid.engineId } : {}),
+                   cacheModels: !!cacheModels, ...(setProvenance ? { setProvenance } : {}) };
     const id = await this.saved(reuse || key, reuse ? "" : makeOn, body);
     if (makeOn || reuse) {
       plan.becomes(id);

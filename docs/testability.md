@@ -1035,6 +1035,14 @@ themselves.
 - `engines-version-update`
 - `engines-version-why`
 
+**fit**
+- `fit-grid`
+- `fit-grid-empty`
+- `fit-grid-engines`
+- `fit-grid-filter`
+- `fit-grid-reset`
+- `fit-grid-search`
+
 **fold**
 - `fold-pin`
 - `fold-unpin`
@@ -1151,12 +1159,12 @@ themselves.
 - `hf-download-start`
 - `hf-downloads`
 - `hf-downloads-toggle`
-- `hf-engines`
 - `hf-fetch-new`
 - `hf-file`
 - `hf-file-check`
 - `hf-file-delete`
 - `hf-file-in-library`
+- `hf-fits`
 - `hf-frontier`
 - `hf-frontier-open`
 - `hf-frontier-refresh`
@@ -1266,7 +1274,6 @@ themselves.
 - `machine-build-checks`
 - `machine-build-command`
 - `machine-build-empty`
-- `machine-build-engine-catalog`
 - `machine-build-engine-note`
 - `machine-build-engine-note-add`
 - `machine-build-engine-note-edit`
@@ -1280,7 +1287,6 @@ themselves.
 - `machine-build-none`
 - `machine-build-not-sent`
 - `machine-build-number`
-- `machine-build-others`
 - `machine-build-overview`
 - `machine-build-parameter-catalog`
 - `machine-build-part`
@@ -1350,7 +1356,7 @@ themselves.
 - `machine-model-choose`
 - `machine-model-context`
 - `machine-model-ctx`
-- `machine-model-engines`
+- `machine-model-fits`
 - `machine-model-jump-hf`
 - `machine-model-jump-models`
 - `machine-model-note`
@@ -1378,9 +1384,14 @@ themselves.
 - `machine-side-disk`
 
 **model**
-- `model-engine`
-- `model-engines`
 - `model-file-stale`
+- `model-fit`
+- `model-fit-add`
+- `model-fit-off`
+- `model-fit-pick`
+- `model-fit-pop`
+- `model-fit-star`
+- `model-fits`
 - `model-in-library`
 - `model-job-asr`
 - `model-job-embed`
@@ -1402,11 +1413,11 @@ themselves.
 - `models-comment-input`
 - `models-comment-save`
 - `models-delete-selected`
-- `models-engines`
 - `models-filter`
 - `models-filter-clear`
 - `models-filter-empty`
 - `models-filters`
+- `models-fits`
 - `models-folder-item`
 - `models-fresh-auto`
 - `models-fresh-check`
@@ -2059,12 +2070,20 @@ its tooltip) and, once the model is opened, `models-note` (the description, with
 draws none of them but says `models-notes-unknown` under the list. On a cell's card the comment on its model is `cell-model-note` (`data-t-id` = the cell's id) under
 the cell's own note, and the cell's window shows it whole as `cell-model-note-full`.
 
-A model's engine marks (issue #23) hang on the same row: `model-engines` (`data-t-id` = the model's folder) wraps one `model-engine` badge per engine the model is
-marked for (`data-t-id` = `<model>:<runner id>`), and `models-engines` (`data-t-id` = `<model>:<runner id>`) is the set of toggles in the opened model's foot — one per
-runner of the registry, `aria-pressed` saying which stand. A press keeps the set (`POST /api/model-engines`), several engines at once; an empty set takes the marks
-away. The same badges show on /hf's list rows, and the toggles stand in the repository's head (`hf-engines`) and under each row of the machine's Models list
-(`machine-model-engines`): one set, kept by the model's folder, read with the registry rows it is drawn with from `GET /api/model-notes`. A model with no marks draws
-no badges; a page that did not read the registry rows offers no toggles.
+The engine IDs a model is marked for (issue #720; they replaced the engine marks of #23) hang on the same row: `model-fits` (`data-t-id` =
+the model's folder) wraps one `model-fit` chip per marked engine ID a build can run by (`data-t-id` = `<model>:<number>`, e.g.
+`Qwen3.8-Flash-Next-GGUF:E2`; `data-t-state` = `auto` — seen working, set by the controller — or `manual` — said by a person), the ones seen
+working first; a mark of an ID with no engine, or of a number the page's table of engine IDs does not name, draws nothing. In the opened
+model's foot the same marks stand in `models-fits` (`data-t-id` = the folder) with the way to change them: each chip names the engine and has
+its × `model-fit-off` (`data-t-id` = `<model>:<number>`), and `model-fit-add` («＋ Engine ID ▾», `aria-expanded`) opens `model-fit-pop` under
+it — a search box (`.fit-pop-search`, no hook of its own) over a `model-fit-pick` row per engine ID a build can run by (`data-t-id` =
+`<model>:<number>`, `aria-pressed` = marked), the marked ones first; a row the search does not find is `hidden`. A press on × or on a row sets
+one mark or takes it off (`POST /api/model-fits` with `{model, engineId, fit}`); a mark the controller refuses says why in the page's toast,
+the chips as they stood. The marks are read from `GET /api/model-fits`, the engine IDs from `GET /api/engine-ids`. The same box stands in
+/hf's repository head (`hf-fits`) and in the column of the machine's Models list (`machine-model-fits`, compact: no engine's name and no ×,
+«＋» alone beside the chips — a mark is taken off there by its row in the picker), and /hf's list rows show the chips as the folded row does.
+A viewer sees the chips and nothing to press; a model with no marks draws no chips; a page that did not read the engine IDs offers no box.
+A build of no model file (an empty `MODEL_FILE`) has no model, so no marks, and that is no error.
 
 In Routing, a model's queue is a lane under the model's row: `routing-model-queue`
 carries the model's output id in `data-t-id` and what the queue is doing in
@@ -2288,7 +2307,7 @@ presses, `machine-build-switch` (`data-t-id` = `power` or `fix`, `data-t-state` 
 allowed carries the rail toggle's action, one not allowed is `disabled` and says why in its title. The Engine node's runner stands as its own card
 (`machine-build-card`, `data-t-id` = `engine:<id>`) with the catalog's mark and the jobs it does, and the «…» `machine-build-card-more`
 (`data-launch-more`/`data-launch-kind`) that opens the same inspector the draft's card does — now for a saved assembly too, while its engine node is
-shown. The Engine node says the owner's note on its runner, the same
+shown; since issue #720 the inspector is keyed by the engine ID's number, and while the aliases are unread there is no «…». The Engine node says the owner's note on its runner, the same
 text the engine editor keeps (issue #52), and until he writes one the engine's own description, by the word its runner's row names (issue #143,
 InferSSD's); `cell-engine-note` marks its body `said`, `default` (the engine's own description), `empty`, `reading` or `none`, and the note is
 read from the one engine store, never a second copy. The note is written here too (issue #279), one line with its press: `machine-build-engine-note-add`
@@ -2560,7 +2579,7 @@ framed, issue #88 — `bad` (a place too small) or `open`); with no model every 
 power switch — named by the switch's own label, issue #86). The two switches stand among the steps, and the power's ▸,
 `machine-build-show-power`, shows the `power` node; the row of the switch the state line asks to turn says `data-build-waits` (= `fix` on
 «Assembled», `power` on «Ready», issue #133), and the path's room brings it into sight. The stage of a step of the build holds its cards: `machine-build-card`s (`data-t-id` =
-`engine:<runner>`, `quant:<file>` or `params:maker` / `params:set:<name>` / `params:cell:<cell id>` — `params:maker` is what the model's maker
+`engine:<number>` — the engine ID's, e.g. `engine:E2`, since issue #720 —, `quant:<file>` or `params:maker` / `params:set:<name>` / `params:cell:<cell id>` — `params:maker` is what the model's maker
 stated once, first on its step; `data-t-state` = `ok`, `on` or `dim`, a dim one's reason in its hover and, for an engine, under its name; a
 dim engine or quant says `aria-disabled` and is not carried; a quant the library holds only some parts of is dim with «1 of 9 parts» under its
 name, issue #136; a quant whose last load on this machine failed with the engine picked is `failed` — dim, its error under its name, and
@@ -2574,9 +2593,17 @@ is locked. A card is put by a press or carried by a mouse onto the path, and the
 stand together; where it has words, the press `machine-build-text-edit` (the ✎) stands under them; either opens `machine-build-text-box`
 (`data-t-state` = `editing` or `saving`) with `machine-build-text-input` (the field, as long as the controller said a comment may be) and its presses
 `machine-build-text-save` and `machine-build-text-cancel`. A box belongs to one model and one text — `data-model-text-for` and
-`data-model-text-field` say which, and they are what the page's presses and its caret look for; in the Engine node the engines that do not run the model
-stand folded under `machine-build-others` («Other engines · N ▸», `aria-expanded`, `data-t-state` = `shut` or `open`, kept for the page; with
-none it is a heading), and its foot is `machine-build-engine-note` (the engine picked's `cell-engine-note`, `data-t-state` = `none` before one
+`data-model-text-field` say which, and they are what the page's presses and its caret look for; in the Engine node the cards are the engine IDs a
+build can run by, in `fit-grid` (`data-t-id` = `build`; issue #720, the owner's variant Б): the search `fit-grid-search`, the filters
+`fit-grid-filter` (`data-t-id` = `all`, `fit` — the IDs the model is marked for — or `host` — the IDs whose version is on this machine;
+`aria-pressed` on the one that stands, each saying how many it shows), the cards in the order of the marks (seen working, then said, then the
+IDs whose version is on the machine, then the rest), each with its star `model-fit-star` (an administrator's press: `data-t-id` =
+`<model>:<number>`, `aria-pressed` = marked; it sets the mark or takes it off and picks nothing; a viewer sees a lit ★ and nothing to press),
+and `fit-grid-empty` where the grid shows nothing (`data-t-state` = `none` — no engine ID with an engine, with the link `fit-grid-engines` to
+/engines —, `host` — none whose version is on this machine, with `fit-grid-reset` «Show all · N» and the link —, or `filter` — none under the
+filter or found by the search, with `fit-grid-reset`; where the filter draws cards it waits `hidden` for a search that finds none). No card is
+refused for the model's file any more: a card is dim only for an engine the registry lacks or the machine's trial gate, and `blocked` for the
+owner's block of the engine for the model, the reason in the place of the card's own; and its foot is `machine-build-engine-note` (the engine picked's `cell-engine-note`, `data-t-state` = `none` before one
 is). In the Settings node a set with no value says so in words, `machine-build-values` (`data-t-state` = `none`), not as an empty box; the memory
 ceiling of the launch being built (issue #207) is `machine-build-ceiling` (`data-t-state` = `incomplete` while the engine or its file is not
 picked, `asking` while the controller counts it, `ceiling` with the figure in the title, `memory` where the machine has not told of its memory,
@@ -2649,8 +2676,7 @@ none has no such line. The 📦 column of stopped ready configurations is gone (
 = `like` or `dislike`, `data-t-score` the number the controller kept) says how deep it is — `×8` beside the buttons, kept `hidden` while a
 model has no presses or only one. The box that holds both is `model-rate-box` (`data-t-id` = the model's folder); a press keeps the mark
 (`POST /api/model-rating`, its `rating` the KIND pressed — the controller counts), shows at once and chooses nothing, and it works for a
-model with no cell. `machine-model-engines` (`data-t-id` = `<model>:<runner id>`) is the row's column of engine toggles (issue #23; under the row until issue #92): one per runner of the registry,
-`aria-pressed` saying which the model is marked for; a press keeps the set (`POST /api/model-engines`), several at once, and picks nothing, rewriting its row where it stands — shown toggles and hidden sizer included, so the mark is seen at once under any filter (issue #187); the fold's box carries `data-model-engines-for` = the model, the hook a press finds it by. A file with no folder has no toggles, its place kept empty. A press on the rest of a row — its work, context or size — picks its model as `machine-model-choose` does. `machine-models-filter` (`data-t-id` = `all`, `cells`, `like`), the `machine-models-job` pills (`data-t-id` = the work; each counts the models of the list that do it, issue #103) and `machine-models-find` narrow the list
+model with no cell. `machine-model-fits` (`data-t-id` = the model's folder) is the row's column of the engine IDs the model is marked for (issue #720; the engine toggles of #23 stood there before): the chips `model-fit` as a folded row draws them — `data-t-id` = `<model>:<number>`, `data-t-state` = `auto` or `manual`, no engine's name and no × (the owner's mockup «#final-machine-models») —, and for an administrator `model-fit-add` («＋» beside the chips, «＋ Engine ID» where there are none; `aria-expanded`), which opens the picker `model-fit-pop` over the rows below; its `model-fit-pick` rows set a mark or take it off (`POST /api/model-fits`), and pick no model. The page is drawn anew after the answer with the list's sort, filters and pick kept, so the mark is seen at once under any filter. A file with no folder has nothing in the column, its place kept empty; a viewer sees the chips and nothing to press. A press on the rest of a row — its work, context or size — picks its model as `machine-model-choose` does. `machine-models-filter` (`data-t-id` = `all`, `cells`, `like`), the `machine-models-job` pills (`data-t-id` = the work; each counts the models of the list that do it, issue #103) and `machine-models-find` narrow the list
 in place, together, and `machine-models-none` says nothing stayed; the Assemblies list is narrowed by none of them. The list's head is one row (issue #115): its
 title, `machine-models-strip` — a strip that scrolls sideways (`data-ui-strip="machine-models"`) holding the filters, the pills of work and the hint, in that
 order — and `machine-models-find` at its end, outside the strip, so a test finds the box in sight whatever the strip is scrolled to. A pill past the strip's
@@ -2960,7 +2986,8 @@ Repeated elements carry the identity the page already works in:
 | `hf-checkpoint` | the folder a row of a package's table of models downloads into, e.g. `Qwen4-35B-A3B-Strata/strata-engine/balanced` (issue #441); `safetensors` for the safetensors checkpoint |
 | `hf-checkpoint-verified` | the folder of the copy, e.g. `Cosmos-Reason2-2B/nvidia/BF16` |
 | `hf-repo-comment`, `hf-repo-comment-input` | the model the repository downloads into — the folder its files land in, e.g. `Qwen3.8-Flash-Next-GGUF` for `unsloth/Qwen3.8-Flash-Next-GGUF` |
-| `hf-engines`, `model-engine` | the model as `hf-repo-comment` names it, with the runner id after a colon, e.g. `Qwen3.8-Flash-Next-GGUF:vllm` |
+| `hf-fits` | the model as `hf-repo-comment` names it |
+| `model-fit`, `model-fit-off`, `model-fit-pick` | the model as `hf-repo-comment` names it, with the engine ID's number after a colon, e.g. `Qwen3.8-Flash-Next-GGUF:E2` |
 | `hf-download-comment`, `hf-download-comment-input` | the job id, as `hf-download-job` |
 
 The owner's comment on a model stands in two places, the repository's head
@@ -2976,12 +3003,16 @@ go** — a click elsewhere, Enter; Escape puts back what is kept — with no
 question first, as the models page's comment does: read it, do not type into it
 on a live controller.
 
-The engines a model is marked for (issue #23) stand in the repository's head as
-`hf-engines` toggles, one per runner of the registry, `aria-pressed` saying which
-stand; a press keeps the set (`POST /api/model-engines`), several at once, and the
-list row's `model-engine` badges follow — the marks as /models shows them, one set
-kept by the model's folder. A model with none draws no badges; a page that did not
-read the registry rows offers no toggles.
+The engine IDs a model is marked for (issue #720) stand in the repository's head
+as `hf-fits`: the chips `model-fit` (`data-t-state` = `auto` or `manual`), each
+with its × `model-fit-off`, and `model-fit-add` («＋ Engine ID ▾»), which opens
+the picker `model-fit-pop` with a `model-fit-pick` row per engine ID a build can
+run by (`aria-pressed` = marked). A press sets one mark or takes it off
+(`POST /api/model-fits`), and the list row's chips follow — the marks as /models
+shows them, one set kept by the model's folder. A mark the controller refuses
+says why in the page's own toast. A model with none draws no chips; a page that
+did not read the engine IDs (`GET /api/engine-ids`) offers no box; a viewer sees
+the chips and nothing to press.
 
 On the repository list row, ✓ N counts files on this controller's disk (no hook of its own).
 `hf-shelf-copy` (🖥) names the machines that last reported copies of those files.

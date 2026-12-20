@@ -715,6 +715,9 @@ class RackTouch(RackReview):
         c.eval("window.readSets=" + str("Sets" in case).lower())
         c.eval("""(async()=>{
           const {AliasCatalogReader}=await import("/static/js/build-values.js");
+          // The page asked the engine IDs at its first drawing, for the marks of its list of models (#720), and this page has no
+          // controller to answer: the reading is made unasked again, so that the one this case times is the builder's own.
+          AliasCatalogReader.PAGE.data=null;AliasCatalogReader.PAGE.asking=null;b.idsAsked=null;
           AliasCatalogReader.PAGE.call=()=>new Promise((ok,no)=>{
             window.fileCatalog=()=>ok({aliases:[{id:"aux",name:"File",template:{type:"file"},commands:{E1:{places:{ram:["x"]}}}}]});
             window.catalog=fail=>fail?no(new Error("offline")):ok({aliases:[{id:"wave0",name:"Experts"}],

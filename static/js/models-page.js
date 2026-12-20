@@ -6,7 +6,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // age — with which cells use each file, downloads, moves (model-moves.js),
 // renames inside a place (model-rename.js) and deletion of what nobody uses.
 // Data: /api/models/unused (this disk), /api/model-stores/files (the
-// libraries), /api/models/freshness, /api/hf/download/jobs, /api/model-notes
+// libraries), /api/models/freshness, /api/hf/download/jobs, /api/model-notes, /api/engine-ids and /api/model-fits
 // (one comment on each model, whatever its quants); deletion:
 // /api/models/gc (refuses referenced files server-side too).
 import { appConfirm, settleAppConfirm } from "./dialogs.js";
@@ -18,7 +18,7 @@ import { applyLanguage, applyTheme, initLanguage, lang, onLangChange, setupLangS
 import { Dating } from "./i18n-data.js";
 import { LibraryPath } from "./library-path.js";
 import { ModelRating } from "./model-rating.js";
-import { ModelEngines } from "./model-engines.js";
+import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { ModelFacts } from "./model-facts.js";
 import { ShelfWords } from "./model-places.js";
 import { ModelImportUI } from "./model-import.js";
@@ -51,6 +51,11 @@ let refreshes = 0;
 // The last answers, kept so that another place, filter or name redraws the
 // list without asking the server again.
 let last = null;
+// Who reads the page, as /api/auth/me says it: "admin" (also where the caravan has no accounts), "viewer", or "" while it is not known.
+let role = "";
+// The engine IDs each model is marked for (issue #720, model-fits.js): the page's reading of the marks, the picker open under «+ Engine ID»,
+// and the presses on them. Only an admin changes a mark; anyone sees them.
+const FITS = new FitHands({ reading: ModelFitsReading.PAGE, editable: () => role === "admin", redraw: () => { if (last) draw(); } });
 // What the list shows besides the place: one filter of the side column (or
 // none), the words typed into the name box, and what the models do and how long a
 // context they take (model-facts.js; "" and 0 — any).
@@ -120,12 +125,12 @@ async function refresh({ force = false } = {}) {
   // for as long as the NAS took to answer. "…" is for the first load only,
   // when there is nothing to keep.
   if (!treeDrawn) paint(tree, `<p class="muted">…</p>`);
-  let data, fresh = null, jobs = null, libs = null, notes = null, rows = null;
+  let data, fresh = null, jobs = null, libs = null, notes = null, rows = null, ids = null;
   try {
     // Freshness comes from the SAVED watcher report, not a trip to HF on
     // every redraw: 75 files across 20 repositories would be 20 outbound
     // requests for a page that's opened to look at the disk.
-    [data, fresh, jobs, libs, notes, rows] = await Promise.all([
+    [data, fresh, jobs, libs, notes, rows, ids] = await Promise.all([
       api("/api/models/unused"),
       api("/api/models/freshness").catch(() => null),
       // Jobs live on the SERVER. So progress survives a page reload, is
@@ -142,6 +147,10 @@ async function refresh({ force = false } = {}) {
       // cell editor's rows, which carry every GGUF's header (model-facts.js).
       // Not having them is not "no job": the two columns then say nothing.
       api("/api/models/rows").catch(() => null),
+      // The engine IDs a model can be marked for, and the marks themselves (issue #720): not having them is not "no marks" — the rows then
+      // draw none, and «+ Engine ID» is not offered.
+      api("/api/engine-ids").catch(() => null),
+      FITS.reading.read(true).catch(() => null),
     ]);
   } catch (err) {
     if (mine !== refreshes) return;
@@ -162,7 +171,8 @@ async function refresh({ force = false } = {}) {
     return;
   }
   // A refresh that could not read the comments keeps the ones it read last: they change rarely, and a box being typed in must not vanish.
-  last = { data, fresh, jobs, libs, notes: notes || (last && last.notes) || null, rows: rows || (last && last.rows) || null };
+  last = { data, fresh, jobs, libs, notes: notes || (last && last.notes) || null, rows: rows || (last && last.rows) || null,
+           engineIds: ids?.ok && Array.isArray(ids.engineIds) ? ids.engineIds : (last?.engineIds ?? null) };
   const dlByPath = draw();
   // Polling starts ONLY when there's something to show, and stops on its own
   // once no downloads are left: a timer ticking over an empty page is work
@@ -544,17 +554,17 @@ function draw() {
   // On a file's row it is the word itself; on a branch, how many files inside
   // are on their way — the same count the ⇪ chip gives for freshness.
   const incomingWord = (label) => `<span class="mdl-incoming-word" title="${escapeHtml(t("mdlIncomingTip"))}">${CaravanIcon.html("download")} ${label}</span>`;
-  // What the owner keeps on a model, one of each for all its quants (NOTE_FIELDS; ModelRating; ModelEngines): a 💬, its mark and its engine
-  // badges on the folded row say there is something; the opened model reads the texts above its authors, each with the way to write or change
-  // it, its like and dislike, and the engines it is marked for. The row of the files that lie straight in the models folder is many models,
-  // not one, so it has none. A page that did not get them draws neither the chip nor the box (see refresh).
+  // What the owner keeps on a model, one of each for all its quants (NOTE_FIELDS; ModelRating; ModelFits): a 💬, its mark and the engine IDs it is
+  // marked for on the folded row say there is something; the opened model reads the texts above its authors, each with the way to write or change
+  // it, its like and dislike, and its engine IDs with their × and «+ Engine ID» (#720). The row of the files that lie straight in the models
+  // folder is many models, not one, so it has none. A page that did not get them draws neither the chip nor the box (see refresh).
   const noted = notes && notes.ok && notes.notes && typeof notes.notes === "object" && Number(notes.limit) > 0 ? notes : null;
   const textOf = (model, f) => (noted && model !== noted.root ? String((noted[f.from] || {})[model] || "") : "");
   const noteOf = (model) => textOf(model, NOTE_FIELDS[0]);
   const noteChip = (model) => (noteOf(model)
     ? `<span class="mdl-note-chip" data-t="models-note-chip" data-t-id="${escapeHtml(model)}" title="${escapeHtml(noteOf(model))}">${CaravanIcon.html("note")}</span>` : "")
     + (noted && model !== noted.root ? ModelRating.markHtml(ModelRating.of(noted.ratings, model), t) : "")
-    + (noted && model !== noted.root ? ModelEngines.markHtml(model, noted.engines, noted.runners, t, lang) : "");
+    + (noted && model !== noted.root ? ModelFits.chipsHtml(model, ModelFits.of(FITS.reading.fits, model), last?.engineIds, noted.runners, t, { language: lang, day: ModelFits.day(lang) }) : "");
   const fieldHtml = (model, f) => {
     const text = textOf(model, f), id = escapeHtml(model), flag = f.field === "note" ? "" : ` data-note-field="${f.field}"`;
     if (noteEdit.model === model && noteEdit.field === f.field) {
@@ -578,7 +588,8 @@ function draw() {
       .map((f) => `<button class="mdl-mini" type="button" data-note-edit="${id}"${f.field === "note" ? "" : ` data-note-field="${f.field}"`} ${f.hooks.add} data-t-id="${id}">${CaravanIcon.html("add")} ${escapeHtml(t(f.add))}</button>`).join("");
     return NOTE_FIELDS.map((f) => fieldHtml(model, f)).join("")
       + `<div class="mdl-note mdl-note-foot">${adds}${ModelRating.buttonsHtml(model, ModelRating.of(noted.ratings, model), t, { cls: "mdl-rate", hook: 'data-t="models-rate"' })}`
-      + `${ModelEngines.buttonsHtml(model, noted.engines, noted.runners, t, { language: lang, cls: "mdl-engines", hook: 'data-t="models-engines"' })}</div>`;
+      + `${ModelFits.editHtml(model, ModelFits.of(FITS.reading.fits, model), last?.engineIds, noted.runners, t,
+                             { language: lang, day: ModelFits.day(lang), picker: FITS.picker, hook: "models-fits", editable: FITS.editable() })}</div>`;
   };
   // Open branches survive a redraw (captured above). The whole tree is rebuilt
   // from scratch after every action, and without this pressing "update" deep
@@ -645,12 +656,14 @@ function draw() {
       : `<span class="mdl-c-size">${libScope ? CaravanIcon.html("library") : CaravanIcon.html("home")} ${escapeHtml(t("mdlColSize"))}</span>`)
     + `<span class="mdl-c-age">${escapeHtml(t("mdlColAge"))}</span><span></span></div>`;
   tree.classList.toggle("one", !two);
-  // The tree is replaced whole, and a box being typed in would lose its cursor: it is put back where it was.
+  // The tree is replaced whole, and a box being typed in would lose its cursor: it is put back where it was, the pickers' search too (#720).
   const typing = document.activeElement?.matches?.("[data-note-input]")
     ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  const searching = FitPicker.typedIn(document);
   const unknown = noted ? "" : `<p class="muted mdl-notes-unknown" data-t="models-notes-unknown">${escapeHtml(t("mdlNoteUnknown"))}</p>`;
   paint(tree, rows ? head + rows + libMore + unknown : (libMore || emptyList(narrowed, place)));
   treeDrawn = true;
+  FitPicker.resume(tree, searching);
   if (typing || noteFocus) {
     const field = tree.querySelector?.("[data-note-input]");
     if (field) {
@@ -937,8 +950,8 @@ function bindStagedButtons() {
     if (edit) return openNote(edit.dataset.noteEdit, edit.dataset.noteField || "note");
     const rate = e.target.closest?.("[data-model-rate]");
     if (rate) return rateModel(rate.dataset.modelRateFor, rate.dataset.modelRate);
-    const engine = e.target.closest?.("[data-model-engine]");
-    if (engine) return engineModel(engine.dataset.modelEngineFor, engine.dataset.modelEngine);
+    // The engine IDs of an opened model (issue #720): «+ Engine ID», a chip's ×, a row of its picker.
+    if (FITS.clicked(e.target)) return undefined;
     if (e.target.closest?.("[data-note-cancel]")) return closeNote();
     const save = e.target.closest?.("[data-note-save]");
     if (save) return saveNote(save.dataset.noteSave, save);
@@ -946,11 +959,13 @@ function bindStagedButtons() {
   });
   // What is typed in the comment box is kept as it is typed (see noteEdit), and Escape lets it go.
   tree.addEventListener("input", (e) => {
+    if (FITS.typed(e.target)) return;
     const box = e.target.closest?.("[data-note-input]");
     if (box) noteEdit.draft = box.value;
   });
   tree.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && e.target.closest?.("[data-note-input]")) closeNote();
+    else FITS.escaped(e);
   });
 }
 
@@ -997,25 +1012,6 @@ async function rateModel(model, kind) {
   try {
     const res = await api("/api/model-rating", { method: "POST", body: { model, rating: kind } });
     if (last?.notes) last.notes.ratings = res.ratings;
-    draw();
-  } catch (err) {
-    toast(String(err.message || err));
-  }
-}
-
-// An engine pressed on an opened model: it joins the model's set, or leaves it when it was already there (issue #23). The server answers the
-// set as it kept it — deduped, its ids the registry's — so the tree writes that into the map it read and needs no second trip; a refusal says
-// why and changes nothing.
-async function engineModel(model, id) {
-  const rows = ModelEngines.rows(last?.notes?.runners);
-  const now = ModelEngines.pressed(ModelEngines.of(last?.notes?.engines, model, rows), id);
-  try {
-    const res = await api("/api/model-engines", { method: "POST", body: { model, engines: now } });
-    if (last?.notes) {
-      const kept = (last.notes.engines ||= {});
-      if (Array.isArray(res.engines) && res.engines.length) kept[model] = res.engines;
-      else delete kept[model];
-    }
     draw();
   } catch (err) {
     toast(String(err.message || err));
@@ -1149,6 +1145,9 @@ function bindUserChip() {
   new HeaderMachines({ get: api, words: t }).bind();
   new HeaderFit().start();
   api("/api/auth/me").then((me) => {
+    // Who may change a mark of the engine IDs (issue #720): an admin, and anyone where the caravan keeps no accounts.
+    role = !me.enabled ? "admin" : me.authenticated ? String(me.role || "") : "";
+    if (last) draw();
     if (!me.enabled || !me.authenticated) return;
     $("userChipName").textContent = me.user + (me.role === "viewer" ? t("userViewerSuffix") : "");
     $("userChip").hidden = false;
@@ -1171,11 +1170,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   view.filter = "";
   view.query = new URLSearchParams(globalThis.location?.search || "").get("q") || "";
   openBefore = null;
-  // Nothing kept from before the page opened: the last answers (a comment read once is not one this page may fall back on) and a box that was open.
+  // Nothing kept from before the page opened: the last answers (a comment read once is not one to fall back on), an open box, the picker.
   last = null;
   noteEdit.model = "";
   noteEdit.draft = "";
   noteFocus = false;
+  FITS.picker.close();
   initDialogLlamas();
   applyTheme();
   // The language table is its own module now (see i18n-data.js), so it has

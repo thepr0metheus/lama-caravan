@@ -247,10 +247,12 @@ fn without_the_grant_an_agent_has_no_model_tool_and_a_call_is_refused_in_words_b
         .as_array()
         .unwrap()
         .iter()
-        .filter(|tool| tool["name"].as_str().unwrap().starts_with("model_"))
+        // The tools of the download grant, by the grant and not by the name: five of models and two of engine weights.
+        // The marks of #720 (`model_fits_*`) are read under drafts.prepare and download nothing.
+        .filter(|tool| tool["actions"] == json!(["models.download"]))
         .map(|tool| (tool["name"].clone(), tool["granted"].clone()))
         .collect();
-    assert_eq!(tools.len(), 5, "{me}");
+    assert_eq!(tools.len(), 7, "{me}");
     assert!(tools.iter().all(|(_, granted)| *granted == json!(false)), "negative: drafts.prepare opens no download: {tools:?}");
 
     let (status, refused) = stand.as_agent(&token, "GET", &format!("{FILES}?storeId=local&repo={REPO}"), None);
@@ -283,7 +285,7 @@ fn an_agent_downloads_a_file_the_check_compares_it_with_the_hub_and_a_repeat_nam
             .as_array()
             .unwrap()
             .iter()
-            .filter(|tool| tool["name"].as_str().unwrap().starts_with("model_"))
+            .filter(|tool| tool["actions"] == json!(["models.download"]))
             .all(|tool| tool["granted"] == true)
     );
     let (status, found) = stand.as_agent(&token, "GET", "/api/agent/models/search?storeId=local&q=m-GGUF", None);

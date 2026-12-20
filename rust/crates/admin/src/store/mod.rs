@@ -7,6 +7,7 @@ pub mod base;
 pub mod cached;
 pub mod cell_ids;
 pub mod journal;
+pub mod marks;
 pub mod proxies;
 pub mod sqlite;
 pub mod topology;

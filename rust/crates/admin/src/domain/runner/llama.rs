@@ -165,7 +165,9 @@ impl Runner for LlamaServerRunner {
         Some(format!("exec {}", LlamaTree::server(home)))
     }
 
-    fn preflight_start(&self, config: &BuildFields, model: &str) -> Result<(), AppError> {
+    /// What a start of llama.cpp's own server cannot run with, refused before the scout is asked. A file is not refused by the words of
+    /// its name (#720): a model of PrismML's tensor types tried here fails its load, and the memory of the failed loads says so (#155).
+    fn preflight_start(&self, config: &BuildFields, _model: &str) -> Result<(), AppError> {
         let roles = BuildRoles::of(self.row(), config);
         let words = roles.words();
         if words.on(AliasRole::AllExpertsInRam) && words.number(AliasRole::ExpertLayersInRam).is_some_and(|layers| layers > 0.) {
@@ -174,10 +176,6 @@ impl Runner for LlamaServerRunner {
                 roles.said_as(AliasRole::AllExpertsInRam),
                 roles.said_as(AliasRole::ExpertLayersInRam)
             )));
-        }
-        let said = if model.is_empty() { self.model_ref(config) } else { model.to_string() }.to_uppercase();
-        if said.contains("PQ2_0") || said.contains("PTQ1_0") {
-            return Err(AppError::new("This GGUF uses PrismML tensor types — select the PrismML runner"));
         }
         // A cell saved with a quantized V cache and flash attention off crashed four times and gave up, with the last line of the log on its card: the refusal names the cause instead.
         KvCache::check(&words)
@@ -580,5 +578,24 @@ mod tests {
     fn a_whole_machine_of_no_card_promises_the_model_whole() {
         // The report says nothing of cards at all: a CPU box, and every byte of the model is its memory.
         assert_eq!(promised(config(&[("N_GPU_LAYERS", "auto")]), json!({}), Some(&[]), 40), "40960");
+    }
+
+    /// Issue #720: llama.cpp's own server is no longer refused a file by the words of its name — a model with PrismML's tensor types
+    /// tried on it fails its load, and the memory of the failed loads says so (#155). What a start cannot run with is still refused
+    /// before the scout is asked: a quantized V cache with flash attention off is no guess at a file.
+    #[test]
+    fn a_name_of_prismml_s_tensor_types_is_no_refusal_of_llama_cpp_s_server() {
+        let registry = registry();
+        let runner = registry.get("llama-server");
+        for model in ["Bonsai/prism-ml/PQ2_0/Bonsai-8B-PQ2_0.gguf", "Bonsai/prism-ml/PTQ1_0/bonsai-ptq1_0.gguf"] {
+            let fields = config(&[("MODEL_FILE", model)]);
+            assert!(runner.preflight_start(&fields, model).is_ok(), "{model}: the file the start names is no refusal");
+            assert!(runner.preflight_start(&fields, "").is_ok(), "{model}: nor the file the build names");
+        }
+        let field = |role| crate::domain::aliases::BuildRoles::field_of(runner.row(), role).unwrap();
+        let off = [(field(AliasRole::FlashAttention), "0"), (field(AliasRole::KvCache), "q8_0")];
+        let kept = config(&[("MODEL_FILE", "Bonsai/prism-ml/PQ2_0/Bonsai-8B-PQ2_0.gguf"), off[0], off[1]]);
+        let refused = runner.preflight_start(&kept, "").unwrap_err();
+        assert!(refused.message.contains("needs flash attention"), "negative: the cache's refusal stands: {}", refused.message);
     }
 }

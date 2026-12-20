@@ -33,7 +33,6 @@ import { PeakMark } from "./peak-mark.js";
 import { FreeWords } from "./free-words.js";
 import { ModelCopy, ModelLoad } from "./model-copy.js";
 import { ModelRating } from "./model-rating.js";
-import { ModelEngines } from "./model-engines.js";
 import { EngineGroups } from "./engine-groups.js";
 import { EngineMark } from "./engine-mark.js";
 import { CellContext } from "./card-rows.js";
@@ -51,6 +50,7 @@ import { MachineHeat } from "./machine-heat.js";
 import { OnDemandList } from "./on-demand-list.js";
 import { LAUNCH_SAFETY_MOTION } from "./launch-safety.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
+import { FitPicker } from "./model-fits.js";
 import { RackFlow } from "./rack-flow.js";
 import { Band, Button, Frame, Lane, Menu, Meter, RackLegend } from "./ui-parts.js";
 import { TitleWords } from "./title-words.js";
@@ -2095,36 +2095,6 @@ export class MachinePick {
     }
   }
 
-  /** An engine pressed on a model's row (issue #23): it joins the model's set, or leaves it when it was already there. Shown at once on every
-   *  button of the model and kept by the controller (`saveEngines`); refused, it goes back to what stood and the reason is said (`notify`).
-   *  What stands is read off the model's buttons, for the marks are the model's, not a cell's. `engined` hears of each set shown, so the list
-   *  the next drawing reads keeps it. A press picks nothing. */
-  async engine(el, { saveEngines = async () => {}, notify = () => {}, root = null, engined = () => {} } = {}) {
-    const model = String(el?.dataset?.modelEngineFor || "");
-    const id = String(el?.dataset?.modelEngine || "");
-    if (!model || !id) return false;
-    // A model's toggles stand in a fold's box each (model-engines.js `buttonsHtml`), and a press writes the boxes, not the buttons: the fold is
-    // what decides which of them the row shows, and only the box knows the rest (`markRow`, issue #187 — the pressed state alone left the row
-    // showing the grey trio it was drawn with, and a list narrowed to one work is never drawn again).
-    const boxes = () => [...(root?.querySelectorAll?.("[data-model-engines-for]") || [])].filter((box) => box.dataset.modelEnginesFor === model);
-    const buttons = () => boxes().flatMap((box) => [...(box.querySelectorAll?.("[data-model-engine]") || [])]);
-    const was = buttons().filter((button) => button.getAttribute?.("aria-pressed") === "true").map((button) => button.dataset.modelEngine);
-    const now = ModelEngines.pressed(was, id);
-    const show = (engines) => {
-      for (const box of boxes()) ModelEngines.markRow(box, engines);
-      engined(model, engines);
-    };
-    show(now);
-    try {
-      await saveEngines(model, now);
-      return true;
-    } catch (err) {
-      show(was);
-      notify(String(err?.message || err));
-      return false;
-    }
-  }
-
   /** Whether a choice moves what the lanes draw: a cell that stands is drawn dashed where it would go, and only a drawing of the
    *  board puts that on the lanes or takes it off. */
   standing(cellId) {
@@ -2134,9 +2104,9 @@ export class MachinePick {
   /** One listener on the document, bound once. `redraw` draws the board again: when the choice puts a stopped cell's dashes on the
    *  lanes or takes them off, and when the chosen cell's window is not in the page yet; the keyboard is given back to its block or
    *  row. Any other choice is shown in place. A like or a dislike (`save` keeps it, `notify` says a refusal) chooses nothing,
-   *  and neither does an engine mark (`saveEngines` keeps the set, `engined` hears of it) or a cell's Window, Start or Stop (MachineDrag.taken):
-   *  each only does what it does. Escape closes the row open (`escaped`). */
-  bind(doc, { redraw = () => {}, save = async () => {}, notify = () => {}, marked = () => {}, openChart = () => {}, saveEngines = async () => {}, engined = () => {} } = {}) {
+   *  and neither does a mark of an engine ID (machine-models.js, issue #720) or a cell's Window, Start or Stop (MachineDrag.taken): each only
+   *  does what it does. Escape closes the row open (`escaped`). */
+  bind(doc, { redraw = () => {}, save = async () => {}, notify = () => {}, marked = () => {}, openChart = () => {} } = {}) {
     if (this.bound || !doc?.addEventListener) return;
     this.bound = true;
     doc.addEventListener("keydown", (e) => this.escaped(e, doc, redraw));
@@ -2152,12 +2122,6 @@ export class MachinePick {
       if (rate) {
         e.preventDefault?.();
         this.rate(rate, { save, notify, root: doc, marked });
-        return;
-      }
-      const engine = e.target?.closest?.("[data-model-engine]");
-      if (engine) {
-        e.preventDefault?.();
-        this.engine(engine, { saveEngines, notify, root: doc, engined });
         return;
       }
       const el = MachineDrag.taken(e.target);
@@ -2628,6 +2592,9 @@ export class MachinePanes {
     if (box?.matches?.('[data-build-empty="params"]')) return { clearSet: true };
     const drawer = MachineDrawer.focused(root, box);
     if (box?.matches?.("[data-machine-models-find]")) return { drawer, find: { start: box.selectionStart, end: box.selectionEnd } };
+    // The search of an engine IDs' grid or of a model's marks picker (issue #720), with its caret.
+    const fit = FitPicker.typedIn(root?.ownerDocument);
+    if (fit) return { drawer, fit };
     if (box?.matches?.("[data-launch-value]")) return { value: { id: box.dataset.launchValue, start: box.selectionStart, end: box.selectionEnd } };
     const text = LaunchWorkspace.typedIn(root?.ownerDocument);
     return text ? { text } : drawer ? { drawer } : null;
@@ -2655,6 +2622,7 @@ export class MachinePanes {
       box?.setSelectionRange?.(typing.value.start, typing.value.end);
     }
     if (typing.text) LaunchWorkspace.resume(root, typing.text);
+    if (typing.fit) FitPicker.resume(root, typing.fit);
   }
 
   static replace(root, html) {

@@ -32,8 +32,8 @@ export class LaunchSetNames {
     const applied = builder.applySet(card);
     const under = builder.underValues();
     const pieces = [];
-    const row = builder.row(builder.picked.engine);
-    const field = Number(SetOnEngine.own(card, builder.picked.engine)[AliasRoles.field(row, AliasRoles.CONTEXT)]);
+    const row = builder.row(builder.runner);
+    const field = Number(SetOnEngine.own(card, builder.runner)[AliasRoles.field(row, AliasRoles.CONTEXT)]);
     const window = AliasRoles.holderOf(aliases.catalog, aliases.number, AliasRoles.CONTEXT);
     if (window) {
       const said = Object.hasOwn(applied.values, window.id) ? applied.values[window.id] : field > 0 ? field : under[window.id];

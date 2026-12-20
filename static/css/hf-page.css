@@ -21,7 +21,11 @@ body {
 }
 
 /* ── the app-wide element rules, quieted inside the page ─────────────────── */
-.hfp input, .hfp select, .hfp-frontier input {
+/* All but the engine IDs' marks (issue #720, `.fit-chips`: the chips, their ×, «+ Engine ID ▾» and its picker), which wear base.css's look
+   on every page. One class there weighs less than a class and an element here: on the stand of 2026-12-20 the picker on /hf lost its
+   search's width and its rows' frames, and each row's star stood against the next engine ID. `:not(:where(…))` leaves the box out and
+   keeps these rules' weight (test_hf_marks_css.py). */
+.hfp input:not(:where(.fit-chips *)), .hfp select, .hfp-frontier input {
   width: auto;
   height: 32px;
   min-height: 0;
@@ -32,9 +36,9 @@ body {
   color: var(--text);
   font: inherit;
 }
-.hfp input:focus, .hfp select:focus { outline: none; border-color: var(--accent); }
+.hfp input:not(:where(.fit-chips *)):focus, .hfp select:focus { outline: none; border-color: var(--accent); }
 .hfp input[type="checkbox"] { width: 15px; height: 15px; min-height: 15px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
-.hfp button, .hfp-frontier button {
+.hfp button:not(:where(.fit-chips *)), .hfp-frontier button {
   min-height: 0;
   padding: 0;
   border: 0;
@@ -43,7 +47,7 @@ body {
   font: inherit;
   cursor: pointer;
 }
-.hfp button:focus-visible, .hfp-frontier button:focus-visible, .hfp [tabindex]:focus-visible {
+.hfp button:not(:where(.fit-chips *)):focus-visible, .hfp-frontier button:focus-visible, .hfp [tabindex]:focus-visible {
   outline: 2px solid var(--accent-strong, var(--accent));
   outline-offset: 1px;
 }
@@ -294,15 +298,10 @@ main.hfp {
 .hfp-job .hfp-comment { font-size: 12px; }
 .hfp-job .hfp-comment-input { max-height: 5em; }
 
-/* The engines the repository's model is marked for (issue #23): the registry's toggles under the comment, one pressed while the model is
-   marked for it; a press keeps the mark, and the list's badges follow. */
-.hfp-engine-row { display: flex; min-width: 0; }
-.hfp-engines { display: inline-flex; flex-wrap: wrap; gap: 2px; }
-.hfp-engines .model-engine-btn { width: 22px; height: 22px; font-size: 12px; }
-/* Here the toggles come FIRST in the repository's head, so the opened line of issue #177 opens rightward, the other way round from base.css:
-   measured at the fold's right edge 940,2 px of room inside the head against 40 px at its left (the head spans 452..1432,2 px of a 1432 px window,
-   the fold stands at 470..492 px, the whole line of 23 toggles is 555,8 px). */
-.hfp-engines .model-engines-row { left: 0; right: auto; }
+/* The engine IDs the repository's model is marked for (issue #720, model-fits.js; the look in base.css): under the comment, the chips with
+   their × and «+ Engine ID ▾», whose picker opens under them in the head's whole width; a press keeps the mark, and the list's chips follow. */
+.hfp-engine-row { display: flex; min-width: 0; margin: 2px 0 4px; }
+.hfp-engine-row > .fit-chips { flex: 1 1 auto; min-width: 0; }
 
 .hfp-repo-body { padding: 6px 18px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .hfp-checkpoint { display: flex; align-items: center; gap: 10px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }

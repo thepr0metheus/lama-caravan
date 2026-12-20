@@ -708,7 +708,7 @@ const keeps = (s) => s.cellId === "c22009";
     // #651 step 5 (the coordinator's letter of 2026-12-13): what a start saves is the plan's fields laid over the build (PlannedBuild), laid
     // before anything stops. A build on values keeps its values: the save of its config alone took them away and built them again out of
     // its fields, and a window of 16384 went back to the 8192 its field says.
-    const { PlannedBuild } = await import("../static/js/build-values.js");
+    const { BuildAliasValues, PlannedBuild } = await import("../static/js/build-values.js");
     const { AliasCatalog } = await import("../static/js/alias-catalog.js");
     const catalog = new AliasCatalog({ groups: [{ id: "g", label: "G" }], unread: 0, roles: [{ id: "context", holder: "u-window" }],
       aliases: [{ id: "u-window", name: "u-window", group: "g", place: 1, template: { type: "number", integer: true, min: 0 },
@@ -730,6 +730,12 @@ const keeps = (s) => s.cellId === "c22009";
     out.laid = {
       kept: await laidRun(PlannedBuild.of({ server: server({ "u-window": "16384" }), row, catalog, cell: "gemma" })),
       refused: await laidRun(PlannedBuild.of({ server: server(null), row, catalog, cell: "gemma" })),
+      // Issue #720: a launch built under the map names the engine ID the build window picked, on values or on fields alone, and its save
+      // names it too; the kept build above names none and stays on the one its record keeps.
+      picked: await laidRun(PlannedBuild.made({ config: { RUNNER: "llama-server", MODEL_FILE: "m.gguf" }, values: { "u-window": "16384" },
+                                               aliases: new BuildAliasValues(catalog, "E1"), row, cell: "gemma", engineId: "E1" })),
+      onFields: await laidRun(PlannedBuild.onFields({ RUNNER: "llama-server", MODEL_FILE: "m.gguf" }, "E1")),
+      unnamed: await laidRun(PlannedBuild.onFields({ RUNNER: "llama-server", MODEL_FILE: "m.gguf" })),
     };
     // The plan's button hands the start the build its target read.
     const saved = [];
@@ -1422,6 +1428,11 @@ def section_start(got):
     check(laid["bound"] == [{"cellId": "c22020", "cacheModels": True, "values": {"u-window": "16384"},
                              "config": {"RUNNER": "llama-server", "MODEL_FILE": "m.gguf", "CTX_SIZE": "8192", "DEVICE": "CUDA1"}}],
           f"кнопка плана отдаёт старту сборку, которую прочла её цель: сохранение несёт значения (получено {laid['bound']})")
+    named = {k: [x[1].get("engineId") for x in laid[k]["log"] if x[0] == "save"] for k in ("picked", "onFields", "unnamed")}
+    check(named == {"picked": ["E1"], "onFields": ["E1"], "unnamed": [None]} and laid["picked"].get("done") is True
+          and [x[1].get("values") for x in laid["picked"]["log"] if x[0] == "save"] == [{"u-window": "16384"}],
+          "issue #720: сборка из окна сборки сохраняется с айдишником, который выбрали в окне, — на значениях и на одних полях; "
+          f"negative: сборка без айдишника и сохранённая сборка не шлют `engineId` (получено {named})")
     refused = laid["refused"]
     check(refused.get("error", "").startswith("gemma starts by its fields") and refused["log"] == [],
           f"сборка движка, который стартует из команд, без значений: отказ вслух до остановки соседа — никто не остановлен, ничего не "

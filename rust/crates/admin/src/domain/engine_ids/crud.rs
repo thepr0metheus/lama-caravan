@@ -6,6 +6,7 @@ use crate::domain::engine_adds::EngineAdds;
 use crate::domain::engine_catalog::EngineCatalog;
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::runner::RunnerRegistry;
+use crate::models::fits::ModelFits;
 use crate::store::base::Document;
 use rules::{AppError, Coerce, EngineFolder};
 use serde_json::{Map, Value, json};
@@ -317,7 +318,8 @@ impl EngineIds {
         Ok(())
     }
 
-    /// Remove an engine ID (`POST /api/engine-ids/remove`). Refused with 409 naming its assemblies while any assembly uses it.
+    /// Remove an engine ID (`POST /api/engine-ids/remove`). Refused with 409 naming its assemblies while any assembly uses it. The marks
+    /// of the models for its number go with it, the ones taken off too (#720).
     pub fn remove(doc: &mut Document, registry: &RunnerRegistry, body: &Value) -> Result<Value, AppError> {
         let number = body
             .get("number")
@@ -345,6 +347,8 @@ impl EngineIds {
         }
         state.ids.retain(|r| r.number != number);
         doc.insert(Self::KEY.to_string(), state.value());
+        // In the same write: a number given again starts with no mark of a model (#720, #708).
+        ModelFits::forget_gone(doc, registry)?;
         Self::tell_formats(doc, registry);
         if let Some(entries) = doc.get_mut("paramEntries").and_then(Value::as_object_mut) {
             for entry in entries.values_mut() {

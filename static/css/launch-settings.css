@@ -163,10 +163,6 @@
 .launch-fields .launch-field-remove { position: absolute; top: var(--ui-s1); right: var(--ui-s1); display: grid; place-items: center; width: 22px; height: 24px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ui-muted); }
 .launch-fields .launch-field-remove:hover { color: var(--ui-text); background: var(--ui-raised); }
 .launch-card-wrap.is-draft .machine-build-card { border-style: dashed; }
-.machine-build-card.is-unverified { background: transparent; border-color: var(--ui-line); color: var(--ui-muted); }
-.machine-build-card.is-unverified.is-on { border-color: var(--build-kind); }
-.launch-engine-groups { display: flex; flex-wrap: wrap; gap: var(--ui-s1); margin-top: var(--ui-s3); }
-.launch-settings .launch-engine-groups button { background: transparent; font-size: var(--ui-fs-label); }
 .launch-editor form { min-width: 0; }
 .launch-editor-name small { color: var(--ui-muted); font-weight: 400; }
 .launch-editor-search { margin-top: var(--ui-s2); }
