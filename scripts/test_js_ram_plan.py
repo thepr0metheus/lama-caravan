@@ -241,18 +241,19 @@ const rig = (answers = {}) => {
   // a clock that keeps what is waiting, by id, and drops what is cleared
   const timers = { queue: [], last: 0, setTimeout(fn, ms) { this.queue.push({ fn, ms, id: ++this.last }); return this.last; },
                    clearTimeout(id) { this.queue = this.queue.filter((job) => job.id !== id); } };
-  const calls = [], drawn = [], cells = [];
+  const calls = [], drawn = [], cells = [], bodies = [];
   const call = async (path, opts) => {
     const body = JSON.parse(opts.body);
     calls.push([path, body.config, body.hostId]);
     cells.push(body.cellId);
+    bodies.push(body);
     const key = body.config.MODEL_FILE;
     if (answers[key] instanceof Error) throw answers[key];
     return answers[key];
   };
   const ask = new RamPlanAsk({ call, delay: 160, timers });
   const fire = async () => { const job = timers.queue.shift(); if (job) job.fn(); await sleep(); await sleep(); };
-  return { ask, timers, calls, drawn, cells, again: () => drawn.push(1), fire };
+  return { ask, timers, calls, drawn, cells, bodies, again: () => drawn.push(1), fire };
 };
 const STRATA = { ok: true, runner: "strata", ram: { reserveMiB: 52531, who: "Strata" }, headroomMiB: 2048 };
 {
@@ -316,6 +317,34 @@ const STRATA = { ok: true, runner: "strata", ram: { reserveMiB: 52531, who: "Str
   eq(r.timers.queue.length, 1, "debounce: a change made while the controller is still to be asked clears the wait of the change before it — one wait stands");
   await r.fire();
   eq(r.calls.map((c) => c[1].MODEL_FILE), ["b"], "and the controller is asked of the last config only: the one before was never asked");
+}
+{
+  // issue #712 (I5): a build on values is asked of by what it says — its values and its engine ID —, as the machine page's question says them.
+  // The controller keeps a peak by the print of the build it was measured on, a build on values by its values: a question that says none
+  // asks of another build, and the peak of this one is "stale" in its own window.
+  const A = { MODEL_FILE: "a" }, VALUES = { a1: "32768" };
+  const r = rig({ a: STRATA });
+  r.ask.planFor(A, r.again, "sierra-pc", "c1", { values: VALUES, engineId: "E33" });
+  await r.fire();
+  eq([r.bodies[0].values, r.bodies[0].engineId], [VALUES, "E33"], "the question of a build on values carries its values and its engine ID, beside its config");
+  pin(r.ask.holds(A, "sierra-pc", "c1", { values: { ...VALUES }, engineId: "E33" }) && !r.ask.holds(A, "sierra-pc", "c1"),
+      "the question is held by the values and the engine ID too: the same config without them is another question");
+  pin(r.ask.planFor(A, r.again, "sierra-pc", "c1", { values: { ...VALUES }, engineId: "E33" }) !== null && r.timers.queue.length === 0 && r.calls.length === 1,
+      "a redraw of the same build gets the plan that is held — the values are compared by what they say, not by identity");
+  pin(r.ask.planFor(A, r.again, "sierra-pc", "c1", { values: { a1: "65536" }, engineId: "E33" }) === null && r.timers.queue.length === 1,
+      "negative: a value changed in the form is another question — the plan and the peak held are of the value before");
+  await r.fire();
+  pin(r.ask.planFor(A, r.again, "sierra-pc", "c1", { values: { a1: "65536" }, engineId: "E34" }) === null && r.timers.queue.length === 1,
+      "negative: the same values on another engine ID are another question");
+  await r.fire();
+  eq(r.bodies.map((body) => [body.values, body.engineId]), [[VALUES, "E33"], [{ a1: "65536" }, "E33"], [{ a1: "65536" }, "E34"]],
+     "and each is asked of with the values and the engine ID it was made with");
+  const fields = rig({ a: STRATA });
+  fields.ask.planFor(A, fields.again, "sierra-pc", "c1");
+  fields.ask.planFor({ ...A }, fields.again, "sierra-pc", "c1", {});
+  await fields.fire();
+  eq(fields.bodies, [{ config: A, hostId: "sierra-pc", cellId: "c1" }],
+     "negative: a build on fields says no values and no engine ID — its question is the one it always was, key for key, and `{}` is no other build");
 }
 {
   // the answer to a config the form has left

@@ -19,7 +19,7 @@ import { BatchBuffers, CellFields, CellModel, KvCache } from "./cell-plan.js";
 import { CardPin, CardRoom, ComputeFields, FreeVramStart, GpuSelection, PlacementPanel, PlacementPlan } from "./placement.js";
 import { DecodeSpeed } from "./decode-speed.js";
 import { CardReserve, RamPlanAsk } from "./ram-plan.js";
-import { CELL_FORM, formMachine } from "./remote-cells.js";
+import { CELL_FORM, formBuild, formMachine } from "./remote-cells.js";
 import { SplitMode } from "./split-mode.js";
 import { state, topology } from "./state.js";
 import { toggleFields } from "./constants.js";
@@ -1050,7 +1050,11 @@ export function refreshAsidePanels(pfx = "", llamaGb = undefined, batchUnknown =
   const asking = asidePools(pfx) ? RamPlanAsk.of(pfx) : null;
   // The build is asked of with the role words of the values the form holds laid over its fields (`_formRoles`): the controller reads them
   // as it reads a saved build on values (`BuildRoles`), and a change of the values is another question.
-  const ramPlan = asking ? asking.planFor(_formRoles(pfx, readConfigForm(pfx)), () => refreshAsidePanels(pfx), formMachine(pfx), cell) : null;
+  // The build also says its values and its engine ID (`formBuild`): the controller keeps the peak by the build it was measured on, and a build on
+  // values is another build without them — its peak was "stale" in its own window (issue #712).
+  const ramPlan = asking
+    ? asking.planFor(_formRoles(pfx, readConfigForm(pfx)), () => refreshAsidePanels(pfx), formMachine(pfx), cell, formBuild(pfx))
+    : null;
   // What the controller says of the most this build's runs held, in the answer the plan came in (issue #712): the peak is shown beside the
   // plan, and only warns; an answer not here, or one of another config, is no peak.
   const peak = asking?.answer?.peak ?? null;

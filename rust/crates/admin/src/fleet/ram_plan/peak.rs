@@ -19,6 +19,7 @@
 pub(crate) mod calc;
 
 use super::*;
+use crate::domain::aliases::AliasRoles;
 use crate::domain::assembly::AssemblyFields;
 use crate::fleet::server_cells::PeakKeep;
 use rules::{CardPeak, RunPeak};
@@ -55,7 +56,10 @@ impl PeakWarning {
     /// The block for the cell form asked by `body` (`config`, `values`, `engineId`) on machine `host_id`; none where the engine is weighed
     /// by a rule of its own and no run of the assembly was seen to hold anything.
     pub(crate) fn of_form(app: &App, body: &Value, host_id: &str, cell: &PlannedCell) -> Option<Value> {
-        let config = BuildFields::of_value(body.get("config").filter(|config| config.is_object())?);
+        let mut config = BuildFields::of_value(body.get("config").filter(|config| config.is_object())?);
+        // The window lays the role words of its values over its fields, to read the build by them (`roleWords`, a view that is never saved):
+        // the print a peak is kept by is of what a build saves — its fields and its values — and a view in it is a build no peak was measured on.
+        AliasRoles::unlay(config.as_map_mut());
         let values = body.get("values").filter(|values| !values.is_null());
         let engine_id = body.get("engineId").filter(|id| Coerce::truthy(Some(*id)));
         let twin = match cell {
@@ -678,6 +682,61 @@ mod tests {
             .record(&json!({"host": {"id": "box", "name": "Box", "ip": "10.0.0.5"}}), false)
             .unwrap();
         assert!(row(&app).is_object() && row(&app).get("peak").is_none(), "negative: {}", row(&app));
+    }
+
+    /// The build `CELL` keeps `values` (alias ID → value), as a build on values does.
+    fn on_values(app: &App, values: &Value) {
+        app.admin.saving(|doc| {
+            let mut topology = Topology::of(doc);
+            Coerce::put(topology.find_slot(CELL).unwrap(), "values", values.clone());
+        });
+    }
+
+    /// What the cell window asks of a build it holds (`ram-plan.js` RamPlanAsk): its fields, the role words of its values laid over them
+    /// (`roleWords`, a view that is never saved), and — for a build on values — its `values` and `engineId`.
+    fn window(config: &Value, values: Option<&Value>, engine_id: &str) -> Value {
+        let mut config = config.clone();
+        if let Some(values) = values {
+            config["roleWords"] = json!({"ctx": values["a1"].clone()});
+        }
+        let mut body = json!({"hostId": "box", "cellId": CELL, "config": config});
+        if let Some(values) = values {
+            body["values"] = values.clone();
+        }
+        if !engine_id.is_empty() {
+            body["engineId"] = json!(engine_id);
+        }
+        body
+    }
+
+    #[test]
+    fn the_window_of_a_build_on_values_asks_by_its_values_and_its_peak_stands() {
+        let folder = TestFolder::new("peak-warn-window-values");
+        let config = json!({"RUNNER": "polystrata", "MODEL_FILE": "m.gguf"});
+        let values = json!({"a1": "32768"});
+        let app = rig(&folder, &config, None);
+        let id = poly(&app);
+        adopt(&app, &id);
+        on_values(&app, &values);
+        heard(&app, 4242, 60_000, 30_000);
+        let of = |body: &Value| PeakWarning::of_form(&app, body, "box", &PlannedCell::Named(CELL.to_string())).unwrap();
+        let said = of(&window(&config, Some(&values), &id));
+        assert_eq!(
+            (said["state"].clone(), said["warn"].clone()),
+            (json!("measured"), json!(true)),
+            "the window says the values and the engine ID of its build, the roles it lays over its fields are no setting: measured, and it warns"
+        );
+        let said = of(&window(&config, None, &id));
+        assert_eq!(
+            (said["state"].clone(), said["warn"].clone()),
+            (json!("stale"), json!(false)),
+            "negative: a window that says no values asks of another build — a peak of the build on values is no peak of it"
+        );
+        let said = of(&window(&config, Some(&json!({"a1": "65536"})), &id));
+        assert_eq!(
+            said["state"], "stale",
+            "negative: a value changed in the window is another build, whose peak is not measured yet"
+        );
     }
 
     #[test]

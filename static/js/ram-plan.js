@@ -262,28 +262,37 @@ export class RamPlanAsk {
    *  (a redraw) are neither asked again nor forgotten: the same config on another machine is another question, since what its cards hold
    *  and what its memory allows are the machine's answers. A refusal or a network error leaves no plan and is not retried until the
    *  config changes: a plan that is not there is not drawn, and it is not the form's to guess one. `cellId`: the cell the form edits, ""
-   *  for one not made yet — its running copy is no neighbour of its own plan, whatever setting the form changed (issue #376). */
-  planFor(config, again = () => {}, hostId = "", cellId = "") {
-    const key = RamPlanAsk.keyOf(config, hostId, cellId);
+   *  for one not made yet — its running copy is no neighbour of its own plan, whatever setting the form changed (issue #376). `build`: what
+   *  the build says beside its fields — `{ values, engineId }`, a part of each or none (`RamPlanAsk.buildOf`): the controller weighs a build
+   *  on values by them, and a question that leaves them out asks of another build (issue #712: its peak was "stale" in its own window). */
+  planFor(config, again = () => {}, hostId = "", cellId = "", build = {}) {
+    const key = RamPlanAsk.keyOf(config, hostId, cellId, build);
     if (key === this.key) return this.plan;
     this.key = key;
     this.plan = null;
     this.answer = null;
     this.said = "asking";   // another config is asked of now: what was true of the one before it is not an answer about this one
     this.timers.clearTimeout(this.timer);
-    this.timer = this.timers.setTimeout(() => this.ask(key, { config, hostId, cellId }, again), this.delay);
+    this.timer = this.timers.setTimeout(() => this.ask(key, { config, hostId, cellId, ...RamPlanAsk.buildOf(build) }, again), this.delay);
     return null;
   }
 
   /** The question as text: the one key `planFor` compares and `holds` answers by, so no caller writes the key a second way. */
-  static keyOf(config, hostId = "", cellId = "") {
-    return JSON.stringify([hostId, cellId, config ?? {}]);
+  static keyOf(config, hostId = "", cellId = "", build = {}) {
+    return JSON.stringify([hostId, cellId, config ?? {}, RamPlanAsk.buildOf(build)]);
+  }
+
+  /** What a build says of itself beside its fields, as the question carries it: its `values` (alias ID → value) where it keeps any, its
+   *  `engineId` where it says one — the two the machine page's question carries (machine-train.js `request`). None said is none sent: a
+   *  build on fields asks as it always did. */
+  static buildOf(build) {
+    return { ...(build?.values ? { values: build.values } : {}), ...(build?.engineId ? { engineId: build.engineId } : {}) };
   }
 
   /** Whether this asking already holds the question — asked, on its way or answered — and so would not ask it again (#479: the list of the
    *  on-demand groups asks once per assembly and must know it without asking). */
-  holds(config, hostId = "", cellId = "") {
-    return this.key === RamPlanAsk.keyOf(config, hostId, cellId);
+  holds(config, hostId = "", cellId = "", build = {}) {
+    return this.key === RamPlanAsk.keyOf(config, hostId, cellId, build);
   }
 
   /** Lets the next `planFor` of the question held ask it again: for one that did not come through (#574, on-demand-list.js reserve). */

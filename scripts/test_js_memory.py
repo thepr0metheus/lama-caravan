@@ -454,15 +454,21 @@ out.prismPlacement = ["0", "10"].map((layers) => {
     });
     rp.RamPlanAsk.forms.clear();
     const ask = rp.RamPlanAsk.of("tr-");
-    const waits = [], seen = [];
+    const waits = [], seen = [], said = [];
+    let peakOf = null;
     ask.timers = { setTimeout(fn) { waits.push(fn); return waits.length; }, clearTimeout() {} };
     ask.call = async (path, opts) => {
       const body = JSON.parse(opts.body);
       seen.push([body.config.RUNNER, body.hostId, body.cellId]);
+      said.push([body.values ?? null, body.engineId ?? null]);
       const keeps = ["llama-server", "strata"].includes(body.config.RUNNER) || (body.config.RUNNER === "vllm" && body.config.CPU_OFFLOAD_GB);
+      // The controller keeps a peak by the print of the build it was measured on: a build on values is that build only by its values and its
+      // engine ID (test_rust: the_window_of_a_build_on_values_asks_by_its_values_and_its_peak_stands). `peakOf`, set where a block asks of it.
+      const own = !!peakOf && body.values?.a1 === peakOf.value && body.engineId === peakOf.engineId;
+      const peak = !peakOf ? {} : { peak: { state: own ? "measured" : "stale", checked: true, ram: { mib: 44400, at: 1 }, cards: null, warn: own } };
       return keeps
         ? { ok: true, runner: body.config.RUNNER, ram: { reserveMiB: 52531, who: body.config.RUNNER }, headroomMiB: 2048,
-            ceiling: { highMiB: 54275, maxMiB: 57344, totalMiB: 65536, raised: true } }
+            ceiling: { highMiB: 54275, maxMiB: 57344, totalMiB: 65536, raised: true }, ...peak }
         : { ok: true, runner: body.config.RUNNER, ram: null, headroomMiB: 2048, ceiling: null };
     };
     // One form twice over: the draw before the controller has answered, the answer, and the redraw it asks for.
@@ -488,6 +494,25 @@ out.prismPlacement = ["0", "10"].map((layers) => {
       vllmRides: await told("vllm", "CUDA_VISIBLE_DEVICES=1", null, { "tr-CPU_OFFLOAD_GB": { value: "12.5" } }),
       vllmStays: await told("vllm", "CUDA_VISIBLE_DEVICES=1"),
     };
+    // The build the form holds says its values and its engine ID, and the question carries them (issue #712, I5: the peak of a build on values
+    // was "stale" in its own window, the question asking of a build with no values).
+    said.length = 0;
+    const kept = globalThis.__stubReturns["remote-cells.formBuild"];
+    peakOf = { value: "32768", engineId: "E33" };   // the build whose peak is kept: the values it was saved with, on its engine ID
+    const peakSeen = () => calls.map((c) => (c[3] && c[3].peak ? [c[3].peak.state, c[3].peak.warn] : null));
+    globalThis.__stubReturns["remote-cells.formBuild"] = () => ({ engineId: "E33", values: { a1: "32768" } });
+    out.ramWire.onValues = { ...(await told("llama-server", "CUDA_VISIBLE_DEVICES=1", 37.2)), said: said.slice(), peak: peakSeen() };
+    said.length = 0;
+    globalThis.__stubReturns["remote-cells.formBuild"] = () => ({ engineId: "E33", values: { a1: "65536" } });
+    out.ramWire.edited = { ...(await told("llama-server", "CUDA_VISIBLE_DEVICES=1", 37.2)), said: said.slice(), peak: peakSeen() };
+    said.length = 0;
+    globalThis.__stubReturns["remote-cells.formBuild"] = () => ({ engineId: "E34", values: { a1: "32768" } });
+    out.ramWire.moved = { ...(await told("llama-server", "CUDA_VISIBLE_DEVICES=1", 37.2)), said: said.slice(), peak: peakSeen() };
+    said.length = 0;
+    globalThis.__stubReturns["remote-cells.formBuild"] = () => ({});
+    out.ramWire.onFields = { ...(await told("llama-server", "CUDA_VISIBLE_DEVICES=1", 37.2)), said: said.slice(), peak: peakSeen() };
+    peakOf = null;
+    if (kept) globalThis.__stubReturns["remote-cells.formBuild"] = kept; else delete globalThis.__stubReturns["remote-cells.formBuild"];
     held.cellId = "";
     out.ramWire.newCell = await told("strata", "CUDA_VISIBLE_DEVICES=1");
     globalThis.__stubReturns["form.asidePools"] = () => null;      // a form without the bars (the older editors)
@@ -1399,6 +1424,21 @@ check(wire["llama"] == {"before": [None], "asks": 1, "after": [None, [52531, 204
 check(wire["strata"] == {"before": [None], "asks": 1, "after": [None, [52531, 2048, 54275]], "seen": [["strata", "sierra-pc", "c0a0a0a0a"]]},
       f"1.3.574 остаётся: Strata получает в полосу обещание, которое у формы уже есть, и тот же потолок; пока контроллер не ответил — ничего, "
       f"не чужое и не нулевое, и спросить он просит ровно один раз (получено {wire['strata']})")
+check(wire["onValues"]["said"] == [[{"a1": "32768"}, "E33"]] and wire["onValues"]["after"][-1] == [52531, 2048, 54275],
+      "issue #712 (I5): форма сборки на значениях спрашивает план с её значениями и номером движка — их говорит `formBuild`, как говорит их вопрос "
+      f"страницы машины; ответ рисуется, как и был (получено {wire['onValues']})")
+check(wire["onValues"]["peak"][-1] == ["measured", True],
+      "issue #712 (I5): пик сборки на значениях в её окне — свой, не «устарел»: шкала получает его с состоянием `measured` и с предупреждением, "
+      f"как у сборки на полях (получено {wire['onValues']['peak']})")
+check(wire["edited"]["said"] == [[{"a1": "65536"}, "E33"]] and wire["edited"]["peak"][-1] == ["stale", False],
+      "negative: значение, которое изменили в форме, — другая сборка: вопрос уходит заново с новым значением, и пик прежнего значения в окне — "
+      f"`stale`, без предупреждения (получено {wire['edited']})")
+check(wire["moved"]["said"] == [[{"a1": "32768"}, "E34"]] and wire["moved"]["peak"][-1] == ["stale", False],
+      "negative: другой номер движка в форме при тех же полях и значениях — другой вопрос: он уходит заново с номером, который выбран в форме, "
+      f"а не сохранённым, и пик, снятый под прежним номером, в окне `stale` (получено {wire['moved']})")
+check(wire["onFields"]["said"] == [[None, None]],
+      "negative: сборка на полях не говорит ни значений, ни номера движка — её вопрос тот, что был, без этих ключей "
+      f"(получено {wire['onFields']['said']})")
 check(wire["omni"] == {"before": [None], "asks": 1, "after": [None, None], "seen": [["qwen3-omni", "sierra-pc", "c0a0a0a0a"]]},
       "negative: движку, которому контроллер не обещает ничего, полоса не добавляет ничего — кто обещает, говорит ответ контроллера, а не флажок "
       "в реестре: после пустого ответа на шкале по-прежнему ничего. С #207 перерисовка бывает и на пустом ответе (спрашивающий, например узел "
