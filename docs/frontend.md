@@ -612,7 +612,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   that refusal — the marks of the engine IDs a model is marked for order the cards instead (model-fits.js), and the engine finds out at its
   start, its log saying why. A card is refused only for what the controller refuses as well: an engine the registry lacks, the owner's block
   of the engine for the model, the machine's trial gate of the version (#223); a launch whose engine card is refused is not whole — the state
-  line sends the operator back to the engine, the lock says «choose engine and quant», the map gets no launch to lay: «there is nothing to
+  line sends the operator back to the engine, the lock says «choose engine ID and quant», the map gets no launch to lay: «there is nothing to
   start» is said before the start, not by it. What the shelf offers is what the server lists, by the one rule of the models disk: a Hugging Face
   cache is ONE card, named by the repository it holds (`LibraryPath.cacheRepo`), and none of its housekeeping is a card — the `snapshots` and
   `.no_exist` of the server's old walk of its own are no rows at all (`models/checkpoints.rs`, `docs/backend-admin.md`).
@@ -643,8 +643,9 @@ The head of a machine's page — variant В «Карта памяти» of the s
   too), so the map's ghost, places, drag, plan and Start lay it as any cell; no list counts it. Start assembles the config of the cell to be
   from the launch's data (`launch-config.js LaunchConfig.of`, issue #198: no form is filled), keeps a set taken from an assembly as that assembly's settings
   whole (`MachineBuild.kept`: a setting it does not carry is no value, whatever the form put there; issue #122), checks it as the form's Apply
-  does (`cellConfigChecked`), and asks the controller which kept cell of the machine is that config's assembly
-  (`POST /api/topology/server-cell/same-assembly`, launch-target.js `LaunchTarget`): the page holds no rule of its own. None: it saves the
+  does (`cellConfigChecked`), and asks the controller which kept cell of the machine is that config's assembly on the engine ID the build window put it on
+  (`POST /api/topology/server-cell/same-assembly`, launch-target.js `LaunchTarget`; issue #724: another engine ID of the same engine is
+  another assembly): the page holds no rule of its own. None: it saves the
   config with no cell's id — the controller makes the cell and answers its name. A kept one that stands: that one starts instead, the
   question naming it by its record number and why (issue #110, #122); one that works is said, and nothing starts; no answer is said too, and
   no copy is made on a guess. The plan then moves to that cell (`plan.becomes`) and it starts by its name; its scout leases the port at the

@@ -86,6 +86,22 @@ impl EngineIds {
             .map_or(Value::Null, |number| json!(number))
     }
 
+    /// The number of the engine ID a build of `config` is kept on (#724: the ID is a part of its assembly): the one `named` — a saved
+    /// slot's `engineId`, or the one a save or a question is asked of —, else the first ID of its engine, which a save keeps a build that
+    /// names none on (`resolve_for_slot`); none where its engine has no ID. A question is no save: no ID is made for it.
+    pub fn kept_on(
+        doc: &Document,
+        registry: &RunnerRegistry,
+        named: Option<&Value>,
+        config: &BuildFields,
+    ) -> Result<Option<String>, AppError> {
+        let said = Coerce::stripped(named);
+        if !said.is_empty() {
+            return Ok(Some(said));
+        }
+        Ok(Self::first_of_engine(doc, registry, &RunnerRegistry::runner_id(config))?.map(|row| row.number))
+    }
+
     /// Effective `(engine, version, Option<EngineIdRow>)` of a saved `slot`. When `slot` carries `engineId`, that record is authoritative;
     /// a raw slot in unit tests without `engineId` falls back to its `config`.
     pub fn slot_target(

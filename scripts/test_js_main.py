@@ -312,12 +312,12 @@ PINS = [
          "reused": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
                     "saved": [{"cellId": "c8b5409a1", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": False}],
-                    "asked": ["This machine already has this assembly: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine, model file and settings, "
+                    "asked": ["This machine already has this assembly: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine ID, model file and settings, "
                               "and a machine keeps no second copy of an assembly. Start c8b5409a1 on GPU 0?"],
                     "acted": [["c8b5409a1", "start"]], "told": "", "launch": False, "chosen": "c8b5409a1", "plan": [False, ""]},
          "runs": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
                   "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
-                  "told": "This assembly already runs on this machine: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine, model file and settings. No second copy is made.",
+                  "told": "This assembly already runs on this machine: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine ID, model file and settings. No second copy is made.",
                   "launch": True, "chosen": "new", "plan": [True, "new"]},
          "unseen": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
@@ -348,7 +348,7 @@ PINS = [
                            "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
                            "saved": [{"cellId": "c8b5409a1", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0"},
                                       "cacheModels": False, "setProvenance": {"id": "cool", "name": "Cool set"}}],
-                           "asked": ["This machine already has this assembly: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine, model file and settings, "
+                           "asked": ["This machine already has this assembly: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine ID, model file and settings, "
                                      "and a machine keeps no second copy of an assembly. Start c8b5409a1 on GPU 0?"],
                            "acted": [["c8b5409a1", "start"]], "told": "", "launch": False, "chosen": "c8b5409a1", "plan": [False, ""]},
          "onValues": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
@@ -424,7 +424,7 @@ PINS = [
      '   reset(); return r; };'
      ' out.stopping = await press((n) => ({ ...n, servers: n.servers.map((s) => ({ ...s, phase: "stopping" })) }));'
      ' out.stopped = await press((n) => n); plan.clear(); b.reset(); mh.MACHINE_PICK.cellId = ""; return out; })()',
-     '{"stopping":{"toast":"This assembly already runs on this machine: assembly c3f9a02b1 (Zeta · Q4) — the same engine, model file and settings. No second copy is made.","acted":[],"saved":[]},'
+     '{"stopping":{"toast":"This assembly already runs on this machine: assembly c3f9a02b1 (Zeta · Q4) — the same engine ID, model file and settings. No second copy is made.","acted":[],"saved":[]},'
      '"stopped":{"toast":"","acted":[["c3f9a02b1","start"]],"saved":["c3f9a02b1"]}}',
      "issue #124: копия той же сборки, которая ещё останавливается (так её читает страница), — работающая: «уже работает», ничего не "
      "сохранено и не запущено поверх её неосвобождённой памяти; negative: остановленная до конца — запускается она же, второй не делают (issue #110)"),

@@ -804,6 +804,47 @@ const keeps = (s) => s.cellId === "c22009";
       unreadWords: globalThis.__stubReturns["i18n.t"]("machinePlanUnread", { cell: "M" }),
     };
   }
+  {
+    // Issue #724: a build is kept on an engine ID, and the page asks the controller which kept cell a launch is with the ID the build
+    // window picked — the very ID its save names. A copy kept on E1 is the kept cell of a launch on E1; a launch on E2 of the same
+    // model and values is another assembly, saved as a new build on E2, and nothing kept is started instead.
+    const { BuildAliasValues, PlannedBuild } = await import("../static/js/build-values.js");
+    const { AliasCatalog } = await import("../static/js/alias-catalog.js");
+    const { LaunchTarget } = await import("../static/js/launch-target.js");
+    const number = { type: "number", integer: true, min: 0 };
+    const words = { words: ["--ctx-size", "{v}"] };
+    const catalog = new AliasCatalog({ groups: [{ id: "g", label: "G" }], unread: 0, roles: [{ id: "context", holder: "u-window" }],
+      aliases: [{ id: "u-window", name: "u-window", group: "g", place: 1, template: number, commands: { E1: words, E2: words } }],
+      engineIds: [{ number: "E1", engine: "llama-server", fromCommands: true }, { number: "E2", engine: "llama-server", fromCommands: true }] });
+    const row = { id: "llama-server", roleFields: { context: ["CTX_SIZE"] } };
+    const config = { RUNNER: "llama-server", MODEL_FILE: "m.gguf" };
+    const values = { "u-window": "8192" };
+    const kept = { cellId: "c22030", phase: "stopped", engineId: "E1", slotConfig: config, slotValues: values };
+    const launchOn = async (engineId) => {
+      const log = [];
+      const plan = new P.MachinePlan();
+      plan.set("new", { how: "plan", fields: {} });
+      const target = await new LaunchTarget({
+        launch: () => ({ host: "box", runner: "llama-server", file: "m.gguf", name: "M", fields: {}, engineId }),
+        config: async () => ({ config, cacheModels: false, values,
+          build: PlannedBuild.made({ config, values, aliases: new BuildAliasValues(catalog, engineId), row, cell: "M", engineId }) }),
+        same: async (hostId, asked, said, engine) => {
+          log.push(["same", engine ?? null]);
+          return { cellId: engine === kept.engineId && JSON.stringify(said) === JSON.stringify(kept.slotValues) ? kept.cellId : null };
+        },
+        map: () => ({ node: {}, launch: {}, planQuestion: () => "make it?", sameQuestion: () => "start the kept one?" }),
+        seen: (id) => (id === kept.cellId ? kept : null),
+        notify: (said) => log.push(["said", said]),
+        build: (server, id) => PlannedBuild.of({ server, row, catalog, cell: id }) }).of(plan);
+      if (!target) return { done: null, log };
+      const start = new P.MachinePlanStart({
+        save: async (body) => { log.push(["save", body.cellId || `on ${body.hostId}`, body.engineId ?? null]); return { ok: true, cellId: body.cellId || "c3f9a02b1" }; },
+        act: async (id, a) => { log.push([a, String(id)]); return true; },
+        phase: async () => "starting", pause: async () => {}, now: () => 0 });
+      return { done: await start.run({ plan, ...target }), reuse: target.reuse ?? null, log };
+    };
+    out.engineIdCopy = { onE1: await launchOn("E1"), onE2: await launchOn("E2") };
+  }
   // #696: the matching cell belongs to the group, not the launch being built. A changed answer cancels the command.
   {
     const { LaunchGroup } = await import("../static/js/launch-target.js");
@@ -1450,6 +1491,16 @@ def section_start(got):
           f"ни остановки, ни сохранения, ни старта, и план цел (получено {copy['unread']})")
     check(copy["none"]["done"] is True and copy["none"]["log"][0] == ["same", final] and copy["none"]["log"][3] == ["save", "on box", final],
           f"negative: копии нет — вопрос и новое сохранение несут одни и те же значения (получено {copy['none']})")
+    engine = got["engineIdCopy"]
+    on_e1, on_e2 = engine["onE1"], engine["onE2"]
+    check(on_e1["log"][0] == ["same", "E1"] and on_e1["reuse"] == "c22030" and ["save", "c22030", None] in on_e1["log"]
+          and ["start", "c22030"] in on_e1["log"],
+          f"#724: вопрос «уже есть» несёт айдишник движка, который выбрало окно сборки. Копия на E1 — та же сборка, план запускает "
+          f"её и не делает новую (получено {on_e1})")
+    check(on_e2["log"][0] == ["same", "E2"] and on_e2["reuse"] is None and ["save", "on box", "E2"] in on_e2["log"]
+          and not any(line[:2] == ["save", "c22030"] for line in on_e2["log"]),
+          f"#724, negative: та же модель и те же значения на E2 — другая сборка. План сохраняет новую сборку на E2 и не трогает "
+          f"копию на E1 (получено {on_e2})")
 
 
 def main():

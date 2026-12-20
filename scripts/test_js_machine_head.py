@@ -4445,11 +4445,11 @@ def main():
     check(tw["unsaid"] == "" and tw["unknown"] == "",
           "negative (issue #122): своего правила у страницы нет — строка с тем же конфигом, что у другой, без слова контроллера не помечена; "
           "строка без sameAs — тоже")
-    check(tw["question"] == "This machine already has this assembly: assembly c22060 (acme/Set · Q4) — the same engine, model file and settings, "
+    check(tw["question"] == "This machine already has this assembly: assembly c22060 (acme/Set · Q4) — the same engine ID, model file and settings, "
           "and a machine keeps no second copy of an assembly. Start c22060 on ?",
           f"issue #110, #122: старт сборки, которая на машине уже есть, называет хранимую номером записи и её именем и говорит почему — "
-          f"те же движок, файл и настройки (получено {tw['question']!r})")
-    check(tw["runs"] == "This assembly already runs on this machine: assembly c22060 (acme/Set · Q4) — the same engine, model file and settings. "
+          f"те же айдишник движка, файл и настройки (получено {tw['question']!r})")
+    check(tw["runs"] == "This assembly already runs on this machine: assembly c22060 (acme/Set · Q4) — the same engine ID, model file and settings. "
           "No second copy is made.",
           f"issue #122: хранимая уже работает — сказано номером, именем и почему (получено {tw['runs']!r})")
     check(ids["none"] == "" and "machine-more-id" not in ids["line"] and "cell " not in ids["line"],

@@ -11,8 +11,11 @@
 
 mod part_places;
 pub(crate) mod peak;
+mod planned;
 pub(crate) mod train;
 mod weighed;
+
+pub use planned::PlannedCell;
 
 use super::server_cells::ServerCells;
 use super::start::ScoutCellConfig;
@@ -24,42 +27,9 @@ use crate::domain::runner::RunnerRow;
 use crate::models::model_list::ModelList;
 use crate::paths::HostIds;
 use crate::store::topology::Topology;
-use rules::{BasaltPromise, CellId, Coerce, LlamaMemory, MemoryNeed, NeedFit, RoleWords, ScopeBound, ScopeCeiling};
+use rules::{BasaltPromise, Coerce, LlamaMemory, MemoryNeed, NeedFit, RoleWords, ScopeBound, ScopeCeiling};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-
-/// The cell a plan is drawn for: the one cell of its machine that is no neighbour of itself (step A1.1). Its running copy is set
-/// aside — its promise out of the neighbours', its footprint off the residents — as the scout sets aside the cell it restarts, by id.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PlannedCell {
-    /// The asker names it by its id: the cell form that edits it, a start of it. An edited setting makes another assembly, never another
-    /// cell (issue #376: a cell with its window changed was weighed against its own running copy, a bound of 3825 MiB for 50995).
-    Named(String),
-    /// The asker names none — a new cell's form, the launch builder, an agent's draft, a trial: the kept cell of the config's very
-    /// assembly on the machine, the one a start of that assembly runs (issue #110), else none.
-    Unnamed,
-    /// A draft already matched against its values.
-    Draft(Option<String>),
-}
-
-impl PlannedCell {
-    /// The cell a request names in `cellId`; one that names none, or no cell's id, is unnamed.
-    pub fn asked(body: &Value) -> Self {
-        body.get("cellId").and_then(CellId::read).map_or(Self::Unnamed, Self::Named)
-    }
-
-    /// Its id among the cells of `host_id`; `None` where none is named and the machine keeps no cell of `config`'s assembly.
-    fn id(&self, app: &App, host_id: &str, config: &BuildFields) -> Option<String> {
-        match self {
-            Self::Named(id) => Some(id.clone()),
-            Self::Draft(twin) => twin.clone(),
-            // absent-ok: a controller that cannot read the assembly fields has no twin to set aside, and the absence errs the
-            // narrow way of this rule: a promise counted for nothing narrows the bound towards a warning, never the other way.
-            // The form's scale asks by the fields it plans: the twin is the cell whose fields are those (`same_assembly`, none sent).
-            Self::Unnamed => ServerCells::of(app).same_assembly(host_id, config, None).ok().flatten(),
-        }
-    }
-}
 
 /// What a cell of one launch config keeps resident in its machine's memory, for the cell form's RAM scale.
 pub struct CellRamPlan;
@@ -541,7 +511,7 @@ mod tests {
         let config = json!({"MODEL_FILE": "m/q.gguf", "DEVICE": "CUDA0", "N_GPU_LAYERS": "auto", "CACHE_RAM":"0"});
         let asked = |record: Value| {
             app.admin.saving(|doc| Topology::of(doc).hosts().insert("h".to_string(), record));
-            let id = super::ServerCells::of(&app).same_assembly("h", &BuildFields::of_value(&config), None).unwrap();
+            let id = super::ServerCells::of(&app).same_assembly("h", &BuildFields::of_value(&config), None, None).unwrap();
             form(&app, &config, "h", &PlannedCell::Draft(id))
         };
         let roomy = |nodes: Vec<Value>| {
@@ -1487,5 +1457,39 @@ mod tests {
             json!([]),
             "negative: Strata · DeepSeek reads the projector into its pack, by no switch of llama.cpp's"
         );
+    }
+
+    /// Issue #724: the cell a new build's plan sets aside — its running copy no neighbour of it — is the kept cell of its very assembly
+    /// on the engine ID the form names. A build on another ID of the same engine is another assembly: no kept cell is it, and the kept
+    /// cell's running copy stays a neighbour of it. A form that names no ID plans on the first ID of its engine, which its save keeps.
+    #[test]
+    fn a_new_build_planned_on_another_engine_id_sets_aside_no_kept_cell() {
+        let folder = TestFolder::new("ram-plan-engine-id-twin");
+        let app = TestApp::over(&folder.path, &[]);
+        let (first, next) = app.admin.saving(|doc| {
+            let first =
+                crate::domain::engine_ids::EngineIds::first_of_engine(doc, &app.runners, "llama-server").unwrap().unwrap();
+            let body = json!({"name": "next", "engine": "llama-server", "version": {"kind": "exact", "value": "b12854"}});
+            let next = crate::domain::engine_ids::EngineIds::put(doc, &app.runners, &body).unwrap();
+            (first.number, next["engineId"]["number"].as_str().unwrap().to_string())
+        });
+        let config = json!({"MODEL_FILE": "a/b.gguf", "CTX_SIZE": "4096"});
+        let saved = json!({"hostId": "h", "values": {}, "config": config, "engineId": first});
+        let kept =
+            crate::fleet::cell_ops::CellOps::of(&app).save_config(&saved, "").unwrap()["cellId"].as_str().unwrap().to_string();
+        let fields = BuildFields::of_value(&config);
+        let twin = |body: Value| PlannedCell::asked(&body).id(&app, "h", &fields);
+        assert_eq!(
+            twin(json!({"engineId": first})),
+            Some(kept.clone()),
+            "the kept cell of the assembly on the ID the form names"
+        );
+        assert_eq!(twin(json!({})), Some(kept.clone()), "a form that names no ID plans on the first ID of its engine");
+        assert_eq!(
+            twin(json!({"engineId": next})),
+            None,
+            "negative: on another ID no kept cell is its assembly, none is set aside"
+        );
+        assert_eq!(twin(json!({"cellId": kept, "engineId": next})), Some(kept), "a form that names its cell plans that cell");
     }
 }

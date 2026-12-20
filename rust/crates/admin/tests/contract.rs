@@ -419,9 +419,9 @@ fn the_threads_a_start_computes_with() {
     }
 }
 
-/// One assembly, as the page tells it too (issue #110): the engine, the model and the settings, neither the name nor the place — of a
-/// build's values too, where the case gives some, and the value of the alias that holds a role of the place is where it lies (the
-/// reader's Important 1 on !1149).
+/// One assembly, as the page tells it too (issue #110): the engine ID it is kept on (#724), the engine, the model and the settings,
+/// neither the name nor the place — of a build's values too, where the case gives some, and the value of the alias that holds a role of
+/// the place is where it lies (the reader's Important 1 on !1149).
 #[test]
 fn what_makes_two_configs_one_assembly() {
     let data = table("assembly");
@@ -432,9 +432,12 @@ fn what_makes_two_configs_one_assembly() {
                 (AliasRole::from_id(role).unwrap_or_else(|| panic!("no role {role}")), text(alias).to_string())
             });
         let fields = AssemblyFields::read(&registry).unwrap().placing(holders);
-        let side =
-            |build: &str, values: &str| fields.assembly(&AssemblyFields::with_values(&config(&case[build]), case.get(values)));
-        assert_eq!(json!(side("a", "aValues").same_as(&side("b", "bValues"))), case["same"], "{}", text(&case["say"]));
+        let side = |build: &str, values: &str, engine: &str| {
+            let assembly = fields.assembly(&AssemblyFields::with_values(&config(&case[build]), case.get(values)));
+            assembly.on(case.get(engine).map(text))
+        };
+        let same = side("a", "aValues", "aEngineId").same_as(&side("b", "bValues", "bEngineId"));
+        assert_eq!(json!(same), case["same"], "{}", text(&case["say"]));
     }
 }
 

@@ -1,6 +1,8 @@
-//! What a launch runs, apart from what it is called and where it lies: its engine, its model and its settings (issue #110). The owner,
-//! 2026-11-15: the operator sees one word, an assembly, and a machine keeps no second copy of one. Which fields are which is the table the
-//! page is held to as well (`contract/assembly.json`), so the page that starts the saved copy and the save that refuses a second one agree.
+//! What a launch runs, apart from what it is called and where it lies: its engine ID, its engine, its model and its settings (issue #110,
+//! #724). The owner, 2026-11-15: the operator sees one word, an assembly, and a machine keeps no second copy of one; and 08.12.2026 (epic
+//! #626): «Сборка выбирает айдишник движка, а не движок» — so two versions of one engine run on one machine at once, and one build on two
+//! engine IDs is two assemblies. Which fields are which is the table the page is held to as well (`contract/assembly.json`), so the page
+//! that starts the saved copy and the save that refuses a second one agree.
 
 use crate::domain::aliases::AliasRoles;
 use crate::domain::build_fields::BuildFields;
@@ -25,9 +27,12 @@ pub struct AssemblyFields<'runners> {
     runners: &'runners RunnerRegistry,
 }
 
-/// What a launch runs, as one value to compare: the engine's id, the model fields and the settings, each said as text and none empty.
+/// What a launch runs, as one value to compare: the engine ID it is kept on, the engine's id, the model fields and the settings, each said
+/// as text and none empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assembly {
+    /// The number of the engine ID it is kept on (#724, `on`): none where nobody said one — a config compared by its fields alone.
+    engine_id: Option<String>,
     engine: String,
     model: BTreeMap<String, String>,
     settings: BTreeMap<String, String>,
@@ -40,9 +45,32 @@ impl Assembly {
         !self.model.is_empty() || !self.settings.is_empty()
     }
 
-    /// Whether `other` is this assembly: both known, and the same engine, model and settings.
+    /// Whether `other` is this assembly: both known, and the same engine ID, engine, model and settings. An ID said on one of them and
+    /// none on the other are two: none is no ID.
     pub fn same_as(&self, other: &Self) -> bool {
         self.known() && self == other
+    }
+
+    /// This assembly kept on engine ID `number` (#724): its number as text with spaces trimmed, an empty one none. Which ID a build is
+    /// kept on is the controller's to say (`EngineIds::kept_on`); the config does not carry it.
+    #[must_use]
+    pub fn on(mut self, number: Option<&str>) -> Self {
+        self.engine_id = number.map(Coerce::strip).filter(|number| !number.is_empty()).map(str::to_string);
+        self
+    }
+
+    /// Of the saved cells `kept` — each its id, its machine and its assembly, in the order the controller keeps them — every one whose
+    /// assembly another cell of the same machine keeps too: a copy saved before a start ran the saved one (issue #110). By its id, with
+    /// the id of the first such other cell. A cell that repeats none is not named, and one whose config says nothing repeats nothing:
+    /// absence is no sameness. The page marks the copies by this answer and holds no rule of its own (issue #122).
+    pub fn repeats(kept: &[(String, String, Self)]) -> BTreeMap<String, String> {
+        kept.iter()
+            .filter_map(|(id, host, assembly)| {
+                let other =
+                    kept.iter().find(|(other, its_host, its)| other != id && its_host == host && assembly.same_as(its))?;
+                Some((id.clone(), other.0.clone()))
+            })
+            .collect()
     }
 }
 
@@ -171,7 +199,7 @@ impl<'runners> AssemblyFields<'runners> {
         let launched = self.runners.get(&engine).row().model_field;
         let model = Self::said(config, |key| launched == Some(key) && self.model.iter().any(|field| field == key));
         let settings = Self::said(config, |key| self.is_setting(key));
-        Assembly { engine, model, settings }
+        Assembly { engine_id: None, engine, model, settings }
     }
 
     /// What a run of `config` weighs by (issue #301): every field but the name a client calls it by and where it answers — its engine,
@@ -179,23 +207,6 @@ impl<'runners> AssemblyFields<'runners> {
     /// configs alike here start runs that take the same room and time; a measurement of one run is a measurement of the other.
     pub fn weighed(&self, config: &BuildFields) -> BTreeMap<String, String> {
         Self::said(config, |key| !self.name.iter().any(|field| field == key))
-    }
-
-    /// Of the saved cells `kept` — each its id, its machine and its config, in the order the controller keeps them — every one whose
-    /// assembly another cell of the same machine keeps too: a copy saved before a start ran the saved one (issue #110). By its id, with
-    /// the id of the first such other cell. A cell that repeats none is not named, and one whose config says nothing repeats nothing:
-    /// absence is no sameness. The page marks the copies by this answer and holds no rule of its own (issue #122).
-    pub fn repeats(&self, kept: &[(String, String, BuildFields)]) -> BTreeMap<String, String> {
-        let assemblies: Vec<(&str, &str, Assembly)> =
-            kept.iter().map(|(id, host, config)| (id.as_str(), host.as_str(), self.assembly(config))).collect();
-        assemblies
-            .iter()
-            .filter_map(|(id, host, assembly)| {
-                let other =
-                    assemblies.iter().find(|(other, its_host, its)| other != id && its_host == host && assembly.same_as(its))?;
-                Some(((*id).to_string(), other.0.to_string()))
-            })
-            .collect()
     }
 }
 
@@ -320,7 +331,11 @@ mod tests {
     fn a_copy_of_an_assembly_on_its_machine_is_named_with_the_cell_it_repeats() {
         let registry = runners();
         let fields = AssemblyFields::read(&registry).unwrap_or_else(|error| panic!("{error}"));
-        let cell = |id: &str, host: &str, value: Value| (id.to_string(), host.to_string(), config(value));
+        let cell = |id: &str, host: &str, value: Value| (id.to_string(), host.to_string(), fields.assembly(&config(value)));
+        let on = |id: &str, number: &str| {
+            let assembly = fields.assembly(&config(json!({"MODEL_FILE": "n.gguf", "CTX_SIZE": "4096"}))).on(Some(number));
+            (id.to_string(), "box".to_string(), assembly)
+        };
         let kept = [
             cell("c1", "box", json!({"MODEL_FILE": "m.gguf", "CTX_SIZE": "4096", "MODEL_NAME": "a", "MAIN_GPU": "0"})),
             cell("c2", "box", json!({"MODEL_FILE": "m.gguf", "CTX_SIZE": "8192"})),
@@ -328,8 +343,10 @@ mod tests {
             cell("c4", "far", json!({"MODEL_FILE": "m.gguf", "CTX_SIZE": "4096"})),
             cell("c5", "box", json!({"MODEL_NAME": "a"})),
             cell("c6", "box", json!({"MODEL_NAME": "b"})),
+            on("c7", "E1"),
+            on("c8", "E2"),
         ];
-        let repeats = fields.repeats(&kept);
+        let repeats = Assembly::repeats(&kept);
         assert_eq!(
             repeats.get("c1").map(String::as_str),
             Some("c3"),
@@ -341,6 +358,10 @@ mod tests {
         assert!(
             !repeats.contains_key("c5") && !repeats.contains_key("c6"),
             "negative: two configs that say nothing repeat nothing: {repeats:?}"
+        );
+        assert!(
+            !repeats.contains_key("c7") && !repeats.contains_key("c8"),
+            "negative (#724): two builds apart only by their engine ID repeat nothing: {repeats:?}"
         );
         assert_eq!(repeats.len(), 2, "nothing else is named: {repeats:?}");
     }

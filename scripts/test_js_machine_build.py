@@ -1487,7 +1487,7 @@ def section_drawing(got):
           f"(получено {n['stage']}, {n['phase']})")
     check(n["shut"] == ["model", "engine", "quant", "params", "place", "talk"] and n["showShut"] and n["switches"] == 2,
           "все шаги пути закрыты, ▸ питания тоже: выбрать и показать нечего; тумблеры стоят, их состояния — свои (получено " + str(n["shut"]) + ")")
-    check([s[4] for s in n["steps"]] == ["Pick a model", "Select engine", "Select quant", "No set", "after the lock", "when it runs"] and n["next"] == [],
+    check([s[4] for s in n["steps"]] == ["Pick a model", "Select engine ID", "Select quant", "No set", "after the lock", "when it runs"] and n["next"] == [],
           f"шаги названы словами, пустые; negative: ни один не обведён — выбрать в них нечего (получено {n['steps']}, {n['next']})")
     check(not n["wizard"] and not n["cards"] and not n["x"],
           "negative: «New cell from this model» нет, даже если страница его дала, — модели нет; ни карточек, ни «✕ Убрать выбор»")
@@ -1497,7 +1497,7 @@ def section_drawing(got):
           and f["stage"] == "engine" and f["shut"] == [] and f["path"],
           f"путь: модель, 1 движок, 2 квант, 3 настройки, 4 место, разговор — по порядку; показан первый шаг, его карточки в сцене; ни один не закрыт "
           f"(получено {f['steps']}, {f['stage']})")
-    check([s[4] for s in f["steps"]] == ["Zeta-GGUF", "Select engine", "Select quant", "No set", "after the lock", "when it runs"]
+    check([s[4] for s in f["steps"]] == ["Zeta-GGUF", "Select engine ID", "Select quant", "No set", "after the lock", "when it runs"]
           and [s[3] for s in f["steps"]] == ["done", "next", "open", "open", "open", "open"],
           f"узел модели называет модель; шаги говорят, что не выбрано; негатив: место «после фиксации», разговор «когда заработает» (получено {f['steps']})")
     check(f["engines"] == [["E1", "ok", "llama.cpp · E1"], ["E3", "dim", "basalt · E3 · Launch is not connected"], ["E4", "ok", "Strata · E4"],
@@ -1540,7 +1540,7 @@ class StepsLook:
     """The steps as the owner chose them on 2026-11-14 (issue #88, variant Б), on the path since issue #104, read from launch-path.css and the
     tokens: one calm colour for every label with a dot of its category's colour, the step still to choose framed in the action's colour, the
     steps not dimmed with no model, and the words that say nothing is chosen readable — at least 4.5:1 on the path and on the node shown, in
-    each theme, worked out from the tokens as the browser mixes them; «Select engine» at 10:1 or more."""
+    each theme, worked out from the tokens as the browser mixes them; «Select engine ID» at 10:1 or more."""
     MIN = 4.5
 
     def __init__(self, css, ui, base):
@@ -1632,7 +1632,7 @@ def section_steps_look():
     ratios = look.ratios()
     check(got == [], "подписи шагов одного спокойного цвета с точкой цвета категории, следующий шаг в рамке цвета действия, без модели шаги не приглушены, "
           "подсказки и подписи читаются: " + ", ".join(f"{t}/{w}/{o} {r:.1f}" for (t, w, o), r in sorted(ratios.items()) if r is not None) + (f" — {'; '.join(got)}" if got else ""))
-    check(all(r is not None and r >= 10 for (t, w, o), r in ratios.items() if w == "placeholder"), "«Select engine» — не меньше 10:1 в обеих темах, на пути и на показанном шаге")
+    check(all(r is not None and r >= 10 for (t, w, o), r in ratios.items() if w == "placeholder"), "«Select engine ID» — не меньше 10:1 в обеих темах, на пути и на показанном шаге")
 
     def broken(old, new, *parts):
         assert old in look.css, old
@@ -1857,7 +1857,7 @@ def section_steps(got):
     check(u["title"] == "unsloth/Q4_K_XL · 20.0 GiB\nunsloth/UD-Q4_K_XL · 21.0 GiB",
           "issue #217: наведение колонки размера называет обе сборки их папками — автор/квант, UD- не теряется")
     p = got["paramsStep"]
-    check(p["stage"] == "params" and p["cards"] == 0 and not p["room"] and p["words"] == ["Pick an engine first: a set belongs to its engine.", "Reading the saved sets…"],
+    check(p["stage"] == "params" and p["cards"] == 0 and not p["room"] and p["words"] == ["Pick an engine ID first: a set belongs to its engine.", "Reading the saved sets…"],
           f"настройки — после движка, места для панели ещё нет; наборы ещё читаются — так и сказано, а не «нет наборов» (получено {p['words']})")
     check(got["stepShows"] == {"step": "engine", "picked": {"engine": "", "quant": "", "params": ""}, "log": [["redraw"]]},
           f"шаг нажат — сцена на нём; negative: ничего не выбрано и не освобождено (получено {got['stepShows']})")

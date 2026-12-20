@@ -6,7 +6,7 @@ use crate::domain::author::Author;
 use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::{RunnerDefaults, RunnerRegistry};
 use crate::fleet::reports::FleetReads;
-use crate::fleet::server_cells::ServerCells;
+use crate::fleet::server_cells::{RunMeasure, ServerCells};
 use crate::store::admin::AdminStore;
 use crate::store::base::Document;
 use crate::tests::{HandClock, TestApp, TestFolder};
@@ -297,7 +297,7 @@ fn a_document_of_before_is_filled_once_whether_its_section_was_made_or_not() {
         let marks = store.read(|doc| doc["migrations"].clone());
         assert_eq!(
             marks,
-            json!(["metrics-unsaid-2026-10", ModelFitsMove::MARK, "threads-placed-2026-11"]),
+            json!([RunMeasure::ENGINE_MOVE, "metrics-unsaid-2026-10", ModelFitsMove::MARK, "threads-placed-2026-11"]),
             "{name}: the move's own name, in the list's order"
         );
         let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();

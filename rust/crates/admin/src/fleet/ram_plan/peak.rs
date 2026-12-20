@@ -66,7 +66,9 @@ impl PeakWarning {
             PlannedCell::Named(id) => Some(id.clone()),
             PlannedCell::Draft(twin) => twin.clone(),
             // absent-ok: a controller that cannot read the assembly fields keeps no assembly to find; the peak is then none.
-            PlannedCell::Unnamed => ServerCells::of(app).same_assembly_on(host_id, &config, values, engine_id).ok().flatten(),
+            PlannedCell::Unnamed | PlannedCell::UnnamedOn(_) => {
+                ServerCells::of(app).same_assembly(host_id, &config, values, engine_id).ok().flatten()
+            }
         };
         let engine = body.get("engineId").map(|said| Coerce::text(Some(said)));
         let ask =

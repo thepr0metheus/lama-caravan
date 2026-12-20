@@ -312,6 +312,8 @@ jobs:
           # What makes two cell configs one assembly on the page, by the table the controller is held to as well (issue #110).
           python3 scripts/test_js_assembly.py
           python3 scripts/test_js_machine_plan.py
+          # The words of the build window and of the one-assembly question name the engine ID, in every language (issue #724).
+          python3 scripts/test_engine_id_words.py
           python3 scripts/test_js_machine_build.py
           # The whole row of a model's quants — here and greyed-missing, worst first, the hub reading and the merge (issue #263, #268).
           python3 scripts/test_js_quant_row.py

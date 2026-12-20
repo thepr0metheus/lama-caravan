@@ -15,6 +15,7 @@ use crate::domain::{
     param_favorites::ParamFavorites,
     runner::RunnerRegistry,
 };
+use crate::fleet::server_cells::RunMeasure;
 use crate::models::fits::ModelFitsMove;
 use crate::paths::{CONTROLLER_HOST_ID, HostIds};
 use plumbing::Log;
@@ -213,13 +214,15 @@ impl AdminStore {
         let engine_ids = EngineIdsMove::apply_on_store(&self.store, runners, stamp, existed);
         // The marks of the models (#720) read the engine IDs the move above gave the slots, and go into the copy the aliases' move keeps.
         let fits = ModelFitsMove::apply_on_store(&self.store, runners);
+        let runs_named = RunMeasure::name_engines_on(&self.store);
         let aliases_moved = AliasesMove::apply_on_store(&self.store, runners, stamp, existed, aliases_lang, alias_ids);
         let dirty = [seeded, engine_ids, aliases_moved, rekeyed, !by_cell.is_empty(), !dropped.is_empty(), !split.is_empty()]
             .into_iter()
             .any(|x| x)
             || unsaid.is_some()
             || placed.is_some()
-            || fits;
+            || fits
+            || runs_named;
         if dirty && let Err(error) = self.save() {
             Log::line(&format!("store: migrated, not saved: {error}"));
         }

@@ -27,9 +27,6 @@ impl PeakKeep {
     const FIELD: &'static str = "peak";
     /// The print's field in it: the one `RunMeasure` keeps its measurement by.
     const PRINT: &'static str = "of";
-    /// The engine ID the peak was measured under (#712): a build moved to the next version of its engine is not the build measured, whatever
-    /// its settings. Absent for a build with no engine ID (an engine of the catalog).
-    const ENGINE: &'static str = "engine";
     /// The pid of the run it heard last in it.
     const RUN: &'static str = "run";
     /// What a forgotten peak leaves while its run goes on: the pid of the run that adds nothing to the next peak.
@@ -79,7 +76,7 @@ impl PeakKeep {
         let now = RunMeasure::print_now(fields, slot);
         let engine = Self::engine_of(slot);
         // absent-ok: a peak kept before there was a build with an engine ID, or of a build with none, names no engine.
-        let measured_under = kept.and_then(|kept| kept.get(Self::ENGINE)).and_then(Value::as_str).unwrap_or_default();
+        let measured_under = kept.and_then(|kept| kept.get(RunMeasure::ENGINE)).and_then(Value::as_str).unwrap_or_default();
         let same_run = run.is_some() && kept.and_then(|kept| kept.get(Self::RUN)).and_then(Value::as_i64) == run;
         let (base, print, engine) = match held {
             Some(held) if same_run => (held, of.map_or(now, str::to_string), measured_under.to_string()),
@@ -89,7 +86,7 @@ impl PeakKeep {
         let mut record = base.raised_by(said).json();
         Coerce::put(&mut record, Self::PRINT, json!(print));
         if !engine.is_empty() {
-            Coerce::put(&mut record, Self::ENGINE, json!(engine));
+            Coerce::put(&mut record, RunMeasure::ENGINE, json!(engine));
         }
         if let Some(run) = run {
             Coerce::put(&mut record, Self::RUN, json!(run));
@@ -140,8 +137,8 @@ impl PeakKeep {
     }
 
     /// The same word on `slot`'s peak, weighed against `config` with `values` and engine ID `engine_id` on machine `host` instead of the
-    /// slot's own: by the print `RunMeasure::against` reads, so a draft that is the same assembly as a kept one is measured or stale by the
-    /// very rule its measurement is — and by the engine ID the peak was measured under: another one is `stale` too.
+    /// slot's own: by the print and the engine ID `RunMeasure::against` reads (`RunMeasure::state_of`), so a draft that is the same
+    /// assembly as a kept one is measured or stale by the very rule its measurement is — another engine ID is `stale` too.
     pub fn against(
         fields: &AssemblyFields,
         host: &str,
@@ -154,12 +151,7 @@ impl PeakKeep {
         let Some((peak, kept)) = kept.and_then(|kept| Some((RunPeak::read(kept).filter(RunPeak::is_read)?, kept))) else {
             return json!({"state": "unmeasured"});
         };
-        // absent-ok: a peak that names no engine was measured under none.
-        let measured_under = kept.get(Self::ENGINE).and_then(Value::as_str).unwrap_or_default();
-        let state = match RunMeasure::state_of(fields, host, config, values, kept) {
-            "measured" if measured_under != engine_id.trim() => "stale",
-            state => state,
-        };
+        let state = RunMeasure::state_of(fields, host, config, values, engine_id, kept);
         let mut said = json!({"state": state});
         Coerce::extend(&mut said, &peak.json());
         said

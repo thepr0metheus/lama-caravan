@@ -13,7 +13,7 @@
 //! these rules.
 
 use super::ram_plan::CellRamPlan;
-use super::server_cells::{RunMeasure, ServerCells};
+use super::server_cells::{PeakKeep, RunMeasure, ServerCells};
 use crate::app::App;
 use crate::config::draft_file::Speculation;
 use crate::domain::agent_assembly::DraftPlan;
@@ -101,7 +101,7 @@ impl DraftMemory {
         let DraftPlan { host_id, cards, gpus, model_mib, .. } = plan;
         let original = plan.config.as_ref().unwrap_or(config);
         let values = plan.build.get("values");
-        let twin = ServerCells::of(app).same_assembly_on(host_id, original, values, plan.build.get("engineId")).ok().flatten();
+        let twin = ServerCells::of(app).same_assembly(host_id, original, values, plan.build.get("engineId")).ok().flatten();
         let ram = CellRamPlan::for_draft(app, &Value::Object(config.clone().into_map()), host_id, twin.clone());
         let runner = app.runners.for_config(config);
         let llama = runner.row().llama_config;
@@ -149,8 +149,9 @@ impl DraftMemory {
     }
 
     /// The word on the last measured run of the assembly the machine keeps that this draft is (`ServerCells::same_assembly`, the rule
-    /// a start refuses a second copy by), weighed against the draft's own settings (`RunMeasure::against`); `null` where the machine
-    /// keeps no such assembly, or the assembly fields do not read.
+    /// a start refuses a second copy by), weighed against the draft's own settings (`RunMeasure::against`) on the engine ID that kept
+    /// cell is on — the draft's, as the rule found it (#724); `null` where the machine keeps no such assembly, or the assembly fields do
+    /// not read.
     fn last_run(app: &App, config: &BuildFields, host_id: &str, build: &Value, twin: Option<String>) -> Value {
         let Ok(fields) = AssemblyFields::read(&app.runners) else {
             return Value::Null; // absent-ok: no assembly is known without its fields, and the fit says the cards unweighed
@@ -159,7 +160,7 @@ impl DraftMemory {
             return Value::Null; // absent-ok: no assembly of the draft is kept on the machine — nothing was ever run of it there
         };
         let slot = app.admin.change(|doc| Topology::of(doc).slot(&cell));
-        RunMeasure::against(&fields, host_id, config, build.get("values"), &slot)
+        RunMeasure::against(&fields, host_id, config, build.get("values"), &PeakKeep::engine_of(&slot), &slot)
     }
 }
 

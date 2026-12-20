@@ -172,7 +172,7 @@ impl<'app> CellOps<'app> {
         Ok(config)
     }
 
-    /// Existing cell with the same launch on this host, if any (#110, #122).
+    /// Existing cell with the same launch on this host, if any (#110, #122), on the engine ID the body names or a save keeps it on (#724).
     pub fn same_assembly(&self, body: &Value, board: &str) -> Result<Value, AppError> {
         let host_id = Coerce::stripped(body.get("hostId"));
         if host_id.is_empty() {
@@ -180,7 +180,7 @@ impl<'app> CellOps<'app> {
         }
         ServerCells::refuse_controller_host(&host_id)?;
         let config = self.kept_config(body, board)?;
-        let same = ServerCells::of(self.app).same_assembly(&host_id, &config, body.get("values"))?;
+        let same = ServerCells::of(self.app).same_assembly(&host_id, &config, body.get("values"), body.get("engineId"))?;
         Ok(json!({"ok": true, "hostId": host_id, "cellId": same}))
     }
 
@@ -236,7 +236,7 @@ impl<'app> CellOps<'app> {
             None
         } else {
             self.app.admin.read(|doc| BuildSave::asked(body).require_values(doc, &self.app.runners, None))?;
-            cells.same_assembly(&host_id, &config, body.get("values"))?
+            cells.same_assembly(&host_id, &config, body.get("values"), body.get("engineId"))?
         };
         if let Some(same) = same {
             return Err(AppError::with_status(
@@ -856,6 +856,58 @@ mod tests {
         assert_eq!(row(&first)["sameAs"], copy, "the kept cell's row names the cell it repeats");
         assert_eq!(row(&copy)["sameAs"], first, "and the copy's row the kept one");
         assert_eq!(row(&other)["sameAs"], Value::Null, "negative: a row that repeats none says so, null");
+    }
+
+    /// Issue #724: a build is kept on an engine ID, and two versions of one engine run side by side on one machine (the owner,
+    /// 08.12.2026, epic #626: «Сборка выбирает айдишник движка, а не движок»). The same engine, model file and settings on another engine
+    /// ID are another assembly: no kept cell is named for it, its save keeps a cell of its own, and neither is a copy of the other. On the
+    /// same ID they are the kept cell — named, and a second copy refused. A save or a question that names no ID is of the ID a save keeps
+    /// such a build on: the first ID of its engine.
+    #[test]
+    fn another_engine_id_is_another_assembly_and_the_same_one_is_the_kept_cell() {
+        let folder = TestFolder::new("cell-same-engine-id");
+        let app = TestApp::over(&folder.path, &[]);
+        let (first_id, next_id) = app.admin.saving(|doc| {
+            let first =
+                crate::domain::engine_ids::EngineIds::first_of_engine(doc, &app.runners, "llama-server").unwrap().unwrap();
+            let body = json!({"name": "next", "engine": "llama-server", "version": {"kind": "exact", "value": "b12854"}});
+            let next = crate::domain::engine_ids::EngineIds::put(doc, &app.runners, &body).unwrap();
+            (first.number, next["engineId"]["number"].as_str().unwrap().to_string())
+        });
+        assert_ne!(first_id, next_id, "two engine IDs of one engine");
+        let ops = CellOps::of(&app);
+        let config = json!({"MODEL_FILE": "a/b.gguf", "CTX_SIZE": "4096"});
+        let on = |id: &str| json!({"hostId": "box", "values": {}, "config": config, "engineId": id});
+        let asked = |body: &Value| ops.same_assembly(body, "").unwrap()["cellId"].clone();
+        let kept = ops.save_config(&on(&first_id), "").unwrap()["cellId"].clone();
+        assert_eq!(asked(&on(&first_id)), kept, "the same engine ID, model file and settings: the kept cell, by its id");
+        assert_eq!(ops.save_config(&on(&first_id), "").unwrap_err().status, 409, "and its save is refused as a second copy");
+        assert_eq!(
+            asked(&on(&next_id)),
+            Value::Null,
+            "negative: on another engine ID of the same engine no kept cell is that assembly"
+        );
+        let next = ops.save_config(&on(&next_id), "").unwrap()["cellId"].clone();
+        assert_ne!(next, kept, "and its save keeps a cell of its own beside the kept one");
+        let slot = |id: &Value| app.admin.change(|doc| Topology::of(doc).slot(id.as_str().unwrap()));
+        assert_eq!(slot(&next)["engineId"], json!(next_id), "on the engine ID it was saved on");
+        assert_eq!(asked(&on(&next_id)), next, "asked again, the build on that ID is the cell just saved");
+        assert!(
+            ServerCells::of(&app).repeated_assemblies().unwrap().is_empty(),
+            "negative: two builds apart only by their engine ID are no copy of each other"
+        );
+        let unsaid = json!({"hostId": "box", "values": {}, "config": config});
+        assert_eq!(
+            asked(&unsaid),
+            kept,
+            "a question that names no ID asks of the first ID of its engine, which a save keeps it on"
+        );
+        assert_eq!(
+            ops.save_config(&unsaid, "").unwrap_err().status,
+            409,
+            "and a save that names none is refused by that very cell"
+        );
+        assert_eq!(app.admin.change(|doc| Topology::of(doc).slots().len()), 2, "two builds kept, nothing else");
     }
 
     #[test]

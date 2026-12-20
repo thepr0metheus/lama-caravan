@@ -344,7 +344,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   };
   const launchTarget = new LaunchTarget({
     launch: () => MACHINE_BUILD.launch(), config: launchConfig, build: plannedBuild,
-    same: (hostId, config, values = null) => api("/api/topology/server-cell/same-assembly", { method: "POST", body: { hostId, config, ...(values ? { values } : {}) } }),
+    same: (hostId, config, values = null, engineId = "") => api("/api/topology/server-cell/same-assembly", { method: "POST",
+      body: { hostId, config, ...(values ? { values } : {}), ...(engineId ? { engineId } : {}) } }),
     map: (plan) => new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan, launch: MACHINE_BUILD.server() }),
     seen: (cellId) => (machinePageView(machinePageNode())?.servers || []).find((s) => MachineMap.idOf(s) === String(cellId)) || null,
     notify: toast,

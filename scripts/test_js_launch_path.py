@@ -56,13 +56,13 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
   const at = (facts) => { const p = PathPhase.ofDraft(facts); return [p.state, p.lamp, p.word, p.says]; };
   const parts = { engine: "llama-server", quant: "q4.gguf", params: "" };
   assert.deepEqual(at({}), ["none", "", "No model picked", "Open Models and pick a model."]);
-  assert.deepEqual(at({ model: true, picked: { engine: "", quant: "", params: "" } }), ["building", "", "Building", "step 1 of 3 · choose an engine"]);
+  assert.deepEqual(at({ model: true, picked: { engine: "", quant: "", params: "" } }), ["building", "", "Building", "step 1 of 3 · choose an engine ID"]);
   assert.deepEqual(at({ model: true, picked: { engine: "llama-server", quant: "", params: "" } }), ["building", "", "Building", "step 2 of 3 · choose a quant"]);
   // Whole, no set chosen: the settings are optional, and the line says so — the step is still the third, not "assembled".
   assert.deepEqual(at({ model: true, whole: true, picked: parts }), ["building", "", "Building", "step 3 of 3 · settings, optional"]);
   assert.deepEqual(at({ model: true, whole: true, picked: { ...parts, params: "maker" } }), ["assembled", "", "Assembled", "lock it to place it on the machine"]);
   // An engine and a quant that make no launch (the engine refused for the model) are the engine's step again, never "step 3".
-  assert.deepEqual(at({ model: true, whole: false, picked: parts }), ["building", "", "Building", "step 1 of 3 · choose an engine"]);
+  assert.deepEqual(at({ model: true, whole: false, picked: parts }), ["building", "", "Building", "step 1 of 3 · choose an engine ID"]);
   const locked = { model: true, whole: true, picked: parts, fixed: true };
   assert.deepEqual(at(locked), ["locked", "", "Locked", "drag it onto GPU or RAM above"]);
   assert.deepEqual(at({ ...locked, planned: true, canStart: false, where: "GPU 0" }), ["nofit", "trouble", "Doesn't fit", "GPU 0 cannot hold it"]);
@@ -473,14 +473,16 @@ class PathWords:
     assembly shown), and the table written anew with what it says. The numbers below are the owner's window's, 1389 × 868; a word measured
     since — «restarting… · try 2» (issue #162) and «Q8_0 · copy on the machine» (issue #170, two lines in German, one elsewhere) — was measured in a stand
     of the same CSS holding those two widths (132 px and 184 px) on the same fonts, which repeats the recorded maxima of every word above; such a stand says
-    nothing about a font it does not carry, so it is not the place to measure a word that sits close to a line."""
+    nothing about a font it does not carry, so it is not the place to measure a word that sits close to a line. «choose engine ID and quant» (issue #724,
+    the switch's line naming the engine ID in the six languages) was measured so too, by MEASURE_PROBE as it is over the CSS of index.html in its
+    order in headless Chrome: the words before it repeated every maximum below, and the words after it left them as they were."""
     KEYS = ["launchSafetyMissing", "launchLockReady", "launchSafetyFixed", "launchSafetyFrozenFirst", "launchSafetyPickPlace", "launchSafetyReadOnly",
             "launchSafetyNoRoom", "launchPowerReady", "launchPowerFailed", "launchPowerStarting", "launchPowerRunning", "launchPowerBroken",
             "launchPowerStopping", "launchPowerCannot", "launchPowerUnknown", "launchPowerRetry", "launchRetryTry",
             "pathModelNone", "pathPlaceAfterLock", "pathPlaceDrag", "pathPlaceTooSmall",
             "pathTalkWhen", "pathTalkNone", "pathTalkNow", "machineBuildNoParams", "pathCellUnsaid", "machineBuildCacheCopyShort"]
-    MEASURED = {"en": (2, 1, "56142ce3261416dc"), "ru": (2, 1, "6e224af81c83d5ed"), "de": (2, 2, "c6e7a94b284880c3"),
-                "es": (2, 1, "35dd8215989dd1b0"), "zh": (1, 1, "f6b2674083bd4536"), "ar": (2, 1, "16bf7f787d58f566")}
+    MEASURED = {"en": (2, 1, "72c710699aa9c742"), "ru": (2, 1, "2e88ba7328b1d409"), "de": (2, 2, "a46caeb9e9771c8a"),
+                "es": (2, 1, "9db659b22c874b64"), "zh": (1, 1, "4838f2ba1d46d1a4"), "ar": (2, 1, "5f212b9fb6e708ee")}
 
     @classmethod
     def digest(cls, lang):

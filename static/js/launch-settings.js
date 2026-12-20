@@ -310,7 +310,10 @@ export class LaunchSettingsPanel {
       // lands here through the changed launch, so the ceiling redraws with it.
       if (request === this.request) {
         // A launch on values says its roles in their words (`view`, main.js launchConfig): the window and the KV cache are values there.
-        this.ramAsk.planFor(filled.view || filled.config, () => this.paint(), launch.host);
+        // The build says its values and the engine ID the window put it on beside them (`build`, RamPlanAsk.buildOf), as the cell window
+        // does (#712): a running copy on another engine ID is another assembly (#724), a neighbour the plan does not set aside.
+        this.ramAsk.planFor(filled.view || filled.config, () => this.paint(), launch.host, "",
+          { values: filled.values, engineId: launch.engineId });
         this.ceiling = { key, state: "fed" };
       }
       // The line of a launch on values is the line of its values (#651 step 5.4c): the one its start sends.

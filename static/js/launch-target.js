@@ -10,7 +10,8 @@ import { MachinePlanStart } from "./machine-plan.js";
 /**
  * A machine keeps one copy of an assembly (issue #110). Whether the launch built under the map is one it keeps is the controller's to say —
  * by the one rule its save refuses a second copy with (ServerCells::same_assembly, contract/assembly.json) — of the very config a start
- * keeps of it (MachineBuild.kept). The page held a copy of that rule and compared the config the hidden cell form made, switches the set
+ * keeps of it (MachineBuild.kept), on the engine ID the build window put it on: the ID its save names, and another ID is another
+ * assembly (issue #724). The page held a copy of that rule and compared the config the hidden cell form made, switches the set
  * never had written "0" into it, and started another assembly than the card showed (issue #122); it holds none now. The answer decides:
  *   - no kept cell: a new assembly is made on the machine, after the plan's own question;
  *   - a kept cell that stands: that cell starts where the plan lays the launch, and none is made — the question says which, by its record
@@ -27,9 +28,10 @@ export class LaunchTarget {
    *   kept, the form's checks passed (main.js `launchConfig`) —, the values by alias ID it is saved with where its engine ID starts from
    *   them, null else, and the build the plan's Start saves (build-values.js PlannedBuild.made, #651 step 5.4c); or null; a refusal is
    *   thrown in words
-   * @param same (hostId, config, values) → the controller's answer (POST /api/topology/server-cell/same-assembly): `{cellId}`, the cell of
-   *   that machine that keeps the assembly of the config with those values — the one rule its save keeps by —, or null for none; thrown
-   *   when it cannot be had. Asked of the build the save sends, the plan laid over it (`of`)
+   * @param same (hostId, config, values, engineId) → the controller's answer (POST /api/topology/server-cell/same-assembly): `{cellId}`,
+   *   the cell of that machine that keeps the assembly of the config with those values on that engine ID — the one rule its save keeps
+   *   by —, or null for none; thrown when it cannot be had. Asked of the build the save sends, the plan laid over it (`of`); `engineId`
+   *   "" where the build names none, and then the controller asks of the ID its save keeps it on
    * @param map (plan) → the machine's map with the launch laid on it (machine-head.js MachineMap): its cells, its names, its questions
    * @param seen (cellId) → that cell of the machine as its page reads it (topology-nodes.js machinePageView: one whose stop is under way
    *   is "stopping" until its machine frees its memory, issue #124), or null when the page shows none
@@ -63,11 +65,11 @@ export class LaunchTarget {
       notify(String(error?.message || error));
       return null;
     }
-    const answer = await this.asked(launch.host, laid.config, laid.values, notify);
+    const answer = await this.asked(launch.host, laid.config, laid.values, laid.engineId, notify);
     if (answer === null) return null;
     const sameId = String(answer.cellId ?? "").trim();
     const kept = sameId ? this.seen(sameId) : null;
-    const matchKey = JSON.stringify([laid.config, laid.values, launch.set, filled.cacheModels,
+    const matchKey = JSON.stringify([laid.config, laid.values, laid.engineId, launch.set, filled.cacheModels,
       kept && [MachineMap.phase(kept), kept.slotConfig, kept.slotValues, kept.engineId, kept.cacheModels]]);
     return { launch, filled, sameId, kept, matchKey };
   }
@@ -101,10 +103,11 @@ export class LaunchTarget {
   }
 
   /** The controller's answer, or null when there is none to go by — said. An answer that names no `cellId` at all is not the controller's
-   *  "none" (which is null): it is no answer. `values`: the launch's by alias ID, null for a launch on fields. */
-  async asked(hostId, config, values = null, notify = this.notify) {
+   *  "none" (which is null): it is no answer. `values`: the launch's by alias ID, null for a launch on fields; `engineId`: the ID the
+   *  build is put on, "" for none. */
+  async asked(hostId, config, values = null, engineId = "", notify = this.notify) {
     let answer;
-    try { answer = await this.same(hostId, config, values ?? null); } catch (error) {
+    try { answer = await this.same(hostId, config, values ?? null, String(engineId || "")); } catch (error) {
       notify(t("machineBuildSameUnread", { error: String(error?.message || error) }));
       return null;
     }

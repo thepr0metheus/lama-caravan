@@ -28,6 +28,7 @@ mod kept;
 pub use kept::KeptCells;
 
 mod runs;
+mod same;
 pub use runs::AssemblyRuns;
 
 mod measure;
@@ -233,67 +234,6 @@ impl<'app> ServerCells<'app> {
             return Err(AppError::with_status(format!("no cell {id}"), 404));
         }
         Ok(json!({"cellId": id, "note": note}))
-    }
-
-    /// The cell of `host_id` whose saved build is the assembly of `config` with `values` (issue #110: a machine keeps no second copy of
-    /// one), by its id; `None` when the machine keeps none. A build asked with its values is one with a kept build's values too
-    /// (`AssemblyFields::with_values`, #651 step 5), the value of the holder of a role of the place where it lies (`placed_by`); one
-    /// asked by its fields alone is read by the fields of each, as a save that sends no values decides the build by them (`BuildSave`).
-    /// Values asked of a caravan whose aliases do not read are refused with the reason, as their save is (`BuildSave::kept_values`).
-    pub fn same_assembly(&self, host_id: &str, config: &BuildFields, values: Option<&Value>) -> Result<Option<String>, AppError> {
-        self.same_assembly_on(host_id, config, values, None)
-    }
-
-    /// A draft can reuse a measurement and exclude a neighbour only on the ID its commands were resolved for.
-    pub(crate) fn same_assembly_on(
-        &self,
-        host_id: &str,
-        config: &BuildFields,
-        values: Option<&Value>,
-        engine_id: Option<&Value>,
-    ) -> Result<Option<String>, AppError> {
-        let fields = AssemblyFields::read(&self.app.runners)?;
-        let values = values.filter(|values| !values.is_null());
-        let fields = match values {
-            Some(_) => fields.placed_by(&self.app.admin.read(|doc| AliasRoles::of(doc, &self.app.runners))?),
-            None => fields,
-        };
-        let needs_values = values.is_some() && self.app.runners.for_config(config).starts_from_commands();
-        let wanted = fields.assembly(&AssemblyFields::with_values(config, values));
-        let host = HostIds::canonical(host_id);
-        let slots = self.app.admin.change(|doc| Topology::of(doc).slots().clone());
-        let mine = |slot: &Value| HostIds::canonical(&Coerce::stripped(slot.get("hostId"))) == host;
-        let same = |slot: &Value| {
-            if engine_id.is_some_and(|id| slot.get("engineId") != Some(id))
-                || (needs_values && !matches!(BuildValues::stored(slot), Ok(Some(_))))
-            {
-                return false;
-            }
-            let kept = values.and_then(|_| slot.get(BuildValues::KEY));
-            let saved = slot.get("config").filter(|config| config.is_object()).map(BuildFields::of_value);
-            saved.is_some_and(|saved| fields.assembly(&AssemblyFields::with_values(&saved, kept)).same_as(&wanted))
-        };
-        Ok(slots.iter().find(|(_, slot)| mine(slot) && same(slot)).map(|(id, _)| id.clone()))
-    }
-
-    /// Every kept cell that repeats the assembly of another cell of its machine, by its id, with that other cell's id
-    /// (`AssemblyFields::repeats`, the rule `same_assembly` asks). The board's answer carries it, so the page marks such a copy by the
-    /// controller's word (issue #122). A slot with no config — one only reserved — keeps no assembly to repeat. The marks read the holders
-    /// of the roles of the place (`placed_by`); aliases that do not read give none, and two builds apart only by where their values lay
-    /// them go unmarked until they read: a mark missed, where a refusal would take the whole board away.
-    pub fn repeated_assemblies(&self) -> Result<BTreeMap<String, String>, AppError> {
-        // absent-ok: aliases that do not read hold no role of the place — a mark missed, not the board refused (above)
-        let roles = self.app.admin.read(|doc| AliasRoles::of(doc, &self.app.runners)).unwrap_or_default();
-        let fields = AssemblyFields::read(&self.app.runners)?.placed_by(&roles);
-        let slots = self.app.admin.change(|doc| Topology::of(doc).slots().clone());
-        let kept: Vec<(String, String, BuildFields)> = slots
-            .iter()
-            .filter_map(|(id, slot)| {
-                slot.get("config").and_then(Value::as_object)?;
-                Some((id.clone(), HostIds::canonical(&Coerce::stripped(slot.get("hostId"))), AssemblyFields::of_slot(slot)))
-            })
-            .collect();
-        Ok(fields.repeats(&kept))
     }
 
     /// A new cell reserved on a machine: a slot of its own id, with no port and, for an engine's cell, the engine's config.

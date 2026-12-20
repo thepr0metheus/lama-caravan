@@ -40,7 +40,7 @@ const cell = (over) => face(SwitchState.powerOfCell({ stop, launch, planStart, s
 {
   // The lock of the launch being built: nothing picked, whole, locked, and while its start is made.
   assert.deepEqual(face(SwitchState.lockOfDraft({ whole: false, fixed: false })),
-    { kind: 'fix', state: 'missing', label: 'Lock assembly', on: false, live: false, open: false, armed: false, lamp: '', words: 'choose engine and quant', why: 'choose engine and quant', attrs: '' });
+    { kind: 'fix', state: 'missing', label: 'Lock assembly', on: false, live: false, open: false, armed: false, lamp: '', words: 'choose engine ID and quant', why: 'choose engine ID and quant', attrs: '' });
   assert.deepEqual(face(SwitchState.lockOfDraft({ whole: true, fixed: false })),
     { kind: 'fix', state: 'lockable', label: 'Lock assembly', on: false, live: true, open: true, armed: false, lamp: '', words: 'ready to lock', why: 'ready to lock', attrs: 'data-build-fix' });
   assert.deepEqual(face(SwitchState.lockOfDraft({ whole: true, fixed: true })),

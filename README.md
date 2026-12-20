@@ -588,7 +588,7 @@ draft with Lock assembly, a working one is stopped first) and the note on its en
 quality, and a press opens what each part of the name means and the next quants up the table, as `/quants` explains them; Settings is
 its settings editor with what is not applied and its launch command; Place is the assembly as a card carried onto another card or RAM —
 the plan's Start or Restart moves it there — with what it takes; Talk is its chat. A machine keeps one copy of an assembly — the same
-engine, model and settings: starting a launch the machine keeps already starts the kept one where the plan lays it, the question naming it
+engine ID, model and settings: starting a launch the machine keeps already starts the kept one where the plan lays it, the question naming it
 by its number and saying why, and a second copy is refused. Which assembly that is the controller decides, by one rule for the page and the
 save. A set taken from an assembly is that assembly's settings whole — a switch it left to the engine stays unset, and no default of the
 caravan stands under it — so its card says what starts; a set of values alone says that the rest are the caravan's defaults. Placement stays on the machine's map; there is no second Memory editor or overlay; a longer log or

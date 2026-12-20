@@ -343,7 +343,10 @@ shelf.hover(null);
   const heldConfig = b.panel.deps.config;
   b.panel.deps.config = async (launch) => { const config = { ...launch.fields, RUNNER: launch.runner, MODEL_FILE: launch.file };
     return { config, values: launch.values, view: { ...config, [AliasRoles.KEY]: { context: String(launch.values.context ?? '') } } }; };
-  b.panel.ramAsk.call = async (path, opts) => { const sent = JSON.parse(opts.body).config; asked.push([sent[AliasRoles.KEY]?.context ?? null, sent.CTX_SIZE ?? null]); return { ok: true, runner: 'llama-server', ram: null }; };
+  // What the question says beside its config (issue #724): the engine ID, the values and the cell it plans.
+  b.panel.ramAsk.call = async (path, opts) => { const body = JSON.parse(opts.body), sent = body.config;
+    asked.push([sent[AliasRoles.KEY]?.context ?? null, sent.CTX_SIZE ?? null, body.engineId ?? null, body.values?.context ?? null, body.cellId ?? null]);
+    return { ok: true, runner: 'llama-server', ram: null }; };
   b.panel.root = { hidden: false, style: {}, contains: () => false, querySelector: () => null, set innerHTML(value) { this.html = value; } };
   b.edit('context', 131072);
   b.panel.commandKey = ''; // in the page a changed launch redraws the node and the command is read again
@@ -353,9 +356,12 @@ shelf.hover(null);
   assert.equal(waits.length, 1, 'one question per changed launch — the node does not ask twice for one change');
   waits.shift()();
   await new Promise((done) => setImmediate(done)); await new Promise((done) => setImmediate(done));
-  assert.deepEqual(asked, [['131072', '']],
+  assert.deepEqual(asked, [['131072', '', 'E1', b.launch().values.context, '']],
     'issue #207: the ceiling is asked of the launch as it is now — the window the operator just typed, in the role words of the config a '
-    + 'start keeps (#651 step 5.4c: a value, not the field CTX_SIZE)');
+    + 'start keeps (#651 step 5.4c: a value, not the field CTX_SIZE); issue #724: with the engine ID the build window put it on and the '
+    + 'values its save sends, as the cell window asks (#712), so the controller sets aside only a running copy on that engine ID — and '
+    + 'no cell: the build is not made yet');
+  assert.ok(b.launch().values.context === 131072, 'the values sent are the launch\'s own, the window just typed');
   b.panel.deps.config = heldConfig;
   assert.ok(b.panel.ramAsk.said === 'none' && b.panel.ceilingHtml().includes('data-t-state="none"'),
     'issue #207: when the answer comes the node redraws by itself and says the state it answered with');

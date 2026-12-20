@@ -4,17 +4,20 @@
 //! that leaves a group keeps what it took. An on-demand group plans by it — whether an assembly fits the room, how long a change makes a
 //! request wait (#302, #304) —, and so the core knows no engine: the figures are a run's, never a formula's.
 //!
-//! A run's measurement is kept with a print of what that run weighed by (`AssemblyFields::weighed`, and its machine): settings changed
-//! since, or a move to another machine, make it the measurement of the assembly as it was — `stale` —, never the figure of the one that
-//! stands now. A report that says a run's measurement again leaves the one kept as it is, print and all: a run of the settings before a
-//! change does not make itself the measurement of the settings after it. Ugly as it is said: a run that got ready AFTER its settings
-//! were changed under it is kept with the print of the new ones — the window is a load's seconds, and the next start measures again.
+//! A run's measurement is kept with a print of what that run weighed by (`AssemblyFields::weighed`, and its machine) and with the engine
+//! ID its build was kept on (#724): settings changed since, a move to another machine or to another engine ID make it the measurement of
+//! the assembly as it was — `stale` —, never the figure of the one that stands now. A report that says a run's measurement again leaves
+//! the one kept as it is, print and all: a run of the settings before a change does not make itself the measurement of the settings
+//! after it. Ugly as it is said: a run that got ready AFTER its settings were changed under it is kept with the print of the new ones —
+//! the window is a load's seconds, and the next start measures again.
 
 pub(super) mod peak;
 
 use super::*;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::build_fields::BuildFields;
+use crate::store::base::{Document, Store};
+use crate::store::marks::MigrationMarks;
 use rules::RunReady;
 
 /// The slots' record of their last measured run.
@@ -25,6 +28,11 @@ impl RunMeasure {
     const FIELD: &'static str = "lastRun";
     /// The print's field in it.
     const PRINT: &'static str = "of";
+    /// The engine ID the run was measured under, in a record of a run — its measurement and its peak (#712) alike: a build moved to
+    /// another engine ID is another assembly (#724), whatever its settings. Absent for a build on no engine ID.
+    const ENGINE: &'static str = "engine";
+    /// The document's one-off move that names the engine ID in the measurements kept before (#724), by its name in `migrations`.
+    pub const ENGINE_MOVE: &'static str = "last-run-engine-2026-12";
     /// How long a print is: the first hex digits of a SHA-256 of what the run weighed by.
     const PRINT_DIGITS: usize = 16;
 
@@ -73,18 +81,32 @@ impl RunMeasure {
         Self::print(fields, &HostIds::canonical(&Coerce::stripped(slot.get("hostId"))), &Self::config(slot))
     }
 
-    /// Whether what is `kept` (a record that carries the print of its run, `of`) is of a run of `config` with `values` on machine
-    /// `host`: `measured`, or `stale`. The one comparison every record of a run goes by, a measurement and a peak alike.
+    /// Whether what is `kept` (a record that carries the print of its run, `of`, and the engine ID it was measured under) is of a run of
+    /// `config` with `values` on engine ID `engine_id` ("" for none) on machine `host`: `measured`, or `stale`. The one comparison every
+    /// record of a run goes by, a measurement and a peak alike.
     pub(super) fn state_of(
         fields: &AssemblyFields,
         host: &str,
         config: &BuildFields,
         values: Option<&Value>,
+        engine_id: &str,
         kept: &Value,
     ) -> &'static str {
         let config = AssemblyFields::with_values(config, values);
         let printed = kept.get(Self::PRINT).and_then(Value::as_str);
-        if printed == Some(Self::print(fields, &HostIds::canonical(host), &config).as_str()) { "measured" } else { "stale" }
+        // absent-ok: a record that names no engine was measured under none.
+        let measured_under = kept.get(Self::ENGINE).and_then(Value::as_str).unwrap_or_default();
+        let alike = printed == Some(Self::print(fields, &HostIds::canonical(host), &config).as_str());
+        if alike && measured_under == engine_id.trim() { "measured" } else { "stale" }
+    }
+
+    /// `record`, a record of a run of the build `slot` keeps, with the engine ID the build is kept on, where it is kept on one.
+    fn under_engine(mut record: Value, slot: &Value) -> Value {
+        let engine = PeakKeep::engine_of(slot);
+        if !engine.is_empty() {
+            Coerce::put(&mut record, Self::ENGINE, json!(engine));
+        }
+        record
     }
 
     /// The print of what a run of `config` weighs by, on machine `host`.
@@ -105,6 +127,7 @@ impl RunMeasure {
             };
             let mut record = ready.json();
             Coerce::put(&mut record, Self::PRINT, json!(Self::print_now(fields, slot)));
+            let record = Self::under_engine(record, slot);
             Coerce::put(slot, Self::FIELD, record);
         }
     }
@@ -128,22 +151,62 @@ impl RunMeasure {
     pub fn of(fields: &AssemblyFields, slot: &Value) -> Value {
         let host = HostIds::canonical(&Coerce::stripped(slot.get("hostId")));
         let config = slot.get("config").map_or_else(BuildFields::new, BuildFields::of_value);
-        Self::against(fields, &host, &config, slot.get(BuildValues::KEY), slot)
+        Self::against(fields, &host, &config, slot.get(BuildValues::KEY), &PeakKeep::engine_of(slot), slot)
     }
 
-    /// The same word on `slot`'s last run, weighed against `config` with `values` on machine `host` instead of the slot's own settings:
-    /// `measured` only where a run of them there prints as the run kept — by the one print `of` reads, so a draft that is the same
-    /// assembly as a kept one (issue #349) is measured or stale by the very rule the group plans by, never by a second comparison of
-    /// settings.
-    pub fn against(fields: &AssemblyFields, host: &str, config: &BuildFields, values: Option<&Value>, slot: &Value) -> Value {
+    /// The same word on `slot`'s last run, weighed against `config` with `values` on engine ID `engine_id` on machine `host` instead of
+    /// the slot's own settings: `measured` only where a run of them there prints as the run kept, under that ID — by the one print `of`
+    /// reads, so a draft that is the same assembly as a kept one (issue #349) is measured or stale by the very rule the group plans by,
+    /// never by a second comparison of settings.
+    pub fn against(
+        fields: &AssemblyFields,
+        host: &str,
+        config: &BuildFields,
+        values: Option<&Value>,
+        engine_id: &str,
+        slot: &Value,
+    ) -> Value {
         let kept = slot.get(Self::FIELD);
         let Some(ready) = kept.and_then(RunReady::read) else {
             return json!({"state": "unmeasured"});
         };
-        let state = kept.map_or("stale", |kept| Self::state_of(fields, host, config, values, kept));
+        let state = kept.map_or("stale", |kept| Self::state_of(fields, host, config, values, engine_id, kept));
         let mut said = json!({"state": state});
         Coerce::extend(&mut said, &ready.json());
         said
+    }
+
+    /// A run a release before measured named no engine ID: each such measurement of a build kept on an ID is taken as measured under that
+    /// ID (#724). The ID a build was on at its last run nobody kept, and the measurements stand as they stood, rather than go stale for a
+    /// word they were never given; a build moved to another ID before this release keeps the measurement it had, as it did. Once, by its
+    /// name in the document's `migrations`: a run measured after it names its ID itself, or none for a build on none. How many it named;
+    /// `None` where it was done before.
+    pub fn name_engines(doc: &mut Document) -> Option<usize> {
+        if MigrationMarks::has(doc, Self::ENGINE_MOVE) {
+            return None;
+        }
+        let slots = doc.get_mut("topology").and_then(|topology| topology.get_mut("serverSlots")).and_then(Value::as_object_mut);
+        let mut named = 0;
+        for slot in slots.into_iter().flat_map(|slots| slots.values_mut()) {
+            let unnamed = slot.get(Self::FIELD).is_some_and(|record| record.is_object() && record.get(Self::ENGINE).is_none());
+            if unnamed && let Some(record) = slot.get(Self::FIELD).cloned() {
+                let record = Self::under_engine(record, slot);
+                named += usize::from(record.get(Self::ENGINE).is_some());
+                Coerce::put(slot, Self::FIELD, record);
+            }
+        }
+        MigrationMarks::put(doc, Self::ENGINE_MOVE);
+        Some(named)
+    }
+
+    /// `name_engines` over `store`'s document, at its opening: after the move of the engine IDs, which gives a slot of before its ID, and
+    /// said in the log where it named any. Whether it changed the document.
+    pub fn name_engines_on(store: &Store) -> bool {
+        let named = store.change(Self::name_engines);
+        if let Some(count) = named.filter(|count| *count > 0) {
+            Log::line(&format!("store: the last runs kept are measured under the engine IDs their builds are kept on: {count}"));
+        }
+        named.is_some()
     }
 }
 
@@ -299,13 +362,97 @@ mod tests {
             RunMeasure::follow(&mut topology, &fields, "box", &report("c0a1b2c3d", Some(ready)));
         });
         let slot = app.admin.change(|doc| Topology::of(doc).slot("c0a1b2c3d"));
-        let against =
-            |config: &Value| RunMeasure::against(&fields, "box", &BuildFields::of_value(config), None, &slot)["state"].clone();
+        let against = |config: &Value| {
+            RunMeasure::against(&fields, "box", &BuildFields::of_value(config), None, "", &slot)["state"].clone()
+        };
         assert_eq!(against(&config), RunMeasure::of(&fields, &slot)["state"], "the slot's own settings: the word `of` says");
         assert_eq!(against(&config), json!("measured"));
         let wider = json!({"RUNNER": "llama-server", "MODEL_FILE": "m/q.gguf", "CTX_SIZE": "8192"});
         assert_eq!(against(&wider), json!("stale"), "negative: another window is another run");
-        let elsewhere = RunMeasure::against(&fields, "other", &BuildFields::of_value(&config), None, &slot);
+        let elsewhere = RunMeasure::against(&fields, "other", &BuildFields::of_value(&config), None, "", &slot);
         assert_eq!(elsewhere["state"], "stale", "negative: another machine is another run");
+    }
+
+    /// Issue #724: a run is measured under the engine ID its build is kept on, as its peak is (#712): a build moved to another engine ID
+    /// is another assembly, and the run of the one before is no measurement of it — `stale`, which an on-demand group does not plan by —
+    /// until a run on the new ID. A build that keeps its ID stays measured.
+    #[test]
+    fn a_build_moved_to_another_engine_id_has_a_stale_last_run_until_a_run_on_it() {
+        let folder = TestFolder::new("measure-engine-id");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1_000));
+        let config = json!({"MODEL_FILE": "m.gguf", "CTX_SIZE": "4096"});
+        ServerCells::of(&app).fixture_slot("box", "c3f9a02b1", Some(&config), None, None).unwrap();
+        let engine = |id: &str| {
+            app.admin.saving(|doc| Coerce::put(Topology::of(doc).find_slot("c3f9a02b1").unwrap(), "engineId", json!(id)));
+        };
+        let ready = |at: i64| json!({"at": at, "healthSeconds": 20.5, "vramMiB": [{"card": 0, "mib": 9_000}], "ramMiB": 4_096});
+        let reads = FleetReads::of(&app);
+        engine("E40");
+        reads.record(&report("c3f9a02b1", Some(ready(1_100))), false).unwrap();
+        assert_eq!(said(&app, "c3f9a02b1")["state"], "measured", "the run of the engine ID it was measured under");
+        engine("E41");
+        assert_eq!(
+            said(&app, "c3f9a02b1")["state"],
+            "stale",
+            "another engine ID: the run is of the build before, as after a change of settings"
+        );
+        reads.record(&report("c3f9a02b1", Some(ready(1_100))), false).unwrap();
+        assert_eq!(said(&app, "c3f9a02b1")["state"], "stale", "negative: the run before the move said again does not mend it");
+        reads.record(&report("c3f9a02b1", Some(ready(1_300))), false).unwrap();
+        assert_eq!(said(&app, "c3f9a02b1")["state"], "measured", "a run on the new ID is its measurement");
+        engine("E40");
+        assert_eq!(said(&app, "c3f9a02b1")["state"], "stale", "negative: moved back, the run on E41 is no run of E40");
+    }
+
+    /// Issue #724: a run a release before kept named no engine ID. At the opening of its document, once, each such measurement is taken
+    /// as measured under the ID its build is kept on now — the measurements stand as they stood, and none goes stale for a word it was
+    /// never given; a build on no ID keeps one that names none. The move's name stays in `migrations`, and a reopening moves nothing.
+    #[test]
+    fn a_measurement_of_before_is_of_the_engine_id_its_build_is_kept_on_once() {
+        let folder = TestFolder::new("measure-engine-move");
+        let runners = crate::domain::runner::RunnerRegistry::new(&crate::domain::runner::RunnerDefaults {
+            models_dir: "/m".into(),
+            home: "/h".into(),
+        })
+        .unwrap();
+        let fields = AssemblyFields::read(&runners).unwrap();
+        let config = json!({"MODEL_FILE": "m.gguf", "CTX_SIZE": "4096"});
+        let slot = |id: &str, engine: Option<&str>| {
+            let mut slot = json!({"id": id, "hostId": "box", "config": config});
+            let print = RunMeasure::print_now(&fields, &slot);
+            Coerce::put(&mut slot, "lastRun", json!({"at": 900, "healthSeconds": 20.5, "ramMiB": 4_096, "of": print}));
+            if let Some(engine) = engine {
+                Coerce::put(&mut slot, "engineId", json!(engine));
+            }
+            slot
+        };
+        let ids = json!({"next": 3, "ids": [
+            {"number": "E1", "name": null, "engine": "llama-server", "version": {"kind": "package"}, "place": 1},
+            {"number": "E2", "name": null, "engine": "llama-server", "version": {"kind": "exact", "value": "b12854"}, "place": 2}]});
+        let before = json!({"engineIds": ids, "migrations": ["metrics-unsaid-2026-10", "threads-placed-2026-11"],
+            "topology": {"serverSlots": {"c0000000a": slot("c0000000a", Some("E2")), "c0000000b": slot("c0000000b", None)}}});
+        let path = folder.path.join("admin.json");
+        std::fs::write(&path, before.to_string()).unwrap();
+        let store = crate::store::admin::AdminStore::open(path.clone(), 600, &runners, "20261220-120000");
+        let kept =
+            |store: &crate::store::admin::AdminStore, id: &str| store.read(|doc| doc["topology"]["serverSlots"][id].clone());
+        let named = kept(&store, "c0000000a");
+        assert_eq!(named["lastRun"]["engine"], json!("E2"), "the measurement of before is of the ID its build is kept on");
+        assert_eq!(RunMeasure::of(&fields, &named)["state"], "measured", "and stands measured, as it stood");
+        let unnamed = kept(&store, "c0000000b");
+        assert_eq!(unnamed["lastRun"].get("engine"), None, "negative: a build on no ID keeps a measurement that names none");
+        assert_eq!(RunMeasure::of(&fields, &unnamed)["state"], "measured");
+        let marks = store.read(|doc| doc["migrations"].clone());
+        assert!(marks.as_array().unwrap().contains(&json!("last-run-engine-2026-12")), "the move's name in the list: {marks}");
+        store.saving(|doc| {
+            let slot = &mut doc["topology"]["serverSlots"]["c0000000a"];
+            Coerce::put(slot, "engineId", json!("E1"));
+        });
+        store.save().unwrap();
+        drop(store);
+        let again = crate::store::admin::AdminStore::open(path, 600, &runners, "20261220-130000");
+        let moved = kept(&again, "c0000000a");
+        assert_eq!(moved["lastRun"]["engine"], json!("E2"), "negative: reopened, the move does not run again");
+        assert_eq!(RunMeasure::of(&fields, &moved)["state"], "stale", "and the build moved to E1 since has a stale measurement");
     }
 }
