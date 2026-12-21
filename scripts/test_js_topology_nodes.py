@@ -160,7 +160,7 @@ class BuildPick {
   stop() {
     const meta = this.body.match(/<span ([^>]*data-t="machine-map-stopped"[^>]*)>([^<]*)<\/span>/);
     const facts = ["data-t-id", "data-t-state", "data-at"].map(key => BuildPick.attr(meta?.[1], key));
-    return [[...facts, meta?.[2]], this.body.match(/class="build-short">([^<]*)</)?.[1],
+    return [[...facts, meta?.[2]],
       this.body.match(/class="ui-legend-when">([^<]*)</)?.[1], BuildPick.attr(this.attrs, "aria-label"),
       this.body.match(/class="build-number">([^<]*)</)?.[1]];
   }
@@ -3369,13 +3369,13 @@ PINS = [
      ' lastStop: cellId === "c22003" ? { state: "never" } : undefined }))] }] });',
      '(h => ["c22001", "c22002", "c22003", "c22004"].map(id => new BuildPick(h, id).stop()))(m.nodesLaneHtml("h1"))',
      json.dumps([
-         [["c22001", "known", "1794829320", "Nov 16, 2026 · 11:42 AM"], "Nov 16, 2026", "Stopped",
+         [["c22001", "known", "1794829320", "Nov 16, 2026 · 11:42 AM"], "Stopped",
           "a.gguf · c22001 · Stopped · Nov 16, 2026 · 11:42 AM · Stopped since November 16, 2026 at 11:42 AM", None],
-         [["c22002", "unknown", None, ""], "", "Stopped", "a.gguf · c22002 · Stopped · When it was last stopped is not known", None],
-         [["c22003", "never", None, "Lab"], "Lab", "Stopped", "Lab/Ice · Q4 · c22003 · Stopped · Lab · not started yet", "c22003"],
-         [["c22004", "unknown", None, "Lab"], "Lab", "Stopped", "Lab/Ice · Q4 · c22004 · Stopped · Lab · When it was last stopped is not known", "c22004"],
+         [["c22002", "unknown", None, ""], "Stopped", "a.gguf · c22002 · Stopped · When it was last stopped is not known", None],
+         [["c22003", "never", None, "Lab"], "Stopped", "Lab/Ice · Q4 · c22003 · Stopped · Lab · not started yet", "c22003"],
+         [["c22004", "unknown", None, "Lab"], "Stopped", "Lab/Ice · Q4 · c22004 · Stopped · Lab · When it was last stopped is not known", "c22004"],
      ], ensure_ascii=False),
-     "#158, #733: подробная строка показывает дату и время остановки, компактная — дату. Без даты виден известный автор. "
+     "#158, #733: строка показывает дату и время остановки. Без даты виден известный автор. "
      "У копий видны номера, а доступное имя отличает отсутствие сведений от отсутствия запусков."),
     # Issue #156: the builder says which runner each cell starts with — the registry's id its start sends — and the machine's list draws the
     # mark of that engine from the registry's rows at the left of its row.

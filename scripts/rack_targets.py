@@ -36,29 +36,28 @@ class RackTargets(RackDrop):
     def run_cases(self, url):
         failed = []
         self.rack.output = os.getenv("TARGET_SHOTS")
-        for mode in ("detail", "compact"):
-            for case in ("full", "empty", "folded", "outside", "outside-empty", "stale", "member_shift", "refusal",
-                         "keyboard", "cancel", "edges", "touch", "touch_update", "touch_abort",
-                         "touch_lost", "touch_gone", "touch_revoke", "touch_blur", "scroll", "threshold"):
-                self.c.open(url)
-                try:
-                    self.start(mode, case)
-                    if case in ("full", "empty", "folded", "outside", "outside-empty"):
-                        self.test_whole_target(case)
-                    else:
-                        getattr(self, "test_" + ("refusal_stays" if case == "refusal" else case))()
-                    assert self.c.eval("!errors.length"), self.c.eval("errors")
-                    print("OK", mode, case, flush=True)
-                except Exception:
-                    traceback.print_exc()
-                    print("FAIL", mode, case, flush=True)
-                    failed.append((mode, case))
-                finally:
-                    self.c.call("Page.close")
+        for case in ("full", "empty", "folded", "outside", "outside-empty", "stale", "member_shift", "refusal",
+                     "keyboard", "cancel", "edges", "touch", "touch_update", "touch_abort",
+                     "touch_lost", "touch_gone", "touch_revoke", "touch_blur", "scroll", "threshold"):
+            self.c.open(url)
+            try:
+                self.start(case)
+                if case in ("full", "empty", "folded", "outside", "outside-empty"):
+                    self.test_whole_target(case)
+                else:
+                    getattr(self, "test_" + ("refusal_stays" if case == "refusal" else case))()
+                assert self.c.eval("!errors.length"), self.c.eval("errors")
+                print("OK", case, flush=True)
+            except Exception:
+                traceback.print_exc()
+                print("FAIL", case, flush=True)
+                failed.append(case)
+            finally:
+                self.c.call("Page.close")
         assert not failed, failed
 
-    def start(self, mode, case):
-        self.size = mode + "-" + case
+    def start(self, case):
+        self.size = case
         c = self.c
         self.rack.prepare(1432)
         self.resize(1432, 952)
@@ -67,10 +66,6 @@ class RackTargets(RackDrop):
         c.eval("""lower.admits=[{cellId:conflict.cellId,may:true}];window.agree=true;draw()""")
         c.click(self.label)
         self.settle()
-        if mode == "compact":
-            c.click('[data-build-density="compact"]')
-        self.settle()
-        assert c.eval("panel().dataset.density") == mode
 
     def resize(self, width, height):
         self.c.call("Emulation.setDeviceMetricsOverride", dict(width=width, height=height, deviceScaleFactor=1, mobile=False))
@@ -212,34 +207,19 @@ class RackTargets(RackDrop):
 
     def test_keyboard(self):
         c = self.c
-        c.eval("""window.handle=()=>panel().querySelector('.build-line:has([data-machine-pick="c16061d59"]) .ui-legend-grip');
-          window.menu=()=>handle().closest('.build-line').querySelector('[data-ui-menu-toggle]');handle().focus()""")
-        assert c.eval("document.activeElement===handle() && handle().ariaLabel.includes(conflict.cellId)")
-        c.key(" ",32)
-        assert c.eval("menu().ariaExpanded==='true' && !pick.cellId")
-        c.key("ArrowDown",40)
-        assert c.eval("document.activeElement.matches('.ui-menu-item')")
-        c.key("ArrowUp",38)
-        c.key("Escape",27)
-        assert c.eval("document.activeElement===handle() && menu().ariaExpanded==='false'")
-        c.key("Tab",9)
-        assert c.eval("document.activeElement.dataset.machinePick===conflict.cellId")
-        c.key("Tab",9)
-        assert c.eval("document.activeElement===menu() && getComputedStyle(menu()).outlineStyle!=='none'")
-        c.key("ArrowDown",40)
-        assert c.eval("document.activeElement.matches('.ui-menu-item')")
-        c.key("Escape",27)
-        assert c.eval("document.activeElement===menu() && !writes.length && !events.length")
-
         c.click(self.grip)
-        c.eval("window.agree=false;report();draw();next()")
-        assert c.eval("handle().ariaExpanded==='true' && menu().ariaExpanded==='true'")
-        c.key("ArrowUp",38)
-        assert c.eval("document.activeElement.dataset.odListGroup==='lower'")
+        c.eval("""window.handle=()=>panel().querySelector('.build-line:has([data-machine-pick="c16061d59"]) .ui-legend-grip');
+          for(const key of ["ArrowDown","ArrowUp"]) handle().dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true}));
+          report();draw();next()""")
+        assert c.eval("""handle().tabIndex<0 && !handle().matches('button,[aria-haspopup]') &&
+          !panel().querySelector('.ui-menu-list:not([hidden]),.build-line .ui-menu') && !pick.cellId && !writes.length && !events.length""")
+        c.eval("""window.choice=()=>handle().closest('.build-line').querySelector('[data-machine-pick]');
+          choice().focus();report();draw();next()""")
+        assert c.eval("document.activeElement===choice() && choice().ariaLabel.includes(conflict.cellId)")
         c.call("Input.dispatchKeyEvent",dict(type="keyDown",key="Enter",windowsVirtualKeyCode=13,text="\r"))
         c.call("Input.dispatchKeyEvent",dict(type="keyUp",key="Enter",windowsVirtualKeyCode=13))
         c.eval("next()")
-        assert c.eval("document.activeElement===handle() && !writes.length && !pick.cellId && events.join()==='confirm'")
+        assert c.eval("pick.cellId===conflict.cellId && !writes.length && !events.length")
 
     def test_threshold(self):
         c=self.c
@@ -392,7 +372,7 @@ class RackLiveTouch:
 
     def drag(self, cell, target, interrupt=None):
         c = self.c
-        self.name = c.eval("panel().dataset.density") + "-touch-" + (interrupt or target)
+        self.name = "touch-" + (interrupt or target)
         c.call("Emulation.setTouchEmulationEnabled", dict(enabled=True, maxTouchPoints=1))
         try:
             # Leave headroom for both readings. The rack caps RAM at the machine's reported usage.

@@ -295,7 +295,7 @@ When a start fails, the machine's list and Routing's pool rows show why until th
 assembly starts, leaves the group, or the group switches on or off or changes its card.
 Routing finds the reason by the model's output ID (issues #304, #468 and #471).
 
-In **Assemblies**, drag an assembly to a group to add it. If the controller refuses the move, the reason stays visible after you release the pointer. If two assemblies share a request name, change `MODEL_NAME` for one of the two IDs shown.
+In **Assemblies**, select a row to inspect the assembly. Drag the six dots to a group to add it. With the keyboard, open the group’s menu and choose the assembly by number. If the controller refuses the move, the reason stays visible after you release the pointer. If two assemblies share a request name, change `MODEL_NAME` for one of the two IDs shown.
 
 An assembly that joins an on-demand group starts copying its model files to the machine's SSD cache before its first start. The machine page shows the copy's parts as they arrive. Later starts read the same files from that disk, even when the model cache is off. Stopping the assembly keeps the copy. Removing it from the group lets the shelf evict the copy when it needs the space.
 

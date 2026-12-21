@@ -11,7 +11,6 @@ export class MachineBuildsPanel {
 
   constructor(host) {
     this.host = host;
-    this.density = "detail";
     this.query = "";
     this.folded = new Set();
   }
@@ -37,11 +36,6 @@ export class MachineBuildsPanel {
       + `<label class="build-search">${CaravanIcon.html("search")}<input type="search" data-t="builds-search" autocomplete="off" placeholder="${search}" aria-label="${search}"></label>`;
   }
 
-  static controls() {
-    return `<div class="build-controls"><button type="button" data-build-density="detail" aria-label="${escapeHtml(t("buildsDetailed"))}" aria-pressed="true">${CaravanIcon.html("rows")}<span>${escapeHtml(t("buildsDetailed"))}</span></button>`
-      + `<button type="button" data-build-density="compact" aria-label="${escapeHtml(t("buildsCompact"))}" aria-pressed="false">${CaravanIcon.html("compact")}<span>${escapeHtml(t("buildsCompact"))}</span></button></div>`;
-  }
-
   static foot() {
     return `<div class="build-foot">${CaravanIcon.html("grip")}${escapeHtml(t("buildsHint"))}</div>`;
   }
@@ -49,7 +43,7 @@ export class MachineBuildsPanel {
   static bind(doc) {
     // UiMenus closes on outside clicks. Keep this drawer's choice across its own display controls only.
     doc.addEventListener("click", e => {
-      const control = e.target.closest?.("[data-build-density],[data-drawer-close],.edge-label");
+      const control = e.target.closest?.("[data-drawer-close],.edge-label");
       const tab = control?.closest?.("#machine-edge-builds");
       if (!tab) return;
       const panel = tab.querySelector(".machine-builds");
@@ -69,23 +63,14 @@ export class MachineBuildsPanel {
       state.apply(panel);
       this.scroll(panel, previous);
     });
-    doc.addEventListener("pointerdown", e => {
-      const panel = e.target.closest?.(".machine-builds");
-      if (e.target.closest?.("[data-build-density]") && panel?.querySelector(".build-search input") === doc.activeElement) e.preventDefault();
-    });
     doc.addEventListener("click", e => {
-      const button = e.target.closest?.("[data-build-density],[data-build-fold],[data-build-open]");
+      const button = e.target.closest?.("[data-build-fold]");
       if (!button) return;
       const panel = button.closest(".machine-builds");
       const state = this.of(panel);
       if (!state) return;
-      if (button.hasAttribute("data-build-open")) {
-        button.closest(".build-line").querySelector("[data-machine-pick]").click();
-        return;
-      }
       const previous = this.remember(panel);
-      const { buildDensity, buildFold } = button.dataset;
-      if (buildDensity) state.density = buildDensity;
+      const { buildFold } = button.dataset;
       if (buildFold && !state.folded.delete(buildFold)) state.folded.add(buildFold);
       state.apply(panel);
       this.scroll(panel, previous);
@@ -95,8 +80,6 @@ export class MachineBuildsPanel {
   apply(panel) {
     const field = panel.querySelector(".build-search input");
     if (field.value !== this.query) field.value = this.query;
-    if (panel.dataset.density !== this.density) panel.dataset.density = this.density;
-    for (const button of panel.querySelectorAll("[data-build-density]")) button.setAttribute("aria-pressed", String(button.dataset.buildDensity === this.density));
     const query = this.query.trim().toLowerCase();
     const counts = new Map();
     let hits = 0;
@@ -125,7 +108,7 @@ export class MachineBuildsPanel {
 
   static openMenu(panel) {
     const list = panel.querySelector(".ui-menu-list:not([hidden])");
-    return list && { id: list.parentElement.dataset.tId, grip: list.dataset.fromGrip };
+    return list && list.parentElement.dataset.tId;
   }
 
   static remember(panel) {
@@ -148,14 +131,11 @@ export class MachineBuildsPanel {
     list.scrollTop = first ? first.offsetTop - Math.max(previous.offset, 3 - first.offsetHeight) : previous.scroll;
   }
 
-  static showMenu(panel, { id, grip }) {
+  static showMenu(panel, id) {
     const menu = [...panel.querySelectorAll(".ui-menu")].find(el => el.dataset.tId === id);
     if (!menu || menu.closest("[hidden]")) return;
     const popup = menu.querySelector(".ui-menu-list");
     popup.hidden = false;
-    if (grip) popup.dataset.fromGrip = grip;
-    else delete popup.dataset.fromGrip;
-    menu.closest(".build-line")?.querySelector(".ui-legend-grip")?.setAttribute("aria-expanded", "true");
     menu.querySelector("[data-ui-menu-toggle]").setAttribute("aria-expanded", "true");
   }
 

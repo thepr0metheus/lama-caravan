@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#733. Search and switch density on a local machine page with controlled builder facts."""
+"""#733. Search and select builds on a local machine page with controlled builder facts."""
 import base64
 import http.server
 import os
@@ -44,6 +44,7 @@ MACHINE_PICK.know=cells=>{
 const groups=[["speech","voice"],["ca1be0001"]].map((ids,i)=>({id:"g"+i,hostId:"box",cards:[i],
  on:!i, sliceMinutes:5,waitSeconds:10,cells:ids.map(cellId=>({cellId,mark:i?"held":"open"})),
  heldBy:i?[{cards:[1],name:"Qwen3.8 · Q4_K_XL",cellId:"c16061d59"}]:[]}));
+groups[0].cells.forEach(cell=>cell.run={state:"running",card:0});
 ui.latestOnDemand={answer:{groups}};
 const calls=[];
 DRAWER_GROUPS.bind(document,{admin:()=>true,node:()=>node,write:async(...args)=>{calls.push(args);return {}},
@@ -61,9 +62,6 @@ Object.assign(window,{panel,field,list,ids,row,type,next,calls,pick:MACHINE_PICK
 
 
 class PanelTest(RackTest):
-    DENSE = '[data-build-density="compact"]'
-    FULL = '[data-build-density="detail"]'
-
     def run(self):
         self.prepare(1432)
         self.output = os.getenv("BUILDS_SHOTS")
@@ -72,15 +70,23 @@ class PanelTest(RackTest):
         self.settle()
         all_ids = ["speech", "voice", "ca1be0001", "c16061d59", "cb168c6cc", "sample"]
         assert c.eval("ids()") == all_ids, c.eval("ids()")
-        controls = c.eval("[!!field(),panel().querySelectorAll('[data-build-density]').length,panel().querySelectorAll('[data-build-fold]').length]")
-        print("Chrome 6 assemblies, search, density buttons and folds", controls)
-        assert controls == [True, 2, 2], controls
-        assert c.eval(f"""document.querySelector('{self.FULL}').ariaPressed""") == "true"
+        controls = c.eval("""[!!field(),panel().querySelectorAll("[data-build-fold]").length,
+          panel().querySelectorAll("[data-build-density],.build-controls,.build-short,.build-line .ui-menu").length,
+          panel().hasAttribute("data-density"),panel().querySelectorAll(".build-line button").length]""")
+        print("Chrome 6 assemblies, search, folds, obsolete controls, density, row buttons", controls)
+        assert controls == [True, 2, 0, False, 6], controls
+        for cell in ("speech","voice","c16061d59"):
+            assert c.eval(f"""(el=>{{
+              const detail=el.querySelector('.build-data'), figure=detail.querySelector('.ui-legend-figure');
+              const status=el.dataset.machinePick==="c16061d59"?"Работает":"Работает, готовность не подтверждена · GPU 0";
+              return el.querySelector('.build-icon i').offsetWidth && figure.innerText.includes('ГиБ') &&
+                detail.innerText===figure.innerText && el.title.includes(status) && el.ariaLabel.includes(status);
+            }})(row('{cell}'))"""),cell
+        assert c.eval("row('c16061d59').innerText.includes('jesdga · GPU 1') && row('ca1be0001').innerText.includes('Остановлена')")
         assert c.eval("panel().innerText.includes('demo-node') && panel().innerText.includes('3/6')")
         c.click('.machine-builds [data-machine-pick="c16061d59"]')
         c.eval("patch();next()")
         assert c.eval("pick.cellId") == "c16061d59"
-        self.menu_errors = []
         self.views()
         self.updates()
         self.screens()
@@ -101,24 +107,18 @@ class PanelTest(RackTest):
         c.eval("field().focus();type('QweN');field().setSelectionRange(1,3)")
         assert c.eval("""document.querySelector('[data-build-fold="g1"] [data-build-count]').innerText""") == "1/1"
         assert c.eval("""!!panel().querySelector('[data-t="on-demand-list-status"]').getClientRects().length""")
-        for action in (self.DENSE, "patch()", "draw()", self.FULL):
-            if action.startswith("["):
-                c.click(action)
-            else:
-                c.eval(action)
+        for action in ("patch()", "draw()"):
+            c.eval(action)
             state = c.eval("[document.activeElement===field(),field().value,field().selectionStart,field().selectionEnd,pick.cellId,ids()]")
             assert c.eval(command) == saved
             assert state == [True,"QweN",1,3,"c16061d59",all_ids[3:]], (action,state)
-        c.eval(f"""document.querySelector('{self.DENSE}').focus()""")
-        c.key("Enter",13)
-        assert c.eval("document.activeElement.dataset.buildDensity") == "compact"
         c.click(".machine-builds [data-drawer-close]")
         c.click("#machine-edge-builds .edge-label")
         assert c.eval("[field().value,ids(),pick.cellId]") == ["QweN",all_ids[3:],"c16061d59"]
         c.eval("type('');node.servers[4].facts.repo='Other/Variant';draw()")
         assert c.eval("type('other');ids()") == ["cb168c6cc"]
         self.long_labels()
-        assert not self.menu_errors, self.menu_errors
+        self.phase_changes()
         self.many()
         print("Chrome builds panel OK")
 
@@ -128,21 +128,42 @@ class PanelTest(RackTest):
         c.eval("""type('');window.savedFacts=node.servers[0].facts;
           node.servers[0].facts={...savedFacts,model:"SuperLongModel-".repeat(9),quant:"IQ_123456789_XXS",
             fullName:"Lab/SuperLongModel-".repeat(9)};draw();list().scrollTop=0""")
-        for mode in ("detail","compact"):
-            c.eval(f"""panel().querySelector('[data-build-density="{mode}"]').click()""")
-            self.settle()
-            assert c.eval("""(()=>{
-              const el=row('speech'),n=el.querySelector('.build-name'),q=el.querySelector('.build-quant'),d=el.querySelector('.build-data');
-              return n.clientWidth>0 && n.scrollWidth>n.clientWidth && n.getBoundingClientRect().right<=q.getBoundingClientRect().left
-                && q.getBoundingClientRect().right<=d.getBoundingClientRect().left && list().scrollWidth<=list().clientWidth
-                && el.ariaLabel.includes('SuperLongModel-') && el.ariaLabel.includes('IQ_123456789_XXS')
-            })()""")
-            if self.output:
-                self.shot(self.output,"long-"+mode)
-            self.row_menu("speech", "long-"+mode)
+        self.settle()
+        assert c.eval("""(()=>{
+          const el=row('speech'),n=el.querySelector('.build-name'),q=el.querySelector('.build-quant'),d=el.querySelector('.build-data');
+          return n.clientWidth>0 && n.scrollWidth>n.clientWidth && n.getBoundingClientRect().right<=q.getBoundingClientRect().left
+            && q.getBoundingClientRect().right<=d.getBoundingClientRect().left && list().scrollWidth<=list().clientWidth
+            && el.ariaLabel.includes('SuperLongModel-') && el.ariaLabel.includes('IQ_123456789_XXS')
+        })()""")
+        if self.output:
+            self.shot(self.output,"long")
         c.call("Emulation.setDeviceMetricsOverride",dict(width=1432,height=952,deviceScaleFactor=1,mobile=False))
         c.eval("node.servers[0].facts=savedFacts;draw()")
         self.settle()
+
+    def phase_changes(self):
+        c = self.c
+        c.eval("type('');selectCell('c16061d59');next()")
+        for lang in ("en","de","zh","es","ar","ru"):
+            c.eval(f"setLang('{lang}').then(()=>{{draw();return next()}})")
+            assert c.eval("""(()=>{
+              const phase=document.querySelector('.launch-path-phase.is-running');
+              return !!phase.querySelector('.launch-path-lamp.is-on') && !!phase.querySelector('b').innerText &&
+                !phase.querySelector('.launch-path-says') && phase.offsetHeight===phase.querySelector('b').offsetHeight &&
+                !!document.querySelector('.launch-path-foot [data-t="cell-details-more"][data-t-id="c16061d59"]') && !!document.querySelector('.launch-path-switch.is-power');
+            })()"""),lang
+        for state in ("running", "stopped", "loading", "running"):
+            c.eval(f'node.servers[3].phase=node.servers[3].status="{state}";patch();next()')
+            phase, lamp, word, message, spare = c.eval("""(()=>{
+              const el=document.querySelector(".launch-path-phase"), label=el.querySelector("b");
+              return [el.dataset.tState, !!el.querySelector(".launch-path-lamp.is-on"), label.innerText,
+                      el.querySelector(".launch-path-says")?.innerText, el.offsetHeight-label.offsetHeight];
+            })()""")
+            print("phase", phase, lamp, word, message, spare)
+            if state == "running":
+                assert (phase,lamp,word,message,spare) == ("running",True,"Работает",None,0)
+            else:
+                assert phase == ("starting" if state=="loading" else state) and message
 
     def many(self):
         c = self.c
@@ -159,7 +180,6 @@ class PanelTest(RackTest):
           for(let i=0;i<20;i++){
             const start=performance.now();
             type(i%2?"Qwen":"Qw");
-            panel().querySelector('[data-build-density="'+(i%2?"compact":"detail")+'"]').click();
             patch();
             await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
             times.push(performance.now()-start);
@@ -192,83 +212,30 @@ class PanelTest(RackTest):
                 c.call("Emulation.setDeviceMetricsOverride",dict(width=width,height=height,deviceScaleFactor=1,mobile=False))
                 for theme in (("dark","llm") if lang=="ru" else ("dark",)):
                     c.eval(f"document.documentElement.dataset.theme='{theme}'")
-                    for density in ("detail","compact"):
-                        c.eval(f"""document.querySelector('[data-build-density="{density}"]').click();list().scrollTop=0""")
-                        self.settle()
-                        name = f"{width}x{height}-{theme}-{lang}-{density}"
-                        if directory:
-                            self.shot(directory,name)
-                            self.screenshot(name+"-page")
-                        data = c.eval("""(()=>{
-                          const bounds=panel().getBoundingClientRect();
-                          const overflow=[panel(),list(),...panel().querySelectorAll('.build-line,.build-first,.build-fold,.build-controls,.machine-panel-head')]
-                            .filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className);
-                          const errors=[...list().querySelectorAll('[data-machine-pick]')].filter(e=>{
-                            const q=e.querySelector('.build-quant')?.getBoundingClientRect(),n=e.querySelector('.build-name').getBoundingClientRect();
-                            const d=e.querySelector('.build-data').getBoundingClientRect();
-                            const clash=(a,b)=>a&&b&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1;
-                            return !e.ariaLabel?.includes(e.dataset.machinePick)||!n.width||clash(q,n)||clash(q,d)||clash(n,d);
-                          }).map(e=>e.dataset.machinePick);
-                          return [overflow,errors,Math.round(bounds.left),Math.round(bounds.right),list().clientHeight,list().scrollHeight,field().ariaLabel];
-                        })()""")
-                        print(name,data,flush=True)
-                        assert not any(data[:2]) and data[2]>=0 and data[3]<=width and data[4]>0 and data[-1],name
-                        self.row_menu("sample", name)
+                    c.eval("list().scrollTop=0")
+                    self.settle()
+                    name = f"{width}x{height}-{theme}-{lang}"
+                    if directory:
+                        self.shot(directory,name)
+                        self.screenshot(name+"-page")
+                    data = c.eval("""(()=>{
+                      const bounds=panel().getBoundingClientRect();
+                      const overflow=[panel(),list(),...panel().querySelectorAll('.build-line,.build-first,.build-fold,.machine-panel-head')]
+                        .filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className);
+                      const errors=[...list().querySelectorAll('[data-machine-pick]')].filter(e=>{
+                        const q=e.querySelector('.build-quant')?.getBoundingClientRect(),n=e.querySelector('.build-name').getBoundingClientRect();
+                        const d=e.querySelector('.build-data').getBoundingClientRect();
+                        const clash=(a,b)=>a&&b&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1;
+                        return !e.ariaLabel?.includes(e.dataset.machinePick)||!n.width||clash(q,n)||clash(q,d)||clash(n,d);
+                      }).map(e=>e.dataset.machinePick);
+                      return [overflow,errors,Math.round(bounds.left),Math.round(bounds.right),list().clientHeight,list().scrollHeight,field().ariaLabel];
+                    })()""")
+                    print(name,data,flush=True)
+                    assert not any(data[:2]) and data[2]>=0 and data[3]<=width and data[4]>0 and data[-1],name
         c.call("Emulation.setDeviceMetricsOverride",dict(width=1432,height=952,deviceScaleFactor=1,mobile=False))
         c.eval("setLang('ru').then(()=>{document.documentElement.dir='ltr';draw()})")
-        c.eval(f"""document.querySelector('{self.FULL}').click();list().scrollTop=0""")
+        c.eval("list().scrollTop=0")
         self.settle()
-
-    def row_menu(self, cell, name):
-        """#733. A label in a short scrolling menu must still belong to its own button."""
-        c = self.c
-        toggle = f"row('{cell}').closest('.build-line').querySelector('[data-ui-menu-toggle]')"
-        c.eval(f"{toggle}.scrollIntoView({{block:'center'}});{toggle}.focus()")
-        for index in range(3):
-            c.key("ArrowDown", 40)
-            c.eval("next()")
-            if index != 1 and ("x300" in name or name.startswith("long-")):
-                self.screenshot(f"menu-{name}-{index}")
-            data = c.eval(self.MENU_BOUNDS)
-            print("menu", name, index, data, flush=True)
-            assert data["focus"] == index and data["count"] == 3 and data["full"], name
-            if index == 2 and "x300" in name:
-                visible, content, offset = data["scroll"]
-                if visible > 132 or content <= visible or not offset:
-                    self.menu_errors.append((name, "last item did not scroll", data["scroll"]))
-            if data["errors"] or not data["hits"]:
-                self.menu_errors.append((name, index, data["errors"], data["hits"]))
-        c.key("Escape", 27)
-        assert c.eval(f"""document.activeElement==={toggle} && {toggle}.ariaExpanded==="false"
-          && !calls.length && !writes.length"""), name
-
-    MENU_BOUNDS = """(()=>{
-      const menu=document.activeElement.closest(".ui-menu-list");
-      const label=menu.closest(".build-line").querySelector("[data-machine-pick]").ariaLabel;
-      const items=[...menu.querySelectorAll(".ui-menu-item")], focus=items.indexOf(document.activeElement);
-      const bounds=menu.getBoundingClientRect(), viewport=list().getBoundingClientRect(), errors=[];
-      const sizes=items.map(el=>el.getBoundingClientRect());
-      let hits=0;
-      for(const [i,el] of items.entries()){
-        const box=sizes[i], walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
-        if(i && box.top<sizes[i-1].bottom) errors.push("overlap "+i);
-        while(walker.nextNode()){
-          const range=document.createRange();
-          range.selectNodeContents(walker.currentNode);
-          for(const r of range.getClientRects()){
-            if(r.top<box.top-1 || r.bottom>box.bottom+1 || r.left<box.left-1 || r.right>box.right+1)
-              errors.push(["outside",i,r.top-box.top,r.bottom-box.bottom]);
-            const top=Math.max(r.top,bounds.top+1,viewport.top), bottom=Math.min(r.bottom,bounds.bottom-1,viewport.bottom);
-            if(bottom-top<2 || r.width<2) continue;
-            const target=document.elementFromPoint(r.x+r.width/2,(top+bottom)/2);
-            if(!el.contains(target)) errors.push(["wrong action",i]);
-            else if(i===focus) hits++;
-          }
-        }
-      }
-      return {focus,count:items.length,full:items[0].textContent.includes(label),hits,errors,heights:sizes.map(r=>r.height),
-        scroll:[menu.clientHeight,menu.scrollHeight,menu.scrollTop]};
-    })()"""
 
     def updates(self):
         c=self.c
@@ -282,33 +249,30 @@ class PanelTest(RackTest):
         c.click(menu+" [data-ui-menu-toggle]")
         c.eval("patch();draw()")
         assert c.eval(f"""!document.querySelector('{menu} .ui-menu-list').hidden""")
-        for button in (self.DENSE,self.FULL,".machine-builds [data-drawer-close]","#machine-edge-builds .edge-label"):
+        for button in (".machine-builds [data-drawer-close]","#machine-edge-builds .edge-label"):
             c.click(button)
             self.settle()
-        assert c.eval(f"""!document.querySelector('{menu} .ui-menu-list').hidden"""), "menu lost after density change or reopening"
+        assert c.eval(f"""!document.querySelector('{menu} .ui-menu-list').hidden"""), "menu lost after reopening"
+        c.key("Escape",27)
+        assert c.eval(f"""document.activeElement===document.querySelector('{menu} [data-ui-menu-toggle]') &&
+          document.querySelector('{menu} .ui-menu-list').hidden""")
+        c.key(" ",32)
         c.click(menu+' [data-od-list-press="figures"]')
         c.eval("""const edit=document.querySelector("[data-od-list-figure]");edit.focus();edit.value='7';
           edit.dispatchEvent(new Event("input",{bubbles:true}));patch();draw()""")
         assert c.eval("[document.activeElement.value,document.activeElement.dataset.odListFigure]")==["7","g0"]
         c.eval("""document.querySelector('[data-od-list-press="cancel"]').click();list().scrollTop=0""")
-        c.eval("""row("speech").closest(".build-line").querySelector("[data-ui-menu-toggle]").click();draw()""")
-        assert c.eval("""!row("speech").closest(".build-line").querySelector('.ui-menu-list').hidden""")
-        c.eval("""row("speech").closest(".build-line").querySelector("[data-ui-menu-toggle]").click()""")
+        c.eval("""row("speech").focus();draw()""")
+        assert c.eval("document.activeElement===row('speech')")
         assert c.eval("calls.length===0 && writes.length===0")
 
     def screens(self):
         c = self.c
         c.eval("Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished)).then(()=>true)")
-        heights=[]
-        for density in ("detail","compact"):
-            c.eval(f"""document.querySelector('[data-build-density="{density}"]').click();next()""")
-            if directory := os.getenv("BUILDS_SHOTS"):
-                self.shot(directory, density)
-            heights.append(c.eval('row("c16061d59").getBoundingClientRect().height'))
-            assert c.eval('row("c16061d59").ariaPressed') == "true"
-        assert heights[0] > heights[1],heights
+        assert c.eval('row("c16061d59").ariaPressed') == "true"
+        heights=c.eval("ids().map(id=>row(id).getBoundingClientRect().height)")
         print("Row heights",heights)
-        c.eval(f"""document.querySelector('{self.FULL}').click();next()""")
+        assert max(heights[:2]) <= heights[2], heights
 
 
 class Runner:

@@ -10,7 +10,7 @@
 import { MachineSize } from "./machine-size.js";
 import { t } from "./i18n.js";
 
-/** The state line: a lamp, a word, and a short sentence of what to do or what happens. */
+/** The state line: a lamp, a word, and an optional explanation. */
 export class PathPhase {
   /** Each phase: its lamp — "" grey, "on" green, "moving" amber and blinking, "trouble" red, the switches' own vocabulary — and its word. */
   static LOOKS = {
@@ -100,7 +100,7 @@ export class PathPhase {
     const kind = power?.state === "ready" && !planned ? "stopped" : PathPhase.CELL[power?.state] || "unknown";
     const switchOn = t("launchSafetyPower");
     const says = {
-      running: () => t("pathSayRunning", { power: switchOn }),
+      running: () => "",
       // Issue #162: while the watchdog's own attempt is being made, the line names it — the count of attempts is the fact the owner
       // asked to see, and the switch's line has no room for it beside the load's figures.
       starting: () => [t("pathSayStarting"), power?.retryTry ? t("launchRetryTry", { n: String(power.retryTry) }) : ""].filter(Boolean).join(" · "),

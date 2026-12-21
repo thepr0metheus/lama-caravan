@@ -258,19 +258,6 @@ export class OnDemandList {
     return candidates.size ? [...candidates.values()] : group.admits;
   }
 
-  rowActions(cellId) {
-    if (!this.carriable) return [];
-    return this.groups.filter(group => !group.unreadable).map(group => {
-      const inside = !!group.member(cellId);
-      const move = new OnDemandMove(this, cellId, group, inside ? "out" : "in");
-      const label = t(inside ? "onDemandListTransferOut" : "onDemandListTransferIn");
-      const text = inside ? label : label + " · " + move.card(group);
-      const detail = move.decision === "ok" ? "" : move.reason;
-      return { text, detail, disabled: this.busy.has(OnDemandList.groupKey(group.id)),
-        attrs: `data-od-list-press="row-${move.way}" data-od-list-group="${escapeHtml(group.id)}" data-od-list-cell="${escapeHtml(cellId)}"` };
-    });
-  }
-
   choices(group, way, label, busy) {
     const inside = way === "out";
     const rows = inside ? group.cells : this.incoming(group);

@@ -257,7 +257,6 @@ export class OnDemandDrop {
     const keys = new Set([move.group, move.source].filter(Boolean).map(g => OnDemandList.groupKey(g.id)));
     if ([...keys].some(key => view.listBusy.has(key))) return false;
     const menu = origin === "group";
-    const fromGrip = origin === "row" && view.doc.querySelector?.(".build-line .ui-menu-list[data-from-grip] [data-od-list-press]:focus");
     const key = menu ? OnDemandList.menuKey(place.groupId) : OnDemandList.groupKey(place.groupId);
     const token = this.latest = {};
     this.refusal = null;
@@ -301,10 +300,6 @@ export class OnDemandDrop {
       for (const lock of keys) view.listBusy.delete(lock);
       view.redraw();
       if (menu) view.focusTransfer(place.groupId, place.way);
-      if (origin === "row") {
-        const button = Array.from(view.doc.querySelectorAll(".build-line [data-machine-pick]")).find(b => b.dataset.machinePick === cellId);
-        button?.closest(".build-line")?.querySelector(fromGrip ? ".ui-legend-grip" : "[data-ui-menu-toggle]")?.focus({ preventScroll: true });
-      }
     }
   }
 

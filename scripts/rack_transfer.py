@@ -116,7 +116,7 @@ class RackTransfer:
       const owner=()=>row()?.closest("[data-od-list-group]")?.dataset.odListGroup;
       const next=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));
       const duplicate=()=>{
-        if(state.admin) view.drop.prepare(cellId,{groupId:from.id,way:"out"},"row");
+        if(state.admin) view.drop.prepare(cellId,{groupId:from.id,way:"out"},"group");
         view.drop.take(cellId,{group:running?"holds":"bench"});
         view.drop.drop({groupId:to.id,way:"in"});
         view.drop.end();
@@ -145,7 +145,7 @@ class RackTransfer:
         self.rack, self.c = rack, rack.c
         self.drag = RackDrop(rack)
 
-    def start(self, mode, case, joint=False):
+    def start(self, case, joint=False):
         self.rack.prepare(1432)
         self.rack.output = os.getenv("TRANSFER_SHOTS")
         before, after = self.revisions.get(case, ("rev-test-6", "rev-test-7"))
@@ -160,10 +160,7 @@ class RackTransfer:
         self.c.eval(f"{self.fixture}({json.dumps(self.request)},'{after}','{case}',{json.dumps(joint)})")
         self.c.click(self.drag.label)
         self.drag.settle()
-        if mode == "compact":
-            self.c.click('[data-build-density="compact"]')
-            self.drag.settle()
-        assert self.c.eval("[panel().dataset.density,owner()]") == [mode, self.source]
+        assert self.c.eval("owner()") == self.source
 
     def invoke(self, route, target):
         c = self.c
@@ -171,7 +168,8 @@ class RackTransfer:
             c.click(f'[data-t="on-demand-list-menu"][data-t-id="{target}"] [data-ui-menu-toggle]')
             c.click(f'[data-od-list-press="choose-in"][data-od-list-group="{target}"]')
             c.eval("next()")
-            c.click(f'[data-od-list-press="move-in"][data-od-list-cell="{self.cell}"]')
+            item = f'[data-od-list-press="move-in"][data-od-list-cell="{self.cell}"]'
+            c.click(item)
         elif route == "touch":
             RackLiveTouch(self.rack).drag(self.cell, target)
         elif route == "drag":
@@ -181,21 +179,7 @@ class RackTransfer:
             self.rack.mouse("mouseMoved", head)
             self.rack.mouse("mouseReleased", head)
         else:
-            c.click(f'.build-line:has([data-machine-pick="{self.cell}"]) [data-ui-menu-toggle]')
-            # Allow a direct destination or a submenu, without prescribing a new class or event.
-            for pattern in ("5090|перенес|перемест", "5090"):
-                label = c.eval(r"""(()=>{
-                  const items=[...panel().querySelectorAll(".ui-menu-list button")].filter(b=>b.getClientRects().length);
-                  const choice=items.find(b=>/5090/.test(b.innerText))||items.find(b=>/PATTERN/i.test(b.innerText));
-                  choice?.focus();return choice?.innerText;
-                })()""".replace("PATTERN", pattern))
-                assert label, ("no transfer destination in row menu", c.eval("panel().innerText"))
-                # The CDP keyDown needs the carriage return to activate a native button.
-                c.call("Input.dispatchKeyEvent", dict(type="keyDown", key="Enter", windowsVirtualKeyCode=13, text="\r"))
-                c.call("Input.dispatchKeyEvent", dict(type="keyUp", key="Enter", windowsVirtualKeyCode=13))
-                c.eval("next()")
-                if "5090" in label:
-                    break
+            raise ValueError(route)
         c.eval("next()")
 
     def observed(self, count):
@@ -215,9 +199,9 @@ class RackTransfer:
 
     incomplete = ("missing", "wrong-source", "incomplete", "mismatch", "denied", "unreported")
 
-    def test_transfer_confirmation(self, mode, route, case):
+    def test_transfer_confirmation(self, route, case):
         c = self.c
-        self.start(mode, case)
+        self.start(case)
         if case == "partial":
             c.eval("duplicate();next()")
             wire, asks, _ = self.observed(0)
@@ -237,16 +221,19 @@ class RackTransfer:
             finally:
                 self.observed(0)
         wire, asks, owner = self.observed(0)
-        print(mode,route,case,"before consent: 0 commands, source",owner,flush=True)
+        print(route,case,"before consent: 0 commands, source",owner,flush=True)
         assert owner == self.source, owner
         if case in ("viewer", "same", "old", "v2", "busy", "raw", *self.incomplete):
             assert not asks, asks
-            if case in self.incomplete or case == "busy":
+            if case == "busy" and route == "group":
+                # A known refusal disables the candidate before a click can start a move.
+                assert c.eval(f"""panel().querySelector('[data-od-list-press="move-in"][data-od-list-cell="{self.cell}"]').disabled""")
+            elif case in self.incomplete or case == "busy":
                 self.check_read(wire)
             if case in ("busy", "raw"):
                 c.eval("report();draw();next()")
                 self.drag.settle()
-                self.rack.screenshot(f"{mode}-{route}-{case}-refused")
+                self.rack.screenshot(f"{route}-{case}-refused")
                 if case == "busy":
                     assert c.eval("why.includes('пока нельзя перенести') && !why.includes('переходит')")
                 assert c.eval("panel().innerText.includes(why)"), c.eval("[why,panel().innerText]")
@@ -257,9 +244,9 @@ class RackTransfer:
         assert len(asks) == 1, (asks, wire, c.eval("panel().innerText"))
         assert c.eval("!confirmOverlay.hidden && document.activeElement===confirmCancel")
         words = c.eval("confirmText.innerText")
-        print(mode,route,case,"question",repr(words),flush=True)
+        print(route,case,"question",repr(words),flush=True)
         self.drag.settle()
-        self.rack.screenshot(f"{mode}-{route}-{case}-question")
+        self.rack.screenshot(f"{route}-{case}-question")
         assert all(part in words for part in ("Qwen", self.cell, "3090", "5090")), words
         if case in ("off", "stopped"):
             assert re.search(r"останется выключенн", words, re.I), words
@@ -275,8 +262,8 @@ class RackTransfer:
         c.click("#confirmCancel" if case == "cancel" else "#confirmDelete")
         c.eval("next()")
         assert c.eval("confirmOverlay.hidden && !!document.querySelector('#machine-edge-builds[data-open]')")
-        if route == "menu" and case == "cancel":
-            assert c.eval('document.activeElement.matches("[data-ui-menu-toggle]")')
+        if route == "group" and case == "cancel":
+            assert c.eval('document.activeElement.dataset.odListPress==="choose-back"')
         if case == "lost-source":
             assert self.observed(0)[1] == asks
             return
@@ -296,10 +283,10 @@ class RackTransfer:
             c.eval("probe.releaseRead();next()")
         wire, questions, owner = self.observed(1)
         assert questions == asks
-        print(mode,route,case,"network",[e for e in wire if "/on-demand/" in e[1]],flush=True)
+        print(route,case,"network",[e for e in wire if "/on-demand/" in e[1]],flush=True)
         self.drag.settle()
         assert c.eval("!!document.querySelector('#machine-edge-builds[data-open]')")
-        self.rack.screenshot(f"{mode}-{route}-{case}-result")
+        self.rack.screenshot(f"{route}-{case}-result")
         if case not in ("changed", "save"):
             self.check_read(wire[wire.index(["POST", self.post, self.request])+1:])
         if case in ("changed", "save"):
@@ -316,24 +303,22 @@ class RackTransfer:
             assert self.observed(1)[2] == self.target, "membership lost on next report"
 
     def run(self, url):
-        cases = [(mode, path, case) for mode in ("detail", "compact") for path in ("drag", "menu")
-                 for case in ("cancel", "accept", "off", "busy")]
-        cases.extend((mode, "touch", "accept") for mode in ("detail", "compact"))
-        cases.extend((mode, "group", case) for mode in ("detail", "compact") for case in ("accept", "cancel", "changed"))
-        cases.extend(("detail", "drag", case) for case in
+        cases = [(path, case) for path in ("drag", "group") for case in ("cancel", "accept", "off", "busy")]
+        cases.extend([("touch", "accept"), ("group", "changed")])
+        cases.extend(("drag", case) for case in
                      ("read", "same", "viewer", "raw", "old", "v2", *self.incomplete, "partial",
                       "stopped", "delayed", "earlier", "phase", "withdrawn", "off-now", "lost-source", "truncated", "missing-read", "missing-run", "role", "stale", "changed", "save", "lost", "unknown", "failed"))
         failures = []
-        for mode, path, case in cases:
+        for path, case in cases:
             self.c.open(url)
             try:
-                self.test_transfer_confirmation(mode, path, case)
+                self.test_transfer_confirmation(path, case)
                 wire = self.c.eval("probe.wire")
-                print("OK", mode, path, case, "GET", sum(e[0] == "GET" for e in wire),
+                print("OK", path, case, "GET", sum(e[0] == "GET" for e in wire),
                       "POST", sum(e[0] == "POST" for e in wire), flush=True)
             except AssertionError as error:
-                print("FAIL", mode, path, case, str(error).replace("\n", " ")[:620], flush=True)
-                failures.append((mode, path, case))
+                print("FAIL", path, case, str(error).replace("\n", " ")[:620], flush=True)
+                failures.append((path, case))
             finally:
                 self.c.call("Page.close")
         assert not failures, failures

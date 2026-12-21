@@ -137,6 +137,6 @@ export class MachineBuildsList {
     rows.push(...outside, ...reserved);
     const other = [...holders.values()].filter(({ note }) => !note.cellId).sort((a, b) => b.gb - a.gb);
     if (other.length) rows.push(map.rack.group("other-processes", t("machineBuildsProcesses")), ...other.map(h => map.rack.holderRow(h)));
-    return MachineBuildsRow.finish(rows, list);
+    return MachineBuildsRow.finish(rows);
   }
 }

@@ -1019,7 +1019,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     facts: { quant: "Q8_0", sets: "parallel 2 · ctx 65536", verdict: phase === "running" ? "GPU 0" : "fits on GPU 0", bench: `<BENCH ${id}>`, requests: "<REQ>", ...facts } });
   const drawCell = (inspection, extra = {}) => S.draw(LINE, { inspection, notes: NOTES, engineRows: ENGINES, modelFacts: "<FACTS>",
     choice: `<PLAN ${inspection.id}>`, place: { verdict: "card", cards: [{ index: "0", gb: 30.24 }], ramGb: 0, needGb: 30.24 }, gb: (v) => Number(v).toFixed(1), ...extra });
-  const phaseOf = (h) => { const m = h.match(/data-t="machine-build-phase" data-t-state="([a-z]+)" role="status"><span class="launch-path-lamp(?: is-([a-z]+))?" aria-hidden="true"><\/span><b>([^<]*)<\/b><span class="launch-path-says" title="[^"]*">([^<]*)</);
+  const phaseOf = (h) => { const m = h.match(/data-t="machine-build-phase" data-t-state="([a-z]+)" role="status"><span class="launch-path-lamp(?: is-([a-z]+))?" aria-hidden="true"><\/span><b>([^<]*)<\/b>(?:<span class="launch-path-says" title="[^"]*">([^<]*)<\/span>)?<\/div>/);
     return m ? [m[1], m[2] || "", m[3], m[4]] : null; };
   const sw = (h, kind) => (h.match(new RegExp(`data-t="launch-safety-toggle" data-t-id="c22011:${kind}" data-t-state="([a-z]+)"`)) || [])[1] || null;
   const panels = (h) => [...h.matchAll(/data-cell-window-panel="([a-z]+)" data-t="cell-details-panel" data-t-id="c22011:[a-z]+"/g)].map((m) => m[1]);
@@ -2498,8 +2498,8 @@ def section_cells(got):
           "блок сборки — её собственный: назван ею, по её номеру, в состоянии cell, с живыми цифрами (data-cell-details-live), со словом, что её "
           "настройки правятся здесь и что у неё свой журнал сервера")
     check(c["stage"] == ["talk", True], "открывается на узле «Сводка и разговор» — что это за сборка и её разговор (issue #264); сцена — с правилами панелей (cw)")
-    check(c["phase"] == ["running", "on", "Running", "talk to it, or stop it with “Power”"] and c["switches"] == ["locked", "running"],
-          "строка состояния — с её тумблера питания: работает, зелёная лампа, что можно сделать; замок закрыт, питание — «работает»")
+    check(c["phase"] == ["running", "on", "Running", None] and c["switches"] == ["locked", "running"],
+          "строка состояния — с её тумблера питания: работает, зелёная лампа без повторной подсказки; замок закрыт, питание — «работает»")
     check(c["steps"] == [["model", "", False, "done", "Zeta-GGUF"], ["engine", "⟦done⟧", False, "done", "🦙 llama.cpp"],
                          ["quant", "⟦done⟧", False, "done", "Q8_0"], ["params", "⟦done⟧", False, "done", "parallel 2 · ctx 65536"],
                          ["place", "⟦done⟧", False, "done", "GPU 0"], ["talk", "", True, "done", "talk now"]]
@@ -2584,7 +2584,7 @@ def section_cells(got):
           and lf["standing"] == [["stopped", "", "Stopped", "no model yet"], "standing", "locked"],
           "остановленная: как запустить; доска не даёт старта — её причина; negative: «готова» — только с планом")
     check(lf["since"][0] == ["stopped", "", "Stopped", "since November 16, 2026 at 11:42 AM · turn on “Power” to start it, or drag it onto another lane"]
-          and lf["runningSince"][0][3] == "talk to it, or stop it with “Power”",
+          and lf["runningSince"][0][3] is None,
           f"issue #158: путь остановленной сборки говорит после «Stopped», с какого времени она стоит, — словом списка; negative: путь работающей "
           f"об остановке молчит (получено {lf['since']!r}, {lf['runningSince']!r})")
     check(lf["error"] == [["error", "trouble", "Failed", "out of memory"], "failed", "locked"]

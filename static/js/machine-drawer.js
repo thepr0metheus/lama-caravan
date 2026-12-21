@@ -25,7 +25,7 @@ export class MachineDrawer {
       + `<span>${label}</span>${id === "builds" ? MachineDrawer.dot(this.counts) : ""}</button>`
       + `<div id="${key}-panel" class="edge-panel${panelClass}" data-t="machine-edge-panel" data-t-id="${id}" role="region" aria-label="${label}">`
       + `<div class="machine-panel-head">${heading}<button type="button" data-drawer-close aria-label="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button></div>`
-      + (builds ? MachineBuildsPanel.controls() : "") + content + (builds ? MachineBuildsPanel.foot() : "") + "</div></section>";
+      + content + (builds ? MachineBuildsPanel.foot() : "") + "</div></section>";
   }
 
   static status({ running, cells }) {
@@ -137,8 +137,7 @@ export class MachineDrawer {
   static focused(root, control) {
     const tab = control?.closest?.(MachineDrawer.TAB);
     if (!tab || !root?.contains?.(tab)) return null;
-    const grip = control.matches(".ui-legend-grip") && control.closest("[data-build-id]")?.dataset.buildId;
-    return { grip, pick: control.dataset.machinePick, density: control.dataset.buildDensity, fold: control.dataset.buildFold, tab: tab.dataset.tId, mode: tab.dataset.open, hook: control.dataset.t, id: control.dataset.tId,
+    return { pick: control.dataset.machinePick, fold: control.dataset.buildFold, tab: tab.dataset.tId, mode: tab.dataset.open, hook: control.dataset.t, id: control.dataset.tId,
              close: control.matches("[data-drawer-close]"), menu: control.closest(".ui-menu")?.dataset.tId,
              action: control.dataset.odListPress, group: control.dataset.odListGroup, cell: control.dataset.odListCell,
              figure: control.dataset.odListFigure ? control : null };
@@ -166,9 +165,7 @@ export class MachineDrawer {
     if (!tab) return;
     MachineDrawer.show(tab, focus.mode, true);
     const control = focus.close ? tab.querySelector("[data-drawer-close]")
-      : focus.grip ? [...tab.querySelectorAll("[data-build-id]")].find(el => el.dataset.buildId === focus.grip)?.querySelector(".ui-legend-grip")
       : focus.pick ? [...tab.querySelectorAll("[data-machine-pick]")].find(el => el.dataset.machinePick === focus.pick)
-      : focus.density ? [...tab.querySelectorAll("[data-build-density]")].find(el => el.dataset.buildDensity === focus.density)
       : focus.fold ? [...tab.querySelectorAll("[data-build-fold]")].find(el => el.dataset.buildFold === focus.fold)
       : focus.figure ? MachineDrawer.figureControl(tab, focus.figure)
       : focus.menu ? MachineDrawer.menuControl(tab, focus)

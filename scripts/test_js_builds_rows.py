@@ -10,6 +10,17 @@ const copies = [cell("abc17","stopped",{facts}),cell("abc19","stopped",{facts:{.
 const builds = p => p.rows.filter(r=>r.pick);
 """
 PINS = [
+    ("running_labels", r"""const g=group("one",["a","b"]);
+       g.cells.forEach((cell,i)=>cell.run={state:i?"ready":"running",card:0});
+       const rows=builds(page(["a","b","c"].map(id=>cell(id,"running",{facts,gpuMem:{0:1024}})),read([g])));""",
+     r"""rows.map(r=>{
+       const pick=r.html.split("<button ").find(tag=>tag.includes("build-pick"));
+       return [r.status,["aria-label","title"].every(key=>pick.includes(key+'="') &&
+         pick.split(key+'="')[1].split('"')[0].includes(r.status)),r.html.includes("ui-legend-when"),
+         r.html.includes("build-short"),r.html.includes("ui-menu"),r.html.includes("build-number")]})""",
+     '[["Running, readiness unconfirmed · GPU 0",true,false,false,false,true],'
+        '["Ready · GPU 0",true,false,false,false,true],["Running",true,false,false,false,true]]',
+     "#738: keep process details on the pick, distinguish identical copies and omit the visible running caption and menu"),
     ("joint_counts", """const {MachineBuildsPanel}=await import("../static/js/machine-builds-panel.js");
       const show=(state, mixed=false)=>{
         const g=group("one",["a"]);

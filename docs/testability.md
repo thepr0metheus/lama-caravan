@@ -2297,7 +2297,8 @@ no cell-window overlay, and since issue #104 (stage 2) no window under the block
 `machine-build` with `data-t-id` = the cell id and `data-t-state` = `cell` — with its own path (`machine-build-path`, its state line
 `machine-build-phase` read off its power switch: `running`, `starting`, `stopping`, `stopped`, `ready`, `nofit`, `error`, `broken`,
 `unknown`) and stage (`machine-build-stage`, `data-t-id` = the node shown, `talk` first — a click on any assembly opens its Summary & talk,
-issue #264). The link's `tab` opens a node: `overview` and
+issue #264). In `running`, the heading and `.launch-path-lamp.is-on` remain and `.launch-path-says` is absent (#738).
+The link's `tab` opens a node: `overview` and
 `log` the Power node, `description`, `params` and `comment` the Model node, `settings` the Settings node, `engine` and `talk` theirs; a node's
 own name opens it. `cell-details-panel` adds `:overview`, `:log` (the Power node, `machine-build-overview` at the left, `machine-build-log` at the
 right), `:settings` (the Settings node) or `:talk` (the Talk node, only for an assembly that can be talked to; one that cannot says so in
@@ -2498,11 +2499,11 @@ figure, where it lay when the stop was asked, and «stopping…», and its verdi
 the corresponding row in the Assemblies panel selects the cell by `data-machine-pick` (`aria-pressed` for the selection).
 Since #733 the drawer (`[data-machine-legend]`) starts with the machine's on-demand groups in controller order.
 The `builds-search` field filters by name, author, quant and cell ID without fetching data.
-`data-build-density` switches between `detail` and `compact` on the same rows. A `data-build-fold` button keeps its group
+Since #738 the drawer has one detailed list. A `data-build-fold` button keeps its group
 header, actions and warnings visible. Its count changes to matches/total while filtering.
-`data-build-id` identifies the row across updates. Its `.build-line` carries `data-build-phase`. The adjacent menu gives the complete
-label and number. `[data-build-summary]` counts the whole machine even during search. `data-build-mixed` marks a mix of known
-and uncertain states. Row actions `data-od-list-press` = `row-in` or `row-out` carry `data-od-list-cell` and `data-od-list-group`.
+`data-build-id` identifies the row across updates. Its `.build-line` carries `data-build-phase`. The pick button’s `aria-label` and `title` give the status and number.
+Running rows retain the dot and memory without a visible status caption. `[data-build-summary]` counts the whole machine even during search. `data-build-mixed` marks a mix of known
+and uncertain states. Group menu actions `data-od-list-press` = `move-in` or `move-out` carry `data-od-list-cell` and `data-od-list-group`.
 The `machine-map-group` caption with `data-t-id="outside"` follows them. It lists every other assembly of the machine once by cell ID,
 independent of the model picked in Models. Running assemblies come first, then those starting or stopping, then the rest in machine order.
 Stopped assemblies use `machine-map-config` with the model, quant, engine and any duplicate reference (#110). If membership is unavailable
@@ -2541,7 +2542,7 @@ how long the oldest waited), `failed`, `stand` (hidden) or `gone`. The monitor u
 empty or folded sections. The items retain their keys and heights. `data-t-state` shows the admission or transfer decision while dragging.
 `data-od-over` marks the active frame and a status explains the outcome. A refusal remains in `.on-demand-drop-notice[role="alert"]` after release.
 `on-demand-list-out` in Outside groups carries the source group's id and `data-t-state` `away` or `over`. It is available only
-when dragging a member. The six-dot button `.ui-legend-grip` opens the row menu on a press. The row carried
+when dragging a member. The six-dot handle `.ui-legend-grip` starts a drag only. It has no tab stop or menu. The row carried
 stands faint (`.is-carried`). The section ends with `on-demand-list-end` (`data-t-state` = `empty`, with the words that it has no assemblies,
 `kept` otherwise). Then, for an administrator, `on-demand-list-add` per card no group holds (`data-t-id` = the
 card's number), a group made there at once and with no window, its refusal in `on-demand-list-add-refused`. While the groups are not read the

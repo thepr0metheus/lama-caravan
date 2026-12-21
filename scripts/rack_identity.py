@@ -147,15 +147,15 @@ class RackIdentity(RackConfirm):
         self.press(item, False, case+"-denied")
         assert c.eval("confirmOverlay.hidden && !probe.asks.length && probe.wire.every(x=>x[0]==='GET')")
 
-    def test_identity(self, mode, action, keyboard, size, name, lang, cancel):
+    def test_identity(self, action, keyboard, size, name, lang, cancel, reverse):
         width, height = size
-        case = f"{mode}-{width}-{lang}-{action}-{'key' if keyboard else 'mouse'}"
-        self.start(mode, "dialog", True)
+        order = "reversed" if reverse else "original"
+        case = f"{order}-{width}-{lang}-{action}-{'key' if keyboard else 'mouse'}"
+        self.start("dialog", True)
         self.rack.output = os.getenv("IDENTITY_SHOTS")
         c = self.c
         c.call("Emulation.setDeviceMetricsOverride", dict(width=width, height=height, deviceScaleFactor=1, mobile=False))
         # Same requested copy at both ends of the menu. Tab must also reach the bottom in a short window.
-        reverse = keyboard and (action != "transfer" or mode == "compact")
         args = json.dumps([action, reverse, name, lang])
         group, group_id, expected = c.eval(f"{self.setup_copies}(...{args})")
         if keyboard:
@@ -191,19 +191,19 @@ class RackIdentity(RackConfirm):
 
     def run(self, url):
         name = "author/Qwen · Q4"
-        for mode in ("detail", "compact"):
-            for action, keyboard, size, label, lang, cancel in (
-                    ("transfer", True, (1440, 300), name, "ru", False),
-                    ("transfer", False, (1440, 300), name, "ru", False),
-                    ("remove", True, (1440, 300), name, "ru", False),
-                    ("remove", False, (1440, 300), name, "ru", False),
-                    ("add", True, (1432, 952), name, "ru", True),
-                    ("add", False, (360, 640), 'A<&>" · Q4', "ar", False),
-                    ("add", False, (390, 740), "", "ru", False),
-                    ("remove", True, (360, 640), "W" * 100 + " · Q4", "ru", True)):
-                self.c.open(url)
-                try:
-                    self.test_identity(mode, action, keyboard, size, label, lang, cancel)
-                finally:
-                    self.c.call("Page.close")
-        print("OK: group candidate identities, both densities, accessibility tree, Tab and wheel")
+        for action, keyboard, size, label, lang, cancel, reverse in (
+                ("transfer", True, (1440, 300), name, "ru", False, False),
+                ("transfer", True, (1440, 300), name, "ru", False, True),
+                ("transfer", False, (1440, 300), name, "ru", False, False),
+                ("remove", True, (1440, 300), name, "ru", False, True),
+                ("remove", False, (1440, 300), name, "ru", False, False),
+                ("add", True, (1432, 952), name, "ru", True, True),
+                ("add", False, (360, 640), 'A<&>" · Q4', "ar", False, False),
+                ("add", False, (390, 740), "", "ru", False, False),
+                ("remove", True, (360, 640), "W" * 100 + " · Q4", "ru", True, True)):
+            self.c.open(url)
+            try:
+                self.test_identity(action, keyboard, size, label, lang, cancel, reverse)
+            finally:
+                self.c.call("Page.close")
+        print("OK: group candidate identities, accessibility tree, Tab and wheel")

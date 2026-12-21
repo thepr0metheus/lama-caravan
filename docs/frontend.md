@@ -471,10 +471,10 @@ The head of a machine's page — variant В «Карта памяти» of the s
   Outside groups lists the remaining assemblies, running first, then those starting or stopping, then the rest in machine order.
   If membership is missing or inconsistent, the drawer says so and disables moves. Reservations have no pick button. Other processes
   using at least 1 GiB on a card have a separate section with no actions and do not count as assemblies.
-- `MachineBuildsPanel` opens in Detailed view. Compact shortens the same rows. `MachineBuildsRow` separates the name, quantization,
-  author and status. The menu gives the full label and number. Lookalikes carry their numbers. A measured figure, a lower bound (≥)
-  and an estimate (≈) mean different things. Search matches the name, author, quantization or number locally. Group headings stay
-  available with counts of matches and totals. Changing density or updating the list keeps the query, folds, selection and scroll anchor.
+- `MachineBuildsPanel` shows one detailed list (#738). `MachineBuildsRow` separates the name, quantization,
+  author and status. The pick button’s accessible name and tooltip include the full status and number. Running rows show a green dot
+  and memory. Lookalikes carry their numbers. A measured figure, a lower bound (≥) and an estimate (≈) mean different things. Search matches the name, author, quantization or number locally. Group headings stay
+  available with counts of matches and totals. Updating the list keeps the query, folds, selection and scroll anchor.
   Picking a row by number opens that assembly in the builder, including a stopped copy of another model.
   A second press closes it. Escape dismisses an open drawer before it reaches `MachinePick.escaped`. A chosen cell that stands stays chosen while the page shows it somewhere besides its
   dashes — its match with the picked model (`MachineMap.pickedReady`) or the launch block
@@ -532,7 +532,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   page as the other panes are: a full one (`MachinePanes.PANES`), and the live patch's path written again or block written whole
   (`patchBuild`). On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
-  navigation, the path: its state line (a lamp, a phase word, a sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
+  navigation, the path: its state line (a lamp, a phase word, an optional sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
   2 Quant → 3 Settings → the «Lock assembly» switch → 4 Place → the «Power» switch with its ▸ → Talk — each with its value, a dot of its
   category's colour (filled once done), ✓ done, → and a frame for the next step (issue #88), ✕ for a place too small; then the foot.
   `MachineBuild.step` is the node the stage shows (`LaunchPath.STEPS`); a node pressed shows it (`show`), a card put moves the stage on to the
@@ -569,7 +569,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   made it — has the same block (issue #104, stage 2; `MachineBuild.cellView`): no window stands under the block and no tab strip any more. Its
   path says what it stands on — its model, its engine, its quant, its settings (`MachineModels.moreOf`), where it lies (`MachineMap.whereOf`, the
   lanes its row names, else the map's verdict), whether it can be talked to — its state line is read off its power switch (`PathPhase.ofCell`,
-  one table for every state `SwitchState.powerOfCell` gives). A model the library lacks (issue #149: `MachineModels.lack`, the Quant step's
+  one table for every state `SwitchState.powerOfCell` gives). Running shows only the green lamp and heading above the steps (#738).
+  A model the library lacks (issue #149: `MachineModels.lack`, the Quant step's
   verdict of issue #136 — a file no row of the library is, or a split build of parts missing; nothing for a runner that takes no library
   file by name, a path outside the library or rows not read yet) is asked once a cell by the board's builder (topology-nodes.js, `lack` in
   the cell's facts): its ▶ is withheld with the reason, its Quant node says what is lacking with ✕ and its power stands with the reason
@@ -3567,8 +3568,9 @@ An administrator's line only: the question is an administrator's.
 An administrator can drag an assembly by the six dots (`MachineDrag`, 5 px threshold). The whole group accepts a drop, including
 the heading, gaps and lower edge, even when empty or folded. Outside groups takes a member out. The frame and status explain the
 decision without moving the rows. After release the full refusal stays in an alert through refresh, filtering and folding (#732).
-A name conflict and a busy card have separate explanations. A press on the grip or the row menu opens the same choices from
-the keyboard (arrows, Enter or Space, Escape to cancel). The group menu uses the same checks. Scrolling over the text stays native.
+A name conflict and a busy card have separate explanations. The grip only starts a drag. For keyboard moves, open the destination group’s menu
+with Enter or Space, use Tab to reach the command, then select the assembly by number. Use the source group’s menu for removal.
+Escape closes the menu. Scrolling over the text stays native.
 
 Each move needs one confirmation, even for a stopped assembly. A fresh reading checks the source, target, permission and
 consequences. Cancellation, a known refusal, the current group or a changed decision sends no write. The drawer blocks a second

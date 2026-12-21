@@ -11,14 +11,13 @@ class RackJoint(RackTransfer):
     close = "#machine-edge-builds [data-drawer-close]"
 
     def run(self, url):
-        cases = [("late", "detail"), ("auto", "detail"), ("menu", "compact"), ("closed", "detail"),
-                 ("touch", "compact"), ("cancel", "detail"), ("lost", "compact"), ("changed", "detail"),
-                 ("old", "compact"), ("failed-read", "detail"), ("denied", "compact"), ("revision", "detail")]
+        cases = ["late", "auto", "menu", "closed", "touch", "cancel", "lost", "changed",
+                 "old", "failed-read", "denied", "revision"]
         failures = []
-        for case, mode in cases:
+        for case in cases:
             self.c.open(url)
             try:
-                self.start(mode, "auto" if case in ("menu", "auto") else "lost" if case == "lost" else "accept", True)
+                self.start("auto" if case in ("menu", "auto") else "lost" if case == "lost" else "accept", True)
                 self.c.eval("next()")
                 if case == "late":
                     self.late()
@@ -85,7 +84,7 @@ class RackJoint(RackTransfer):
             "revision": "void 0",
         }
         c.eval(changes[case])
-        self.invoke("menu", self.target)
+        self.invoke("drag", self.target)
         wire, asks, _ = self.observed(0)
         assert wire == [["GET",self.full,None]]*2, wire
         if case == "revision":
@@ -115,7 +114,7 @@ class RackJoint(RackTransfer):
             self.rack.mouse("mouseReleased", head)
             c.eval("next()")
         else:
-            self.invoke("menu", self.target)
+            self.invoke("drag", self.target)
         wire, asks, _ = self.observed(0)
         self.rack.screenshot(case+"-question")
         for words in [*asks, *([hover] if case == "auto" else [])]:

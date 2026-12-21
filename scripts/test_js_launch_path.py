@@ -90,6 +90,9 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
   const at = (cell, line = {}) => { const power = SwitchState.powerOfCell(cell); const p = PathPhase.ofCell({ power, ...line });
     return [power.state, p.state, p.lamp === (power.state === "room" ? "trouble" : power.lamp), p.word, p.says]; };
   const stop = 'data-node-cell-stop="h1"', launch = 'data-node-cell-launch="h1"';
+  const running = PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "running", stop }) });
+  assert.equal(LaunchPath.phaseHtml(running),
+    '<div class="launch-path-phase is-running" data-t="machine-build-phase" data-t-state="running" role="status"><span class="launch-path-lamp is-on" aria-hidden="true"></span><b>Running</b></div>');
   assert.deepEqual([
     at({ phase: "running", stop }),
     at({ phase: "running", stop, stopping: true }),
@@ -107,7 +110,7 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     at({ phase: "stopped", launch, planned: true, canStart: false }, { planned: true, where: "GPU 0" }),
     at({ phase: "orbiting" }),
   ], [
-    ["running", "running", true, "Running", "talk to it, or stop it with “Power”"],
+    ["running", "running", true, "Running", ""],
     ["stopping", "stopping", true, "Stopping", "it is letting its memory go"],
     ["starting", "starting", true, "Starting", "the start is being made"],
     ["starting", "starting", true, "Starting", "the start is being made · try 3"],
@@ -144,7 +147,7 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
   ].map((row) => row[4]), [
     "since November 16, 2026 at 11:42 AM · turn on “Power” to start it, or drag it onto another lane",
     "not started yet · no model yet",
-    "talk to it, or stop it with “Power”",
+    "",
     "starts on GPU 1",
   ], "issue #158: the line of a stopped assembly says since when it stands before how it starts; negative: a running one, and one a plan lays "
      + "somewhere, say nothing of a stop");

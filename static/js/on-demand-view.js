@@ -109,10 +109,6 @@ export class OnDemandView {
   /** Dispatch the group's list controls and the assembly membership buttons. */
   click(event) {
     if (event.button) return;
-    const toggle = this.preview && event.target.closest?.(".build-line [data-ui-menu-toggle], .build-line .ui-legend-grip");
-    if (toggle && toggle.getAttribute("aria-expanded") === "true" && this.admin()) {
-      this.drop.preview(toggle.closest("[data-build-id]")?.dataset.buildId);
-    }
     const enable = event.target.closest?.("[data-od-enable]");
     if (enable && !enable.disabled) return this.enableMember(enable.dataset.odGroup, enable.dataset.odEnable);
     const listed = event.target.closest?.("[data-od-list-press]");
@@ -242,8 +238,6 @@ OnDemandView.LIST_PRESSES = {
   "choose-in": (view, said) => view.chooseTransfer(said.odListGroup, "in"),
   "choose-out": (view, said) => view.chooseTransfer(said.odListGroup, "out"),
   "choose-back": (view, said) => view.chooseTransfer(said.odListGroup, null),
-  "row-in": (view, said) => view.drop.prepare(said.odListCell, { groupId: said.odListGroup, way: "in" }, "row"),
-  "row-out": (view, said) => view.drop.prepare(said.odListCell, { groupId: said.odListGroup, way: "out" }, "row"),
   "move-in": (view, said) => view.moveAssembly(said.odListGroup, said.odListCell, "in"),
   "move-out": (view, said) => view.moveAssembly(said.odListGroup, said.odListCell, "out"),
 };

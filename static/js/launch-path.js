@@ -73,11 +73,12 @@ export class LaunchPath {
     return `<div class="launch-path-switch is-${node.switch}${node.switch === "power" && shown ? " is-shown" : ""}"${waits}>${LaunchSafety.html(state, view.key, show)}</div>`;
   }
 
-  /** The state line: the lamp, the phase's word, and the sentence under it. */
+  /** The state line: the lamp, the phase's word, and an optional explanation. */
   static phaseHtml(phase) {
+    const detail = phase.says ? `<span class="launch-path-says" title="${escapeHtml(phase.says)}">${escapeHtml(phase.says)}</span>` : "";
     return `<div class="launch-path-phase is-${escapeHtml(phase.state)}" data-t="machine-build-phase" data-t-state="${escapeHtml(phase.state)}" role="status">`
       + `<span class="launch-path-lamp${phase.lamp ? ` is-${escapeHtml(phase.lamp)}` : ""}" aria-hidden="true"></span><b>${escapeHtml(phase.word)}</b>`
-      + `<span class="launch-path-says" title="${escapeHtml(phase.says)}">${escapeHtml(phase.says)}</span></div>`;
+      + detail + "</div>";
   }
 
   /** The foot of the path: the assembly's number while it has one — the record's own, none before Power saves it (issue #110) — with what it

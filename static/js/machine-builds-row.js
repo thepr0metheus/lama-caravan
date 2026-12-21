@@ -1,9 +1,8 @@
-// #733. One display signature and one search index for both densities of the builds drawer.
+// #733. One display signature and one search index for the builds drawer.
 import { Dating } from "./i18n-data.js";
 import { t } from "./i18n.js";
 import { LibraryPath } from "./library-path.js";
-import { CaravanIcon } from "./caravan-icons.js";
-import { Menu, RackLegend } from "./ui-parts.js";
+import { RackLegend } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class MachineBuildsRow {
@@ -25,7 +24,7 @@ export class MachineBuildsRow {
     return row;
   }
 
-  static finish(rows, list) {
+  static finish(rows) {
     const first = new Map();
     for (const row of rows) {
       if (!row.build) continue;
@@ -42,7 +41,7 @@ export class MachineBuildsRow {
     for (const row of rows) {
       if (!row.build) continue;
       row.itemAttrs = [row.itemAttrs, `data-build-id="${escapeHtml(row.tId)}" data-build-search="${escapeHtml(row.search)}"`].filter(Boolean).join(" ");
-      row.html = this.html(row, list?.rowActions?.(row.tId) || []);
+      row.html = this.html(row);
     }
     return rows;
   }
@@ -70,32 +69,28 @@ export class MachineBuildsRow {
     row.processNote = [saved, run.error].filter(Boolean).join(" · ");
   }
 
-  static html(row, actions) {
-    const { name, full, quant, author, date, extra, stop, number } = row.build;
+  static html(row) {
+    const { name, full, quant, author, extra, stop, number } = row.build;
     const state = row.status;
-    const compact = row.member?.cell.run ? state : row.phase === "running" ? row.figure || state : row.phase === "stopped" ? date || author : state;
+    const caption = row.phase === "running" ? "" : `<span class="ui-legend-when">${escapeHtml(state)}</span>`;
     const meta = [author, extra].filter(Boolean).join(" · ");
     const label = [full, full.includes(name) ? "" : name, full.includes(quant) ? "" : quant, row.tId, state,
       meta, row.figure, stop, row.member?.words, row.call?.words, row.processNote].filter(Boolean).join(" · ");
     const title = [label, row.title].filter(Boolean).join("\n");
-    const grip = row.grip ? `<button type="button" class="ui-legend-grip" aria-haspopup="menu" aria-expanded="false"`
-      + ` aria-label="${escapeHtml(name + " · " + row.tId + " · " + row.grip.title)}" title="${escapeHtml(row.grip.title)}">${CaravanIcon.html("grip")}</button>` : "";
-    const menu = new Menu({ label: full + " · " + row.tId, attrs: `data-t-id="build:${escapeHtml(row.tId)}"`,
-      items: [{ text: t("rackOpen"), detail: label, attrs: "data-build-open" }, ...actions] }).html();
     const badge = quant ? `<bdi class="build-quant">${escapeHtml(quant)}</bdi>` : "";
     const copy = number ? `<bdi class="build-number">${escapeHtml(number)}</bdi>` : "";
     const detail = (row.nameHtml || "") + (row.processNote ? `<span class="build-process-note">${escapeHtml(row.processNote)}</span>` : "");
     const attrs = row.when?.attrs ? " " + row.when.attrs : "";
     const cls = "ui-legend-row build-pick " + RackLegend.lookOf(row) + (row.on ? " is-on" : "") + (row.carried ? " is-carried" : "");
     const fill = row.fill == null ? "" : ` style="--fill: ${Math.max(0, Math.min(100, Number(row.fill) || 0))}%"`;
-    return `<div class="build-line" data-build-phase="${row.phase}">${grip}`
+    return `<div class="build-line" data-build-phase="${row.phase}">${RackLegend.grip(row)}`
       + `<button type="button" class="${cls}${fill ? " is-filling" : ""}" ${row.pick}${fill} data-lane-owner="${escapeHtml(row.owner)}"`
       + ` aria-label="${escapeHtml(label)}" title="${escapeHtml(title)}" aria-pressed="${!!row.on}">`
       + `<span class="build-icon">${RackLegend.mark(row)}<i></i></span>`
       + `<span class="build-text"><span class="build-first"><bdi class="build-name">${escapeHtml(name)}</bdi>${badge}${copy}</span>`
       + `<span class="build-meta"${attrs}>${escapeHtml(meta)}</span></span>`
       + `<span class="build-data"><span class="ui-legend-figure">${escapeHtml(row.figure)}</span>`
-      + `<span class="ui-legend-when">${escapeHtml(state)}</span><span class="build-short">${escapeHtml(compact)}</span></span></button>`
-      + menu + detail + (row.under || "") + (row.call && !row.callInName ? RackLegend.call(row) : "") + "</div>";
+      + `${caption}</span></button>`
+      + detail + (row.under || "") + (row.call && !row.callInName ? RackLegend.call(row) : "") + "</div>";
   }
 }
