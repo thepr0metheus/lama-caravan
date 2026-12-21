@@ -2407,11 +2407,21 @@ exact ones. A POST reads the body before the path lookup (empty → `{}`, anythi
 chunked → 411); every verb answers with the status an `AppError` carries. `Exchange` provides `send_json`,
 `send_file` (mtime+size ETag with `Cache-Control: no-cache` — a new release shows up immediately, unchanged
 files answer 304) and `read_body`. `AdminServer` serves HTTP/1.1 with connections kept, one thread to a
-connection; a panic ends the one request it is in. One DELETE route (`/api/hf/local-file`); static pages `/hf`,
+connection; a panic ends the one request it is in. `Admission` (`web/admission.rs`, issue #735) is its intake: 8 places of work for the
+reads and a scout's report, a wait of up to 20 s in which the client is looked at every 100 ms (`Exchange::client_left`) — gone, the
+request ends with no work; still there after 20 s, 503 — and 256 connections at most, past which a new one is answered 503 on the
+listener's thread with no thread of its own. On 2026-12-21 the NAS's controller worked every request the board had given up to its end:
+1939 threads waited for the admin document's lock. The pages' files (`RouteTable::add_files`), health, a machine's reads, a cell's
+live talk and the operator's writes take no place. One DELETE route (`/api/hf/local-file`); static pages `/hf`,
 `/board` (`/` redirects here), `/machine`, `/routing` (`/router` redirects), `/models` and `/system` come from
 `static/`, and `/login` and `/setup` from the program's own files (`web/page_shell.html` and the two forms).
 `Guard` (`web/server.rs`) lets a request through by `RouteAccess`. Before the routes and the `Guard`, a request for a
 cell's own page — over https through a reverse proxy, its `Host` a page's name — is the cell's, whole (`fleet/cell_page.rs`).
+Through the NAS's reverse proxy every request of the board asks that question, before the intake; it is answered from a copy of
+the pages' addresses (`PageIndex`, in `App`), made before the server listens and again once the admin document changed
+(`Store::changes`) and nobody holds its lock (`Store::try_read`). So no request waits for that lock before its turn, and the
+question marks nothing changed (issue #735, the review of !1208: before, each took the lock as a change, and while something
+held it every request given up waited there with its thread). The intake looks at the client before every place, a free one too.
 Owns: the route tables.
 Key names: `AllRoutes`, `Routes`, `RouteTable`, `AdminServer`, `Exchange`, `Guard`.
 

@@ -3,14 +3,12 @@
 use crate::benchmarks::quality::BenchMemory;
 use crate::cloud::catalog::{CatalogMemory, ChatModels};
 use crate::cloud::{cabinet::PairingMemory, misses::ClientTallies, oauth::LoginMemory, presets::CloudPresets};
-use crate::domain::build_fields::BuildFields;
-use crate::domain::build_fields::Field;
+use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::runner::{OwnTextRefusal, RunnerDefaults, RunnerRegistry};
 use crate::fleet::{
     gpu_driver::DriverMemory, host_telemetry::TelemetryMemory, machine_scout::MachineScoutMemory, remote_cells::RemoteMemory,
     scout_follow::ScoutFollow, scout_poll::Rerun,
 };
-use crate::hand_over::HandOver;
 use crate::models::{
     checkpoints::CheckpointConfigs,
     downloads::DownloadMemory,
@@ -40,8 +38,7 @@ use crate::store::{
     proxies::ProxyStore,
 };
 use crate::topology::{server::SlotSizeMemory, version::BoardVersion, watch::BoardWatch};
-use crate::web::Exchange;
-use crate::{common::checkout::CheckoutCommit, config::text::ConfigText};
+use crate::{common::checkout::CheckoutCommit, config::text::ConfigText, hand_over::HandOver, web::Exchange};
 use os::clock::Clock;
 use plumbing::{Commands, HttpClient};
 use rules::AppError;
@@ -153,6 +150,8 @@ pub struct App {
     pub on_demand: crate::fleet::on_demand::OnDemandMemory,
     /// The version of the board's picture: its ETag (issue #85).
     pub board_version: BoardVersion,
+    /// The addresses of the cells' pages, kept for the requests that ask before their turn (issue #735).
+    pub cell_pages: crate::fleet::cell_page::PageIndex,
     /// The machines' load, read from their scouts.
     pub telemetry: TelemetryMemory,
     /// The driver's last look and its watcher.
@@ -245,6 +244,7 @@ impl App {
             remote: RemoteMemory::default(),
             on_demand: crate::fleet::on_demand::OnDemandMemory::default(),
             board_version: BoardVersion::starting(clock.epoch()),
+            cell_pages: Default::default(),
             telemetry: TelemetryMemory::default(),
             driver: DriverMemory::default(),
             slot_sizes: SlotSizeMemory::default(),

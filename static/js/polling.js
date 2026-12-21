@@ -5,6 +5,7 @@ import { dirtyOptionalToggles } from "./constants.js";
 import { appPrompt } from "./dialogs.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
+import { PollPace } from "./poll-pace.js";
 import { _nvidiaSmiSource } from "./remote-cells.js";
 import { setState, state, topology, ui } from "./state.js";
 import { renderProjectGitBranch } from "./system-panels.js";
@@ -14,7 +15,6 @@ import { activeView, refreshTopology, renderAll } from "./topology-render.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
 
 export let liveRefreshTimer = null;
-export let liveRefreshInflight = false;
 
 export function metricNumber(value) {
   const number = Number(value);
@@ -42,6 +42,17 @@ export const MONITOR_BEAT_MS = 1000;
 // How often the on-demand groups are read (issue #304): the monitor's beat repaints what is held, a new reading comes this often.
 export const ON_DEMAND_BEAT_MS = 5000;
 
+// The paces of the polls (poll-pace.js, issue #735): one reading on its way, and a longer wait after each failure. One pace to a reading,
+// shared by every poll that takes it, so that two loops of a page do not ask for the same thing side by side:
+// - the monitor series: the board's drawer (startSystemMonitor), the board's own beat (startTopologyMonitor), /engines
+//   (engines-incidents.js);
+// - the board's picture: the live beat of the board and of Routing (scheduleLiveRefresh), a machine's page (machine-engines.js), the
+//   watch over a cell's start (remote-cells.js);
+// - the on-demand groups (refreshOnDemand), between its readings of ON_DEMAND_BEAT_MS.
+export const MONITOR_PACE = new PollPace(MONITOR_BEAT_MS);
+export const TOPOLOGY_PACE = new PollPace(LIVE_REFRESH_MS);
+export const ON_DEMAND_PACE = new PollPace(ON_DEMAND_BEAT_MS);
+
 // The board's beat reads the topology alone. It read the header's checkout chip
 // too, from /api/project-git, 17 times in 40 s on the live board (issue #84),
 // though the controller's checkout changes only with a deploy: the chip comes
@@ -50,16 +61,11 @@ export const ON_DEMAND_BEAT_MS = 5000;
 // /api/state for that chip: every 1.5 s per open tab the controller launched
 // llama-server twice and ran a dozen git/systemctl/journalctl commands.
 export async function refreshLiveState() {
-  if (liveRefreshInflight) return;
-  liveRefreshInflight = true;
+  if (activeView !== "topology") return;
   try {
-    if (activeView === "topology") {
-      await refreshTopology();
-    }
+    await TOPOLOGY_PACE.poll(refreshTopology);
   } catch (err) {
     toast(err.message);
-  } finally {
-    liveRefreshInflight = false;
   }
 }
 
@@ -107,22 +113,19 @@ export const CHECKOUT_CHIP = new CheckoutChip();
 // on the row until the page is reloaded). A reading that moves nothing the board draws redraws nothing (applyTopologyUpdate): 19 readings over
 // 30 s on the live board, 129 ms each at the median, redrew it not once.
 export async function refreshRoutingState() {
-  if (liveRefreshInflight) return;
-  liveRefreshInflight = true;
   try {
-    await refreshTopology();
+    await TOPOLOGY_PACE.poll(refreshTopology);
   } catch (err) {
     toast(err.message);
-  } finally {
-    liveRefreshInflight = false;
   }
 }
 
+// The next reading comes the picture's pace after this one: the beat after an answer, longer after a failure.
 export function scheduleLiveRefresh(delay = LIVE_REFRESH_MS, read = refreshLiveState) {
   clearTimeout(liveRefreshTimer);
   liveRefreshTimer = setTimeout(async () => {
     await read();
-    scheduleLiveRefresh(LIVE_REFRESH_MS, read);
+    scheduleLiveRefresh(TOPOLOGY_PACE.delay(), read);
   }, delay);
 }
 
@@ -137,7 +140,6 @@ export async function loadState() {
 export const monitorState = {};
 export const monitorInflight = {};
 export let systemMonitorTimer = null;
-export let systemMonitorInflight = false;
 let onDemandInflight = null;
 export let topologyMonitorTimer = null;
 
@@ -335,18 +337,16 @@ function monitorUrl() {
 }
 
 export async function refreshSystemMonitor() {
-  if (systemMonitorInflight) return;
-  systemMonitorInflight = true;
   try {
-    ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
-    // Read the groups before the monitor updates the list beside the lanes and the queue on Routing.
-    await refreshOnDemand();
-    renderSystemMonitor(ui.latestSystemMonitor);
+    await MONITOR_PACE.poll(async () => {
+      ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
+      // Read the groups before the monitor updates the list beside the lanes and the queue on Routing.
+      await refreshOnDemand();
+      renderSystemMonitor(ui.latestSystemMonitor);
+    });
   } catch (err) {
     const status = $("systemMonitor")?.querySelector(".system-monitor-status");
     if (status) status.textContent = `refresh failed: ${err.message}`;
-  } finally {
-    systemMonitorInflight = false;
   }
 }
 
@@ -374,7 +374,10 @@ export async function refreshOnDemand(force = false) {
   }
   const held = ui.latestOnDemand;
   if (!force && held && Date.now() - held.at < ON_DEMAND_BEAT_MS) return;
-  onDemandInflight = api("/api/on-demand/groups", { signal: AbortSignal.timeout(4000) }).then((answer) => {
+  // A forced reading follows a write the operator made, and waits for no pace; the beat's reading waits after a failure (issue #735).
+  if (!force && !ON_DEMAND_PACE.due()) return;
+  const read = () => api("/api/on-demand/groups", { signal: AbortSignal.timeout(4000) });
+  onDemandInflight = (force ? read() : ON_DEMAND_PACE.poll(read)).then((answer) => {
     ui.latestOnDemand = { answer, at: Date.now() };
   }).catch((err) => {
     if (!ui.latestOnDemand?.answer) ui.latestOnDemand = { answer: null, error: String(err?.message || err), at: Date.now() };
@@ -389,21 +392,20 @@ export function stopSystemMonitor() {
 }
 
 export async function refreshTopologyMonitor() {
-  if (activeView !== "topology" || systemMonitorTimer || systemMonitorInflight) return;
-  systemMonitorInflight = true;
+  if (activeView !== "topology" || systemMonitorTimer) return;
   try {
-    // Timeout matters: without it one hung request (e.g. during a service
-    // restart) leaves systemMonitorInflight stuck true and silently kills
-    // this poll loop until the page is reloaded.
-    ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
-    await refreshOnDemand();
-    if (topology && !topologyPointerDrag) {
-      refreshTopologyActivityState();
-    }
+    await MONITOR_PACE.poll(async () => {
+      // Timeout matters: without it one hung request (e.g. during a service
+      // restart) leaves the pace's reading on its way for good and silently
+      // kills this poll loop until the page is reloaded.
+      ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
+      await refreshOnDemand();
+      if (topology && !topologyPointerDrag) {
+        refreshTopologyActivityState();
+      }
+    });
   } catch (err) {
     // Topology can keep the last telemetry snapshot; the drawer shows monitor errors.
-  } finally {
-    systemMonitorInflight = false;
   }
 }
 

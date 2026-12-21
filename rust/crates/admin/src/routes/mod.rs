@@ -45,9 +45,9 @@ impl AllRoutes {
     pub fn table() -> Result<RouteTable, String> {
         let mut table = RouteTable::default();
         table.add_prefix("/api/monitor/", system::SystemRoutes::monitor);
-        table.add_prefix("/js/", pages::PageRoutes::static_subdir);
-        table.add_prefix("/css/", pages::PageRoutes::static_subdir);
-        table.add_prefix("/img/", pages::PageRoutes::static_subdir);
+        table.add_files("/js/", pages::PageRoutes::static_subdir);
+        table.add_files("/css/", pages::PageRoutes::static_subdir);
+        table.add_files("/img/", pages::PageRoutes::static_subdir);
         for routes in [
             auth::AuthRoutes::ROUTES,
             agent_access::AgentAccessRoutes::ROUTES,

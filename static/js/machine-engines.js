@@ -22,7 +22,7 @@ import { EngineStanding } from "./engine-standing.js";
 import { lang, t } from "./i18n.js";
 import { LlamaArchives, LlamaBuildPanel, LlamaRelease } from "./llama-build-panel.js";
 import { PackageStanding } from "./package-standing.js";
-import { LIVE_REFRESH_MS } from "./polling.js";
+import { LIVE_REFRESH_MS, TOPOLOGY_PACE } from "./polling.js";
 import { actOnEngineButton, reserveEngineButton, serveEngineButton } from "./remote-cells.js";
 import { setEngineModelExposed } from "./routers.js";
 import { state, TOPOLOGY_READINGS, topology } from "./state.js";
@@ -66,11 +66,13 @@ export class MachineEngines {
     return TOPOLOGY_READINGS.land(number, TopologyAsk.landed(held, reading));
   }
 
+  // The board's picture is read at its pace (polling.js TOPOLOGY_PACE, issue #735): one reading on its way for this block and the board's
+  // own beat together, and a longer wait after a failure. A beat with no reading of its own draws from what the page holds.
   start() {
     if (this.timer) return;
     this.timer = setInterval(() => {
       if (this.doc?.hidden) return;
-      this.read().then(() => this.sync(), (err) => toast(err.message));
+      TOPOLOGY_PACE.poll(() => this.read()).then(() => this.sync(), (err) => toast(err.message));
     }, LIVE_REFRESH_MS);
   }
 

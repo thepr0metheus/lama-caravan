@@ -276,11 +276,7 @@ impl<'app> FleetReads<'app> {
     /// Machines with a scout as the board reads them.
     pub fn hosts(&self) -> Vec<Value> {
         let now = self.app.now_whole();
-        let (hosts, aliases) = self.app.admin.change(|doc| {
-            let mut topology = Topology::of(doc);
-            let aliases = topology.aliases().clone();
-            (topology.hosts().clone(), aliases)
-        });
+        let (hosts, aliases) = self.app.admin.read(Topology::hosts_and_aliases);
         let mut rows: Vec<Value> = hosts
             .values()
             .map(|host| {
@@ -322,6 +318,21 @@ mod tests {
             "llamaNodes": [{"id": "c22004", "running": phase == "running", "phase": phase, "genTps": load}],
             "modelCache": {"keep": 1, "dir": dir, "dirChosen": true},
         })
+    }
+
+    /// Issue #735: the board's read of the machines took the document as a change. Every reading then marked it changed, and its writer
+    /// copied and printed the whole document, 1.4 MB on the NAS, every 5 s under the lock every request waits for.
+    #[test]
+    fn the_board_s_read_of_the_machines_changes_nothing() {
+        let folder = crate::tests::TestFolder::new("reports-hosts-read");
+        let app = crate::tests::TestApp::over(&folder.path, &[]);
+        let reads = FleetReads::of(&app);
+        reads.record(&json!({"host": {"id": "box", "name": "Box"}, "llamaNodes": []}), false).unwrap();
+        app.admin.save().unwrap();
+        assert!(!app.admin.waiting(), "negative: once saved, no change waits");
+        let hosts = reads.hosts();
+        assert_eq!(hosts.iter().map(|host| Coerce::text(host.get("name"))).collect::<Vec<_>>(), ["Box"], "the machine is read");
+        assert!(!app.admin.waiting(), "and the read left the document as it was");
     }
 
     #[test]

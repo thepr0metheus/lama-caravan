@@ -45,7 +45,7 @@ import {
 import { MachinePlanStart } from "./machine-plan.js";
 import { PeakMark } from "./peak-mark.js";
 import { cellHolds, machineGpuLabel, mountPlacementMap, refreshComputeTarget } from "./memory.js";
-import { startMonitor } from "./polling.js";
+import { startMonitor, TOPOLOGY_PACE } from "./polling.js";
 import { setTopology, state, topology, ui } from "./state.js";
 import { topologyAssignmentsByAgent } from "./topology-activity.js";
 import {
@@ -260,7 +260,7 @@ export function startRemoteStartWatch() {
       else renderTopology();
       return;
     }
-    refreshTopology().catch(() => {});
+    TOPOLOGY_PACE.poll(refreshTopology).catch(() => {}); // the picture's pace (polling.js, #735): one reading at a time, longer waits after failures
   }, 2000);
 }
 

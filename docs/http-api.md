@@ -34,6 +34,12 @@ shapes of answers are not described yet.
   and a chunked one with 411.
 - Every verb answers with the status an `AppError` carries.
 - Unknown paths → `{"error": "Not found"}` 404.
+- The controller works on 8 requests at once (issue #735, `rust/crates/admin/src/web/admission.rs`): the GET routes and a scout's
+  `POST /api/topology/client-heartbeat`. A request with no place waits; one whose client goes away meanwhile ends with no work and no
+  answer, one that waited 20 s is answered 503 `{"error": "the controller is busy: …"}` and its connection ends. Past 256 open
+  connections a new one is answered 503 at once. These go at once: `/health`, `/api/health`, `/healthz`, the pages' files
+  (`/js/`, `/css/`, `/img/`), the GETs a machine makes with the fleet token, `/api/cell-live`, a cell's own page, every other POST
+  and every DELETE.
 - A request for a cell's own page is the cell's, before the routes and the sign-in: one that came over https through a
   reverse proxy (`X-Forwarded-Proto: https`) with a `Host` that is the name of a cell's page (the host of its `PAGE_URL`)
   goes whole — any method, path and body, a WebSocket too — to the running cell of that name, through its machine's

@@ -422,6 +422,7 @@ jobs:
           python3 scripts/test_js_hf_page.py
           python3 scripts/test_js_staged_fetch.py
           python3 scripts/test_js_polling.py
+          python3 scripts/test_js_poll_pace.py
           python3 scripts/test_js_utils.py
           python3 scripts/test_js_i18n.py
           python3 scripts/test_js_river.py

@@ -1,6 +1,8 @@
-//! The controller's listener: HTTP/1.1 with connections kept, one thread to a connection, as `ThreadingHTTPServer` did. Only what is decided per request is here: a route's work is its own.
+//! The controller's listener: HTTP/1.1 with connections kept, one thread to a connection, as `ThreadingHTTPServer` did, as many as the
+//! intake lets in (web/admission.rs). Only what is decided per request is here: a route's work is its own.
 
 use super::access::{Access, RouteAccess};
+use super::admission::{Admission, Opened, Turn};
 use super::exchange::Exchange;
 use super::journal::Journalled;
 use super::table::RouteTable;
@@ -10,18 +12,19 @@ use net::Closing;
 use plumbing::Log;
 use rules::AppError;
 use serde_json::json;
-use std::io::BufReader;
+use std::io::{BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::Duration;
-use wire::{HeadError, RequestHead};
+use wire::{HeadError, Reply, RequestHead};
 
 /// The server.
 pub struct AdminServer {
     app: Arc<App>,
     routes: Arc<RouteTable>,
     server_word: Arc<str>,
+    intake: Arc<Admission>,
 }
 
 impl AdminServer {
@@ -30,15 +33,25 @@ impl AdminServer {
 
     /// A server over this controller.
     pub fn new(app: Arc<App>, routes: RouteTable) -> Self {
+        Self::admitting(app, routes, Admission::usual())
+    }
+
+    /// A server whose intake is `intake`: a test's is small. The cells' pages are known before it listens: a request asks for them
+    /// before its turn, and never waits to learn them (fleet/cell_page.rs `PageIndex`).
+    fn admitting(app: Arc<App>, routes: RouteTable, intake: Admission) -> Self {
+        CellPages::of(&app).warm();
         let server_word: Arc<str> = Arc::from(format!("lama-caravan/{}", crate::VERSION));
-        Self { app, routes: Arc::new(routes), server_word }
+        Self { app, routes: Arc::new(routes), server_word, intake: Arc::new(intake) }
     }
 
     /// Serves `listener` for good.
     pub fn serve(&self, listener: &TcpListener) -> ! {
         loop {
             match listener.accept() {
-                Ok((stream, peer)) => self.connection(stream, peer.ip().to_string()),
+                Ok((stream, peer)) => match self.intake.open() {
+                    Some(opened) => self.connection(stream, peer.ip().to_string(), opened),
+                    None => Self::full(&stream),
+                },
                 Err(error) => {
                     Log::line(&format!("accept failed: {error}"));
                     std::thread::sleep(Duration::from_millis(100));
@@ -47,14 +60,40 @@ impl AdminServer {
         }
     }
 
-    fn connection(&self, stream: TcpStream, peer: String) {
-        let (app, routes, word) = (Arc::clone(&self.app), Arc::clone(&self.routes), Arc::clone(&self.server_word));
+    fn connection(&self, stream: TcpStream, peer: String, opened: Opened) {
+        let (app, routes, word, intake) =
+            (Arc::clone(&self.app), Arc::clone(&self.routes), Arc::clone(&self.server_word), Arc::clone(&self.intake));
         let started = std::thread::Builder::new().name("admin-connection".to_string()).spawn(move || {
-            Connection { app: &app, routes: &routes, peer, server_word: &word }.serve(stream);
+            Connection { app: &app, routes: &routes, peer, server_word: &word, intake: &intake }.serve(stream);
+            drop(opened);
         });
         if let Err(error) = started {
             Log::line(&format!("no thread for a connection: {error}"));
         }
+    }
+
+    /// A connection past the most the intake keeps: told so on the listener's own thread, which may wait for nothing. What the client
+    /// sent already is read and thrown away, so that the close does not reset the answer; what comes later may still reset it.
+    fn full(stream: &TcpStream) {
+        if stream.set_nonblocking(true).is_err() {
+            return;
+        }
+        let (mut source, mut sent) = (stream, [0u8; 16 << 10]);
+        // A few reads at most: a client that sends on and on does not hold the listener.
+        for _ in 0..4 {
+            if !matches!(source.read(&mut sent), Ok(read) if read > 0) {
+                break;
+            }
+        }
+        let body = json!({"error": Admission::FULL}).to_string();
+        let reply = Reply::new(503)
+            .field("Content-Type", "application/json")
+            .field("Content-Length", body.len().to_string())
+            .field("Connection", "close");
+        let mut out = stream;
+        // absent-ok: a client that cannot take five hundred bytes now is not waited for; the connection closes either way.
+        drop(out.write_all(&[reply.head(), body.into_bytes()].concat()));
+        drop(stream.shutdown(std::net::Shutdown::Write));
     }
 }
 
@@ -64,9 +103,10 @@ struct Connection<'server> {
     routes: &'server RouteTable,
     peer: String,
     server_word: &'server str,
+    intake: &'server Admission,
 }
 
-impl Connection<'_> {
+impl<'server> Connection<'server> {
     fn serve(&self, stream: TcpStream) {
         if stream.set_read_timeout(Some(AdminServer::IDLE)).is_err() || stream.set_nodelay(true).is_err() {
             return;
@@ -143,14 +183,15 @@ impl Connection<'_> {
         if !Guard::allows(self.app, exchange, &path, &method)? {
             return Ok(());
         }
-        match method.as_str() {
-            "GET" => match self.routes.get(&path) {
-                Some(route) => route(self.app, exchange),
-                None => Self::not_found(exchange),
-            },
-            "POST" => {
-                // The body is read before the path is looked up: a bad body on an unknown path is its own answer.
-                let body = exchange.read_body()?;
+        // A POST's body is read before the path is looked up: a bad body on an unknown path is its own answer. And before the turn at
+        // the intake: a client that left behind a body it sent is seen gone only once the body is read.
+        let body = if method == "POST" { Some(exchange.read_body()?) } else { None };
+        let turn = self.turn(exchange, &method, &path);
+        if !turn.goes_on() {
+            return Ok(());
+        }
+        match body {
+            Some(body) => {
                 if Journalled::keeps(&path) {
                     // Held from here to the answer, so that the journal's record is made of what this request was and what it got.
                     exchange.hold(self.app.now_whole(), Journalled::target(&body));
@@ -160,11 +201,31 @@ impl Connection<'_> {
                     None => Self::not_found(exchange),
                 }
             }
-            _ => match self.routes.delete(&path) {
+            None if method == "GET" => match self.routes.get(&path) {
+                Some(route) => route(self.app, exchange),
+                None => Self::not_found(exchange),
+            },
+            None => match self.routes.delete(&path) {
                 Some(route) => route(self.app, exchange),
                 None => Self::not_found(exchange),
             },
         }
+    }
+
+    /// The request's turn at the intake: at once for what it does not hold, else a place, or an end. A client that left is not answered,
+    /// one that waited the patience is told the controller is busy; either way the connection ends.
+    fn turn(&self, exchange: &mut Exchange<'_>, method: &str, path: &str) -> Turn<'server> {
+        if self.routes.is_file(path) || !Admission::holds(method, path) {
+            return Turn::Free;
+        }
+        let turn = self.intake.wait(self.app.clock.as_ref(), || exchange.client_left());
+        if !turn.goes_on() {
+            exchange.close = true;
+        }
+        if matches!(turn, Turn::Busy) {
+            exchange.send_json(&json!({"error": Admission::BUSY}), 503);
+        }
+        turn
     }
 
     fn not_found(exchange: &mut Exchange<'_>) -> Result<(), AppError> {
@@ -254,7 +315,9 @@ impl ServedOnce {
             let mut answer = String::new();
             client.read_to_string(&mut answer).map(|_| answer)
         });
-        Connection { app, routes, peer: "127.0.0.1".to_string(), server_word: "lama-caravan/test" }.serve(served);
+        let intake = Admission::usual();
+        Connection { app, routes, peer: "127.0.0.1".to_string(), server_word: "lama-caravan/test", intake: &intake }
+            .serve(served);
         reader.join().map_err(|_| std::io::Error::other("the client's reader stopped"))?
     }
 }
@@ -266,8 +329,11 @@ mod tests {
     use super::*;
     use crate::store::topology::Topology;
     use crate::tests::{TestApp, TestFolder};
+    use crate::web::Routes;
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{SocketAddr, TcpListener};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+    use std::time::Instant;
 
     /// One connection to the board, answered as the server answers it, on a board of no routes.
     fn asked(app: &App, raw: &str) -> String {
@@ -303,5 +369,250 @@ mod tests {
             board.starts_with("HTTP/1.1 302 ") && board.contains("Location: /login\r\n"),
             "negative: not over https, the board's: {board}"
         );
+    }
+
+    /// A route that answers only when the test lets it, and counts its requests. A route is a plain `fn`, so its counts live in
+    /// statics of this module; one test serves it.
+    struct SlowRoute;
+
+    static SLOW: AtomicBool = AtomicBool::new(true);
+    static INSIDE: AtomicUsize = AtomicUsize::new(0);
+    static MOST_INSIDE: AtomicUsize = AtomicUsize::new(0);
+    static WORKED: AtomicUsize = AtomicUsize::new(0);
+
+    impl SlowRoute {
+        /// What one answer holds while it works: a megabyte, as /api/system-monitor held its copy of the history (issue #735).
+        const HELD: usize = 1 << 20;
+
+        fn answer(_: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+            WORKED.fetch_add(1, SeqCst);
+            MOST_INSIDE.fetch_max(INSIDE.fetch_add(1, SeqCst) + 1, SeqCst);
+            let held = vec![1u8; Self::HELD];
+            while SLOW.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            INSIDE.fetch_sub(1, SeqCst);
+            h.ok(&json!({"held": held.len()}));
+            Ok(())
+        }
+    }
+
+    /// A tab of the board, ten times faster: it asks every 50 ms, gives up after 300 ms and closes its connection, as the page's
+    /// `AbortSignal.timeout(4000)` and the NAS's nginx after it do (static/js/polling.js). How many it asked.
+    fn tab(address: SocketAddr, until: Instant, ask: &[u8]) -> usize {
+        let mut asked = 0;
+        while Instant::now() < until {
+            asked += 1;
+            let mut socket = TcpStream::connect(address).unwrap();
+            socket.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+            socket.write_all(ask).unwrap();
+            // Given up: whatever came, or nothing, the socket closes here.
+            drop(socket.read_to_end(&mut Vec::new()));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        asked
+    }
+
+    /// Issue #735: the NAS's controller answered the board after its 4 s, the board asked again, and every request it had given up kept
+    /// its thread and what that thread held: 1949 threads and 5.5 GB on 2026-12-21, none of them ever answered. A request whose client
+    /// left before its turn does no work, and only so many are worked on at once, however many wait.
+    #[test]
+    fn slow_answers_keep_no_thread_and_do_no_work_for_a_client_that_left() {
+        /// What the controller works on at once: two to each of the NAS's four cores.
+        const AT_ONCE: usize = 8;
+        let folder = TestFolder::new("server-slow");
+        let app = TestApp::over(&folder.path, &[]);
+        let mut routes = RouteTable::default();
+        routes.add(Routes { get: &[("/api/packages", SlowRoute::answer)], post: &[], delete: &[] }).unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = AdminServer::new(app, routes);
+        // A thread to each connection open: what the intake counts is what the NAS's process listed, 1929 `admin-connection` threads.
+        let intake = Arc::clone(&server.intake);
+        std::thread::spawn(move || -> () { server.serve(&listener) });
+        let until = Instant::now() + Duration::from_secs(2);
+        let ask = b"GET /api/packages HTTP/1.1\r\nHost: board\r\nConnection: close\r\n\r\n";
+        let tabs: Vec<_> = (0..8).map(|_| std::thread::spawn(move || tab(address, until, ask))).collect();
+        let asked: usize = tabs.into_iter().map(|tab| tab.join().unwrap()).sum();
+        // The tabs have left, and the answers are still slow: what is still held is held for nobody.
+        std::thread::sleep(Duration::from_millis(500));
+        let (most, threads) = (MOST_INSIDE.load(SeqCst), intake.connections());
+        SLOW.store(false, SeqCst);
+        let asked_again = Instant::now();
+        let mut socket = TcpStream::connect(address).unwrap();
+        socket.write_all(b"GET /api/packages HTTP/1.1\r\nHost: board\r\nConnection: close\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        socket.read_to_string(&mut answer).unwrap();
+        let waited = asked_again.elapsed();
+        assert!(most <= AT_ONCE, "{most} of {asked} requests were worked on at once");
+        assert!(threads <= AT_ONCE, "{threads} threads kept for {asked} requests nobody waits for");
+        let worked = WORKED.load(SeqCst);
+        assert!(worked <= AT_ONCE + 1, "{worked} of {asked} requests did their work, though their clients had left");
+        assert!(answer.starts_with("HTTP/1.1 200 ") && waited < Duration::from_millis(500), "once fast, fast again: {waited:?}");
+    }
+
+    /// A route that reads the admin document, as most of the board's do, and counts its requests: the one test that serves it owns them.
+    struct DocumentRoute;
+
+    static DOC_WORKED: AtomicUsize = AtomicUsize::new(0);
+    static DOC_INSIDE: AtomicUsize = AtomicUsize::new(0);
+    static DOC_MOST_INSIDE: AtomicUsize = AtomicUsize::new(0);
+
+    impl DocumentRoute {
+        fn answer(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+            DOC_WORKED.fetch_add(1, SeqCst);
+            DOC_MOST_INSIDE.fetch_max(DOC_INSIDE.fetch_add(1, SeqCst) + 1, SeqCst);
+            let slots = app.admin.read(|doc| doc.len());
+            DOC_INSIDE.fetch_sub(1, SeqCst);
+            h.ok(&json!({"sections": slots}));
+            Ok(())
+        }
+    }
+
+    /// Issue #735, the review of !1208: on the NAS every request of the board comes through DSM's reverse proxy with the board's `Host`
+    /// and `X-Forwarded-Proto: https`, and so asks whether it is a cell's page before anything else. That question took the admin
+    /// document's lock, before the intake: while something held the lock, every request given up waited for it with its thread, and
+    /// once it was free each did its work for nobody. Now no request waits for the lock before its turn, and a request whose client
+    /// left does no work, a place free or not.
+    #[test]
+    fn a_request_of_the_board_through_the_nas_s_proxy_waits_for_no_lock_before_its_turn() {
+        const AT_ONCE: usize = 8;
+        let folder = TestFolder::new("server-proxied");
+        let app = TestApp::over(&folder.path, &[]);
+        let mut routes = RouteTable::default();
+        routes.add(Routes { get: &[("/api/packages", DocumentRoute::answer)], post: &[], delete: &[] }).unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = AdminServer::new(Arc::clone(&app), routes);
+        let intake = Arc::clone(&server.intake);
+        std::thread::spawn(move || -> () { server.serve(&listener) });
+        // Something holds the document: the writer's pass, a long change of the operator's, a convoy before it.
+        let (hold, held) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
+        let holder = {
+            let (app, hold, held) = (Arc::clone(&app), Arc::clone(&hold), Arc::clone(&held));
+            std::thread::spawn(move || {
+                app.admin.change(|_| {
+                    held.store(true, SeqCst);
+                    while hold.load(SeqCst) {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                })
+            })
+        };
+        while !held.load(SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let proxied =
+            b"GET /api/packages HTTP/1.1\r\nHost: board.example.org\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n\r\n";
+        let until = Instant::now() + Duration::from_secs(2);
+        let tabs: Vec<_> = (0..8).map(|_| std::thread::spawn(move || tab(address, until, proxied))).collect();
+        let asked: usize = tabs.into_iter().map(|tab| tab.join().unwrap()).sum();
+        std::thread::sleep(Duration::from_millis(500));
+        let (most, threads, worked) = (DOC_MOST_INSIDE.load(SeqCst), intake.connections(), DOC_WORKED.load(SeqCst));
+        hold.store(false, SeqCst);
+        holder.join().unwrap();
+        // The lock is free: what still waited for it goes on now, and none of its clients is there.
+        std::thread::sleep(Duration::from_millis(500));
+        let worked_after = DOC_WORKED.load(SeqCst);
+        let (answer, waited) = ask(address, std::str::from_utf8(proxied).unwrap());
+        assert!(threads <= AT_ONCE, "{threads} threads kept for {asked} requests nobody waits for");
+        assert!(most <= AT_ONCE, "{most} of {asked} requests were worked on at once");
+        assert_eq!(
+            worked_after,
+            worked,
+            "{} requests did their work once the lock was free, though their clients had left",
+            worked_after - worked
+        );
+        assert!(
+            answer.starts_with("HTTP/1.1 200 ") && waited < Duration::from_millis(500),
+            "the lock free, answered at once: {waited:?}"
+        );
+    }
+
+    fn plain(_: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        h.ok(&json!({"ok": true}));
+        Ok(())
+    }
+
+    fn plain_write(_: &App, h: &mut Exchange<'_>, _: serde_json::Value) -> Result<(), AppError> {
+        h.ok(&json!({"ok": true}));
+        Ok(())
+    }
+
+    /// A server over `folder` on a few plain routes behind `intake`: where it listens, and an owner's session in it.
+    fn serving(folder: &TestFolder, intake: Admission) -> (SocketAddr, String) {
+        let app = TestApp::over(&folder.path, &[]);
+        app.auth.create_user("owner", "a-long-password", "admin", 1).unwrap();
+        let (user, _) = app.auth.verify_login("owner", "a-long-password", "127.0.0.1", app.now()).unwrap();
+        let session = app.auth.create_session(user, "127.0.0.1", "test", app.now_whole()).unwrap();
+        let mut routes = RouteTable::default();
+        let get = Routes {
+            get: &[("/api/packages", plain), ("/api/health", plain)],
+            post: &[("/api/packages", plain_write)],
+            delete: &[],
+        };
+        routes.add(get).unwrap();
+        routes.add_files("/js/", plain);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = AdminServer::admitting(app, routes, intake);
+        std::thread::spawn(move || -> () { server.serve(&listener) });
+        (address, session)
+    }
+
+    /// What `raw` is answered, and how long the answer took.
+    fn ask(address: SocketAddr, raw: &str) -> (String, Duration) {
+        let asked = Instant::now();
+        let mut socket = TcpStream::connect(address).unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        socket.write_all(raw.as_bytes()).unwrap();
+        let mut answer = String::new();
+        drop(socket.read_to_string(&mut answer));
+        (answer, asked.elapsed())
+    }
+
+    #[test]
+    fn a_read_with_no_place_is_told_the_controller_is_busy_and_health_files_and_writes_go_at_once() {
+        let folder = TestFolder::new("server-busy");
+        let (address, session) = serving(&folder, Admission::new(0, 0.3, 16));
+        // The request does not ask for the connection to end: an answer read whole within 2 s says the server ended it.
+        let (busy, waited) = ask(address, "GET /api/packages HTTP/1.1\r\nHost: board\r\n\r\n");
+        assert!(busy.starts_with("HTTP/1.1 503 ") && busy.contains(Admission::BUSY), "told busy: {busy}");
+        assert!(
+            waited >= Duration::from_millis(300) && waited < Duration::from_secs(2),
+            "after the patience, and ended: {waited:?}"
+        );
+        for raw in [
+            "GET /api/health HTTP/1.1\r\nHost: board\r\nConnection: close\r\n\r\n".to_string(),
+            format!("GET /js/main.js HTTP/1.1\r\nHost: board\r\nCookie: caravan_session={session}\r\nConnection: close\r\n\r\n"),
+            format!(
+                "POST /api/packages HTTP/1.1\r\nHost: board\r\nCookie: caravan_session={session}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+            ),
+        ] {
+            let (answer, waited) = ask(address, &raw);
+            let line = raw.lines().next().unwrap_or_default();
+            assert!(
+                answer.starts_with("HTTP/1.1 200 ") && waited < Duration::from_millis(250),
+                "negative: {line} at once: {answer} {waited:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_connection_past_the_most_is_told_busy_at_the_door() {
+        let folder = TestFolder::new("server-full");
+        let (address, _) = serving(&folder, Admission::new(8, 20.0, 1));
+        let kept = TcpStream::connect(address).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let (refused, waited) = ask(address, "GET /api/packages HTTP/1.1\r\nHost: board\r\nConnection: close\r\n\r\n");
+        assert!(refused.starts_with("HTTP/1.1 503 ") && refused.contains(Admission::FULL), "told at the door: {refused}");
+        assert!(waited < Duration::from_millis(250), "at once: {waited:?}");
+        drop(kept);
+        let served = (0..20).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            let (answer, _) = ask(address, "GET /api/packages HTTP/1.1\r\nHost: board\r\nConnection: close\r\n\r\n");
+            answer.starts_with("HTTP/1.1 200 ").then_some(answer)
+        });
+        assert!(served.is_some(), "negative: once the kept connection ended, the next one is served");
     }
 }

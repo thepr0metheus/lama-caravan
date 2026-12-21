@@ -6,7 +6,7 @@ use crate::domain::engine_adds::EngineAdds;
 use crate::store::agent_access::AgentIdentity;
 use rules::{AppError, ClientAddress, Coerce, PythonJson};
 use serde_json::Value;
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -143,6 +143,21 @@ impl<'conn> Exchange<'conn> {
             reply = reply.field(name, value.as_str());
         }
         self.write(&reply.head());
+    }
+
+    /// Whether the client is gone: it closed its side, or the connection broke. What it sent and nobody read yet says it is there. A socket
+    /// that cannot be asked says it is there too, and the request waits on: the intake's patience ends that wait (web/admission.rs).
+    pub fn client_left(&self) -> bool {
+        if self.out.set_nonblocking(true).is_err() {
+            return false;
+        }
+        let mut one = [0u8; 1];
+        let left = match self.out.peek(&mut one) {
+            Ok(read) => read == 0,
+            Err(error) => !matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
+        };
+        // A socket left non-blocking would fail the answer's writes half-way: such a connection is as good as gone.
+        self.out.set_nonblocking(false).is_err() || left
     }
 
     /// Bytes of the answer. A client that has left ends the connection: nobody else is told.

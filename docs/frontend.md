@@ -146,6 +146,13 @@ Poll cadences:
 | `/api/proxy-daily-stats` | once at boot, then 60 s | `main.js` / `model-meta.js` |
 | `/api/model-pricing` | 24 h | `main.js` |
 
+Every poll above that can give a reading up (`AbortSignal.timeout`) or ticks by `setInterval` goes through a `PollPace`
+(`static/js/poll-pace.js`, issue #735): one reading on its way, and after a failure — given up, refused 503 by a busy controller, cut —
+the next waits twice as long as the wait before, 30 s at the most; an answer brings the beat back. One pace to a reading, shared by
+every loop that takes it (`polling.js`): `MONITOR_PACE` (the board's drawer and beat, /engines), `TOPOLOGY_PACE` (the live beat,
+Routing, a machine's page, the start watch), `ON_DEMAND_PACE`. A poll that asks only once its last answer came keeps one request on
+its way and has none.
+
 How a config save becomes visible: POST responses may carry fresh state, and callers tolerate
 both shapes.
 

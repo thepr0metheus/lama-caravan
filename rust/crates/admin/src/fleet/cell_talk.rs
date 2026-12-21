@@ -92,12 +92,12 @@ impl<'app> CellTalk<'app> {
     /// and by `talk` alike.
     fn cell_node(&self, id: &str) -> Result<(CellDoorway, Value, Value, Value), AppError> {
         let id = CellId::read(&json!(Coerce::strip(id))).ok_or_else(|| AppError::new("cell is required"))?;
-        let slot = self.app.admin.change(|doc| Topology::of(doc).find_slot(&id).cloned()).filter(|slot| slot.is_object());
+        let slot = self.app.admin.read(|doc| Topology::slots_in(doc)?.get(&id).cloned()).filter(|slot| slot.is_object());
         let slot = slot.ok_or_else(|| {
             AppError::with_status(format!("the board has no config of cell {id}: it does not know what runs there"), 409)
         })?;
         let host_id = Coerce::stripped(slot.get("hostId"));
-        let host = self.app.admin.change(|doc| Topology::of(doc).hosts().get(&host_id).filter(|host| host.is_object()).cloned());
+        let host = self.app.admin.read(|doc| Topology::hosts_in(doc)?.get(&host_id).filter(|host| host.is_object()).cloned());
         let host = host.ok_or_else(|| AppError::with_status(format!("no machine {} on the board", PyRepr::of(&host_id)), 404))?;
         let running = Self::node(&host, &id).filter(|node| Coerce::truthy(node.get("running")));
         let running = running

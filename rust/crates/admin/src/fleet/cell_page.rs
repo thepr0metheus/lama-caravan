@@ -18,15 +18,36 @@ use super::cell_doorway::CellDoorway;
 use super::cell_talk::CellTalk;
 use crate::app::App;
 use crate::domain::build_fields::BuildFields;
-use crate::domain::runner::PageName;
+use crate::domain::runner::{PageName, RunnerRegistry};
+use crate::store::base::Document;
 use crate::store::topology::Topology;
 use crate::web::Exchange;
 use plumbing::log::Log;
 use rules::{AppError, Coerce};
 use serde_json::json;
 use std::io::{BufRead, Write};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use wire::RequestHead;
+
+/// The addresses of the cells' pages, as the admin document last said them (issue #735). Every request that came over https asks
+/// whether its `Host` names a cell's page, before the board's rules and before the controller's intake (web/admission.rs): through
+/// the NAS's reverse proxy that is every request of the board. It is answered from this copy, with no wait for the document's lock.
+/// The copy is made again once the document has changed, and only when its lock is free at that moment; until then a request reads
+/// the copy before, which is at most a change old.
+#[derive(Default)]
+pub struct PageIndex {
+    /// The last copy; none until the first, which the server makes before it listens (`CellPages::warm`).
+    held: Mutex<Option<PageCopy>>,
+}
+
+/// One copy of the pages' addresses, with the count of the document's changes it was made at.
+struct PageCopy {
+    /// `Store::changes` when the copy was made: the copy is the document's while the count stays.
+    made_at: u64,
+    /// The cells that serve a page, with the page's address.
+    pages: Arc<Vec<(String, String)>>,
+}
 
 /// The pages of the board's cells, as requests come for them.
 pub struct CellPages<'app> {
@@ -65,18 +86,44 @@ impl<'app> CellPages<'app> {
 
     /// The cells whose page has `name`, by their names: of the cells the board keeps a config of, those whose runner serves a page.
     fn named(&self, name: &PageName) -> Vec<String> {
-        let runners = &self.app.runners;
-        let pages: Vec<(String, String)> = self.app.admin.change(|doc| {
-            let mut topology = Topology::of(doc);
-            let paged = topology.slots().iter().filter_map(|(id, slot)| {
-                let config = BuildFields::of_value(slot.get("config").filter(|config| config.is_object())?);
-                let field = runners.for_config(&config).row().page.field;
-                (!field.is_empty()).then(|| (id.clone(), Coerce::text(config.get_named(field))))
-            });
-            paged.collect()
+        let pages = self.pages();
+        let named = pages.iter().filter(|(_, address)| PageName::of_address(address).as_ref() == Some(name));
+        named.map(|(id, _)| id.clone()).collect()
+    }
+
+    /// The cells that serve a page and the page's address, from the copy (`PageIndex`), made again when the document changed since and
+    /// nobody holds it. None before the first copy while somebody holds it: no request waits for the lock to learn it is the board's.
+    fn pages(&self) -> Arc<Vec<(String, String)>> {
+        let store = self.app.admin.store();
+        let changes = store.changes();
+        let mut held = self.app.cell_pages.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.as_ref().is_none_or(|copy| copy.made_at != changes)
+            && let Some(pages) = store.try_read(|doc| Self::pages_in(doc, &self.app.runners))
+        {
+            *held = Some(PageCopy { made_at: changes, pages: Arc::new(pages) });
+        }
+        // absent-ok: no copy yet and the document held: no page is known, and the request is the board's, as one before any cell was.
+        held.as_ref().map(|copy| Arc::clone(&copy.pages)).unwrap_or_default()
+    }
+
+    /// The first copy, waited for: what the server makes before it listens, so that no request ever waits for it.
+    pub fn warm(&self) {
+        // The count before the look, as in `pages`: a change between the two makes the copy newer than its count, never older.
+        let changes = self.app.admin.store().changes();
+        let pages = self.app.admin.read(|doc| Self::pages_in(doc, &self.app.runners));
+        *self.app.cell_pages.held.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(PageCopy { made_at: changes, pages: Arc::new(pages) });
+    }
+
+    /// The cells of `doc` that serve a page, with the page's address: of the slots with a config, those whose runner serves a page.
+    fn pages_in(doc: &Document, runners: &RunnerRegistry) -> Vec<(String, String)> {
+        let slots = Topology::slots_in(doc).into_iter().flatten();
+        let paged = slots.filter_map(|(id, slot)| {
+            let config = BuildFields::of_value(slot.get("config").filter(|config| config.is_object())?);
+            let field = runners.for_config(&config).row().page.field;
+            (!field.is_empty()).then(|| (id.clone(), Coerce::text(config.get_named(field))))
         });
-        let named = pages.into_iter().filter(|(_, address)| PageName::of_address(address).as_ref() == Some(name));
-        named.map(|(id, _)| id).collect()
+        paged.collect()
     }
 
     /// The way to the one cell of `cells` that runs, or why there is none: none of them runs, or more than one does, and the page's

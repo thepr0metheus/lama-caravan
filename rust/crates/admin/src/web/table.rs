@@ -26,6 +26,9 @@ pub struct Routes {
 #[derive(Debug, Default)]
 pub struct RouteTable {
     prefix: Vec<(&'static str, GetRoute)>,
+    /// The prefixes of the pages' own files: scripts, styles, pictures. A page asks for a hundred of them at once, and they wait for no
+    /// place at the intake (web/admission.rs): they take no lock, and a page that cannot load its scripts cannot even say it waits.
+    files: Vec<&'static str>,
     get: HashMap<&'static str, GetRoute>,
     post: HashMap<&'static str, PostRoute>,
     delete: HashMap<&'static str, GetRoute>,
@@ -35,6 +38,17 @@ impl RouteTable {
     /// A route that owns every path under a prefix.
     pub fn add_prefix(&mut self, prefix: &'static str, route: GetRoute) {
         self.prefix.push((prefix, route));
+    }
+
+    /// A prefix route that serves the pages' own files.
+    pub fn add_files(&mut self, prefix: &'static str, route: GetRoute) {
+        self.files.push(prefix);
+        self.add_prefix(prefix, route);
+    }
+
+    /// Whether `path` is one of the pages' own files.
+    pub fn is_file(&self, path: &str) -> bool {
+        self.files.iter().any(|prefix| path.starts_with(prefix))
     }
 
     /// A topic's routes. The same path twice is the program's own defect, said at the start.

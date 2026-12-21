@@ -29,7 +29,24 @@ impl<'doc> Topology<'doc> {
 
     /// The slots, by cell id.
     pub fn slots(&mut self) -> &mut Document {
-        self.named("serverSlots")
+        self.named(Self::SLOTS)
+    }
+
+    const SLOTS: &'static str = "serverSlots";
+
+    /// The slots as a reader sees them, with nothing changed: none where the document has none (`hosts_and_aliases` says why).
+    pub fn slots_in(doc: &Document) -> Option<&Document> {
+        Self::named_in(doc, Self::SLOTS)
+    }
+
+    /// The machines as a reader sees them, with nothing changed: none where the document has none.
+    pub fn hosts_in(doc: &Document) -> Option<&Document> {
+        Self::named_in(doc, Self::HOSTS)
+    }
+
+    /// The map under `name` as a reader sees it: what `named` gives a writer, without the repair that marks the document changed.
+    fn named_in<'read>(doc: &'read Document, name: &str) -> Option<&'read Document> {
+        doc.get("topology").and_then(|topology| topology.get(name)).and_then(Value::as_object)
     }
 
     /// The slot of cell `id`, or empty: what a caller that renders a cell wants.
@@ -77,7 +94,21 @@ impl<'doc> Topology<'doc> {
 
     /// Machines with a scout: what their reports say.
     pub fn hosts(&mut self) -> &mut Document {
-        self.named("hosts")
+        self.named(Self::HOSTS)
+    }
+
+    const HOSTS: &'static str = "hosts";
+    const ALIASES: &'static str = "clientAliases";
+
+    /// The machines and the clients' aliases as a reader sees them: copies, taken under the document's lock with nothing changed — not
+    /// even the repair of a missing section that `of` makes, which would mark the document changed for its writer to copy and print
+    /// whole every 5 s (issue #735). Empty where the document has none.
+    pub fn hosts_and_aliases(doc: &Document) -> (Document, Document) {
+        let section = |name| {
+            // absent-ok: a document with no such section has no machine and no alias, which is what an empty map says.
+            Self::named_in(doc, name).cloned().unwrap_or_default()
+        };
+        (section(Self::HOSTS), section(Self::ALIASES))
     }
 
     /// The assignments.
@@ -87,7 +118,7 @@ impl<'doc> Topology<'doc> {
 
     /// The clients' aliases.
     pub fn aliases(&mut self) -> &mut Document {
-        self.named("clientAliases")
+        self.named(Self::ALIASES)
     }
 
     /// The machines' power schedules.

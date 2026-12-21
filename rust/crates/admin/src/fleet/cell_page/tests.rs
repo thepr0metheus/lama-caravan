@@ -66,6 +66,38 @@ fn a_request_is_a_page_s_by_its_host_over_https_alone() {
     }
 }
 
+/// Issue #735, the review of !1208: through the NAS's reverse proxy every request of the board asks this question. It leaves the
+/// document as it was, and while somebody holds the document it is answered from the copy, with no wait for the lock.
+#[test]
+fn the_board_s_request_over_https_changes_nothing_and_waits_for_no_lock() {
+    let folder = TestFolder::new("cell-page-board");
+    let app = TestApp::over(&folder.path, &[]);
+    board(&app, "10.0.0.5:8092", &[(CELL, "personaplex", PAGE, true)]);
+    app.admin.save_if_touched();
+    let changes = app.admin.store().changes();
+    assert_eq!(found(&app, &for_page("caravan.example.org")), None, "the board's");
+    assert_eq!(found(&app, &for_page("personaplex.example.org")), reached(CELL), "and the page's, found");
+    assert!(!app.admin.store().touched(), "nothing changed, nothing marked for the writer");
+    assert_eq!(app.admin.store().changes(), changes, "nothing changed, the copies stay the document's");
+    let (held, hold) = (Arc::new(std::sync::Barrier::new(2)), Arc::new(std::sync::Barrier::new(2)));
+    let holder = {
+        let (app, held, hold) = (Arc::clone(&app), Arc::clone(&held), Arc::clone(&hold));
+        std::thread::spawn(move || {
+            app.admin.change(|_| {
+                held.wait();
+                hold.wait();
+            })
+        })
+    };
+    held.wait();
+    let asked = std::time::Instant::now();
+    assert_eq!(found(&app, &for_page("caravan.example.org")), None, "the board's, the document held");
+    let waited = asked.elapsed();
+    hold.wait();
+    holder.join().unwrap();
+    assert!(waited < Duration::from_secs(1), "answered from the copy while the document was held: {waited:?}");
+}
+
 #[test]
 fn a_page_goes_to_the_one_cell_of_its_name_that_runs_and_says_why_when_none_or_two_do() {
     let folder = TestFolder::new("cell-page-which");

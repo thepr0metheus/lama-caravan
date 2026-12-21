@@ -61,6 +61,7 @@ const rec = (name) => (...a) => { globalThis.__calls.push([name, a[0] ?? null]);
 const reset = () => { st.setState({ config: { MODEL_FILE: "keep.gguf" }, runtime: { status: { phase: "ready" } } }); st.ui.latestSystemMonitor = null; delete st.ui.topologyProxyFormOpen;
   globalThis.__fields = { toast: mkEl(), monitorNvidia: mkEl(), monitorIntervalNvidia: mkEl(), systemMonitor: mkEl(), systemMonitorRetention: mkEl(), topologyLlamaClientsCount: mkEl() };
   globalThis.__timers.length = 0; globalThis.__calls = []; localStorage.clear(); m.stopSystemMonitor(); m.stopTopologyMonitor();
+  for (const pace of [m.MONITOR_PACE, m.TOPOLOGY_PACE, m.ON_DEMAND_PACE]) { pace.reset(); pace.now = () => globalThis.__paceNow; } globalThis.__paceNow = 1000;
   globalThis.__fetchCalls.length = 0; globalThis.__fetchReply = {};
   globalThis.__stubReturns = { "charts.formatEventTime": (v) => (v ? "T" + v : ""), "charts.renderLlamaClientsInnerHtml": () => "<i>clients</i>", "form.readConfigForm": () => ({ MODEL_FILE: "form.gguf", THREADS: "8" }),
     "dialogs.appPrompt": async () => null, "llama-edit.closeConfirmModal": rec("closeConfirmModal"), "topology-activity.proxyTelemetrySummary": () => "tps 12", "topology-activity.refreshTopologyActivityState": rec("refreshTopologyActivityState"),
@@ -117,12 +118,12 @@ PINS = [
     ("monitor_interval_save_and_restore", '', '(() => { const inp = F().monitorIntervalNvidia; inp.value = "45"; m.saveMonitorInterval("nvidia-smi"); const a = [inp.value, localStorage.getItem("llamacpp-monitor-interval-nvidia-smi")]; inp.value = "1"; m.restoreMonitorInterval("nvidia-smi"); const b = inp.value; localStorage.setItem("llamacpp-monitor-interval-nvidia-smi", "0"); m.restoreMonitorInterval("nvidia-smi"); return [...a, b, inp.value]; })()',
      '["30","30","30","1"]', "сохранение нормализует и пишет в localStorage; восстановление зажимает снизу единицей"),
     ("board_beat_reads_the_topology_alone", 'globalThis.__fetchReply["/api/project-git"] = { branch: "main", head: "abc1234", dirtyCount: 0, ok: true }; globalThis.__fetchReply["/api/state"] = { config: { MODEL_FILE: "server.gguf" }, projectGit: { branch: "old" }, time: 42 };',
-     'await (async () => { await m.refreshLiveState(); return [calls().map((c) => c.path), named(), st.state.projectGit ?? null, st.state.config.MODEL_FILE, m.liveRefreshInflight]; })()',
+     'await (async () => { await m.refreshLiveState(); return [calls().map((c) => c.path), named(), st.state.projectGit ?? null, st.state.config.MODEL_FILE, m.TOPOLOGY_PACE.inflight]; })()',
      '[[],["refreshTopology"],null,"keep.gguf",false]',
      "живой такт доски читает одну топологию; сторож снят; negative (issue #84): /api/project-git такт больше не спрашивает и чип не перерисовывает "
      "(на живой доске было 17 запросов за 40 с, а git контроллера меняется только выкладкой), и целого /api/state не просит — конфиг формы не тронут"),
     ("board_beat_refused_toasts", 'globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { throw new Error("down"); };',
-     'await (async () => { await m.refreshLiveState(); return [F().toast.textContent, m.liveRefreshInflight, calls().length]; })()', '["down",false,0]',
+     'await (async () => { await m.refreshLiveState(); return [F().toast.textContent, m.TOPOLOGY_PACE.inflight, calls().length]; })()', '["down",false,0]',
      "negative: отказ чтения топологии — тост, сторож снят, git не спрошен"),
     ("checkout_chip_heard_on_return", '',
      '(() => { const ear = () => ({ hidden: true, on: {}, addEventListener(t, fn) { (this.on[t] ||= []).push(fn); } }); const doc = ear(), win = ear();'
@@ -153,14 +154,44 @@ PINS = [
      'await (async () => { await m.refreshRoutingState(); return [globalThis.__topologyReads, calls().map((c) => c.path)]; })()', '[1,[]]',
      "такт Маршрутизации читает топологию (1.3.691); negative: git-чипа у страницы нет, и /api/project-git он не спрашивает"),
     ("routing_beat_refused_says_so_and_goes_on", 'globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { throw new Error("controller is down"); };',
-     'await (async () => { await m.refreshRoutingState(); const toast = F().toast.textContent; globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { globalThis.__again = 1; }; await m.refreshRoutingState(); return [toast, globalThis.__again]; })()', '["controller is down",1]',
-     "negative: отказ сказан тостом, а следующий такт читает снова: отказ не оставляет чтение занятым"),
+     'await (async () => { globalThis.__again = 0; await m.refreshRoutingState(); const toast = F().toast.textContent; globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { globalThis.__again++; };'
+     ' await m.refreshRoutingState(); const waiting = globalThis.__again; globalThis.__paceNow += m.TOPOLOGY_PACE.delay(); await m.refreshRoutingState(); return [toast, waiting, globalThis.__again, m.TOPOLOGY_PACE.delay()]; })()',
+     '["controller is down",0,1,1500]',
+     "negative: отказ сказан тостом; следующий такт ждёт вдвое дольше (#735: медленный контроллер не засыпают вопросами), "
+     "после ожидания читает снова — отказ не оставляет чтение занятым, ответ возвращает такт 1,5 с"),
     ("routing_beat_one_reading_at_a_time", 'globalThis.__topologyReads = 0; globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { globalThis.__topologyReads++; };',
      'await (async () => { const first = m.refreshRoutingState(); const second = m.refreshRoutingState(); await Promise.all([first, second]); const both = globalThis.__topologyReads; await m.refreshRoutingState(); return [both, globalThis.__topologyReads]; })()', '[1,2]',
      "пока чтение в пути, второе не выходит (медленный контроллер не копит очередь); negative: следующее после него читает"),
     ("a_beat_keeps_its_reading", 'globalThis.__beatReads = 0;',
      'await (async () => { const fired = []; const real = globalThis.setTimeout; globalThis.setTimeout = (fn, ms) => { fired.push([fn, ms]); return 0; }; try { m.scheduleLiveRefresh(250, async () => { globalThis.__beatReads++; }); await fired[0][0](); await fired[1][0](); } finally { globalThis.setTimeout = real; } return [fired.map((f) => f[1]).slice(0, 3), globalThis.__beatReads]; })()', '[[250,1500,1500],2]',
      "такт, запланированный со своим чтением, повторяет именно его с шагом 1,5 с; negative: он не сползает на чтение главной доски"),
+    ("live_beat_waits_longer_after_a_failure", 'globalThis.__stubReturns["topology-render.refreshTopology"] = async () => { throw new Error("busy"); };',
+     'await (async () => { const fired = []; const real = globalThis.setTimeout; globalThis.setTimeout = (fn, ms) => { fired.push([fn, ms]); return 0; };'
+     # The beat's timers alone: a toast hides itself by a timer of its own.
+     ' const beats = () => fired.filter(([fn]) => fn.constructor.name === "AsyncFunction");'
+     ' try { m.scheduleLiveRefresh(250, m.refreshRoutingState); await beats()[0][0](); await beats()[1][0](); globalThis.__paceNow += 3000; await beats()[2][0]();'
+     ' globalThis.__stubReturns["topology-render.refreshTopology"] = async () => {}; globalThis.__paceNow += 6000; await beats()[3][0](); } finally { globalThis.setTimeout = real; }'
+     ' return beats().map((f) => f[1]); })()',
+     '[250,3000,3000,6000,1500]',
+     "#735: такт картины после отказа ждёт вдвое дольше (1,5 → 3 → 6 с), такт до конца ожидания не читает; ответ возвращает 1,5 с"),
+    ("monitor_backs_off_after_a_failure", 'globalThis.__fetchReply["/api/system-monitor"] = { __status: 503, error: "the controller is busy" };',
+     'await (async () => { const seen = []; const step = async (ms) => { globalThis.__paceNow += ms; await m.refreshSystemMonitor(); seen.push([calls().length, m.MONITOR_PACE.delay()]); };'
+     ' await step(0); await step(1000); await step(1000); await step(4000);'
+     # A new object: the fetch shim keeps the answer it copied under the full path of ?since=.
+     ' globalThis.__fetchReply = { "/api/system-monitor": MON() }; await step(8000); await step(0);'
+     ' return [seen, F().systemMonitor.status.textContent]; })()',
+     '[[[1,2000],[1,2000],[2,4000],[3,8000],[4,1000],[5,1000]],"refresh failed: the controller is busy"]',
+     "#735: монитор после отказа «занят» ждёт 2, потом 4, потом 8 с и до того не спрашивает; ответ возвращает такт 1 с"),
+    ("monitor_wait_tops_at_thirty_seconds", 'globalThis.__fetchReply["/api/system-monitor"] = { __status: 504, error: "slow" };',
+     'await (async () => { const waits = []; for (let i = 0; i < 7; i++) { await m.refreshSystemMonitor(); waits.push(m.MONITOR_PACE.delay()); globalThis.__paceNow += 30000; } return [waits, calls().length]; })()',
+     '[[2000,4000,8000,16000,30000,30000,30000],7]',
+     "#735: ожидание растёт вдвое до 30 с и дальше не растёт — открытая страница всё равно спрашивает дважды в минуту"),
+    ("on_demand_waits_after_a_failure_but_not_a_forced_read", 'globalThis.__fetchReply["/api/on-demand/groups"] = { __status: 503, error: "busy" };',
+     'await (async () => { const standalone = window.ROUTER_STANDALONE; window.ROUTER_STANDALONE = true; const latest = st.ui.latestOnDemand;'
+     ' try { st.ui.latestOnDemand = { answer: { groups: [] }, at: 0 }; await m.refreshOnDemand(); const a = calls().length; await m.refreshOnDemand(); const b = calls().length;'
+     ' await m.refreshOnDemand(true); return [a, b, calls().length, m.ON_DEMAND_PACE.delay()]; } finally { window.ROUTER_STANDALONE = standalone; st.ui.latestOnDemand = latest; } })()',
+     '[1,1,2,10000]',
+     "#735: после отказа групп по запросу такт ждёт (5 → 10 с), хотя прежний ответ старый; negative: чтение после записи оператора (force) не ждёт"),
     ("schedule_live_refresh", '', '(() => { m.scheduleLiveRefresh(); m.scheduleLiveRefresh(250); return [...globalThis.__timers]; })()', '["timeout:1500","timeout:250"]', "планирование: такт 1.5 с или заданная задержка"),
     ("load_state", 'globalThis.__fetchReply["/api/state"] = { config: { X: "1" }, appVersion: "9" };', 'await (async () => { await m.loadState(); return [st.state.appVersion, named(), [...globalThis.__timers]]; })()', '["9",["renderAll"],["timeout:1500"]]', "первая загрузка: состояние целиком, полная перерисовка, опрос запланирован"),
     ("single_server_writes_gone", '', '["saveConfig", "action", "renderLiveCards", "tokenSpeedState"].filter((k) => k in m)', '[]',
@@ -198,7 +229,7 @@ PINS = [
     ("system_monitor_full_replaces", 'globalThis.__fetchReply["/api/system-monitor"] = MON();', 'await (async () => { await m.refreshSystemMonitor(); globalThis.__fetchReply["/api/system-monitor?since=1000"] = MON({ newestSample: 2000, samples: [{ time: 2000 }] }); await m.refreshSystemMonitor(); return [st.ui.latestSystemMonitor.samples.map((x) => x.time), calls().length]; })()', '[[2000],2]', "ответ без partial заменяет серию целиком"),
     ("system_monitor_render_side_effects", 'globalThis.__fetchReply["/api/system-monitor"] = MON();', 'await (async () => { await m.refreshSystemMonitor(); return [named(), globalThis.__clientsDyn?.innerHTML ?? null, F().topologyLlamaClientsCount.textContent]; })()', '[["refreshTopologyActivityState"],null,""]', "на доске после серии: активность пересчитана; negative: блок клиентов llama и их счётчик (одиночного сервера контроллера) не трогаются — их нет на странице с шага 6.9"),
     ("system_monitor_forgets_the_gone_form", 'globalThis.__fetchReply["/api/system-monitor"] = MON(); st.ui.topologyProxyFormOpen = true;', 'await (async () => { await m.refreshSystemMonitor(); return [named().length, st.ui.latestSystemMonitor.samples.length]; })()', '[1,2]', "формы своего порта нет (2026-11-07): старый флаг её открытости доску больше не держит — серия принята, доска пересчитана"),
-    ("system_monitor_failure_status", 'globalThis.__fetchReply["/api/system-monitor"] = { __status: 504, error: "slow" };', 'await (async () => { await m.refreshSystemMonitor(); return [F().systemMonitor.status.textContent, m.systemMonitorInflight]; })()', '["refresh failed: slow",false]', "negative: отказ серии — статус в панели, сторож снят"),
+    ("system_monitor_failure_status", 'globalThis.__fetchReply["/api/system-monitor"] = { __status: 504, error: "slow" };', 'await (async () => { await m.refreshSystemMonitor(); return [F().systemMonitor.status.textContent, m.MONITOR_PACE.inflight]; })()', '["refresh failed: slow",false]', "negative: отказ серии — статус в панели, сторож снят"),
     ("topology_monitor_guards", 'globalThis.__fetchReply["/api/system-monitor"] = MON();', 'await (async () => { await m.refreshTopologyMonitor(); const a = calls().length; m.startTopologyMonitor(); await new Promise((r) => setImmediate(r)); const b = calls().length; m.startSystemMonitor(); await new Promise((r) => setImmediate(r)); const c = calls().length; await m.refreshTopologyMonitor(); return [a, b, c, calls().length, [...globalThis.__timers], named().length]; })()', '[1,2,3,3,["interval:1000","interval:1000"],3]',
      "опрос доски: идёт, пока нет монитора системы; старт — раз в секунду; при запущенном мониторе системы опрос доски молчит (иначе два цикла тянули бы серию наперегонки)"),
     ("save_retention_clamps_and_posts", 'globalThis.__fetchReply["/api/system-monitor/settings"] = { monitor: MON({ samples: [] }) };', 'await (async () => { const inp = F().systemMonitorRetention; inp.value = "5"; await m.saveSystemMonitorRetention(); const a = [inp.value, calls()[0].body]; inp.value = "9999"; await m.saveSystemMonitorRetention(); return [...a, inp.value, calls()[1].body.retentionSeconds, st.ui.latestSystemMonitor.samples.length]; })()',

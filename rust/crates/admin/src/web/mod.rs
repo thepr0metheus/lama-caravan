@@ -1,6 +1,7 @@
 //! The board's server.
 
 pub mod access;
+pub mod admission;
 pub mod exchange;
 pub mod file_stream;
 pub mod gzip;
