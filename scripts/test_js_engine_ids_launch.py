@@ -65,7 +65,7 @@ const LIST = [
     },
   },
   {
-    number: 'E35', name: 'kt-test', engine: 'KTransformers', version: { kind: 'exact', value: '0.3.2' },
+    number: 'E35', rowId: 'r-e35', name: 'kt-test', engine: 'KTransformers', version: { kind: 'exact', value: '0.3.2' },
     resolvedVersion: '0.3.2', place: 3, assemblies: 0, commands: 0, missingMachines: [],
     launch: {
       command: '{adapter}/run_kt.sh --model {model} --port {port}',
@@ -243,10 +243,12 @@ await win.save();
 assert.equal(win.isOpen, true, 'refusal keeps window open');
 assert.ok(win.bodyHtml().includes('unknown placeholder'), 'refusal shown inside window');
 
-// Review & revert calls: review always sends { number, rev } of the opened revision, never a newer server rev
+// Review & revert calls: review sends the mark the controller takes (#714): the row's key, the opened revision and exactly its files
+const shownFiles = [{ name: 'run_kt.sh', sha256: 'd'.repeat(64) }];
 calls.length = 0;
 await win.review();
-assert.ok(calls.some(([p, m, b]) => p === '/api/engine-ids/adapter/review' && m === 'POST' && b.number === 'E35' && b.rev === 1), 'review sends explicit shown rev');
+const review = calls.find(([p, m]) => p === '/api/engine-ids/adapter/review' && m === 'POST');
+assert.deepEqual(review?.[2], { number: 'E35', rowId: 'r-e35', rev: 1, files: shownFiles }, 'review sends {number, rowId, rev, files} of the shown revision');
 
 // Stale-rev race in UI: window opened on v1; background list moves E35 to v2; clicking review still sends rev: 1
 win.open('E35');
@@ -257,7 +259,7 @@ e35.launch.adapter.revisions.push({ rev: 2, createdAt: 1734551000, reviewed: fal
 calls.length = 0;
 await win.review();
 const staleReview = calls.find(([p, m]) => p === '/api/engine-ids/adapter/review' && m === 'POST');
-assert.deepEqual(staleReview?.[2], { number: 'E35', rev: 1 }, 'review pins the revision opened in the window even after background update');
+assert.deepEqual(staleReview?.[2], { number: 'E35', rowId: 'r-e35', rev: 1, files: shownFiles }, 'review pins the revision opened in the window and its files even after background update');
 e35.launch.adapter = origAdapter;
 
 win.open('E34');

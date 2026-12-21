@@ -9,7 +9,7 @@ use super::engine_ids::EngineIdRoutes;
 use super::weight_endings::WeightEndingRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
-use crate::domain::engine_ids::EngineIds;
+use crate::domain::engine_ids::{EngineIds, MachinesSeenAt};
 use crate::fleet::adapter_assets::AdapterAssets;
 use crate::store::agent_access::AgentCall;
 use crate::web::{Exchange, Routes};
@@ -33,7 +33,8 @@ impl AgentEngineIdRoutes {
     };
 
     fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        AgentParamRoutes::reading(app, h, |doc, _| EngineIds::list(doc, &app.runners))
+        let at = MachinesSeenAt::new(app.now_whole(), app.paths.host_report_ttl);
+        AgentParamRoutes::reading(app, h, |doc, _| EngineIds::list_seen(doc, &app.runners, at))
     }
 
     fn adapter_file(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
@@ -51,7 +52,7 @@ impl AgentEngineIdRoutes {
         AgentParamRoutes::saving(app, h, |doc, call| {
             call.perform("engine_ids.write", json!({}), |call| {
                 call.require("engine_ids.write", &json!({}))?;
-                let answer = EngineIds::put(doc, &app.runners, &body)?;
+                let answer = EngineIds::put_as_agent(doc, &app.runners, &body)?;
                 WeightEndingRoutes::look_again(app);
                 Ok(answer)
             })

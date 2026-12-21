@@ -5,19 +5,30 @@
 mod adapter;
 mod adapter_ops;
 mod adapter_store;
+mod commands_take;
 mod crud;
 mod formats;
+mod install_brief;
 mod launch;
 mod migrate;
+mod offers;
+mod on_machines;
 mod own_line;
+mod row_key;
 mod slots;
+mod version;
 
 pub use adapter::{AdapterFile, AdapterReview, AdapterRevision, EngineIdAdapter};
 pub use adapter_store::AdapterStore;
 use formats::EngineIdFormats;
+pub use install_brief::{GitHubProject, InstallBrief};
 pub use launch::{EngineIdLaunch, LineRefusal};
 pub use migrate::EngineIdsMove;
+pub use offers::{CommandOffer, CommandOffers, OfferState, OfferWords};
+pub use on_machines::{MachinesSeenAt, OnMachines};
 pub use own_line::OwnLine;
+pub use row_key::RowKey;
+pub use version::EngineIdVersion;
 
 #[cfg(test)]
 mod tests;
@@ -30,102 +41,6 @@ use crate::store::base::Document;
 use rules::{AppError, Coerce, EngineFolder};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-
-/// Which version an engine ID runs on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EngineIdVersion {
-    /// Follows the version pinned by the engine's package.
-    Package,
-    /// Pinned to one exact installed version folder.
-    Exact(String),
-    /// No package version: an engine ID without an engine, or a runner that does not run from package versions.
-    None,
-}
-
-impl EngineIdVersion {
-    /// Serialized form stored in `engineIds.ids[*].version`.
-    pub fn json(&self) -> Value {
-        match self {
-            Self::Package => json!({"kind": "package"}),
-            Self::Exact(value) => json!({"kind": "exact", "value": value}),
-            Self::None => json!({"kind": "none"}),
-        }
-    }
-
-    /// Exact version string when `Exact`, `None` otherwise (`Package` follows the package pin).
-    pub fn exact(&self) -> Option<&str> {
-        match self {
-            Self::Exact(value) => Some(value.as_str()),
-            Self::Package | Self::None => None,
-        }
-    }
-
-    /// Concrete version string for display and machine checks, given the package's current `pin`.
-    pub fn resolved<'a>(&'a self, pin: Option<&'a str>) -> Option<&'a str> {
-        match self {
-            Self::Package => pin,
-            Self::Exact(value) => Some(value.as_str()),
-            Self::None => None,
-        }
-    }
-
-    pub(super) fn read_stored(raw: Option<&Value>) -> Result<Self, String> {
-        let obj = raw.and_then(Value::as_object).ok_or_else(|| "version is not an object".to_string())?;
-        match obj.get("kind").and_then(Value::as_str) {
-            Some("package") if obj.len() == 1 => Ok(Self::Package),
-            Some("none") if obj.len() == 1 => Ok(Self::None),
-            Some("exact") if obj.len() == 2 => {
-                let value = obj.get("value").and_then(Value::as_str).ok_or_else(|| "exact version lacks value".to_string())?;
-                if !EngineFolder::holds(value) {
-                    return Err(format!("exact version {value:?} names no folder"));
-                }
-                Ok(Self::Exact(value.to_string()))
-            }
-            _ => Err("unknown version shape".to_string()),
-        }
-    }
-
-    pub(super) fn read_input(
-        raw: Option<&Value>,
-        engine: Option<&str>,
-        pins: &EnginePins<'_>,
-        has_launch: bool,
-    ) -> Result<Self, AppError> {
-        let Some(eng) = engine else {
-            return match raw {
-                None => Ok(Self::None),
-                Some(said) => match Self::read_stored(Some(said)).map_err(AppError::new)? {
-                    Self::None => Ok(Self::None),
-                    Self::Package | Self::Exact(_) => Err(AppError::new("an engine id without an engine must use version none")),
-                },
-            };
-        };
-        let versioned = pins.packaged(eng) && pins.pin(eng).is_some();
-        if has_launch && !pins.packaged(eng) {
-            return match raw {
-                Some(said) => match Self::read_stored(Some(said)).map_err(AppError::new)? {
-                    ver @ Self::Exact(_) => Ok(ver),
-                    Self::Package | Self::None => {
-                        Err(AppError::new(format!("{eng} has custom launch outside the catalog: version must be exact")))
-                    }
-                },
-                None => Err(AppError::new(format!("{eng} has custom launch outside the catalog: version must be exact"))),
-            };
-        }
-        let parsed = match raw {
-            None => return Ok(if versioned { Self::Package } else { Self::None }),
-            Some(said) => Self::read_stored(Some(said)).map_err(AppError::new)?,
-        };
-        match (versioned, parsed) {
-            (true, ver @ (Self::Package | Self::Exact(_))) => Ok(ver),
-            (true, Self::None) => Err(AppError::new(format!("{eng} runs from package versions: choose package or exact"))),
-            (false, Self::None) => Ok(Self::None),
-            (false, Self::Package | Self::Exact(_)) => {
-                Err(AppError::new(format!("{eng} has no package versions: version must be none")))
-            }
-        }
-    }
-}
 
 /// One record in `engineIds.ids`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,12 +59,38 @@ pub struct EngineIdRow {
     pub launch: Option<EngineIdLaunch>,
     /// Optional weight file extensions declared by this engine ID (#719 step 4). Omitted from JSON when empty.
     pub weight_formats: Vec<String>,
+    /// Which making of the row it is (#714): a number given again is another row (`RowKey`).
+    pub key: RowKey,
+    /// An agent's offers of commands for the aliases, and how each stands (#714).
+    pub offers: CommandOffers,
 }
 
 impl EngineIdRow {
-    /// Construct a plain row with no name, custom launch, or weight formats (used by seeding and migration).
+    /// Construct a plain row with no name, custom launch, or weight formats (used by seeding and migration). Its key is its number's
+    /// (`RowKey::Legacy`): the seeding is read again on every reading until it is saved, and a key drawn there would change each time.
     pub(super) fn bare(number: String, engine: Option<String>, version: EngineIdVersion, place: i64) -> Self {
-        Self { number, name: None, engine, version, place, launch: None, weight_formats: Vec::new() }
+        Self {
+            number,
+            name: None,
+            engine,
+            version,
+            place,
+            launch: None,
+            weight_formats: Vec::new(),
+            key: RowKey::Legacy,
+            offers: CommandOffers::none(),
+        }
+    }
+
+    /// The key of this making of the row, as a list and a refusal say it.
+    pub fn row_id(&self) -> String {
+        self.key.word(&self.number)
+    }
+
+    /// Whether `other` runs the same engine: what the window «Команды алиасов» checks by default, since the flags of one engine are
+    /// not another's (#714). Two IDs with no engine run none in common.
+    pub fn same_engine(&self, other: &Self) -> bool {
+        self.engine.is_some() && self.engine == other.engine
     }
 
     /// Stored JSON representation of the record.
@@ -166,6 +107,10 @@ impl EngineIdRow {
         }
         if !self.weight_formats.is_empty() {
             Coerce::put(&mut out, "weightFormats", json!(self.weight_formats));
+        }
+        if let Some(fields) = out.as_object_mut() {
+            self.key.store(fields);
+            self.offers.store(fields);
         }
         out
     }
@@ -316,7 +261,10 @@ impl EngineIds {
             fields.get("place").and_then(Value::as_i64).ok_or_else(|| Self::unreadable(&format!("{number}: bad place")))?;
         let weight_formats = EngineIdFormats::read_stored(fields.get("weightFormats"))
             .map_err(|why| Self::unreadable(&format!("{number}: {why}")))?;
-        Ok(EngineIdRow { number: number.to_string(), name, engine, version, place, launch, weight_formats })
+        let key = RowKey::read_stored(fields.get(RowKey::FIELD)).map_err(|why| Self::unreadable(&format!("{number}: {why}")))?;
+        let offers = CommandOffers::read_stored(fields.get(CommandOffers::FIELD))
+            .map_err(|why| Self::unreadable(&format!("{number}: {why}")))?;
+        Ok(EngineIdRow { number: number.to_string(), name, engine, version, place, launch, weight_formats, key, offers })
     }
 
     fn unreadable(why: &str) -> AppError {
@@ -373,6 +321,8 @@ impl EngineIds {
             place,
             launch: None,
             weight_formats: Vec::new(),
+            key: RowKey::fresh()?,
+            offers: CommandOffers::none(),
         };
         state.ids.push(row.clone());
         doc.insert(Self::KEY.to_string(), state.value());

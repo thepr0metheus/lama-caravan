@@ -893,7 +893,7 @@ fn an_agent_drafts_and_starts_an_assembly_on_an_engine_id_with_its_own_line() {
     assert_eq!(stand.scout.book().starts, 0, "{refused}");
 
     stand.app.admin.saving(|doc| {
-        let read = json!({"number": number, "rev": 1});
+        let read = crate::tests::ReviewMark::of(doc, runners, &number);
         EngineIds::adapter_review(doc, runners, &read, &Author::Agent { id: "a2", name: "Reviewer" }, 1_001).unwrap();
     });
     let (status, started) = stand.post(&token, "/api/agent/cells/start", start(&draft, revision, "read"));
@@ -925,7 +925,7 @@ fn an_agent_saves_an_assembly_on_an_engine_id_whose_line_takes_the_commands_and_
     stand.app.admin.saving(|doc| {
         let saved = json!({"number": number, "files": [file]});
         EngineIds::adapter_save(doc, runners, &store, &saved, &Author::Agent { id: "a1", name: "Writer" }, 1_000).unwrap();
-        let read = json!({"number": number, "rev": 1});
+        let read = crate::tests::ReviewMark::of(doc, runners, &number);
         EngineIds::adapter_review(doc, runners, &read, &Author::Agent { id: "a2", name: "Reviewer" }, 1_001).unwrap();
     });
     let target = json!({"hostId": "box", "engineId": "lineengine", "modelId": MODEL, "gpuUuids": ["GPU-a"]});
@@ -976,7 +976,7 @@ fn an_agent_draft_on_an_engine_id_with_its_own_line_takes_the_files_of_its_weigh
         EngineIds::adapter_save(doc, runners, &store, &saved, &Author::Agent { id: "a1", name: "Writer" }, 1_000).unwrap();
     });
     stand.app.admin.saving(|doc| {
-        let read = json!({"number": number, "rev": 1});
+        let read = crate::tests::ReviewMark::of(doc, runners, &number);
         EngineIds::adapter_review(doc, runners, &read, &Author::Agent { id: "a2", name: "Reviewer" }, 1_001).unwrap();
     });
     let target = json!({"hostId": "box", "engineId": "lineengine", "modelId": MODEL, "gpuUuids": ["GPU-a"]});

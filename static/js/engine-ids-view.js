@@ -5,6 +5,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // files, review date without agent names, previous revisions with revert) and a «Launch…» button left of «Name…».
 import { AliasRefusal } from "./alias-refusal.js";
 import { EngineIdLabel } from "./engine-id-label.js";
+import { EngineIds } from "./engine-ids.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { Badge, Button } from "./ui-parts.js";
@@ -12,7 +13,7 @@ import { escapeHtml } from "./utils.js";
 
 export class EngineIdsView {
   /** The hook of each act on a row, written whole so the registry of hooks finds it. */
-  static HOOKS = { launch: "engine-ids-launch", name: "engine-ids-name", reassign: "engine-ids-reassign", delete: "engine-ids-delete" };
+  static HOOKS = { offers: "engine-ids-offers", launch: "engine-ids-launch", name: "engine-ids-name", reassign: "engine-ids-reassign", delete: "engine-ids-delete" };
   static SLOTS = /\{(home|adapter|model|host|port|name|extra|commands)\}/g;
 
   /** Highlight Caravan launch placeholders safely inside escaped command HTML. */
@@ -47,9 +48,11 @@ export class EngineIdsView {
     const fold = new Button({ kind: "icon", icon: folded ? "right" : "down", label: t(folded ? "engineIdsFoldOpen" : "engineIdsFoldShut"),
       attrs: `data-engine-ids-act="fold" aria-expanded="${!folded}" data-engines-focus="engine-ids-fold" data-t="engine-ids-fold"` }).html();
     const add = ids.admin() && ids.known ? new Button({ kind: "main", icon: "plus", text: t("engineIdsNew"), attrs: 'data-engine-ids-act="new" data-engines-focus="engine-ids-new" data-t="engine-ids-new"' }).html() : "";
+    // «Поставить движок» (#714): the words for an agent that installs an engine; they do not wait for the list, nothing in them is of it.
+    const install = ids.admin() ? new Button({ kind: "plain", icon: "plus", text: t("engineIdsInstall"), attrs: 'data-engine-ids-act="install" data-engines-focus="engine-ids-install" data-t="engine-ids-install"' }).html() : "";
     const sub = ids.known ? `<small>${escapeHtml(t("engineIdsSub", { n: ids.rows.length }))}</small>` : "";
     return `<section class="engine-ids${folded ? " is-folded" : ""}" id="engine-ids" data-t="engine-ids" data-t-state="${ids.state}" data-t-fold="${folded ? "folded" : "open"}"`
-      + ` aria-label="${escapeHtml(t("engineIdsTitle"))}"><div class="engine-ids-head">${fold}<h2>${escapeHtml(t("engineIdsTitle"))}</h2>${sub}<span class="engine-ids-grow"></span>${add}</div>`
+      + ` aria-label="${escapeHtml(t("engineIdsTitle"))}"><div class="engine-ids-head">${fold}<h2>${escapeHtml(t("engineIdsTitle"))}</h2>${sub}<span class="engine-ids-grow"></span>${install}${add}</div>`
       + (folded ? "" : `<div class="engine-ids-body">${this.bodyHtml()}</div>`) + `</section>`;
   }
 
@@ -159,11 +162,14 @@ export class EngineIdsView {
     const number = escapeHtml(row.number), hasLaunch = !!row.launch, open = hasLaunch && this.ids.expanded?.has(row.number);
     const act = (kind, key, act) => new Button({ kind, text: t(key), attrs: `data-engine-ids-act="${act}" data-engine-ids-id="${number}" data-engines-focus="engine-ids-${act}:${number}" data-t="${EngineIdsView.HOOKS[act]}" data-t-id="${number}"`, disabled: !!this.ids.busy }).html();
     const launchBtn = hasLaunch ? act("plain", "engineIdsLaunchBtn", "launch") : "";
-    const acts = admin ? `<td class="engine-ids-acts">${launchBtn}${act("plain", "engineIdsName", "name")}${act("plain", "engineIdsReassign", "reassign")}${act("danger", "engineIdsDelete", "delete")}</td>` : "<td></td>";
+    const offered = EngineIds.offered(row);
+    const takeBtn = offered ? act("main", "engineIdsOffersTake", "offers") : "";
+    const offers = offered ? `<span class="eid-offered" data-t="engine-ids-offered" data-t-id="${number}">${escapeHtml(t("engineIdsOffered", { n: offered }))}</span>` : "";
+    const acts = admin ? `<td class="engine-ids-acts">${takeBtn}${launchBtn}${act("plain", "engineIdsName", "name")}${act("plain", "engineIdsReassign", "reassign")}${act("danger", "engineIdsDelete", "delete")}</td>` : "<td></td>";
     const grip = admin ? `<span class="engine-ids-grip" title="${escapeHtml(t("engineIdsGrip"))}" aria-hidden="true">${CaravanIcon.html("grip")}</span>` : "";
     const engine = row.engine ? escapeHtml(this.engineName(row.engine)) : escapeHtml(t("paramsEngineNone"));
     const mainRow = `<tr${open ? ' class="eid-row-open"' : ""}${admin ? ` draggable="true" data-engine-id-drag="${number}" data-engine-id-drop="${number}"` : ""} data-t="engine-ids-row" data-t-id="${number}">`
-      + `<td class="engine-ids-gripcell">${grip}</td><td>${new EngineIdLabel(row).html()}</td><td>${engine}</td><td>${this.versionHtml(row, open)}</td>`
+      + `<td class="engine-ids-gripcell">${grip}</td><td>${new EngineIdLabel(row).html()}</td><td>${engine}</td><td>${this.versionHtml(row, open)}${offers}</td>`
       + `<td class="engine-ids-num" data-t="engine-ids-assemblies">${Number(row.assemblies) || 0}</td><td class="engine-ids-num" data-t="engine-ids-commands">${Number(row.commands) || 0}</td>`
       + `<td>${this.missingHtml(row)}</td>${acts}</tr>`;
     return open ? mainRow + this.detailRowHtml(row, admin) : mainRow;

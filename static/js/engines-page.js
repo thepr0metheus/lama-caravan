@@ -87,7 +87,7 @@ export class EnginesPage {
     // card's versions and the update window read who takes what.
     this.ids = new EngineIds({ call: get, admin: () => this.role === "admin", paint: () => this.paintIds(), changed: () => this.idsRead() });
     this.idChoices = new EngineIdChoices({ engines: () => this.engines, fleet: (id) => this.installed.fleet(id) });
-    this.idWindows = new EngineIdWindows({ doc, ids: this.ids, choices: this.idChoices });
+    this.idWindows = new EngineIdWindows({ doc, ids: this.ids, choices: this.idChoices, machines: () => this.installed.machines() });
     this.idsDrag = new EngineIdsDrag({ doc, ids: this.ids });
     const anywhere = (id) => EngineStanding.anywhere(id, { runners: state?.runners, nodes: topology?.nodes || [], read: this.machines.state,
                                                           installed: this.installed.machines(), runnerOf: cellRunnerId });
@@ -218,7 +218,8 @@ export class EnginesPage {
     if (this.update.open) this.paintUpdate();
   }
 
-  /** A press in the block «Engine IDs»: fold, «＋ Engine ID», and an ID's «Name…», «Reassign…», «Delete»; «to the block» from the card. */
+  /** A press in the block «Engine IDs»: fold, «Поставить движок», «＋ Engine ID», and an ID's «Принять команды», «Name…», «Reassign…»,
+   *  «Delete»; «to the block» from the card. */
   idsClicked(target) {
     const press = target.closest("[data-engine-ids-act]");
     if (!press) return false;
@@ -230,6 +231,8 @@ export class EnginesPage {
       this.doc.getElementById?.("engine-ids")?.scrollIntoView?.({ block: "start" });
     } else if (this.role === "admin") {
       if (act === "new") this.idWindows.openNew();
+      else if (act === "install") this.idWindows.openInstall();
+      else if (act === "offers") void this.idWindows.openOffers(number);
       else if (act === "launch") this.idWindows.openLaunch(number);
       else if (act === "revert-adapter") void this.ids.write("adapter/revert", { number, rev: Number(press.dataset.engineIdsRev) }, { show: true });
       else if (act === "name") this.idWindows.openName(number);

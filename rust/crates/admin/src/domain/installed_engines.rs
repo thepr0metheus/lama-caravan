@@ -10,6 +10,34 @@ use serde_json::{Map, Value, json};
 /// controller's disk and on every drawing of the machine.
 pub struct InstalledEngines;
 
+/// What a machine's list says of one version of an engine (#714). Each case is its own word: an install that failed, a list nobody
+/// sent and a version that is not there are never drawn as one another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// Installed whole: the word `installed`, in a folder by its full path.
+    Installed(String),
+    /// Another word of the list: `installing`, `failed`, `interrupted`, `unreadable`.
+    Said(&'static str),
+    /// The list is known and names no such version.
+    Absent,
+    /// No list (`null`: a scout before 2.56.0, or none reported yet), or one at its bound that names no such version.
+    Unknown,
+}
+
+impl Standing {
+    const UNREADABLE: &'static str = "unreadable";
+
+    /// Its word, as `onMachines` says it.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Self::Installed(_) => "installed",
+            Self::Said(word) => word,
+            Self::Absent => "absent",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 impl InstalledEngines {
     const MOST: usize = 64;
     /// How an install stands: the scout's words (`MarkState`, and its two readings of a mark it cannot take as one).
@@ -53,16 +81,36 @@ impl InstalledEngines {
     /// engine runs on (`rules::EngineHome::ENV`) when it is the version in use (`EngineUse`). None when the list names no such version,
     /// names it otherwise (failed, interrupted, installing), or is not known (`null`, a scout before 2.56.0).
     pub fn folder(installed: Option<&Value>, engine: &str, version: &str) -> Option<String> {
-        let rows = installed.and_then(Value::as_array)?;
+        match Self::standing(installed, engine, version) {
+            Standing::Installed(path) => Some(path),
+            Standing::Said(_) | Standing::Absent | Standing::Unknown => None,
+        }
+    }
+
+    /// What the machine's list says of `engine`'s `version` (#714): the one reading of it, which `folder` and an engine ID's
+    /// `onMachines` both take. The words are the folder's own: a folder named otherwise, by case too, is another version.
+    pub fn standing(installed: Option<&Value>, engine: &str, version: &str) -> Standing {
+        let Some(rows) = installed.and_then(Value::as_array) else {
+            return Standing::Unknown;
+        };
         let said = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).map(str::to_string);
-        rows.iter()
-            .find(|row| {
-                said(row, "engine").as_deref() == Some(engine)
-                    && said(row, "version").as_deref() == Some(version)
-                    && said(row, "state").as_deref() == Some("installed")
-            })
-            .and_then(|row| said(row, "path"))
-            .filter(|path| path.starts_with('/'))
+        let found = rows
+            .iter()
+            .find(|row| said(row, "engine").as_deref() == Some(engine) && said(row, "version").as_deref() == Some(version));
+        let Some(row) = found else {
+            // A list at its bound may have left the version out: one more row could be it.
+            return if rows.len() >= Self::MOST { Standing::Unknown } else { Standing::Absent };
+        };
+        let state = said(row, "state");
+        match Self::STATES.iter().find(|word| Some(**word) == state.as_deref()).copied() {
+            Some("installed") => match said(row, "path").filter(|path| path.starts_with('/')) {
+                Some(path) => Standing::Installed(path),
+                // Installed by its word, in no folder a start can find: nothing runs there, and it is not absent either.
+                None => Standing::Said(Standing::UNREADABLE),
+            },
+            Some(word) => Standing::Said(word),
+            None => Standing::Said(Standing::UNREADABLE),
+        }
     }
 
     /// The versions of `engine` the machine's list says are installed there whole, in its order: none when it names none so, and none for

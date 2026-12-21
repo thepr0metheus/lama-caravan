@@ -549,3 +549,24 @@
 .engine-update-card { display: grid; align-content: start; gap: var(--ui-s2); padding: var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
 .engine-update-card h3, .engine-update-card p { margin: 0; }
 .engine-update-card-acts { display: flex; flex-wrap: wrap; gap: var(--ui-s2); }
+
+/* ── «Поставить движок» and «Принять команды» (#714, tokens only) ── */
+.eid-offered { display: block; margin-top: 2px; color: var(--ui-act-strong); font: 600 var(--ui-fs-fact)/1.3 var(--ui-font); }
+.engine-id-window.engine-install-window { width: min(980px, calc(100vw - 32px)); }
+.launch-editor .engine-install-field { display: grid; gap: var(--ui-s1); margin: 0 0 var(--ui-s3); }
+.engine-install-field > span { color: var(--ui-muted); font: 600 var(--ui-fs-label)/1.2 var(--ui-font); }
+.launch-editor .engine-install-text { min-height: 300px; resize: vertical; font: 500 var(--ui-fs-fact)/1.5 var(--ui-mono); white-space: pre-wrap; }
+.engine-install-hint { margin: calc(-1 * var(--ui-s2)) 0 var(--ui-s3); color: var(--ui-bad); font-size: var(--ui-fs-fact); }
+.engine-install-note { margin: 0; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.engine-offers-list { display: grid; gap: var(--ui-s1); margin: 0; padding: 0; list-style: none; }
+.engine-offers-row { display: grid; gap: var(--ui-s1); padding: var(--ui-s2) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
+.engine-offers-row.is-off { color: var(--ui-muted); }
+.launch-editor .engine-offers-row > label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2); margin: 0; }
+.engine-offers-row code { font: 500 var(--ui-fs-fact)/1.4 var(--ui-mono); overflow-wrap: anywhere; }
+.engine-offers-name { font-weight: 600; }
+.engine-offers-arrow, .engine-offers-nobox { color: var(--ui-muted); }
+.engine-offers-why { padding-inline-start: var(--ui-s5); color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.engine-offers-moved { margin: 0 0 var(--ui-s2); color: var(--ui-busy); font-size: var(--ui-fs-fact); }
+.engine-offers-places { display: grid; gap: 2px; padding-inline-start: var(--ui-s5); font-size: var(--ui-fs-fact); }
+.engine-offers-place { display: inline-block; min-width: 3.5em; color: var(--ui-muted); font-weight: 600; }
+.engine-offers-none { color: var(--ui-muted); }

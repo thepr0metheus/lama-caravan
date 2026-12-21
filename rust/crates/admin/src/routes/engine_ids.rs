@@ -1,15 +1,17 @@
-//! Engine ID endpoints (`/api/engine-ids*`, issues #648 and #719): any signed-in account reads `GET /api/engine-ids` and
-//! `GET /api/engine-ids/adapter/file`; administrator writes (`preview`, `put`, `remove`, `order`, `adapter/{save,review,revert}`)
-//! are enforced by `RouteAccess`.
+//! Engine ID endpoints (`/api/engine-ids*`, issues #648, #719 and #714): any signed-in account reads `GET /api/engine-ids` and
+//! `GET /api/engine-ids/adapter/file`; administrator writes (`preview`, `put`, `remove`, `order`, `adapter/{save,review,revert}`,
+//! the window «Команды алиасов»: `commands/{preview,take}`, `offers/decline`, and the words of «Поставить движок»: `install-brief`) are
+//! enforced by `RouteAccess`: a reader's POST is refused, and an agent's token opens none of them.
 
 use super::asked::Asked;
 use super::weight_endings::WeightEndingRoutes;
 use crate::app::App;
 use crate::domain::author::Author;
-use crate::domain::engine_ids::EngineIds;
+use crate::domain::engine_ids::{EngineIds, InstallBrief, MachinesSeenAt};
 use crate::fleet::adapter_assets::AdapterAssets;
+use crate::fleet::cell_page::CellPages;
 use crate::web::{Exchange, Routes};
-use rules::AppError;
+use rules::{AppError, Coerce};
 use serde_json::{Value, json};
 
 /// Engine ID HTTP routes.
@@ -27,6 +29,10 @@ impl EngineIdRoutes {
             ("/api/engine-ids/adapter/save", Self::adapter_save),
             ("/api/engine-ids/adapter/review", Self::adapter_review),
             ("/api/engine-ids/adapter/revert", Self::adapter_revert),
+            ("/api/engine-ids/commands/preview", Self::commands_preview),
+            ("/api/engine-ids/commands/take", Self::commands_take),
+            ("/api/engine-ids/offers/decline", Self::offers_decline),
+            ("/api/engine-ids/install-brief", Self::install_brief),
         ],
         delete: &[],
     };
@@ -56,7 +62,8 @@ impl EngineIdRoutes {
     }
 
     fn list(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
-        h.ok(&app.admin.read(|doc| EngineIds::list(doc, &app.runners))?);
+        let at = MachinesSeenAt::new(app.now_whole(), app.paths.host_report_ttl);
+        h.ok(&app.admin.read(|doc| EngineIds::list_seen(doc, &app.runners, at))?);
         Ok(())
     }
 
@@ -120,5 +127,37 @@ impl EngineIdRoutes {
     fn adapter_revert(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
         h.ok(&app.admin.saving(|doc| EngineIds::adapter_revert(doc, &app.runners, &body))?);
         Ok(())
+    }
+
+    fn commands_preview(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        h.ok(&app.admin.read(|doc| EngineIds::commands_preview(doc, &app.runners, &body))?);
+        Ok(())
+    }
+
+    fn commands_take(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        h.ok(&app.admin.saving(|doc| EngineIds::commands_take(doc, &app.runners, &body))?);
+        Ok(())
+    }
+
+    fn offers_decline(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        h.ok(&app.admin.saving(|doc| EngineIds::offers_decline(doc, &app.runners, &body))?);
+        Ok(())
+    }
+
+    /// The words for an agent that installs an engine (#714): they write nothing, and say the caravan at the address the page reached.
+    fn install_brief(app: &App, h: &mut Exchange<'_>, body: Value) -> Result<(), AppError> {
+        let caravan = Self::caravan(h)?;
+        h.ok(&app.admin.read(|doc| InstallBrief::answer(doc, &body, &caravan))?);
+        Ok(())
+    }
+
+    /// The caravan's address as the asking page reached it: its `Host`, over https when the reverse proxy says the browser asked so.
+    fn caravan(h: &Exchange<'_>) -> Result<String, AppError> {
+        let host = h.head().headers.text_of("Host");
+        let host = Coerce::strip(&host);
+        if host.is_empty() || !host.chars().all(|letter| letter.is_ascii_alphanumeric() || ".-:[]".contains(letter)) {
+            return Err(AppError::new("the request names no address of the caravan in its Host"));
+        }
+        Ok(format!("{}://{host}", if CellPages::over_https(h.head()) { "https" } else { "http" }))
     }
 }

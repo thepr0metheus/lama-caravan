@@ -67,7 +67,7 @@ fn adapter(app: &App, number: &str, reviewed: bool) {
 /// The first revision of the adapter of engine ID `number`, read and marked by another agent than its writer.
 fn review(app: &App, number: &str) {
     app.admin.saving(|doc| {
-        let read = json!({"number": number, "rev": 1});
+        let read = crate::tests::ReviewMark::of(doc, &app.runners, number);
         EngineIds::adapter_review(doc, &app.runners, &read, &Author::Agent { id: "a2", name: "Reviewer" }, 5001).unwrap();
     });
 }

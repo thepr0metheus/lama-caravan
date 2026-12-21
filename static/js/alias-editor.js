@@ -203,7 +203,7 @@ export class AliasEditor {
     const d = this.draft;
     if (!d.part && d.type !== "file") return "";
     const examples = this.result() && this.probe?.answer?.examples?.[number]?.places;
-    return [["card", "GPU"], ["ram", t("partPlaceRam")], ["ssd", "SSD"]].map(([place, label]) => {
+    return AliasCommandText.PLACES.map(({ place, word, key }) => [place, key ? t(key) : word]).map(([place, label]) => {
       const value = AliasCommandText.join(d.typed[number]?.places?.[place]);
       return `<label class="alias-command"><span>${escapeHtml(label)}</span><input type="text" spellcheck="false" data-alias-place="${place}" value="${escapeHtml(value)}"${this.off()}><code data-part-example>${escapeHtml(examples?.[place]?.line || "")}</code></label>`;
     }).join("");

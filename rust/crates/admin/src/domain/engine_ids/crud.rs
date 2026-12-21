@@ -1,7 +1,7 @@
 //! `/api/engine-ids` operations: list, preview reassignment impact, put (create, rename, reassign, copy commands), remove, and reorder.
 
-use super::{EngineIdFormats, EngineIdLaunch, EngineIdRow, EngineIdVersion, EngineIds, EngineIdsState};
-use crate::domain::aliases::{AliasCommandRule, AliasTemplate};
+use super::offers::{CommandOffers, CommandTarget};
+use super::{EngineIdFormats, EngineIdLaunch, EngineIdRow, EngineIdVersion, EngineIds, EngineIdsState, OnMachines, RowKey};
 use crate::domain::engine_adds::EngineAdds;
 use crate::domain::engine_catalog::EngineCatalog;
 use crate::domain::engine_choices::EnginePins;
@@ -19,6 +19,7 @@ struct EngineIdDraft {
     version: EngineIdVersion,
     launch: Option<EngineIdLaunch>,
     weight_formats: Vec<String>,
+    offers: CommandOffers,
 }
 
 impl EngineIds {
@@ -34,9 +35,10 @@ impl EngineIds {
         let resolved = row.engine.as_deref().and_then(|eng| row.version.resolved(pins.pin(eng)));
         let assemblies = Self::assemblies_of(doc, &row.number);
         let commands = Self::commands_of(doc, &row.number);
-        let missing = Self::missing_machines(doc, row.engine.as_deref(), resolved);
+        let missing = Self::on_machines(doc, pins, row).missing();
         let mut out = json!({
             "number": row.number,
+            "rowId": row.row_id(),
             "name": row.name,
             "engine": row.engine,
             "version": row.version.json(),
@@ -52,6 +54,7 @@ impl EngineIds {
         if !row.weight_formats.is_empty() {
             Coerce::put(&mut out, "weightFormats", json!(row.weight_formats));
         }
+        Coerce::put(&mut out, CommandOffers::FIELD, row.offers.json());
         out
     }
 
@@ -76,6 +79,7 @@ impl EngineIds {
                     .find(|r| r.number == num)
                     .cloned()
                     .ok_or_else(|| AppError::with_status(format!("no engine id {num}"), 404))?;
+                RowKey::check(&found, body, false)?;
                 Some(found)
             }
         };
@@ -106,7 +110,11 @@ impl EngineIds {
             Self::check_target_commands(doc, registry, source, engine.as_deref())?;
         }
         let weight_formats = EngineIdFormats::parse_field(fields, existing.as_ref())?;
-        Ok(EngineIdDraft { existing, copy_from, name, engine, version, launch, weight_formats })
+        let label = existing.as_ref().map_or(CommandTarget::NEW, |row| row.number.as_str());
+        let target = CommandTarget { doc, registry, label, engine: engine.as_deref(), launch: launch.as_ref() };
+        let kept = existing.as_ref().map_or_else(CommandOffers::none, |row| row.offers.clone());
+        let offers = CommandOffers::offered(kept, fields.get(CommandOffers::FIELD), &target)?;
+        Ok(EngineIdDraft { existing, copy_from, name, engine, version, launch, weight_formats, offers })
     }
 
     fn parse_launch(fields: &Map<String, Value>, existing: Option<&EngineIdRow>) -> Result<Option<EngineIdLaunch>, AppError> {
@@ -139,32 +147,6 @@ impl EngineIds {
         } else {
             EngineIdVersion::read_input(None, engine, pins, has_launch)
         }
-    }
-
-    /// Check the raw commands that would reach the target before touching the ID, its slots or any alias.
-    /// Reading through the alias list would silently skip a row if even one of its commands failed to parse.
-    fn check_target_commands(
-        doc: &Document,
-        registry: &RunnerRegistry,
-        source: &str,
-        engine: Option<&str>,
-    ) -> Result<(), AppError> {
-        let entries = doc.get("paramEntries").and_then(Value::as_object);
-        for (id, entry) in entries.into_iter().flatten() {
-            let Some(command) = entry.get("commands").and_then(|commands| commands.get(source)).filter(|cmd| !cmd.is_null())
-            else {
-                continue;
-            };
-            AliasTemplate::read(entry.get("template"))
-                .and_then(|template| {
-                    let part = crate::domain::aliases::AliasPart::read(entry.get("part"), &template)?;
-                    let parsed = AliasCommandRule::for_alias(command, &template, part.as_ref(), registry, source, engine)?;
-                    let role = crate::domain::aliases::Aliases::parse_role_field(entry.get("role"))?;
-                    parsed.check_places(role, source)
-                })
-                .map_err(|error| AppError { message: format!("alias {id}: {error}"), ..error })?;
-        }
-        Ok(())
     }
 
     fn parse_engine(
@@ -216,7 +198,7 @@ impl EngineIds {
             Self::parse_draft(doc, registry, &state, body)?;
         let pins = EnginePins::of(doc, registry)?;
         let resolved = engine.as_deref().and_then(|eng| version.resolved(pins.pin(eng)));
-        let missing = Self::missing_machines(doc, engine.as_deref(), resolved);
+        let missing = OnMachines::of(doc, engine.as_deref(), resolved).missing();
         let (number, assemblies, commands, engine_changed, version_changed, warning) = match existing {
             None => (Value::Null, Vec::new(), Vec::new(), false, false, None),
             Some(prev) => {
@@ -255,12 +237,21 @@ impl EngineIds {
         if state.ids.len() >= Self::MOST && body.get("number").filter(|v| !v.is_null()).is_none() {
             return Err(AppError::new("engine id list is full"));
         }
-        let EngineIdDraft { existing, copy_from, name, engine, version, launch, weight_formats } =
+        let EngineIdDraft { existing, copy_from, name, engine, version, launch, weight_formats, offers } =
             Self::parse_draft(doc, registry, &state, body)?;
         let saved = match existing {
             Some(prev) => {
-                let updated =
-                    EngineIdRow { number: prev.number.clone(), name, engine, version, place: prev.place, launch, weight_formats };
+                let updated = EngineIdRow {
+                    number: prev.number.clone(),
+                    name,
+                    engine,
+                    version,
+                    place: prev.place,
+                    launch,
+                    weight_formats,
+                    key: prev.key.clone(),
+                    offers,
+                };
                 if let Some(slot) = state.ids.iter_mut().find(|r| r.number == prev.number) {
                     *slot = updated.clone();
                 }
@@ -268,7 +259,9 @@ impl EngineIds {
             }
             None => {
                 let place = state.ids.iter().map(|r| r.place).max().unwrap_or(0) + 1; // absent-ok: first row takes place 1
-                let created = EngineIdRow { number: state.issue(doc), name, engine, version, place, launch, weight_formats };
+                let key = RowKey::fresh()?;
+                let number = state.issue(doc);
+                let created = EngineIdRow { number, name, engine, version, place, launch, weight_formats, key, offers };
                 state.ids.push(created.clone());
                 created
             }
@@ -286,36 +279,21 @@ impl EngineIds {
         Ok(out)
     }
 
-    fn parse_copy_from(state: &EngineIdsState, body: &Value, is_edit: bool) -> Result<Option<String>, AppError> {
-        let Some(raw) = body.get("copyCommandsFrom").filter(|v| !v.is_null()) else {
-            return Ok(None);
-        };
-        let source = raw
-            .as_str()
-            .map(Coerce::strip)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| AppError::new("copyCommandsFrom must be an engine id number"))?;
-        if is_edit {
-            return Err(AppError::new("copyCommandsFrom is only for a new engine id"));
+    /// `put` of an agent (`POST /api/agent/engine-ids/put`, #714): as an operator's, but `"launch": null` on a row with an adapter is
+    /// refused with 409 — a person erases a line and its adapter, on the page.
+    pub fn put_as_agent(doc: &mut Document, registry: &RunnerRegistry, body: &Value) -> Result<Value, AppError> {
+        let number = body.get("number").and_then(Value::as_str).map(Coerce::strip);
+        if body.get("launch").is_some_and(Value::is_null)
+            && let Some(number) = number
+            && let Some(row) = Self::find(doc, registry, number)?
+            && row.launch.as_ref().is_some_and(|launch| launch.adapter.is_some())
+        {
+            return Err(AppError::with_status(
+                format!("the launch line of {number} and its adapter are erased only on the caravan's page, by a person"),
+                409,
+            ));
         }
-        if !state.ids.iter().any(|r| r.number == source) {
-            return Err(AppError::with_status(format!("no engine id {source}"), 404));
-        }
-        Ok(Some(source.to_string()))
-    }
-
-    fn copy_commands(doc: &mut Document, from: &str, to: &str) -> Result<(), AppError> {
-        let Some(entries) = doc.get_mut("paramEntries").and_then(Value::as_object_mut) else {
-            return Ok(());
-        };
-        for entry in entries.values_mut() {
-            if let Some(cmds) = entry.get_mut("commands").and_then(Value::as_object_mut)
-                && let Some(cmd) = cmds.get(from).cloned()
-            {
-                cmds.insert(to.to_string(), cmd);
-            }
-        }
-        Ok(())
+        Self::put(doc, registry, body)
     }
 
     /// Remove an engine ID (`POST /api/engine-ids/remove`). Refused with 409 naming its assemblies while any assembly uses it. The marks

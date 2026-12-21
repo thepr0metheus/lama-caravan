@@ -309,6 +309,23 @@ fn a_removal_keeps_the_machines_list_at_once_and_a_refusal_keeps_its_status() {
     );
 }
 
+/// The owner's question of #714: a version of an engine an engine ID starts by its own line — no package of the caravan, as
+/// PolyStrata's — is removed by the same route as any version. The controller asks no catalog; the scout removes a folder with the
+/// installer's mark, which such an install writes too.
+#[test]
+fn a_version_of_an_engine_with_no_package_is_removed_as_any_other() {
+    let answer = json!({"ok": true, "engine": "polystrata", "version": "v0.2.20-poly.15",
+        "removed": "/home/u/engines/polystrata/v0.2.20-poly.15", "installed": []});
+    let scout = WholeScout::answering("200 OK", &answer);
+    let (_folder, app) = with_machine("installs-own-line", &scout.address, "2.56.0");
+    assert!(!app.runners.knows("polystrata"), "no package of the caravan describes it");
+    let asked = json!({"hostId": "box", "engine": "polystrata", "version": "v0.2.20-poly.15"});
+    let removed = EngineInstalls::of(&app).uninstall(&asked).unwrap();
+    assert_eq!(removed["removed"], json!("/home/u/engines/polystrata/v0.2.20-poly.15"));
+    let request = scout.asked().remove(0);
+    assert!(request.ends_with(r#"{"engine": "polystrata", "version": "v0.2.20-poly.15"}"#), "{request}");
+}
+
 #[test]
 fn the_job_is_followed_from_where_the_reader_stands() {
     let scout = WholeScout::answering("200 OK", &json!({"running": true, "lines": ["one"], "next": 6, "dropped": 0}));

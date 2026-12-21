@@ -3365,7 +3365,7 @@
             "agentToken": []
           }
         ],
-        "description": "List engine IDs, version selections, optional `launch` / adapter metadata (without file contents), and optional `weightFormats` (omitted when empty). Available to an authenticated agent.",
+        "description": "List engine IDs, version selections, optional `launch` / adapter metadata (without file contents), and optional `weightFormats` (omitted when empty). Available to an authenticated agent. Each row also says `rowId` (the key of the row's making: `r-` and 16 hex digits, or `legacy-<number>` for a row made before keys, #714) and `commandOffers` (`[{alias, command | none, state}]`, `state` one of `waiting`, `taken`, `declined`; `[]` when none). `onMachines` says, for each machine whose scout runs assemblies, `{hostId, name, online, state}`: `state` is `installed` (the machine's list names the version `installed` in a full path), `installing`, `failed`, `interrupted`, `unreadable` (the list's word; `installed` without a full path reads `unreadable`), `absent` (the list is known and does not name it) or `unknown` (no list, or a list of 64 rows without it); `online` whether the machine's last report is fresh. `missingMachines` is read from the same words: every machine whose state is not `installed`. Write answers carry no `onMachines`: liveness is counted at a reading.",
         "x-caravan-agent-tool": "engine_ids_list",
         "x-caravan-agent-actions": []
       }
@@ -7598,7 +7598,7 @@
           "admin",
           "viewer"
         ],
-        "description": "Returns `engineIds` sorted by `place`: `number` (`E1`, `E2`, ...; a deleted row's number goes to the next new row), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, optional `launch` (`command`, `health`, and `adapter` metadata without file contents), and optional `weightFormats` (omitted when empty)."
+        "description": "Returns `engineIds` sorted by `place`: `number` (`E1`, `E2`, ...; a deleted row's number goes to the next new row), optional `name`, `engine` (`null` for a command-only group), `version` (`package`, `exact`, or `none`), `resolvedVersion`, `assemblies` count, `commands` count, `missingMachines`, optional `launch` (`command`, `health`, and `adapter` metadata without file contents), and optional `weightFormats` (omitted when empty). Each row also says `rowId` (the key of the row's making: `r-` and 16 hex digits, or `legacy-<number>` for a row made before keys, #714) and `commandOffers` (`[{alias, command | none, state}]`, `state` one of `waiting`, `taken`, `declined`; `[]` when none). `onMachines` says, for each machine whose scout runs assemblies, `{hostId, name, online, state}`: `state` is `installed` (the machine's list names the version `installed` in a full path), `installing`, `failed`, `interrupted`, `unreadable` (the list's word; `installed` without a full path reads `unreadable`), `absent` (the list is known and does not name it) or `unknown` (no list, or a list of 64 rows without it); `online` whether the machine's last report is fresh. `missingMachines` is read from the same words: every machine whose state is not `installed`. Write answers carry no `onMachines`: liveness is counted at a reading."
       }
     },
     "/api/engine-ids/preview": {
@@ -7732,6 +7732,31 @@
                   },
                   "weightFormats": {
                     "description": "Optional list of weight file extensions declared by this engine ID (e.g. `[\"strata\"]`); omitted preserves existing list, `[]` or `null` clears."
+                  },
+                  "rowId": {
+                    "type": "string",
+                    "description": "The key of the row's making the caller was shown (`rowId` of the list, #714). Optional here; a key of another making answers 409 and writes nothing."
+                  },
+                  "commandOffers": {
+                    "type": "array",
+                    "description": "Offers of commands for the ID's aliases (#714): `{alias, command}` (the alias's full command by its template, checked by the dictionary's rule) or `{alias, none}` (why the engine has none, 1–200 characters). One offer per alias. The list adds to the row's offers: an alias it names gets the new offer in place of its waiting one, and the offers it does not name stay; an offer for an alias a person took or declined answers 409. A row keeps at most 512 offers, counted after the put: more answers 400 and writes nothing. Omitted or `[]` keeps the offers; `null` answers 400: an agent never drops an offer, a person declines it. Refused on a launch line without `{commands}`.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "alias": {
+                          "type": "string"
+                        },
+                        "command": {
+                          "type": "object"
+                        },
+                        "none": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "alias"
+                      ]
+                    }
                   }
                 },
                 "description": "The fields the handler reads. Not described yet: the shape of this value is level 2 of the API description."
@@ -7795,7 +7820,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Without `number`, mints a new `E<n>` ID with the smallest number no engine ID holds and no saved assembly names (optionally copying alias commands from `copyCommandsFrom` in one write). With `number`, updates `name`, `engine`, `version`, optional `launch` (`command`, `health`) without erasing an existing `adapter` unless `adapter: null` is sent explicitly, or optional `weightFormats` (omitted preserves existing, `[]`/`null` clears); duplicate names are refused with 409 naming the holder. With `launch`, an engine outside the catalog is accepted if its folder name is valid and `version` is `exact`. Any valid word in `weightFormats` is saved (HTTP 200); when saved words carry a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists."
+        "description": "Without `number`, mints a new `E<n>` ID with the smallest number no engine ID holds and no saved assembly names (optionally copying alias commands from `copyCommandsFrom` in one write). With `number`, updates `name`, `engine`, `version`, optional `launch` (`command`, `health`) without erasing an existing `adapter` unless `adapter: null` is sent explicitly, or optional `weightFormats` (omitted preserves existing, `[]`/`null` clears); duplicate names are refused with 409 naming the holder. With `launch`, an engine outside the catalog is accepted if its folder name is valid and `version` is `exact`. Any valid word in `weightFormats` is saved (HTTP 200); when saved words carry a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists. With `number`, a `rowId` of another making answers 409 and writes nothing (#714)."
       }
     },
     "/api/engine-ids/remove": {
@@ -19814,6 +19839,10 @@
                     "items": {
                       "type": "object"
                     }
+                  },
+                  "rowId": {
+                    "type": "string",
+                    "description": "The key of the row's making the caller was shown (`rowId` of the list, #714). Optional here; a key of another making answers 409 and writes nothing."
                   }
                 },
                 "description": "Engine ID number and list of flat adapter files (1..=16, <=256 KiB each, <=1 MiB total).",
@@ -19854,7 +19883,7 @@
     "/api/engine-ids/adapter/review": {
       "post": {
         "operationId": "post_api_engine_ids_adapter_review",
-        "summary": "Approve an engine ID adapter revision for launch",
+        "summary": "Approve the active engine ID adapter revision for launch",
         "tags": [
           "engines"
         ],
@@ -19868,14 +19897,40 @@
                   "number": {
                     "type": "string"
                   },
+                  "rowId": {
+                    "type": "string",
+                    "description": "The key of the row's making the reviewer read."
+                  },
                   "rev": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "The active revision the reviewer read."
+                  },
+                  "files": {
+                    "type": "array",
+                    "description": "Every file of that revision read: name and SHA-256 in hex.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "sha256"
+                      ]
+                    }
                   }
                 },
-                "description": "Engine ID number and required adapter revision number.",
+                "description": "Engine ID number, the row's key, the active revision and its files as read (#714).",
                 "required": [
                   "number",
-                  "rev"
+                  "rowId",
+                  "rev",
+                  "files"
                 ]
               }
             }
@@ -19904,7 +19959,7 @@
         "x-caravan-roles": [
           "admin"
         ],
-        "description": "Records review approval on the specified adapter revision (requires `number` and `rev`) so assemblies on that engine ID may start when that revision is active."
+        "description": "Records review approval on the active adapter revision, so assemblies on that engine ID may start while it stays active. The mark checks in one write that the row of `number` is the making read (`rowId`), that `rev` is the active revision and that its files are exactly `files`: anything else answers 409 (\"the adapter changed, ask for a new review text\") and marks nothing. Without `rowId` or `files`: 400 naming the field (#714)."
       }
     },
     "/api/engine-ids/adapter/revert": {
@@ -19926,6 +19981,10 @@
                   },
                   "rev": {
                     "type": "integer"
+                  },
+                  "rowId": {
+                    "type": "string",
+                    "description": "The key of the row's making the caller was shown (`rowId` of the list, #714). Optional here; a key of another making answers 409 and writes nothing."
                   }
                 },
                 "description": "Engine ID number and retained revision number to restore.",
@@ -19961,6 +20020,254 @@
           "admin"
         ],
         "description": "Points `adapter.current` at an existing retained revision without modifying its files or review state."
+      }
+    },
+    "/api/engine-ids/commands/preview": {
+      "post": {
+        "operationId": "post_api_engine_ids_commands_preview",
+        "summary": "Show the alias commands a person may copy to an engine ID, with their digest",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string",
+                    "description": "`offers` or an engine ID's number."
+                  },
+                  "rowId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "number",
+                  "from"
+                ],
+                "description": "The target and the source."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`number`, `rowId`, `engine`, `version`, `from`, `fromRowId`, `sameEngine`, `sources`, `rows`, `digest`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "The rows of the window «Команды алиасов» (#714), writing nothing. `from` is `offers` (the agent's offers on the ID that wait) or another engine ID's number (its commands). Each row: `alias`, `name`, `source` (the command of the source), `none` (the agent's words when it offers no command), `target` (the ID's own command, when it has one), `status` (`ready`, `exists` — never written over —, `none` — cannot be taken —, `refused` with `refusal`: the dictionary's rule refuses it on the ID, or the ID's own launch line has no `{commands}` for it to reach the engine — the offer stays and is ready again once the place is back) and `checked` (ready, from offers or an ID of the same engine). `digest` is SHA-256 of the target (number, `rowId`, engine, version, line), the source (and its `rowId`) and every row; `sources` lists the offers and each other ID with commands, the same engine's first."
+      }
+    },
+    "/api/engine-ids/commands/take": {
+      "post": {
+        "operationId": "post_api_engine_ids_commands_take",
+        "summary": "Copy the chosen alias commands to an engine ID, all of them or none",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "rowId": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "fromRowId": {
+                    "type": "string",
+                    "description": "Required when `from` is an engine ID."
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "digest": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "number",
+                  "rowId",
+                  "from",
+                  "aliases",
+                  "digest"
+                ],
+                "description": "The rows chosen, as `preview` showed them."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The engine ID list and the changed row (`engineId`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "Writes the commands of `aliases` on the ID (#714). The keys are checked first: a `rowId` or `fromRowId` of another making answers 409 (\"made again since it was shown\") and writes nothing, even when the digest matches. Then the rows are built again: a `digest` that differs answers 409 and writes nothing. Every chosen row is checked before any is written: a row with no command, a refused one, or one not shown answers 400 by its alias; a command the ID has already answers 409. Offers taken are marked `taken`; the others still wait."
+      }
+    },
+    "/api/engine-ids/offers/decline": {
+      "post": {
+        "operationId": "post_api_engine_ids_offers_decline",
+        "summary": "Leave out every alias command an agent offers on an engine ID",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "rowId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "number",
+                  "rowId"
+                ],
+                "description": "The engine ID and the key of its making."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The engine ID list and the changed row (`engineId`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "Marks every offer that waits `declined` (#714): it is not shown again, and an agent's offer for such an alias answers 409. A `rowId` of another making answers 409 and changes nothing."
+      }
+    },
+    "/api/engine-ids/install-brief": {
+      "post": {
+        "operationId": "post_api_engine_ids_install_brief",
+        "summary": "Write the words for an agent that installs an engine from a GitHub project on a machine",
+        "tags": [
+          "engines"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hostId": {
+                    "type": "string",
+                    "description": "A machine whose scout runs assemblies."
+                  },
+                  "link": {
+                    "type": "string",
+                    "description": "`https://github.com/<owner>/<repo>`, nothing past it."
+                  }
+                },
+                "required": [
+                  "hostId"
+                ],
+                "description": "The machine and the link of the window «Поставить движок»."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`ok`, `linkFits` and `text` (the words; null when the link names no GitHub project).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-caravan-roles": [
+          "admin"
+        ],
+        "description": "The words of the window «Поставить движок» (#714), writing nothing and asking GitHub nothing. They are built from the fields and the caravan's own rules: the engine's folder `~/engines/<engine>/<version>/` and its mark `.caravan-engine.json`, the agent calls that make the engine ID, its adapter and its `commandOffers`, with the places of a launch line, and what the agent must not do. A link that is not `https://github.com/<owner>/<repo>` answers `linkFits: false` with no words and is not repeated; a machine that is not there or whose scout runs no assemblies answers 404. The caravan's address in the words is the request's `Host` (https when `X-Forwarded-Proto` says so); the machine is named as the list of machines names it (the name a person gave it on the board), with its `hostId`."
       }
     },
     "/api/agent/engine-ids/adapter/file": {
@@ -20063,6 +20370,31 @@
                       "type": "string"
                     },
                     "description": "Optional list of weight file extensions declared by this engine ID (omitted preserves existing, `[]` or `null` clears)."
+                  },
+                  "rowId": {
+                    "type": "string",
+                    "description": "The key of the row's making the caller was shown (`rowId` of the list, #714). Optional here; a key of another making answers 409 and writes nothing."
+                  },
+                  "commandOffers": {
+                    "type": "array",
+                    "description": "Offers of commands for the ID's aliases (#714): `{alias, command}` (the alias's full command by its template, checked by the dictionary's rule) or `{alias, none}` (why the engine has none, 1–200 characters). One offer per alias. The list adds to the row's offers: an alias it names gets the new offer in place of its waiting one, and the offers it does not name stay; an offer for an alias a person took or declined answers 409. A row keeps at most 512 offers, counted after the put: more answers 400 and writes nothing. Omitted or `[]` keeps the offers; `null` answers 400: an agent never drops an offer, a person declines it. Refused on a launch line without `{commands}`.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "alias": {
+                          "type": "string"
+                        },
+                        "command": {
+                          "type": "object"
+                        },
+                        "none": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "alias"
+                      ]
+                    }
                   }
                 },
                 "description": "Engine ID fields, optional custom `launch` (`command`, `health`), and optional `weightFormats`."
@@ -20123,7 +20455,7 @@
             "agentToken": []
           }
         ],
-        "description": "Creates or updates an engine ID, including optional `launch` (`command`, `health`) and optional `weightFormats`. Any valid word in `weightFormats` is saved (HTTP 200); when saved words carry a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists. Requires `engine_ids.write`.",
+        "description": "Creates or updates an engine ID, including optional `launch` (`command`, `health`) and optional `weightFormats`. Any valid word in `weightFormats` is saved (HTTP 200); when saved words carry a meaning (`own`, `folder`, `package`, `framework`, `service`, `beside`), the response includes `warnings` (`[{word, code, says}]`), present only when at least one warning exists. Requires `engine_ids.write`. `\"launch\": null` on a row with an adapter answers 409: a person erases a line and its adapter, on the page. With `number`, a `rowId` of another making answers 409.",
         "x-caravan-agent-tool": "engine_ids_put",
         "x-caravan-agent-actions": [
           "engine_ids.write"
@@ -20152,6 +20484,10 @@
                     "items": {
                       "type": "object"
                     }
+                  },
+                  "rowId": {
+                    "type": "string",
+                    "description": "The key of the row's making the caller was shown (`rowId` of the list, #714). Optional here; a key of another making answers 409 and writes nothing."
                   }
                 },
                 "description": "Engine ID number and list of flat adapter files.",
@@ -20193,7 +20529,7 @@
     "/api/agent/engine-ids/adapter/review": {
       "post": {
         "operationId": "post_api_agent_engine_ids_adapter_review",
-        "summary": "Approve another agent adapter revision as an agent",
+        "summary": "Approve another agent's active adapter revision as an agent",
         "tags": [
           "engines"
         ],
@@ -20207,14 +20543,40 @@
                   "number": {
                     "type": "string"
                   },
+                  "rowId": {
+                    "type": "string",
+                    "description": "The key of the row's making the reviewer read."
+                  },
                   "rev": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "The active revision the reviewer read."
+                  },
+                  "files": {
+                    "type": "array",
+                    "description": "Every file of that revision read: name and SHA-256 in hex.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "sha256"
+                      ]
+                    }
                   }
                 },
-                "description": "Engine ID number and required adapter revision number.",
+                "description": "Engine ID number, the row's key, the active revision and its files as read (#714).",
                 "required": [
                   "number",
-                  "rev"
+                  "rowId",
+                  "rev",
+                  "files"
                 ]
               }
             }
@@ -20240,7 +20602,7 @@
             "agentToken": []
           }
         ],
-        "description": "Marks the specified adapter revision (`rev` required) reviewed. Requires `engine_ids.review`. Self-review (`reviewedBy == createdBy`) is strictly forbidden (403).",
+        "description": "Marks the active adapter revision reviewed. Requires `engine_ids.review`. An agent never marks a revision it saved (403): the author checked is the active revision's, after a revert too. The mark checks in one write that the row of `number` is the making read (`rowId`), that `rev` is the active revision and that its files are exactly `files`: anything else answers 409 (\"the adapter changed, ask for a new review text\") and marks nothing. Without `rowId` or `files`: 400 naming the field (#714).",
         "x-caravan-agent-tool": "engine_ids_adapter_review",
         "x-caravan-agent-actions": [
           "engine_ids.review"
@@ -20266,6 +20628,10 @@
                   },
                   "rev": {
                     "type": "integer"
+                  },
+                  "rowId": {
+                    "type": "string",
+                    "description": "The key of the row's making the caller was shown (`rowId` of the list, #714). Optional here; a key of another making answers 409 and writes nothing."
                   }
                 },
                 "description": "Engine ID number and retained revision number to restore.",

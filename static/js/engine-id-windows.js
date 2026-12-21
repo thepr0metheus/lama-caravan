@@ -10,6 +10,8 @@ import { AliasWindow } from "./alias-window.js";
 import { EngineIdForm } from "./engine-id-form.js";
 import { EngineIdLabel } from "./engine-id-label.js";
 import { EngineIdLaunchWindow } from "./engine-id-launch-window.js";
+import { EngineInstallWindow } from "./engine-install-window.js";
+import { EngineOffersWindow } from "./engine-offers-window.js";
 import { t } from "./i18n.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
@@ -21,20 +23,29 @@ export class EngineIdWindows {
     return id && name && id !== name ? `${id} (${name})` : name || id;
   }
 
-  /** `doc`: the page's document; `ids`: EngineIds; `choices`: EngineIdChoices. */
-  constructor({ doc, ids, choices }) {
+  /** `doc`: the page's document; `ids`: EngineIds; `choices`: EngineIdChoices; `machines`: the machines with a scout, which «Поставить
+   *  движок» offers (EngineInstalled.machines). */
+  constructor({ doc, ids, choices, machines = () => [] }) {
     Object.assign(this, { doc, ids, choices });
     this.win = new AliasWindow(doc);
     this.launchWin = new EngineIdLaunchWindow({ doc, ids });
+    this.installWin = new EngineInstallWindow({ doc, call: ids.call, machines });
+    this.offersWin = new EngineOffersWindow({ doc, ids });
     this.form = null; this.moves = null; this.error = null; this.token = 0; this.seen = false;
   }
 
-  get isOpen() { return this.win.isOpen || this.launchWin.isOpen; }
+  get isOpen() { return this.win.isOpen || this.launchWin.isOpen || this.installWin.isOpen || this.offersWin.isOpen; }
 
-  close() { this.win.close(); this.launchWin.close(); }
+  close() { this.win.close(); this.launchWin.close(); this.installWin.close(); this.offersWin.close(); }
 
   /** Open the custom launch & adapter editor window for engine ID `number` (#719). */
   openLaunch(number) { this.launchWin.open(number); }
+
+  /** «Поставить движок» (#714): the words for an agent that installs an engine. */
+  openInstall() { this.installWin.open(); }
+
+  /** «Принять команды» of engine ID `number` (#714): the commands its agent offered. */
+  openOffers(number) { return this.offersWin.open(number); }
 
   // ── «＋ Engine ID» and «Reassign…» ───────────────────────────────────────────────────────────────────
 

@@ -312,6 +312,26 @@ impl OwnerAliases {
     }
 }
 
+/// The body of a review mark of the adapter of engine ID `number` as the row stands in `doc` (#714): its key, its active revision and
+/// that revision's files — what a reviewer that read the revision sends.
+pub struct ReviewMark;
+
+impl ReviewMark {
+    /// `{number, rowId, rev, files}` of the active revision.
+    pub fn of(doc: &crate::store::base::Document, registry: &crate::domain::runner::RunnerRegistry, number: &str) -> Value {
+        let row = crate::domain::engine_ids::EngineIds::find(doc, registry, number).unwrap().unwrap();
+        let adapter = row.launch.as_ref().unwrap().adapter.as_ref().unwrap();
+        let files: Vec<Value> = adapter
+            .revision(adapter.current)
+            .unwrap()
+            .files
+            .iter()
+            .map(|file| json!({"name": file.name, "sha256": file.sha256}))
+            .collect();
+        json!({"number": number, "rowId": row.row_id(), "rev": adapter.current, "files": files})
+    }
+}
+
 /// A controller over a folder, in a container's layout: its data folder is `<folder>/data`, its models `<folder>/models`.
 pub struct TestApp;
 

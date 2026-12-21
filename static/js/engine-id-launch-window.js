@@ -30,7 +30,7 @@ export class EngineIdLaunchWindow {
     Object.assign(this, { doc, ids });
     this.win = new AliasWindow(doc);
     this.number = ""; this.hasLaunch = false; this.command = ""; this.health = "/health"; this.weightFormatsText = ""; this.mode = "none";
-    this.hadAdapter = false; this.adapterRev = null; this.files = []; this.selected = -1; this.filesDirty = false;
+    this.hadAdapter = false; this.adapterRev = null; this.revisionFiles = []; this.rowId = ""; this.files = []; this.selected = -1; this.filesDirty = false;
     this.loadingFile = false; this.error = null; this.weightWarnings = [];
   }
 
@@ -48,7 +48,8 @@ export class EngineIdLaunchWindow {
     this.health = launch.health || "/health";
     this.weightFormatsText = EngineIdLaunchWindow.formatText(row.weightFormats);
     this.hadAdapter = !!adapter;
-    this.adapterRev = Number.isInteger(adapter?.current) && adapter.current >= 1 ? adapter.current : null;
+    this.rowId = row.rowId || "";
+    this.pinRevision(adapter);
     this.mode = adapter ? "files" : "none";
     this.files = (adapter?.files || []).map((f) => ({ name: f.name, size: f.size, executable: !!f.executable, content: null, loaded: false }));
     this.selected = -1; this.filesDirty = false; this.loadingFile = false; this.error = null; this.weightWarnings = [];
@@ -63,6 +64,13 @@ export class EngineIdLaunchWindow {
   }
 
   row() { return this.ids.row(this.number); }
+
+  /** The revision the window shows, and its files with their sums: the review mark names exactly them (#714), so a revision that moved
+   *  under the window is refused by the controller rather than marked unread. */
+  pinRevision(adapter) {
+    this.adapterRev = Number.isInteger(adapter?.current) && adapter.current >= 1 ? adapter.current : null;
+    this.revisionFiles = (adapter?.files || []).map((file) => ({ name: file.name, sha256: file.sha256 }));
+  }
 
   whenText(epoch) {
     return typeof epoch === "number" ? Dating.of(lang).dateTime(epoch) : "—";
@@ -247,7 +255,7 @@ export class EngineIdLaunchWindow {
       this.hasLaunch = true;
       if (this.mode === "none") {
         this.hadAdapter = false;
-        this.adapterRev = null;
+        this.pinRevision(null);
       }
     }
     if (body.launch && this.mode === "files" && (this.filesDirty || !this.hadAdapter)) {
@@ -261,7 +269,7 @@ export class EngineIdLaunchWindow {
       if (!saved.done) { this.error = saved.error; this.repaint(); return; }
       const adapter = saved.answer?.engineId?.launch?.adapter || this.row()?.launch?.adapter || null;
       this.hadAdapter = !!adapter;
-      this.adapterRev = Number.isInteger(adapter?.current) && adapter.current >= 1 ? adapter.current : null;
+      this.pinRevision(adapter);
       this.filesDirty = false;
     }
     if (warnings.length) { this.repaint(); return; }
@@ -270,7 +278,7 @@ export class EngineIdLaunchWindow {
 
   async review() {
     if (!Number.isInteger(this.adapterRev) || this.adapterRev < 1) return;
-    const res = await this.ids.write("adapter/review", { number: this.number, rev: this.adapterRev });
+    const res = await this.ids.write("adapter/review", { number: this.number, rowId: this.rowId, rev: this.adapterRev, files: this.revisionFiles });
     if (!res.done) { this.error = res.error; this.repaint(); return; }
     this.open(this.number);
   }

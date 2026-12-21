@@ -5,12 +5,12 @@ use super::{EngineIdRow, EngineIdVersion, EngineIds, OwnLine};
 use crate::domain::aliases::{AliasRoles, BuildValues};
 use crate::domain::build_fields::{BuildFields, Field};
 use crate::domain::engine_adds::EngineAdds;
-use crate::domain::engine_choices::{EngineChoices, EnginePins};
+use crate::domain::engine_choices::EnginePins;
 use crate::domain::installed_engines::InstalledEngines;
 use crate::domain::runner::RunnerRegistry;
 use crate::paths::HostIds;
 use crate::store::base::Document;
-use rules::{AppError, Coerce, ScoutPlatform};
+use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 
 impl EngineIds {
@@ -310,25 +310,6 @@ impl EngineIds {
             if entry.get("commands").and_then(Value::as_object).is_some_and(|cmds| cmds.contains_key(number)) {
                 let name = entry.get("name").or_else(|| entry.get("label")).and_then(Value::as_str).unwrap_or(id.as_str());
                 out.push(json!({"id": id, "name": name}));
-            }
-        }
-        out
-    }
-
-    pub(super) fn missing_machines(doc: &Document, engine: Option<&str>, version: Option<&str>) -> Vec<Value> {
-        let (Some(engine), Some(version)) = (engine, version) else {
-            return Vec::new();
-        };
-        let hosts = doc.get("topology").and_then(|t| t.get("hosts")).and_then(Value::as_object);
-        let mut out = Vec::new();
-        for (host_id, host) in hosts.into_iter().flatten() {
-            let platform = ScoutPlatform::read(&Coerce::text(host.get("scoutPlatform"))).unwrap_or(ScoutPlatform::UNSAID);
-            if !platform.runs_cells() {
-                continue;
-            }
-            if InstalledEngines::folder(host.get("installedEngines"), engine, version).is_none() {
-                let name = EngineChoices::machine(host, host_id);
-                out.push(json!({"hostId": host_id, "name": name}));
             }
         }
         out

@@ -113,6 +113,7 @@
  },
  "idRow": {
   "number": "E34",
+  "rowId": "legacy-E34",
   "name": null,
   "engine": "polystrata",
   "version": {
@@ -183,6 +184,7 @@
     ]
    }
   },
+  "commandOffers": [],
   "reservedFlags": [
    "--host",
    "--port",

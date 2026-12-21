@@ -41,6 +41,7 @@ export class AliasRefusal {
     [/^unknown engine /, "paramsRefuseEngineIdEngine", []],
     [/^engine ids changed: reload/, "paramsRefuseEngineIdOrder", []],
     [/^engine id list is full/, "paramsRefuseEngineIdFull", []],
+    [/add \{commands\} to the launch line first/, "engineOffersRefuseNoCommands", []],
   ];
 
   /** `error`: what api() threw (or the answer itself). */

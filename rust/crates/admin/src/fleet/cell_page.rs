@@ -93,8 +93,9 @@ impl<'app> CellPages<'app> {
         Some(PageAsk { app: self.app, name, way })
     }
 
-    /// Whether the reverse proxy says the browser asked over https: the first scheme it names is the browser's own.
-    fn over_https(head: &RequestHead) -> bool {
+    /// Whether the reverse proxy says the browser asked over https: the first scheme it names is the browser's own. The words for an
+    /// agent that installs an engine (#714) say the caravan's address by the same reading.
+    pub(crate) fn over_https(head: &RequestHead) -> bool {
         let said = head.headers.text_of(Self::FORWARDED_PROTO);
         said.split(',').next().is_some_and(|scheme| scheme.trim().eq_ignore_ascii_case("https"))
     }

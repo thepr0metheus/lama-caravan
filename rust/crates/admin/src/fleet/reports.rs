@@ -213,20 +213,6 @@ impl<'app> FleetReads<'app> {
         }
     }
 
-    fn aliased(mut row: Value, aliases: &Map<String, Value>) -> Value {
-        let reported = {
-            let name = row.get("name").filter(|said| Coerce::truthy(Some(*said)));
-            name.or_else(|| row.get("id").filter(|said| Coerce::truthy(Some(*said)))).cloned().unwrap_or_else(|| json!(""))
-        };
-        let alias = Coerce::stripped(row.get("id").and_then(|id| aliases.get(&Coerce::str_of(Some(id)))));
-        Coerce::put(&mut row, "reportedName", reported);
-        Coerce::put(&mut row, "alias", json!(alias));
-        if !alias.is_empty() {
-            Coerce::put(&mut row, "name", json!(alias));
-        }
-        row
-    }
-
     /// The operator's client records as the board reads them.
     pub fn clients(&self) -> Vec<Value> {
         let (clients, aliases, agent_aliases) = self.app.admin.change(|doc| {
@@ -265,7 +251,7 @@ impl<'app> FleetReads<'app> {
                     .collect();
                 Coerce::put(&mut row, "agents", Value::Array(agents));
             }
-            rows.push(Self::aliased(row, &aliases));
+            rows.push(HostRecord::aliased(row, &aliases));
         }
         rows.sort_by_key(|row| {
             let name = Coerce::text(row.get("name"));
@@ -281,7 +267,7 @@ impl<'app> FleetReads<'app> {
         let mut rows: Vec<Value> = hosts
             .values()
             .map(|host| {
-                let mut row = Self::aliased(host.clone(), &aliases);
+                let mut row = HostRecord::aliased(host.clone(), &aliases);
                 // Whether its scout answers; how long ago it last did is the page's to count from `lastSeen` (issue #85: an age moved the
                 // board's picture every second).
                 let (state, _) = HostRecord::liveness(&row, now, self.app.paths.host_report_ttl);

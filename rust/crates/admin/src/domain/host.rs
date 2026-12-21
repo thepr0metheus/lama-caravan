@@ -53,6 +53,22 @@ impl HostRecord {
         json!({"id": id, "name": name, "online": state == Some("online"), "waiting": state == Some("waiting")})
     }
 
+    /// The record as the pages show it: the name a person gave the machine on the board (`topology.clientAliases`, by its `id`) stands in
+    /// `name`, the name its scout reports in `reportedName`. The lists of machines and the words for an agent (#714) name a machine by it.
+    pub fn aliased(mut row: Value, aliases: &Map<String, Value>) -> Value {
+        let reported = {
+            let name = row.get("name").filter(|said| Coerce::truthy(Some(*said)));
+            name.or_else(|| row.get("id").filter(|said| Coerce::truthy(Some(*said)))).cloned().unwrap_or_else(|| json!(""))
+        };
+        let alias = Coerce::stripped(row.get("id").and_then(|id| aliases.get(&Coerce::str_of(Some(id)))));
+        Coerce::put(&mut row, "reportedName", reported);
+        Coerce::put(&mut row, "alias", json!(alias));
+        if !alias.is_empty() {
+            Coerce::put(&mut row, "name", json!(alias));
+        }
+        row
+    }
+
     /// Where a machine stands in the board's "Machines" section: by its address as a number, then by name. Not by liveness: a machine that goes silent keeps its place. One with no address, or with one that is no IP, stands after the addressed ones, by name.
     pub fn board_order(record: &Value) -> (u8, u8, u128, String) {
         let said = if Coerce::truthy(record.get("name")) { record.get("name") } else { record.get("id") };

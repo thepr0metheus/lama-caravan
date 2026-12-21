@@ -39,6 +39,12 @@ export class EngineIds {
 
   row(number) { return this.rows.find((row) => row.number === number) || null; }
 
+  /** How many commands an agent offered on row `row` wait for a person's choice (#714): an offer of no command is none, and an offer a
+   *  person took or declined waits no more. */
+  static offered(row) {
+    return (Array.isArray(row?.commandOffers) ? row.commandOffers : []).filter((offer) => offer?.state === "waiting" && offer.command).length;
+  }
+
   /** The IDs of engine `engine` that stand on `version`, as the controller resolves it (a «by package» ID stands on the package's pin). */
   takers(engine, version) {
     return this.rows.filter((row) => row.engine === engine && row.resolvedVersion === version);

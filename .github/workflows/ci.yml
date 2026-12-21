@@ -166,6 +166,8 @@ jobs:
           python3 scripts/test_js_engine_ids.py
           # Custom launch & adapters on engine IDs (issue #719, Variant A): expandable rows, launch window, custom engine creation, 6 languages.
           python3 scripts/test_js_engine_ids_launch.py
+          # «Install an engine» and «Take commands» on engine IDs (issue #714, step 4): the button, the windows, the row caption, 6 languages.
+          python3 scripts/test_js_engine_install.py
           # The block «Weight endings» on /engines (issue #722, step 3): the list, the block, its presses, the words.
           python3 scripts/test_js_weight_endings.py
           # The engine catalog on its own page /engines; the parameters stay on /params (issue #74).

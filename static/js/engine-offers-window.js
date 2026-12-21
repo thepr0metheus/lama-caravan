@@ -1,0 +1,146 @@
+// The window «Принять команды» of an engine ID on /engines (#714, the owner's word of 2026-12-20: «Агент предлагает, я принимаю кнопкой»):
+// the commands an agent offered for the ID's aliases, alias → command, each that can be written with a box, checked. «Принять» writes the
+// checked ones into the dictionary of aliases, all of them or none (POST /api/engine-ids/commands/take with the digest of the rows shown);
+// «Отклонить все» declines every offer that waits (…/offers/decline). The rows are the controller's (…/commands/preview, `from: "offers"`):
+// a row the ID has a command for already, a row of no command and a refused one are said with their reason and cannot be chosen. When the
+// offers moved while the window stood (409), the window reads them again and says so: nothing was written.
+import { AliasCommandText } from "./alias-command-text.js";
+import { AliasRefusal } from "./alias-refusal.js";
+import { AliasWindow } from "./alias-window.js";
+import { EngineIdLabel } from "./engine-id-label.js";
+import { t } from "./i18n.js";
+import { Button } from "./ui-parts.js";
+import { escapeHtml } from "./utils.js";
+
+export class EngineOffersWindow {
+  static PREVIEW = "/api/engine-ids/commands/preview";
+  static FROM = "offers";
+
+  /** `ids`: EngineIds, which writes and reads the list again after a write. */
+  constructor({ doc, ids }) {
+    Object.assign(this, { doc, ids });
+    this.win = new AliasWindow(doc);
+    this.token = 0;
+    this.number = ""; this.rowId = ""; this.rows = []; this.digest = ""; this.chosen = new Set(); this.state = "reading"; this.error = null; this.moved = false;
+  }
+
+  get isOpen() { return this.win.isOpen; }
+
+  close() { this.win.close(); }
+
+  /** The window of row `number`'s offers, as the row was shown: its key goes with every call, so a row made again is not written. */
+  open(number) {
+    const row = this.ids.row(number);
+    if (!row) return undefined;
+    this.number = row.number; this.rowId = row.rowId || ""; this.moved = false;
+    this.win.open({ title: t("engineOffersTitle", { id: new EngineIdLabel(row).text }), hook: "engine-offers", closeHook: "engine-offers-close",
+      cls: "engine-id-window engine-offers-window", body: this.bodyHtml(), foot: this.footHtml(),
+      click: (target) => this.clicked(target), change: (target) => this.toggled(target) });
+    return this.read();
+  }
+
+  /** The rows as the controller builds them now; every ready row is checked again. */
+  async read() {
+    const mine = ++this.token;
+    this.state = "reading"; this.error = null; this.repaint();
+    try {
+      const shown = await this.ids.call(EngineOffersWindow.PREVIEW, { method: "POST", body: { number: this.number, rowId: this.rowId, from: EngineOffersWindow.FROM } });
+      if (mine !== this.token) return;
+      this.rows = Array.isArray(shown?.rows) ? shown.rows : [];
+      this.digest = String(shown?.digest || "");
+      this.chosen = new Set(this.rows.filter((row) => row.status === "ready" && row.checked === true).map((row) => row.alias));
+      this.state = "read";
+    } catch (error) {
+      if (mine !== this.token) return;
+      this.state = "failed"; this.error = error;
+    }
+    this.repaint();
+  }
+
+  toggled(target) {
+    const alias = target?.dataset?.engineOffersAlias;
+    if (!alias) return;
+    if (target.checked) this.chosen.add(alias); else this.chosen.delete(alias);
+    this.win.paint({ foot: this.footHtml() });
+  }
+
+  clicked(target) {
+    const act = target.closest?.("[data-engine-offers-act]")?.dataset?.engineOffersAct;
+    if (act === "take") return this.take();
+    if (act === "decline") return this.decline();
+    return undefined;
+  }
+
+  /** The checked rows written, in the order shown, with the digest of the rows shown. */
+  async take() {
+    const aliases = this.rows.map((row) => row.alias).filter((alias) => this.chosen.has(alias));
+    const body = { number: this.number, rowId: this.rowId, from: EngineOffersWindow.FROM, aliases, digest: this.digest };
+    return this.after(await this.ids.write("commands/take", body));
+  }
+
+  async decline() {
+    return this.after(await this.ids.write("offers/decline", { number: this.number, rowId: this.rowId }));
+  }
+
+  /** A write done closes the window; a 409 reads the rows again and says the data changed; another refusal stays in the window. */
+  async after(written) {
+    if (written.done) { this.win.close(); return; }
+    if (written.error?.status === 409) { this.moved = true; await this.read(); return; }
+    this.error = written.error; this.repaint();
+  }
+
+  repaint() { this.win.paint({ body: this.bodyHtml(), foot: this.footHtml() }); }
+
+  /** A command in the dictionary's form as one line: a switch by its two lines, a list with its choices. */
+  static commandText(command) {
+    if (!command) return "";
+    if (Array.isArray(command.on)) {
+      const off = command.off?.length ? AliasCommandText.join(command.off) : t("engineOffersNothing");
+      return `${t("engineOffersOn")} ${AliasCommandText.join(command.on)} · ${t("engineOffersOff")} ${off}`;
+    }
+    const line = AliasCommandText.join(command.words || []);
+    return command.choices?.length ? `${line} (${command.choices.join(", ")})` : line;
+  }
+
+  /** A command's variants by place, every place said, the one it has no command for too: the person takes the command whole, and two
+   *  commands that differ only there look different (review I3 of !1205). A command with no places says nothing more. */
+  static placesHtml(command) {
+    if (!command?.places) return "";
+    const rows = AliasCommandText.PLACES.map(({ place, word, key }) => {
+      const words = command.places[place];
+      const said = words?.length ? `<code>${escapeHtml(AliasCommandText.join(words))}</code>`
+        : `<span class="engine-offers-none">${escapeHtml(t("engineOffersPlaceNone"))}</span>`;
+      return `<div><span class="engine-offers-place">${escapeHtml(key ? t(key) : word)}</span> ${said}</div>`;
+    }).join("");
+    return `<div class="engine-offers-places">${rows}</div>`;
+  }
+
+  rowHtml(row) {
+    const alias = escapeHtml(row.alias), ready = row.status === "ready";
+    const box = ready ? `<input type="checkbox" data-engine-offers-alias="${alias}" data-t="engine-offers-check" data-t-id="${alias}"${this.chosen.has(row.alias) ? " checked" : ""}>`
+      : `<span class="engine-offers-nobox" aria-hidden="true">—</span>`;
+    const command = row.source ? `<code>${escapeHtml(EngineOffersWindow.commandText(row.source))}</code>` : "";
+    let why = "";
+    if (row.status === "none") why = `<span class="engine-offers-why">${escapeHtml(t("engineOffersNone", { words: row.none || "" }))}</span>`;
+    else if (row.status === "exists") why = `<span class="engine-offers-why">${escapeHtml(t("engineOffersExists"))} <code>${escapeHtml(EngineOffersWindow.commandText(row.target))}</code></span>`
+      + EngineOffersWindow.placesHtml(row.target);
+    else if (row.status === "refused") why = new AliasRefusal(row.refusal || "").html('data-t="engine-offers-refusal"');
+    return `<li class="engine-offers-row${ready ? "" : " is-off"}" data-t="engine-offers-row" data-t-id="${alias}" data-t-state="${escapeHtml(row.status)}">`
+      + `<label>${box}<span class="engine-offers-name">${escapeHtml(row.name || row.alias)}</span>${command ? `<span class="engine-offers-arrow" aria-hidden="true">→</span>${command}` : ""}</label>${EngineOffersWindow.placesHtml(row.source)}${why}</li>`;
+  }
+
+  bodyHtml() {
+    const moved = this.moved ? `<p class="engine-offers-moved" role="alert" data-t="engine-offers-changed">${escapeHtml(t("engineOffersChanged"))}</p>` : "";
+    if (this.state === "reading") return `${moved}<p class="engine-id-note" data-t="engine-offers-reading">${escapeHtml(t("engineOffersReading"))}</p>`;
+    if (this.state === "failed") return `${moved}${new AliasRefusal(this.error).html('data-t="engine-offers-refusal"')}`;
+    const refused = this.error ? new AliasRefusal(this.error).html('data-t="engine-offers-refusal"') : "";
+    if (!this.rows.length) return `${moved}${refused}<p class="engine-id-note" data-t="engine-offers-empty">${escapeHtml(t("engineOffersEmpty"))}</p>`;
+    return `${moved}${refused}<ul class="engine-offers-list" data-t="engine-offers-list">${this.rows.map((row) => this.rowHtml(row)).join("")}</ul>`;
+  }
+
+  footHtml() {
+    const busy = !!this.ids.busy || this.state !== "read";
+    return new Button({ kind: "plain", text: t("engineOffersDecline"), attrs: 'data-engine-offers-act="decline" data-t="engine-offers-decline"', disabled: busy || !this.rows.length }).html()
+      + new Button({ kind: "main", text: t("engineOffersTake"), attrs: 'data-engine-offers-act="take" data-t="engine-offers-take"', disabled: busy || !this.chosen.size }).html();
+  }
+}

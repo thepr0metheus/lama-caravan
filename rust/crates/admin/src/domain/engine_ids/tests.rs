@@ -13,7 +13,7 @@ use crate::fleet::start::ScoutStart;
 use crate::store::admin::AdminStore;
 use crate::store::base::Document;
 use crate::store::topology::Topology;
-use crate::tests::{HandClock, TestApp, TestFolder};
+use crate::tests::{HandClock, ReviewMark, TestApp, TestFolder};
 use rules::Coerce;
 use serde_json::{Map, Value, json};
 
@@ -687,11 +687,12 @@ fn adapter_files_validation_content_store_review_self_review_ban_revert_and_10_r
     }
 
     // Agent A self-review is strictly forbidden (403).
-    let self_err = EngineIds::adapter_review(&mut doc, &reg, &json!({"number": num, "rev": 1}), &agent_a, 1005).unwrap_err();
+    let read = ReviewMark::of(&doc, &reg, &num);
+    let self_err = EngineIds::adapter_review(&mut doc, &reg, &read, &agent_a, 1005).unwrap_err();
     assert_eq!(self_err.status, 403);
 
     // Agent B review succeeds!
-    let reviewed = EngineIds::adapter_review(&mut doc, &reg, &json!({"number": num, "rev": 1}), &agent_b, 1010).unwrap();
+    let reviewed = EngineIds::adapter_review(&mut doc, &reg, &read, &agent_b, 1010).unwrap();
     assert_eq!(reviewed["engineId"]["launch"]["adapter"]["ready"], true);
     assert_eq!(reviewed["engineId"]["launch"]["adapter"]["reviewedAt"], 1010);
 
@@ -713,11 +714,13 @@ fn adapter_files_validation_content_store_review_self_review_ban_revert_and_10_r
     assert_eq!(adapter.current, 12);
     assert!(!adapter.ready());
 
-    // Review rev 5 and revert to rev 5 -> ready becomes true again.
-    EngineIds::adapter_review(&mut doc, &reg, &json!({"number": num, "rev": 5}), &Author::Operator("owner"), 2000).unwrap();
+    // Revert to rev 5, then review it (the active one, #714) -> ready becomes true again.
     let reverted = EngineIds::adapter_revert(&mut doc, &reg, &json!({"number": num, "rev": 5})).unwrap();
     assert_eq!(reverted["engineId"]["launch"]["adapter"]["current"], 5);
-    assert_eq!(reverted["engineId"]["launch"]["adapter"]["ready"], true);
+    assert_eq!(reverted["engineId"]["launch"]["adapter"]["ready"], false);
+    let read = ReviewMark::of(&doc, &reg, &num);
+    let reviewed = EngineIds::adapter_review(&mut doc, &reg, &read, &Author::Operator("owner"), 2000).unwrap();
+    assert_eq!(reviewed["engineId"]["launch"]["adapter"]["ready"], true);
 
     // Read file content back and verify corruption detection in AdapterStore.
     let (rev_read, file_meta, bytes) = EngineIds::adapter_file(&doc, &reg, &store, &num, Some(5), "run.sh").unwrap();
@@ -771,14 +774,8 @@ fn start_blocks_unreviewed_adapter_checks_min_scout_and_allows_first_start_witho
 
     // Review by another agent -> old scout 2.76.0 is refused cleanly with min scout version error.
     app.admin.saving(|doc| {
-        EngineIds::adapter_review(
-            doc,
-            &app.runners,
-            &json!({"number": num, "rev": 1}),
-            &Author::Agent { id: "a2", name: "Reviewer" },
-            5001,
-        )
-        .unwrap();
+        let read = ReviewMark::of(doc, &app.runners, &num);
+        EngineIds::adapter_review(doc, &app.runners, &read, &Author::Agent { id: "a2", name: "Reviewer" }, 5001).unwrap();
     });
     let old_scout = ScoutStart::of(&app).payload(&body).unwrap_err();
     assert!(old_scout.message.contains("2.77.0"), "{}", old_scout.message);
@@ -811,13 +808,13 @@ fn start_blocks_unreviewed_adapter_checks_min_scout_and_allows_first_start_witho
 }
 
 #[test]
-fn reviewing_stale_revision_never_approves_newer_current_revision() {
+fn reviewing_a_stale_revision_marks_nothing_and_never_approves_the_newer_current_revision() {
     let folder = TestFolder::new("engine-id-stale-review");
     let app = TestApp::with_clock(&folder.path, &[], HandClock::at(6000));
     let store = AdapterAssets::of(&app).store();
     let writer = Author::Agent { id: "a1", name: "Writer" };
     let reviewer = Author::Agent { id: "a2", name: "Reviewer" };
-    let num = app.admin.saving(|doc| {
+    let (num, stale) = app.admin.saving(|doc| {
         Topology::of(doc).hosts().insert("box".to_string(), json!({"name": "Box", "scoutVersion": "2.77.0", "gpus": []}));
         let out = EngineIds::put(
             doc,
@@ -840,6 +837,7 @@ fn reviewing_stale_revision_never_approves_newer_current_revision() {
             6001,
         )
         .unwrap();
+        let stale = ReviewMark::of(doc, &app.runners, &num);
         EngineIds::adapter_save(
             doc,
             &app.runners,
@@ -849,19 +847,19 @@ fn reviewing_stale_revision_never_approves_newer_current_revision() {
             6002,
         )
         .unwrap();
-        num
+        (num, stale)
     });
 
-    // Reviewer approves stale v1 -> v1 is marked reviewed, but active v2 stays unreviewed and blocked from starting.
-    let answer = app
-        .admin
-        .saving(|doc| EngineIds::adapter_review(doc, &app.runners, &json!({"number": num, "rev": 1}), &reviewer, 6003).unwrap());
-    let adapter = &answer["engineId"]["launch"]["adapter"];
+    // Reviewer marks the v1 they read while v2 is active -> refused (#714): nothing is marked, and active v2 stays blocked.
+    let refused = app.admin.saving(|doc| EngineIds::adapter_review(doc, &app.runners, &stale, &reviewer, 6003)).unwrap_err();
+    assert_eq!(refused.status, 409, "{}", refused.message);
+    let listed = app.admin.read(|doc| EngineIds::list(doc, &app.runners)).unwrap();
+    let row = listed["engineIds"].as_array().unwrap().iter().find(|row| row["number"] == json!(num)).cloned().unwrap();
+    let adapter = &row["launch"]["adapter"];
     assert_eq!(adapter["current"], 2);
     assert_eq!(adapter["ready"], false);
     let revs = adapter["revisions"].as_array().unwrap();
-    assert_eq!(revs.iter().find(|r| r["rev"] == 1).unwrap()["reviewed"], true);
-    assert_eq!(revs.iter().find(|r| r["rev"] == 2).unwrap()["reviewed"], false);
+    assert!(revs.iter().all(|r| r["reviewed"] == false), "{adapter}");
 
     let body = json!({"hostId": "box", "cellId": "c22200", "engineId": num, "config": {"RUNNER": "polystrata"}});
     let refused = ScoutStart::of(&app).payload(&body).unwrap_err();

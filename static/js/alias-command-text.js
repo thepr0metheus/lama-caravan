@@ -6,6 +6,9 @@
 
 export class AliasCommandText {
   static V = "{v}";
+  /** The places a command may have a variant for (`places`), as the controller names them (`Destination`), and how a page says each: a
+   *  word, or the key of its word in the dictionaries. */
+  static PLACES = [{ place: "card", word: "GPU" }, { place: "ram", key: "partPlaceRam" }, { place: "ssd", word: "SSD" }];
 
   /** `line` → words, by shell quoting: spaces split, single and double quotes keep a word whole, a backslash escapes in double quotes. */
   static split(line) {

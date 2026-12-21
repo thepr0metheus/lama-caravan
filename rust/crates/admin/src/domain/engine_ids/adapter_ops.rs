@@ -3,14 +3,14 @@
 
 use super::adapter::{AdapterFile, AdapterReview, AdapterRevision, EngineIdAdapter};
 use super::adapter_store::AdapterStore;
-use super::{EngineIdRow, EngineIds};
+use super::{EngineIdRow, EngineIds, RowKey};
 use crate::domain::author::Author;
 use crate::domain::engine_choices::EnginePins;
 use crate::domain::runner::RunnerRegistry;
 use crate::store::base::Document;
 use rules::{AppError, Coerce};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 struct StagedFile {
     name: String,
@@ -32,6 +32,7 @@ impl EngineIds {
         let staged = Self::parse_adapter_files(body)?;
         let mut state = Self::state(doc, registry)?;
         let row = Self::row_mut(&mut state.ids, &number)?;
+        RowKey::check(row, body, false)?;
         let launch =
             row.launch.as_mut().ok_or_else(|| AppError::with_status(format!("engine id {number} has no custom launch"), 409))?;
         let mut files = Vec::with_capacity(staged.len());
@@ -55,9 +56,11 @@ impl EngineIds {
         Self::with_saved_row(doc, registry, &saved)
     }
 
-    /// Mark the specified adapter revision reviewed (`POST /api/engine-ids/adapter/review`, requires `number` and `rev`).
-    /// Only the named revision is marked; `adapter.current` is never implicitly approved.
-    /// Agent accounts cannot review revisions they created themselves.
+    /// Mark the active adapter revision reviewed (`POST /api/engine-ids/adapter/review`, #714): `{number, rowId, rev, files}`, the
+    /// revision the reviewer read and its files by name and SHA-256. One write checks the three: the row of that number is the making
+    /// the reviewer read (`rowId`), `rev` is the active revision, and its files are exactly `files`. Anything else answers 409 and
+    /// marks nothing, so the start stays closed. An agent never marks a revision it saved: the author checked is the active
+    /// revision's, after a revert too.
     pub fn adapter_review(
         doc: &mut Document,
         registry: &RunnerRegistry,
@@ -67,18 +70,28 @@ impl EngineIds {
     ) -> Result<Value, AppError> {
         let number = Self::required_number(body)?;
         let target_rev = Self::required_rev(body)?;
+        let read = Self::files_read(body)?;
         let mut state = Self::state(doc, registry)?;
         let row = Self::row_mut(&mut state.ids, &number)?;
+        RowKey::check(row, body, true)?;
         let adapter = row
             .launch
             .as_mut()
             .and_then(|launch| launch.adapter.as_mut())
             .ok_or_else(|| AppError::with_status(format!("engine id {number} has no adapter"), 404))?;
+        let changed = |why: String| AppError::with_status(format!("{why}: the adapter changed, ask for a new review text"), 409);
+        if target_rev != adapter.current {
+            return Err(changed(format!("v{target_rev} is not the active revision of {number} (v{})", adapter.current)));
+        }
         let revision = adapter
             .revisions
             .iter_mut()
             .find(|r| r.rev == target_rev)
             .ok_or_else(|| AppError::with_status(format!("adapter revision v{target_rev} not found on {number}"), 404))?;
+        let kept: BTreeMap<&str, &str> = revision.files.iter().map(|file| (file.name.as_str(), file.sha256.as_str())).collect();
+        if kept != read.iter().map(|(name, sha)| (name.as_str(), sha.as_str())).collect() {
+            return Err(changed(format!("the files of v{target_rev} on {number} are not the ones read")));
+        }
         if let Author::Agent { id, .. } = reviewer
             && revision.created_agent_id() == Some(*id)
         {
@@ -93,12 +106,39 @@ impl EngineIds {
         Self::with_saved_row(doc, registry, &saved)
     }
 
+    /// The files a review mark says it read: `[{name, sha256}]`, by name.
+    fn files_read(body: &Value) -> Result<BTreeMap<String, String>, AppError> {
+        let said = match body.get("files") {
+            None | Some(Value::Null) => return Err(AppError::new("files is required: the name and sha256 of each file read")),
+            Some(Value::Array(list)) if !list.is_empty() && list.len() <= AdapterRevision::MAX_FILES => list,
+            Some(_) => {
+                return Err(AppError::new(format!("files is a list of 1 to {} files read", AdapterRevision::MAX_FILES)));
+            }
+        };
+        let mut read = BTreeMap::new();
+        for file in said {
+            let name = file.get("name").and_then(Value::as_str).filter(|name| AdapterFile::valid_name(name));
+            let sha = file
+                .get("sha256")
+                .and_then(Value::as_str)
+                .filter(|sha| sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
+            let (Some(name), Some(sha)) = (name, sha) else {
+                return Err(AppError::new("each of files is {name, sha256}: a file's name and its SHA-256 in hex"));
+            };
+            if read.insert(name.to_string(), sha.to_ascii_lowercase()).is_some() {
+                return Err(AppError::new(format!("files names {name} twice")));
+            }
+        }
+        Ok(read)
+    }
+
     /// Switch the active revision back to an existing retained revision (`POST /api/engine-ids/adapter/revert`).
     pub fn adapter_revert(doc: &mut Document, registry: &RunnerRegistry, body: &Value) -> Result<Value, AppError> {
         let number = Self::required_number(body)?;
         let rev = Self::required_rev(body)?;
         let mut state = Self::state(doc, registry)?;
         let row = Self::row_mut(&mut state.ids, &number)?;
+        RowKey::check(row, body, false)?;
         let adapter = row
             .launch
             .as_mut()
@@ -220,10 +260,13 @@ impl EngineIds {
         }
     }
 
-    fn with_saved_row(doc: &Document, registry: &RunnerRegistry, saved: &EngineIdRow) -> Result<Value, AppError> {
+    pub(super) fn with_saved_row(doc: &Document, registry: &RunnerRegistry, saved: &EngineIdRow) -> Result<Value, AppError> {
         let mut out = Self::list(doc, registry)?;
         let pins = EnginePins::of(doc, registry)?;
         Coerce::put(&mut out, "engineId", Self::describe_row(doc, &pins, saved));
         Ok(out)
     }
 }
+
+#[cfg(test)]
+mod tests;
