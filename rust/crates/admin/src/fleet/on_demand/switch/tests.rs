@@ -2076,3 +2076,21 @@ fn train_repeat_pair_rechecks_new_occupants_before_the_next_tick() {
 
 #[path = "transfer/tests.rs"]
 mod transfers;
+
+#[test]
+fn losing_a_draining_proxys_report_is_not_permission_to_stop_a_resident() {
+    let stand = Stand::measured_pair("missing-drain", 1_000.0);
+    stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 1, None)]);
+    stand.tick();
+    stand.pass(70);
+    stand.proxy_state(&json!({"time": stand.clock.epoch(), "missingDrains": [123],
+        "agents": {"client-a": {"active": [{"id": "new", "phase": "queued", "routedOutputId": stand.output(NEXT),
+            "queue": {"since": 990.0}}]}}}));
+    stand.tick();
+    assert!(ProxyDemand::of(&stand.app).read().is_none());
+    assert_eq!(stand.lane().phase, SwapPhase::Steady);
+    stand.pass(1);
+    stand.proxy(&[(NEXT, Some(990.0), 0, None)]);
+    stand.tick();
+    assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON));
+}

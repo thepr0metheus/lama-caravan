@@ -8,6 +8,7 @@ ever refusing, while a release of before is started the old way.
 Run: python3 scripts/test_rust_alone.py
 Env: CARAVAN_RUST_ADMIN_BIN, CARAVAN_RUST_PROXY_BIN say which programs to run; CARAVAN_RUST_REQUIRED=1 makes a missing one a failure.
 """
+import fcntl
 import http.client
 import json
 import os
@@ -18,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -160,6 +162,140 @@ class Caravan:
         self.cells.release()
 
 
+class Handover:
+    """The real controller owns the entry. Only the machine and its admission mark are simulated."""
+
+    def __init__(self, caravan, machine, program):
+        self.machine = machine
+        self.program = program
+        self.caravan = caravan
+        self.config = caravan.base / "data/config/agent-proxies.json"
+        self.state = caravan.base / "data/state/agent-proxy-state.json"
+
+    def mark(self, state):
+        settings = json.loads(self.config.read_text())
+        output = {"id": "mm:test", "upstreamType": "machine", "upstreamModel": "test", "name": "test",
+                  "hostId": "box", "upstreamHost": "127.0.0.1", "upstreamPort": self.machine.server_port,
+                  "copyPorts": [self.machine.server_port], "jobs": ["llm"], "inputs": ["text"],
+                  "onDemand": {"group": "only", "state": state}}
+        settings["routers"] = [{"id": "router:default", "outputs": [output]}]
+        tmp = self.config.with_suffix(".new")
+        tmp.write_text(json.dumps(settings))
+        tmp.replace(self.config)
+
+    def sample(self):
+        return json.loads(self.state.read_text())
+
+    def active(self):
+        return [item for agent in self.sample()["agents"].values() for item in agent["active"]]
+
+    def install(self):
+        program = self.caravan.release / "bin/caravan-proxy"
+        tmp = program.with_suffix(".new")
+        shutil.copy(self.program, tmp)
+        tmp.replace(program)
+
+    def replace(self, owner):
+        old = self.sample()["pid"]
+        self.install()
+        assert until(lambda: self.sample()["pid"] != old)
+        assert not gone(owner)
+        assert len(self.active()) == 1, "one queued request must survive replacement"
+
+    def request(self, key):
+        client = http.client.HTTPConnection("127.0.0.1", self.caravan.entry, timeout=20)
+        client.request("POST", "/v1/chat/completions", json.dumps({"model": "test", "messages": []}),
+                       {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        return client
+
+    def prepare(self):
+        self.caravan.wait()
+        self.caravan.sign_in()
+        key = self.caravan.ask("POST", "/api/consumers/create", {"name": "Only"})[1]["key"]
+        self.mark("held")
+        self.machine.asked.clear()
+        self.machine.hold = 2
+        return key
+
+    def overtaken(self, writer):
+        """A holds the public file throughout B's turn. B must report to C even while that lock stays busy."""
+        key = self.prepare()
+        journal = self.caravan.base / "data/logs/proxy-events"
+        with closing(self.request(key)) as client:
+            assert until(lambda: any('"queued"' in log.read_text() for log in journal.glob("*.jsonl")))
+            self.caravan.note_the_proxy()
+            owner = self.caravan.proxy_pid
+            assert owner
+            self.install()
+            report = Path(writer.name).parent / str(owner)
+
+            def replaced():
+                self.caravan.note_the_proxy()
+                return self.caravan.proxy_pid != owner
+
+            assert until(replaced)
+            assert until(report.exists, 3), "the middle proxy waited for the public lock after SIGTERM"
+            assert not self.state.exists()
+            [row] = [item for agent in json.loads(report.read_text())["agents"].values() for item in agent["active"]]
+            assert row["phase"] == "queued"
+            fcntl.flock(writer, fcntl.LOCK_UN)
+            assert until(lambda: self.state.exists() and self.sample()["pid"] != owner and self.active())
+            latest = self.caravan.proxy_pid
+            assert [item["id"] for item in self.active()] == [row["id"]]
+            self.mark("open")
+            assert until(lambda: any(item.get("slotAt") for item in self.active()), 5)
+            assert self.sample()["pid"] == latest and not self.sample().get("missingDrains")
+            response = client.getresponse()
+            assert response.status == 200 and json.loads(response.read())["choices"]
+            assert until(lambda: gone(owner) and not report.exists() and not self.active())
+            assert len(self.machine.asked) == 1
+
+    def run(self):
+        key = self.prepare()
+        with closing(self.request(key)) as client:
+            assert until(lambda: self.state.exists() and any(r["queue"].get("since") for r in self.active()), 5)
+            [request] = self.active()
+            old = self.sample()["pid"]
+            self.replace(old)
+            self.replace(old)
+            [after] = self.active()
+            assert after["id"] == request["id"] and after["phase"] == "queued"
+            for field in ("since", "leaveAt", "leaveTo"):
+                assert after["queue"][field] == request["queue"][field]
+            assert after["clientDeadline"] == request["clientDeadline"]
+            assert until(lambda: self.visible(request["id"]), 15), "the controller lost the waiting client"
+            self.mark("open")
+            assert until(lambda: any(r.get("slotAt") for r in self.active()), 5)
+            response = client.getresponse()
+            assert response.status == 200 and json.loads(response.read())["choices"]
+            assert until(lambda: gone(old) and not self.active())
+            assert len(self.machine.asked) == 1
+
+        # The same route in two processes. Cancelling one of them leaves exactly the other.
+        self.mark("held")
+        with closing(self.request(key)) as first:
+            assert until(lambda: len(self.active()) == 1)
+            owner = self.sample()["pid"]
+            old_id = self.active()[0]["id"]
+            self.replace(owner)
+            with closing(self.request(key)):
+                assert until(lambda: len(self.active()) == 2)
+                first.close()
+                assert until(lambda: gone(owner) and len(self.active()) == 1)
+                assert self.active()[0]["id"] != old_id
+        assert until(lambda: not self.active())
+        assert len(self.machine.asked) == 1
+        assert not list(self.state.with_suffix(".json.drains").glob("[0-9]*"))
+
+    def visible(self, request_id):
+        latest = self.caravan.ask("GET", "/api/system-monitor")[1].get("latest") or {}
+        sample = latest.get("agentProxies") or {}
+        if sample.get("pid") != self.sample()["pid"]:
+            return False
+        agents = sample.get("agents") or {}
+        return sum(item["id"] == request_id for row in agents.values() for item in row["active"]) == 1
+
+
 class SlowClient:
     """A client whose body comes after its head: what a long body on a slow line looks like to a server that refuses at the head, or needs no body.
     Such a server has answered before the body arrives. Whether the client gets to read that answer is what is asked here."""
@@ -260,6 +396,24 @@ def main():
             run(caravan, check, base_url, provider)
         finally:
             caravan.stop()
+    with tempfile.TemporaryDirectory(prefix="rust-handover-") as raw:
+        caravan = Caravan(Path(raw).resolve(), program, proxy_program)
+        try:
+            Handover(caravan, provider, proxy_program).run()
+        finally:
+            caravan.stop()
+    with tempfile.TemporaryDirectory(prefix="rust-overtaken-") as raw:
+        base = Path(raw).resolve()
+        folder = base / "data/state/agent-proxy-state.json.drains"
+        folder.mkdir(parents=True)
+        with (folder / "writer").open("a") as writer:
+            fcntl.flock(writer, fcntl.LOCK_EX)
+            caravan = Caravan(base, program, proxy_program)
+            try:
+                Handover(caravan, provider, proxy_program).overtaken(writer)
+            finally:
+                fcntl.flock(writer, fcntl.LOCK_UN)
+                caravan.stop()
     with tempfile.TemporaryDirectory(prefix="rust-alone-killed-") as raw:
         a_killed_controller_takes_its_proxy_along(Path(raw).resolve(), program, proxy_program, check)
     if check.failed:

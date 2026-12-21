@@ -218,6 +218,11 @@ impl<'app> ProxyStats<'app> {
         })
     }
 
+    /// Whether any client still has a request queued or running.
+    pub fn has_active(state: &Value) -> bool {
+        state.get("agents").and_then(Value::as_object).into_iter().flatten().any(|(_, row)| Coerce::truthy(row.get("active")))
+    }
+
     /// The proxy's state as the admin hands it on: its routes without their keys.
     pub fn sample(&self) -> Value {
         let path = &self.app.paths.agent_proxy_state_file;

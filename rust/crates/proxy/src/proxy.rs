@@ -7,6 +7,7 @@ use crate::clock::SystemZone;
 use crate::clock::{Clock, SystemClock};
 use crate::config::ProxyConfig;
 use crate::drain::Drain;
+use crate::draining::Draining;
 use crate::log::Log;
 use crate::places::MachinePlaces;
 use crate::pool_steps::{PoolQuestion, PoolSteps, RowChoice};
@@ -123,8 +124,8 @@ impl Proxy {
         choice
     }
 
-    /// Writes the state file now.
-    pub fn write_state(&self) {
+    /// The serving process alone publishes the combined view. A drain reports only its own requests.
+    fn write_state(&self, draining: &mut Draining) {
         let now = self.clock.epoch();
         let mut state = self.board.state_json(now, self.started_at, std::process::id(), &self.config.commit);
         if let Some(fields) = state.as_object_mut() {
@@ -135,6 +136,7 @@ impl Proxy {
             fields.insert("listenHost".to_string(), serde_json::json!(self.config.host));
             fields.insert("slotTotals".to_string(), self.places.totals());
         }
+        draining.include(&mut state, || self.clock.epoch());
         if AtomicFile::write(&self.config.state_file, state.to_string().as_bytes()).is_err() {
             self.board.count_state_failure();
         }
@@ -149,13 +151,35 @@ impl Proxy {
         }
     }
 
-    /// Ends when a new version comes: the state file is the new one's from then, and a file has one writer. What this one still finishes
-    /// goes to the journal.
+    /// Hand the main file over only once our private snapshot is visible. The connection threads
+    /// and their deadlines belong to this process to the end, including after a second replacement.
     fn state_writer_loop(&self) {
+        let lock = match Draining::lock(&self.config.state_file, &self.drain, Self::STATE_TURN) {
+            Ok(file) => file,
+            Err(error) => {
+                Log::line(&format!("caravan-proxy: cannot lock the state writer: {error}"));
+                return;
+            }
+        };
+        let mut held = lock.map(|file| (file, Draining::before(&self.config, || self.clock.epoch())));
         let mut turns_quiet = Self::BEAT_TURNS;
-        while !self.drain.is_on() {
-            if self.board.take_dirty() || turns_quiet >= Self::BEAT_TURNS {
-                self.write_state();
+        // Only the listener knows when the last connection is gone. It may still be
+        // returning from accept when SIGTERM arrives, even with an open count of zero.
+        loop {
+            let leaving = self.drain.is_on();
+            let handover = held.as_ref().is_some_and(|(_, draining)| leaving || !draining.empty());
+            if self.board.take_dirty() || handover || turns_quiet >= Self::BEAT_TURNS {
+                if leaving {
+                    let snapshot =
+                        self.board.state_json(self.clock.epoch(), self.started_at, std::process::id(), &self.config.commit);
+                    if let Err(error) = Draining::publish(&self.config.state_file, snapshot) {
+                        self.board.count_state_failure();
+                        Log::line(&format!("caravan-proxy: cannot publish draining requests: {error}"));
+                    }
+                    drop(held.take());
+                } else if let Some((_, draining)) = &mut held {
+                    self.write_state(draining);
+                }
                 turns_quiet = 0;
             }
             turns_quiet += 1;

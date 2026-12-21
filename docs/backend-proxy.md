@@ -231,6 +231,27 @@ request (the NAS, 2026-10-08).
 - Owns: the state-file format, active/recent lists (recent capped at 20).
 - Key names: `Proxy::write_state`, `Board` (`add_active`, `update_active`, `finish_active`, `add_pending`, `state_json`).
 
+### Requests across a release (#740)
+
+The controller hands the new proxy the process IDs of all predecessors still serving connections
+(`CARAVAN_ENTRY_DRAINS`). The serving proxy holds an exclusive file lock on
+`<state file>.drains/writer`. On SIGTERM it writes its own active rows to `<state file>.drains/<pid>`
+before releasing the lock. It refreshes that file while its connections finish. Neither the request
+preview nor the recent list travels with those rows. The original process still owns admission,
+timeouts, cancellation and the upstream connection.
+
+On each 250 ms turn with predecessors, the new writer combines their private reports with its own
+board in `agents.*.active`. A second replacement reads the individual reports again. A report
+never contains another process's requests. The writer removes reports of processes that have exited.
+If a live process has a missing, unreadable or stale report (over 15 s), `missingDrains` tells the
+controller to suspend rotation. The oldest report time (`oldestDrainAt`) limits how soon the
+controller may assume every process saw an admission hold.
+
+A 2.2.26 proxy stops writing on SIGTERM. The first upgrade can carry only requests visible in
+its last fresh snapshot. For those IDs the new writer follows admission and completion events
+in the journal until the process exits. The journal never starts or replays a request. A rollback
+to a proxy without drain reports waits while active requests remain visible.
+
 ## `rust/crates/files/src/settings.rs`, `rust/crates/rules/src/route.rs`, `rust/crates/rules/src/policy.rs`
 
 `SettingsFiles::current` hands a request the settings as the files say them now. A file is read again only when its

@@ -10,8 +10,7 @@ use crate::leaving::Leaving;
 use crate::proxies::service::Services;
 use crate::proxies::stats::ProxyStats;
 use plumbing::{Log, Ticking};
-use rules::{Coerce, ReleasePatience};
-use serde_json::Value;
+use rules::ReleasePatience;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -59,6 +58,9 @@ impl ReleaseWatch {
             self.looked = Some((named, InPlace::program().filter(|program| InPlace::takes(program))));
         }
         if let Some((_, Some(program))) = &self.looked {
+            if Services::of(&self.app).rollback_waits() {
+                return;
+            }
             Log::line(&format!(
                 "a new release is in place ({}): this process starts it in its own place, handed the entry's and the board's sockets open",
                 self.link.display()
@@ -83,15 +85,8 @@ impl ReleaseWatch {
         std::process::exit(0);
     }
 
-    /// Whether a request still runs, for a release started the old way. The proxy a new file replaced counts by itself: it answers what it
-    /// holds, and the state file is the new one's by then, and says nothing of those. Ending here would cut them: the container's restart
-    /// takes every process in it.
+    /// Ending here would cut every process, including a drain whose report cannot be read.
     fn requests_running(app: &App) -> bool {
-        if Services::of(app).proxy_finishing() {
-            return true;
-        }
-        let state = ProxyStats::of(app).sample();
-        let agents = state.get("agents").and_then(Value::as_object).into_iter().flatten();
-        agents.into_iter().any(|(_, row)| Coerce::truthy(row.get("active")))
+        Services::of(app).proxy_finishing() || ProxyStats::has_active(&ProxyStats::of(app).sample())
     }
 }

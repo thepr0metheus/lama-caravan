@@ -1,7 +1,8 @@
 //! The services around the controller: systemd's units natively, and the proxy, its child: delivered as a program file, with no rebuild of the image.
 
+use super::stats::ProxyStats;
 use crate::app::App;
-use crate::hand_over::HandOver;
+use crate::hand_over::{HandOver, ProgramReads};
 use os::{Detached, Handed, LocalTime};
 use plumbing::{Log, NoAnswer, Ran};
 use rules::{AppError, Coerce, EntrySocket};
@@ -40,6 +41,8 @@ impl ToolAnswer {
 struct KeptChild {
     child: Option<Child>,
     stamp: Option<(i64, u64)>,
+    /// Cache the feature check while a rollback waits for existing requests.
+    rollback: Option<(i64, u64)>,
     port: Option<String>,
     /// The entry's socket, while the proxy that serves takes one from its controller: at first the one the program before handed over.
     door: Option<ProxyDoor>,
@@ -57,6 +60,7 @@ impl KeptChild {
         Self {
             child: None,
             stamp: None,
+            rollback: None,
             port: None,
             door: handed.take_entry().map(|(socket, port)| ProxyDoor::handed(socket, port)),
             leaving: Vec::new(),
@@ -70,6 +74,17 @@ impl KeptChild {
 
     fn alive(&mut self) -> bool {
         self.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+    }
+
+    /// The same children go to a replacement proxy and across a controller exec.
+    fn predecessors(&self, serving: bool) -> Vec<u32> {
+        self.child
+            .iter()
+            .filter(|_| serving)
+            .map(Child::id)
+            .chain(self.leaving.iter().map(Leaving::pid))
+            .chain(self.handed.iter().copied())
+            .collect()
     }
 
     fn status(&mut self) -> Value {
@@ -195,11 +210,19 @@ impl<'app> Services<'app> {
         if !dead && Some(stamp) == held.stamp {
             return;
         }
+        if !dead && self.wait_for_rollback(&mut held, stamp) {
+            return;
+        }
+        let drains = json!(held.predecessors(!dead)).to_string();
         self.open_door(&mut held, &listen_on);
         let keeper = std::process::id().to_string();
         match self.spawn_with(
             &self.proxy_program().to_string_lossy(),
-            &[(Self::PROXY_PORT_VARIABLE, listen_on.as_str()), (Self::PROXY_KEEPER_VARIABLE, keeper.as_str())],
+            &[
+                (Self::PROXY_PORT_VARIABLE, listen_on.as_str()),
+                (Self::PROXY_KEEPER_VARIABLE, keeper.as_str()),
+                (EntrySocket::DRAINS, &drains),
+            ],
             held.door.as_ref().map(ProxyDoor::socket),
             "rust-proxy.log",
         ) {
@@ -219,6 +242,28 @@ impl<'app> Services<'app> {
             }
             Err(error) => Log::line(&format!("caravan-proxy: did not start: {error}")),
         }
+    }
+
+    /// An old binary would discard the live requests of all its predecessors. Both the watchdog
+    /// and the controller restart can replace the proxy first, so they must use the same gate.
+    pub fn rollback_waits(&self) -> bool {
+        let mut held = self.app.services.proxy.lock().unwrap_or_else(PoisonError::into_inner);
+        held.alive() && self.proxy_stamp().is_some_and(|stamp| self.wait_for_rollback(&mut held, stamp))
+    }
+
+    fn wait_for_rollback(&self, held: &mut KeptChild, stamp: (i64, u64)) -> bool {
+        if held.stamp == Some(stamp) && held.rollback != Some(stamp) {
+            return false;
+        }
+        if held.rollback != Some(stamp) {
+            if ProgramReads::word(&self.proxy_program(), EntrySocket::DRAINS) {
+                return false;
+            }
+            held.rollback = Some(stamp);
+            Log::line("caravan-proxy: rollback to a proxy without drain reports waits for active requests");
+        }
+        let state = ProxyStats::of(self.app).sample();
+        !held.leaving.is_empty() || ProxyStats::has_active(&state)
     }
 
     /// The stamp of the proxy's file, when it can start. The proxy refuses to start with no data folder, and a file that is not there
@@ -266,9 +311,8 @@ impl<'app> Services<'app> {
     pub fn held_for_hand_over<T>(&self, then: impl FnOnce(Option<(&TcpListener, u16)>, Vec<u32>) -> T) -> T {
         let mut held = self.app.services.proxy.lock().unwrap_or_else(PoisonError::into_inner);
         held.leaving.retain_mut(Leaving::runs);
-        let serving = held.alive().then(|| held.child.as_ref().map(Child::id)).flatten();
-        let mut proxies: Vec<u32> = serving.into_iter().chain(held.leaving.iter().map(Leaving::pid)).collect();
-        proxies.extend(std::mem::take(&mut held.handed));
+        let serving = held.alive();
+        let proxies = held.predecessors(serving);
         then(held.door.as_ref().map(|door| (door.socket(), door.port())), proxies)
     }
 

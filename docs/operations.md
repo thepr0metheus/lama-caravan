@@ -98,6 +98,10 @@ What restarts what:
   A new file of the proxy is started beside the running one, within half a second, on the
   same socket; the old one is told to leave (SIGTERM), takes no new connection and answers
   what it has to the last byte. No connection is refused between the two.
+  The original process keeps queued requests and their deadlines. The replacement
+  [reports their progress](backend-proxy.md#requests-across-a-release-740) to the controller.
+  A rollback to a proxy without this support waits for active requests to finish.
+  Under continuous traffic the rollback can remain pending. The controller log reports the wait.
 - The proxy is respawned when it dies, within half a second, on the same socket: what came
   meanwhile waits for it. A move of the entry to another port replaces it at once: the
   requests it holds are cut.

@@ -34,6 +34,8 @@ pub struct ProxyConfig {
     pub keeper: Option<u32>,
     /// The number of the entry's socket the controller handed it open (rules::EntrySocket); `None`: it binds the entry's address itself.
     pub handed: Option<i32>,
+    /// Live predecessors. A controller before #740 does not pass the list.
+    pub drains: Option<Vec<u32>>,
 }
 
 impl ProxyConfig {
@@ -85,6 +87,9 @@ impl ProxyConfig {
             commit: option_env!("CARAVAN_BUILD_COMMIT").unwrap_or_default().to_string(),
             keeper,
             handed,
+            drains: said(EntrySocket::DRAINS)
+                .map(|ids| serde_json::from_str(&ids).map_err(|error| format!("{}: {error}", EntrySocket::DRAINS)))
+                .transpose()?,
         })
     }
 }

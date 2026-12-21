@@ -38,7 +38,12 @@ impl Demand {
 
     /// The reading of the state file's document.
     pub fn of(state: &Value) -> Option<Self> {
+        if state.get("missingDrains").is_some() {
+            return None;
+        }
         let at = state.get("time").and_then(Value::as_f64)?;
+        // A fresh aggregate does not prove that every reader has seen the new hold yet.
+        let at = state.get("oldestDrainAt").and_then(Value::as_f64).map_or(at, |older| older.min(at));
         let mut outputs: BTreeMap<String, OutputDemand> = BTreeMap::new();
         let agents = state.get("agents").and_then(Value::as_object).into_iter().flat_map(|agents| agents.values());
         for agent in agents {
@@ -103,7 +108,7 @@ pub struct ProxyDemand<'app> {
 
 impl<'app> ProxyDemand<'app> {
     /// How old a reading may be and still be the proxy's word: it writes at least every 5 s.
-    pub const STALE_SECONDS: f64 = 15.0;
+    pub const STALE_SECONDS: f64 = rules::EntrySocket::STALE_SECONDS;
 
     /// The reader of `app`.
     pub fn of(app: &'app App) -> Self {
@@ -145,6 +150,11 @@ mod tests {
         }});
         let demand = Demand::of(&state).unwrap();
         assert_eq!(demand.at, 1_000.0);
+        assert_eq!(
+            Demand::of(&json!({"time": 1000, "oldestDrainAt": 996})).unwrap().at,
+            996.0,
+            "the new writer cannot confirm a hold on behalf of an older one"
+        );
         assert_eq!(
             demand.of_output("mm:a"),
             OutputDemand { waiting: 1, waiting_since: Some(990.5), running: 1, last_done: Some(975.0) },

@@ -288,7 +288,11 @@ on to that row. The patience and the limit are one pair for every model, set
 in seconds and minutes from the head of Routing's Models column. Routing shows
 each model's queue: "1 of 1 · 2 waiting" on its line, and in its strip who
 holds the slots and each waiting request on a scale up to the moment it
-leaves. An on-demand group keeps its requested assemblies on one card while they fit.
+leaves. When an update replaces the proxy, the original process finishes each
+request it accepted. Routing and the controller still count its waiting requests
+and active answers. Clients keep their original deadlines and need no retry (#740).
+
+An on-demand group keeps its requested assemblies on one card while they fit.
 The group compares the last run's video memory use with the card's available memory.
 When space runs out, an idle assembly can give up its place after its minimum stay.
 If the proxy has no recent answer for that assembly, idle time counts from its arrival on the card.

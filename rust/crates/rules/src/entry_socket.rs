@@ -8,6 +8,10 @@ pub struct EntrySocket;
 impl EntrySocket {
     /// Says a proxy was started with the entry's socket open, under `NUMBER`. A proxy without it binds the entry's address itself.
     pub const VARIABLE: &'static str = "CARAVAN_ENTRY_FD";
+    /// Process ids still serving older connections on the same entry, as a JSON array.
+    pub const DRAINS: &'static str = "CARAVAN_ENTRY_DRAINS";
+    /// How long a proxy snapshot can authorize moving a model, in seconds.
+    pub const STALE_SECONDS: f64 = 15.0;
     /// The number a proxy takes it under: the first after the three standard ones, as systemd hands a service its sockets.
     pub const NUMBER: i32 = 3;
     /// What says the address the entry listens on.
