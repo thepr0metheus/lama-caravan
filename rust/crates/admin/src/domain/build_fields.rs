@@ -104,7 +104,13 @@ impl BuildFields {
 
     /// The words of the field named `name`, "" for none.
     pub fn word_named(&self, name: &str) -> String {
-        if Coerce::truthy(self.fields.get(name)) { Coerce::stripped(self.fields.get(name)) } else { String::new() }
+        Self::word_in(&self.fields, name)
+    }
+
+    /// The words of the field named `name` in `fields`, "" for none: `word_named` for a reader that borrows a slot's config and makes no
+    /// `BuildFields` of it — the names of the cells' pages, read at every change of the document (fleet/cell_page.rs, issue #735).
+    pub fn word_in(fields: &Map<String, Value>, name: &str) -> String {
+        if Coerce::truthy(fields.get(name)) { Coerce::stripped(fields.get(name)) } else { String::new() }
     }
 
     /// Whether the field is there, whatever it says.

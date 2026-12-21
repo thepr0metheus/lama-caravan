@@ -2418,10 +2418,17 @@ live talk and the operator's writes take no place. One DELETE route (`/api/hf/lo
 `Guard` (`web/server.rs`) lets a request through by `RouteAccess`. Before the routes and the `Guard`, a request for a
 cell's own page — over https through a reverse proxy, its `Host` a page's name — is the cell's, whole (`fleet/cell_page.rs`).
 Through the NAS's reverse proxy every request of the board asks that question, before the intake; it is answered from a copy of
-the pages' addresses (`PageIndex`, in `App`), made before the server listens and again once the admin document changed
-(`Store::changes`) and nobody holds its lock (`Store::try_read`). So no request waits for that lock before its turn, and the
-question marks nothing changed (issue #735, the review of !1208: before, each took the lock as a change, and while something
-held it every request given up waited there with its thread). The intake looks at the client before every place, a free one too.
+the pages' names (`PageIndex`, in `App`), which the admin document's store tells every change under the document's lock
+(`Store::follow`, a `Follower`). The copy is the last finished change's: a request of the board never waits for that lock and marks
+nothing changed. A name the copy knows makes a page's request, and which cell takes it is read from the document itself, every cell
+of the name and its machine in one look (`CellPages::way`, `RunningCell::in_doc`): a cell that lost the name gets nothing, two
+running cells of one name are a 409 and neither gets a byte, whether or not their machines said their scouts' addresses, and a name
+no cell holds any more is the board's (issue #735). The copy and the way read a cell's runner by the packages added by link of the
+same document (`EngineAdds::linked`, once a walk, `RunnerRegistry::for_fields_by`), never by the registry's last reading of them:
+an import that brings a package's `[page]`, or takes it away, holds from its own change. A set of added engines that does not read
+gives a cell of a package added by link no page until it reads again. The walk costs 67 µs (median, release, Mac mini) with 94
+builds and 5 packages added by link of 17 KB each, at every change. The intake looks at the client before every place, a free one
+too.
 Owns: the route tables.
 Key names: `AllRoutes`, `Routes`, `RouteTable`, `AdminServer`, `Exchange`, `Guard`.
 

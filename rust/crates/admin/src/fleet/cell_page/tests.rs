@@ -67,18 +67,16 @@ fn a_request_is_a_page_s_by_its_host_over_https_alone() {
 }
 
 /// Issue #735, the review of !1208: through the NAS's reverse proxy every request of the board asks this question. It leaves the
-/// document as it was, and while somebody holds the document it is answered from the copy, with no wait for the lock.
+/// document as it was, and while somebody holds the document the board's is answered from the copy, with no wait for the lock.
 #[test]
 fn the_board_s_request_over_https_changes_nothing_and_waits_for_no_lock() {
     let folder = TestFolder::new("cell-page-board");
     let app = TestApp::over(&folder.path, &[]);
     board(&app, "10.0.0.5:8092", &[(CELL, "personaplex", PAGE, true)]);
     app.admin.save_if_touched();
-    let changes = app.admin.store().changes();
     assert_eq!(found(&app, &for_page("caravan.example.org")), None, "the board's");
     assert_eq!(found(&app, &for_page("personaplex.example.org")), reached(CELL), "and the page's, found");
     assert!(!app.admin.store().touched(), "nothing changed, nothing marked for the writer");
-    assert_eq!(app.admin.store().changes(), changes, "nothing changed, the copies stay the document's");
     let (held, hold) = (Arc::new(std::sync::Barrier::new(2)), Arc::new(std::sync::Barrier::new(2)));
     let holder = {
         let (app, held, hold) = (Arc::clone(&app), Arc::clone(&held), Arc::clone(&hold));
@@ -264,4 +262,374 @@ fn a_page_and_its_websocket_pass_through_the_scout_s_door_both_ways() {
         [format!("POST /api/cell/{CELL}/x?y=1 body hello token "), format!("GET /api/cell/{CELL}/api/chat talk ping")],
         "the body came whole, its first bytes too, and the talk went on after the upgrade"
     );
+}
+
+/// Whose a page's request is while the admin document changes and while another thread holds it (issue #735, the review of !1208:
+/// R1). Through a whole server over TCP, with a stand-in scout's door for each machine, as the reviewer's probe asked: a cell that no
+/// longer names the page gets not a byte, two that name it get nothing and the request a refusal, and the board does not answer a name
+/// the last change gave a page.
+mod whose {
+    use crate::app::App;
+    use crate::domain::engine_adds::EngineAdds;
+    use crate::domain::engine_ids::EngineIds;
+    use crate::fleet::reports::FleetReads;
+    use crate::settings::SettingsBundle;
+    use crate::store::topology::Topology;
+    use crate::tests::{TestApp, TestFolder};
+    use crate::web::server::ServedOnce;
+    use crate::web::{Exchange, RouteTable, Routes};
+    use rules::AppError;
+    use serde_json::{Value, json};
+    use std::io::{BufReader, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier, Mutex};
+    use std::time::Duration;
+    use wire::RequestHead;
+
+    const A: &str = "c3f9a02b1";
+    const B: &str = "c4b5c6d7e";
+    const PAGE: &str = "https://page.example.org";
+    const PATIENCE: Option<Duration> = Some(Duration::from_secs(10));
+    /// How long the document stays held after the request was sent: long enough for the request to reach whatever it waits at.
+    const HELD: Duration = Duration::from_millis(300);
+    /// A package added by link whose cells run by its own start line; `[page]` is laid over it where its cells serve a page.
+    const SERVE: &str = concat!(
+        "format = 1\n\n[engine]\nid = \"sierra-serve\"\njobs = [\"llm\"]\n\n[words.name]\nen = \"Sierra serve\"\n\n",
+        "[models]\nartifacts = [\"llm-gguf\"]\nformats = [\"gguf\"]\nmodel_field = \"MODEL_FILE\"\nmodel_files = [\"MODEL_FILE\"]\n",
+        "give = \"file\"\n\n[server]\nhealth = \"/health\"\ndefault_health_path = \"/health\"\napi = \"openai\"\ntoken_context = true\n\n",
+        "[start]\nfields = [\"CTX_SIZE\"]\ncommand = \"{home}/bin/serve --host {host} --port {port} --model {model}\"\n\n",
+        "[[start.args]]\nwords = [\"--ctx\", \"{CTX_SIZE}\"]\n\n[[start.args]]\nwords = [\"{extra}\"]\n\n",
+        "[start.env]\nSERVE_LIB = \"{home}/lib\"\n\n",
+        "[source.git]\nurl = \"https://example.org/sierra-serve.git\"\ntag = \"v1\"\n",
+        "commit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[license]\nspdx = \"MIT\"\n"
+    );
+    const PAGED: &str = "\n[page]\nfield = \"PAGE_URL\"\n";
+
+    /// A machine's scout door as a stand-in: every connection it takes, with the request's target, answered with that target. It closes
+    /// when the test lets it go, its thread and its socket with it: a test leaves nothing open behind it in the tests' one process.
+    struct Door {
+        address: String,
+        heard: Arc<Mutex<Vec<String>>>,
+        closed: Arc<AtomicBool>,
+    }
+
+    impl Door {
+        fn open() -> Self {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let address = listener.local_addr().unwrap().to_string();
+            let heard = Arc::new(Mutex::new(Vec::new()));
+            let kept = Arc::clone(&heard);
+            let closed = Arc::new(AtomicBool::new(false));
+            let closing = Arc::clone(&closed);
+            std::thread::spawn(move || {
+                for socket in listener.incoming() {
+                    if closing.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let Ok(mut socket) = socket else { return };
+                    socket.set_read_timeout(PATIENCE).unwrap();
+                    // A connection is heard before a byte of it is read: "not a byte" is "no connection".
+                    let index = {
+                        let mut heard = kept.lock().unwrap();
+                        heard.push(String::new());
+                        heard.len() - 1
+                    };
+                    let target = RequestHead::read(&mut BufReader::new(socket.try_clone().unwrap())).map(|head| head.target);
+                    let target = target.unwrap_or_default();
+                    kept.lock().unwrap()[index].clone_from(&target);
+                    let body = format!("door {target}");
+                    drop(write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+                }
+            });
+            Self { address, heard, closed }
+        }
+
+        fn heard(&self) -> Vec<String> {
+            self.heard.lock().unwrap().clone()
+        }
+    }
+
+    impl Drop for Door {
+        /// Its thread waits for a connection: one more, after the word to close, lets it see the word.
+        fn drop(&mut self) {
+            self.closed.store(true, Ordering::SeqCst);
+            drop(TcpStream::connect(&self.address));
+        }
+    }
+
+    /// Cell A on machine m1 behind door `a`, with the page; cell B on m2 behind door `b`, with a page of another name; both running.
+    fn fleet(app: &App, a: &Door, b: &Door) {
+        app.admin.change(|doc| {
+            let mut topology = Topology::of(doc);
+            for (cell, host, page, door) in [(A, "m1", PAGE, a), (B, "m2", "https://other.example.org", b)] {
+                topology.put_slot(cell, json!({"hostId": host, "config": {"RUNNER": "personaplex", "PAGE_URL": page}}));
+                let machine = json!({"id": host, "agentUrl": format!("http://{}", door.address), "llamaNodes": [{"id": cell, "running": true}]});
+                topology.hosts().insert(host.to_string(), machine);
+            }
+        });
+    }
+
+    /// One change of the document that gives cells new page addresses.
+    fn pages(app: &App, given: &[(&str, &str)]) {
+        app.admin.change(|doc| {
+            let mut topology = Topology::of(doc);
+            for (cell, page) in given {
+                topology.slots().get_mut(*cell).unwrap()["config"]["PAGE_URL"] = json!(page);
+            }
+        });
+    }
+
+    fn board_answer(_: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
+        h.ok(&json!({"board": true}));
+        Ok(())
+    }
+
+    /// What a browser gets for `host`, through the reverse proxy's https: the controller's server takes the request whole
+    /// (`ServedOnce`, the way of every connection, a cell's page asked before the board's rules), on one route of the board's, which says
+    /// it is the board's. Nothing of the server outlives the answer.
+    fn ask(app: &App, host: &str) -> String {
+        let mut routes = RouteTable::default();
+        routes.add(Routes { get: &[("/api/packages", board_answer)], post: &[], delete: &[] }).unwrap();
+        let raw = format!("GET /api/packages HTTP/1.1\r\nHost: {host}\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n\r\n");
+        ServedOnce::answer(app, &routes, &raw).unwrap()
+    }
+
+    /// `ask` from a thread of its own.
+    fn asking(app: &Arc<App>, host: &str) -> std::thread::JoinHandle<String> {
+        let (app, host) = (Arc::clone(app), host.to_string());
+        std::thread::spawn(move || ask(&app, &host))
+    }
+
+    /// What a browser gets for `host` while another thread holds the document, which lets it go `HELD` after the request went.
+    fn asked_while_held(app: &Arc<App>, host: &str) -> String {
+        let (held, done) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+        let holder = {
+            let (app, held, done) = (Arc::clone(app), Arc::clone(&held), Arc::clone(&done));
+            std::thread::spawn(move || {
+                app.admin.read(|_| {
+                    held.wait();
+                    done.wait();
+                })
+            })
+        };
+        held.wait();
+        let asked = asking(app, host);
+        std::thread::sleep(HELD);
+        done.wait();
+        holder.join().unwrap();
+        asked.join().unwrap()
+    }
+
+    fn reached(answer: &str, cell: &str) -> bool {
+        answer.starts_with("HTTP/1.1 200 ") && answer.ends_with(&format!("door /api/cell/{cell}/api/packages"))
+    }
+
+    /// The settings of another controller, applied to `app` as a person applies them, by the settings' file (`SettingsBundle`): cell A
+    /// on the package added by link (with `[page]` where `paged`), cell B on PersonaPlex, both running behind doors `a` and `b`, with
+    /// the page addresses `given`. The import replaces the document whole (`AdminStore::import`): no other change follows it. The
+    /// other controller's folder is named `source`.
+    fn imported(app: &App, (a, b): (&Door, &Door), source: &str, paged: bool, given: [&str; 2]) {
+        let folder = TestFolder::new(source);
+        let source = TestApp::over(&folder.path, &[]);
+        let package = if paged { format!("{SERVE}{PAGED}") } else { SERVE.to_string() };
+        let link = json!({"url": "https://example.org/sierra-serve.git", "tag": "v1", "commit": "0123456789abcdef0123456789abcdef01234567"});
+        let added =
+            json!({"sierra-serve": {"from": "link", "by": "test", "at": 1, "agreed": [], "link": link, "package": package}});
+        source.admin.change(|doc| {
+            doc.insert("addedEngines".to_string(), added);
+            assert!(EngineAdds::linked(doc, &source.runners).unwrap().get("sierra-serve").unwrap().reading.is_ok());
+            let mut topology = Topology::of(doc);
+            let cells = [(A, "m1", "sierra-serve", given[0], a), (B, "m2", "personaplex", given[1], b)];
+            for (cell, host, runner, page, door) in cells {
+                topology.put_slot(cell, json!({"hostId": host, "config": {"RUNNER": runner, "PAGE_URL": page}}));
+                let machine = json!({"id": host, "agentUrl": format!("http://{}", door.address), "llamaNodes": [{"id": cell, "running": true}]});
+                topology.hosts().insert(host.to_string(), machine);
+            }
+            for (cell, _, runner, _, _) in cells {
+                let number = EngineIds::ensure_for_engine(doc, &source.runners, runner).unwrap().number;
+                doc["topology"]["serverSlots"][cell]["engineId"] = json!(number);
+            }
+        });
+        let file = SettingsBundle::of(&source).export(false).unwrap();
+        let result = SettingsBundle::of(app).apply(&file, "").unwrap();
+        assert!(result["written"].as_array().unwrap().contains(&json!("admin-state")), "{result}");
+    }
+
+    #[test]
+    fn two_running_cells_of_one_name_make_a_refusal_when_a_machine_has_not_said_its_scout_s_address() {
+        // The cell of the machine that said no address is the first of the two, then the second: neither order hides the other cell.
+        for (silent, cell) in [("m1", A), ("m2", B)] {
+            let folder = TestFolder::new(&format!("cell-page-no-address-{silent}"));
+            let app = TestApp::over(&folder.path, &[]);
+            let (a, b) = (Door::open(), Door::open());
+            fleet(&app, &a, &b);
+            pages(&app, &[(B, PAGE)]);
+            let report = json!({"host": {"id": silent}, "llamaNodes": [{"id": cell, "running": true}]});
+            let recorded = FleetReads::of(&app).record(&report, false).unwrap().unwrap();
+            assert_eq!(
+                (recorded["llamaNodes"][0]["running"].clone(), Value::from(recorded["agentUrl"].as_str().unwrap_or(""))),
+                (json!(true), json!("")),
+                "the machine reports its cell running and says no scout's address"
+            );
+            let answer = ask(&app, "page.example.org");
+            assert!(answer.starts_with("HTTP/1.1 409 "), "two running cells of one name, {silent} said no address: {answer}");
+            assert!(answer.contains("all serve the page page.example.org"), "the refusal says why: {answer}");
+            assert_eq!(
+                (a.heard(), b.heard()),
+                (Vec::<String>::new(), Vec::<String>::new()),
+                "negative: neither scout gets a byte"
+            );
+        }
+    }
+
+    #[test]
+    fn a_linked_package_s_cell_and_a_built_in_one_of_one_name_make_a_refusal_after_an_import() {
+        let folder = TestFolder::new("cell-page-linked-twice");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        imported(&app, (&a, &b), "cell-page-linked-twice-source", true, [PAGE, PAGE]);
+        let answer = ask(&app, "page.example.org");
+        assert!(answer.starts_with("HTTP/1.1 409 "), "both cells run and name the page: {answer}");
+        assert!(answer.contains("all serve the page page.example.org"), "the refusal says why: {answer}");
+        assert_eq!((a.heard(), b.heard()), (Vec::<String>::new(), Vec::<String>::new()), "negative: neither scout gets a byte");
+    }
+
+    #[test]
+    fn a_linked_package_s_page_reaches_its_cell_at_once_after_an_import() {
+        let folder = TestFolder::new("cell-page-linked-once");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        imported(&app, (&a, &b), "cell-page-linked-once-source", true, ["https://linked.example.org", PAGE]);
+        let answer = ask(&app, "linked.example.org");
+        assert!(!answer.contains("board"), "negative: the board answers no name the import gave a page: {answer}");
+        assert!(reached(&answer, A), "the cell of the package added by link: {answer}");
+        assert_eq!(b.heard(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_set_of_engines_that_does_not_read_gives_no_page_to_a_linked_package_s_cell_and_keeps_the_others() {
+        let folder = TestFolder::new("cell-page-linked-unreadable");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        imported(&app, (&a, &b), "cell-page-linked-unreadable-source", true, ["https://linked.example.org", PAGE]);
+        assert!(reached(&ask(&app, "linked.example.org"), A), "the page is A's while the set reads");
+        app.admin.change(|doc| doc["addedEngines"]["sierra-serve"]["from"] = json!("nowhere"));
+        assert!(app.admin.read(|doc| EngineAdds::linked(doc, &app.runners)).is_err(), "the set does not read now");
+        let answer = ask(&app, "linked.example.org");
+        assert_eq!(a.heard().len(), 1, "negative: no reading of the set from before gives A the page: {answer}");
+        assert!(answer.starts_with("HTTP/1.1 200 ") && answer.contains("board"), "the name is no page's now: {answer}");
+        assert!(reached(&ask(&app, "page.example.org"), B), "a cell of a runner of the program keeps its page");
+    }
+
+    #[test]
+    fn a_page_its_package_no_longer_serves_is_the_board_s_at_once_after_an_import() {
+        let folder = TestFolder::new("cell-page-linked-revoked");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        imported(&app, (&a, &b), "cell-page-linked-revoked-source", true, ["https://linked.example.org", PAGE]);
+        // The package with its page as the registry and the names hold it once any page of the engines read it and anything changed.
+        app.admin.read(|doc| EngineAdds::linked(doc, &app.runners)).unwrap();
+        app.admin.change(|_| ());
+        assert!(reached(&ask(&app, "linked.example.org"), A), "the page is A's before its package is replaced");
+        imported(&app, (&a, &b), "cell-page-linked-revoked-source", false, ["https://linked.example.org", PAGE]);
+        let answer = ask(&app, "linked.example.org");
+        assert_eq!(a.heard().len(), 1, "negative: the cell whose package serves no page any more gets nothing more: {answer}");
+        assert!(answer.starts_with("HTTP/1.1 200 ") && answer.contains("board"), "no cell serves the page now: {answer}");
+    }
+
+    #[test]
+    fn a_page_moved_to_another_cell_reaches_the_new_one_alone_while_the_document_is_held() {
+        let folder = TestFolder::new("cell-page-moved");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        fleet(&app, &a, &b);
+        pages(&app, &[(A, "https://elsewhere.example.org"), (B, PAGE)]);
+        let answer = asked_while_held(&app, "page.example.org");
+        assert_eq!(a.heard(), Vec::<String>::new(), "negative: the cell that lost the name gets not a byte");
+        assert!(reached(&answer, B), "the cell the last change named: {answer}");
+    }
+
+    #[test]
+    fn a_new_page_s_name_is_not_answered_by_the_board_while_the_document_is_held() {
+        let folder = TestFolder::new("cell-page-new");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        fleet(&app, &a, &b);
+        pages(&app, &[(B, "https://fresh.example.org")]);
+        let answer = asked_while_held(&app, "fresh.example.org");
+        assert!(!answer.contains("board"), "negative: the board answers no name the last change gave a page: {answer}");
+        assert!(reached(&answer, B), "{answer}");
+        assert_eq!(a.heard(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_page_moving_while_the_request_comes_never_reaches_the_cell_it_leaves() {
+        let folder = TestFolder::new("cell-page-moving");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        fleet(&app, &a, &b);
+        let (started, go) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+        let mover = {
+            let (app, started, go) = (Arc::clone(&app), Arc::clone(&started), Arc::clone(&go));
+            std::thread::spawn(move || {
+                app.admin.change(|doc| {
+                    started.wait();
+                    go.wait();
+                    let mut topology = Topology::of(doc);
+                    topology.slots().get_mut(A).unwrap()["config"]["PAGE_URL"] = json!("https://elsewhere.example.org");
+                    topology.slots().get_mut(B).unwrap()["config"]["PAGE_URL"] = json!(PAGE);
+                })
+            })
+        };
+        started.wait();
+        let asked = asking(&app, "page.example.org");
+        std::thread::sleep(HELD);
+        go.wait();
+        mover.join().unwrap();
+        let answer = asked.join().unwrap();
+        assert_eq!(
+            a.heard(),
+            Vec::<String>::new(),
+            "negative: the change came first, and the cell it took the name from gets nothing"
+        );
+        assert!(reached(&answer, B), "the cell the change gave the name: {answer}");
+    }
+
+    #[test]
+    fn a_second_cell_given_the_name_makes_a_refusal_and_neither_gets_a_byte() {
+        let folder = TestFolder::new("cell-page-twice");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        fleet(&app, &a, &b);
+        pages(&app, &[(B, PAGE)]);
+        let answer = asked_while_held(&app, "page.example.org");
+        assert!(answer.starts_with("HTTP/1.1 409 "), "two running cells of one name: {answer}");
+        assert!(answer.contains("all serve the page page.example.org"), "the refusal says why: {answer}");
+        assert_eq!((a.heard(), b.heard()), (Vec::<String>::new(), Vec::<String>::new()), "negative: neither gets a byte");
+    }
+
+    #[test]
+    fn a_page_whose_cells_are_gone_reaches_none_of_them() {
+        let folder = TestFolder::new("cell-page-gone");
+        let app = TestApp::over(&folder.path, &[]);
+        let (a, b) = (Door::open(), Door::open());
+        fleet(&app, &a, &b);
+        pages(&app, &[(B, PAGE)]);
+        app.admin.change(|doc| {
+            let mut topology = Topology::of(doc);
+            topology.slots().shift_remove(A);
+            topology.slots().shift_remove(B);
+        });
+        let answer = asked_while_held(&app, "page.example.org");
+        assert_eq!(
+            (a.heard(), b.heard()),
+            (Vec::<String>::new(), Vec::<String>::new()),
+            "negative: a cell taken away gets nothing"
+        );
+        assert!(
+            answer.starts_with("HTTP/1.1 200 ") && answer.contains("board"),
+            "no cell names it now: the board's, as before #735: {answer}"
+        );
+    }
 }

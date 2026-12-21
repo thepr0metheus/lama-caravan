@@ -448,7 +448,7 @@ mod tests {
         let mut texts = PackageShelf::BUILT_IN.to_vec();
         texts.push(("sierra-serve", &package));
         let defaults = RunnerDefaults { models_dir: "/m".into(), home: "/home/u".into() };
-        app.runners = RunnerRegistry::with(&defaults, PackageShelf::of(&texts).unwrap()).unwrap();
+        app.runners = std::sync::Arc::new(RunnerRegistry::with(&defaults, PackageShelf::of(&texts).unwrap()).unwrap());
         assert!(app.runners.own("sierra-serve"));
         let id = app.admin.saving(|doc| EngineIds::ensure_for_engine(doc, &app.runners, "sierra-serve")).unwrap().number;
         let ask = preview_request(&app);

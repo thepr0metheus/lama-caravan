@@ -1432,10 +1432,15 @@ mod tests {
             crate::domain::runner::LINKED_FORK.replace("sierra-fork", "tango-fork"),
             "the fork names its projector"
         );
-        app.runners.linked(vec![
-            ("sierra-fork".to_string(), crate::domain::runner::LINKED_FORK.to_string()),
-            ("tango-fork".to_string(), seeing),
-        ]);
+        // The two forks added by link, as the controller's data holds them: every change of the data reads its packages again (#735).
+        let link =
+            json!({"url": "https://example.org/fork.git", "tag": "v1", "commit": "0123456789abcdef0123456789abcdef01234567"});
+        let entry =
+            |package: &str| json!({"from": "link", "by": "admin", "at": 900, "agreed": [], "link": link, "package": package});
+        let added = json!({"sierra-fork": entry(crate::domain::runner::LINKED_FORK), "tango-fork": entry(&seeing)});
+        app.admin.change(|doc| {
+            doc.insert("addedEngines".to_string(), added);
+        });
         let mut fork = config.clone();
         fork["RUNNER"] = json!("tango-fork");
         let parts = &form(&app, &fork, "", &PlannedCell::Unnamed)["parts"];

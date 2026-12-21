@@ -61,7 +61,7 @@ use crate::domain::aliases::{BuildRoles, LauncherDefault, OwnPlace, OwnRun, Serv
 use crate::domain::build_fields::BuildFields;
 use rules::model_table::{ModelTable, TableModel};
 use rules::{AliasRole, AppError, Coerce, EnginePlan, WeightFormats};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 /// What a runner is: the registry's row.
@@ -859,19 +859,31 @@ impl RunnerRegistry {
 
     /// The effective runner id of a cell config. Explicit RUNNER wins; legacy `CELL_KIND="command"` maps to custom; the default is `llama-server`.
     pub fn runner_id(config: &BuildFields) -> String {
-        let id = config.word(Field::RUNNER).to_lowercase();
+        Self::runner_id_in(config.as_map())
+    }
+
+    /// `runner_id` of a config's fields as a slot holds them, borrowed: no `BuildFields` is made of them.
+    pub fn runner_id_in(fields: &Map<String, Value>) -> String {
+        let id = BuildFields::word_in(fields, Field::RUNNER.name()).to_lowercase();
         if !id.is_empty() {
             return id;
         }
-        if config.word(Field::CELL_KIND).to_lowercase() == "command" { "custom".to_string() } else { Self::DEFAULT.to_string() }
+        let kind = BuildFields::word_in(fields, Field::CELL_KIND.name()).to_lowercase();
+        if kind == "command" { "custom".to_string() } else { Self::DEFAULT.to_string() }
     }
 
     /// The runner of the list with this id, else of a package added by link that a runner starts — a fork of llama.cpp (#322), a package
     /// with its start line (#398) —, by the reading last made of the controller's data; or none. The strip and the lower-case are the
     /// registry's one rule of reading an id.
     fn find(&self, id: &str) -> Option<&dyn Runner> {
+        self.find_by(id, &self.linked.last())
+    }
+
+    /// `find` by the reading `linked` of the packages added by link, which the caller made of the document it reads: its configs and
+    /// its packages are of one moment, whoever read the packages since (the review of !1209, R2-I1).
+    fn find_by(&self, id: &str, linked: &LinkedPackages) -> Option<&dyn Runner> {
         let id = Coerce::strip(id).to_lowercase();
-        self.runners.iter().find(|runner| runner.row().id == id).map(Box::as_ref).or_else(|| self.linked.last().runner(&id))
+        self.runners.iter().find(|runner| runner.row().id == id).map(Box::as_ref).or_else(|| linked.runner(&id))
     }
 
     /// The runner with this id, or the unknown-runner stand-in.
@@ -901,6 +913,13 @@ impl RunnerRegistry {
     /// The runner a config runs on. Never none.
     pub fn for_config(&self, config: &BuildFields) -> &dyn Runner {
         self.get(&Self::runner_id(config))
+    }
+
+    /// `for_config` of a config's fields as a slot holds them, borrowed, by the reading `linked` of the packages added by link the caller
+    /// made of the document the fields are of (`EngineAdds::linked`), not by the reading last made by anyone: a cell's page is read so
+    /// (fleet/cell_page.rs, #735).
+    pub fn for_fields_by(&self, fields: &Map<String, Value>, linked: &LinkedPackages) -> &dyn Runner {
+        self.find_by(&Self::runner_id_in(fields), linked).unwrap_or(&self.unknown)
     }
 
     /// The runner whose declaration the GC keeps a config's files by: the config's own runner when it declares files, the conservative

@@ -36,10 +36,8 @@ impl AdminServer {
         Self::admitting(app, routes, Admission::usual())
     }
 
-    /// A server whose intake is `intake`: a test's is small. The cells' pages are known before it listens: a request asks for them
-    /// before its turn, and never waits to learn them (fleet/cell_page.rs `PageIndex`).
+    /// A server whose intake is `intake`: a test's is small.
     fn admitting(app: Arc<App>, routes: RouteTable, intake: Admission) -> Self {
-        CellPages::of(&app).warm();
         let server_word: Arc<str> = Arc::from(format!("lama-caravan/{}", crate::VERSION));
         Self { app, routes: Arc::new(routes), server_word, intake: Arc::new(intake) }
     }

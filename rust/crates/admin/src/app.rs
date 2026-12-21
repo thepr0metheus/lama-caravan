@@ -70,8 +70,8 @@ pub struct App {
     pub commands: Arc<dyn Commands>,
     /// The asking side of HTTP.
     pub http: HttpClient,
-    /// The runners.
-    pub runners: RunnerRegistry,
+    /// The runners: the page names' copy reads them too, at every change of the document.
+    pub runners: Arc<RunnerRegistry>,
     /// Authenticates package image bytes read by a scout during this controller run.
     pub engine_icon_receipts: Option<net::digest::HmacSha256>,
     /// `admin.json`.
@@ -150,8 +150,8 @@ pub struct App {
     pub on_demand: crate::fleet::on_demand::OnDemandMemory,
     /// The version of the board's picture: its ETag (issue #85).
     pub board_version: BoardVersion,
-    /// The addresses of the cells' pages, kept for the requests that ask before their turn (issue #735).
-    pub cell_pages: crate::fleet::cell_page::PageIndex,
+    /// The names of the cells' pages, told every change of the document, for the requests that ask before their turn (issue #735).
+    pub cell_pages: Arc<crate::fleet::cell_page::PageIndex>,
     /// The machines' load, read from their scouts.
     pub telemetry: TelemetryMemory,
     /// The driver's last look and its watcher.
@@ -185,7 +185,7 @@ impl App {
             models_dir: paths.default_models_dir.to_string_lossy().into_owned(),
             home: env.home().to_string_lossy().into_owned(),
         };
-        let runners = RunnerRegistry::new(&defaults)?;
+        let runners = Arc::new(RunnerRegistry::new(&defaults)?);
         let stamp = Unreadable::stamp(clock.epoch() as i64);
         let alias_ids = crate::domain::aliases::AliasIdMint::from_env(&env);
         let admin_path = paths.admin_state_file.clone();
@@ -244,7 +244,7 @@ impl App {
             remote: RemoteMemory::default(),
             on_demand: crate::fleet::on_demand::OnDemandMemory::default(),
             board_version: BoardVersion::starting(clock.epoch()),
-            cell_pages: Default::default(),
+            cell_pages: crate::fleet::cell_page::PageIndex::following(admin.store(), Arc::clone(&runners)),
             telemetry: TelemetryMemory::default(),
             driver: DriverMemory::default(),
             slot_sizes: SlotSizeMemory::default(),

@@ -15,38 +15,53 @@
 
 use super::both_ways::BothWays;
 use super::cell_doorway::CellDoorway;
-use super::cell_talk::CellTalk;
+use super::cell_talk::RunningCell;
 use crate::app::App;
-use crate::domain::build_fields::BuildFields;
-use crate::domain::runner::{PageName, RunnerRegistry};
-use crate::store::base::Document;
+use crate::domain::engine_adds::EngineAdds;
+use crate::domain::runner::{LinkedPackages, PageName, RunnerRegistry};
+use crate::store::base::{Document, Follower, Store};
 use crate::store::topology::Topology;
 use crate::web::Exchange;
 use plumbing::log::Log;
 use rules::{AppError, Coerce};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use wire::RequestHead;
 
-/// The addresses of the cells' pages, as the admin document last said them (issue #735). Every request that came over https asks
-/// whether its `Host` names a cell's page, before the board's rules and before the controller's intake (web/admission.rs): through
-/// the NAS's reverse proxy that is every request of the board. It is answered from this copy, with no wait for the document's lock.
-/// The copy is made again once the document has changed, and only when its lock is free at that moment; until then a request reads
-/// the copy before, which is at most a change old.
-#[derive(Default)]
+/// The names of the cells' pages, as the last finished change of the admin document left them (issue #735). Every request that came
+/// over https asks whether its `Host` names a cell's page, before the board's rules and before the controller's intake
+/// (web/admission.rs): through the NAS's reverse proxy that is every request of the board. This copy answers it, with no wait for the
+/// document's lock: the document's store tells it every change under that lock (`Follower`), so it is never older than the last change
+/// that ended. Which cell takes a page's request is not the copy's to say: `CellPages::way` reads that from the document itself.
 pub struct PageIndex {
-    /// The last copy; none until the first, which the server makes before it listens (`CellPages::warm`).
-    held: Mutex<Option<PageCopy>>,
+    /// What says a config's runner, and so the field that holds its page's address.
+    runners: Arc<RunnerRegistry>,
+    /// The names, as the last finished change left them.
+    names: Mutex<Vec<PageName>>,
 }
 
-/// One copy of the pages' addresses, with the count of the document's changes it was made at.
-struct PageCopy {
-    /// `Store::changes` when the copy was made: the copy is the document's while the count stays.
-    made_at: u64,
-    /// The cells that serve a page, with the page's address.
-    pages: Arc<Vec<(String, String)>>,
+impl PageIndex {
+    /// The names of the pages of `store`'s document, told every change from now on (`Store::follow`). Made with the controller, before
+    /// its server listens: no request finds the copy before its first.
+    pub fn following(store: &Store, runners: Arc<RunnerRegistry>) -> Arc<Self> {
+        let index = Arc::new(Self { runners, names: Mutex::default() });
+        store.follow(Arc::clone(&index) as Arc<dyn Follower>);
+        index
+    }
+
+    /// Whether `name` is a cell's page by the last finished change of the document.
+    pub fn names(&self, name: &PageName) -> bool {
+        self.names.lock().unwrap_or_else(PoisonError::into_inner).contains(name)
+    }
+}
+
+impl Follower for PageIndex {
+    fn saw(&self, doc: &Document) {
+        let names = CellPages::pages_in(doc, &self.runners).map(|(_, name)| name).collect();
+        *self.names.lock().unwrap_or_else(PoisonError::into_inner) = names;
+    }
 }
 
 /// The pages of the board's cells, as requests come for them.
@@ -63,18 +78,18 @@ impl<'app> CellPages<'app> {
         Self { app }
     }
 
-    /// The page a request asks for: `None` for a request that is no page's — it came by no reverse proxy over https, or its `Host`
-    /// names no cell's page — and the board answers it as before.
+    /// The page a request asks for: `None` for a request that is no page's — it came by no reverse proxy over https, its `Host` names
+    /// no cell's page by the last finished change of the document, or no cell names it any more when its cells are read — and the
+    /// board answers it as before.
     pub fn asked(&self, head: &RequestHead) -> Option<PageAsk<'app>> {
         if !Self::over_https(head) {
             return None;
         }
         let name = PageName::of_host(&head.headers.text_of("Host"))?;
-        let cells = self.named(&name);
-        if cells.is_empty() {
+        if !self.app.cell_pages.names(&name) {
             return None;
         }
-        let way = self.way(&name, &cells);
+        let way = self.way(&name)?;
         Some(PageAsk { app: self.app, name, way })
     }
 
@@ -84,68 +99,75 @@ impl<'app> CellPages<'app> {
         said.split(',').next().is_some_and(|scheme| scheme.trim().eq_ignore_ascii_case("https"))
     }
 
-    /// The cells whose page has `name`, by their names: of the cells the board keeps a config of, those whose runner serves a page.
-    fn named(&self, name: &PageName) -> Vec<String> {
-        let pages = self.pages();
-        let named = pages.iter().filter(|(_, address)| PageName::of_address(address).as_ref() == Some(name));
-        named.map(|(id, _)| id.clone()).collect()
-    }
-
-    /// The cells that serve a page and the page's address, from the copy (`PageIndex`), made again when the document changed since and
-    /// nobody holds it. None before the first copy while somebody holds it: no request waits for the lock to learn it is the board's.
-    fn pages(&self) -> Arc<Vec<(String, String)>> {
-        let store = self.app.admin.store();
-        let changes = store.changes();
-        let mut held = self.app.cell_pages.held.lock().unwrap_or_else(PoisonError::into_inner);
-        if held.as_ref().is_none_or(|copy| copy.made_at != changes)
-            && let Some(pages) = store.try_read(|doc| Self::pages_in(doc, &self.app.runners))
-        {
-            *held = Some(PageCopy { made_at: changes, pages: Arc::new(pages) });
-        }
-        // absent-ok: no copy yet and the document held: no page is known, and the request is the board's, as one before any cell was.
-        held.as_ref().map(|copy| Arc::clone(&copy.pages)).unwrap_or_default()
-    }
-
-    /// The first copy, waited for: what the server makes before it listens, so that no request ever waits for it.
-    pub fn warm(&self) {
-        // The count before the look, as in `pages`: a change between the two makes the copy newer than its count, never older.
-        let changes = self.app.admin.store().changes();
-        let pages = self.app.admin.read(|doc| Self::pages_in(doc, &self.app.runners));
-        *self.app.cell_pages.held.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(PageCopy { made_at: changes, pages: Arc::new(pages) });
-    }
-
-    /// The cells of `doc` that serve a page, with the page's address: of the slots with a config, those whose runner serves a page.
-    fn pages_in(doc: &Document, runners: &RunnerRegistry) -> Vec<(String, String)> {
+    /// The cells of `doc` that serve a page, with the page's name: of the slots with a config, those whose runner serves a page whose
+    /// address has the page's form. A runner of a package added by link is the one of `doc`'s own packages, read once for the walk
+    /// (`Self::linked_in`). It borrows the configs: it runs at every change of the document, under its lock (`PageIndex`).
+    fn pages_in<'doc>(
+        doc: &'doc Document,
+        runners: &'doc RunnerRegistry,
+    ) -> impl Iterator<Item = (&'doc String, PageName)> + 'doc {
+        let linked = Self::linked_in(doc, runners);
         let slots = Topology::slots_in(doc).into_iter().flatten();
-        let paged = slots.filter_map(|(id, slot)| {
-            let config = BuildFields::of_value(slot.get("config").filter(|config| config.is_object())?);
-            let field = runners.for_config(&config).row().page.field;
-            (!field.is_empty()).then(|| (id.clone(), Coerce::text(config.get_named(field))))
-        });
-        paged.collect()
+        slots.filter_map(move |(id, slot)| {
+            let config = slot.get("config").and_then(Value::as_object)?;
+            let field = runners.for_fields_by(config, &linked).row().page.field;
+            if field.is_empty() {
+                return None;
+            }
+            Some((id, PageName::of_address(&Coerce::text(config.get(field)))?))
+        })
     }
 
-    /// The way to the one cell of `cells` that runs, or why there is none: none of them runs, or more than one does, and the page's
-    /// requests would go to whichever was found first.
-    fn way(&self, name: &PageName, cells: &[String]) -> Result<(CellDoorway, String), AppError> {
-        let talk = CellTalk::of(self.app);
+    /// The packages added by link as `doc` holds them, read once for a walk of its cells: a cell's runner, and so the field of its
+    /// page, comes from the document its config is of, never from a reading somebody made of another (the review of !1209, R2-I1). A
+    /// set that does not read (`EngineAdds::stored`, which the pages of the engines answer with 500 and its reason) is no package here:
+    /// a cell on a package added by link serves no page until the set reads again, in the names and in the way alike, and never by the
+    /// reading the set had before.
+    fn linked_in(doc: &Document, runners: &RunnerRegistry) -> Arc<LinkedPackages> {
+        match EngineAdds::linked(doc, runners) {
+            Ok(linked) => linked,
+            Err(_) => Arc::new(LinkedPackages::default()),
+        }
+    }
+
+    /// The way to the one cell that names the page now and runs, or why there is none: none of them runs, or more than one does, and the
+    /// page's requests would go to whichever was found first. Every cell of the name and its machine come from one look at the document:
+    /// the copy said the name was a page's when the request came, the document says whose it is now, so a cell that lost the name gets
+    /// nothing, and two that hold it get nothing either (the review of !1208, R1). `None` when no cell names it any more: the board's.
+    fn way(&self, name: &PageName) -> Option<Result<(CellDoorway, String), AppError>> {
+        let runners = &self.app.runners;
+        let found: Vec<Result<RunningCell, AppError>> = self.app.admin.read(|doc| {
+            let named = Self::pages_in(doc, runners).filter(|(_, page)| page == name);
+            named.map(|(id, _)| RunningCell::in_doc(doc, id)).collect()
+        });
+        if found.is_empty() {
+            return None;
+        }
+        Some(self.one_of(name, found))
+    }
+
+    /// The way to the one running cell of `found`, the cells that name the page, or why there is none. A cell runs when the document
+    /// says so (`RunningCell::in_doc`), whether or not a way to it can be made: two running cells are refused before a way to either is
+    /// made, and the way is made for the one alone, so a machine that has not said its scout's address hides no second cell of the
+    /// name (the review of !1209, R2-I2).
+    fn one_of(&self, name: &PageName, found: Vec<Result<RunningCell, AppError>>) -> Result<(CellDoorway, String), AppError> {
         let mut running = Vec::new();
         let mut stopped = Vec::new();
-        for cell in cells {
-            match talk.cell(cell) {
-                Ok((way, _)) => running.push((way, cell.clone())),
+        for cell in found {
+            match cell {
+                Ok(cell) => running.push(cell),
                 Err(why) => stopped.push(why),
             }
         }
         if running.len() > 1 {
-            let cells: Vec<&str> = running.iter().map(|(_, cell)| cell.as_str()).collect();
+            let cells: Vec<&str> = running.iter().map(|cell| cell.id.as_str()).collect();
             let words =
                 format!("cells {} all serve the page {name}: stop all but one, or give each a name of its own", cells.join(", "));
             return Err(AppError::with_status(words, 409));
         }
-        if let Some(found) = running.pop() {
-            return Ok(found);
+        if let Some(cell) = running.pop() {
+            let way = cell.way(self.app)?;
+            return Ok((way, cell.id));
         }
         if stopped.len() == 1
             && let Some(why) = stopped.pop()

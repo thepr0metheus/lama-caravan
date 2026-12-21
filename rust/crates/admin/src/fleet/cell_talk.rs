@@ -10,7 +10,7 @@ use crate::store::topology::Topology;
 use net::Base64Std;
 use plumbing::http_client::HttpError;
 use regex::Regex;
-use rules::{AppError, CellId, Coerce, PyRepr, PythonJson};
+use rules::{AppError, CellId, Coerce, PythonJson};
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
@@ -22,6 +22,9 @@ use ask::{Consent, FormBody, TalkAsk, VoiceList};
 
 mod attach;
 use attach::{Attachments, ReadsImages};
+
+mod running;
+pub use running::RunningCell;
 
 /// What a cell answered.
 pub struct CellAnswer {
@@ -56,15 +59,6 @@ impl<'app> CellTalk<'app> {
         Self { app, timeout: Duration::from_secs(seconds) }
     }
 
-    /// The node of cell `id` in a machine's report.
-    fn node(host: &Value, id: &str) -> Option<Value> {
-        let matches = |node: &&Value| node.is_object() && ServerCells::node_cell(node).as_deref() == Some(id);
-        match host.get("llamaNodes").and_then(Value::as_array) {
-            Some(nodes) => nodes.iter().find(matches).cloned(),
-            None => host.get("llamaNode").filter(|node| matches(node)).cloned(),
-        }
-    }
-
     /// The cell that runs at `port` on some machine, by its id: what a pool's row of before names when it names a port. `None` when
     /// no machine reports a running cell there.
     pub fn running_at(&self, port: i64) -> Option<String> {
@@ -82,30 +76,17 @@ impl<'app> CellTalk<'app> {
     /// `(the way to it, its slot's config)` of cell `id`, refused when it is not running: the way goes through its machine's scout, as
     /// the cell listens on the machine's loopback (`cell_doorway.rs`).
     pub fn cell(&self, id: &str) -> Result<(CellDoorway, Value), AppError> {
-        let (way, config, _node, _host) = self.cell_node(id)?;
-        Ok((way, config))
+        let (way, cell) = self.cell_node(id)?;
+        Ok((way, cell.config))
     }
 
-    /// `(the way to it, its slot's config, its running node, its machine)` of cell `id`, refused when it is not running. The node is the
-    /// machine's own report of the cell: it is what says the cell's modalities, so a picture is carried only as the cell
-    /// says it reads pictures (`attach.rs`); the machine is whose generation the token counters count. One lookup, read by `cell`
-    /// and by `talk` alike.
-    fn cell_node(&self, id: &str) -> Result<(CellDoorway, Value, Value, Value), AppError> {
+    /// The way to cell `id` and the cell as one look at the document found it, refused when it is not running. Its node is the machine's
+    /// own report of the cell: it is what says the cell's modalities, so a picture is carried only as the cell says it reads pictures
+    /// (`attach.rs`); its machine is whose generation the token counters count. One lookup, read by `cell` and by `talk` alike.
+    fn cell_node(&self, id: &str) -> Result<(CellDoorway, RunningCell), AppError> {
         let id = CellId::read(&json!(Coerce::strip(id))).ok_or_else(|| AppError::new("cell is required"))?;
-        let slot = self.app.admin.read(|doc| Topology::slots_in(doc)?.get(&id).cloned()).filter(|slot| slot.is_object());
-        let slot = slot.ok_or_else(|| {
-            AppError::with_status(format!("the board has no config of cell {id}: it does not know what runs there"), 409)
-        })?;
-        let host_id = Coerce::stripped(slot.get("hostId"));
-        let host = self.app.admin.read(|doc| Topology::hosts_in(doc)?.get(&host_id).filter(|host| host.is_object()).cloned());
-        let host = host.ok_or_else(|| AppError::with_status(format!("no machine {} on the board", PyRepr::of(&host_id)), 404))?;
-        let running = Self::node(&host, &id).filter(|node| Coerce::truthy(node.get("running")));
-        let running = running
-            .ok_or_else(|| AppError::with_status(format!("cell {id} is not running on {host_id}: start it first"), 409))?;
-        let way = CellDoorway::of(self.app, &host, &id)
-            .ok_or_else(|| AppError::with_status(format!("machine {host_id} has not said its scout's address"), 409))?;
-        let config = slot.get("config").filter(|config| Coerce::truthy(Some(*config))).cloned().unwrap_or_else(|| json!({}));
-        Ok((way, config, running, host))
+        let cell = self.app.admin.read(|doc| RunningCell::in_doc(doc, &id))?;
+        Ok((cell.way(self.app)?, cell))
     }
 
     /// The word a machine is named by in the token counters: its address, which is what the proxy's record of the same request carries.
@@ -170,7 +151,7 @@ impl<'app> CellTalk<'app> {
             AppError::new(format!("mode must be one of {}", ids.join(", ")))
         })?;
         let cell_id = Coerce::text(body.get("cellId"));
-        let (way, config, node, host) = self.cell_node(&cell_id)?;
+        let (way, RunningCell { config, node, host, .. }) = self.cell_node(&cell_id)?;
         let runner = self.runner_of(&config);
         let spec = &runner.row().talk;
         if !spec.modes.contains(&mode.id) {

@@ -5,11 +5,19 @@ use os::LocalTime;
 use rules::PythonJson;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The empty object a document starts as.
 pub type Document = Map<String, Value>;
+
+/// What keeps a part of a document beside it, for readers that must not wait for the document's lock: told the document as each change in
+/// memory left it, under the document's lock, before the next change can come. A copy made in `saw` is so the document's own as the last
+/// finished change left it (issue #735: the names of the cells' pages, fleet/cell_page.rs).
+pub trait Follower: Send + Sync {
+    /// The document as a change left it, read under its lock. Quick, and with no other lock a writer of the document may hold.
+    fn saw(&self, doc: &Document);
+}
 
 /// A file we cannot USE, copied aside once before anything overwrites it.
 pub struct Unreadable;
@@ -47,9 +55,8 @@ pub struct Store {
     /// Whether the document was changed since the file last took it. A change cannot tell a look from a change of its own, so any says so;
     /// the text compared before a write is what tells them apart.
     touched: AtomicBool,
-    /// How many changes the document took in memory since the start: what a copy of a part of it compares, to know it is still the
-    /// document's (`changes`).
-    changes: AtomicU64,
+    /// What is told each change, under the lock (`follow`); none for a store nothing follows.
+    follower: OnceLock<Arc<dyn Follower>>,
 }
 
 impl Store {
@@ -69,7 +76,7 @@ impl Store {
     /// The store of the file at `path`.
     pub fn open(path: PathBuf) -> Self {
         let (doc, held) = Self::read_file(&path);
-        Self { path, doc: Mutex::new(doc), held: Mutex::new(held), touched: AtomicBool::new(false), changes: AtomicU64::new(0) }
+        Self { path, doc: Mutex::new(doc), held: Mutex::new(held), touched: AtomicBool::new(false), follower: OnceLock::new() }
     }
 
     /// Where it lives.
@@ -86,28 +93,30 @@ impl Store {
         look(&self.locked())
     }
 
-    /// A look at the document if nobody holds it now; none while somebody does. What a request asks before its turn at the intake
-    /// (web/admission.rs) reads so, from a copy it keeps (`changes`): such a request never waits for the lock (issue #735).
-    pub fn try_read<R>(&self, look: impl FnOnce(&Document) -> R) -> Option<R> {
-        match self.doc.try_lock() {
-            Ok(doc) => Some(look(&doc)),
-            Err(TryLockError::Poisoned(poisoned)) => Some(look(&poisoned.into_inner())),
-            Err(TryLockError::WouldBlock) => None,
+    /// `follower` told the document as it is now and then every change, under the lock both times: no change comes between its first
+    /// look and its next, the opening's and the migrations' before it included. A store has one follower: a second is told nothing.
+    pub fn follow(&self, follower: Arc<dyn Follower>) {
+        let doc = self.locked();
+        if self.follower.set(Arc::clone(&follower)).is_ok() {
+            follower.saw(&doc);
         }
     }
 
-    /// A change of the document, in memory: the file takes it with its next write (`keep`).
+    /// The follower told the document as a change left it, the lock still held.
+    fn tell(&self, doc: &Document) {
+        if let Some(follower) = self.follower.get() {
+            follower.saw(doc);
+        }
+    }
+
+    /// A change of the document, in memory: the file takes it with its next write (`keep`); the follower sees it before the lock goes.
+    /// A change that panics is not told: what it left is no finished change, and the next one tells the whole document.
     pub fn change<R>(&self, edit: impl FnOnce(&mut Document) -> R) -> R {
         let mut doc = self.locked();
         self.touched.store(true, Ordering::SeqCst);
-        self.changes.fetch_add(1, Ordering::SeqCst);
-        edit(&mut doc)
-    }
-
-    /// The changes the document took so far: a copy made at this count is the document's while the count stays. Read with no lock;
-    /// counted when a change takes the lock, so a copy made after a look at the count is never older than the count says.
-    pub fn changes(&self) -> u64 {
-        self.changes.load(Ordering::SeqCst)
+        let result = edit(&mut doc);
+        self.tell(&doc);
+        result
     }
 
     /// Whether a change came since the file last took the document.
@@ -150,8 +159,8 @@ impl Store {
         AtomicFile::write(&self.path, text.as_bytes())?;
         let (fresh, written) = Self::read_file(&self.path);
         let mut doc = self.locked();
-        self.changes.fetch_add(1, Ordering::SeqCst);
         *doc = fresh;
+        self.tell(&doc);
         drop(doc);
         *held = written;
         Ok(())

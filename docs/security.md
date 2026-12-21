@@ -27,7 +27,13 @@ Controller routes require a session except the public routes, the machine endpoi
 session: a cell's own page (2026-11-08, `fleet/cell_page.rs`). A request that came
 over https through a reverse proxy (`X-Forwarded-Proto: https`) whose `Host` is the
 name of a cell's page (the host of its `PAGE_URL`) goes to the running cell of that
-name, as the page was open while the proxy led its name to the cell's own port. It
+name, as the page was open while the proxy led its name to the cell's own port. The
+name is known from the last finished change of the settings, and the cell is the one
+whose config names it when the request is read: a cell that lost the name gets nothing,
+and two running cells of one name get nothing either (409, issue #735), even when one's
+machine has not said its scout's address. Whether a cell's engine serves a page at all
+is read from the same settings, its package added by link included: an import that
+takes a package's page away closes the page at once. It
 reaches that cell's server alone, through its machine's scout with the fleet token,
 which the browser never sees; through the reverse proxy the board answers
 nothing by that name, and its host-only cookie is not sent there. A save refuses a page named as the board it
