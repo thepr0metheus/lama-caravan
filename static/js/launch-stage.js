@@ -136,7 +136,7 @@ export class LaunchStage {
       + `<span class="launch-cargo-words"><strong>${escapeHtml(b.model)}</strong><span>${facts}</span></span></button>`;
     const none = `<p class="launch-place-none" data-t="machine-build-place" data-t-state="${fixed ? "unplaced" : "unlocked"}"><b>${escapeHtml(t("pathPlaceNone"))}</b>`
       + `<span>${escapeHtml(fixed ? t("pathPlaceDragHint") : lockFirst)}</span></p>`;
-    const hint = view.facts.group || !view.facts.planned ? "" : !view.facts.canStart ? "pathPlaceNoFitHint" : view.facts.admin ? "pathPlaceReadyHint" : "pathPlaceViewerHint";
+    const hint = view.facts.uncertainty || view.facts.group || !view.facts.planned ? "" : !view.facts.canStart ? "pathPlaceNoFitHint" : view.facts.admin ? "pathPlaceReadyHint" : "pathPlaceViewerHint";
     const estimate = view.estimate;
     return `<div class="launch-place"><div class="launch-place-cargo">${cargo}</div><div class="launch-place-plan">${fixed ? view.choice : ""}${none}${LaunchStage.groupHtml(view)}`
       + `${hint ? `<p class="launch-place-hint" data-t="machine-build-place-hint" data-t-id="${hint}">${escapeHtml(t(hint, { power: t("launchSafetyPower") }))}</p>` : ""}</div></div>`

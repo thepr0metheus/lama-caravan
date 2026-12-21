@@ -309,7 +309,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     },
   });
   MACHINE_BUILD.bind(document, {
-    trainNode: machinePageNode, patch: patchMachinePage, saved: () => refreshTopology(),
+    trainNode: () => machinePageView(machinePageNode()), patch: patchMachinePage, saved: () => refreshTopology(),
     // The launch the builder holds is chosen on the map under its key, and the builder lets that choice go itself (issue #171): when it
     // has nothing picked, or takes the lock off, there is no launch on the rack to be chosen. `release` is the choice's own way out —
     // it also drops the plan laid for that cell, which is the launch's too, and leaves another cell's choice alone.
@@ -399,10 +399,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   }).bind(document, {
     target: async (plan) => {
       if (MACHINE_BUILD.owns(plan.cellId)) {
+        const train = MACHINE_BUILD.train;
+        if (!train?.ready(plan)) { toast(t("trainUnconfirmed")); return null; }
+        const owner = train.local;
+        const ready = () => train.local === owner && train.ready(plan);
         const key = plan.key();
         const target = await launchTarget.of(plan);
-        if (!target || key !== plan.key() || !ON_DEMAND.admin()) return null;
-        return group.allow(plan, target);
+        if (!target || !ready() || key !== plan.key() || !ON_DEMAND.admin()) return null;
+        const allowed = await group.allow(plan, target);
+        if (!allowed) return null;
+        return { ...allowed, verify: async () => ready() && await allowed.verify() && train.local === owner && owner.verifyStops(train, plan) };
       }
       const where = new MachineMap(machinePageNode(), { cells: MACHINE_PICK.cells, plan });
       const server = where.serverOf(plan.cellId);

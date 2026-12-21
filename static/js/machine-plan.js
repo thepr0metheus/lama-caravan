@@ -10,6 +10,7 @@
 // A cell is known here by its own name, `cellId` (the topology's `servers[].cellId`), and by nothing else: it holds a port only while it
 // runs, and the page shows none. The launch being built under the map (machine-build.js) is no cell yet and has no cellId: it is planned
 // under the builder's own key (MachineBuild.KEY) until its Start makes the cell.
+import { MachinePlan } from "./machine-placement.js";
 import { MachineDrawer } from "./machine-drawer.js";
 import { t } from "./i18n.js";
 import { LlamaMemory } from "./cell-plan.js";
@@ -336,137 +337,7 @@ class ShareMove extends CellMove {
   }
 }
 
-/**
- * The plan on the rack: which cell, what would change in its config, and who would give way. One, as one cell is chosen; held here and
- * not on the page, as the choice is: the board draws the page anew with every change.
- */
-export class MachinePlan {
-  constructor() {
-    this.clear();
-  }
-
-  clear() {
-    // The cell the plan is for, by its cellId; "" is no plan.
-    this.cellId = "";
-    this.destination = "";
-    this.how = "";
-    this.fields = null;
-    this.asks = null;
-    this.over = false;
-    this.ridesGb = 0;
-    this.speed = null;
-    this.shares = null;
-    this.evict = [];
-    this.moved = false;
-    this.dragging = false;
-    this.drop = "";
-    this.dropOk = true;
-    // While a drag lasts: whether the cell in hand may lie on each lane, by its id ("0", "1", "ram") — MachineDrag.targetsOf.
-    this.targets = null;
-    // While a part of an assembly's model is carried (issue #504): what each lane says of it, by the lane's id — the cards, "ram", the shelves
-    // ("shelf:cache") — {tone, words, title, star} (part-places.js PartCarry.says); null for an assembly in hand and between two drags.
-    this.says = null;
-    // The part a plan moves (part-places.js PartCarry.planned: {kind, target, where, to, goes, words}): the plan is the assembly's own, with the
-    // fields the controller says the drop writes, and this says what it is in the Place node's line and in the part's row; null for a plan
-    // that lays the assembly itself.
-    this.part = null;
-    this.busy = false;
-    this.room = null;
-  }
-
-  get on() {
-    return this.cellId !== "" && !!this.fields;
-  }
-
-  /** The plan for the cell `cellId`: `result` as a move gives it; `evict` the cells that give way, by their cellIds. */
-  set(cellId, result, { evict = [], moved = false, target = "", part = null } = {}) {
-    this.cellId = String(cellId);
-    this.destination = String(target);
-    this.part = part;
-    this.how = result.how;
-    this.fields = result.fields;
-    this.asks = result.asks ?? null;
-    this.over = !!result.over;
-    this.ridesGb = Number(result.ridesGb) || 0;
-    this.speed = result.speed ?? null;
-    this.shares = result.shares ?? null;
-    this.evict = (evict || []).map(String);
-    this.moved = !!moved;
-  }
-
-  /** A start takes it: `room` is the machine as the operator was shown it, what the map keeps drawing it on until it is over. A stop
-   *  reaches the topology before the cards' next reading does, and a plan redrawn in between promised 34.8 GB of RAM instead of 6.8. */
-  begin(room = null) {
-    this.busy = true;
-    this.room = room;
-  }
-
-  /** The start did not get through: the plan is the operator's again. */
-  end() {
-    this.busy = false;
-    this.room = null;
-  }
-
-  /** Those that were to give way have let go: a start that fails from here on leaves a plan for a cell that stands. */
-  letGone() {
-    this.evict = [];
-    this.moved = false;
-  }
-
-  /** The launch the plan was laid for is a cell now, made by the start's save (MachinePlanStart): the plan is that cell's from here on, so a
-   *  start that fails after it leaves the plan on the cell that stands, and a second Start starts it instead of making another. */
-  becomes(cellId) {
-    this.cellId = String(cellId);
-  }
-
-  /** What is held now, to go back to when a drag is let go nowhere. */
-  snapshot() {
-    return { cellId: this.cellId, destination: this.destination, how: this.how, fields: this.fields, asks: this.asks, over: this.over, ridesGb: this.ridesGb, speed: this.speed, shares: this.shares, evict: this.evict, moved: this.moved, part: this.part };
-  }
-
-  restore(saved) {
-    Object.assign(this, saved);
-  }
-
-  /** The cells that would have let go when it starts, by their cellIds. */
-  leaving() {
-    return this.on ? [...this.evict, ...(this.moved ? [this.cellId] : [])] : [];
-  }
-
-  /** The builder's facts of the planned cell, as the plan would have them. */
-  facts(facts = {}) {
-    return { ...facts, how: this.how || facts.how, fields: { ...facts.fields, ...Object.fromEntries(Object.entries(this.fields || {}).filter(([k]) => k in (facts.fields || {}))) },
-             // On a different card the same percentage reserves a different amount, even when the move is refused.
-             ...(this.asks && facts.share ? { bytes: this.asks.reduce((sum, ask) => sum + ask.mib, 0) * 2 ** 20 } : {}),
-             ...(this.asks ? { asks: this.asks, over: this.over, ridesGb: this.ridesGb, speed: this.speed } : {}) };
-  }
-
-  /** What a start would change in the config it has, as "KEY=value": the words of the panel. */
-  changes(config = {}) {
-    return Object.entries(this.fields || {}).filter(([key, value]) => String(config[key] ?? "") !== String(value))
-      .map(([key, value]) => `${key}=${String(value).replace(/\n/g, " ") || '""'}`);
-  }
-
-  /** What differs from another drawing, for whoever redraws only when it must. */
-  key() {
-    return this.on ? JSON.stringify([this.cellId, this.destination, this.how, this.fields, this.evict, this.moved, this.busy, this.part?.kind || ""]) : "";
-  }
-
-  /** Whether the plan still means anything on this machine: a stopped cell to start, or a running one to move, and those that are to
-   *  give way still there. While a start carries it out it is the start's. `launch` is the launch being built on the page (machine-build.js,
-   *  MachineBuild.server): no cell of the machine yet, standing under the builder's key, planned as one. */
-  validFor(node, phaseOf = (s) => String(s?.phase || ""), launch = null) {
-    if (!this.on || this.busy) return this.on;
-    const of = (cellId) => (node?.servers || []).find((s) => String(s.cellId) === String(cellId))
-      || (launch && String(launch.cellId) === String(cellId) ? launch : undefined);
-    const server = of(this.cellId);
-    if (!server) return false;
-    const holds = ["running", "warming", "broken"].includes(phaseOf(server));
-    if (holds !== this.moved) return false;
-    return this.evict.every((cellId) => of(cellId) && ["running", "warming", "broken"].includes(phaseOf(of(cellId))));
-  }
-}
-
+export { MachinePlan };
 export const MACHINE_PLAN = new MachinePlan();
 
 /**
@@ -1080,7 +951,10 @@ export class MachinePlanStart {
     const leaving = plan.leaving();
     // What the save keeps, laid before anything stops: a build the plan cannot be laid over is refused in words, and nobody is stopped
     // for it (#651 step 5, the coordinator's letter of 2026-12-13).
-    const laid = (build || PlannedBuild.onFields(config)).laid({ ...plan.fields });
+    const laid = (build || PlannedBuild.onFields(config)).laid({ ...(plan.launchFields ?? plan.fields) });
+    const checked = plan.forecast || plan.train;
+    const command = candidate => JSON.stringify([candidate.config, candidate.values, candidate.engineId]);
+    if ((plan.trainBase && !checked) || (checked && command(checked) !== command(laid))) throw new Error(t("trainUnconfirmed"));
     for (const id of leaving) {
       if (!await this.act(id, "stop")) return false;
     }

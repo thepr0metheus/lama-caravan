@@ -76,6 +76,17 @@ impl CellRamPlan {
         cell: &PlannedCell,
         form: Option<part_places::WeightForm<'_>>,
     ) -> (Value, Option<MemoryNeed>) {
+        Self::on_report(app, config, host_id, cell, form, Self::heard(app, host_id).as_ref())
+    }
+
+    fn on_report(
+        app: &App,
+        config: &Value,
+        host_id: &str,
+        cell: &PlannedCell,
+        form: Option<part_places::WeightForm<'_>>,
+        host: Option<&Value>,
+    ) -> (Value, Option<MemoryNeed>) {
         let config_fields = BuildFields::of_value(config);
         if let Some(answer) = Self::custom_launch_for_config(app, &config_fields) {
             return (answer, None);
@@ -83,16 +94,15 @@ impl CellRamPlan {
         let models_dir = app.models_dir().to_string_lossy().into_owned();
         let located = ScoutCellConfig::new(Some(config), &models_dir).located("");
         let found = CellCommand::of(app).model_paths(&located, Some(&ModelList::locations(app, false)));
-        let host = Self::heard(app, host_id);
         // A machine that reported no card is a machine with no card: the model whole comes to memory, and the cards' free memory says nothing else.
-        let gpus: Option<Vec<Value>> = host.as_ref().map(|host| Coerce::list(host.get("gpus")));
+        let gpus: Option<Vec<Value>> = host.map(|host| Coerce::list(host.get("gpus")));
         let header = Self::weight_header(app, &found, Some(&config_fields));
-        let weighed = Self::weighed_config(app, &config_fields, &found, host.as_ref());
+        let weighed = Self::weighed_config(app, &config_fields, &found, host);
         let sizes = found.sizes();
         let ram = Self::promise_with_header(app, &weighed, &sizes, gpus.as_deref(), &header);
         // The bound is drawn once for the whole answer: the need's engine-sized parts read the machine's spare from it
         // (`ScopeBound::spare_mib`), and the fit is weighed against it — one subtraction, so the two cannot part over it.
-        let bound = Self::bound(app, host_id, host.as_ref(), &config_fields, cell);
+        let bound = Self::bound(app, host_id, host, &config_fields, cell);
         let effective = Self::cache_override(app, &config_fields);
         // absent-ok: without a trailing override, the field is the engine's last word.
         let settings = effective.as_ref().unwrap_or(&config_fields);
@@ -103,7 +113,7 @@ impl CellRamPlan {
                 let partial = !said.measured() && Self::basalt_weighs(app.runners.for_config(settings).row());
                 let fit = Self::advice_fit(&bound, said, partial);
                 let named = ScopeCeiling::named_high_mib(config_fields.as_map());
-                (Some(said.to_json()), Self::ceiling(said, host.as_ref(), named), fit)
+                (Some(said.to_json()), Self::ceiling(said, host, named), fit)
             }
         };
         let parts = form.map(|editor| {

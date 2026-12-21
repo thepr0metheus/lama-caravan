@@ -183,6 +183,8 @@ export default {
   trainStayed: "保留在内存中",
   trainCache: "SSD 缓存",
   trainOther: "其他权重",
+  trainProposal: "建议位置。请选择部件和设备栏。",
+  trainModelOnly: "引擎未提供可单独放置的部件。",
   trainCurrent: "当前分配",
   hardwarePageTitle: "硬件图",
   hardwareReading: "正在读取机器硬件…",

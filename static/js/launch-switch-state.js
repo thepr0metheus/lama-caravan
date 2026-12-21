@@ -126,12 +126,13 @@ export class SwitchState {
 
   /** The power of the launch being built: it starts only locked, laid on a lane by a plan whose place holds it, by an administrator.
    *  `start`: the attributes of the plan's start; `where`: the plan's place in words; `busy`: its start is being made. */
-  static powerOfDraft({ group = null, admin = false, fixed = false, planned = false, canStart = false, busy = false, start = "", where = "" } = {}) {
+  static powerOfDraft({ uncertainty = "", group = null, admin = false, fixed = false, planned = false, canStart = false, busy = false, start = "", where = "" } = {}) {
     if (busy) return new SwitchState("power", "starting", { words: SwitchState.startingWords() });
     if (!admin) return new SwitchState("power", "admin");
     if (!fixed) return new SwitchState("power", "lockFirst");
     if (!planned) return new SwitchState("power", "place");
     if (group) return new SwitchState("power", "unknown", { attrs: group.off || group.retry ? start : "", words: group.label, action: group.label });
+    if (uncertainty) return new SwitchState("power", "unknown", { attrs: canStart ? start : "", words: uncertainty, action: canStart ? t("start") : "" });
     if (!canStart) return new SwitchState("power", "room");
     return new SwitchState("power", "ready", { attrs: start, words: SwitchState.readyWords(where), action: t("start") });
   }

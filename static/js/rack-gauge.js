@@ -77,7 +77,7 @@ export class RackGauge {
       + `<span class="rack-left">${left == null ? "—" : esc(RackGauge.size(left))}</span>`
       + `<span class="rack-open">${esc(t("rackOpen"))}</span>`
       + `<span class="rack-missing" title="${esc(t("noData"))}">—</span>`
-      + `<span class="rack-warning">${esc(left < 0 ? t("trainShort", {size:RackGauge.size(-left)}) : lane.foot || lane.badge || "")}</span>`
+      + `<span class="rack-warning" data-status="${esc(lane.foot || lane.badge || "")}">${esc(left < 0 ? t("trainShort", {size:RackGauge.size(-left)}) : lane.foot || lane.badge || "")}</span>`
       + (lane.diskView?.legend() || "")
       + `<div hidden class="rack-notes">${lane.diskView?.table() || ""}${words.map(word => `<p>${esc(word)}</p>`).join("")}</div>`;
   }

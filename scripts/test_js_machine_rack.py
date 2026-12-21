@@ -347,6 +347,8 @@ class RackReview(RackTest):
             return DiskHealthTest(c).run(width)
         if case.startswith("visual"):
             return self.visual(case)
+        if case == "picker":
+            return self.picker()
         if case == "forecast":
             return self.forecast()
         if case == "copies":
@@ -392,26 +394,53 @@ class RackReview(RackTest):
         expected = [["gpu-1", "1,0 ГиБ", label, label, 1, True], ["ram", previous_ram, label, label, 1, True]]
         assert marks == (expected if previous_ram else []), marks
 
+    def picker(self):
+        c = self.c
+        c.eval("""(async()=>{
+          const {MachinePlan}=await import('/static/js/machine-plan.js');
+          b.assembly.fix({host:'box',runner:'basalt',file:'pack.basalt',values:{}});
+          b.launch=()=>b.assembly.read();
+          b.plan=new MachinePlan();
+          b.train.config=async()=>({build:{laid:()=>({config:{},values:{},engineId:"E33"})}});
+          b.mountTrain(document);
+        })()""")
+        c.eval("pendingPlan({key:'trainExplicit',error:'choose'})")
+        targets = c.eval("""[...document.querySelectorAll('.train-head b,.train-head strong,[data-train-action=main],[data-train-action=retry]')]
+          .map(el=>{const r=el.getBoundingClientRect();return !!el.innerText && [.15,.5,.85].every(k=>
+            el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height*k)))})""")
+        assert targets == [True] * 5, targets
+        self.screenshot(f"picker-{self.width}")
+        c.click('[data-train-action="retry"]')
+        assert c.eval("requests.length===2 && !requests.at(-1).placement")
+        c.eval("pendingPlan({key:'trainExplicit',error:'choose'})")
+        c.click('[data-train-action="main"][value="1"]')
+        assert c.eval("requests.at(-1).placement.cards[0]===1 && !writes.length")
+
     def forecast(self):
         """A report can arrive in the middle of a delayed answer for a fixed placement."""
         c = self.c
         c.eval("""(async()=>{
           const {PlaceEstimate}=await import('/static/js/launch-path-state.js');
           const {LaunchStage}=await import('/static/js/launch-stage.js');
-          b.assembly.fix({host:'box',runner:'basalt',file:'pack.basalt',values:{budget:'30'}});
+          b.assembly.fix({host:'box',runner:'llama-server',file:'x.gguf',values:{budget:'30'}});
           b.launch=()=>b.assembly.read();
           b.launchAliases=()=>null;
-          b.plan={on:true,cellId:'new',fields:{ENV:'CUDA_VISIBLE_DEVICES=1'}};
-          b.train.config=async launch=>({build:{laid:fields=>({config:fields,values:launch.values})}});
+          const {MachinePlan}=await import('/static/js/machine-plan.js');
+          b.plan=new MachinePlan();
+          b.plan.set('new',{fields:{ENV:'CUDA_VISIBLE_DEVICES=1'}},{target:'1'});
+          // This case owns its synthetic stage and mounts each report explicitly.
+          b.redraw=()=>{};
+          b.train.config=async launch=>({build:{laid:fields=>({config:fields,values:launch.values,engineId:"E1"})}});
           b.drawn.estimate=new PlaceEstimate({verdict:'fits',cards:[{index:1,gb:7}],ramUnknown:true});
           document.querySelector('.machine-build').innerHTML=LaunchStage.placeHtml({
             builder:b,facts:{planned:true,canStart:true,admin:true},choice:'',estimate:b.drawn.estimate});
-          window.tickPlan=()=>{node.cpu.ram.usedGb++;node.gpus[1].memoryUsedMiB++;b.mountTrain(document)};
+          node.gpus[1].memoryFreeMiB=8192;
+          window.tickPlan=()=>{node.cpu.ram.usedGb++;node.gpus[1].memoryUsedMiB=24576-node.gpus[1].memoryFreeMiB;b.mountTrain(document)};
           window.weigh=(margin=6074)=>{
             const G=2**30;
             return {needVsBound:{said:'fits',needMiB:44167,roomMiB:1024,boundMiB:45191+margin},
-              train:{layout:{cards:[1]},memory:{ramWeightsBytes:30*G+2114*2**20,ramDenseBytes:2114*2**20,
-                residentExpertsBytes:30*G,cards:[{card:1,weightsBytes:7*G,totalBytes:7*G,freeMiB:8192,shortGiB:0}]}}};
+              train:{ramShortGiB:0,config:{...b.plan.fields},values:{budget:"30"},engineId:"E1",layout:{cards:[1],primary:1},memory:{ramWeightsBytes:30*G+2114*2**20,ramDenseBytes:2114*2**20,
+                residentExpertsBytes:30*G,cards:[{card:1,weightsBytes:7*G,totalBytes:7*G,freeMiB:node.gpus[1].memoryFreeMiB,shortGiB:node.gpus[1].memoryFreeMiB==null?null:Math.max(0,7-node.gpus[1].memoryFreeMiB/1024)}]}}};
           };
           window.figures=()=>['.launch-estimate > span','[data-t-id=ram] .rack-left','[data-t-id=ram] .train-caption',
             '[data-t-id=gpu-1] .rack-left','[data-t-id=gpu-1] .train-caption'].map(s=>document.querySelector(s)?.textContent);
@@ -447,6 +476,15 @@ class RackReview(RackTest):
         self.measure("fresh")
         self.forecast_marks()
         assert c.eval("figures()[1]==='3 ГиБ' && !figures()[0].includes('Предыдущий') && focused===document.activeElement")
+        for free, verdict in ((6144,"none"),(8192,"card"),(None,"unknown"),(6144,"none"),(8192,"card")):
+            c.eval(f"node.gpus[1].memoryFreeMiB={free if free else 'null'};tickPlan()")
+            assert c.eval("b.train.refreshing && !b.train.ready(b.plan) && b.plan.trainPlace().verdict==='unknown'")
+            c.eval("pendingPlan(weigh())")
+            result = c.eval("""[b.plan.trainPlace().verdict,b.train.ready(b.plan),
+              document.querySelector('[data-t-id=gpu-1] .rack-warning').textContent]""")
+            assert result[:2] == [verdict, verdict != "none"], result
+            assert ("Не хватает" in result[2]) == (verdict == "none"), result
+            assert ("Нет замера" in result[2]) == (free is None), result
         c.eval("tickPlan()")
         c.eval("pendingPlan({error:'refused'})")
         self.measure("failed")
@@ -958,9 +996,10 @@ class Runner:
                     failures = []
                     cases = RackTouch.cases if touch else (
                         "stale", "hold", "holdEscape", "holdFailure", "holdLate", "cancel", "apply",
-                        "replace", "changed", "outside", "covered", "chart", "disk", "copies", "controls", "forecast", "visualName", "visualFill")
+                        "replace", "changed", "outside", "covered", "chart", "disk", "copies", "controls", "picker", "forecast", "visualName", "visualFill")
                     for case in (("health",) if health else cases):
                         widths = (1409, 390, 320) if case.startswith("visual") else (1440, 390)
+                        if case == "picker": widths = (1432, 390)
                         if case.startswith("alias") or case == "health":
                             widths = (1440, 1024, 390)
                         devices = [(w, False) for w in widths] + ([(390, True)] if touch else [])

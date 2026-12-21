@@ -29,7 +29,7 @@ import { QuantCarousel, QUANT_CAROUSEL } from "./quant-carousel.js";
 import { ModelCode } from "./model-code.js";
 import { ModelCopy, ModelLoad } from "./model-copy.js";
 // #104, #651. A launch owns its settings by alias ID until Start assigns a cell ID and the scout leases a port.
-// Only the open saved build has a train. It shares the rack drag with the Place step.
+// A fixed launch and an open saved build each have a train. It shares the rack drag with the Place step.
 import { modelFields } from "./constants.js";
 import { lang, t } from "./i18n.js";
 import { LibraryLack } from "./library-lack.js";
@@ -208,6 +208,8 @@ export class MachineBuild {
     return this._partLine ??= new PartLine({ preview: (asked) => this.preview(asked.config, asked.values, asked.engineId) });
   }
 
+  trainLaunch() { return this.assembly.fixed && !this.inspected && !this.drawn.inspection ? this.launch() : null; }
+
   mountTrain(doc = this.doc) {
     this.train?.mountBuild(this, doc);
   }
@@ -224,6 +226,7 @@ export class MachineBuild {
    *  its name, its file, its fields — so the launch is read from what was chosen, not worked out again from a list that may have moved since.
    *  `step` is the node of the path the stage shows (LaunchPath.STEPS): a step of the build, or the model, the place, the power, the talk. */
   reset() {
+    if (this.plan?.cellId === MachineBuild.KEY && !this.starting()) this.plan.clear();
     this.assembly?.release();
     // Nothing is picked, so the map has no launch of mine to lay — and the choice it was laid under goes with it (issue #171). Called from
     // the constructor too, before the page is bound: a builder with no page has no page to let go of.
@@ -872,9 +875,10 @@ export class MachineBuild {
    *  verdict on its place; `estimate` what it takes there in words. */
   draftFacts({ canStart = false, where = "", estimate = "" } = {}) {
     const planned = !!this.plan?.on && this.plan.cellId === MachineBuild.KEY;
-    const group = planned && !this.starting() ? this.launchGroup?.preview(this.plan, this.launch(), where) : null;
+    const { waiting, uncertainty } = PathPhase.forecast(planned && this.train && this.plan);
+    const group = planned && !waiting && !this.starting() ? this.launchGroup?.preview(this.plan, this.launch(), where) : null;
     return { group, model: !!this.drawn.line, whole: this.whole(), picked: { ...this.picked }, fixed: this.assembly.fixed,
-             planned, canStart: !!canStart, admin: !!this.panel.deps.admin?.(),
+             planned, uncertainty, canStart: !!canStart && !waiting, admin: !!this.panel.deps.admin?.(),
              busy: this.starting(), where: String(where || ""), estimate: String(estimate || "") };
   }
 
@@ -908,7 +912,7 @@ export class MachineBuild {
     const facts = this.draftFacts({ canStart, where });
     return {
       fix: SwitchState.lockOfDraft({ whole: facts.whole, fixed: facts.fixed, busy: facts.busy }),
-      power: SwitchState.powerOfDraft({ group: facts.group, admin: facts.admin, fixed: facts.fixed, planned: facts.planned, canStart: facts.canStart, busy: facts.busy,
+      power: SwitchState.powerOfDraft({ uncertainty: facts.uncertainty, group: facts.group, admin: facts.admin, fixed: facts.fixed, planned: facts.planned, canStart: facts.canStart, busy: facts.busy,
         start: `data-machine-plan-start="${MachineBuild.KEY}"`, where: facts.where }),
     };
   }
@@ -942,6 +946,7 @@ export class MachineBuild {
       params: { words: value("params"), done: !!this.picked.params, next: next === "params" },
       place: !facts.fixed ? { words: t("pathPlaceAfterLock"), dim: true }
         : !facts.planned ? { words: t("pathPlaceDrag"), next: next === "place" }
+          : facts.uncertainty ? { words: facts.uncertainty }
           : !facts.canStart ? { words: t("pathPlaceTooSmall", { where: facts.where }), bad: true }
             : { words: facts.where || t("machineFitUnknown"), done: true },
       talk: { words: t("pathTalkWhen"), dim: true },
@@ -1203,6 +1208,7 @@ export class MachineBuild {
   inspect(cellId, node = "", cells = this.drawn.cells) {
     const id = cellId === MachineBuild.KEY ? "" : String(cellId || "");
     if (id) this.pickModelOf(cells?.get?.(id));
+    if (id && this.plan?.cellId === MachineBuild.KEY && !this.starting()) this.plan.clear();
     this.inspected = id;
     if (this.inspected && LaunchPath.STEPS.includes(node)) this.nodes.set(this.inspected, node);
     this.panel.close();

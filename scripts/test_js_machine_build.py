@@ -403,6 +403,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   { const all = C.b.picked; out.upcomingAll = (() => { const kept = { ...all }; Object.assign(C.b.picked, { params: "x" }); const said = C.b.upcoming(); Object.assign(C.b.picked, kept); return said; })(); }
   C.log.length = 0; C.b.fix();
   html = C.draw(LINE, { choice, on: true });
+  if (C.b.drawn.inspection || C.b.trainLaunch()?.file !== C.b.launch().file) throw Error("fixed model missing from draft train");
   out.whole = { step: C.b.step, log: C.log.splice(0), launch: C.b.launch(), server: C.b.server(), key: B.MachineBuild.KEY,
                 owns: [C.b.owns("new"), C.b.owns("c22011"), C.b.owns(""), C.b.owns("22077")], stage: stageOf(html), cargo: cargo(html),
                 grip: html.includes('<span class="launch-cargo-grip" aria-hidden="true">⟦grip⟧</span>'),
@@ -414,6 +415,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                 steps: steps(html), next: nexts(html), placeNone: (html.match(/data-t="machine-build-place" data-t-state="([a-z]+)"/) || [])[1] };
   out.sets = { cards: cardsOf(editableHtml, "params"), words: words(editableHtml, "params") };
   C.b.fix();
+  if (C.b.trainLaunch()) throw Error("unlocked train");
   C.click(C.card("params", "cell:c22011"));
   out.cellSet = { fields: C.b.launch().fields, step: C.b.step, log: C.log.splice(0) };
   C.click(C.card("params", "set:cool"));
@@ -1482,6 +1484,23 @@ const sentBy = async (L, deps) => {
   const said = [], same = [], saved = [], acted = [], previews = [];
   const plan = new P.MachinePlan();
   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });
+  if (L.b.assembly.fixed) {
+    // The trial gate's actual E34 launch, through the same builder and admission as the rack.
+    const {MachineTrain}=await import("../static/js/machine-train.js");
+    const config=async one=>LaunchConfig.of(one,deps);
+    for(const legacy of [true,false]){
+      const train=new MachineTrain({config,write:async(path,body)=>{
+        if(path!=="/api/cell-ram-plan" || body.cellId || body.engineId!=="E34" || body.config.ENV!=="CUDA_VISIBLE_DEVICES=0")
+          throw Error("wrong custom preview");
+        if(legacy)throw {status:400,data:{error:"plan missing parts"}};
+        return {trainUnsupported:"E34",needVsBound:{said:"needUnweighed"}};
+      }});
+      const root={querySelector:s=>s==="[data-machine-train]"?{}:null,querySelectorAll:()=>[]};
+      Object.assign(L.b,{plan,trainNode:()=>({id:"box",gpus:[]})});
+      await train.mountBuild(L.b,root);
+      if(!train.ready(plan) || plan.forecast || plan.train) throw Error("E34 first start refused: "+train.failure);
+    }
+  }
   const target = await new LaunchTarget({ launch: () => L.b.launch(), config: async (one) => LaunchConfig.of(one, deps),
     same: async (hostId, config, values, engineId) => { same.push({ hostId, engineId, ENV: config?.ENV ?? null, values }); return { ok: true, hostId, cellId: null }; },
     map: () => ({ node: {}, launch: {}, planQuestion: () => "make it?" }), seen: () => null, notify: (words) => said.push(words),

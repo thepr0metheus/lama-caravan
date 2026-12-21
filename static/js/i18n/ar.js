@@ -183,6 +183,8 @@ export default {
   trainStayed: "يبقى في الذاكرة",
   trainCache: "ذاكرة SSD المؤقتة",
   trainOther: "أوزان أخرى",
+  trainProposal: "موضع مقترح. اختر جزءًا ومسارًا.",
+  trainModelOnly: "لم يحدد المحرك أجزاء منفصلة.",
   trainCurrent: "التوزيع الحالي",
   hardwarePageTitle: "خريطة العتاد",
   hardwareReading: "أقرأ عتاد الجهاز…",

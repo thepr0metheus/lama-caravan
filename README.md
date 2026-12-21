@@ -575,10 +575,13 @@ bars with a forecast. A replacement credits only the selected copy's measured us
 card. A separate launch gets no credit. The RAM forecast shows the weights and the margin
 below the launch limit after the reserve.
 
-The space below the bars is reserved for the selected assembly. Drag a wagon to a lane or select
-the wagon and then the lane. Scroll within the train for more parts. Check the forecast and use
-Apply to save the proposal or Cancel to discard it. If the plan changes during confirmation,
-review it and apply again.
+After you lock a new assembly, the train below the bars shows the model and the parts its engine
+can place separately. If the engine needs a GPU, choose one in the model wagon. A suggested GPU
+does not start the assembly. Drag a wagon to a lane or select the wagon and then the lane.
+Scroll within the train for more parts. Cancel discards pending edits. For a new assembly,
+Apply updates the local plan. Confirm Start to save and run it. Unlocking discards the plan.
+For an open saved assembly, Apply saves the changes directly. If the forecast changes during
+confirmation, check it and apply again.
 
 When you choose a model for a new assembly, engines that declare support for its architecture appear first. Other
 compatible engines remain available. The GGUF header identifies speech recognizers, which require a speech engine.

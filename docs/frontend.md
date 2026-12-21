@@ -395,7 +395,20 @@ The group's `inUse` protects a requested copy from deletion even when a differen
 Only older reports without per-file facts use the group flag for both roles. Keep the focused copy by shelf and name on reorder.
 The eleven standard drawings come from `CaravanIcon`. Only the 28 × 22 train uses a local path.
 The train occupies the last row even while empty. Its model wagon opens the existing GPU and split controls.
-Changes still travel through `MachineTrain` preview, revision check and explicit Apply. A changed proposal needs another press.
+For an administrator, locking a launch mounts `DraftTrain` (place-preview.js) through `MachineTrain`.
+The lock, machine, launch and map selection identify the preview. The builder key stays in the browser.
+`POST /api/cell-ram-plan` receives `train: true`, host, engine ID, config and parameter values. An open
+saved assembly also sends its cell ID. A suggested card is a preview until the operator chooses a placement.
+A changed proposal needs another press. Apply on a draft puts the complete candidate in `MachinePlan`
+(machine-placement.js). Moving the whole assembly again projects its new fields over the last applied
+candidate and requests a fresh forecast. The map, match and confirmed save use the controller's result,
+including for a reused record. A pending edit, failed calculation or stale forecast blocks Start.
+When the destination requires eviction, the draft names each cell and process. The controller
+estimates the room after those stops. Confirmation triggers a new reading before the first stop.
+Only a proven shortage rules out a complete placement. A lower bound or missing measurement leaves
+the fit unknown. A reviewed custom line without a registry runner keeps its ordinary launch path.
+Builds based on fields omit alias values in both the assembly match and save.
+Apply on a saved assembly still writes its config directly.
 Run `python3 scripts/test_js_machine_rack.py` with Chrome to exercise reports, focus, touch and delayed replies.
 Run `python3 scripts/test_js_machine_edge_drawers.py` with Chrome: each edge panel opens beside its tab and stays put under the pointer (#702).
 

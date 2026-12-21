@@ -517,7 +517,7 @@ export class TrainCarry extends PartCarry {
     this.owner = train.address;
   }
 
-  get valid() { return this.owner === this.train.address; }
+  get valid() { return this.owner === this.train.address && (!this.train.local || this.train.local.active); }
 
   hold(drag) {
     this.train.release = () => {
@@ -532,7 +532,7 @@ export class TrainCarry extends PartCarry {
     const input = this.train.inputs[this.row.key];
     if (at?.shelf === "work") return { may: false, words: t("partMoveOtherShelf", { shelf: t("trainCache") }), tone: "no" };
     if (at?.shelf && this.row.shelves.length && !this.row.shelves.includes(at.shelf)) return super.at(id);
-    if (verdict && !verdict.may && !input) return { may: false, words: errorWords(verdict), refusal: verdict, tone: "no" };
+    if (verdict && !verdict.may && !(input && (!this.train.local || verdict.takesValue))) return { may: false, words: errorWords(verdict), refusal: verdict, tone: "no" };
     return { may: true, words: PartPlace.words(place, at?.card, at?.shelf ? [at.shelf] : []), tone: "ok", star: this.part.recommend?.place === place };
   }
 

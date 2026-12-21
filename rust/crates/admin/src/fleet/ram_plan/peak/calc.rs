@@ -60,7 +60,7 @@ impl CellRamPlan {
     pub(crate) fn asked(app: &App, body: &Value, host_id: &str, cell: &PlannedCell) -> Result<Value, rules::AppError> {
         let config = body.get("config").filter(|config| config.is_object()).cloned().unwrap_or_else(|| json!({}));
         if Train::editing(app, body) {
-            return Train::prepare(app, body, host_id)?.preview(host_id, cell);
+            return Train::prepare(app, body, host_id)?.after_stops(body)?.preview(host_id, cell);
         }
         Train::check_pack_words(app, body)?;
         let config = Train::scalar_config(app, body, config)?;

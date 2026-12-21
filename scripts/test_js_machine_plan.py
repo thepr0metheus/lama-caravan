@@ -64,6 +64,25 @@ const en = (await import("../static/js/i18n/en.js")).default;
 globalThis.__stubReturns = { "i18n.t": (key, vars = {}) => String(en[key] ?? `?${key}`).replace(/\{(\w+)\}/g, (_, n) => (vars[n] === undefined ? `{${n}}` : vars[n])) };
 const P = await import("../static/js/machine-plan.js");
 const out = {};
+{
+  const assert = (await import("node:assert/strict")).default;
+  const p = new P.MachinePlan();
+  const train = {layout:{cards:[1],primary:1},config:{file:"Q4"},values:{budget:"18"},engineId:"E33"};
+  p.applyTrain("new",train);
+  const saved=p.snapshot(), key=p.key();
+  p.set("new",{fields:{gpu:0}},{target:"0"});
+  assert.equal(p.train,null);
+  assert.equal(p.trainBase,train);
+  p.restore(saved);
+  assert.equal(p.train,train);
+  assert.equal(p.key(),key);
+  p.applyTrain("new",{...train,values:{budget:"12"}});
+  assert.notEqual(p.key(),key);
+  p.set("kept",{fields:{}});
+  assert.equal(p.trainBase,null);
+  p.clear();
+  assert.equal(p.train,null);
+}
 // contract/assembly.json, the rule of one assembly the controller holds: where a model lies is its `place` group, and every field outside
 // the groups is a setting.
 const ASSEMBLY = __ASSEMBLY__;

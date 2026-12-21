@@ -55,13 +55,18 @@ export class LaunchTarget {
     // A launch on values is refused by its values (the trust of its model's code): read in the role words laid on its config (`view`).
     const refused = String(this.refused(filled.view || filled.config) || "");
     if (refused) { notify(refused); return null; }
+    const proposal = plan.forecast || plan.train;
+    if (proposal) {
+      if (!filled.build || filled.build.engineId !== proposal.engineId) { notify(t("trainReload")); return null; }
+      filled = { ...filled, config: proposal.config, values: proposal.values, build: filled.build.placed(proposal) };
+    }
     const made = filled.build || null;
     if (made?.refusal) { notify(made.refusal); return null; }
     // The controller is asked of the very build the save sends: the plan's fields laid over it, its roles placed in its values
     // (PlannedBuild.laid, as MachinePlanStart.run lays them). Asked of the build before the plan, a copy kept on the plan's card went
     // unnamed, a neighbour was stopped for nothing, and the save met 409 (the reader's Important 1 on !1149).
     let laid;
-    try { laid = (made || PlannedBuild.onFields(filled.config)).laid({ ...plan.fields }); } catch (error) {
+    try { laid = (made || PlannedBuild.onFields(filled.config)).laid({ ...(plan.launchFields ?? plan.fields) }); } catch (error) {
       notify(String(error?.message || error));
       return null;
     }
@@ -77,7 +82,7 @@ export class LaunchTarget {
   /** What the plan's Start needs (MachinePlanStart.bind `target`): {makeOn, config, build | reuse, build; cacheModels, setProvenance,
    *  room, question}, or null when nothing starts, the reason said. The launch made on the machine goes with the build the builder placed
    *  its values in (#651 step 5.4c), the plan's roles laid in them as in a kept one's, and what the plan leaves unwritten said before the
-   *  question; a launch on fields with its config alone. The kept cell started instead keeps its own values.
+   *  question; a launch on fields with its config alone. A matched cell keeps its values unless a complete train proposal replaces them.
    *  `setProvenance` is the mark of the set the launch is taken from (issue #205), kept beside the cell's config by the save — on a reuse
    *  too: the operator launched from this set now, and the cell keeps the last set launched from, whatever set its config was saved with
    *  before. null when the launch is from no saved set: the save keeps the mark already there. */
@@ -91,15 +96,17 @@ export class LaunchTarget {
     if (!sameId) {
       const question = where.planQuestion(where.launch);
       return { makeOn: launch.host, matchKey: match.matchKey, build: made, config: filled.config, cacheModels: filled.cacheModels, setProvenance, room: where.node,
-               question: made ? made.asked(plan.fields, question) : question };
+               question: made ? made.asked(plan.launchFields ?? plan.fields, question) : question };
     }
     if (!kept) { this.notify(t("machineBuildSameUnseen", { id: sameId })); return null; }
     if (!MachinePlanStart.letGo(MachineMap.phase(kept))) { this.notify(where.sameRuns(sameId)); return null; }
     let build;
     try { build = await this.build(kept, sameId); } catch (error) { this.notify(String(error?.message || error)); return null; }
     if (build.refusal) { this.notify(build.refusal); return null; }
+    // Reuse the record, not its old placement. The proposal is the assembly we just matched.
+    if (plan.forecast || plan.train) build = made;
     return { reuse: sameId, matchKey: match.matchKey, host: launch.host, where: where.planWhere?.(where.fit(where.launch)), build, cacheModels: kept.cacheModels, setProvenance, room: where.node,
-             question: build.asked(plan.fields, where.sameQuestion(where.launch, sameId)) };
+             question: build.asked(plan.launchFields ?? plan.fields, where.sameQuestion(where.launch, sameId)) };
   }
 
   /** The controller's answer, or null when there is none to go by — said. An answer that names no `cellId` at all is not the controller's

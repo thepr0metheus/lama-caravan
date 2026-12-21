@@ -380,6 +380,10 @@ mod tests {
         let config = json!({"RUNNER": "polystrata"});
         let app = rig(&folder, &config, None);
         let id = poly(&app);
+        let draft = json!({"config":config,"engineId":id,"train":true,"values":{}});
+        let preview = CellRamPlan::asked(&app, &draft, "box", &PlannedCell::asked(&draft)).unwrap();
+        assert_eq!(preview["trainUnsupported"], id);
+        assert_eq!(preview["needVsBound"]["said"], "needUnweighed");
         let said = ask(&app, &config, Some(&id)).unwrap();
         assert_eq!(
             said,

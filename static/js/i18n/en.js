@@ -183,6 +183,8 @@ export default {
   trainStayed: "Stays in RAM",
   trainCache: "SSD cache",
   trainOther: "Other weights",
+  trainProposal: "Suggested placement. Select a part and a lane.",
+  trainModelOnly: "The engine reported no separate parts.",
   trainCurrent: "Current placement",
   hardwarePageTitle: "Hardware map",
   hardwareReading: "Reading the machine's hardware…",

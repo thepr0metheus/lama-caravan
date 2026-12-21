@@ -78,3 +78,80 @@ impl Train<'_> {
         }
     }
 }
+
+impl Train<'_> {
+    fn changed() -> AppError {
+        AppError::with_status("occupants changed", 409).said("trainReload", std::iter::empty::<(&str, &str)>())
+    }
+
+    fn free_cards(&mut self, released: &BTreeMap<u32, f64>) -> Result<(), AppError> {
+        for gpu in &mut self.gpus {
+            let index = Coerce::str_of(gpu.get("index")).parse::<u32>().map_err(|_| Self::changed())?;
+            let Some(&mib) = released.get(&index).filter(|m| **m > 0.) else { continue };
+            let Some(free) = gpu.get("memoryFreeMiB").and_then(Coerce::float) else { continue };
+            if gpu.get("memoryTotalMiB").and_then(Coerce::float).is_some_and(|total| free + mib > total) {
+                return Err(Self::changed());
+            }
+            if let Some(used) = gpu.get("memoryUsedMiB").and_then(Coerce::float) {
+                if used < mib {
+                    return Err(Self::changed());
+                }
+                Coerce::put(gpu, "memoryUsedMiB", json!(used - mib));
+            }
+            Coerce::put(gpu, "memoryFreeMiB", json!(free + mib));
+        }
+        Ok(())
+    }
+
+    /// Simulate only the stops named in the draft. The controller measures their processes,
+    /// never a byte count supplied by the browser. The original report stays untouched.
+    pub(crate) fn after_stops(mut self, body: &Value) -> Result<Self, AppError> {
+        let Some(request) = body.get("evict") else { return Ok(self) };
+        if body.get("cellId").is_some() || body.get("train") != Some(&Value::Bool(true)) {
+            return Err(Self::changed());
+        }
+        let nodes = self.host.as_ref().and_then(|h| h.get("llamaNodes")).and_then(Value::as_array).ok_or_else(Self::changed)?;
+        let mut gone = std::collections::BTreeSet::new();
+        let mut released = BTreeMap::new();
+        let mut charge = 0.;
+        for item in request.as_array().ok_or_else(Self::changed)? {
+            let id = item.get("cellId").and_then(rules::CellId::read).ok_or_else(Self::changed)?;
+            let pid = item.get("pid").and_then(Value::as_i64).filter(|p| *p > 0).ok_or_else(Self::changed)?;
+            let mut copies = nodes.iter().filter(|n| ServerCells::node_cell(n).as_ref() == Some(&id));
+            let node = copies.next().ok_or_else(Self::changed)?;
+            if copies.next().is_some()
+                || !gone.insert(id)
+                || !CellRamPlan::node_up(node)
+                || node.get("pid").and_then(Value::as_i64) != Some(pid)
+                || nodes.iter().any(|other| {
+                    !std::ptr::eq(other, node) && !TopologyNodes::pids_of(node).is_disjoint(&TopologyNodes::pids_of(other))
+                })
+            {
+                return Err(Self::changed());
+            }
+            if let Some(measured) = self.released_mib(node) {
+                for (card, mib) in measured {
+                    *released.entry(card).or_insert(0.) += mib;
+                }
+            }
+            // The scope charge is what a restart sets aside. RSS includes reclaimable file pages.
+            if let Some(bytes) = node.get("memory").and_then(|m| m.get("chargeBytes")).and_then(Coerce::float).filter(|n| *n > 0.)
+            {
+                charge += bytes / 1073741824.;
+            }
+        }
+        self.free_cards(&released)?;
+        let host = self.host.as_mut().ok_or_else(Self::changed)?;
+        if let Some(ram) = host.pointer_mut("/cpu/ram")
+            && let Some(used) = ram.get("usedGb").and_then(Coerce::float).filter(|n| *n >= charge)
+        {
+            Coerce::put(ram, "usedGb", json!(used - charge));
+        }
+        // Removing the rows also removes their promises from ScopeBound, exactly once.
+        if let Some(rows) = host.get_mut("llamaNodes").and_then(Value::as_array_mut) {
+            rows.retain(|row| !ServerCells::node_cell(row).is_some_and(|id| gone.contains(&id)));
+        }
+        Coerce::put(host, "gpus", json!(self.gpus));
+        Ok(self)
+    }
+}

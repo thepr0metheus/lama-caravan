@@ -183,6 +183,8 @@ export default {
   trainStayed: "Остаётся в ОЗУ",
   trainCache: "SSD-кэш",
   trainOther: "Другие веса",
+  trainProposal: "Предложение. Выберите часть и полосу.",
+  trainModelOnly: "Движок не указал отдельных частей.",
   trainCurrent: "Сейчас",
   hardwarePageTitle: "Схема железа",
   hardwareReading: "Читаю железо машины…",

@@ -196,21 +196,20 @@ export class PlannedBuild {
     return new PlannedBuild({ config, engineId });
   }
 
-  /** The launch built under the map (machine-build.js) as the plan's Start saves it (#651 step 5.4c): with the values the builder placed
-   *  on its engine ID (`values`, by alias ID: launch-config.js LaunchValues) where that ID starts from its values, the plan's roles placed
-   *  in them as in a kept build's — the aliases of the ID (`aliases`, a BuildAliasValues) and the engine's registry row (`row`) to place
-   *  them by, or where that says no roles the stand-in of the ID's own line that says them (own-line.js OwnLine.row, #721: the controller
-   *  starts such a build by the line). On its fields where the ID, read, starts from its fields. Refused, as a kept build is (`of`): while
-   *  the aliases are not read (`aliases` null) — which ID it is put on and what that starts from are not known, and a start by its fields
-   *  would stop its neighbours and save no values (the reader's Important 3 on !1149) —, and where neither row says roles: which fields of
-   *  the plan keep a role is not known, and a place on the cards that went into the config alone would leave the line of values unsaid.
-   *  `cell` names the launch in the words of the refusal; `engineId` the ID it is put on, the build window's pick (#720), which the save names. */
+  /** LaunchConfig places roles through the registry or the engine ID's own line (#721).
+   * Refuse unread aliases or a missing role map before a neighbour can be stopped (#651).
+   * The engine ID chosen in the builder goes to both assembly matching and saving (#720). */
   static made({ config, values = null, aliases = null, row = null, cell = "", engineId = "" }) {
     if (!aliases) return new PlannedBuild({ config, refusal: t("machinePlanUnread", { cell: String(cell) }) });
     if (!values) return PlannedBuild.onFields(config, engineId);
     const placing = [row, OwnLine.of(aliases.row)?.row()].find((one) => PlannedBuild.object(one?.roleFields));
     if (placing) return new PlannedBuild({ config, values, aliases, row: placing, engineId });
     return new PlannedBuild({ config, refusal: t("machinePlanNoRow", { cell: String(cell), engine: String(row?.id || "") }) });
+  }
+
+  /** A controller proposal is complete. Only a subsequent whole-card move projects new fields onto it. */
+  placed(train) {
+    return new PlannedBuild({ ...this, config: train.config, values: this.values === null ? null : train.values, engineId: train.engineId });
   }
 
   /** The same build with config `config`: the one a start keeps of a launch (main.js launchConfig — MachineBuild.kept, the start's own
@@ -252,7 +251,7 @@ export class PlannedBuild {
   laid(fields = {}) {
     if (this.refusal) throw new Error(this.refusal);
     const plan = PlannedBuild.object(fields) || {};
-    if (!this.values) return { config: { ...this.config, ...plan }, values: null, unwritten: [], engineId: this.engineId };
+    if (!this.values || !this.aliases || !Object.keys(plan).length) return { config: { ...this.config, ...plan }, values: this.values, unwritten: [], engineId: this.engineId };
     const kept = CellFields.roleByField(this.row);
     const now = CellFields.ofConfig({ [AliasRoles.KEY]: AliasRoles.laidOf(this.aliases.catalog, this.aliases.number, this.values) }, {}, this.row);
     const config = { ...this.config };

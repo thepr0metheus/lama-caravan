@@ -93,7 +93,16 @@ impl<'a> Train<'a> {
             return Ok(None);
         }
         let train = Self::prepare(app, body, host_id)?;
-        Ok(Some(train.candidate(body)))
+        let mut candidate = train.candidate(body);
+        // An empty editor map is not a request to migrate a fields-only build to aliases.
+        if body.get("values").is_none()
+            && train.values.is_empty()
+            && !app.runners.get(&train.engine).starts_from_commands()
+            && let Some(fields) = candidate.as_object_mut()
+        {
+            fields.remove("values");
+        }
+        Ok(Some(candidate))
     }
 
     fn target(app: &App, doc: &crate::store::base::Document, body: &Value) -> Result<(String, Option<String>, String), AppError> {
@@ -277,7 +286,17 @@ impl<'a> Train<'a> {
     /// Combined preview of every affected wagon, with no writes.
     pub(crate) fn preview(&self, host_id: &str, cell: &PlannedCell) -> Result<Value, AppError> {
         let editor = super::part_places::WeightForm::Train(&self.id);
-        let (mut plan, measured) = CellRamPlan::answer(self.app, &self.fields.to_value(), host_id, cell, Some(editor));
+        let (mut plan, measured) =
+            CellRamPlan::on_report(self.app, &self.fields.to_value(), host_id, cell, Some(editor), self.host.as_ref());
+        // A custom line with no registry runner has no parts calculation (#719).
+        // Keep its checked legacy start. A missing parts array alone grants no exception.
+        if !self.app.runners.knows(&self.engine)
+            && self.changes.is_empty()
+            && CellRamPlan::custom_launch_by_id(self.app, &self.id).is_some()
+        {
+            Coerce::put(&mut plan, "trainUnsupported", json!(self.id));
+            return Ok(plan);
+        }
         let mut result = self.candidate(&json!({}));
         let mut rows = plan.get("parts").and_then(Value::as_array).cloned().ok_or_else(|| AppError::new("plan missing parts"))?;
         let load = self.parts(&mut rows, Some(&mut result))?;

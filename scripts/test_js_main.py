@@ -59,6 +59,14 @@ const NO_IDS = { ok: true, groups: [], aliases: [], roles: [], engineIds: [], un
 // The same caravan with llama.cpp's one engine ID: the launch built under the map is put on an engine ID (issue #720), its card the
 // builder's to hold — read before the builder is drawn, and answered so again.
 const E1_ONLY = { ...NO_IDS, engineIds: [{ number: "E1", engine: "llama-server" }] };
+const onValues = () => {
+  const data = { ...E1_ONLY, engineIds:[{...E1_ONLY.engineIds[0],fromCommands:true}],
+    groups:[{id:"g",label:"G"}], roles:[{id:"primary-gpu",holder:"laid"}],
+    aliases:[{id:"laid",name:"Main",group:"g",place:1,template:{type:"number",integer:true,min:0},
+      commands:{E1:{words:["--main-gpu","{v}"]}}}] };
+  bv.AliasCatalogReader.PAGE.data = globalThis.__fetchReply["/api/aliases"] = data;
+  return bv.BuildAliasValues.onPage("E1","llama-server",data);
+};
 const onE1 = () => { bv.AliasCatalogReader.PAGE.data = E1_ONLY; globalThis.__fetchReply["/api/aliases"] = E1_ONLY; };
 st.setState({ config: {} }); st.setTopology({ proxies: [], clients: [], routers: [], assignments: {} });
 let now = 0; const timers = []; let tid = 0;
@@ -124,6 +132,25 @@ const reset = () => { st.setState({ config: {} }); st.setTopology({ proxies: [],
   globalThis.__routerAt = null; };
 reset();
 const bootBoard = async () => { await boot(); await settle(); };
+// The board stub does not draw the rack. Mount its real train and answer its HTTP request.
+const mountDraft = async (b, node, refusal = false) => {
+  const panel = {querySelectorAll:()=>[]};
+  const root = {querySelector:s=>s==="[data-machine-train]"?panel:null,querySelectorAll:()=>[]};
+  const evict=b.plan.evict.length>0;
+  node.gpus[0].memoryFreeMiB=evict?512:24576;
+  node.gpus[0].memoryUsedMiB=24576-node.gpus[0].memoryFreeMiB;
+  const filled = await b.train.config(b.trainLaunch());
+  const {config,values,engineId}=filled.build.laid(b.plan.fields);
+  if(!engineId) throw Error("missing engine on launch");
+  globalThis.__fetchReply["/api/cell-ram-plan"]=refusal ? {__status:400,error:"plan missing parts"} :
+    {parts:[],train:{config:{...config,trainLayout:{}},values:values??{},engineId,layout:{cards:[0],primary:0},
+      ramShortGiB:0,memory:{ramWeightsBytes:0,cards:[{card:0,totalBytes:2**30,freeMiB:evict?1536:24576,shortGiB:0}]}}};
+  await b.train.mountBuild(b,root);
+  const sent=JSON.parse(globalThis.__fetchCalls.filter(c=>c.path.endsWith("/cell-ram-plan")).at(-1).body);
+  if(evict && JSON.stringify(sent.evict)!==JSON.stringify([{cellId:"c8b5409a1",pid:21}])) throw Error("wrong occupant");
+  if(sent.cellId || !sent.train || sent.engineId!==engineId || JSON.stringify(sent.config)!==JSON.stringify(config)
+    || JSON.stringify(sent.values)!==JSON.stringify(values??undefined)) throw Error("wrong draft request");
+};
 const out = {};
 """
 
@@ -243,7 +270,7 @@ PINS = [
      ' const node = { id: "box", cpu: { ram: { totalGb: 60, usedGb: 10 } }, gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 0 }], servers: [] };'
      ' const plan = pl.MACHINE_PLAN; const b = mb.MACHINE_BUILD; const out = {};'
      ' const KEPT = "c8b5409a1"; const none = { ok: true, hostId: "box", cellId: null };'
-     ' const press = async ({ answer = true, blocked = false, same = none, kept = "", cards = null, stale = false, exact = false, fromSet = false, values = null } = {}) => { await bootBoard(); plan.clear(); b.reset(); node.servers.length = 0;'
+     ' const press = async ({ answer = true, evict = "", refusal = false, blocked = false, same = none, kept = "", cards = null, stale = false, exact = false, fromSet = false, values = null } = {}) => { await bootBoard(); plan.clear(); b.reset(); node.servers.length = 0;'
      '   if (cards) st.ui.latestOnDemand = { answer: { groups: [{ id: "g", hostId: "box", on: true, cards, cells: [{ cellId: KEPT }] }] } };'
      '   if (kept) node.servers.push({ cellId: KEPT, phase: kept, slotConfig: { MODEL_FILE: "Zeta/Q4/z.gguf", RUNNER: "llama-server", MODEL_NAME: "zeta" }, cacheModels: false });'
      # `exact`: the set of a saved assembly, which left the prompt cache to the engine; the hidden form makes "0" of it and adds a default.
@@ -256,26 +283,40 @@ PINS = [
      '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
      '     [KEPT, { name: "Zeta · Q4", fullName: "acme/Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
      '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
-     # `values`: a launch on an engine ID that starts from its values (#651 step 5.4c): LaunchConfig hands them with the build the plan's
-     # Start saves (PlannedBuild.made), its config made the one a start keeps (`over`), the plan's place laid over it.
-     '   const made = (config) => ({ refusal: "", values, config, over(kept) { return made(kept); },'
-     '     laid(fields) { return { config: { ...this.config, ...fields }, values: { ...this.values, laid: "1" }, unwritten: [] }; }, asked: (fields, q) => q });'
+     '   if(evict){ Object.assign(node.servers[0],{pid:21,gpuMem:{0:1024}}); plan.evict=[KEPT]; plan.destination="0"; }'
+     '   const aliases=values?onValues():null; if(values)plan.fields.MAIN_GPU="0";'
      '   const filled = []; setv("launch-config.LaunchConfig", { of: (o) => { filled.push({ host: o.host, runner: o.runner, file: o.file, fields: o.fields, exact: o.exact });'
-     '     const config = { MODEL_FILE: o.file, RUNNER: o.runner, ...form }; return { config, cacheModels: true, ...(values ? { values, skipped: [], build: made({}) } : {}) }; } });'
+     '     const config = { MODEL_FILE: o.file, RUNNER: o.runner, MODEL_NAME: "zeta", ...form };'
+     '     const build=values?bv.PlannedBuild.made({config,values,engineId:o.engineId,aliases,row:{roleFields:{"primary-gpu":["MAIN_GPU"]}}}):bv.PlannedBuild.onFields(config,o.engineId);'
+     '     return {config,cacheModels:true,values,build}; } });'
      '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node;'
-     '   globalThis.__stubReturns["dialogs.appConfirm"] = async (q) => { globalThis.__calls.push(["confirm", q]); if (stale) node.servers[0].phase = "starting"; return true; };'
+     '   globalThis.__stubReturns["dialogs.appConfirm"] = async (q) => { globalThis.__calls.push(["confirm", q]); if (stale) node.servers[0].phase = "starting";'
+     '     if(evict==="stopping")globalThis.__stubReturns["topology-nodes.machinePageView"]=n=>({...n,servers:n.servers.map(s=>({...s,phase:"stopping"}))});'
+     '     if(evict==="replaced")node.servers[0].pid++;'
+     '     if(evict==="short")Object.assign(globalThis.__fetchReply["/api/cell-ram-plan"].train.memory.cards[0],{freeMiB:512,shortGiB:.5});'
+     '     return evict!=="cancel"; };'
      '   globalThis.__stubReturns["remote-cells.cellConfigChecked"] = (config) => ({ config, refused: "" });'
      # A start that went through is seen on the topology, under the cell's name, with the port its run leased.
      '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]);'
-     '     const row = node.servers.find((s) => s.cellId === id); if (answer && a === "start") { if (row) Object.assign(row, { port: 22101, phase: "starting" }); else node.servers.push({ cellId: id, port: 22101, phase: "starting" }); } return answer; };'
+     '     const row = node.servers.find((s) => s.cellId === id); if(a==="stop"){row.phase="stopped";globalThis.__stubReturns["topology-nodes.machinePageView"]=n=>n;} if (answer && a === "start") { if (row) Object.assign(row, { port: 22101, phase: "starting" }); else node.servers.push({ cellId: id, port: 22101, phase: "starting" }); } return answer; };'
      '   globalThis.__fetchReply["/api/topology/server-cell/save-config"] = { ok: true, hostId: "box", cellId: "c3f9a02b1" };'
      '   globalThis.__fetchReply["/api/topology/server-cell/same-assembly"] = same;'
+     '   if(!blocked){await mountDraft(b,node,refusal); filled.length=0;}'
      '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
      '   const r = { filled, same: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/same-assembly")).map((c) => JSON.parse(c.body)),'
      '               saved: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).map((c) => JSON.parse(c.body)),'
      '               asked: globalThis.__calls.filter((c) => c[0] === "confirm").map((c) => c[1]), acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'
      '               told: E("toast").textContent, launch: !!b.launch(), chosen: mh.MACHINE_PICK.cellId, plan: [plan.on, plan.cellId] };'
      '   reset(); return r; };'
+     ' const denied=await press({refusal:true});'
+     ' if(denied.same.length||denied.asked.length||denied.saved.length||denied.acted.length)throw Error("unsupported fallback on a registry engine");'
+     ' for(const evict of ["cancel","replaced","short","stopping","confirmed"]){'
+     '   const r=await press({evict,kept:"running"});'
+     '   if(r.asked.length!==1 || !r.asked[0].includes("acme/Zeta"))throw Error("missing occupant "+JSON.stringify(r));'
+     '   if(evict==="confirmed"){'
+     '     if(r.saved.length!==1 || JSON.stringify(r.acted)!==JSON.stringify([[KEPT,"stop"],["c3f9a02b1","start"]]))throw Error("confirmed stops");'
+     '   }else if(r.saved.length||r.acted.length)throw Error("unsafe eviction "+evict);'
+     ' }'
      ' out.started = await press(); out.refused = await press({ answer: false }); out.blocked = await press({ blocked: true });'
      ' out.reused = await press({ same: { ok: true, hostId: "box", cellId: KEPT }, kept: "stopped" });'
      ' for (const cards of [[0], [0,1]]) {'
@@ -299,62 +340,62 @@ PINS = [
      ' plan.clear(); b.reset(); mh.MACHINE_PICK.cellId = ""; return out; })()',
      json.dumps({
          "started": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
-                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
-                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": True}],
+                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}] * 2,
+                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1", "cacheModels": True}],
                      "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
                      "launch": False, "chosen": "c3f9a02b1", "plan": [False, ""]},
          "refused": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
-                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
-                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": True}],
+                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}] * 2,
+                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1", "cacheModels": True}],
                      "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
                      "launch": False, "chosen": "c3f9a02b1", "plan": [True, "c3f9a02b1"]},
          "blocked": {"filled": [], "same": [], "saved": [], "asked": [], "acted": [], "told": "", "launch": False, "chosen": "new", "plan": [True, "new"]},
          "reused": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
-                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
-                    "saved": [{"cellId": "c8b5409a1", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": False}],
+                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}] * 2,
+                    "saved": [{"cellId": "c8b5409a1", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1", "cacheModels": False}],
                     "asked": ["This machine already has this assembly: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine ID, model file and settings, "
                               "and a machine keeps no second copy of an assembly. Start c8b5409a1 on GPU 0?"],
                     "acted": [["c8b5409a1", "start"]], "told": "", "launch": False, "chosen": "c8b5409a1", "plan": [False, ""]},
          "runs": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
-                  "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
+                  "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}], "saved": [], "asked": [], "acted": [],
                   "told": "This assembly already runs on this machine: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine ID, model file and settings. No second copy is made.",
                   "launch": True, "chosen": "new", "plan": [True, "new"]},
          "unseen": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
-                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
+                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}], "saved": [], "asked": [], "acted": [],
                     "told": "The controller says this machine has this assembly already, as assembly c8b5409a1, which this page does not show yet. Nothing was started: try again.",
                     "launch": True, "chosen": "new", "plan": [True, "new"]},
          "unread": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
-                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
+                    "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}], "saved": [], "asked": [], "acted": [],
                     "told": "Could not ask the controller whether this machine has this assembly already: the controller fell. Nothing was started.",
                     "launch": True, "chosen": "new", "plan": [True, "new"]},
          "wordless": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}],
-                      "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}], "saved": [], "asked": [], "acted": [],
+                      "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}], "saved": [], "asked": [], "acted": [],
                       "told": "Could not ask the controller whether this machine has this assembly already: the answer named no assembly. Nothing was started.",
                       "launch": True, "chosen": "new", "plan": [True, "new"]},
          "exact": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {"CTX_SIZE": "5000", "CACHE_PROMPT": ""}, "exact": True}] * 2,
-                   "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "CTX_SIZE": "5000", "CACHE_PROMPT": "", "BATCH_SIZE": "", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
-                   "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "CTX_SIZE": "5000", "CACHE_PROMPT": "", "BATCH_SIZE": "",
-                                                           "ENV": "CUDA_VISIBLE_DEVICES=0"}, "cacheModels": True}],
+                   "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "CTX_SIZE": "5000", "CACHE_PROMPT": "", "BATCH_SIZE": "", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}] * 2,
+                   "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "CTX_SIZE": "5000", "CACHE_PROMPT": "", "BATCH_SIZE": "",
+                                                           "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1", "cacheModels": True}],
                    "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
                    "launch": False, "chosen": "c3f9a02b1", "plan": [False, ""]},
          # issue #205: a launch taken from a saved set carries its mark to the save — beside the config, never in it; a reuse too.
          "fromSet": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
-                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
-                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"},
+                     "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}] * 2,
+                     "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1",
                                 "cacheModels": True, "setProvenance": {"id": "cool", "name": "Cool set"}}],
                      "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
                      "launch": False, "chosen": "c3f9a02b1", "plan": [False, ""]},
          "reusedFromSet": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
-                           "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}}] * 2,
-                           "saved": [{"cellId": "c8b5409a1", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0"},
+                           "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1"}] * 2,
+                           "saved": [{"cellId": "c8b5409a1", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1",
                                       "cacheModels": False, "setProvenance": {"id": "cool", "name": "Cool set"}}],
                            "asked": ["This machine already has this assembly: assembly c8b5409a1 (acme/Zeta · Q4) — the same engine ID, model file and settings, "
                                      "and a machine keeps no second copy of an assembly. Start c8b5409a1 on GPU 0?"],
                            "acted": [["c8b5409a1", "start"]], "told": "", "launch": False, "chosen": "c8b5409a1", "plan": [False, ""]},
          "onValues": {"filled": [{"host": "box", "runner": "llama-server", "file": "Zeta/Q4/z.gguf", "fields": {}, "exact": False}] * 2,
-                      "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"}, "values": {"context": "8192", "laid": "1"}}] * 2,
-                      "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "ENV": "CUDA_VISIBLE_DEVICES=0"},
-                                 "values": {"context": "8192", "laid": "1"}, "cacheModels": True}],
+                      "same": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1", "values": {"context": "8192", "laid": "0"}}] * 2,
+                      "saved": [{"hostId": "box", "config": {"MODEL_FILE": "Zeta/Q4/z.gguf", "RUNNER": "llama-server", "MODEL_NAME": "zeta", "ENV": "CUDA_VISIBLE_DEVICES=0", "trainLayout": {}}, "engineId": "E1",
+                                 "values": {"context": "8192", "laid": "0"}, "cacheModels": True}],
                       "asked": ["Make assembly Zeta · Q4 and start it on GPU 0?"], "acted": [["c3f9a02b1", "start"]], "told": "",
                       "launch": False, "chosen": "c3f9a02b1", "plan": [False, ""]},
      }, ensure_ascii=False, separators=(",", ":")),
@@ -412,12 +453,13 @@ PINS = [
      '   mh.MACHINE_PICK.cellId = "new"; mh.MACHINE_PICK.cells = new Map([["new", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }],'
      '     ["c3f9a02b1", { name: "Zeta · Q4", host: "box", fit: { how: "card", bytes: 2 ** 30, fields: { ENV: "" }, oneCard: true } }]]);'
      '   plan.set("new", { how: "card", fields: { ENV: "CUDA_VISIBLE_DEVICES=0" } });'
-     '   setv("launch-config.LaunchConfig", { of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true }) });'
+     '   setv("launch-config.LaunchConfig", { of: (o) => ({ config: { MODEL_FILE: o.file, RUNNER: o.runner }, cacheModels: true, build:bv.PlannedBuild.onFields({},o.engineId) }) });'
      '   globalThis.__stubReturns["topology-render.machinePageNode"] = () => node; globalThis.__stubReturns["topology-nodes.machinePageView"] = view;'
      '   globalThis.__fetchReply["/api/topology/server-cell/same-assembly"] = { ok: true, hostId: "box", cellId: "c3f9a02b1" };'
      '   globalThis.__stubReturns["dialogs.appConfirm"] = async () => true;'
      '   globalThis.__stubReturns["remote-cells.cellConfigChecked"] = (config) => ({ config, refused: "" });'
      '   globalThis.__stubReturns["remote-cells.cellServiceAction"] = async (id, a) => { globalThis.__calls.push(["act", id, a]); return true; };'
+     '   await mountDraft(b,node);'
      '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-plan-start]" ? {} : null) }, preventDefault() {} }); await settle(); await settle();'
      '   const r = { toast: E("toast").textContent, acted: globalThis.__calls.filter((c) => c[0] === "act").map((c) => c.slice(1)),'
      '               saved: globalThis.__fetchCalls.filter((c) => c.path.endsWith("/save-config")).map((c) => JSON.parse(c.body).cellId ?? null) };'

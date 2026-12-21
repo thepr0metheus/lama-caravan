@@ -1051,8 +1051,11 @@ export class MachineMap {
   /** Where a cell would go now, by its runner's way (CellFit) and the plan laid for it. */
   fit(server) {
     const cellId = MachineMap.idOf(server);
+    const measured = this.plan?.cellId === cellId && this.plan.trainPlace?.();
+    if (measured) return measured;
     const room = this.plan?.cellId === cellId && this.plan.room ? this.plan.room : this.node;
-    return CellFit.of(this.factsOf(cellId)).place(room);
+    const place = CellFit.of(this.factsOf(cellId)).place(room);
+    return server?.virtual && this.plan?.cellId === cellId && place.verdict !== "none" ? { ...place, verdict: "unknown" } : place;
   }
 
   /** The dashed blocks of one lane, each naming the cell it is a plan of (the rack's hover and its note find them by that). */
@@ -1457,6 +1460,8 @@ export class MachineMap {
    *  works: the second line of a standing cell's row says that already, and a working one's says what it does now. */
   planWords(server) {
     const plan = this.plan;
+    if (plan.train || plan.forecast) return [t("trainForecast"), this.fitSaid(server),
+      plan.evict.length ? t("machinePlanEvict", { cells: plan.evict.map(id => this.named(id)).join(", ") }) : ""].filter(Boolean).join(" · ");
     const changes = plan.changes(server.slotConfig || {});
     // A part moved (issue #504): the part and what the drop does, then the fields it writes — the assembly's place is not what changes.
     if (plan.part) {
@@ -1474,9 +1479,7 @@ export class MachineMap {
     return LibraryLack.asked(this.cells.get(String(cellId))?.lack);
   }
 
-  /** The question the plan's Start asks of `server` — a cell of the machine, or the launch being built (`launch`), which the start makes: the
-   *  cell, and those that give way, named as the page shows them (`fullNamed`, issue #102: the stop, the delete and the start named one cell
-   *  three ways), and where it goes, as the plan's last line says it — after what its file's last load met, where it failed (`warnedOf`). */
+  /** Name the target, its placement and any neighbours giving way, with the last load warning first. */
   planQuestion(server) {
     const plan = this.plan;
     const cellId = MachineMap.idOf(server);
@@ -1488,10 +1491,7 @@ export class MachineMap {
     return warned ? `${warned} ${asked}` : asked;
   }
 
-  /** The question the plan's Start asks of the launch being built (`server`) when the machine keeps its assembly already (issue #110): the
-   *  kept cell `sameId` is started where the plan lays the launch, those that give way named, and no second copy is made. It says which by
-   *  its record number — a model keeps several assemblies of one quant, and its name alone did not tell them apart — and why: the same
-   *  engine, model file and settings (issue #122) — after what that file's last load met, where it failed (`warnedOf`). */
+  /** The controller matched an existing assembly. Identify the record that will be reused (#110). */
   sameQuestion(server, sameId) {
     const evict = this.plan?.evict || [];
     const asked = t(evict.length ? "machineBuildConfirmSameEvict" : "machineBuildConfirmSame",

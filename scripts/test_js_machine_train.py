@@ -541,6 +541,209 @@ for(const state of ["starting","running","leaving"]){
  pair.cardFit.pair=[2,0];assert.deepEqual(g.cardsOf("two"),[0,1]);
 }
 
+// #731. A fixed launch has no record. Its proposals belong to this lock and this map only.
+{
+  const plan=new MachinePlan(), calls=[];
+  const launch={name:"Qwen",host:"box",file:"Q4",runner:"basalt",engineId:"E1",values:{retain:"keep"}};
+  const builder={constructor:{KEY:"new"},plan,trainLaunch(){return this.assembly.fixed?launch:null},assembly:{fixed:false},admin:()=>true,inspected:"",drawn:{},
+    trainNode:()=>node,aliasesRead:()=>({}),launch:()=>launch,launchAliases:()=>({number:"E1"}),redraw:()=>{}};
+  const owner=new MachineTrain({config:async l=>({build:{laid:fields=>({config:{file:l.file,...fields},values:l.values,engineId:"E1"})}}),
+    write:async(path,body)=>{calls.push([path,body]);return body.placement?proposal:answer;}});
+  await owner.mountBuild(builder,root);
+  assert.equal(calls.length,0);
+  builder.assembly.fixed=true;
+  await owner.mountBuild(builder,root);
+  assert.equal(calls.length,1,"fixed launch asks before a whole-card drop");
+  assert.deepEqual(calls[0],["/api/cell-ram-plan",{hostId:"box",train:true,config:{file:"Q4"},engineId:"E1",values:launch.values}]);
+  assert.match(panel.innerHTML,/data-wagon="model"/);
+  assert.match(panel.innerHTML,/data-wagon="wave"/);
+  assert.equal(plan.on,false);
+  const carry=owner.carry("new","wave");
+  await carry.hover("1");carry.drop();
+  await owner.mountBuild(builder,root);
+  assert.equal(owner.draft,proposal);
+  await owner.act("save");
+  assert.equal(calls.length,2);
+  assert.equal(plan.on,true);
+  assert.deepEqual(plan.train.config,proposal.train.config);
+  assert.deepEqual(plan.train.values,proposal.train.values);
+  assert.ok(calls.every(([path,body])=>path==="/api/cell-ram-plan"&&!Object.hasOwn(body,"cellId")));
+  plan.clear();
+  builder.admin=()=>false;
+  await owner.mountBuild(builder,root);
+  assert.equal(owner.carry("new","wave"),null);
+  assert.equal(calls.length,2);
+  builder.admin=()=>true;
+  let late;
+  owner.write=()=>new Promise(resolve=>late=resolve);
+  const old=owner.mountBuild(builder,root);
+  await new Promise(resolve=>setImmediate(resolve));
+  builder.assembly.fixed=false;
+  await owner.mountBuild(builder,root);
+  builder.assembly.fixed=true;
+  owner.write=async()=>({...answer,parts:[]});
+  await owner.mountBuild(builder,root);
+  late(proposal);await old;
+  assert.doesNotMatch(panel.innerHTML,/data-wagon="wave"/);
+  assert.match(panel.innerHTML,/data-wagon="model"/);
+  assert.ok(panel.innerHTML.includes(say("trainModelOnly")));
+}
+{
+  const {PlannedBuild}=await import("../static/js/build-values.js");
+  const {LaunchTarget}=await import("../static/js/launch-target.js");
+  const {MachinePlanStart}=await import("../static/js/machine-plan.js");
+  const launch={host:"box",name:"fresh",engineId:"E1",file:"one",values:{keep:"42"}};
+  const plan=new MachinePlan(), calls=[];
+  const builder={constructor:{KEY:"new"},assembly:{fixed:true,current:{}},trainLaunch:()=>launch,plan,
+    admin:()=>true,trainNode:()=>node,drawn:{estimate:{place:{cards:[{index:"1"}]}}},aliasesRead:()=>({}),redraw:()=>{}};
+  const config=async l=>({build:new PlannedBuild({config:{file:l.file,keep:"yes"},values:l.values,engineId:l.engineId})});
+  let refuse=false;
+  const owner=new MachineTrain({config,write:async(path,body)=>{
+    calls.push(body);
+    if(refuse) throw {error:"unavailable"};
+    if(body.config.pin==null && !body.placement)throw {key:"trainExplicit"};
+    const pin=body.placement?.cards?.[0]??body.config.pin;
+    return {...answer,train:{...answer.train,memory:{...answer.train.memory,cards:[{card:pin,totalBytes:G,freeMiB:2048,shortGiB:0}]},layout:{cards:[pin],primary:pin,modes:[]},
+      config:{...body.config,pin},values:{...body.values,keep:"42",wave:body.placement?.value??body.values?.wave??"3"}}};
+  }});
+  const mount=()=>owner.mountBuild(builder,root);
+  await mount();
+  assert.deepEqual(calls[1].placement,{kind:"model",cards:[1]});
+  assert.equal(plan.on,false);
+  await owner.act("main","1");
+  await owner.save();await mount();
+  assert.ok(owner.ready(plan));
+  assert.deepEqual(plan.trainPlace().cards.map(c=>c.index),["1"]);
+  await owner.preview({kind:"part",aliasId:"wave",value:"8",place:"ram"});
+  assert.equal(owner.ready(plan),false);
+  await owner.save();await mount();
+  assert.equal(plan.train.values.wave,"8");
+  plan.set("new",{fields:{pin:0}},{target:"0"});
+  assert.equal(owner.ready(plan),false);
+  await mount();
+  assert.equal(calls.at(-1).values.wave,"8");
+  assert.deepEqual(calls.at(-1).placement,{kind:"model",cards:[0]});
+  assert.equal(calls.at(-1).config.pin,1,"the controller, not a stale overlay, moves the model");
+  assert.equal(owner.current.train.layout.primary,0);
+  plan.set("new",{fields:{pin:0}},{target:"0"});
+  await mount();
+  assert.ok(owner.ready(plan));
+  await owner.preview({kind:"part",aliasId:"wave",value:"9",place:"ram"});
+  await owner.save();await mount();
+  assert.equal(plan.train.config.pin,0);
+  const sideEffects=[];
+  const unsafe=new MachinePlanStart({act:async()=>sideEffects.push("action"),save:async()=>sideEffects.push("save")});
+  await assert.rejects(unsafe.run({plan,makeOn:"box",build:PlannedBuild.onFields({wrong:true})}));
+  assert.deepEqual(sideEffects,[],"refuse a mismatched build before the first write");
+  for(const reuse of [null,"c12345678"]){
+    const writes=[];
+    const target=new LaunchTarget({launch:()=>launch,config,same:async(host,config,values,engineId)=>{
+      assert.deepEqual({config,values,engineId},{config:plan.train.config,values:plan.train.values,engineId:"E1"});
+      return {cellId:reuse};
+    },map:()=>({planQuestion:()=>"start",sameQuestion:()=>"reuse",fit:()=>({})}),notify:assert.fail,
+    seen:()=>({phase:"stopped"}),build:async()=>PlannedBuild.onFields({wrong:true})});
+    const request=await target.of(plan);
+    const start=new MachinePlanStart({phase:async()=>"running",save:async body=>{writes.push(body);return {cellId:"c87654321"}},act:async()=>true});
+    const saved=plan.snapshot();
+    await start.run({...request,plan});
+    assert.deepEqual(writes,[{...(reuse?{cellId:reuse}:{hostId:"box"}),config:{file:"one",keep:"yes",pin:0},values:{keep:"42",wave:"9"},engineId:"E1",cacheModels:false}]);
+    plan.restore(saved);
+  }
+  plan.clear();
+  builder.drawn={};
+  await mount();
+  assert.match(panel.innerHTML,/data-wagon="model"/);
+  assert.match(panel.innerHTML,/data-train-action="main"/);
+  assert.equal(plan.on,false);
+  await owner.act("main","1");
+  assert.equal(plan.on,false);
+  assert.ok(owner.draft);
+  await owner.save();await mount();
+  refuse=true;
+  await owner.preview({kind:"model",cards:[1]});
+  assert.equal(owner.ready(plan),false);
+  assert.equal(owner.failure,"unavailable");
+  for(const change of [{file:"two"},{engineId:"E2"},{values:{keep:"43"}},{host:"other"}]){
+    const prev=structuredClone(launch);
+    Object.assign(launch,change);assert.equal(owner.local.active,false);
+    Object.assign(launch,prev);
+  }
+}
+{
+  const {PlannedBuild}=await import("../static/js/build-values.js");
+  const {MachinePlanStart}=await import("../static/js/machine-plan.js");
+  const launch={host:"box",name:"before",engineId:"E1",runner:"llama-server",file:"x"};
+  const plan=new MachinePlan(), writes=[];
+  const host=structuredClone(node);
+  const gpu=host.gpus[0];
+  const other={cellId:"c22100",pid:21,phase:"running",gpuMem:{0:8192}};
+  host.servers=[other];
+  const builder={constructor:{KEY:"new"},assembly:{fixed:true,current:{}},plan,trainLaunch:()=>launch,
+    admin:()=>true,trainNode:()=>host,drawn:{},aliasesRead:()=>({}),redraw:()=>{}};
+  const build=PlannedBuild.onFields({CTX_SIZE:"5000",CACHE_PROMPT:""},"E1");
+  const owner=new MachineTrain({config:async()=>({build}),write:async()=>null});
+  const mount=()=>owner.mountBuild(builder,root);
+  const reply=(body,freeMiB,shortGiB,totalBytes=G,ramShortGiB=0)=>({parts:[],train:{config:{...body.config,trainLayout:{}},
+    values:{},engineId:"E1",layout:{cards:[0],primary:0},ramShortGiB,
+    memory:{ramWeightsBytes:G,cards:[{card:0,totalBytes,lowerBytes:G,freeMiB,shortGiB}]}}});
+  plan.set("new",{fields:{DEVICE:"CUDA0"}},{target:"0"});
+  gpu.memoryFreeMiB=2048;
+  owner.write=async(_,body)=>reply(body,2048,0);
+  await mount();
+  assert.equal(plan.trainPlace().verdict,"card");
+  for(const [free,short,total,verdict] of [[512,.5,G,"none"],[2048,0,G,"card"],[null,null,G,"unknown"],
+      [2048,null,null,"unknown"],[512,.5,null,"none"],[2048,null,G,"unknown"]]){
+    let done;
+    owner.write=(_,body)=>new Promise(resolve=>done=()=>resolve(reply(body,free,short,total)));
+    gpu.memoryFreeMiB=free;
+    const refresh=mount();
+    assert.equal(owner.ready(plan),false);
+    assert.equal(plan.trainPlace().verdict,"unknown","no fit promised while refreshing");
+    done();await refresh;
+    assert.equal(plan.trainPlace().verdict,verdict);
+    assert.equal(owner.ready(plan),verdict!=="none");
+  }
+  assert.equal(build.placed({...plan.forecast,values:{}}).values,null);
+  assert.equal(plan.forecast.values,null);
+  const start=new MachinePlanStart({phase:async()=>"running",save:async body=>{writes.push(body);return {cellId:"c22111"}},act:async()=>true});
+  await start.run({plan,makeOn:"box",build:build.placed(plan.forecast)});
+  assert.deepEqual(writes,[{hostId:"box",engineId:"E1",cacheModels:false,config:{...build.config,DEVICE:"CUDA0",trainLayout:{}}}]);
+  plan.set("new",{fields:{DEVICE:"CUDA0"}},{target:"0",evict:[other.cellId]});
+  let asked;
+  owner.write=async(_,body)=>{asked=body;return reply(body,8704,0)};
+  await mount();
+  assert.deepEqual(asked.evict,[{cellId:"c22100",pid:21}]);
+  assert.equal(asked.train,true);
+  assert.ok(!Object.hasOwn(asked,"cellId"),"evict requires a draft without a top-level cellId");
+  assert.ok(owner.ready(plan));
+  owner.write=async(_,body)=>{
+    asked=body;
+    const answer=reply(body,2048,0);
+    answer.train.layout={cards:[1],primary:1};
+    answer.train.memory.cards[0].card=1;
+    return answer;
+  };
+  await owner.preview({kind:"model",cards:[1]});
+  assert.ok(!asked.evict);
+  await owner.preview({kind:"part",aliasId:"wave",place:"ram"});
+  assert.ok(!asked.evict,"moving a part must not revive a stop on the old card");
+  owner.write=async(_,body)=>reply(body,8704,0);
+  owner.act("cancel");await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(owner.ready(plan));
+  other.pid++;
+  assert.equal(owner.ready(plan),false);
+  other.pid--;
+  other.phase="stopping";
+  assert.equal(owner.ready(plan),false);
+  other.phase="running";
+  for(const [free,short,ram] of [[512,.5,0],[8704,0,.5]]){
+    owner.write=async(_,body)=>reply(body,free,short,G,ram);
+    host.cpu.ram.usedGb=free;
+    await mount();
+    assert.equal(owner.ready(plan),false);
+    assert.equal(plan.trainPlace().verdict,"none");
+  }
+}
 const out = {train:true,form:true,queue:true};
 '''+ emit("out")
 

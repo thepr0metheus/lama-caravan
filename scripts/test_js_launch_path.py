@@ -64,6 +64,14 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
   // An engine and a quant that make no launch (the engine refused for the model) are the engine's step again, never "step 3".
   assert.deepEqual(at({ model: true, whole: false, picked: parts }), ["building", "", "Building", "step 1 of 3 · choose an engine ID"]);
   const locked = { model: true, whole: true, picked: parts, fixed: true };
+  for (const canStart of [true,false]) {
+    const uncertain={...locked, planned:true, admin:true, where:"GPU 1", canStart, uncertainty:"unknown size", start:"go"};
+    assert.equal(PathPhase.ofDraft(uncertain).state,"unknown");
+    assert.equal(PowerChecks.ofDraft(uncertain).rows.find(r=>r.id==="fits").ok,false);
+    const toggle=SwitchState.powerOfDraft(uncertain);
+    assert.equal(toggle.state,"unknown");
+    assert.equal(toggle.live,canStart);
+  }
   assert.deepEqual(at(locked), ["locked", "", "Locked", "drag it onto GPU or RAM above"]);
   assert.deepEqual(at({ ...locked, planned: true, canStart: false, where: "GPU 0" }), ["nofit", "trouble", "Doesn't fit", "GPU 0 cannot hold it"]);
   assert.deepEqual(at({ ...locked, planned: true, canStart: true, where: "GPU 1 · RAM", admin: false }), ["ready", "", "Ready", "only an administrator can start it"]);

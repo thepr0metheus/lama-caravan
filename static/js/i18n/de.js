@@ -183,6 +183,8 @@ export default {
   trainStayed: "Bleibt im RAM",
   trainCache: "SSD-Cache",
   trainOther: "Weitere Gewichte",
+  trainProposal: "Vorschlag. Teil und Spur wählen.",
+  trainModelOnly: "Die Engine meldet keine separaten Teile.",
   trainCurrent: "Aktuelle Verteilung",
   hardwarePageTitle: "Hardware-Karte",
   hardwareReading: "Lese die Hardware der Maschine…",

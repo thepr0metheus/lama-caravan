@@ -180,19 +180,7 @@ fn train_place_save_restart_and_no_write_on_refusal() {
     let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
     machine(&app);
     let [primary, mode, ratio, _] = multi(&app);
-    gguf_file(
-        &app.models_dir().join("x.gguf"),
-        &[
-            ("general.architecture", json!("llama")),
-            ("llama.block_count", json!(16)),
-            ("llama.context_length", json!(8192)),
-            ("llama.embedding_length", json!(4096)),
-            ("llama.attention.head_count", json!(32)),
-            ("llama.attention.head_count_kv", json!(4)),
-        ],
-        &[("x", 0)],
-        8 << 20,
-    );
+    measured_gguf(&app);
     let mut ask = json!({"hostId":"box","values":{},"config":{"MODEL_FILE":"x.gguf","DEVICE":"CUDA0","N_GPU_LAYERS":"999"},
         "placement":{"kind":"model","cards":[1,0],"mode":"layer","shares":[3,1]}});
     let ops = crate::fleet::cell_ops::CellOps::of(&app);
@@ -678,12 +666,7 @@ fn train_review_cpu_keeps_the_model_balance_after_a_slice_is_placed() {
     assert_eq!(mem["weightsBytes"], mem["modelBytes"].as_u64().unwrap() - 128);
 }
 
-#[test]
-fn replacement_counts_only_the_named_process_once_per_card() {
-    let folder = TestFolder::new("train-replacement");
-    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
-    machine(&app);
-    multi(&app);
+fn measured_gguf(app: &App) {
     gguf_file(
         &app.models_dir().join("x.gguf"),
         &[
@@ -697,6 +680,15 @@ fn replacement_counts_only_the_named_process_once_per_card() {
         &[("x", 0)],
         8 << 20,
     );
+}
+
+#[test]
+fn replacement_counts_only_the_named_process_once_per_card() {
+    let folder = TestFolder::new("train-replacement");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    machine(&app);
+    multi(&app);
+    measured_gguf(&app);
     let ask = json!({"hostId":"box","cellId":"c22100","values":{},"config":{"MODEL_FILE":"x.gguf","DEVICE":"CUDA0","N_GPU_LAYERS":"999"},
         "placement":{"kind":"model","cards":[1,0],"mode":"layer","shares":[3,1]}});
     let lanes = |pid: Value, other: i64, cell: PlannedCell| {
@@ -725,4 +717,67 @@ fn replacement_counts_only_the_named_process_once_per_card() {
         assert_eq!(unknown[0]["releaseMiB"], Value::Null);
         assert_eq!(unknown[0]["shortGiB"], Value::Null);
     }
+}
+
+#[test]
+fn draft_after_confirmed_stops_uses_one_report_and_each_charge_once() {
+    let folder = TestFolder::new("train-evict");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    machine(&app);
+    measured_gguf(&app);
+    app.admin.saving(|doc| {
+        let mut topology = Topology::of(doc);
+        let host = topology.hosts().get_mut("box").unwrap();
+        host["gpus"][0]["uuid"] = json!("A");
+        host["gpus"][1]["uuid"] = json!("B");
+        host["cpu"]["ram"] = json!({"usedGb":30,"totalGb":32});
+        host["llamaNodes"] = json!([{"id":"c22100","running":true,"pid":21,"memory":{"chargeBytes":17179869184_u64}},
+            {"id":"c22101","running":true,"pid":22}]);
+        host["computeApps"] = json!([{"pid":21,"gpuUuid":"A","usedMiB":8192},{"pid":21,"gpuUuid":"A","usedMiB":8192},
+            {"pid":22,"gpuUuid":"A","usedMiB":900}]);
+    });
+    let mut ask = json!({"train":true,"values":{},"config":{"MODEL_FILE":"x.gguf","DEVICE":"CUDA0","N_GPU_LAYERS":"999"}});
+    let read = |body: &Value| CellRamPlan::asked(&app, body, "box", &PlannedCell::asked(body));
+    let before = read(&ask).unwrap();
+    ask["evict"] = json!([{"cellId":"c22100","pid":21}]);
+    let after = read(&ask).unwrap();
+    assert_eq!(after["train"]["memory"]["cards"][0]["freeMiB"], 8193., "{after}");
+    assert_eq!(after["train"]["memory"]["cards"][1]["freeMiB"], 2.);
+    assert!(before["train"]["ramShortGiB"].as_f64().unwrap() > 0.);
+    assert_ne!(after["needVsBound"]["said"], "above");
+    assert!(before["train"]["memory"]["cards"][0]["shortGiB"].as_f64().unwrap() > 0.);
+    assert_eq!(after["train"]["memory"]["cards"][0]["shortGiB"], 0.);
+    assert_eq!(read(&ask).unwrap(), after);
+    app.admin.saving(|doc| {
+        let mut topology = Topology::of(doc);
+        let host = topology.hosts().get_mut("box").unwrap();
+        host["computeApps"] = json!([{"pid":21,"gpuUuid":"A","usedMiB":1}]);
+        host["llamaNodes"][0]["memory"] = Value::Null;
+    });
+    let small = read(&ask).unwrap();
+    assert!(small["train"]["memory"]["cards"][0]["shortGiB"].as_f64().unwrap() > 0.);
+    assert!(small["train"]["ramShortGiB"].as_f64().unwrap() > 0.);
+    ask["evict"][0]["pid"] = json!(99);
+    assert!(read(&ask).is_err());
+    ask["evict"] = json!([{"cellId":"c22100","pid":21},{"cellId":"c22100","pid":21}]);
+    assert!(read(&ask).is_err());
+}
+
+#[test]
+fn draft_on_fields_preserves_absence_through_save() {
+    let folder = TestFolder::new("train-on-fields");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    machine(&app);
+    let body = json!({"train":true,"hostId":"box","config":{"RUNNER":"translate","TRANSLATE_MODEL":"nllb","ENV":"CUDA_VISIBLE_DEVICES=0"}});
+    let plan = CellRamPlan::asked(&app, &body, "box", &PlannedCell::asked(&body)).unwrap();
+    let save = json!({"hostId":"box","config":plan["train"]["config"],"engineId":plan["train"]["engineId"]});
+    let candidate = Train::for_save(&app, &save, "box").unwrap().unwrap();
+    assert_eq!(candidate["config"]["TRANSLATE_MODEL"], "nllb");
+    assert_eq!(candidate["config"]["ENV"], "CUDA_VISIBLE_DEVICES=0");
+    assert_eq!(candidate, save);
+    let ops = crate::fleet::cell_ops::CellOps::of(&app);
+    let saved = ops.save_config(&save, "").unwrap();
+    let slot = app.admin.read(|doc| doc["topology"]["serverSlots"][saved["cellId"].as_str().unwrap()].clone());
+    assert_eq!(slot["config"]["TRANSLATE_MODEL"], "nllb");
+    assert!(slot.get("values").is_none());
 }

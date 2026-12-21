@@ -508,3 +508,57 @@ fn review_seven_no_matches_in_a_complete_set_leave_the_total_unknown() {
 
 #[path = "cycle/tests.rs"]
 mod cycle;
+
+#[test]
+fn train_fixed_launch_previews_without_a_cell_or_writes() {
+    let folder = TestFolder::new("draft-train");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    let table = ready(&app);
+    let id = holder(&table, "experts-in-ram-gib")["id"].as_str().unwrap();
+    let engine = peer_engine(&app, "0.8.0");
+    crate::models::part_index::tests::Sample::with_meta(
+        &app.models_dir().join("x.basalt"),
+        &[("dense", 2 << 20, 20 << 30), ("experts", 21 << 30, 25 << 30)],
+        48 << 30,
+        br#"{"gguf_kv":{"general.architecture":"qwen4exp"}}"#,
+    );
+    let before = app.admin.read(Clone::clone);
+    let mut body = json!({"hostId":"box","train":true,"engineId":engine,"values":{id:"20"},
+        "config":{"RUNNER":"basalt","MODEL_FILE":"x.basalt","ENV":"USER_OPT=X"}});
+    let preview = |body: &Value| CellRamPlan::asked(&app, body, "box", &PlannedCell::asked(body));
+    assert_eq!(preview(&body).unwrap_err().answer()["key"], "trainFirst");
+    body["placement"] = json!({"kind":"model","cards":[1]});
+    let first = preview(&body).unwrap();
+    assert_eq!(first["train"]["layout"]["primary"], 1);
+    assert_eq!(first["train"]["memory"]["residentExpertsBytes"], 20_u64 << 30);
+    assert!(first["parts"].as_array().unwrap().iter().any(|part| part["aliasId"] == id));
+    body["config"] = first["train"]["config"].clone();
+    body["values"] = first["train"]["values"].clone();
+    body["placement"] = json!({"kind":"part","aliasId":id,"place":"ram","value":"12"});
+    let edited = preview(&body).unwrap();
+    assert_eq!(edited["train"]["memory"]["residentExpertsBytes"], 12_u64 << 30);
+    assert!(edited["train"]["config"]["ENV"].as_str().unwrap().contains("USER_OPT=X"));
+    body["placement"] = json!({"kind":"model","cards":[1,0],"mode":"peer"});
+    assert!(preview(&body).is_err());
+    assert_eq!(before, app.admin.read(Clone::clone));
+}
+
+#[test]
+fn train_draft_is_not_available_to_a_viewer() {
+    use crate::routes::AllRoutes;
+    use crate::web::server::ServedOnce;
+    let folder = TestFolder::new("draft-train-viewer");
+    let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+    let routes = AllRoutes::table().unwrap();
+    app.auth.create_user("owner", "a-long-password", "admin", 1).unwrap();
+    app.auth.create_user("reader", "a-long-password", "viewer", 2).unwrap();
+    let (user, _) = app.auth.verify_login("reader", "a-long-password", "127.0.0.1", app.now()).unwrap();
+    let session = app.auth.create_session(user, "127.0.0.1", "test", app.now_whole()).unwrap();
+    let body = json!({"hostId":"box","train":true,"config":{},"values":{},"engineId":"E33"}).to_string();
+    let raw = format!(
+        "POST /api/cell-ram-plan HTTP/1.1\r\nHost: board\r\nCookie: caravan_session={session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let answer = ServedOnce::answer(&app, &routes, &raw).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+}

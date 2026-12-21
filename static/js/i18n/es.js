@@ -183,6 +183,8 @@ export default {
   trainStayed: "Se queda en RAM",
   trainCache: "Caché SSD",
   trainOther: "Otros pesos",
+  trainProposal: "Propuesta. Elige una parte y un carril.",
+  trainModelOnly: "El motor no indicó partes separadas.",
   trainCurrent: "Distribución actual",
   hardwarePageTitle: "Mapa del hardware",
   hardwareReading: "Leyendo el hardware de la máquina…",

@@ -2496,6 +2496,19 @@ is no expander to click; switching the runner is what changes the field set, and
 
 ## A machine's page: the map and the cell chosen on it
 
+For #731, lock a new assembly as an administrator. Before moving the assembly, check
+`[data-machine-train] [data-wagon="model"]` and the wagons identified by parameter ID.
+A draft sends no `cellId` in `/api/cell-ram-plan`. Check the suggested card, a refused device and
+a change in the RAM budget. Cancel must restore the previous proposal. Apply must leave the
+save and service-action request counts at zero. Compare config, values and engine ID in the
+accepted forecast, assembly match and confirmed save, including a reused record.
+Run `scripts/test_js_machine_{train,plan,build,parts}.py` with Python 3 and Node. The forecast
+case in `scripts/test_js_machine_rack.py` checks previous estimates, late responses and changes
+in both directions in Chrome. The picker case checks hit targets at 1432 and 390 px.
+Run `python3 scripts/test_js_main.py` for confirmation, refusal, reuse and eviction. A changed
+process, an ongoing stop, a new shortfall or cancellation must leave the action and save logs empty.
+From `rust/`, run `cargo test -p admin fleet::ram_plan` for the synthetic Basalt draft and viewer denial.
+
 A machine's page (variant В «Карта памяти», 1.3.632) leads with `machine-head`; in its line stand `machine-band`
 (`data-t-state` = `good`, `busy`, `idle`, `bad`, or `waiting` for a machine with no report since the controller started; `busy` while a cell
 is on its way — issue #97: its words name the one cell, its name in `.machine-band-name`, or count several, and its `title` says the name whole
