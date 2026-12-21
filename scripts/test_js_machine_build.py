@@ -1021,6 +1021,10 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     facts: { quant: "Q8_0", sets: "parallel 2 · ctx 65536", verdict: phase === "running" ? "GPU 0" : "fits on GPU 0", bench: `<BENCH ${id}>`, requests: "<REQ>", ...facts } });
   const drawCell = (inspection, extra = {}) => S.draw(LINE, { inspection, notes: NOTES, engineRows: ENGINES, modelFacts: "<FACTS>",
     choice: `<PLAN ${inspection.id}>`, place: { verdict: "card", cards: [{ index: "0", gb: 30.24 }], ramGb: 0, needGb: 30.24 }, gb: (v) => Number(v).toFixed(1), ...extra });
+  for (const phase of ["stopped","running"]) {
+    const own = drawCell(insp(phase,{server:{engineId:"E34",ownLine:{modelField:"MODEL_FILE"}},cell:{runner:"",runnerId:"external"}}));
+    if (!own.includes(">E34<")) throw Error("missing own-line ID: "+phase);
+  }
   const phaseOf = (h) => { const m = h.match(/data-t="machine-build-phase" data-t-state="([a-z]+)" role="status"><span class="launch-path-lamp(?: is-([a-z]+))?" aria-hidden="true"><\/span><b>([^<]*)<\/b>(?:<span class="launch-path-says" title="[^"]*">([^<]*)<\/span>)?<\/div>/);
     return m ? [m[1], m[2] || "", m[3], m[4]] : null; };
   const sw = (h, kind) => (h.match(new RegExp(`data-t="launch-safety-toggle" data-t-id="c22011:${kind}" data-t-state="([a-z]+)"`)) || [])[1] || null;

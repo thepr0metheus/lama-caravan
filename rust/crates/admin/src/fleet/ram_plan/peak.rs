@@ -384,6 +384,11 @@ mod tests {
         let preview = CellRamPlan::asked(&app, &draft, "box", &PlannedCell::asked(&draft)).unwrap();
         assert_eq!(preview["trainUnsupported"], id);
         assert_eq!(preview["needVsBound"]["said"], "needUnweighed");
+        adopt(&app, &id);
+        let kept = json!({"cellId": CELL, "config":config, "engineId":id, "train":true});
+        let saved = CellRamPlan::asked(&app, &kept, "box", &PlannedCell::asked(&kept)).unwrap();
+        assert_eq!(saved["trainUnsupported"], id);
+        assert!(saved.get("train").is_none());
         let said = ask(&app, &config, Some(&id)).unwrap();
         assert_eq!(
             said,

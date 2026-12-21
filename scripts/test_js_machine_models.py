@@ -1870,6 +1870,19 @@ const inspectingMap={...MAP,everyCell:()=>NODE.servers,benchLineHtml:s=>'<BENCH 
   ramRoom:()=>({total:'60.5',free:'9.6'}),
   lastStopOf:s=>({since:()=>'<SINCE '+s.cellId+'>'})};
 const inspecting=list({choice:inspectingChoice,build:inspectingBuild,map:inspectingMap});
+{
+  const { CellLabel } = await import("../static/js/cell-label.js");
+  const previous = st.state;
+  st.setState({runners:[]});
+  const s = { ownLine: {modelField:"SOURCE"}, slotConfig:{SOURCE:"Qwen4-35B-A3B/vendor/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", MODEL_FILE:"Wrong/a/Q/file"} };
+  const read = () => new CellLabel({s, make:{_runner:"external",_scfg:s.slotConfig}, named:{}, life:{}, cellId:"saved"}).heldRef;
+  eq([read()?.model(),read()?.quant()],["Qwen4-35B-A3B","UD-IQ4_XS"],"own line follows its saved field without a library row");
+  s.slotConfig.SOURCE="Other/repo/Q8_0/b.gguf";
+  eq([read()?.model(),read()?.quant()],["Other","Q8_0"],"poll updates the saved build");
+  delete s.slotConfig.SOURCE;
+  eq(read()?.model() || "", "", "no fallback to a different field");
+  st.setState(previous);
+}
 const inspected=inspecting.inspection();
 eq(inspected.name,'Zeta-GGUF','inspection names the cell model, independently of the builder model');
 eq([inspected.line.name,inspected.server.slotConfig.PARALLEL],['Zeta-GGUF','3'],'issue #49: inspection carries the cell\'s own model line and saved config — what a released lock reads into the draft');

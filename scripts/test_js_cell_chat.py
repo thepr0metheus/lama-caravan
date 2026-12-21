@@ -53,6 +53,10 @@ const answers = [];
 const call = async (url, opts) => { asked.push([url, JSON.parse(opts.body)]); const a = answers.shift(); if (a instanceof Error) throw a; return a; };
 const fmt = (n) => n.toFixed(1);
 
+out.attempt = [{tryTextChat:true},{},null].map(ownLine=>CellChat.trial({ownLine},[]));
+out.attempt.push(CellChat.trial({ownLine:{tryTextChat:true}},["embed"]));
+const trial = new CellChat({call}).html("trial", {running:true,trial:true,vision:true});
+out.trial = [trial.includes(en.cwChatTrial),trial.includes("data-cell-chat-send"),trial.includes('type="file"')];
 out.offered = [
   CellChat.offered({ modes: ["heard-chat", "text-chat"] }, ["llm"]),
   CellChat.offered({ modes: ["heard-chat", "text-chat"] }, ["embed"]),
@@ -267,6 +271,8 @@ def main():
     en = got["en"]
 
     print("кому чат:")
+    check(got["attempt"] == [True, False, False, False], "Проба чата только по разрешению контроллера и для подходящей задачи")
+    check(got["trial"] == [True, True, False], "При пробе чата видны предупреждение и отправка текста. Загрузки картинок нет")
     check(got["offered"] == [True, False, False, False, False],
           "чат — у раннера, что отвечает текстом, и у ячейки-чата; negative: сервер эмбеддингов того же раннера, распознаватель, "
           "раннер без разговора и ячейка, чья работа не названа, — без чата")

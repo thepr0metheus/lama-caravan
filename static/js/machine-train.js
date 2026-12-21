@@ -1,5 +1,6 @@
 // #659. One fixed launch or saved cell owns one proposal. A hover never writes a config. Only the latest
 // complete proposal from the controller can replace it, including values and engine ID.
+import { OwnLine } from "./own-line.js";
 import { RackFace } from "./rack-face.js";
 import { MachineDrawer } from "./machine-drawer.js";
 import { AliasRoles } from "./alias-roles.js";
@@ -86,7 +87,7 @@ export class MachineTrain {
     }
     const server = inspection?.server;
     const local = inspection instanceof DraftTrain ? inspection : null;
-    const key = panel && local ? local.key : panel && server?.slotConfig && node ? JSON.stringify([node.id, inspection.id, server.engineId, server.slotConfig, server.slotValues, server.cacheModels]) : "";
+    const key = panel && local ? local.key : panel && server?.slotConfig && node ? JSON.stringify([node.id, inspection.id, server.engineId, server.ownLine, server.slotConfig, server.slotValues, server.cacheModels]) : "";
     Object.assign(this, { root, panel, inspection, node, aliases });
     if (panel) {
       panel.onkeydown = event => {
@@ -397,6 +398,9 @@ export class MachineTrain {
     try {
       const answer = await this.write("/api/cell-ram-plan", body, this.local ? AbortSignal.timeout(15000) : undefined);
       if (this.serial !== stamp) return;
+      // Saved cells get a positive signal from the controller. A broken reply or a refused edit is still an error.
+      if (!this.local && !placement && !this.current && !this.draft && OwnLine.of(this.inspection.server)
+          && body.engineId && answer?.trainUnsupported === body.engineId && !answer.error && !answer.train) return this.withoutParts();
       if (this.local?.unsupported(this, body, answer)) return this.withoutParts();
       this.validate(answer);
       this.stale = false;
@@ -425,7 +429,7 @@ export class MachineTrain {
     this.unsupported = true;
     this.pending = false;
     this.address = null;
-    this.local.measured(null, false, true);
+    this.local?.measured(null, false, true);
     this.draw();
   }
 

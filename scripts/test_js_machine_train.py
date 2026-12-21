@@ -266,6 +266,18 @@ proposal.train.changedBytes = G;
   await target.mount(root,null,node);
   assert.equal(target.place.answer,null);
 }
+{
+  const own={...cell,server:{...cell.server,ownLine:{modelField:"SOURCE"}}};
+  const marker={trainUnsupported:"E1",needVsBound:{said:"needUnweighed"}};
+  for(const [saved,reply,unsupported] of [[own,marker,true],[cell,marker,false],[own,{},false],
+      [own,{...marker,trainUnsupported:"E2"},false],[own,{...marker,error:"failure"},false]]) {
+    const test=new MachineTrain({write:async()=>reply});
+    await test.mount(root,saved,node);
+    assert.equal(test.unsupported,unsupported);
+    assert.equal(panel.innerHTML.includes("retry"),!unsupported);
+    if(unsupported) assert.match(panel.innerHTML,/parts/);
+  }
+}
 let release = null, late = false, refuse = false, writes = [];
 const train = new MachineTrain({write:async (path,body)=>{
   if (path.endsWith("save-config")) { writes.push(body);return {ok:true}; }

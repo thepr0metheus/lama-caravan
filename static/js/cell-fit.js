@@ -40,6 +40,11 @@ const GIB = 2 ** 30;
  * guess that it fits.
  */
 export class CellFit {
+  /** The saved pin, never a default card. */
+  static pinOf(server) {
+    return CardPin.pin(String(server?.slotConfig?.ENV ?? ""));
+  }
+
   /** The fields of a cell's config the ways read, as the form holds them (CellFields: a box as "1" or "0"). They are where a model lies, the
    *  `place` group of the controller's rule of one assembly (contract/assembly.json, held equal by scripts/test_js_assembly.py) — vLLM's
    *  CPU_OFFLOAD_GB among them. An engine that takes a share of its cards adds the field its row carries the weights left in RAM in
@@ -123,7 +128,7 @@ export class CellFit {
     const fits = [...room.keys()].filter((index) => Number.isFinite(room.get(index)));
     const file = String(facts.file || "");
     const ran = file ? (node?.servers || []).filter((s) => String(s?.slotConfig?.MODEL_FILE ?? "") === file)
-      .map((s) => CardPin.pin(String(s.slotConfig?.ENV ?? ""))).find((index) => fits.includes(index)) : "";
+      .map((s) => CellFit.pinOf(s)).find((index) => fits.includes(index)) : "";
     return ran || fits.sort((a, b) => room.get(b) - room.get(a) || Number(a) - Number(b))[0] || "";
   }
 

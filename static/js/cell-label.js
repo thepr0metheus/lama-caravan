@@ -1,6 +1,7 @@
 import { BoardEngines } from "./board-engines.js";
 import { CellName } from "./cell-name.js";
 import { t } from "./i18n.js";
+import { OwnLine } from "./own-line.js";
 import { LibraryPath } from "./library-path.js";
 import { usesLlamaConfig } from "./llama-edit.js";
 import { MachineMap } from "./machine-head.js";
@@ -24,7 +25,9 @@ export class CellLabel {
     // a cell with no model have none.
     // The same path names the repository the machine's page writes on the cell's card (the owner, 2026-10-27: "on the cells
     // themselves, in small print, ISTA-DASLab and Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF"): one reading for the link and the words.
-    const libraryRef = named.tableRef
+    // A saved line names its own model field even when the registry has no row for its engine.
+    const line = OwnLine.of(card.s);
+    const libraryRef = line ? new LibraryPath(_scfg[line.row().modelField]) : named.tableRef
       || (engineRunner || isCmdCell || isReserved || !(usesLlamaConfig(_runner) || linkRow?.sharedPicker === "source") ? null
         : new LibraryPath(_scfg[linkRow?.modelField || "MODEL_FILE"]));
     // The model's storage signature (issue #16, the owner: «производитель/модель … еще и квант пиши»), computed once for every label of the cell:

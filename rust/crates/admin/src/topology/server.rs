@@ -7,11 +7,12 @@ use crate::config::builder::CellCommand;
 use crate::domain::aliases::{BuildRoles, BuildValues};
 use crate::domain::build_fields::BuildFields;
 use crate::domain::build_fields::Field;
-use crate::domain::engine_ids::{EngineIds, OwnLine};
+use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::RunnerRegistry;
 use crate::fleet::build_line::BuildLine;
 use crate::fleet::cell_assets::CellAssets;
 use crate::fleet::cell_doorway::CellDoorway;
+use crate::fleet::cell_talk::SavedLine;
 use crate::fleet::cell_words::CellWords;
 use crate::fleet::controller_machine::ControllerMachine;
 use crate::fleet::launch_files::LaunchFiles;
@@ -26,7 +27,6 @@ use crate::models::model_list::ModelList;
 use crate::models::watch::ModelWatch;
 use crate::monitoring::MachineState;
 use crate::paths::CONTROLLER_HOST_ID;
-use crate::store::base::Document;
 use crate::store::topology::Topology;
 use os::Host;
 use rules::{AliasRole, Coerce};
@@ -190,8 +190,8 @@ impl<'app> TopologyServer<'app> {
             let mut lines = BTreeMap::new();
             for (cell, slot) in &mut slots {
                 if slot.get("engineId").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
-                    if let Some(line) = self.own_line_of(doc, slot) {
-                        lines.insert(cell.clone(), line);
+                    if let Some(line) = SavedLine::of(self.app, doc, slot) {
+                        lines.insert(cell.clone(), line.form());
                     }
                     Coerce::put(slot, "config", Value::Object(EngineIds::slot_config(doc, &self.app.runners, slot).into_map()));
                 }
@@ -238,13 +238,6 @@ impl<'app> TopologyServer<'app> {
             }
         }
         servers
-    }
-
-    /// The own line of the kept build `slot` (its engine ID's, where the ID has one) as the build window reads it (`OwnLine::form`), with
-    /// the runner the controller starts it by; none for a build on an ID with no line of its own, or an ID that does not read.
-    fn own_line_of(&self, doc: &Document, slot: &Value) -> Option<Value> {
-        let (engine, _, row) = EngineIds::slot_target(doc, &self.app.runners, slot).ok()?;
-        OwnLine::of(&row?, self.app.runners.get(&engine)).map(|line| line.form())
     }
 
     /// Each row of `server_obj` with the cell it repeats, `sameAs`: another cell of its machine that keeps the same assembly (issue #110),

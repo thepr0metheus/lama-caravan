@@ -15,6 +15,7 @@
 // The last refusal of the assembly's start (issue #360, the controller's #346) stands under the row for as long as the controller keeps it:
 // `OnDemandRefusal` below reads it off the machine's own server row and the page does nothing else with it — no timer takes it off, no press
 // of the page clears it. The controller erases it when the assembly begins to run, whoever started it, and the next answer then says null.
+import { CellFit } from "./cell-fit.js";
 import { errorWords, lang, t } from "./i18n.js";
 import { hasKey } from "./i18n-data.js";
 import { Button } from "./ui-parts.js";
@@ -47,15 +48,29 @@ export class OnDemandRefusal {
 }
 
 export class OnDemandCellRow {
+  /** Admission may permit a future move. This shortcut only offers a group for the observed or pinned cards. */
+  static eligible(groups, id, server) {
+    const cards = Object.entries(server?.gpuMem || {}).filter(([, mib]) => mib > 0).map(([card]) => Number(card));
+    const pin = CellFit.pinOf(server);
+    if (pin !== "") cards.push(Number(pin));
+    const matches = groups.filter(group => {
+      const verdict = group.admitOf(id);
+      const takes = verdict?.cardFit?.takes;
+      return verdict?.may === true && Array.isArray(takes) && takes.some(card => Number.isInteger(card) && card >= 0 && group.cards.includes(card))
+        && cards.every(card => group.cards.includes(card) && takes.includes(card));
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   /** What the row says of the assembly `cellId`, read off the groups of its machine (`OnDemand.forHost`):
    *  `{group, state, join, leave}` — `state` is `in` or `out`; `join` is `open` (the press is drawn and works) or `none` (not drawn: it is in
    *  the group already, or the viewer may not change anything) — running or stopped alike, since issue #456; `leave` is `open` or `none`.
-   *  null — there is no row: no group readable on the machine. The group the assembly is in comes first, else the first of the machine's
-   *  groups. An assembly the group names as `gone` has no row either. */
-  static read({ groups, cellId, admin }) {
+   *  null — there is no row: no group readable on the machine. The group the assembly is in comes first, else only an unambiguous
+   *  match confirmed by the controller. An assembly the group names as `gone` has no row either. */
+  static read({ groups, cellId, admin, server }) {
     const readable = (groups || []).filter((group) => !group.unreadable);
     const id = String(cellId || "");
-    const group = readable.find((one) => one.member(id)) || readable[0] || null;
+    const group = readable.find((one) => one.member(id)) || OnDemandCellRow.eligible(readable, id, server);
     if (!group || !id) return null;
     // An assembly the group names and the fleet does not have is no page's: it has nothing to be pressed on (decision of issue #335, note 7385).
     if (group.member(id)?.gone) return null;

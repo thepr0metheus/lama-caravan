@@ -137,6 +137,9 @@ What that gives you in practice:
   own `/v1/audio/speech-clone`. Until 1.3.611 these were custom commands from three presets. CosyVoice2 is the
   engine whose weights allow commercial use (see [Model licences](#model-licences)); on Blackwell GPUs its venv
   needs the cu128 torch noted in [Tested versions](#tested-versions).
+- **Try text chat with a saved assembly.** For an engine outside the catalog with its own launch line, the assembly window
+  offers a chat trial when the library identifies its file as a text or vision-language model. The first message you send tests
+  the engine’s OpenAI chat endpoint. The launch line alone does not establish compatibility.
 - **Talk to a voice model from its card.** 🎙 on a running assembly of a model that speaks or hears — Qwen3-Omni,
   Step-Audio 2, LFM2.5-Audio, Qwen3-TTS, the speech recognizers, a llama.cpp model whose server says it hears —
   opens a window over the board: record a question in the browser, hear and read the answer, see how long it took.

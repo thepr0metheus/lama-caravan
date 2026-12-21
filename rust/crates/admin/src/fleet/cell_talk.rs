@@ -2,6 +2,7 @@
 
 use crate::app::App;
 use crate::domain::build_fields::BuildFields;
+use crate::domain::engine_ids::EngineIds;
 use crate::domain::runner::{Runner, TalkSpec};
 use crate::fleet::cell_doorway::CellDoorway;
 use crate::fleet::server_cells::ServerCells;
@@ -22,6 +23,9 @@ use ask::{Consent, FormBody, TalkAsk, VoiceList};
 
 mod attach;
 use attach::{Attachments, ReadsImages};
+
+mod saved;
+pub(crate) use saved::SavedLine;
 
 mod running;
 pub use running::RunningCell;
@@ -76,17 +80,26 @@ impl<'app> CellTalk<'app> {
     /// `(the way to it, its slot's config)` of cell `id`, refused when it is not running: the way goes through its machine's scout, as
     /// the cell listens on the machine's loopback (`cell_doorway.rs`).
     pub fn cell(&self, id: &str) -> Result<(CellDoorway, Value), AppError> {
-        let (way, cell) = self.cell_node(id)?;
+        let (way, cell, _) = self.cell_node(id)?;
         Ok((way, cell.config))
     }
 
     /// The way to cell `id` and the cell as one look at the document found it, refused when it is not running. Its node is the machine's
     /// own report of the cell: it is what says the cell's modalities, so a picture is carried only as the cell says it reads pictures
     /// (`attach.rs`); its machine is whose generation the token counters count. One lookup, read by `cell` and by `talk` alike.
-    fn cell_node(&self, id: &str) -> Result<(CellDoorway, RunningCell), AppError> {
+    fn cell_node(&self, id: &str) -> Result<(CellDoorway, RunningCell, bool), AppError> {
         let id = CellId::read(&json!(Coerce::strip(id))).ok_or_else(|| AppError::new("cell is required"))?;
-        let cell = self.app.admin.read(|doc| RunningCell::in_doc(doc, &id))?;
-        Ok((cell.way(self.app)?, cell))
+        let (cell, trial) = self.app.admin.read(|doc| {
+            let mut cell = RunningCell::in_doc(doc, &id)?;
+            let slot = Topology::slots_in(doc).and_then(|slots| slots.get(&id));
+            let line = slot.and_then(|slot| SavedLine::of(self.app, doc, slot));
+            if let Some(slot) = slot.filter(|_| line.is_some()) {
+                cell.config = EngineIds::slot_config(doc, &self.app.runners, slot).to_value();
+            }
+            let trial = line.is_some_and(|line| line.try_text);
+            Ok::<_, AppError>((cell, trial))
+        })?;
+        Ok((cell.way(self.app)?, cell, trial))
     }
 
     /// The word a machine is named by in the token counters: its address, which is what the proxy's record of the same request carries.
@@ -151,9 +164,10 @@ impl<'app> CellTalk<'app> {
             AppError::new(format!("mode must be one of {}", ids.join(", ")))
         })?;
         let cell_id = Coerce::text(body.get("cellId"));
-        let (way, RunningCell { config, node, host, .. }) = self.cell_node(&cell_id)?;
+        let (way, RunningCell { config, node, host, .. }, trial) = self.cell_node(&cell_id)?;
         let runner = self.runner_of(&config);
-        let spec = &runner.row().talk;
+        let text = TalkSpec { modes: &["text-chat"], ..TalkSpec::NONE };
+        let spec = if trial { &text } else { &runner.row().talk };
         if !spec.modes.contains(&mode.id) {
             return Err(AppError::new(format!("a {} cell does not answer {}", Self::who(runner), mode.id)));
         }
@@ -162,7 +176,7 @@ impl<'app> CellTalk<'app> {
             return Err(AppError::new(format!("a {} cell does not speak in the voice of a sample", Self::who(runner))));
         }
         if !ask.attachments.is_empty() {
-            let reads = ReadsImages::of(node.get("modalities"));
+            let reads = if trial { ReadsImages::No } else { ReadsImages::of(node.get("modalities")) };
             ask.attachment_parts = Attachments::parts(&ask.attachments, reads, &cell_id)?;
         }
         let model = runner.talk_model(&BuildFields::of_value(&config))?;
@@ -175,6 +189,9 @@ impl<'app> CellTalk<'app> {
         }
         for (key, said) in mode.answer(&answer.kind, &answer.raw, spec) {
             Coerce::put(&mut out, &key, said);
+        }
+        if trial && Coerce::stripped(out.get("text")).is_empty() && Coerce::stripped(out.get("error")).is_empty() {
+            return Err(AppError::with_status("the cell did not return an OpenAI text answer", 502));
         }
         // A chat with a cell passes no proxy and reaches no journal, so the counters are where it is counted (issue #184). The machine is
         // named by the address its answers come from, as the proxy names the machine it asked; the page adds the board's word for it.

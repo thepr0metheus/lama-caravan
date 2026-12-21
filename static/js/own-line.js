@@ -27,6 +27,17 @@ export class OwnLine {
     this.said = said;
   }
 
+  /** Only the number on this record can identify its engine. */
+  static engineStep(id) {
+    const number = String(id || "");
+    return { words: number || t("pathCellUnsaid"), done: !!number, number };
+  }
+
+  /** Permission to try a text request, not a declaration of protocol support. */
+  get trial() {
+    return this.said.tryTextChat === true;
+  }
+
   /** Whether a start on the line goes now: the controller said it names no refusal. A line it said nothing of does not start. */
   get starts() {
     return Object.hasOwn(this.said, "refusal") && this.said.refusal === null;

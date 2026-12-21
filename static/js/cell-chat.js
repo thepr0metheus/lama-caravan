@@ -1,3 +1,4 @@
+import { OwnLine } from "./own-line.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // A text chat with a cell from its window's Talk tab (1.3.624): a typed question, the model's words back, and what the server said
 // of them — the tokens it wrote and how fast it read and wrote. The page asks the controller (POST /api/cell-talk {cellId}, mode
@@ -34,6 +35,11 @@ export class CellChat {
    *  of the same runner is not (its job). */
   static offered(spec, jobs) {
     return !!spec && Array.isArray(spec.modes) && spec.modes.includes(CellChat.MODE) && Array.isArray(jobs) && jobs.includes("llm");
+  }
+
+  /** Only the controller may offer a trial. An explicit contrary job on the card still wins. */
+  static trial(server, jobs) {
+    return OwnLine.of(server)?.trial === true && Array.isArray(jobs) && (!jobs.length || jobs.includes("llm"));
   }
 
   of(cellId) {
@@ -103,10 +109,10 @@ export class CellChat {
   /** The Talk tab's chat of cell `cellId`. `running`: it can be asked; `carried` how many messages one request carries (the
    *  runner's talk.turns); `model` the cell's model, which the talk is held with (heldWith). No link to the server's own page:
    *  a cell listens on its machine's loopback since 2026-11-08, out of a browser's reach. */
-  html(cellId, { running = false, carried = 8, format, model = "", vision = null, speaks = false } = {}) {
+  html(cellId, { running = false, carried = 8, format, model = "", vision = null, speaks = false, trial = false } = {}) {
     this.heldWith(cellId, model);
     const k0 = String(cellId);
-    const v = vision === true || vision === false ? vision : null;
+    const v = trial ? false : vision === true || vision === false ? vision : null;
     // The model's promise about pictures, kept with the talk: it gates what may be attached (attach) and is drawn as a fact (issue #179).
     this.cells.set(k0, { ...this.of(k0), vision: v });
     const s = this.of(cellId);
@@ -132,8 +138,8 @@ export class CellChat {
       : `<p class="cw-empty">${escapeHtml(t("cwChatOff"))}</p>${clear ? `<div class="cw-buttons">${clear}</div>` : ""}`;
     return `<section class="cw-sec cw-chat" data-cell-chat-view="${k}" data-cell-chat-carried="${escapeHtml(String(carried))}"`
       + ` data-t="${H.view}" data-t-id="${k}" data-t-state="${state}" data-cell-chat-model="${escapeHtml(s.model || "")}"`
-      + ` data-cell-chat-vision="${v === true ? "1" : v === false ? "0" : ""}" data-cell-chat-speaks="${speaks ? "1" : ""}">`
-      + `<p class="cw-lead">${escapeHtml(t("cwChatLead"))}</p>${this.factsHtml(s.vision, speaks)}${log}${ask}</section>`;
+      + ` data-cell-chat-vision="${v === true ? "1" : v === false ? "0" : ""}" data-cell-chat-trial="${trial ? "1" : "0"}" data-cell-chat-speaks="${speaks ? "1" : ""}">`
+      + `<p class="cw-lead">${escapeHtml(t(trial ? "cwChatTrial" : "cwChatLead"))}</p>${trial ? "" : this.factsHtml(s.vision, speaks)}${log}${ask}</section>`;
   }
 
   /** The line saying what the model takes in and gives out (issue #179): text in, pictures if the cell said it reads them
@@ -218,7 +224,7 @@ export class CellChat {
     const ds = view.dataset;
     view.outerHTML = this.html(cellId, { running, carried: ds?.cellChatCarried, format, model: ds?.cellChatModel || "",
                                          vision: ds?.cellChatVision === "1" ? true : ds?.cellChatVision === "0" ? false : null,
-                                         speaks: ds?.cellChatSpeaks === "1" });
+                                         speaks: ds?.cellChatSpeaks === "1", trial: ds?.cellChatTrial === "1" });
     const turns = doc.querySelector?.(`[data-cell-chat-view="${esc}"] .cw-chat-turns`);
     if (turns) turns.scrollTop = turns.scrollHeight;
     if (focus) doc.querySelector?.(`[data-cell-chat-view="${esc}"] .cw-chat-draft`)?.focus?.();

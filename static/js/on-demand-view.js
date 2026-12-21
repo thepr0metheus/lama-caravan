@@ -101,7 +101,8 @@ export class OnDemandView {
   rowHtml(cellId) {
     const node = this.node?.();
     if (!node) return "";
-    const reading = OnDemandCellRow.read({ groups: this.groups().forHost(node.id), cellId, admin: this.admin() });
+    const server = node.servers?.find(one => String(one.cellId) === String(cellId));
+    const reading = OnDemandCellRow.read({ server, groups: this.groups().forHost(node.id), cellId, admin: this.admin() });
     return OnDemandCellRow.html(reading, { cellId, cards: reading ? OnDemandCellRow.cardNames(node, reading.group.cards) : "",
       refused: this.rowWords.get(String(cellId)) || (reading?.state === "in" && this.switchRefusal(reading.group.id)) || "", refusal: OnDemandRefusal.read(node, cellId) });
   }

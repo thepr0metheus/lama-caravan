@@ -365,6 +365,12 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
   assert.ok(unknown.includes('data-t-state="unknown"') && unknown.includes("NOT_A_QUANT is not in the caravan"),
     "a file the one table of bits does not weigh says so, naming itself, in its own state, and no dot is marked for it");
   assert.ok(!unknown.includes("is-on"), "negative: an unknown file marks no dot");
+  {
+    const { MachineBuild } = await import('../static/js/machine-build.js');
+    const engine = new MachineBuild().engineStep({}, {engineId:"E34", ownLine:{modelField:"SOURCE"}});
+    const summary = CellStage.summaryHtml({nodes:{model:{words:"Qwen4-35B-A3B"},engine},facts:{quant:"UD-IQ4_XS"}});
+    if (!/Qwen4-35B-A3B.*E34.*UD-IQ4_XS/.test(summary)) throw Error(summary);
+  }
   const { MachineBuild } = await import('../static/js/machine-build.js');
   const cb = new MachineBuild();
   cb.drawn.line = { builds: [{ file: "Qwen/unsloth/Q4_K_M/Qwen-Q4_K_M.gguf", gb: 4.5, parts: 1, found: 1 }, { file: "Qwen/unsloth/Q8_0/Qwen-Q8_0.gguf", gb: 8, parts: 1, found: 1 }], sources: [] };

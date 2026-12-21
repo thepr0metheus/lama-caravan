@@ -984,6 +984,7 @@ export class MachineBuild {
     const running = MachineMap.phase(server) === "running";
     const held = MachineMap.groupOf(MachineMap.phase(server)) === "holds";
     const talkable = !!details?.talkable;
+    const trial = talkable && OwnLine.of(server)?.trial;
     const unsaid = t("pathCellUnsaid");
     const facts = inspection.facts || {};
     // The parts of its model (issue #504): the files its engine reads with the parts the controller names in them, asked of the controller by
@@ -1012,7 +1013,7 @@ export class MachineBuild {
         params: { words: String(facts.sets || "") || t("machineBuildNoParams"), done: true },
         place: planned && !canStart ? { words: t("pathPlaceTooSmall", { where }), bad: true }
           : planned ? { words: `→ ${where}`, next: true } : { words: String(facts.verdict || "") || unsaid, done: held },
-        talk: { words: t(!talkable ? "pathTalkNone" : running ? "pathTalkNow" : "pathTalkWhen"), done: talkable && running, dim: !talkable || !running },
+        talk: { words: t(!talkable ? "pathTalkNone" : !running ? "pathTalkWhen" : trial ? "pathTryChat" : "pathTalkNow"), done: talkable && running && !trial, dim: !talkable || !running },
       },
       details, facts, choice, on, running, releasable: this.releasable(inspection), notes, engineRows, modelFacts,
       config, partPlan, partRows, partMove, partLine,
@@ -1027,9 +1028,9 @@ export class MachineBuild {
     };
   }
 
-  /** Use the catalog version of the saved ID, falling back to the runner while aliases are unread. `number` is the engine ID the
-   *  Engine node's card opens the inspector of (its key among the cards, issue #720); "" while the aliases are unread — no card to open. */
+  /** For a saved line its own number stands even before aliases load. Registry labels still use the catalog version. */
   engineStep(cell, server) {
+    if (OwnLine.of(server)) return OwnLine.engineStep(server.engineId);
     const engine = String(cell.runner || "");
     if (!engine) return { words: t("pathCellUnsaid"), done: false, number: "" };
     const row = this.idOf(String(cell.runnerId || ""), server?.engineId);

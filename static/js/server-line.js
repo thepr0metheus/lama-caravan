@@ -228,6 +228,7 @@ export class ServerLine {
     // A chat cell is asked in text from the Talk tab (cell-chat.js): its runner answers text-chat and its job is a chat. Until
     // 2026-11-08 llama.cpp's own page stood beside it, a link to the port the run leased: a cell listens on its machine's loopback
     // now, and a browser has no way to that port (the controller reaches the cell through its machine's scout).
+    const trial = CellChat.trial(s, jobIds);
     const talkSpec = runnerRegistry().find((r) => r.id === cellRunner)?.talk || null;
     // The Settings node of a block is where the assembly's settings are edited while they may be changed (cell-settings.js,
     // issue #195): its tab is the full editor — the meanings, and one button to every field of the engine, command and all.
@@ -262,14 +263,14 @@ export class ServerLine {
       // The server's own log, read from its machine (cell-log.js): not for a cell with no model, nor for a cell in an engine,
       // whose model's log is the engine's.
       logTail: isReserved || engineRunner ? "" : CELL_LOG.html(cellId, { live: running }),
-      chat: CellChat.offered(talkSpec, jobIds)
+      chat: trial || CellChat.offered(talkSpec, jobIds)
         // The talk is held with the cell's model (cell-chat.js heldWith): a cell in an engine names it only in its config — its
         // record's model and path are empty, and its talk outlived the cell on the port (live check, 2026-10-26).
-        ? CELL_CHAT.html(cellId, { running, carried: talkSpec.turns, format: formatTps,
-                                   model: s.modelPath || s.model || engineModelName || "",
+        ? CELL_CHAT.html(cellId, { running, trial, carried: talkSpec?.turns, format: formatTps,
+                                   model: (trial && this.card.label.libraryRef?.parts.join("/")) || s.modelPath || s.model || engineModelName || "",
                                    // What the model takes and gives (issue #179): the cell says its inputs on its /props — a promise said
                                    // is drawn as a fact, silence is drawn as a question; the runner says whether its answers come in a voice.
-                                   vision: mods ? mods.vision === true : null, speaks: (talkSpec.modes || []).includes("spoken-chat") })
+                                   vision: mods ? mods.vision === true : null, speaks: !trial && (talkSpec?.modes || []).includes("spoken-chat") })
         : "",
     });
     if (picks?.has(cellId)) picks.get(cellId).details = details;

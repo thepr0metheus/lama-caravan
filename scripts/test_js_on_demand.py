@@ -248,10 +248,21 @@ PINS = [
      "старый id контроллера и controller — одна машина; очередь «Маршрутизации» соединяется с группой тем же id выхода, которым ключит модель она; модели"
      " вне группы и сборке, которой нечего ждать, причины не говорят"),
 
+    ("card_of_saved_assembly", '',
+     '''(() => {
+        const g=(card,may=true,takes=[card])=>group({id:"g"+card,cards:[card],on:!card,cells:[],admits:[{cellId:"c1",may,cardFit:{takes}}]});
+        const read=(rows,server)=>OnDemandCellRow.read({groups:groupsOf(rows),cellId:"c1",server,admin:true})?.group.id || null;
+        const pinned={slotConfig:{ENV:"CUDA_VISIBLE_DEVICES=1"}};
+        return [read([g(0),g(1)],pinned), read([g(1),g(0)],pinned),read([g(0),g(1)],{gpuMem:{0:0,1:512}}),
+          read([g(0)],pinned),read([g(1,false)],pinned),read([g(1,true,[])],pinned),read([group({cells:[]})],pinned),
+          read([g(0),g(1)],{}),read([g(0),g(1)],{gpuMem:{0:4,1:512}}),read([g(1),group({cards:[0]})],pinned)];
+     })()''', '''["g1","g1","g1",null,null,null,null,null,null,"g1a2b3c4d"]''',
+     "Saved assembly: use the whole placement and admission, including a group switched off. Never move a member."),
+
     ("cell_row_reading", '',
      '''(() => { const R = (shown, id, admin = true, more = {}) => { const one = OnDemandCellRow.read({ groups: groupsOf(shown), cellId: id, admin, ...more });
           return one && [one.group.id, one.state, one.join, one.leave]; };
-        const inside = [group()]; const outside = [group({ cells: group().cells.filter((c) => c.cellId !== "c1") })];
+        const inside = [group()]; const outside = [group({ admits:[{cellId:"c1",may:true,cardFit:{takes:[1]}}], cells: group().cells.filter((c) => c.cellId !== "c1") })];
         return { member: R(inside, "c1"), memberViewer: R(inside, "c1", false),
           out: R(outside, "c1"), outStoppedAsBefore: R(outside, "c1", true, { running: false }), outViewer: R(outside, "c1", false), noGroup: R([], "c1"),
           broken: R([{ id: "gX", hostId: "hotel", unreadable: "does not read" }], "c1"),
@@ -265,7 +276,7 @@ PINS = [
      " пустое имя: «не в группе» там было бы словом, которого никто не говорил"),
 
     ("cell_row_words", '',
-     '''(() => { const outside = [group({ cells: group().cells.filter((c) => c.cellId !== "c1") })];
+     '''(() => { const outside = [group({ admits:[{cellId:"c1",may:true,cardFit:{takes:[1]}}], cells: group().cells.filter((c) => c.cellId !== "c1") })];
         const draw = (shown, id, admin = true, refused = "") => { const reading = OnDemandCellRow.read({ groups: groupsOf(shown), cellId: id, admin });
           const html = OnDemandCellRow.html(reading, { cellId: id, cards: "GPU 1 · RTX 5090", refused }); const root = el("div"); root.innerHTML = html;
           const one = (sel) => root.querySelector(sel); const note = one('[data-t="on-demand-cell-note"]');
@@ -302,7 +313,7 @@ PINS = [
      " строка и не-запись (строка, число, список) — ничего: слов, которых контроллер не говорил, страница не выдумывает; чужая сборка и неизвестная — тоже ничего"),
 
     ("refusal_cell_row", '',
-     '''await (async () => { const outside = group({ cells: group().cells.filter((c) => c.cellId !== "c1") });
+     '''await (async () => { const outside = group({ admits:[{cellId:"c1",may:true,cardFit:{takes:[1]}}], cells: group().cells.filter((c) => c.cellId !== "c1") });
         const stand = (record, { shown = [outside], viewer = false } = {}) => { const s = page({ viewer, node: nodeWith(record === undefined ? {} : { c1: record, c2: record }) });
           st.ui.latestOnDemand = { answer: answer(shown), at: nowMs }; return s; };
         const draw = (s, id = "c1") => { const root = el("div"); root.innerHTML = s.view.rowHtml(id);
@@ -353,7 +364,7 @@ PINS = [
      "Страница сборки выводит последний отказ из ответа контроллера. Замороженный ответ с null и старый ответ без поля не рисуют отказ."),
 
     ("cell_row_join_press", '',
-     '''await (async () => { const outside = group({ cells: group().cells.filter((c) => c.cellId !== "c1") });
+     '''await (async () => { const outside = group({ admits:[{cellId:"c1",may:true,cardFit:{takes:[1]}}], cells: group().cells.filter((c) => c.cellId !== "c1") });
         const stand = (over = {}) => { const s = page(over); st.ui.latestOnDemand = { answer: answer([outside]), at: nowMs }; return s; };
         const rowOf = (s) => { const root = el("div"); root.innerHTML = s.view.rowHtml("c1"); return root; };
         const press = async (s, root) => { s.view.doc.fire("click", { target: hit(root, "[data-od-join]") }); await settle(); await settle(); };

@@ -216,7 +216,7 @@ export class TrainView {
   }
 
   static panel(editor, view) {
-    if (editor.unsupported) return `<span>${esc(t("machineSizeUnknown"))}</span>`;
+    if (editor.unsupported) return `<span>${esc(t(editor.local ? "machineSizeUnknown" : "trainNoParts"))}</span>`;
     const busy = editor.pending || editor.saving;
     const note = editor.failure ? `<span role="alert">${esc(editor.failure)}</span>` : busy ? esc(t("loading")) : editor.pickAgain ? esc(t("rackPickAgain")) : editor.changed ? esc(t("rackChanged")) : "";
     if (!view && editor.local && editor.initial && !busy) return TrainView.pickCard(editor.node, note);
