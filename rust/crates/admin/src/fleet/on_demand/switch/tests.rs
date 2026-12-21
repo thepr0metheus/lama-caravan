@@ -568,6 +568,27 @@ fn two_passes_decide_the_same_victim() {
 }
 
 #[test]
+fn an_idle_start_absent_from_proxy_history_makes_room_for_a_waiting_request() {
+    let stand = Stand::measured_pair("idle-no-history", 1_000.0);
+    let waiting = [(NEXT, Some(995.0), 0, None)];
+    stand.proxy(&waiting);
+    stand.tick();
+    assert_eq!(stand.lane().phase, SwapPhase::Steady);
+    stand.pass(60);
+    stand.proxy(&waiting);
+    stand.tick();
+    assert!(matches!(stand.lane().phase, SwapPhase::Draining { from, to, .. } if from == ON && to == NEXT));
+    assert!(stand.hands.done().is_empty());
+    stand.pass(1);
+    stand.proxy(&waiting);
+    stand.tick();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    stand.pass(3);
+    stand.tick();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
+}
+
+#[test]
 fn a_resident_gives_up_its_place_when_the_next_needs_it() {
     let stand = Stand::measured_pair("share-swap", 1_000.0);
     stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 0, Some(980.0))]);

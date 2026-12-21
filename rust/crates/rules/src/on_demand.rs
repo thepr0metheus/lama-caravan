@@ -147,14 +147,11 @@ pub struct ShareFacts {
 }
 
 impl ShareFacts {
-    /// When its last answer ended, if an idle, measured assembly has stood for at least its slice.
+    /// Rank idle residents by their last answer, or arrival when the proxy has no recent answer for them.
     fn idle_since(&self, since: f64, slice: f64, now: f64) -> Option<f64> {
-        self.last_done.filter(|_| {
-            self.running == 0
-                && self.waiting_since.is_none()
-                && now - since >= slice
-                && (self.card_mib.is_some() || self.ram_mib.is_some())
-        })
+        let idle = self.running == 0 && self.waiting_since.is_none();
+        let measured = self.card_mib.is_some() || self.ram_mib.is_some();
+        (idle && measured && now - since >= slice).then_some(self.last_done.unwrap_or(since))
     }
 }
 
@@ -296,9 +293,32 @@ mod tests {
 
     #[test]
     fn an_unmeasured_assembly_is_never_the_victim() {
-        let on = resident("on", 800.0);
-        for unknown in [ShareFacts { last_done: None, ..on.clone() }, ShareFacts { card_mib: None, ..on }] {
+        for done in [None, Some(800.0)] {
+            let unknown = share("on", 0, None, done, None);
             assert_eq!(CardShare::step(&[(&unknown, OLD)], &[&waiting()], TIGHT, SLICE, NOW), ShareStep::Keep);
+        }
+    }
+
+    #[test]
+    fn a_measured_resident_without_recent_answers_yields_only_when_idle_after_its_slice() {
+        let on = share("on", 0, None, None, Some(31_666.0));
+        let next = share("next", 0, Some(734.0), None, Some(21_342.0));
+        let room = Room { card: Some(462.0), ram: None };
+        let since = NOW - SLICE;
+        let step = |cell: &ShareFacts, now| CardShare::step(&[(cell, since)], &[&next], room, SLICE, now);
+        assert_eq!(step(&on, NOW - 0.1), ShareStep::Keep);
+        assert_eq!(step(&ShareFacts { running: 1, ..on.clone() }, NOW), ShareStep::Keep);
+        assert_eq!(step(&ShareFacts { waiting_since: Some(999.0), ..on.clone() }, NOW), ShareStep::Keep);
+        assert_eq!(step(&on, NOW), makes_room("on"));
+    }
+
+    #[test]
+    fn without_a_recent_answer_idle_time_starts_at_arrival() {
+        let quiet = share("quiet", 0, None, None, Some(8_192.0));
+        let other = resident("other", 500.0);
+        for (arrival, expected) in [(400.0, "quiet"), (600.0, "other")] {
+            let standing = [(&quiet, arrival), (&other, OLD)];
+            assert_eq!(CardShare::step(&standing, &[&waiting()], TIGHT, SLICE, NOW), makes_room(expected));
         }
     }
 
