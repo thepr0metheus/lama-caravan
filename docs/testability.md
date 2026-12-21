@@ -480,6 +480,9 @@ themselves.
 **boot**
 - `boot-error`
 
+**builds**
+- `builds-search`
+
 **cabinet**
 - `cabinet-code`
 - `cabinet-credits`
@@ -2485,39 +2488,40 @@ issue #11). Under it is `machine-map`: a
 `machine-map-block` (`data-t-id` = its cell's id) on every lane it holds, `aria-pressed` saying whether it is the chosen one — on the RAM
 lane, a cell's own piece of the RAM (on no card, or a runner that keeps weights in RAM: Strata, Basalt, InferSSD; issue #138), while one
 whose RSS nobody said has no block and the lane says «RAM not measured: …» under it — a cell on its
-way whose process holds memory already (starting, loading; issue #98) too, its block marked `is-loading` and its row in the
-Coming group with what it holds measured; and a cell being stopped (issue #124), from the confirmed stop until the topology says it let go
+way whose process holds memory already (starting, loading; issue #98) too, its block marked `is-loading` and its row showing
+the measured figure as it starts; and a cell being stopped (issue #124), from the confirmed stop until the topology says it let go
 AND its card says its memory is free (remote-cells.js `CellStopHold`, cell-stop.js `CellStop`): its blocks keep its colour, marked
 `is-freeing`, sized by what its machine has not freed yet — never «other processes», also while its card says more than its process
 does and while its process is one nvidia-smi cannot name (issue #142), and while its row names no process but the card's list still names
-the process holding its memory — that named process is the cell's block too, never its program's name (issue #145) — its row stays in the Running group with that
+the process holding its memory — that named process is the cell's block too, never its program's name (issue #145) — its row keeps that
 figure, where it lay when the stop was asked, and «stopping…», and its verdict says `stopping` — and
-the Assemblies panel has one list, `machine-map-legend` (the same `data-t-id`, the same `aria-pressed`): a row for every cell the
-machine has running or on its way, with its name, how much it holds in all, where it lies, and what it is doing (for a cell the kernel is
-pressing under its memory ceiling, the row's hover also says what that does and what to do about it — issue #204). The last column is words, not a
-figure: a cell on its way has no speed to show, and a cell whose memory nobody measured has nothing measured to show, so the absence is said in
-words. The row over the columns is words over them, not a row of data: it has no `data-t`, and the patch that keeps the list current writes only the
-rows that have one. Since issue #22 the list (`[data-machine-legend]`) shows only three groups, each under a `machine-map-group` caption, in this
-order: Running (`data-t-id` = `running`) — the cells that hold memory now, the largest first, then other processes of 1 GB or more
-(`machine-map-legend-other`, no button); Coming (`data-t-id` = `coming`) — the cells on their way, in the order they were made; and, only while a
-model is picked in Models, its stopped ready configurations (`data-t-id` = `picked-configs`) as `machine-map-config`
-rows (issue #5). Every group has one form (issue #157): its caption says the group alone, on its line, and each row under it names its own model as it
-lies in storage, vendor/model · quant, as a Running row does — a configuration's row adds its engine (a copy of another cell's assembly adds «same as
-<cell id>», issue #110). Every cell's row, of every group, wears the mark of its engine between its dot and its name (issue #156):
+the corresponding row in the Assemblies panel selects the cell by `data-machine-pick` (`aria-pressed` for the selection).
+Since #733 the drawer (`[data-machine-legend]`) starts with the machine's on-demand groups in controller order.
+The `builds-search` field filters by name, author, quant and cell ID without fetching data.
+`data-build-density` switches between `detail` and `compact` on the same rows. A `data-build-fold` button keeps its group
+header, actions and warnings visible. Its count changes to matches/total while filtering.
+`data-build-id` identifies the row across updates. Its `.build-line` carries `data-build-phase`. The adjacent menu gives the complete
+label and number. `[data-build-summary]` counts the whole machine even during search. `data-build-mixed` marks a mix of known
+and uncertain states. Row actions `data-od-list-press` = `row-in` or `row-out` carry `data-od-list-cell` and `data-od-list-group`.
+The `machine-map-group` caption with `data-t-id="outside"` follows them. It lists every other assembly of the machine once by cell ID,
+independent of the model picked in Models. Running assemblies come first, then those starting or stopping, then the rest in machine order.
+Stopped assemblies use `machine-map-config` with the model, quant, engine and any duplicate reference (#110). If membership is unavailable
+or inconsistent, the caption is `membership-unknown` and transfers are disabled. A reservation is a message without a pick button.
+The last caption, `other-processes`, appears only for other processes that reach the existing 1 GiB threshold on a card.
+Their `machine-map-legend-other` rows have no pick button or grip. They do not count as assemblies.
+A forecast has an ≈ mark even for a running assembly without measured pieces.
+Every cell's row, of every group, wears the mark of its engine between its dot and its name (issue #156):
 `machine-map-engine` (`data-t-id` = the cell's id; `data-engine` = the runner's registry id, the one its start sends; the engine's name in its
 `title` and `aria-label`; `data-t-state` = `icon` where the registry gives the engine an icon — the one the Движки column and the engine step's
 cards draw — and `neutral` where it wears the neutral ◌: an engine whose row has no icon, or that the registry does not name). The dot before it
 keeps saying the row's state; another process's row (`machine-map-legend-other`) wears no mark. After its figure a configuration's row says
 when it last stopped (issue #158): `machine-map-stopped` (`data-t-id` = the cell's id; `data-t-state` = `known` — its last run ended at
 `data-at`, epoch seconds, as the controller heard it (the topology row's `lastStop`), said short in the page's language and whole in its
-`title` —, `never` — the controller made it and heard no run of it —, or `unknown` — anything else; never a moment made up). The path of the
+`title` —, `never` — the controller made it and heard no run of it —, or `unknown` — anything else. In both undated cases the row shows the stopped phase and the title explains the missing date). The path of the
 assembly chosen says the same after its «Stopped», in `machine-build-phase`. A configuration's row opens only when its own cell is chosen (issue #69),
 with no hash — the cell's id is its one number, and its removal is the ⋯ of its block (issue #104: the × beside the number is
-gone); a cell's start and stop are the launch block's power `launch-safety-toggle` (issue #87). A group with nothing in
-it is not drawn; when all three are empty the list says "Nothing holds memory here". The launch being built (its rail is under the rack), a cell with
-a plan in hand (the plan is on the lanes and in the chosen cell's open part), the picked model's failed and reserved cells, and the cells outside the
-library are no longer rows here. After the three, since issue #455, the machine's on-demand groups (on-demand-list.js), a section of the list
-each, and an assembly a group names stands in its group's section and in none of the three: the section's head `on-demand-list-group`
+gone); a cell's start and stop are the launch block's power `launch-safety-toggle` (issue #87). The draft launch and placement previews do not add rows.
+An empty on-demand group keeps its header and its empty state. The header `on-demand-list-group`
 (`data-t-id` = the group's id) names its card as the card's lane does, «On demand · GPU 1 · RTX 5090», and for an administrator carries the group's
 `on-demand-list-menu` with `on-demand-list-figures` — which opens `on-demand-list-panel` under the head, its two fields `sliceMinutes` and
 `waitSeconds`, `on-demand-list-cancel` and `on-demand-list-save` — and `on-demand-list-delete`, which asks first; a press the controller refused
@@ -2527,25 +2531,23 @@ A refusal is an alert. The group switch is the regular way to turn a group on or
 The two recovery buttons use `data-od-list-press="take-and-switch"` and `"stop-and-switch"`. The same group's menu offers `choose-in` and
 `choose-out`, which show options `move-in` or `move-out` with `data-od-list-cell`. The card caption takes the group colour while the group is on.
 Under the head each assembly of the group has a row: a running one or one on its
-way the very row it would have among Running or Coming (`machine-map-legend`, its figure, colour and call line), one that stands
-`on-demand-list-row` (`aria-pressed`, `[data-machine-pick]`, no figure), and one the machine does not list `on-demand-list-row` with
+way has the same row as outside the group (`machine-map-legend`, its figure, colour and call line), one that stands
+`on-demand-list-row` (`aria-pressed`, `[data-machine-pick]`), and one the machine does not list `on-demand-list-row` with
 `data-t-state` = `gone` (the fleet no longer has it, with `on-demand-list-leave`, `data-od-leave`) or `unlisted`, picking nothing; in the order
 on the card, giving it up or coming onto it, waiting, failed, standing, gone. Under its row, `on-demand-list-why` (`data-t-id` = the
 assembly's id) says what it does now, `data-t-state` = `card` (with what is left of its slice), `leaving`, `coming`, `waiting` (how many requests,
 how long the oldest waited), `failed`, `stand` (hidden) or `gone`. The monitor updates the line in place. During an administrator's drag,
-`on-demand-list-drop` (`data-t-id` = the target group's id) appears in place of its assembly rows or empty-state text. Their space stays fixed
-while the hint is visible (#465). `data-t-state` shows the controller's verdict of an add (`admits`) — `ok`, `no`, `unknown` (the answer says none for it) —, with
-`data-od-over` while the pointer is over the group's section and then the words of what the drop does or why not (the controller's sentence of a
-refusal in its `title`). While an assembly of a group is carried, `on-demand-list-out` (`data-t-id` = the group's id, `data-t-state` = `away` or
-`over`) stands over the group's head, outside its frame: dropped there, the assembly leaves the group (a running one after the question «Take the
-assembly out of the group?»). The rows of the machine's assemblies carry a grip `.ui-legend-grip` while the list takes them, and the row carried
+`on-demand-list-drop` (`data-t-id` = the target group's id) frames its section, from the header to the foot, including gaps,
+empty or folded sections. The items retain their keys and heights. `data-t-state` shows the admission or transfer decision while dragging.
+`data-od-over` marks the active frame and a status explains the outcome. A refusal remains in `.on-demand-drop-notice[role="alert"]` after release.
+`on-demand-list-out` in Outside groups carries the source group's id and `data-t-state` `away` or `over`. It is available only
+when dragging a member. The six-dot button `.ui-legend-grip` opens the row menu on a press. The row carried
 stands faint (`.is-carried`). The section ends with `on-demand-list-end` (`data-t-state` = `empty`, with the words that it has no assemblies,
 `kept` otherwise). Then, for an administrator, `on-demand-list-add` per card no group holds (`data-t-id` = the
 card's number), a group made there at once and with no window, its refusal in `on-demand-list-add-refused`. While the groups are not read the
 list says so in `on-demand-list-note` (`data-t-state` = `reading`, or `silent` where the controller does not answer) on a machine with cards,
 never the look of a machine with no group. Each row stands in an item that keeps its key (`data-legend-key`: `cell:<cell id>`, `cfg:<cell id>`,
-`other:<name>`, `group:<key>`, and for the groups `od:<group id>:<slice>:<wait>`, `od:<group id>:<cell id>:<run|stand|gone|unlisted>`
-(with `:drop` while covered by the hint), `od-drop:<group id>:<ok|no|unknown>:<sum of its markup>`, `od-out:<group id>:<away|over>`, `od-end:<group id>:<empty|kept>`,
+`other:<name>`, `group:<key>`, and for the groups `od:<group id>:<slice>:<wait>:<sum>`, `od:<group id>:<cell id>:<run|stand|gone|unlisted>`, `od-end:<group id>:<empty|kept>`,
 `od-add:<card>`, `od-note:<reading|silent>`), and the live patch keeps the items' elements: it moves them and
 writes their rows anew, and writes a list whose keys changed though the lanes did not (an assembly of a group comes, goes or changes its place). Where the page has the launch block, a press on a row shows the
 assembly in the block (`machine-build`, `data-t-state` = `cell`, issue #104) and the row opens nothing; a second press lets it go. The assembly shown

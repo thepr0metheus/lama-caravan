@@ -1,3 +1,5 @@
+import { CellCall } from "./cell-call.js";
+import { OnDemandMove } from "./on-demand-move.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // #455, #467, #659. MachineRack lists each group member once, including a member holding two cards.
 // The host's spare cards can form a group singly or in pairs. The controller decides admission.
@@ -6,313 +8,15 @@ import { CaravanIcon } from "./caravan-icons.js";
 // the groups stand — not a machine with no group and no press to make one; a start nobody measured is said as not measured, never ≈0; a proxy
 // that says nothing is a queue not counted, not a queue of nobody; an assembly the group names and the fleet does not have is said gone.
 //
-// An assembly gets into a group and out of it by the drag of the rack (issue #456, screen 2 of the mockup; on-demand-drop.js): every group of an
-// administrator's list has a place it is dropped on while a drag carries an assembly from outside the group. The hint replaces the rows so
-// the group's height stays fixed. While one of its own assemblies is carried a place over the group takes it out. The hint says the controller's
-// verdict of an add (`admits`): lit where it takes it, dim where it does not — and under the pointer what the drop does, or why not.
-import { OnDemandGroup, OnDemandWaits } from "./on-demand.js";
+// #733. A drag annotates the existing sections. A target never displaces a row or owns a list key.
+import { OnDemandGroup, OnDemandMembership, OnDemandWaits } from "./on-demand.js";
 import { Button, Menu, Meter, RackLegend, Switch } from "./ui-parts.js";
 import { errorWords, t } from "./i18n.js";
-import { CardReserve, RamPlanAsk } from "./ram-plan.js";
+import { OnDemandMember } from "./on-demand-member.js";
+import { OnDemandCeilings } from "./on-demand-ceilings.js";
+import { OnDemandNameClock } from "./on-demand-name-clock.js";
+export { OnDemandMember, OnDemandCeilings };
 import { escapeHtml } from "./utils.js";
-
-/** One assembly of a group as the list says it: what it does now, in one word (`state`) and in its `words`. Read off the
- *  group's answer and the page's clock (OnDemandGroup's `now`), and from nothing else: the words move on the monitor's beat because the clock
- *  does, and the controller's next answer moves it again. */
-export class OnDemandMember {
-  /** `group` — an OnDemandGroup; `cell` — one assembly of its answer. */
-  constructor(group, cell) {
-    Object.assign(this, { group, cell: cell || {}, id: String(cell?.cellId || "") });
-  }
-
-  /** The order the assemblies of a group stand in (the mockup: «на карте, ждёт, стоит»): the ones on the card, the ones moving onto it or off
-   *  it, the ones whose requests wait, a failed one, the ones that stand, and last one the fleet no longer has. */
-  static ORDER = ["card", "leaving", "coming", "noroom", "waiting", "failed", "stand", "gone"];
-
-  /** The look of the line by the state: a table, not a branch (machine.css `.on-demand-list-why--…`). */
-  static LOOKS = { card: "card", leaving: "swap", coming: "swap", noroom: "noroom", waiting: "wait", failed: "bad", stand: "stand", gone: "gone" };
-
-  /** What it does now, in one word. A failed start the controller says either by its mark or by the reason its requests hear (`waits`). */
-  get state() {
-    const { group, cell, id } = this;
-    const reason = cell.waits?.reason;
-    if (cell.gone) return "gone";
-    if (group.failed(cell)) return "failed";
-    if (reason === "failed") return cell.mark === "open" ? "card" : "stand";
-    if (reason === "leaving") return "leaving";
-    if (reason === "no-room") return "noroom";
-    const lane = group.laneOf(id);
-    if (lane?.next === id || reason === "starting" || reason === "draining") return "coming";
-    if (lane?.state === "leaving" && lane.holders.length === 1) return "leaving";
-    if (lane || cell.mark === "open") return "card";
-    if (Number(group.queue(cell)?.waiting) > 0 || reason) return "waiting";
-    return "stand";
-  }
-
-  get rank() {
-    return OnDemandMember.ORDER.indexOf(this.state);
-  }
-
-  get look() {
-    return OnDemandMember.LOOKS[this.state] || "stand";
-  }
-
-  get lineId() {
-    return `${this.group.id}|${this.id}`;
-  }
-
-  nameMode(calling = false) {
-    if (calling) return "cycle";
-    if (this.state === "failed") return "status";
-    return this.state === "stand" || this.state === "gone" ? "name" : "cycle";
-  }
-
-  get timeMs() {
-    return this.group.now === null ? Date.now() : Math.round(this.group.now * 1000);
-  }
-
-  /** The words of each state, in the page's language. */
-  static WORDS = {
-    card: () => t("onDemandListOnCard"),
-    leaving: () => `${t("onDemandListLeaving")} · ${t("onDemandListFinishing")}`,
-    coming: (m) => `${t("onDemandListComing")} · ${m.startWords()}`,
-    noroom: () => t("onDemandListNoRoom"),
-    waiting: (m) => m.waitWords(),
-    failed: (m) => m.group.whyWords(m.cell),
-    stand: () => "",
-    gone: () => t("onDemandGone"),
-  };
-
-  get words() {
-    const words = OnDemandMember.WORDS[this.state](this);
-    const cards = this.group.cardsOf(this.id);
-    return cards.length > 1 ? `${words} · GPU ${cards.join(" + ")}` : words;
-  }
-
-  /** The hover of the line: why its requests wait or why the fleet no longer has it. */
-  get title() {
-    if (this.cell.gone) return String(this.cell.gone);
-    return this.group.whyWords(this.cell);
-  }
-
-  /** What its last start took (OnDemandGroup.start): measured, measured before its settings changed, or never — said, never a zero. */
-  startWords() {
-    const took = OnDemandGroup.start(this.cell);
-    if (!took) return t("onDemandStartUnmeasured");
-    return t(took.stale ? "onDemandListStartStale" : "onDemandListStart", { time: OnDemandWaits.approx(took.seconds) });
-  }
-
-  /** One whose requests wait: how many and how long the oldest has waited, as the proxy counts them; the word alone where the controller says
-   *  they wait and the proxy gave no count. */
-  waitWords() {
-    const waits = t("onDemandListWaiting");
-    const n = Number(this.group.queue(this.cell)?.waiting) || 0;
-    if (!(n > 0)) return waits;
-    const requests = t("onDemandListRequests", { n });
-    const waited = this.group.waited(this.cell);
-    return `${waits} · ${waited ? t("onDemandListWaited", { requests, time: waited }) : requests}`;
-  }
-}
-
-/** The memory ceilings of the assemblies that stand in the groups' sections, asked as their rows come to the list (issue #479). The question is
- *  `POST /api/cell-ram-plan` through `RamPlanAsk` and nothing else — the ceiling, its words and whether it fits are the controller's and
- *  `RamPlan`'s, this class only decides WHEN to ask and keeps the answers between two drawings of the page, which make a new list each time.
- *
- *  One question per assembly and per config on its machine: a drawing of the same row on the next tick of the polling asks nothing, and a
- *  changed config is another question. At most `LIMIT` are on the wire at once, in the order the rows came, so a list of twenty standing
- *  assemblies is not twenty requests in one breath; a question whose row has left the page before its turn is not sent (the next drawing
- *  that shows the row asks it). An answer is written into its row in place (`OnDemandList.paintCeiling`), since the list's live patch
- *  keeps an item whose key did not change. Kept by `OnDemandView`, one per page: a module-level table would outlive the tests and the page.
- *
- *  The same answer says what a start reserves on its card (`vram`) and in the machine's memory (`ram`): the machine's page lays a Qwen4 build
- *  by both (`reserve`, #574, #578), through this one queue and keeper, so an assembly is asked once for all of it. */
-export class OnDemandCeilings {
-  static LIMIT = 2;
-  static MISSES = 4;
-  static RETRY_MS = 250;
-
-  /** `doc` — the page the rows are on; `timers` — where the next turn is scheduled; `asking` — makes the asking of one assembly;
-   *  `redraw` — draws the page again, for a reserve the page lays an assembly by. */
-  constructor({ doc = globalThis.document, timers = globalThis, asking = () => new RamPlanAsk(), redraw = () => {} } = {}) {
-    Object.assign(this, { doc, timers, asking, redraw });
-    this.laid = new Set();    // the ids the machine's page lays by the answer's reserve (`reserve`): asked with or without a row of a group
-    this.asks = new Map();    // an assembly's id on its machine → its asking
-    this.waiting = new Map(); // the same id → the question not sent yet, in the order its row came
-    this.onWire = new Set();  // the ids whose question is on its way
-    this.timer = null;
-  }
-
-  static idOf(hostId, cellId) {
-    return `${hostId}|${cellId}`;
-  }
-
-  /** What the ceiling of assembly `cellId` on machine `hostId`, of the config it is saved with, says now (RamPlanAsk.ceilingLine): the question
-   *  is sent in its turn, and until it is answered — or while the answer held is of another config — the line says it is on its way. */
-  line(hostId, cellId, config) {
-    const id = OnDemandCeilings.idOf(hostId, cellId);
-    const ask = this.askOf(id);
-    if (ask.holds(config, hostId, cellId)) return ask.ceilingLine();
-    this.queue(id, { config, hostId, cellId });
-    // A row already on the page may still wear the answer to the config before this one (the list's live patch keeps an item whose key did not
-    // change): it says the new question is on its way, never the old figure under the new settings.
-    for (const el of this.rows(id)) OnDemandList.paintCeiling(el, RamPlanAsk.askingLine());
-    return RamPlanAsk.askingLine();
-  }
-
-  /** What the start of assembly `cellId` ("" — the launch being built) of this config reserves, `{ card, ram }`: on one of the cards `gpus`
-   *  (CardReserve) and in the machine's memory (RamPlan), each null where the answer holds none; null altogether while nobody has said it —
-   *  the question waits or is on its way, or it did not come through. A question that did not come through is asked again by the next
-   *  drawing; a refused one (403) is not. */
-  reserve(hostId, cellId, config, gpus) {
-    const id = OnDemandCeilings.idOf(hostId, cellId);
-    const ask = this.askOf(id);
-    this.laid.add(id);
-    if (ask.said === "failed" && !ask.refused) ask.forget();
-    if (ask.holds(config, hostId, cellId)) return ask.answer ? { card: CardReserve.from(ask.answer, gpus), ram: ask.plan } : null;
-    this.queue(id, { config, hostId, cellId });
-    return null;
-  }
-
-  askOf(id) {
-    if (!this.asks.has(id)) this.asks.set(id, this.asking());
-    return this.asks.get(id);
-  }
-
-  queue(id, question) {
-    this.waiting.set(id, { ...question, missed: 0 });
-    this.wake();
-  }
-
-  wake(delay = 0) {
-    if (this.timer !== null) return;
-    this.timer = this.timers.setTimeout(() => this.pump(), delay);
-  }
-
-  /** Sends the next questions while there is room on the wire. A row is looked for on the page when its turn comes, not when it was drawn:
-   *  the page may not have put the drawing in yet, so a row not found is looked for again `MISSES` times, `RETRY_MS` apart, and then let be —
-   *  the next drawing that shows it makes the question again. */
-  pump() {
-    this.timer = null;
-    let retry = false;
-    for (const [id, question] of this.waiting) {
-      if (this.onWire.size >= OnDemandCeilings.LIMIT) break;
-      if (!this.shown(id)) {
-        question.missed += 1;
-        if (question.missed >= OnDemandCeilings.MISSES) this.waiting.delete(id);
-        else retry = true;
-        continue;
-      }
-      this.waiting.delete(id);
-      this.onWire.add(id);
-      this.asks.get(id).planFor(question.config, () => this.landed(id), question.hostId, question.cellId);
-    }
-    if (retry) this.wake(OnDemandCeilings.RETRY_MS);
-  }
-
-  /** Whether somebody waits for the answer on the page: a row of a group, or the page's own laying of the assembly. */
-  shown(id) {
-    return this.laid.has(id) || this.rows(id).length > 0;
-  }
-
-  rows(id) {
-    return [...(this.doc?.querySelectorAll?.("[data-od-ceiling]") || [])].filter((el) => el.dataset?.odCeiling === id);
-  }
-
-  /** An answer came, or the question came to an end: the rows of the assembly say it at once, and the next one goes. */
-  landed(id) {
-    this.onWire.delete(id);
-    const ask = this.asks.get(id);
-    const line = ask?.ceilingLine();
-    for (const el of this.rows(id)) OnDemandList.paintCeiling(el, line);
-    // A question that did not come through changes nothing the page lays, and a drawing made for it would ask it again at once, without end.
-    if (this.laid.has(id) && ask?.said !== "failed") this.redraw();
-    this.wake();
-  }
-}
-
-/** One clock per page. Keep the last face by assembly so a redraw during a drag or a hover can keep the same words in sight. */
-class OnDemandNameClock {
-  static NAME_MS = 6000;
-  static CYCLE_MS = 9000;
-  static pages = new WeakMap();
-
-  static of(doc) {
-    if (!this.pages.has(doc)) this.pages.set(doc, new OnDemandNameClock(doc));
-    return this.pages.get(doc);
-  }
-
-  static phase(now) {
-    return now % this.CYCLE_MS < this.NAME_MS ? "name" : "status";
-  }
-
-  constructor(doc) {
-    this.doc = doc;
-    this.phases = new Map();
-    this.timer = null;
-  }
-
-  initial(id, now) {
-    this.schedule(now);
-    const phase = this.phases.get(id) ?? OnDemandNameClock.phase(now);
-    this.phases.set(id, phase);
-    return phase;
-  }
-
-  blocked() {
-    return this.doc.documentElement?.classList?.contains("machine-dragging")
-      || !!this.doc.querySelector('[data-t="on-demand-list-menu"] > .ui-menu-list:not([hidden]), .on-demand-list-panel');
-  }
-
-  static show(el, phase) {
-    if (el.dataset.odListPhase === phase) return false;
-    el.dataset.odListPhase = phase;
-    return true;
-  }
-
-  cycle(el, phase, blocked) {
-    const { odListWhy, odListPhase } = el.dataset;
-    const held = blocked || el.closest(".ui-legend-row")?.matches(":hover, :focus-visible");
-    const shown = held ? this.phases.get(odListWhy) ?? odListPhase : phase;
-    this.phases.set(odListWhy, shown);
-    return OnDemandNameClock.show(el, shown);
-  }
-
-  paint(el, mode, now) {
-    if (mode !== "cycle") {
-      this.phases.delete(el.dataset.odListWhy);
-      return OnDemandNameClock.show(el, mode);
-    }
-    const phase = OnDemandNameClock.phase(now);
-    const wrote = this.cycle(el, phase, this.blocked());
-    this.schedule(now, el.dataset.odListPhase !== phase);
-    return wrote;
-  }
-
-  /** Wake at the next change. While a face is held past it, check for release without waiting out the next phase. */
-  schedule(now, held = false) {
-    if (this.timer !== null || !this.doc.defaultView) return;
-    const { NAME_MS, CYCLE_MS } = OnDemandNameClock;
-    const elapsed = now % CYCLE_MS;
-    const untilChange = (elapsed < NAME_MS ? NAME_MS : CYCLE_MS) - elapsed;
-    this.timer = this.doc.defaultView.setTimeout(() => this.tick(), held ? Math.min(untilChange, 100) : untilChange);
-  }
-
-  tick(now = Date.now()) {
-    this.timer = null;
-    const names = this.doc.querySelectorAll('[data-od-list-mode="cycle"]');
-    const shown = new Set();
-    const phase = OnDemandNameClock.phase(now);
-    const blocked = this.blocked();
-    let held = false;
-    for (const el of names) {
-      this.cycle(el, phase, blocked);
-      shown.add(el.dataset.odListWhy);
-      held ||= el.dataset.odListPhase !== phase;
-    }
-    for (const id of this.phases.keys()) if (!shown.has(id)) this.phases.delete(id);
-    if (names.length) this.schedule(now, held);
-  }
-}
 
 /** The groups of one machine in the list beside its lanes: the items the list draws after its own sections, and the members it leaves to them.
  *  Made anew for every drawing of the page (topology-nodes.js machineHeadOf, by on-demand-view.js `list`), from the reading the polling holds
@@ -343,13 +47,23 @@ export class OnDemandList {
                 blocked = new Set(), openMenu = "", choice = null, name = null, carry = null, refusal = null, facts = null, ceilings = null } = {}) {
     Object.assign(this, { groups: Array.isArray(groups) ? groups : [], said, node: node || {}, admin: !!admin, panels, typed, busy, words,
                           blocked, openMenu, choice, name, carry, refusal, facts, ceilings });
+    this.membership = new OnDemandMembership(this.groups, said?.answer);
+    this.reports = new Map();
+    for (const group of this.groups) {
+      if (group.unreadable) continue;
+      for (const cell of group.cells) {
+        if (cell.gone || this.membership.repeated.has(cell)) continue;
+        const missing = said?.answer?.transferVersion === 1 && !cell.run;
+        this.reports.set(cell.cellId, missing ? { ...cell, run: { state: "unknown", card: null } } : cell);
+      }
+    }
   }
 
   /** Whether the list takes an assembly into its groups and out of them (issue #456): an administrator's, its groups read, one of them
    *  readable. One rule for the drag that carries an assembly here (on-demand-drop.js OnDemandDrop.carries) and for the grip its rows wear
    *  (machine-head.js MachineRack). */
   get carriable() {
-    return this.admin && this.reading === "read" && this.groups.some((group) => !group.unreadable);
+    return this.admin && !this.membership.problem && this.groups.length > 0;
   }
 
   /** Whether the row of the assembly `cellId` is the one being carried: it stays where it stood, faint, until the drop. */
@@ -379,9 +93,7 @@ export class OnDemandList {
 
   /** The assemblies the groups take out of the list's own sections: every one a group of this machine names and the fleet still has. */
   members() {
-    const ids = new Set();
-    for (const group of this.groups) for (const cell of group.cells) if (!cell.gone) ids.add(String(cell.cellId));
-    return ids;
+    return this.membership.ids;
   }
 
   /** The machine's cards no group holds, in the order the machine reported them: one press each makes a group there. */
@@ -411,31 +123,31 @@ export class OnDemandList {
 
   /** The assemblies of a group in the order they stand in the list (OnDemandMember.ORDER), and in the controller's order within one state. */
   ordered(group) {
-    return group.cells.map((cell) => new OnDemandMember(group, cell)).sort((a, b) => a.rank - b.rank);
+    return group.cells.filter(cell => !this.membership.repeated.has(cell))
+      .map(cell => new OnDemandMember(group, cell.gone ? cell : this.reports.get(cell.cellId))).sort((a, b) => a.rank - b.rank);
   }
 
-  /** The items after the list's own sections (RackLegend rows): per group its head, its assemblies and its foot, then the presses that make a
+  /** The groups at the top of the drawer (RackLegend rows): per group its head, its assemblies and its foot, then the presses that make a
    *  group. `rowOf(cellId)` — the list's own row of an assembly, null where the machine lists none; `cardOf(index)` — a card as the lanes name it.
    *  A machine that reported no card says nothing here while nothing is read: no group can share what it does not have. */
   items({ rowOf = () => null, cardOf = (index) => `GPU ${index}` } = {}) {
     const reading = this.reading;
     if (reading !== "read") return (this.node.gpus || []).length ? [this.noteItem(reading)] : [];
     const groups = this.groups.flatMap((group) => this.groupItems(group, rowOf, cardOf));
-    if (!this.admin) return groups;
+    if (!this.admin || this.membership.problem) return groups;
     const free = this.freeCards();
     const pairs = free.flatMap((card, i) => free.slice(i + 1).map((second) => `${card},${second}`));
     return [...groups, ...[...free, ...pairs].map((card) => this.addItem(card, cardOf))];
   }
 
-  /** An administrator's drag shows one place per readable group: above the source group to take out, or over the target's rows to take in. */
+  /** The header anchors a frame around the entire section, even when its rows are folded away. */
   groupItems(group, rowOf, cardOf) {
     const members = group.unreadable ? [] : this.ordered(group);
-    const verdict = this.admin && !group.unreadable ? this.carry?.verdict(group) : null;
-    const out = verdict === "same" && this.carry.from([group]) ? [this.outItem(group)] : [];
-    const dropping = Boolean(verdict && verdict !== "same");
-    const drop = dropping ? [this.dropItem(group, members.length, verdict)] : [];
-    return [...out, this.headItem(group, cardOf), ...drop,
-      ...members.map((member) => this.memberItem(member, rowOf, dropping)), this.endItem(group, members.length, dropping)];
+    const drag = this.carry?.list ? this.carry.at(this.carry.over, this) : this.carry;
+    const verdict = this.carriable && !group.unreadable ? drag?.verdict(group) : null;
+    const target = verdict && verdict !== "same" ? this.dropItem(group, members.length, verdict, drag) : null;
+    const head = this.headItem(group, cardOf, target);
+    return [head, ...members.map(member => this.memberItem(member, rowOf)), this.endItem(group, head.warning)];
   }
 
   /** An item of the group's section: its look a class of the list's own (`top`, `in`, `end`: machine.css draws the section's frame by them), and
@@ -446,12 +158,12 @@ export class OnDemandList {
   }
 
   /** The head of a group and its controls. The key includes the markup so the live patch sees a switch made on another page. */
-  headItem(group, cardOf) {
+  headItem(group, cardOf, target) {
     const id = escapeHtml(group.id);
     const card = group.cards.map((index) => cardOf(index)).join(", ");
     const color = Meter.classes("ui-lane-c", { series: this.series(group) }, "On-demand group");
-    const cap = `<span class="on-demand-list-cap" title="${escapeHtml(card)}">${escapeHtml(t("machineOnDemandTitle"))}`
-      + `${card ? ` · <b class="${color}">${escapeHtml(card)}</b>` : ""}</span>`;
+    const cap = `<span class="on-demand-list-cap" title="${escapeHtml(card)}">`
+      + `${card ? `<b class="${color}">${escapeHtml(card)}</b>` : ""}</span>`;
     const broken = group.unreadable ? `<p class="on-demand-list-words">${escapeHtml(t("onDemandBroken", { why: group.unreadable }))}</p>` : "";
     const refused = this.words.get(OnDemandList.groupKey(group.id));
     const words = refused ? `<p class="on-demand-list-words" role="alert" data-t="on-demand-list-refused" data-t-id="${id}">${escapeHtml(refused)}</p>` : "";
@@ -461,13 +173,15 @@ export class OnDemandList {
     const status = group.unreadable ? null : this.status(group, card, state, press, busy);
     const menu = press ? this.menu(group, card, busy) : null;
     const notice = press && !this.carry && this.refusal ? this.refusal.html(group, card) : "";
-    const top = cap + (status?.switch || "");
+    const fold = `<button type="button" class="build-fold" data-build-fold="${id}" aria-expanded="true">`
+      + CaravanIcon.html("down") + CaravanIcon.html("gpu") + cap + `<span data-build-count>${group.cells.length}</span></button>`;
+    const top = fold + (status?.switch || "");
     const line = status?.line || "";
-    const heading = `<div class="on-demand-list-line">${top}${menu?.html() || ""}</div>${line}`;
+    const heading = `<div class="on-demand-list-line">${top}${menu?.html() || ""}</div>`;
     const html = `<div class="on-demand-list-top" data-t="on-demand-list-group" data-t-id="${id}">`
-      + `${heading}${press && this.panels.has(group.id) ? this.panel(group) : ""}${broken}${words}${notice}</div>`;
+      + `${heading}${press && this.panels.has(group.id) ? this.panel(group) : ""}${broken}${words}${notice}${target?.html || ""}</div>`;
     const key = `od:${group.id}:${group.sliceMinutes}:${group.waitSeconds}:${RackLegend.sum(top + line + (menu?.contentHtml() || "") + broken + words + notice)}`;
-    return OnDemandList.itemOf(group, "top", { key, html });
+    return OnDemandList.itemOf(group, "top", { key, html, target, warning: line });
   }
 
   /** The state and what a switch would do, with the refusal and recovery choices beside the switch. */
@@ -482,7 +196,11 @@ export class OnDemandList {
       attrs: `data-od-list-press="switch" data-od-list-group="${id}" data-od-list-on="${!group.on}" data-t="on-demand-list-switch" data-t-id="${id}"`,
     }).html() : "";
     const mark = stateWord ? `<span class="on-demand-list-switch" data-od-list-state="${state}">${toggle}<span>${escapeHtml(stateWord)}</span></span>` : "";
-    const held = group.heldBy.length ? t("onDemandListHeld", { held: OnDemandWaits.heldWords(group.heldBy) }) : "";
+    const holders = group.heldBy.filter(holder => {
+      const cell = this.reports.get(holder.cellId);
+      return cell?.run?.state !== "unknown" || Number(cell.queue?.running) > 0;
+    });
+    const held = holders.length ? t("onDemandListHeld", { held: OnDemandWaits.heldWords(holders) }) : "";
     const refused = this.words.get(OnDemandList.switchKey(group.id));
     const line = refused || held || (state === "unknown" ? summary : "");
     const holder = press && group.on === false && this.blocked.has(group.id) ? group.onlyHolder : null;
@@ -507,7 +225,7 @@ export class OnDemandList {
     const id = escapeHtml(group.id);
     const label = t("onDemandListGroup", { card });
     const open = this.openMenu === group.id;
-    const way = open && this.choice?.groupId === group.id ? this.choice.way : null;
+    const way = this.carriable && open && this.choice?.groupId === group.id ? this.choice.way : null;
     const error = this.words.get(OnDemandList.menuKey(group.id));
     const attrs = `data-t="on-demand-list-menu" data-t-id="${id}"`;
     if (way) {
@@ -519,22 +237,49 @@ export class OnDemandList {
     return new Menu({ label, attrs, open, items: [
       { text: t("onDemandListFigures"), title: figures, disabled: busy,
         attrs: `data-od-list-press="figures" data-od-list-group="${id}" data-t="on-demand-list-figures" data-t-id="${id}"` },
-      this.transferItem(group, t("onDemandListTransferIn"), label, "choose-in", { disabled: busy }),
-      this.transferItem(group, t("onDemandListTransferOut"), label, "choose-out", { disabled: busy }),
+      this.transferItem(group, t("onDemandListTransferIn"), label, "choose-in", { disabled: busy || !this.carriable }),
+      this.transferItem(group, t("onDemandListTransferOut"), label, "choose-out", { disabled: busy || !this.carriable }),
       "-",
       { text: t("onDemandListDelete"), title: t("onDemandListDeleteTitle"), danger: true, disabled: busy,
         attrs: `data-od-list-press="delete" data-od-list-group="${id}" data-t="on-demand-list-delete" data-t-id="${id}"` },
     ] });
   }
 
+  incoming(group) {
+    const candidates = new Map((group.admits || []).map(row => [String(row.cellId), row]));
+    for (const source of this.groups) {
+      if (source.id === group.id) continue;
+      for (const cell of source.cells) {
+        if (cell.gone) continue;
+        const move = new OnDemandMove(this, cell.cellId, group, "in");
+        candidates.set(cell.cellId, { cellId: cell.cellId, name: cell.name, may: move.decision === "ok", error: move.reason });
+      }
+    }
+    return candidates.size ? [...candidates.values()] : group.admits;
+  }
+
+  rowActions(cellId) {
+    if (!this.carriable) return [];
+    return this.groups.filter(group => !group.unreadable).map(group => {
+      const inside = !!group.member(cellId);
+      const move = new OnDemandMove(this, cellId, group, inside ? "out" : "in");
+      const label = t(inside ? "onDemandListTransferOut" : "onDemandListTransferIn");
+      const text = inside ? label : label + " · " + move.card(group);
+      const detail = move.decision === "ok" ? "" : move.reason;
+      return { text, detail, disabled: this.busy.has(OnDemandList.groupKey(group.id)),
+        attrs: `data-od-list-press="row-${move.way}" data-od-list-group="${escapeHtml(group.id)}" data-od-list-cell="${escapeHtml(cellId)}"` };
+    });
+  }
+
   choices(group, way, label, busy) {
     const inside = way === "out";
-    const rows = inside ? group.cells : group.admits;
+    const rows = inside ? group.cells : this.incoming(group);
     const items = [this.transferItem(group, t("onDemandListMenuBack"), label, "choose-back", { disabled: busy })];
     if (!rows?.length) return { items, note: t(rows === null ? "onDemandListAdmitsUnknown" : "onDemandListNoChoices") };
     for (const row of rows) {
       const cell = String(row.cellId);
-      const text = this.name?.(cell) || row.name || cell;
+      const name = this.name?.(cell) || row.name || cell;
+      const text = name === cell ? cell : name + " · " + cell;
       const detail = inside ? String(row.gone || "") : row.may === true ? "" : errorWords(row);
       items.push(this.transferItem(group, text, label, inside ? "move-out" : "move-in",
         { cell, detail, disabled: busy || (!inside && row.may !== true) }));
@@ -571,18 +316,27 @@ export class OnDemandList {
   /** An assembly of the group: the list's own row of it (`rowOf`) with what it does now in its name — or, for one the machine does not
    *  list (the fleet no longer has it, or its machine has not reported it), a row of its name that picks nothing. Its key says whether the row is a
    *  running one or one that stands: the two are drawn differently, and the list's live patch writes an item anew only when its key changes. */
-  memberItem(member, rowOf, dropping) {
+  memberItem(member, rowOf) {
     const gone = member.state === "gone";
     const row = gone ? null : rowOf(member.id);
     const look = row ? (row.idle ? "stand" : "run") : gone ? "gone" : "unlisted";
     const base = row || this.plainRow(member, look);
-    const itemAttrs = [base.itemAttrs, dropping ? "data-od-list-replaced" : ""].filter(Boolean).join(" ");
+    // The last scout report may still describe the old process. Only the proxy speaks for its own queue.
+    if (member.cell.run?.state === "unknown") {
+      const queue = member.group.queue(member.cell);
+      const active = new CellCall({ requests: queue?.running, waiting: queue?.waiting });
+      base.call = active.calling ? { on: true, words: active.words() } : null;
+    }
+    if (base.waiting) {
+      base.call = null;
+      member = new OnDemandMember(member.group, { ...member.cell, run: { state: "unknown" } });
+    }
     const callInName = look === "run" && base.call ? member : null;
     const words = gone ? { under: this.goneHtml(member) }
       : { nameHtml: OnDemandList.nameHtml(member, base.name, callInName ? base.call : null, callInName ? base.callAttrs : ""),
           ...(look === "stand" ? { under: this.ceilingHtml(member) } : {}) };
-    return OnDemandList.itemOf(member.group, "in", { ...base, itemAttrs, callInName,
-      key: `od:${member.group.id}:${member.id}:${look}${dropping ? ":drop" : ""}`, ...words });
+    return OnDemandList.itemOf(member.group, "in", { ...base, callInName, member,
+      key: `od:${member.group.id}:${member.id}:${look}`, ...words });
   }
 
   /** The row of an assembly the machine does not list: its name, or its id where the group names none, and no press on it. */
@@ -631,7 +385,7 @@ export class OnDemandList {
   /** What the line says: the sentence of whose the ceiling is and what the machine lets the assembly hold (`ceilingWords().sized`), or the
    *  state's own word where there is no ceiling. The short «memory ceiling 8.3 GB» would read as a figure of the lane. */
   static ceilingText(line) {
-    return line.words ? line.words.sized : line.text;
+    return OnDemandCeilings.ceilingText(line);
   }
 
   /** The marks a ceiling line wears and rewrites with its answer: the state, whose the figure is (`data-t-whose`: named, need, promise or
@@ -640,31 +394,6 @@ export class OnDemandList {
   static ceilingMarks(line) {
     const whose = line.words?.whose;
     return ` data-t-state="${escapeHtml(line.state)}"${whose ? ` data-t-whose="${escapeHtml(whose)}"` : ""}${line.title ? ` title="${escapeHtml(line.title)}"` : ""}`;
-  }
-
-  /** The answer written into a line already on the page; true where something changed. */
-  static paintCeiling(el, line) {
-    let wrote = false;
-    const mark = (name, value) => {
-      if ((el.dataset[name] ?? "") === value) return;
-      if (value) el.dataset[name] = value;
-      else delete el.dataset[name];
-      wrote = true;
-    };
-    mark("tState", line.state);
-    mark("tWhose", line.words?.whose || "");
-    if ((el.getAttribute("title") || "") !== line.title) {
-      if (line.title) el.setAttribute("title", line.title);
-      else el.removeAttribute("title");
-      wrote = true;
-    }
-    const span = el.querySelector("[data-od-ceiling-words]");
-    const text = OnDemandList.ceilingText(line);
-    if (span && span.textContent !== text) {
-      span.textContent = text;
-      wrote = true;
-    }
-    return wrote;
   }
 
   /** One the fleet no longer has keeps a line below its name: there is no assembly page with a press to take it out (issue #335). */
@@ -731,37 +460,39 @@ export class OnDemandList {
   }
 
   /** The empty-state words leave room for a drop hint even when there are no assembly rows. */
-  endItem(group, count, dropping) {
+  endItem(group, warning) {
     const id = escapeHtml(group.id);
-    const empty = !group.unreadable && count === 0;
-    const words = empty ? `<p class="on-demand-list-empty"${dropping ? " data-od-list-replaced" : ""}>${escapeHtml(t("onDemandListEmpty"))}</p>` : "";
-    const html = `<div class="on-demand-list-foot" data-t="on-demand-list-end" data-t-id="${id}" data-t-state="${empty ? "empty" : "kept"}">${words}</div>`;
+    const empty = group.completeMembers && !group.cells.length;
+    const words = empty ? `<p class="on-demand-list-empty">${escapeHtml(t("onDemandListEmpty"))}</p>` : "";
+    const html = `<div class="on-demand-list-foot" data-t="on-demand-list-end" data-t-id="${id}" data-t-state="${empty ? "empty" : "kept"}">${words}${warning}</div>`;
     return OnDemandList.itemOf(group, "end", { key: `od-end:${group.id}:${empty ? "empty" : "kept"}`, html });
   }
 
   /** The hint overlays the group's rows. The title gives the full text if the list is too narrow to show it all. */
-  dropItem(group, count, state) {
+  dropItem(group, count, state, drag = this.carry) {
     const id = escapeHtml(group.id);
-    const over = this.carry.overs(group, "in");
+    const over = drag.overs(group, "in");
     const prompt = t(count === 0 && group.on === false ? "onDemandDropEmpty" : "onDemandDropHere");
-    const words = over ? this.carry.inWords(group) : prompt;
-    const title = (over && this.carry.inTitle(group)) || words;
-    const message = over && state === "no"
-      ? `<span class="on-demand-drop-notice" role="status">${escapeHtml(words)}</span>` : escapeHtml(words);
+    const words = over ? drag.inWords(group) : prompt;
+    const title = (over && drag.inTitle(group)) || words;
+    const message = over
+      ? `<span class="on-demand-drop-notice" role="status">${escapeHtml(words)}</span>` : `<span class="build-target-prompt">${escapeHtml(words)}</span>`;
     const html = `<div class="on-demand-list-drop" data-od-drop="${id}" data-t="on-demand-list-drop" data-t-id="${id}" data-t-state="${state}"`
       + `${over ? " data-od-over" : ""} title="${escapeHtml(title)}">${over ? "" : `<b aria-hidden="true">${CaravanIcon.html("add")}</b> `}${message}</div>`;
-    return OnDemandList.itemOf(group, "drop", { key: `od-drop:${group.id}:${state}:${RackLegend.sum(html)}`, html });
+    return { key: `od-drop:${group.id}:${state}`, html };
   }
 
-  /** The place over a group that takes one of its assemblies out (issue #456): drawn only while one of them is carried, outside the group's
-   *  frame and with no mark of it, so the pointer there is over no group. It says the way out, and under the pointer what the drop does: one
-   *  that runs finishes its answers and stops, one that stands stays standing. */
-  outItem(group) {
+  /** Only a current member can leave. The outside section holds no destination group of its own. */
+  outsideTarget() {
+    const group = this.carriable && this.carry?.from(this.groups);
+    if (!group) return null;
     const id = escapeHtml(group.id);
     const over = this.carry.overs(group, "out");
+    const words = escapeHtml(this.carry.outWords(group));
+    const text = over ? `<span class="on-demand-drop-notice" role="status">${words}</span>` : `<span class="build-target-prompt">${words}</span>`;
     const html = `<div class="on-demand-list-out" data-od-drop-out="${id}" data-t="on-demand-list-out" data-t-id="${id}" data-t-state="${over ? "over" : "away"}"`
-      + `${over ? " data-od-over" : ""}>${escapeHtml(this.carry.outWords(group))}</div>`;
-    return { key: `od-out:${group.id}:${over ? "over" : "away"}`, html, itemCls: "on-demand-list-item on-demand-list-item--out" };
+      + `${over ? " data-od-over" : ""}>${text}</div>`;
+    return { key: `od-out:${group.id}`, html };
   }
 
   /** The press that makes a group on card `card`, named as the lanes name it, with the words of its last refusal under it. */

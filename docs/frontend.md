@@ -466,36 +466,18 @@ The head of a machine's page — variant В «Карта памяти» of the s
 - The lanes stand as a rack (`MachineRack`, the owner's choice К1 of 2026-10-31: "which part of the cards is taken by which model, and by which
   part of it"; thin rows Д1 and the list П3 of 2026-11-02: 429 px of lanes for two cards, and the names beside them read as a heap). A lane is one row of
   26 px: its name, how much is free, its bar, on one scale for every device (`RackScale`; a RAM that would not fit the row on that scale takes the row on its
-  own). In Assemblies, `RackLegend` is one list, each holder once: the name, how much in all right after it with its unit (issue #92: «72.8 GB»;
-  no head of a column over the figures any more), where (`GPU 1–4 + RAM`), and what it is
-  doing — the speed when the cell answers a request, the ceiling of its own memory scope when that ceiling is what presses it (#183:
-  `CellMemory.squeezeWords`, said before the speed, since the speed is the symptom and the ceiling is what the operator can change),
-  the words its line says for a cell on its way, and for a cell that holds memory while nothing answers the absence named out loud. Since the owner's choice Б of 2026-11-08 (Papyrus `caravan-machine-page-room`) the list is the page's
-  one list of cells; since issue #22 it has three groups, in this order: Running — the cells that hold memory, the largest first, then other
-  processes; Coming — the cells on their way, a cell whose process runs and is still reading its model among them (issue #174, see below);
-  and, while a model is picked, that model's stopped assemblies (`MachineRack.legend`; each cell once). After the three, since issue #455, the
-  machine's on-demand groups, a section each (on-demand-list.js `OnDemandList`, handed in by topology-nodes.js `machineHeadOf` as `groups`): an
-  assembly a group names stands in its group's section and in none of the three — a running one in the very row it would have among Running
-  (`MachineRack.memberRow`), one that stands in a stopped assembly's row with no figure —, the group's card named as its lane names it
-  (`MachineMap.cardLabel`), each section ends with the place an assembly is dropped into it (issue #456, on-demand-drop.js), and the list ends with
-  the press that makes a group on each card no group holds. The live patch writes the list again
-  when its keys changed though the lanes did not (`MachineHeadLive.patch`), and leaves an item of a caller's markup alone while its sum is the same
-  (`MachineHeadLive.relist`, `RackLegend.sum`): a group's open panel and its «⋯» stay while the rows round them move.
-  Every group has one form (issue #157): its caption alone on its line (`MachineRack.group`), and under it its rows, each naming its own model as
-  it lies in storage — a stopped assembly's row adds its engine (`configRow`). Between a cell's dot and its name stands the mark of its engine
-  (issue #156, `MachineMap.engineMark`, engine-mark.js `EngineMark`): the runner it starts with (`runnerId`, said by the board's builder) as
-  the registry's rows draw it — the icon the Движки column and the engine step's cards show — or the one neutral ◌ (`EngineMark.NEUTRAL`, also the
-  catalog's and the engine step's for an engine with no icon) with its name in the hover; the dot keeps saying the row's state. After its figure a
-  stopped assembly's row says when it last stopped (issue #158, `MachineMap.lastStopOf`, last-stop.js `LastStop`): the controller's word on its
-  row (`lastStop`, rust/crates/admin/src/fleet/server_cells/runs.rs) — the moment its last run ended, said short in the page's language and its way
-  of writing a date, the year only when it is not this one, and whole in the hover; «not started yet» for one the controller made and heard no run
-  of; «time not known» for any other — never a moment made up. The path of the assembly chosen says the same after its «Stopped» (`PathPhase.ofCell`
-  `since`). A row (`machine-map-legend`, which chooses and can be dragged like a block) is the only place a cell is picked on the page; a press opens
-  it — the chosen cell's row — and its open part (`MachineMap.rowMoreHtml`, where the page has no launch block; where it has one, the row shows the
-  assembly in the block instead, issue #104) lies over the page under it, so nothing under the list moves, with its Stop bound as the board binds it
-  and its last line of places and plan.
+  own). The Assemblies drawer (#733, `MachineBuildsList`) lists the machine's saved assemblies once each by `cellId`, including stopped
+  assemblies of other models. The model chosen in the builder does not filter the drawer. On-demand groups come first in controller order.
+  Outside groups lists the remaining assemblies, running first, then those starting or stopping, then the rest in machine order.
+  If membership is missing or inconsistent, the drawer says so and disables moves. Reservations have no pick button. Other processes
+  using at least 1 GiB on a card have a separate section with no actions and do not count as assemblies.
+- `MachineBuildsPanel` opens in Detailed view. Compact shortens the same rows. `MachineBuildsRow` separates the name, quantization,
+  author and status. The menu gives the full label and number. Lookalikes carry their numbers. A measured figure, a lower bound (≥)
+  and an estimate (≈) mean different things. Search matches the name, author, quantization or number locally. Group headings stay
+  available with counts of matches and totals. Changing density or updating the list keeps the query, folds, selection and scroll anchor.
+  Picking a row by number opens that assembly in the builder, including a stopped copy of another model.
   A second press closes it. Escape dismisses an open drawer before it reaches `MachinePick.escaped`. A chosen cell that stands stays chosen while the page shows it somewhere besides its
-  dashes — its row among the picked model's stopped assemblies (`MachineMap.pickedReady`, the list's own rule) or the launch block
+  dashes — its match with the picked model (`MachineMap.pickedReady`) or the launch block
   (`MachineBuild.inspected`); once neither does, the head lets it go and a plan of it that is not starting (`MachinePick.unseen`,
   `machineHeadOf`), so a stopped assembly's dashes and room never stand through another model's steps (issue #130). A cell in error chosen
   from the count beside the band (issue #95) is shown in the launch block, its model picked in the list (issue #152), and stays; a cell that
@@ -3535,8 +3517,8 @@ slice figures where the controller gave a holder, a start time and a slice, and 
 does not answer. `OnDemandWaits.words` translates the controller's wait reasons and keeps separate wording for a missing estimate.
 
 `OnDemandView` delegates the group list's controls and the assembly page's membership buttons on the document. It sends writes
-to the controller and reads the groups again after a write. On the monitor beat, `refreshOnDemand` updates the group reading
-before the render, and `paintList` updates countdowns in place between readings.
+to the controller and reads the groups again after a write. On the machine page the monitor renders without waiting for the
+group reading. `GroupRead` updates the page when the answer arrives. `paintList` updates countdowns between readings.
 
 The Summary & talk node on the assembly page shows the group and its cards, membership and the join or leave button
 (`on-demand-cell`). `OnDemandRefusal` reads the last start refusal (`startRefusal` on the assembly's server row) and shows it
@@ -3549,17 +3531,9 @@ The switch in the group's heading turns it on and off. Its status and any refusa
 The device lane shows the same «On demand» badge in both states. The lane caption takes the group's series colour when the
 group is on. The lane's caption key lets the live patch update it when the group changes (#457, #458).
 
-The on-demand groups of a machine in the list beside its lanes (issue #455; screen 1 of the mockup of #453, accepted by the owner on
-2026-12-02): a group is a section of the list «Running» heads, after the list's own groups, and there is no window. `OnDemandList` is made
-anew for each drawing of the page (on-demand-view.js `ON_DEMAND.list(node)`, from the reading the polling holds and what the view holds
-between two drawings — a panel open, the figures typed in it, a press on the wire, the words of a refusal) and hands machine-head.js
-`MachineRack` two things: `members()`, the assemblies its groups take out of the list's own groups, and `items({rowOf, cardOf})`, the list's
-items after them — per group its head (`«On demand · GPU 1 · RTX 5090»` and the «⋯»: «Slice and wait…» opens a panel of the two figures under
-the head, within `OnDemandGroup.FIGURES`; «Delete the group…» asks first), a row per assembly — the list's own row of it (`rowOf`), or a row of
-its name that picks nothing for one the machine does not list — with a line under it, and a foot that ends the section and tells an empty
-group how an assembly gets in; then a press per card no group holds (`create` with that card and no assembly). Each item's key says what it
-is: the group's figures in its head's, whether an assembly runs or stands in its row's (the live patch writes an item anew only when its key
-changes).
+`OnDemandList` gives `MachineRack` the group sections and membership. Folding a section leaves its switch, menu and warnings
+available. The administrator can edit the slice and wait, delete a group after confirmation or create an empty group on a free
+card. A member missing from the machine's list has no pick action. A keyed update keeps the open editor and menu.
 
 `OnDemandMember` is one assembly of a group as the list says it: `state` — `card`, `leaving`, `coming`, `waiting`, `failed`, `stand`, `gone`,
 the section's order — and `words`, the line under its row («on the card · 2:28 more of 5:00», «waits its turn · 1 request, 14 s», «stands ·
@@ -3588,40 +3562,31 @@ not come through draws nothing and is asked again by the next drawing, a refused
 answer is written into its row in place (`OnDemandList.paintCeiling`). Whether it fits stays the controller's verdict, in the line's hover.
 An administrator's line only: the question is an administrator's.
 
-Since issue #456 (screen 2 of the mockup) an assembly gets into a group and out of it by the drag of its row (on-demand-drop.js). Every group of an
-administrator's list has the place an assembly is dropped on, after its rows (`dropItem`, `on-demand-list-drop`): «＋ Drag an assembly here — any
-from the list», or, for an empty group switched off, «＋ An empty group: drag assemblies here, then switch it on»; the foot says «No assembly in
-it yet» to a viewer only. While an assembly is carried (`carry`, the view's `drop.carry`) the place says the controller's verdict of an add
-(`data-t-state`: `ok` lit, `no` stepped back, `unknown` — the answer said none, `same` — its own group, `idle` while nothing is carried), and
-under the pointer (`data-od-over`) what the drop does or why not, the controller's own sentence of a refusal in its hover; its key carries a sum
-of its markup, so the live patch writes it anew as the drag moves. Over the group a carried assembly is in, outside its frame and with no mark of
-it, stands the place that takes it out (`outItem`, `on-demand-list-out`). `carriable` — an administrator's list, its groups read, one readable —
-is the one rule for the drag and for the grip the list's rows wear (machine-head.js `MachineRack.carryMarks`); the row being carried stands
-faint (`carried`, `is-carried`).
+## machine-build-targets.js / on-demand-drop.js / on-demand-move.js / on-demand-transfer.js
 
-## on-demand-drop.js
+An administrator can drag an assembly by the six dots (`MachineDrag`, 5 px threshold). The whole group accepts a drop, including
+the heading, gaps and lower edge, even when empty or folded. Outside groups takes a member out. The frame and status explain the
+decision without moving the rows. After release the full refusal stays in an alert through refresh, filtering and folding (#732).
+A name conflict and a busy card have separate explanations. A press on the grip or the row menu opens the same choices from
+the keyboard (arrows, Enter or Space, Escape to cancel). The group menu uses the same checks. Scrolling over the text stays native.
 
-An assembly carried into an on-demand group, or out of one, by the rack's own drag (issue #456; screen 2 of the mockup of #453). `OnDemandCarry`
-is what the drag carries and where the pointer is (`{cellId, runs, over: {groupId, way}}`), a value made anew at each move, and the one rule of
-what a place says: `verdict(group)` — `same`, or the controller's word of an add now read off `admits` of `GET /api/on-demand/groups`
-(`OnDemandGroup.admitOf`: `ok`, `no`) — or `unknown` where the answer says none for it (a controller of before #454, an assembly the last reading
-did not have), which is no «may not»; `inWords(group)` — what the drop does, a table by whether the group is switched off and whether the
-assembly runs (`OnDemandCarry.IN`), or why it may not (`onDemandDropNo` with the controller's words — the page's own where it keyed them,
-`onDemandJoin*`, `onDemandCardsHeld`), or that the controller answers the drop; `outWords` — the way out, and over it what comes of it.
-`OnDemandDrop` is the places beside the lanes the drag is told of (main.js binds `ON_DEMAND.drop` as `MachineDrag`'s `aside`): it carries an
-assembly only where the list takes one (`carries`; a viewer's drag of the lanes carries nothing here), reads whether the assembly runs off what
-the page's builder said of it (`runs`: on the lanes or on its way up, no stop asked), names the place under the pointer (`place`: the place
-out over a group before its section, any item of a group's section in), and sends the drop through the view's writes (`listWrite`, one per
-group at a time): into a group one `POST /api/on-demand/group/add {groupId, cellId}` — a stopped, running or stopping assembly alike, no
-`switchOn`: a group switched off stops a running one once its answers end, and the place says so before the drop —; a verdict «no» and its own
-group send nothing; out of its own group one `POST /api/on-demand/group/remove {groupId, cellId}`, a running one after the question «Take the
-assembly out of the group?» (it finishes its answers and stops; the group's next assembly takes the card, where the group is on and has one),
-one that stands with none. A refused add stays visible in a separate notice after release (#732), whether the controller supplied the
-reason in `admits` or in its response to the write. A new drag clears it. The group header keeps its card status. A failed stop is reported
-under the header. A successful drop refreshes the fleet (`reread`). A viewer's drop sends nothing.
-The way in without a pointer is the row over an assembly's conversation (on-demand-cell.js, issue #335), open for a running and a stopped one
-alike since issue #456. Words: `onDemandDrop*`, `onDemandOutAsk*`, `onDemandDragTip`, `onDemandJoin*`, six languages
-(scripts/test_js_on_demand_list.py; the drag's side: scripts/test_js_machine_plan.py `section_aside`).
+Each move needs one confirmation, even for a stopped assembly. A fresh reading checks the source, target, permission and
+consequences. Cancellation, a known refusal, the current group or a changed decision sends no write. The drawer blocks a second
+move of the same assembly while asking or writing. An enabled group may start a stopped assembly automatically if there is
+room on the card. A running assembly may need to restart. A disabled destination stays off and a running assembly stops after
+its replies. Removing it also lets it finish its replies. If removal succeeds but `stopped.ok` is false, the assembly is already
+out and the drawer reports the stop failure separately.
+
+- Adding from Outside groups uses the target's `admits` decision and `POST /api/on-demand/group/add`. Removing uses
+  `POST /api/on-demand/group/remove`. Each sends `groupId` and `cellId`. Switching a group on is a separate action.
+- Moving between groups requires #734. The extended answer must have `transferVersion: 1` and a matching decision in the
+  destination's `transfers` for `cellId` and `fromGroupId`. Only an allowed move with a valid `expected` can proceed. The
+  drawer sends one `POST /api/on-demand/group/transfer` with those IDs, `toGroupId` and the unchanged `expected` from the
+  confirmed preview. It never chains removal and addition or sends a separate start, stop or switch.
+- A refusal before commit leaves the original membership intact. A committed move stands even if the subsequent start fails.
+  `committed` describes membership, `transition` the requested process change and `cells[].run` the reported process state.
+  The drawer applies the confirmed membership and reads again. After a lost response it only reads. If that fails too,
+  the outcome remains unknown. It never repeats the write.
 
 ## params-page.js / params-list.js / alias-*.js / engine-id-label.js
 
@@ -5109,6 +5074,19 @@ remote client); and the 1 s system/topology monitors that feed `ui.latestSystemM
 turn drives activity classes, runtime panels and Routing queue nodes). A partial monitor answer
 is appended to the samples, the incidents and the scouts' rows (`hosts`); the controller's own
 token-speed series (`tokenGenSamples`) went with its cells in step 6.9.
+
+On the machine page `GroupRead` keeps the five-second group interval. With the drawer closed and no operation in progress,
+`GET /api/on-demand/groups` reads ordinary membership. Opening the drawer, dragging or opening the move choices asks for
+`GET /api/on-demand/groups?hostId=…&transfers=1`. While the drawer is open its regular reading is extended too. Concurrent
+requests share a reading where possible. A fresh check follows a write even if the drawer closed. Machine metrics do not wait.
+An ordinary answer without a version leaves transfer support undecided. A successful extended answer without a supported version
+leaves addition and removal available on an older controller and disables moves between groups.
+
+The machine band and drawer count all unique assemblies, including hidden matches. Where a group reports `run`, `ready` and
+`running` count as running. `failed` and `stopped` do not. `unknown` and `leaving` show Checking alongside any known counts.
+A stale process figure alone cannot establish readiness. An ordinary reading keeps a known uncertainty for the same member
+until the scout's `lastSeen` advances. If the drawer closes before a delayed report, the band can temporarily show Running
+from that report. Reopening the drawer requests the group report again.
 
 - Owns: every timer and inflight guard — `liveRefreshTimer`, `liveRefreshInflight`, `monitorState`, `systemMonitorTimer`, `topologyMonitorTimer`, and the checkout chip's reading (`CHECKOUT_CHIP.reading`).
 - Key exports: `loadState`, `scheduleLiveRefresh`, `refreshRoutingState`, `LIVE_REFRESH_MS`, `CheckoutChip` / `CHECKOUT_CHIP`, `startTopologyMonitor`, `startSystemMonitor`, `bindMonitorDrawer`, `formatTps`, `formatCtxTokens`.

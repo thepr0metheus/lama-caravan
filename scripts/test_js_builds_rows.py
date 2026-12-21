@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""#733. Read drawer captions and search keys from real machine rows, with no browser or service."""
+from test_js_builds_drawer import PREAMBLE, run
+
+FACTS = PREAMBLE.replace('id:"box",servers,gpus:', 'id:"box",servers,role:"host",waiting:!!said?.waiting,gpus:').replace("const rows = map.rack", """
+  for (const s of servers) Object.assign(cells.get(s.cellId), s.facts);
+  const rows = map.rack""") + r"""
+const facts = {model:"River-Two",repo:"Anna/River-Two-Full",quant:"Q4_K",fullName:"Anna/River-Two-Full · Q4_K"};
+const copies = [cell("abc17","stopped",{facts}),cell("abc19","stopped",{facts:{...facts,quant:"IQ3",repo:"Max/River",fullName:"Max/River · IQ3"}})];
+const builds = p => p.rows.filter(r=>r.pick);
+"""
+PINS = [
+    ("joint_counts", """const {MachineBuildsPanel}=await import("../static/js/machine-builds-panel.js");
+      const show=(state, mixed=false)=>{
+        const g=group("one",["a"]);
+        g.cells[0].run={state,card:null};
+        const a=cell("a","running");
+        const servers=[a,a,cell("virtual","running",{virtual:true}),cell("slot","reserved")];
+        if(mixed) servers.push(cell("outside","running"),cell("idle"));
+        const p=page(servers,read([g]));
+        const node={...p.groups.node,online:true};
+        const band=new MachineBand(node,{groups:p.groups});
+        return [MachineBuildsPanel.summary(node,band.counts()),band.title(),band.counts().failed.length];
+      };""",
+     """[show("unknown"),show("leaving"),show("unknown",true),show("ready"),show("running"),show("failed"),show("stopped")]""",
+     '''[["box · Checking 1","Checking 1",0],["box · Checking 1","Checking 1",0],
+       ["box · Running 1/3 · Checking 1","Assemblies running: 1 of 3 · Checking 1",0],
+       ["box · Running 1/1","Assemblies running: 1 of 1",0],["box · Running 1/1","Assemblies running: 1 of 1",0],
+       ["box · Running 0/1","Assemblies running: 0 of 1",1],["box · Running 0/1","Assemblies running: 0 of 1",0]]''',
+     "both headers read unique builds, explicit run beats a late running report"),
+    ("joint_holder", """const check=(id,queue)=>{
+        const g=group("one",["a"]), other=group("other",[],[1]);
+        g.cells[0].run={state:"unknown",card:null};
+        g.cells[0].queue=queue;
+        other.heldBy=[{cellId:id,name:"HolderName",cards:[1]}];
+        const p=page([cell("a","running",{gpuMem:{0:512}})],read([g,other]));
+        return [p.html.includes("HolderName"), builds(p)[0].member.state];
+      };""",
+     """[check("a"),check("other"),check("a",{waiting:2}),check("a",{running:1})]""",
+     '''[[false,"stand"],[true,"stand"],[false,"waiting"],[true,"stand"]]''',
+     "a stale machine report is not proof of occupation, preserve independent requests and holders"),
+    ("server_run", r"""const observe=(state,card,error=null)=>{
+        const g=group("target",["a"],[1]);
+        Object.assign(g.cells[0],{mark:"open",run:{state,card,error,revision:"rev"}});
+        const row=builds(page([cell("a","running")],{answer:{transferVersion:1,groups:[g]}}))[0];
+        return [row.status,row.html.includes("&lt;failure&gt;")];
+      };""",
+     """[observe("unknown",null),observe("stopped",null),observe("starting",1),observe("running",0),
+         observe("ready",1),observe("failed",null,"<failure>"),observe("leaving",0,"<failure>")]""",
+     '''[["Unknown",false],["Stopped",false],["Starting · GPU 1",false],["Running, readiness unconfirmed · GPU 0",false],
+        ["Ready · GPU 1",false],["Failed",true],["giving the card up · GPU 0",true]]''',
+     "#734: the process comes from run, never from mark, the target GPU or an older running machine report"),
+    ("late_before_scout", """const g=group("one",["a"]);g.cells[0].run={state:"ready",card:0};
+       const p=page([cell("a","running")],{...read([g]),waiting:true});""",
+     """[builds(p)[0].phase,builds(p)[0].status===builds(p)[0].when.words,p.counts.running]""", '["unknown",true,0]',
+     "a first report is still needed even if the group snapshot contains ready"),
+    ("report", """const p=page([cell("a","running")],{...read([]),waiting:true});""",
+     """builds(p).map(r=>[r.phase,r.figure,r.status===r.when.words])""", '[["unknown","",true]]',
+     "pending host report gives neither a live status nor a memory number"),
+    ("partial", """const p=page([cell("a","warming",{gpuMem:{0:1024},gpuIndexes:[0,1]})],read([]),"",2048);""",
+     """builds(p).map(r=>[r.phase,r.figure])""", '[["warming","≥1.0 GiB"]]',
+     "a warming process with one of two reported cards shows a partial measurement"),
+    ("path", """const p=page([cell("non","stopped",{facts:{model:"Ice-Blue",libraryFile:"Ice-Blue/Lab/Q4/file.gguf"}})],read([]));""",
+     """builds(p).map(r=>[r.build.author,r.build.name,r.build.quant])""", '[["Lab","Ice-Blue",""]]',
+     "library author is confirmed by the path, quant is not guessed"),
+    ("motion", """const p=page([cell("a","running",{facts:{motion:"stop"}}),cell("b","stopped",{facts:{motion:"start"}})],read([]));""",
+     """builds(p).map(r=>r.phase)""", '["stopping","starting"]', "pending start and stop precede stale phases"),
+    ("test_labels_and_filter", "const rows=builds(page(copies,read([])));",
+     """["ann","rIvEr-T","Q4_","bc19","ABC1","two-full","missing"].map(q=>
+      rows.filter(r=>r.search?.includes(q.toLowerCase())).map(r=>r.tId))""",
+     '[["abc17"],["abc17","abc19"],["abc17"],["abc19"],["abc17","abc19"],["abc17"],[]]',
+     "author, short and full name, quant, fragment and prefix of assembly number"),
+    ("labels", "const p=page(copies,read([]));",
+     """builds(p).map(r=>[r.build?.name,r.build?.author,r.build?.quant,r.build?.full])""",
+     '[["River-Two","Anna","Q4_K","Anna/River-Two-Full · Q4_K"],["River-Two","Max","IQ3","Max/River · IQ3"]]',
+     "separate author, name without truncating hyphens, quant and full label"),
+    ("escape", """const p=page([cell("c","stopped",{facts:{model:'<img src=x>',repo:'Bad"/A',quant:"<b>4</b>"}})],read([]));""",
+     """[p.html.includes("&lt;img"),p.html.includes("<img src=x>"),p.html.includes("<b>4</b>")]""",
+     '[true,false,false]', "escape both markup and attributes"),
+    ("copies", """const p=page([cell("one","stopped",{facts}),cell("two","stopped",{facts})],read([]));""",
+     """builds(p).map(r=>r.build?.number)""", '["one","two"]', "identical copies with no date carry visible numbers"),
+    ("memory", """const p=page([cell("a"),cell("b","stopping"),cell("c","stopped",{facts:{fit:null}})],read([group("g",["a"])]));""",
+     """builds(p).map(r=>r.figure)""", '["≈1.0 GiB","",""]',
+     "group members retain estimates, no guessed figure while stopping or with no fit"),
+]
+if __name__ == "__main__":
+    raise SystemExit(run("builds rows", "_js_builds_rows_probe.mjs", FACTS, PINS, "topology-activity"))

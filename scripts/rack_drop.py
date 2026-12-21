@@ -33,7 +33,7 @@ class RackDrop:
       node.servers=[{...server,cellId:cell,slotConfig:running,phase:'running',status:'running',model,gpuMem:{1:31949},ramBytes:42.8*2**30},
         ...stopped.map(m=>({...server,cellId:m.cellId,slotConfig:config(m),model:m.name}))];
       view.bind(document,{admin:()=>true,read:()=>({answer:{ok:true,groups:[upper,lower]}}),redraw:draw,
-        ask:async()=>{events.push("confirm");return false},
+        ask:async()=>{events.push("confirm");return !!window.agree},
         refresh:async()=>events.push("refresh"),reread:async()=>events.push("reread"),
         write:async(path,body)=>{
           writes.push([path,body]);
@@ -77,6 +77,7 @@ class RackDrop:
         c.eval(self.fixture)
         c.click(self.label)
         self.settle()
+        self.reveal(self.source)
         before = self.measure("before")
         self.take(self.source)
         taken = self.measure("taken")
@@ -104,8 +105,22 @@ class RackDrop:
     def settle(self):
         self.c.eval("Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished)).then(()=>true)")
 
+    def reveal(self, source):
+        # #733. A detailed row can start below the fold. Scroll before measuring, never during the drag.
+        self.c.eval(f"""(()=>{{
+          const row=document.querySelector('{source}'), list=row.closest('[data-machine-legend]');
+          if(!list)return;
+          const r=row.getBoundingClientRect(),box=list.getBoundingClientRect();
+          const margin=Math.min(60,box.height/3);
+          const center=r.top+r.height/2;
+          if(center>box.bottom-margin)list.scrollTop+=center-box.bottom+margin;
+          if(center<box.top+margin)list.scrollTop+=center-box.top-margin;
+        }})()""")
+        self.settle()
+
     def take(self, source):
         self.settle()
+        self.reveal(source)
         self.rack.mouse("mousePressed", source)
         x, y = self.c.eval(f"""(()=>{{const r=document.querySelector('{source}').getBoundingClientRect();
           return [r.x+r.width/2+18,r.y+r.height/2]}})()""")
@@ -149,7 +164,15 @@ class RackDrop:
 
     def controller(self):
         c = self.c
-        c.eval("document.documentElement.dataset.theme='llm';lower.admits=[];window.fail=true;conflict.params.name+='X'.repeat(96);draw()")
+        c.eval("document.documentElement.dataset.theme='llm';lower.admits=[];window.agree=true;window.fail=true;conflict.params.name+='X'.repeat(96);draw()")
+        self.take(self.source)
+        self.rack.mouse("mouseMoved", self.target)
+        self.rack.mouse("mouseReleased", self.target)
+        self.settle()
+        assert c.eval("events") == ["refresh"] and not c.eval("writes")
+        assert c.eval("!!view.drop.refusal && !!document.querySelector('.on-demand-drop-notice')")
+        self.dismiss()
+        c.eval("events.length=0;lower.admits=[{cellId:conflict.cellId,may:true}];draw()")
         self.take(self.source)
         self.rack.mouse("mouseMoved", self.target)
         self.rack.mouse("mouseReleased", self.target)
@@ -157,7 +180,7 @@ class RackDrop:
         refused = self.measure("server")
         add = ["/api/on-demand/group/add", {"groupId": "lower", "cellId": "c16061d59"}]
         assert refused["writes"] == [add] and refused["role"] == "alert" and refused["visible"], refused
-        assert "X" * 96 in refused["notice"] and c.eval("events") == ["refresh"]
+        assert "X" * 96 in refused["notice"] and c.eval("events") == ["confirm", "refresh"]
         self.dismiss()
         c.eval("window.fail=false;lower.admits=[{cellId:conflict.cellId,may:true}];draw()")
         self.take(self.source)
@@ -166,19 +189,26 @@ class RackDrop:
         self.settle()
         success = self.measure("success")
         assert success["writes"] == [add, add] and not success.get("notice"), success
-        assert c.eval("events") == ["refresh", "refresh", "reread"]
+        assert c.eval("events") == ["confirm", "refresh", "confirm", "refresh", "reread"]
+        c.eval("window.agree=false")
         self.take(self.source)
         out = '[data-od-drop-out="lower"]'
         self.rack.mouse("mouseMoved", out)
         self.rack.mouse("mouseReleased", out)
         assert c.eval("events.at(-1)==='confirm' && writes.length===2 && !view.drop.refusal")
 
-        # A stopped member leaves without confirmation.
+        # A stopped member also needs consent. First decline, then accept.
         self.take('.machine-builds [data-machine-pick="c2"]')
         self.rack.mouse("mouseMoved", out)
         self.rack.mouse("mouseReleased", out)
+        assert c.eval("events.slice(5)") == ["confirm", "confirm"] and c.eval("writes.length") == 2
+        c.eval("window.agree=true")
+        self.take('.machine-builds [data-machine-pick="c2"]')
+        self.rack.mouse("mouseMoved", out)
+        self.rack.mouse("mouseReleased", out)
+        self.settle()
         assert c.eval("writes.slice(2)") == [["/api/on-demand/group/remove", {"groupId": "lower", "cellId": "c2"}]]
-        assert c.eval("events.slice(3)") == ["confirm", "refresh", "reread"]
+        assert c.eval("events.slice(7)") == ["confirm", "refresh", "reread"]
 
     def edge(self):
         c = self.c

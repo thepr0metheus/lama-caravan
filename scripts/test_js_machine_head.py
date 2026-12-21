@@ -2446,7 +2446,7 @@ const paneRoot = () => {
     captions: [withGroup, withOffGroup, plainMap].map((map) => map.lanes().map((lane) => [lane.labelSeries ?? null, lane.badge || ""])),
     lanesRekeyed: JSON.stringify(M.MachineHeadLive.lanesOf(withGroup.lanes())) !== JSON.stringify(M.MachineHeadLive.lanesOf(withOffGroup.lanes())),
     idle: [keys(lg(new M.MachineMap(idle, { groups: listOf(reading([member("c22007")], []), idle) }))), keys(lg(new M.MachineMap(idle, {})))],
-    reading: keys(lg(new M.MachineMap(NODE, { owners, cells: CELLS, groups: listOf(null) }))).slice(-1),
+    reading: keys(lg(new M.MachineMap(NODE, { owners, cells: CELLS, groups: listOf(null) }))).slice(0, 2),
     none: keys(lg(new M.MachineMap(NODE, { owners, cells: CELLS }))).length === keys(lg(new M.MachineMap(NODE, { owners, cells: CELLS, groups: null }))).length,
   };
   // Issue #468: the reading names two residents of GPU 0 and one waiting for space. Keep the measured blocks and one caption.
@@ -3103,11 +3103,11 @@ def section_groups(got):
     g = got["groups"]
     check(g["plain"] == ["group:running", "cell:c22020", "cell:c22001", "cell:c22003", "other:other processes", "other:Xorg", "group:coming", "cell:c22010",
                          "group:picked-configs", "cfg:c22007"]
-          and g["keys"] == ["group:running", "cell:c22001", "cell:c22003", "other:other processes", "other:Xorg", "group:coming", "cell:c22010",
-                            "od:g1:5:10", "od:g1:c22020:run", "od:g1:c22007:stand", "od:g1:c99:gone", "od-end:g1:kept", "od-add:0"],
-          "сборки группы уходят из «Запущенных» и «Остановленных сборок» в раздел своей группы после трёх групп списка — одна строка на сборку; "
-          "в конце — кнопка новой группы на карту без группы; negative: без групп список прежний, "
-          "c22020 среди работающих, c22007 среди остановленных")
+          and g["keys"] == ["od:g1:5:10", "od:g1:c22020:run", "od:g1:c22007:stand", "od:g1:c99:gone", "od-end:g1:kept", "od-add:0",
+                            "group:outside", "cell:c22001", "cell:c22003", "cell:c22010", "reserved:c22014",
+                            "group:other-processes", "other:other processes", "other:Xorg"],
+          "панель показывает группу и создание новой группы выше отдельных сборок. Резерв и сторонние процессы идут отдельно. "
+          "У отдельной карты памяти без панели остаются группы по состоянию и выбранной модели")
     check(g["members"] == [["od:g1:c22020:run", "machine-map-legend", "c22020", "12.8 GiB", True, "card", False, False],
                            ["od:g1:c22007:stand", "on-demand-list-row", "c22007", "", True, "stand", False, False],
                            ["od:g1:c99:gone", "on-demand-list-row", "c99", "", False, None, True, True]],
@@ -3130,22 +3130,22 @@ def section_groups(got):
     check(shared["rows"] == [["c22003", "card", "on the card", False], ["c22001", "card", "on the card", False],
                              ["c22007", "noroom", "no room", False]],
           "у двух сборок на карте свои строки, третья показывает нехватку места в строке имени")
-    check(g["idle"] == [["note:empty", "od:g1:5:10", "od:g1:c22007:stand", "od-end:g1:kept", "od-add:0"], []],
-          "память никто не держит, а группа в списке есть — список говорит это перед группами, как сказал бы один; negative: без групп слов "
-          "списку хватает своих (RackLegend empty), строки-заметки нет")
-    check(g["reading"] == ["od-note:reading"] and g["none"],
-          "пока группы не прочитаны, на их месте строка «читаю»; negative: страница без чтения групп (рисунок не страницы) — список прежний")
+    check(g["idle"] == [["od:g1:5:10", "od:g1:c22007:stand", "od-end:g1:kept", "od-add:0", "group:outside"], []],
+          "даже без занятых полос группа открывает панель. Отдельная карта без групп остаётся пустой")
+    check(g["reading"] == ["od-note:reading", "group:membership-unknown"] and g["none"],
+          "пока идёт чтение групп, состав неизвестен. Отдельная карта без панели сохраняет прежний список")
     pt = g["patch"]
-    check(pt["relisted"]["inserted"] == ["od:g1:c22007:stand"] and "od-end:g1:kept" in pt["relisted"]["appended"] and pt["again"] == [],
-          "живой патч: в группу вошла стоящая сборка, полосы те же — список всё равно переписан, новая строка дорисована, остальные "
+    check(len(pt["relisted"]["inserted"]) == 2 and pt["relisted"]["inserted"][0].startswith("od:g1:5:10:")
+          and pt["relisted"]["inserted"][1] == "od:g1:c22007:stand" and "od-end:g1:kept" in pt["relisted"]["appended"] and pt["again"] == [],
+          "живой патч: в группу вошла стоящая сборка, полосы те же — список всё равно переписан, обновлён счётчик группы, новая строка дорисована, остальные "
           "переставлены; negative: то же чтение второй раз ничего не трогает")
     sm = g["sum"]
     check(sm["same"] == ['<button type="button" '] and sm["changed"] == ["<div>new head</div>", '<button type="button" '] and sm["kept"],
           "элемент своей разметки (голова группы) живой патч не переписывает, пока его сумма та же: открытая панель и меню «⋯» живут, пока "
           "строки вокруг двигаются; сменилась разметка — переписан, и сумма новая; negative: строка данных переписывается каждый раз")
     cr = g["carry"]
-    check(cr["admin"] == [["c22001", True, False], ["c22003", True, False], ["c22010", True, False], ["c22020", True, False], ["c22007", True, False]]
-          and cr["carrying"] == [["c22001", True, True], ["c22003", True, False], ["c22010", True, False], ["c22020", True, False], ["c22007", True, False]]
+    check(cr["admin"] == [["c22020", True, False], ["c22007", True, False], ["c22001", True, False], ["c22003", True, False], ["c22010", True, False]]
+          and cr["carrying"] == [["c22020", True, False], ["c22007", True, False], ["c22001", True, True], ["c22003", True, False], ["c22010", True, False]]
           and cr["viewer"] == [[row[0], False, False] for row in cr["admin"]] and sorted(cr["plain"]) == sorted([row[0], False, False] for row in cr["admin"])
           and cr["drawn"] == [True, True, True] and cr["turned"] == [["is-carried", True]],
           "issue #456: строки сборок машины несут ручку ⠿ перетаскивания в группу и из неё — у администратора, когда группы прочитаны, — "

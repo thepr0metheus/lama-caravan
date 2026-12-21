@@ -260,7 +260,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Group controls are bound on the document so they survive redraws of the list beside the lanes.
   // An assembly carried into a group or out of one (issue #456, on-demand-drop.js) reads the fleet again after the controller took the move, so
   // the lanes say it at once; the question before a running one leaves its group names it as the page names it.
-  ON_DEMAND.bind(document, { refresh: () => refreshOnDemand(true), reread: () => refreshTopology().catch(() => {}), redraw: renderTopology,
+  ON_DEMAND.bind(document, { preview: () => refreshOnDemand("preview"), selection: () => MACHINE_PICK.cellId,
+                             refresh: () => refreshOnDemand(true), reread: () => refreshTopology().catch(() => {}), redraw: renderTopology,
                              name: (cellId) => MACHINE_PICK.cells.has(cellId) ? MACHINE_PICK.shownOf(cellId) : "",
                              facts: (cellId) => MACHINE_PICK.cells.get(cellId) });
   // The launch builder under the map (machine-build.js): a card put in its place by a press or carried there; the whole launch, no cell yet,

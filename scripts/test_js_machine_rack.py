@@ -10,6 +10,11 @@ import traceback
 from pathlib import Path
 
 from rack_drop import RackDrop
+from rack_targets import RackTargets
+from rack_transfer import RackTransfer
+from rack_joint import RackJoint
+from rack_confirm import RackConfirm
+from rack_identity import RackIdentity
 from rack_health import DiskHealthTest
 from test_js_build_focus import BoardPage, Chrome, ROOT
 
@@ -82,7 +87,8 @@ const finish=(error=false,count=1)=>{
 };
 b.read="read"; b.warnings={}; b.sets=[];
 b.bind(document,{admin:()=>true,write,trainNode:()=>node,patch,redraw:draw,saved:()=>{},notes:()=>({texts:{},unread:false})});
-MachineDrawer.bind(document,()=>false);
+const {FoldPeek}=await import("/static/js/card-fold.js");
+MachineDrawer.bind(document,FoldPeek.layerAbove);
 const {ON_DEMAND} = await import("/static/js/on-demand-view.js");
 new MachineDrag().bind(document,{aside:ON_DEMAND.drop,name:id=>MACHINE_PICK.nameOf(id),node:()=>node,cells:()=>MACHINE_PICK.cells,parts:(id,key)=>b.carryOf(id,key),patch});
 draw();
@@ -911,7 +917,7 @@ class RackTouch(RackReview):
 
 
 class Runner:
-    def run(self, review=False, touch=False, health=False, drop=False):
+    def run(self, review=False, touch=False, health=False, drop=False, transfer=False, targets=False):
         binary = Chrome.find()
         if not binary:
             print("SKIPPED: Chrome not found")
@@ -922,10 +928,24 @@ class Runner:
         with tempfile.TemporaryDirectory() as directory, http.server.ThreadingHTTPServer(("127.0.0.1", 0), BoardPage) as server:
             server.harness = Path(directory, "page.html")
             viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">' if touch else ""
-            server.harness.write_text('<!doctype html><html>' + viewport + "".join(links) + PAGE)
+            overlay = ""
+            if transfer:
+                index = (ROOT / "static/index.html").read_text()
+                start = index.index('<div id="confirmOverlay"')
+                overlay = index[start:index.index('<aside class="edge-drawer', start)]
+            server.harness.write_text('<!doctype html><html>' + viewport + "".join(links) + PAGE + overlay)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             chrome = Chrome(binary)
             try:
+                if targets:
+                    RackTargets(RackTest(chrome)).run_cases(BoardPage.machine_url(server))
+                    return
+                if transfer:
+                    RackTransfer(RackTest(chrome)).run(BoardPage.machine_url(server))
+                    RackJoint(RackTest(chrome)).run(BoardPage.machine_url(server))
+                    RackConfirm(RackTest(chrome)).run(BoardPage.machine_url(server))
+                    RackIdentity(RackTest(chrome)).run(BoardPage.machine_url(server))
+                    return
                 if drop:
                     for width, height in ((1432, 952), (1432, 480), (390, 640)):
                         chrome.open(BoardPage.machine_url(server))
@@ -973,6 +993,8 @@ class Runner:
 
 if __name__ == "__main__":
     Runner().run(drop=True)
+    Runner().run(targets=True)
+    Runner().run(transfer=True)
     Runner().run(health=True)
     Runner().run(touch=True)
     Runner().run(review=True)

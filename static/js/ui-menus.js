@@ -32,6 +32,7 @@ export class UiMenus {
   show(list, toggle) {
     list.hidden = false;
     toggle?.setAttribute("aria-expanded", "true");
+    toggle?.closest?.(".build-line")?.querySelector(".ui-legend-grip")?.setAttribute("aria-expanded", "true");
   }
 
   /** Close every open menu; the focus goes back to the button of the last one when `refocus`. */
@@ -40,20 +41,30 @@ export class UiMenus {
     for (const { list, toggle } of open) {
       list.hidden = true;
       toggle?.setAttribute("aria-expanded", "false");
+      toggle?.closest?.(".build-line")?.querySelector(".ui-legend-grip")?.setAttribute("aria-expanded", "false");
     }
-    if (refocus && open.length) open[open.length - 1].toggle?.focus?.();
+    if (refocus && open.length) {
+      const last = open.at(-1);
+      const handle = last.list.dataset?.fromGrip && last.toggle?.closest(".build-line")?.querySelector(".ui-legend-grip");
+      (handle || last.toggle)?.focus?.();
+    }
     return open.length > 0;
   }
 
   onClick(e) {
     const target = e.target;
     if (target?.closest?.("#confirmOverlay")) return;
-    const toggle = target?.closest?.(UiMenus.TOGGLE);
+    const grip = target?.closest?.(".build-line .ui-legend-grip");
+    const toggle = grip?.closest(".build-line").querySelector(UiMenus.TOGGLE) || target?.closest?.(UiMenus.TOGGLE);
     if (toggle) {
       const list = toggle.closest(".ui-menu")?.querySelector(UiMenus.LIST);
       const wasOpen = list ? !list.hidden : false;
       this.closeAll();
-      if (list && !wasOpen) this.show(list, toggle);
+      if (list && !wasOpen) {
+        if (grip) list.dataset.fromGrip = "true";
+        else if (list.dataset) delete list.dataset.fromGrip;
+        this.show(list, toggle);
+      }
       return;
     }
     const item = target?.closest?.(".ui-menu-item");
@@ -65,7 +76,20 @@ export class UiMenus {
   }
 
   onKey(e) {
-    if (e.key !== "Escape" || this.doc.querySelector?.("#confirmOverlay:not([hidden])")) return;
+    if (this.doc.querySelector?.("#confirmOverlay:not([hidden])")) return;
+    const direction = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    const row = direction && e.target?.closest?.(".machine-builds .build-line");
+    if (row && e.target.closest(".ui-menu,.ui-legend-grip")) {
+      e.preventDefault();
+      const list = row.querySelector(UiMenus.LIST);
+      if (list.hidden) e.target.click();
+      const items = [...list.querySelectorAll(".ui-menu-item:not(:disabled)")];
+      const i = items.indexOf(e.target);
+      const index = i < 0 ? (direction > 0 ? 0 : items.length - 1) : (i + direction + items.length) % items.length;
+      items[index]?.focus();
+      return;
+    }
+    if (e.key !== "Escape") return;
     if (this.closeAll(true)) e.stopImmediatePropagation?.();
   }
 }

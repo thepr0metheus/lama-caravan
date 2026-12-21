@@ -75,6 +75,156 @@ const out = {};
 """
 
 PINS = [
+    ("routing_group_order", "", '''await (async()=>{
+      const fetch=globalThis.fetch, route=window.ROUTER_STANDALONE, latest=st.ui.latestOnDemand;
+      const path="/api/on-demand/groups";
+      let release;
+      const gate=new Promise(done=>{release=done});
+      try {
+        reset(); window.ROUTER_STANDALONE=true; st.ui.latestOnDemand=null;
+        __fetchReply["/api/system-monitor"]=MON({newestSample:0});
+        __fetchReply[path]={groups:[]};
+        globalThis.fetch=(url,opts)=>{
+          const data=fetch(url,opts);
+          return url===path?gate.then(()=>data):data;
+        };
+        const first=m.refreshSystemMonitor();
+        await new Promise(done=>setImmediate(done));
+        const concurrent=m.refreshTopologyMonitor();
+        const pending=[m.MONITOR_PACE.inflight,!!st.ui.latestOnDemand,named().includes("refreshTopologyActivityState")];
+        release(); await Promise.all([first,concurrent]);
+        return [pending,!!st.ui.latestOnDemand?.answer,named().includes("refreshTopologyActivityState"),calls().map(c=>c.path)];
+      } finally { globalThis.fetch=fetch; window.ROUTER_STANDALONE=route; st.ui.latestOnDemand=latest; reset(); }
+    })()''', '[[true,false,false],true,true,["/api/system-monitor","/api/on-demand/groups"]]',
+     "routing waits for groups before repainting, another monitor cannot duplicate the delayed reading"),
+    ("machine_group_pace", "", '''await (async()=>{
+      const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
+      const path="/api/on-demand/groups", full=path+"?hostId=box&transfers=1";
+      const find=document.querySelector, latest=st.ui.latestOnDemand;
+      try {
+        reset(); b.machine="box"; document.querySelector=s=>s.includes("machine-edge-builds")?{}:find(s);
+        const held={groups:[],transferVersion:1};
+        st.ui.latestOnDemand={answer:held,at:0};
+        __fetchReply[full]={__status:503,error:"busy"};
+        const beat=async ms=>{
+          __paceNow+=ms; st.ui.latestOnDemand.at=0;
+          await Promise.all([m.refreshOnDemand(),m.refreshOnDemand()]);
+          return [calls().length,m.ON_DEMAND_PACE.delay(),!!st.ui.latestOnDemand.error];
+        };
+        const first=await beat(0), kept=st.ui.latestOnDemand.answer===held;
+        const early=await beat(9999), second=await beat(1);
+        __fetchReply[full]={groups:[],transferVersion:2};
+        const recovered=await beat(20000);
+        __fetchReply[full]={ok:false,groups:[]};
+        const invalid=await beat(5000);
+        __fetchReply[full]={groups:[],transferVersion:3};
+        const preview=await m.refreshOnDemand("preview");
+        return [first,kept,early,second,recovered,invalid,preview,st.ui.latestOnDemand.answer.transferVersion,
+                calls().every(c=>c.path===full),m.ON_DEMAND_PACE.delay()];
+      } finally { b.machine=null; document.querySelector=find; st.ui.latestOnDemand=latest; reset(); }
+    })()''', '[[1,10000,true],true,[1,10000,true],[2,20000,true],[3,5000,false],[4,10000,true],true,3,true,5000]',
+     "a held picture does not hide 503 or malformed readings from the pace, a successful preview restores it"),
+    ("machine_group_switch", "", '''await (async()=>{
+      const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
+      const fetch=globalThis.fetch, latest=st.ui.latestOnDemand;
+      let release;
+      const gate=new Promise(done=>{release=done});
+      try {
+        reset(); st.ui.latestOnDemand=null;
+        globalThis.fetch=(url,opts)=>{
+          __fetchReply[url]={groups:[],host:b.machine};
+          const data=fetch(url,opts);
+          return calls().length===1?gate.then(()=>data):data;
+        };
+        b.machine="old";
+        const old=m.refreshOnDemand("preview");
+        b.machine="new";
+        const next=m.refreshOnDemand("preview");
+        const before=calls().length;
+        release();
+        const answers=await Promise.all([old,next]);
+        const fresh={answer:{groups:[],host:"newer"}};
+        const late=m.refreshOnDemand("preview");
+        st.ui.latestOnDemand=fresh;
+        return [before,answers,await late,st.ui.latestOnDemand===fresh,calls().map(c=>c.path.split("?")[1])];
+      } finally { b.machine=null; globalThis.fetch=fetch; st.ui.latestOnDemand=latest; reset(); }
+    })()''', '[1,[false,true],false,true,["hostId=old&transfers=1","hostId=new&transfers=1","hostId=new&transfers=1"]]',
+     "join previews only for the same host and never replace a newer reading"),
+    ("nonblocking_monitor", "", '''await (async()=>{
+      const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
+      const {setTimeout:wait}=await import("node:timers/promises");
+      const fetch=globalThis.fetch, find=document.querySelector;
+      const readings=[];
+      try {
+        b.machine="box"; document.querySelector=s=>s.includes("machine-edge-builds")?{}:find(s);
+        for (const monitor of [m.refreshSystemMonitor,m.refreshTopologyMonitor]) {
+          reset(); st.ui.latestOnDemand=null;
+          __fetchReply["/api/system-monitor"]=MON({newestSample:0});
+          __fetchReply["/api/on-demand/groups?hostId=box&transfers=1"]={groups:[],transferVersion:1};
+          __stubReturns["topology-render.patchMachinePage"]=rec("patched");
+          let read;
+          globalThis.fetch=(url,opts)=>{
+            const data=fetch(url,opts);
+            return url.includes("on-demand")?(read=wait(250).then(()=>data)):data;
+          };
+          const start=performance.now();
+          await monitor();
+          const elapsed=performance.now()-start;
+          const pending=!st.ui.latestOnDemand;
+          await read; await new Promise(done=>setImmediate(done));
+          console.error("monitor ms",monitor.name,elapsed,"total",performance.now()-start);
+          readings.push([pending,!!st.ui.latestSystemMonitor,!!st.ui.latestOnDemand?.answer,named().includes("patched")]);
+        }
+        return readings;
+      } finally {
+        globalThis.fetch=fetch; document.querySelector=find; b.machine=null; st.ui.latestOnDemand=null; reset();
+      }
+    })()''', '[[true,true,true,true],[true,true,true,true]]',
+     "both monitors publish before a delayed preview and the preview paints itself"),
+
+    ("group_pages", "", '''await (async()=>{
+      const path="/api/on-demand/groups", route=window.ROUTER_STANDALONE;
+      try {
+        reset(); st.ui.latestOnDemand=null; window.ROUTER_STANDALONE=false;
+        await m.refreshOnDemand(); await m.refreshOnDemand(true);
+        const other=calls().length;
+        window.ROUTER_STANDALONE=true;
+        __fetchReply[path]={groups:[]};
+        await m.refreshOnDemand(); await m.refreshOnDemand();
+        const first=calls().length;
+        st.ui.latestOnDemand.at=0; await m.refreshOnDemand();
+        return [other,first,m.ON_DEMAND_BEAT_MS,calls().map(c=>c.path)];
+      } finally { window.ROUTER_STANDALONE=route; st.ui.latestOnDemand=null; reset(); }
+    })()''', '[0,1,5000,["/api/on-demand/groups","/api/on-demand/groups"]]',
+     "other pages skip group reads, routing still uses a plain read every five seconds"),
+    ("machine_groups", "", '''await (async()=>{
+      const {BOARD_VIEW:b}=await import(pathToFileURL(process.env.JS_ROOT+"/board-view.js").href);
+      const path="/api/on-demand/groups", full=path+"?hostId=box&transfers=1";
+      const node={id:"box",lastSeen:100};
+      const previous=st.topology;
+      const fetch=globalThis.fetch;
+      let release;
+      try {
+        reset(); b.machine="box"; st.setTopology({nodes:[node]}); st.ui.latestOnDemand=null;
+        const response=run=>({groups:[{id:"one",hostId:"box",cells:[{cellId:"a",run}]}]});
+        __fetchReply[path]=response(); __fetchReply[full]={...response({state:"unknown"}),transferVersion:1};
+        const gate=new Promise(done=>{release=done});
+        globalThis.fetch=(url,opts)=>{const data=fetch(url,opts);return url===path?gate.then(()=>data):data};
+        const closed=m.refreshOnDemand();
+        const open=m.refreshOnDemand("preview"), again=m.refreshOnDemand("preview");
+        release(); await Promise.all([closed,open,again]);
+        const version=st.ui.latestOnDemand.answer.transferVersion;
+        st.ui.latestOnDemand.at=0; await m.refreshOnDemand();
+        const retained=st.ui.latestOnDemand.answer.groups[0].cells[0].run?.state;
+        node.lastSeen++; st.ui.latestOnDemand.at=0; await m.refreshOnDemand();
+        const cleared=!st.ui.latestOnDemand.answer.groups[0].cells[0].run;
+        await m.refreshOnDemand(true);
+        return [calls().map(c=>c.path===path?"plain":c.path===full?"full":c.path),version,retained,cleared];
+      } finally {
+        globalThis.fetch=fetch; b.machine=null; st.setTopology(previous); st.ui.latestOnDemand=null; reset();
+      }
+    })()''', '[["plain","full","plain","plain","full"],1,"unknown",true]',
+     "one fresh preview for concurrent opening and gesture, retain uncertainty only through old reports, verify writes even when closed"),
     ("group_write_does_not_settle_from_an_earlier_poll", '',
      '''await (async () => {
         const fetch = globalThis.fetch;
@@ -280,6 +430,9 @@ def main():
         print(run.stdout); print(run.stderr)
         print(f"js polling FAILED: node вышел с кодом {run.returncode}")
         return 1
+    for line in run.stderr.splitlines():
+        if line.startswith("monitor ms"):
+            print(line)
     both = json.loads(run.stdout.strip().splitlines()[-1])
     got, rev = both["out"], both["rev"]
     print("опрос: живое состояние, мониторы, слияние серии, пользователи GPU:")

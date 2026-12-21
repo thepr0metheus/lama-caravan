@@ -509,17 +509,14 @@ export class MachineDrag {
   static PART = "[data-machine-part]";
   /** What is a button of its own where a press could fall on a movable thing: a cell's Window, Start and Stop, a model's mark. */
   static OWN = ["[data-machine-own]", "[data-model-rate]"];
-  /** Where a working cell dropped stops: the list of models, away from the rack — the list beside the lanes, where its row is, would take a press
-   *  that trembled for a stop. It was the block of the model picked until the owner's choice Б of 2026-11-08 took the block away. */
+  /** Only the models list takes a working cell for Stop. */
   static BLOCK = '[data-t="machine-models"]';
   /** The drawer panel the list scrolls in. */
   static PANE = ".machine-main";
-  /** The page's own body on a wide screen, which scrolls when the window is too low for the rack, the launch builder and the panes
-   *  (machine.css); narrower, the page scrolls as one, and the document is what moves. */
+  /** Wide screens scroll this pane. Narrow screens scroll the document. */
   static PAGE = ".machine-page > .ui-win--page > .ui-win-body";
 
-  /** What a press takes: the block, chip or cell's row it fell on — one rule for the click that chooses and the press that drags. A press on
-   *  a button of its own there takes nothing, and only does what that button does. */
+  /** Pressing a block, chip or row selects its cell. Nested controls own their presses. */
   static taken(target) {
     if (MachineDrag.OWN.some((own) => target?.closest?.(own))) return null;
     return target?.closest?.(MachineDrag.MOVABLE) || null;
@@ -541,25 +538,7 @@ export class MachineDrag {
     return !!(this.drag || this.grip);
   }
 
-  /**
-   * @param cells () → the builder's word on each cell, by cellId (MachinePick.cells)
-   * @param node () → the machine of the page, or null on any other page
-   * @param place (facts, node) → where those facts lay the cell (CellFit)
-   * @param chosenId () → the cellId of the cell chosen now
-   * @param choose (cellId, node) → that cell chosen; `node`, when given, is the node of the launch block that shows what was done — "place"
-   *   for a plan laid, whose line, Start or Restart and Cancel stand in the Place node (issue #104)
-   * @param patch () → the map drawn again
-   * @param bring (cellId) → the cell's row in sight: its plan and its buttons are there
-   * @param stop (cellId) → the cell's own Stop pressed, with its question
-   * @param name (cellId) → the cell as the page names it (MachinePick.nameOf), for the tag under the pointer
-   * @param notify (words) → said to the operator
-   * @param nextFrame (fn) → fn called at the next frame; what it returns says one is waiting
-   * @param aside the places beside the lanes (on-demand-drop.js OnDemandDrop): `carries(cellId)` — whether a cell the lanes would not take is
-   *   carried all the same; `take(cellId, facts)` — a carry began; `place(el)` — the place the element under the pointer is, or null;
-   *   `hover(place)` — the pointer is over it, or over none of them (null), and whether that place refuses the cell; `drop(place)` — the cell let
-   *   go there, read before `end`; `end()` — the drag is over, dropped or not. None — `NO_ASIDE`.
-   * @param parts (cellId, kind) → the part `kind` of assembly `cellId` in hand (part-places.js PartCarry), or null where the page shows none
-   */
+  /** The rack owns one pointer gesture. The drawer maps its hit to a group and owns the confirmation. */
   bind(doc, { cells = () => new Map(), node = () => null, place = () => ({ verdict: "unknown", cards: [], ramGb: 0 }), chosenId = () => "", choose = () => {},
               patch = () => {}, bring = () => {}, stop = () => {}, name = (cellId) => String(cellId), notify = () => {},
               nextFrame = (fn) => globalThis.requestAnimationFrame?.(fn) || 0, aside = MachineDrag.NO_ASIDE, parts = () => null } = {}) {
@@ -570,10 +549,16 @@ export class MachineDrag {
     doc.addEventListener("pointermove", (e) => this.moved(e));
     doc.addEventListener("pointerup", (e) => this.up(e));
     doc.addEventListener("pointercancel", () => this.cancel());
+    doc.addEventListener("lostpointercapture", e => {
+      // Only the old grip lost capture when this touch is already bound to the page.
+      if (e.pointerType === "touch" && this.drag?.touchId === e.pointerId && doc.documentElement.hasPointerCapture(e.pointerId)) return;
+      this.cancel();
+    });
+    doc.defaultView?.addEventListener?.("blur", () => this.cancel());
     doc.addEventListener("keydown", (e) => this.key(e));
     // The click that ends a drag is not a choice.
     doc.addEventListener("click", (e) => {
-      if (!this.swallow) return;
+      if (!this.swallow || e.detail === 0) return;
       this.swallow = false;
       e.stopPropagation?.();
       e.preventDefault?.();
@@ -690,7 +675,9 @@ export class MachineDrag {
       part.part.hold?.(this);
       return;
     }
-    const el = MachineDrag.taken(e.target);
+    const handle = e.target?.closest?.(".ui-legend-grip")?.closest?.(".build-line");
+    if (!handle && e.pointerType === "touch" && e.target?.closest?.(".build-line")) return;
+    const el = handle?.querySelector(MachineDrag.MOVABLE) || MachineDrag.taken(e.target);
     if (!el) return;
     const cellId = String(el.dataset.machinePick);
     const facts = this.factsOf(cellId);
@@ -743,10 +730,7 @@ export class MachineDrag {
     if (!drag.frame) drag.frame = this.nextFrame(() => this.leanStep(drag));
   }
 
-  /** One frame of the pane moving: what lies under a pointer that stands still changes with it. At the pane's end it stops until the
-   *  pointer moves again, and the drag's end ends it. The list's pane moves where the pointer leans on its edge; elsewhere the page does,
-   *  where the pointer leans on the edge of what shows it: on a phone, or a window too low for the rack and the launch builder both, the
-   *  rack is out of sight above the launch carried up to it (the owner, 2026-11-07: «вверх на видеокарты… пальцем или мышью»). */
+  /** Recheck the target under a stationary pointer until scrolling or the drag ends (#672). */
   leanStep(drag) {
     drag.frame = 0;
     if (this.drag !== drag) return;
@@ -781,8 +765,7 @@ export class MachineDrag {
     return box ? { el, top: box.top, bottom: box.bottom } : null;
   }
 
-  /** What scrolls the page and where it shows: the page's body while it has more than it shows, else the document in the window; null
-   *  where neither is known. */
+  /** Use the rack body when it can scroll, otherwise the page. */
   pageOf() {
     const body = this.doc.querySelector?.(MachineDrag.PAGE);
     const box = body && Number(body.scrollHeight) > Number(body.clientHeight) + 1 ? body.getBoundingClientRect?.() : null;
@@ -792,7 +775,7 @@ export class MachineDrag {
     return root && height ? { el: root, top: 0, bottom: height } : null;
   }
 
-  begin() {
+  begin(e) {
     const { cellId, moved, lanes, fromList, part = null } = this.press;
     this.drag = { cellId, moved, lanes, part, saved: this.plan.snapshot(), key: null, result: null, beside: null };
     this.press = null;
@@ -803,6 +786,11 @@ export class MachineDrag {
     if (!part) this.aside.take(cellId, this.factsOf(cellId) || {});
     this.doc.documentElement?.classList?.add?.("machine-dragging");
     if (fromList) {
+      // A reading may replace the whole drawer. Capture after the drag threshold so taps still reach the grip.
+      if (e?.pointerType === "touch") {
+        this.drag.touchId = e.pointerId;
+        this.doc.documentElement.setPointerCapture(e.pointerId);
+      }
       MachineDrawer.show(fromList, "pinned");
       this.doc.documentElement.classList.add("machine-from-builds");
     } else if (!part) MachineDrawer.exposeMap(this.doc);
@@ -818,8 +806,7 @@ export class MachineDrag {
     if (this.tag?.style) this.tag.style.transform = `translate(${Math.round(x + 14)}px, ${Math.round(y - 12)}px)`;
   }
 
-  /** What is under the pointer: {target, occupant} — the occupant the cellId of the block there — or {block: true} for the list of models
-   *  (`BLOCK`), or {beside} — a place beside the lanes (`aside`) —, or nothing. */
+  /** Hit-test the current lane, model list or group under the captured pointer. */
   under(x, y) {
     let el = this.doc.elementFromPoint?.(x, y);
     if (!this.drag?.part && MachineDrawer.carry(this.doc, el, y)) el = this.doc.elementFromPoint?.(x, y);
@@ -832,13 +819,12 @@ export class MachineDrag {
       const block = el.closest?.('[data-t="machine-map-block"]');
       return { target: id === "ram" ? "ram" : id.replace(/^gpu-/, ""), occupant: block ? String(block.dataset.machinePick || "") : "" };
     }
-    const beside = this.aside.place(el);
+    const beside = this.aside.place(el, y);
     if (beside) return { beside };
     return el?.closest?.(MachineDrag.BLOCK) ? { block: true } : {};
   }
 
-  /** What the drag says over `what`: a plan laid there, a refusal, a place beside the lanes, or nothing. A cell carried only to the places
-   *  beside the lanes lays no plan on a lane. */
+  /** Preview a lane plan or a drawer target. A drag restricted to the drawer lays no plan. */
   over(x, y) {
     const what = this.under(x, y);
     const key = JSON.stringify(what);
@@ -888,7 +874,7 @@ export class MachineDrag {
     return ["cards", "card", "free", "unsized", "ram", "rides"].includes(verdict);
   }
 
-  up() {
+  up(e) {
     if (this.grip) {
       this.grip = null;
       this.plan.dragging = false;
@@ -898,12 +884,15 @@ export class MachineDrag {
     this.press = null;
     if (!this.drag) return;
     const { cellId, moved, result, block, saved, lanes, beside } = this.drag;
+    if (this.drag.touchId != null && (e.pointerId !== this.drag.touchId || !this.factsOf(cellId))) return this.cancel();
     // A place beside the lanes is told of the drop before `finish` lets the carry go; what it sends comes after.
     if (this.drag.part?.drop) this.drag.part.drop();
-    else if (beside) this.aside.drop(beside);
+    else if (beside) {
+      const at = Number.isFinite(e?.clientX) ? this.aside.place(this.doc.elementFromPoint(e.clientX, e.clientY), e.clientY) : beside;
+      if (at?.groupId === beside.groupId && at?.way === beside.way) this.aside.drop(beside);
+    }
     this.finish();
-    // The click that ends a drag comes at once, if it comes at all: a press and a release on different elements may give none, and
-    // the next real click must not be taken for it.
+    // Suppress only the immediate click, if any. The next press must still work.
     this.swallow = true;
     let stopping = false;
     const laid = !!result && !result.refused && !result.said;
@@ -939,6 +928,7 @@ export class MachineDrag {
     }
     if (!this.drag) return undefined;
     const { saved } = this.drag;
+    this.swallow = true;
     this.drag.part?.abort?.();
     this.finish();
     this.plan.restore(saved);

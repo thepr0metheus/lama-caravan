@@ -1,3 +1,4 @@
+import { MachineBuildsPanel } from "./machine-builds-panel.js";
 import { MachineSize } from "./machine-size.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // The head of a machine's page: who the machine is, what it does now, and where its memory goes — the map the page leads with
@@ -22,6 +23,7 @@ import { DiskPlan } from "./disk-plan.js";
 import { RackGauge } from "./rack-gauge.js";
 import { lang as pageLang, t } from "./i18n.js";
 import { CellCall } from "./cell-call.js";
+import { MachineBuildsList } from "./machine-builds-list.js";
 import { LastStop } from "./last-stop.js";
 import { LibraryLack } from "./library-lack.js";
 import { ModelCacheLine } from "./model-cache.js";
@@ -509,39 +511,8 @@ export class MachineRack {
     return group === "holds" && ram.own && ram.gb === null ? t("machineMemRamUnmeasured") : this.map.benchVerdict(server).words;
   }
 
-  /**
-   * The rows of the list beside the lanes: only three groups, in this order (the owner, issue #22: «тут надо показывать только 3 группы:
-   * запущенные, запускающиеся, остановленные сконфигурированные конфигурации текущей выбранной модели»):
-   *  1. Running — what holds memory now: the machine's running cells, once each (its measured share summed over the lanes, the largest first,
-   *     then in the order they were made), and after them the other processes the scout names, large enough to name. A cell that works is a row
-   *     whether or not it has a piece on a lane: what it holds is what its fit says, and a cell the fit cannot lay is said to have no place yet,
-   *     in words — an empty column is not the same as no place. A cell being stopped stays here until its machine frees its memory (issue
-   *     #124): its figure is what it still holds, its place where it lay when it was asked to stop, its doing that it is stopping.
-   *  2. Coming — the machine's cells on their way (copying, starting, loading, resolving), in the order they were made, as everywhere
-   *     else on the page (MachineMap.coming) — and one whose process runs and is still reading its weights (warming, issue #174, the owner:
-   *     «в "запущенных" уже та модель что слева видна как запускающаяся»): it holds memory, so its pieces lie on the lanes and its figure is
-   *     the machine's own, but its start is not over, and the list is where the operator reads which model he can already talk to.
-   *  3. Stopped ready configurations of the model picked in Models (issue #5), only while one is picked: its parked cells whose launch is whole,
-   *     each named by its model, its quant and its engine (`configRow`); its Start is the cell window's (issue #50).
-   * Every group has one form (issue #157, the owner: «у остановленных пиши их ниже своей группы, как в "Running" — ниже подписи идут те модели,
-   * которые запущены. Аналогично для запускаемых»): its caption alone on its line (`group`), and under it its rows, each naming its own model as
-   * it lies in storage — the stopped group's caption named the model once, and its rows said only «Q4_K_M · llama.cpp».
-   * A group with nothing in it is not drawn: absence is named by nothing, not a fake empty row. When all three are empty the list says "Nothing
-   * holds memory here" (RackLegend's `empty`), so the column is never blank.
-   *
-   * After the three, the machine's on-demand groups (issue #455, the owner's mockup of #453): a section each, its head naming its card as its lane
-   * does, its assemblies in it — each once: an assembly a group names stands in its group's section, in the row it would have among the three
-   * (`memberRow`), and in none of the three — and then the press that makes a group on each card no group holds (on-demand-list.js OnDemandList).
-   * Where nothing holds memory and a group stands there, the list says so before the groups, as it does alone.
-   *
-   * What stood here once and is gone (issue #22): the launch being built (it is its rail under the rack), a cell with a plan in hand (the plan is
-   * drawn on the lanes and in the chosen cell's open part), the picked model's failed and reserved cells, and the folded cells outside the library.
-   * A stopped cell is reached by picking its model, when it stands in the third group. The lanes, the ghost and the drag are unchanged.
-   *
-   * This list is the only place a cell is picked, so a cell it does not name could never be picked from here. A cell's row opens (`more`,
-   * MachinePick: the chosen cell's) with what the block of the model picked said of it and its buttons, over the page under it.
-   * @param lanes the lanes as they stand on the rack
-   */
+  /** Collect pieces once. The machine drawer has a group reading (even while loading).
+   *  A detached rack without a drawer retains the memory legend for the picked model. */
   legend(lanes) {
     const map = this.map;
     // What the lanes hold, holder by holder: the cells' measured pieces and the other processes named, and apart from them the dashes of a cell to
@@ -582,6 +553,7 @@ export class MachineRack {
       const places = map.serverOf(cellId)?.stopping?.places;
       if (places?.length) holder.places = places;
     }
+    if (map.groups) return MachineBuildsList.rows(map, holders, dashes);
     const made = ({ note }) => map.madeAt(note.cellId);
     // A cell before another holder, each by its figure then its made order: the order the owner chose for what holds memory (variant Б, 2026-11-08).
     const rank = ({ note }) => (note.cellId ? 0 : 1);
@@ -589,44 +561,21 @@ export class MachineRack {
     // The two flags are how a note says what its cell's phase is: `coming` — nothing of it weighed yet, `loading` — a process that holds
     // memory while its start is not over (issue #98, and warming with #174). A cell on its way goes to the second group whatever its figure.
     const onItsWay = ({ note }) => !!(note.coming || note.loading);
-    // The assemblies of the machine's on-demand groups stand in their group's section, and in none of the three (issue #455): one row each.
-    const grouped = map.groups ? map.groups.members() : new Set();
-    const own = (cellId) => !grouped.has(String(cellId ?? ""));
-    const mine = all.filter(({ note }) => own(note.cellId));
-    const running = mine.filter((h) => !onItsWay(h)).sort((a, b) => rank(a) - rank(b) || b.gb - a.gb || made(a) - made(b)).map((h) => this.holderRow(h));
-    const coming = mine.filter(onItsWay).sort((a, b) => made(a) - made(b)).map((h) => this.holderRow(h));
+    const running = all.filter((h) => !onItsWay(h)).sort((a, b) => rank(a) - rank(b) || b.gb - a.gb || made(a) - made(b)).map((h) => this.holderRow(h));
+    const coming = all.filter(onItsWay).sort((a, b) => made(a) - made(b)).map((h) => this.holderRow(h));
     const rows = [];
     if (running.length) rows.push(this.group("running", t("machineLegendRunning")), ...running);
     if (coming.length) rows.push(this.group("coming", t("machineLegendComing")), ...coming);
     if (map.picked) {
       // Stopped assemblies (issue #5, #67): the picked model's parked cells whose launch is whole and can start again. A cell with a plan in
       // hand stands here too — its plan is drawn on the lanes and in the cell window, not as a row of its own (issue #22).
-      const ready = map.cellsMade().filter((s) => MachineMap.pickedReady(s, map.cells.get(MachineMap.idOf(s)), map.picked) && own(MachineMap.idOf(s)));
+      const ready = map.cellsMade().filter((s) => MachineMap.pickedReady(s, map.cells.get(MachineMap.idOf(s)), map.picked));
       if (ready.length) {
         rows.push(this.group("picked-configs", t("machineLegendStoppedReady", { n: String(ready.length) })));
         rows.push(...ready.map((server) => this.configRow(server, dashes)));
       }
     }
-    if (!map.groups) return rows;
-    const groups = map.groups.items({ rowOf: (cellId) => this.memberRow(cellId, holders, dashes), cardOf: (index) => map.cardLabel(index) });
-    // Nothing holds memory, and the groups stand in the list: the words the list says alone are said before them, so a list that holds only a group
-    // of stopped assemblies does not read as one that has nothing to say of the machine's memory.
-    if (!all.length && groups.length) rows.push({ key: "note:empty", note: t("machineLegendEmpty") });
-    return [...rows, ...groups];
-  }
-
-  /** The row of an assembly of an on-demand group, in its group's section (issue #455): while it holds memory or is on its way, the very row it would
-   *  have among the running or the coming. The group puts the call's words in the name's line (on-demand-list.js). While the assembly stands,
-   *  it has the row of a stopped assembly with no figure and the hook of a group's row, `on-demand-list-row`.
-   *  null — the machine lists no such assembly. */
-  memberRow(cellId, holders, dashes) {
-    const holder = holders.get(String(cellId));
-    if (holder) return this.holderRow(holder);
-    const server = this.map.serverOf(cellId);
-    if (!server) return null;
-    const id = escapeHtml(MachineMap.idOf(server));
-    return { ...this.standingRow(server, dashes), figure: "", t: "on-demand-list-row",
-             pick: `data-machine-pick="${id}" data-t="on-demand-list-row" data-t-id="${id}"` };
+    return rows;
   }
 
   /** What the row of the cell `cellId` wears for the drag into the machine's on-demand groups and out of them (issue #456): the grip, with
@@ -661,7 +610,8 @@ export class MachineRack {
   holderRow({ note, gb, pieces, places }) {
     const map = this.map;
     const server = map.serverOf(note.cellId);
-    const figure = MachineRack.figure(gb, note.coming);
+    // With no measured pieces the drawer only knows the fit forecast (#733).
+    const figure = MachineRack.figure(gb, note.coming || (map.groups && note.cellId && !pieces.length));
     const first = [note.name, figure].filter(Boolean).join(" · ");
     // The row of «Running» is where a squeezed assembly is read, and its column is too narrow for more than the figures:
     // the row's hover gives the limits and, while they squeeze the cell, what that does to the build (#204).
@@ -717,14 +667,14 @@ export class MachineRack {
     return as === "launch" ? row : { ...row, ...this.opened(server) };
   }
 
-  /** The row of a stopped assembly (issue #5, #69): the picked model's parked launch, compact as a running row — one template and one height
+  /** The row of a stopped assembly (issue #5, #69): a parked launch, compact as a running row — one template and one height
    *  for every phase. A press on it opens the cell window at the bottom left (issue #50), which carries the identity hash and the let-go (×)
    *  beside ✎/Start (issue #68); the row itself opens nothing and keeps no ▴. It is picked and laid as any stopped cell (`standingRow`'s pick,
    *  figure, place and hover); only its name and its key are its own. It names its model as a running row does — as the model lies in storage,
    *  vendor/model · quant (`standingRow`'s name, `fullNamed`) — and its engine after it, which tells two assemblies of one model and one quant
    *  apart (issue #157: the group's caption named the model once, and the row said only «Q4_K_M · llama.cpp»). After its figure it says when it
    *  last stopped, short, and whole in the hover — that it never ran, or that nobody knows, where that is so (issue #158, `lastStopOf`). */
-  configRow(server, dashes) {
+  configRow(server, dashes, undated = "") {
     const cellId = MachineMap.idOf(server);
     const id = escapeHtml(cellId);
     const cell = this.map.cells.get(cellId) || {};
@@ -735,7 +685,7 @@ export class MachineRack {
     const twin = this.map.twinOf(server);
     const name = twin ? `${words} · ${t("machineConfigSame", { cell: twin })}` : words;
     const stop = this.map.lastStopOf(server);
-    const when = { words: stop.short(), title: stop.whole(),
+    const when = { words: stop.at === null && undated ? undated : stop.short(), title: stop.whole(),
                    attrs: `data-t="machine-map-stopped" data-t-id="${id}" data-t-state="${stop.state}"${stop.at === null ? "" : ` data-at="${stop.at}"`}` };
     return { ...base, key: `cfg:${cellId}`, name, when, t: "machine-map-config", tId: cellId,
              pick: `data-machine-pick="${id}" data-t="machine-map-config" data-t-id="${id}"`, itemAttrs: `data-machine-config-row="${id}"` };
@@ -813,7 +763,7 @@ export class MachineMap {
   /** Whether the machine waits for its first report since the controller started (issue #105): a record read from the controller's file, no
    *  figure of it said yet. Its band says so, and its lanes: none of their figures stands for one. */
   static waits(node) {
-    return node?.role === "host" && !!node?.waiting;
+    return MachineBuildsList.waits(node);
   }
 
   /** A cell's own name, its cellId: what the page keys it by — its blocks, its row, its choice, its plan. The launch being built under the
@@ -855,10 +805,7 @@ export class MachineMap {
     return MachineMap.COMING.includes(String(phase || "")) ? "coming" : "bench";
   }
 
-  /** Whether `server` is a stopped assembly of the model picked in the list of models (`picked`, the name the list gives it; "" while none
-   *  is), by the name the list gives the model the cell runs (`listed` of `facts`, what the board's builder said of it). These are the only
-   *  stopped cells the list beside the rack names, in its third group (MachineRack.legend, issue #5): one rule for the list and for the
-   *  choice the page keeps of a cell that stands (MachinePick.unseen, issue #130). */
+  /** The stopped model the builder still has selected (#130). The drawer lists all models (#733). */
   static pickedReady(server, facts, picked) {
     const model = String(picked ?? "");
     return model !== "" && MachineMap.phase(server) === "stopped" && String(facts?.listed ?? "") === model;
@@ -885,16 +832,16 @@ export class MachineMap {
    * @param chosen the cellId chosen on the map, or ""
    * @param launch the launch being built under the map (machine-build.js, MachineBuild.server): no cell yet, standing under the builder's
    *   key, or null. The map lays it as it lays a cell that stands — its ghost, its places, its plan — and no list counts it: it is in no
-   *   total, in nothing the machine runs; the list beside the rack names it first.
-   * @param picked the model picked in the list of models, named as the list names it (its folder), or "": the list beside the rack names its
-   *   stopped assemblies under its name (issue #5, issue #22)
+   *   total, in nothing the machine runs.
+   * @param picked the model picked in the list of models, named as the list names it (its folder), or "". Only the detached rack
+   *   limits its stopped rows to this model (#733).
    * @param calls cellId → CellCall: the cells that answer a request now (cell-call.js CellCalls, read by topology-nodes.js machineHeadOf)
    * @param engines the runner registry's rows, as the launch builder reads them (topology-nodes.js machineHeadOf): what the mark of a cell's
    *   engine in its row is drawn by (`engineMark`, issue #156); none, every mark is the neutral one
    * @param when {lang, now, timeZone}: the page's language and its moment, ms, that a stopped assembly's last stop is said by (`lastStopOf`,
    *   issue #158); the zone the browser's own when none is given
    * @param groups the machine's on-demand groups as the list beside the lanes draws them (on-demand-list.js OnDemandList, read by topology-nodes.js
-   *   machineHeadOf, issue #455): a section of the list each, after its own, and the assemblies they name taken out of its own; none (a drawing
+   *   machineHeadOf, issue #455): the first sections of the list, followed by assemblies outside those groups. None (a drawing
    *   that is no page's), the list as it was
    */
   constructor(node, { owners = () => [], cells = new Map(), chosen = "", plan = null, launch = null, picked = "", calls = new Map(),
@@ -1301,12 +1248,12 @@ export class MachineMap {
   }
 
   /** The lanes and the list in the Assemblies panel update separately (MachineHeadLive). */
-  lanesHtml(lanes = this.lanes(), rows = this.rack.legend(lanes)) {
+  lanesHtml(lanes = this.lanes()) {
     return `<div class="machine-rack-lanes ui-lanes">${this.rackLanesHtml(lanes)}</div>`;
   }
 
   rackListHtml(rows = this.rack.legend(this.lanes())) {
-    return `<div class="machine-rack-list">${this.legendHtml(rows)}</div>`;
+    return `<div class="machine-rack-list">${this.legendHtml(rows)}<p role="status" data-build-no-results hidden>${escapeHtml(t("buildsNone"))}</p></div>`;
   }
 
   /** What stands inside the rack's column of lanes: the heads of their figures and the lanes. */
@@ -1688,12 +1635,10 @@ export class MachineMap {
  * has been silent.
  */
 export class MachineBand {
-  /** The phase of a cell whose start failed: what the count beside the band names (issue #95). */
-  static FAILED = "error";
-
   /** `nameOf` (server) → the cell as the page names it (MachineMap.cellName); with none told, its cellId. `chosen`: the cellId chosen on the
    *  page, "" for none — the count of cells in error leads to the one after it. */
-  constructor(node, { age = () => "", nameOf = (server) => MachineMap.idOf(server), chosen = "" } = {}) {
+  constructor(node, { age = () => "", nameOf = (server) => MachineMap.idOf(server), chosen = "", groups = null } = {}) {
+    this.groups = groups;
     this.node = node || {};
     this.age = age;
     this.nameOf = nameOf;
@@ -1701,19 +1646,13 @@ export class MachineBand {
   }
 
   counts() {
-    const cells = (this.node.servers || []).filter((s) => s && MachineMap.idOf(s) && MachineMap.phase(s) !== "reserved");
-    const running = cells.filter((s) => MachineMap.phase(s) === "running").length;
-    const starting = cells.filter((s) => CellMemory.onItsWay(MachineMap.phase(s)));
-    // Being stopped, until its machine frees its memory (MachineMap.holds, issue #124): no machine is idle while a card still holds a cell's 31 GB.
-    const stopping = cells.filter((s) => MachineMap.phase(s) === "stopping");
-    const failed = cells.filter((s) => MachineMap.phase(s) === MachineBand.FAILED);
-    return { cells: cells.length, running, coming: starting.length, starting, stopping, failed };
+    return MachineBuildsList.counts(this.node, this.groups);
   }
 
   /** The cells a busy band speaks of, with the keys of its words: the ones on their way, else the ones being stopped — a start is what the
    *  operator waits for, and a stop beside it says itself in its row. null in any other tone. */
   moving() {
-    if (this.tone() !== "busy") return null;
+    if (this.tone() !== "busy" || this.counts().checking) return null;
     const { starting, stopping } = this.counts();
     return starting.length ? { cells: starting, one: "machineBandStartingOne", many: "machineBandStarting", names: "machineBandStartingNames" }
       : { cells: stopping, one: "machineBandStoppingOne", many: "machineBandStopping", names: "machineBandStoppingNames" };
@@ -1772,7 +1711,8 @@ export class MachineBand {
     // One cell on its way is named: "Starting 1" sent the owner looking for which one (2026-10-26); one being stopped, the same way.
     if (moving?.cells.length === 1) return t(moving.one, { name: this.nameOf(moving.cells[0]), m: running, k: cells });
     if (moving) return t(moving.many, { n: moving.cells.length, m: running, k: cells });
-    if (tone === "good") return t("machineBandRunning", { n: running, m: cells });
+    const counts = this.counts();
+    if (tone === "good" || counts.checking || counts.reported) return MachineBuildsList.summary(counts);
     return cells ? t("machineBandIdle") : t("machineBandEmpty");
   }
 
@@ -1888,13 +1828,12 @@ export class MachineHead {
     this.build = build;
     // The engines the launch builder may offer, as the board's builder told them (topology-nodes.js machineHeadOf); none, no builder.
     this.runners = runners;
-    // The list beside the rack names the picked model's stopped assemblies: the map is told which model that is (issue #5, issue #22). Each row
-    // wears its engine's mark by the registry's rows the builder reads (issue #156).
+    // The detached memory legend still follows the picked model. The drawer uses the full group reading.
     this.map = new MachineMap(this.node, { owners, cells, chosen, plan, launch, picked: choice?.picked || "", calls, engines: runners?.rows || [],
                                           groups });
     this.map.workspace = !!runners;
     this.map.inspected = build?.inspected || "";
-    this.band = new MachineBand(this.node, { age, nameOf: (server) => this.map.cellName(server), chosen: this.map.chosen });
+    this.band = new MachineBand(this.node, { groups, age, nameOf: (server) => this.map.cellName(server), chosen: this.map.chosen });
     this.reserving = !!reserving;
     this.oldScout = String(oldScout || "");
   }
@@ -1938,7 +1877,7 @@ export class MachineHead {
   html() {
     const tools = `${this.map.keyHtml()}<div class="machine-tools">${this.band.html()}${this.band.errorsHtml()}${this.menu()}</div>`;
     const models = this.models();
-    const drawer = new MachineDrawer(models.listHtml(), this.side || new MachineSide().html(), this.map.rackListHtml(), this.band.counts());
+    const drawer = new MachineDrawer(models.listHtml(), this.side || new MachineSide().html(), this.map.rackListHtml(), this.band.counts(), this.node);
     const grid = `<div class="machine-grid"><div class="machine-top">${this.map.html()}${models.buildHtml()}</div></div>`;
     return new Frame({ kind: "page", tag: "div", title: String(this.node.name || this.node.id || ""), facts: this.facts(),
                        // The passport's chips, in the board's order: the scout's, then the hottest sensor's (`heatHtml`).
@@ -1987,14 +1926,9 @@ export class MachinePick {
     return this.cellId !== "" && String(cellId ?? "") === this.cellId;
   }
 
-  /** Whether the cell `cellId` of machine `node` (as the page reads it, machinePageView) stands — stopped, in error, reserved
-   *  (MachineMap.groupOf) — and the page shows it nowhere but in its dashes on the lanes: the list beside the rack does not name it with `model` picked (MachineMap.pickedReady), and the
-   *  launch block does not show it (`inspected`, machine-build.js MachineBuild.inspected). Such a cell goes (issue #130): picking another model
-   *  empties the launch block (MachineBuild.follow), and c22007's «≈8.8» and «≈11.7 free» stood on GPU 0 through that model's Engine, Quant
-   *  and Settings steps. A cell in error chosen from the band's count (issue #95) is shown in the launch block whatever model is picked, and
-   *  stays while it is: a rule of the model alone let it go on the drawing its own press asked for, and the count opened nothing. A cell that
-   *  works stands among the running, and one being stopped holds its memory there until its machine frees it (issue #124); the launch being
-   *  built is no cell of the machine. A cell nothing is known of is let be: no rule says whose it is. */
+  /** Changing models clears stale dashes and plans for a standing assembly (#130).
+   *  A cell still inspected in the builder stays chosen, even in error or outside the library (#95).
+   *  The drawer's visibility is independent of this rule (#733). */
   unseen(node, cellId, { model = "", inspected = "" } = {}) {
     const id = String(cellId ?? "");
     const server = id ? (node?.servers || []).find((s) => MachineMap.idOf(s) === id) : null;
@@ -2378,10 +2312,16 @@ export class MachineHeadLive {
     // writes — the two must read the same rows, or a figure lands in a caption.
     const drawn = [...(root?.querySelectorAll?.(".ui-legend-row") || [])].filter((row) => row.dataset?.t);
     rows.filter((row) => row.t).forEach((row, j) => {
+      if (row.build) return;
       const el = drawn[j];
       if (!el) return;
       MachineHeadLive.text(el.querySelector?.(".ui-legend-figure"), row.figure);
       if (el.title !== row.title) el.title = row.title;
+      if (row.phase && row.when) {
+        const when = el.querySelector?.(".ui-legend-when");
+        MachineHeadLive.text(when, row.when.words);
+        MachineHeadLive.title(when, row.when.title);
+      }
       // The copy's share fills the row in place (issue #39); done, the fill goes and the row reads normal.
       if (row.fill != null) {
         el.classList?.toggle?.("is-filling", true);
@@ -2462,15 +2402,18 @@ export class MachineHeadLive {
     if (map) {
       const lanes = head.map.lanes();
       const rows = head.map.rack.legend(lanes);
-      const html = head.map.lanesHtml(lanes, rows);
+      const html = head.map.lanesHtml(lanes);
       // The list stands outside the map now (issue #36): read it and the figures from the page when the page holds the
       // lanes; a scope that is only the map (a drawing of it alone) keeps the old read.
       const scope = root?.querySelector?.(".ui-lane") ? root : map;
       const list = scope.querySelector?.("[data-machine-legend]");
       // The list moves by itself too (issue #455): an on-demand group's assemblies come, go and change their order by the controller's turn while
       // the lanes stand as they were, so a list whose items are not the rows' is written again whether the lanes moved or not.
-      const relisted = !!list && MachineHeadLive.keysOf(list) !== MachineHeadLive.keys(rows);
-      if (this.lanes.get(map) !== html || relisted) {
+      const relisted = !!list && !MachineBuildsPanel.update(list, rows, root, head, MachineDrawer) && MachineHeadLive.keysOf(list) !== MachineHeadLive.keys(rows);
+      // A start can progress without changing a lane or moving a row (#733).
+      const phases = rows.map(row => row.phase).join("|");
+      const last = this.lanes.get(map);
+      if (!last || last.html !== html || last.phases !== phases || relisted) {
         const box = map.querySelector?.(".machine-rack-lanes");
         if (box && list) {
           // The lanes have only buttons the document listens for: written whole when their blocks change. The list keeps its elements (`relist`).
@@ -2490,7 +2433,7 @@ export class MachineHeadLive {
         } else {
           map.innerHTML = html;
         }
-        this.lanes.set(map, html);
+        this.lanes.set(map, { html, phases });
       }
       // The drops along the blocks of the cells that answer (rack-flow.js), by what the blocks say now; the monitor's tick draws them each second too.
       RackFlow.draw(map.querySelector?.(".machine-rack-lanes"));
@@ -2627,6 +2570,7 @@ export class MachinePanes {
 
   static replace(root, html) {
     MACHINE_BUILD.train?.remember(root);
+    const builds = MachineBuildsPanel.remember(root.querySelector?.(".machine-builds"));
     const tops = MachinePanes.read(root);
     const lefts = MachinePanes.readStrips(root);
     const typing = MachinePanes.typing(root);
@@ -2641,8 +2585,9 @@ export class MachinePanes {
     MachinePick.follow(root?.querySelector?.("[data-machine-legend]"));
     if (open?.dataset?.open && !typing?.drawer) {
       const tab = root.querySelector(`#${open.id}`);
-      if (tab) MachineDrawer.show(tab, open.dataset.open);
+      if (tab) MachineDrawer.show(tab, open.dataset.open, true);
     }
+    MachineBuildsPanel.restore(root, builds);
     MachinePanes.resume(root, typing);
   }
 }

@@ -294,12 +294,13 @@ def test_on_demand_drop():
     check(declared(narrow, ".machine-dragging .machine-top").get("min-height") == "100dvh"
           and "min-height" not in declared(narrow, ".machine-top"),
           "a narrow page can scroll the map to the top even with an empty builder, only while dragging")
-    slot = rules.get(".machine-rack-list .on-demand-list-item--drop", {})
-    overlay = rules.get(".on-demand-list-drop", {})
-    check(slot.get("height") == "0" and slot.get("position") == "relative" and overlay.get("position") == "absolute",
-          "the on-demand drop hint is out of flow in its zero-height slot")
-    for selector in (".on-demand-list-item--in[data-od-list-replaced] > *", ".on-demand-list-empty[data-od-list-replaced]"):
-        check(rules.get(selector, {}).get("visibility") == "hidden", f"the drag hides {selector} while retaining its height")
+    # #733. Both frames cover existing rows without inserting a slot or intercepting pointer events.
+    for selector in (".on-demand-list-drop", ".on-demand-list-out"):
+        overlay = rules.get(selector, {})
+        check(overlay.get("position") == "absolute" and overlay.get("inset") == "0"
+              and overlay.get("pointer-events") == "none" and overlay.get("overflow") == "visible",
+              f"{selector} is out of flow, leaves the section hittable and shows the full notice")
+    check("data-od-list-replaced" not in css, "dragging keeps members and the empty state visible at full height")
     row = rules.get(".machine-rack-list .ui-legend-row", {})
     estimate = rules.get(".machine-rack-list .ui-legend-row.ui-lane-c--estimate", {})
     check(row.get("height") == estimate.get("height") == "18px",

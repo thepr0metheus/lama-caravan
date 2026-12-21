@@ -11,7 +11,7 @@ import { setState, state, topology, ui } from "./state.js";
 import { renderProjectGitBranch } from "./system-panels.js";
 import { proxyTelemetrySummary, refreshTopologyActivityState } from "./topology-activity.js";
 import { topologyPointerDrag } from "./topology-dnd.js";
-import { activeView, refreshTopology, renderAll } from "./topology-render.js";
+import { activeView, patchMachinePage, refreshTopology, renderAll } from "./topology-render.js";
 import { $, api, escapeHtml, toast } from "./utils.js";
 
 export let liveRefreshTimer = null;
@@ -340,8 +340,8 @@ export async function refreshSystemMonitor() {
   try {
     await MONITOR_PACE.poll(async () => {
       ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
-      // Read the groups before the monitor updates the list beside the lanes and the queue on Routing.
-      await refreshOnDemand();
+      if (BOARD_VIEW.isMachine) void refreshOnDemand();
+      else await refreshOnDemand();
       renderSystemMonitor(ui.latestSystemMonitor);
     });
   } catch (err) {
@@ -356,34 +356,78 @@ export function startSystemMonitor() {
   systemMonitorTimer = setInterval(refreshSystemMonitor, MONITOR_BEAT_MS);
 }
 
-/** The groups of assemblies that share a machine's cards by turns (issue #304): read on the monitor's beat, because both of the
- *  screens that show them — the groups beside the machine's lanes and the queue's reason on Routing — count seconds, and read nowhere else:
- *  a page that draws neither asks for nothing. The beat is a second, the groups do not move that fast: a reading is taken when the
- *  last one is older than ON_DEMAND_BEAT_MS. The figures that tick — how much of the slice is gone, how long a wait has waited —
- *  are worked out of the reading's own moments against the page's clock, so they keep moving between the readings.
- *
- *  A controller that does not answer is held as what it is: the last answer stays where it is, and where there never was one the
- *  screens say they are reading or that the controller does not answer — never "no groups". */
-export async function refreshOnDemand(force = false) {
-  if (!(BOARD_VIEW.isMachine || window.ROUTER_STANDALONE)) return;
-  if (onDemandInflight) {
-    if (!force) return;
-    // That request may have started before the write. Its result cannot settle a write.
-    await onDemandInflight;
-    return refreshOnDemand(true);
+// One reader on the existing monitor beat. Opening and gestures share a preview in flight.
+// A write always needs a later read, even if the panel has since closed.
+class GroupRead {
+  constructor(extended) {
+    this.extended = extended;
+    this.host = BOARD_VIEW.machine;
   }
-  const held = ui.latestOnDemand;
-  if (!force && held && Date.now() - held.at < ON_DEMAND_BEAT_MS) return;
-  // A forced reading follows a write the operator made, and waits for no pace; the beat's reading waits after a failure (issue #735).
-  if (!force && !ON_DEMAND_PACE.due()) return;
-  const read = () => api("/api/on-demand/groups", { signal: AbortSignal.timeout(4000) });
-  onDemandInflight = (force ? read() : ON_DEMAND_PACE.poll(read)).then((answer) => {
-    ui.latestOnDemand = { answer, at: Date.now() };
-  }).catch((err) => {
-    if (!ui.latestOnDemand?.answer) ui.latestOnDemand = { answer: null, error: String(err?.message || err), at: Date.now() };
-  }).finally(() => { onDemandInflight = null; });
-  await onDemandInflight;
-  return !!ui.latestOnDemand?.answer && ui.latestOnDemand !== held;
+
+  static start(force) {
+    const machine = BOARD_VIEW.isMachine;
+    if (!machine && !window.ROUTER_STANDALONE) return;
+    const previous = onDemandInflight;
+    const extended = machine && !!(force || document.querySelector?.("#machine-edge-builds[data-open]"));
+    if (previous && force !== true && previous.host === BOARD_VIEW.machine && (!extended || previous.extended)) return previous.done;
+    if (!force && !ON_DEMAND_PACE.due()) return;
+    if (!force && ui.latestOnDemand && Date.now() - ui.latestOnDemand.at < ON_DEMAND_BEAT_MS) return;
+    const next = onDemandInflight = new GroupRead(extended);
+    next.done = next.read(previous, force);
+    return next.done;
+  }
+
+  // A plain reading has no process reports. Keep uncertainty for the same membership
+  // until the scout reports again, without retaining a transfer decision or revision.
+  retain(answer, held, seen) {
+    if (this.extended || !this.host || !held?.answer || (seen && seen > (held.seen || 0))) return;
+    const previous = new Map(held.answer.groups.filter(g => g?.id).map(g => [g.id, g]));
+    for (const group of answer.groups) {
+      const before = previous.get(group?.id);
+      if (!before || before.hostId !== group.hostId || !Array.isArray(before.cells) || !Array.isArray(group.cells)) continue;
+      const runs = new Map(before.cells.filter(c => !c?.gone && c?.run).map(c => [c.cellId, c.run]));
+      for (const cell of group.cells) {
+        const run = runs.get(cell?.cellId);
+        if (!cell || cell.gone || cell.run || !run) continue;
+        if (["unknown", "leaving", "failed", "stopped"].includes(run.state)) cell.run = { state: run.state, card: run.card, error: run.error };
+      }
+    }
+  }
+
+  // Reject unusable replies inside the pace, before the page recovers its last picture.
+  async fetch() {
+    const path = "/api/on-demand/groups" + (this.extended ? "?hostId=" + encodeURIComponent(this.host) + "&transfers=1" : "");
+    const answer = await api(path, { signal: AbortSignal.timeout(4000) });
+    if (!Array.isArray(answer?.groups) || answer.ok === false) throw new Error(t("machineBuildsUnknown"));
+    return answer;
+  }
+
+  async read(previous, force) {
+    if (previous) await previous.done;
+    if (onDemandInflight !== this) return false;
+    const held = ui.latestOnDemand;
+    let result;
+    try {
+      // A gesture or a write waits for the previous request, but skips the automatic retry delay.
+      const answer = force ? await this.fetch() : await ON_DEMAND_PACE.poll(() => this.fetch());
+      if (force) ON_DEMAND_PACE.reset();
+      const seen = topology?.nodes?.find(node => node.id === this.host)?.lastSeen;
+      this.retain(answer, held, seen);
+      result = { answer, seen, extended: this.extended };
+    } catch (err) {
+      result = { ...held, answer: held?.answer || null, error: String(err?.message || err) };
+    }
+    if (onDemandInflight !== this) return false;
+    onDemandInflight = null;
+    if (ui.latestOnDemand !== held || this.host !== BOARD_VIEW.machine) return false;
+    ui.latestOnDemand = { ...result, at: Date.now() };
+    if (BOARD_VIEW.isMachine) patchMachinePage();
+    return !result.error;
+  }
+}
+
+export async function refreshOnDemand(force = false) {
+  return GroupRead.start(force);
 }
 
 export function stopSystemMonitor() {
@@ -399,7 +443,8 @@ export async function refreshTopologyMonitor() {
       // restart) leaves the pace's reading on its way for good and silently
       // kills this poll loop until the page is reloaded.
       ui.latestSystemMonitor = mergeMonitor(await api(monitorUrl(), { signal: AbortSignal.timeout(4000) }));
-      await refreshOnDemand();
+      if (BOARD_VIEW.isMachine) void refreshOnDemand();
+      else await refreshOnDemand();
       if (topology && !topologyPointerDrag) {
         refreshTopologyActivityState();
       }

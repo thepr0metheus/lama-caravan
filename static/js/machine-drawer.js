@@ -1,3 +1,4 @@
+import { MachineBuildsPanel } from "./machine-builds-panel.js";
 import { CaravanIcon } from "./caravan-icons.js";
 // The machine's three edge panels (#491, #671). Hover and keyboard focus preview a panel. A press pins it until dismissal.
 // The state lives on the tab, so a closed tab can retain keyboard focus without reopening via the board monitor's :focus-within.
@@ -10,19 +11,21 @@ export class MachineDrawer {
   static BUILDS = "#machine-edge-builds[data-open]";
   static DISK = '[data-t="machine-edge-panel"][data-t-id="disk"]';
 
-  constructor(models, disk, builds, counts) {
-    Object.assign(this, { models, disk, builds, counts });
+  constructor(models, disk, builds, counts, node) {
+    Object.assign(this, { models, disk, builds, counts, node });
   }
 
   tab(id, title, hint, content, panelClass = "") {
     const label = escapeHtml(t(title));
     const key = "machine-edge-" + id;
+    const builds = id === "builds";
+    const heading = builds ? MachineBuildsPanel.head(this.node, this.counts, label) : label;
     return `<section id="${key}" class="edge-tab" data-t="machine-edge-tab" data-t-id="${id}">`
       + `<button type="button" class="edge-label" aria-expanded="false" aria-controls="${key}-panel" title="${escapeHtml(t(hint))}">`
       + `<span>${label}</span>${id === "builds" ? MachineDrawer.dot(this.counts) : ""}</button>`
       + `<div id="${key}-panel" class="edge-panel${panelClass}" data-t="machine-edge-panel" data-t-id="${id}" role="region" aria-label="${label}">`
-      + `<div class="machine-panel-head">${label}<button type="button" data-drawer-close aria-label="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button></div>`
-      + `${content}</div></section>`;
+      + `<div class="machine-panel-head">${heading}<button type="button" data-drawer-close aria-label="${escapeHtml(t("close"))}">${CaravanIcon.html("close")}</button></div>`
+      + (builds ? MachineBuildsPanel.controls() : "") + content + (builds ? MachineBuildsPanel.foot() : "") + "</div></section>";
   }
 
   static status({ running, cells }) {
@@ -42,12 +45,14 @@ export class MachineDrawer {
       + "</aside>";
   }
 
-  static show(tab, mode) {
+  static show(tab, mode, restoring = false) {
+    const opening = !restoring && mode && !tab.dataset.open && tab.id === "machine-edge-builds";
     for (const other of tab.parentElement.querySelectorAll(MachineDrawer.TAB)) {
       if (other === tab && mode) other.dataset.open = mode;
       else delete other.dataset.open;
       other.querySelector(".edge-label").setAttribute("aria-expanded", String(other === tab && !!mode));
     }
+    if (opening) tab.dispatchEvent(new CustomEvent("builds-open", { bubbles: true }));
   }
 
   static close(tab) {
@@ -56,6 +61,7 @@ export class MachineDrawer {
   }
 
   static bind(doc, layerAbove) {
+    MachineBuildsPanel.bind(doc);
     const open = () => doc.querySelector(MachineDrawer.OPEN);
     const dragging = () => doc.documentElement.classList.contains("machine-dragging");
     doc.addEventListener("pointerover", (e) => {
@@ -131,9 +137,10 @@ export class MachineDrawer {
   static focused(root, control) {
     const tab = control?.closest?.(MachineDrawer.TAB);
     if (!tab || !root?.contains?.(tab)) return null;
-    return { tab: tab.dataset.tId, mode: tab.dataset.open, hook: control.dataset.t, id: control.dataset.tId,
+    const grip = control.matches(".ui-legend-grip") && control.closest("[data-build-id]")?.dataset.buildId;
+    return { grip, pick: control.dataset.machinePick, density: control.dataset.buildDensity, fold: control.dataset.buildFold, tab: tab.dataset.tId, mode: tab.dataset.open, hook: control.dataset.t, id: control.dataset.tId,
              close: control.matches("[data-drawer-close]"), menu: control.closest(".ui-menu")?.dataset.tId,
-             action: control.dataset.odListPress, cell: control.dataset.odListCell,
+             action: control.dataset.odListPress, group: control.dataset.odListGroup, cell: control.dataset.odListCell,
              figure: control.dataset.odListFigure ? control : null };
   }
 
@@ -141,7 +148,7 @@ export class MachineDrawer {
     const menu = [...tab.querySelectorAll(".ui-menu")].find((el) => el.dataset.tId === focus.menu);
     if (!menu) return null;
     const item = focus.action && [...menu.querySelectorAll("[data-od-list-press]")].find((el) =>
-      el.dataset.odListPress === focus.action && el.dataset.odListCell === focus.cell && !el.disabled && !el.closest("[hidden]"));
+      el.dataset.odListPress === focus.action && el.dataset.odListCell === focus.cell && el.dataset.odListGroup === focus.group && !el.disabled && !el.closest("[hidden]"));
     return item || menu.querySelector("[data-ui-menu-toggle]");
   }
 
@@ -157,8 +164,12 @@ export class MachineDrawer {
   static resume(root, focus) {
     const tab = [...root.querySelectorAll(MachineDrawer.TAB)].find((el) => el.dataset.tId === focus.tab);
     if (!tab) return;
-    MachineDrawer.show(tab, focus.mode);
+    MachineDrawer.show(tab, focus.mode, true);
     const control = focus.close ? tab.querySelector("[data-drawer-close]")
+      : focus.grip ? [...tab.querySelectorAll("[data-build-id]")].find(el => el.dataset.buildId === focus.grip)?.querySelector(".ui-legend-grip")
+      : focus.pick ? [...tab.querySelectorAll("[data-machine-pick]")].find(el => el.dataset.machinePick === focus.pick)
+      : focus.density ? [...tab.querySelectorAll("[data-build-density]")].find(el => el.dataset.buildDensity === focus.density)
+      : focus.fold ? [...tab.querySelectorAll("[data-build-fold]")].find(el => el.dataset.buildFold === focus.fold)
       : focus.figure ? MachineDrawer.figureControl(tab, focus.figure)
       : focus.menu ? MachineDrawer.menuControl(tab, focus)
       : focus.hook && [...tab.querySelectorAll("[data-t]")].find((el) => el.dataset.t === focus.hook && el.dataset.tId === focus.id && !el.hidden);

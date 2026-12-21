@@ -153,11 +153,15 @@ export class OnDemandGroup {
     return Array.isArray(this.raw.admits) ? this.raw.admits.filter((row) => row?.cellId) : null;
   }
 
+  /** Missing or filtered-out members are not a confirmed empty group. */
+  get completeMembers() {
+    return !this.unreadable && !!this.id && !!this.hostId && Array.isArray(this.raw.cells) && this.cells.length === this.raw.cells.length;
+  }
+
   /** A confirmation belongs to this group, membership and card assignment. Ignore transient loads and reservations:
    *  the controller checks the actual booking when asked to start. Never accept a partial reading as an empty group. */
   get launchKey() {
-    if (this.unreadable || !this.id || !this.hostId || this.on === null || !Array.isArray(this.raw.cells)
-        || this.cells.length !== this.raw.cells.length || !Array.isArray(this.raw.cards) || !this.raw.cards.length
+    if (!this.completeMembers || this.on === null || !Array.isArray(this.raw.cards) || !this.raw.cards.length
         || !this.raw.cards.every(card => Number.isInteger(card) && card >= 0)) return null;
     return JSON.stringify([this.hostId, this.id, this.on, this.cards, this.cells.map(cell => [cell.cellId, !!cell.gone]).sort()]);
   }
@@ -228,7 +232,7 @@ export class OnDemandGroup {
 export class OnDemand {
   /** `answer` — the body of `GET /api/on-demand/groups`; `now` — the page's clock in seconds. */
   static of(answer, now = null) {
-    return new OnDemand(((answer && answer.groups) || []).map((group) => new OnDemandGroup(group, now)), now);
+    return new OnDemand((Array.isArray(answer?.groups) ? answer.groups : []).map((group) => new OnDemandGroup(group, now)), now);
   }
 
   constructor(groups, now = null) {
@@ -268,5 +272,27 @@ export class OnDemand {
   static hostKey(hostId) {
     const said = String(hostId || "").trim();
     return said === "skynet" ? "controller" : said;
+  }
+}
+
+/** A missing answer, an unreadable group and a confirmed empty membership are different (#733).
+ *  Keep the first live occurrence in controller order. Gone records are separate cleanup actions. */
+export class OnDemandMembership {
+  constructor(groups, answer) {
+    this.ids = new Set();
+    this.repeated = new Set();
+    this.problem = answer?.ok === false || !Array.isArray(answer?.groups) || answer.groups.some(group => !group?.hostId)
+      ? "machineBuildsUnknown" : "";
+    for (const group of groups) {
+      if (!group.completeMembers) this.problem = "machineBuildsUnknown";
+      if (group.unreadable) continue;
+      for (const cell of group.cells) {
+        if (cell.gone) continue;
+        const id = String(cell.cellId);
+        if (this.ids.has(id)) this.repeated.add(cell);
+        this.ids.add(id);
+      }
+    }
+    if (this.repeated.size) this.problem = "machineBuildsConflict";
   }
 }

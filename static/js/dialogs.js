@@ -192,6 +192,7 @@ function openDialog(message, opts, mode) {
     $("confirmCancel").textContent = opts.cancelLabel || t("cancel");
     ui.pendingConfirm = () => settleAppConfirm(true);
     $("confirmOverlay").hidden = false;
+    $("confirmText").scrollTop = 0; // Each warning starts with its own first line (#733).
     // Move focus into the dialog: the input for prompts, Cancel for dangerous
     // confirms (safe default), the confirm button otherwise. A prompt's
     // opts.select ([start, end]) chooses part of its words instead of all of

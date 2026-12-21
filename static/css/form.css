@@ -456,7 +456,12 @@
 
 /* The delete-confirm dialog must sit above the router-workspace overlay (z-index 60)
    so cable-delete confirmations are visible from inside the canvas. */
-#confirmOverlay { z-index: 100; }
+#confirmOverlay {
+  z-index: 100;
+  /* The modal's 100% must refer to the viewport inside the padding. An implicit
+     grid track can grow to the full message before the percentage resolves. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
 
 .modal {
   display: grid;
@@ -509,11 +514,9 @@
   --dlg-tone: var(--accent);
 }
 
-/* The one part of the dialog that gives when the dialog does not fit the window: the detail
-   list (#257). It keeps what is left of the height and scrolls inside itself, so the words and
-   the buttons never move off the screen. A floor of a few lines, so a very short window does not
-   hide the files the operator is being asked about. */
-#confirmOverlay .modal > :not(#confirmPath) {
+/* Keep controls in place. A file list (#257) and a long warning without
+   any files (#733) both need to scroll within the remaining space. */
+#confirmOverlay .modal > :not(#confirmPath):not(#confirmText) {
   flex-shrink: 0;
 }
 
@@ -560,6 +563,13 @@
   justify-content: center;
   overflow: hidden;
 }
+/* On short screens use the original header icon and save the stage's
+   space for the warning and the actions. */
+@media (max-height: 26em) {
+  #confirmOverlay .dlg-stage { display: none; }
+  #confirmOverlay .dlg-ico { display: block; }
+}
+
 /* The scene is one SVG on a 22x14 unit grid — one unit per former pixel, so
    the timelines' shifts still read as whole cells. Each cell is knitted: a
    colour path plus the shared stitch pattern on top (see dialog-llamas.js).
@@ -588,6 +598,10 @@
 }
 
 #confirmText {
+  min-height: 1lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   margin: 0;
   font-size: 13px;
   line-height: 1.55;
@@ -665,6 +679,7 @@
 }
 
 #confirmOverlay .modal-actions {
+  flex-wrap: wrap;
   margin-top: 2px;
 }
 

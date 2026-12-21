@@ -1,6 +1,6 @@
 import { OnDemand } from "./on-demand.js";
 import { OnDemandCellRow, OnDemandRefusal } from "./on-demand-cell.js";
-import { OnDemandCarry, OnDemandDrop } from "./on-demand-drop.js";
+import { OnDemandDrop } from "./on-demand-drop.js";
 import { OnDemandCeilings, OnDemandList, OnDemandMember } from "./on-demand-list.js";
 import { BOARD_VIEW } from "./board-view.js";
 import { ACTIVITY_SEEN } from "./topology-activity.js";
@@ -38,6 +38,7 @@ export class OnDemandView {
   bind(doc, deps = {}) {
     Object.assign(this, deps);
     this.doc = doc || this.doc;
+    if (this.preview) this.doc.addEventListener("builds-open", () => this.preview());
     this.doc.addEventListener("click", (event) => this.click(event));
     this.doc.addEventListener("submit", (event) => this.submitted(event));
     this.doc.addEventListener("input", (event) => this.typing(event));
@@ -108,6 +109,10 @@ export class OnDemandView {
   /** Dispatch the group's list controls and the assembly membership buttons. */
   click(event) {
     if (event.button) return;
+    const toggle = this.preview && event.target.closest?.(".build-line [data-ui-menu-toggle], .build-line .ui-legend-grip");
+    if (toggle && toggle.getAttribute("aria-expanded") === "true" && this.admin()) {
+      this.drop.preview(toggle.closest("[data-build-id]")?.dataset.buildId);
+    }
     const enable = event.target.closest?.("[data-od-enable]");
     if (enable && !enable.disabled) return this.enableMember(enable.dataset.odGroup, enable.dataset.odEnable);
     const listed = event.target.closest?.("[data-od-list-press]");
@@ -168,6 +173,7 @@ export class OnDemandView {
     if (!this.listGroup(groupId) || this.listBusy.has(OnDemandList.groupKey(groupId))) return;
     this.listWords.delete(OnDemandList.menuKey(groupId));
     this.drop.clearFeedback();
+    if (way && this.preview) this.drop.preview(null, groupId);
     this.listChoice = way ? { groupId, way } : null;
     this.redraw();
     this.focusTransfer(groupId, way);
@@ -178,17 +184,20 @@ export class OnDemandView {
     this.focusList(groupId, "on-demand-list-menu", selector);
   }
 
+  publish(answer) {
+    ui.latestOnDemand = { answer, seen: this.node()?.lastSeen, at: Date.now() };
+  }
+
   moveAssembly(groupId, cellId, way) {
     const group = this.listGroup(groupId);
     if (!group || !cellId || this.listChoice?.groupId !== groupId || this.listChoice.way !== way) return false;
-    if (way === "in" && group.admitOf(cellId)?.may !== true) return false;
-    const carry = new OnDemandCarry({ cellId, runs: OnDemandDrop.runs(this.facts(cellId)) });
-    const menu = { feedback: OnDemandList.menuKey(groupId), focus: () => this.focusTransfer(groupId, way) };
-    return way === "in" ? this.drop.takeIn(group, carry, menu) : this.drop.takeOut(group, carry, menu);
+    if (way === "in" && !group.admitOf(cellId) && !this.list(this.node()).members().has(cellId)) return false;
+    return this.drop.prepare(cellId, { groupId, way }, "group");
   }
 
   /** First try the plain switch. Only a keyed holder refusal unlocks either single-request recovery. */
   switchGroup(groupId, action = "switch", cellId = "", intended = null) {
+    if (this.drop.pending.has(cellId)) return false;
     const group = this.listGroup(groupId);
     if (!group || group.on === null) return false;
     const recovery = action !== "switch";
@@ -233,6 +242,8 @@ OnDemandView.LIST_PRESSES = {
   "choose-in": (view, said) => view.chooseTransfer(said.odListGroup, "in"),
   "choose-out": (view, said) => view.chooseTransfer(said.odListGroup, "out"),
   "choose-back": (view, said) => view.chooseTransfer(said.odListGroup, null),
+  "row-in": (view, said) => view.drop.prepare(said.odListCell, { groupId: said.odListGroup, way: "in" }, "row"),
+  "row-out": (view, said) => view.drop.prepare(said.odListCell, { groupId: said.odListGroup, way: "out" }, "row"),
   "move-in": (view, said) => view.moveAssembly(said.odListGroup, said.odListCell, "in"),
   "move-out": (view, said) => view.moveAssembly(said.odListGroup, said.odListCell, "out"),
 };
@@ -332,7 +343,7 @@ OnDemandView.prototype.deleteGroup = async function deleteGroup(groupId) {
  *  the entry — and a refusal stands in the row in the page's language where the controller keyed it, else as it came (`errorWords`) until
  *  the next press. A press while one is on the wire is not sent twice. The row and the list redraw from a fresh reading. */
 OnDemandView.prototype.joinGroup = async function joinGroup(groupId, cellId) {
-  if (this.rowing || !groupId || !cellId) return;
+  if (this.rowing || this.drop.pending.has(cellId) || !groupId || !cellId) return;
   this.rowing = true;
   this.rowWords.delete(cellId);
   try {
@@ -347,7 +358,7 @@ OnDemandView.prototype.joinGroup = async function joinGroup(groupId, cellId) {
  *  For an assembly marked `gone`, the list asks to remove its record. The controller does not send a stop (issue #354).
  *  A refusal goes to the controls that sent the request. */
 OnDemandView.prototype.leaveGroup = async function leaveGroup(groupId, cellId) {
-  if (this.rowing || !groupId || !cellId) return;
+  if (this.rowing || this.drop.pending.has(cellId) || !groupId || !cellId) return;
   const gone = !!this.groups().forHost(this.node?.()?.id).find((group) => group.id === groupId)?.member(cellId)?.gone;
   const path = "/api/on-demand/group/remove";
   const body = { groupId, cellId };

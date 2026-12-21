@@ -144,6 +144,33 @@ const node = { id: "h1", name: "Host", ip: "10.0.0.5", role: "host", gpus: [{ in
 const RUNS = new Set(["running", "starting", "loading", "warming", "downloading", "broken", "stopping", "resolving"]);
 const mk = (extra) => ({ cellId: "c22001", port: RUNS.has(extra?.phase) ? 22001 : null, isSlot: true, model: "a.gguf",
   slotConfig: { RUNNER: "llama-server", MODEL_FILE: "a.gguf" }, ...extra });
+// #733: read only the pick button. A menu, a tooltip or a neighbour can repeat the same words and icon.
+class BuildPick {
+  constructor(html, id) {
+    const buttons = norm(html).matchAll(/<button ([^>]*\bbuild-pick\b[^>]*)>(.*?)<\/button>/g);
+    const rows = [...buttons].filter(([, attrs]) => BuildPick.attr(attrs, "data-machine-pick") === id);
+    if (rows.length !== 1) throw new Error(id + ": expected one pick, got " + rows.length);
+    [, this.attrs, this.body] = rows[0];
+  }
+
+  static attr(attrs, key) {
+    return attrs?.match(new RegExp('(?:^| )' + key + '="([^"]*)"'))?.[1];
+  }
+
+  stop() {
+    const meta = this.body.match(/<span ([^>]*data-t="machine-map-stopped"[^>]*)>([^<]*)<\/span>/);
+    const facts = ["data-t-id", "data-t-state", "data-at"].map(key => BuildPick.attr(meta?.[1], key));
+    return [[...facts, meta?.[2]], this.body.match(/class="build-short">([^<]*)</)?.[1],
+      this.body.match(/class="ui-legend-when">([^<]*)</)?.[1], BuildPick.attr(this.attrs, "aria-label"),
+      this.body.match(/class="build-number">([^<]*)</)?.[1]];
+  }
+
+  engine() {
+    const icon = this.body.match(/^<span class="build-icon"><span ([^>]*data-t="machine-map-engine"[^>]*)>([^<]*)<\/span><i><\/i><\/span>/);
+    const mark = ["class", "role", "title", "aria-label", "data-t-id", "data-t-state", "data-engine"].map(key => BuildPick.attr(icon?.[1], key));
+    return [[...mark, icon?.[2]], this.body.match(/class="build-name">([^<]*)</)?.[1]];
+  }
+}
 // The two memory badges of a card or a line (cell-memory.js): [which, class, state, text] each.
 const MEM = (h) => [...String(h).matchAll(/<span class="mbadge mbadge-([\w-]+)" data-t="cell-(ram|gpu)" data-t-state="(\w+)" title="[^"]*">([^<]*)<\/span>/g)].map((x) => [x[2], x[1], x[3], x[4]]);
 // An engine next to the cells (scout 2.12+) and one of its models, as the
@@ -3334,16 +3361,22 @@ PINS = [
      '["tensor","layer","tensor"]',
      "#651 шаг 5: стенд страницы машины раскладывает сборку на значениях по её режиму разделения из значений: tensor, хотя поле "
      "переноса SPLIT_MODE=layer; роль пуста — слои (layer), хотя поле переноса tensor; negative: сборка на полях — по своему полю"),
-    # Issue #158: a stopped assembly's row in the list beside the rack says when its last run ended, by the controller's word on its row
-    # (`lastStop`): what the board's topology gives the page reaches the row whole — its state and its moment; a row with none says it is not known.
+    # #158, #733: without a date the two copies show the same author. Their accessible names must still tell their histories apart.
     ("machinepage_last_stop",
      "mmods.MACHINE_MODELS.picked = \"a.gguf\"; st.setTopology({ ...st.topology, nodes: [{ ...node, online: true, cpu: { ram: { totalGb: 64, usedGb: 8 } }, gpus: [{ index: 0, name: \"RTX\", memoryTotalMiB: 24576, memoryUsedMiB: 0 }],"
-     " servers: [{ ...mk({ phase: \"stopped\" }), lastStop: { state: \"known\", at: 1794829320 } }, { ...mk({ phase: \"stopped\" }), cellId: \"c22002\", port: null }] }] });",
-     "(h => [(h.match(/data-t=\"machine-map-stopped\" data-t-id=\"c22001\" data-t-state=\"([a-z]+)\" data-at=\"([0-9]+)\">([^<]*)</) || []).slice(1, 3),"
-     " (h.match(/data-t=\"machine-map-stopped\" data-t-id=\"c22002\" data-t-state=\"([a-z]+)\">([^<]*)</) || []).slice(1)])(norm(m.nodesLaneHtml(\"h1\")))",
-     json.dumps([["known", "1794829320"], ["unknown", "time not known"]]),
-     "issue #158: слово контроллера о последней остановке (lastStop строки топологии) доходит до строки остановленной сборки целиком — "
-     "состояние и момент; negative: строка без него — «не известно», а не дата"),
+     ' servers: [mk({ phase: "stopped", lastStop: { state: "known", at: 1794829320 } }), mk({ phase: "stopped", cellId: "c22002" }),'
+     ' ...["c22003", "c22004"].map(cellId => mk({ phase: "stopped", cellId, slotConfig: { RUNNER: "llama-server", MODEL_FILE: "Ice/Lab/Q4/a.gguf" },'
+     ' lastStop: cellId === "c22003" ? { state: "never" } : undefined }))] }] });',
+     '(h => ["c22001", "c22002", "c22003", "c22004"].map(id => new BuildPick(h, id).stop()))(m.nodesLaneHtml("h1"))',
+     json.dumps([
+         [["c22001", "known", "1794829320", "Nov 16, 2026 · 11:42 AM"], "Nov 16, 2026", "Stopped",
+          "a.gguf · c22001 · Stopped · Nov 16, 2026 · 11:42 AM · Stopped since November 16, 2026 at 11:42 AM", None],
+         [["c22002", "unknown", None, ""], "", "Stopped", "a.gguf · c22002 · Stopped · When it was last stopped is not known", None],
+         [["c22003", "never", None, "Lab"], "Lab", "Stopped", "Lab/Ice · Q4 · c22003 · Stopped · Lab · not started yet", "c22003"],
+         [["c22004", "unknown", None, "Lab"], "Lab", "Stopped", "Lab/Ice · Q4 · c22004 · Stopped · Lab · When it was last stopped is not known", "c22004"],
+     ], ensure_ascii=False),
+     "#158, #733: подробная строка показывает дату и время остановки, компактная — дату. Без даты виден известный автор. "
+     "У копий видны номера, а доступное имя отличает отсутствие сведений от отсутствия запусков."),
     # Issue #156: the builder says which runner each cell starts with — the registry's id its start sends — and the machine's list draws the
     # mark of that engine from the registry's rows at the left of its row.
     ("machinepage_engine_mark",
@@ -3355,12 +3388,13 @@ PINS = [
      r' { ...mk({ phase: "stopped", slotConfig: { CELL_KIND: "command", COMMAND: "exec run" } }), cellId: "c22003", port: null },'
      r' { ...mk({ phase: "stopped", slotConfig: { RUNNER: "nonesuch", MODEL_FILE: "a.gguf" } }), cellId: "c22004", port: null }] }] });',
      '(h => [["c22001", "c22002", "c22003", "c22004"].map((p) => mh.MACHINE_PICK.cells.get(p)?.runnerId),'
-     ' (h.match(/<span class="ui-lane-dot" aria-hidden="true"><\\/span><span class="ui-legend-mark" role="img" title="([^"]*)" aria-label="[^"]*" data-t="machine-map-engine" data-t-id="c22001" data-t-state="([a-z]+)" data-engine="([^"]*)">([^<]*)<\\/span>/) || []).slice(1)])'
-     '(norm(m.nodesLaneHtml("h1")))',
-     json.dumps([["llama-server", "vllm", "custom", "nonesuch"], ["llama.cpp", "icon", "llama-server", "🦙"]], ensure_ascii=False),
+     ' new BuildPick(h, "c22001").engine(), new BuildPick(h, "c22002").engine()])(m.nodesLaneHtml("h1"))',
+     json.dumps([["llama-server", "vllm", "custom", "nonesuch"],
+                 [["ui-legend-mark", "img", "llama.cpp", "llama.cpp", "c22001", "icon", "llama-server", "🦙"], "a.gguf"],
+                 [["ui-legend-mark", "img", "vLLM", "vLLM", "c22002", "icon", "vllm", "⚡"], "a"]], ensure_ascii=False),
      "issue #156: строитель доски говорит, каким раннером стартует каждая ячейка (id реестра, тот, что шлёт её старт): llama.cpp, vLLM, "
-     "команда — custom, раннер, которого реестр не знает, — как записан; строка работающей в списке у стойки носит значок движка из строк "
-     "реестра, между точкой и именем"),
+     "команда — custom, раннер, которого реестр не знает, — как записан; в начале строки перед названием стоит значок движка из реестра "
+     "с доступным именем и индикатором состояния (#733)"),
     ("machinepage_bench_rating",
      r'st.setState({ config: {}, runners: [{ id: "llama-server", sharedPicker: "source", modelField: "MODEL_FILE", llamaConfig: true }], artifacts: [], models: [], paths: {} });'
      r' const LAID = "Hermes-4-70B-GGUF/lmstudio-community/Q4_K_M/Hermes-4-70B-Q4_K_M.gguf";'

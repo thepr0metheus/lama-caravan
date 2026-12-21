@@ -300,6 +300,10 @@ jobs:
           # The parts' strips take the mouse wheel sideways, one listener a strip (issue #115).
           python3 scripts/test_js_ui_strips.py
           python3 scripts/test_js_machine_head.py
+          python3 scripts/test_js_builds_drawer.py
+          python3 scripts/test_js_builds_drawer_chrome.py
+          python3 scripts/test_js_builds_rows.py
+          python3 scripts/test_js_builds_panel_chrome.py
           python3 scripts/test_js_machine_edge_tabs.py
           # The machines' engines on /engines: a section per machine, the board's drawing and handlers (the owner, 2026-11-17).
           python3 scripts/test_js_machine_engines.py

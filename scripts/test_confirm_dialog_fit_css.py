@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Value snapshot: the confirm dialog stops at the window and only its list gives (form.css, #confirmOverlay).
+"""Value snapshot: the confirm dialog stops at the window and its message and list scroll (form.css, #confirmOverlay).
 
 A dialog taller than the screen hid its own buttons: deleting a cached quant listed ten file names, the dialog grew to 926 px, and
 Cancel and Delete sat below the fold of a dialog that could not scroll (issue #257, a 851 px window, 2026-11-23). Read
@@ -38,7 +38,13 @@ def main():
     dialog = declared("#confirmOverlay .modal")
     overlay = declared(".modal-overlay")
     list_ = declared("#confirmPath")
-    keeps = declared("#confirmOverlay .modal > :not(#confirmPath)")
+    keeps = declared("#confirmOverlay .modal > :not(#confirmPath):not(#confirmText)")
+    message = declared("#confirmText")
+    check(declared("#confirmOverlay").get("grid-template") == "minmax(0, 1fr) / minmax(0, 1fr)",
+          "the overlay track stays inside the window even for a long message (#733)")
+    check(message.get("overflow") == "auto" and message.get("min-height") == "1lh"
+          and message.get("overflow-wrap") == "anywhere",
+          "the warning can shrink to one readable line and scroll, even with an unbroken name")
 
     check(dialog.get("max-height") == "100%",
           "the dialog stops at the window: max-height 100% of the overlay's box inside its own padding")
@@ -49,7 +55,7 @@ def main():
     check(dialog.get("display") == "flex" and dialog.get("flex-direction") == "column",
           "one column, so a part of the dialog can be made to give way below its own content")
     check(keeps.get("flex-shrink") == "0",
-          "the words, the fields and the buttons keep their height: only the list gives way")
+          "only the warning and file list give way, the title, fields and buttons keep their height")
     check("auto" in list_.get("overflow", ""),
           "the file list scrolls inside itself: the room it is left with is enough to read the files")
     check(CssRules.px(list_.get("min-height")) is None and list_.get("min-height", "").endswith("em"),
