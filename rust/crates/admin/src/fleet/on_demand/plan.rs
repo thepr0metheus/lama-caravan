@@ -257,7 +257,15 @@ impl OnDemandSwitch<'_> {
         lane.began = Some(now);
         lane.idle = why.unasked().then(|| cell.to_string());
         let next_try = why.first_try(now);
-        lane.phase = SwapPhase::Starting { to: cell.to_string(), from: None, since: now, tries: 0, next_try, asked: false };
+        lane.phase = SwapPhase::Starting {
+            to: cell.to_string(),
+            from: None,
+            since: now,
+            tries: 0,
+            waiting_vram: false,
+            next_try,
+            asked: false,
+        };
     }
 
     /// No card of the group takes `cell`: the requests that wait for it hear why, a while, and it is weighed again after.

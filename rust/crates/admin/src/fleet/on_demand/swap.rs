@@ -21,6 +21,12 @@ use rules::on_demand::{Room, RoomShortage};
 use rules::{Coerce, ScopeBound, YieldWhy};
 use serde_json::{Value, json};
 
+/// Only a shortage on the card just vacated can be the driver's delay in returning its memory.
+enum StartBlock {
+    Card(String),
+    Refused(String),
+}
+
 impl OnDemandSwitch<'_> {
     /// The first start after a stop waits this long: the card's memory is the driver's to give back.
     pub(super) const AFTER_STOP: f64 = 3.0;
@@ -74,6 +80,7 @@ impl OnDemandSwitch<'_> {
                     from: Some(from.to_string()),
                     since: stopped_at,
                     tries: 0,
+                    waiting_vram: false,
                     next_try: stopped_at + Self::AFTER_STOP,
                     asked: false,
                 };
@@ -167,7 +174,7 @@ impl OnDemandSwitch<'_> {
     /// The next assembly's start on card `card`: its card kept on it, asked, again while the card is still taken, then its health
     /// waited for; `beside` the starts under way on the machine's other groups, which its memory is weighed with.
     pub(super) fn starting(&self, view: &GroupView, swap: &mut GroupSwap, card: u32, beside: &MachineStarts, now: f64) {
-        let Some(SwapPhase::Starting { to, from, since, tries, next_try, asked }) =
+        let Some(SwapPhase::Starting { to, from, since, tries, waiting_vram, next_try, asked }) =
             swap.lanes.get(&card).map(|lane| lane.phase.clone())
         else {
             return;
@@ -189,7 +196,8 @@ impl OnDemandSwitch<'_> {
         }
         // The report may have expired after selection, including while waiting to retry VRAM.
         // After a transfer, place would erase the only evidence of the old GPU when computeApps is missing.
-        let old_run = tries == 0 && view.cell(&to).is_some_and(|c| c.transfer_running == Some(true));
+        let before_place = tries == 0 || waiting_vram;
+        let old_run = before_place && view.cell(&to).is_some_and(|c| c.transfer_running == Some(true));
         if old_run
             || (view.cell(&to).is_some_and(|c| c.mover.pair.is_some())
                 && !GroupView::current_report(self.app, view.reported_at, self.app.now()))
@@ -198,54 +206,77 @@ impl OnDemandSwitch<'_> {
             (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
             return;
         }
-        if tries == 0 || view.cell(&to).is_some_and(|c| c.mover.pair.is_some()) {
-            if let Some(words) = Self::short_of_ram(view, swap, card, &to, from.as_deref(), beside) {
-                return self.failed(view, swap, card, &to, words, now);
+        if before_place || view.cell(&to).is_some_and(|c| c.mover.pair.is_some()) {
+            if let Some(block) = self.short_of_ram(view, swap, card, beside) {
+                match block {
+                    StartBlock::Card(_) if from.is_some() && Self::retry_vram(swap, card, now, true) => return,
+                    StartBlock::Card(words) | StartBlock::Refused(words) => {
+                        return self.failed(view, swap, card, &to, words, now);
+                    }
+                }
             }
             if let Err(words) = super::OnDemandGroups::of(self.app).place(&to, card) {
                 return self.failed(view, swap, card, &to, words, now);
             }
         }
         let phase = match self.hands.start(&to) {
-            Ok(()) => SwapPhase::Starting { to, from, since, tries, next_try, asked: true },
-            Err(words) if words.contains("VRAM") && tries + 1 < Self::TRIES => {
-                SwapPhase::Starting { to, from, since, tries: tries + 1, next_try: now + Self::RETRY_EVERY, asked }
-            }
+            Ok(()) => SwapPhase::Starting { to, from, since, tries, waiting_vram: false, next_try, asked: true },
+            Err(words) if words.contains("VRAM") && Self::retry_vram(swap, card, now, false) => return,
             Err(words) => return self.failed(view, swap, card, &to, words, now),
         };
         swap.lanes.entry(card).or_default().phase = phase;
     }
 
+    /// One budget for the controller before placement and the scout after placement.
+    fn retry_vram(swap: &mut GroupSwap, card: u32, now: f64, before_place: bool) -> bool {
+        let Some(SwapPhase::Starting { tries, waiting_vram, next_try, .. }) =
+            swap.lanes.get_mut(&card).map(|lane| &mut lane.phase)
+        else {
+            return false;
+        };
+        if *tries + 1 >= Self::TRIES {
+            return false;
+        }
+        *tries += 1;
+        *waiting_vram = before_place;
+        *next_try = now + Self::RETRY_EVERY;
+        true
+    }
+
     /// The refusal when the last run's VRAM or RAM does not fit. The RAM available excludes the machine's reserve.
     /// The scout applies its normal start checks, including for assemblies without a measurement.
-    fn short_of_ram(
-        view: &GroupView,
-        swap: &GroupSwap,
-        card: u32,
-        to: &str,
-        from: Option<&str>,
-        beside: &MachineStarts,
-    ) -> Option<String> {
+    fn short_of_ram(&self, view: &GroupView, swap: &GroupSwap, card: u32, beside: &MachineStarts) -> Option<StartBlock> {
+        let SwapPhase::Starting { to, from, waiting_vram, since, .. } = &swap.lanes.get(&card)?.phase else { return None };
         let next = view.cell(to)?;
         if let Some(words) = next.short_pair(view) {
-            return Some(words);
+            return Some(StartBlock::Refused(words));
         }
-        let moved = next.up.then_some(to);
-        let back: Vec<&str> = from.into_iter().chain(moved).collect();
-        let room = swap.room_of(view, card, &back, beside);
-        match room.shortage(next.start_need())? {
-            RoomShortage::Ram { need, left } => Some(format!(
+        let moved = next.up.then_some(to.as_str());
+        let back: Vec<&str> = from.as_deref().into_iter().chain(moved).collect();
+        // Once the controller has seen a shortage, count only measured free space. Never credit the stop twice.
+        let room = swap.room_of(view, card, if *waiting_vram { &[] } else { &back }, beside);
+        let need = next.start_need();
+        if *waiting_vram
+            && (room.card.is_none()
+                || need.card.is_none()
+                || view.reported_at.is_none_or(|at| at <= *since)
+                || !GroupView::current_report(self.app, view.reported_at, self.app.now()))
+        {
+            return Some(StartBlock::Card(format!("{to} needs a fresh reading of free VRAM on GPU {card} after the stop")));
+        }
+        match room.shortage(need)? {
+            RoomShortage::Ram { need, left } => Some(StartBlock::Refused(format!(
                 "{to} needs {:.1} GiB of RAM as its last start took, and {} has {:.1} GiB free once {:.1} GiB is kept for the machine",
                 need / 1024.0,
                 view.group.host,
                 left.max(0.0) / 1024.0,
                 ScopeBound::RESERVE_MIB / 1024.0
-            )),
-            RoomShortage::Card { need, left } => Some(format!(
+            ))),
+            RoomShortage::Card { need, left } => Some(StartBlock::Card(format!(
                 "{to} needs {:.1} GiB of VRAM as its last start took, and GPU {card} has {:.1} GiB free",
                 need / 1024.0,
                 left.max(0.0) / 1024.0
-            )),
+            ))),
         }
     }
 

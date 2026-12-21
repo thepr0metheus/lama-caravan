@@ -271,8 +271,15 @@ fn transfer_respects_the_switch_and_reservations() {
     let lane = case.swaps.entry(FROM.into()).or_default().lanes.entry(1).or_default();
     lane.phase = SwapPhase::Leaving { from: LLAMA.into(), since: 900. };
     case.check(409);
-    case.swaps.get_mut(FROM).unwrap().lanes.get_mut(&1).unwrap().phase =
-        SwapPhase::Starting { to: LLAMA.into(), from: None, since: 900., tries: 0, next_try: 901., asked: true };
+    case.swaps.get_mut(FROM).unwrap().lanes.get_mut(&1).unwrap().phase = SwapPhase::Starting {
+        to: LLAMA.into(),
+        from: None,
+        since: 900.,
+        tries: 0,
+        waiting_vram: false,
+        next_try: 901.,
+        asked: true,
+    };
     case.check(409);
 }
 

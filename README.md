@@ -1252,7 +1252,11 @@ controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken 
   group holds one card, and a machine has a group on each card it gives one (issue #454): the card holds as
   many of the group's assemblies as its memory takes (issue #470), and an assembly the group moves goes on
   it by its last run's memory — the machine's memory, one for every card and every group of the machine,
-  keeps its 2 GiB reserve, and the groups of one machine start one assembly at a time. An assembly that gave
+  keeps its 2 GiB reserve, and the groups of one machine start one assembly at a time.
+  After a stop, the driver can take time to release the card's memory. If the controller sees too little
+  free VRAM, it keeps the request queued until a fresh measurement shows enough. The controller and scout
+  share a limit of 20 attempts, three seconds apart, before the request hears the refusal (issue #741).
+  An assembly that gave
   its place to a requested one waits for its machine's report or its own request before the card takes it
   again (issue #470). Whether a request waits or not, each assembly says whether its group's card takes it
   and why not (`cardFit`, issue #356), why it is not moved between cards, as a code — one never measured

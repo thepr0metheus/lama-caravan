@@ -56,8 +56,10 @@ pub enum SwapPhase {
         from: Option<String>,
         /// When the start was first asked for, or is to be.
         since: f64,
-        /// The starts its machine refused while it still saw the card taken.
+        /// The controller's and scout's refusals while the card was still taken.
         tries: u32,
+        /// The controller saw too little free VRAM after the stop. Placement still needs a measured fit.
+        waiting_vram: bool,
         /// When the next try is due, while it is not asked yet.
         next_try: f64,
         /// Whether the machine took the start.

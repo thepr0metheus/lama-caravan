@@ -131,6 +131,27 @@ impl Stand {
         stand
     }
 
+    /// The first report after the stop showed only 0.7 GiB of free video memory (#741).
+    fn awaiting_card(name: &str) -> Self {
+        let stand = Self::new(name);
+        stand.measure(ON, 31_666, 37_133);
+        stand.measure(NEXT, 21_342, 20_429);
+        stand.report_with_card(&[ON], 40.0, Some(462.0));
+        let waiting = [(NEXT, Some(995.0), 0, None)];
+        for seconds in [0, 60, 1] {
+            stand.pass(seconds);
+            stand.proxy(&waiting);
+            stand.tick();
+        }
+        assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+        stand.pass(3);
+        stand.report_with_card(&[], 10.0, Some(717.0));
+        stand.tick();
+        assert_eq!(stand.mark(NEXT), rules::OnDemandState::Held);
+        assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+        stand
+    }
+
     /// The output of `cell`: an assembly of a group of the machine, or one that holds a group's cards (issue #355).
     fn output(&self, cell: &str) -> String {
         let views = GroupView::all(&self.app);
@@ -470,6 +491,66 @@ fn the_card_silences_its_oldest_silent_assembly() {
 }
 
 #[test]
+fn a_card_after_a_stop_waits_for_measured_memory_then_starts_once() {
+    let stand = Stand::awaiting_card("returning-vram");
+    stand.pass(2);
+    stand.report_with_card(&[], 10.0, Some(31_000.0));
+    stand.tick();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")], "the retry is not due yet");
+    stand.pass(1);
+    stand.report(&[], 10.0);
+    stand.tick();
+    assert_eq!(stand.mark(NEXT), rules::OnDemandState::Held, "missing VRAM is not proof of release");
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    stand.pass(3);
+    stand.report_with_card(&[], 10.0, Some(21_342.0));
+    stand.tick();
+    *stand.hands.0.ready.lock().unwrap() = Some(Readiness::Ready);
+    stand.tick();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
+    assert_eq!(stand.mark(NEXT), rules::OnDemandState::Open);
+}
+
+#[test]
+fn controller_and_scout_share_one_vram_retry_budget() {
+    let stand = Stand::awaiting_card("one-budget");
+    for _ in 1..19 {
+        stand.pass(3);
+        stand.proxy(&[(NEXT, Some(995.0), 0, None)]);
+        stand.report_with_card(&[], 10.0, Some(717.0));
+        stand.tick();
+        assert_eq!(stand.mark(NEXT), rules::OnDemandState::Held);
+    }
+    stand.pass(3);
+    stand.report_with_card(&[], 10.0, Some(31_000.0));
+    stand.hands.0.starts.lock().unwrap().push_back(Err("VRAM still busy".into()));
+    stand.tick();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
+    assert_eq!(stand.mark(NEXT), rules::OnDemandState::Failed("VRAM still busy".into()));
+}
+
+#[test]
+fn a_card_after_a_stop_does_not_start_for_a_cancelled_waiter() {
+    let stand = Stand::awaiting_card("cancel-while-waiting");
+    stand.pass(3);
+    stand.report_with_card(&[], 10.0, Some(31_000.0));
+    stand.proxy(&[]);
+    stand.tick();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    assert!(!stand.lane().moving().contains(&NEXT));
+}
+
+#[test]
+fn a_card_after_a_stop_rechecks_machine_ram_before_starting() {
+    let stand = Stand::awaiting_card("ram-while-waiting");
+    stand.pass(3);
+    stand.report_with_card(&[], 60.0, Some(31_000.0));
+    stand.tick();
+    assert!(matches!(stand.mark(NEXT), rules::OnDemandState::Failed(words) if words.contains("GiB of RAM")));
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+}
+
+#[test]
 fn a_fresh_report_can_refuse_a_start_after_the_stop() {
     let stand = Stand::tight_with_two_residents("room-did-not-return");
     let requests = [(ON, None, 0, Some(460.0)), (LONE, None, 1, None), (NEXT, Some(1_059.0), 0, None)];
@@ -482,6 +563,13 @@ fn a_fresh_report_can_refuse_a_start_after_the_stop() {
     stand.pass(3);
     stand.report_with_card(&[LONE], 40.0, Some(1_000.0));
     stand.tick();
+    for _ in 1..20 {
+        assert_eq!(stand.mark(NEXT), rules::OnDemandState::Held);
+        stand.pass(3);
+        stand.report_with_card(&[LONE], 40.0, Some(1_000.0));
+        stand.proxy(&requests);
+        stand.tick();
+    }
     assert_eq!(stand.hands.done(), [format!("stop {ON}")], "the reported VRAM is still too small");
     assert_eq!(holder_ids(&stand.lane()), [LONE]);
     assert_eq!(stand.mark(LONE), rules::OnDemandState::Open);
@@ -1546,6 +1634,7 @@ fn a_start_counts_the_memory_of_the_other_groups_starts() {
             from: Some(cards::SMALL.to_string()),
             since: now,
             tries: 0,
+            waiting_vram: false,
             next_try: now + 3.0,
             asked: false,
         };
