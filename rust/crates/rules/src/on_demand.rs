@@ -140,7 +140,7 @@ pub struct ShareFacts {
     pub waiting_since: Option<f64>,
     /// When its last answer ended, if known.
     pub last_done: Option<f64>,
-    /// What its last run held on the card, if measured.
+    /// For a waiting assembly, its measured startup cost. For a resident, the memory its stop could free on this card.
     pub card_mib: Option<f64>,
     /// What its last run held in RAM, if measured.
     pub ram_mib: Option<f64>,

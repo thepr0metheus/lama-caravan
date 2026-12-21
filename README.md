@@ -293,7 +293,9 @@ request it accepted. Routing and the controller still count its waiting requests
 and active answers. Clients keep their original deadlines and need no retry (#740).
 
 An on-demand group keeps its requested assemblies on one card while they fit.
-The group compares the last run's video memory use with the card's available memory.
+The group compares the waiting assembly's last measured startup cost with the card's available memory.
+To estimate how much video memory a stop would free, it uses the running copy's current process measurements on that card
+when available. Otherwise it keeps the earlier estimate. The two figures are never added together.
 When space runs out, an idle assembly can give up its place after its minimum stay.
 If the proxy has no recent answer for that assembly, idle time counts from its arrival on the card.
 The scout applies its normal checks when it receives the start request.

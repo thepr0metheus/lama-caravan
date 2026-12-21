@@ -26,6 +26,7 @@ pub mod engine_looks;
 pub mod engine_outputs;
 pub mod engine_trials;
 pub mod gpu_driver;
+mod gpu_release;
 pub mod host_power;
 pub mod host_telemetry;
 pub mod launch;

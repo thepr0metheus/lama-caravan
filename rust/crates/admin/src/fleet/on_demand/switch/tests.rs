@@ -2094,3 +2094,59 @@ fn losing_a_draining_proxys_report_is_not_permission_to_stop_a_resident() {
     stand.tick();
     assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON));
 }
+
+impl Stand {
+    /// Startup and current use can differ in either direction as the conversation cache changes.
+    fn resident_usage(name: &str, startup: i64, current: i64, other: i64) -> Self {
+        let stand = Self::new(name);
+        stand.measure(ON, startup, 20_429);
+        stand.measure(NEXT, 31_666, 37_133);
+        let usage = json!({"gpuUuid": "GPU-0", "pid": 71, "usedMiB": current});
+        let report = json!({"host":{"id":"hotel","name":"hotel"},
+            "gpus":[{"index":0, "uuid":"GPU-0", "name":"NVIDIA GeForce RTX 5090",
+                     "memoryTotalMiB":32_607, "memoryFreeMiB":7_290, "memoryUsedMiB":24_914}],
+            "cpu":{"ram":{"totalGb":60.5,"usedGb":34.0}},
+            "llamaNodes":[{"id":ON,"running":true,"phase":"running","pid":70,"pids":[70,71]}],
+            "computeApps":[usage,usage,{"gpuUuid":"GPU-0","pid":888,"usedMiB":other}],
+            "modelCache":{"keep":1,"work":{"dir":"/nvme/work","chosen":true}}});
+        FleetReads::of(&stand.app).record(&report, false).unwrap();
+        stand
+    }
+}
+
+#[test]
+fn a_resident_that_grew_can_release_its_current_card_memory() {
+    let stand = Stand::resident_usage("resident-growth", 21_342, 24_868, 46);
+    let waiting = [(NEXT, Some(995.0), 0, None)];
+    stand.proxy(&waiting);
+    stand.tick();
+    assert_eq!(stand.lane().phase, SwapPhase::Steady);
+    stand.pass(60);
+    stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 1, None)]);
+    stand.tick();
+    assert_eq!(stand.lane().phase, SwapPhase::Steady);
+    stand.proxy(&waiting);
+    stand.tick();
+    assert!(matches!(stand.lane().phase, SwapPhase::Draining { from, to, .. } if from == ON && to == NEXT));
+    stand.pass(1);
+    stand.proxy(&waiting);
+    stand.tick();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}")]);
+    stand.pass(3);
+    stand.report_with_card(&[], 12.0, Some(32_158.0));
+    stand.proxy(&waiting);
+    stand.tick();
+    assert_eq!(stand.hands.done(), [format!("stop {ON}"), format!("start {NEXT}")]);
+}
+
+#[test]
+fn a_resident_cannot_release_its_old_peak_a_duplicate_or_another_process() {
+    let stand = Stand::resident_usage("resident-shrink", 24_868, 21_342, 3_572);
+    for seconds in [0, 60, 1] {
+        stand.pass(seconds);
+        stand.proxy(&[(NEXT, Some(995.0), 0, None)]);
+        stand.tick();
+        assert_eq!(stand.lane().phase, SwapPhase::Steady);
+    }
+    assert!(stand.hands.done().is_empty());
+}

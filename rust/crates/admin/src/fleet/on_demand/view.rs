@@ -11,11 +11,12 @@ use super::transfer::TransferPlan;
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
+use crate::fleet::gpu_release::GpuRelease;
 use crate::fleet::machine_models::MachineOutputs;
 use crate::fleet::server_cells::{AssemblyRuns, RunMeasure};
 use rules::Coerce;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One assembly of a group, as the document says it now.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,6 +35,8 @@ pub struct CellView {
     pub error: Option<(String, Option<i64>)>,
     /// What its last run took (`RunMeasure::of`).
     pub last_run: Value,
+    /// What this running copy holds now, by card. Its startup measurement remains the cost of a future start.
+    pub(super) resident_mib: Option<BTreeMap<u32, f64>>,
     /// What its card is chosen by (issue #317).
     pub mover: Mover,
     /// The card it runs on: where its group last started it (`OnDemandGroups::PLACED`), else the one card of its settings. Where it goes
@@ -131,6 +134,9 @@ impl GroupView {
                 });
                 let output = MachineOutputs::output_id(&group.host, &rules.name(cell, slot));
                 let last_run = RunMeasure::of(fields, slot);
+                let resident_mib = node
+                    .filter(|_| up && nodes.iter().filter(|(id, _)| id == cell).count() == 1)
+                    .and_then(|node| GpuRelease::measured(&record, record.get("gpus")?.as_array()?, node));
                 let mover = rules.mover(cell, slot, &machine, &last_run);
                 let card = CellView::current_card(slot, &mover);
                 let transfer_running = card
@@ -147,6 +153,7 @@ impl GroupView {
                     coming,
                     error,
                     last_run,
+                    resident_mib,
                     mover,
                     card,
                     transfer_running,

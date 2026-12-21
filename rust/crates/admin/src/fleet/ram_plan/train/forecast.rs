@@ -1,5 +1,6 @@
 //! GPU measurements for a replacement preview, independent of launch reservations.
 use super::*;
+use crate::fleet::gpu_release::GpuRelease;
 use crate::fleet::server_cells::ServerCells;
 use crate::topology::nodes::TopologyNodes;
 use std::collections::BTreeMap;
@@ -9,46 +10,7 @@ impl Train<'_> {
     /// alone can also mean a second copy. Never use the reservation as a GPU measurement.
     fn released_mib(&self, node: &Value) -> Option<BTreeMap<u32, f64>> {
         let host = self.host.as_ref()?;
-        let own = TopologyNodes::pids_of(node);
-        for other in host.get("llamaNodes")?.as_array()?.iter().filter(|n| !std::ptr::eq(*n, node)) {
-            if !own.is_disjoint(&TopologyNodes::pids_of(other)) {
-                return None;
-            }
-        }
-        let mut cards = BTreeMap::new();
-        let mut amounts = BTreeMap::new();
-        for gpu in &self.gpus {
-            let uuid = gpu.get("uuid")?.as_str().filter(|s| !s.is_empty())?;
-            let card = Coerce::str_of(gpu.get("index")).parse::<u32>().ok()?;
-            if cards.insert(uuid, card).is_some() || amounts.insert(card, 0.).is_some() {
-                return None;
-            }
-        }
-        // The scout returns an empty list on probe failure and 0 for unreadable usage.
-        // Only a positive observation of this copy can establish its absence on another card.
-        let mut seen = BTreeMap::new();
-        for app in host.get("computeApps")?.as_array()? {
-            let pid = app.get("pid")?.as_i64().filter(|p| *p > 0)?;
-            let card = *cards.get(app.get("gpuUuid")?.as_str()?)?;
-            if !own.contains(&pid) {
-                continue;
-            }
-            let mib = app.get("usedMiB")?.as_f64().filter(|m| *m > 0.)?;
-            if seen.insert((card, pid), mib).is_some_and(|previous| previous != mib) {
-                return None;
-            }
-        }
-        if seen.is_empty() {
-            return None;
-        }
-        for ((card, _), mib) in seen {
-            let sum = amounts.get_mut(&card)?;
-            *sum += mib;
-            if self.gpu(card)?.get("memoryUsedMiB").and_then(Coerce::float).is_some_and(|used| *sum > used) {
-                return None;
-            }
-        }
-        Some(amounts)
+        GpuRelease::measured(host, &self.gpus, node)
     }
 
     /// Compute the gap once, after the engine has identified an exact size or only a lower bound.

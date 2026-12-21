@@ -139,9 +139,7 @@ impl OnDemandSwitch<'_> {
                 .filter_map(|(cell, since)| {
                     let cell = view.cell(cell)?;
                     let said = demand.of_output(&cell.output);
-                    // A queued request with no timestamp still protects its resident.
-                    let queue_unsaid = said.waiting > 0 && said.waiting_since.is_none();
-                    (!queue_unsaid).then(|| (Self::share_facts(cell, &said), *since))
+                    Self::resident_facts(cell, &said, card).map(|facts| (facts, *since))
                 })
                 .collect();
             let standing: Vec<_> = residents.iter().map(|(facts, since)| (facts, *since)).collect();
@@ -163,6 +161,22 @@ impl OnDemandSwitch<'_> {
             return true;
         }
         false
+    }
+
+    fn resident_facts(cell: &CellView, said: &OutputDemand, card: u32) -> Option<ShareFacts> {
+        // A queued request with no timestamp still protects its resident.
+        let queue_unsaid = said.waiting > 0 && said.waiting_since.is_none();
+        if queue_unsaid {
+            return None;
+        }
+        let mut facts = Self::share_facts(cell, said);
+        // Only change the credit for an already measured resident. The waiting copy still needs its startup cost.
+        if facts.card_mib.is_some()
+            && let Some(&held) = cell.resident_mib.as_ref().and_then(|cards| cards.get(&card))
+        {
+            facts.card_mib = Some(held);
+        }
+        Some(facts)
     }
 
     fn share_facts(cell: &CellView, said: &OutputDemand) -> ShareFacts {
