@@ -320,7 +320,8 @@ export class OnDemandList {
     }
     const callInName = look === "run" && base.call ? member : null;
     const words = gone ? { under: this.goneHtml(member) }
-      : { nameHtml: OnDemandList.nameHtml(member, base.name, callInName ? base.call : null, callInName ? base.callAttrs : ""),
+      : { nameHtml: look === "unlisted" ? OnDemandList.plainNameHtml(base.name)
+          : OnDemandList.nameHtml(member, base.name, callInName ? base.call : null, callInName ? base.callAttrs : ""),
           ...(look === "stand" ? { under: this.ceilingHtml(member) } : {}) };
     return OnDemandList.itemOf(member.group, "in", { ...base, callInName, member,
       key: `od:${member.group.id}:${member.id}:${look}`, ...words });
@@ -341,6 +342,11 @@ export class OnDemandList {
 
   static callTitle(call) {
     return call?.on ? [call.words, call.hint].filter(Boolean).join(" · ") : "";
+  }
+
+  /** The name of a build the group knows and the machine does not list yet: the name alone — no state words, no cycling, no hint (#737). */
+  static plainNameHtml(name) {
+    return `<span class="on-demand-list-name" data-od-list-mode="name" data-od-list-phase="name"><span class="on-demand-list-model">${escapeHtml(name || "")}</span></span>`;
   }
 
   static nameHtml(member, name, call, callAttrs) {

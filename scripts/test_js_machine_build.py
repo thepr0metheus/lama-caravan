@@ -2610,9 +2610,9 @@ def section_cells(got):
           and lf["runningSince"][0][3] is None,
           f"issue #158: путь остановленной сборки говорит после «Stopped», с какого времени она стоит, — словом списка; negative: путь работающей "
           f"об остановке молчит (получено {lf['since']!r}, {lf['runningSince']!r})")
-    check(lf["error"] == [["error", "trouble", "Failed", "out of memory"], "failed", "locked"]
+    check(lf["error"] == [["error", "trouble", "Failed", None], "failed", "locked"]
           and lf["broken"] == [["broken", "trouble", "Not answering", "its process runs but does not answer"], "broken", "locked"],
-          "сбой — красная лампа и причина доски; не отвечает — красная лампа и что это значит")
+          "сбой — красная лампа и слово «Failed», под ним ничего, даже если доска назвала причину (#737); не отвечает — красная лампа и что это значит")
     check(c["press"] == ["c22011", ""],
           "нажатие на карточку узла «Место» несёт показанную сборку и не прячет её; negative: нажатие на её строку списка — прячет, как прежде")
     check(c["draft"] == [False, False, False, False],

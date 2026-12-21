@@ -554,7 +554,6 @@ export default {
   pathPhaseUnknown: "Неизвестно",
   pathSayStopping: "освобождает память",
   pathSayStopped: "включите «{power}», чтобы запустить, или перенесите её на другую полосу",
-  pathSayError: "не запустилась: причина — в её журнале",
   pathSayRetry: "скаут перезапускает её сам",
   pathSayBroken: "процесс работает, но не отвечает",
   pathSayUnknown: "машина не говорит, что с ней",

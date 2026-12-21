@@ -554,7 +554,6 @@ export default {
   pathPhaseUnknown: "غير معروف",
   pathSayStopping: "يحرّر ذاكرته",
   pathSayStopped: "شغّل «{power}» لتشغيله، أو اسحبه إلى مسار آخر",
-  pathSayError: "لم يبدأ: سجله يذكر السبب",
   pathSayRetry: "الكشاف يعيد تشغيلها من تلقاء نفسه",
   pathSayBroken: "عمليته تعمل لكنها لا تستجيب",
   pathSayUnknown: "الجهاز لا يذكر ما يفعله",

@@ -297,7 +297,9 @@ class RackTransfer:
             if case in ("accept", "missing-run"):
                 assert c.eval("row().ariaLabel.includes('Неизвестно') && !/Готово|GPU 0/.test(row().ariaLabel)"), c.eval("row().ariaLabel")
             if case == "failed":
-                assert c.eval("panel().innerText.includes('Model loading failed') && row().innerText.includes('Сбой')")
+                # #737: a build of a group says no state and no reason on the page; its accessible name still holds both
+                assert c.eval("!panel().innerText.includes('Model loading failed') && !row().innerText.includes('Сбой') "
+                              "&& row().ariaLabel.includes('Model loading failed') && row().ariaLabel.includes('Сбой')"), c.eval("row().ariaLabel")
             assert owner == self.target and c.eval("!panel().innerText.includes(saveWords)"), owner
             c.eval("report();draw();next()")
             assert self.observed(1)[2] == self.target, "membership lost on next report"

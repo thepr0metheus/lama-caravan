@@ -40,6 +40,7 @@ export class MachineBuildsRow {
     }
     for (const row of rows) {
       if (!row.build) continue;
+      if (row.member) row.callInName = null;   // its words line is gone (#737): a call shows in the line every other row has
       row.itemAttrs = [row.itemAttrs, `data-build-id="${escapeHtml(row.tId)}" data-build-search="${escapeHtml(row.search)}"`].filter(Boolean).join(" ");
       row.html = this.html(row);
     }
@@ -72,14 +73,15 @@ export class MachineBuildsRow {
   static html(row) {
     const { name, full, quant, author, extra, stop, number } = row.build;
     const state = row.status;
-    const caption = row.phase === "running" ? "" : `<span class="ui-legend-when">${escapeHtml(state)}</span>`;
+    // An assembly of an on-demand group says no state at the right and nothing under its name (#737): its state is the dot of its mark.
+    const caption = row.phase === "running" || row.member ? "" : `<span class="ui-legend-when">${escapeHtml(state)}</span>`;
     const meta = [author, extra].filter(Boolean).join(" · ");
     const label = [full, full.includes(name) ? "" : name, full.includes(quant) ? "" : quant, row.tId, state,
-      meta, row.figure, stop, row.member?.words, row.call?.words, row.processNote].filter(Boolean).join(" · ");
+      meta, row.figure, stop, row.call?.words, row.processNote].filter(Boolean).join(" · ");
     const title = [label, row.title].filter(Boolean).join("\n");
     const badge = quant ? `<bdi class="build-quant">${escapeHtml(quant)}</bdi>` : "";
     const copy = number ? `<bdi class="build-number">${escapeHtml(number)}</bdi>` : "";
-    const detail = (row.nameHtml || "") + (row.processNote ? `<span class="build-process-note">${escapeHtml(row.processNote)}</span>` : "");
+    const detail = row.member ? "" : (row.nameHtml || "") + (row.processNote ? `<span class="build-process-note">${escapeHtml(row.processNote)}</span>` : "");
     const attrs = row.when?.attrs ? " " + row.when.attrs : "";
     const cls = "ui-legend-row build-pick " + RackLegend.lookOf(row) + (row.on ? " is-on" : "") + (row.carried ? " is-carried" : "");
     const fill = row.fill == null ? "" : ` style="--fill: ${Math.max(0, Math.min(100, Number(row.fill) || 0))}%"`;

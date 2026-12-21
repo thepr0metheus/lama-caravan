@@ -126,14 +126,16 @@ const { SwitchState } = await import('../static/js/launch-switch-state.js');
     ["broken", "broken", true, "Not answering", "its process runs but does not answer"],
     ["broken", "broken", true, "Not answering", "its process runs but does not answer"],
     ["broken", "broken", true, "Not answering", "health check fails"],
-    ["failed", "error", true, "Failed", "it did not start: its log says why"],
-    ["failed", "error", true, "Failed", "out of memory"],
+    ["failed", "error", true, "Failed", ""],
+    ["failed", "error", true, "Failed", ""],
     ["ready", "stopped", true, "Stopped", "turn on “Power” to start it, or drag it onto another lane"],
     ["standing", "stopped", true, "Stopped", "no model yet"],
     ["ready", "ready", true, "Ready", "starts on GPU 1"],
     ["room", "nofit", true, "Doesn't fit", "GPU 0 cannot hold it"],
     ["unknown", "unknown", true, "Unknown", "the machine does not say what it does"],
-  ], "every state of the power switch is one state of the line, with the switch's lamp (a place too small is said in red); the board's reason is said when it gives one");
+  ], "every state of the power switch is one state of the line, with the switch's lamp (a place too small is said in red); a broken one says the board's reason when it gives one, a failed one says nothing under its word (#737)");
+  assert.ok(!LaunchPath.phaseHtml(PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "error", launch }), reason: "crashed 4 times" })).includes("crashed"),
+    "negative: the reason of a failed start is not written under the word «Failed»");
   assert.deepEqual(Object.keys(PathPhase.CELL).sort(), Object.keys(SwitchState.LOOKS).filter((state) => ["running", "broken", "starting", "stopping", "ready", "room", "failed", "retry", "standing", "unknown"].includes(state)).sort(),
     "the table reads every state SwitchState.powerOfCell gives, and no draft's state");
   assert.equal(PathPhase.ofCell({ power: SwitchState.powerOfCell({ phase: "stopped", launch }), planned: true, where: "GPU 1" }).state, "ready",

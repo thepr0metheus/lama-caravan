@@ -554,7 +554,6 @@ export default {
   pathPhaseUnknown: "Unbekannt",
   pathSayStopping: "sie gibt ihren Speicher frei",
   pathSayStopped: "„{power}“ einschalten, um sie zu starten, oder auf eine andere Spur ziehen",
-  pathSayError: "nicht gestartet: das Protokoll sagt warum",
   pathSayRetry: "der Scout startet sie selbst neu",
   pathSayBroken: "der Prozess läuft, antwortet aber nicht",
   pathSayUnknown: "die Maschine sagt nicht, was sie tut",

@@ -2192,8 +2192,27 @@ PINS = [
        group.on = false;
        const off = say();
        return [failed.look, failed.text, escaped, updated, ready.text.includes("model file"), cleared, off.text.includes("model file")]; })()""",
-     '["missing","will not start: model file <missing>",true,["missing",true],false,true,false]',
-     "пул показывает причину отказа даже после того, как запросы могут ждать снова; слова отказа экранированы и исчезают при старте или выключении"),
+     '["missing","",false,["missing",false],false,true,false]',
+     "#737: сборка группы по запросу, что не стартует, стоит в пуле красной точкой, без слов и причины (ни в строке, ни в подсказке, ни в живой перерисовке); "
+     "красная точка — это look «missing», не слова"),
+    ("pool_dot_of_a_failed_assembly_has_a_name",
+     '',
+     r"""(() => { const cell = { cellId: "c2", output: "mm:gemma", mark: "held", waits: { reason: "failed", error: "model file <missing>" } };
+       const [b] = board({ onDemand: () => ({ answer: { groups: [{ id: "g1", on: true, cells: [cell] }] } }) });
+       const row = { id: "r1", kind: "output", output: cell.output };
+       const pool = { id: "test", steps: [row] };
+       const dot = (html) => (html.match(/<span class="pb-status missing"[^>]*>/g) || []);
+       const first = dot(b.rowHtml(pool, row, 0, null).split("data-pb-row-status")[1] || "");
+       const full = dot(b.rowStatusHtml(pool, row, b.status(pool, row, null), true));
+       const line = { dataset: {}, classList: { toggle() {} } };
+       const pill = { dataset: { pbRowStatus: "test/r1" }, closest: () => line };
+       b.top = { ...b.top, pools: [pool] };
+       b.root = { querySelectorAll: (sel) => sel === "[data-pb-row-status]" ? [pill] : [] };
+       b.paintQueue();
+       return [first, full, dot(pill.innerHTML), /<span class="pb-status missing"[^>]*><\/span>/.test(pill.innerHTML)]; })()""",
+     '[["<span class=\\"pb-status missing\\" role=\\"img\\" aria-label=\\"Failed\\">"],["<span class=\\"pb-status missing\\" role=\\"img\\" aria-label=\\"Failed\\">"],["<span class=\\"pb-status missing\\" role=\\"img\\" aria-label=\\"Failed\\">"],true]',
+     "#737 review I-3: the red dot of a model that does not start has no words and no title, but is an image named «Failed» (the reason stays on its machine's page), "
+     "at the first drawing, in the dock's full line and in the live patch"),
     ("queue_names_the_builtin_clients_model",
      'WITH_OWUI();',
      r"""(() => { const agents = () => ({ "client-owui": { routeId: "client-owui", active: [{ id: "o1", route: "Open WebUI", phase: "queued", cloudPoolId: "live:mm:coder",

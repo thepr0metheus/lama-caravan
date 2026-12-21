@@ -554,7 +554,6 @@ export default {
   pathPhaseUnknown: "Unknown",
   pathSayStopping: "it is letting its memory go",
   pathSayStopped: "turn on “{power}” to start it, or drag it onto another lane",
-  pathSayError: "it did not start: its log says why",
   pathSayRetry: "the scout restarts it by itself",
   pathSayBroken: "its process runs but does not answer",
   pathSayUnknown: "the machine does not say what it does",

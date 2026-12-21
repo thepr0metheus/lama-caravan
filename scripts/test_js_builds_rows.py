@@ -61,6 +61,36 @@ PINS = [
      '''[["Unknown",false],["Stopped",false],["Starting · GPU 1",false],["Running, readiness unconfirmed · GPU 0",false],
         ["Ready · GPU 1",false],["Failed",true],["giving the card up · GPU 0",true]]''',
      "#734: the process comes from run, never from mark, the target GPU or an older running machine report"),
+    ("member_quiet", r"""const visible=(state,error)=>{
+        const g=group("target",["a"],[1]);
+        Object.assign(g.cells[0],{mark:"open",run:{state,card:1,error,revision:"rev"}});
+        const [row]=builds(page([cell("a","running")],{answer:{transferVersion:1,groups:[g]}}));
+        return row.html.replace(/<[^>]*>/g,"|").split("|").map(x=>x.trim()).filter(Boolean).join(" ");
+      };
+      const idle=()=>{ // #737 remark 5: a stopped build of a group, no report of its process at all
+        const g=group("target",["a"],[1]);
+        const [row]=builds(page([cell("a","stopped")],{answer:{transferVersion:1,groups:[g]}}));
+        return row.html.replace(/<[^>]*>/g,"|").split("|").map(x=>x.trim()).filter(Boolean).join(" ");
+      };
+      const outside=builds(page([cell("o","stopped")],read([])))[0].html.replace(/<[^>]*>/g,"|");""",
+     """[visible("starting",null),visible("failed","<failure>"),visible("ready",null),visible("stopped",null),idle(),outside.includes("Stopped")]""",
+     '''["⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy ≈1.0 GiB","⟦grip⟧ ◌ Copy",true]''',
+     "#737 remarks 3 and 5: a build of an on-demand group, in any state (also Stopped), says no state at the right and nothing under its name; a build outside the groups still says Stopped"),
+    ("member_no_room", r"""const g=group("target",["a"],[1]);
+       Object.assign(g.cells[0],{mark:"held",waits:{reason:"no-room",card:1}});
+       const [row]=builds(page([cell("a","stopped")],{answer:{transferVersion:1,groups:[g]}}));
+       const text=row.html.replace(/<[^>]*>/g,"|"), button=row.html.split("<button ").find(x=>x.includes("build-pick"));
+       const attrs=["aria-label","title"].map(k=>button.split(k+'="')[1].split('"')[0]);""",
+     """[row.member.words,/no room/i.test(text),attrs.map(a=>/no room/i.test(a))]""", '["no room",false,[false,false]]',
+     "#737 remark 6: a build of a group that has no room on its card says «no room» nowhere: not under its name, not in its accessible name or hint"),
+    ("unlisted_quiet", r"""const g=group("target",["a","z"],[1]);
+       Object.assign(g.cells[0],{mark:"held",waits:{reason:"no-room",card:0}});
+       Object.assign(g.cells[1],{gone:"removed from the fleet"});
+       const p=page([],{answer:{transferVersion:1,groups:[g]}});
+       const line=p.html.split("data-od-list-why").length-1;""",
+     """[/no room|waits:/i.test(p.html),p.html.includes('data-od-list-mode="cycle"'),p.html.includes('on-demand-list-model">a<'),line,p.html.includes("gone from the fleet")]""",
+     '[false,false,true,1,true]',
+     "#737 review I-1: a build the group knows and the machine does not list says only its name (no «no room», no cycling, no hint); the row of a build gone from the fleet keeps its words (#335)"),
     ("late_before_scout", """const g=group("one",["a"]);g.cells[0].run={state:"ready",card:0};
        const p=page([cell("a","running")],{...read([g]),waiting:true});""",
      """[builds(p)[0].phase,builds(p)[0].status===builds(p)[0].when.words,p.counts.running]""", '["unknown",true,0]',

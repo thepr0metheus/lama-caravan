@@ -75,6 +75,15 @@ class PanelTest(RackTest):
           panel().hasAttribute("data-density"),panel().querySelectorAll(".build-line button").length]""")
         print("Chrome 6 assemblies, search, folds, obsolete controls, density, row buttons", controls)
         assert controls == [True, 2, 0, False, 6], controls
+        # #737 review I-2: with the words of a state gone, the dot is what tells a failure from a stop. Computed colours, as the page paints them.
+        dots = c.eval("""(()=>{const line=panel().querySelector('.build-line'),was=line.dataset.buildPhase,out={};
+          for(const phase of ['failed','error','stopped','starting','leaving','running']){line.dataset.buildPhase=phase;
+            out[phase]=getComputedStyle(line.querySelector('.build-icon i')).backgroundColor}
+          line.dataset.buildPhase=was;return out})()""")
+        print("Chrome dot colours by phase", dots)
+        assert dots["failed"] == dots["error"] != dots["stopped"], dots
+        assert dots["leaving"] == dots["starting"] != dots["stopped"], dots
+        assert len({dots[k] for k in ("failed", "stopped", "starting", "running")}) == 4, dots
         for cell in ("speech","voice","c16061d59"):
             assert c.eval(f"""(el=>{{
               const detail=el.querySelector('.build-data'), figure=detail.querySelector('.ui-legend-figure');
@@ -82,7 +91,7 @@ class PanelTest(RackTest):
               return el.querySelector('.build-icon i').offsetWidth && figure.innerText.includes('ГиБ') &&
                 detail.innerText===figure.innerText && el.title.includes(status) && el.ariaLabel.includes(status);
             }})(row('{cell}'))"""),cell
-        assert c.eval("row('c16061d59').innerText.includes('jesdga · GPU 1') && row('ca1be0001').innerText.includes('Остановлена')")
+        assert c.eval("row('c16061d59').innerText.includes('jesdga · GPU 1') && !row('ca1be0001').innerText.includes('Остановлена')")  # #737: a build in a group says no state
         assert c.eval("panel().innerText.includes('demo-node') && panel().innerText.includes('3/6')")
         c.click('.machine-builds [data-machine-pick="c16061d59"]')
         c.eval("patch();next()")

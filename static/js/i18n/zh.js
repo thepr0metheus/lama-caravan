@@ -554,7 +554,6 @@ export default {
   pathPhaseUnknown: "未知",
   pathSayStopping: "正在释放内存",
   pathSayStopped: "打开“{power}”启动它，或把它拖到另一条通道",
-  pathSayError: "没有启动：原因见它的日志",
   pathSayRetry: "scout 正在自行重启它",
   pathSayBroken: "进程在运行但没有响应",
   pathSayUnknown: "这台机器没有说明它的状态",

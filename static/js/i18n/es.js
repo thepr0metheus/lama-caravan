@@ -554,7 +554,6 @@ export default {
   pathPhaseUnknown: "Desconocido",
   pathSayStopping: "está liberando su memoria",
   pathSayStopped: "enciende «{power}» para arrancarlo, o arrástralo a otro carril",
-  pathSayError: "no arrancó: su registro dice por qué",
   pathSayRetry: "el scout la reinicia solo",
   pathSayBroken: "su proceso corre pero no responde",
   pathSayUnknown: "la máquina no dice qué hace",

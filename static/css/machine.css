@@ -1167,7 +1167,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
 .machine-builds .build-icon i { position: absolute; inset-inline-end: -3px; bottom: -3px; width: 10px; height: 10px;
   box-shadow: 0 0 0 2px var(--ui-surface); border-radius: 50%; border: 1px solid var(--ui-muted); background: var(--ui-well); }
 .machine-builds [data-build-phase="running"] i { background: var(--ui-good); border-color: var(--ui-good); }
-.machine-builds [data-build-phase]:is([data-build-phase="error"],[data-build-phase="broken"]) i { background: var(--ui-bad); }
+.machine-builds [data-build-phase]:is([data-build-phase="error"],[data-build-phase="failed"],[data-build-phase="broken"]) i { background: var(--ui-bad); }
 .machine-builds .build-text { min-width: 0; }
 .machine-builds .build-first { gap: var(--ui-s1); }
 .machine-builds .build-name, .machine-builds .build-meta, .machine-builds .build-data { overflow: hidden; text-overflow: ellipsis; }
@@ -1223,7 +1223,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
 .machine-builds .build-line .ui-legend-mark { width: auto; font-size: var(--ui-fs-section); }
 .machine-builds .build-line:not([data-build-phase="running"]) .ui-legend-figure { color: var(--ui-muted); font-weight: 500; }
 .machine-builds [data-build-phase]:is([data-build-phase="loading"],[data-build-phase="warming"],[data-build-phase="starting"],
-  [data-build-phase="resolving"],[data-build-phase="downloading"],[data-build-phase="stopping"]) i { background: var(--ui-busy); }
+  [data-build-phase="resolving"],[data-build-phase="downloading"],[data-build-phase="stopping"],[data-build-phase="leaving"]) i { background: var(--ui-busy); }
 .machine-builds .build-line .build-data { padding-inline-end: var(--ui-s1); }
 .machine-builds .build-process-note { grid-column: 2/-1; color: var(--ui-bad); overflow-wrap: anywhere; font-size: var(--ui-fs-label); }
 

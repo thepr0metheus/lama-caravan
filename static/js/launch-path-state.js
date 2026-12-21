@@ -100,7 +100,7 @@ export class PathPhase {
 
   /** The state line of a saved assembly, read off its power switch (`CELL`): running, on its way in or out, failed, not answering, stopped,
    *  or laid somewhere by a plan. A stopped one says since when, first (issue #158), then how it is started; one the board gives no start
-   *  says the board's reason, the switch's own words; a failed one says why, the board's reason, else that its log says it.
+   *  says the board's reason, the switch's own words; a failed one says nothing under its word (#737).
    *  @param power its power switch (SwitchState.powerOfCell); @param planned a plan lays it; @param reason the board's words of its failure
    *  @param where where the plan lays it, in the map's words; @param since since when a stopped one stands, in words (machine-head.js
    *  MachineMap.lastStopOf, LastStop.since) — "" for none said */
@@ -117,7 +117,8 @@ export class PathPhase {
       nofit: () => t("pathSayNoFit", { where }),
       stopped: () => [String(since || "").trim(), power.state === "standing" ? power.words : t("pathSayStopped", { power: switchOn })]
         .filter(Boolean).join(" · "),
-      error: () => String(reason || "").trim() || t("pathSayError"),
+      // The owner asked for nothing under «Failed» (#737): the reason is in the log and on the board's card.
+      error: () => "",
       // Issue #162: the scout brings it back by itself, and the line says which start that is — the operator's own was the first.
       retry: () => [t("pathSayRetry"), power.retryTry ? t("launchRetryTry", { n: String(power.retryTry) }) : ""].filter(Boolean).join(" · "),
       broken: () => String(reason || "").trim() || t("pathSayBroken"),

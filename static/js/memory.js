@@ -641,7 +641,7 @@ export function refreshComputeTarget(pfx) {
   // below write the pin into its ENV, and the tile says the card the pin names. Without them the cell took card 0
   // whatever it needed, and a 31 GB server was refused by a 24 GB card with no way to choose the other (2026-10-17).
   const oneCardPick = !isLlama && gpus.length > 1 && !!row?.oneCard;
-  const pinnedCard = oneCardPick ? CardPin.card($(pfx + "ENV")?.value || "") : "";
+  const pinnedCard = CardPin.card($(pfx + "ENV")?.value || "");
   const allIdx = gpus.map((g) => Number(g.index));
   const shownSel = mode === "gpu" ? [...sel].sort((a, b) => a - b) : allIdx;
   let gpuCards;
@@ -661,8 +661,8 @@ export function refreshComputeTarget(pfx) {
       CaravanIcon.html("gpu"), "GPU", `${taken.length}/${gpus.length} · ${gb.toFixed(1)} ${MachineSize.pageUnit}`,
       caps.gpu ? (taken.length === gpus.length ? t("computeGpuAll") : taken.map((g) => `GPU${g.index}`).join(" + ")) : na);
   } else {
-    // A one-card runner's tile shows the card its pin names (card 0 while nothing is pinned, as the server reads it).
-    const g0 = (oneCardPick && gpus.find((g) => String(g.index) === pinnedCard)) || gpus[0];
+    // The card the ENV pins, card 0 with no pin, as the server reads it, for any runner: a Basalt build on the 5090 read «3090» (#737).
+    const g0 = gpus.find((g) => String(g.index) === pinnedCard) || gpus[0];
     const vram = Number(g0?.memoryTotalMiB || 0) / 1024;
     gpuCards = card(mode === "gpu" && caps.gpu, !caps.gpu, `data-compute="gpu" data-t="${tHook}" data-t-id="gpu"`,
       CaravanIcon.html("gpu"), "GPU", g0 ? shortGpuName(g0.name) : "GPU",

@@ -1088,8 +1088,8 @@ export class PoolBoard {
     if (closed) return { look: "closed", text: closed, title: "" };
     const member = row.kind === "output" ? groups.byOutput(row.output) : null;
     if (member?.group.failed(member.cell)) {
-      const text = member.group.whyWords(member.cell);
-      return { look: "missing", text, title: text };
+      // A red dot and no words (#737): why it does not start is on its machine's page. The dot has a name, not a reason.
+      return { look: "missing", text: "", title: "", name: t("pathPhaseError") };
     }
     const cell = this.cellWord(row);
     if (cell) return cell;
@@ -1167,7 +1167,7 @@ export class PoolBoard {
     if (status.quiet && !full) {
       return `<span class="pb-status ${look} quiet" role="img" title="${escapeHtml(status.text)}" aria-label="${escapeHtml(status.text)}"></span>`;
     }
-    return `<span class="pb-status ${look}" title="${escapeHtml(status.title)}">${escapeHtml(status.text)}</span>`;
+    return status.name ? `<span class="pb-status ${look}" role="img" aria-label="${escapeHtml(status.name)}"></span>` : `<span class="pb-status ${look}" title="${escapeHtml(status.title)}">${escapeHtml(status.text)}</span>`;
   }
 
   rowStatusHtml(pool, row, status, full = false) {

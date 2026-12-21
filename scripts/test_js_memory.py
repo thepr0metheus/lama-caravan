@@ -353,6 +353,8 @@ out.prismPlacement = ["0", "10"].map((layers) => {
     missingCard: tile("qwen3-omni", "CUDA_VISIBLE_DEVICES=7"), aList: tile("qwen3-omni", "CUDA_VISIBLE_DEVICES=0,1"),
     oneCardMachine: tile("qwen3-omni", "", [two[1]]), llama: tile("llama-server", ""), vllm: tile("vllm", "CUDA_VISIBLE_DEVICES=1"),
     custom: tile("custom", ""), transcribe: tile("transcribe", ""),
+    // #737 remark 2: a Basalt build pinned to card 1 (the 5090) lies there; its compute target named card 0 (the 3090).
+    basaltPinned: tile("basalt", "CUDA_VISIBLE_DEVICES=1"), basaltNoPin: tile("basalt", ""),
     // 2026-10-27: whisper and seamless open one card, "cuda" — the pin, else card 0 — and the form now asks which.
     whisperNoPin: tile("whisper", ""), whisperPinned: tile("whisper", "CUDA_VISIBLE_DEVICES=1"), seamlessGpu: tile("seamless", ""),
   };
@@ -1391,6 +1393,8 @@ check(chips["missingCard"] == {"chips": [[0, False], [1, False]], "tile": "RTX 3
       f"boundary: пин на карту, которой нет, — не выбрана ни одна (сервер резерва не считает), плитка — первая карта; список «0,1» ENV читает по запятой: пин «0» (получено {chips['missingCard']}, {chips['aList']})")
 check(chips["oneCardMachine"]["chips"] == [] and chips["oneCardMachine"]["tile"] == "RTX 5090",
       "negative: у машины одна карта — чипов нет, выбирать не из чего")
+check(chips["basaltPinned"]["tile"] == "RTX 5090" and chips["basaltNoPin"]["tile"] == "RTX 3090",
+      f"#737: Basalt закреплён за картой 1 — плитка «Где запускать» называет RTX 5090, как оценка памяти; без пина — карту 0, куда сервер его кладёт (получено {chips['basaltPinned']['tile']}, {chips['basaltNoPin']['tile']})")
 check(chips["whisperNoPin"] == {"chips": [[0, True], [1, False]], "tile": "RTX 3090", "hook": True}
       and chips["whisperPinned"]["chips"] == [[0, False], [1, True]] and chips["whisperPinned"]["tile"] == "RTX 5090",
       f"whisper (2026-10-27): без пина выбрана карта 0 — туда он и пойдёт, плитка её называет; пин на 1 — RTX 5090 (получено {chips['whisperNoPin']}, {chips['whisperPinned']})")
