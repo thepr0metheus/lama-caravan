@@ -4,13 +4,18 @@
 //! document, never a second copy of it: what the list says, the add answers — but for the machine's shelf, which only the add asks
 //! (issue #303), and a change of the fleet between the two readings.
 
+use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::placement::CardRoom;
+use super::switch::GroupSwap;
 use crate::common::verdict::Verdict;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::server_cells::RunMeasure;
+use crate::paths::HostIds;
+use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
 impl GroupRules<'_, '_> {
     /// Each assembly of `group`'s machine outside the group — in no group, or in another —, in the order the document keeps them:
@@ -36,5 +41,66 @@ impl GroupRules<'_, '_> {
                 Value::Object(row)
             })
             .collect()
+    }
+
+    /// One row per source member, even where the slot is missing or has moved to a different machine.
+    pub(super) fn transfers(
+        &self,
+        target: &OnDemandGroup,
+        swaps: &BTreeMap<String, GroupSwap>,
+        fields: &AssemblyFields,
+    ) -> Vec<Value> {
+        let mut rows = Vec::new();
+        for (id, source) in self.kept.readings() {
+            if id == &target.id {
+                continue;
+            }
+            let Ok((host, cells)) = self.kept.membership(id, source) else { continue };
+            if HostIds::canonical(&host) != HostIds::canonical(&target.host) {
+                continue;
+            }
+            for cell in cells.iter() {
+                let result = self.transfer(id, &target.id, cell, swaps, fields);
+                let mut row = Verdict::of(&result);
+                row.insert("cellId".to_string(), json!(cell));
+                row.insert("fromGroupId".to_string(), json!(id));
+                row.insert("expected".to_string(), json!(result.ok().map(|plan| plan.expected())));
+                rows.push(Value::Object(row));
+            }
+        }
+        rows
+    }
+}
+
+impl OnDemandGroups<'_> {
+    pub(super) fn listing(&self, host: &str, transfers: bool) -> Result<Value, AppError> {
+        let fields = AssemblyFields::read(&self.app.runners)?;
+        let host = HostIds::canonical(host);
+        let groups: Vec<Value> = self.app.admin.read(|doc| {
+            let swaps = self.app.on_demand.swaps().clone();
+            let rules = GroupRules::of(self.app, doc);
+            let groups = rules.kept.readings();
+            let wanted = |group: &OnDemandGroup| host.is_empty() || group.host == host;
+            let views = Self::showing_views(
+                &rules,
+                &fields,
+                groups.iter().filter_map(|(_, read)| read.as_ref().ok()).filter(|group| wanted(group)),
+            );
+            groups
+                .iter()
+                .filter_map(|(id, read)| match read {
+                    Ok(group) => views
+                        .iter()
+                        .find(|view| view.group.id == group.id)
+                        .map(|view| self.shown(&rules, &fields, view, &views, &swaps, transfers)),
+                    Err(why) => Some(json!({"id": id, "unreadable": why})),
+                })
+                .collect()
+        });
+        let mut list = json!({"ok": true, "groups": groups});
+        if transfers {
+            Coerce::put(&mut list, "transferVersion", json!(1));
+        }
+        Ok(list)
     }
 }

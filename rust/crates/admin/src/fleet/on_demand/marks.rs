@@ -10,7 +10,8 @@ use super::course::{Course, Goes};
 use super::demand::{OutputDemand, ProxyDemand};
 use super::placement::Choice;
 use super::switch::{GroupSwap, Lane, OnDemandSwitch, SwapPhase};
-use super::view::{CellView, GroupView};
+use super::transfer::TransferPlan;
+use super::view::{CellView, GroupView, ReportedRun};
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::fleet::server_cells::RunMeasure;
@@ -19,6 +20,60 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 impl OnDemandSwitch<'_> {
+    /// Process evidence for the panel. Neither membership nor an open route proves health.
+    fn run(view: &GroupView, swap: &GroupSwap, cell: &CellView, slot: &Value, rules: &GroupRules) -> Value {
+        let revision = slot.get(TransferPlan::REVISION).and_then(Value::as_str);
+        let say = |state: &str, card: Option<u32>, error: Option<&str>| json!({"revision":revision,"state":state,"card":card,"error":error});
+        if cell.unconfirmed {
+            return say("unknown", None, None);
+        }
+        let fresh = rules.current_transfer_report(view.reported_at) && view.reported_at.is_some_and(|at| at > swap.settled_at);
+        let observation = rules
+            .kept
+            .section("hosts")
+            .and_then(|hosts| hosts.get(&view.group.host))
+            .filter(|_| fresh)
+            .map_or(ReportedRun::Unknown, |record| ReportedRun::of(record, &cell.cell));
+        let card = observation.card(cell);
+        // Leaving can be on a GPU outside the destination. A neighbour on that GPU owns neither this phase nor its error.
+        for lane in swap.lanes.values() {
+            match &lane.phase {
+                SwapPhase::Leaving { from, .. } if from == &cell.cell => {
+                    let error = lane
+                        .note
+                        .as_ref()
+                        .filter(|note| note.get("from").and_then(Value::as_str) == Some(from))
+                        .and_then(|note| note.get("error"))
+                        .and_then(Value::as_str);
+                    return say("leaving", card, error);
+                }
+                SwapPhase::Draining { from, .. } if from == &cell.cell => return say("leaving", card, None),
+                _ => {}
+            }
+        }
+        if let Some((asked, since)) = swap.lanes.values().find_map(|lane| match &lane.phase {
+            SwapPhase::Starting { to, asked, since, .. } if to == &cell.cell => Some((*asked, *since)),
+            _ => None,
+        }) {
+            let actual = card.filter(|_| asked && view.reported_at.is_some_and(|at| at > since));
+            return say("starting", actual, None);
+        }
+        if matches!(observation, ReportedRun::Running(_)) && cell.ready {
+            return say("ready", card, None);
+        }
+        if (swap.failed.contains_key(&cell.cell) || matches!(observation, ReportedRun::Stopped))
+            && let Some(error) = swap.failure_words(cell)
+        {
+            return say("failed", None, Some(error).filter(|s| !s.is_empty()));
+        }
+        match observation {
+            ReportedRun::Stopped => say("stopped", None, None),
+            ReportedRun::Running(_) => say("running", card, None),
+            ReportedRun::Starting => say("starting", None, None),
+            ReportedRun::Unknown => say("unknown", None, None),
+        }
+    }
+
     /// The mark of every output of an assembly of a group, by the output's id; and of every assembly that holds the cards of a group
     /// switched on past its rule (issue #355): `failed`, in the words of why it takes no requests (`CardHolder::barred`). A request to
     /// it hears them at once and is not let through to a card the group holds. The group's own assembly keeps its own mark.
@@ -83,14 +138,7 @@ impl OnDemandSwitch<'_> {
     /// The swaps of the group's cards and each assembly's queue, as the API says them: `(switch, cells)` — `cells` by the cell's id. The
     /// fields of `switch` itself are those of the group's first card, which a group of one card says whole: the screen of #304 reads
     /// them; `lanes` says every card.
-    pub(super) fn said(
-        &self,
-        view: &GroupView,
-        swap: Option<&GroupSwap>,
-        beside: &MachineStarts,
-    ) -> (Value, BTreeMap<String, Value>) {
-        let empty = GroupSwap::default();
-        let swap = swap.unwrap_or(&empty);
+    pub(super) fn said(&self, view: &GroupView, swap: &GroupSwap, beside: &MachineStarts) -> (Value, BTreeMap<String, Value>) {
         let demand = ProxyDemand::of(self.app).read();
         let lanes: Vec<Value> = view
             .group
@@ -260,10 +308,13 @@ impl OnDemandGroups<'_> {
         view: &GroupView,
         views: &[GroupView],
         swaps: &BTreeMap<String, GroupSwap>,
+        transfers: bool,
     ) -> Value {
         let group = &view.group;
         let beside = MachineStarts::of(views, view, swaps);
-        let (switch, said) = OnDemandSwitch::of(self.app).said(view, swaps.get(&group.id), &beside);
+        let empty = GroupSwap::default();
+        let swap = swaps.get(&group.id).unwrap_or(&empty);
+        let (switch, said) = OnDemandSwitch::of(self.app).said(view, swap, &beside);
         let cells: Vec<Value> = group
             .cells
             .iter()
@@ -275,6 +326,9 @@ impl OnDemandGroups<'_> {
                 let mut row = json!({"cellId": cell, "name": rules.name(cell, slot), "lastRun": RunMeasure::of(fields, slot)});
                 // absent-ok: every assembly kept here is one of the view's; one that is not is said with no mark, queue or wait.
                 Coerce::extend(&mut row, said.get(cell).unwrap_or(&Value::Null));
+                if transfers && let Some(member) = view.cell(cell) {
+                    Coerce::put(&mut row, "run", OnDemandSwitch::run(view, swap, member, slot, rules));
+                }
                 row
             })
             .collect();
@@ -284,6 +338,9 @@ impl OnDemandGroups<'_> {
         Coerce::put(&mut shown, "switch", switch);
         Coerce::put(&mut shown, "heldBy", Value::Array(view.held_by.iter().map(super::holders::CardHolder::json).collect()));
         Coerce::put(&mut shown, "admits", Value::Array(rules.admits(group, fields)));
+        if transfers {
+            Coerce::put(&mut shown, "transfers", Value::Array(rules.transfers(group, swaps, fields)));
+        }
         shown
     }
 

@@ -108,24 +108,60 @@ impl OnDemandSwitch<'_> {
         if demand.at < since + Self::HOLD_SEEN || running.is_some_and(|running| running > 0) || now < swap.pause_until {
             return;
         }
-        match self.hands.stop(from) {
-            Ok(()) => {
-                swap.note(card, json!({"from": from, "to": null, "off": true, "stopAskedAt": now, "stoppedAt": self.app.now()}));
-                swap.close(card);
-                swap.settled_at = self.app.now();
-                let lane = swap.lanes.entry(card).or_default();
-                lane.drop(from);
-                (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
-                Log::line(&format!("[on-demand] {}: {from} stopped on GPU {card}", view.group.id));
-                if view.group.on && !view.group.cards().contains(&card) {
-                    self.move_on(view, swap, from, card, now);
-                }
-            }
-            Err(words) => {
-                Log::line(&format!("[on-demand] {}: {from} did not stop on GPU {card}: {words}", view.group.id));
-                swap.pause_until = now + Self::PAUSE;
-            }
+        let departing = view.cell(from).filter(|c| c.card == Some(card));
+        if departing.is_some_and(|cell| cell.unconfirmed) {
+            return;
         }
+        let transfer = departing.and_then(|c| c.transfer_running);
+        if let Some(up) = transfer
+            && !self.may_finish_stop(view, swap, card, up, since, now)
+        {
+            return;
+        }
+        if transfer != Some(false) {
+            if let Err(words) = self.hands.stop(from) {
+                Log::line(&format!("[on-demand] {}: {from} did not stop on GPU {card}: {words}", view.group.id));
+                if transfer.is_some() {
+                    swap.note(card, json!({"from":from,"stopAskedAt":now,"error":words}));
+                }
+                swap.pause_until = now + Self::PAUSE;
+                return;
+            }
+            if transfer == Some(true)
+                && let Some(pid) = departing.and_then(|cell| cell.pid)
+            {
+                self.app.on_demand.stops.remember(&view.group.host, from, pid, self.app.now());
+            }
+            swap.note(card, json!({"stopAskedAt": now}));
+        }
+        swap.note(card, json!({"from": from, "to": null, "off": true, "stoppedAt": self.app.now()}));
+        if transfer.is_some()
+            && let Some(note) = swap.lanes.get_mut(&card).and_then(|lane| lane.note.as_mut())
+        {
+            Coerce::take(note, "error");
+        }
+        swap.close(card);
+        swap.settled_at = self.app.now();
+        let lane = swap.lanes.entry(card).or_default();
+        lane.drop(from);
+        (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);
+        Log::line(&format!("[on-demand] {}: {from} stopped on GPU {card}", view.group.id));
+        if view.group.on && !view.group.cards().contains(&card) {
+            self.move_on(view, swap, from, card, now);
+        }
+    }
+
+    /// A failed stop may have lost its reply. Retry or accept absence only on a report after the attempt.
+    fn may_finish_stop(&self, view: &GroupView, swap: &GroupSwap, card: u32, up: bool, since: f64, now: f64) -> bool {
+        let asked = swap
+            .lanes
+            .get(&card)
+            .and_then(|lane| lane.note.as_ref())
+            .and_then(|note| note.get("stopAskedAt"))
+            .and_then(Value::as_f64);
+        (asked.is_none() && up)
+            || (GroupView::current_report(self.app, view.reported_at, now)
+                && view.reported_at.is_some_and(|at| at > asked.unwrap_or(since) && at <= now))
     }
 
     /// The next assembly's start on card `card`: its card kept on it, asked, again while the card is still taken, then its health
@@ -152,8 +188,11 @@ impl OnDemandSwitch<'_> {
             return;
         }
         // The report may have expired after selection, including while waiting to retry VRAM.
-        if view.cell(&to).is_some_and(|c| c.mover.pair.is_some())
-            && !GroupView::current_report(self.app, view.reported_at, self.app.now())
+        // After a transfer, place would erase the only evidence of the old GPU when computeApps is missing.
+        let old_run = tries == 0 && view.cell(&to).is_some_and(|c| c.transfer_running == Some(true));
+        if old_run
+            || (view.cell(&to).is_some_and(|c| c.mover.pair.is_some())
+                && !GroupView::current_report(self.app, view.reported_at, self.app.now()))
         {
             let lane = swap.lanes.entry(card).or_default();
             (lane.phase, lane.began, lane.idle) = (SwapPhase::Steady, None, None);

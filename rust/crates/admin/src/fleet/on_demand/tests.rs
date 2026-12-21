@@ -1659,3 +1659,6 @@ fn peer_proof(model: &str) {
         .saving(|doc| Topology::of(doc).hosts().get_mut("hotel").unwrap()["installedEngines"][0]["peerAmpere"] = json!(true));
     create().unwrap();
 }
+
+#[path = "transfer/tests.rs"]
+mod transfers;

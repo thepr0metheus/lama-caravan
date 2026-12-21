@@ -1345,7 +1345,7 @@ mod cards {
         id
     }
 
-    fn payload(nodes: Vec<Value>, used_gb: f64) -> Value {
+    pub(super) fn payload(nodes: Vec<Value>, used_gb: f64) -> Value {
         let card = |index: i64, name: &str, mib: i64| json!({"index": index, "uuid": format!("GPU-{index}"), "name": name, "memoryTotalMiB": mib});
         json!({"host": {"id": "hotel", "name": "hotel"}, "cpu": {"ram": {"usedGb": used_gb, "totalGb": 64}}, "llamaNodes": nodes,
             "gpus": [card(0, "NVIDIA GeForce RTX 3090", 24_576), card(1, "NVIDIA GeForce RTX 5090", 32_607)],
@@ -1963,3 +1963,6 @@ fn train_repeat_pair_rechecks_new_occupants_before_the_next_tick() {
         cards::report(&stand, &[], 10.);
     }
 }
+
+#[path = "transfer/tests.rs"]
+mod transfers;

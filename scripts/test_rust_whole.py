@@ -27,6 +27,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _contract import Contract  # noqa: E402
 from _ports import free_port  # noqa: E402
+from _whole_late_report import LateReport  # noqa: E402
+from _whole_transfer import GroupTransfer  # noqa: E402
 from test_rust_alone import Caravan, Check, SlowClient, listening, until  # noqa: E402
 from test_rust_scout_conformance import StandIns  # noqa: E402
 
@@ -53,11 +55,11 @@ class Scout:
     #: The version llama.cpp's package pins: the folder a start names (`engineHome`).
     LLAMA_PIN = tomllib.loads((ROOT / "engines/llama-server/engine.toml").read_text(encoding="utf-8"))["source"]["git"]["tag"]
 
-    def __init__(self, base, program, host_id=None):
+    def __init__(self, base, program, host_id=None, *, two_cards=False):
         self.base = base
         self.program = program
         self.port = free_port()
-        self.stand_ins = StandIns(base / "stand-ins")
+        self.stand_ins = StandIns(base / "stand-ins", two_cards=two_cards)
         # It listens where its command says, as llama-server does (`--host`): the controller writes the machine's loopback there, and reaches
         # it through the scout's door (step 7 of the owner's plan, 2026-11-08). A real one says its places too.
         server = StandIns.CELL.replace('("127.0.0.1", port)', '(flag("--host", default="127.0.0.1"), port)')
@@ -68,6 +70,8 @@ class Scout:
         server = server.replace('print("started with "', 'import os, subprocess\nif os.environ.get("STAND_IN_CHILD"): print("a child " + str(subprocess.Popen(["env", "-i", "sleep", "300"]).pid), flush=True)\nprint("started with "')
         # Asked to, it pauses after each piece of a stream: a long answer, which a scout handed a release is to wait for.
         server = server.replace("                self.wfile.flush()\n", "                self.wfile.flush()\n                time.sleep(float(body.get(\"pause\") or 0))\n", 1)
+        if two_cards:
+            server = GroupTransfer.instrument(server, base)
         self.stand_ins.write("llama-server", server)
         self.stand_ins.answers_help()
         self.cache = base / "cache"
@@ -80,6 +84,8 @@ class Scout:
         (version / ".caravan-engine.json").write_text(json.dumps({"state": "installed", "finishedAt": 1}), encoding="utf-8")
         self.config = base / "config.json"
         named = {"hostId": host_id, "displayName": host_id} if host_id else {}
+        if two_cards:
+            named.update(standAddress="127.0.0.1", listenHost="127.0.0.1")
         self.config.write_text(json.dumps({"llamaServerBin": str(self.stand_ins.cell), "modelsBasePath": str(self.cache), "llamaBuildsKeep": 5, "listenHost": "0.0.0.0", "listenPort": self.port, **named}))
         self.env = self.environment(base, self.stand_ins)
         self.log = open(base / "scout.log", "wb")
@@ -701,6 +707,20 @@ class Whole:
         pairing = lambda: self.ask("GET", "/api/pairing", port=self.scout.port)[1]  # noqa: E731
         self.check.that(until(lambda: not pairing().get("controllerUrl"), 15), f"the scout still names a controller: {pairing()}")
 
+    def transfer_between_groups(self, late=None):
+        """An independent machine and controller, with two simulated cards (#734)."""
+        self.pair()
+        cards = self.on_scout("GET", "/api/state")[1]["gpus"]
+        identity = [(int(card["index"]), card["uuid"]) for card in cards]
+        if identity != [(0, "GPU-stand"), (1, "GPU-second")]:
+            raise AssertionError(f"two distinct cards required for transfer, got {identity}")
+        self.a_fast_disk_for_the_groups()
+        self.board_id = self.cell_id = self.saved({"DEVICE": "CUDA0", "MODEL_FILE": MODEL, "CTX_SIZE": "2048", "N_GPU_LAYERS": "99", "MODEL_NAME": NAME})
+        if late is None:
+            GroupTransfer(self, MODEL, MODEL_BYTES, NAME).run()
+        else:
+            LateReport(self, MODEL, MODEL_BYTES, NAME).run(late)
+
     def run(self):
         for step in (self.pair, self.model_comes, self.start_cell, self.a_fast_disk_for_the_groups, self.measured_in_a_group, self.one_copy_of_an_assembly, self.through_the_scout_s_door, self.places_reach_the_board, self.through_the_entry, self.both_assemblies_answer_on_one_card, self.stop_cell, self.cache_turned_off, self.cache_cleared, self.through_the_controller, self.what_a_cell_left_goes_with_its_stop, self.comes_back_with_what_was_saved, self.a_machine_that_was_off_starts_what_was_saved, self.a_mark_outlives_its_model, self.cannot_replace_itself, self.a_cell_to_keep, self.let_go, self.a_new_scout_finds_its_cells):
             step()
@@ -991,6 +1011,28 @@ def programs():
     return found if all(path.exists() for path in found.values()) else None
 
 
+def transfer_stand(base, found, check, late=None):
+    """Lifecycle wrapper only. Whole owns the actors, GroupTransfer owns the assertions and main checks for leaks."""
+    library = base / "controller" / "data" / "models" / MODEL
+    library.parent.mkdir(parents=True)
+    library.write_bytes(MODEL_BYTES)
+    caravan = Caravan(base / "controller", found["admin"], found["proxy"], {"LLAMA_TOPOLOGY_SERVER_URL": "http://127.0.0.1:{port}"})
+    try:
+        caravan.wait()
+        caravan.sign_in()
+        machine = base / "machine"
+        machine.mkdir()
+        scout = Scout(machine, found["scout"], host_id="hotel", two_cards=True)
+        try:
+            if not until(lambda: listening(scout.port), 15):
+                raise AssertionError("the transfer scout did not start")
+            Whole(caravan, scout, check).transfer_between_groups(late)
+        finally:
+            scout.stop()
+    finally:
+        caravan.stop()
+
+
 def main():
     found = programs()
     if found is None:
@@ -1029,6 +1071,14 @@ def main():
             if scout:
                 scout.stop()
             caravan.stop()
+
+        if not check.failed:
+            try:
+                transfer_stand(base / "transfer", found, check)
+                for enabled in (False, True):
+                    transfer_stand(base / f"late-{enabled}", found, check, late=enabled)
+            except Exception as problem:
+                check.that(False, f"transfer: {problem!r}")
 
     # Nothing of the run outlives it (AGENTS.md; issue #247, where stand-ins of these runs slept on the owner's Mac with no parent
     # left). Each program of the run carries the run's folder in its command line, so the run can name what it left. The negative

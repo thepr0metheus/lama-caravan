@@ -79,6 +79,7 @@ impl OnDemandMemory {
     }
 
     pub(super) fn left(&self, id: &str, cell: &str) {
+        self.stops.forget(cell);
         if let Some(swap) = self.swaps().get_mut(id) {
             swap.failed.remove(cell);
             swap.idle_refused.remove(cell);

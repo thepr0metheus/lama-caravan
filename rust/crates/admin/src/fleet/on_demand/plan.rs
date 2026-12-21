@@ -202,6 +202,7 @@ impl OnDemandSwitch<'_> {
         let ready = |cell: &&CellView| {
             let said = demand.of_output(&cell.output);
             swap.lane_of(&cell.cell).is_none()
+                && !cell.unconfirmed
                 && !cell.up
                 && !cell.coming
                 && !swap.blocks_retry(&cell.cell, now)

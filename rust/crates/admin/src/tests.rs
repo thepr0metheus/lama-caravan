@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -426,6 +426,8 @@ impl OneAnswer {
 pub struct StandIn {
     address: String,
     heads: Arc<Mutex<Vec<String>>>,
+    /// Said when the test lets it go (`Drop`): its thread ends at the next connection, and its socket with it.
+    closed: Arc<AtomicBool>,
 }
 
 impl StandIn {
@@ -439,15 +441,20 @@ impl StandIn {
         let address = format!("http://{}", listener.local_addr().unwrap());
         let heads = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::clone(&heads);
+        let closed = Arc::new(AtomicBool::new(false));
+        let closing = Arc::clone(&closed);
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
+                if closing.load(Ordering::SeqCst) {
+                    return;
+                }
                 let head = Self::read(&mut stream, whole);
                 let bytes = answer(&head);
                 kept.lock().unwrap().push(head);
                 drop(stream.write_all(&bytes));
             }
         });
-        Self { address, heads }
+        Self { address, heads, closed }
     }
 
     /// What one read gives; `whole`, the request to the end of its body.
@@ -520,6 +527,29 @@ impl StandIn {
     pub fn targets(&self) -> Vec<String> {
         self.asked().iter().map(|head| head.split_whitespace().nth(1).unwrap_or_default().to_string()).collect()
     }
+}
+
+impl Drop for StandIn {
+    /// Its thread waits for a connection: one more, after the word to close, lets it see the word.
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::SeqCst);
+        drop(std::net::TcpStream::connect(self.address.trim_start_matches("http://")));
+    }
+}
+
+/// A stand-in closes when its test lets it go. Each one stayed open to the end of the run before: 489 listening sockets in the one
+/// process of the controller's tests, past what the CI's container lets it open (os error 24, pipelines 3175 and 3177).
+#[test]
+fn a_stand_in_closes_when_its_test_lets_it_go() {
+    let stand_in = StandIn::table(Vec::new());
+    let at = stand_in.address().trim_start_matches("http://").to_string();
+    assert!(std::net::TcpStream::connect(&at).is_ok(), "it listens while the test holds it");
+    drop(stand_in);
+    let closed = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        std::net::TcpStream::connect(&at).is_err()
+    });
+    assert!(closed, "negative: nothing listens at {at} once the stand-in is gone");
 }
 
 #[test]

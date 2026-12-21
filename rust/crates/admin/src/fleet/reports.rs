@@ -140,6 +140,7 @@ impl<'app> FleetReads<'app> {
                 Coerce::put(&mut report, "firstSeen", first.clone());
             }
             HostReport::steady(&previous, &mut report);
+            self.app.on_demand.transfer_report(&id, &report, now);
             hosts.insert(id.clone(), report.clone());
             MachineSettings::remember(&mut topology, &id, &report);
             AssemblyRuns::follow(&mut topology, &id, &previous, &report, now, ttl);

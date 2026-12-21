@@ -184,6 +184,7 @@ impl GroupSwap {
 pub struct OnDemandMemory {
     /// The proxy's state, as last read.
     pub(crate) demand: DemandMemory,
+    pub(super) stops: super::stopped::TransferStops,
     swaps: Mutex<BTreeMap<String, GroupSwap>>,
     /// The marks the outputs were last written with: written again only when they change.
     pub(crate) published: Mutex<BTreeMap<String, Value>>,

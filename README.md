@@ -1263,6 +1263,16 @@ controller stops it itself (issue #355, `heldBy[].stopping`). An assembly taken 
   the group's colour (issue #457). The card keeps its «On demand» chip in both switch states. The group list
   contains the switch and settings (#458). `POST /api/on-
   demand/group/create|change|switch|delete|add|remove` writes these changes.
+- To move an assembly between groups on one machine, read
+  `GET /api/on-demand/groups?hostId=hotel&transfers=1` (replace `hotel` with the machine ID).
+  With `transferVersion: 1`, find its `cellId` and `fromGroupId` in the destination's `transfers`.
+  If `may` is false, show `error` or translate `key` with `params`. If the version is missing, transfer is unavailable.
+  After one confirmation an administrator sends `POST /api/on-demand/group/transfer` with those IDs,
+  `toGroupId` and the unchanged `expected` object. Both groups are saved together. A disabled group stays off.
+  `committed: true` confirms the new membership. Check `cells[].run` for the actual process, card and
+  any stop or start error. A refusal before saving sends no stop or start. If the reply is lost or unclear,
+  read the extended list again without automatically resending the request. If the list is unavailable,
+  the outcome is unknown. See [the HTTP reference](docs/http-api.md) for the transition values.
 - `GET /metrics` — Prometheus metrics: clients, assemblies, GPU, routes.
 
 ## Topology GUI

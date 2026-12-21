@@ -5,28 +5,32 @@
 
 use super::OnDemandGroups;
 use super::placement::CardRoom;
+use super::transfer::Admission;
 use crate::app::App;
 use crate::domain::aliases::AliasRoles;
-use crate::domain::assembly::AssemblyFields;
 use crate::domain::build_fields::BuildFields;
 use crate::domain::on_demand::OnDemandGroup;
 use crate::domain::runner::RunCards;
 use crate::fleet::machine_cells::SlotModel;
-use crate::fleet::server_cells::{AssemblyRuns, KeptCells, RunMeasure};
+use crate::fleet::server_cells::{AssemblyRuns, KeptCells};
 use crate::paths::HostIds;
 use crate::store::base::Document;
 use rules::{AppError, Coerce, ModelName};
 use serde_json::{Map, Value, json};
+use std::cell::OnceCell;
+
+type GroupReading = (String, Result<OnDemandGroup, String>);
 
 /// What the rules read of the document, as it is kept: a read here makes no section that the writer would then write (issue #85).
 pub(super) struct Kept<'doc> {
     doc: &'doc Document,
+    groups: OnceCell<Vec<GroupReading>>,
 }
 
 impl<'doc> Kept<'doc> {
     /// The reading of `doc`.
     pub(super) fn of(doc: &'doc Document) -> Self {
-        Self { doc }
+        Self { doc, groups: OnceCell::new() }
     }
 
     /// The document itself, for a reader of a fact kept outside the topology: a trial handed to a machine (#361).
@@ -39,29 +43,54 @@ impl<'doc> Kept<'doc> {
         self.doc.get("topology").and_then(|topology| topology.get(name)).and_then(Value::as_object)
     }
 
+    /// A slot the group may admit.
+    pub(super) fn candidate(&self, group: &OnDemandGroup, cell: &str) -> Result<&'doc Value, AppError> {
+        let slot = match self.standing(group, cell) {
+            Ok(here) => here.slot,
+            Err(Gone::Missing) => return Err(AppError::with_status(format!("no assembly {cell} on this controller"), 404)),
+            Err(Gone::Elsewhere(host)) => {
+                let words = format!("{cell} is an assembly of {host}, the group is on {}", group.host);
+                return Err(AppError::with_status(words, 409));
+            }
+        };
+        // A record that waits is no assembly yet: what it would be is the request its scout keeps, which this controller could not take
+        // (the review's findings 3 and 4 on !1149).
+        if let Some(waits) = KeptCells::refusal(slot) {
+            return Err(AppError::with_status(format!("{cell} is no assembly a group can take: {}", waits.message), 409));
+        }
+        Ok(slot)
+    }
+
     /// The slot of `cell`, where it is kept.
     pub(super) fn slot(&self, cell: &str) -> Option<&'doc Value> {
         self.section("serverSlots")?.get(cell).filter(|slot| slot.is_object())
     }
 
     /// Every group the document keeps, by its id, in the order they were made: each read, or what does not read in it.
-    pub(super) fn groups(&self) -> Vec<(String, Result<OnDemandGroup, String>)> {
+    pub(super) fn groups(&self) -> Vec<GroupReading> {
         let kept = self.section(OnDemandGroups::SECTION).into_iter().flatten();
         kept.map(|(id, record)| (id.clone(), OnDemandGroup::read(id, record))).collect()
+    }
+
+    /// All candidates in a list share one decoding of the immutable document.
+    pub(super) fn readings(&self) -> &[GroupReading] {
+        self.groups.get_or_init(|| self.groups())
     }
 
     /// The group `id`: not found, or one that does not read, refused in words.
     pub(super) fn group(&self, id: &str) -> Result<OnDemandGroup, AppError> {
         let record = self.section(OnDemandGroups::SECTION).and_then(|groups| groups.get(id));
         let record = record.ok_or_else(|| AppError::with_status(format!("no on-demand group {id}"), 404))?;
-        OnDemandGroup::read(id, record)
+        let cached = self.groups.get().and_then(|groups| groups.iter().find(|(key, _)| key == id));
+        cached
+            .map_or_else(|| OnDemandGroup::read(id, record), |(_, read)| read.clone())
             .map_err(|why| AppError::with_status(format!("the on-demand group {id} does not read: {why}"), 500))
     }
 
     /// The group that holds `cell`, where one does: a record that does not read holds nothing here — the list says it, with why.
     pub(super) fn group_of(&self, cell: &str) -> Option<OnDemandGroup> {
-        let held = self.groups().into_iter().filter_map(|(_, read)| read.ok());
-        held.into_iter().find(|group| group.cells.iter().any(|other| other == cell))
+        let held = self.readings().iter().filter_map(|(_, read)| read.as_ref().ok());
+        held.into_iter().find(|group| group.cells.iter().any(|other| other == cell)).cloned()
     }
 
     /// The cards machine `host` has, by their numbers, as its last report said them: a machine that never reported is not found, and
@@ -124,12 +153,19 @@ pub(super) struct GroupRules<'app, 'doc> {
     pub(super) app: &'app App,
     /// The reading.
     pub(super) kept: Kept<'doc>,
+    transfer_at: OnceCell<f64>,
 }
 
 impl<'app, 'doc> GroupRules<'app, 'doc> {
     /// The rules of `app` over `doc`.
     pub(super) fn of(app: &'app App, doc: &'doc Document) -> Self {
-        Self { app, kept: Kept::of(doc) }
+        Self { app, kept: Kept::of(doc), transfer_at: OnceCell::new() }
+    }
+
+    /// Compare every run and transfer verdict in this reading against the same instant (#734).
+    pub(super) fn current_transfer_report(&self, at: Option<f64>) -> bool {
+        let now = *self.transfer_at.get_or_init(|| self.app.now());
+        super::view::GroupView::current_report(self.app, at, now) && at.is_some_and(|seen| seen <= now)
     }
 
     /// Checks a new group before any copy is asked for and again before writing the group. A machine has a group on each card it gives
@@ -147,31 +183,22 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
         Ok(group)
     }
 
-    /// Whether the assembly `cell` may join `group`: a slot of the group's machine, in no group yet, landing on the group's card alone,
-    /// answering at the entry to a name no other assembly of the group nor of its machine answers to, and — running on a card outside
-    /// the group — one that may go on with its work on the group's card (`moves_in`). The refusal in words otherwise, under the key a
-    /// page says them by where the page meets it: the list says each of them before a transfer (`admits`, issue #454).
+    /// Ordinary admission never takes an assembly from another group.
     pub(super) fn admit(&self, group: &OnDemandGroup, cell: &str) -> Result<(), AppError> {
+        self.admit_for(group, cell, Admission::Add)
+    }
+
+    pub(super) fn admit_for(&self, group: &OnDemandGroup, cell: &str, mode: Admission<'_>) -> Result<(), AppError> {
         let refused = |words: String, key: &'static str, params: Vec<(&'static str, String)>| -> Result<(), AppError> {
             Err(AppError::with_status(words, 409).said(key, params))
         };
-        let slot = match self.kept.standing(group, cell) {
-            Ok(here) => here.slot,
-            Err(Gone::Missing) => return Err(AppError::with_status(format!("no assembly {cell} on this controller"), 404)),
-            Err(Gone::Elsewhere(host)) => {
-                let words = format!("{cell} is an assembly of {host}, the group is on {}", group.host);
-                return Err(AppError::with_status(words, 409));
-            }
-        };
-        // A record that waits is no assembly yet: what it would be is the request its scout keeps, which this controller could not take
-        // (the review's findings 3 and 4 on !1149).
-        if let Some(waits) = KeptCells::refusal(slot) {
-            return Err(AppError::with_status(format!("{cell} is no assembly a group can take: {}", waits.message), 409));
-        }
+        let slot = self.kept.candidate(group, cell)?;
         if group.cells.iter().any(|other| other == cell) {
             return Err(AppError::with_status(format!("{cell} is in this group already"), 409));
         }
-        if let Some(other) = self.kept.group_of(cell).filter(|other| other.id != group.id) {
+        if let Some(other) =
+            self.kept.group_of(cell).filter(|other| other.id != group.id && !mode.leaves(&other.id, cell, &group.id))
+        {
             let words = format!("{cell} is in the group {} already: an assembly is in one group at most", other.id);
             return refused(words, "onDemandJoinOtherGroup", vec![("cell", cell.to_string()), ("group", other.id)]);
         }
@@ -191,14 +218,10 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
             let params = vec![("cell", cell.to_string()), ("name", name), ("twin", twin), ("host", group.host.clone())];
             return refused(words, "onDemandJoinMachineTwin", params);
         }
-        self.moves_in(group, cell, slot, &machine)
+        self.moves_in(group, cell, slot, &machine, mode)
     }
 
-    /// The group with the assembly `cell` taken into it, held to every rule of an assembly of a group (`admit`) — and switched on with it
-    /// where `switch_on` asks, in the same change of the document (issue #454, «взять в группу и включить»): asked as two requests, the
-    /// group, still off, would stop the assembly between them (`OnDemandSwitch::off`). It is switched on only while nothing outside it
-    /// holds its card once the assembly is in it (`cards_clear`): the one that held the card, taken in, holds it no more. The refusal
-    /// otherwise, and nothing of the change is kept.
+    /// Join and optionally switch on together (#454). Only outsiders still holding cards after admission can block the switch.
     pub(super) fn join(&self, mut group: OnDemandGroup, cell: &str, switch_on: bool) -> Result<OnDemandGroup, AppError> {
         self.admit(&group, cell)?;
         group.cells.push(cell.to_string());
@@ -207,34 +230,6 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
             group.on = true;
         }
         Ok(group)
-    }
-
-    /// Whether the assembly `cell` of `slot`, where its machine's last report names it up on a card outside `group`, may go on with its
-    /// work on the group's card (issue #454, the coordinator's decision of 2026-12-02, which the owner may still change): the group moves
-    /// it there itself — it stops on its card once its answers end and starts on the group's at once, its requests waiting in its queue
-    /// meanwhile (`OnDemandSwitch::leaving`) —, so the group's card must take it by its last run (`Mover::fit`: its size, NVFP4), and
-    /// nothing outside the group may hold that card (`cards_clear`: the refusal switching the group on hears). One that is stopped joins
-    /// as before, whatever its size: it comes onto the card when a request does, and its row says why no card takes it where none does.
-    fn moves_in(&self, group: &OnDemandGroup, cell: &str, slot: &Value, machine: &[u32]) -> Result<(), AppError> {
-        // absent-ok: `admit` read the machine's cards off this record before, and a machine of no record was refused there.
-        let Some(record) = self.kept.section("hosts").and_then(|hosts| hosts.get(&group.host)) else {
-            return Ok(());
-        };
-        let up = AssemblyRuns::nodes(record).into_iter().any(|(id, node)| id == cell && AssemblyRuns::up(node));
-        let lands = self.placed(slot).on(machine);
-        if !up || lands.is_none_or(|cards| cards.iter().all(|card| group.cards().contains(card))) {
-            return Ok(());
-        }
-        let fields = AssemblyFields::read(&self.app.runners)?;
-        let fit =
-            self.mover(cell, slot, machine, &RunMeasure::of(&fields, slot)).fit(&CardRoom::of_record(record), group.cards());
-        if let Some(words) = fit.refusal() {
-            let params = [("cell", cell.to_string()), ("cards", OnDemandGroup::words_of(group.cards()))];
-            return Err(AppError::with_status(words, 409).said("onDemandJoinCardFit", params));
-        }
-        let mut joined = group.clone();
-        joined.cells.push(cell.to_string());
-        self.cards_clear(&joined)
     }
 
     /// Whether the assembly `cell` of a group may take `config` as its settings: the rules it joined by (`admit`) hold for as long as it
@@ -371,7 +366,7 @@ impl<'app, 'doc> GroupRules<'app, 'doc> {
             let words = format!("{} has no GPU {card}: its cards are {}", group.host, OnDemandGroup::words_of(&machine));
             return Err(AppError::with_status(words, 409));
         }
-        for (id, read) in self.kept.groups() {
+        for (id, read) in self.kept.readings() {
             // A record that does not read holds no card here: the list says it, with why.
             let Ok(other) = read else {
                 continue;

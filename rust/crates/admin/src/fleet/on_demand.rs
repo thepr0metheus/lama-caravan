@@ -11,10 +11,7 @@
 //! starts on them (`lets_start`), and one that came onto them past the rule, on them alone, the controller stops (issue #355, `evict.rs`).
 //! An assembly taken out of a group stops: «и её остановка».
 //!
-//! A board belongs to one group at most. Admission is checked for every
-//! assembly of the machine outside a group whether the add would take it, before any transfer (`admits`, `verdicts.rs`). A running one
-//! from another card joins only where it may go on with its work on the group's card, which the group moves it onto
-//! (`GroupRules::moves_in`).
+//! A board belongs to one group at most. Ordinary admission and transfer have separate verdicts (verdicts.rs).
 
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
@@ -51,11 +48,13 @@ mod pairs;
 mod placement;
 mod plan;
 mod shelf;
+mod stopped;
 mod swap;
 mod switch;
 mod switching;
 #[cfg(test)]
 mod tests;
+mod transfer;
 mod trials;
 mod verdicts;
 mod view;
@@ -82,30 +81,13 @@ impl<'app> OnDemandGroups<'app> {
     /// Every group, or the groups of machine `host` where it names one, as the API says them (`shown`), in the order they were made. A
     /// record that does not read is said with why, whatever machine is asked of: which machine it is of does not read either.
     pub fn list(&self, host: &str) -> Result<Value, AppError> {
-        let fields = AssemblyFields::read(&self.app.runners)?;
-        let host = HostIds::canonical(host);
-        let swaps = self.app.on_demand.swaps().clone();
-        let groups: Vec<Value> = self.app.admin.read(|doc| {
-            let rules = GroupRules::of(self.app, doc);
-            let groups = rules.kept.groups();
-            let wanted = |group: &OnDemandGroup| host.is_empty() || group.host == host;
-            let views = Self::showing_views(
-                &rules,
-                &fields,
-                groups.iter().filter_map(|(_, read)| read.as_ref().ok()).filter(|group| wanted(group)),
-            );
-            groups
-                .into_iter()
-                .filter_map(|(id, read)| match read {
-                    Ok(group) => views
-                        .iter()
-                        .find(|view| view.group.id == group.id)
-                        .map(|view| self.shown(&rules, &fields, view, &views, &swaps)),
-                    Err(why) => Some(json!({"id": id, "unreadable": why})),
-                })
-                .collect()
-        });
-        Ok(json!({"ok": true, "groups": groups}))
+        self.listing(host, false)
+    }
+
+    /// The panel requests a consistent view across the membership change and switch passes (#734).
+    pub fn list_with_transfers(&self, host: &str) -> Result<Value, AppError> {
+        let _membership = self.app.on_demand.membership();
+        self.listing(host, true)
     }
 
     /// A new group: `{hostId, cards, cellIds?, sliceMinutes?, waitSeconds?}` — the machine, the card the group shares (a list of one,
@@ -214,7 +196,12 @@ impl<'app> OnDemandGroups<'app> {
         // assemblies left there stay, and are ordinary copies of the shelf from this moment (issue #303). A record that does not read as a
         // group — one of two cards, kept from before issue #454 — names its machine and its assemblies all the same (`named`).
         let copies = match OnDemandGroup::named(&record) {
-            Ok((host, cells)) => self.released(&host, &cells),
+            Ok((host, cells)) => {
+                for cell in &cells {
+                    self.app.on_demand.stops.forget(cell);
+                }
+                self.released(&host, &cells)
+            }
             // A record that names neither machine nor assembly has no word to take back, and that is said here, not left out.
             Err(why) => json!({"asked": false, "why": format!("the record of the group {id} did not read: {why}")}),
         };
@@ -356,7 +343,7 @@ impl<'app> OnDemandGroups<'app> {
                 .filter(|other| other.host == group.host && other.id != group.id);
             let views = Self::showing_views(&rules, &fields, neighbours);
             let view = GroupView::of(&rules, &fields, group.clone());
-            self.shown(&rules, &fields, &view, &views, &swaps)
+            self.shown(&rules, &fields, &view, &views, &swaps, false)
         });
         Ok(json!({"ok": true, "group": shown}))
     }

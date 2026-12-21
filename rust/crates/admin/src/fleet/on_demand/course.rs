@@ -11,7 +11,7 @@ impl GroupSwap {
     /// Whether its machine's word stands `cell` on its card, whoever started it: on its way up, or up by a report newer than this
     /// controller's last change of the group's cards.
     pub fn stands(&self, view: &GroupView, cell: &CellView) -> bool {
-        cell.coming || self.reported_up(view, cell)
+        cell.unconfirmed || cell.coming || self.reported_up(view, cell)
     }
 
     /// The cards of the group a pass may start an assembly on now: steady with nobody on them — a card no pass went over yet is —,

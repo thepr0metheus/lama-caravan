@@ -1031,3 +1031,4 @@
 {"key": "sweep · GET /api/agent/model-fits", "said": {"status": 401, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "a valid agent token is required"}}}
 {"key": "sweep · POST /api/agent/model-fits", "said": {"status": 401, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "a valid agent token is required"}}}
 {"key": "sweep · POST /api/topology/server-cell/forget-peak", "said": {"status": 400, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"error": "cellId is required"}}}
+{"key": "sweep · POST /api/on-demand/group/transfer", "said": {"status": 400, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "json": {"params": null, "error": "a transfer requires cellId, fromGroupId, toGroupId and the complete expected snapshot", "key": "<volatile>", "ok": false, "committed": false}}}

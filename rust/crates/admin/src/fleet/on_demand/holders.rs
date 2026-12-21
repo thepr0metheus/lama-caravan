@@ -69,6 +69,15 @@ impl CardHolder {
 }
 
 impl GroupRules<'_, '_> {
+    /// Readable neighbours on this machine keep their members and cards even while switched off.
+    pub(super) fn other_groups<'a>(&'a self, group: &'a OnDemandGroup) -> impl Iterator<Item = &'a OnDemandGroup> {
+        self.kept
+            .readings()
+            .iter()
+            .filter_map(|(_, read)| read.as_ref().ok())
+            .filter(move |other| other.id != group.id && other.host == group.host)
+    }
+
     /// The assemblies apart from `group`'s own that hold its cards now, by its machine's last report, in the report's order. None for a
     /// machine with no report: nothing is known to run there.
     pub(super) fn holders(&self, group: &OnDemandGroup) -> Vec<CardHolder> {
@@ -86,7 +95,10 @@ impl GroupRules<'_, '_> {
             let set = slot.and_then(|slot| self.placed(&self.placed_slot(&cell, slot)).on(&machine));
             let found = Self::found_on(record, node);
             let here = self.kept.standing(group, &cell).is_ok();
-            let stopping = Self::stopping(group, here, set.as_deref(), found.as_deref());
+            // Another group on this machine owns the stop, even when off or after a restart (#734).
+            // Its process still occupies our card until the machine says it left.
+            let member = self.other_groups(group).any(|other| other.cells.contains(&cell));
+            let stopping = !member && Self::stopping(group, here, set.as_deref(), found.as_deref());
             let runs_on = match (set, found) {
                 (None, None) => None,
                 (set, found) => Some(set.into_iter().chain(found).flatten().collect::<BTreeSet<u32>>()),
@@ -246,7 +258,7 @@ impl GroupRules<'_, '_> {
     /// The cards machine `record`'s report finds the processes of `node` on: its `pid` and `pids` among the processes each card lists
     /// (`computeApps`, by the card's uuid). None where it names no process, or none of them on a card: a start still loading holds no
     /// memory yet, and an `nvidia-smi` that did not answer lists nothing — neither is a run on no card.
-    fn found_on(record: &Value, node: &Value) -> Option<Vec<u32>> {
+    pub(super) fn found_on(record: &Value, node: &Value) -> Option<Vec<u32>> {
         let pids: BTreeSet<i64> = node
             .get("pids")
             .and_then(Value::as_array)

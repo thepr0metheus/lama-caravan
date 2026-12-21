@@ -154,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
 ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 '''
     SMI = r'''#!/usr/bin/env python3
-"""An nvidia-smi of one card, for the comparison."""
+"""One GPU for conformance. Only the transfer test asks for a second."""
 import sys
 
 FIELDS = {"index": "0", "name": "Stand Card 24GB", "uuid": "GPU-stand", "memory.total": "24576", "memory.used": "1024", "memory.free": "23552",
@@ -163,8 +163,19 @@ FIELDS = {"index": "0", "name": "Stand Card 24GB", "uuid": "GPU-stand", "memory.
 argv = sys.argv[1:]
 gpu = [word.split("=", 1)[1] for word in argv if word.startswith("--query-gpu=")]
 apps = [word for word in argv if word.startswith("--query-compute-apps=")]
+cards = [FIELDS]
+if TWO_CARDS:
+    cards.append(dict(FIELDS, index="1", uuid="GPU-second"))
 if gpu:
-    print(", ".join(FIELDS[name] for name in gpu[0].split(",")))
+    for card in cards:
+        print(", ".join(card[name] for name in gpu[0].split(",")))
+elif TWO_CARDS and apps and apps[0].startswith("--query-compute-apps=gpu_uuid,"):
+    from pathlib import Path
+    try:
+        pid, index = (Path(__file__).parent.parent / "device").read_text().split()
+        print(f"{cards[int(index)]['uuid']}, {pid}, llama-server, 1024")
+    except FileNotFoundError:
+        pass
 elif not apps:
     print("| NVIDIA-SMI 570.100   Driver Version: 570.100   CUDA Version: 13.3 |")
 '''
@@ -183,11 +194,11 @@ elif not apps:
         ("hwmon2", "k10temp", "0000:00:18.3", {"temp1_label": "Tctl", "temp1_input": "61125", "temp3_label": "Tccd1", "temp3_input": "59000"}),
     )
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, *, two_cards=False):
         self.folder = folder
         folder.mkdir(parents=True, exist_ok=True)
         self.cell = self.write("llama-server", self.CELL)
-        self.write("nvidia-smi", self.SMI)
+        self.write("nvidia-smi", self.SMI.replace("TWO_CARDS", str(two_cards)))
         self.meminfo = folder / "meminfo"
         self.meminfo.write_text(self.MEMINFO, encoding="utf-8")
         self.hwmon = folder / "hwmon"

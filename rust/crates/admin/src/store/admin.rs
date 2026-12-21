@@ -1,8 +1,6 @@
-//! `admin.json`: the panel's own document: topology, pricing, favourites, tokens. Its file keeps what must outlive a restart, and is written
-//! only when that changed (issue #105): a machine's figures live in memory alone (`HostFigures`), and the changes of a few seconds go to
-//! the file in one write (`AdminStore::WRITE_EVERY`).
+//! `admin.json` keeps persistent settings. Machine figures stay in memory (#105). Ordinary edits wait for the next writer pass.
 
-use super::base::{Document, Store};
+use super::base::{CommitError, Document, Store};
 use super::cell_ids::SlotsByCell;
 use super::marks::MigrationMarks;
 use crate::config::threads::LaunchThreads;
@@ -19,7 +17,7 @@ use crate::fleet::server_cells::RunMeasure;
 use crate::models::fits::ModelFitsMove;
 use crate::paths::{CONTROLLER_HOST_ID, HostIds};
 use plumbing::Log;
-use rules::Coerce;
+use rules::{AppError, Coerce};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -112,20 +110,26 @@ impl AdminStore {
         self.store.read(look)
     }
 
-    /// A change in memory: the file takes it with the writer's next pass (`WRITE_EVERY`), whatever it changed — the text the file would hold
-    /// is what tells a change that must outlive a restart from a look or a figure.
+    /// A change in memory. The writer checks the shaped text at its next pass.
     pub fn change<R>(&self, edit: impl FnOnce(&mut Document) -> R) -> R {
         self.store.change(edit)
     }
 
-    /// A change of what must outlive a restart: an operator's action, a migration. It saves itself as every change does, with the writer's
-    /// next pass; the name says so where it is made.
+    /// An operator action or migration for the next writer pass.
     pub fn saving<R>(&self, edit: impl FnOnce(&mut Document) -> R) -> R {
         self.store.change(edit)
     }
 
-    /// The document to its file now, unless the file holds it already; whether it wrote. What a process does on its way out, and what a
-    /// settings export and a migration do before the file is read or copied.
+    /// Check and persist one action before publishing it locally under the document lock (see `Store::commit`).
+    pub fn commit<R>(
+        &self,
+        edit: impl FnOnce(&mut Document) -> Result<R, AppError>,
+        publish: impl FnOnce(&R),
+    ) -> Result<R, CommitError> {
+        self.store.commit(edit, Self::kept, publish)
+    }
+
+    /// Flush pending changes before exit, export or migration.
     pub fn save(&self) -> std::io::Result<bool> {
         self.store.keep(Self::kept)
     }
@@ -401,6 +405,138 @@ mod tests {
     use super::*;
     use crate::domain::runner::RunnerDefaults;
     use crate::store::topology::Topology;
+
+    /// A real file and an isolated store. A directory at AtomicFile's temporary name
+    /// prevents creation even as root, without moving the original file or changing its permissions.
+    struct CommitCase {
+        _folder: crate::tests::TestFolder,
+        admin: AdminStore,
+    }
+
+    impl CommitCase {
+        fn new(name: &str, waiting: bool) -> Self {
+            let folder = crate::tests::TestFolder::new(name);
+            let admin = AdminStore { store: Store::open(folder.path.join("admin.json")), monitor_retention: 600 };
+            admin.saving(|doc| {
+                doc.insert("version".into(), json!(1));
+                doc.insert("topology".into(), json!({"hosts":{"box":{"id":"box","lastSeen":50,"cpu":{"ncpu":8,"loadPct":25}}}}));
+            });
+            assert!(admin.save().unwrap());
+            if waiting {
+                admin.saving(|doc| doc.insert("deferred".into(), json!("keep me")));
+                admin.change(|doc| doc["topology"]["hosts"]["box"]["lastSeen"] = json!(99));
+            }
+            assert_eq!(admin.waiting(), waiting);
+            Self { _folder: folder, admin }
+        }
+
+        fn block_temporary(&self) -> PathBuf {
+            let thread: String = format!("{:?}", std::thread::current().id()).chars().filter(char::is_ascii_digit).collect();
+            let target = self.admin.store().path();
+            let name = target.file_name().unwrap().to_string_lossy();
+            let path = target.with_file_name(format!("{name}.{}.{thread}.tmp", std::process::id()));
+            std::fs::create_dir(&path).unwrap();
+            path
+        }
+
+        fn bytes(&self) -> Vec<u8> {
+            std::fs::read(self.admin.store().path()).unwrap()
+        }
+
+        fn reopened(&self) -> Document {
+            Store::open(self.admin.store().path().to_owned()).read(Clone::clone)
+        }
+    }
+
+    #[test]
+    fn transfer_commit_preserves_dirty_state() {
+        for waiting in [false, true] {
+            for reject in [true, false] {
+                let case = CommitCase::new("admin-commit-failure", waiting);
+                let admin = &case.admin;
+                let before = admin.read(Clone::clone);
+                let bytes = case.bytes();
+                let blocker = (!reject).then(|| case.block_temporary());
+                let refusal = AppError::with_status("rejected after editing", 409).said("changed", [("id", "example")]);
+                let mut published = 0;
+                let result = admin.commit(
+                    |candidate| {
+                        candidate.insert("version".into(), json!(2));
+                        candidate.remove("deferred");
+                        if reject { Err(refusal.clone()) } else { Ok(()) }
+                    },
+                    |_| published += 1,
+                );
+                if reject {
+                    assert!(matches!(result, Err(CommitError::Rejected(ref error)) if error == &refusal), "{result:?}");
+                } else {
+                    let blocked = std::io::ErrorKind::IsADirectory;
+                    assert!(matches!(result, Err(CommitError::Write(ref error)) if error.kind() == blocked), "{result:?}");
+                }
+                assert_eq!(admin.read(Clone::clone), before);
+                assert_eq!(case.bytes(), bytes);
+                assert_eq!(admin.waiting(), waiting);
+                assert_eq!(published, 0);
+                if let Some(path) = blocker {
+                    std::fs::remove_dir(path).unwrap();
+                }
+                assert_eq!(admin.save_if_touched(), waiting);
+                assert!(!admin.save().unwrap(), "the cached text still agrees with the file");
+                assert_eq!(case.reopened()["version"], 1);
+                assert_eq!(case.reopened().get("deferred"), before.get("deferred"));
+                assert_eq!(admin.read(Clone::clone), before);
+            }
+        }
+    }
+
+    #[test]
+    fn transfer_commit_keeps_the_ordinary_writers_retry() {
+        let case = CommitCase::new("admin-commit-retry", true);
+        let blocker = case.block_temporary();
+        let bytes = case.bytes();
+        assert_eq!(case.admin.save().unwrap_err().kind(), std::io::ErrorKind::IsADirectory);
+        assert!(case.admin.waiting());
+        assert_eq!(case.bytes(), bytes);
+        std::fs::remove_dir(blocker).unwrap();
+        assert!(case.admin.save_if_touched());
+        assert_eq!(case.reopened()["deferred"], "keep me");
+        assert!(!case.admin.waiting());
+    }
+
+    #[test]
+    fn transfer_commit_is_atomic() {
+        for waiting in [false, true] {
+            let case = CommitCase::new("admin-commit-success", waiting);
+            let admin = &case.admin;
+            let mut expected = admin.read(Clone::clone);
+            expected.insert("version".into(), json!(2));
+            expected["topology"]["hosts"]["box"]["cpu"]["loadPct"] = json!(75);
+            let mut published = Vec::new();
+            let answer = admin
+                .commit(
+                    |candidate| {
+                        candidate.insert("version".into(), json!(2));
+                        candidate["topology"]["hosts"]["box"]["cpu"]["loadPct"] = json!(75);
+                        Ok(candidate["version"].clone())
+                    },
+                    |version| published.push(version.clone()),
+                )
+                .unwrap();
+            assert_eq!(answer, 2);
+            assert_eq!(published, [json!(2)]);
+            assert_eq!(admin.read(Clone::clone), expected);
+            assert!(!admin.waiting());
+            assert!(!admin.save_if_touched());
+            assert!(!admin.save().unwrap(), "no second replacement even on forced comparison");
+            expected["topology"]["hosts"]["box"] = json!({"id":"box","cpu":{"ncpu":8}});
+            assert_eq!(case.reopened(), expected);
+            admin.saving(|doc| doc.insert("later".into(), json!(3)));
+            assert!(admin.waiting());
+            assert!(!case.reopened().contains_key("later"));
+            assert!(admin.save_if_touched());
+            assert_eq!(case.reopened()["later"], 3);
+        }
+    }
 
     /// A change of each kind of what must outlive a restart, as the code that makes it writes the document.
     type Kind = (&'static str, fn(&mut Document));

@@ -7,6 +7,7 @@ use super::OnDemandGroups;
 use super::admission::GroupRules;
 use super::holders::CardHolder;
 use super::placement::{CardRoom, Mover};
+use super::transfer::TransferPlan;
 use crate::app::App;
 use crate::domain::assembly::AssemblyFields;
 use crate::domain::on_demand::OnDemandGroup;
@@ -38,9 +39,21 @@ pub struct CellView {
     /// The card it runs on: where its group last started it (`OnDemandGroups::PLACED`), else the one card of its settings. Where it goes
     /// next is `mover`'s to choose.
     pub card: Option<u32>,
+    /// Whether the old process is still reported up. None outside a transfer from another group's card (#734).
+    pub(super) transfer_running: Option<bool>,
+    /// The cell process itself, not an arbitrary GPU client.
+    pub(super) pid: Option<i64>,
+    /// One sighting of the process whose stop was accepted. It still reserves space but cannot prove readiness.
+    pub(super) unconfirmed: bool,
 }
 
 impl CellView {
+    /// The primary of a pair stays fixed. For a single board the last placement takes precedence over the settings.
+    pub(super) fn current_card(slot: &Value, mover: &Mover) -> Option<u32> {
+        let placed = slot.get(OnDemandGroups::PLACED).and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok());
+        mover.pair.map(|[primary, _]| primary).or(placed).or(mover.set_card)
+    }
+
     /// What its last run held of the machine's memory, MiB; none where that run was not measured as the assembly stands.
     pub fn ram_mib(&self) -> Option<f64> {
         let measured = self.last_run.get("state").and_then(Value::as_str) == Some("measured");
@@ -107,19 +120,39 @@ impl GroupView {
             .filter_map(|cell| {
                 let slot = rules.kept.standing(&group, cell).ok()?.slot;
                 let node = nodes.iter().find(|(id, _)| id == cell).map(|(_, node)| *node);
-                let up = node.is_some_and(|node| Coerce::truthy(node.get("running")));
+                let pid = node.and_then(super::stopped::TransferStops::pid);
+                let unconfirmed = rules.app.on_demand.stops.unconfirmed(&group.host, cell);
+                let running = node.is_some_and(|node| Coerce::truthy(node.get("running")));
+                let up = running && !unconfirmed;
                 let ready = up && node.and_then(|node| node.get("ready")).is_some_and(Value::is_object);
-                let coming = !up && node.is_some_and(AssemblyRuns::up);
+                let coming = !running && node.is_some_and(AssemblyRuns::up);
                 let error = node.filter(|node| AssemblyRuns::failed(node)).map(|node| {
                     (Coerce::stripped(node.get("lastError")), AssemblyRuns::last_stop(slot).get("at").and_then(Value::as_i64))
                 });
                 let output = MachineOutputs::output_id(&group.host, &rules.name(cell, slot));
                 let last_run = RunMeasure::of(fields, slot);
                 let mover = rules.mover(cell, slot, &machine, &last_run);
-                let placed = slot.get(OnDemandGroups::PLACED).and_then(Value::as_u64).and_then(|card| u32::try_from(card).ok());
-                // Where its group last started it, whatever its settings say since: that is where its process is.
-                let card = mover.pair.map(|[primary, _]| primary).or(placed).or(mover.set_card);
-                Some(CellView { cell: cell.clone(), output, up, ready, coming, error, last_run, mover, card })
+                let card = CellView::current_card(slot, &mover);
+                let transfer_running = card
+                    .filter(|card| {
+                        slot.get(TransferPlan::REVISION).is_some_and(Value::is_string)
+                            && rules.other_groups(&group).any(|other| other.cards().contains(card))
+                    })
+                    .map(|_| node.is_some_and(AssemblyRuns::up));
+                Some(CellView {
+                    cell: cell.clone(),
+                    output,
+                    up,
+                    ready,
+                    coming,
+                    error,
+                    last_run,
+                    mover,
+                    card,
+                    transfer_running,
+                    pid,
+                    unconfirmed,
+                })
             })
             .collect();
         let reported_at = record.get("lastSeen").and_then(Value::as_f64);
@@ -128,5 +161,62 @@ impl GroupView {
         let free_ram_mib = gb("totalGb").zip(gb("usedGb")).map(|(total, used)| (total - used).max(0.0) * 1024.0);
         let held_by = rules.holders(&group);
         Self { group, cells, reported_at, free_ram_mib, held_by, rooms: CardRoom::of_record(&record) }
+    }
+}
+
+/// The evidence used both for transfer admission and for the panel. Only a complete report establishes absence.
+pub(super) enum ReportedRun {
+    Unknown,
+    Stopped,
+    Starting,
+    /// Physical GPUs identified by the machine, if it could enumerate processes.
+    Running(Option<Vec<u32>>),
+}
+
+impl ReportedRun {
+    pub(super) fn of(record: &Value, cell: &str) -> Self {
+        let Some(reported) = record.get("llamaNodes").and_then(Value::as_array) else { return Self::Unknown };
+        let nodes = AssemblyRuns::nodes(record);
+        // With no cells the scout's first_view is an anonymous idle row, copied into the empty list by HostReport.
+        if nodes.len() != reported.len() {
+            if let [only] = reported.as_slice()
+                && nodes.is_empty()
+                && only["phase"] == "idle"
+                && only["running"] == false
+                && only["id"].is_null()
+                && only["port"].is_null()
+                && only["pid"].is_null()
+                && only.get("pids").is_none_or(|pids| pids.as_array().is_some_and(Vec::is_empty))
+            {
+                return Self::Stopped;
+            }
+            return Self::Unknown;
+        }
+        let mut mine = nodes.into_iter().filter(|(id, _)| id == cell);
+        let Some((_, node)) = mine.next() else { return Self::Stopped };
+        if mine.next().is_some() {
+            return Self::Unknown;
+        }
+        let found = GroupRules::found_on(record, node);
+        match (node.get("running").and_then(Value::as_bool), node.get("phase").and_then(Value::as_str)) {
+            // The scout reports an empty phase for a stopped CellProcess.
+            (Some(false), Some("" | "idle" | "stopped" | "error")) if found.is_none() => Self::Stopped,
+            (Some(true), Some("running")) => Self::Running(found),
+            (Some(false), _) if AssemblyRuns::up(node) => Self::Starting,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// A pair is ordered by its primary device, not by the order of the machine's process list.
+    pub(super) fn card(&self, cell: &CellView) -> Option<u32> {
+        match self {
+            Self::Running(None) => cell.card,
+            Self::Running(Some(seen)) => match cell.mover.pair {
+                Some([primary, _]) => seen.contains(&primary).then_some(primary),
+                None if seen.len() == 1 => seen.first().copied(),
+                None => None,
+            },
+            _ => None,
+        }
     }
 }

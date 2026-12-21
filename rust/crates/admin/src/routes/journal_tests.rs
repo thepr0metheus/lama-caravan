@@ -23,6 +23,11 @@ mod cases {
     /// A controller over `folder`, its clock at `at`: an operator, a viewer, and a machine whose scout answers the inspection. An
     /// account is made only where the controller has none, so a test may start a second controller over the same folder.
     fn controller(folder: &Path, at: u64, vars: &[(&str, &str)]) -> Arc<App> {
+        controller_with_scout(folder, at, vars).0
+    }
+
+    /// `controller`, with the stand-in of machine box's scout, which answers only while the test holds it.
+    fn controller_with_scout(folder: &Path, at: u64, vars: &[(&str, &str)]) -> (Arc<App>, StandIn) {
         let look = json!({"ok": true, "url": LOOKED, "tag": "v1.1.84", "commit": "0123456789abcdef0123456789abcdef01234567",
             "tags": [], "moreTags": 0, "files": ["CMakeLists.txt"], "package": null, "license": null, "readme": null});
         let scout = StandIn::table_whole(vec![(
@@ -42,7 +47,7 @@ mod cases {
         app.admin.change(|doc| {
             crate::store::topology::Topology::of(doc).hosts().insert("box".to_string(), host);
         });
-        app
+        (app, scout)
     }
 
     /// The routes, and the two accounts of the controller, read through the whole server.
@@ -226,7 +231,7 @@ mod cases {
     #[test]
     fn an_engine_action_is_journalled_with_their_name() {
         let folder = TestFolder::new("journal-engine");
-        let app = controller(&folder.path, 1_000, &[]);
+        let (app, _scout) = controller_with_scout(&folder.path, 1_000, &[]);
         let asked = Read::of(&app);
 
         let (status, said) =
