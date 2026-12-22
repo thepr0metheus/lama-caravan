@@ -6,6 +6,9 @@ draws it: the sentence of /engines' block of a machine and of the chip's hover (
 llama.cpp (topology-nodes.js) and the foot of the card's table of versions (engine-card.js EngineCard). A state the controller learns
 turns this red until the page learns it too: since #424 the controller said `none`, the page drew it as «not known» and «?».
 
+Since #715 the page installs no version: each hint that says how a version comes names, in every language, the window an agent is asked
+by («Install an engine», #714), and none of them names a button of a window that went («Update…», «Install on a machine…»).
+
 Run: python3 scripts/test_js_package_standing.py
 """
 import json
@@ -81,7 +84,7 @@ const chip=(state)=>{const m=llamaBuildChipHtml(node(state)).match(/class="llama
   return m&&{outdated:m[1].includes('outdated'),state:m[2],title:m[3],label:m[4]};};
 const card=(state)=>new EngineCard({catalog:{admin:()=>false,current:()=>null,count:()=>0},comments:{},fleetState:()=>'read',
   fleet:()=>[{machine:'Sierra',hostId:'sierra',said:true,versions:[{version:held(state),state:'installed',error:''}],use:{state,...SAID[state]},
-              online:true,trials:{},installers:{}}],versionActs:{busy:()=>false,refusal:()=>''}})
+              online:true,trials:{}}],versionActs:{busy:()=>false,refusal:()=>''}})
   .versionsHtml({id:'llama-server',version:'v1.1.0',added:{agreed:[]}});
 
 const sentences=new Set();
@@ -110,12 +113,15 @@ const none=PackageStanding.read(standing('none'));
 const en=none.words((k,v)=>translate('en',k,v));
 pin(!none.inUse&&en.includes('v1.1.0')&&/not installed whole/.test(en)&&/refused/.test(en)&&!/another version|is chosen/.test(en),
   '`none` says it: the package\'s version, by name, is not installed whole, a start of an ID by package is refused — and no word of a choice the machine no longer makes (#649)');
-pin(/Install v1\.1\.0 on \/engines/.test(en),'and what to do: install that version, on /engines');
+pin(en.includes('Install v1.1.0 with an agent')&&en.includes(`«${translate('en','engineIdsInstall')}» on /engines`),
+  'and what to do: an agent installs that version, by «Install an engine» on /engines (#714)');
 pin(chip('none').label==='⟦warn⟧ v1.1.0','the chip names the version to install, with the warning of a lost choice — never the build of before');
 pin(card('none').includes(`class="engines-card-hint is-refused" data-t="engines-version-note" data-t-id="sierra" data-t-state="none">${esc(en)}</p>`),
   'the card\'s table says the same sentence, marked as a refusal');
 
 // The words, in every language: both name the version and neither promises the install of before.
+// The hints that say how a version comes to a machine: since #715 by an agent, asked through «Install an engine» (#714).
+const HOW=['llamaPanelMove','enginesRuntimeMove','enginesVerMissing','enginesVerNone','vllmNotInstalled','vllmPackageMove'];
 const BEFORE={en:/of before/i,zh:/以前/,es:/anterior/i,de:/früheren/i,ru:/прежн/i,ar:/السابق/};
 for(const lang of LANGS){
   const dict=(await import(`../static/js/i18n/${lang}.js`)).default;
@@ -128,8 +134,15 @@ for(const lang of LANGS){
     assert.ok(dict[k]&&!BEFORE[lang].test(dict[k]),`${lang}.${k} promises no start on the install of before: ${dict[k]}`);
   }
   assert.ok(!('enginesVerBefore' in dict),`${lang}: the words of the state the controller no longer says are gone`);
+  for(const k of HOW){
+    assert.ok(dict[k].includes(dict.engineIdsInstall)&&dict[k].includes('/engines'),`${lang}.${k} names «${dict.engineIdsInstall}» on /engines: an agent installs the version (#714)`);
+  }
+  for(const k of [...HOW,'enginesOfferTags']){
+    assert.ok(!/…[»」”"]/.test(dict[k]),`${lang}.${k} names no button of a window: «Update…» and «Install on a machine…» went (#715): ${dict[k]}`);
+  }
 }
 pass.push('in every language: the words of `none` and of «Follow» onto a version not installed, and no promise of the install of before');
+pass.push('in every language: each hint of how a version comes names «Install an engine» on /engines, and none names a window that went (#715)');
 
 for(const why of pass)console.log('  ok  '+why);
 console.log(`js package-standing OK: ${pass.length} pins`);

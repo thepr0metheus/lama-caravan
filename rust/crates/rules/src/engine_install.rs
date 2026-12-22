@@ -1,16 +1,15 @@
-//! What a scout is told to install (issue #222), and the folder a version of an engine lands in: `~/engines/<id>/<version>`.
+//! What an engine's package says of its install (issue #222), and the folder a version of an engine lands in: `~/engines/<id>/<version>`.
 //!
 //! An engine's package (docs/engine-packages.md) says where the engine comes from (`[source]`), the files it takes beside it (`[[fetch]]`),
-//! the steps after them (`[[install]]`) and what the machine must have (`[needs]`). The controller writes those as an `EnginePlan` from the package it read, sends the plan to the
-//! machine, and the scout reads it back before it runs a thing. Both read it here, under the package's own names, so the two programs
-//! cannot read one package two ways — and the scout, the one that runs the steps, holds them to the same forms the package was held to.
+//! the steps after them (`[[install]]`) and what the machine must have (`[needs]`). The controller reads those into an `EnginePlan` with the
+//! package (`runner::package`): the version a package pins is its source's. Nothing installs from a plan since #715 — a scout of 2.79.0
+//! and older did, an agent installs now by the words of the window «Поставить движок» (#714) —, and the format stays: the packages of the
+//! catalog and those added by link say it.
 //!
-//! Strict as the package is: a field or a kind of source this reading does not know is refused by name. A controller newer than its scout
-//! asks only a scout that can read what it sends.
+//! Strict as the package is: a field or a kind of source this reading does not know is refused by name.
 
 mod fetch;
 mod forms;
-mod said;
 #[cfg(test)]
 mod tests;
 
@@ -20,7 +19,7 @@ pub use forms::{EngineFolder, PinForms, Release};
 use serde_json::{Map, Value, json};
 
 /// Where an engine comes from, each kind with its pin: a commit, a checksum, exact versions. The pin holds the bytes whatever carried them,
-/// so of an address the scout asks only that it is one word and no option: its scheme is the package's business (`https://`, `ssh://`).
+/// so of an address the reading asks only that it is one word and no option: its scheme is the package's business (`https://`, `ssh://`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineSource {
     /// A repository at a tag, the tag's commit pinned: a tag can move, a commit cannot.
@@ -137,7 +136,7 @@ impl EngineSource {
     }
 }
 
-/// One step after the source is in place: a line for the shell, run in the version's folder as the scout's own user.
+/// One step after the source is in place: a line for the shell, run in the version's folder as the machine's own user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallStep {
     /// The line.
@@ -146,7 +145,7 @@ pub struct InstallStep {
     pub say: Option<String>,
 }
 
-/// What the machine must have before the scout installs: its system part, which the owner of the machine installs and the scout only names.
+/// What the machine must have before a version is installed: its system part, which the owner of the machine installs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EngineNeeds {
     /// Programs the machine must have on its `PATH`.
@@ -159,7 +158,7 @@ pub struct EngineNeeds {
     pub notes: Option<String>,
 }
 
-/// What a scout installs: the engine, its source, the files beside it, the steps after them, what the machine must have.
+/// What a package says of its install: the engine, its source, the files beside it, the steps after them, what the machine must have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnginePlan {
     /// The engine's id.
@@ -188,8 +187,7 @@ impl EnginePlan {
         format!("{}@{}", self.engine, self.version())
     }
 
-    /// As the controller sends it, under the package's names. No file beside the source is no `fetch` at all: a plan of before reads as
-    /// it did.
+    /// As its JSON writes it, under the package's names, which `read` takes back whole. No file beside the source is no `fetch` at all.
     pub fn json(&self) -> Value {
         let steps: Vec<Value> = self
             .install

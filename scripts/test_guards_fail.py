@@ -919,15 +919,14 @@ BREAKAGES = {
         ([], "README.md", "as [Deployment Rule](#deployment-rule) tells.", "as the section below tells."),
     ],
     # The four tabs of the engines card as the owner's variants draw them (issue #298): the way out of the caravan drawn like
-    # ordinary content, and a quota bar whose fill is a figure of the stylesheet instead of the controller's — the two defects this
-    # snapshot exists to catch.
+    # ordinary content, and a rule of the copy on the NAS brought back after its block went in #715.
     "test_engines_card_tabs_css": [
         ([], "static/css/engines.css",
          "  border: 1px solid color-mix(in srgb, var(--ui-bad) 40%, var(--ui-line)); border-radius: var(--ui-r3); }",
          "  border: 1px solid var(--ui-line); border-radius: var(--ui-r3); }"),
         ([], "static/css/engines.css",
-         ".engines-copy-meter i { display: block; height: 100%; background: var(--ui-build-engine); }",
-         ".engines-copy-meter i { display: block; width: 30%; height: 100%; background: var(--ui-build-engine); }"),
+         ".engines-card-panel > .engines-machines {",
+         ".engines-card-panel > .engines-card-copy, .engines-card-panel > .engines-machines {"),
     ],
     # Every program the controller runs needs a container decision, and a
     # module running a machine program must ask first: a new program without a
@@ -1340,7 +1339,7 @@ BREAKAGES = {
         # any more, so the names compared both ways are the whole of what holds it to the source.
         (["--check"], "docs/testability.md", "- `agent-row`\n", "- `agent-row`\n- `agent-nobody-emits`\n"),
         # A composed name whose builder is gone: the source and the doc still both name it, so only this check sees it.
-        (["--check"], "static/js/engine-update-view.js", 'hint("engine-update-frozen", words)', 'hint("engine-update-thawed", words)'),
+        (["--check"], "static/js/models-page.js", 'hook: "models-fits", editable', 'hook: "models-fitted", editable'),
     ],
     "check_bench_catalog": [
         # A benchmark's explanation renamed in the table's words: the page would render the key itself.
@@ -1696,16 +1695,6 @@ BREAKAGES = {
          '  { text: "S", word: "quantsWordS", help: "quantsTokS", group: "grade" },\n'
          '  { text: "XXS", word: "quantsWordXXS", help: "quantsTokXXS", group: "grade" },\n'
          '  { text: "XS", word: "quantsWordXS", help: "quantsTokXS", group: "grade" },'),
-    ],
-    # The guide of an update (#307) is words, so its whole worth is that the words still say what the catalog and the
-    # scout do. Each breakage is a lie the operator would believe: the catalog moved its version and the example stayed,
-    # the scout keeps another number of builds, a language lost a hole, a picture is drawn of another size.
-    "test_js_engine_update_guide": [
-        ([], "engines/basalt/engine.toml", 'version = "0.5.5"', 'version = "0.5.6"'),
-        ([], "static/js/engine-update-guide.js", "  static KEEPS = 5;", "  static KEEPS = 6;"),
-        ([], "static/js/i18n/ru.js", "{keeps} последних сборок", "нескольких последних сборок"),
-        ([], "static/js/engine-update-guide.js",
-         'engine-update-pick.webp", width: 1932, height: 793', 'engine-update-pick.webp", width: 1900, height: 793'),
     ],
     # The quant read off a name is the dictionary's rule (issue #217). Each breakage is the defect the guard is for:
     # a copy that drifts from the dictionary, or a second home of the rule beside it.
@@ -2805,9 +2794,6 @@ def main():
     # And the /quants snapshot (#312): it is the only place that sees the size order of the legend, so
     # its pin must be watched going red, or the order is a promise nobody checks.
     guards.append("test_js_quants_page")
-    # And the guide of an update (#307): it is words, so the only thing that keeps it true is the test that holds those
-    # words to the catalog, the scout, the pictures and the six tables — and that test is worth nothing unseen in red.
-    guards.append("test_js_engine_update_guide")
     guards.extend(["test_js_machine_edge_tabs", "test_machine_page_fit_css"])
     # The group list, parts and menus carry the visible contract of switching and transfer (#457).
     guards.extend(["test_js_on_demand_list", "test_js_on_demand", "test_js_ui_parts", "test_js_ui_menus", "test_js_polling"])

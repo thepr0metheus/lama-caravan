@@ -752,60 +752,6 @@ themselves.
 - `disk-search`
 
 **engine**
-- `engine-add`
-- `engine-add-add`
-- `engine-add-agent`
-- `engine-add-agree`
-- `engine-add-agreed`
-- `engine-add-answer`
-- `engine-add-answer-use`
-- `engine-add-back`
-- `engine-add-body`
-- `engine-add-brief`
-- `engine-add-brief-copy`
-- `engine-add-brief-text`
-- `engine-add-check`
-- `engine-add-check-run`
-- `engine-add-choice`
-- `engine-add-choice-all-added`
-- `engine-add-choice-engine`
-- `engine-add-close`
-- `engine-add-commands`
-- `engine-add-copyleft`
-- `engine-add-done`
-- `engine-add-editor`
-- `engine-add-ended`
-- `engine-add-error`
-- `engine-add-found`
-- `engine-add-gaps`
-- `engine-add-guide`
-- `engine-add-guide-agent`
-- `engine-add-guide-close`
-- `engine-add-guide-copy`
-- `engine-add-guide-remove`
-- `engine-add-guide-shot`
-- `engine-add-guide-step`
-- `engine-add-guide-toggle`
-- `engine-add-guide-way`
-- `engine-add-guide-ways`
-- `engine-add-install`
-- `engine-add-license`
-- `engine-add-log`
-- `engine-add-look`
-- `engine-add-look-facts`
-- `engine-add-machine`
-- `engine-add-needs`
-- `engine-add-next`
-- `engine-add-not-installable`
-- `engine-add-overlay`
-- `engine-add-proceed`
-- `engine-add-step`
-- `engine-add-steps`
-- `engine-add-tag`
-- `engine-add-trial`
-- `engine-add-trial-caches`
-- `engine-add-trial-figures`
-- `engine-add-url`
 - `engine-catalog`
 - `engine-catalog-add`
 - `engine-catalog-delete`
@@ -889,18 +835,10 @@ themselves.
 - `engine-install-copy-failed`
 - `engine-install-link`
 - `engine-install-link-hint`
-- `engine-install-log-latest`
 - `engine-install-machine`
 - `engine-install-no-machine`
 - `engine-install-refusal`
 - `engine-install-text`
-- `engine-journal`
-- `engine-journal-host`
-- `engine-journal-note`
-- `engine-journal-result`
-- `engine-journal-row`
-- `engine-journal-table`
-- `engine-journal-toggle`
 - `engine-model`
 - `engine-model-reserve`
 - `engine-offers-changed`
@@ -914,64 +852,8 @@ themselves.
 - `engine-offers-take`
 - `engine-package`
 - `engine-shelf`
-- `engine-trust`
-- `engine-trust-again`
-- `engine-trust-agree`
-- `engine-trust-asked`
-- `engine-trust-count`
-- `engine-trust-decided`
-- `engine-trust-done`
-- `engine-trust-name`
-- `engine-trust-refusal`
-- `engine-trust-request`
-- `engine-trust-text`
-- `engine-trust-why`
-- `engine-update`
-- `engine-update-after`
-- `engine-update-after-why`
-- `engine-update-agree`
-- `engine-update-agreed`
-- `engine-update-back`
-- `engine-update-body`
-- `engine-update-cannot`
-- `engine-update-cards`
-- `engine-update-close`
-- `engine-update-differs`
-- `engine-update-done`
-- `engine-update-ended`
-- `engine-update-error`
-- `engine-update-frozen`
-- `engine-update-guide`
-- `engine-update-guide-back`
-- `engine-update-guide-close`
-- `engine-update-guide-llama`
-- `engine-update-guide-llama-step`
-- `engine-update-guide-shot`
-- `engine-update-guide-step`
-- `engine-update-guide-toggle`
-- `engine-update-install`
-- `engine-update-license`
-- `engine-update-log`
-- `engine-update-more`
-- `engine-update-new-card`
-- `engine-update-new-id`
-- `engine-update-next`
-- `engine-update-none`
-- `engine-update-overlay`
-- `engine-update-reading`
-- `engine-update-reassign`
-- `engine-update-reassign-card`
-- `engine-update-step`
-- `engine-update-steps`
-- `engine-update-trial`
-- `engine-update-trial-caches`
-- `engine-update-trial-figures`
-- `engine-update-version`
-- `engine-update-versions`
 
 **engines**
-- `engines-add-guide`
-- `engines-add-link`
 - `engines-card`
 - `engines-card-act`
 - `engines-card-band`
@@ -987,39 +869,12 @@ themselves.
 - `engines-card-tab`
 - `engines-card-trial`
 - `engines-card-versions`
-- `engines-copy`
-- `engines-copy-check`
-- `engines-copy-delete`
-- `engines-copy-failure`
-- `engines-copy-foot`
-- `engines-copy-frozen`
-- `engines-copy-host`
-- `engines-copy-job`
-- `engines-copy-machine`
-- `engines-copy-mark`
-- `engines-copy-no-machine`
-- `engines-copy-other`
-- `engines-copy-piece`
-- `engines-copy-refused`
-- `engines-copy-save`
-- `engines-copy-store`
-- `engines-copy-strip`
-- `engines-copy-usage`
-- `engines-copy-version`
 - `engines-frozen`
 - `engines-frozen-why`
 - `engines-group`
 - `engines-incidents`
 - `engines-incidents-count`
 - `engines-incidents-open`
-- `engines-install-log`
-- `engines-install-log-end`
-- `engines-install-log-error`
-- `engines-install-log-facts`
-- `engines-install-log-fold`
-- `engines-install-log-lines`
-- `engines-install-log-row`
-- `engines-install-step`
 - `engines-job-filter`
 - `engines-list`
 - `engines-list-none`
@@ -1028,19 +883,15 @@ themselves.
 - `engines-page`
 - `engines-runtime`
 - `engines-runtime-move`
-- `engines-runtime-move-act`
 - `engines-search`
 - `engines-trial-box`
 - `engines-trial-gate`
 - `engines-trial-lines`
 - `engines-trial-stage`
 - `engines-trial-why`
-- `engines-update-guide-toggle`
-- `engines-version-by`
 - `engines-version-delete`
 - `engines-version-error`
 - `engines-version-foot`
-- `engines-version-frozen`
 - `engines-version-ids-hint`
 - `engines-version-ids-link`
 - `engines-version-in-use`
@@ -1055,7 +906,6 @@ themselves.
 - `engines-version-trial-figures`
 - `engines-version-trial-row`
 - `engines-version-trial-run`
-- `engines-version-update`
 - `engines-version-why`
 
 **fit**
@@ -1268,7 +1118,6 @@ themselves.
 - `llama-build-job`
 - `llama-build-latest`
 - `llama-build-move`
-- `llama-build-move-act`
 - `llama-build-now`
 - `llama-build-panel`
 - `llama-build-restore`
@@ -2772,7 +2621,7 @@ its own words stand in its place, not an empty table; `no-package` — since #49
 says so in one line instead of a table of «no package» on every machine): a body `engines-version-machine` per machine the controller asked (`data-t-id` = the
 machine's id; since #306) with a row `engines-version-row` per version the machine holds (`data-t-id` = the machine's id, `data-t-state` =
 that version's install state), or one row `absent` — asked, and the machine holds no package — or `silent` — its scout says nothing of its
-packages —; under the table `engines-card-offer` (below), then the copy on the NAS `engines-copy` (below), then `engines-machines` (machine-engines.js MachineEngines;
+packages —; under the table `engines-card-offer` (below), then `engines-machines` (machine-engines.js MachineEngines;
 `data-t-state` = `reading`, `read` or `failed`; since #499 the card draws it only for an engine a machine's report says — llama.cpp, PrismML,
 the engines next to the cells —, and of any other engine draws neither the block nor its `unknown` sentence: the table above says where it stands)
 with a section `engines-machine` per machine of the fleet (`data-t-id` = the machine's id, `data-t-state` = `stands` or `absent`): the engine's
@@ -2785,11 +2634,10 @@ llama.cpp's package whole (#229), the line `engine-package` (`data-t-id` = the m
 (`data-t-state` = `reading`, `read` or `failed`), the button `llama-build-update`, the job's words `llama-build-job` (`data-t-state` = the
 panel's), the earlier builds `llama-build-archive` (`data-t-state` = `unread`, `reading`, `read` or `failed`) with a row
 `llama-build-archive-row` each (`data-t-id` = the build's id, `data-t-state` = `now` for the build the machine runs, which says so instead of
-a button, or `earlier`) and a button `llama-build-restore` on each earlier one (`data-t-id` = the build's id), and the way to the package
-`llama-build-move` with an admin's button `llama-build-move-act`), the strip `engines-runtime` of the runtime the
+a button, or `earlier`) and a button `llama-build-restore` on each earlier one (`data-t-id` = the build's id), and and the way to the package `llama-build-move`, its words only since #715: an agent installs the version), the strip `engines-runtime` of the runtime the
 scout installed apart for PrismML (`data-t-id` = `<machine>:<engine>`, `data-t-state` = `installed`; its release beside the name — or that
 the binary is one of the scout's own settings — and the archive it came from under it; never the server's `--version` output), under it
-the way to the package `engines-runtime-move` with an admin's button `engines-runtime-move-act`, and on a machine PrismML's package holds
+the way to the package `engines-runtime-move` (its words only since #715), and on a machine PrismML's package holds
 the line `engine-package` instead of them (#229), an engine's
 group `node-engine` with its shelf for Ollama and LM Studio — with the same levers, acts and reserves, and the engines' RAM/VRAM patched live
 between redraws. `params` says how many parameters the engine carries (`engines-card-params`, `data-t-state` = `bound` or `none`; since #298
@@ -2797,66 +2645,29 @@ a `none` engine says it in a framed emptiness; since #651 the count is the comma
 list of IDs is on its way the state is `reading`, where it did not come `failed` with the controller's words, never a figure) and goes to
 its parameters on /params, the list narrowed to the engine (`engines-card-params-open`); `comments` is the engine's comment feed (below); `about` is the passport
 `engines-card-provenance` of where the engine came from (since #298), then the editor `engine-catalog-editor` of its name and notes, then the
-danger zone `engines-card-danger` with the way out. The versions past the package's own (#306) are below: «Update…» stands only where the
-package offers one to install.
+danger zone `engines-card-danger` with the way out. The versions past the package's own (#306) are below; since #715 no «Update…» stands
+there: an agent installs a version, by the words of «Install an engine» (#714).
 
 Since #298 the passport `engines-card-provenance` (`data-t-state` = `said`) draws the licence, who added the engine and when, the link it was
 read from with its tag and commit, each licence agreed to and how the engine came, as the rows of a `<dl>`; it emits no hooks of its own — the
 values are words and one `<a>`. The zone `engines-card-danger` holds an admin's `engines-card-remove` («Remove from the caravan», it asks
 first) and, of a catalog group the caravan made, `engine-catalog-delete`; a registered runner and a link package have none.
 
-Since #225 `machines` carries the copy of the version on the NAS, `engines-copy` (`data-t-state` = `whole`, `broken`, `none`, `running`,
-`refused`, `store` — the store takes no copy —, `unknown` — the copies were not read); since #298 its line `engines-copy-strip`
-(`data-t-state` = how the copy stands) says what it is, the version `engines-copy-version` the package pins, the state `engines-copy-mark`
-(`data-t-state` = `whole`, `missing`, `broken`, `unreadable` — its inventory does not read —, `none`) and, at its end, an admin's acts, with an
-`engines-copy-piece` under the line per piece (`data-t-id` = `archive`, `fetch`, `git`, `wheels`), `engines-copy-job` while a job runs or when
-it failed (`data-t-state` = `running`, `failed`, `other` — another copy's job), `engines-copy-failure` for a refusal of a press,
-`engines-copy-refused` (`data-t-state` = `own`, `unknown`, `unread`, `source`), `engines-copy-store` (`data-t-state` = `missing`, `inside`,
-`unwritable`), an `engines-copy-other` per copy of another version (`data-t-id` = its version, `data-t-state` = `whole`, `broken`,
-`unreadable`) and, read together under the line, the foot `engines-copy-foot`: `engines-copy-machine` — the machine the copy comes from, named
-in words, or `engines-copy-host` where an admin really has a choice (the machine whose scout makes the snapshot, or for an archive the one
-whose installed version gives its wheels, the empty value for none) — or `engines-copy-no-machine`, and `engines-copy-usage` (what the copies
-take of their limit). The acts are `engines-copy-save`, and for a kept copy
-`engines-copy-check` and `engines-copy-delete` (it asks in the confirm window first); a copy of another version has its
-`engines-copy-delete` too.
+The copy of the version on the NAS (`engines-copy` and its parts, #225) went with the install in #715: the caravan keeps no copy.
 
 Since #224 the list's groups (`engines-group`, `data-t-id`) are `stands` — added and on a machine by a report, an install of its package or a
 saved assembly —, `nowhere` — added and on none, said only of a picture that came —, `added` — added, the machines not read yet —, `catalog` —
-in the catalog, not added —, `foreign` and `group`; an admin's list is headed by `engines-add-link`. The band's `data-t-state` adds `catalog`,
+in the catalog, not added —, `foreign` and `group`; the list's head `engines-add-link` («＋ Add by link») went with #715. The band's `data-t-state` adds `catalog`,
 `nowhere`, `stands` and `unreadable` (a package by link that no longer reads), and its one main button `engines-card-act` (`data-t-id` =
-`add` or `install`, an admin's; `install` only for a package that says a source). `machines` begins with `engines-card-versions`, an
+`add`, an admin's: «Add to the caravan…», which asks in the confirm window first, with the licence where the program says one). `machines` begins with `engines-card-versions`, an
 `engines-version-row` per version of the engine's package a machine reports (`data-t-state` = the install's state). `about` begins with
 `engines-card-provenance`: the licence, who added the engine and when (or that it stood on the caravan before), the link and commit, the
 licences agreed to, and `engines-card-remove`. The states of an engine (#227, second round): the band's `data-t-state` adds `installing` and `trial-failed` (its button
 `engines-card-trial`, `data-t-id` = machine:version), and `engines-card-band-note` (`data-t-state` = `newer`, `frozen`, `aside`) under the band of
-where it stands, with `engines-card-act` `data-t-id` = `update` where one machine holds the engine. Under a version's row: the live log of its
-install, `engines-install-log-row` › `engines-install-log` (`data-t-state` = the job's end: `running`, `installed`, `failed`, `unanswered`, `lost`;
-`asking` before the first beat) with `engines-install-log-facts`, `engines-install-step` (`data-t-state` = the step reached), `engines-install-log-error`,
-`engines-install-log-lines`, `engines-install-log-fold`, `engines-install-log-end`; a failed trial's `engines-version-trial-row` › `engines-trial-box`
+where it stands, and no button: an agent installs a version (#714, #715). Under a version's row: a failed trial's `engines-version-trial-row` › `engines-trial-box`
 with `engines-trial-stage` (`data-t-state` = `health`, `ask`, `answer`, `download`), `engines-trial-why`, `engines-trial-gate`, `engines-trial-lines`.
-At a machine's foot: `engines-version-newer` (`data-t-id` = the version, `data-t-state` = `installs` or `unpinned`) and, for a frozen package,
-`engines-version-frozen`; the frozen package's `engines-frozen` with `engines-frozen-why` heads the tab, and its copy says `engines-copy-frozen`. «＋ Add by link» is the overlay `engine-add-overlay` with the dialog `engine-add`: its steps
-`engine-add-steps` with an `engine-add-step` each (`data-t-id` = `link`, `describe`, `license`, `machine`, `install`; `data-t-state` =
-`current`, `done`, `ahead`), the step itself `engine-add-body` (`data-t-id` = the step, `data-t-state` = `busy` or `ready`) and
-`engine-add-error` for a refusal in its words. `link`: `engine-add-url`, `engine-add-tag`, the machines `engine-add-machine` (`data-t-id` = the
-machine's id; disabled with why, for a scout too old, one that only reports, a machine away) and `engine-add-look`; after a look at a
-repository that is several engines of the catalog, `engine-add-choice` with an `engine-add-choice-engine` each (`data-t-id` = the engine's
-id, `data-t-state` = `free`, or `added` — disabled, said in the caravan), `engine-add-choice-all-added` when every one is added, and
-`engine-add-proceed`. `describe`: `engine-add-found` (`data-t-state` = `catalog`, `repository`, `draft`), `engine-add-look-facts`,
-`engine-add-gaps`, `engine-add-editor`,
-`engine-add-check` (`data-t-state` = `ok` or `refused`), `engine-add-check-run`, `engine-add-agent` with `engine-add-brief`,
-`engine-add-brief-text`, `engine-add-brief-copy`, `engine-add-answer` and `engine-add-answer-use`, `engine-add-next`. `license`:
-`engine-add-license`, `engine-add-copyleft`, `engine-add-commands` (`data-t-state` = `none` for a package that says no source),
-`engine-add-needs`, `engine-add-agree` or `engine-add-agreed`, `engine-add-add`. `machine`: `engine-add-machine`, `engine-add-install`, or
-`engine-add-not-installable`. `install`: `engine-add-ended` (`data-t-state` = `running`, `installed`, `failed`; `unanswered` while the machine
-does not answer, `lost` when its scout no longer says the install), once installed `engine-add-trial` — the version's trial (#223), its
-states as `engine-update-trial`'s — with `engine-add-trial-figures`, `engine-add-trial-caches`, `engine-add-log`, `engine-add-done`. `engine-add-back` and `engine-add-close` go back and out.
-The window's guide (issue #254): `engines-add-guide` beside `engines-add-link` (an admin's) opens the dialog at its first step with the
-guide over it, and `engine-add-guide-toggle` in the dialog's head (`aria-expanded` = whether the guide is open) shows the guide in place of
-the step and back. The guide is `engine-add-guide`: an `engine-add-guide-step` per step (`data-t-id` = the step, as `engine-add-step`), an
-`engine-add-guide-shot` where the step has a picture (`data-t-id` = the step), `engine-add-guide-ways` with an `engine-add-guide-way` each
-(`data-t-id` = `archive`, `git`, `pip`), `engine-add-guide-agent` — writing the package with an agent (#232), which stands after the five
-steps and before the ways —, `engine-add-guide-copy` and `engine-add-guide-remove`; `engine-add-guide-close` goes back to the step.
+At a machine's foot: `engines-version-newer` (`data-t-id` = the version; with no state and no button since #715); the frozen package's
+`engines-frozen` with `engines-frozen-why` heads the tab, said there once. The window «＋ Add by link» (`engine-add-*`) and its guide went with #715: an agent installs an engine.
 
 Since #306 a version of the table marks where the machine's assemblies start on it, `engines-version-in-use` (`data-t-state` = `chosen` —
 the version chosen for the machine — or `pin` — no choice, the package's version), and a failed install says its error in
@@ -2871,9 +2682,7 @@ refused there too while assemblies of the engine stand on it. Under a machine's 
 `engines-version-foot` (`data-t-id` = the machine's id) holds `engines-version-note` (`data-t-state` = `missing` — a chosen version the
 machine does not have whole: its starts are refused — or `none` — the package's version is not installed there whole and no other is chosen: its starts are refused;
 for an admin, why the version in use has no removal: `held` — assemblies on this machine start on it, named — or `asking` / `failed` — the
-machines are being read, or could not be), and an
-admin's `engines-version-update` (only where the package offers a version to install: tags of a repository, or a version of `[[newer]]` the
-caravan installs; never for a frozen package), `data-t-id` = the machine's id.
+machines are being read, or could not be).
 A refusal of an act stands above the table, `engines-version-refusal`, in the scout's words. Since #223 a version installed whole has its trial
 on that machine in its row, `engines-version-trial` (`data-t-id` = `<machine>:<version>`, `data-t-state` = `running`, `passed`, `failed`,
 `refused`, `none` — no trial run yet —, `cannot` — the machine's scout runs no trial —, `unreadable` — its record does not read), with
@@ -2884,31 +2693,7 @@ wheels); an admin's row has
 machine or the machine is away). The form's runner tabs (`cell-remote-runner-tab`) of a machine hold back, disabled with the gate's words in
 their tip, an engine whose version's trial failed there and an engine added by link not passed yet — the tab the form is on stays its own. `engines-card-offer` (`data-t-state` =
 `frozen` — its reason in its words —, `tags`, `newer` — the versions the package names past its pin, with their days —, `catalog` — none
-named) says what the package offers. «Update…» is the overlay `engine-update-overlay` with the window `engine-update`: its steps
-`engine-update-steps` with an `engine-update-step` each (`data-t-id` = `pick`, `license`, `install`; `data-t-state` as `engine-add-step`),
-the step `engine-update-body` (`data-t-id` = the step, `data-t-state` = `busy` or `ready`), `engine-update-trial` on every step — the
-version's trial (#223), `data-t-state` = `ahead` (before the install ended whole), `waiting`, `running`, `passed`, `failed`, `refused`,
-`unanswered`, `lost` (not this version's trial, or none ended with a verdict), `none` (the machine's scout runs no trial) — with
-`engine-update-trial-figures` once a trial weighed something, `engine-update-trial-caches` once it saw a cache grow, and
-`engine-update-error`. `pick`: `engine-update-reading` while the package and the tags are read, `engine-update-cannot` (a
-machine away, a scout too old), `engine-update-frozen`, `engine-update-none` (`data-t-state` = `tags` or `newer`), or
-`engine-update-versions` (`data-t-state` = `tags` or `newer`) with an `engine-update-version` each (`data-t-id` = the version,
-`data-t-state` = `free`, `held` — the machine holds it whole —, `unpinned` — its archive is not pinned yet), `engine-update-more` when older
-tags are left out, `engine-update-next`. `license`: `engine-update-license` (`data-t-state` = `said`, `none` — the package says no licence —,
-or refused with no install: `unknown` — a licence file the caravan does not recognize — or `missing` — no licence file at all), `engine-update-agreed`, or
-`engine-update-differs` (`data-t-state` = `differs` — the licence's words come first — or `same`) with `engine-update-agree`,
-`engine-update-install`, `engine-update-back`. `install`: `engine-update-ended` (`data-t-state` as `engine-add-ended`), `engine-update-log`,
-`engine-update-after` once the version stands and its trial is over (#649): `engine-update-after-why` (`data-t-state` = `none` — no ID takes
-the version —, `taken` or `unread`) and, for an administrator, `engine-update-cards` with `engine-update-reassign-card` (a
-`engine-update-reassign` button per ID of the engine, `data-t-id` = its number) and `engine-update-new-card` (`engine-update-new-id`).
-There is no «Use» in the window. `engine-update-close` and `engine-update-done` go out.
-
-The window's guide (issue #307, engine-update-guide.js) is asked by `engine-update-guide-toggle` in its head (`aria-expanded` = whether the
-guide is open) and stands over the step as `engine-update-guide`: an `engine-update-guide-step` per step of the window (`data-t-id` = `pick`,
-`license`, `install`, as `engine-update-step`), `engine-update-guide-shot` where the part has a picture (`data-t-id` = the step, or `llama`),
-`engine-update-guide-back` and `engine-update-guide-llama` for the two parts under the steps, an `engine-update-guide-llama-step` each of the
-panel's steps (`data-t-id` = the word of it). `engine-update-guide-close` gives the step back. Outside the window the same guide stands in the
-card's tab of machines and versions, asked by `engines-update-guide-toggle` (`aria-expanded` likewise).
+named) says what the package offers. The window «Update…» (`engine-update-*`) and its guide went with #715.
 
 The comment feed (comment-feed-view.js CommentFeedView, issue #226 — one view for every subject a feed is kept on, an engine's now) is
 `comment-feed` (`data-t-id` = `<kind>:<subject>`, e.g. `engine:llama-server`; `data-t-state` = `reading`, `failed` — its words in it —, `empty`,

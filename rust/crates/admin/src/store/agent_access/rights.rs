@@ -34,7 +34,6 @@ impl AgentRequest {
         ("assemblies.startAssigned", &["hostId", "engineId", "modelId", Self::GPU, "cellId"]),
         ("assemblies.stop", &["hostId", "cellId"]),
         ("assemblies.restart", &["hostId", "cellId"]),
-        ("engines.install", &["hostId", "engineId"]),
         ("models.download", &["storeId"]),
     ];
 

@@ -250,8 +250,9 @@ impl HostReport {
         }
     }
 
-    /// The report as a record. The engines installed from their packages and their install job (`installedEngines`, `engineInstall`,
-    /// scout 2.56.0, #222) are `null` from a scout that does not say them: not knowing what it installed, never "nothing installed". The
+    /// The report as a record. The engines installed (`installedEngines`, scout 2.56.0, #222) are `null` from a scout that does not say
+    /// them: not knowing what it installed, never "nothing installed". The install job a scout of before 2.80.0 reports (`engineInstall`)
+    /// is kept no more: the caravan installs nothing since #715. The
     /// trial job and its last verdict (`engineTrial`, 2.61.0, #223), and the homes of before that stand (`homesBefore`, 2.71.0, #422), are
     /// said only by a scout that says them (`with_trial`, `ReportedHomes::with`).
     pub fn of(payload: &Value, now: i64) -> Result<Value, AppError> {
@@ -302,7 +303,6 @@ impl HostReport {
             "llamaBinaryMtime": Self::cut(payload.get("llamaBinaryMtime"), 30),
             "llamaUpdate": object("llamaUpdate"),
             "installedEngines": InstalledEngines::clean(payload.get("installedEngines")),
-            "engineInstall": payload.get("engineInstall").filter(|said| said.is_object()),
             "scoutVersion": Self::cut(payload.get("scoutVersion"), 40),
             "autostart": autostart,
             "llamaSuspect": Self::suspect(payload.get("llamaSuspect")),
@@ -379,7 +379,6 @@ impl HostReport {
             "llamaBinaryMtime": or_empty("llamaBinaryMtime", json!("")),
             "llamaUpdate": object("llamaUpdate").unwrap_or_else(|| json!({})),
             "installedEngines": list("installedEngines"),
-            "engineInstall": object("engineInstall"),
             "engineTrial": object("engineTrial"),
             "homesBefore": list("homesBefore"),
             "scoutVersion": or_empty("scoutVersion", json!("")),

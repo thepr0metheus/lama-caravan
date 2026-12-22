@@ -215,11 +215,6 @@ pub struct AdminPaths {
     pub bench_cache_dir: PathBuf,
     /// The accounts database.
     pub auth_db: PathBuf,
-    /// Engine copies (#225): `CARAVAN_ENGINE_COPIES_DIR` (`/data/engines` on the NAS), outside settings backups.
-    /// `engine_copies::CopyStore` reports a missing folder without creating it.
-    pub engine_copies_dir: PathBuf,
-    /// How much the copies may take, in bytes: `CARAVAN_ENGINE_COPIES_LIMIT_GIB`, `ENGINE_COPIES_LIMIT_GIB` when not said.
-    pub engine_copies_limit: u64,
 }
 
 impl AdminPaths {
@@ -228,8 +223,6 @@ impl AdminPaths {
         "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
     /// How long they are good for.
     pub const MODEL_PRICING_TTL: i64 = 24 * 3600;
-    /// Default limit in GiB for about a hundred engine copies, leaving the rest of the NAS for the library.
-    pub const ENGINE_COPIES_LIMIT_GIB: u64 = 100;
 
     /// All of them, from the environment. `project_root` is where the program finds `static/`.
     pub fn from_env(env: &Environment, project_root: PathBuf, is_container: bool) -> Result<Self, String> {
@@ -253,12 +246,6 @@ impl AdminPaths {
             text.trim().parse().map_err(|_| format!("LLAMA_MONITOR_SAMPLE_INTERVAL is not a number: {text}"))
         })?;
         let history_tick = env.seconds("CARAVAN_HISTORY_TICK", 2.0)?;
-        let copies_limit = env.number("CARAVAN_ENGINE_COPIES_LIMIT_GIB", Self::ENGINE_COPIES_LIMIT_GIB as i64)?;
-        let engine_copies_limit = u64::try_from(copies_limit)
-            .ok()
-            .filter(|gib| *gib > 0)
-            .and_then(|gib| gib.checked_mul(1 << 30))
-            .ok_or_else(|| format!("CARAVAN_ENGINE_COPIES_LIMIT_GIB is no positive number of GiB: {copies_limit}"))?;
         let board_tick = env.seconds("CARAVAN_BOARD_TICK", 5.0)?;
         let on_demand_tick = env.seconds("CARAVAN_ON_DEMAND_TICK", 1.0)?;
         Ok(Self {
@@ -346,8 +333,6 @@ impl AdminPaths {
                 || chosen("LLAMA_ADMIN_STATE", "state/admin.json", state.join("admin.json")).with_file_name("auth.db"),
                 PathBuf::from,
             ),
-            engine_copies_dir: chosen("CARAVAN_ENGINE_COPIES_DIR", "engines", project_root.join("var/engine-copies")),
-            engine_copies_limit,
             llama_home,
             data_dir,
             project_root,
@@ -412,11 +397,6 @@ mod tests {
         let with = paths(&[("CARAVAN_DATA_DIR", "/data")]);
         assert_eq!(with.admin_state_file, PathBuf::from("/data/state/admin.json"));
         assert_eq!(with.default_models_dir, PathBuf::from("/data/models"));
-        assert_eq!(
-            with.engine_copies_dir,
-            PathBuf::from("/data/engines"),
-            "#225: where compose.yaml mounts the NAS share's engines"
-        );
         assert_eq!(with.start_script, PathBuf::from("/data/config/start-server.sh"));
         let without = paths(&[]);
         assert_eq!(without.admin_state_file, PathBuf::from("/home/me/.local/state/llamacpp-easy-admin/admin.json"));
@@ -451,17 +431,14 @@ mod tests {
         }
     }
 
+    /// The copies of engine versions on the NAS went in #715: what a compose of before still says of them stops no start.
     #[test]
-    fn the_copies_limit_is_a_positive_number_of_gib() {
-        assert_eq!(paths(&[]).engine_copies_limit, 100 << 30, "100 GiB when nothing says another");
-        assert_eq!(paths(&[("CARAVAN_ENGINE_COPIES_LIMIT_GIB", "3")]).engine_copies_limit, 3 << 30);
-        let vars = |value: &str| [("CARAVAN_ENGINE_COPIES_LIMIT_GIB".to_string(), value.to_string())].into_iter().collect();
-        for value in ["0", "-1", "lots", "99999999999999999999"] {
-            let refused =
-                AdminPaths::from_env(&Environment::of(vars(value), PathBuf::from("/home/me")), PathBuf::from("/repo"), false);
-            assert!(refused.is_err(), "negative: {value:?} is no limit");
+    fn a_copies_limit_of_before_is_read_no_more() {
+        for value in ["0", "lots"] {
+            let vars = [("CARAVAN_ENGINE_COPIES_LIMIT_GIB".to_string(), value.to_string())].into_iter().collect();
+            let read = AdminPaths::from_env(&Environment::of(vars, PathBuf::from("/home/me")), PathBuf::from("/repo"), false);
+            assert!(read.is_ok(), "{value:?}: {:?}", read.err());
         }
-        assert_eq!(paths(&[]).engine_copies_dir, PathBuf::from("/repo/var/engine-copies"), "no data folder: the tree's own var/");
     }
 
     #[test]

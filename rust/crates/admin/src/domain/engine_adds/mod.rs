@@ -1,8 +1,8 @@
 //! The engines added to the caravan (#224, epic #220): the set the controller keeps under `addedEngines` of its document — who added each
 //! engine, when, from where (its entry of the catalog, a link, or it stood on the caravan before the set was kept), the licences agreed
 //! to, and for a package added by link its text and the link it was read from. An engine of the program or of the catalog that is not in
-//! the set stands «in the catalog, not added yet»; a package added by link is in the set or nowhere. Only an added engine is installed on
-//! a machine and has its column on /params.
+//! the set stands «in the catalog, not added yet»; a package added by link is in the set or nowhere. Only an added engine has its column
+//! on /params. Since #715 an engine is added by its id alone, and no package by link joins the set: one added before is kept and read.
 //!
 //! Strict as the catalog is (`EngineCatalog::stored`): an entry that does not read refuses the set, named — never read as an engine that
 //! is not added.
@@ -102,7 +102,7 @@ impl EngineAdds {
         set.get(id).map_or(Value::Bool(false), Self::shown)
     }
 
-    /// The set, for the catalog's rows: a reading of its own, so a row and an install never read two sets.
+    /// The set, for the catalog's rows: the same strict reading as every other reader of it (`stored`).
     pub(crate) fn set(doc: &Document) -> Result<Map<String, Value>, AppError> {
         Self::stored(doc)
     }
@@ -127,15 +127,6 @@ impl EngineAdds {
         let texts =
             set.iter().filter_map(|(id, entry)| Some((id.clone(), entry.get("package")?.as_str()?.to_string()))).collect();
         registry.linked(texts)
-    }
-
-    /// Whether the licence `spdx` of engine `id` at `version` is agreed to: an install of a licensed engine waits for it.
-    pub fn agreed(doc: &Document, id: &str, spdx: &str, version: Option<&str>) -> Result<bool, AppError> {
-        let set = Self::stored(doc)?;
-        let consents = set.get(id).and_then(|entry| entry.get("agreed")).and_then(Value::as_array);
-        Ok(consents.into_iter().flatten().any(|consent| {
-            consent.get("spdx").and_then(Value::as_str) == Some(spdx) && consent.get("version").and_then(Value::as_str) == version
-        }))
     }
 
     /// The machines that report a version of engine `id` installed, in any state of its install, each with its versions: `box (v1, v2)`.

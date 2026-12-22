@@ -2000,7 +2000,7 @@ resolved version is not «on this machine». Pinned by `test_js_engine_id_grid.p
 - Owns: its filter and its search, per box.
 - Key exports: `EngineIdGrid`.
 
-## engines-page.js / engine-list.js / engine-card.js / engine-standing.js / engine-installed.js / engine-copy-view.js / engine-catalog-page.js / machine-engines.js / engine-comments.js / engine-version-acts.js / engine-update.js / engine-update-view.js / engine-install-job.js / engine-trial-view.js / engine-trial-follow.js / engine-trial-gate.js
+## engines-page.js / engine-list.js / engine-card.js / engine-standing.js / engine-installed.js / engine-catalog-page.js / machine-engines.js / engine-comments.js / engine-version-acts.js / engine-install-job.js / engine-trial-view.js / engine-trial-gate.js
 
 `/engines` in variant А «Список и карточка» (issue #227, part 1; the owner's choice of 2026-11-21): the list of engines at the left, the card
 of the chosen one at the right, the caravan's incidents above both (engines-incidents.js, unchanged). `EnginesPage` reads what the two stand on
@@ -2024,13 +2024,14 @@ control the keyboard was on is found again by its `data-engines-focus` key (`Pag
   «nowhere installed». Since #306 a machine that holds versions has a row for each in a body of its own (`machineVersionsHtml`), the one its
   assemblies start on marked as the controller says it (`uses`: chosen for the machine, else the package's), a failed install with its
   error, and since #649 the IDs that take it («Taken by: E5 · experts», `takesHtml`: never «nobody» while the list of IDs is not read);
-  an admin's «Delete version» on a row (off, with why, where an ID takes the version) and, under the machine's rows, «Update…» (only
-  where `EngineCard.updates` says the package offers a version: a frozen package says its reason instead); there is no «Use» and no
-  «Follow the package's version»: the version is the engine ID's choice, and a hint under the table says so (`idsHintHtml`); a
+  an admin's «Delete version» on a row (off, with why, where an ID takes the version); there is no «Update…» since #715 (an agent installs a
+  version, by the words of «Install an engine», #714), no «Use» and no «Follow the package's version»: the version is the engine ID's
+  choice, and a hint under the table says so (`idsHintHtml`); the versions a package names past its pin, said at a machine that lacks
+  them with their day and words and no button; a
   chosen version the machine lost, and the package's version it lacks, said in words; since #223 a version installed whole says its trial on
   that machine in its own column (`EngineTrialView`), with an admin's «Run the trial»; under the table what the package offers
-  (`offerHtml`). Under it stands the copy on the NAS (`EngineCopyView`, issue #225), and under that the machines' boxes of a
-  registered runner. «Parameters» (variant А «Пустота по центру») counts the bindings and names its emptiness in a framed place of its own
+  (`offerHtml`), and under that the machines' boxes of a registered runner. The copy on the NAS that stood between them (issue #225)
+  went with the install in #715. «Parameters» (variant А «Пустота по центру») counts the bindings and names its emptiness in a framed place of its own
   when there are none, with the way to /params in it. «Comments · N» is the engine's feed (the figure once the feed is read, none before).
   «Description» (variant А) is the passport `passportHtml` — licence, who added it and when (or that it stood here before), the link, tag and
   commit it was read at, each licence agreed to, how it came — the word of a row in its own column and never inside its value; then
@@ -2053,41 +2054,24 @@ control the keyboard was on is found again by its `data-engines-focus` key (`Pag
   followed by its status (`InstallJob` on `/api/engines/trial-status`, `trialOn(hostId)`), one refused before the machine was asked is kept
   as it is and the machines read again. Each asks first; a refusal stays in the scout's words above the table; `busy` holds the acts while a
   write goes and is let go on every way out.
-- `EngineUpdate` / `EngineUpdateView` (issue #306) — «Update…» of an engine on one machine, in a window of its own over the page: the
-  versions the package offers (the catalog row's `versions`: tags of its repository read by THIS machine's scout, newest first, or exactly
-  the versions of `[[newer]]`), the pin and the versions held marked, one held whole not offered again; the licence of the version chosen —
-  a tag's own licence file, a licence the caravan cannot name refused with no install —, its words first when it differs from the last
-  consent, the question only when nobody agreed to this exact version (`POST /api/engines/consent` before the install); the install with
-  `tag`, followed by `InstallJob`; then the version's trial (#223), which the machine's scout starts by itself once the version stands whole,
-  followed by `TrialFollow`; once the trial has ended, the two ways on (#649): «Reassign an engine ID…» for an ID of the engine and «＋ Engine ID
-  with <version>» for a new one, each opening the windows of the block «Engine IDs». Every step says where the trial stands — after the install,
-  running with its last line, passed, failed or refused with why and what it weighed, or that this machine's scout runs none. The window
-  wears the frame and footer of «＋ Add by link», whose install step says the trial the same way.
 - `EngineTrialView` (engine-trial-view.js, issue #223) — a version's trial in words: the cell of a version's row (the trial that runs now —
   followed by the page, else the machine's own report, by its `engine@version` —, else the last one the controller keeps: passed, failed or
   refused with why, its day and what it weighed; «no trial run yet» for none; a scout that runs none named with the version it needs; a record
   that does not read with why), the figures (seconds to health and of the request, the card's memory or the processor, the machine's — «not
   weighed» where a trial did not weigh one, never 0), the caches a trial saw grow in the scout's words (`caches`: a model it downloaded by
-  itself, which failed it, or a growth allowed — a compiler's kernels, pip's wheels; one not weighed said so, with no size), and the line of
-  the two install windows (`windowHtml`, its hooks `{line, figures, caches}`).
-- `TrialFollow` (engine-trial-follow.js, issue #223) — the trial of the version an install just put on a machine, as the two install windows
-  follow it: `planned` by the install's answer, it is followed from the moment the version stands whole; a record in that answer (refused
-  before any machine was asked) is its end; null — the machine's scout runs none. A job of another version is not this trial (`lost`).
+  itself, which failed it, or a growth allowed — a compiler's kernels, pip's wheels; one not weighed said so, with no size), and the box of a
+  failed trial under its row (`boxHtml`: where it stopped, the scout's words, the engine's last lines in `.engines-trial-log`). The line
+  the two install windows drew (`windowHtml`) and their follower `TrialFollow` went with the windows in #715.
 - `TrialGate` (engine-trial-gate.js, issue #223) — what a machine offers a new assembly of an engine, read off the controller's `engineGate`
   of the board's host (rust `TrialGate`, the one rule): a version whose trial failed is held back, an engine added by link waits for a pass,
   an engine an engine ID starts by its own line is offered as one of the program's (#721), a version never tried is offered — the form's
   tab says it has no trial run yet, the builder's card says nothing of the trial, as of no engine. The form's runner tabs
   (`renderRunnerTabs`) and the machine's launch builder (`topology-nodes.js` → `MachineBuild`) ask it, the tab the form is on kept its own;
   a machine whose gates do not read says so and offers as before.
-- `InstallJob` (engine-install-job.js) — the follower of an install on a machine: its record and log a beat at a time from the line the
-  reader has, and the one reading of where it stands (`InstallJob.ended`: running, installed, failed, unanswered, lost). «＋ Add by link»
-  and the update window follow their installs by it; a version's trial is followed by the same class on its own status (`path`), read by its
-  verdict (`InstallJob.tried`: passed, failed, refused).
-- `EngineCopyView` — the copy of an engine's version on the NAS (issue #225): the card's one line of what it is and how it stands, and what the
-  line speaks of — the pieces of a copy kept and the last check of their hashes, the engine's other versions, why no copy can be kept (the
-  licence, no source, a store that takes none — in words, and no act the controller would refuse), and under the line the machine the copy comes
-  from (named; chosen by an admin only where more than one machine can make it, or where an archive may go without wheels) with the fill of the
-  copies' quota read beside it.
+- `InstallJob` (engine-install-job.js) — the follower of a version's trial on a machine (`/api/engines/trial-status`): its record a beat at a
+  time from the line the reader has, the lines not kept, and the one reading of where it stands (`InstallJob.ended`: running, installed,
+  failed, unanswered, lost; by its verdict `InstallJob.tried`: passed, failed, refused). It kept its name from the installs it followed until
+  #715, whose windows drew their log.
 - `EngineCatalogPage` — the selection, the operator's shared order (a row's arrows past its group's neighbours, a drag within its group, one
   order for every page that lists engines) and the editor of a name and notes, with the ＋ of a new group. The words and the hook of deleting a
   group the caravan made are its own `deleteHtml`, drawn by the card's danger zone below the fields (issue #298) — a removal is not one more
@@ -2138,7 +2122,7 @@ reads them and decides nothing twice.
 
 Pinned by `scripts/test_js_engines_page.py` (the page), `scripts/test_js_engines_layout.py` (the list, the card, the standing, the groups, the
 tab of versions), `scripts/test_js_machine_engines.py` (the tab), `scripts/test_js_comment_feed.py` (the feed, its drawing, the engines' feeds),
-`scripts/test_js_engine_copies.py` (the copy on the NAS) and `scripts/test_js_catalog_workspace.py` (the catalog's rows, editor and way out);
+and `scripts/test_js_catalog_workspace.py` (the catalog's rows, editor and way out);
 their look by `scripts/test_engines_card_tabs_css.py` and `scripts/test_engines_list_scroll_css.py`, by value.
 
 - Owns: `EnginesPage` (the search, the job, the tab, the selection — each in its part); `CommentFeed` (a feed's answer, its write on its way,
@@ -3627,41 +3611,6 @@ goes through `POST /api/aliases/{put,move,remove,role,role/preview,ready}` and `
 
 Words: `params*` and `aliasRoles.*` (six languages). Hooks: `alias-*`, `params-strip`, `params-eid*` (docs/testability.md). Tests:
 scripts/test_js_params_page.py (the real modules, a fake DOM), scripts/test_params_layout_css.py (the widths).
-
-## engine-trust.js / engine-trust-view.js / engine-installer.js / engine-journal.js / engine-journal-view.js
-
-An agent's install of an engine, as the operator sees it (issue #330, epic #284; the controller's #296 and #390 keep every fact — the page copies
-none of their rules and says each absence as an absence). Four places, each pinned by value in `scripts/test_js_engine_trust.py`.
-
-1. **The packages agents asked to install** — a block over the list and the card of `/engines` (`#enginesTrust`, `EnginesPage.paintTrust`).
-   `EngineTrust` reads `GET /api/engines/trust-requests` with the page and sends `POST /api/engines/trust-requests/decide`; `EngineTrustView`
-   draws it. A request that waits is drawn whole: who asked and for which machine, the source (a link with its tag and pinned commit, or the
-   caravan's catalog), the licence, the SHA-256, the lines the install runs, what the machine must have, the package's own text to open, and a
-   note where it asks again because the package changed since an approval. «Approve» is held until the licence is ticked — the wizard's rule and its
-   words (`engineAddAgree`) — and sends `{id, decision: "approve", license: {spdx, version}}` (`null` where the package names none); «Refuse…» opens
-   the reason the agent will read and sends `{id, decision: "refuse", why}`. The controller's refusal (the package changed since, a licence other
-   than the package's, decided already) stays under the request in its words and nothing is drawn as decided; after an approval the page reads the
-   catalog and the machines again (it added an engine). The decided stand folded, with who decided and the reason as the controller wrote it
-   (`decided.by` null is the controller closing a request itself). A viewer reads and has no button; a reading that failed is a band, and no request
-   kept draws nothing.
-2. **Who installed a version** — `installers` of `GET /api/engines/installed` per machine (`EngineInstalled.fleet`), read by `EngineInstaller`
-   and drawn as a line under the version in the card's table («installed by agent Codex · day», the agent's id and operation in the hover; an
-   operator's account). Where the controller names nobody there is NO line: not known is never «by nobody». The row keeps its install state and its
-   trial beside it.
-3. **The journal of an agent's installs** — a block under the card's table, an administrator's (`GET /api/auth/agent-audit?engineId=&hostId=` is the
-   admin's). Shut and unread until it is pressed; read when it is opened and when a machine is chosen, never on a timer; a reading overtaken by a
-   newer one is dropped. It draws only the installs among the events (`engines.install`; the same journal holds the bindings an agent saved) and only
-   the last `EngineJournal.LIMIT` = 10 of them, with a line that says how many of how many the controller returned (it returns at most 100): the
-   whole journal is the agent panel's. Each entry: the time, the agent's account, the machine, the version and the package's SHA-256 (twelve letters,
-   whole in the hover), and the result in the journal's own words with its code.
-
-Words: `engineTrust*`, `engineInstaller*`, `engineJournal*` (six languages, no engine's name in any:
-`scripts/check_engine_names.py`). Hooks: `engine-trust`, `engine-trust-request`, `engine-trust-approve`, `engine-trust-refuse`, `engines-version-by`,
-`engine-journal`, `engine-journal-row` (docs/testability.md).
-
-- Owns: `EngineTrust` — the licence ticked, the reason typed, the request on the wire, the words of the last refusal; `EngineJournal` — whether it is
-  open, the machine chosen and the reading.
-- Key exports: `EngineTrust`, `EngineTrustView`, `EngineInstaller`, `EngineJournal`, `EngineJournalView`.
 
 ## model-queue.js
 
@@ -5606,7 +5555,7 @@ writes of #648 (`preview`, `put`, `remove`, `order`); the page makes no other ro
   package names) can be chosen, and the body a preview or a write takes; an engine with no package versions has the version «none».
 - `EngineIdsDrag` — a row is dropped before the row it lands on (upper half), after it (lower half) or last.
 
-The card's versions and the update window read who takes a version from `EngineIds` (`EngineCard.takesHtml`, `EngineUpdateView.afterHtml`).
+The card's versions read who takes a version from `EngineIds` (`EngineCard.takesHtml`); the update window that read it too went in #715.
 Pinned by `scripts/test_js_engine_ids.py` and `scripts/test_js_engine_versions.py`.
 
 ## weight-endings.js / weight-endings-view.js — the block «Weight endings» on /engines (#722, step 3)

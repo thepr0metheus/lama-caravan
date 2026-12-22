@@ -1,5 +1,5 @@
-//! A large file answered as it is read, whole or the part a `Range` field asks for: a model a scout copies or reads in place, a piece of an
-//! engine's copy a scout installs from (#225). Read and written a mebibyte at a time, never held whole: models are tens of gigabytes.
+//! A large file answered as it is read, whole or the part a `Range` field asks for: a model a scout copies or reads in place. Read and
+//! written a mebibyte at a time, never held whole: models are tens of gigabytes.
 
 use super::Exchange;
 use rules::{AppError, ByteRange};

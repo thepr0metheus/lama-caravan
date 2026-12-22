@@ -66,8 +66,6 @@ LONG_MODULES = {
     "cell-settings.js": 1469,
     "charts.js": 1575,
     "cloud.js": 1120,
-    "engine-card.js": 609,
-    "engines-page.js": 716,
     "form.js": 1858,
     "hf-downloads.js": 726,
     "hf-page.js": 1175,

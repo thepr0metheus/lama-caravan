@@ -44,7 +44,6 @@ class AdapterCases:
     def refusal_codes(self):
         codes = set(SPEC["components"]["schemas"]["AgentRunRefusal"]["properties"]["code"]["enum"])
         codes |= set(SPEC["components"]["schemas"]["AgentModelRefusal"]["properties"]["code"]["enum"])
-        codes |= set(SPEC["components"]["schemas"]["AgentEngineRefusal"]["properties"]["code"]["enum"])
         call = (ROOT / "rust/crates/admin/src/store/agent_access/call.rs").read_text(encoding="utf-8")
         codes |= set(re.findall(r'\("(?:denied|conflict|refused|failed)", "([a-z_]+)"\)', call))
         assert {"insufficient_scope", "revision_conflict", "not_found", "unverified"} <= codes, codes
@@ -60,11 +59,6 @@ class AdapterCases:
         for status in SPEC["components"]["schemas"]["AgentEngineWeightsAnswer"]["properties"]["status"]["enum"]:
             step = mcp.Progress.say({"status": status, "files": [], "set": {"engine": "moonshine", "language": "en"}})
             assert step and "model_download_status" in step, (status, step)
-        # An install's answer (#296): each status has its next step, and a package that waits names the request an administrator decides.
-        for status in SPEC["components"]["schemas"]["AgentEngineInstallAnswer"]["properties"]["status"]["enum"]:
-            step = mcp.Progress.say({"status": status, "engine": "maya", "request": {"id": "tr0123"}})
-            assert step and "engine_status" in step, (status, step)
-        assert "tr0123" in mcp.Progress.say({"status": "awaiting_approval", "engine": "maya", "request": {"id": "tr0123"}})
 
     def unknown_codes(self):
         codes = set(SPEC["components"]["schemas"]["AgentPlanUnknown"]["properties"]["code"]["enum"])

@@ -46,7 +46,7 @@ PLANS_BOARD = f"docs/plans/board.{PNG}"
 FRAME = f"docs/screenshots/561-panel.{PNG}"
 FRAME_2 = f"docs/screenshots/561-panel-2.{PNG}"
 MOCKUP_SHOT = f"docs/mockups/561-panel.{PNG}"
-GUIDE_SHOT = f"static/img/engine-add-link.{WEBP}"
+GUIDE_SHOT = f"static/img/a-guide.{WEBP}"
 CARD_SHOT = f"static/img/board.{WEBP}"
 ICON = f"static/favicon.{SVG}"
 LOGO = f"static/logo.{SVG}"
@@ -66,7 +66,7 @@ CASES = [
      "a doc further down shows the screenshot by a path that climbs out of its folder"),
     ({"docs/sub/guide.md": f"![Main board](/{BOARD})\n", BOARD: PICTURE}, [],
      "a doc further down shows the screenshot by its path from the root, the way GitHub reads a link that begins with a slash"),
-    ({"static/js/guide.js": f'shot: {{ file: "engine-add-link.{WEBP}", width: 889 }},\n', GUIDE_SHOT: PICTURE}, [],
+    ({"static/js/guide.js": f'shot: {{ file: "a-guide.{WEBP}", width: 889 }},\n', GUIDE_SHOT: PICTURE}, [],
      "a page's code names a picture under static/ bare, the way the controller serves it"),
     ({"static/index.html": f'<link rel="icon" href="/favicon.{SVG}?v=4">\n', ICON: "<svg/>\n"}, [],
      "a page shows the icon with a query after its name"),

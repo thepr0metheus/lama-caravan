@@ -31,7 +31,6 @@ use crate::own_release::{OwnUpdate, Running};
 use crate::paths::ScoutPaths;
 use crate::process::LogPatterns;
 use crate::report::Report;
-use crate::runtimes::engine_ram::EngineRam;
 use crate::runtimes::homes_before::StandingHomes;
 use crate::runtimes::trials::{EngineTrials, TrialParts};
 use crate::runtimes::{BackgroundJob, builds::LlamaBuilds, installs::EngineInstalls, installs::RunningCell, vllm::VllmVenv};
@@ -167,17 +166,7 @@ impl Scout {
         let (config, commands, paths) = (Arc::clone(&base.config), Arc::clone(&base.commands), Arc::clone(&base.paths));
         let builds = Arc::new(LlamaBuilds::new(config, commands, paths, Arc::clone(&cells.llama), Arc::clone(&base.clock)));
         let autostart = Arc::new(Autostart::new(Arc::clone(&base.state), Arc::clone(&cells), Arc::clone(&base.clock)));
-        // Every command of an install runs with what the scout runs with: its user's home, its PATH.
-        let engine_installs = Arc::new(EngineInstalls::new(
-            &base.paths.home.join("engines"),
-            Arc::clone(&base.commands),
-            Arc::clone(&base.http),
-            Arc::clone(&base.clock),
-            std::env::vars().collect(),
-            Arc::clone(&base.config),
-            // An install's steps are held in the machine's memory as a cell of no promise is (#321).
-            Some(Arc::new(EngineRam { table: Arc::clone(&cells.table) })),
-        ));
+        let engine_installs = Arc::new(EngineInstalls::new(&base.paths.home.join("engines")));
         // Looked at once before the first report: a report says what is installed from the scout's start, never "not looked yet".
         engine_installs.look();
         let engine_trials = Arc::new(EngineTrials::new(TrialParts::of_cells(&cells, engine_installs.shelf())));
@@ -311,9 +300,7 @@ impl Scout {
             ("the llama.cpp build", self.builds.status()),
             ("the vLLM update", self.vllm.job_status()),
             ("the driver's install", self.driver_install.status()),
-            ("the engine install", self.engine_installs.status()),
             ("the trial of an engine", self.engine_trials.status()),
-            ("the making of an engine's copy", self.engine_installs.copy_status()),
         ];
         Running {
             work: OwnUpdate::mid_work(&self.cells.views(), &jobs, self.cells.models.relocation.under_way()),

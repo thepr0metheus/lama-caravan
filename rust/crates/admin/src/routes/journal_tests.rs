@@ -7,7 +7,7 @@ mod cases {
     use crate::app::App;
     use crate::routes::AllRoutes;
     use crate::store::journal::{Journal, Said};
-    use crate::tests::{HandClock, StandIn, TestApp, TestFolder};
+    use crate::tests::{HandClock, TestApp, TestFolder};
     use crate::web::journal::Journalled;
     use crate::web::{RouteTable, server::ServedOnce};
     use serde_json::{Value, json};
@@ -16,26 +16,12 @@ mod cases {
 
     const REPO: &str = "acme/model";
     const SIZE: usize = 3_000;
-    const LOOKED: &str = "https://example.org/mw/project-maya";
     /// A hub that is not there: a job starts, and nothing is fetched. Its start is journalled either way.
     const NO_HUB: &str = "http://127.0.0.1:0";
 
-    /// A controller over `folder`, its clock at `at`: an operator, a viewer, and a machine whose scout answers the inspection. An
-    /// account is made only where the controller has none, so a test may start a second controller over the same folder.
+    /// A controller over `folder`, its clock at `at`: an operator and a viewer. An account is made only where the controller has none,
+    /// so a test may start a second controller over the same folder.
     fn controller(folder: &Path, at: u64, vars: &[(&str, &str)]) -> Arc<App> {
-        controller_with_scout(folder, at, vars).0
-    }
-
-    /// `controller`, with the stand-in of machine box's scout, which answers only while the test holds it.
-    fn controller_with_scout(folder: &Path, at: u64, vars: &[(&str, &str)]) -> (Arc<App>, StandIn) {
-        let look = json!({"ok": true, "url": LOOKED, "tag": "v1.1.84", "commit": "0123456789abcdef0123456789abcdef01234567",
-            "tags": [], "moreTags": 0, "files": ["CMakeLists.txt"], "package": null, "license": null, "readme": null});
-        let scout = StandIn::table_whole(vec![(
-            "/api/engines/inspect".to_string(),
-            "200 OK".to_string(),
-            String::new(),
-            look.to_string().into_bytes(),
-        )]);
         let mut env: Vec<(&str, &str)> = vec![("CARAVAN_HUB_URL", NO_HUB)];
         env.extend(vars.iter().copied());
         let app = TestApp::with_clock(folder, &env, HandClock::at(at));
@@ -43,11 +29,7 @@ mod cases {
             app.auth.create_user("operator", "a test password", "admin", at as i64).unwrap();
             app.auth.create_user("observer", "a test password", "viewer", at as i64).unwrap();
         }
-        let host = json!({"id": "box", "name": "Box", "agentUrl": scout.address(), "lastSeen": at});
-        app.admin.change(|doc| {
-            crate::store::topology::Topology::of(doc).hosts().insert("box".to_string(), host);
-        });
-        (app, scout)
+        app
     }
 
     /// The routes, and the two accounts of the controller, read through the whole server.
@@ -231,18 +213,30 @@ mod cases {
     #[test]
     fn an_engine_action_is_journalled_with_their_name() {
         let folder = TestFolder::new("journal-engine");
-        let (app, _scout) = controller_with_scout(&folder.path, 1_000, &[]);
+        let app = controller(&folder.path, 1_000, &[]);
         let asked = Read::of(&app);
 
-        let (status, said) =
-            asked.asked("POST", "/api/engines/inspect", Some(json!({"hostId": "box", "url": LOOKED, "tag": "v1.1.84"})));
+        let add = json!({"engine": "moonshine", "license": {"spdx": "MIT", "version": "0.1.6"}});
+        let (status, said) = asked.asked("POST", "/api/engines/add", Some(add));
         assert_eq!(status, 200, "{said}");
         assert_eq!(said["ok"], json!(true), "{said}");
-        let records = asked.kept("route=/api/engines/inspect");
-        assert_eq!(records.len(), 1, "{records:?}");
-        assert_eq!(records[0]["author"]["user"], "operator");
-        assert_eq!(records[0]["target"], json!({"hostId": "box", "url": LOOKED, "tag": "v1.1.84"}));
-        assert_eq!(records[0]["outcome"], json!({"ok": true, "status": 200}));
+        let (status, said) = asked.asked("POST", "/api/engines/add", Some(json!({"engine": "no-such"})));
+        assert_eq!(status, 404, "{said}");
+        let records = asked.kept("route=/api/engines/add");
+        assert_eq!(records.len(), 2, "{records:?}");
+        assert_eq!(records[1]["author"]["user"], "operator");
+        assert_eq!(
+            records[1]["target"],
+            json!({"engine": "moonshine"}),
+            "what the add was aimed at, not the licence it agreed to"
+        );
+        assert_eq!(records[1]["outcome"], json!({"ok": true, "status": 200}));
+        assert_eq!(records[0]["target"], json!({"engine": "no-such"}));
+        assert_eq!(
+            records[0]["outcome"],
+            json!({"ok": false, "status": 404, "error": "requestRefused"}),
+            "the refusal, in one word"
+        );
     }
 
     /// The whole of what the journal is for: the controller starts again over its folder, and the trail is still there. The first
@@ -321,7 +315,7 @@ mod cases {
         assert_eq!(status, 200, "{said}");
         assert_eq!(said["ok"], json!(true), "{said}");
         asked.started();
-        asked.asked("POST", "/api/engines/inspect", Some(json!({"hostId": "box", "url": LOOKED})));
+        asked.asked("POST", "/api/engines/add", Some(json!({"engine": "moonshine"})));
         let records = asked.read("");
         assert!(records["records"].as_array().unwrap().len() >= 2, "both actions are in it: {records}");
 
@@ -331,9 +325,9 @@ mod cases {
         }
     }
 
-    /// A private engine's address may carry a login and a password where the name of a host should be. `link.url` of an add and a `url`
-    /// of an inspection are both targets, and both were copied whole, the pair with them: what the trail keeps of an address is its host
-    /// and path, and nothing that would let a reader of the file in anywhere (issue #488).
+    /// A private engine's address may carry a login and a password where the name of a host should be. `link.url` of an add is a target,
+    /// and was copied whole, the pair with it: what the trail keeps of an address is its host and path, and nothing that would let a
+    /// reader of the file in anywhere (issue #488). An add that still says a link is refused since #715, and journalled all the same.
     #[test]
     fn an_address_of_a_login_and_a_password_is_not_kept_in_the_trail() {
         let folder = TestFolder::new("journal-address");
@@ -347,15 +341,10 @@ mod cases {
             "/api/engines/add",
             Some(json!({"toml": "name = \"maya\"\n", "link": {"url": aimed, "tag": "v1", "commit": "0".repeat(40)}})),
         );
+        assert_eq!(status, 400, "{answer}");
         let added = asked.kept("route=/api/engines/add");
         assert_eq!(added.len(), 1, "the add is journalled, whatever it answered: {status} {answer}");
         assert_eq!(added[0]["target"]["link"]["url"], "https://private.example.org/maya", "the host stays, the pair does not");
-
-        let (status, answer) =
-            asked.asked("POST", "/api/engines/inspect", Some(json!({"hostId": "box", "url": aimed, "tag": "v1"})));
-        let looked = asked.kept("route=/api/engines/inspect");
-        assert_eq!(looked.len(), 1, "and so is the inspection, whatever it answered: {status} {answer}");
-        assert_eq!(looked[0]["target"]["url"], "https://private.example.org/maya");
 
         let whole = [asked.bytes(), asked.read("").to_string()].join("\n");
         assert!(whole.contains("private.example.org/maya"), "the address the action was aimed at is in it, cleared: {whole}");
@@ -364,9 +353,10 @@ mod cases {
         }
     }
 
-    /// The words a route answers with give the address back, quoted and whole, and an address is where a login, a password and a token
-    /// of a query come riding: `POST /api/engines/inspect` is refused for an address of `http://` before the machine is asked, and its
-    /// words carried all three into the record, into the journal's file, and out again to whoever reads the trail (issue #488).
+    /// The words a route answers with may give the address back, quoted and whole, and an address is where a login, a password and a
+    /// token of a query come riding: such words carried all three into the record, into the journal's file, and out again to whoever
+    /// reads the trail (issue #488). A refusal is kept in one word, `requestRefused`, and its target cleared: here an add that still says
+    /// a link of `http://` with all three, refused by the field's name since #715.
     #[test]
     fn the_words_of_a_refusal_are_cleared_before_the_record_keeps_them() {
         let folder = TestFolder::new("journal-refusal");
@@ -374,23 +364,23 @@ mod cases {
         let asked = Read::of(&app);
         let (status, answer) = asked.asked(
             "POST",
-            "/api/engines/inspect",
-            Some(json!({"hostId": "box", "url": "http://operator:SECRET1@host/maya?token=SECRET2", "tag": "v1"})),
+            "/api/engines/add",
+            Some(json!({"link": {"url": "http://operator:SECRET1@host/maya?token=SECRET2", "tag": "v1"}})),
         );
-        assert_eq!(status, 400, "an address of http is refused, and refused in its own words: {answer}");
+        assert_eq!(status, 400, "a link is no field of an add: {answer}");
 
-        let refused = asked.kept("route=/api/engines/inspect");
+        let refused = asked.kept("route=/api/engines/add");
         assert_eq!(refused.len(), 1, "the refusal is journalled: {refused:?}");
         assert_eq!(
             refused[0]["outcome"],
-            json!({"ok": false, "status": 400, "error": "a repository's address is https:// or ssh://, one word: \"http://host/maya\""}),
-            "the caller's words, of an address cleared"
+            json!({"ok": false, "status": 400, "error": "requestRefused"}),
+            "one word, not the route's"
         );
-        assert_eq!(refused[0]["target"]["url"], "http://host/maya", "and the target of the same record, cleared the same way");
+        assert_eq!(refused[0]["target"]["link"]["url"], "http://host/maya", "and the target of the same record, cleared");
 
         let whole = [asked.bytes(), asked.read("").to_string()].join("\n");
         assert!(whole.contains("http://host/maya"), "which address was refused is still said: {whole}");
-        for hidden in ["SECRET1", "SECRET2", "operator:"] {
+        for hidden in ["SECRET1", "SECRET2", "operator:", "no field of an add"] {
             assert!(!whole.contains(hidden), "the trail carries {hidden:?}");
         }
     }
@@ -432,7 +422,7 @@ mod cases {
         journal.record(&Said {
             at: held.at,
             kind: Journal::ROUTE,
-            route: Some("/api/engines/inspect"),
+            route: Some("/api/engines/add"),
             author: Value::Null,
             target: held.target,
             outcome,
@@ -452,12 +442,13 @@ mod cases {
             ("http://[2001:db8::1]:8080/model?item=sample", "http://[2001:db8::1]:8080/model"),
             ("http://example.test:invalid/model?item=sample", "[invalid URL]"),
         ] {
-            asked.asked("POST", "/api/engines/inspect", Some(json!({"hostId":"box","url":input})));
+            asked.asked("POST", "/api/engines/add", Some(json!({"link":{"url":input,"tag":"v1"}})));
             let bytes = asked.bytes();
             assert!(!bytes.contains("sample"), "private data in a journal entry for {public}");
             let record: Value = serde_json::from_str(bytes.lines().last().unwrap()).unwrap();
-            assert!(record["target"]["url"] == public, "expected {public}");
-            assert!(record["outcome"]["error"].as_str().unwrap().contains(public));
+            assert!(record["target"]["link"]["url"] == public, "expected {public}");
+            let refusal = if public == "[invalid URL]" { public } else { "requestRefused" };
+            assert!(record["outcome"]["error"] == refusal, "expected {refusal}");
         }
     }
 
@@ -521,10 +512,36 @@ mod cases {
         }
     }
 
-    /// The journal's table, held to the server's own: its two downloads of a model and its sixteen POSTs of `/api/engines/` are the
+    /// The caravan installs no engine since #715: the routes of the install (step 2) and of the copies on the NAS the install took its
+    /// pieces from (step 3) are no routes of the server, and no scout is let in to ask a piece. The pictures of the install's guides
+    /// went with their windows (step 2), and their folder `img/` is served no more (step 5): no page has a picture there.
+    #[test]
+    fn the_routes_of_an_install_and_of_its_copies_are_absent() {
+        let gone = [
+            "/api/engines/inspect",
+            "/api/engines/check",
+            "/api/engines/package",
+            "/api/engines/install",
+            "/api/engines/install-status",
+            "/api/engines/consent",
+        ];
+        let routes = AllRoutes::table().unwrap();
+        for (_, path) in routes.paths() {
+            assert!(!gone.contains(&path) && !path.starts_with("/api/engines/copies"), "{path}");
+        }
+        assert!(!routes.is_file("/img/a-guide.webp") && routes.get("/img/a-guide.webp").is_none(), "img/ is served no more");
+        for kept in ["/js/main.js", "/js/i18n/en.js", "/css/board.css"] {
+            assert!(
+                routes.is_file(kept) && routes.get(kept).is_some(),
+                "negative: the modules and the styles are served: {kept}"
+            );
+        }
+    }
+
+    /// The journal's table, held to the server's own: its two downloads of a model and its POSTs of `/api/engines/` are the
     /// routes that leave a record, and no other route does. A route added to the server without its record being thought of reddens here.
     #[test]
-    fn the_journal_table_holds_the_two_downloads_and_the_sixteen_engine_routes() {
+    fn the_journal_table_holds_the_two_downloads_and_the_engine_routes() {
         let changes: Vec<&str> = AllRoutes::table()
             .unwrap()
             .paths()
@@ -538,6 +555,6 @@ mod cases {
         let mut changes = changes;
         changes.sort_unstable();
         assert_eq!(changes, kept, "the routes that change something, and the routes the journal keeps, are one list");
-        assert_eq!(kept.len(), 18, "two downloads of a model, sixteen of engines");
+        assert_eq!(kept.len(), 10, "two downloads of a model, eight of engines");
     }
 }

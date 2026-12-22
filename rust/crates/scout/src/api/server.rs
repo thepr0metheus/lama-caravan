@@ -128,12 +128,7 @@ impl Api {
             _ if !self.token_ok(head, None) => client.refuse(),
             kind => {
                 let (path, query) = target.split_once('?').unwrap_or((target, ""));
-                if let Some((_, handler)) = Handlers::FILES.iter().find(|(said, _)| *said == path) {
-                    match handler(&self.scout, &Self::first_values(query)) {
-                        Ok(file) => client.file(&file),
-                        Err(error) => client.json(&json!({"error": error.message}), error.status),
-                    }
-                } else if let Some((_, handler)) = Handlers::QUERIES.iter().find(|(said, _)| *said == path) {
+                if let Some((_, handler)) = Handlers::QUERIES.iter().find(|(said, _)| *said == path) {
                     client.result(handler(&self.scout, &Self::first_values(query)).map(|payload| (payload, 200)));
                 } else if kind == Some(RouteKind::Get) {
                     self.table_get(target, client);
@@ -295,23 +290,6 @@ impl Client {
         }
     }
 
-    /// A file's bytes, with their length; one that cannot be opened is 404 in words. A client gone has been answered as far as it wanted.
-    fn file(&mut self, path: &std::path::Path) {
-        let opened = std::fs::File::open(path).and_then(|file| file.metadata().map(|meta| (file, meta.len())));
-        let (mut file, length) = match opened {
-            Ok(opened) => opened,
-            Err(error) => {
-                self.json(&json!({"error": format!("{}: {error}", path.display())}), 404);
-                return;
-            }
-        };
-        let reply = Reply::new(200).field("Content-Type", "application/octet-stream").field("Content-Length", length.to_string());
-        if self.send_head(reply) {
-            // A client gone mid-file has what it took; the rest is not its to have.
-            drop(std::io::copy(&mut file, &mut self.writer));
-        }
-    }
-
     fn refuse(&mut self) {
         self.json(&json!({"error": "fleet token required (X-Caravan-Token)"}), 401);
     }
@@ -332,7 +310,7 @@ mod tests {
     #[test]
     fn every_row_has_its_handler_and_every_handler_its_row() {
         let rows = RouteRow::table().unwrap();
-        assert_eq!(rows.len(), 74);
+        assert_eq!(rows.len(), 67);
         let of = |kinds: &[RouteKind]| -> BTreeSet<String> {
             rows.iter().filter(|row| kinds.contains(&row.kind())).map(RouteRow::path).collect()
         };
@@ -343,8 +321,6 @@ mod tests {
         assert_eq!(gets, of(&[RouteKind::Public, RouteKind::Get]));
         let queries: BTreeSet<String> = Handlers::QUERIES.iter().map(|(path, _)| (*path).to_string()).collect();
         assert_eq!(queries, of(&[RouteKind::Query]));
-        let files: BTreeSet<String> = Handlers::FILES.iter().map(|(path, _)| (*path).to_string()).collect();
-        assert_eq!(files, of(&[RouteKind::File]));
         let posts: BTreeSet<String> = Handlers::POSTS.iter().map(|(path, _)| (*path).to_string()).collect();
         assert_eq!(posts, of(&[RouteKind::Post]));
         assert_eq!(of(&[RouteKind::Own]).into_iter().collect::<Vec<_>>(), ["/api/controller-url"]);
@@ -362,6 +338,39 @@ mod tests {
             doors.iter().all(|(_, path)| path.starts_with(rules::CellDoor::PREFIX)),
             "the table names the prefix the server answers"
         );
+    }
+
+    /// #715: the scout installs nothing since 2.80.0, looks at no repository and makes no copy. The seven doors of that are in no table,
+    /// and a path no table holds is answered 404 (`get`, `post`), behind the token as before: a controller of before that still asks one
+    /// is told the scout has no such door, and nothing runs.
+    #[test]
+    fn the_doors_of_an_install_a_look_and_a_copy_are_in_no_table() {
+        let gone = [
+            ("POST", "/api/engines/install"),
+            ("GET", "/api/engines/install-status"),
+            ("POST", "/api/engines/inspect"),
+            ("POST", "/api/engines/copy"),
+            ("GET", "/api/engines/copy-status"),
+            ("GET", "/api/engines/copy-piece"),
+            ("POST", "/api/engines/copy-done"),
+        ];
+        let rows = RouteRow::table().unwrap();
+        let handled: BTreeSet<&str> = Handlers::GETS
+            .iter()
+            .map(|(path, _)| *path)
+            .chain(Handlers::QUERIES.iter().map(|(path, _)| *path))
+            .chain(Handlers::POSTS.iter().map(|(path, _)| *path))
+            .collect();
+        for (method, path) in gone {
+            assert!(!rows.iter().any(|row| row.path() == path), "{method} {path}: no row");
+            assert!(!handled.contains(path), "{method} {path}: no handler");
+        }
+        for (method, path) in
+            [("POST", "/api/engines/trial"), ("GET", "/api/engines/trial-status"), ("POST", "/api/engines/uninstall")]
+        {
+            assert!(rows.iter().any(|row| row.method() == method && row.path() == path), "negative: {method} {path} stays");
+            assert!(handled.contains(path), "negative: {method} {path} keeps its handler");
+        }
     }
 
     #[test]

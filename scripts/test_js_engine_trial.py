@@ -4,10 +4,10 @@ back by (engine-trial-gate.js TrialGate — the controller's `engineGate` read, 
 an engine added by link waits for a pass, a version never tried is offered and says so, the runner a form is on stays its own); the
 trial's cell of a version's row in the card (engine-trial-view.js EngineTrialView — running, passed, failed, refused, none, a scout that
 runs none, a record that does not read, what it weighed with «not weighed» for what it did not, never 0); the act that runs one
-(engine-version-acts.js: asked first, sent, followed by the trial's status, a refusal kept); the follower two install windows share
-(engine-trial-follow.js TrialFollow: what comes after the install, a trial of another version told apart, a refusal before any machine,
-a scout that runs none); and, read off the source by the shape of a call and never by a name a page gives its own local, that the form's
-runner tabs and the machine's launch builder both ask TrialGate (issue #489: read by letters, that last check reddened a rename).
+(engine-version-acts.js: asked first, sent, followed by the trial's status, a refusal kept); and, read off the source by the shape of
+a call and never by a name a page gives its own local, that the form's runner tabs and the machine's launch builder both ask TrialGate
+(issue #489: read by letters, that last check reddened a rename). The follower the two install windows shared (TrialFollow) went with
+the windows in #715: a trial is followed by the act that runs it, and only there.
 
 Each rule with its negative. i18n and dialogs are stubbed: the words are English as the table says them, the confirm window writes down
 what it is asked and answers as told.
@@ -38,7 +38,6 @@ globalThis.__stubReturns={
 };
 const {TrialGate}=await import('../static/js/engine-trial-gate.js');
 const {EngineTrialView}=await import('../static/js/engine-trial-view.js');
-const {TrialFollow}=await import('../static/js/engine-trial-follow.js');
 const {EngineVersionActs}=await import('../static/js/engine-version-acts.js');
 const {InstallJob}=await import('../static/js/engine-install-job.js');
 const say=(key,vars={})=>translate('en',key,vars);
@@ -125,11 +124,6 @@ const machine=(trials,extra={})=>({machine:'Box',hostId:'box',online:true,tries:
     'a download and a cache not weighed, each in its words — no size drawn for the one not weighed');
   pin(!EngineTrialView.cellHtml(machine({'0.5.5':passed}),'basalt','0.5.5').includes('engines-version-trial-caches'),
     'negative: a trial whose caches did not grow says nothing of them');
-  const follow={state:()=>'passed',verdict:()=>compiled.verdict,line:()=>''};
-  const hooks={line:'engine-update-trial',figures:'engine-update-trial-figures',caches:'engine-update-trial-caches'};
-  const window=EngineTrialView.windowHtml(follow,'basalt@0.5.5','installed',{version:'0.5.5',machine:'Box'},hooks);
-  pin(window.includes('data-t="engine-update-trial-caches">~/.cache/vllm +312 MiB: compile cache, allowed</p>'),
-    'the window that installed the version says the same under its trial');
 }
 
 // ── The act that runs a trial.
@@ -162,32 +156,8 @@ const acts=new EngineVersionActs({call,changed:async()=>{changed++;},name:(id)=>
   pin(acts.refusal('basalt').includes('the trial waits for its end')&&!acts.busy(),'the scout\'s refusal kept in its words, the hold let go');
 }
 
-// ── The follower the two install windows share.
-{
-  const follow=new TrialFollow({call,clock});
-  pin(follow.state('basalt@0.6.0','')==='ahead','before the install: the trial comes after it');
-  follow.installed('planned');
-  pin(follow.state('basalt@0.6.0','running')==='ahead'&&!follow.going('basalt@0.6.0','running'),'while it installs, still ahead');
-  answers['/api/engines/trial-status']=()=>({running:true,tag:'basalt@0.6.0',lastLine:'asking /v1/chat/completions of a llm engine',lines:[],next:0});
-  sent=[];follow.begin('box');await new Promise((r)=>setImmediate(r));
-  pin(sent[0].path==='/api/engines/trial-status?hostId=box&since=0'&&follow.state('basalt@0.6.0','installed')==='running'
-    &&follow.going('basalt@0.6.0','installed')&&follow.line()==='asking /v1/chat/completions of a llm engine',
-    'installed whole: the trial followed, running, its last line');
-  answers['/api/engines/trial-status']=()=>({running:false,done:true,rc:1,tag:'basalt@0.6.0',lines:[],next:1,verdict:{...verdict('failed'),version:'0.6.0',tag:'basalt@0.6.0'}});
-  await clock.timers.find(Boolean)();
-  pin(follow.state('basalt@0.6.0','installed')==='failed'&&follow.verdict('basalt@0.6.0','installed').why.includes('600 s'),'its end by its verdict');
-  follow.job.job={running:false,done:true,rc:0,tag:'basalt@0.5.5',verdict:verdict('passed')};
-  pin(follow.state('basalt@0.6.0','installed')==='lost'&&follow.verdict('basalt@0.6.0','installed')===null,
-    'negative: the job of another version is not this trial — never drawn as its pass');
-  const none=new TrialFollow({call,clock});none.installed(null);
-  pin(none.state('basalt@0.6.0','installed')==='none'&&!none.going('basalt@0.6.0','installed'),'a scout that runs no trial: said, and nothing held back');
-  const refusedBefore=new TrialFollow({call,clock});refusedBefore.installed({verdict:verdict('refused')});
-  pin(refusedBefore.state('basalt@0.6.0','installed')==='refused'&&refusedBefore.verdict('basalt@0.6.0','installed').state==='refused',
-    'a trial refused before any machine was asked: its record is its end');
-}
-
 for (const why of pass) console.log("  ok  " + why);
-console.log(`js engine trial OK: ${pass.length} pins — the gate, the version's cell, the act, the windows' follower`);
+console.log(`js engine trial OK: ${pass.length} pins — the gate, the version's cell, the act`);
 '''
 
 
@@ -452,18 +422,13 @@ class Wiring:
         #: The build window's verdict on an engine ID's card, cut out of machine-build.js in #721 (`LaunchEngineVerdict`).
         self.verdict = JsSource.of(ROOT, "launch-engine-verdict.js")
         self.engines = JsSource.of(ROOT, "engines-page.js")
-        #: The two windows are read for the hook each gives the trial's caches: the hook IS a string, so these pages are read as
-        #: they are written, not through the mask that hides what a page quotes.
-        self.update = (ROOT / "static" / "js" / "engine-update-view.js").read_text(encoding="utf-8")
-        self.add = (ROOT / "static" / "js" / "engine-add-view.js").read_text(encoding="utf-8")
 
     def problems(self):
         """Every fact of the wiring the pages do not hold, in the words an operator reads on a red pipeline."""
         return [said for said in (self.form_asks_by_the_machine_it_plans_on(),
                                   self.builder_asks_by_the_machine_of_the_page(),
                                   self.card_says_the_gates_words(),
-                                  self.card_is_told_the_scouts_version(),
-                                  self.the_two_windows_hook_their_caches()) if said]
+                                  self.card_is_told_the_scouts_version()) if said]
 
     def form_asks_by_the_machine_it_plans_on(self):
         """llama-edit.js: the runner tabs ask the gate by the machine the form plans on, weigh the engine they ask about, and tell
@@ -501,14 +466,6 @@ class Wiring:
         that stopped at the first of them would stay green the day the card is the one left without it."""
         if not any(SCOUT_NEED.search(arg) for card in self.engines.calls("new EngineCard") for arg in card.args):
             return "engines-page.js: the card must be told the scout's version a trial takes"
-        return ""
-
-    def the_two_windows_hook_their_caches(self):
-        """The two windows that install a version each give the trial's caches a hook of their own: one name for both windows would
-        draw one window's caches under the other."""
-        if not re.search(r'caches:\s*"engine-update-trial-caches"', self.update) \
-                or not re.search(r'caches:\s*"engine-add-trial-caches"', self.add):
-            return "engine-update-view.js, engine-add-view.js: both windows must give the trial's caches a hook of their own"
         return ""
 
 

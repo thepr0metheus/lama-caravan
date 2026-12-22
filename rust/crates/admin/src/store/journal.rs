@@ -4,7 +4,7 @@
 //! whose model this is, who resumed it at night, who installed an engine on which machine and whether it worked — none of it stayed.
 //! The controller's log is no source to keep an account by: a container keeps a while of it, and it says nothing of who asked.
 //!
-//! So the routes the caravan remembers by what they changed leave a record here — the two of a model's download and the sixteen of
+//! So the routes the caravan remembers by what they changed leave a record here — the two of a model's download and the ones of
 //! engines, `web/journal.rs` is their list: who asked, when, which route, what the action was aimed at, how it ended. Plus one record
 //! when a download job ends, which no route waits for. A request the guard refuses leaves none: it never reached a route, and nothing
 //! of the caravan changed.

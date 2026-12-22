@@ -5,7 +5,7 @@ sends, and where a picture by address is offered at all.
 What is pinned:
   1. the ways of the field — keep the icon, an emoji, a file, the package's own icon of a row whose icon was
      changed, and the address of a picture only where the one who draws the field asked for it: the engine's
-     editor does, «＋ Add by link» does not, for the controller refuses `{url: …}` of an engine being added —
+     editor does, a field drawn without the word offers none —
      and nothing among the boxes the field draws is a box the browser checks by itself, for such a box stops the
      page's save in silence while its label hides it, in the system's language, not the caravan's;
   2. what the field sends — nothing to keep the icon, `null` for the package's, the emoji, `{data: …}` of a
@@ -14,8 +14,8 @@ What is pinned:
      a file over 64 KiB, and an address that is not http or https in any case, are refused here, not after a wait;
   3. the words under the two boxes — the file's own ceiling of 64 KiB, and the address's 2 MiB with what the
      caravan makes of a picture it downloads (its central square, 128 × 128) — in all six languages;
-  4. the two places that draw the field — the editor of an engine on /engines has the address, the window
-     «＋ Add by link» draws the field without it, and a viewer has no icon field at all.
+  4. the place that draws the field — the editor of an engine on /engines, with the address — and a viewer has
+     no icon field at all. The window «＋ Add by link», which drew it without the address, went in #715.
 
 Run: python3 scripts/test_js_engine_icon_field.py
 """
@@ -37,8 +37,6 @@ const say = (key, vars = {}) => String(en[key] ?? key).replace(/\{(\w+)\}/g, (_,
 globalThis.__stubReturns = { 'i18n.t': say, 'i18n.errorWords': (error) => String(error?.message ?? error) };
 const { EngineIconField } = await import('../static/js/engine-icon-field.js');
 const { EngineCatalogPage } = await import('../static/js/engine-catalog-page.js');
-const { EngineAdd } = await import('../static/js/engine-add.js');
-const { EngineAddView } = await import('../static/js/engine-add-view.js');
 
 // ═══ 1. the ways the field offers, and the address among them
 const field = new EngineIconField();
@@ -69,7 +67,7 @@ const nativeChecked = (html) => [...html.matchAll(/<(?:input|select|textarea)\b[
 const EVERY_FIELD = [
   ['the field as the engine\'s editor draws it', field.html(GROUP, { address: true })],
   ['the field of a row whose icon was changed', field.html(OVERRIDDEN, { address: true })],
-  ['the field as «＋ Add by link» draws it', field.html(GROUP)],
+  ['the field drawn without an address', field.html(GROUP)],
   ['the field held during a write', field.html(GROUP, { address: true, disabled: true })],
 ];
 for (const [where, drawn] of EVERY_FIELD) {
@@ -121,18 +119,11 @@ for (const [l, [kib, mib]] of Object.entries(UNITS)) {
   assert.ok(langs[l].engineIconAddress && langs[l].engineIconUrlHttp, `${l}: the way and its refusal have words`);
 }
 
-// ═══ 4. the two places that draw the field
+// ═══ 4. the place that draws the field
 const ENGINE = { id: 'vortex', registered: true, name: 'Vortex', iconOverride: true };
 const page = (admin) => new EngineCatalogPage({ doc: {}, rows: () => [ENGINE], admin: () => admin, write: async () => {}, reload: async () => {}, paint: () => {}, parameters: () => {} });
 assert.ok(boxes(page(true).editor(ENGINE)).includes('address'), 'the editor of an engine offers the address');
 assert.ok(!page(false).editor(ENGINE).includes('data-engine-icon-editor'), 'negative: a viewer has no icon field at all');
-const LOOK = { ok: true, found: 'repository', editable: true, toml: 'format = 1\n', look: { url: 'https://example.org/fast', tag: 'v2', commit: '0123456789abcdef' } };
-const add = new EngineAdd({ call: async () => ({ ok: true }), machines: () => [], needs: () => null, paint: () => {} });
-Object.assign(add, { open: true, step: 'describe', look: LOOK, check: { ok: true, engine: 'fast', license: 'MIT', version: 'v2', commands: [] } });
-const dialog = new EngineAddView(add).html();
-assert.ok(dialog.includes('data-engine-icon-editor'), 'the window «＋ Add by link» does draw the icon field');
-assert.ok(!dialog.includes('<option value="address">') && !boxes(dialog).includes('address'),
-  'negative: and it draws no way of an address — the controller refuses `{url: …}` of an engine being added');
 
 // The page's own way of the address: it goes out in the body, and a refusal — the field's or the controller's — leaves it typed.
 const editor = (address) => {
@@ -190,7 +181,7 @@ assert.equal(typed.address, 'https://example.org/a.png', 'what is typed into the
 assert.deepEqual(await typed.payload(), { icon: { url: 'https://example.org/a.png' } }, 'and that is what the field sends');
 assert.ok(typed.html(GROUP, { address: true }).includes('value="https://example.org/a.png"'), 'the address the person typed stands in the box when the page is drawn anew');
 assert.ok(new EngineIconField().html(GROUP, { address: true }).includes('value=""'), 'negative: a field that was given nothing shows an empty box, no one else\'s address');
-console.log('js engine icon field: the ways, no box the browser checks itself, what is sent and refused, the two ceilings in six languages, the two places that draw it OK');
+console.log('js engine icon field: the ways, no box the browser checks itself, what is sent and refused, the two ceilings in six languages, the place that draws it OK');
 '''
 
 

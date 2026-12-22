@@ -1,11 +1,11 @@
-//! The machine's memory an engine of the scout's own may take, outside any cell: a trial of an engine (#223) and each step of an engine's
-//! install (#321). Both are weighed by the very rules a cell's start is weighed by, not by a copy of them: what a cell of the same start
-//! would promise (`MemoryLedger::short`, `ScopeBound::weigh`, issue #203), and — where nothing is promised, which is every install step and
-//! most trials — the room of a cell of no promise (issue #316): a cell's plain shares where the machine has that much free beside what
-//! runs there and the cells still loading, else what is free less the reserve the bound keeps (`rules::ScopeCeiling::of_bound`), and a
-//! refusal with less than a GiB free (`ScopeSizing::refusal`). The engine runs inside that scope (`MemoryScope::wrap`); what grows past it
+//! The machine's memory an engine of the scout's own may take, outside any cell: a trial of an engine (#223); each step of an engine's
+//! install was weighed so too (#321) until the scout stopped installing (#715). It is weighed by the very rules a cell's start is weighed
+//! by, not by a copy of them: what a cell of the same start would promise (`MemoryLedger::short`, `ScopeBound::weigh`, issue #203), and —
+//! where nothing is promised, which is most trials — the room of a cell of no promise (issue #316): a cell's plain shares where the
+//! machine has that much free beside what runs there and the cells still loading, else what is free less the reserve the bound keeps
+//! (`rules::ScopeCeiling::of_bound`), and a refusal with less than a GiB free (`ScopeSizing::refusal`). The engine runs inside that scope (`MemoryScope::wrap`); what grows past it
 //! is killed alone. A trial or a build started beside Basalt (44 of its machine's 62 GB) without a look would wake the kernel's OOM
-//! killer, which takes the largest process: the assembly. One rule for a cell, a trial and an install step: the trial's own copy of it
+//! killer, which takes the largest process: the assembly. One rule for a cell and a trial: the trial's own copy of it
 //! (decided 2026-11-30, #223) held only the trial, and a cell's start of the same engine still killed the Basalt beside it (#316).
 
 use crate::cells::ledger::{MemoryFigures, MemoryLedger};
@@ -19,8 +19,6 @@ use std::sync::Arc;
 pub enum Held {
     /// A trial of an engine (#223).
     Trial,
-    /// One step of an engine's install (#321).
-    InstallStep,
 }
 
 impl Held {
@@ -28,7 +26,6 @@ impl Held {
     fn object(self) -> &'static str {
         match self {
             Self::Trial => "this trial",
-            Self::InstallStep => "this install step",
         }
     }
 
@@ -36,15 +33,13 @@ impl Held {
     fn subject(self) -> &'static str {
         match self {
             Self::Trial => "the trial",
-            Self::InstallStep => "the install step",
         }
     }
 
-    /// What its start promises when it promises nothing: a trial, by its engine's runner; an install step, never anything.
+    /// What its start promises when it promises nothing: a trial, by its engine's runner.
     fn no_promise(self) -> &'static str {
         match self {
             Self::Trial => "the engine's runner promises nothing",
-            Self::InstallStep => "an install step promises nothing",
         }
     }
 }
@@ -58,7 +53,7 @@ pub struct EngineRam {
 
 /// The room an engine found in the machine's memory: the scope a cell of its need runs in, and how it was weighed.
 pub struct RamRoom {
-    /// What the scope is sized by: the need of its start, none for an install step.
+    /// What the scope is sized by: the need of its start.
     sizing: ScopeSizing,
     /// The machine as the trial's start read it.
     bound: ScopeBound,
@@ -69,7 +64,7 @@ pub struct RamRoom {
 }
 
 impl EngineRam {
-    /// Nobody's name in the ledger: a trial or an install is no cell, and every cell of the machine is its neighbour.
+    /// Nobody's name in the ledger: a trial is no cell, and every cell of the machine is its neighbour.
     const NO_CELL: &'static str = "";
 
     /// The room for `held` whose start promises `ram` (none where nothing is promised), or the refusal in words: «the machine's memory

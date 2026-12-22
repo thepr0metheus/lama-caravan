@@ -1,6 +1,5 @@
 //! The trials as the controller plans them and keeps them (#223), with a stand-in scout: what a trial of a catalog engine starts, what
-//! is refused before a machine is asked and kept as refused, a verdict kept from a trial's status and from a report, and an install that
-//! hands its version's trial to a scout that runs one.
+//! is refused before a machine is asked and kept as refused, and a verdict kept from a trial's status and from a report.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "a test stops where it found something wrong")]
 
@@ -418,20 +417,36 @@ fn a_trial_goes_to_the_machine_and_its_verdict_is_kept_once_from_its_status_or_i
     assert_eq!(machine["trial"]["verdict"]["state"], json!("failed"), "the job as the report said it");
 }
 
+/// #715, В of the review (note 21439): the new controller and a scout of before, 2.79.0, which still installs and reports its install
+/// job. The job is said no more; what stays works as it did: the machine's versions are its scout's word, a trial by hand goes, a free version is removed (a
+/// version a cell runs on is refused in the scout's words: `fleet/engine_installs/tests.rs`).
 #[test]
-fn an_install_hands_its_version_s_trial_to_a_scout_that_runs_one_and_to_no_other() {
-    let scout = StandInScout::routed(&[("/api/engines/install", json!({"running": true}))]);
-    let (_folder, app) = controller("trial-install", &scout.address, "2.65.0");
-    let installs = crate::fleet::engine_installs::EngineInstalls::of(&app);
-    let plan = app.runners.plan("basalt").unwrap().clone();
-    let answer = installs.install_plan("box", &plan).unwrap();
-    assert_eq!(answer["trial"], json!("planned"), "{answer}");
-    let body = &scout.bodies()[0];
-    assert_eq!((body["trial"]["engine"].clone(), body["trial"]["version"].clone()), (json!("basalt"), json!("0.5.5")));
-    let (_old_folder, old) = controller("trial-install-old", &scout.address, "2.64.0");
-    let before = crate::fleet::engine_installs::EngineInstalls::of(&old).install_plan("box", &plan).unwrap();
-    assert_eq!(before["trial"], Value::Null, "a scout of before runs no trial, and its version stays untried");
-    assert!(scout.bodies()[1].get("trial").is_none(), "negative: no trial goes to it");
+fn a_scout_of_2_79_0_lists_tries_and_removes_versions_as_before() {
+    let removed = json!({"ok": true, "engine": "moonshine", "version": "0.1.6", "removed": "/home/u/engines/moonshine/0.1.6",
+                         "installed": [installed("basalt", "0.5.5")]});
+    let scout = StandInScout::routed(&[("/api/engines/trial", json!({"running": true})), ("/api/engines/uninstall", removed)]);
+    let (_folder, app) = controller("trial-scout-2-79", &scout.address, "2.79.0");
+    app.admin.change(|doc| {
+        let mut topology = Topology::of(doc);
+        let host = topology.hosts().get_mut("box").unwrap();
+        Coerce::put(host, "engineInstall", json!({"running": false, "tag": "moonshine@0.1.6", "rc": 0}));
+    });
+    let installs = EngineInstalls::of(&app);
+    let machine = installs.installed().unwrap()["machines"][0].clone();
+    assert_eq!(machine["installed"], json!([installed("basalt", "0.5.5"), installed("moonshine", "0.1.6")]), "{machine}");
+    assert_eq!(machine["tries"], json!(true));
+    assert!(machine.get("job").is_none(), "its install job is said no more: {machine}");
+    let started = EngineTrialRuns::of(&app).start(&json!({"hostId": "box", "engine": "basalt", "version": "0.5.5"})).unwrap();
+    assert_eq!(started["job"], json!({"running": true}), "{started}");
+    let gone = installs.uninstall(&json!({"hostId": "box", "engine": "moonshine", "version": "0.1.6"})).unwrap();
+    assert_eq!(gone["removed"], json!("/home/u/engines/moonshine/0.1.6"));
+    assert_eq!(scout.bodies().last().unwrap(), &json!({"engine": "moonshine", "version": "0.1.6"}));
+    let machine = installs.installed().unwrap()["machines"][0].clone();
+    assert_eq!(
+        machine["installed"].as_array().unwrap().iter().map(|row| row["engine"].clone()).collect::<Vec<_>>(),
+        [json!("basalt")],
+        "the list after the removal, before the next report"
+    );
 }
 
 /// Lays a GGUF of an architecture nobody but llama.cpp reads, of `mib` MiB, at `path` of the library of `app`: a model of its own, its
@@ -798,10 +813,10 @@ fn a_trial_of_a_package_that_says_not_what_its_engine_does_is_refused_in_the_wor
     assert_eq!(plan.job, "llm", "negative: a package that says its job is tried by it");
 }
 
-/// A report of the machine `box`, `after` seconds from now, that says no install and no trial runs there (#361).
+/// A report of the machine `box`, `after` seconds from now, that says no trial runs there (#361).
 fn the_machine_says_no_trial_runs(app: &App, after: i64) {
     let now = app.now_whole() + after;
-    let report = json!({"engineInstall": {"running": false}, "engineTrial": {"running": false}});
+    let report = json!({"engineTrial": {"running": false}});
     app.admin.saving(|doc| HandedTrials::heard(doc, "box", &report, now));
 }
 
@@ -866,35 +881,13 @@ fn a_scout_that_cannot_keep_a_trial_off_a_group_s_cards_is_told_to_update_while_
     assert_eq!(trials.start(&asked()).unwrap()["job"], json!({"running": true}), "negative: the group off, it is tried again");
 }
 
-/// Issue #345: an install hands its version's trial with the cards held back as well; to an older scout, while a group is on, it hands
-/// none — the trial kept as refused in the words of the update —, and the install goes on all the same.
-#[test]
-fn an_install_hands_the_held_cards_with_its_trial_and_to_an_older_scout_no_trial_while_a_group_is_on() {
-    let scout = StandInScout::routed(&[("/api/engines/install", json!({"running": true}))]);
-    let (_folder, app) = controller("trial-install-held", &scout.address, "2.70.0");
-    let id = group_on_card_0(&app);
-    let package = app.runners.plan("basalt").unwrap().clone();
-    let answer = crate::fleet::engine_installs::EngineInstalls::of(&app).install_plan("box", &package).unwrap();
-    assert_eq!(answer["trial"], json!("planned"), "{answer}");
-    assert_eq!(scout.bodies()[0]["trial"]["heldCards"], json!([{"card": 0, "group": id}]));
-
-    let (_old_folder, old) = controller("trial-install-held-old", &scout.address, "2.68.0");
-    group_on_card_0(&old);
-    let answer = crate::fleet::engine_installs::EngineInstalls::of(&old).install_plan("box", &package).unwrap();
-    assert_eq!(answer["trial"]["verdict"]["state"], json!("refused"), "{answer}");
-    assert!(answer["trial"]["verdict"]["why"].as_str().unwrap().contains("update the scout to 2.70.0"), "{answer}");
-    assert!(scout.bodies()[1].get("trial").is_none(), "no trial to the older scout");
-    assert_eq!(scout.bodies()[1]["plan"]["engine"], json!("basalt"), "the install goes all the same");
-}
-
-/// A report of the machine `box` now: its scout where it was, its card 0, and its install and trial jobs as `install` and `trial` say
-/// them (#361).
-fn reported(app: &App, install: Value, trial: Value) {
+/// A report of the machine `box` now: its scout where it was, its card 0, and its trial job as `trial` says it (#361).
+fn reported(app: &App, trial: Value) {
     let was = app.admin.read(|doc| doc["topology"]["hosts"]["box"].clone());
     let payload = json!({
         "host": {"id": "box", "name": "Box"}, "scoutVersion": "2.70.0", "agentUrl": was["agentUrl"],
         "gpus": [{"index": 0, "uuid": "GPU-0", "name": "NVIDIA GeForce RTX 5090"}],
-        "engineInstall": install, "engineTrial": trial,
+        "engineTrial": trial,
     });
     FleetReads::of(app).record(&payload, false).unwrap();
 }
@@ -924,7 +917,7 @@ fn a_group_is_not_switched_on_while_a_trial_runs_on_its_machine_and_a_silent_mac
     let (_folder, app) = controller_on(&clock, "trial-runs-group", "http://127.0.0.1:9", "2.70.0");
     let id = group_on_card_0(&app);
     switch_off(&app, &id);
-    reported(&app, json!({"running": false}), json!({"running": true, "tag": "basalt@0.5.5"}));
+    reported(&app, json!({"running": true, "tag": "basalt@0.5.5"}));
     let (status, words, said) = switch_on_refused(&app, &id);
     assert_eq!(
         (status, words.as_str()),
@@ -932,11 +925,11 @@ fn a_group_is_not_switched_on_while_a_trial_runs_on_its_machine_and_a_silent_mac
     );
     assert_eq!(said, json!({"key": "onDemandCardsTrial", "params": {"group": id, "cards": "GPU 0", "trial": "basalt@0.5.5"}}));
     clock.pass(60);
-    reported(&app, json!({"running": false}), json!({"running": false, "tag": "basalt@0.5.5"}));
+    reported(&app, json!({"running": false, "tag": "basalt@0.5.5"}));
     assert_eq!(switch_on(&app, &id), json!(true), "negative: the trial over by its machine's word, the group is on");
 
     switch_off(&app, &id);
-    reported(&app, json!({"running": false}), json!({"running": true, "tag": "basalt@0.5.5"}));
+    reported(&app, json!({"running": true, "tag": "basalt@0.5.5"}));
     clock.pass(HandedTrials::WORD_SECONDS as u64);
     assert_eq!(switch_on_refused(&app, &id).0, 409, "a word {} s old still holds", HandedTrials::WORD_SECONDS);
     clock.pass(1);
@@ -964,64 +957,6 @@ fn a_group_switched_on_after_a_trial_is_planned_is_in_the_plan_as_it_is_handed()
     assert_eq!(switch_on(&app, &id), json!(true), "negative: a trial dropped before its scout took it leaves no mark behind");
 }
 
-/// Issue #361, the second hole from the other side: a trial handed with an install waits for the install, however long it takes, and no
-/// group of its machine is switched on meanwhile — each report that says the install runs renews the word, every minute for twenty —;
-/// then the trial runs, and still none is; the machine says neither, and the group is on. A trial its scout never took — the install
-/// refused — leaves no mark, and a mark whose machine falls silent goes after `WORD_SECONDS`.
-#[test]
-fn while_a_trial_handed_with_an_install_waits_or_runs_no_group_of_its_machine_is_switched_on() {
-    let clock = HandClock::at(1_800_000_000);
-    let scout = StandInScout::routed(&[("/api/engines/install", json!({"running": true}))]);
-    let (_folder, app) = controller_on(&clock, "trial-install-waits", &scout.address, "2.70.0");
-    let id = group_on_card_0(&app);
-    switch_off(&app, &id);
-    let laid_record = app.admin.read(|doc| doc["topology"]["hosts"]["box"].clone());
-    let package = app.runners.plan("basalt").unwrap().clone();
-    let again = EngineTrialRuns::of(&app).plan("box", "basalt", "0.5.5").unwrap().unwrap();
-    let installs = crate::fleet::engine_installs::EngineInstalls::of(&app);
-    assert_eq!(installs.install_plan("box", &package).unwrap()["trial"], json!("planned"));
-    let (status, words, _) = switch_on_refused(&app, &id);
-    assert_eq!(status, 409);
-    assert!(words.contains("GPU 0: the trial of basalt@0.5.5 was just handed to this machine's scout"), "{words}");
-
-    for minute in 1..=20 {
-        clock.pass(60);
-        reported(&app, json!({"running": true, "tag": "basalt@0.5.5"}), json!({"running": false}));
-        let (status, words, _) = switch_on_refused(&app, &id);
-        assert_eq!(status, 409, "minute {minute} of the install");
-        assert!(words.contains("the trial of basalt@0.5.5 waits for its install to end on this machine"), "{words}");
-        if minute == 10 {
-            // The same version handed again meanwhile, and not taken — its scout refuses a second install —: the mark of the one that
-            // runs comes back.
-            drop(EngineTrialRuns::of(&app).hand("box", again.clone()).unwrap());
-            assert!(switch_on_refused(&app, &id).1.contains("waits for its install"), "the install that runs still holds them");
-        }
-    }
-    clock.pass(60);
-    reported(&app, json!({"running": true, "tag": "basalt@0.5.5"}), json!({"running": true, "tag": "basalt@0.5.5"}));
-    assert!(switch_on_refused(&app, &id).1.contains("runs on this machine"), "the install handed over to its trial");
-    clock.pass(60);
-    reported(&app, json!({"running": false, "tag": "basalt@0.5.5"}), json!({"running": false, "tag": "basalt@0.5.5"}));
-    assert_eq!(switch_on(&app, &id), json!(true), "negative: neither runs, the group is on");
-
-    // A mark whose machine says nothing after it goes once the word is older than the rule: the trial never went, as far as anyone knows.
-    switch_off(&app, &id);
-    app.admin.change(|doc| Topology::of(doc).hosts().insert("box".to_string(), laid_record.clone()));
-    assert_eq!(installs.install_plan("box", &package).unwrap()["trial"], json!("planned"));
-    clock.pass(HandedTrials::WORD_SECONDS as u64);
-    assert_eq!(switch_on_refused(&app, &id).0, 409, "a word {} s old still holds", HandedTrials::WORD_SECONDS);
-    clock.pass(1);
-    assert_eq!(switch_on(&app, &id), json!(true), "a mark nobody renewed holds nothing for good");
-
-    // An install its scout refuses hands no trial: the mark goes with the refusal.
-    switch_off(&app, &id);
-    let (_folder, refusing) = controller_on(&clock, "trial-install-refused", &StandInScout::routed(&[]).address, "2.70.0");
-    let other = group_on_card_0(&refusing);
-    switch_off(&refusing, &other);
-    assert!(crate::fleet::engine_installs::EngineInstalls::of(&refusing).install_plan("box", &package).is_err());
-    assert_eq!(switch_on(&refusing, &other), json!(true), "negative: an install refused leaves no trial behind");
-}
-
 /// A report of the machine `box` now, as a scout of #362 makes it: its two cards, both engines installed whole, its SSD cache with a
 /// folder chosen for what a cell makes, no install running, and its trial job as `trial` says it.
 fn reported_trial(app: &App, trial: Value) {
@@ -1034,7 +969,7 @@ fn reported_trial(app: &App, trial: Value) {
         ],
         "installedEngines": [installed("basalt", "0.5.5"), installed("moonshine", "0.1.6")],
         "modelCache": {"keep": 3, "work": {"dir": "/ssd/caravan-work", "chosen": true}},
-        "engineInstall": {"running": false}, "engineTrial": trial,
+        "engineTrial": trial,
     });
     FleetReads::of(app).record(&payload, false).unwrap();
 }

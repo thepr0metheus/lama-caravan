@@ -551,20 +551,9 @@
  },
  {
   "method": "POST",
-  "path": "/api/engines/install",
-  "summary": "Install a version of an engine from its package, as the scout's own user",
-  "description": "(2.56+) `{plan}` — the engine's package as the controller reads it (`rules::EnginePlan`): `{engine, source, fetch?, install?, needs?}` under the package's names (docs/engine-packages.md). The version lands in `~/engines/<engine>/<version>`: the source's tag, the archive's `version`, the first pip package's version. Refused before anything runs: a plan that does not read (400, the field by its place: a commit, a checksum or a pin not of its form, a step with `sudo`); a machine that lacks what it needs (409, each missing thing named: a tool not on the PATH, CUDA older than the package says by `nvidia-smi`, Python by `python3 --version`, a python3 that makes no venv; its owner installs that, the scout does not); another install running, the version installed already, its folder taken by what is not the installer's (409). A folder an install left unfinished goes first. Answered at once with the job's status; the job runs on its own: a repository fetched at its tag and checked out only at the pinned commit, an archive unpacked by `tar` only under its pinned SHA-256 and when no member leaves the folder, pip packages into `{home}/venv`; then (2.59+) each `fetch` file into the folder under its `name`, kept only at its pinned SHA-256 and never over a file of the source; then each `install` step by `sh -c` in the folder. The folder carries `.caravan-engine.json`: `installing` while the job runs, `installed` or `failed` with its words when it ends. (2.61+) With `trial` — the trial of the same version as the controller plans it (`rules::TrialPlan`, as `/api/engines/trial` takes it) — the trial starts as soon as the version is installed whole; a trial that does not read or tries another version is 400, and an install while a trial runs is 409. (#321) Each step runs inside a memory scope, as a cell of no promise is held (#316): a cell's plain shares where the machine has that much free beside what runs there and the cells still loading, else what is free less 2 GiB; the step is told its ceiling in `CARAVAN_MEMORY_MAX_MIB`, and a machine with less than a GiB free refuses the step in words, and nothing ran.",
-  "tag": "engines",
-  "body": [
-   "plan",
-   "trial"
-  ]
- },
- {
-  "method": "POST",
   "path": "/api/engines/uninstall",
   "summary": "Remove one installed version of an engine: its folder and nothing else",
-  "description": "(2.56+) `{engine, version}` — the folder `~/engines/<engine>/<version>`, only when it carries the installer's mark. Refused: words that name no folder (400), no such install (404), a folder that is not the installer's, its install running, its trial running (2.61+), a running cell whose command line names a path in it (409, the cell by its name and its model's file). Answers `{ok, engine, version, removed, installed}`, `installed` the shelf looked at again.",
+  "description": "(2.56+) `{engine, version}` — the folder `~/engines/<engine>/<version>`, only when it carries the installer's mark. Refused: words that name no folder (400), no such install (404), a folder that is not the installer's, its install running (before 2.80.0: since then the scout installs nothing, #715), its trial running (2.61+), a running cell whose command line names a path in it (409, the cell by its name and its model's file). Answers `{ok, engine, version, removed, installed}`, `installed` the shelf looked at again.",
   "tag": "engines",
   "body": [
    "engine",
@@ -575,80 +564,21 @@
   "method": "POST",
   "path": "/api/engines/trial",
   "summary": "Try an installed version of an engine: start it, ask it once, weigh it, stop it",
-  "description": "(2.61+) `{trial}` — the trial as the controller plans it (`rules::TrialPlan`, docs/engine-packages.md «Пробный запуск»): `{engine, version, job, model, talkModel, start: {shellLine, command, env, healthPath, files, inPlace, ram}, needMiB, gpuOnly, cpuOnly?, healthSeconds, askSeconds, choice, heldCards?}` — `choice` the controller's words of how its model was chosen, said in the job's lines (2.65+); `heldCards` `[{card, group}]` the cards on-demand groups switched on hold (2.70+, #345), not said where none is held; `cpuOnly` true for an engine its package says computes on the processor alone (2.73+, #414), not said otherwise, and never beside a true `gpuOnly`. Refused before anything runs: no trial, one that does not read (400, the field by its place); an engine install running, another trial running (409). Answered at once with the job's status; the job runs on its own. The version must be installed whole here and its model read where the machine has it, in place or in this scout's cache — a trial copies no model; the processor, no card looked at, for a plan that says `cpuOnly`, whatever room the cards have (2.73+); else the card is the one with the most room of those with `needMiB` free (none said: a card nobody computes on), or the processor for an engine not `gpuOnly` — never a card of `heldCards`, whatever its room: where it alone has the room, the trial is refused in words that name the card and its group; with none of these the trial is refused in words, and nothing ran. The machine's memory is weighed as a cell's start weighs it, by what such a start promises (`start.ram`, the cell start's `ram`): what the kernel says is available beside the cells' promises (`MemoryLedger`), and the bound the machine draws beside its residents and promises (`rules::ScopeBound`, issue #203); short of either, the trial is refused in the cell's words, and nothing ran. A trial whose start promises nothing has no need to weigh: it is held as a cell of no promise is (2.65+, #316) — to a cell's plain shares where the machine has that much free beside what runs there and the cells still loading, else to what is free less 2 GiB, its scope's `MemoryMax`, `MemoryHigh` a tenth below —, and refused with less than a GiB free; an engine killed inside that ceiling (SIGKILL the trial did not send) fails the trial: «the engine was killed at its memory ceiling of N GiB». Then the launcher's files from the controller, the caches outside the library weighed (each folder at the top of `$XDG_CACHE_HOME` or `~/.cache`, and `$HF_HOME`, `$TORCH_HOME` where they lie elsewhere), the engine started by `bash -lc` on the start line, inside its memory scope (a cell's of that need, as above) where the machine's user systemd makes one, with its port and the version's folder filled in, on a free port of the loopback, in a process group of its own, shown its card alone (`CUDA_VISIBLE_DEVICES`), its output into `~/engines/.caravan-trial.log` and the job's lines; its health waited for up to `healthSeconds`; the request of its job asked once (`rules::TrialAsk`: a chat, embeddings, a transcription of a one-second tone, speech, a translation) and its answer read — a chat is asked the capital of France and passes only when its answer says «Paris», whatever its case (2.65+, #315); its memory read every second of both waits — the card's by `nvidia-smi`, the machine's by `ps`, its whole tree, at their peak; its group ended (SIGTERM, SIGKILL past 15 s); the caches weighed again: a model the engine downloaded by itself — a cache of models (Hugging Face's, ModelScope's, torch's hub, whisper's, llama.cpp's, sentence-transformers', and those `$HF_HOME`, `$HF_HUB_CACHE`, `$MODELSCOPE_CACHE`, `$TORCH_HOME` name) grown by a MiB or more, or files of model weights (`.safetensors`, `.gguf`, `.bin`, `.pt`, `.pth`, `.onnx`, `.ckpt`, 4 MiB or more) come to any other — fails the trial in words that name it; any other cache's growth (a compiler's kernels, pip's wheels) is said and allowed. A trial left running by a scout that stopped is ended by the next scout's start.",
+  "description": "(2.61+) `{trial}` — the trial as the controller plans it (`rules::TrialPlan`, docs/engine-packages.md «Пробный запуск»): `{engine, version, job, model, talkModel, start: {shellLine, command, env, healthPath, files, inPlace, ram}, needMiB, gpuOnly, cpuOnly?, healthSeconds, askSeconds, choice, heldCards?}` — `choice` the controller's words of how its model was chosen, said in the job's lines (2.65+); `heldCards` `[{card, group}]` the cards on-demand groups switched on hold (2.70+, #345), not said where none is held; `cpuOnly` true for an engine its package says computes on the processor alone (2.73+, #414), not said otherwise, and never beside a true `gpuOnly`. Refused before anything runs: no trial, one that does not read (400, the field by its place); another trial running (409), and before 2.80.0 an engine install running. Answered at once with the job's status; the job runs on its own. The version must be installed whole here and its model read where the machine has it, in place or in this scout's cache — a trial copies no model; the processor, no card looked at, for a plan that says `cpuOnly`, whatever room the cards have (2.73+); else the card is the one with the most room of those with `needMiB` free (none said: a card nobody computes on), or the processor for an engine not `gpuOnly` — never a card of `heldCards`, whatever its room: where it alone has the room, the trial is refused in words that name the card and its group; with none of these the trial is refused in words, and nothing ran. The machine's memory is weighed as a cell's start weighs it, by what such a start promises (`start.ram`, the cell start's `ram`): what the kernel says is available beside the cells' promises (`MemoryLedger`), and the bound the machine draws beside its residents and promises (`rules::ScopeBound`, issue #203); short of either, the trial is refused in the cell's words, and nothing ran. A trial whose start promises nothing has no need to weigh: it is held as a cell of no promise is (2.65+, #316) — to a cell's plain shares where the machine has that much free beside what runs there and the cells still loading, else to what is free less 2 GiB, its scope's `MemoryMax`, `MemoryHigh` a tenth below —, and refused with less than a GiB free; an engine killed inside that ceiling (SIGKILL the trial did not send) fails the trial: «the engine was killed at its memory ceiling of N GiB». Then the launcher's files from the controller, the caches outside the library weighed (each folder at the top of `$XDG_CACHE_HOME` or `~/.cache`, and `$HF_HOME`, `$TORCH_HOME` where they lie elsewhere), the engine started by `bash -lc` on the start line, inside its memory scope (a cell's of that need, as above) where the machine's user systemd makes one, with its port and the version's folder filled in, on a free port of the loopback, in a process group of its own, shown its card alone (`CUDA_VISIBLE_DEVICES`), its output into `~/engines/.caravan-trial.log` and the job's lines; its health waited for up to `healthSeconds`; the request of its job asked once (`rules::TrialAsk`: a chat, embeddings, a transcription of a one-second tone, speech, a translation) and its answer read — a chat is asked the capital of France and passes only when its answer says «Paris», whatever its case (2.65+, #315); its memory read every second of both waits — the card's by `nvidia-smi`, the machine's by `ps`, its whole tree, at their peak; its group ended (SIGTERM, SIGKILL past 15 s); the caches weighed again: a model the engine downloaded by itself — a cache of models (Hugging Face's, ModelScope's, torch's hub, whisper's, llama.cpp's, sentence-transformers', and those `$HF_HOME`, `$HF_HUB_CACHE`, `$MODELSCOPE_CACHE`, `$TORCH_HOME` name) grown by a MiB or more, or files of model weights (`.safetensors`, `.gguf`, `.bin`, `.pt`, `.pth`, `.onnx`, `.ckpt`, 4 MiB or more) come to any other — fails the trial in words that name it; any other cache's growth (a compiler's kernels, pip's wheels) is said and allowed. A trial left running by a scout that stopped is ended by the next scout's start.",
   "tag": "engines",
   "body": [
    "trial"
   ]
  },
  {
-  "method": "POST",
-  "path": "/api/engines/inspect",
-  "summary": "Look at a repository before its engine is added: tags, its own package, licence, README",
-  "description": "(2.58+) `{url, tag?}` — the repository at `url` looked at, at `tag` or at its newest tag (by the numbers in the tags' names, a pre-release before its release). Nothing of it runs and nothing of it is written where it could: `git ls-remote --tags`, then the tag cloned with no checkout, no blobs and no hook (`--no-checkout --depth 1 --filter=blob:none`, `core.hooksPath=/dev/null`), each file read as git keeps it (`cat-file`), the clone removed on every way out (a look that stopped half-way is removed by the next). Git asks for no password and ssh neither (`GIT_TERMINAL_PROMPT=0`, `BatchMode=yes`): a private repository is read with the ssh key of the scout's own user, or not at all. Answers `{ok, url, tag, commit, tags: [{tag, commit}] (the newest 100, an annotated tag by the commit it peels to), moreTags, files (the names of the root's files), package, license, readme}`, each of the last three `{file, text, whole}` — `caravan-engine.toml`, the first file whose name starts with LICENSE, LICENCE or COPYING, the first README, their first 64, 32 and 6 KiB — or null. When the manifest names an image, optional iconFile contains {name, data}, the base64 of the regular file next to the package at that commit, up to 64 KiB. Refused: an address or a tag that is no word or would be read as an option (400), no git on the machine, a repository git cannot read — in git's own words —, a repository with no tag, a tag that moved while it was looked at (409), no such tag (404).",
-  "tag": "engines",
-  "body": [
-   "url",
-   "tag"
-  ]
- },
- {
-  "method": "GET",
-  "path": "/api/engines/install-status",
-  "summary": "The engine install job: running, result, its lines after a count",
-  "description": "(2.56+) `since` — how many of the job's lines the reader has (0 when not said). `{running, startedAt, tag, done, rc, error, lines, next, dropped}`: the lines after the first `since`, `next` the count to ask from next time, `dropped` how many lines between `since` and the oldest kept the ring of 500 let go. A new job counts from 0 again, under another `startedAt`. 400 for a `since` that is no count.",
-  "tag": "engines",
-  "query": [
-   "since"
-  ]
- },
- {
   "method": "GET",
   "path": "/api/engines/trial-status",
   "summary": "The trial job: running, its verdict, its lines after a count",
-  "description": "(2.61+) `since` — how many of the job's lines the reader has (0 when not said). `{running, startedAt, tag, done, rc, error, lines, next, dropped, on, verdict}`, as `/api/engines/install-status` says its job; `on` where the trial that runs now runs, once it chose (#362): `{card, name}` or `{cpu: true}`, as its verdict will say it — null before it chose and while none runs, and no field at all from a scout before #362; `verdict` once the trial ended, else null — `{engine, version, tag, job, model, state, why, startedAt, endedAt, on, figures, caches, answer, log}` (`rules::TrialVerdict`): `state` `passed`, `failed` or `refused`, `why` the words of the two last; `on` `{card, name}` or `{cpu: true}`, null for a trial refused before it ran; `figures` `{healthSeconds, askSeconds, vramMiB: [{card, mib}], ramMiB}`, each null where it was not weighed — never 0 for it; `caches` the folders that grew by a MiB or more or took model weights, or could not be weighed — `{folder, grewBytes, download, said}`: `grewBytes` null for one not weighed, `download` whether it is a model the engine downloaded by itself, `said` what it is in words; `log` the last 40 lines. The heartbeat carries the same, slim, as `engineTrial`, `on` with it. 400 for a `since` that is no count.",
+  "description": "(2.61+) `since` — how many of the job's lines the reader has (0 when not said). `{running, startedAt, tag, done, rc, error, lines, next, dropped, on, verdict}`: the lines after the first `since`, `next` the count to ask from next time, `dropped` how many lines between `since` and the oldest kept the ring of 500 let go — a new job counts from 0 again, under another `startedAt`; `on` where the trial that runs now runs, once it chose (#362): `{card, name}` or `{cpu: true}`, as its verdict will say it — null before it chose and while none runs, and no field at all from a scout before #362; `verdict` once the trial ended, else null — `{engine, version, tag, job, model, state, why, startedAt, endedAt, on, figures, caches, answer, log}` (`rules::TrialVerdict`): `state` `passed`, `failed` or `refused`, `why` the words of the two last; `on` `{card, name}` or `{cpu: true}`, null for a trial refused before it ran; `figures` `{healthSeconds, askSeconds, vramMiB: [{card, mib}], ramMiB}`, each null where it was not weighed — never 0 for it; `caches` the folders that grew by a MiB or more or took model weights, or could not be weighed — `{folder, grewBytes, download, said}`: `grewBytes` null for one not weighed, `download` whether it is a model the engine downloaded by itself, `said` what it is in words; `log` the last 40 lines. The heartbeat carries the same, slim, as `engineTrial`, `on` with it. 400 for a `since` that is no count.",
   "tag": "engines",
   "query": [
    "since"
   ]
- },
- {
-  "method": "POST",
-  "path": "/api/engines/copy",
-  "summary": "Make the pieces of a version's copy that need git and pip, for the controller to take",
-  "description": "(2.60+) `{plan}` — the version, as `/api/engines/install` takes it. Made in `~/engines/.caravan-copy`, emptied first: a repository's snapshot — the tag fetched and checked out at the pinned commit as an install does it, its submodules beside it, packed whole with its `.git` (`source.tar.gz`) — and the version's wheels (`wheels.tar`): those its venvs hold when it is installed whole on this machine — each package as the venv's own Python reads it (`importlib.metadata`: a venv uv made has no pip, 2.67+, #323), downloaded at its exact version by a pip made from that Python, `--no-deps`, from the index its uv project's lock names, else the machine's own, and a package installed from an address from that address —, else, for a source of pip packages, what pip downloads for its pins. What pip finds nowhere is named and the rest kept; a venv none of whose packages pip finds ends the job. The pieces a SHA-256 pins in the package are the controller's to fetch, and none is made here. Refused before anything runs: a plan that does not read (400), a copy being made, a machine that lacks git, tar or python3 for it (409). Answered at once with the job's status; follow it with `/api/engines/copy-status`.",
-  "tag": "engines",
-  "body": [
-   "plan"
-  ]
- },
- {
-  "method": "GET",
-  "path": "/api/engines/copy-status",
-  "summary": "The job that makes a copy's pieces: running, result, its lines after a count, the pieces",
-  "description": "(2.60+) `since` — how many of the job's lines the reader has (0 when not said). `{running, startedAt, tag, done, rc, error, lines, next, dropped, pieces}`, as `/api/engines/install-status` says its job; `pieces` once the job ended whole — `{kind, name, sha256, bytes}` each, `commit` of a snapshot, `python` and `count` of the wheels —, else null; `wheels` with them (2.67+, #323), what the copy holds of the version's Python packages: `{state: \"held\", left: [{name, why}]}` — the packages its wheels do not hold —, `{state: \"none\", why}` — the version installed whole here holds no venv —, `{state: \"unsaid\", why}` — nothing here says which it takes —, else null. 400 for a `since` that is no count.",
-  "tag": "engines",
-  "query": [
-   "since"
-  ]
- },
- {
-  "method": "GET",
-  "path": "/api/engines/copy-piece",
-  "summary": "One piece of the copy made here, as its bytes",
-  "description": "(2.60+) `name` — a piece the last job said it made. Answers its bytes, `application/octet-stream` with their length. 404 for a name it did not make, 409 while a copy is being made.",
-  "tag": "engines",
-  "query": [
-   "name"
-  ],
-  "file": true
- },
- {
-  "method": "POST",
-  "path": "/api/engines/copy-done",
-  "summary": "Let the copy's folder go once the controller has its pieces",
-  "description": "(2.60+) `~/engines/.caravan-copy` removed. `{ok, removed}`; 409 while a copy is being made.",
-  "tag": "engines"
  },
  {
   "method": "POST",

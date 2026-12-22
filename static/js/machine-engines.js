@@ -29,15 +29,14 @@ import { state, TOPOLOGY_READINGS, topology } from "./state.js";
 import { TopologyAsk } from "./topology-ask.js";
 import { engineRamText, engineRunnerOf, engineVramText, nodeCaravanStripHtml, nodeEngineGroupsHtml } from "./topology-nodes.js";
 import { _liveSet, topologyStructureParts } from "./topology-render.js";
-import { Button } from "./ui-parts.js";
 import { api, escapeHtml, toast } from "./utils.js";
 
 export class MachineEngines {
   /** `host`: the page's element that stands as long as the page does (engines.html #enginesRoot), where the block's one listener is;
    *  `panel`: where the drawing stands now — the card's tab, drawn anew with the card, null while another tab is shown; `moved`: told
    *  when the picture came, failed, or moved in its structure; `get`: the read, as the page's own. */
-  constructor({ doc, get = api, host = null, panel = () => null, moved = () => {}, release = null, archives = null, admin = () => false }) {
-    this.doc = doc; this.get = get; this.host = host; this.panel = panel; this.moved = moved; this.admin = admin;
+  constructor({ doc, get = api, host = null, panel = () => null, moved = () => {}, release = null, archives = null }) {
+    this.doc = doc; this.get = get; this.host = host; this.panel = panel; this.moved = moved;
     this.engine = ""; this.state = "asking"; this.error = ""; this.structure = ""; this.timer = null; this.bound = false;
     // llama.cpp's build panel (llama-build-panel.js, issue #306): the newest release, read by the browser once, when the panel is first
     // drawn, and each machine's earlier builds, read when their list is opened.
@@ -187,7 +186,7 @@ export class MachineEngines {
       const pkg = PackageStanding.of(n, standing.id);
       if (pkg) return strip + this.packageHtml(n, pkg);
       this.wantRelease();
-      return strip + LlamaBuildPanel.of(n, this.release, this.archives.of(n.id), { admin: this.admin() }).html();
+      return strip + LlamaBuildPanel.of(n, this.release, this.archives.of(n.id)).html();
     }
     if (standing.way === "runtime") {
       const pkg = PackageStanding.of(n, standing.id);
@@ -212,14 +211,11 @@ export class MachineEngines {
       + `${escapeHtml(pkg.words(t))} ${escapeHtml(t("enginePackageTable"))}</p>`;
   }
 
-  /** The way to the package of an engine the scout installed apart (#229): that installation alone cannot start
-   *  an assembly (#424) — the words for every reader, an admin's button that opens the window of the
-   *  card's «Install on a machine…». */
+  /** The way to the package of an engine the scout installed apart (#229): that installation alone cannot start an assembly (#424). The
+   *  words say who installs the package's version now — an agent, by «Install an engine» on /engines (#714) —; no button (#715). */
   runtimeMoveHtml(id) {
-    const button = this.admin() ? new Button({ text: t("enginesInstallOn"),
-      attrs: `data-engines-act="install" data-engines-act-id="${escapeHtml(id)}" data-t="engines-runtime-move-act"` }).html() : "";
     return `<div class="engines-runtime-move" data-t="engines-runtime-move"><p class="machine-side-none">`
-      + `${escapeHtml(t("enginesRuntimeMove", { engine: this.label(id) }))}</p>${button}</div>`;
+      + `${escapeHtml(t("enginesRuntimeMove", { engine: this.label(id) }))}</p></div>`;
   }
 
   /** The name of engine `id` as the registry says it, its id where the registry has no row for it. */

@@ -3,18 +3,16 @@
 //! neither asks the scout anything new — a scout of 2.65.0 runs a trial as one of now does:
 //!
 //! - the machine's last report says its trial runs (`engineTrial.running`, 2.61.0);
-//! - the controller handed a trial, alone or with an install, and the machine has not said it is over: the mark kept here,
-//!   `engineTrialsHanded` of the document, `{"<hostId>": {"<engine>@<version>": {handedAt, heardAt, stage}}}`. A trial handed with an
-//!   install is planned before the install and starts after it: the mark is what holds its plan true meanwhile
-//!   (`TrialPlan::held_cards`), however long the install takes.
+//! - the controller handed a trial, and the machine has not said it is over: the mark kept here, `engineTrialsHanded` of the document,
+//!   `{"<hostId>": {"<engine>@<version>": {handedAt, heardAt, stage}}}`. A trial handed with an install, and waiting for it, is no more
+//!   (#715: the caravan installs nothing); a mark of one a controller of before kept does not read, and goes.
 //!
-//! Each report of the machine that says the install of the mark's tag runs, or its trial, renews the mark (`heard`); one that says
-//! neither ends it. The time of a report is a figure the file does not keep (`HostFigures`, #105): the mark keeps the time of the last
+//! Each report of the machine that says the mark's trial runs renews the mark (`heard`); one that does not ends it. The time of a report is a figure the file does not keep (`HostFigures`, #105): the mark keeps the time of the last
 //! word itself, so that it outlives a restart of the controller. A word holds `WORD_SECONDS` past the report that said it: a machine
 //! silent that long holds nothing — a mark that holds for good would bar its groups for good, which is worse than the hole it closes.
 //!
 //! Which card a trial that runs is on, its machine's report says since #362 (`engineTrial.on`, `TrialSeat`): a group is held off that
-//! card alone, and a trial on the processor holds no card. A trial handed, or waiting for its install, has chosen no card yet, nor has
+//! card alone, and a trial on the processor holds no card. A trial handed has chosen no card yet, nor has
 //! one that runs and still looks for one, and a scout before #362 does not say: each of them may take any card, and holds the groups of
 //! its machine off whole, as #361 has it.
 
@@ -30,8 +28,6 @@ use serde_json::{Map, Value, json};
 pub enum TrialStage {
     /// Handed to the machine's scout; no report since has said what became of it.
     Handed,
-    /// Its install runs; the scout starts it once the version stands whole.
-    Waits,
     /// It runs.
     Runs,
 }
@@ -41,14 +37,13 @@ impl TrialStage {
     fn word(self) -> &'static str {
         match self {
             Self::Handed => "handed",
-            Self::Waits => "waits",
             Self::Runs => "runs",
         }
     }
 
     /// Of the mark's word; none for one this controller does not write.
     fn of_word(word: &str) -> Option<Self> {
-        [Self::Handed, Self::Waits, Self::Runs].into_iter().find(|stage| stage.word() == word)
+        [Self::Handed, Self::Runs].into_iter().find(|stage| stage.word() == word)
     }
 }
 
@@ -61,7 +56,7 @@ pub enum TrialSeat {
     Cpu,
     /// It runs and looks for its card: it takes one free once it found it.
     Choosing,
-    /// Not said: a trial handed, or waiting for its install, takes a card free when it starts; a scout before #362 says no card of one
+    /// Not said: a trial handed takes a card free when it starts; a scout before #362 says no card of one
     /// that runs, and a word of it this controller does not read says none either.
     Unsaid,
 }
@@ -121,9 +116,6 @@ impl TrialThere {
                 format!(
                     "the trial of {tag} was just handed to this machine's scout, and takes a card free when it starts; {ends}"
                 )
-            }
-            (TrialStage::Waits, _) => {
-                format!("the trial of {tag} waits for its install to end on this machine, and takes a card free then; {ends}")
             }
             (TrialStage::Runs, TrialSeat::Card(card)) => {
                 format!("the trial of {tag} runs on {} of this machine; {ends}", OnDemandGroup::words_of(&[card]))
@@ -185,7 +177,7 @@ impl HandedTrials {
 
     /// The trial `tag` handed to machine `host` at `now`, kept before the scout is asked: from here on, no group of the machine is
     /// switched on — the caller reads the groups switched on under the same lock (`EngineTrialRuns::hand`). The mark it stands over:
-    /// the same version handed again while its install or trial runs is refused by the scout, and that one's mark comes back then.
+    /// the same version handed again while its trial runs is refused by the scout, and that one's mark comes back then.
     pub fn hand(doc: &mut Document, host: &str, tag: &str, now: i64) -> MarkBefore {
         let before = Self::marks(doc, host).into_iter().find(|mark| mark.tag == tag);
         let mark = HandedTrial { tag: tag.to_string(), handed_at: now, heard_at: now, stage: TrialStage::Handed };
@@ -205,8 +197,8 @@ impl HandedTrials {
         Self::put(doc, host, tag, before.0);
     }
 
-    /// What the report `report` of machine `host`, heard at `now`, says of each trial handed there: running, or its install running,
-    /// renews its mark; neither ends it — unless the report may be one made before the scout took the trial. A mark that does not read
+    /// What the report `report` of machine `host`, heard at `now`, says of each trial handed there: running renews its mark; not running
+    /// ends it — unless the report may be one made before the scout took the trial. A mark that does not read
     /// is this controller's own gone wrong: it is said in the log and goes, for a mark nobody can end would bar the machine's groups
     /// for good.
     pub fn heard(doc: &mut Document, host: &str, report: &Value, now: i64) {
@@ -225,13 +217,7 @@ impl HandedTrials {
             let runs = |key: &str| {
                 report.get(key).is_some_and(|job| Coerce::truthy(job.get("running")) && Coerce::text(job.get("tag")) == tag)
             };
-            let stage = if runs("engineTrial") {
-                Some(TrialStage::Runs)
-            } else if runs("engineInstall") {
-                Some(TrialStage::Waits)
-            } else {
-                None
-            };
+            let stage = runs("engineTrial").then_some(TrialStage::Runs);
             match stage {
                 Some(stage) => Self::put(doc, &host, &tag, Some(HandedTrial { heard_at: now, stage, ..mark })),
                 None if now > mark.handed_at + Self::SETTLE_SECONDS => Self::put(doc, &host, &tag, None),

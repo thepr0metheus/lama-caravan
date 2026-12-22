@@ -191,6 +191,8 @@ impl EngineCatalog {
             }
             Coerce::put(&mut said, "package", json!(facts.map(|_| "catalog")));
             Coerce::put(&mut said, "license", json!(facts.and_then(|facts| facts.license.as_deref())));
+            // The models' licence the window that adds the engine shows beside its own, before anybody agrees (#715).
+            Coerce::put(&mut said, "licenseModels", json!(facts.and_then(|facts| facts.license_models.as_deref())));
             Coerce::put(&mut said, "version", json!(facts.and_then(PackageFacts::version)));
             Coerce::put(&mut said, "versions", facts.map_or(Value::Null, VersionOffer::said));
             Coerce::put(&mut said, "added", EngineAdds::said(added, row.id));

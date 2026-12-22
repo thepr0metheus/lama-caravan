@@ -39,10 +39,8 @@ impl RouteAccess {
     // The cabinet bridge holds no session of the board: its pairing code, or the token minted at the claim, is what opens it.
     const PUBLIC_POST: [&'static str; 3] = ["/api/auth/login", "/api/auth/setup", "/api/cabinet-bridge/session"];
     // `/api/fleet/speed`: the bytes a scout's network gauge pulls (the hardware page's «Замерить»).
-    // `/api/engines/copies/piece`: a piece of an engine's copy, for the scout that installs from it (#225).
-    const MACHINE_GET: [&'static str; 8] = [
+    const MACHINE_GET: [&'static str; 7] = [
         "/api/models/download",
-        "/api/engines/copies/piece",
         "/api/models/folder",
         "/api/cell-assets",
         "/api/cell-assets/file",
@@ -55,7 +53,7 @@ impl RouteAccess {
     const ADMIN_GET: [&'static str; 4] = ["/api/agent-proxies/raw", "/api/aliases/lines", "/api/cell-live", "/api/journal"];
     const AGENT_ADMIN: [(&'static str, &'static str); 3] =
         [("GET", "/api/auth/agents"), ("POST", "/api/auth/agents"), ("GET", "/api/auth/agent-audit")];
-    const AGENT: [(&'static str, &'static str); 38] = [
+    const AGENT: [(&'static str, &'static str); 34] = [
         ("GET", "/api/agent/me"),
         ("POST", "/api/agent/access-check"),
         ("GET", "/api/agent/aliases/find"),
@@ -90,10 +88,6 @@ impl RouteAccess {
         ("POST", "/api/agent/models/download/cancel"),
         ("GET", "/api/agent/models/engine-weights"),
         ("POST", "/api/agent/models/engine-weights/download"),
-        ("POST", "/api/agent/engines/inspect"),
-        ("POST", "/api/agent/engines/check"),
-        ("POST", "/api/agent/engines/install"),
-        ("GET", "/api/agent/engines/status"),
     ];
     /// The read-only role (`store::auth`): the one this table holds back.
     const VIEWER: &'static str = "viewer";
@@ -154,6 +148,11 @@ mod tests {
         assert_eq!(RouteAccess::kind("POST", "/api/cloud-accounts/cabinet-session"), Access::Session);
         assert_eq!(RouteAccess::kind("GET", "/api/models/download"), Access::Machine);
         assert_eq!(RouteAccess::kind("GET", "/api/fleet/speed"), Access::Machine);
+        assert_eq!(
+            RouteAccess::kind("GET", "/api/engines/copies/piece"),
+            Access::Session,
+            "#715: no scout installs from a copy on the NAS, and none is let in to ask a piece of one"
+        );
         assert_eq!(RouteAccess::kind("GET", "/api/fleet/hardware/measure"), Access::Session);
         assert!(RouteAccess::viewer_may("GET", "/api/fleet/hardware/measure"));
         assert!(!RouteAccess::viewer_may("POST", "/api/fleet/hardware/measure"), "a measurement loads the machine: an admin's");

@@ -61,7 +61,7 @@ pub struct Report {
 
 impl Report {
     /// The version this scout reports: the floor a controller checks what it can ask against. It stands still, a release is named by its commit.
-    pub const VERSION: &'static str = "2.79.0";
+    pub const VERSION: &'static str = "2.80.0";
     const DEFAULT_PORT: i64 = 8092;
 
     /// How hot each part of the machine is (2.68.0, #340): every sensor that reads, each part once; `[]` where none reads, and then
@@ -107,9 +107,8 @@ impl Report {
         out.insert("llamaBinaryMtime".to_string(), json!(self.builds.binary_mtime()));
         out.insert("llamaUpdate".to_string(), self.builds.status_slim());
         // The engines installed from their packages, each version with its folder, size and commit: `null` before the first look, which is
-        // not knowing yet and no empty shelf. The install job beside it, as the build's.
+        // not knowing yet and no empty shelf. No install job beside it since 2.80.0: the scout installs nothing (#715).
         out.insert("installedEngines".to_string(), self.engine_installs.installed());
-        out.insert("engineInstall".to_string(), self.engine_installs.status_slim());
         // The trial it runs or ran last (#223), its verdict once it ended: the controller keeps the verdict from the report, whether or not
         // a page watched the trial.
         out.insert("engineTrial".to_string(), self.engine_trials.status_slim());
@@ -197,7 +196,7 @@ impl Report {
 
     /// The wire body from a snapshot, so the projection can be pinned without reading a machine.
     pub(crate) fn heartbeat_body(state: &Map<String, Value>, port: &str) -> Value {
-        const KEPT: [&str; 32] = [
+        const KEPT: [&str; 31] = [
             "host",
             "gpus",
             "gpuError",
@@ -215,7 +214,6 @@ impl Report {
             "llamaUpdate",
             "llamaSuspect",
             "installedEngines",
-            "engineInstall",
             "engineTrial",
             "homesBefore",
             "telemetry",
@@ -256,5 +254,16 @@ mod tests {
             (Some(&json!([])), Some(&json!("root-only"))),
             "the heartbeat body must carry the empty list and its reason together"
         );
+    }
+
+    /// #715: a scout of 2.80.0 runs no install, so its report says the versions it found (`installedEngines`) and its trial
+    /// (`engineTrial`), and no install job: whatever a state of before held, the heartbeat carries none.
+    #[test]
+    fn the_heartbeat_says_the_versions_and_the_trial_and_no_install_job() {
+        let state = json!({"installedEngines": [], "engineTrial": {"running": false}, "engineInstall": {"running": false}});
+        let body = Report::heartbeat_body(state.as_object().unwrap(), "8092");
+        assert_eq!((body.get("installedEngines"), body.get("engineTrial")), (Some(&json!([])), Some(&json!({"running": false}))));
+        assert!(body.get("engineInstall").is_none(), "no install job: {body}");
+        assert_eq!(Report::VERSION, "2.80.0", "the scout that installs nothing");
     }
 }

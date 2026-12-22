@@ -268,10 +268,10 @@ assert.deepEqual(drag.place(rowEl('E4',null),130),{before:'',side:'after'},'the 
 assert.equal(drag.place(rowEl('E3','E4'),110),null,'negative: a row on itself');
 
 // ═══ 6. the words
-const source=['engine-ids.js','engine-ids-view.js','engine-id-windows.js','engine-id-form.js','engine-ids-drag.js','engine-update-view.js','engine-card.js','alias-refusal.js']
+const source=['engine-ids.js','engine-ids-view.js','engine-id-windows.js','engine-id-form.js','engine-ids-drag.js','engine-card.js','alias-refusal.js']
   .map((f)=>fs.readFileSync(`static/js/${f}`,'utf8')).join('\n');
 const langs={};for(const l of ['en','ru','zh','es','de','ar']) langs[l]=(await import(`../static/js/i18n/${l}.js`)).default;
-const used=new Set([...source.matchAll(/\bt\(\s*"([A-Za-z.]+)"/g)].map((m)=>m[1]).filter((k)=>/^(engineIds|engineUpdate(After|Reassign|New)|enginesVer(Takes|Taken|Hint)|paramsRefuseEngineId)/.test(k)));
+const used=new Set([...source.matchAll(/\bt\(\s*"([A-Za-z.]+)"/g)].map((m)=>m[1]).filter((k)=>/^(engineIds|enginesVer(Takes|Taken|Hint)|paramsRefuseEngineId)/.test(k)));
 for(const key of ['paramsRefuseEngineIdUsed','paramsRefuseEngineIdFolder','paramsRefuseEngineIdVersion','paramsRefuseEngineIdEngine','paramsRefuseEngineIdOrder','paramsRefuseEngineIdNameBad']) used.add(key);
 assert.ok(used.size>60,'the block says a lot, and all of it is checked');
 for(const key of used) for(const l of Object.keys(langs)) assert.ok(langs[l][key],`the key ${key} has words in ${l}`);

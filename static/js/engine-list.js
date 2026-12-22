@@ -8,11 +8,11 @@ import { CaravanIcon } from "./caravan-icons.js";
 //
 // The groups «added, installed nowhere» and «in the catalog, not added yet» come with the state «added» (issue #224): an engine the
 // catalog's row says is not added stands in the catalog, an added one on the machines or on none — and, while the machines are not read,
-// in a group of its own that says only that it is added, never a guessed «nowhere». «＋ Add by link» heads the list for an admin
-// (engine-add.js), and «How it works» beside it opens the window's guide (issue #254).
+// in a group of its own that says only that it is added, never a guessed «nowhere». The list adds no package by link since #715: a new
+// engine is installed by an agent, by the words of the window «Install an engine» in the block «Engine IDs» (#714).
 //
 // The second round of #227 (the owner's choice of 2026-11-30): a row says its figure for every engine whose package a machine reports, its
-// licence and a copy kept on the NAS beside its jobs, and under its figure the engine's state in a word — installing, a failed trial, a
+// licence beside its jobs, and under its figure the engine's state in a word — installing, a failed trial, a
 // version past its pin, frozen, a machine aside — by the one rule the card's band says it in a sentence (EngineState.main). The count of
 // the engine's comments (issue #343, 💬) stands with them, by EngineCommentCount.
 import { EngineCommentCount } from "./engine-comment-count.js";
@@ -21,7 +21,7 @@ import { EngineNote } from "./engine-note.js";
 import { EngineState } from "./engine-state.js";
 import { lang, t } from "./i18n.js";
 import { JOBS, JOB_LABELS } from "./model-jobs.js";
-import { Button, Pill } from "./ui-parts.js";
+import { Pill } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
 export class EngineList {
@@ -39,12 +39,11 @@ export class EngineList {
    *  by; `standing`: an engine's id → where it stands on the fleet (EngineStanding); `anywhere`: an engine's id → whether it stands on any
    *  machine, null while that is not read (EngineStanding.anywhere); `installs`: an engine's id → `{n, m}`, the machines that hold a version
    *  of its package and the machines asked, null while not read (EngineInstalled.installs); `fleet`: an engine's id → every machine asked
-   *  with what it says of the engine (EngineInstalled.fleet); `fleetState`: how far that reading got; `kept`: an engine's row → whether a
-   *  copy of its version is kept on the NAS, null while not read (EngineCopyView.kept); `comments`: an engine's id → how many comments its
+   *  with what it says of the engine (EngineInstalled.fleet); `fleetState`: how far that reading got; `comments`: an engine's id → how many comments its
    *  feed holds as the page has read that feed, null while it has not (EngineComments.count) — the catalog row's own figure stands till then. */
   constructor({ catalog, runners = () => [], standing = () => null, anywhere = () => null, installs = () => null, fleet = () => [],
-                fleetState = () => "asking", kept = () => null, comments = () => null } = {}) {
-    Object.assign(this, { catalog, runners, standing, anywhere, installs, fleet, fleetState, kept, comments });
+                fleetState = () => "asking", comments = () => null } = {}) {
+    Object.assign(this, { catalog, runners, standing, anywhere, installs, fleet, fleetState, comments });
     this.query = ""; this.job = "";
   }
 
@@ -105,12 +104,12 @@ export class EngineList {
     return { text: t(key), tone, icon: { installing: "pending", failed: "error", frozen: "frozen", newer: "newer" }[main.kind] };
   }
 
-  /** What a row says under its name: its jobs, its licence, a copy kept on the NAS and how many comments the engine has — each only where
+  /** What a row says under its name: its jobs, its licence and how many comments the engine has — each only where
    *  it is said. A refusal to read the comments is long and leads the line (a figure that is last would be cut off, and the refusal must
    *  not be); the line's tip (`factsTip`) holds the whole of it. */
   facts(row) {
     const comments = this.commentCount(row);
-    const rest = [EngineGroups.jobsSaid(row), row.license ? String(row.license) : "", this.kept(row) === true ? t("enginesFactCopy") : ""];
+    const rest = [EngineGroups.jobsSaid(row), row.license ? String(row.license) : ""];
     return (comments.tip(t) ? [comments.fact(t), ...rest] : [...rest, comments.fact(t)]).filter(Boolean).join(" · ");
   }
 
@@ -154,7 +153,7 @@ export class EngineList {
   /** What of the rows moves with the machines' picture alone — a row's figure with the machines it names, and the group it stands in:
    *  the page redraws the rows when it changed, and leaves them be when not. The names belong to the key: the figure can stay «1 of 2»
    *  while the machine it counts changed. So do the state under the figure and the facts under the name (#227): the machines' installs
-   *  the copies and the comments' count move them too. */
+   *  and the comments' count move them too. */
   rowsKey() {
     const runners = this.runners();
     return this.rows().map((row) => {
@@ -167,12 +166,7 @@ export class EngineList {
   html() {
     const admin = this.catalog.admin();
     const hint = admin ? `<p class="engines-list-hint">${escapeHtml(t("enginesOrderHint"))}</p>` : "";
-    // Beside the button, the window's guide (issue #254): the window opens at its first step with the guide over it.
-    const add = admin ? `<div class="engines-add">${new Button({ kind: "main", icon: "plus", text: t("enginesAddLink"),
-      attrs: 'data-engines-add-link data-engines-focus="add-link" data-t="engines-add-link"' }).html()}`
-      + `${new Button({ kind: "quiet", icon: "book", text: t("engineAddGuideOpen"),
-        attrs: 'data-engines-add-guide data-engines-focus="add-guide" data-t="engines-add-guide"' }).html()}</div>` : "";
-    return `<aside class="engines-list" data-t="engines-list" aria-label="${escapeHtml(t("enginesListLabel"))}">${add}`
+    return `<aside class="engines-list" data-t="engines-list" aria-label="${escapeHtml(t("enginesListLabel"))}">`
       + `<label class="engines-search"><span>${escapeHtml(t("enginesSearchLabel"))}</span>`
       + `<input type="search" data-engines-search data-engines-focus="search" data-t="engines-search" autocomplete="off" spellcheck="false"`
       + ` placeholder="${escapeHtml(t("enginesSearchPlaceholder"))}" value="${escapeHtml(this.query)}"></label>`

@@ -1,7 +1,6 @@
 //! The machines with a scout and their cells.
 
 pub mod adapter_assets;
-pub mod agent_engines;
 pub mod agent_run;
 pub mod backups;
 pub mod both_ways;
@@ -22,7 +21,6 @@ pub mod draft_memory;
 pub mod engine_actions;
 pub mod engine_cells;
 pub mod engine_installs;
-pub mod engine_looks;
 pub mod engine_outputs;
 pub mod engine_trials;
 pub mod gpu_driver;

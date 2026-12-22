@@ -75,23 +75,11 @@
      page (issue #227): the list of engines and the card of the chosen one, drawn by engines-page.js — the machines' engines are the
      card's «Machines and versions» tab. -->
 <div id="enginesIncidents" class="engines-incidents"></div>
-<!-- The packages agents asked to install, for an administrator's word (issue #330): engine-trust-view.js, drawn by engines-page.js paintTrust. -->
-<div id="enginesTrust" class="engines-trust"></div>
 <!-- The engine IDs over the list and the card (issue #649): engine-ids-view.js, drawn by engines-page.js paintIds. -->
 <div id="enginesIds" class="engines-ids-home"></div>
 <!-- The endings of one weight file the operator adds (issue #722): weight-endings-view.js WeightEndingsView, drawn by engines-page.js into this hook. -->
 <div id="enginesEndings" class="weight-ends-home"></div>
 <main class="engines-page" id="enginesRoot" data-t="engines-page"></main>
-  <!-- «＋ Add by link» (issue #224): the five steps over the page, drawn into the box by engine-add-view.js (EnginesPage.paintAdd);
-       hidden while the dialog is closed. -->
-  <div id="engineAddOverlay" class="modal-overlay" hidden data-t="engine-add-overlay">
-    <div class="modal engine-add" role="dialog" aria-modal="true" aria-labelledby="engineAddTitle" data-engine-add-box data-t="engine-add"></div>
-  </div>
-  <!-- «Update…» of an engine on one machine (issue #306): its versions, the licence of the one chosen, its install and «Use», drawn into
-       the box by engine-update-view.js (EnginesPage.paintUpdate); hidden while the window is closed. -->
-  <div id="engineUpdateOverlay" class="modal-overlay" hidden data-t="engine-update-overlay">
-    <div class="modal engine-add engine-update" role="dialog" aria-modal="true" aria-labelledby="engineUpdateTitle" data-engine-update-box data-t="engine-update"></div>
-  </div>
   <!-- The incidents card's parked home: the same card the board keeps in its lane-stats, hidden here until the modal takes it.
        renderTopologyIncidents (charts.js) keeps writing it by id on every monitor beat, open modal or not. -->
   <div class="lane-stats" hidden>

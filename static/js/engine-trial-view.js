@@ -1,4 +1,4 @@
-// A version's trial on a machine (issue #223), as the card's «Machines and versions» and the update window say it: the trial that runs
+// A version's trial on a machine (issue #223), as the card's «Machines and versions» says it: the trial that runs
 // now — the one this page follows, else the one the machine's last report says, when it tries this very version —, else the last one the
 // controller keeps (`trials` of GET /api/engines/installed): passed, failed or refused, its reason, its day and what it weighed. A
 // version never tried says «no trial run yet»: absence said, never drawn as a pass. A figure the trial did not weigh is said as not
@@ -126,7 +126,7 @@ export class EngineTrialView {
     const passport = rows.length ? `<dl class="engines-pass">${rows.map(([key, value]) => `<dt>${escapeHtml(t(key))}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>` : "";
     const log = Array.isArray(verdict.log) ? verdict.log.map(String) : [];
     const lines = log.length ? `<details class="engines-trial-lines" open data-t="engines-trial-lines"><summary>${escapeHtml(t("enginesTrialLines", { n: log.length }))}</summary>`
-      + `<pre class="engine-add-log">${escapeHtml(log.join("\n"))}</pre></details>` : "";
+      + `<pre class="engines-trial-log">${escapeHtml(log.join("\n"))}</pre></details>` : "";
     return `<div class="engines-trial-box" data-t="engines-trial-box" data-t-id="${escapeHtml(`${one.hostId}:${version}`)}" data-t-state="failed">`
       + `<div class="engines-trial-box-head"><span class="engines-trial-box-facts">${facts}</span></div>`
       + `<p class="engines-trial-stage" data-t="engines-trial-stage" data-t-state="${stage}">${escapeHtml(t(EngineTrialView.STAGES[stage]))}</p>`
@@ -135,27 +135,5 @@ export class EngineTrialView {
       + passport
       + `<p class="engines-card-hint is-refused engines-trial-gate" data-t="engines-trial-gate">${escapeHtml(t("enginesTrialGate", { version }))}</p>`
       + lines + (acts ? `<div class="engines-version-machine-acts">${acts}</div>` : "") + `</div>`;
-  }
-
-  /** Where the trial of a version a window installs stands, in words, by `TrialFollow.state`. */
-  static WINDOW_WORDS = { ahead: "engineUpdateTrialAhead", waiting: "engineUpdateTrialWaiting", running: "engineUpdateTrialRunning",
-    passed: "engineUpdateTrialPassed", failed: "engineUpdateTrialFailed", refused: "engineUpdateTrialRefused",
-    unanswered: "engineUpdateTrialUnanswered", lost: "engineUpdateTrialLost", none: "engineUpdateTrialNone" };
-
-  /** The trial of the version a window installs (`follow`, TrialFollow; `tag` its `engine@version`, `ended` where its install stands), in
-   *  the window's own lines, `hooks` `{line, figures, caches}`: what comes after the install, the trial while it runs, how it ended with
-   *  why, what it weighed, and the caches it saw grow. `words` carry the version, the machine and the scout it needs. */
-  static windowHtml(follow, tag, ended, words, hooks) {
-    const state = follow.state(tag, ended);
-    const verdict = follow.verdict(tag, ended);
-    const said = { ...words, why: verdict?.why || "—", answer: verdict?.answer || "—", line: follow.line() || "…" };
-    const look = { passed: "engine-add-check is-ok", failed: "engine-add-check is-refused", refused: "engine-add-check is-refused" }[state]
-      || "engine-add-hint";
-    const role = EngineTrialView.ENDS[state] ? ' role="status"' : "";
-    const figures = verdict ? EngineTrialView.figures({ verdict }) : "";
-    const caches = verdict ? EngineTrialView.caches({ verdict }) : "";
-    return `<p class="${look}"${role} data-t="${hooks.line}" data-t-state="${state}">${escapeHtml(t(EngineTrialView.WINDOW_WORDS[state], said))}</p>`
-      + (figures ? `<p class="engine-add-hint" data-t="${hooks.figures}">${escapeHtml(figures)}</p>` : "")
-      + (caches ? `<p class="engine-add-hint" data-t="${hooks.caches}">${escapeHtml(caches)}</p>` : "");
   }
 }

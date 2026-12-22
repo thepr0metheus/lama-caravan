@@ -5,8 +5,8 @@
 //!
 //! The words are built here, from the program's own facts (the places of a launch line, the mark's name, the rule of a folder's word, the
 //! limits of an adapter and of the offers), so they cannot name a place or a limit the program does not have; the calls they show are made
-//! to the real routes by a test, with the bodies they show. English, the language agents read code in, as the words of «Дописать с
-//! агентом» (`AgentBrief`, #224). They carry no secret: the agent uses its own token.
+//! to the real routes by a test, with the bodies they show. English, the language agents read code in. They carry no secret: the agent
+//! uses its own token. Since #715 these words are the one way an engine gets installed: the caravan installs none itself.
 
 use super::{AdapterFile, AdapterRevision, CommandOffers, OnMachines};
 use crate::domain::engine_choices::EngineChoices;

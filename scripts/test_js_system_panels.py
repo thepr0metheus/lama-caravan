@@ -132,8 +132,8 @@ PINS = [
      '[2,true,true,true,true,false,"<option value=\\"box-a\\" selected>Box A</option><option value=\\"box-b\\">Box B · offline</option>","box-a",false,false,["/api/fleet/vllm?hostId="]]',
      "vLLM машины: текущая версия отдельной строкой с «Update to latest», история без текущей, у прошлых — Restore; выбор машины — все машины, выбранная отмечена, не на связи — подписано"),
     ("vllm_panel_not_installed", 'vllmReply({ ok: true, machines: MACHINES.slice(0, 1), hostId: "box-a", installed: false, pinnedDefault: "0.24.0", history: [] });',
-     'await (async () => { await m.loadVllmPanel(); return [html("vllmSummary").includes("install 0.24.0 on /engines"), F().vllmHost.disabled]; })()', '[true,true]',
-     "negative: не установлен — подсказка с пином провижининга; машина одна — выбирать не из чего"),
+     'await (async () => { await m.loadVllmPanel(); return [html("vllmSummary").includes("install 0.24.0 with an agent, «Install an engine» on /engines"), F().vllmHost.disabled]; })()', '[true,true]',
+     "negative: не установлен — подсказка с пином провижининга: версию ставит агент, «Install an engine» (#714, #715); машина одна — выбирать не из чего"),
     # vLLM from its package (#229): a machine that holds a version of it says what its assemblies start on and sends to /engines — no
     # update and no rollback of the venv of before beside the package's versions; a machine on its venv of before keeps them, with the way
     # to the package under them.
@@ -141,8 +141,8 @@ PINS = [
      'await (async () => { await m.loadVllmPanel(); const h = html("vllmSummary"); return [h.includes(\'data-t="system-vllm-package" data-t-state="pin"\'), h.includes("0.30.0 from its package"), h.includes(\'href="/engines?engine=vllm"\'), h.includes("data-vllm-update"), h.includes("llama-build-row")]; })()',
      '[true,true,true,false,false]', "машина в руках пакета vLLM: строка о версии в работе и ссылка на /engines; negative: ни обновления, ни отката venv прежней установки"),
     ("vllm_panel_move", 'vllmReply({ ok: true, machines: MACHINES, hostId: "box-a", installed: true, version: "0.30.0", pinnedDefault: "0.30.0", history: [], package: null });',
-     'await (async () => { await m.loadVllmPanel(); const h = html("vllmSummary"); return [h.includes(\'data-t="system-vllm-move"\'), h.includes("puts 0.30.0 beside this venv"), h.includes(\'data-vllm-update=""\')]; })()',
-     '[true,true,true]', "машина на venv прежней установки: блок как был, обновление на месте, и под ним путь к пакету"),
+     'await (async () => { await m.loadVllmPanel(); const h = html("vllmSummary"); return [h.includes(\'data-t="system-vllm-move"\'), h.includes("An agent installs version 0.30.0 beside this venv: «Install an engine» on /engines"), h.includes(\'data-vllm-update=""\')]; })()',
+     '[true,true,true]', "машина на venv прежней установки: блок как был, обновление на месте, и под ним путь к пакету: версию ставит агент (#714, #715)"),
     ("vllm_panel_refused", 'vllmReply({ ok: false, error: "old-c: its scout 2.8.2 is older than 2.9.0, the first to answer for vLLM on its machine — update the scout", machines: MACHINES, hostId: "old-c" });',
      'await (async () => { await m.loadVllmPanel(); return [html("vllmSummary"), F().vllmHost.innerHTML.includes("Box A")]; })()',
      '["<p class=\\"llama-builds-empty\\">old-c: its scout 2.8.2 is older than 2.9.0, the first to answer for vLLM on its machine — update the scout</p>",true]',

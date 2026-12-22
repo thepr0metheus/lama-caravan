@@ -273,22 +273,7 @@ COMPOSED = {
     "machine-model-fits": "machine-models.js: ModelFits.editHtml(…, {hook: \"machine-model-fits\"}) — the column of the machine's Models list",
     # The acts on a machine's versions of an engine on /engines (issue #306): one helper draws each, its hook by the act it names.
     "engines-version-delete": "engine-card.js: EngineCard.VERSION_HOOKS, versionActsHtml()",
-    "engines-version-update": "engine-card.js: EngineCard.VERSION_HOOKS, machineFootHtml()",
     "engines-version-trial-run": "engine-card.js: EngineCard.VERSION_HOOKS, versionActsHtml() — a version's trial (#223)",
-    # The trial of the version an install just put on a machine (issue #223): the two windows that install draw it by one helper, each
-    # with its own hooks for the line and for the trial's figures.
-    "engine-update-trial": "engine-update-view.js: EngineTrialView.windowHtml(…, {line: \"engine-update-trial\"})",
-    "engine-update-trial-figures": "engine-update-view.js: EngineTrialView.windowHtml(…, {figures: \"engine-update-trial-figures\"})",
-    "engine-add-trial": "engine-add-view.js: EngineTrialView.windowHtml(…, {line: \"engine-add-trial\"})",
-    "engine-add-trial-figures": "engine-add-view.js: EngineTrialView.windowHtml(…, {figures: \"engine-add-trial-figures\"})",
-    "engine-update-trial-caches": "engine-update-view.js: EngineTrialView.windowHtml(…, {caches: \"engine-update-trial-caches\"})",
-    "engine-add-trial-caches": "engine-add-view.js: EngineTrialView.windowHtml(…, {caches: \"engine-add-trial-caches\"})",
-    # What stands in the update window's first step in place of its versions (issue #306): one helper draws each, its hook passed in.
-    "engine-update-reading": "engine-update-view.js: pick(), hint(\"engine-update-reading\", …)",
-    "engine-update-cannot": "engine-update-view.js: pick(), hint(\"engine-update-cannot\", …)",
-    "engine-update-frozen": "engine-update-view.js: pick(), hint(\"engine-update-frozen\", …)",
-    "engine-update-none": "engine-update-view.js: pick(), hint(\"engine-update-none\", …)",
-    "engine-update-more": "engine-update-view.js: pick(), hint(\"engine-update-more\", …)",
 }
 
 LITERAL = re.compile(r'data-t="([a-z][a-z0-9-]*)"')

@@ -10,39 +10,29 @@
 use super::exchange::{Exchange, Held};
 use crate::app::App;
 use crate::domain::author::Author;
-use crate::domain::engine_adds::EngineAdds;
 use crate::models::downloads::Downloads;
 use crate::store::journal::{Journal, Said};
 use rules::{BaseUrl, Coerce};
 use serde_json::{Value, json};
 
-/// The POST routes the journal keeps: the two of a model's download and the sixteen of engines. Nothing else is journalled — a
+/// The POST routes the journal keeps: the two of a model's download and the ones of engines. Nothing else is journalled — a
 /// request the guard refuses changed nothing, and its refusal is the answer, not an action — and the list is held to the server's own
-/// routes by `the_journal_table_holds_the_two_downloads_and_the_sixteen_engine_routes` in `routes::journal`.
+/// routes by `the_journal_table_holds_the_two_downloads_and_the_engine_routes` in `routes::journal`.
 pub struct Journalled;
 
 impl Journalled {
     /// A model this caravan did not have yet: the /hf page's own download, and its resume.
     const RESUME: &'static str = "/api/hf/download/resume";
     const MODELS: [&'static str; 2] = ["/api/hf/download", Self::RESUME];
-    /// The engines: an engine added to the caravan and taken out of it, a package checked and looked at, a version installed,
-    /// tried, uninstalled, a licence agreed to, a package an agent asked for decided, a copy saved and deleted, a cell started and
-    /// stopped and unloaded and deleted.
-    const ENGINES: [&'static str; 16] = [
+    /// The engines: an engine added to the caravan and taken out of it, a version tried and uninstalled, a cell started and stopped and
+    /// unloaded and deleted.
+    const ENGINES: [&'static str; 8] = [
         "/api/engines/add",
-        "/api/engines/check",
-        "/api/engines/consent",
-        "/api/engines/copies/check",
-        "/api/engines/copies/delete",
-        "/api/engines/copies/save",
         "/api/engines/delete",
-        "/api/engines/inspect",
-        "/api/engines/install",
         "/api/engines/remove",
         "/api/engines/start",
         "/api/engines/stop",
         "/api/engines/trial",
-        "/api/engines/trust-requests/decide",
         "/api/engines/uninstall",
         "/api/engines/unload",
     ];
@@ -238,22 +228,14 @@ impl Journalled {
         kept
     }
 
-    /// Never copy a route diagnostic. Rebuild known public context from the already cleared target.
-    pub(super) fn refusal(target: &Value, error: &Value) -> Value {
+    /// Never copy a route diagnostic: a refusal is recorded in one word, `requestRefused`, or as the cleared address where the target's
+    /// address did not read (`INVALID`). The words of a refused package by link went with its add (#715).
+    pub(super) fn refusal(target: &Value) -> Value {
         let addresses = [target.get("url"), target.pointer("/link/url")];
         if addresses.into_iter().flatten().any(|url| url == Self::INVALID) {
             return json!(Self::INVALID);
         }
-        match error.as_str() {
-            Some(text) if text.starts_with(EngineAdds::ADDRESS_REQUIRED) => {
-                let mut urls = addresses.into_iter().flatten().filter_map(Value::as_str);
-                if let (Some(url), None) = (urls.next(), urls.next()) {
-                    return Self::cut(&json!(format!("{}{url:?}", EngineAdds::ADDRESS_REQUIRED)));
-                }
-                json!(Self::INVALID)
-            }
-            _ => json!("requestRefused"),
-        }
+        json!("requestRefused")
     }
 
     /// How the action ended: whether it went, and the words of it where it did not. What the controller answered is what the record
@@ -311,22 +293,24 @@ impl Journalled {
 mod tests {
     use super::*;
 
+    /// #715: an add that still says a package (`toml`, `link`) is refused by the field's name, and the record keeps the refusal in one
+    /// word — neither the package's text nor the route's words.
     #[test]
-    fn package_refusal_keeps_only_the_category() {
+    fn a_refused_add_keeps_only_its_word() {
         use crate::domain::engine_adds::EngineAdds;
-        use crate::domain::engine_icon::IconGiven;
         use crate::domain::runner::{RunnerDefaults, RunnerRegistry};
         use crate::store::base::Document;
         let registry = RunnerRegistry::new(&RunnerDefaults { models_dir: "/models".into(), home: "/home/test".into() }).unwrap();
         let asked = json!({"toml":"[example", "link":{"url":"https://example.test/demo","tag":"v1","commit":"0".repeat(40)}});
-        let error = EngineAdds::add(&mut Document::new(), &registry, &asked, "tester", 42, IconGiven::Kept).unwrap_err();
+        let error = EngineAdds::add(&mut Document::new(), &registry, &asked, "tester", 42).unwrap_err();
+        assert_eq!(error.status, 400);
         let mut held = Held { at: 42, target: Journalled::target(&asked), status: Some(error.status), answer: None };
         held.capture(&error.answer());
         assert!(held.target.get("toml").is_none());
-        assert!(held.answer == Some(json!({"ok":false,"error":"enginePackageRefused"})));
+        assert!(held.answer == Some(json!({"error":"requestRefused"})), "{:?}", held.answer);
         let outcome = Journalled::outcome(&held);
-        assert!(outcome == json!({"ok":false, "status":400, "error":"enginePackageRefused"}));
-        let folder = crate::tests::TestFolder::new("journal-package-category");
+        assert!(outcome == json!({"ok":false, "status":400, "error":"requestRefused"}), "{outcome}");
+        let folder = crate::tests::TestFolder::new("journal-refused-add");
         let app = crate::tests::TestApp::over(&folder.path, &[]);
         Journal::of(&app).record(&Said {
             at: held.at,
@@ -337,7 +321,7 @@ mod tests {
             outcome,
         });
         let bytes = std::fs::read_to_string(&app.paths.action_journal_file).unwrap();
-        assert!(bytes.contains("enginePackageRefused") && !bytes.contains("[example"));
+        assert!(bytes.contains("requestRefused") && !bytes.contains("[example") && !bytes.contains("no field of an add"));
     }
 
     /// The words a record keeps: an address keeps its scheme, its host and its path; the `user:password` in front of the host goes, and

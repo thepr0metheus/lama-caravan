@@ -1,7 +1,6 @@
 //! The files an install takes beside its source (#225, `[[fetch]]`): each fetched by its address into the version's folder under its own
 //! name before the first step runs, and kept only when its SHA-256 is the pinned one. A step names the file; no step fetches it. So what a
-//! version needs from outside is said by the package, pinned, and a copy of the version keeps it by the same pin — a `curl` inside a
-//! step's line is what nobody could keep (docs/engine-packages.md, «Копия на NAS»).
+//! version needs from outside is said by the package, pinned — a `curl` inside a step's line pins nothing.
 
 use super::{EngineFolder, PinForms, PlanFields, PlanRefusal};
 use serde_json::{Value, json};

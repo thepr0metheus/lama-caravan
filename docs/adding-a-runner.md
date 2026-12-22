@@ -32,10 +32,11 @@ rows field for field.
 
 How to write a package — the least it can say, what each section makes required, where flags, versions and sums come from, how a package is
 accepted — is the instruction «Как написать пакет движка (#232)» in the same document. A server the caravan should not keep in its own
-repository goes the other way: the operator adds it by link on /engines («＋ Добавить по ссылке»), and the window writes the words an agent
-needs («Дописать с агентом…») and checks the TOML the agent answers with. Such a package starts a cell as a fork of llama.cpp
+repository goes the other way: on /engines the operator presses «Поставить движок» in the block «Айдишники движков», names the machine and
+the project on GitHub, and hands the window's words to an agent, who installs it (#714). The caravan installs nothing itself, and
+«＋ Добавить по ссылке» is gone (#715). A package added by link before #715 still starts a cell as a fork of llama.cpp
 (`cell.llama_config`, #322) or by its own start line (`[start]`, #398), which runs what its install laid in its version's folder; one that
-says neither is installed, shown and measured, and starts nothing.
+says neither is shown and measured, and starts nothing.
 
 ## The shortest way: a launcher runner
 

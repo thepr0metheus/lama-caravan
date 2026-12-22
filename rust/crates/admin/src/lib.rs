@@ -10,7 +10,6 @@ pub mod common;
 pub mod config;
 pub mod data_tree;
 pub mod domain;
-pub mod engine_copies;
 pub mod fleet;
 pub mod hand_over;
 pub mod leaving;

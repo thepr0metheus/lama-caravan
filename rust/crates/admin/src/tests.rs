@@ -210,16 +210,6 @@ impl CatalogBefore {
         Self { texts }
     }
 
-    /// The same, with `more` written after the package of `engine`: a source the test gives it.
-    pub fn with(mut self, engine: &str, more: &str) -> Self {
-        for (id, text) in &mut self.texts {
-            if *id == engine {
-                text.push_str(more);
-            }
-        }
-        self
-    }
-
     /// The shelf of these texts.
     pub fn shelf(&self) -> crate::domain::runner::PackageShelf {
         let texts: Vec<(&str, &str)> = self.texts.iter().map(|(id, text)| (*id, text.as_str())).collect();

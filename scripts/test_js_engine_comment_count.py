@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The of a row of the list at the left of /engines (issue #343; the figure is the controller's, issue #339), on the real modules:
-EngineCommentCount (what a row says of its engine's comments), EngineList (the facts line: the figure after the licence and the NAS, a
+EngineCommentCount (what a row says of its engine's comments), EngineList (the facts line: the figure after the licence, a
 refusal first with its whole line for a tip), Row and EngineCatalogPage.rowHtml (the tip reaches the page), the six tables, and the
 page's wiring read off its source.
 
@@ -90,12 +90,12 @@ const ROWS={
 {
   const catalog={rows:()=>Object.values(ROWS),admin:()=>false,current:()=>null,rowHtml:(row,opts)=>JSON.stringify({id:row.id,...opts})+'\n',messageHtml:()=>'',addHtml:()=>''};
   let live={};
-  const list=new EngineList({catalog,runners:()=>[],anywhere:()=>true,kept:(row)=>row.id==='ollama',comments:(id)=>live[id]??null});
+  const list=new EngineList({catalog,runners:()=>[],anywhere:()=>true,comments:(id)=>live[id]??null});
   const drawn=()=>Object.fromEntries([...list.rowsHtml().matchAll(/\{"id":[^\n]*\}(?=\n)/g)].map((m)=>JSON.parse(m[0])).map((o)=>[o.id,o]));
   let d=drawn();
   pin(Object.keys(d).length===5,'one refusal takes no row from the list: every row is drawn');
-  pin(d.ollama.facts===line(ROWS.ollama,'MIT',en.enginesFactCopy,'2'),'the figure stands after the licence and the NAS, as the mockup has them');
-  pin(d.vllm.facts===line(ROWS.many,'Apache-2.0','12'),'a row without a copy: the licence and the figure');
+  pin(d.ollama.facts===line(ROWS.ollama,'MIT','2'),'the figure stands after the licence, as the mockup has them (its copy on the NAS went in #715)');
+  pin(d.vllm.facts===line(ROWS.many,'Apache-2.0','12'),'another licence and its figure');
   pin(d['llama-server'].facts===line(ROWS.silent,'MIT')&&!d['llama-server'].facts.includes('💬'),'0 comments: the licence alone, no mark');
   pin(d['old-engine'].facts===line(ROWS.old,'MIT'),'a row of an older controller is drawn as it was');
   pin(d['my-engine'].facts===`${WORDS}`&&d['my-engine'].factsTip===`${WORDS}`,'a refusal leads the line and the controller\'s words are its tip');
@@ -112,7 +112,7 @@ const ROWS={
   pin(list.rowsKey()===key5,'negative: the same figure moves nothing');
   live={'llama-server':1,ollama:0};
   d=drawn();
-  pin(d['llama-server'].facts===line(ROWS.silent,'MIT','1')&&d.ollama.facts===line(ROWS.ollama,'MIT',en.enginesFactCopy),'a comment written on a silent engine puts the mark on; the last one taken away takes it off');
+  pin(d['llama-server'].facts===line(ROWS.silent,'MIT','1')&&d.ollama.facts===line(ROWS.ollama,'MIT'),'a comment written on a silent engine puts the mark on; the last one taken away takes it off');
 }
 
 // ── The tip reaches the page, the words as the controller said them are escaped.

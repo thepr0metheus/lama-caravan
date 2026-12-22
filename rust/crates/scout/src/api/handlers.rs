@@ -22,8 +22,6 @@ pub type Query = BTreeMap<String, String>;
 pub type GetHandler = fn(&Arc<Scout>) -> Result<Value, AppError>;
 /// Answers a GET with a query.
 pub type QueryHandler = fn(&Arc<Scout>, &Query) -> Result<Value, AppError>;
-/// Answers a GET with a query by a file's bytes: the file it names.
-pub type FileHandler = fn(&Arc<Scout>, &Query) -> Result<std::path::PathBuf, AppError>;
 /// Answers a POST: the answer, and its status.
 pub type PostHandler = fn(&Arc<Scout>, BodyReader<'_>) -> Result<(Value, u16), AppError>;
 
@@ -56,13 +54,8 @@ impl Handlers {
         ("/", |_| Err(AppError::with_status("the server answers this itself", 500))),
     ];
 
-    /// The GETs answered with a file's bytes.
-    pub const FILES: [(&'static str, FileHandler); 1] = [("/api/engines/copy-piece", |scout, query| {
-        scout.engine_installs.copy_piece(query.get("name").map_or("", String::as_str))
-    })];
-
     /// The GETs asked with a query.
-    pub const QUERIES: [(&'static str, QueryHandler); 6] = [
+    pub const QUERIES: [(&'static str, QueryHandler); 4] = [
         ("/api/llama-node/log", |scout, query| {
             Ok(scout.cells.log(
                 query.get("cell").map(String::as_str),
@@ -75,13 +68,11 @@ impl Handlers {
             let said = |key: &str| query.get(key).map(String::as_str);
             Ok(Self::ok_with(&scout.cells.keeper.look_at_library(said("path"), said("formats"))?))
         }),
-        ("/api/engines/install-status", Self::install_status),
-        ("/api/engines/copy-status", |scout, query| Ok(scout.engine_installs.copy_status_since(Self::since(query)?))),
         ("/api/engines/trial-status", |scout, query| Ok(scout.engine_trials.status_since(Self::since(query)?))),
     ];
 
     /// The POSTs behind the token.
-    pub const POSTS: [(&'static str, PostHandler); 39] = [
+    pub const POSTS: [(&'static str, PostHandler); 35] = [
         ("/api/heartbeat", |scout, _| Ok((scout.heartbeat.once()?, 200))),
         ("/api/unpair", |scout, _| Ok((scout.heartbeat.unpair()?, 200))),
         ("/api/scout/update", |scout, body| {
@@ -169,12 +160,8 @@ impl Handlers {
         ("/api/engines/start", |scout, body| Self::server(scout, "start", body)),
         ("/api/engines/stop", |scout, body| Self::server(scout, "stop", body)),
         ("/api/engines/keep-at-boot", |scout, body| Self::keep_at_boot(scout, body)),
-        ("/api/engines/install", |scout, body| Ok((scout.engine_installs.install(&body()?, Some(&scout.engine_trials))?, 200))),
-        ("/api/engines/trial", |scout, body| Ok((scout.engine_trials.start(&body()?, scout.engine_installs.running())?, 200))),
+        ("/api/engines/trial", |scout, body| Ok((scout.engine_trials.start(&body()?)?, 200))),
         ("/api/engines/uninstall", Self::uninstall_engine),
-        ("/api/engines/inspect", |scout, body| Ok((scout.engine_installs.inspect(&body()?)?, 200))),
-        ("/api/engines/copy", |scout, body| Ok((scout.engine_installs.make_copy(&body()?)?, 200))),
-        ("/api/engines/copy-done", |scout, _| Ok((scout.engine_installs.copy_done()?, 200))),
     ];
 
     fn health(scout: &Arc<Scout>) -> Result<Value, AppError> {
@@ -272,11 +259,6 @@ impl Handlers {
             )?,
             200,
         ))
-    }
-
-    /// The install job, with its lines after the first `since` (from the first when not said): a count of lines, or a refusal.
-    fn install_status(scout: &Arc<Scout>, query: &Query) -> Result<Value, AppError> {
-        Ok(scout.engine_installs.status_since(Self::since(query)?))
     }
 
     /// The count of lines a reader has, `since`: 0 when not said, refused when it is no count.

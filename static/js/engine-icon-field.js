@@ -1,4 +1,5 @@
-// The passport and the link draft submit the same optional override. The server validates the bytes.
+// The engine's editor (its passport) submits an optional override of its icon. The server validates the bytes. The window «＋ Add by
+// link», which drew the same field, went in #715.
 import { EngineMark } from "./engine-mark.js";
 import { t } from "./i18n.js";
 import { escapeHtml } from "./utils.js";
@@ -7,8 +8,8 @@ export class EngineIconField {
   /** How an icon is said, in the order the choice lists it: the mode, its word, and the box the mode opens,
    *  named as the property of the field it writes (no box where the mode asks for nothing). Two modes stand
    *  aside until someone asks: `package` belongs to a row whose icon was overridden already; `address`
-   *  belongs to whoever draws the field and wants a picture by address — the engine's editor does, «Add by
-   *  link» does not, for the controller refuses an address of a new engine (#723). */
+   *  belongs to whoever draws the field and wants a picture by address — the engine's editor does (#723); a
+   *  field drawn without the word offers none. */
   static WAYS = [
     { mode: "keep", key: "engineIconKeep" },
     { mode: "emoji", key: "engineIconEmoji", box: "emoji" },

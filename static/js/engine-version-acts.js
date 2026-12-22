@@ -1,6 +1,6 @@
 // The acts on an engine's versions in the card's «Machines and versions» (issue #306), an admin's: a version deleted from a machine — its
 // folder and nothing else, refused by the scout while an assembly runs on it (POST /api/engines/uninstall) —, and a version tried on its
-// machine (#223, POST /api/engines/trial): the trial's job then followed on that machine as an install's is (InstallJob, its trial's
+// machine (#223, POST /api/engines/trial): the trial's job then followed on that machine (InstallJob, the trial's
 // status), the machines read again once it ended. A machine no longer chooses the version its assemblies start on (#649): the engine ID
 // does, so «Use» and «Roll back to the package's version» are gone from here — the block «Engine IDs» holds that choice. Each asks first
 // in the confirm window, in words that say what it does; a refusal is said in its own words above the table and never drawn as done.
@@ -10,7 +10,7 @@ import { InstallJob } from "./engine-install-job.js";
 import { errorWords, t } from "./i18n.js";
 
 export class EngineVersionActs {
-  /** The acts a press names (`data-engines-version-act`); «update» is the window's (engine-update.js), not this class's. */
+  /** The acts a press names (`data-engines-version-act`). */
   static ACTS = ["delete", "trial"];
 
   /** `call`: the page's api; `changed`: the machines' installs read again after a write (awaited); `paint`: the card drawn anew;
@@ -54,7 +54,7 @@ export class EngineVersionActs {
       const answer = await this.call("/api/engines/trial", { method: "POST", body: { hostId, engine, version } });
       if (answer?.job) {
         this.trials.get(hostId)?.stop();
-        const job = new InstallJob({ call: this.call, path: InstallJob.TRIAL, words: errorWords, clock: this.clock,
+        const job = new InstallJob({ call: this.call, words: errorWords, clock: this.clock,
                                      changed: () => this.changed(), paint: () => this.paint() });
         this.trials.set(hostId, job);
         job.start(hostId, answer.job);

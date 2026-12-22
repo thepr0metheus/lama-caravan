@@ -11,10 +11,10 @@
 // tag's «b12549» and a shallow clone's «build 2744» count different histories), so the panel says both and judges neither.
 //
 // Since llama.cpp is a package of the caravan (#229) this panel is the build of before's alone: it is drawn for a machine that holds no
-// version of the package whole (machine-engines.js), and says the way to the package — the card's «Install on a machine…» —, after which
-// the card's table installs, chooses and deletes the versions, and the update and the archive refuse in words (the scout's builds.rs).
+// version of the package whole (machine-engines.js), and says the way to the package — an agent installs its version, by «Install an
+// engine» on /engines (#714, #715) —, after which the card's table tries and deletes the versions, and the update and the archive refuse
+// in words (the scout's builds.rs).
 import { appConfirm, appPrompt } from "./dialogs.js";
-import { EngineStanding } from "./engine-standing.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { LlamaBuild } from "./llama-build.js";
@@ -78,15 +78,15 @@ export class LlamaArchives {
   }
 }
 
-/** The panel of machine `n` (a topology node, its scout's report): its words and its state. `admin`: whether the reader may install,
- *  which the way to the package's button is offered by. */
+/** The panel of machine `n` (a topology node, its scout's report): its words and its state. Every reader is drawn the same panel: the
+ *  admin's button to the package went in #715, and with it the reader's role it was offered by. */
 export class LlamaBuildPanel {
-  constructor(n, release, archive, { admin = false } = {}) {
-    this.n = n || {}; this.release = release; this.archive = archive || { state: "unread", rows: [], error: "" }; this.admin = admin === true;
+  constructor(n, release, archive) {
+    this.n = n || {}; this.release = release; this.archive = archive || { state: "unread", rows: [], error: "" };
   }
 
-  static of(n, release, archive, options = {}) {
-    return new LlamaBuildPanel(n, release, archive, options);
+  static of(n, release, archive) {
+    return new LlamaBuildPanel(n, release, archive);
   }
 
   get hostId() {
@@ -237,12 +237,10 @@ export class LlamaBuildPanel {
       + "</div>";
   }
 
-  /** The way to the package (#229): a previous build alone cannot start an assembly (#424). The
-   *  words for every reader; an admin's button opens the window of the card's «Install on a machine…» (engines-page.js, engine-add.js). */
+  /** The way to the package (#229): a previous build alone cannot start an assembly (#424). The words, for every reader, say who installs
+   *  the package's version now — an agent, by «Install an engine» on /engines (#714) —; no button (#715). */
   moveHtml() {
-    const button = this.admin ? new Button({ text: t("enginesInstallOn"),
-      attrs: `data-engines-act="install" data-engines-act-id="${EngineStanding.BUILD_RUNNER}" data-t="llama-build-move-act"` }).html() : "";
-    return `<div class="llama-panel-move" data-t="llama-build-move"><p class="machine-side-none">${escapeHtml(t("llamaPanelMove"))}</p>${button}</div>`;
+    return `<div class="llama-panel-move" data-t="llama-build-move"><p class="machine-side-none">${escapeHtml(t("llamaPanelMove"))}</p></div>`;
   }
 
   /** The panels' clicks under `root`, wired at each drawing (their buttons are made anew with it). `nodeOf(id)` gives a machine's node,

@@ -38,7 +38,6 @@ README_SHOTS = ("board", "hf", "machine", "routing")
 #: The public docs beside the private plans: each begins as a plan does (docs/basalt-security-…, docs/cell-workspace-…,
 #: docs/engine-catalog-…).
 PLAN_NEIGHBOURS = ("docs/basalt.md", "docs/cell-health.md", "docs/engine-packages.md")
-ENGINE_PICTURES = ("add-describe", "add-license", "add-link", "update-license", "update-llama", "update-pick")
 MOCKUP_PAGES = ("453-on-demand-groups", "491-machine-edge-tabs", "499-engines-usability", "504-parts-placement")
 FRAMES = (
     "499-before-after", "499-mockups",
@@ -62,8 +61,6 @@ PLANS = (
 #: (a file of the tree, whether the mirror carries it, why)
 CASES = [
     *[(f"docs/screenshots/{name}.png", True, "a screenshot README.md shows, in English") for name in README_SHOTS],
-    *[(f"static/img/engine-{name}.webp", True, "a picture of an /engines window, in English")
-      for name in ENGINE_PICTURES],
     ("README.md", True, "the front page of the public project"),
     *[(path, True, "a public doc beside a private plan") for path in PLAN_NEIGHBOURS],
     *[(f"docs/mockups/{name}.html", False, "a page of mock-ups, in Russian") for name in MOCKUP_PAGES],

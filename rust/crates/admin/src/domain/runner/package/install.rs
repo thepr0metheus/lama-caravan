@@ -1,6 +1,6 @@
-//! What a package says of its install (#222): `[source]`, `[[fetch]]` (#225), `[[install]]` and `[needs]`, read into the plan a scout
-//! installs from (`rules::EnginePlan`). The plan is read by the scout's own reading, here and on the machine, so a package the controller
-//! takes is a plan the scout takes; a package that says no source has no plan, and the caravan does not install it.
+//! What a package says of its install (#222): `[source]`, `[[fetch]]` (#225), `[[install]]` and `[needs]`, read into its plan
+//! (`rules::EnginePlan`), whose source says the version the package pins. A scout of 2.79.0 and older installed from such a plan; since
+//! #715 nothing does, an agent installs by the words of the window «Поставить движок» (#714). A package that says no source has no plan.
 
 use super::{PackageRefusal, Why};
 use rules::{EngineFolder, EnginePlan, EngineSource};
@@ -14,9 +14,9 @@ impl InstallReading {
     /// The sections a plan is made of, by the names the package and the plan share.
     const SECTIONS: [&'static str; 4] = ["source", "fetch", "install", "needs"];
 
-    /// What a step of `[[install]]` says to the package's guard and to a person, and not to the scout: the mark of a step that downloads
-    /// through its engine's signed feed (`fetches`, #544). The scout runs such a step as any other, so the plan does not carry the mark,
-    /// and a scout of before reads the plan as it did.
+    /// What a step of `[[install]]` says to the package's guard and to a person, and not to the plan: the mark of a step that downloads
+    /// through its engine's signed feed (`fetches`, #544). Such a step runs as any other, so the plan, whose reading knows a step's `run`
+    /// and `say` alone, does not carry the mark.
     const STEP_MARKS: [&'static str; 1] = ["fetches"];
 
     /// The plan of the engine `id`'s package `doc`, already held to the format; none when it says no source. The refusals a package that

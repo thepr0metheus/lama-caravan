@@ -130,8 +130,8 @@ list.query='speech';assert.deepEqual(ids(),[['stands',['whisper']]],'and the job
 list.query='llama whisper';assert.deepEqual(ids(),[],'every word must be found, in one engine');
 assert.ok(list.rowsHtml().includes('data-t="engines-list-none"'),'a search that keeps nothing says so');
 list.query='';
-assert.ok(list.html().includes('data-t="engines-add-link"'),'an admin adds an engine by link, above the list (issue #224)');
-role='viewer';assert.ok(!list.html().includes('data-engines-add-link'),'negative: a viewer has no such button');role='admin';
+assert.ok(!list.html().includes('engines-add-link')&&!list.html().includes('engines-add-guide'),
+  'negative: no «＋ Add by link» above the list, nor its guide, for an admin either: an agent installs an engine (#714, #715)');
 let html=list.rowsHtml();
 assert.ok(html.includes('data-t="engines-group" data-t-id="stands"')&&html.includes(`${en.enginesGroupOwn} <span class="ui-count">3</span>`));
 assert.ok(html.includes(en.enginesGroupForeign)&&html.includes(en.enginesGroupDictionary));
@@ -259,12 +259,11 @@ counts['llama-server']=3;html=card.html();assert.equal(commentsTab(html),`${en.e
 assert.equal([...html.matchAll(/ui-tab-count/g)].length,1,'negative: no other tab carries the figure');
 // «Machines and versions» (issue #298, variant В «Таблица и полоса NAS»): the pinned first, in a place that stands empty while none is
 // pinned; a row of the versions table for EVERY machine the controller asked — a machine that holds no package says «no package» instead of
-// going missing, and a scout that says nothing of its installs is named, which is not «nothing installed»; the copy on the NAS in its own
-// place (#225), empty for an engine the controller keeps no copy of.
+// going missing, and a scout that says nothing of its installs is named, which is not «nothing installed». No copy on the NAS since #715.
 assert.ok(html.includes('<div class="engines-pinned" data-engines-pinned></div><table class="engines-versions" data-t="engines-card-versions" data-t-state="read">')
-  &&html.includes('<div data-engines-copy></div><div data-t="engines-machines">M:llama-server</div>')
-  &&html.indexOf('</table>')<html.indexOf('data-t="engines-version-ids-hint"')&&html.indexOf('data-t="engines-version-ids-hint"')<html.indexOf('data-engines-copy'),
-  'the pinned\'s place, then the versions of the package, the hint that the engine ID chooses the version (#649), then the copy and the machines');
+  &&html.includes('<div data-t="engines-machines">M:llama-server</div>')&&!html.includes('data-engines-copy')
+  &&html.indexOf('</table>')<html.indexOf('data-t="engines-version-ids-hint"')&&html.indexOf('data-t="engines-version-ids-hint"')<html.indexOf('data-t="engines-machines"'),
+  'the pinned\'s place, then the versions of the package, the hint that the engine ID chooses the version (#649), then the machines; negative: no copy');
 assert.ok(html.includes(`<th scope="col">${esc(en.enginesVerMachine)}</th>`)&&html.includes(esc(en.enginesVersionsTitle)),'the table says what it is and names its columns');
 assert.deepEqual([...html.matchAll(/data-t="engines-version-row" data-t-id="(\w+)" data-t-state="(\w+)"/g)].map((m)=>`${m[1]}:${m[2]}`),
   ['h1:installed','h2:absent','h3:silent'],'a row per machine asked: its version, a said «no package», a scout silent about its installs');
@@ -305,10 +304,8 @@ assert.ok(saying('read','').html().includes(en.enginesVersionsTitle),'read: the 
     'negative: a package of the catalog draws its table, a package that names no version as well');
   assert.equal(EngineCard.packaged({id:'custom',registered:true,package:null,version:null}),false,'a typed command has no package');
   assert.equal(EngineCard.packaged({id:'pinned',registered:true,version:'v1'}),true,'a row that pins a version a scout installs is a package, its source unnamed or not');
-  // «How it works» of an update names «Update…» and the llama.cpp panel: an engine of no package has neither, and is not offered the guide.
-  const guided=new EngineCard({catalog,standing,machines:(id)=>`M:${id}`,comments,fleet:()=>FLEET,fleetState:()=>'read',updateGuide:{open:()=>false,html:()=>''}});
-  assert.ok(guided.machinesHtml(rows[0]).includes('data-t="engines-update-guide-toggle"'),'llama.cpp, a package: the guide is offered');
-  assert.ok(!guided.machinesHtml(rows.find((r)=>r.id==='ollama')).includes('data-engines-update-guide'),'negative: Ollama, no package: no guide to updating one');
+  // «How it works» of an update went with «Update…» (#715): no engine's tab offers it, a package's neither.
+  assert.ok(!boxes.machinesHtml(rows[0]).includes('engines-update-guide'),'negative: llama.cpp, a package: no guide to an «Update…» that is gone');
 }
 assert.equal(card.choose('comments'),true);shown=[];html=card.html();
 assert.ok(html.includes('data-t="engines-card-panel" data-t-id="comments" aria-label="Comments"><div class="engines-comments" data-engines-comments>F:llama-server</div></div>'),

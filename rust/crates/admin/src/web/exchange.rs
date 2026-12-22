@@ -2,7 +2,6 @@
 
 use super::gzip::Gzip;
 use super::parsed::Parsed;
-use crate::domain::engine_adds::EngineAdds;
 use crate::store::agent_access::AgentIdentity;
 use rules::{AppError, ClientAddress, Coerce, PythonJson};
 use serde_json::Value;
@@ -47,22 +46,18 @@ pub struct Held {
 }
 
 impl Held {
-    /// A package parser may quote the source in both the message and its parameters. Drop both before recording.
+    /// Only the outcome of an answer is recorded: whether it went, its job, and a refusal in one word — never a route's diagnostic.
     pub(crate) fn capture(&mut self, payload: &Value) {
-        self.answer = Some(if payload.get("key").and_then(Value::as_str) == Some(EngineAdds::PACKAGE_REFUSED) {
-            serde_json::json!({"ok":false, "error":EngineAdds::PACKAGE_REFUSED})
-        } else {
-            let mut public = serde_json::json!({});
-            for key in ["ok", "jobId"] {
-                if let Some(field) = payload.get(key) {
-                    Coerce::put(&mut public, key, field.clone());
-                }
+        let mut public = serde_json::json!({});
+        for key in ["ok", "jobId"] {
+            if let Some(field) = payload.get(key) {
+                Coerce::put(&mut public, key, field.clone());
             }
-            if let Some(error) = payload.get("error").filter(|error| !error.is_null()) {
-                Coerce::put(&mut public, "error", super::journal::Journalled::refusal(&self.target, error));
-            }
-            public
-        });
+        }
+        if payload.get("error").is_some_and(|error| !error.is_null()) {
+            Coerce::put(&mut public, "error", super::journal::Journalled::refusal(&self.target));
+        }
+        self.answer = Some(public);
     }
 }
 

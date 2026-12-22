@@ -2,14 +2,14 @@
 """Value snapshot: the four tabs of the engine card are drawn as the owner's variants of 2026-11-28 (issue #298).
 
 The tabs of /engines' card were redrawn to the chosen variant of each: «Machines and versions» as a table of every machine the
-controller asked with a strip of the copy on the NAS under it (variant В), «Parameters» as an emptiness named in the middle of the tab
+controller asked (variant В; its strip of the copy on the NAS went in #715), «Parameters» as an emptiness named in the middle of the tab
 (variant А), «Comments» as the feed first with the form of a new comment behind a button (variant А), «Description» as a passport, the
 fields, and the way out of the caravan at the very bottom (variant А). The rules that carry those decisions are read from the
 stylesheets' text, as a browser is not in CI (scripts/_css_rules.py): the height of a drawn card is measured once, offline, and is
 recorded in the issue — no pixel claim is pinned here.
 
 A picture is not everything the tab is for, and the negatives say so: the words of a state are not hidden behind a coloured dot, a
-figure of the copies' quota is not drawn out of a bar, a control that works is not folded away by a stylesheet.
+control that works is not folded away by a stylesheet, and no rule of the copy on the NAS outlives its block (#715).
 
 Since #499 (the page made easier, by a look at the live caravan) the frame around the card is pinned here too: the list's column wide
 enough for the facts under an engine's name, a machine's name kept on one line in the table, the parts under the table opened by a
@@ -52,7 +52,7 @@ def main():
     engines = CssRules.rules((ROOT / "static" / "css" / "engines.css").read_text(encoding="utf-8"))
     comments = CssRules.rules((ROOT / "static" / "css" / "comments.css").read_text(encoding="utf-8"))
 
-    # ── «Machines and versions»: a table of the machines, and the strip of the copy.
+    # ── «Machines and versions»: a table of the machines.
     table = declared(engines, ".engines-versions")
     check(table.get("border-collapse") == "separate" and "var(--ui-line)" in table.get("border", "")
           and "var(--ui-r2)" in table.get("border-radius", ""),
@@ -69,18 +69,8 @@ def main():
               f"a row of «{state}» carries that state in its dot too")
     check(not hidden(engines, ".engines-versions td:last-child"),
           "negative pin: the words of the state are not hidden behind the dot — the colour is never the whole saying")
-    strip = declared(engines, ".engines-copy-strip")
-    check(strip.get("display") == "flex" and strip.get("flex-wrap") == "wrap",
-          "the copy on the NAS is one line that wraps: what it is, the version, how it stands, and the acts")
-    check(declared(engines, ".engines-copy-strip .engines-card-copy-acts").get("margin-inline-start") == "auto",
-          "the acts stand at the end of that line, where a hand looks last")
-    meter = declared(engines, ".engines-copy-meter")
-    check("999px" in meter.get("border-radius", "") and meter.get("overflow") == "hidden",
-          "the copies' quota is a bar of the board's tokens")
-    check("width" not in declared(engines, ".engines-copy-meter i"),
-          "negative pin: the fill of the bar is not given a width in the stylesheet — only the controller's figures move it")
-    check(not hidden(engines, ".engines-copy-foot"),
-          "negative pin: the machine the copy comes from and the figures of the quota are not folded away under the line")
+    check(not any("copy" in sel for sel, _ in engines),
+          "negative pin: no rule of the copy on the NAS outlives its block, which went with the install in #715")
 
     # ── «Parameters»: an emptiness named, not a line in passing.
     empty = declared(engines, ".engines-empty")
@@ -122,21 +112,11 @@ def main():
           "a machine's name stands on one line of the table: «charlie-mac» is not broken in two beside a wide column of trials")
     check(declared(engines, ".engines-versions td:nth-child(4)").get("white-space") != "nowrap",
           "negative pin: the column of trials still wraps — it is the one with the long words")
-    for part in (".engines-card-panel > .engines-journal", ".engines-card-panel > [data-engines-copy] > .engines-card-copy",
-                 ".engines-card-panel > .engines-machines"):
-        rule = declared(engines, part)
-        check("var(--ui-line)" in rule.get("border-top", "") and rule.get("padding-top") == "var(--ui-s3)",
-              f"{part.split('> ')[-1]} opens with a line of its own under the table: a part of the tab reads as a part")
+    rule = declared(engines, ".engines-card-panel > .engines-machines")
+    check("var(--ui-line)" in rule.get("border-top", "") and rule.get("padding-top") == "var(--ui-s3)",
+          ".engines-machines opens with a line of its own under the table: a part of the tab reads as a part")
     check(not hidden(engines, ".engines-card-panel >"),
           "negative pin: the parts are set apart by a line, none of them is folded away")
-    decided = declared(engines, '.engine-trust[data-t-state="decided"]')
-    check(decided.get("border") == "0" and decided.get("background") == "none",
-          "requests that are all decided: a quiet line, no frame and no ground")
-    waiting = declared(engines, ".engine-trust")
-    check("var(--ui-line)" in waiting.get("border", "") and waiting.get("background") == "var(--ui-well)",
-          "negative pin: a request that waits keeps its framed box — an administrator's word is asked there")
-    check(declared(engines, '.engines-trust:has(> .engine-trust[data-t-state="decided"])').get("margin-top") == "var(--ui-s2)",
-          "the quiet line stands closer to the incidents than a box did")
 
     # ── «Comments»: the feed first, the form behind its button.
     none = declared(comments, ".comment-none")

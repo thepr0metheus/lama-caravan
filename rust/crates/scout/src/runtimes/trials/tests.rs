@@ -9,6 +9,7 @@ use crate::cells::table::CellTable;
 use crate::commands::{NoAnswer, Ran, SystemCommands};
 use crate::models::files::SplitGguf;
 use crate::process::{LogPatterns, MemoryScope, ProcessParts};
+use crate::runtimes::installs::{EngineInstalls, RunningCell};
 use crate::tests::{ScopesHere, TestFolder};
 use os::clock::SystemClock;
 use rules::{CellDoor, TrialDevices, TrialHeldCard, TrialState, TrialVerdict};
@@ -259,7 +260,7 @@ impl Stand {
     fn begin(&self, plan: Value) {
         let mut body = Map::new();
         body.insert("trial".to_string(), plan);
-        self.trials.start(&body, None).unwrap();
+        self.trials.start(&body).unwrap();
     }
 
     fn ended(&self) -> (TrialVerdict, Value) {
@@ -652,7 +653,7 @@ fn held_trial(stand: &Stand, gpu_only: bool) -> [Value; 3] {
     std::fs::write(&gate, b"").unwrap();
     let mut body = Map::new();
     body.insert("trial".to_string(), stand.plan("hold", Some(2048), gpu_only));
-    stand.trials.start(&body, None).unwrap();
+    stand.trials.start(&body).unwrap();
     let choosing = stand.slim_until(|status| status["running"] == json!(true));
     std::fs::remove_file(&gate).unwrap();
     let runs = stand.slim_until(|status| !status["on"].is_null());
@@ -661,6 +662,48 @@ fn held_trial(stand: &Stand, gpu_only: bool) -> [Value; 3] {
     let ended = stand.slim_until(|status| status["done"] == json!(true));
     std::fs::remove_file(&release).unwrap();
     [choosing, runs, ended]
+}
+
+/// #715, В of the review of its plan (note 21439): a controller of before and this scout, 2.80.0, which installs nothing. `--back` returns
+/// the release that runs before the delivery, 2.2.30, which asks a scout's list, trial and removal as 2.2.25 does: `fleet/engine_trials.rs`,
+/// `fleet/engine_installs.rs`, `fleet/reports/` and `rules::TrialPlan` did not change between them. Each request goes to the part its
+/// handler hands it to, in the words that controller sends: the list is the report's `installedEngines`; a trial by hand is `{trial}`, the
+/// plan as `TrialPlan::json` writes it; a removal is `{engine, version}`, weighed against the trial that runs and the cells. A version a trial
+/// or a cell runs on is refused 409 in the scout's words, which the controller says on; a free version is removed.
+#[test]
+fn a_controller_of_before_lists_tries_and_removes_a_version_here_as_it_did() {
+    let stand = Stand::new("trial-controller-of-before", 24_000);
+    let installs = EngineInstalls::new(&stand.test.path.join("engines"));
+    installs.look();
+    let folder = stand.test.path.join("engines/sample/1.0");
+    let row = installs.installed()[0].clone();
+    assert_eq!(
+        (row["engine"].clone(), row["version"].clone(), row["state"].clone(), row["path"].clone()),
+        (json!("sample"), json!("1.0"), json!("installed"), json!(folder.display().to_string())),
+        "{row}"
+    );
+    let plan = TrialPlan::read(&stand.plan("hold", Some(2048), true)).unwrap();
+    let asked = Coerce::fields(&json!({"trial": plan.json()}));
+    assert_eq!(stand.trials.start(&asked).unwrap()["running"], json!(true));
+    let trying = stand.trials.running_tag();
+    let refused = installs.uninstall("sample", "1.0", &[], trying.as_deref()).unwrap_err();
+    assert_eq!((refused.status, refused.message.as_str()), (409, "the trial of sample@1.0 is running: it ends first"));
+    std::fs::write(folder.join("release"), b"").unwrap();
+    let ended = stand.slim_until(|status| status["done"] == json!(true));
+    assert_eq!(ended["verdict"]["state"], json!("passed"), "{ended}");
+    let cell = RunningCell {
+        id: "c22007".to_string(),
+        model: "held.gguf".to_string(),
+        command_lines: vec![format!("python3 {}/engine.py 22007 chat", folder.display())],
+    };
+    let refused = installs.uninstall("sample", "1.0", &[cell], stand.trials.running_tag().as_deref()).unwrap_err();
+    assert_eq!(
+        (refused.status, refused.message.as_str()),
+        (409, "the cell c22007 (held.gguf) runs on sample@1.0: stop it first")
+    );
+    let removed = installs.uninstall("sample", "1.0", &[], stand.trials.running_tag().as_deref()).unwrap();
+    assert_eq!((removed["removed"].clone(), removed["installed"].clone()), (json!(folder.display().to_string()), json!([])));
+    assert!(!folder.exists() && stand.test.path.join("engines/sample").is_dir(), "the version's folder goes, and nothing else");
 }
 
 /// Issue #362: a report names where the trial that runs is — the card the controller holds an on-demand group off, the group's own
@@ -733,21 +776,16 @@ fn a_model_the_machine_would_have_to_copy_and_a_version_not_installed_whole_are_
 }
 
 #[test]
-fn a_trial_is_refused_while_an_install_or_another_trial_runs_and_when_its_plan_does_not_read() {
+fn a_trial_is_refused_while_another_trial_runs_and_when_its_plan_does_not_read() {
     let stand = Stand::new("trial-busy", 24_000);
     let mut body = Map::new();
     body.insert("trial".to_string(), stand.plan("chat", Some(10), true));
-    let busy = stand.trials.start(&body, Some("other@2".to_string())).unwrap_err();
-    assert_eq!(
-        (busy.status, busy.message.as_str()),
-        (409, "an engine install is running: other@2 — the trial waits for its end")
-    );
     let mut bad = Map::new();
     bad.insert("trial".to_string(), json!({"engine": "sample"}));
-    assert_eq!(stand.trials.start(&bad, None).unwrap_err().status, 400);
-    assert_eq!(stand.trials.start(&Map::new(), None).unwrap_err().status, 400, "no trial at all");
-    stand.trials.start(&body, None).unwrap();
-    let again = stand.trials.start(&body, None).unwrap_err();
+    assert_eq!(stand.trials.start(&bad).unwrap_err().status, 400);
+    assert_eq!(stand.trials.start(&Map::new()).unwrap_err().status, 400, "no trial at all");
+    stand.trials.start(&body).unwrap();
+    let again = stand.trials.start(&body).unwrap_err();
     assert_eq!((again.status, again.message.as_str()), (409, "a trial is already running: sample@1.0"));
     while stand.trials.running_tag().is_some() {
         std::thread::sleep(Duration::from_millis(100));
@@ -968,63 +1006,6 @@ fn only_a_model_that_came_fails_a_trial_and_a_compiler_s_cache_is_allowed() {
         (vllm.download, vllm.said.as_str()),
         (true, "model weights: model.safetensors (6.0 MiB)"),
         "negative: weights that come to a compiler's cache are a download all the same"
-    );
-}
-
-#[test]
-fn an_install_handed_a_trial_tries_the_version_once_it_stands_whole() {
-    let stand = Stand::new("trial-after-install", 24_000);
-    let (home, run) = (stand.test.path.clone(), |folder: &Path, line: &str| {
-        let ran = std::process::Command::new("sh").args(["-c", line]).current_dir(folder).env("HOME", folder).output().unwrap();
-        assert!(ran.status.success(), "{line}: {}", String::from_utf8_lossy(&ran.stderr));
-        String::from_utf8_lossy(&ran.stdout).trim().to_string()
-    });
-    let repo = home.join("repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    std::fs::write(repo.join("engine.py"), ENGINE).unwrap();
-    run(
-        &repo,
-        "git init -q && git add engine.py && git -c user.name=t -c user.email=t@example.org commit -q -m one && git tag v1",
-    );
-    let commit = run(&repo, "git rev-parse HEAD");
-    let config = home.join("scout-config.json");
-    let installs = super::super::installs::EngineInstalls::new(
-        &home.join("engines"),
-        Arc::new(SystemCommands),
-        Arc::new(HttpClient::new()),
-        Arc::new(SystemClock::new()),
-        BTreeMap::from([("PATH".to_string(), std::env::var("PATH").unwrap()), ("HOME".to_string(), home.display().to_string())]),
-        Arc::new(ScoutConfig::load(&config).unwrap()),
-        None,
-    );
-    let mut trial = stand.plan("chat", Some(10), true);
-    trial["version"] = json!("v1");
-    let source = json!({"git": {"url": format!("file://{}", repo.display()), "tag": "v1", "commit": commit}});
-    let body = Coerce::fields(&json!({"plan": {"engine": "sample", "source": source}, "trial": trial}));
-    let trials = Arc::new(stand.trials);
-    installs.install(&body, Some(&trials)).unwrap();
-    let mut other = body.clone();
-    other["trial"]["version"] = json!("v2");
-    let refused = installs.install(&other, Some(&trials)).unwrap_err();
-    assert_eq!(refused.status, 400, "a trial of another version is no trial of this install: {}", refused.message);
-    for _ in 0..600 {
-        if trials.status()["done"] == json!(true) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let verdict = TrialVerdict::read(&trials.status()["verdict"]).unwrap();
-    assert_eq!((verdict.tag(), verdict.state), ("sample@v1".to_string(), TrialState::Passed), "{}", trials.status());
-    let lines = installs.status()["lines"].clone();
-    assert!(
-        lines.as_array().unwrap().iter().any(|line| line.as_str().unwrap_or("").starts_with("the trial of sample@v1 starts")),
-        "{lines}"
-    );
-    let without = Coerce::fields(&json!({"plan": {"engine": "sample", "source": source}, "trial": trial}));
-    assert_eq!(
-        installs.install(&without, None).unwrap_err().status,
-        500,
-        "an installer of no trials refuses one, never drops it"
     );
 }
 

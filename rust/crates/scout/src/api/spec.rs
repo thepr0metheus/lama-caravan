@@ -115,8 +115,6 @@ impl ApiSpec {
         }
         let ok = if route.kind() == RouteKind::Page {
             json!({"description": "The page.", "content": {Self::HTML: {"schema": {"type": "string"}}}})
-        } else if route.kind() == RouteKind::File {
-            json!({"description": "The file's bytes.", "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}})
         } else {
             json!({"description": format!("The answer. {}", Self::NOT_DESCRIBED), "content": {Self::JSON: {"schema": {"description": Self::NOT_DESCRIBED}}}})
         };

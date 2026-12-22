@@ -29,9 +29,10 @@ pub struct AgentIdentity {
     proof: String,
 }
 
-/// The events an agent's request leaves, each kind with a retention of its own. Permission checks (#358), refusals (#350) and
-/// engine looks (#462) each evict only older events of their own kind. Management events (account, token and grant changes) have
-/// no ceiling. A check evicted by newer checks leaves no trace: its ID then finds nothing, as the agent access documentation says.
+/// The events an agent's request leaves, each kind with a retention of its own. Permission checks (#358) and refusals (#350) each
+/// evict only older events of their own kind. The engine looks of before #715 (`look`, #462) stay in the journal as history.
+/// Management events (account, token and grant changes) have no ceiling. A check evicted by newer checks leaves no trace: its ID
+/// then finds nothing, as the agent access documentation says.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum RequestEvent {
     /// A permission check, `POST /api/agent/access-check`.
@@ -40,8 +41,6 @@ pub(super) enum RequestEvent {
     Operation,
     /// A request refused before any operation was opened.
     Refusal,
-    /// A completed engine inspection or package check, with no operation opened.
-    Look,
 }
 
 impl RequestEvent {
@@ -51,14 +50,13 @@ impl RequestEvent {
             Self::Check => "check",
             Self::Operation => "operation",
             Self::Refusal => "refusal",
-            Self::Look => "look",
         }
     }
 
     /// How many of the latest events of this kind the journal keeps.
     fn kept(self) -> usize {
         match self {
-            Self::Check | Self::Operation | Self::Refusal | Self::Look => 512,
+            Self::Check | Self::Operation | Self::Refusal => 512,
         }
     }
 }
@@ -82,7 +80,7 @@ impl AgentDocument {
         };
         let doc: Value = serde_json::from_slice(&raw).ok()?;
         let mut accounts = doc.get("accounts")?.as_array()?.clone();
-        let migration = retired_grants::RetiredBindingGrants::take(&mut accounts);
+        let migration = retired_grants::RetiredGrants::take(&mut accounts);
         let audit = doc.get("audit")?.as_array()?.clone();
         let mut ids = HashSet::new();
         let readable = accounts.iter().all(|row| {

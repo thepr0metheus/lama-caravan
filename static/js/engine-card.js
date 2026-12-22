@@ -6,12 +6,10 @@ import { CaravanIcon } from "./caravan-icons.js";
 // engine first, in a place that stands empty while none is, then `versionsHtml`: a row of «Machine · Version · State» for EVERY machine the
 // controller asked (EngineInstalled.fleet), so a machine that holds no package says so instead of going missing and a scout that keeps
 // silent about its installs is named, which is another absence — and, since #306, a row for every version a machine holds, the one its
-// assemblies start on marked, with the IDs that take it («Taken by: E5 · experts», #649) and an admin's «Delete version», and on the
-// machine «Update…» (engine-version-acts.js, the update window engine-update.js), and since #307 the guide of how both work, under «How it works»
-// (engine-update-guide.js), and since #223 the version's trial on that machine — how its last one went,
-// or that it has none, with an admin's «Run the trial» (engine-trial-view.js); under the table what the package offers beside its version, the copy on
-// the NAS (#225, engine-copy-view.js) in its own strip, and under it the machines' block, drawn for this engine with its levers and acts
-// (machine-engines.js). «Parameters»
+// assemblies start on marked, with the IDs that take it («Taken by: E5 · experts», #649) and an admin's «Delete version»
+// (engine-version-acts.js), and since #223 the version's trial on that machine — how its last one went,
+// or that it has none, with an admin's «Run the trial» (engine-trial-view.js); under the table what the package offers beside its version,
+// and under it the machines' block, drawn for this engine with its levers and acts (machine-engines.js). «Parameters»
 // (variant А «Пустота по центру») — how many parameters it carries, or, when it carries none, that emptiness named in a framed place of
 // its own with the way to /params in it; «Comments · N» — the engine's feed (engine-comments.js, the shared view of issue #226), its
 // count only once the feed is read; «Description» (variant А) — the passport: licence, who added it and when, the link with its tag and
@@ -19,19 +17,17 @@ import { CaravanIcon } from "./caravan-icons.js";
 // of its name and notes (EngineCatalogPage.editor); then `dangerHtml`: the way out of the caravan, the last thing on the tab.
 //
 // The band's one main button is what the engine's state asks for (#224): an engine of the catalog not added is added — its licence agreed
-// to —, an added one whose package says a source is installed on a machine; both open «＋ Add by link» at that step (engine-add.js). The
-// copy on the NAS is kept or not, with its pieces and the last check of their hashes, and an admin's save, check and delete; an added
-// engine leaves the caravan from the danger zone of its description. «Update…» stands only where the package offers a version to install
-// (EngineCard.updates), and a frozen package says its reason instead: a button that does nothing is an absence drawn as a function.
+// to in the confirm window (EnginesPage.addToCaravan, #715). The page installs no version: an agent does, by the words of the window
+// «Install an engine» in the block «Engine IDs» (#714), and the card offers no «Install on a machine…», no «Update…» and no copy on the
+// NAS since #715. An added engine leaves the caravan from the danger zone of its description.
 //
 // The states of an engine (the second round of mockups of #227, the owner's choice of 2026-11-30) are EngineState's, the one rule the
-// list's note reads too: the band says the most pressing — a version installing (its live log under its row, engine-install-log.js), a
-// version whose trial failed (its box under its row: where it stopped, the scout's words, what it means for assemblies, its last lines),
-// a version past the pin («Update…» in the band and a line of it at each machine that lacks it), a frozen package (its reason at the top
-// of the tab, «no update» where «Update…» stands for others), a machine on a version of its own.
+// list's note reads too: the band says the most pressing — a version installing (an older scout's install the controller no longer
+// follows), a version whose trial failed (its box under its row: where it stopped, the scout's words, what it means for assemblies, its
+// last lines), a version past the pin (a line of it at each machine that lacks it), a frozen package (its reason at the top of the tab), a
+// machine on a version of its own.
 import { EngineGroups } from "./engine-groups.js";
 import { EngineIdLabel } from "./engine-id-label.js";
-import { EngineInstaller } from "./engine-installer.js";
 import { EngineMark } from "./engine-mark.js";
 import { EngineNote } from "./engine-note.js";
 import { EngineState } from "./engine-state.js";
@@ -51,7 +47,7 @@ export class EngineCard {
    *  purpose (issue #298): the passport already says it in the «added by» row, and a second row saying the same is a fact with two homes. */
   static SOURCE_WORDS = { catalog: "enginesSourceCatalog", link: "enginesSourceLink", before: "" };
   /** The hook of each act on the versions (#306), by the act a press names (`data-engines-version-act`). */
-  static VERSION_HOOKS = { delete: "engines-version-delete", update: "engines-version-update", trial: "engines-version-trial-run" };
+  static VERSION_HOOKS = { delete: "engines-version-delete", trial: "engines-version-trial-run" };
 
   /** `catalog`: the owner of the selection and the editor (EngineCatalogPage); `standing`: an engine's id → where it stands on the fleet
    *  (EngineStanding); `machines`: an engine's id → the machines' drawing of it (MachineEngines.show); `failure`: the words the machines'
@@ -61,24 +57,18 @@ export class EngineCard {
    *  `assemblies`: an engine's id → how many assemblies of it the machines keep; `held`: (engine, hostId) → the assemblies of it on that
    *  machine by their names, `{read, names}` — `read` "read", or why they are not known (EngineStanding.standingOn, #481); `fleet`: an
    *  engine's id → every machine the controller asked, each with what it says of its package (EngineInstalled.fleet); `fleetState` /
-   *  `fleetWords`: how far that reading got, and the words it failed with; `copy`: an engine's row → the block of its copy on the NAS (EngineCopyView.html); `versionActs`: the acts
+   *  `fleetWords`: how far that reading got, and the words it failed with; `versionActs`: the acts
    *  on the versions (EngineVersionActs: `busy()` while a write is on its way, `refusal(id)` the words the last one on engine `id` was
    *  refused in, `trialOn(hostId)` the trial this page follows on a machine, #223); `need`: the version of the scout a thing takes, as
-   *  the controller says it (`trials`: a version's trial); `updateGuide`: the guide of an update (EngineUpdateGuide: `open()` whether its
-   *  block stands, `html()` the block; #307) — the tab of machines and versions asks with it, and a card given none has nothing to ask;
-   *  `ids`: the engine IDs (EngineIds: `known` once read, `takers(engine, version)`), who takes a version — a card given none says nobody
-   *  does only where the list is read, never where it is not; `installLog`: the installs the page follows (InstallLog: `rowHtml(engine, machine, version, cols)`, #227), none for a card given
-   *  none; `journal`: the journal of an agent's installs under the table (EngineJournalView: `html(row)`, an administrator's, #330), none for a card
-   *  given none; `now`: the moment, ms (a test's own). */
+   *  the controller says it (`trials`: a version's trial); `ids`: the engine IDs (EngineIds: `known` once read, `takers(engine, version)`),
+   *  who takes a version — a card given none says nobody does only where the list is read, never where it is not. */
   constructor({ catalog, standing = () => null, machines = () => "", failure = () => "", comments, anywhere = () => null,
                 installs = () => null, assemblies = () => 0, fleet = () => [], fleetState = () => "asking", fleetWords = () => "",
-                copy = () => "", versionActs = { busy: () => false, refusal: () => "", trialOn: () => null }, need = () => null,
-                held = () => ({ read: "asking", names: [] }),
-                updateGuide = null, installLog = null, journal = { html: () => "" }, ids = { known: false, takers: () => [] },
-                now = () => Date.now() } = {}) {
+                versionActs = { busy: () => false, refusal: () => "", trialOn: () => null }, need = () => null,
+                held = () => ({ read: "asking", names: [] }), ids = { known: false, takers: () => [] } } = {}) {
     if (!comments) throw new Error("EngineCard: needs the engines' comments");
-    Object.assign(this, { catalog, standing, machines, failure, comments, anywhere, installs, assemblies, fleet, fleetState, fleetWords, copy,
-                          held, versionActs, need, updateGuide, installLog, journal, ids, now });
+    Object.assign(this, { catalog, standing, machines, failure, comments, anywhere, installs, assemblies, fleet, fleetState, fleetWords,
+                          held, versionActs, need, ids });
     this.tab = "machines";
   }
 
@@ -106,12 +96,12 @@ export class EngineCard {
     return `${said}<table class="engines-versions" data-t="engines-card-versions" data-t-state="read">`
       + `<caption class="engines-versions-title">${escapeHtml(t("enginesVersionsTitle"))}</caption>`
       + `<thead><tr>${head}</tr></thead>${machines.map((one) => this.machineVersionsHtml(row, one, admin)).join("")}</table>`
-      + this.idsHintHtml() + this.offerHtml(row) + this.journal.html(row);
+      + this.idsHintHtml() + this.offerHtml(row);
   }
 
   /** One machine's rows of that table, in a body of their own: a row per version it holds, or one row that says it holds none or that its
    *  scout says nothing of its packages; under them the machine's foot — what its assemblies start on when that is not one of the rows
-   *  (a chosen version it lost, the package's version it lacks), and an admin's «Update…» and «Follow the package's version». */
+   *  (a chosen version it lost, the package's version it lacks), and the versions past the pin it lacks. */
   machineVersionsHtml(row, one, admin) {
     const host = escapeHtml(String(one.hostId));
     const rows = one.versions.length ? one.versions.map((version) => this.versionRowHtml(row, one, version, admin))
@@ -137,20 +127,15 @@ export class EngineCard {
     // A failed trial is told in its own box under the row (#227): the row keeps its badge and its day, the box the rest and the acts.
     const boxed = tried?.state === "failed";
     const trial = tried ? EngineTrialView.cellHtml(one, row.id, version.version, followed, this.need("trials"), { brief: boxed }) : "—";
-    // Who installed this version through the controller (#330): a line under the version where the controller names an author, none where it does not.
-    const by = version ? EngineInstaller.html(EngineInstaller.read(one.installers, row.id, version.version)) : "";
     const takes = version?.state === "installed" ? this.takesHtml(row, one, version) : "";
     const acts = admin ? `<td class="engines-version-acts">${version ? this.versionActsHtml(row, one, version, inUse, { boxed }) : ""}</td>` : "";
-    const since = version?.state === "installing" ? EngineState.started(one, row.id, version.version) : null;
-    const when = since !== null ? ` · ${t("enginesInstallSince", { time: Dating.of(lang).time(since) })}` : "";
     const cols = admin ? 5 : 4;
     const box = boxed ? `<tr class="engines-version-sub" data-t="engines-version-trial-row" data-t-id="${escapeHtml(`${one.hostId}:${version.version}`)}">`
       + `<td colspan="${cols}">${EngineTrialView.boxHtml(one, row.id, version.version, tried.record, admin ? this.trialActsHtml(row, one, version) : "")}</td></tr>` : "";
-    const log = version?.state === "installing" && this.installLog ? this.installLog.rowHtml(row.id, one, version.version, cols) : "";
     return `<tr data-t="engines-version-row" data-t-id="${escapeHtml(String(one.hostId))}" data-t-state="${escapeHtml(state)}">`
       + `<td><span class="engines-version-dot" aria-hidden="true"></span>${escapeHtml(String(one.machine))}</td>`
-      + `<td>${version ? `<code>${escapeHtml(version.version)}</code>${mark}${by}${takes}` : "—"}</td>`
-      + `<td>${escapeHtml(words + when)}${error}</td><td>${trial}</td>${acts}</tr>${box}${log}`;
+      + `<td>${version ? `<code>${escapeHtml(version.version)}</code>${mark}${takes}` : "—"}</td>`
+      + `<td>${escapeHtml(words)}${error}</td><td>${trial}</td>${acts}</tr>${box}`;
   }
 
   /** Whether the assemblies of machine `one` start on `version`, as the controller says it. */
@@ -252,8 +237,8 @@ export class EngineCard {
 
   /** The foot of a machine that holds versions: what its assemblies start on when it is none of its rows — a chosen version it does not
    *  have whole, or the package's version it lacks with no other chosen (a start is refused either way) —, why an admin cannot remove the
-   *  version in use where only its assemblies are in the way (`removal`), and an admin's «Update…» (where the package offers a version to
-   *  install: `EngineCard.updates`). None for a machine that holds no version: its first install is the band's. */
+   *  version in use where only its assemblies are in the way (`removal`), and the versions past the pin it lacks. None for a machine that
+   *  holds no version. */
   machineFootHtml(row, one, admin) {
     if (!one.versions.length) return "";
     const host = escapeHtml(String(one.hostId));
@@ -270,22 +255,9 @@ export class EngineCard {
     if (kept?.why) {
       parts.push(`<p class="engines-card-hint" data-t="engines-version-note" data-t-id="${host}" data-t-state="${kept.state}">${escapeHtml(kept.why)}</p>`);
     }
-    const busy = this.versionActs.busy();
-    const attrs = (act) => `data-engines-version-act="${act}" data-engines-version-engine="${escapeHtml(row.id)}" data-engines-version-host="${host}"`
-      + ` data-engines-focus="version-${act}:${host}" data-t="${EngineCard.VERSION_HOOKS[act]}" data-t-id="${host}"`;
-    const update = (kind) => new Button({ kind, text: t("enginesVerUpdate"), attrs: attrs("update"), disabled: busy }).html();
-    // The versions past the pin this machine lacks (#227), each in a line of its own: its day, the package's words of it, and «Update…»
-    // on the first the caravan installs — or that its archive is not pinned yet. A frozen package names none, and says so where the
-    // button stands for others.
-    const newer = this.newerFor(row, one);
-    const offered = newer.find((version) => version.installs) || null;
-    parts.push(...newer.map((version) => this.newerHtml(version, admin && version === offered ? update("main") : "")));
-    if (row.versions?.from === "frozen") {
-      parts.push(`<p class="engines-card-hint engines-version-frozen" data-t="engines-version-frozen" data-t-id="${host}">${escapeHtml(t("enginesVerFrozen"))}</p>`);
-    }
-    const acts = [];
-    if (admin && EngineCard.updates(row) && !offered) acts.push(update("plain"));
-    if (acts.length) parts.push(`<span class="engines-version-machine-acts">${acts.join("")}</span>`);
+    // The versions past the pin this machine lacks (#227), each in a line of its own: its day and the package's words of it. A frozen
+    // package names none: its reason stands at the top of the tab, once.
+    parts.push(...this.newerFor(row, one).map((version) => this.newerHtml(version)));
     if (!parts.length) return "";
     return `<tr class="engines-version-foot" data-t="engines-version-foot" data-t-id="${host}"><td colspan="${admin ? 5 : 4}">${parts.join("")}</td></tr>`;
   }
@@ -296,17 +268,7 @@ export class EngineCard {
     return !!row?.package || !!row?.version;
   }
 
-  /** Whether the package of engine `row` offers a version to install beside its own, as its row says it (`versions`, VersionOffer): the
-   *  tags of its repository, or a version past its pin that the caravan installs. An engine not added installs nothing; a frozen package
-   *  offers none, and says why (`offerHtml`). */
-  static updates(row) {
-    const offer = row?.versions;
-    if (!row?.added || typeof row.added !== "object" || !offer) return false;
-    if (offer.from === "tags") return true;
-    return offer.from === "newer" && (offer.newer || []).some((one) => one?.installs === true);
-  }
-
-  /** What the package offers beside its version, in one line under the table: that the tags of its repository are listed by «Update…»,
+  /** What the package offers beside its version, in one line under the table: that the versions past it are the tags of its repository,
    *  or that its versions come from the caravan's catalog and none is named past its own. The versions it names past its pin stand at the
    *  machines that lack them and in the band, and a frozen package's reason at the top of the tab (#227): one fact, one place. Nothing
    *  for a package that says no source. */
@@ -326,8 +288,7 @@ export class EngineCard {
     if (!row?.added || typeof row.added !== "object" || row.versions?.from !== "newer") return [];
     const held = new Set(one.versions.filter((version) => ["installed", "installing"].includes(version.state)).map((version) => version.version));
     return (Array.isArray(row.versions.newer) ? row.versions.newer : []).filter((version) => version?.version && !held.has(String(version.version)))
-      .map((version) => ({ version: String(version.version), released: String(version.released || ""), notes: String(version.notes || ""),
-                           installs: version.installs === true }));
+      .map((version) => ({ version: String(version.version), released: String(version.released || ""), notes: String(version.notes || "") }));
   }
 
   /** A day as a package writes it (`2026-11-26`) in the page's language; other words as they are. */
@@ -335,26 +296,23 @@ export class EngineCard {
     return /^\d{4}-\d{2}-\d{2}$/.test(released) ? Dating.of(lang).date(new Date(`${released}T12:00:00Z`)) : released;
   }
 
-  /** One version past the pin at a machine (#227): its mark, its version, its day, the package's words of it, and `act` — «Update…», or
-   *  that the caravan does not install it yet. */
-  newerHtml(version, act) {
-    const tail = act || (version.installs ? "" : `<span class="engines-version-newer-why">${escapeHtml(t("enginesVerNewerUnpinned"))}</span>`);
-    return `<div class="engines-version-newer" data-t="engines-version-newer" data-t-id="${escapeHtml(version.version)}" data-t-state="${version.installs ? "installs" : "unpinned"}">`
+  /** One version past the pin at a machine (#227): its mark, its version, its day and the package's words of it. */
+  newerHtml(version) {
+    return `<div class="engines-version-newer" data-t="engines-version-newer" data-t-id="${escapeHtml(version.version)}">`
       + `${new Badge({ tone: "act", icon: "newer", text: t("enginesVerNewer") }).html()}<code>${escapeHtml(version.version)}</code>`
       + `${version.released ? `<span class="engines-version-newer-day">${escapeHtml(EngineCard.day(version.released))}</span>` : ""}`
-      + `${version.notes ? `<span class="engines-version-newer-notes">${escapeHtml(version.notes)}</span>` : ""}`
-      + `${tail ? `<span class="engines-version-machine-acts">${tail}</span>` : ""}</div>`;
+      + `${version.notes ? `<span class="engines-version-newer-notes">${escapeHtml(version.notes)}</span>` : ""}</div>`;
   }
 
   /** A frozen package's reason (#227, the owner's choice of 2026-11-30), at the top of the tab of machines and versions: on which version
-   *  it stays, why in its own words (`frozen.why`), and that no other version installs. "" for a package that is not frozen. */
+   *  it stays and why, in its own words (`frozen.why`). "" for a package that is not frozen. */
   frozenHtml(row) {
     if (row.versions?.from !== "frozen") return "";
     const why = row.versions.why ? `<p class="engines-frozen-why"><span class="engines-frozen-label">${escapeHtml(t("enginesFrozenWhy"))}</span>`
       + `<span data-t="engines-frozen-why">${escapeHtml(row.versions.why)}</span></p>` : "";
     return `<div class="engines-frozen" data-t="engines-frozen" data-t-state="frozen"><div class="engines-frozen-head">`
       + `<span class="engines-frozen-mark" aria-hidden="true">${CaravanIcon.html("frozen")}</span><strong>${escapeHtml(t("enginesFrozenTitle", { version: row.version || "—" }))}</strong></div>`
-      + why + `<p class="engines-card-hint">${escapeHtml(t("enginesFrozenNoUpdate"))}</p></div>`;
+      + why + `</div>`;
   }
 
   /** Shows tab `tab`; a word that names no tab is refused (false), never guessed into one. */
@@ -393,12 +351,12 @@ export class EngineCard {
   /** Where the engine stands, in one line: not added (and the assemblies that wait for it), on how many machines — or that this page does
    *  not show it, that the machines are being read or could not be, that there are none, that it is added and stands on none. A catalog
    *  group runs nowhere, and says that; a package that no longer reads says why. The one main button (an admin's) is what its state asks
-   *  for: added, or installed on a machine — the latter only for a package that says where the engine comes from.
+   *  for: an engine not added is added. A version is installed by an agent (#714), not from the band (#715).
    *
    *  Over the fleet the band says the most pressing state of the engine (EngineState.main, #227): a version installing takes the band —
-   *  which version, where, how long, what its assemblies run on meanwhile, and no button: waiting is no act —; a failed trial takes it
-   *  too, with «Run the trial again»; a version past the pin, a frozen package and a machine aside keep the band of where it stands and
-   *  add their line under it, «Update…» first where one machine holds the engine. */
+   *  which version, where, what its assemblies run on meanwhile, and no button: waiting is no act —; a failed trial takes it too, with
+   *  «Run the trial again»; a version past the pin, a frozen package and a machine aside keep the band of where it stands and add their
+   *  line under it. */
   bandHtml(row) {
     const band = (tone, title, state, sub = "", action = "") =>
       new Band({ tone, title, sub, action, attrs: `data-t="engines-card-band" data-t-state="${state}"` }).html();
@@ -412,9 +370,7 @@ export class EngineCard {
     }
     const main = EngineState.read(row, this.fleet(row.id), this.fleetState())?.main() || null;
     if (main?.kind === "installing") {
-      const minutes = main.startedAt !== null ? Math.max(0, Math.floor((this.now() / 1000 - main.startedAt) / 60)) : null;
-      const title = t("enginesBandInstalling", { version: main.version, machine: main.machine })
-        + (minutes !== null ? ` · ${t("enginesBandInstallingFor", { min: minutes })}` : "");
+      const title = t("enginesBandInstalling", { version: main.version, machine: main.machine });
       const use = this.fleet(row.id).find((one) => one.hostId === main.hostId)?.use;
       const keeps = use?.version && ["chosen", "pin"].includes(use.state) ? escapeHtml(t("enginesBandInstallingKeeps", { version: use.version })) : "";
       return band("busy", title, "installing", keeps);
@@ -428,28 +384,24 @@ export class EngineCard {
     }
     const where = this.whereHtml(row);
     const note = main ? this.bandNoteHtml(row, main) : "";
-    const update = admin && main?.kind === "newer" && where.install ? this.bandUpdateHtml(row) : "";
-    const install = admin && where.install && row.version && !row.unreadable
-      ? this.actHtml(row, "install", "enginesInstallOn", update ? "plain" : "main") : "";
-    return band(where.tone, where.title, where.state, note, update + install);
+    return band(where.tone, where.title, where.state, note);
   }
 
-  /** Where the added engine stands on the fleet, `{tone, title, state, install}` — `install` whether the band offers to install it: not
-   *  while the machines are read, could not be, or are none. */
+  /** Where the added engine stands on the fleet, `{tone, title, state}`. */
   whereHtml(row) {
     const standing = this.standing(row.id);
     if (standing?.known) {
-      if (standing.read === "asking") return { tone: "idle", title: t("enginesMachinesReading"), state: "reading", install: false };
-      if (standing.read === "failed") return { tone: "bad", title: this.failure() || t("enginesMachinesUnread"), state: "failed", install: false };
-      if (!standing.total) return { tone: "idle", title: t("headerMachinesNone"), state: "none", install: false };
+      if (standing.read === "asking") return { tone: "idle", title: t("enginesMachinesReading"), state: "reading" };
+      if (standing.read === "failed") return { tone: "bad", title: this.failure() || t("enginesMachinesUnread"), state: "failed" };
+      if (!standing.total) return { tone: "idle", title: t("headerMachinesNone"), state: "none" };
       return { tone: standing.count ? "good" : "idle", title: t("enginesBandStands", { n: standing.count, m: standing.total }),
-               state: standing.count ? "stands" : "absent", install: true };
+               state: standing.count ? "stands" : "absent" };
     }
     const installs = this.installs(row.id);
-    if (installs?.n) return { tone: "good", title: t("enginesBandStands", { n: installs.n, m: installs.m }), state: "stands", install: true };
+    if (installs?.n) return { tone: "good", title: t("enginesBandStands", { n: installs.n, m: installs.m }), state: "stands" };
     const anywhere = this.anywhere(row.id);
-    if (anywhere === false) return { tone: "idle", title: t("enginesBandAddedNowhere"), state: "nowhere", install: true };
-    return { tone: "idle", title: t("enginesBandNotShown"), state: "unknown", install: true };
+    if (anywhere === false) return { tone: "idle", title: t("enginesBandAddedNowhere"), state: "nowhere" };
+    return { tone: "idle", title: t("enginesBandNotShown"), state: "unknown" };
   }
 
   /** The line a state adds under the band (#227): the version past the pin and its day, the frozen package, the machine aside. */
@@ -462,21 +414,9 @@ export class EngineCard {
     return words ? `<span class="engines-band-note" data-t="engines-card-band-note" data-t-state="${main.kind}">${["frozen", "newer"].includes(main.kind) ? CaravanIcon.html(main.kind) + " " : ""}${escapeHtml(words())}</span>` : "";
   }
 
-  /** «Update…» in the band (#227): where exactly one machine holds a version of the engine, the window opens on it; where several do,
-   *  each machine's line carries its own, and the band does not pick one for the person. */
-  bandUpdateHtml(row) {
-    if (!EngineCard.updates(row)) return "";
-    const holders = this.fleet(row.id).filter((one) => one.versions.some((version) => version.state === "installed"));
-    if (holders.length !== 1) return "";
-    const host = escapeHtml(String(holders[0].hostId));
-    return new Button({ kind: "main", text: t("enginesVerUpdate"), disabled: this.versionActs.busy(),
-      attrs: `data-engines-version-act="update" data-engines-version-engine="${escapeHtml(row.id)}" data-engines-version-host="${host}"`
-        + ` data-engines-focus="act:update" data-t="engines-card-act" data-t-id="update"` }).html();
-  }
-
-  /** The band's button: `act` (add | install) for engine `row`, in the words `key`; the main one unless another is (`kind`). */
-  actHtml(row, act, key, kind = "main") {
-    return new Button({ kind, text: t(key),
+  /** The band's button: `act` (add) for engine `row`, in the words `key`. */
+  actHtml(row, act, key) {
+    return new Button({ kind: "main", text: t(key),
       attrs: `data-engines-act="${act}" data-engines-act-id="${escapeHtml(row.id)}" data-engines-focus="act:${act}" data-t="engines-card-act" data-t-id="${act}"` }).html();
   }
 
@@ -558,10 +498,9 @@ export class EngineCard {
       + ` aria-label="${escapeHtml(t(EngineCard.TAB_WORDS[this.tab]))}">${body}</div>`;
   }
 
-  /** «Machines and versions»: first «How it works», the guide of an update (#307), where an admin asks for it; then the comments pinned on
-   *  the engine — their place stands empty while there are none, so a feed that lands fills it where it is —, then the versions of its
-   *  package on every machine the caravan asked, then the copy on the NAS (in a place of its own, which its job's lines redraw alone), then
-   *  the machines' boxes. A catalog group is launched by nobody and keeps no package: it is left its own words rather than a table of «no
+  /** «Machines and versions»: the comments pinned on the engine first — their place stands empty while there are none, so a feed that
+   *  lands fills it where it is —, then the versions of its
+   *  package on every machine the caravan asked, then the machines' boxes. A catalog group is launched by nobody and keeps no package: it is left its own words rather than a table of «no
    *  package» for every machine. The boxes of the machines the board draws belong to an engine a machine's report says (EngineStanding:
    *  llama.cpp, PrismML, the engines next to the cells); of any other engine the table of versions above is where it stands, and the tab
    *  draws no box and no sentence that it does not show it (#499: «the page does not show where this engine stands» stood under the
@@ -570,18 +509,7 @@ export class EngineCard {
     const engine = EngineGroups.engine(row);
     const boxes = row.registered && this.standing(row.id)?.known !== false;
     const versions = engine ? this.versionsHtml(row) : "";
-    const copy = engine ? this.copy(row) : "";
-    // The guide names the window «Update…» and the panel of the llama.cpp build, and both stand in this tab: an engine the caravan does not
-    // launch has neither, nor has an engine of no package (#499), and a person who cannot act cannot install a version, so the asking is an
-    // admin's on a launched engine of a package only. A card given no guide has nothing to ask with: no button, and no block to ask for.
-    const ask = engine && row.registered && EngineCard.packaged(row) && this.catalog.admin() && this.updateGuide
-      ? new Button({ kind: "quiet", icon: "book", text: t("engineAddGuideOpen"),
-          attrs: `data-engines-update-guide data-engines-focus="update-guide" data-t="engines-update-guide-toggle"`
-            + ` aria-expanded="${this.updateGuide.open()}"` }).html()
-        + (this.updateGuide.open() ? this.updateGuide.html() : "")
-      : "";
-    return ask + `<div class="engines-pinned" data-engines-pinned>${this.comments.pinnedHtml(row.id)}</div>${engine ? this.frozenHtml(row) : ""}${versions}`
-      + (engine ? `<div data-engines-copy>${copy}</div>` : "")
+    return `<div class="engines-pinned" data-engines-pinned>${this.comments.pinnedHtml(row.id)}</div>${engine ? this.frozenHtml(row) : ""}${versions}`
       + (boxes ? this.machines(row.id) : engine ? "" : `<p class="machine-side-none">${escapeHtml(t("enginesMachinesGroup"))}</p>`);
   }
 

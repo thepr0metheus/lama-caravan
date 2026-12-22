@@ -1,80 +1,88 @@
-//! #648 removes the binding grant without replacing it with a wider alias grant.
+//! Grants of actions the controller no longer has, taken out of the accounts as the document is read, before its strict reading: a
+//! grant of an action the table of rights does not know closes the whole document (503 for every agent and for the panel). #648
+//! removed the binding grant without replacing it with a wider alias grant. #715 removed the agent's install of an engine through
+//! the controller (`engines.install`): an agent installs an engine itself since #714. The journal keeps what it said of them:
+//! history is no grant.
 
 use super::{AgentDocument, AtomicFile};
 use serde_json::Value;
 use std::path::Path;
 
-pub(super) struct RetiredBindingGrants {
-    changed: bool,
-    lost_writers: Vec<String>,
+/// An action no longer granted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RetiredAction {
+    action: &'static str,
+    /// The extension of the copy of the document from before its grants left: written once, never over an earlier copy.
+    copy: &'static str,
+    /// The grant that still lets an account do what the retired one did, and its words: an account left without it is named, and
+    /// never given one (#648). None where nothing replaces the action.
+    heir: Option<(&'static str, &'static str)>,
 }
 
-impl RetiredBindingGrants {
+/// The grants of retired actions taken out of the accounts, and what the log says of them once the document is written.
+pub(super) struct RetiredGrants {
+    taken: Vec<RetiredAction>,
+    notes: Vec<String>,
+}
+
+impl RetiredGrants {
+    const ACTIONS: [RetiredAction; 2] = [
+        RetiredAction {
+            action: "bindings.write",
+            copy: "json.bak-before-alias-grants",
+            heir: Some(("aliases.write", "alias writing")),
+        },
+        RetiredAction { action: "engines.install", copy: "json.bak-before-engine-install-grants", heir: None },
+    ];
+
     pub(super) fn take(accounts: &mut [Value]) -> Self {
-        let mut migration = Self { changed: false, lost_writers: Vec::new() };
-        for row in accounts {
-            if let Some(grants) = row.get_mut("grants").and_then(Value::as_array_mut) {
+        let mut retired = Self { taken: Vec::new(), notes: Vec::new() };
+        let action_of = |grant: &Value| grant.get("action").and_then(Value::as_str).map(str::to_string);
+        for retiring in Self::ACTIONS {
+            for row in accounts.iter_mut() {
+                let agent = format!("{} ({})", super::Coerce::text(row.get("name")), super::Coerce::text(row.get("id")));
+                let Some(grants) = row.get_mut("grants").and_then(Value::as_array_mut) else { continue };
                 let before = grants.len();
-                grants.retain(|grant| grant.get("action").and_then(Value::as_str) != Some("bindings.write"));
-                if grants.len() != before {
-                    migration.changed = true;
-                    if !grants.iter().any(|grant| grant.get("action").and_then(Value::as_str) == Some("aliases.write")) {
-                        let label = super::Coerce::text(row.get("name"));
-                        let id = super::Coerce::text(row.get("id"));
-                        migration.lost_writers.push(format!("{label} ({id})"));
+                grants.retain(|grant| action_of(grant).as_deref() != Some(retiring.action));
+                let gone = before.saturating_sub(grants.len());
+                if gone == 0 {
+                    continue;
+                }
+                if !retired.taken.contains(&retiring) {
+                    retired.taken.push(retiring);
+                }
+                match retiring.heir {
+                    Some((heir, words)) if !grants.iter().any(|grant| action_of(grant).as_deref() == Some(heir)) => {
+                        retired.notes.push(format!("agent access: removed the last {words} grant from {agent}"));
                     }
+                    Some(_) => {}
+                    None => retired.notes.push(format!("agent access: removed {gone} {} grant(s) from {agent}", retiring.action)),
                 }
             }
         }
-        migration
+        retired
     }
 
+    /// The copies first, each of the bytes as they were read, then the file: a copy that cannot be written leaves the file as it was,
+    /// and the document unread rather than changed with no copy of before.
     pub(super) fn keep(self, path: &Path, old: &[u8], doc: &AgentDocument) -> Option<()> {
-        if !self.changed {
+        if self.taken.is_empty() {
             return Some(());
         }
-        let backup = path.with_extension("json.bak-before-alias-grants");
-        let saved = if backup.is_file() { Ok(()) } else { AtomicFile::write_private(&backup, old) };
-        if let Err(error) = saved.and_then(|()| AtomicFile::write_private(path, doc.text().as_bytes())) {
-            plumbing::Log::line(&format!("agent access: could not retire the old binding grants: {error}"));
+        let copied = self.taken.iter().try_for_each(|retired| {
+            let copy = path.with_extension(retired.copy);
+            if copy.is_file() { Ok(()) } else { AtomicFile::write_private(&copy, old) }
+        });
+        if let Err(error) = copied.and_then(|()| AtomicFile::write_private(path, doc.text().as_bytes())) {
+            plumbing::Log::line(&format!("agent access: could not retire the old grants: {error}"));
             return None;
         }
-        for agent in self.lost_writers {
-            plumbing::Log::line(&format!("agent access: removed the last alias writing grant from {agent}"));
+        for note in self.notes {
+            plumbing::Log::line(&note);
         }
         Some(())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "test fixture checks fail at the mismatched record")]
-    use crate::store::agent_access::AgentAccess;
-    use crate::tests::TestFolder;
-    use serde_json::{Value, json};
-
-    #[test]
-    fn retiring_binding_grants_preserves_tokens_and_does_not_promote_writers() {
-        let folder = TestFolder::new("agent-retired-grants");
-        let path = folder.path.join("agent-access.json");
-        let access = AgentAccess::open(path.clone());
-        let account = access.create("operator", "Binding writer", 1_000).unwrap();
-        let id = account["account"]["id"].as_str().unwrap();
-        let issued = access.issue("operator", id, 1, 9_000, 1_000).unwrap();
-        let token = issued["token"].as_str().unwrap();
-        drop(access);
-
-        let mut old: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        let read = json!({"action": "params.read", "target": {"groupId": "tabChat"}});
-        old["accounts"][0]["grants"] = json!([read,
-            {"action": "bindings.write", "target": {"groupId": "tabChat", "hostId": "box", "engineId": "llama-server"}}]);
-        let old = old.to_string();
-        std::fs::write(&path, &old).unwrap();
-
-        let access = AgentAccess::open(path.clone());
-        let identity = access.identify(&format!("Bearer {token}"), 1_001).unwrap().unwrap();
-        assert_eq!(identity.grants, [read]);
-        assert_eq!(std::fs::read_to_string(path.with_extension("json.bak-before-alias-grants")).unwrap(), old);
-        assert!(!std::fs::read_to_string(path).unwrap().contains("bindings.write"));
-    }
-}
+mod tests;

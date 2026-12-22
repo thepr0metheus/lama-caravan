@@ -1,6 +1,6 @@
 //! Who did a thing the controller keeps (#390): an operator's account by its user name, or an agent's account by its ID and name. A
-//! download job (#291) and an engine's version installed (`EngineInstallers`) say it in these words,
-//! so a page reads one shape wherever it shows who did a thing.
+//! download job (#291) and an engine ID's adapter (its writer and its reviewer, #714) say it in these words, so a page reads one shape
+//! wherever it shows who did a thing. The record of who installed an engine's version went with the caravan's installs in #715.
 
 use serde_json::{Value, json};
 

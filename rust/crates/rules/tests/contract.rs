@@ -1147,29 +1147,6 @@ fn homes_before() {
     }
 }
 
-/// Whether a copy of an engine's version is kept on the NAS (issue #225), by the SPDX licence of its package: the rule, not a field.
-#[test]
-fn engine_copy_licence() {
-    let data = table("engine_copy_licence");
-    for case in rows(&data, "cases") {
-        let said = rules::CopyLicence::judge(text(&case["spdx"]).unwrap());
-        let kept = case["kept"].as_bool().unwrap_or_else(|| panic!("kept: not said of {case}"));
-        match said {
-            Ok(()) => assert!(kept, "{}: kept, and the case says not", case["say"]),
-            Err(refusal) => {
-                assert!(!kept, "{}: refused ({refusal}), and the case keeps it", case["say"]);
-                assert_eq!(
-                    (json!(refusal.why.word()), json!(refusal.id)),
-                    (case["why"].clone(), case["id"].clone()),
-                    "{}",
-                    case["say"]
-                );
-                assert!(!refusal.to_string().is_empty(), "a refusal says itself in words");
-            }
-        }
-    }
-}
-
 /// What makes a folder one NLLB checkpoint (issue #228), by the transformers rule of the translator's table alone (#437): each case's
 /// files as a reader would find them — a file with text whole, one with none empty — and its index read by the rule's own reading. The
 /// same cases run over real folders through the controller's reader (admin's contract test) and through the cell's server

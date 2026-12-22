@@ -1,6 +1,7 @@
 //! The engines' folders on this machine, `~/engines/<id>/<version>`, and the mark that makes one the installer's: `.caravan-engine.json`
-//! in it, written when its install starts and again when it ends. A folder with no mark is not the installer's — an engine's home of
-//! before (`~/engines/vllm` is a venv, issue #7) or the owner's own — and is neither listed nor removed.
+//! in it, which whoever installs the version writes — an agent since #715, by the words of the window «Поставить движок» (#714); the
+//! scout up to 2.79.0. A folder with no mark is not the installer's — an engine's home of before (`~/engines/vllm` is a venv, issue #7) or
+//! the owner's own — and is neither listed nor removed.
 
 use crate::models::Walk;
 use rules::{Coerce, EngineFolder};
@@ -12,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 /// What a version's mark says of its install.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkState {
-    /// Its install runs, or ran until the scout stopped under it.
+    /// Its install began and did not end: the scout runs none since 2.80.0 (#715), so the listing says it `interrupted`.
     Installing,
     /// Installed whole.
     Installed,
@@ -61,37 +62,20 @@ impl EngineShelf {
         self.root.join(engine).join(version)
     }
 
-    /// What stands in `engine`'s folder that is no version of its package: a folder with no mark, a file, a hidden one — the home of before
-    /// of an engine installed before it had a package (`~/engines/basalt/releases`, a venv that is `~/engines/moonshine` itself). The first
-    /// of them by name; none when the folder holds versions alone, or is not there. A version installed among them would mix two installs
-    /// in one folder, and removing the old one would take the version with it (`rules::EngineHome`). The folder of `version` itself is
-    /// left to the install of it, which says what stands there in its own words.
-    pub fn stray(&self, engine: &str, version: &str) -> Option<PathBuf> {
-        Self::strays(&self.root.join(engine), Some(version)).into_iter().next()
-    }
-
     /// The home of before `~/engines/<name>` — where the rule of an engine's home placed a new one before the engine had a package
     /// (`rules::EngineHome::Root`; its names, `rules::HomesBefore`) —, when one stands there: a folder that is no version itself, holding
-    /// something that is no version of a package, by the installer's own reading (`stray`). None for a folder of versions alone, an empty
-    /// one, a version's own folder, or none: what the installer would put a version beside is what stands.
+    /// something that is no version of a package (`strays`). None for a folder of versions alone, an empty one, a version's own folder, or
+    /// none: what a version would be put beside is what stands.
     pub fn home_before(&self, name: &str) -> Option<PathBuf> {
         let folder = self.root.join(name);
-        (Self::mark(&folder).is_none() && !Self::strays(&folder, None).is_empty()).then_some(folder)
+        (Self::mark(&folder).is_none() && Self::strays(&folder)).then_some(folder)
     }
 
-    /// What stands in `folder` that is no version of a package — a folder with no mark, a file, a hidden one —, by name; the entry named
-    /// `except`, a version's own folder, left out.
-    fn strays(folder: &Path, except: Option<&str>) -> Vec<PathBuf> {
+    /// Whether something stands in `folder` that is no version of a package: a folder with no mark, a file, a hidden one.
+    fn strays(folder: &Path) -> bool {
         // absent-ok: a folder that is not there, or cannot be read, holds nothing that stands.
-        let Ok(entries) = fs::read_dir(folder) else { return Vec::new() };
-        let mut strays: Vec<PathBuf> = entries
-            .flatten()
-            .filter(|entry| except.is_none_or(|except| entry.file_name() != except))
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with('.') || Self::mark(&entry.path()).is_none())
-            .map(|entry| entry.path())
-            .collect();
-        strays.sort();
-        strays
+        let Ok(entries) = fs::read_dir(folder) else { return false };
+        entries.flatten().any(|entry| entry.file_name().to_string_lossy().starts_with('.') || Self::mark(&entry.path()).is_none())
     }
 
     /// The folder's mark: none when it has none; `Some(None)` when it has one that does not read.
@@ -100,7 +84,9 @@ impl EngineShelf {
         Some(serde_json::from_slice::<Value>(&raw).ok().and_then(|said| said.as_object().cloned()))
     }
 
-    /// Writes the folder's mark whole: a temporary file renamed over the old, so a reader meets the old mark or the new one.
+    /// Writes the folder's mark whole: a temporary file renamed over the old, so a reader meets the old mark or the new one. Only a test
+    /// writes one since the scout installs nothing (#715): it lays a version as an install leaves it.
+    #[cfg(test)]
     pub fn write_mark(folder: &Path, mark: &Value) -> std::io::Result<()> {
         let text = serde_json::to_string_pretty(mark).map_err(std::io::Error::other)?;
         let temporary = folder.join(format!("{}.tmp", Self::MARK));
@@ -108,14 +94,13 @@ impl EngineShelf {
         fs::rename(&temporary, folder.join(Self::MARK))
     }
 
-    /// Looks at every folder again. `installing` is the tag of the install that runs now: a mark that says `installing` of another was
-    /// left by a scout that stopped under its install, and is listed `interrupted`.
-    pub fn look(&self, installing: Option<&str>) {
+    /// Looks at every folder again.
+    pub fn look(&self) {
         let _scanning = self.scanning.lock().unwrap_or_else(PoisonError::into_inner);
         let mut found = Vec::new();
         for engine in Self::folders(&self.root) {
             for version in Self::folders(&engine) {
-                if let Some(row) = Self::row(&version, installing) {
+                if let Some(row) = Self::row(&version) {
                     found.push(row);
                 }
             }
@@ -143,8 +128,9 @@ impl EngineShelf {
     }
 
     /// One version as the listing says it, or none for a folder with no mark. A mark that does not read is listed `unreadable`, so the
-    /// folder it holds can be seen and removed.
-    fn row(folder: &Path, installing: Option<&str>) -> Option<Value> {
+    /// folder it holds can be seen and removed. A mark that says `installing` is listed `interrupted`: nothing on the machine installs it
+    /// now that the scout installs nothing (#715), so an install that wrote it stopped half-way, and the version can be removed.
+    fn row(folder: &Path) -> Option<Value> {
         let mark = Self::mark(folder)?;
         let name = |path: &Path| path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let (engine, version) = (folder.parent().map_or_else(String::new, name), name(folder));
@@ -154,9 +140,8 @@ impl EngineShelf {
             Coerce::put(&mut row, "state", json!("unreadable"));
             return Some(row);
         };
-        let tag = format!("{engine}@{version}");
         let state = match MarkState::of(&Coerce::text(mark.get("state"))) {
-            Some(MarkState::Installing) if installing != Some(tag.as_str()) => "interrupted",
+            Some(MarkState::Installing) => "interrupted",
             Some(state) => state.word(),
             None => "unreadable",
         };

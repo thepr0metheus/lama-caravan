@@ -55,6 +55,7 @@ export class AgentAccessPanel {
     "aliases.write": "agentActAliases", "sets.write": "agentActSets",
     "drafts.prepare": "agentActDraft", "assemblies.start": "agentActStart", "assemblies.startAssigned": "agentActStartAssigned",
     "assemblies.stop": "agentActStop", "assemblies.restart": "agentActRestart",
+    // No grant names engines.install since #715: its word stays for the journal's old events, which are history.
     "engines.install": "agentActInstall", "models.download": "agentActDownload",
     // The operator's list of weight endings (#722): one list for the whole caravan, so the right names no resource.
     "weightEndings.write": "agentActWeightEndings",

@@ -1,6 +1,6 @@
-//! The forms a package's pins and words are written in, read once for the package's reader in the controller (`runner::package`) and for
-//! the scout that installs what the package says: a commit, a checksum, a pin of one exact version, a step that asks for root, a word
-//! that names one folder, a release of CUDA or Python. The guard (scripts/check_engine_packages.py) holds the same forms in Python; the
+//! The forms a package's pins and words are written in, read once for the package's reader in the controller (`runner::package`), the
+//! trial and the scout's shelf: a commit, a checksum, a pin of one exact version, a step that asks for root, a word that names one folder,
+//! a release of CUDA or Python. The guard (scripts/check_engine_packages.py) holds the same forms in Python; the
 //! cases of contract/engine_package.json hold the two alike.
 
 /// The pins: what holds an engine's bytes whatever carried them.
@@ -54,8 +54,8 @@ impl PinForms {
         Self::pin(text).then(|| text.split_once("==").map(|(_, version)| version)).flatten()
     }
 
-    /// Whether a step asks for root: `sudo` or `doas` as a word of it, past the shell's separators. The scout installs an engine as its own
-    /// user; what needs root is the system part, `[needs]`, which the owner of the machine installs.
+    /// Whether a step asks for root: `sudo` or `doas` as a word of it, past the shell's separators. An engine is installed as the machine's
+    /// own user; what needs root is the system part, `[needs]`, which the owner of the machine installs.
     pub fn asks_root(run: &str) -> bool {
         run.split(|letter: char| letter.is_whitespace() || ";&|()`".contains(letter)).any(|word| matches!(word, "sudo" | "doas"))
     }
@@ -77,11 +77,10 @@ impl EngineFolder {
     }
 }
 
-/// A release: one to three whole numbers, `12.4`. What a need says of CUDA or Python and what a machine has, compared number by number,
-/// a number not written as 0: `12` is `12.0.0`.
+/// A release: one to three whole numbers, `12.4`, as a package's need says CUDA or Python. Nothing compares it with a machine's since
+/// the scout stopped installing (#715): the need is said, and the owner of the machine reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
-    numbers: [u32; 3],
     text: String,
 }
 
@@ -92,28 +91,12 @@ impl Release {
         if !(1..=3).contains(&parts.len()) {
             return None;
         }
-        let mut numbers = [0u32; 3];
-        for (slot, part) in numbers.iter_mut().zip(&parts) {
-            if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        for part in parts {
+            if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) || part.parse::<u32>().is_err() {
                 return None;
             }
-            *slot = part.parse().ok()?;
         }
-        Some(Self { numbers, text: text.to_string() })
-    }
-
-    /// The first release a tool's words say, read off the front of a word: `Python 3.12.3` is 3.12.3, `Python 3.13.0rc1` is 3.13.0.
-    /// None when no word starts with one: the tool's words are not taken for a release of nothing.
-    pub fn first_in(words: &str) -> Option<Self> {
-        words.split_whitespace().find_map(|word| {
-            let front: String = word.chars().take_while(|letter| letter.is_ascii_digit() || *letter == '.').collect();
-            Self::read(front.trim_end_matches('.'))
-        })
-    }
-
-    /// Whether this release is `floor` or newer.
-    pub fn at_least(&self, floor: &Self) -> bool {
-        self.numbers >= floor.numbers
+        Some(Self { text: text.to_string() })
     }
 
     /// As it was written.

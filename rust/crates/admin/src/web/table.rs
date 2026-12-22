@@ -26,7 +26,7 @@ pub struct Routes {
 #[derive(Debug, Default)]
 pub struct RouteTable {
     prefix: Vec<(&'static str, GetRoute)>,
-    /// The prefixes of the pages' own files: scripts, styles, pictures. A page asks for a hundred of them at once, and they wait for no
+    /// The prefixes of the pages' own files: scripts and styles. A page asks for a hundred of them at once, and they wait for no
     /// place at the intake (web/admission.rs): they take no lock, and a page that cannot load its scripts cannot even say it waits.
     files: Vec<&'static str>,
     get: HashMap<&'static str, GetRoute>,

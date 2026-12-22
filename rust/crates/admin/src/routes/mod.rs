@@ -4,7 +4,6 @@ pub mod agent_access;
 mod agent_assembly;
 mod agent_cells;
 mod agent_engine_ids;
-mod agent_engines;
 mod agent_models;
 mod agent_params;
 mod agent_tools;
@@ -16,7 +15,6 @@ pub mod benchmarks;
 pub mod cells;
 pub mod cloud;
 pub mod comments;
-pub mod engine_copies;
 pub mod engine_ids;
 pub mod engine_installs;
 pub mod fleet;
@@ -47,7 +45,6 @@ impl AllRoutes {
         table.add_prefix("/api/monitor/", system::SystemRoutes::monitor);
         table.add_files("/js/", pages::PageRoutes::static_subdir);
         table.add_files("/css/", pages::PageRoutes::static_subdir);
-        table.add_files("/img/", pages::PageRoutes::static_subdir);
         for routes in [
             auth::AuthRoutes::ROUTES,
             agent_access::AgentAccessRoutes::ROUTES,
@@ -57,7 +54,6 @@ impl AllRoutes {
             agent_cells::AgentCellRoutes::ROUTES,
             agent_models::AgentModelRoutes::ROUTES,
             agent_weights::AgentWeightRoutes::ROUTES,
-            agent_engines::AgentEngineRoutes::ROUTES,
             health::HealthRoutes::ROUTES,
             pages::PageRoutes::ROUTES,
             benchmarks::BenchRoutes::ROUTES,
@@ -74,7 +70,6 @@ impl AllRoutes {
             weight_endings::WeightEndingRoutes::ROUTES,
             weight_endings::WeightEndingRoutes::AGENT_ROUTES,
             engine_installs::EngineInstallRoutes::ROUTES,
-            engine_copies::EngineCopyRoutes::ROUTES,
             cells::CellRoutes::ROUTES,
             on_demand::OnDemandRoutes::ROUTES,
             topology::TopologyRoutes::ROUTES,

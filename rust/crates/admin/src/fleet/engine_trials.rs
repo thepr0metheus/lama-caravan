@@ -114,8 +114,8 @@ impl<'app> EngineTrialRuns<'app> {
     /// `plan` handed to the scout of `host_id` from now on (#361): under the document's one lock, the cards the machine's groups switched
     /// on hold are read into it again (`TrialPlan::held_cards`) and the trial's mark is kept (`HandedTrials`), which no group of the
     /// machine is switched on against until the machine says the trial is over — or says the card it runs on, which alone holds a group
-    /// off from then on (#362). A group switched on since the plan was made is in it, then; and one switched on after, is refused. A
-    /// plan made before an install, to run after it, stays true so however long the install takes. The words of the update for a scout
+    /// off from then on (#362). A group switched on since the plan was made is in it, then; and one switched on after, is refused. The
+    /// words of the update for a scout
     /// older than `HOLDS_BACK` while a group is on, as `plan` says them.
     pub fn hand(&self, host_id: &str, plan: TrialPlan) -> Result<TrialHanding<'app>, String> {
         let (tag, now) = (plan.tag(), self.app.now_whole());
@@ -353,8 +353,7 @@ impl<'app> EngineTrialRuns<'app> {
 
 /// A trial handed to a machine's scout (`EngineTrialRuns::hand`): its plan, and its mark kept until the scout takes it (`taken`). Dropped
 /// untaken — the scout refused it, or was not reached, or the plan was refused before it was asked —, its mark goes, and the mark of the
-/// same version it stood over comes back: a mark of a trial that never went would hold the machine's groups off for nothing, and the
-/// version's install that still runs would hold them no longer.
+/// same version it stood over comes back: a mark of a trial that never went would hold the machine's groups off for nothing.
 pub struct TrialHanding<'app> {
     app: &'app App,
     host_id: String,
@@ -392,7 +391,7 @@ impl TrialReports {
         if let Some(verdict) = verdict {
             EngineTrialRuns::heard(doc, registry, at, host_id, verdict);
         }
-        // What became of a trial this controller handed there (#361): it runs, it waits for its install, or it is over.
+        // What became of a trial this controller handed there (#361): it runs, or it is over.
         HandedTrials::heard(doc, host_id, report, at.1);
     }
 }

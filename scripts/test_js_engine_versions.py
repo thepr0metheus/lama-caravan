@@ -3,15 +3,12 @@
 and what its assemblies start on (engine-installed.js EngineInstalled.fleet); the card's table of them (engine-card.js EngineCard) — a row
 per version a machine holds, the version in use marked as the controller says it (the one chosen for the machine, else the package's),
 the IDs that take each version («Taken by: …», #649) and an admin's «Delete version» on a row — off, with why, where an ID takes the
-version —, «Update…» on a machine and neither «Use» nor «Follow the package's version» anywhere, a chosen version the machine
-lost said out loud, what the package offers beside its version said under the table, a frozen package's reason in its words and no
-«Update…» for it; the acts on a row and what they send (engine-version-acts.js EngineVersionActs: each asks first, a refusal kept in the
-scout's words, the hold let go on every way out); and the update window (engine-update.js EngineUpdate, engine-update-view.js): the tags
-of a repository newest first by the machine's own scout or exactly the versions a package names past its pin, the pin and the versions
-held marked, the licence of the version chosen read from that tag and the consent asked only where it is missing — its words first where
-it differs from the last one —, a licence the caravan cannot name refused with no install, the consent recorded before the install, the
-install followed as every install is (engine-install-job.js), then the two ways on (#649: reassign an engine ID, add one) and no «Use»; and, on every step, where the version's trial
-stands (#223, its own pins: scripts/test_js_engine_trial.py).
+version —, and none of «Update…», «Use» or «Follow the package's version» anywhere, a chosen version the machine lost said out loud,
+what the package offers beside its version said under the table, a frozen package's reason in its words; the acts on a row and what
+they send (engine-version-acts.js EngineVersionActs: each asks first, a refusal kept in the scout's words, the hold let go on every way
+out); and the one reading of a job's record (engine-install-job.js InstallJob.ended). The update window went in #715: an agent installs
+a version, by the words of the window «Install an engine» (#714); where a version's trial stands has its own pins
+(scripts/test_js_engine_trial.py).
 
 Each rule with its negative. i18n and dialogs are stubbed: the words are English as the table says them, the confirm window writes down
 what it is asked and answers as told. The page's wiring is read off its source, as test_js_client_llama_update.py reads the board's.
@@ -43,8 +40,6 @@ globalThis.__stubReturns={
 const {EngineInstalled}=await import('../static/js/engine-installed.js');
 const {EngineCard}=await import('../static/js/engine-card.js');
 const {EngineVersionActs}=await import('../static/js/engine-version-acts.js');
-const {EngineUpdate}=await import('../static/js/engine-update.js');
-const {EngineUpdateView}=await import('../static/js/engine-update-view.js');
 const {InstallJob}=await import('../static/js/engine-install-job.js');
 const esc=(s)=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const say=(key,vars={})=>translate('en',key,vars);
@@ -54,16 +49,16 @@ const pin=(cond,why)=>{assert.ok(cond,why);pass.push(why);};
 // ── What the machines say, as GET /api/engines/installed answers it (`uses`: EngineUse::json of the controller).
 const row=(version,state,error='')=>({engine:'strata',version,state,path:`/home/u/engines/strata/${version}`,error});
 const MACHINES=[
- {hostId:'sierra',name:'Sierra',online:true,scoutVersion:'2.60.0',installs:true,looks:true,cells:true,
+ {hostId:'sierra',name:'Sierra',online:true,scoutVersion:'2.60.0',cells:true,
   installed:[row('v0.2.19','installed'),row('v0.2.21','installed'),row('v0.2.22','failed','cmake: not found')],
   uses:{strata:{state:'chosen',version:'v0.2.21',chosen:'v0.2.21'}}},
- {hostId:'proton',name:'Proton',online:true,scoutVersion:'2.60.0',installs:true,looks:true,cells:true,
+ {hostId:'proton',name:'Proton',online:true,scoutVersion:'2.60.0',cells:true,
   installed:[row('v0.2.19','installed')],uses:{strata:{state:'pin',version:'v0.2.19',chosen:null}}},
- {hostId:'hotel',name:'Hotel',online:true,scoutVersion:'2.60.0',installs:true,looks:true,cells:true,
+ {hostId:'hotel',name:'Hotel',online:true,scoutVersion:'2.60.0',cells:true,
   installed:[row('v0.2.21','installed')],uses:{strata:{state:'missing',version:null,chosen:'v0.2.18'}}},
- {hostId:'india',name:'India',online:true,scoutVersion:'2.57.0',installs:true,looks:false,cells:true,installed:[],uses:{}},
- {hostId:'mute',name:'Mute',online:false,scoutVersion:'',installs:false,looks:false,cells:true,installed:null}];
-const installed=new EngineInstalled({get:async()=>({ok:true,machines:MACHINES,needs:{installs:'2.56.0',looks:'2.58.0'}})});
+ {hostId:'india',name:'India',online:true,scoutVersion:'2.57.0',cells:true,installed:[],uses:{}},
+ {hostId:'mute',name:'Mute',online:false,scoutVersion:'',cells:true,installed:null}];
+const installed=new EngineInstalled({get:async()=>({ok:true,machines:MACHINES,needs:{trials:'2.65.0'}})});
 await installed.load();
 {
   const fleet=installed.fleet('strata');
@@ -106,18 +101,17 @@ const rowsOf=(html,host)=>html.split('<tbody').filter((part)=>part.includes(`dat
   pin(sierra.includes('data-t="engines-version-error">cmake: not found</span>'),'a failed install says its error');
   pin(sierra.includes('data-engines-version-act="delete" data-engines-version-engine="strata" data-engines-version-host="sierra" data-engines-version-id="v0.2.19"'),
     'a row\'s act names the engine, the machine and the version');
-  pin(sierra.includes('data-t="engines-version-update" data-t-id="sierra"'),'a machine of the engine has «Update…»');
+  pin(!html.includes('engines-version-update')&&!html.includes('data-engines-version-act="update"'),
+    'negative: no «Update…» at any machine — an agent installs a version (#714, #715)');
   pin(!html.includes('engines-version-follow')&&!html.includes('data-engines-version-act="follow"'),
     'negative: «Follow the package\'s version» is gone from every machine, the one with a chosen version too');
   const hotel=rowsOf(html,'hotel');
   pin(hotel.includes('data-t="engines-version-note" data-t-id="hotel" data-t-state="missing"')&&hotel.includes('v0.2.18')
     &&hotel.includes(esc(say('enginesVerMissing',{version:'v0.2.18'}))),'a chosen version the machine lost is said out loud, with its version');
   pin(!hotel.includes('engines-version-in-use'),'negative: and no row is drawn in use there');
-  pin(!rowsOf(html,'india').includes('engines-version-update')&&!rowsOf(html,'mute').includes('engines-version-update'),
-    'negative: a machine that holds no version has no «Update…»: its first install is the band\'s');
   pin(html.includes('data-t="engines-card-offer" data-t-state="tags"'),'under the table, what the package offers: the tags of its repository');
   busy=true;
-  pin(!/data-t="engines-version-(delete|update)"[^>]*>/.test(card.versionsHtml(STRATA).replace(/data-t="engines-version-(delete|update)"[^>]* disabled>/g,'')),
+  pin(!/data-t="engines-version-delete"[^>]*>/.test(card.versionsHtml(STRATA).replace(/data-t="engines-version-delete"[^>]* disabled>/g,'')),
     'a write on its way holds every act');
   busy=false;refusal='sierra: the cell c22007 runs on strata@v0.2.19: stop it first';
   pin(card.versionsHtml(STRATA).includes('data-t="engines-version-refusal">sierra: the cell c22007 runs on strata@v0.2.19: stop it first</p>'),
@@ -133,22 +127,16 @@ const rowsOf=(html,host)=>html.split('<tbody').filter((part)=>part.includes(`dat
     'a viewer sees the versions and what is in use, with no act and no column for them');
   role='admin';
 }
-// What a package offers, said under the table; «Update…» only where something can be installed.
+// What a package offers, said under the table.
 {
   const offer=(versions,version='0.5.5')=>card.offerHtml({id:'x',version,versions});
   const frozen={from:'frozen',why:'Strata runs DeepSeek up to 0.2.13.1'};
   pin(offer(frozen,'v0.2.13.1')==='','a frozen package\'s reason leaves the line under the table: it stands at the top of the tab (#227)');
-  const ds={...STRATA,id:'strata-ds',version:'v0.2.13.1',versions:frozen};
-  pin(!EngineCard.updates(ds)&&!new EngineCard({catalog:{...catalog,current:()=>ds},comments,fleet:(id)=>installed.fleet('strata'),fleetState:()=>'read'})
-    .versionsHtml(ds).includes('engines-version-update'),'negative: a frozen package offers no «Update…»');
-  const newer={from:'newer',newer:[{version:'0.6.0',released:'2026-11-28',installs:true},{version:'0.7.0',released:'2026-12-01',installs:false}]};
+  const newer={from:'newer',newer:[{version:'0.6.0',released:'2026-11-28'},{version:'0.7.0',released:'2026-12-01'}]};
   pin(offer(newer)==='','the versions a package names past its pin leave the line under the table: they stand at the machines that lack them (#227)');
   pin(offer({from:'newer',newer:[]}).includes('data-t-state="catalog"'),'none named past the pin: the catalog\'s words');
   pin(offer(null)===''&&offer({from:'tags',url:'u'},null)==='','negative: a package that says no source offers nothing, and says nothing');
-  const added={added:{agreed:[]}};
-  pin(EngineCard.updates({...added,versions:{from:'tags',url:'u'}})&&EngineCard.updates({...added,versions:newer}),'tags, or a version the caravan installs: «Update…»');
-  pin(!EngineCard.updates({...added,versions:{from:'newer',newer:[{version:'0.7.0',installs:false}]}})&&!EngineCard.updates({...added,versions:{from:'newer',newer:[]}})
-    &&!EngineCard.updates({added:false,versions:{from:'tags',url:'u'}}),'negative: nothing to install, or an engine not added: no «Update…»');
+  pin(!('updates' in EngineCard),'negative: the card has no rule of «Update…» left to ask (#715)');
 }
 
 // ── Who takes a version (#649): the engine IDs the controller reads, under each version, and the hint that the ID chooses.
@@ -186,7 +174,7 @@ const rowsOf=(html,host)=>html.split('<tbody').filter((part)=>part.includes(`dat
 {
   const UNSLOTH={id:'unsloth',registered:true,package:'link',version:'2025-03',added:{from:'link',agreed:[]}};
   const only={version:'2025-03',state:'installed',error:''};
-  const alone={machine:'Proton',hostId:'proton',said:true,online:true,tries:false,trials:{},installers:{},versions:[only],use:{state:'pin',version:'2025-03',chosen:null}};
+  const alone={machine:'Proton',hostId:'proton',said:true,online:true,tries:false,trials:{},versions:[only],use:{state:'pin',version:'2025-03',chosen:null}};
   let on={read:'read',names:[]};const askedOf=[];
   const drawn=(machine=alone)=>new EngineCard({catalog,comments,fleet:()=>[machine],fleetState:()=>'read',versionActs:{busy:()=>false,refusal:()=>''},
     held:(id,host)=>{askedOf.push(`${id}@${host}`);return on;}}).versionsHtml(UNSLOTH);
@@ -252,154 +240,14 @@ const reset=()=>{sent.length=0;asked.length=0;paints.length=0;answer=true;failWi
   pin(acts.refusal('basalt')==='','negative: it stays with its engine, not on the card of another');
   reset();
   pin(!(await acts.press({enginesVersionAct:'update',enginesVersionEngine:'strata',enginesVersionHost:'sierra'}))&&!(await acts.press({}))&&sent.length===0,
-    'negative: «Update…» is the window\'s, and a press that names nothing does nothing');
+    'negative: a press that names «update», gone in #715, or nothing, does nothing');
   acts.writing='/api/engines/uninstall';
   pin(!(await acts.press({enginesVersionAct:'delete',enginesVersionEngine:'strata',enginesVersionHost:'sierra',enginesVersionId:'v0.2.19'}))&&asked.length===0,
     'negative: a second press while a write is on its way is not taken');
   acts.writing='';
 }
 
-// ── The update window: a package from git, on a machine whose scout looks.
-const clock={timers:[],setInterval(fn){this.timers.push(fn);return this.timers.length;},clearInterval(id){this.timers[id-1]=null;}};
-const TAGS=[{tag:'v0.2.23',commit:'a'.repeat(40)},{tag:'v0.2.22',commit:'b'.repeat(40)},{tag:'v0.2.21',commit:'c'.repeat(40)},
- {tag:'v0.2.19',commit:'d'.repeat(40)}];
-const MIT_FILE={file:'LICENSE',spdx:'MIT'};
-let looks={},statuses=[],calls=[];
-const answers=async(path,opts={})=>{
-  calls.push({path,method:opts.method||'GET',body:opts.body});
-  if(path.startsWith('/api/engines/package')) return {ok:true,engine:'strata',from:'catalog',check:{license:'MIT',licenseModels:'Qwen weights are their own',version:'v0.2.19'}};
-  if(path==='/api/engines/inspect'){const tag=opts.body.tag||'v0.2.19';const said=looks[tag]||{tag,commit:'d'.repeat(40),license:MIT_FILE};
-    return {ok:true,look:{url:opts.body.url,tag,commit:said.commit,tags:TAGS,moreTags:3,license:said.license}};}
-  if(path==='/api/engines/consent') return {ok:true,engine:'strata',added:{...STRATA.added,agreed:[...STRATA.added.agreed,{spdx:opts.body.spdx,version:opts.body.version,by:'owner',at:1700000100}]}};
-  if(path==='/api/engines/install') return {ok:true,job:{running:true,tag:`strata@${opts.body.tag}`}};
-  if(path.startsWith('/api/engines/install-status')) return statuses.shift()||{running:true,lines:[],next:0};
-  throw new Error(`no route ${path}`);
-};
-let refreshed=0;
-const up=new EngineUpdate({call:answers,machine:(id,host)=>installed.machine(id,host),needs:(what)=>installed.need(what),name:()=>'Strata',
-  changed:async()=>{refreshed++;},clock});
-const idsRows=[{number:'E1',name:'',engine:'strata',version:{kind:'package'},resolvedVersion:'v0.2.19',assemblies:2,commands:3,missingMachines:[]},
-               {number:'E2',name:'probe',engine:'strata',version:{kind:'exact',value:'v0.2.21'},resolvedVersion:'v0.2.21',assemblies:0,commands:0,missingMachines:[]},
-               {number:'E3',name:'',engine:'basalt',version:{kind:'package'},resolvedVersion:'0.5.5',assemblies:1,commands:1,missingMachines:[]}];
-const idsNow={known:true,adminNow:true,admin(){return this.adminNow;},takers:(engine,version)=>idsRows.filter((r)=>r.engine===engine&&r.resolvedVersion===version),
-              of:(engine)=>idsRows.filter((r)=>r.engine===engine)};
-const view=new EngineUpdateView(up,{ids:idsNow});
-{
-  await up.start(STRATA,'sierra');
-  assert.deepEqual(calls.map((c)=>`${c.method} ${c.path}`),['GET /api/engines/package?engine=strata','POST /api/engines/inspect']);
-  assert.deepEqual(calls[1].body,{hostId:'sierra',url:'https://github.com/Niko1221/Strata.git',engine:'strata'});
-  pin(true,'the package\'s facts, then its repository\'s tags by the scout of THIS machine, the engine of the catalog named');
-  const listed=up.choices().map((one)=>`${one.version}:${one.free?'free':one.why}${one.pin?':pin':''}${one.held?`:${one.held}`:''}`);
-  assert.deepEqual(listed,['v0.2.23:free','v0.2.22:free:failed','v0.2.21:held:installed','v0.2.19:held:pin:installed']);
-  pin(up.chosen==='v0.2.23','newest first, and the newest the machine does not hold is chosen first');
-  pin(true,'the pin and what the machine holds are marked; one held whole is not offered again, one that failed is');
-  let html=view.html();
-  pin(html.includes('data-t="engine-update-version" data-t-id="v0.2.23" data-t-state="free" checked')&&html.includes('data-t-id="v0.2.21" data-t-state="held" disabled'),
-    'the window draws them as such');
-  pin(html.includes(esc(en.engineUpdatePin))&&html.includes('data-t="engine-update-more"'),'the package\'s version named; older tags said to be left out');
-  pin(html.includes(`data-t="engine-update-trial" data-t-state="ahead">${esc(en.engineUpdateTrialAhead)}</p>`),
-    'before the install it says the trial comes after it, by itself (#223) — no result drawn before there is one');
-  up.choose('v0.2.21');pin(up.chosen==='v0.2.23','negative: a version the machine holds whole cannot be chosen');
-  up.choose('v0.2.22');pin(up.chosen==='v0.2.22','one whose install failed can');
-  up.choose('v0.2.23');
-  looks['v0.2.23']={commit:'a'.repeat(40),license:MIT_FILE};
-  calls.length=0;await up.next();
-  assert.deepEqual(calls.map((c)=>c.body),[{hostId:'sierra',url:'https://github.com/Niko1221/Strata.git',tag:'v0.2.23',engine:'strata'}]);
-  pin(up.step==='license'&&up.licence()==='MIT','the licence of the version chosen is read from that tag\'s own file');
-  pin(!up.consented()&&!up.differs()&&!up.can('install'),'MIT as the last consent, but not for this version: asked, and the install waits for it');
-  html=view.html();
-  pin(html.includes('data-t="engine-update-differs" data-t-state="same"')&&html.includes('data-t="engine-update-agree"')&&!html.includes('Qwen weights'),
-    'a licence the same as the last: the question, without the licence\'s words again');
-  pin(/data-t="engine-update-install" disabled/.test(html),'negative: the install is off until the consent');
-  up.agreed=true;pin(up.can('install'),'ticked, it goes');
-  calls.length=0;await up.install();
-  assert.deepEqual(calls.map((c)=>`${c.path} ${JSON.stringify(c.body)}`).slice(0,2),
-    ['/api/engines/consent {"engine":"strata","version":"v0.2.23","spdx":"MIT"}','/api/engines/install {"hostId":"sierra","engine":"strata","tag":"v0.2.23"}']);
-  pin(true,'the consent to that exact version is recorded first, then the tag installed on this machine');
-  pin(up.step==='install'&&up.ended()==='running'&&up.consented(),'its log followed; the consent stands');
-  statuses=[{running:false,done:true,rc:0,lines:['$ git fetch --depth 1','installed'],next:2}];
-  await clock.timers.find(Boolean)();
-  pin(up.ended()==='installed'&&refreshed===1&&clock.timers.every((one)=>one===null),'the install ends: the machines read again, the beat stops');
-  html=view.html();
-  pin(html.includes('data-t="engine-update-ended" data-t-state="installed"')&&html.includes('installed</pre>')&&!html.includes('engine-update-use'),
-    'installed: its log, and no «Use» on this machine — the engine ID chooses the version (#649)');
-  pin(html.includes(esc(say('engineUpdateAfter')))&&html.includes(esc(say('engineUpdateAfterWhy',{version:'v0.2.23'}))),
-    'it says that the version stands and no ID takes it, so the assemblies do not take it on their own');
-  const reassign=html.match(/data-engine-update-act="reassign" data-engine-update-id="(\w+)"/g)||[];
-  pin(reassign.length===2&&html.includes('data-engine-update-id="E1"')&&html.includes('data-engine-update-id="E2"')&&!html.includes('data-engine-update-id="E3"'),
-    'the first way on: one «Reassign …» for each ID of this engine, and none for an ID of another');
-  pin(html.includes(esc(say('engineUpdateReassignBtn',{id:'E2 · probe'})))&&html.includes(esc(say('engineUpdateNewBtn',{version:'v0.2.23'})))
-    &&html.includes('data-engine-update-act="new-id"'),'the second way on: «＋ Engine ID with v0.2.23»; an ID with a name is said with it');
-  pin(typeof up.use==='undefined'&&typeof up.used==='undefined'&&calls.every((c)=>c.path!=='/api/engines/use'),
-    'negative: the window has no «Use» and asks POST /api/engines/use of nobody');
-  idsNow.known=false;
-  const unread=view.html();
-  pin(unread.includes('data-t="engine-update-after-why" data-t-state="unread"')&&!unread.includes('data-engine-update-act="reassign"')&&!unread.includes('new-id'),
-    'negative: IDs not read: the window says so and offers neither way on');
-  idsNow.known=true;idsNow.adminNow=false;
-  const viewer=view.html();
-  pin(!viewer.includes('data-engine-update-act="reassign"')&&!viewer.includes('data-engine-update-cards')&&viewer.includes('engine-update-after-why'),
-    'negative: a viewer is told, and has no button that writes');
-  idsNow.adminNow=true;
-  idsRows.push({number:'E4',name:'',engine:'strata',version:{kind:'exact',value:'v0.2.23'},resolvedVersion:'v0.2.23',assemblies:0,commands:0,missingMachines:[]});
-  const taken=view.html();
-  pin(taken.includes(esc(say('engineUpdateAfterTaken',{ids:'E4'})))&&!taken.includes(esc(say('engineUpdateAfter'))),
-    'a version an ID already takes says who, and not that nobody does');
-  idsRows.pop();
-  up.close();pin(!up.open&&view.html()==='','closed, nothing is drawn');
-}
-// A licence the caravan cannot name, a licence that differs, a machine that cannot take a version.
-{
-  looks['v0.2.23']={commit:'a'.repeat(40),license:{file:'LICENSE',spdx:null}};
-  await up.start(STRATA,'sierra');await up.next();
-  pin(!up.nameable()&&!up.can('install')&&view.html().includes('data-t="engine-update-license" data-t-state="unknown"'),
-    'a licence file the caravan does not recognize: said, and no install');
-  looks['v0.2.23']={commit:'a'.repeat(40),license:null};
-  up.back();await up.next();
-  pin(view.html().includes('data-t="engine-update-license" data-t-state="missing"'),'no licence file at all: said so too');
-  looks['v0.2.23']={commit:'a'.repeat(40),license:{file:'COPYING',spdx:'GPL-3.0-only'}};
-  up.back();await up.next();
-  const html=view.html();
-  pin(up.differs()&&html.includes('data-t="engine-update-differs" data-t-state="differs"')&&html.includes('Qwen weights')
-    &&html.includes(esc(en.engineAddCopyleft)),'a licence other than the last: its words first — the models\' licences, the GPL\'s process — then the question');
-  up.close();
-  calls.length=0;await up.start(STRATA,'india');
-  pin(calls.length===1&&up.cannot()===say('engineAddMachineOldScout',{version:'2.57.0',need:'2.58.0'})&&!up.can('next')
-    &&view.html().includes('data-t="engine-update-cannot"'),'a scout that does not look at repositories is said so, and nothing is asked of it');
-  up.close();
-  await up.start(STRATA,'mute');
-  pin(up.cannot()===en.engineAddMachineAway,'negative: nor of a machine away');
-  up.close();
-}
-// A package from an archive: exactly the versions it names past its pin, under its own licence; one not pinned yet not offered.
-{
-  const BASALT={id:'basalt',registered:true,package:'catalog',license:'MIT',version:'0.5.5',added:{from:'catalog',agreed:[{spdx:'MIT',version:'0.5.5',by:'owner',at:1}]},
-    versions:{from:'newer',newer:[{version:'0.7.0',released:'2026-12-01',installs:false},{version:'0.6.0',released:'2026-11-28',notes:'Gemma 4',installs:true}]}};
-  const basaltMachine={machine:'Sierra',hostId:'sierra',said:true,versions:[{version:'0.5.5',state:'installed',error:''}],use:{state:'pin',version:'0.5.5',chosen:null},
-    online:true,installs:true,looks:false,scoutVersion:'2.56.0'};
-  const arch=new EngineUpdate({call:async(path,opts={})=>{calls.push({path,body:opts.body});
-      return path.startsWith('/api/engines/package')?{ok:true,check:{license:'MIT'}}:{ok:true,job:{running:true}};},
-    machine:()=>basaltMachine,needs:()=>'2.58.0',name:()=>'Basalt',clock});
-  calls.length=0;await arch.start(BASALT,'sierra');
-  pin(calls.length===1&&!arch.cannot(),'no repository to look at: no scout is asked, and an old one that does not look still installs');
-  assert.deepEqual(arch.choices().map((one)=>`${one.version}:${one.free?'free':one.why}`),['0.7.0:unpinned','0.6.0:free']);
-  pin(arch.chosen==='0.6.0','exactly the versions the package names; one whose archive it does not pin is offered, not chosen');
-  await arch.next();
-  pin(arch.step==='license'&&arch.licence()==='MIT'&&calls.length===1,'the package\'s licence, with no look');
-  arch.agreed=true;calls.length=0;await arch.install();
-  assert.deepEqual(calls.map((c)=>`${c.path} ${JSON.stringify(c.body)}`),
-    ['/api/engines/consent {"engine":"basalt","version":"0.6.0","spdx":"MIT"}','/api/engines/install {"hostId":"sierra","engine":"basalt","tag":"0.6.0"}',
-     '/api/engines/install-status?hostId=sierra&since=0 undefined']);
-  pin(true,'its consent, then its install by its version, then its log from its first line');
-  arch.close();
-  const basaltView=new EngineUpdateView(arch);
-  await arch.start(BASALT,'sierra');
-  const html=basaltView.html();
-  pin(html.includes('data-t="engine-update-version" data-t-id="0.7.0" data-t-state="unpinned" disabled')&&html.includes(esc(en.engineUpdateUnpinned))
-    &&html.includes('2026-11-28 · Gemma 4'),'drawn with its day and notes, the unpinned one with why');
-  arch.close();
-}
-// The follower of an install is one for the add dialog and the window: its reading of a job's record.
+// The one reading of a job's record, a trial's since #715.
 {
   assert.deepEqual([null,{ok:false},{running:true},{running:false},{done:true,rc:0},{done:true,rc:1}].map((job)=>InstallJob.ended(job)),
     ['','unanswered','running','lost','installed','failed']);
@@ -407,30 +255,29 @@ const view=new EngineUpdateView(up,{ids:idsNow});
 }
 
 for (const why of pass) console.log("  ok  " + why);
-console.log(`js engine versions OK: ${pass.length} pins — the machines, the card's table, its acts, the update window, the install's follower`);
+console.log(`js engine versions OK: ${pass.length} pins — the machines, the card's table, its acts, the job's reading`);
 '''
 
 
 def wiring():
-    """The page puts the parts together: the card's version acts go through EngineVersionActs and «Update…» to EngineUpdate, the window
-    has its overlay in the page's shell, the add dialog follows its install by the same follower, and no route is called by hand in the
-    page itself."""
+    """The page puts the parts together: the card's version acts go through EngineVersionActs, no window of «Update…» or of an add by
+    link stands in the page's shell (#715), no page asks a route of the controller's installs or of its copies on the NAS that went with
+    them, and no route is
+    called by hand in the page itself."""
     page = (ROOT / "static/js/engines-page.js").read_text(encoding="utf-8")
     html = (ROOT / "static/engines.html").read_text(encoding="utf-8")
-    add = (ROOT / "static/js/engine-add.js").read_text(encoding="utf-8")
     problems = []
     if "new EngineVersionActs(" not in page or "this.versionActs.press(press.dataset)" not in page:
         problems.append("engines-page.js must hand a version's act to EngineVersionActs")
-    if "this.update.start(row, hostId)" not in page or "new EngineUpdate(" not in page:
-        problems.append("engines-page.js must open «Update…» through EngineUpdate")
     if re.search(r'"/api/engines/(use|consent|uninstall)"', page):
-        problems.append("engines-page.js calls a route of the versions by hand: the acts and the window own them")
-    if 'id="engineUpdateOverlay"' not in html or "data-engine-update-box" not in html:
-        problems.append("engines.html has no overlay for the update window (engineUpdateOverlay, data-engine-update-box)")
-    if html.find('id="engineUpdateOverlay"') > html.find('id="confirmOverlay"'):
-        problems.append("the update window's overlay must stand before the confirm window's: its questions are asked over it")
-    if "new InstallJob(" not in add or re.search(r"call\(`/api/engines/install-status", add):
-        problems.append("engine-add.js follows its install by hand again: InstallJob is the one follower")
+        problems.append("engines-page.js calls a route of the versions by hand: the acts own them")
+    if re.search(r'engine(Update|Add)Overlay|data-engine-(update|add)-box', html) or re.search(r'engine-(update|add)(-view|-guide)?\.js', page):
+        problems.append("engines.html or engines-page.js brings back a window of «Update…» or of an add by link: an agent installs (#714, #715)")
+    # #715: the controller hands no install, looks at no repository, checks no package of a link and keeps no copy on the NAS: those
+    # routes are gone.
+    for file in sorted((ROOT / "static/js").glob("*.js")):
+        if re.search(r"/api/engines/(inspect|check|install|install-status|consent|package|copies)(?![-\w])", file.read_text(encoding="utf-8")):
+            problems.append(f"{file.name} asks a route of the installs or of the copies that went in #715 (inspect, check, install, install-status, consent, package, copies)")
     # #649: the version is the engine ID's choice, not the machine's. No page of the frontend asks the route that chose it for a machine.
     for file in sorted((ROOT / "static/js").glob("*.js")):
         if "/api/engines/use" in file.read_text(encoding="utf-8"):
@@ -454,7 +301,7 @@ def main():
         for line in problems:
             print("  - " + line)
         raise SystemExit(1)
-    print("  ok  the page hands the acts and «Update…» to their classes, the window has its overlay, one follower of an install")
+    print("  ok  the page hands the acts to their class; no window of «Update…» or of an add by link, no route of the installs")
     node = find_node()
     if not node:
         raise SystemExit("node required")

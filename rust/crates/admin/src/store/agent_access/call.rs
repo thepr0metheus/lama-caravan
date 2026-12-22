@@ -93,13 +93,6 @@ impl<'a> AgentCall<'a> {
         self.record(RequestEvent::Operation, id.to_string(), action, target, result, code);
     }
 
-    /// Journals an engine look that answered without an operation. Looks keep their own place so they cannot evict installs (#462).
-    pub fn journal_look(&mut self, action: &str, target: Value) {
-        let kind = RequestEvent::Look;
-        let entry = self.entry(kind, Value::Null, action, target, "looked", None);
-        self.doc.batched(kind, entry, self.now);
-    }
-
     /// Journals a request refused before any operation was opened: no operation, so no operation ID, and the reason's code
     /// (issue #350). Repeats of the same refusal within a minute count in one event.
     pub fn refuse(&mut self, action: &str, target: Value, code: &str) {

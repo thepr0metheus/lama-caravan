@@ -37,36 +37,29 @@ impl PageRoutes {
         delete: &[],
     };
 
-    /// Serves a file of the web UI: a JavaScript module or a stylesheet — a name made of letters, digits, `.`, `_` and `-` that ends in
-    /// `.js` or `.css`, or a `/js/i18n/` one — or a picture of a page's guide, `/img/` and a name of the same letters that ends in `.webp`.
+    /// Serves a JavaScript module or a stylesheet of the web UI: a name made of letters, digits, `.`, `_` and `-` that ends in `.js` or
+    /// `.css`, or a `/js/i18n/` one. The pictures of the guides of «＋ Add by link» and «Update…» (`/img/`, issue #254) went with their
+    /// windows in #715, and their folder with them: no page has a picture of its own to serve.
     pub fn static_subdir(app: &App, h: &mut Exchange<'_>) -> Result<(), AppError> {
         let path = h.parsed.path.clone();
-        let Some((folder, rest)) = path
-            .strip_prefix('/')
-            .and_then(|tail| tail.split_once('/'))
-            .filter(|(folder, _)| matches!(*folder, "js" | "css" | "img"))
+        let Some((folder, rest)) =
+            path.strip_prefix('/').and_then(|tail| tail.split_once('/')).filter(|(folder, _)| matches!(*folder, "js" | "css"))
         else {
             h.send_json(&json!({"error": "Not found"}), 404);
             return Ok(());
         };
-        // A picture lies in img/ itself: only the modules have a folder below theirs, their languages'.
-        let name = if folder == "img" { rest } else { rest.strip_prefix("i18n/").unwrap_or(rest) };
+        let name = rest.strip_prefix("i18n/").unwrap_or(rest);
         let fits =
             !name.is_empty() && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '.' | '_' | '-'));
-        match Self::kind(folder, rest).filter(|_| fits && !rest.contains("..")) {
+        match Self::kind(rest).filter(|_| fits && !rest.contains("..")) {
             Some(kind) => h.send_file(&app.paths.static_dir.join(folder).join(rest), kind),
             None => h.send_json(&json!({"error": "Not found"}), 404),
         }
         Ok(())
     }
 
-    /// What a file of the web UI is served as, by its folder and the end of its name: a module or a stylesheet from `js/` and `css/`, a
-    /// picture of a page's guide from `img/` (issue #254). `img/` serves nothing but pictures, and the modules' folders serve none; any
-    /// other name is not served.
-    fn kind(folder: &str, rest: &str) -> Option<&'static str> {
-        if folder == "img" {
-            return rest.ends_with(".webp").then_some("image/webp");
-        }
+    /// What a file of the web UI is served as, by the end of its name: a module or a stylesheet. Any other name is not served.
+    fn kind(rest: &str) -> Option<&'static str> {
         if rest.ends_with(".js") {
             Some("application/javascript; charset=utf-8")
         } else if rest.ends_with(".css") {
@@ -194,15 +187,11 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_comes_from_img_alone_and_img_gives_nothing_but_pictures() {
-        assert_eq!(PageRoutes::kind("img", "engine-add-link.webp"), Some("image/webp"));
-        assert_eq!(PageRoutes::kind("js", "main.js"), Some("application/javascript; charset=utf-8"));
-        assert_eq!(PageRoutes::kind("css", "engines.css"), Some("text/css; charset=utf-8"));
-        assert_eq!(PageRoutes::kind("img", "main.js"), None, "img/ serves no module");
-        assert_eq!(PageRoutes::kind("img", "engines.css"), None, "nor a stylesheet");
-        assert_eq!(PageRoutes::kind("img", "shot.png"), None, "nor a picture of another kind");
-        assert_eq!(PageRoutes::kind("js", "shot.webp"), None, "a module's folder serves no picture");
-        assert_eq!(PageRoutes::kind("css", "shot.webp"), None);
+    fn a_module_and_a_stylesheet_are_served_and_a_picture_is_not() {
+        assert_eq!(PageRoutes::kind("main.js"), Some("application/javascript; charset=utf-8"));
+        assert_eq!(PageRoutes::kind("engines.css"), Some("text/css; charset=utf-8"));
+        assert_eq!(PageRoutes::kind("a-guide.webp"), None, "no folder of the web UI serves a picture since #715");
+        assert_eq!(PageRoutes::kind("notes.txt"), None);
     }
 
     #[test]

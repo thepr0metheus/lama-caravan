@@ -158,11 +158,6 @@ class Refusals:
         "hub_unavailable": "The hub did not answer: retry later; the error carries the hub's reason, such as a gated repository.",
         "job_lost": "The controller restarted and lost the job; its partial stays (see partials): call model_download with the same files to go on from it.",
         "already_finished": "The download already ended: call model_download_status for how it ended, or model_files for the copy.",
-        "package_refused": "The package does not read: fix it at its place (at, why, detail) and call engine_check until check.ok is true.",
-        "trust_refused": "An administrator refused this exact package (see request.decided.why): change what was refused and ask again, or tell the operator.",
-        "requests_full": "64 packages wait for an administrator already: tell the operator, and ask again once some are decided.",
-        "machine_refused": "The machine or its scout refused the install, in its words: tell the operator what it lacks, or call engine_status and retry once the install running there ended.",
-        "scout_unavailable": "The machine's scout did not answer: retry later, or ask the operator whether the machine is on.",
     }
     OTHER = "Read the error; call agent_info to see your grants."
 
@@ -184,19 +179,10 @@ class Progress:
         "unverified": "No check can prove this copy (see each file's copy.reason): tell the operator before you use it.",
     }
 
-    ENGINE = {
-        "awaiting_approval": ("The caravan does not trust this exact package yet: an administrator approves or refuses request {request}. Call "
-                              "engine_status until trust.state is trusted, then call engine_install again with the same package."),
-        "installing": "Installing on the machine: call engine_status until install.state is installed or failed, then read trial.state.",
-        "installed": "The machine holds this version whole and nothing ran: call engine_status for its trial, bindings and gaps.",
-    }
-
     @classmethod
     def say(cls, answer):
         if isinstance(answer, dict) and answer.get("status") in cls.DOWNLOAD and "files" in answer:
             return cls.DOWNLOAD[answer["status"]]
-        if isinstance(answer, dict) and answer.get("status") in cls.ENGINE and "engine" in answer:
-            return cls.ENGINE[answer["status"]].format(request=(answer.get("request") or {}).get("id"))
         op = answer.get("operation") if isinstance(answer, dict) else None
         if not isinstance(op, dict):
             return None

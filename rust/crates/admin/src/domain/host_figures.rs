@@ -17,8 +17,9 @@ pub struct HostFigures;
 impl HostFigures {
     /// The record's own: when it was heard, the processes on its cards, how hot each of its parts runs (#340: a record read from the file
     /// says none until the next report, not knowing and not a cold machine), the scout's counters of its watch, a build's progress, the
-    /// crashes of the last quarter of an hour, an engine's install as it goes.
-    const RECORD: [&'static str; 9] = [
+    /// crashes of the last quarter of an hour, an engine's trial as it goes. No record holds an install job since #715
+    /// (`HostReport::of`).
+    const RECORD: [&'static str; 8] = [
         "lastSeen",
         "computeApps",
         "temperatures",
@@ -26,7 +27,6 @@ impl HostFigures {
         "telemetry",
         "llamaUpdate",
         "llamaSuspect",
-        "engineInstall",
         "engineTrial",
     ];
     /// Of each card: what of it is used, how hot and how hungry it runs.
@@ -240,7 +240,6 @@ mod tests {
             "telemetry",
             "llamaUpdate",
             "llamaSuspect",
-            "engineInstall",
             "engineTrial",
         ] {
             assert!(kept.get(gone).is_none(), "negative: {gone} is a figure");

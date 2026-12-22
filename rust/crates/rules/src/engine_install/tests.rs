@@ -31,7 +31,7 @@ fn a_plan_reads_and_writes_back_the_same() {
     assert_eq!(plan.install.get(1).unwrap().say, None, "a step that says nothing is not given words");
     assert_eq!(plan.needs.tools, ["python3", "cmake"]);
     assert_eq!(plan.needs.cuda.as_ref().map(Release::text), Some("12.4"));
-    assert_eq!(plan.json(), git_plan(), "what the controller sends is what the scout reads");
+    assert_eq!(plan.json(), git_plan(), "what is written is what was read");
     assert_eq!(EnginePlan::read(&plan.json()).unwrap(), plan);
 }
 
@@ -129,20 +129,13 @@ fn a_folder_word_is_one_folder_and_nothing_past_it() {
 }
 
 #[test]
-fn a_release_is_compared_number_by_number() {
-    let release = |text: &str| Release::read(text).unwrap();
-    assert!(release("12.4").at_least(&release("12.4")));
-    assert!(release("12.10").at_least(&release("12.9")), "numbers, not letters");
-    assert!(!release("12.2").at_least(&release("12.4")));
-    assert!(release("13").at_least(&release("12.9.9")));
-    assert!(!release("3.9").at_least(&release("3.10")));
-    assert!(release("3.10.0").at_least(&release("3.10")), "a number not written is 0");
+fn a_release_is_one_to_three_whole_numbers() {
+    for good in ["12.4", "12.10", "13", "3.10.0"] {
+        assert_eq!(Release::read(good).map(|release| release.text().to_string()).as_deref(), Some(good));
+    }
     for bad in ["", "12.", ".4", "12.4.1.0", "v12", "12.x", "99999999999", "12.+4", "+12", "12.-4"] {
         assert_eq!(Release::read(bad), None, "{bad}");
     }
-    assert_eq!(Release::first_in("Python 3.12.3").map(|found| found.text().to_string()).as_deref(), Some("3.12.3"));
-    assert_eq!(Release::first_in("Python 3.13.0rc1\n").map(|found| found.text().to_string()).as_deref(), Some("3.13.0"));
-    assert_eq!(Release::first_in("Python, no version"), None);
 }
 
 #[test]
@@ -160,10 +153,10 @@ fn the_pins_have_their_forms() {
     assert!(!PinForms::asks_root("pseudo-make") && !PinForms::asks_root("echo sudoers"));
 }
 
-/// The files beside a source (#225): read and written back the same, in their order, and said before the steps; a plan that names none
-/// writes no `fetch`, as a plan of before.
+/// The files beside a source (#225): read and written back the same, in their order; a plan that names none writes no `fetch`, as a plan
+/// of before.
 #[test]
-fn the_files_beside_a_source_read_back_in_order_and_are_said_before_the_steps() {
+fn the_files_beside_a_source_read_back_in_order() {
     let sum = "4".repeat(64);
     let mut said = git_plan();
     said["fetch"] = json!([
@@ -174,15 +167,8 @@ fn the_files_beside_a_source_read_back_in_order_and_are_said_before_the_steps() 
     let names: Vec<&str> = plan.fetch.iter().map(|file| file.name.as_str()).collect();
     assert_eq!(names, ["kernels.tar.gz", "table.bin"]);
     assert_eq!((plan.fetch[0].say.as_deref(), plan.fetch[1].say.as_deref()), (Some("the kernels"), None));
-    assert_eq!(plan.json(), said, "what the controller sends is what the scout reads");
+    assert_eq!(plan.json(), said, "what is written is what was read");
     assert_eq!(EnginePlan::read(&plan.json()).unwrap(), plan);
-    let lines = plan.said();
-    let line = format!(
-        "# fetch https://example.org/kernels.tar.gz as {{home}}/kernels.tar.gz; it is kept only when its SHA-256 is {sum}"
-    );
-    let first = lines.iter().position(|said| *said == line);
-    let step = lines.iter().position(|said| said == "$ sh -c python3 -m venv venv");
-    assert!(first.is_some_and(|first| step.is_some_and(|step| first < step)), "fetched before the first step: {lines:?}");
     let none = EnginePlan::read(&git_plan()).unwrap();
     assert!(none.fetch.is_empty() && none.json().get("fetch").is_none(), "negative: no file is no field at all");
 }

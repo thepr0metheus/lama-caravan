@@ -1,9 +1,9 @@
 //! The trial runs of the engines this scout installed (issue #223, docs/engine-packages.md «Пробный запуск»): the acceptance a version
 //! passes before assemblies use it. The controller plans a trial (`rules::TrialPlan`) — the line a cell of the engine would start, on the
 //! version's folder, a small model of the library, the request of its job — and the scout runs it here as a job of its own: one at a time,
-//! its lines followed as an install's are, its verdict (`rules::TrialVerdict`) kept beside the job until the next trial and said in every
+//! its lines followed as a build's are, its verdict (`rules::TrialVerdict`) kept beside the job until the next trial and said in every
 //! report, so that the controller keeps it whether or not a page watched. While it runs, every report says where, once it chose (`on`,
-//! #362). An install the controller hands a trial with starts it as soon as the version is installed whole (`EngineInstalls::install`).
+//! #362). It is started by hand alone since 2.80.0: the scout installs nothing (#715), so no install hands it one.
 //!
 //! A trial disturbs nothing that runs: it starts the engine only on a card with room for it, shown that card alone, or on the processor
 //! when the package does not say it needs a card; only where the machine's memory has room for what a cell of its start would hold, and
@@ -152,18 +152,10 @@ impl EngineTrials {
     }
 
     /// `{trial}`: the trial of a version installed here (`rules::TrialPlan`), started; the job's status at once. Refused: no plan, one that
-    /// does not read (400), an install running (`installing`, its tag), a trial running (409).
-    pub fn start(&self, body: &Map<String, Value>, installing: Option<String>) -> Result<Value, AppError> {
+    /// does not read (400), a trial running (409).
+    pub fn start(&self, body: &Map<String, Value>) -> Result<Value, AppError> {
         let said = body.get("trial").ok_or_else(|| AppError::new("trial is required: the trial as the controller plans it"))?;
         let plan = TrialPlan::read(said).map_err(|why| AppError::new(format!("the trial does not read: {why}")))?;
-        if let Some(tag) = installing {
-            return Err(AppError::with_status(format!("an engine install is running: {tag} — the trial waits for its end"), 409));
-        }
-        self.begin(plan)
-    }
-
-    /// The trial of `plan`, started: what an install that ended whole starts too.
-    pub fn begin(&self, plan: TrialPlan) -> Result<Value, AppError> {
         let tag = plan.tag();
         if let Some(running) = self.job.running_tag() {
             return Err(AppError::with_status(format!("a trial is already running: {running}"), 409));

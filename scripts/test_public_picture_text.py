@@ -41,7 +41,7 @@ ATLAS = "at" + "las"
 NET = "192." + "168.30.20"
 PNG = "png"
 SHOT = f"docs/screenshots/board.{PNG}"
-GUIDE = f"static/img/engine-add-link.{PNG}"
+GUIDE = f"static/img/a-guide.{PNG}"
 HIDDEN = f"docs/mockups/561-panel.{PNG}"  # EXCLUDE_RE keeps docs/mockups/ private: the check does not read it
 
 

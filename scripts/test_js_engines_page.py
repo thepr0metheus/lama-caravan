@@ -5,8 +5,9 @@ catalog, the dictionary, who looks, the controller's runners) and what it says w
 drawn together, the ?engine= query choosing the card; the machines' picture arriving and moving the list's counts and the card's band
 and nothing else; the search, the jobs and the tabs drawn in their places; the comments of the engine the card shows (part 2 of the issue)
 read when the card comes to it, drawn in their places — the tab's figure, the pinned, the feed — and reached by a press, a sent form and
-typed words. Value cases on the real module with a disposable fake DOM; the parts themselves are test_js_engines_layout.py's, the feed
-test_js_comment_feed.py's."""
+typed words; the groups of the list, the machines' installs, the card's band and passport, and «Add to the caravan…» asked in the confirm
+window (#715), which sends the licence as it was shown. Value cases on the real module with a disposable fake DOM; the parts themselves are
+test_js_engines_layout.py's, the feed test_js_comment_feed.py's."""
 import os
 import subprocess
 from pathlib import Path
@@ -29,9 +30,12 @@ globalThis.__stubReturns={
  'dialogs.appConfirm':async()=>true
 };
 const {EnginesPage}=await import('../static/js/engines-page.js');
-const {InstallSteps}=await import('../static/js/engine-install-log.js');
-const {InstallLogWindow}=await import('../static/js/engine-install-log-window.js');
 const {EngineGroups}=await import('../static/js/engine-groups.js');
+const {EngineStanding}=await import('../static/js/engine-standing.js');
+const {EngineWords}=await import('../static/js/engine-words.js');
+const {EngineInstalled}=await import('../static/js/engine-installed.js');
+const {EngineCard}=await import('../static/js/engine-card.js');
+const {cellRunnerId}=await import('../static/js/model-jobs.js');
 const st=await import('../static/js/state.js');
 
 const RUNNERS=[{id:'llama-server',labelKey:'runnerLlama',icon:'🦙'},{id:'ollama',engineCell:true,labelKey:'runnerOllama',icon:'🟠'}];
@@ -361,203 +365,178 @@ const all=(over={})=>({'/api/auth/me':me,'/api/engine-catalog':{engines:rows},'/
   assert.deepEqual(sent,[['/api/engines/remove',{engine:'fast-engine'}]]);assert.equal(reads,1,'the rows read again');
   await taking.remove('no-such');assert.equal(sent.length,1,'negative: an engine not in the list is not asked for');
 }
-// A redraw replaces the log's DOM node. Like a browser, the new node starts at zero and clamps writes to its scroll range.
 {
-  class LogBox {
-    constructor(hook) { this.hook=hook; this.dataset={enginesInstallLog:'h1'}; }
-    set innerHTML(html) {
-      this.html=html;
-      const pre=new RegExp('<pre[^>]*data-t="'+this.hook+'"[^>]*>([\\s\\S]*?)</pre>').exec(html);
-      const text=pre?.[1];
-      this.logText=text;
-      this.viewport=pre?.[0].includes(' data-engines-install-log-lines');
-      this.follow=html.includes('data-t="engines-install-log-end"')
-        ? {checked:html.includes('data-t="engines-install-log-end" checked'),dataset:{enginesInstallLogAct:'end',enginesInstallLogHost:'h1'}}
-        : null;
-      this.lines=text===undefined?null:{
-        top:0,clientHeight:100,scrollHeight:Math.max(100,text.split('\n').length*20),
-        get scrollTop(){return this.top;},
-        set scrollTop(top){this.top=Math.min(top,this.scrollHeight-this.clientHeight);},
-        matches:(s)=>s===`[data-t="${this.hook}"]` || s==='[data-engines-install-log-lines]'&&this.viewport,
-        closest:(s)=>s==='[data-engines-install-log]'?this:null
-      };
-    }
-    querySelector(s) {
-      if (s.includes('log-end')||s.includes('log-act')) return this.follow;
-      if (s==='[data-engines-install-log-lines]') return this.viewport ? this.lines : null;
-      return s===`[data-t="${this.hook}"]` ? this.lines : null;
-    }
-  }
-  const addBox=new LogBox('engine-add-log'), updateBox=new LogBox('engine-update-log'), logBox=new LogBox('engines-install-log-lines');
-  const overlays={
-    engineAddOverlay:{querySelector:(s)=>s==='[data-engine-add-box]'?addBox:null},
-    engineUpdateOverlay:{querySelector:(s)=>s==='[data-engine-update-box]'?updateBox:null}
-  };
-  const events=new Map();
-  const cardBox={set innerHTML(html){logBox.innerHTML=html;}};
-  const rootBox={set innerHTML(html){logBox.innerHTML=html;}};
-  const p=new EnginesPage({
-    getElementById:(id)=>id==='enginesRoot'?rootBox:overlays[id],
-    querySelector:(s)=>({
-      '[data-engines-card]':cardBox,
-      '[data-engines-install-log="h1"]':logBox
-    })[s]||null,
-    addEventListener:(type,fn,capture)=>{if (type!=='scroll'||capture) events.set(type,fn);},
-    defaultView:{location:{search:'?engine=vortex'}}
-  },async()=>({}));
-  const failures=[];
-  let pins=0;
-  const pin=(name,actual,want)=>{
-    pins++;
-    if (actual!==want) failures.push(`${name}: got ${actual}, want ${want}`);
-  };
-  const lines=()=>Array.from({length:20},(_,i)=>`line ${i+1}`);
-  const longOutput=(name,job,box,paint)=>{
-    const earlier=box.logText.split('\n').slice(0,4).join('\n');
-    box.lines.scrollTop=60;
-    job.lines.push(...Array.from({length:5000},(_,i)=>`bulk output ${i+1}`));paint();
-    pin(`${name}: a long burst leaves a bounded reading window`,box.logText.split('\n').length,400);
-    pin(`${name}: the reading window retains the preceding lines`,box.logText.startsWith(earlier),true);
-    pin(`${name}: a long burst holds the reading offset`,box.lines.scrollTop,60);
-    job.lines.push('newest after the burst');paint();
-    pin(`${name}: another poll leaves the window at its limit`,box.logText.split('\n').length,400);
-    pin(`${name}: the newest output still appears below the reading window`,box.html.includes('newest after the burst</pre>'),true);
-    box.lines.scrollTop=box.lines.scrollHeight;
-    events.get('scroll')?.({target:box.lines});
-    pin(`${name}: scrolling to the end shows the latest 200 lines immediately`,box.logText.split('\n').length,200);
-    pin(`${name}: the reading window has reached the true last line`,box.logText.endsWith('newest after the burst'),true);
-  };
-  p.bind();
-  for (const [name,model,job,box,paint] of [
-    ['add',p.add,p.add.installJob,addBox,()=>p.paintAdd()],
-    ['update',p.update,p.update.job,updateBox,()=>p.paintUpdate()]
-  ]) {
-    Object.assign(model,{open:true,step:'install',row:rows[2],hostId:'h1',installHost:'h1',chosen:'v1'});
-    job.job={running:true};
-    job.lines=lines();paint();
-    job.lines.push('new output');paint();
-    pin(`${name}: a new chunk follows the tail`,box.lines.scrollTop,320);
-    box.lines.scrollTop=60;
-    job.lines.push('more output');paint();
-    pin(`${name}: new output leaves earlier lines in place`,box.lines.scrollTop,60);
-    model.guideOpen=true;paint();
-    job.lines.push('output while the guide is shown');paint();
-    model.guideOpen=false;paint();
-    pin(`${name}: the guide leaves the log at the same line`,box.lines.scrollTop,60);
-    box.lines.scrollTop=box.lines.scrollHeight;
-    job.lines.push('output after returning to the end');paint();
-    pin(`${name}: returning to the end resumes following`,box.lines.scrollTop,380);
-    longOutput(name,job,box,paint);
-  }
+  // The groups of the list, where an engine stands, what the machines installed, the card's band and the engine's provenance: moved here
+  // from the test of «＋ Add by link» (#224), which went with its window in #715.
+  const esc=(s)=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+  const COMMIT='0123456789abcdef0123456789abcdef01234567';
+  const URL='https://example.org/forge/fast-engine';
+  const MACHINES=[
+   {hostId:'hotel',name:'Hotel',online:true,scoutVersion:'2.58.0',cells:true,installed:[{engine:'fast-engine',version:'v2',state:'installed'}]},
+   {hostId:'sierra',name:'Sierra',online:true,scoutVersion:'2.56.0',cells:true,installed:[{engine:'fast-engine',version:'v1',state:'failed'}]},
+   {hostId:'proton',name:'Proton',online:true,scoutVersion:'2.58.0',cells:false,installed:null},
+   {hostId:'charlie',name:'Charlie',online:false,scoutVersion:'',cells:true,installed:null},
+   {hostId:'foxtrot',name:'Foxtrot',online:true,scoutVersion:'2.55.0',cells:true,installed:null}];
+  // The version of the scout a trial takes, as GET /api/engines/installed says it: the page keeps no copy of its own.
+  const NEEDS={trials:'2.62.0'};
+  const RUNNERS=[{id:'llama-server'},{id:'ollama',engineCell:true}];
+  const shelf=(row,anywhere=()=>null)=>EngineGroups.shelf(row,RUNNERS,anywhere);
+  assert.equal(shelf({id:'vllm',registered:true,added:false}),'catalog','not added: in the catalog');
+  assert.equal(shelf({id:'vllm',registered:true,added:{}},()=>true),'stands');
+  assert.equal(shelf({id:'vllm',registered:true,added:{}},()=>false),'nowhere');
+  assert.equal(shelf({id:'vllm',registered:true,added:{}}),'added','negative: while nothing is read, «nowhere» is not said');
+  assert.equal(shelf({id:'ollama',registered:true}),'foreign','the user\'s own');
+  assert.equal(shelf({id:'fast',registered:false,package:'link',added:{}},()=>true),'stands','a package by link is an engine');
+  assert.equal(shelf({id:'vortex',registered:false}),'group');
+  assert.deepEqual([EngineGroups.column({added:false}),EngineGroups.column({added:{}}),EngineGroups.column({id:'vortex'})],[false,true,true],
+    'a column on /params for every engine but one not added');
+  assert.deepEqual(EngineGroups.jobs({id:'fast',registered:false,package:'link',jobs:['tts','llm','chat']}),['llm','tts'],
+    'a package by link says its jobs, in the vocabulary\'s order and words alone');
 
-  const fleet=[{hostId:'h1',machine:'Box A',said:true,versions:[{version:'v1',state:'installing'}],job:{tag:'vortex@v1',running:true}}];
-  Object.assign(p,{data:{meanings:[],entries:[]},engines:[{...rows[2],package:'link'}],state:'read',role:'admin'});
-  p.installed.state='read';p.installed.fleet=()=>fleet;
-  p.installLog.clock={setInterval:()=>1,clearInterval:()=>{}};
-  p.installLog.follow('vortex',fleet);
-  const follower=p.installLog.of('vortex','h1','v1');
-  follower.job.lines=lines();
-  p.paint();
-  follower.job.lines.push('new output');p.paintInstallLog('h1');
-  pin('card: a new chunk follows the tail',logBox.lines.scrollTop,320);
-  logBox.lines.scrollTop=60;
-  events.get('scroll')?.({target:logBox.lines});
-  pin('card: scrolling up clears follow-the-end',logBox.follow.checked,false);
-  follower.job.lines.push('more output');p.paintInstallLog('h1');
-  pin('card: new output leaves earlier lines in place',logBox.lines.scrollTop,60);
-  p.paintCard();
-  pin('card: a full card redraw preserves the line',logBox.lines.scrollTop,60);
-  p.paint();
-  pin('card: a full page redraw preserves the line',logBox.lines.scrollTop,60);
-  fleet.push({...fleet[0],hostId:'h2',machine:'Box B'});
-  p.paintCard();
-  pin('card: a second install does not reset the first reading position',logBox.lines.scrollTop,60);
-  const fold={dataset:{enginesInstallLogHost:'h1'},closest:(s)=>s==='[data-engines-install-log-act="fold"]'?fold:null};
-  events.get('click')({target:fold});
-  follower.job.lines.push('latest folded line');p.paintInstallLog('h1');
-  pin('card: the folded journal shows the latest line',logBox.html.includes('latest folded line</pre>'),true);
-  events.get('click')({target:fold});
-  pin('card: unfolding restores the reading position',logBox.lines.scrollTop,60);
-  logBox.follow.checked=true;events.get('change')({target:logBox.follow});
-  pin('card: follow-the-end goes to the tail immediately',logBox.lines.scrollTop,360);
-  events.get('click')({target:fold});
-  follower.job.lines.push('more folded output');p.paintInstallLog('h1');
-  events.get('click')({target:fold});
-  pin('card: unfolding while following goes to the new tail',logBox.lines.scrollTop,380);
-  logBox.follow.checked=false;events.get('change')({target:logBox.follow});
-  follower.job.lines.push('output after pausing');p.paintInstallLog('h1');
-  events.get('scroll')?.({target:logBox.lines});
-  pin('card: unchecking follow holds the same offset even at the previous tail',logBox.lines.scrollTop,380);
-  pin('card: restoring the position does not turn follow back on',logBox.follow.checked,false);
-  logBox.lines.scrollTop=400;events.get('scroll')?.({target:logBox.lines});
-  pin('card: scrolling to the end checks follow-the-end',logBox.follow.checked,true);
-  follower.job.lines.push(...Array.from({length:200},(_,i)=>`tail ${i+1}`));p.paintInstallLog('h1');
-  pin('card: after returning to the end the next chunk follows the tail',logBox.lines.scrollTop,3900);
-  logBox.lines.scrollTop=60;
-  follower.job.lines.push('output past the 200-line limit');p.paintInstallLog('h1');
-  pin('card: new output retains the lines being read even at the tail limit',logBox.html.includes('>tail 1\ntail 2'),true);
-  pin('card: a poll before the scroll event still preserves the manual offset',logBox.lines.scrollTop,60);
-  longOutput('card',follower.job,logBox,()=>p.paintInstallLog('h1'));
-  assert.deepEqual(failures,[],'install log scroll pins');
-  console.log(`install logs: ${pins} wizard and card scroll pins OK`);
+  // ── Where an engine stands: a report, an install, an assembly; null before the picture.
+  const nodes=[{id:'hotel',servers:[{slotConfig:{RUNNER:'vllm'}},{slotConfig:{}},{}]}];
+  const anywhere=(id,read='read',installed=MACHINES)=>EngineStanding.anywhere(id,{runners:RUNNERS,nodes,read,installed,runnerOf:cellRunnerId});
+  assert.equal(anywhere('vllm'),true,'an assembly of it on a machine');
+  assert.equal(anywhere('llama-server'),true,'a config that names no runner is llama.cpp\'s');
+  assert.equal(anywhere('fast-engine'),true,'a version of its package installed');
+  assert.equal(anywhere('whisper'),false,'nothing of it anywhere');
+  assert.equal(anywhere('vllm','asking'),null,'negative: a picture not read says nothing');
+  assert.equal(EngineStanding.assemblies('vllm',nodes,cellRunnerId),1);
+  assert.equal(anywhere('fast-engine','read',[{installed:[{engine:'fast-engine',state:'failed'}]}]),false,'a failed install stands nowhere');
 
-  // Drive the real polling path. Direct pushes above exercise redraws without going through retention.
-  const {SHOWN}=InstallLogWindow;
-  const tailSize=3*SHOWN;
-  const initial=Array.from({length:tailSize},(_,i)=>`initial output ${i+1}`);
-  initial[0]='# Build the package';
-  initial[1]='$ sh -c build';
-  const output=Array.from({length:5000},(_,i)=>`bulk output ${i+1}`);
-  const reading=initial.slice(-SHOWN).concat(output.slice(0,SHOWN)).join('\n');
-  const steps=new InstallSteps(initial.slice(0,2));
-  p.installLog.steps.set('vortex',steps);
-  p.installLog.follow('');
-  fleet.pop();
-  const card=()=>p.installLog.of('vortex','h1','v1');
-  for (const [name,poller,box,start] of [
-    ['add',p.add.installJob,addBox,()=>p.add.installJob.start('h1',{running:true})],
-    ['update',p.update.job,updateBox,()=>p.update.job.start('h1',{running:true})],
-    ['card',p.installLog,logBox,()=>{p.installLog.follow('vortex',fleet);p.paintCard();}]
-  ]) {
-    let chunk=initial,next=initial.length,beat,lastPath;
-    poller.call=async(path)=>{lastPath=path;return {running:true,lines:chunk,next};};
-    poller.clock={setInterval:(poll)=>{beat=poll;return 1;},clearInterval:()=>{}};
-    start();
-    await Promise.resolve();
-    const job=name==='card'?card().job:poller;
-    pin(`${name}: initial tail starts at the right line`,box.logText.split('\n')[0],initial.at(-SHOWN));
-    if (name==='card') pin('card: the first poll reaches the build step',card().at,2);
-    // The user's scroll event may still be pending when the first eviction arrives.
-    box.lines.scrollTop=60;
-    for (let i=0;i<output.length;i+=500) {
-      chunk=output.slice(i,i+500);
-      const previous=next;
-      next+=chunk.length;
-      await beat();
-      if (i===0 || next===initial.length+output.length) {
-        pin(`${name}: since follows the server cursor after ${i+500} new lines`,lastPath.endsWith(`&since=${previous}`),true);
-        pin(`${name}: retention after ${i+500} new lines`,job.lines.length,tailSize);
-        pin(`${name}: same reading window after ${i+500} new lines`,box.logText===reading,true);
-        pin(`${name}: same scroll offset after ${i+500} new lines`,box.lines?.scrollTop,60);
-        pin(`${name}: newest line below the window after ${i+500} new lines`,box.html.includes(`[…]\n${chunk.at(-1)}</pre>`),true);
-      }
-    }
-    if (name==='card') {
-      pin('card: evicted build command no longer appears in the scan',steps.reached(job.lines),1);
-      pin('card: evicting the build command holds the reached step',card().at,2);
-      pin('card: evicting the build words preserves the current step label',box.html.includes('<q>Build the package</q>'),true);
-      console.log(`install retention: ${job.lines.length} lines, ${job.lines.reduce((size,line)=>size+line.length,0)} UTF-16 code units, ${job.lines.length} lines per reached scan`);
-    }
-    if (box.lines) {
-      box.lines.scrollTop=box.lines.scrollHeight;
-      events.get('scroll')({target:box.lines});
-    }
-    pin(`${name}: following again shows the true tail`,box.logText===output.slice(-SHOWN).join('\n'),true);
-    job.stop();
-  }
-  if (failures.length) console.log(failures.join('\n'));
-  assert.deepEqual(failures,[],'install log retention pins');
-  console.log(`install logs: ${pins} pins including retention OK`);
+  // ── A package's own words.
+  assert.equal(EngineWords.of({en:'Fast',ru:'Быстрый'},'ru'),'Быстрый');
+  assert.equal(EngineWords.of({en:'Fast',ru:'Быстрый'},'de'),'Fast','a language it did not say: English');
+  assert.equal(EngineWords.of({},'ru'),null,'negative: no words said, none made up');
+  assert.equal(EngineWords.of(null,'ru'),null);
+  assert.equal(EngineGroups.label({id:'fast',words:{name:{en:'Fast'}}}),'Fast','a package by link named by its own words');
+
+  // ── What the machines installed.
+  const installed=new EngineInstalled({get:async()=>({ok:true,machines:MACHINES,needs:NEEDS})});
+  assert.equal(installed.installs('fast-engine'),null,'negative: before the reading, no figure');
+  assert.equal(installed.need('trials'),null,'negative: before the reading, no version');
+  await installed.load();
+  assert.deepEqual(installed.installs('fast-engine'),{n:1,m:5});
+  assert.deepEqual([installed.need('trials'),installed.need('copies'),installed.need('installs'),installed.need('looks')],['2.62.0',null,null,null],
+    'the controller\'s version of a trial; it says none of an install, a look or a copy since #715');
+  assert.deepEqual(installed.versions('fast-engine'),[{machine:'Hotel',hostId:'hotel',version:'v2',state:'installed'},
+   {machine:'Sierra',hostId:'sierra',version:'v1',state:'failed'}],'every version a machine reports; a failed one stands nowhere (1 of 5)');
+  // Every machine the controller asked, each with what it says of the package (issue #298): the card draws a row for each of them, so a
+  // machine that was asked and holds nothing is not the same as one whose scout keeps silent about its installs. Since #306 each with all
+  // its versions of the package and what its assemblies start on (`use`, null where the controller says nothing of it).
+  const said=(one)=>`${one.hostId}:${one.said?(one.versions.map((v)=>`${v.version}/${v.state}`).join(',')||'absent'):'silent'}`;
+  assert.deepEqual(installed.fleet('fast-engine').map(said),['hotel:v2/installed','sierra:v1/failed','proton:silent','charlie:silent','foxtrot:silent'],
+    'the two that answer with a version, the three whose scouts say nothing of their installs');
+  assert.deepEqual(installed.fleet('fast-engine')[0],{machine:'Hotel',hostId:'hotel',said:true,versions:[{version:'v2',state:'installed',error:''}],
+    use:null,online:true,scoutVersion:'2.58.0',tries:false,trials:{},trial:null},
+    'a machine as the card reads it: a scout that says no trial runs none, keeps none, and has no trial job (#223); no install job, no installer (#715)');
+  assert.deepEqual(installed.fleet('no-such-engine').map(said),
+    ['hotel:absent','sierra:absent','proton:silent','charlie:silent','foxtrot:silent'],
+    'a machine that lists its packages and does not list this one says nothing is there; one that lists nothing is not made to say so');
+  assert.deepEqual(installed.fleet('fast-engine').length,installed.installs('fast-engine').m,'as many rows as the figure of machines asked counts');
+  const failed=new EngineInstalled({get:async()=>{throw new Error('HTTP 502');}});
+  await failed.load();assert.deepEqual([failed.state,failed.machines(),failed.installs('x'),failed.need('trials')],['failed',[],null,null],'a reading that failed says nothing');
+
+  // ── The card's band and the engine's provenance.
+  let role='admin';
+  const catalog={admin:()=>role==='admin',current:()=>null,count:()=>0,editor:()=>'',adding:false};
+  const comments={count:()=>null,feedHtml:()=>'',pinnedHtml:()=>''};
+  const card=new EngineCard({catalog,comments,assemblies:(id)=>id==='vllm'?3:0,installs:(id)=>installed.installs(id),anywhere:()=>false,
+    fleet:(id)=>installed.fleet(id),fleetState:()=>installed.state,fleetWords:()=>installed.error});
+  let band=card.bandHtml({id:'vllm',registered:true,added:false});
+  assert.ok(band.includes('data-t-state="catalog"')&&band.includes('3 — their engine is not added'),'not added, and its assemblies wait for it');
+  assert.ok(band.includes('data-engines-act="add"'),'its main button adds it');
+  role='viewer';assert.ok(!card.bandHtml({id:'vllm',registered:true,added:false}).includes('<button'),'negative: a viewer has no button');role='admin';
+  band=card.bandHtml({id:'fast-engine',registered:false,package:'link',added:{},version:'v2'});
+  assert.ok(band.includes('data-t-state="stands"')&&band.includes('1 of 5'),'installed on one machine of five');
+  assert.ok(!band.includes('<button')&&!band.includes('data-engines-act'),
+    'negative: the band installs nothing for an admin either (#715): an agent installs a version, by «Install an engine»');
+  band=card.bandHtml({id:'whisper',registered:false,package:'link',added:{}});
+  assert.ok(band.includes('data-t-state="nowhere"')&&!band.includes('data-engines-act'),'added, nowhere — and no button');
+  band=card.bandHtml({id:'fast-engine',registered:false,package:'link',added:{},unreadable:'caravan-engine.toml: format: a version of the format this caravan does not read'});
+  assert.ok(band.includes('data-t-state="unreadable"')&&band.includes('ui-band--bad'),'a package that no longer reads says why');
+  const passport=card.passportHtml({id:'fast-engine',registered:false,package:'link',license:'MIT',
+   added:{from:'link',by:'owner',at:1700000000,link:{url:URL,tag:'v2',commit:COMMIT},agreed:[{spdx:'MIT',version:'v2',by:'owner',at:1700000000}]}});
+  assert.ok(passport.includes(`>${esc(en.enginesPassLicense)}<`)&&passport.includes('>MIT</dd>'),'the licence: the word of the row, and what was said beside it');
+  assert.ok(passport.includes(`>${esc(en.enginesPassAdded)}<`)&&passport.includes('>owner, '),'who added it, and when — said once, not in the row\'s word and again in its value');
+  assert.ok(passport.includes(`<a href="${URL}"`)&&passport.includes('tag v2')&&passport.includes('commit 0123456789ab'),'the repository it was read from, the tag and the commit');
+  assert.ok(!passport.includes("target="),'negative: the link stays in this tab — the owner\'s word of 2026-10-17 holds over a mockup\'s drawing');
+  assert.ok(passport.includes('>Consent to MIT<')&&passport.includes('>v2: owner, '),'the licence agreed to, of which version, by whom');
+  assert.ok(passport.includes(`>${esc(en.enginesSourceLink)}<`),'and how it came to the caravan');
+  const added={from:'link',by:'owner',at:1700000000,link:{url:URL,tag:'v2',commit:COMMIT},agreed:[{spdx:'MIT',version:'v2',by:'owner',at:1700000000}]};
+  assert.ok(!passport.includes('engines-card-remove'),'negative: the passport says where the engine came from and offers nothing');
+  const danger=card.dangerHtml({id:'fast-engine',registered:false,package:'link',added});
+  assert.ok(danger.includes('data-t="engines-card-danger"')&&danger.includes('data-engines-act="remove" data-engines-act-id="fast-engine"'),
+    'the way out of the caravan stands in a zone of its own');
+  role='viewer';assert.ok(!card.dangerHtml({id:'fast-engine',registered:false,package:'link',license:'MIT',added:{from:'link',agreed:[]}}).includes('engines-card-remove'),
+    'negative: a viewer takes nothing out');role='admin';
+  assert.ok(card.passportHtml({id:'old',registered:true,license:'MIT',added:{from:'before',agreed:[]}}).includes(esc(en.enginesNoConsent)),
+    'an engine of before: no licence agreed to yet, said so');
+  assert.ok(card.passportHtml({id:'old',registered:true,license:'MIT',added:{from:'before',agreed:[]}}).includes(esc(en.enginesAddedBefore))
+    &&!card.passportHtml({id:'old',registered:true,license:'MIT',added:{from:'before',agreed:[]}}).includes(`>${esc(en.enginesPassSource)}<`),
+    'and it stood here before: said once, not in the row of who added it and again in a row of its source');
+  assert.equal(card.passportHtml({id:'vllm',registered:true,added:false}),'','negative: an engine not added says none of it');
+  assert.equal(card.dangerHtml({id:'vllm',registered:true,added:false}),'','negative: nor is there a way out of a caravan it never came into');
+  // The versions of the package (issue #298): a row for every machine the controller asked, not one per machine that thought of answering.
+  const versions=card.versionsHtml({id:'fast-engine',package:'link'});
+  assert.deepEqual([...versions.matchAll(/data-t="engines-version-row" data-t-id="(\w+)" data-t-state="(\w+)"/g)].map((m)=>`${m[1]}:${m[2]}`),
+    ['hotel:installed','sierra:failed','proton:silent','charlie:silent','foxtrot:silent'],
+    'a row for each of the five machines asked: the versions the two report, and the three whose scouts say nothing of their installs');
+  assert.ok(versions.includes('<code>v2</code>')&&versions.includes('installed'),'Hotel\'s version, in mono, with how its install stands');
+  assert.ok(versions.includes(esc(en.enginesVerSilent))&&!versions.includes(esc(en.enginesVerAbsent)),
+    'three scouts say nothing of their installs: that is said, and is not drawn as «no package»');
+  assert.deepEqual([...card.versionsHtml({id:'whisper',package:'catalog'}).matchAll(/data-t-id="(\w+)" data-t-state="(\w+)"/g)].map((m)=>`${m[1]}:${m[2]}`),
+    ['hotel:absent','sierra:absent','proton:silent','charlie:silent','foxtrot:silent'],
+    'a machine that lists its packages and does not list this one says «no package»; one that lists nothing stays where it was');
+}
+{
+  // «Add to the caravan…» (#224) asks in the confirm window since #715 (I-6): the engine's name, its licence and the version it is of,
+  // «I agree» and «Cancel». «Cancel» sends nothing; «I agree» sends {engine, license} as the licence was shown; the models' licence the
+  // package names stands under the question, before anybody agrees, and no line where it names none; an engine of which the program says
+  // no licence is added by {engine} alone; a refusal is said in its words where the catalog says its own; a viewer adds none.
+  globalThis.__stubReturns['i18n.errorWords']=(error)=>String(error?.message??error);
+  const sent=[];const box={innerHTML:'',textContent:'',querySelectorAll:()=>[]};
+  let answer=async()=>({ok:true});
+  const adding=new EnginesPage({getElementById:()=>box,defaultView:{location:{search:''}}},async(path,opts={})=>{sent.push([path,opts.body??null]);return answer(path);});
+  let reads=0;adding.load=async()=>{reads++;};adding.paint=()=>{};
+  const moon={id:'moonshine',registered:true,added:false,license:'MIT',version:'0.1.6',words:{name:{en:'Moonshine'}}};
+  const custom={id:'custom',registered:true,added:false,license:null,version:null,words:{name:{en:'Custom'}}};
+  adding.engines=[moon,custom];adding.role='admin';adding.state='read';
+  const asked=[];
+  globalThis.__stubReturns['dialogs.appConfirm']=async(words,opts)=>{asked.push([words,opts]);return false;};
+  await adding.addToCaravan(moon);
+  assert.deepEqual(sent,[],'1. «Cancel»: no request');assert.equal(reads,0,'and nothing read again');
+  assert.equal(asked[0][0],translate('en','enginesAddConfirm',{name:'Moonshine',license:'MIT',version:'0.1.6',agree:en.enginesAddAgree}),
+    'the window names the engine, its licence and the version the licence is of');
+  assert.equal(asked[0][1].confirmLabel,en.enginesAddAgree,'its button is «I agree»');
+  assert.equal(asked[0][1].danger,false,'a question, not a warning');
+  const models='MIT for the streaming models; the older ones are under the Moonshine Community License';
+  await adding.addToCaravan({...moon,licenseModels:models});
+  assert.equal(asked.at(-1)[0],asked[0][0]+'\n\n'+translate('en','enginesAddModels',{text:models}),
+    'the models\' licence the package names, under the question: it is agreed to with the engine\'s (#715)');
+  assert.ok(!asked[0][0].includes(translate('en','enginesAddModels',{text:''}).trim()),'negative: a row that names none has no such line');
+  assert.deepEqual(sent,[],'and «Cancel» there sends nothing either');
+  globalThis.__stubReturns['dialogs.appConfirm']=async(words,opts)=>{asked.push([words,opts]);return true;};
+  await adding.addToCaravan(moon);
+  assert.deepEqual(sent,[['/api/engines/add',{engine:'moonshine',license:{spdx:'MIT',version:'0.1.6'}}]],'2. agreed: the licence as it was shown');
+  assert.equal(reads,1,'the rows read again');
+  await adding.addToCaravan(custom);
+  assert.deepEqual(sent.at(-1),['/api/engines/add',{engine:'custom'}],'3. the program says no licence: {engine} alone');
+  assert.equal(asked.at(-1)[0],translate('en','enginesAddConfirmFree',{name:'Custom'}),'and the window says there is nothing to agree to');
+  assert.equal(asked.at(-1)[1].confirmLabel,en.enginesAddDo,'its button adds');
+  const refused='moonshine 0.1.6 is under MIT, and what was agreed to is MIT 0.1.5: read the licence again';
+  answer=async()=>{throw new Error(refused);};
+  await adding.addToCaravan(moon);
+  assert.equal(adding.enginePage.message,refused,'4. a refusal (409) is said in its words');
+  adding.role='viewer';const before=sent.length;await adding.addToCaravan(moon);
+  assert.equal(sent.length,before,'negative: a viewer adds nothing');
+  globalThis.__stubReturns['dialogs.appConfirm']=async()=>true;
+  // The card's main button is what the page answers: «Add to the caravan…» names the add, and nothing installs.
+  adding.role='admin';
+  const card=adding.card.bandHtml(moon);
+  assert.ok(card.includes('data-engines-act="add" data-engines-act-id="moonshine"'),'the band\'s button is the add');
+  assert.ok(!/data-engines-act="install"|data-engines-version-act="update"|data-engines-add-link|data-engines-update-guide/.test(adding.card.html()+adding.list.html()),
+    'negative: no «Install on a machine…», no «Update…», no «＋ Add by link», no guide of them (#715)');
 }
 console.log('engines page: the list and the card on /engines, parameters on /params, one EngineCatalogPage OK');
 '''

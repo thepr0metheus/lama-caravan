@@ -559,8 +559,9 @@ class Scenarios:
                        # encoded again so that a line break in a link cannot end the Location field; any other /params is the parameters page.
                        "/engines", "/params?tab=engines", "/params?tab=engines&engine=llama-server", "/params?tab=engines&engine=a%0D%0Ab", "/params?tab=parameters",
                        "/favicon.ico", "/js/main.js", "/js/i18n/en.js", "/css/board.css", "/js/nope.js", "/js/../x.js", "/js/x.txt",
-                       # A picture of a page's guide (issue #254): from img/ alone, and img/ gives nothing but pictures.
-                       "/img/engine-add-link.webp", "/img/nope.webp", "/img/main.js", "/img/../x.webp", "/js/engine-add-link.webp"):
+                       # The pictures of the guides of «＋ Add by link» and «Update…» (img/, issue #254) went with their windows in
+                       # #715, and img/ with them: a path there is a path of no route. A module's folder serves no picture.
+                       "/img/nope.webp", "/js/nope.webp"):
             self.ask(name, "GET", target)
         self.ask(name, "POST", "/api/nope", {})
         self.ask(name, "POST", "/api/nope", b"[1]")

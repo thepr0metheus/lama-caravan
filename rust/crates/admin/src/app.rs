@@ -168,8 +168,6 @@ pub struct App {
     pub bench: BenchMemory,
     /// The benchmarks page's own readings.
     pub bench_page: crate::benchmarks::sources::PageMemory,
-    /// The copy job of the engines' copies on the NAS (#225): one at a time.
-    pub engine_copies: crate::engine_copies::job::CopyJobMemory,
     /// Server-side `u-<uuid>` generator for new aliases (#648 step 2).
     pub alias_ids: crate::domain::aliases::AliasIdMint,
     commit: OnceLock<String>,
@@ -253,7 +251,6 @@ impl App {
             journal: JournalMemory::default(),
             bench,
             bench_page: crate::benchmarks::sources::PageMemory::new(),
-            engine_copies: crate::engine_copies::job::CopyJobMemory::default(),
             alias_ids,
             own: own.clone(),
             admin,

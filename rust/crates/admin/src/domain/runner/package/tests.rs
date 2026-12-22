@@ -297,7 +297,7 @@ fn a_package_that_says_nothing_but_its_id_is_the_default_row() {
 }
 
 #[test]
-fn a_package_that_says_a_source_has_the_plan_a_scout_reads_and_one_that_says_none_has_none() {
+fn a_package_that_says_a_source_has_a_plan_and_one_that_says_none_has_none() {
     let text = "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.pip]\npackages = [\"sample==1.0\", \"helper==2\"]\n\n\
                 [[install]]\nrun = \"venv/bin/sample --check\"\nsay = \"it answers\"\n\n[needs]\ntools = [\"git\"]\npython = \"3.10\"\n";
     let plans = PackageShelf::of(&[("sample", text)]).unwrap().plans();
@@ -308,16 +308,16 @@ fn a_package_that_says_a_source_has_the_plan_a_scout_reads_and_one_that_says_non
         "install": [{"run": "venv/bin/sample --check", "say": "it answers"}],
         "needs": {"tools": ["git"], "python": "3.10"},
     });
-    assert_eq!(plan.json(), said, "what the controller sends a scout");
-    assert_eq!(&rules::EnginePlan::read(&said).unwrap(), plan, "the scout reads it back as the package said it");
+    assert_eq!(plan.json(), said, "the plan, under the package's names");
+    assert_eq!(&rules::EnginePlan::read(&said).unwrap(), plan, "the plan reads back as the package said it");
     assert_eq!(plan.version(), "1.0", "the first package is the engine");
     assert!(PackageShelf::of(&[("sample", SAMPLE)]).unwrap().plans().is_empty(), "a package that says no source has no plan");
 }
 
-/// A step that downloads through its engine's signed feed says so (`fetches`, #544): to the package's guard and to a person. The scout
-/// runs it as any other step, so the plan does not carry the mark, and a scout of before reads the plan as it did.
+/// A step that downloads through its engine's signed feed says so (`fetches`, #544): to the package's guard and to a person. It runs as
+/// any other step, so the plan does not carry the mark.
 #[test]
-fn a_step_that_fetches_through_its_signed_feed_reaches_a_scout_as_a_plain_step() {
+fn a_step_that_fetches_through_its_signed_feed_is_a_plain_step_of_the_plan() {
     let text = "format = 1\n\n[engine]\nid = \"sample\"\n\n[source.git]\nurl = \"https://example.org/e.git\"\ntag = \"v1\"\n\
                 commit = \"0123456789abcdef0123456789abcdef01234567\"\n\n[[install]]\nrun = \"venv/bin/python -m sample.fetch\"\n\
                 say = \"the program of the release, through its signed feed\"\nfetches = \"signed-feed\"\n";
@@ -326,9 +326,9 @@ fn a_step_that_fetches_through_its_signed_feed_reaches_a_scout_as_a_plain_step()
     assert_eq!(
         plan.json()["install"],
         serde_json::json!([{"run": "venv/bin/python -m sample.fetch", "say": "the program of the release, through its signed feed"}]),
-        "what the controller sends a scout: the step, without the mark"
+        "the step, without the mark"
     );
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads it back as the package said it");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as the package said it");
 }
 
 /// The first package of the catalog that says a source (#229, part 1): the installer is watched live through the controller on an engine
@@ -342,7 +342,7 @@ fn the_moonshine_package_installs_pip_packages_of_exact_versions_into_the_folder
     assert_eq!(plan.tag(), "moonshine@0.1.6", "the engine's version names its folder, ~/engines/moonshine/0.1.6");
     assert!(rules::EngineFolder::holds(plan.version()), "one folder under the engine's, nothing past it");
     assert_eq!(plan.needs.python.as_ref().map(rules::Release::text), Some("3.8"), "moonshine-voice's own floor");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
 }
 
 /// Whisper's package (#229): faster-whisper and every package of the venv the machine ran it in before, at the versions there, the engine
@@ -367,7 +367,7 @@ fn the_whisper_package_installs_the_venv_of_before_at_its_versions_into_the_fold
     );
     assert!(runs.iter().all(|run| !rules::PinForms::asks_root(run)), "no step asks for root");
     assert_eq!(plan.needs.python.as_ref().map(rules::Release::text), Some("3.12"), "numpy 2.5.0's floor");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
 }
 
 /// transcribe.cpp's package (#229): the commit the machine's build of before stands at, which no tag names, by GitHub's archive of it and
@@ -404,7 +404,7 @@ fn the_transcribe_package_builds_the_archive_of_its_commit_and_its_binding_in_th
     );
     let newer = &shelf.facts()["transcribe"].newer;
     assert_eq!(newer.len(), 1, "the newest release, offered beside the pin");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
 }
 
 /// SeamlessM4T v2's and NLLB-200's packages (#229): the venv both cells ran in before their packages (~/seamless-venv), at its versions,
@@ -417,7 +417,7 @@ fn the_seamless_and_translate_packages_install_the_venv_of_before_each_into_the_
         let rules::EngineSource::Pip { packages } = &plan.source else { panic!("{id}: not pip: {}", plan.source.kind()) };
         assert_eq!(plan.tag(), format!("{id}@5.15.0"), "{id}: transformers names its folder, ~/engines/{id}/5.15.0");
         assert!(plan.install.iter().all(|step| !rules::PinForms::asks_root(&step.run)), "{id}: no step asks for root");
-        assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "{id}: the scout reads back what the controller sends");
+        assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "{id}: the plan reads back as it is written");
         packages.clone()
     };
     let seamless = pins("seamless");
@@ -467,7 +467,7 @@ fn the_voice_clone_package_installs_cosyvoice_s_commit_and_the_three_engines_ven
         Some("Apache-2.0 AND MPL-2.0 AND MIT"),
         "the three engines' licences"
     );
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
 }
 
 #[test]
@@ -524,7 +524,7 @@ fn the_basalt_package_installs_its_pinned_release_into_the_folder_of_its_version
     let pip = runs.iter().position(|run| run.contains("pip install")).expect("a step installs the server's packages");
     assert!(pillow < pip, "the vulnerable pin is replaced before anything is installed: {runs:?}");
     assert!(runs.iter().all(|run| !rules::PinForms::asks_root(run)), "no step asks for root");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
 }
 
 /// A package's pins, when it installs from pip.
@@ -581,7 +581,7 @@ fn the_qwen3_omni_package_installs_vllm_omni_and_vllm_of_one_release_into_the_ve
         plan.install
     );
     assert!(plan.fetch.is_empty(), "negative: nothing beside the source");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
     assert!(
         shelf.facts()["qwen3-omni"].newer.is_empty(),
         "negative: no version to move to — a pip package's newer version moves its first pin only, and vllm-omni of a newer release \
@@ -629,7 +629,7 @@ fn the_step_audio2_and_qwen3_tts_packages_install_a_venv_each_and_run_qwen3_omni
             "run_vllm_omni.sh",
             "{id}: its line names the launcher of Qwen3-Omni's package"
         );
-        assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "{id}: the scout reads back what the controller sends");
+        assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "{id}: the plan reads back as it is written");
     }
 }
 
@@ -666,7 +666,7 @@ fn the_minicpm_omni_package_builds_its_patched_tag_for_every_card_of_the_machine
         "what the machine's owner installs, said before the install"
     );
     assert!(plan.fetch.is_empty(), "negative: nothing beside the source");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
     assert_eq!(
         shelf.assets().unwrap().groups().find(|(id, _)| *id == "minicpm-omni").map(|(_, names)| names.to_vec()),
         Some(vec!["run_minicpm_omni.sh", "engine_home.sh"]),
@@ -704,7 +704,7 @@ fn the_gr00t_package_installs_its_lock_in_the_archive_s_top_folder_with_the_uv_i
         "the runtime's torch sees the cards: {runs:?}"
     );
     assert!(shelf.facts()["gr00t"].newer.is_empty(), "negative: no version past the pin: the authors' main is no release");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
     assert_eq!(
         shelf.assets().unwrap().groups().find(|(id, _)| *id == "gr00t").map(|(_, names)| names.to_vec()),
         Some(vec!["run_gr00t.sh", "engine_home.sh", "cell_base.py", "gr00t_server.py"]),
@@ -773,7 +773,7 @@ fn the_personaplex_package_installs_its_pinned_commit_patched_into_the_venv_of_i
     assert_eq!(plan.needs.cuda.as_ref().map(rules::Release::text), Some("13.0"), "torch 2.13.0's wheels carry CUDA 13.0");
     assert!(plan.fetch.is_empty(), "negative: nothing beside the source");
     assert!(shelf.facts()["personaplex"].newer.is_empty(), "negative: no version past the pin: the authors' main is no release");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
     assert_eq!(
         shelf.assets().unwrap().groups().find(|(id, _)| *id == "personaplex").map(|(_, names)| names.to_vec()),
         Some(vec!["run_personaplex.sh", "engine_home.sh"]),
@@ -813,13 +813,8 @@ fn the_lfm_audio_package_installs_its_lock_with_the_uv_it_fetches_beside_its_tag
         Some("LicenseRef-LFM-Open-License-v1.0"),
         "Liquid AI's own licence, as its pyproject names it"
     );
-    assert_eq!(
-        rules::CopyLicence::judge("LicenseRef-LFM-Open-License-v1.0").map_err(|refused| refused.why),
-        Err(rules::CopyWhy::Own),
-        "negative: no copy on the NAS: what an own licence allows the caravan does not read"
-    );
     assert!(shelf.facts()["lfm-audio"].newer.is_empty(), "v1.3.0 is the newest tag");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
     assert_eq!(
         shelf.assets().unwrap().groups().find(|(id, _)| *id == "lfm-audio").map(|(_, names)| names.to_vec()),
         Some(vec!["run_lfm_audio.sh", "engine_home.sh", "cell_base.py", "lfm_audio_server.py"]),
@@ -850,7 +845,7 @@ fn strata_s_packages_install_the_pinned_release_into_the_folders_of_their_versio
         let runs: Vec<&str> = plan.install.iter().map(|step| step.run.as_str()).collect();
         assert_eq!(runs.first().copied(), Some(venv), "{id}: the venv in Strata's Terminal, where run_strata.sh looks for it");
         assert!(runs.iter().all(|run| !rules::PinForms::asks_root(run)), "{id}: no step asks for root");
-        assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "{id}: the scout reads back what the controller sends");
+        assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "{id}: the plan reads back as it is written");
     }
     let qwen: Vec<&str> = plans["strata"].install.iter().map(|step| step.run.as_str()).collect();
     assert!(
@@ -971,7 +966,7 @@ fn the_inferssd_package_builds_its_pinned_tag_into_the_folder_of_its_version() {
         "negative: no step fetches: the source is the scout's to bring, at its commit"
     );
     assert_eq!(plan.needs.cuda.as_ref().map(rules::Release::text), Some("13.0"), "the CUDA its own CI compiles with");
-    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the scout reads back what the controller sends");
+    assert_eq!(&rules::EnginePlan::read(&plan.json()).unwrap(), plan, "the plan reads back as it is written");
     assert_eq!(shelf.facts()["inferssd"].frozen, None, "negative: it moves on, once its wrapper speaks the newer launch");
 }
 

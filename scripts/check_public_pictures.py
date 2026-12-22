@@ -5,16 +5,17 @@ The mirror's scans read text: scripts/sync-public.sh greps with `-I`, which skip
 skips what does not read as text. So a picture went out unread. From 2026-12-02 to 2026-12-06 nineteen frames of mock-ups came
 into docs/screenshots/, in Russian, three of them photographs of the live board with a machine of the fleet and its address on
 them, and no file showed any of them. #534 keeps those nineteen out by the beginnings of their names; a frame under a new name
-would go out the same way. What has to go out is what the public project shows: the screenshots README.md shows, the pictures
-of the guides of /engines.
+would go out the same way. What has to go out is what the public project shows: the screenshots README.md shows, the board's
+icon.
 
 So a picture the sync would carry must be shown by another file the sync carries, one that reads as text: that file holds the
 picture's path, from the root or from the file's own folder, the way a link or an `<img>` names it. A picture under static/ is
-shown by its bare name too: the controller serves that folder, and its pages name a picture there bare (`/img/{file}`,
-`/favicon.svg`). Anywhere else a bare name shows nothing: a script or a note may name a frame without showing it, and two
-pictures of one name in two folders are two pictures. A file the sync leaves out shows nothing to the mirror. Neither does the
-changelog: it names what a change brought, the frames of a mock-up task among them, and it keeps every name it was ever given.
-Nor does a picture: a drawing may name another, and two drawings that name each other would carry each other out.
+shown by its bare name too: the controller serves that folder, and its pages name a picture there bare (`/favicon.svg`; the
+pictures of the guides of /engines, `/img/{file}`, went in #715). Anywhere else a bare name shows nothing: a script or a note
+may name a frame without showing it, and two pictures of one name in two folders are two pictures. A file the sync leaves out
+shows nothing to the mirror. Neither does the changelog: it names what a change brought, the frames of a mock-up task among
+them, and it keeps every name it was ever given. Nor does a picture: a drawing may name another, and two drawings that name
+each other would carry each other out.
 
 A picture is a file whose name ends in one of PICTURE's endings, in capitals or not.
 

@@ -60,11 +60,14 @@ class LateReport(GroupTransfer):
         return self.w.on_scout("GET", "/api/llama-node/status")[1]["nodes"]
 
     def deliver(self, sample):
-        # Use the same projection as the scout's heartbeat, without sending unrelated state or credentials.
+        # Use the same projection as the scout's heartbeat, without sending unrelated state or credentials. Its names and their count
+        # are report.rs's own: a count kept here went stale when #715 took `engineInstall` out of the list.
         rust = (Path(__file__).resolve().parents[1] / "rust/crates/scout/src/report.rs").read_text()
-        names = re.findall(r'"(\w+)"', rust.split('const KEPT: [&str; 32] = [', 1)[1].split('];', 1)[0])
+        declared = re.search(r"const KEPT: \[&str; (\d+)\] = \[(.*?)\];", rust, re.S)
+        self.require(declared is not None, "report.rs declares no KEPT list")
+        names = re.findall(r'"(\w+)"', declared.group(2))
         report = {k: sample[k] for k in names if k in sample}
-        self.require(len(names) == 32 and report["host"]["ip"] == "127.0.0.1", names)
+        self.require(len(names) == int(declared.group(1)) and report["host"]["ip"] == "127.0.0.1", names)
         report["agentUrl"] = f"http://127.0.0.1:{self.w.scout.port}"
         status, _, _ = self.w.ask("POST", "/api/topology/client-heartbeat", report, port=self.w.caravan.port,
                                   headers={"X-Caravan-Autostart-Recovery": "1", "X-Caravan-Token": self.w.scout.token()})

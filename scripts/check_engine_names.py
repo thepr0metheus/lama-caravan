@@ -192,10 +192,6 @@ class Why:
     STRATA_COPIES = ("Strata's working copies and drafts — the SSD cache's folder .strata, the `strata` key of the clean-up's answer, "
                      "the drafts Strata pairs with a model: named when only Strata had them, and they stay: the format gets no field "
                      "naming them and none is opened (#384 closed as not needed 06.12.2026)")
-    GUIDE = (FOREVER + " a guide's worked example is a package of the catalog, and the guide's pictures (static/img/engine-add-*.webp, "
-             "engine-update-*.webp) show that package: the add-by-link guide one package for each way of installing (basalt's archive, "
-             "strata's git, strata-ds frozen at its tag, moonshine's pip), the update guide basalt's newer version. Read from the catalog, "
-             "the words would stop matching the pictures")
     API = ("the description of the routes a client reads: the routes of the vLLM venv of before and words about the runners — both "
            "stay: the routes with the code of before, which stays by the owner's word of 07.12.2026 (#425 and #426 closed as not "
            "needed), and the words about the runners, which no [start] line took over (#398 merged 02.12.2026, #404 closed as not "
@@ -272,10 +268,6 @@ STILL_NAMED = [
     StillNamed("rust/crates/scout/src/report.rs", "prism", Why.PRISM_BEFORE, at=("self.cells.prism.facts()",)),
     StillNamed("rust/crates/scout/src/routes.json", "llama-server prism strata vllm whisper", Why.API),
     StillNamed("rust/crates/scout/src/runtimes/build_flags.rs", "prism strata strata-ds vllm", Why.HELP),
-    StillNamed("rust/crates/scout/src/runtimes/installs/needs.rs", "prism",
-               "the reading of a machine's CUDA version lives in PrismML's runtime of before, and the installer borrows it — the "
-               "runtime stays in the scout by the owner's word of 07.12.2026 (#425 closed as not needed)",
-               at=("runtimes::prism::PrismRuntime",)),
     StillNamed("rust/crates/scout/src/runtimes/llama_servers.rs", "llama-server", Why.VERSIONS_BY_ID,
                at=('ENGINE: &\'static str = "llama-server"',)),
     StillNamed("rust/crates/scout/src/runtimes/mod.rs", "prism", Why.PRISM_BEFORE, at=("pub mod prism;",)),
@@ -298,10 +290,8 @@ STILL_NAMED = [
                "a llama.cpp or PrismML start: PrismML's version or its runtime of before — the path stays said by the class, and the "
                "runtime stays in the scout by the owner's word of 07.12.2026 (#404 closed as not needed 06.12.2026, #425 likewise)"),
     StillNamed("static/js/cell-config.js", "strata", Why.FORM),
-    StillNamed("static/js/engine-add-guide.js", "basalt moonshine strata strata-ds", Why.GUIDE),
     StillNamed("static/js/engine-standing.js", "llama-server", Why.LLAMA_BEFORE, at=('BUILD_RUNNER = "llama-server"',)),
     StillNamed("static/js/engine-standing.js", "prism", Why.PRISM_BEFORE, at=('RUNTIMES = { prism: "prismRuntime" }',)),
-    StillNamed("static/js/engine-update-guide.js", "basalt", Why.GUIDE, at=('static EXAMPLE = { engine: "basalt"',)),
     StillNamed("static/js/form.js", "llama-server strata transcribe vllm", Why.FORM),
     StillNamed("static/js/i18n/ar.js", "basalt", Why.RUNNER_HELP,
                at=(" pmImageInputHelp:", " runnerBasaltMinus:", " runnerNeedsBasalt:")),

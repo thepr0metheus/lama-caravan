@@ -127,8 +127,8 @@ mod cases {
         assert_eq!(said(&doc, "sierra-serve"), json!([]), "negative: a package that says no job says none, and no guessed chat");
     }
 
-    /// #306: an engine's row says what its package offers to install beside its own version, so the card offers «Update…» only where
-    /// something can be installed, and says a frozen package's reason instead.
+    /// #306: an engine's row says what its package offers beside its own version, which the card says at the machines that lack it, and a
+    /// frozen package's reason instead. Since #715 the caravan installs nothing: a version past the pin says no `installs`.
     #[test]
     fn a_row_says_the_versions_its_package_offers_beside_its_own() {
         let registry = registry();
@@ -138,7 +138,10 @@ mod cases {
         assert_eq!(versions("strata-ds")["from"], "frozen", "negative: a frozen package offers no tag");
         assert!(versions("strata-ds")["why"].as_str().unwrap().contains("0.2.13.1"), "its reason, in its words");
         assert_eq!(versions("basalt")["newer"][0]["version"], "0.6.0");
-        assert_eq!(versions("basalt")["newer"][0]["installs"], true, "an archive the package pins");
+        assert!(
+            versions("basalt")["newer"][0].get("installs").is_none(),
+            "negative: no word of what the caravan would install (#715)"
+        );
         assert_eq!(versions("moonshine"), json!({"from": "newer", "newer": []}), "nothing named past the pin: nothing offered");
         assert_eq!(
             versions("whisper"),

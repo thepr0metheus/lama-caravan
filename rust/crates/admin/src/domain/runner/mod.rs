@@ -845,7 +845,7 @@ impl RunnerRegistry {
         self.catalog.get(id)
     }
 
-    /// What every package of the catalog says beside its row, in the order of their ids: what the copies on the NAS are of (#225).
+    /// What every package of the catalog says beside its row, in the order of their ids.
     pub fn catalog_packages(&self) -> impl Iterator<Item = &PackageFacts> {
         self.catalog.values()
     }

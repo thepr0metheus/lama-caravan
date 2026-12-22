@@ -153,12 +153,11 @@ const readRelease = { state: "read", tag: "b12549", date: "2026-11-27", error: "
 // ── the build of before and the package (#229) ──
 {
   const { PackageStanding } = await import("../static/js/package-standing.js");
-  const viewer = LlamaBuildPanel.of(node(), readRelease).html();
-  const admin = LlamaBuildPanel.of(node(), readRelease, undefined, { admin: true }).html();
-  pin(viewer.includes('data-t="llama-build-move"') && viewer.includes("«llamaPanelMove»") && !viewer.includes("data-engines-act"),
-    "the panel of the build of before says the way to the package to every reader, and a viewer gets no button for it");
-  pin(admin.includes('data-engines-act="install" data-engines-act-id="llama-server"') && admin.includes("«enginesInstallOn»"),
-    "an admin's button opens the card's «Install on a machine…» for llama.cpp");
+  const drawn = LlamaBuildPanel.of(node(), readRelease).html();
+  pin(drawn.includes('data-t="llama-build-move"') && drawn.includes("«llamaPanelMove»"),
+    "the panel of the build of before says the way to the package to every reader: an agent installs it (#714)");
+  pin(!drawn.includes("data-engines-act") && !drawn.includes("«enginesInstallOn»") && LlamaBuildPanel.of(node(), readRelease, undefined, { admin: true }).html() === drawn,
+    "negative: no button to «Install on a machine…», gone in #715 — an admin is drawn the same panel");
   const L = "llama-server";
   pin(PackageStanding.of(node(), L) === null && PackageStanding.of(node({ enginePackages: { [L]: { versions: [] } } }), L) === null
       && PackageStanding.of(null, L) === null, "a machine that holds no version of the package whole is none: the page draws its build of before");
@@ -305,7 +304,7 @@ def wiring():
     nodes = (ROOT / "static" / "js" / "topology-nodes.js").read_text(encoding="utf-8")
     panel = (ROOT / "static" / "js" / "llama-build-panel.js").read_text(encoding="utf-8")
     problems = []
-    if "LlamaBuildPanel.of(n, this.release, this.archives.of(n.id), { admin: this.admin() }).html()" not in tab:
+    if "LlamaBuildPanel.of(n, this.release, this.archives.of(n.id)).html()" not in tab:
         problems.append("machine-engines.js must draw the build panel in llama.cpp's part of a machine")
     drawn = tab.find("LlamaBuildPanel.of(n, this.release")
     if "if (pkg) return strip + this.packageHtml(n, pkg);" not in tab[:drawn if drawn >= 0 else len(tab)]:
