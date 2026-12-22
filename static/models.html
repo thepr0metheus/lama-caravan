@@ -187,13 +187,24 @@
     /* Nesting is indentation INSIDE the name cell, never a margin on the
        branch: a nested box a few pixels narrower would shift every column of
        its rows off the header's. */
-    .mdl-tree { --cols: minmax(0, 1fr) 132px 120px minmax(0, 180px) 84px 84px 44px 28px; font-size: 13px; padding-bottom: 6px; }
-    .mdl-tree.one { --cols: minmax(0, 1fr) 132px 120px minmax(0, 180px) 90px 44px 28px; }
+    /* A column is as wide as its numbers or as its head, whichever asks more.
+       What a head asks in the page's language is `--head-…`, measured by
+       model-heads.js (#725). Where the list is short of room the status gives
+       way to them first, and the name keeps what it had. */
+    .mdl-tree {
+      --window: max(120px, var(--head-window, 0px)); --age: max(44px, var(--head-age, 0px)); --size: 84px;
+      --sizes: max(var(--size), var(--head-here, 0px)) max(var(--size), var(--head-library, 0px));
+      --cols: minmax(117px, 1fr) 132px var(--window) minmax(0, 180px) var(--sizes) var(--age) 28px;
+      font-size: 13px; padding-bottom: 6px;
+    }
+    .mdl-tree.one { --size: 90px; --sizes: max(var(--size), var(--head-size, 0px)); }
     /* A list narrower than its eight columns gives the name its room: the
-       status goes under the row, as it does on a phone. */
+       status goes under the row, as it does on a phone, the columns stand
+       closer, and the jobs give way. The name has no less than before #725:
+       the row without the 564 px its neighbours took. */
     @media (max-width: 1200px) and (min-width: 721px) {
-      .mdl-tree { --cols: minmax(0, 1fr) 132px 120px 84px 84px 44px 28px; }
-      .mdl-tree.one { --cols: minmax(0, 1fr) 132px 120px 90px 44px 28px; }
+      .mdl-tree { --size: 56px; --cols: minmax(max(70px, 100% - 564px), 1fr) minmax(0, 132px) var(--window) var(--sizes) var(--age) 28px; }
+      .mdl-tree .mdl-row { column-gap: 8px; }
       .mdl-head .mdl-c-status { display: none; }
       .mdl-row > .mdl-c-status { grid-column: 1 / -1; grid-row: 2; padding: 0 0 6px calc(var(--lvl, 0) * 18px + 20px); }
       .mdl-row > .mdl-c-status:empty { display: none; }
@@ -204,7 +215,7 @@
     .mdl-c-job { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; overflow: hidden; }
     .mdl-job {
       font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 9px; white-space: nowrap;
-      border: 1px solid var(--line); color: var(--muted);
+      overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line); color: var(--muted);
     }
     .mdl-c-window { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .mdl-row {

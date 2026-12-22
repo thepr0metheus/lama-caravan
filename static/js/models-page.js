@@ -20,6 +20,7 @@ import { LibraryPath } from "./library-path.js";
 import { ModelRating } from "./model-rating.js";
 import { FitHands, FitPicker, ModelFits, ModelFitsReading } from "./model-fits.js";
 import { ModelFacts } from "./model-facts.js";
+import { ModelHeads } from "./model-heads.js";
 import { ShelfWords } from "./model-places.js";
 import { ModelImportUI } from "./model-import.js";
 import { mountMoves } from "./model-moves.js";
@@ -648,20 +649,14 @@ function draw() {
             .map((f) => (f.incoming ? incomingRow(f, 3) : f.libraryOnly ? libRow(f, 3) : fileRow(f, 3))).join(""),
           `${model}/${author}/${quant}`, 2)).join(""), `${model}/${author}`, 1)).join(""), model, 0))
     .join("");
-  const head = `<div class="mdl-row mdl-head" data-t="models-tree-head"><span>${escapeHtml(t("mdlColModel"))}</span>`
-    + `<span class="mdl-c-job">${escapeHtml(t("mdlColJob"))}</span><span class="mdl-c-window">${escapeHtml(t("mdlColWindow"))}</span>`
-    + `<span class="mdl-c-status">${escapeHtml(t("mdlColStatus"))}</span>`
-    + (two
-      ? `<span class="mdl-c-size">${CaravanIcon.html("home")} ${escapeHtml(t("mdlColHere"))}</span><span class="mdl-c-size">${CaravanIcon.html("library")} ${escapeHtml(t("mdlColLibrary"))}</span>`
-      : `<span class="mdl-c-size">${libScope ? CaravanIcon.html("library") : CaravanIcon.html("home")} ${escapeHtml(t("mdlColSize"))}</span>`)
-    + `<span class="mdl-c-age">${escapeHtml(t("mdlColAge"))}</span><span></span></div>`;
   tree.classList.toggle("one", !two);
   // The tree is replaced whole, and a box being typed in would lose its cursor: it is put back where it was, the pickers' search too (#720).
   const typing = document.activeElement?.matches?.("[data-note-input]")
     ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   const searching = FitPicker.typedIn(document);
   const unknown = noted ? "" : `<p class="muted mdl-notes-unknown" data-t="models-notes-unknown">${escapeHtml(t("mdlNoteUnknown"))}</p>`;
-  paint(tree, rows ? head + rows + libMore + unknown : (libMore || emptyList(narrowed, place)));
+  paint(tree, rows ? ModelHeads.html({ two, library: !!libScope }) + rows + libMore + unknown : (libMore || emptyList(narrowed, place)));
+  ModelHeads.watch(tree);
   treeDrawn = true;
   FitPicker.resume(tree, searching);
   if (typing || noteFocus) {

@@ -79,7 +79,7 @@ LONG_MODULES = {
     "memory.js": 1112,
     "model-cache.js": 797,
     "model-moves.js": 663,
-    "models-page.js": 1309,
+    "models-page.js": 1304,
     "placement.js": 1118,
     "pool-board.js": 3216,
     "remote-cells.js": 1836,

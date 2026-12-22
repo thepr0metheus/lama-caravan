@@ -1257,6 +1257,11 @@ themselves.
 - `machine-side`
 - `machine-side-activity`
 - `machine-side-disk`
+- `machine-train-apply`
+- `machine-train-discard`
+- `machine-train-line`
+- `machine-train-reason`
+- `machine-train-retry`
 
 **model**
 - `model-file-stale`
@@ -2355,6 +2360,13 @@ A draft sends no `cellId` in `/api/cell-ram-plan`. Check the suggested card, a r
 a change in the RAM budget. Cancel must restore the previous proposal. Apply must leave the
 save and service-action request counts at zero. Compare config, values and engine ID in the
 accepted forecast, assembly match and confirmed save, including a reused record.
+The right side of the panel (#704) is empty until a person changes something. `machine-train-reason` says why the change cannot be
+applied yet (`data-t-state` = `weighing`, `unchecked`, `unplaced`, `saving`, or `refused` with the controller's words in an alert).
+Enter checks a number in the lane its part lies in: with no such lane the state is `unplaced`. `machine-train-line`
+is the line that stands; its `data-t-state` is the key of its words: `changeAfterRestart` over a start or a process that runs something
+else, then `savedAfterRestart`, or `saved` where nothing waits for a restart. The buttons are `machine-train-discard`, `machine-train-apply` and `machine-train-retry`.
+After Apply on a running assembly check that one `save-config` was sent, that the line outlives the next board record,
+and that it is gone once the record names another `pid`. After Apply during a start check that the line stands when the model runs.
 Run `scripts/test_js_machine_{train,plan,build,parts}.py` with Python 3 and Node. The forecast
 case in `scripts/test_js_machine_rack.py` checks previous estimates, late responses and changes
 in both directions in Chrome. The picker case checks hit targets at 1432 and 390 px.

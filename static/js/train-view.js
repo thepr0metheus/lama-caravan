@@ -217,38 +217,34 @@ export class TrainView {
 
   static panel(editor, view) {
     if (editor.unsupported) return `<span>${esc(t(editor.local ? "machineSizeUnknown" : "trainNoParts"))}</span>`;
-    const busy = editor.pending || editor.saving;
-    const note = editor.failure ? `<span role="alert">${esc(editor.failure)}</span>` : busy ? esc(t("loading")) : editor.pickAgain ? esc(t("rackPickAgain")) : editor.changed ? esc(t("rackChanged")) : "";
-    if (!view && editor.local && editor.initial && !busy) return TrainView.pickCard(editor.node, note);
-    if (!view) return busy ? `<span>${note}</span>` : `${note}<button type="button" data-train-action="retry">${esc(t("trainRetry"))}</button>`;
+    if (!view && editor.pending) return `<span>${esc(t("loading"))}</span>`;
+    if (!view) return editor.local && editor.initial ? TrainView.pickCard(editor.node) : `<span role="alert">${esc(editor.failure)}</span>`;
     const forecast = !!(editor.draft || editor.hover);
     const wagons = view.rows.map((row, i) => view.wagon(row, i, forecast)).join(`<i class="train-link" aria-hidden="true"></i>`);
     const sum = TrainView.size(view.files().reduce((sum, row) => row.bytes == null ? NaN : sum + row.bytes, 0));
     const status = forecast || editor.local ? t("trainForecast") : t("trainCurrent");
-    const moved = (view.train.changes || []).map((change) => view.rows.find((row) => row.key === (change.aliasId || change.kind))?.words).filter(Boolean);
-    const moving = forecast && moved.length ? [t("trainMoved", { size: TrainView.size(view.train.changedBytes) }), moved.join(" + ")].join(" · ") : "";
-    const action = (key, text, enabled, hint = "") => enabled ? view.button(key, t(text), "", false, hint)
-      : `<button type="button" disabled>${esc(t(text))}</button>`;
-    const reset = action("reset", "rackReset", !editor.saving, t("rackResetHint"));
-    const cancel = action("cancel", "cancel", (editor.draft || editor.dirty.size || editor.failure || editor.pending) && !editor.saving);
-    const apply = editor.stale && !editor.refreshing && !busy ? view.button("retry", t("trainRetry"))
-      : action("save", "apply", editor.draft && !editor.stale && !editor.dirty.size && !editor.hover && !editor.failure && !busy);
-    const help = editor.local && view.rows.length === 1 ? "trainModelOnly" : editor.local && !editor.local.planned ? "trainProposal" : "rackHelp";
     const title = editor.inspection.title || editor.inspection.name;
     const full = `${title} · ${t("trainTotal")} ${sum} · ${status}`;
     return `<div class="train-head" data-train-head tabindex="0" title="${esc(full)}"><b>${RackFace.icon("train")} ${esc(t("rackTrain"))}</b>`
       + `<strong>${esc(RackFace.name(editor.inspection.cell, title))}</strong></div><div class="train-wagons">${wagons}</div>`
-      + `<div class="train-controls"${editor.cardsOpen ? "" : " hidden"}><button type="button" data-train-close>${esc(t("rackDismiss"))}</button>${view.controls()}</div>`
-      + `<div class="train-commit" aria-live="polite"><span>${esc(moving)} ${note || (!moving ? esc(t(help)) : "")}</span><div>${reset}${cancel}${apply}</div></div>`;
+      + `<div class="train-controls"${editor.cardsOpen ? "" : " hidden"}><button type="button" data-train-close>${esc(t("rackDismiss"))}</button>${view.controls()}</div>`;
   }
 
-  static pickCard(node, note) {
+  static pickCard(node) {
     const buttons = (node.gpus || []).filter(gpu => gpu.available !== false).map(({ index }) =>
       `<button type="button" data-machine-own data-train-action="main" value="${esc(String(index))}">${esc(TrainView.gpu(index))}</button>`);
     return `<div class="train-head"><b>${esc(t("rackTrain"))}</b><strong>${buttons.length ? esc(t("trainExplicit")) : ""}</strong></div>`
       + `<div class="train-wagons"><div class="train-wagon" data-wagon="model"><strong>${esc(t("model"))}</strong>`
-      + `<div>${buttons.join(" ")}</div></div></div><div class="train-commit" aria-live="polite"><span>${note}</span><div>`
-      + `<button type="button" data-train-action="retry">${esc(t("trainRetry"))}</button></div></div>`;
+      + `<div>${buttons.join(" ")}</div></div></div>`;
+  }
+
+  /** What a start on this plan runs, in one string: between two plans with the same one a restart changes nothing. The controller writes the
+   *  command; of an engine it writes none for, the values and where the parts lie say it. */
+  static launch({ train, parts }) {
+    const { engineId, argv, values } = train;
+    const { trainLayout, ...config } = train.config;
+    const words = Object.entries(values || {}).map(([id, value]) => [id, AliasRoles.valueWord(value)]);
+    return JSON.stringify([engineId, Object.entries(config).sort(), argv || [trainLayout, words.sort(), (parts || []).map((part) => part.now)]]);
   }
 
   controls() {

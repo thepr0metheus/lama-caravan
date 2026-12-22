@@ -7,6 +7,8 @@ import { AliasRoles } from "./alias-roles.js";
 import { TrainCarry } from "./part-places.js";
 import { RackGauge, RackPosition } from "./rack-gauge.js";
 import { DraftTrain, PlacePreview } from "./place-preview.js";
+import { SavedRun } from "./saved-run.js";
+import { TrainCommit } from "./train-commit.js";
 import { TrainView } from "./train-view.js";
 import { errorWords, t } from "./i18n.js";
 import { escapeHtml as esc } from "./utils.js";
@@ -38,7 +40,8 @@ export class MachineTrain {
     this.changed = false;
     this.current = this.draft = this.hover = null;
     this.laneId = this.failure = "";
-    this.pending = this.dropped = this.saving = false;
+    // `asked`: a finished gesture whose plan is not taken yet. `own`: the board has not read my save back yet.
+    this.pending = this.dropped = this.saving = this.asked = this.own = false;
     this.inputs = {};
     this.address = this.proposal = this.hoverRequest = null;
     this.report = "";
@@ -88,8 +91,12 @@ export class MachineTrain {
     const server = inspection?.server;
     const local = inspection instanceof DraftTrain ? inspection : null;
     const key = panel && local ? local.key : panel && server?.slotConfig && node ? JSON.stringify([node.id, inspection.id, server.engineId, server.ownLine, server.slotConfig, server.slotValues, server.cacheModels]) : "";
-    Object.assign(this, { root, panel, inspection, node, aliases });
+    const run = key && !local ? SavedRun.of(node.id, inspection.id) : null;
+    run?.see(server);
+    Object.assign(this, { root, panel, inspection, node, aliases, run });
     if (panel) {
+      // The keyboard stands here when its button is gone: the head would open its hint.
+      Object.assign(panel, { tabIndex: -1, role: "group", ariaLabel: t("rackTrain") });
       panel.onkeydown = event => {
         if (event.key === "Escape" && event.target.matches("[data-train-head]")) {
           event.target.blur();
@@ -101,7 +108,8 @@ export class MachineTrain {
         } else map?.onkeydown(event);
       };
       panel.onfocusout = event => {
-        if (event.relatedTarget && !event.relatedTarget.closest(".train-controls,[data-train-cards]") && this.cardsOpen) this.cards(false, false);
+        const to = event.relatedTarget;
+        if (to && to !== panel && !to.closest(".train-controls,[data-train-cards]") && this.cardsOpen) this.cards(false, false);
       };
       panel.onpointerdown = event => this.rememberPress(event);
       panel.onclick = (event) => {
@@ -150,12 +158,20 @@ export class MachineTrain {
     const report = (key || target) && JSON.stringify([inspection?.holds, server?.pid, server?.pids, server?.gpuMem, node.online, node.enginePackages, node.cpu?.ram?.totalGb, node.cpu?.ram?.usedGb, node.cpu?.ram?.availableGb,
       (node.gpus || []).map((gpu) => [gpu.index, gpu.uuid, gpu.available, gpu.name, gpu.computeCapability, gpu.memoryFreeMiB, gpu.memoryUsedMiB, gpu.memoryTotalMiB])]);
     this.place.mount(target, node?.id, report);
+    // What I saved or applied stands on the screen already. Only its basis is new, and it is weighed behind it.
+    const own = this.own && key && key !== this.key && this.address?.hostId === node.id && this.address.cellId === (local ? undefined : inspection.id);
+    if (own) {
+      Object.assign(this, { key, local, own: false, report: null });
+      this.initial = local ? this.request(this.current, local.stops) : this.question(server);
+    }
     if (key === this.key && this.local?.lock === local?.lock) {
+      // A start begins with no new plan: what it runs is the plan of what is saved, known already.
+      if (this.current) this.keep(this.current);
       this.draw();
       if (this.position && panel) this.position.restore(panel.parentElement);
       this.position = null;
       this.latest = report;
-      if (local?.planned && this.current && !this.refreshing && !this.stale && local.builder.plan.forecast !== this.current.train) {
+      if (!own && local?.planned && this.current && !this.refreshing && !this.stale && local.builder.plan.forecast !== this.current.train) {
         local.measured(this.current.train);
       }
       return this.refresh(!!local);
@@ -167,11 +183,22 @@ export class MachineTrain {
     this.report = this.latest = report;
     if (!key) return this.draw();
     if (local) return this.local.open(this);
-    const config = { ...server.slotConfig };
-    delete config[AliasRoles.KEY];
     this.address = { hostId: node.id, cellId: inspection.id, train: true };
-    this.initial = { ...this.address, config, ...(server.slotValues ? { values: server.slotValues } : {}), ...(server.engineId ? { engineId: server.engineId } : {}) };
+    this.initial = this.question(server);
     return this.preview();
+  }
+
+  /** What the board's record says is saved, as the controller is asked about it. */
+  question({ slotConfig, slotValues, engineId }) {
+    const config = { ...slotConfig };
+    delete config[AliasRoles.KEY];
+    return { ...this.address, config, ...(slotValues ? { values: slotValues } : {}), ...(engineId ? { engineId } : {}) };
+  }
+
+  /** The plan of what is saved. The page learns from it what a process runs (SavedRun). */
+  keep(answer) {
+    this.current = answer;
+    this.run?.note("train", TrainView.launch(answer));
   }
 
   validate(answer) {
@@ -288,13 +315,12 @@ export class MachineTrain {
       if (this.draft) {
         if (JSON.stringify([this.draft.train, this.draft.needVsBound]) !== JSON.stringify([response.train, response.needVsBound])) {
           this.revision++;
-          this.panel.trainHtml = null;
           this.changed = true;
           this.applyAfter = false;
         }
         this.draft = response;
       } else {
-        this.current = response;
+        this.keep(response);
         this.local?.measured(response.train, this.report !== this.latest);
       }
       if (this.stale) this.failure = "";
@@ -324,23 +350,23 @@ export class MachineTrain {
   edit(id, value) {
     this.applyAfter = false;
     this.inputs[id] = value;
-    if (!this.dirty.size && !this.pending && !this.failure) return this.draw();
-    const save = this.panel.querySelector?.('[data-train-action="save"]');
-    if (save) {
-      save.disabled = true;
-      save.removeAttribute("data-train-action");
-    }
     // Do not detach the active input on a keystroke. A real change event commits the word.
-    this.panel.trainHtml = TrainView.panel(this, this.view());
+    new TrainCommit(this).typed();
+    if (!this.dirty.size && !this.pending && !this.failure) this.draw();
+  }
+
+  /** The lane a number typed for this part is checked in: where the part lies, if that lane takes a number. Null: it wants a lane first. */
+  checkedIn(id) {
+    const view = this.view(this.draft || this.current);
+    const row = view?.rows.find((one) => one.key === id);
+    const at = row?.part.now;
+    return at && view.takesValue(row, at) ? at : null;
   }
 
   recheck(id) {
     if (this.saving || (!this.dirty.has(id) && !this.failure && !this.pending)) return;
-    const answer = this.draft || this.current;
-    const view = this.view(answer);
-    const row = view?.rows.find((one) => one.key === id);
-    const at = row?.part.now;
-    if (!at || !view.takesValue(row, at)) return;
+    const at = this.checkedIn(id);
+    if (!at) return;
     const { place, card } = at;
     return this.preview({ kind: "part", aliasId: id, place, ...(card == null ? {} : { card }), value: this.inputs[id] });
   }
@@ -358,11 +384,10 @@ export class MachineTrain {
     return row?.movable ? new TrainCarry(this, row) : null;
   }
 
-  request(answer) {
+  request(answer, evict = this.initial?.evict) {
     if (!answer && this.local) return this.initial;
     const { config, values, engineId } = answer.train;
-    return { ...this.address, config, ...(values ? { values } : {}), engineId,
-      ...(this.initial?.evict ? { evict: this.initial.evict } : {}) };
+    return { ...this.address, config, ...(values ? { values } : {}), engineId, ...(evict ? { evict } : {}) };
   }
 
   clearHover() {
@@ -376,7 +401,7 @@ export class MachineTrain {
 
   reject(reason, target = "") {
     this.interrupt();
-    this.pending = this.dropped = false;
+    this.pending = false;
     this.hover = null;
     this.laneId = target;
     this.failure = reason;
@@ -394,6 +419,7 @@ export class MachineTrain {
     this.laneId = target;
     this.pending = true;
     this.dropped = !target;
+    this.asked = !!placement && (this.asked || !target);
     this.draw();
     try {
       const answer = await this.write("/api/cell-ram-plan", body, this.local ? AbortSignal.timeout(15000) : undefined);
@@ -406,7 +432,7 @@ export class MachineTrain {
       this.stale = false;
       this.pending = false;
       if (!placement) {
-        this.current = answer;
+        this.keep(answer);
         this.local?.measured(answer.train, this.report !== this.latest);
       } else if (this.dropped) this.adopt(answer, body);
       else { this.hover = answer; this.hoverRequest = body; }
@@ -435,9 +461,11 @@ export class MachineTrain {
 
   adopt(answer, body) {
     this.revision++;
-    this.changed = false;
-    this.draft = answer;
-    this.proposal = body;
+    this.changed = this.asked = false;
+    // A saved assembly brought back to what is saved has nothing to apply. A new one has: its first choice is saved nowhere.
+    const same = !this.local && TrainView.launch(answer) === TrainView.launch(this.current);
+    this.draft = same ? null : answer;
+    this.proposal = same ? null : body;
     // When a move explicitly selects a constant command, no numeric input applies there.
     const id = body.placement.aliasId;
     if (id && Object.hasOwn(this.inputs, id)) {
@@ -449,6 +477,7 @@ export class MachineTrain {
 
   acceptHover() {
     this.dropped = true;
+    this.asked = !!this.laneId;
     if (this.hover) { this.adopt(this.hover, this.hoverRequest); this.hover = null; }
     this.draw();
     this.refresh();
@@ -456,14 +485,11 @@ export class MachineTrain {
 
   act(action, value) {
     if (this.saving || (this.local && !this.local.active)) return;
-    if (action === "reset") this.report = null;
-    if (action === "cancel" || action === "reset") {
-      this.cardsOpen = false;
+    if (action === "cancel") {
+      this.cardsOpen = this.changed = this.asked = false;
       this.inputs = {};
-      this.changed = false;
       this.selected = "";
-      if (this.draft || this.stale) this.report = null;
-      this.draft = this.proposal = null;
+      this.draft = this.proposal = this.report = null;
       return this.clearHover();
     }
     if (action === "retry") {
@@ -477,7 +503,7 @@ export class MachineTrain {
     if (action === "main" && (!this.local || this.view()?.layout.cards.length > 1) && this.view()?.layout.primary === Number(value)) return;
     if (action === "save") return this.save();
     try { return this.preview(this.view().modelChange(action, value)); }
-    catch (error) { this.reject(error); }
+    catch (error) { this.asked = true; this.reject(error); }
   }
 
   ready(plan) { return this.local?.ready(this, plan) ?? false; }
@@ -489,32 +515,7 @@ export class MachineTrain {
       this.applyAfter = true;
       return this.refresh();
     }
-    if (this.local) return this.local.apply(this.draft.train);
-    this.changed = false;
-    const stamp = ++this.serial;
-    this.saving = true;
-    // Invalidate the owner of every earlier TrainCarry before releasing a held pointer.
-    this.address = { ...this.address };
-    this.release?.();
-    this.release = null;
-    this.selected = "";
-    this.draw();
-    try {
-      const body = { ...this.request(this.draft), cacheModels: this.inspection.server.cacheModels === true };
-      const result = await this.write("/api/topology/server-cell/save-config", body);
-      if (result?.ok === false) throw result;
-      if (this.serial !== stamp) return;
-      this.current = this.draft;
-      this.initial = this.request(this.current);
-      this.draft = this.proposal = null;
-      this.inputs = {};
-      this.laneId = "";
-      await this.saved();
-    } catch (error) {
-      if (stamp === this.serial) this.failure = error;
-    } finally {
-      if (stamp === this.serial) { this.saving = false; this.draw(); }
-    }
+    return new TrainCommit(this).apply();
   }
 
   static laneId(lane) {
@@ -524,13 +525,7 @@ export class MachineTrain {
   draw() {
     if (!this.panel) return;
     const editor = this.view();
-    const body = this.key ? TrainView.panel(this, editor) : RackFace.empty();
-    if (body !== this.panel.trainHtml && (this.pending || this.hover || !this.holdWagon?.())) {
-      const position = this.panel.ownerDocument && new RackPosition(this.panel);
-      this.panel.innerHTML = body;
-      this.panel.trainHtml = body;
-      position?.restore(this.panel);
-    }
+    new TrainCommit(this, editor).paint();
     for (const wagon of this.panel.querySelectorAll?.("[data-machine-part]") || []) {
       wagon.setAttribute("aria-pressed", String(this.selected === wagon.dataset.wagon));
       wagon.onkeydown = event => {

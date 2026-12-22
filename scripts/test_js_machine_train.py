@@ -176,7 +176,8 @@ gauge.step(-1);assert.equal(gauge.index,4);
 gauge.step(1);assert.equal(gauge.index,0);
 gauge.paused=true;gauge.tick();assert.equal(gauge.index,0);
 const cell = {id:"c1", title:"demo", server:{slotConfig:{source:"synthetic"},engineId:"E1",slotValues:{retain:"keep"},cacheModels:true}};
-const panel = {querySelector:()=>({removeAttribute:()=>{panel.innerHTML=panel.innerHTML.replace(/<button [^>]*data-train-action="save".*?<\/button>/,"")}})};
+// A panel with no parts of its own is written whole every time.
+const panel = {};
 const root = {querySelector: (selector) => selector === "[data-machine-train]" ? panel : null, querySelectorAll: () => []};
 const at = {place:"card",card:1};
 const answer = {parts:[
@@ -754,6 +755,301 @@ for(const state of ["starting","running","leaving"]){
     await mount();
     assert.equal(owner.ready(plan),false);
     assert.equal(plan.trainPlace().verdict,"none");
+  }
+}
+// #704. The right side of the panel: its words and its buttons at every step of a person's change.
+{
+  const RESTART=say("changeAfterRestart"), LATER=say("savedAfterRestart"), SAVED=say("saved");
+  const HELP=say("rackHelp"), READY=[["Discard",true],["Apply",true]], WAITS=[["Discard",true],["Apply",false]], RETRY=[["Try again",true]];
+  const plain=html=>html.replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
+  const column=()=>{
+    const [,note,reason,line,acts]=panel.innerHTML.match(/<span class="train-note"[^>]*>(.*?)<\/span><div><div class="train-said"><p[^>]*>(.*?)<\/p><p[^>]*>(.*?)<\/p><\/div><div class="train-acts">(.*?)<\/div><\/div><\/div>$/s);
+    return {words:[reason,line].map(plain).filter(Boolean),note:plain(note),alert:[note,reason].map(part=>part.includes('role="alert"')),
+      buttons:[...acts.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map(([,attrs,words])=>[words,!attrs.includes("disabled")])};
+  };
+  const shows=(why,words=[],buttons=[],more={})=>{
+    const seen=column();
+    assert.deepEqual([seen.words,seen.buttons],[words,buttons],why);
+    for(const [key,value] of Object.entries(more)) assert.deepEqual(seen[key],value,why+": "+key);
+  };
+  const tick=()=>new Promise(done=>setImmediate(done));
+  let cells=0;
+  /** A saved assembly with its controller: `run.answer` settles all it was asked, a refusal is for the newest question; `run.record` is what
+   *  a save left for the board. */
+  const saved=async (process,commands=true)=>{
+    const server={...cell.server,slotValues:{wave:"30"},...(process||{})};
+    const run={server,asked:[],waiting:[],holds:!!process,free:1,id:`w${++cells}`};
+    const place=value=>value && typeof value==="object" ? value : {place:"ram",value};
+    const plan=body=>{
+      const next=structuredClone(answer), moved=body.placement;
+      const wave=moved ? {place:moved.place,...(moved.card==null?{}:{card:moved.card}),value:moved.value??place(body.values.wave).value} : body.values.wave;
+      const at=place(wave);
+      next.parts=[{kind:"part",aliasId:"wave",name:"Experts",part:{unit:"GiB"},bytes:G,now:wave==null?null:{place:at.place,...(at.card==null?{}:{card:at.card})},
+        places:[{place:"card",card:1,may:true,takesValue:false},{place:"ram",may:true,takesValue:true},{place:"ssd",may:false,error:"no reading from the disk"}]}];
+      Object.assign(next.train,{engineId:body.engineId,config:{...body.config,trainLayout:{}},values:{...body.values,wave},changedBytes:G,
+        changes:moved?[{aliasId:"wave",to:at}]:[],argv:commands?["--experts",at.place,String(at.value)]:null});
+      return next;
+    };
+    const box=run.train=new MachineTrain({saved:()=>run.board?.(),write:(path,body)=>new Promise((ok,no)=>{
+      const save=path.endsWith("save-config");
+      run.asked.push(body);
+      run.waiting.push(refusal=>{
+        if(refusal) return no({error:refusal});
+        if(save) run.record={slotConfig:body.config,slotValues:body.values,engineId:body.engineId};
+        ok(save?{ok:true}:plan(body));
+      });
+    })});
+    run.mount=()=>box.mount(root,{id:run.id,title:"demo",server,holds:run.holds},{...node,gpus:[{...node.gpus[0],memoryFreeMiB:run.free},node.gpus[1]]});
+    run.poll=async()=>{run.free++;if(run.record)Object.assign(server,run.record);run.mount();await tick();};
+    run.answer=async refusal=>{run.waiting.splice(0).forEach((settle,i,all)=>settle(i===all.length-1?refusal:undefined));await tick();};
+    run.type=value=>panel.oninput({target:{dataset:{trainValue:"wave"},value,hasAttribute:()=>false}});
+    run.enter=async()=>{panel.onchange({target:{dataset:{trainValue:"wave"},hasAttribute:()=>false}});await tick();};
+    run.change=async value=>{run.type(value);await run.enter();await run.answer();};
+    run.press=async (action,value)=>{box.act(action,value);await tick();};
+    run.mount();
+    await tick();
+    return run;
+  };
+  for(const commands of [true,false]){
+    const run=await saved({pid:4100,startedAt:1000},commands);
+    shows("the first plan is counted: nothing to discard");
+    await run.answer();
+    shows("nothing changed",[],[],{note:HELP});
+    run.type("2");
+    shows("the first figure typed",[say("trainUnchecked"),RESTART],WAITS);
+    run.type("24");
+    await run.enter();
+    shows("weighed",[say("trainWeighing"),RESTART],WAITS);
+    await run.answer("no room for it");
+    shows("refused",["no room for it"],WAITS,{alert:[false,true]});
+    await run.press("cancel");
+    shows("discarded",[],[],{note:HELP});
+    assert.equal(run.asked.at(-1).placement,undefined);
+    assert.equal(run.asked.at(-1).values.wave,"30","the plan of what is saved is counted anew");
+    await run.answer();
+    await run.change("24");
+    shows("a change",[RESTART],READY);
+    const asked=run.asked.length;
+    await run.press("save");
+    shows("being saved",[say("trainSaving"),RESTART],[["Discard",false],["Apply",false]]);
+    await run.answer("the machine is off");
+    shows("the save is refused",["the machine is off"],WAITS,{alert:[false,true]});
+    await run.press("cancel");await run.answer();
+    await run.change("24");
+    await run.press("save");
+    await run.answer();
+    shows("saved",[LATER],[],{note:HELP});
+    assert.deepEqual(run.asked.slice(asked).map(body=>Object.hasOwn(body,"cacheModels")),[true,false,false,true]);
+    await run.poll();
+    shows("the board has read it back",[LATER]);
+    assert.match(panel.innerHTML,/data-wagon="wave"/,"the wagons stay while their new basis is weighed");
+    await run.answer();
+    shows("and it is weighed",[LATER]);
+    await run.change("20");
+    shows("changed again",[RESTART],READY);
+    await run.press("cancel");
+    shows("discarded: the line is back",[LATER]);
+    await run.answer();
+    await run.change("30");
+    shows("the number the process runs with waits for no restart",[],READY);
+    await run.press("save");await run.answer();await run.poll();await run.answer();
+    shows("is saved, and there is nothing to wait for",[SAVED]);
+    await run.change("24");
+    await run.press("save");await run.answer();await run.poll();await run.answer();
+    shows("saved once more",[LATER]);
+    await run.change("20");await run.change("24");
+    shows("there and back: nothing to apply",[LATER]);
+    Object.assign(run.server,{pid:4200,startedAt:2000});
+    await run.poll();await run.answer();
+    shows("another process",[],[],{note:HELP});
+    await run.poll();await run.answer("no answer");
+    shows("the plan went stale",[],RETRY,{note:"no answer",alert:[true,false]});
+    await run.poll();
+    shows("asked again by the poll: the button stays",[],RETRY);
+    await run.answer();
+    shows("fresh",[],[]);
+    await run.change("20");await run.poll();await run.answer("no answer");
+    shows("a change over a stale plan",["no answer"],[["Discard",true],["Try again",true]]);
+  }
+  {
+    const run=await saved(null);
+    await run.answer();
+    await run.change("24");
+    shows("it stands: no word of a restart",[],READY);
+    await run.press("save");await run.answer();
+    shows("it stands, saved",[SAVED]);
+    await run.poll();await run.answer();
+    Object.assign(run.server,{pid:7,startedAt:1});run.holds=true;
+    await run.poll();await run.answer();
+    shows("started: it runs what was saved");
+  }
+  // The review of !1224, F1. A start reads the saved settings before its first phase: what is saved from then on waits for the next start. There may be
+  // no process yet (its files are looked for and copied), or one that is not ready (an engine that copies and reads its model itself).
+  for(const [phase,process] of [["resolving"],["downloading"],["loading"],["starting",4300],["downloading",4300],["loading",4300]]){
+    const run=await saved(null), step=words=>`${phase}${process?" in a process":""}: ${words}`;
+    /** The board's next record of it, as the page reads its phase. The machine's memory did not move: only another process has its plan counted anew. */
+    const record=async (now,pid=null,startedAt=null)=>{
+      Object.assign(run.server,run.record,{phase:now,pid,startedAt});
+      run.holds=MachineMap.holds(now);
+      run.mount();await tick();await run.answer();
+    };
+    const apply=async ()=>{await run.press("save");await run.answer();await run.poll();await run.answer();};
+    await run.answer();
+    await record("stopped");
+    await record(phase,process??null,process?1000:500);
+    await run.change("29");
+    shows(step("a change"),[RESTART],READY);
+    await apply();
+    shows(step("saved"),[LATER]);
+    await record("running",4300,1000);
+    shows(step("the start is over, and its process runs what it was started with"),[LATER]);
+    await run.change("30");
+    shows(step("the number the process runs with waits for nothing"),[],READY);
+    run.type("3");
+    shows(step("another figure over it"),[say("trainUnchecked"),RESTART],WAITS);
+    await run.enter();
+    shows(step("and its plan on its way"),[say("trainWeighing"),RESTART],WAITS);
+    await run.answer();
+    await run.change("30");
+    const hand=run.train.carry(run.id,"wave");hand.hover("1");hand.drop();
+    shows(step("a wagon moved over it, its plan on its way"),[say("trainWeighing"),RESTART],WAITS);
+    await run.press("cancel");await run.answer();
+    await run.change("30");
+    await run.press("save");
+    shows(step("being saved"),[say("trainSaving")],[["Discard",false],["Apply",false]]);
+    await run.answer();await run.poll();await run.answer();
+    shows(step("and is saved"),[SAVED]);
+    await run.change("29");
+    shows(step("another number waits again"),[RESTART],READY);
+    await apply();
+    shows(step("and is saved"),[LATER]);
+    await record("stopped");
+    shows(step("stopped"),[]);
+    await record("resolving",null,2000);
+    shows(step("started again: it runs what was saved"),[]);
+    await run.change("30");
+    await apply();
+    shows(step("what the process before ran is nothing to this start"),[LATER]);
+    await record("running",4400,2300);
+    shows(step("nor to its process"),[LATER]);
+    await record("error");
+    await record("downloading",null,2400);
+    shows(step("the next start after a failure runs what was saved"),[]);
+  }
+  {
+    // The poll may read the save back before the save is answered, and a board that cannot be read refuses nothing.
+    const run=await saved({pid:5});
+    await run.answer();
+    await run.change("24");
+    run.board=()=>Promise.reject(new Error("no board"));
+    await run.press("save");
+    run.record={slotConfig:run.asked.at(-1).config,slotValues:run.asked.at(-1).values,engineId:"E1"};
+    await run.poll();
+    shows("read before the answer",[say("trainSaving"),RESTART],[["Discard",false],["Apply",false]]);
+    await run.answer();
+    shows("answered",[LATER]);
+    assert.match(panel.innerHTML,/data-wagon="wave"/);
+    await run.change("20");
+    shows("a change made at once is not thrown away",[RESTART],READY);
+  }
+  {
+    // A save answered while the person looks at another assembly.
+    const run=await saved({pid:6});
+    await run.answer();
+    await run.change("24");
+    await run.press("save");
+    const {id}=run;
+    run.id="elsewhere";run.mount();await tick();
+    await run.answer();
+    shows("another assembly",[],[]);
+    run.id=id;run.mount();await tick();
+    shows("back, its plan not counted yet",[LATER]);
+  }
+  // Enter checks a number in the lane its part stands in. A part with no lane yet, or in one that takes no number, wants a lane first.
+  for(const loose of [true,false]){
+    const run=await saved({pid:9,...(loose?{slotValues:{}}:{})});
+    await run.answer();
+    const move=async lane=>{const hand=run.train.carry(run.id,"wave");hand.hover(lane);hand.drop();await run.answer();};
+    if(!loose) await move("1");
+    run.type("24");
+    shows("Enter has no lane to check it in",[say("trainUnplaced"),RESTART],WAITS);
+    const asked=run.asked.length;
+    await run.enter();
+    assert.equal(run.asked.length,asked,"Enter asks nothing");
+    shows("and is not offered",[say("trainUnplaced"),RESTART],WAITS);
+    await move("ram");
+    shows("the lane takes the number",[RESTART],READY);
+    assert.deepEqual(run.asked.at(-1).placement,{kind:"part",place:"ram",aliasId:"wave",value:"24"});
+    run.type("25");
+    shows("and Enter checks the next one",[say("trainUnchecked"),RESTART],WAITS);
+    panel.oninput({target:{dataset:{trainValue:"other"},value:"5",hasAttribute:()=>false}});
+    shows("of two numbers the one Enter checks comes first",[say("trainUnchecked"),RESTART],WAITS);
+  }
+  {
+    // A wagon in hand moves no button. Let go, it asks; let go nowhere, it does not.
+    const run=await saved({pid:8});
+    await run.answer();
+    const wagon=()=>run.train.carry(run.id,"wave");
+    let hand=wagon();
+    hand.hover("1");shows("over a lane",[],[]);
+    await run.answer();shows("weighed there",[],[]);
+    hand.hover("shelf:cache");shows("over a lane that takes no part",[],[],{alert:[true,false]});
+    hand.abort();shows("let go with Escape",[],[],{note:HELP});
+    hand=wagon();hand.hover("shelf:cache");hand.drop();
+    shows("dropped where it may not lie",["no reading from the disk"],WAITS,{alert:[false,true]});
+    hand=wagon();hand.hover("1");
+    shows("taken again: the buttons stand",[RESTART],WAITS);
+    hand.hover("");hand.drop();
+    shows("dropped nowhere",[],[]);
+    hand=wagon();hand.hover("1");hand.drop();
+    shows("dropped before the answer",[say("trainWeighing"),RESTART],WAITS);
+    await run.answer("no layers there");
+    shows("and refused",["no layers there"],WAITS);
+    await run.press("cancel");await run.answer();
+    hand=wagon();hand.hover("1");await run.answer();hand.drop();
+    shows("dropped on its answer",[RESTART],READY);
+    hand=wagon();hand.hover("shelf:cache");
+    shows("a change under a wagon in hand",[RESTART],READY);
+    hand.abort();
+    shows("and after it",[RESTART],READY);
+  }
+}
+// #704. «Apply» of a new assembly: its wagons stay on the screen, and its new basis is asked for exactly as a page opened on it asks.
+{
+  const {PlannedBuild}=await import("../static/js/build-values.js");
+  for(const moves of [false,true]){
+    const plan=new MachinePlan(), host=structuredClone(node), asked=[], seen=[];
+    host.servers=[{cellId:"c22100",pid:21,phase:"running"}];
+    const launch={host:"box",name:"fresh",engineId:"E1",file:"x",values:{wave:"30"}};
+    const builder={constructor:{KEY:"new"},assembly:{fixed:true,current:{}},trainLaunch:()=>launch,plan,admin:()=>true,trainNode:()=>host,
+      drawn:{},aliasesRead:()=>({}),redraw(){owner.mountBuild(this,root);seen.push(panel.innerHTML.includes('data-wagon="wave"'));}};
+    const config=async()=>({build:new PlannedBuild({config:{file:"x"},values:launch.values,engineId:"E1"})});
+    const write=to=>async(path,body)=>{
+      to.push(body);
+      const card=body.placement?.cards?.[0]??body.config.card??0, value=body.placement?.value;
+      return {parts:[{kind:"part",aliasId:"wave",name:"Experts",part:{unit:"GiB"},bytes:G,now:{place:"ram"},places:[{place:"ram",may:true,takesValue:true}]}],
+        train:{config:{...body.config,card,trainLayout:{}},values:{...body.values,...(value?{wave:{place:"ram",value}}:{})},engineId:"E1",changes:[],
+          layout:{cards:[card],primary:card,modes:[]},ramShortGiB:0,memory:{ramWeightsBytes:G,cards:[{card,totalBytes:G,freeMiB:4096,shortGiB:0}]}}};
+    };
+    const owner=new MachineTrain({config,write:write(asked)});
+    const settle=()=>new Promise(done=>setImmediate(done));
+    plan.set("new",{fields:{}},{target:"0",evict:["c22100"]});
+    builder.redraw();await settle();
+    assert.deepEqual(asked.at(-1).evict,[{cellId:"c22100",pid:21}]);
+    if(moves) await owner.act("main","1");
+    else await owner.preview({kind:"part",aliasId:"wave",place:"ram",value:"24"});
+    seen.length=0;
+    const applied=owner.act("save");
+    assert.equal(owner.ready(plan),false,"nothing starts before the new basis is weighed");
+    await applied;
+    await settle();
+    assert.ok(seen.length && seen.every(Boolean),"the wagons went off the screen");
+    assert.ok(owner.ready(plan));
+    const opened=[];
+    await new MachineTrain({config,write:write(opened)}).mountBuild(builder,root);
+    await settle();
+    assert.deepEqual(asked.at(-1),opened[0],"the question of a page opened on the applied plan");
+    assert.equal(!!asked.at(-1).evict,!moves,"another card stops nobody");
   }
 }
 const out = {train:true,form:true,queue:true};

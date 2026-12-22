@@ -243,7 +243,7 @@ PINS = [
        const cell = (hook, id) => { const at = h.indexOf(`data-t="${hook}" data-t-id="${id}"`); return at < 0 ? "" : h.slice(at, h.indexOf("</span>", h.indexOf(">", at) + 1)); };
        const ids = () => [...F().mdlTree.innerHTML.matchAll(/data-t="models-tree-group" data-t-id="([^"]*)"/g)].map((m) => m[1]).filter((x) => !["Qwen", "Meta", "Q4", "Q8", "·"].includes(x));
        const press = (box, attr, value) => box.listeners.click[0]({ target: { closest: (sel) => (sel === `[data-${attr}]` ? { dataset: { [attr.replace(/-([a-z])/g, (m, c) => c.toUpperCase())]: value } } : null) } });
-       const head = h.includes('<span class="mdl-c-job">What for</span><span class="mdl-c-window">Context up to</span>');
+       const head = /<span class="mdl-c-job"[^>]*>What for<\/span><span class="mdl-c-window"[^>]*>Context up to<\/span>/.test(h);
        const qwenWindow = cell("models-row-window", "qwen"), rootWindow = cell("models-row-window", "(root)");
        const navCounts = [...nav.matchAll(/data-mdl-job="([^"]*)"[^>]*><span aria-hidden="true">[^<]*<\/span><span>[^<]*<\/span><span class="c">(\d+)/g)].map((m) => [m[1], Number(m[2])]);
        const all = ids();

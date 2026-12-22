@@ -19,22 +19,16 @@ in .github/workflows/ci.yml (scripts/check_ci_coverage.py EXEMPT); AGENTS.md say
 
 Run: python3 scripts/test_js_hf_page_chrome.py
 """
-import contextlib
 import datetime
-import http.server
-import json
 import sys
 import threading
-import time
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_js_build_focus import Chrome, ROOT  # noqa: E402
+from _page_in_chrome import LANGUAGES, PageController, PageInChrome  # noqa: E402
+from test_js_build_focus import Chrome  # noqa: E402
 
-LANGUAGES = ("ru", "en", "de", "es", "zh", "ar")
 WIDTHS = (360, 400, 452)
-KINDS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
 
 class HfModels:
@@ -84,54 +78,9 @@ class HfModels:
     def said(self):
         engines = [{"number": number, "engine": engine, "name": ""} for number, engine in (("E6", "llama-server"), ("E7", "llama-server"), ("E32", "basalt"))]
         return {"/api/hf/search": self.search, "/api/model-fits": self.marks, "/api/hf/local-check": self.here, "/api/hf/benchmarks": self.benchmarks,
-                "/api/hf/files": self.listed, "/api/engine-ids": {"ok": True, "engineIds": engines},
+                "/api/hf/files": self.listed, "/api/engine-ids": {"ok": True, "engineIds": engines}, "/api/hf/favorites": {"ok": True, "favorites": []},
+                "/api/hf/download/jobs": {"ok": True, "jobs": []}, "/api/hf/token": {"ok": True, "set": False},
                 "/api/model-notes": {"ok": True, "ratings": {}, "comments": {}, "runners": [{"id": "llama-server", "icon": "🦙"}, {"id": "basalt", "icon": "⛰"}]}}
-
-
-class HfController(http.server.ThreadingHTTPServer):
-    """The controller /hf asks: the page's files from this tree, and its answers from `said` (path → answer). What `said` has no word for is
-    refused, as a controller without that way would."""
-
-    daemon_threads = True
-
-    def __init__(self, models):
-        self.models = models
-        self.said = {"/api/hf/favorites": {"ok": True, "favorites": []}, "/api/hf/download/jobs": {"ok": True, "jobs": []},
-                     "/api/hf/token": {"ok": True, "set": False}, "/health": {"ok": True, "version": "0"}, "/api/auth/me": {"enabled": False}, **models.said}
-        super().__init__(("127.0.0.1", 0), HfAnswer)
-        threading.Thread(target=self.serve_forever, daemon=True).start()
-
-    @property
-    def page(self):
-        return f"http://127.0.0.1:{self.server_port}/hf"
-
-    def answer(self, path, query):
-        said = self.said.get(path)
-        return said(query) if callable(said) else said
-
-
-class HfAnswer(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        asked = urlsplit(self.path)
-        if asked.path.startswith("/api/") or asked.path == "/health":
-            answer = self.server.answer(asked.path, {key: values[0] for key, values in parse_qs(asked.query).items()})
-            return self.give(200 if answer else 404, "application/json", json.dumps(answer or {"ok": False}).encode())
-        static = ROOT / "static"
-        file = (static / ("hf.html" if asked.path == "/hf" else asked.path.lstrip("/"))).resolve()
-        if static not in file.parents or not file.is_file():
-            return self.give(404, "text/plain", b"")
-        return self.give(200, KINDS.get(file.suffix, "application/octet-stream"), file.read_bytes())
-
-    def give(self, code, kind, body):
-        self.send_response(code)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # the page was left while its answer was held
-            self.end_headers()
-            self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
 
 
 class HfColumnTest:
@@ -161,38 +110,18 @@ class HfColumnTest:
                index: index ? shown(index) : "", local: !!row.querySelector(".hfp-local"), out };
     })"""
 
-    def __init__(self, chrome, controller):
-        self.chrome = chrome
-        self.controller = controller
+    def __init__(self, page, models):
+        self.page = page
+        self.models = models
         self.problems = []
-        self.visits = 0
-        self.language = None
-
-    def open(self, language):
-        """The page anew in `language`, its words said."""
-        c = self.chrome
-        if self.language:
-            c.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": self.language})
-        source = f'localStorage.setItem("llamacppAdminLang", "{language}"); localStorage.setItem("caravanTourSeen:hf", "1");'
-        self.language = c.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})["identifier"]
-        self.visits += 1
-        c.call("Page.navigate", {"url": f"{self.controller.page}?visit={self.visits}"})
-        self.wait(f"location.search === '?visit={self.visits}' && document.documentElement?.lang === '{language}' && !!document.querySelector('.hfp-list .hfp-empty')")
-
-    def wait(self, what):
-        for _ in range(500):
-            if self.chrome.eval(f"!!({what})"):
-                return
-            time.sleep(.02)
-        raise RuntimeError(f"the page never came to: {what}")
 
     def column(self, width):
-        self.chrome.eval(f"document.querySelector('main.hfp').style.gridTemplateColumns = '{width}px minmax(0, 1fr)'")
+        self.page.chrome.eval(f"document.querySelector('main.hfp').style.gridTemplateColumns = '{width}px minmax(0, 1fr)'")
 
     def hint(self, language):
         for width in (360, 452):
             self.column(width)
-            hint = self.chrome.eval(self.HINT)
+            hint = self.page.chrome.eval(self.HINT)
             if not hint["words"] or hint["takes"] > hint["has"]:
                 self.problems.append(f"{language}, column {width} px: the hint «{hint['words']}» takes {hint['takes']} px of the {hint['has']} px the search box has")
 
@@ -203,15 +132,15 @@ class HfColumnTest:
 
     def come(self, moment):
         """The page brought to a moment of its list: the words sent and the rows drawn, their files known, their benchmarks read."""
-        models = self.controller.models
+        models = self.models
         if moment == "drawn":
             models.files.clear()
             models.come.clear()
-            self.chrome.eval("document.getElementById('hfSearchInput').value = 'gemma'; document.getElementById('hfSearchForm').requestSubmit()")
+            self.page.chrome.eval("document.getElementById('hfSearchInput').value = 'gemma'; document.getElementById('hfSearchForm').requestSubmit()")
         else:
             {"files": models.files, "benchmarks": models.come}[moment].set()
         rows, marked = len(models.kinds), sum(1 for marks, _, _ in models.kinds.values() if marks)
-        self.wait(f"document.querySelectorAll('.hfp-row').length === {rows} && {self.MOMENTS[moment].format(rows=rows, marked=marked)}")
+        self.page.wait(f"document.querySelectorAll('.hfp-row').length === {rows} && {self.MOMENTS[moment].format(rows=rows, marked=marked)}")
 
     def rows(self, language):
         """Every row at every width at each moment of the list."""
@@ -220,7 +149,7 @@ class HfColumnTest:
             self.come(moment)
             for width in WIDTHS:
                 self.column(width)
-                for row in self.chrome.eval(self.ROWS):
+                for row in self.page.chrome.eval(self.ROWS):
                     read[width, row["model"], moment] = row
         for (width, model, moment), row in read.items():
             where = f"{language}, column {width} px, {model}, {moment}"
@@ -237,10 +166,9 @@ class HfColumnTest:
                 self.problems.append(f"{where}: the row has moved since it was drawn: {', '.join(moved)}")
 
     def run(self):
-        self.chrome.open("about:blank")
-        self.chrome.call("Emulation.setDeviceMetricsOverride", {"width": 1432, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+        self.page.window(1432)
         for language in LANGUAGES:
-            self.open(language)
+            self.page.open(language)
             self.hint(language)
             self.rows(language)
         return self.problems
@@ -252,10 +180,10 @@ def main():
         print("SKIPPED: Chrome not found")
         return 0
     models = HfModels()
-    controller = HfController(models)
+    controller = PageController("hf", models.said)
     chrome = Chrome(binary)
     try:
-        problems = HfColumnTest(chrome, controller).run()
+        problems = HfColumnTest(PageInChrome(chrome, controller, "!!document.querySelector('.hfp-list .hfp-empty')"), models).run()
     finally:
         models.files.set()
         models.come.set()

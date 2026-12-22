@@ -409,6 +409,21 @@ Only a proven shortage rules out a complete placement. A lower bound or missing 
 the fit unknown. A reviewed custom line without a registry runner keeps its ordinary launch path.
 Builds based on fields omit alias values in both the assembly match and save.
 Apply on a saved assembly still writes its config directly.
+`TrainCommit` (train-commit.js, #704) owns the right side of the panel. The side is empty until a person changes something.
+A change brings Discard and Apply, and Apply stays disabled with its reason beside it until the controller has weighed the change.
+Enter weighs a typed number in the lane its part lies in. With no lane yet, or on a card that takes no number, the reason asks for a lane.
+While the assembly starts or has a process (`SavedRun.launched`), a line above the buttons says that the change waits for a restart.
+A start reads the saved settings before its first phase, so a save made while the model is copied or read waits for the next start too.
+A number brought back to what the process runs waits for nothing, and there is no line.
+The page never restarts the model. Discard returns what was saved last.
+`SavedRun` (saved-run.js) remembers a save for every place that saves an assembly: which launch there was then, what it runs, what is
+saved now and which place saved it. "Saved. Takes effect after the model restarts." stands at that place until another launch.
+A launch begins with its start, before there is a process. A record without a pid after one with a pid is another launch.
+The line outlives the board's new record, the choice of another assembly and a redrawn page. A reload of the page ends it: the
+controller does not say that a process runs on old settings. `TrainView.launch` words a plan as the start would run it, by the
+controller's own command, so a number brought back to what the process runs waits for nothing.
+The panel is written by its parts. A part whose words did not change keeps its elements, so the typed field keeps its caret and a
+screen reader hears the new line. When the focused button goes, the focus moves to the panel, not to its head, which would open its hint.
 Run `python3 scripts/test_js_machine_rack.py` with Chrome to exercise reports, focus, touch and delayed replies.
 Run `python3 scripts/test_js_machine_edge_drawers.py` with Chrome: each edge panel opens beside its tab and stays put under the pointer (#702).
 
@@ -1107,6 +1122,24 @@ job that takes one where it did not; a GGUF that is no model of its own (an impo
 - Owns: nothing between drawings — one is made for every drawing from the last answers.
 - Key exports: `ModelFacts` (`of(rows, files)`, `take(branch, path)`, `keeps(path, {job, window})`, the two cells and
   the side column's two groups).
+
+## model-heads.js
+
+The heads over the list of `/models`, and the room each of them asks (issue #725). Every row of the list is a grid of its own, so a column
+cannot size itself to its head: «БИБЛИОТЕКА» asked 112 px of a column of 84, «ВОЗРАСТ» 62 px of 44, and one word was printed on the other. The
+page measures what each head asks in the language and the font it is read in and writes it on the list as `--head-<column>`; every row takes its
+columns from the one line `--cols` in `models.html`, where a column is as wide as its numbers or as its head, whichever asks more. `watch(tree)`
+is called after every drawing: a `ResizeObserver` reads the heads before the browser paints, and once more when their row changes — up to 720 px
+it is not there and asks nothing.
+
+What gives way where the list is short of room: from 1201 px «Status», and then the name, by what the heads ask and no more; from 721 to 1200 px,
+where the status stands under the row, the columns stand closer and «What for» gives way, so with two columns of sizes the name keeps all it had.
+A job longer than its column ends in «…».
+
+- Owns: the one observer of the page's list.
+- Key exports: `ModelHeads` (`html({two, library})`, `watch(tree)`).
+- Measured in a real Chrome by `scripts/test_js_models_heads_chrome.py`: six languages, one size column and two, both
+  sides of every width the page changes at.
 
 ## models-page.js
 

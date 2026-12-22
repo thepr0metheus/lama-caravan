@@ -1,0 +1,74 @@
+// «Saved, and the process still runs on what it was started with» (issues #704, #652): one memory of it for the whole page. The places that save
+// an assembly — the train under the map, the assembly's settings — forget everything with the board's next record, and the line has to outlive
+// that. The controller has no such fact: the page knows what a process runs only since it first saw that process, so a reload ends the line.
+import { CellMemory } from "./cell-memory.js";
+
+/** One saved assembly and the launch it was last seen in: what that launch runs, what is saved now, and where «Apply» was pressed. */
+export class SavedRun {
+  static seen = new Map();
+  /** Seconds between the starts two records say of one process. The controller counts a start from the moment a report came in, and a late
+   *  report moves it; a pid comes back to another process only with the machine's restart, which takes longer. */
+  static LATE = 60;
+
+  /** The memory of assembly `cell` on machine `host`: the same one for every place that asks. */
+  static of(host, cell) {
+    const key = JSON.stringify([host, cell]);
+    if (!SavedRun.seen.has(key)) SavedRun.seen.set(key, new SavedRun());
+    return SavedRun.seen.get(key);
+  }
+
+  /** Whether the board's record names a launch: its start is under way, or its process is there. The controller reads the saved settings before
+   *  the scout says the first phase of a start (fleet/cell_ops.rs `action`), so what is saved from that phase on waits for the next start. */
+  static launched({ phase, pid }) {
+    return pid != null || CellMemory.onItsWay(phase);
+  }
+
+  constructor() {
+    this.begin(null);
+  }
+
+  /** A launch nothing was saved over yet. Null: there is none. */
+  begin(process) {
+    this.process = process;
+    this.here = true;
+    this.place = "";
+    this.said = new Map();
+  }
+
+  /** The board's record of the assembly. With another launch the line is over: it runs what was saved. With none the line only hides: the
+   *  machine may be silent. A start has no process at first, and one that did not come to a process is over once a record shows neither. */
+  see(server) {
+    const { pid, startedAt } = server, old = this.process, on = SavedRun.launched(server);
+    const apart = (was, is, by) => was != null && is != null && Math.abs(was - is) > by;
+    const other = old && (old.pid == null ? !this.here : pid == null || apart(old.pid, pid, 0) || apart(old.startedAt, startedAt, SavedRun.LATE));
+    if (on && (!old || other)) return this.begin({ pid, startedAt });
+    this.here = on === !!old;
+    if (on) this.process = { pid, startedAt };
+  }
+
+  /** What a start of the saved settings runs, in the words of `place`: only `place` compares them. Said on every record of the board: the first
+   *  said of a launch is what it runs, unless something was saved over it before — then nobody here knows what it runs. */
+  note(place, launch) {
+    if (!this.here) return;
+    const runs = this.said.has(place) ? this.said.get(place).runs : this.place ? null : launch;
+    this.said.set(place, { runs, saved: launch });
+  }
+
+  /** The controller took «Apply» of `place`. The line is said there from now on, and nowhere else. */
+  save(place) {
+    if (!this.here) this.begin(null);
+    this.place = place;
+  }
+
+  /** The dictionary's key of the line at `place`, "" — none. */
+  line(place) {
+    if (!this.here || this.place !== place) return "";
+    const said = this.said.get(place);
+    return this.process && (!said || said.runs !== said.saved) ? "savedAfterRestart" : "saved";
+  }
+
+  /** The key of the line over a change at `place` before «Apply», "" — none: it would run as `launch`, null while nobody has weighed it. */
+  ahead(place, launch = null) {
+    return this.here && this.process && (launch === null || launch !== this.said.get(place)?.runs) ? "changeAfterRestart" : "";
+  }
+}

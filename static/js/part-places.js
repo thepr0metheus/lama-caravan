@@ -558,6 +558,7 @@ export class TrainCarry extends PartCarry {
 
   hover(id) {
     if (!this.valid) return;
+    this.train.dropped = false;
     const at = PartPlace.ofLane(id);
     if (!at) return this.train.clearHover();
     const verdict = this.at(id);
@@ -573,5 +574,9 @@ export class TrainCarry extends PartCarry {
   }
 
   drop() { if (this.valid) this.train.acceptHover(); }
-  abort() { if (this.valid) this.train.clearHover(); }
+  abort() {
+    if (!this.valid) return;
+    this.train.asked = false;
+    this.train.clearHover();
+  }
 }

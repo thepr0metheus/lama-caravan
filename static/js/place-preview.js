@@ -104,6 +104,9 @@ export class DraftTrain {
     });
   }
 
+  /** The assemblies this start stops, as the controller is asked about them. Null: none. */
+  get stops() { return this.evict.length ? this.evict.map(({ cellId, pid }) => ({ cellId, pid })) : null; }
+
   // Applying on another primary drops the stops. Price every gesture on that same basis.
   keepsStops(placement, answer) {
     const primary = placement.kind === "model" ? placement.cards?.[0] : answer?.train.layout.primary;
@@ -129,7 +132,7 @@ export class DraftTrain {
     const source = this.base ? build.placed(this.base) : build;
     const { config, values, engineId } = source.laid(this.move ? {} : this.fields);
     return { hostId: this.launch.host, train: true, config, ...(values ? { values } : {}), engineId,
-      ...(this.evict.length ? { evict: this.evict.map(({ cellId, pid }) => ({ cellId, pid })) } : {}),
+      ...(this.stops ? { evict: this.stops } : {}),
       ...(this.move ? { placement: this.move } : {}) };
   }
 

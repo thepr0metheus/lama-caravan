@@ -279,7 +279,8 @@ export class RackGauge {
 
 // The poll can redraw just the rack or replace the whole page. Use the same bookmarks for both.
 export class RackPosition {
-  static panes = [".train-wagons", ".train-controls", ".train-head", ".train-commit > span", ".rack-detail"];
+  static panes = [".train-wagons", ".train-controls", ".train-head", ".train-note", ".train-said", ".rack-detail"];
+  static panel = "[data-machine-train]";
 
   constructor(root) {
     this.scroll = RackPosition.panes.map(selector => {
@@ -288,7 +289,8 @@ export class RackPosition {
     });
     const el = root.ownerDocument?.activeElement;
     if (!el || !root.contains(el)) return;
-    const key = ["trainValue", "trainAction", "trainRatio", "wagon", "rackStep", "rackMenu", "rackChoice", "trainCards", "trainClose", "trainBuilds", "trainHead", "trainAdjust", "rackPeriod", "rackClose"]
+    this.train = !!el.closest(RackPosition.panel);
+    const key = ["machineTrain", "trainValue", "trainAction", "trainRatio", "wagon", "rackStep", "rackMenu", "rackChoice", "trainCards", "trainClose", "trainBuilds", "trainHead", "trainAdjust", "rackPeriod", "rackClose"]
       .find(name => el.dataset[name] !== undefined);
     if (key) {
       this.selector = `[data-${key.replace(/[A-Z]/g, ch => "-" + ch.toLowerCase())}]`;
@@ -310,11 +312,18 @@ export class RackPosition {
           next.replaceWith(this.input);
           if (this.input.hasAttribute("data-train-ratio")) {
             this.input.nextElementSibling.textContent = `${this.input.value} ∶ ${100 - this.input.value}`;
+          } else {
+            // The field keeps its caret, not a figure its editor has let go of.
+            this.input.placeholder = next.placeholder;
+            if (this.input.value !== next.value) this.input.value = next.value;
           }
         }
         (this.input || next).focus({preventScroll:true});
       }
     }
+    // The button went with its change, or cannot be pressed now: the keyboard stays in the panel.
+    const doc = root.ownerDocument;
+    if (this.train && doc.activeElement === doc.body) (root.matches(RackPosition.panel) ? root : root.querySelector(RackPosition.panel))?.focus({preventScroll:true});
     for (const [selector, x, y] of this.scroll) {
       if (x || y) root.querySelector(selector)?.scrollTo(x,y);
     }

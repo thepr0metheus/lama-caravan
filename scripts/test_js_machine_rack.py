@@ -9,6 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
+from rack_commit import RackCommit
 from rack_drop import RackDrop
 from rack_targets import RackTargets
 from rack_transfer import RackTransfer
@@ -539,10 +540,10 @@ class RackReview(RackTest):
         c.click('[data-train-adjust][value="1"]')
         assert c.eval("requests.at(-1).placement.value==='31' && !writes.length")
         c.eval("finish()")
-        c.click('[data-train-action="reset"]')
+        c.click(self.cancel)
         c.eval("finish()")
-        assert c.eval("!b.train.draft && !writes.length")
-        self.measure("reset")
+        assert c.eval("!b.train.draft && !writes.length && document.querySelector('.train-step input').placeholder==='30'")
+        self.measure("discarded")
 
     def copies(self):
         c = self.c
@@ -955,7 +956,7 @@ class RackTouch(RackReview):
 
 
 class Runner:
-    def run(self, review=False, touch=False, health=False, drop=False, transfer=False, targets=False):
+    def run(self, review=False, touch=False, health=False, drop=False, transfer=False, targets=False, commit=False):
         binary = Chrome.find()
         if not binary:
             print("SKIPPED: Chrome not found")
@@ -965,7 +966,7 @@ class Runner:
         http.server.ThreadingHTTPServer.request_queue_size = 512
         with tempfile.TemporaryDirectory() as directory, http.server.ThreadingHTTPServer(("127.0.0.1", 0), BoardPage) as server:
             server.harness = Path(directory, "page.html")
-            viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">' if touch else ""
+            viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">' if touch or commit else ""
             overlay = ""
             if transfer:
                 index = (ROOT / "static/index.html").read_text()
@@ -975,6 +976,9 @@ class Runner:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             chrome = Chrome(binary)
             try:
+                if commit:
+                    RackCommit.run_cases(lambda: RackTest(chrome), BoardPage.machine_url(server), only=os.getenv("RACK_CASES", "").split())
+                    return
                 if targets:
                     RackTargets(RackTest(chrome)).run_cases(BoardPage.machine_url(server))
                     return
@@ -1031,6 +1035,7 @@ class Runner:
 
 
 if __name__ == "__main__":
+    Runner().run(commit=True)
     Runner().run(drop=True)
     Runner().run(targets=True)
     Runner().run(transfer=True)
