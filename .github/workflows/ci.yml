@@ -300,6 +300,10 @@ jobs:
           python3 scripts/test_js_builds_drawer.py
           python3 scripts/test_js_builds_drawer_chrome.py
           python3 scripts/test_js_builds_rows.py
+          python3 scripts/test_js_builds_usage.py
+          python3 scripts/test_js_ram_lane_limits.py
+          python3 scripts/test_js_cpu_load.py
+          python3 scripts/test_js_rack_scale.py
           python3 scripts/test_js_builds_panel_chrome.py
           python3 scripts/test_js_machine_edge_tabs.py
           # The machines' engines on /engines: a section per machine, the board's drawing and handlers (the owner, 2026-11-17).

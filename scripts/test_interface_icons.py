@@ -13,6 +13,7 @@ class InterfaceIcons:
     # These are drawings used as controls, not operators, punctuation, key names or numbered instructions.
     MARK = re.compile(r"[\U0001F000-\U0001FAFFⅡ↗↩↪↳⇄↟↥↶↺↻⇅⇈⇢⇣⇪⊘⊞⊟⋮⋯⎘⏏⏰⏱⏳⏸⏹⏻ⓘ■▢▤▲▴▶▸▼▾◇○◌●☁★☆☕☰♥⚖⚙⚠⚡⛔✍✎✓✕✗✱❄❤➕⟳⠿⤓⤢⧉⬆⬇＋]")
     CONTROL = re.compile(r'>…</button>|<button[^>]*>[←→↑↓]|[←→]</a>|pbChipYielding: "[↑↓]')
+    LANGUAGES = (("English", "☕"), ("中文", "🐼"), ("Español", "🥘"), ("Deutsch", "🥨"), ("Русский", "🪆"), ("العربية", "🕌"))
     # Signatures, not whole files. A second icon on the same line must still fail.
     PRESERVED = {
         "routers.js": ('out.label === `☁ ${pool.name || pool.id}`',),
@@ -20,6 +21,9 @@ class InterfaceIcons:
         "llama-edit.js": ('id: "llama-server", icon: "🦙"', 'id: "custom", icon: "🛠️"'),
         "engine-mark.js": ('static NEUTRAL = "◌"',),
         "form.js": ('class="mc-run-exp">⚡', 'title="vLLM">⚡'),
+        # The owner's exception for the list of languages (#700, 2026-12-22): a picture of its own for each, by the row of the table.
+        "i18n-data.js": tuple(f'label: "{label}", emoji: "{picture}"' for label, picture in LANGUAGES),
+        "hf-text.js": tuple(f'"{label}", "{picture}"' for label, picture in LANGUAGES),
         "system.html": ('<span class="sys-tab-ico" aria-hidden="true">⚡</span><span class="sys-tab-label">vLLM',),
     }
 
@@ -165,6 +169,10 @@ console.log("Real SVG, routing, history, incidents, six dictionaries, ratings, n
         for sample in (r'"\u{1F3A7}"', r'"\uD83C\uDFA7"', r'content: "\26a0 "', 'content: "▸"', "&#x1F4AC;", "<button>…</button>", "<button>← Back</button>"):
             if not list(cls.scan(Path("sample.js"), sample)):
                 raise AssertionError(sample)
+        for file, sample in (("i18n-data.js", 'label: "Русский", emoji: "🎎"'), ("i18n-data.js", 'label: "Русский", emoji: "🪆", mark: "🪆"'),
+                             ("hf-text.js", '["ru", "Русский", "🥨"]'), ("onboarding-tours.js", 'label: "Русский", emoji: "🪆"')):
+            if not list(cls.scan(Path(file), sample)):
+                raise AssertionError(f"{file}: {sample}")
         files = [p for p in (cls.ROOT / "static").rglob("*") if p.suffix in {".html", ".css", ".js", ".mjs"}]
         admin = cls.ROOT / "rust/crates/admin/src"
         files.extend(admin / path for path in ("web/page_shell.html", "proxies/stats.rs",

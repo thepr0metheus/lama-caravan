@@ -19,6 +19,7 @@ import { ModelDisk } from "./model-disk.js";
 import { MachineDrawer } from "./machine-drawer.js";
 import { CellFit, MACHINE_PICK, MachineMap } from "./machine-head.js";
 import { PeakMark } from "./peak-mark.js";
+import { BuildLimit } from "./build-limit.js";
 import { QUANT_CARD } from "./quant-card.js";
 import { PATH_LINE } from "./launch-path-line.js";
 import { MODEL_TEXT } from "./model-text.js";
@@ -227,8 +228,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   PeakMark.bind(document, { notify: toast, forgetPeak: async (cellId) => {
     await api("/api/topology/server-cell/forget-peak", { method: "POST", body: { cellId } });
     const row = (machinePageNode()?.servers || []).find((item) => MachineMap.idOf(item) === String(cellId));
-    return row ? (row.peak = PeakMark.forgotten(row.peak)) : null;
+    if (!row) return null;
+    row.peak = PeakMark.forgotten(row.peak);
+    patchMachinePage();   // the build's row in the drawer says the same peak (#653)
+    return row.peak;
   } });
+  BuildLimit.bind(document, { node: machinePageNode, ceilings: () => ON_DEMAND.ceilings, patch: patchMachinePage });
   // The list that picks a model (machine-models.js): a filter, a work, words typed, a row picked. The new-cell wizard it
   // used to open at the end of the launch builder's rail is gone (issue #11); a stopped configuration's Start runs a model again.
   // A row pressed takes the page to its model, or — the row picked pressed again — to none (issue #152, #151): the assembly the launch block

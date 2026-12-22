@@ -201,12 +201,6 @@ impl<'app> TopologyServer<'app> {
         json!({"ok": true, "requestsRunning": count("requestsProcessing"), "requestsWaiting": count("requestsWaiting"), "genTps": node.get("genTps"), "promptTps": node.get("promptTps")})
     }
 
-    pub(super) fn gpu_name_of(client: &Value) -> String {
-        Coerce::text(
-            client.get("gpus").and_then(Value::as_array).and_then(|cards| cards.first()).and_then(|card| card.get("name")),
-        )
-    }
-
     /// Whether the machine keeps cell `cell` on autostart, and whether its scout can say: its list names cells by id, or — a scout of
     /// before — by port, which names the cell `c<port>`.
     pub(super) fn boot_fields(client: &Value, cell: &str) -> (bool, bool) {

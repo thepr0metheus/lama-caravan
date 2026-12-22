@@ -45,8 +45,7 @@ const j = (p) => import(pathToFileURL(process.env.JS_ROOT + "/" + p).href);
 const I = await j("i18n.js");
 const st = await j("state.js");
 const { OnDemand, OnDemandGroup } = await j("on-demand.js");
-const { OnDemandList, OnDemandMember, OnDemandCeilings } = await j("on-demand-list.js");
-const { RamPlanAsk } = await j("ram-plan.js");
+const { OnDemandList, OnDemandMember } = await j("on-demand-list.js");
 const { OnDemandCarry, OnDemandDrop } = await j("on-demand-drop.js");
 const { OnDemandView } = await j("on-demand-view.js");
 const { RackLegend } = await j("ui-parts.js");
@@ -123,31 +122,6 @@ const viewOf = ({ admin = true, fail = null, ask = true, shown = [group()], said
     reread: async () => { log.rereads += 1; }, redraw: () => { log.redraws += 1; } });
   return { view, log };
 };
-// The ceilings of the standing rows (#479): the rows "on the page" are the ones a pin registers, the controller and every timer are stand-ins.
-// Every question waits on a gate until `answer()` lets the answers through, so what is on the wire at once can be counted.
-const ceilingRig = (answers = {}) => {
-  const page = { rows: [] }, turns = [], jobs = [], calls = [], pending = [];
-  const doc = { querySelectorAll: (sel) => (sel === "[data-od-ceiling]" ? page.rows : []) };
-  const call = async (path, opts) => { const body = JSON.parse(opts.body); calls.push([body.hostId, body.cellId, body.config.MODEL_FILE]);
-    await new Promise((release) => pending.push(release));
-    const said = answers[body.cellId]; if (said instanceof Error) throw said; return said; };
-  const asking = () => new RamPlanAsk({ call, delay: 0, timers: { setTimeout: (fn) => { jobs.push(fn); return jobs.length; }, clearTimeout: () => {} } });
-  const ceilings = new OnDemandCeilings({ doc, timers: { setTimeout: (fn, ms) => { turns.push({ fn, ms }); return turns.length; } }, asking });
-  const row = (id) => { const attrs = {}, span = { textContent: "" };
-    const el = { dataset: { odCeiling: `hotel|${id}` }, span, attrs, getAttribute: (n) => (n in attrs ? attrs[n] : null),
-      setAttribute: (n, v) => { attrs[n] = String(v); }, removeAttribute: (n) => { delete attrs[n]; },
-      querySelector: (sel) => (sel === "[data-od-ceiling-words]" ? span : null) };
-    page.rows.push(el); return el; };
-  // the page's next turn of the ceilings, then the askings' own waits, then the controller let through
-  const turn = async () => { const next = turns.shift(); if (next) next.fn(); jobs.splice(0).forEach((fn) => fn()); await settle(); };
-  const answer = async () => { pending.splice(0).forEach((release) => release()); await settle(); await settle(); };
-  return { ceilings, page, row, turns, calls, pending, turn, answer };
-};
-const FACTS = (id) => ({ slotConfig: { RUNNER: "strata", MODEL_FILE: id } });
-const CEILING = (highMiB, over = {}) => ({ ok: true, runner: "strata", ram: { reserveMiB: 1536, who: "Strata" }, headroomMiB: 2048,
-  ceiling: { highMiB, maxMiB: highMiB + 512, totalMiB: 32768, raised: true, ...over } });
-const standing = (ids) => group({ cells: ids.map((id) => cell(id, `model ${id}`)) });
-const ceilingOf = (items, id) => items.find((one) => one.key === `od:g1a2b3c4d:${id}:stand`)?.under ?? null;
 // An element under the pointer, by the marks of what it lies in: `closest("[data-od-drop-out]")` finds one marked `odDropOut`, and so on.
 const under = (marks) => ({ closest: (sel) => { const name = (sel.match(/^\[data-([a-z-]+)\]$/) || [])[1];
   const key = name ? name.replace(/-([a-z])/g, (_, c) => c.toUpperCase()) : "";
@@ -1046,130 +1020,6 @@ PINS = [
         "standingOut": [[["/api/on-demand/group/remove", {"groupId": "g1a2b3c4d", "cellId": "c3"}]], ["Mini-Llama · c3\nFrom GPU 1 · NVIDIA GeForce RTX 5090 · On to Outside groups.\nThis action does not start the assembly."], 1]}''',
      "работающую сборку переносят после подтверждения с последствиями для включённой и выключенной группы; "
      "кнопка переноса не включает группу, а остановленную выносят после вопроса и одним remove"),
-
-    ("ceiling_line_words", '',
-     '''await (async () => { const r = ceilingRig({ c2: CEILING(8530), c3: CEILING(47104, { highSaid: "operator", raised: false }),
-          c4: CEILING(45875, { raised: false }) });
-        const list = () => listOf([standing(["c2", "c3", "c4"])], { facts: FACTS, ceilings: r.ceilings });
-        const first = itemsOf(list());
-        const before = ["c2", "c3", "c4"].map((id) => strip(ceilingOf(first, id)));
-        const els = ["c2", "c3", "c4"].map((id) => r.row(id));
-        await r.turn(); await r.answer(); await r.turn(); await r.answer();
-        const redrawn = itemsOf(list());
-        return { before, state: els.map((el) => [el.dataset.tState, el.dataset.tWhose ?? null, el.span.textContent]),
-          // the hover begins with the visible sentence and goes on where the rule has more to say: the operator's own figure has no more
-          title: els.map((el) => [el.attrs.title.startsWith(el.span.textContent), el.attrs.title.length > el.span.textContent.length]),
-          redrawn: ["c2", "c3", "c4"].map((id) => [strip(ceilingOf(redrawn, id)), /data-t-whose="([a-z]+)"/.exec(ceilingOf(redrawn, id))?.[1]]),
-          asked: r.calls.length }; })()''',
-     '''{"before": ["Counting the memory ceiling…", "Counting the memory ceiling…", "Counting the memory ceiling…"],
-        "state": [["ceiling", "promise", "The machine will let its assembly hold 8.33 GB of memory: the 1.50 GB it promises there, and room above for what its figure leaves out."],
-                  ["ceiling", "named", "The ceiling is the 46.0 GB you set for this assembly: the start writes that figure into its memory scope, and nothing of the machine's shares moves it."],
-                  ["ceiling", "share", "The machine will let its assembly hold 44.8 GB — its share of the 32.0 GB of memory the machine has."]],
-        "title": [[true, true], [true, false], [true, true]],
-        "redrawn": [["The machine will let its assembly hold 8.33 GB of memory: the 1.50 GB it promises there, and room above for what its figure leaves out.", "promise"],
-                    ["The ceiling is the 46.0 GB you set for this assembly: the start writes that figure into its memory scope, and nothing of the machine's shares moves it.", "named"],
-                    ["The machine will let its assembly hold 44.8 GB — its share of the 32.0 GB of memory the machine has.", "share"]],
-        "asked": 3}''',
-     "#479: стоящая сборка называет свой предел второй строкой списка «Питания», теми же словами, что шаг «Настройки» (RamPlan.ceilingWords): "
-     "записанный оператором — его число, арифметика машины — доля или обещание с запасом; пока ответа нет, строка говорит, что считает. "
-     "Ответ ложится в строку на месте и остаётся при новой отрисовке; на каждую сборку один вопрос. Строка говорит «позволит держать» — "
-     "не «держит»: у стоящей сборки занятого нет"),
-
-    ("ceiling_asked_by_turns", '',
-     '''await (async () => { const ids = ["c2", "c3", "c4", "c5", "c6"];
-        const answers = Object.fromEntries(ids.map((id) => [id, CEILING(8530)]));
-        const r = ceilingRig(answers);
-        const list = () => listOf([standing(ids)], { facts: FACTS, ceilings: r.ceilings });
-        itemsOf(list()); ids.forEach((id) => r.row(id));
-        const wire = [], note = () => wire.push(r.pending.length);
-        await r.turn(); note(); const first = r.calls.length;
-        itemsOf(list()); itemsOf(list());          // two more ticks of the polling while the first two are on the wire
-        const ticked = r.calls.length;
-        await r.answer(); await r.turn(); note(); await r.answer(); await r.turn(); note(); await r.answer();
-        const done = r.calls.length;
-        itemsOf(list()); itemsOf(list()); await r.turn();   // answered: the ticks after it ask nothing
-        return { first, ticked, wire, done, after: r.calls.length, order: r.calls.map((c) => c[1]), hosts: [...new Set(r.calls.map((c) => c[0]))] }; })()''',
-     '''{"first": 2, "ticked": 2, "wire": [2, 2, 1], "done": 5, "after": 5,
-        "order": ["c2", "c3", "c4", "c5", "c6"], "hosts": ["hotel"]}''',
-     "#479: пять стоящих сборок — не пять запросов разом: на проводе не больше двух, в порядке появления строк. Тик опроса, который рисует список "
-     "снова, ничего не спрашивает — ни у тех, кто на проводе, ни у тех, кому ответили; каждый вопрос — к своей машине. "
-     "Негатив: убрать предел LIMIT — на проводе окажутся все пять"),
-
-    ("ceiling_absences_and_who", '',
-     '''await (async () => { const r = ceilingRig({ c2: CEILING(8530), c3: new Error("down"),
-          c4: { ok: true, runner: "llama-server", ram: null, headroomMiB: 2048 }, c5: { ...CEILING(8530), ceiling: null } });
-        const mk = (over = {}) => listOf([standing(["c2", "c3", "c4", "c5"])], { facts: FACTS, ceilings: r.ceilings, ...over });
-        const els = ["c2", "c3", "c4", "c5"].map((id) => r.row(id));
-        itemsOf(mk());
-        await r.turn(); await r.answer(); await r.turn(); await r.answer();
-        const state = els.map((el) => [el.dataset.tState, el.span.textContent, /GB/.test(el.span.textContent)]);
-        const viewer = itemsOf(mk({ admin: false })), noFacts = itemsOf(mk({ facts: null })), noAsking = itemsOf(mk({ ceilings: null })),
-          noConfig = itemsOf(mk({ facts: () => ({}) })), calls = r.calls.length;
-        const running = itemsOf(listOf([standing(["c1"])], { facts: FACTS, ceilings: r.ceilings }));
-        const gone = itemsOf(listOf([group({ cells: [cell("c4", "", { gone: "deleted" })] })], { facts: FACTS, ceilings: r.ceilings }));
-        return { state,
-          silent: [viewer, noFacts, noAsking, noConfig].map((items) => items.filter((i) => i.itemCls?.endsWith("--in")).some((i) => String(i.under || "").includes("ceiling"))),
-          running: running.find((i) => i.key === "od:g1a2b3c4d:c1:run").under ?? null, gone: !gone.some((i) => String(i.under || "").includes("on-demand-list-ceiling")),
-          calls, wire: r.calls.length }; })()''',
-     '''{"state": [["ceiling", "The machine will let its assembly hold 8.33 GB of memory: the 1.50 GB it promises there, and room above for what its figure leaves out.", true],
-                ["failed", "The machine did not answer: the ceiling is not known.", false],
-                ["none", "Its need in the machine's memory is weighed by nothing: there is no figure to name as its ceiling.", false],
-                ["memory", "The machine has not told of its memory: there is no share to size a ceiling by.", false]],
-        "silent": [false, false, false, false], "running": null, "gone": true, "calls": 4, "wire": 4}''',
-     "#479: чего нет — названо словами, не нулём: машина не ответила, движок ничего не весит, машина не сказала память — три отдельных "
-     "состояния, ни в одном нет числа. Негатив: зритель (вопрос — администратора), страница без сборки в руках, без спрашивающего или без "
-     "сохранённых настроек — вообще без строки, и вопросов не стало больше; у работающей и у пропавшей сборки строки предела нет"),
-
-    ("ceiling_row_left_the_page", '',
-     '''await (async () => { const r = ceilingRig({ c2: CEILING(8530) });
-        const list = () => listOf([standing(["c2"])], { facts: FACTS, ceilings: r.ceilings });
-        itemsOf(list());                       // drawn, but the page never shows it: nothing to ask for
-        const log = [];
-        for (let i = 0; i < OnDemandCeilings.MISSES + 1; i += 1) { await r.turn(); log.push(r.calls.length); }
-        const left = [r.turns.length, r.ceilings.waiting.size];
-        itemsOf(list()); r.row("c2");           // drawn again, and now on the page
-        await r.turn(); await r.answer();
-        return { log, left, then: [r.calls.length, r.page.rows[0].dataset.tState] }; })()''',
-     '''{"log": [0, 0, 0, 0, 0], "left": [0, 0], "then": [1, "ceiling"]}''',
-     "#479: строка, которую страница так и не показала, не спрашивается: после нескольких заходов её вопрос снят, повторных таймеров нет; "
-     "следующая отрисовка, где строка есть на странице, спрашивает снова"),
-
-    ("ceiling_and_card_share_one_question", '',
-     '''await (async () => { const r = ceilingRig({ c2: { ...CEILING(8530), vram: { device: 1, reserveMiB: 13374, who: "Strata", why: "by Strata's estimate" } } });
-        const list = () => itemsOf(listOf([standing(["c2"])], { facts: FACTS, ceilings: r.ceilings }));
-        const card = () => r.ceilings.reserve("hotel", "c2", FACTS("c2").slotConfig, [{ index: 0 }, { index: 1 }]);
-        const before = [card(), ceilingOf(list(), "c2").includes('data-t-state="asking"')];
-        r.row("c2"); await r.turn(); await r.answer();
-        return { before, card: [card().card.device, card().card.reserveMiB], ram: card().ram.reserveMiB, ceiling: r.page.rows[0].dataset.tState, calls: r.calls.length }; })()''',
-     '''{"before": [null, true], "card": [1, 13374], "ram": 1536, "ceiling": "ceiling", "calls": 1}''',
-     "#574, #578: строка потолка в группе и память карты и машины, по которым страница кладёт сборку, — один вопрос и один ответ, а не два запроса"),
-
-    ("ceiling_hook_and_word", '',
-     '''(() => { const r = ceilingRig({ c2: CEILING(8530) });
-        const under = ceilingOf(itemsOf(listOf([standing(["c2", "c3"])], { facts: FACTS, ceilings: r.ceilings })), "c2");
-        return { hook: [/data-t="on-demand-list-ceiling" data-t-id="c2" data-t-state="asking"/.test(under), under.includes('data-od-ceiling="hotel|c2"'),
-                        under.startsWith('<div class="on-demand-list-why" ')],
-                 word: OnDemandList.ceilingText({ words: { sized: "S" }, text: "T" }) + OnDemandList.ceilingText({ words: null, text: "T" }) }; })()''',
-     '''{"hook": [true, true, true], "word": "ST"}''',
-     "#479: у строки предела свой хук `on-demand-list-ceiling` с номером сборки и состоянием, и ключ места, по которому ответ ложится в неё; "
-     "видимое слово — предложение «позволит держать» (sized), а где предела нет — слово состояния"),
-
-    ("ceiling_config_changed", '',
-     '''await (async () => { const r = ceilingRig({ c2: CEILING(8530) });
-        let file = "c2";
-        const list = () => listOf([standing(["c2"])], { facts: () => ({ slotConfig: { RUNNER: "strata", MODEL_FILE: file } }), ceilings: r.ceilings });
-        itemsOf(list()); const el = r.row("c2");
-        await r.turn(); await r.answer();
-        const answered = [el.dataset.tState, r.calls.length];
-        itemsOf(list()); const same = [el.dataset.tState, r.calls.length];      // the next tick, the same settings: nothing asked, nothing changed
-        file = "c2-other";                                                    // the assembly's settings were saved anew
-        itemsOf(list()); const changed = [el.dataset.tState, el.span.textContent];
-        await r.turn(); await r.answer();
-        return { answered, same, changed, again: [el.dataset.tState, r.calls.map((c) => c[2])] }; })()''',
-     '''{"answered": ["ceiling", 1], "same": ["ceiling", 1],
-        "changed": ["asking", "Counting the memory ceiling…"], "again": ["ceiling", ["c2", "c2-other"]]}''',
-     "#479: сборка, чьи настройки сохранили заново, — другой вопрос: строка на странице тут же говорит «считается», а не держит старое число под "
-     "новыми настройками, и ответ ложится в неё; те же настройки на следующем тике ничего не меняют и не спрашивают"),
 ]
 
 

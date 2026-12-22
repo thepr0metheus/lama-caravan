@@ -502,6 +502,8 @@ machines, each card with what runs on it and its history, and the cloud provider
 ![Main board](docs/screenshots/board.png)
 
 The machine page shows a lane for each GPU, RAM and each reported model disk. The metric switch applies to GPUs and RAM.
+The GPU with the most memory takes the full width, and the lane of any other GPU is shorter in proportion to its memory.
+RAM and disk lanes always take the full width.
 A disk shows free space on its bar or in the key below it. Its right column always shows the lowest drive health
 (100% minus wear, limited to zero). If any member has no wear reading, the column shows a dash.
 Hover over the lane or open it by click, tap or Enter for the readings of each drive. On Linux the scout reads
@@ -515,9 +517,12 @@ its hover), or how many. While an assembly answers a request the board's drops r
 and the line under its name says how many requests it answers, how many wait and how fast. The list beside the rack shows the model name
 and, right after it, its total memory in GB — its cards and, for a runner that keeps a share of its weights in RAM (Basalt, Strata,
 InferSSD), its own piece of the RAM, which the RAM lane draws as its block; a piece nobody measured is said as «RAM not measured», never as
-the system's; placement is shown on the lanes. On the RAM lane, a dashed mark shows the assembly's Linux memory threshold
-(`MemoryHigh`), and a solid mark shows a distinct hard limit (`MemoryMax`). The lines show the distance from the RAM charged to the
-assembly to each limit. The block and row tooltips give the figures or report missing readings. The limits reserve no RAM.
+the system's; placement is shown on the lanes. A stopped Basalt or Strata assembly shows the most memory its runs used, GPU and RAM
+together, and no figure before its first run. Its tooltip gives the figure for each place, the date of the measurement and the RAM limit.
+Hover over an assembly on a lane or in the list, focus it with the keyboard or tap it to see its limits on the RAM lane. A dashed line shows
+its Linux memory threshold (`MemoryHigh`), and a solid line shows a distinct hard limit (`MemoryMax`), each with its figure under the lane.
+The lines show the distance from the RAM charged to the assembly to each limit. The block and row tooltips give the figures or report
+missing readings. The limits reserve no RAM.
 A part of the model — llama.cpp's table of n-grams, its experts, the projector of a vision model — is dragged from «Parts of the assembly»
 onto a card, the RAM or the disk: each lane says before the drop whether it takes the part and why not, and the caravan advises a place
 (issues #504, #514, #517).
@@ -1083,6 +1088,7 @@ once no request passes through it, ten minutes at the most.
 
 - Web UI in **6 languages** (English, Chinese, Spanish, German, Russian, Arabic) with a CI guard that keeps every key translated.
 - The header uses local SVG icons. HF opens the Hugging Face browser. Hover over a page icon for its name and purpose.
+  In the header's language list, each language has its own picture.
   To change the language with the keyboard, focus the language code, press an arrow key to open the list, move with the arrows and press Enter.
 - Every page fits a phone: the header folds where it does not fit on one line, and the main board stands in one column there;
   a desktop window narrower than the board still scrolls the whole board sideways.

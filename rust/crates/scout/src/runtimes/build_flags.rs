@@ -45,7 +45,25 @@ impl BuildFlags {
         Some(format!("{}:{}:{}", path.display(), FileTimes::modified(&meta), meta.len()))
     }
 
-    fn observe(&self, runner: &str, identity: Option<String>, origin: Option<(&str, &Value)>, argv: &[String], now: i64) {
+    /// The page one help printed, or the words of why there is none.
+    fn page(&self, runner: &str, argv: &[String]) -> Result<String, String> {
+        let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+        match self.commands.run(&words, Duration::from_secs(45)) {
+            Ok(ran) if ran.ok() => Ok(format!("{}\n{}", ran.stdout, ran.stderr)),
+            Ok(ran) => Err(ran.stderr.chars().take(300).collect()),
+            Err(error) => Err(error.words(runner)),
+        }
+    }
+
+    /// Keeps what `help` says of the build `identity` names, asked once for it; a help that failed is asked again 300 s later.
+    fn observe(
+        &self,
+        runner: &str,
+        identity: Option<String>,
+        origin: Option<(&str, &Value)>,
+        now: i64,
+        help: impl FnOnce() -> Result<String, String>,
+    ) {
         let identity = identity.unwrap_or_else(|| "absent".into());
         if self.cache.lock().unwrap_or_else(PoisonError::into_inner).get(runner).is_some_and(|(held, row)| {
             *held == identity && (row["state"] != "failed" || row["at"].as_i64().is_some_and(|at| now - at < 300))
@@ -55,18 +73,10 @@ impl BuildFlags {
         let mut row = if identity == "absent" {
             json!({"state": "absent", "at": now})
         } else {
-            let words: Vec<&str> = argv.iter().map(String::as_str).collect();
-            match self.commands.run(&words, Duration::from_secs(45)) {
-                Ok(ran) if ran.ok() => {
-                    let flags = Self::parse(&format!("{}\n{}", ran.stdout, ran.stderr));
-                    if flags.is_empty() {
-                        json!({"state": "failed", "error": "help contained no flags", "at": now})
-                    } else {
-                        json!({"state": "read", "build": identity, "flags": flags, "at": now})
-                    }
-                }
-                Ok(ran) => json!({"state": "failed", "error": ran.stderr.chars().take(300).collect::<String>(), "at": now}),
-                Err(error) => json!({"state": "failed", "error": error.words(runner), "at": now}),
+            match help().map(|page| Self::parse(&page)) {
+                Ok(flags) if flags.is_empty() => json!({"state": "failed", "error": "help contained no flags", "at": now}),
+                Ok(flags) => json!({"state": "read", "build": identity, "flags": flags, "at": now}),
+                Err(error) => json!({"state": "failed", "error": error, "at": now}),
             }
         };
         if let Some((key, source)) = origin
@@ -123,13 +133,9 @@ impl BuildFlags {
         };
         // The server's own file names the build: a version's lies in its folder, and a version installed again is a new file.
         let origin = package.as_ref().map(|package| ("package", package));
-        self.observe(
-            LlamaServers::ENGINE,
-            Self::identity(&server),
-            origin,
-            &[server.display().to_string(), "--help".into()],
-            now,
-        );
+        self.observe(LlamaServers::ENGINE, Self::identity(&server), origin, now, || {
+            self.page(LlamaServers::ENGINE, &[server.display().to_string(), "--help".into()])
+        });
     }
 
     /// A version's identity as the help of its server carries it (`package`): its folder, version, commit and the end of its install,
@@ -159,7 +165,8 @@ impl BuildFlags {
         );
         argv.extend([binary.clone(), "--help".into()]);
         let origin = package.as_ref().map(|package| ("package", package));
-        self.observe(PrismVersions::ENGINE, Self::identity(Path::new(&binary)), origin, &argv, now);
+        let identity = Self::identity(Path::new(&binary));
+        self.observe(PrismVersions::ENGINE, identity, origin, now, || self.page(PrismVersions::ENGINE, &argv));
     }
 
     /// The help of vLLM's `serve`: of the venv of the version of its package installed last whole, with its identity (`package`, #229),
@@ -179,7 +186,27 @@ impl BuildFlags {
             None => (!word.is_empty()).then_some(("version", &said)),
         };
         let identity = Self::identity(&vllm).map(|id| format!("{id}:{word}"));
-        self.observe(VllmVenv::ENGINE, identity, origin, &[vllm.display().to_string(), "serve".into(), "--help".into()], now);
+        self.observe(VllmVenv::ENGINE, identity, origin, now, || self.vllm_list(&vllm));
+    }
+
+    /// The list of the flags of `vllm serve` (#653). Since 0.11 it stands behind `--help=all`, and `--help` says only the names of its
+    /// sections; before that it is `--help`, and `--help=all` is refused (0.8) or taken for a search of the flags' names, which ends well
+    /// with a part of them (0.9, 0.10). Neither the exit code nor the way to the list, named at the head of the list too, tells which page
+    /// came. The line of `-h, --help` itself does: argparse writes it into the list of all flags, and no other page has it.
+    fn vllm_list(&self, vllm: &Path) -> Result<String, String> {
+        let ask = |word: &str| self.page(VllmVenv::ENGINE, &[vllm.display().to_string(), "serve".into(), word.into()]);
+        let is_list = |page: &String| page.lines().any(|line| line.trim_start().starts_with("-h, --help"));
+        let all = ask("--help=all");
+        if all.as_ref().is_ok_and(is_list) {
+            return all;
+        }
+        let page = ask("--help")?;
+        if is_list(&page) {
+            return Ok(page);
+        }
+        // Only the sections: the reason is why the list did not come, where vLLM said one.
+        let why = all.err().filter(|words| !words.is_empty());
+        Err(why.unwrap_or_else(|| "its help shows the way to the list of its flags, and is not the list".to_string()))
     }
 
     fn refresh_strata(&self, installed: &Value, said: Option<&Path>, named: Option<&Path>, now: i64) {
@@ -199,7 +226,7 @@ impl BuildFlags {
             }
             argv.extend(["bash".to_string(), launcher.display().to_string(), "--engine-help".to_string()]);
             let mark = source.as_ref().filter(|mark| mark["version"].is_string());
-            self.observe(runner, identity, mark.map(|mark| ("package", mark)), &argv, now);
+            self.observe(runner, identity, mark.map(|mark| ("package", mark)), now, || self.page(runner, &argv));
         }
     }
 
@@ -218,7 +245,7 @@ mod tests {
     use crate::config::ScoutConfig;
     use crate::tests::TestFolder;
 
-    /// Answers every help with one flag, and keeps what it was asked.
+    /// Answers every help with a list of one flag beside the help's own, and keeps what it was asked.
     struct HelpTools {
         asked: Mutex<Vec<Vec<String>>>,
     }
@@ -226,7 +253,7 @@ mod tests {
     impl Commands for HelpTools {
         fn run(&self, argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
             self.asked.lock().unwrap().push(argv.iter().map(|word| (*word).to_string()).collect());
-            Ok(Ran { code: Some(0), stdout: "--model FILE".to_string(), stderr: String::new() })
+            Ok(Ran { code: Some(0), stdout: "  -h, --help\n  --model FILE\n".to_string(), stderr: String::new() })
         }
     }
 
@@ -446,6 +473,208 @@ mod tests {
         flags.refresh_vllm("0.30.0", 110);
         assert_eq!(tools.asked.lock().unwrap().last().unwrap()[0], server.display().to_string(), "the version's venv");
         assert_eq!(flags.facts()["vllm"]["package"]["version"], "0.30.0");
+    }
+
+    /// What `vllm serve` of 0.30.0 says to `--help`, cut (read on a machine with two cards, 2026-12-22): the names of its sections, and
+    /// the way to the list of its flags. It ends well, and names no flag but its own.
+    const SECTIONS: &str = "usage: vllm serve [model_tag] [options]
+
+Launch a local OpenAI-compatible API server to serve LLM
+completions via HTTP. Defaults to Qwen/Qwen3-0.6B if no model is specified.
+
+Search by using: `--help=<ConfigGroup>` to explore options by section (e.g.,
+--help=ModelConfig, --help=Frontend)
+  Use `--help=all` to show all available flags at once.
+
+Config Groups:
+  positional arguments
+  options
+  ModelConfig             Configuration for the model.
+  SchedulerConfig         Scheduler configuration.
+
+For full list:            vllm serve --help=all
+For a section:            vllm serve --help=ModelConfig    (case-insensitive)
+For a flag:               vllm serve --help=max-model-len  (_ or - accepted)
+Documentation:            https://docs.vllm.ai
+";
+
+    /// What the same `vllm serve` says to `--help=all`, cut: the list. The way to itself stands at its head as well, so those words tell
+    /// nothing of which page this is.
+    const LIST: &str = "usage: vllm serve [model_tag] [options]
+
+Search by using: `--help=<ConfigGroup>` to explore options by section (e.g.,
+--help=ModelConfig, --help=Frontend)
+  Use `--help=all` to show all available flags at once.
+
+positional arguments:
+  model_tag             The model tag to serve (optional if specified in
+                        config) (default: None)
+
+options:
+  --headless            Run in headless mode. See multi-node data parallel
+                        documentation for more details. (default: False)
+  -h, --help            show this help message and exit
+
+ModelConfig:
+  Configuration for the model.
+
+  --max-model-len MAX_MODEL_LEN
+                        Model context length (prompt and output). If
+                        unspecified, will be automatically derived from the
+                        model config.
+
+SchedulerConfig:
+  Scheduler configuration.
+
+  --max-num-seqs MAX_NUM_SEQS
+                        Maximum number of sequences to be processed in a
+                        single iteration.
+";
+
+    /// A vLLM before 0.11 on `--help`: argparse's own page, every flag in it.
+    const LIST_OF_BEFORE: &str = "usage: vllm serve [model_tag] [options]
+
+options:
+  -h, --help            show this help message and exit
+  --allow-credentials   Allow credentials. (default: False)
+  --max-model-len MAX_MODEL_LEN
+                        Model context length (prompt and output).
+  --max-num-seqs MAX_NUM_SEQS
+                        Maximum number of sequences per iteration.
+
+Tip: Use `vllm [serve|run-batch] --help=<keyword>` to explore arguments from help.
+   - To view a argument group:     --help=ModelConfig
+   - To list all groups:           --help=listgroup
+";
+
+    /// vLLM 0.9 and 0.10 on `--help=all`: a search of the flags' names for the word (`show_filtered_argument_or_group_from_help`,
+    /// vllm/entrypoints/utils.py). It ends well, with a part of the flags.
+    const SEARCH: &str = "
+Parameters matching 'all':
+
+  --allow-credentials   Allow credentials. (default: False)
+  --tool-call-parser {granite,hermes}
+                        Select the tool call parser. (default: None)
+";
+
+    /// A `vllm serve` that says one thing to `--help=all` and another to `--help`, and keeps what it was asked.
+    struct VllmTools {
+        all: Mutex<Ran>,
+        help: Ran,
+        asked: Mutex<Vec<String>>,
+    }
+
+    impl VllmTools {
+        fn said(code: i32, stdout: &str, stderr: &str) -> Ran {
+            Ran { code: Some(code), stdout: stdout.to_string(), stderr: stderr.to_string() }
+        }
+
+        fn new(all: Ran, help: Ran) -> Arc<Self> {
+            Arc::new(Self { all: Mutex::new(all), help, asked: Mutex::new(Vec::new()) })
+        }
+
+        /// The words of the help it was asked since the last look.
+        fn asked(&self) -> Vec<String> {
+            std::mem::take(&mut self.asked.lock().unwrap())
+        }
+
+        /// The reader of a scout whose machine holds this vLLM as its package's version 0.30.0.
+        fn reader(self: &Arc<Self>, home: &Path) -> BuildFlags {
+            let config_file = home.join("config.json");
+            std::fs::write(&config_file, "{}").unwrap();
+            let version = home.join("engines/vllm/0.30.0");
+            std::fs::create_dir_all(version.join("venv/bin")).unwrap();
+            std::fs::write(version.join("venv/bin/vllm"), "#").unwrap();
+            EngineShelf::write_mark(&version, &json!({"state": "installed", "finishedAt": 9})).unwrap();
+            let paths = ScoutPaths {
+                root: home.to_path_buf(),
+                server_cells: home.join("cells"),
+                proc_root: PathBuf::from("/proc"),
+                meminfo: PathBuf::from("/proc/meminfo"),
+                hwmon: PathBuf::from("/no/such/hwmon"),
+                home: home.to_path_buf(),
+            };
+            let llama = Arc::new(LlamaServers::new(Arc::new(ScoutConfig::load(&config_file).unwrap()), home));
+            BuildFlags::new(Arc::new(paths), Arc::clone(self) as Arc<dyn Commands>, llama)
+        }
+    }
+
+    impl Commands for VllmTools {
+        fn run(&self, argv: &[&str], _timeout: Duration) -> Result<Ran, NoAnswer> {
+            assert!(argv[0].ends_with("engines/vllm/0.30.0/venv/bin/vllm") && argv[1] == "serve" && argv.len() == 3, "{argv:?}");
+            self.asked.lock().unwrap().push(argv[2].to_string());
+            Ok(if argv[2] == "--help=all" { self.all.lock().unwrap().clone() } else { self.help.clone() })
+        }
+    }
+
+    /// #653: vLLM since 0.11 answers `--help` with the names of its sections, and the page then said of every flag of a build that the
+    /// engine does not know it. The list stands behind `--help=all`, and it is asked first; with the list read, nothing more is asked.
+    #[test]
+    fn vllm_is_asked_for_its_list_of_flags_and_not_for_the_names_of_its_sections() {
+        let test = TestFolder::new("flags-vllm-list");
+        let tools = VllmTools::new(VllmTools::said(0, LIST, "WARNING: --cuda"), VllmTools::said(0, SECTIONS, ""));
+        let flags = tools.reader(&test.path);
+        flags.refresh_vllm("", 100);
+        assert_eq!(tools.asked(), ["--help=all"]);
+        let row = flags.facts()["vllm"].clone();
+        assert_eq!(row["state"], "read", "{row}");
+        assert_eq!(row["package"]["version"], "0.30.0");
+        let said = row["flags"].as_array().unwrap().clone();
+        for flag in ["--headless", "--help", "--max-model-len", "--max-num-seqs"] {
+            assert!(said.contains(&json!(flag)), "{flag} of the list: {said:?}");
+        }
+        assert!(!said.contains(&json!("--not-a-flag")), "negative: a flag the list does not hold is not known: {said:?}");
+        flags.refresh_vllm("", 1000);
+        assert!(tools.asked().is_empty(), "the same version is not asked again");
+    }
+
+    /// #653: a vLLM before 0.11 has its list on `--help`. 0.8 refuses `--help=all`; 0.9 and 0.10 take the word for a search of the flags'
+    /// names and end well with a part of them, which is not the list: read as one, it would call `--max-model-len` unknown again.
+    #[test]
+    fn a_vllm_that_has_no_such_word_is_asked_for_its_help_as_before() {
+        let refused = "vllm serve: error: argument -h/--help: ignored explicit argument 'all'";
+        for (version, all) in [("0.8", VllmTools::said(2, "", refused)), ("0.10", VllmTools::said(0, SEARCH, ""))] {
+            let test = TestFolder::new("flags-vllm-before");
+            let tools = VllmTools::new(all, VllmTools::said(0, LIST_OF_BEFORE, ""));
+            let flags = tools.reader(&test.path);
+            flags.refresh_vllm("", 100);
+            assert_eq!(tools.asked(), ["--help=all", "--help"], "vLLM {version}");
+            let row = flags.facts()["vllm"].clone();
+            assert_eq!(row["state"], "read", "vLLM {version}: {row}");
+            assert_eq!(
+                row["flags"],
+                json!(["--allow-credentials", "--help", "--max-model-len", "--max-num-seqs"]),
+                "vLLM {version}"
+            );
+            flags.refresh_vllm("", 1000);
+            assert!(tools.asked().is_empty(), "vLLM {version}: the same version is not asked again");
+        }
+    }
+
+    /// #653: a page that only shows the way to the list is no list: the flags are not known, in the words of why, and the page warns of
+    /// none. It is asked again as any help that failed, 300 s later, and read once the list comes.
+    #[test]
+    fn a_help_that_sends_to_the_whole_one_says_no_flags() {
+        let test = TestFolder::new("flags-vllm-sections");
+        let tools = VllmTools::new(VllmTools::said(1, "", "ImportError: libcudart.so.13"), VllmTools::said(0, SECTIONS, ""));
+        let flags = tools.reader(&test.path);
+        flags.refresh_vllm("", 100);
+        assert_eq!(tools.asked(), ["--help=all", "--help"]);
+        assert_eq!(flags.facts()["vllm"], json!({"state": "failed", "error": "ImportError: libcudart.so.13", "at": 100}));
+        flags.refresh_vllm("", 399);
+        assert!(tools.asked().is_empty(), "not asked again before its time");
+        let words = "its help shows the way to the list of its flags, and is not the list";
+        for (at, all, case) in
+            [(400, (0, SECTIONS), "the sections to both words"), (700, (1, ""), "a failure with no word of its own")]
+        {
+            *tools.all.lock().unwrap() = VllmTools::said(all.0, all.1, "");
+            flags.refresh_vllm("", at);
+            assert_eq!(tools.asked(), ["--help=all", "--help"], "{case}");
+            assert_eq!(flags.facts()["vllm"], json!({"state": "failed", "error": words, "at": at}), "{case}");
+        }
+        *tools.all.lock().unwrap() = VllmTools::said(0, LIST, "");
+        flags.refresh_vllm("", 1000);
+        assert_eq!((tools.asked(), &flags.facts()["vllm"]["state"]), (vec!["--help=all".to_string()], &json!("read")));
     }
 
     #[test]

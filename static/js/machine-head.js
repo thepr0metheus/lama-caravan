@@ -33,6 +33,7 @@ import { CellSpeed } from "./cell-speed.js";
 import { CellFit } from "./cell-fit.js";
 import { PeakMark } from "./peak-mark.js";
 import { FreeWords } from "./free-words.js";
+import { BuildUsage } from "./build-usage.js";
 import { ModelCopy, ModelLoad } from "./model-copy.js";
 import { ModelRating } from "./model-rating.js";
 import { EngineGroups } from "./engine-groups.js";
@@ -41,8 +42,12 @@ import { CellContext } from "./card-rows.js";
 import { FoldPeek } from "./card-fold.js";
 import { CellMove, CellRam, MACHINE_PLAN, MachineDrag, MachineRoom } from "./machine-plan.js";
 import { CardFigures } from "./card-figures.js";
+import { CpuLoad } from "./cpu-load.js";
 import { RackFace } from "./rack-face.js";
 import { RackDisk } from "./rack-disk.js";
+import { RackScale } from "./rack-scale.js";
+import { RamLaneLimits } from "./ram-lane-limits.js";
+import { LANE_LIGHT } from "./lane-light.js";
 import { DecodeSpeed } from "./decode-speed.js";
 import { CardRoom } from "./placement.js";
 import { MachineModels, MACHINE_MODELS } from "./machine-models.js";
@@ -62,43 +67,10 @@ import { escapeHtml } from "./utils.js";
 
 const GIB = 2 ** 30;
 
-// Where a stopped cell would go lives in cell-fit.js (#677); the head still exports it, so a reader of this module is unchanged.
+// Where a stopped cell would go lives in cell-fit.js (#677), the scale of the lanes in rack-scale.js; the head still exports both, so a reader of
+// this module is unchanged.
 export { CellFit };
-
-/**
- * How a machine's lanes share one scale: a gigabyte is as long on a card as in RAM, so the eye compares them, and the largest card's
- * bar takes the share of the row its size says, with what is left for the words beside the bars. A machine whose RAM dwarfs its cards
- * (or the other way round) would leave a bar too short to read or no room for the words: the cards' column stays within TRACK, and a
- * RAM that then would not fit the row on the same scale takes the whole row on a scale of its own (`shared` says which). Sizes nobody
- * reported take no part: a lane without one draws no bar.
- */
-export class RackScale {
-  static TRACK = { min: 38, max: 62 };
-  /** Less room than this on a device, GB, is no room to offer a handle for. */
-  static ROOM_GB = 0.5;
-
-  /** @param cards the cards' sizes, in any one unit; @param ram the RAM's, in the same */
-  constructor(cards = [], ram = null) {
-    const sizes = (cards || []).map(Number).filter((n) => n > 0);
-    this.largest = sizes.length ? Math.max(...sizes) : 0;
-    this.ram = Number(ram) > 0 ? Number(ram) : 0;
-    const whole = Math.max(this.largest, this.ram);
-    const track = !this.largest ? 100 : Math.min(RackScale.TRACK.max, Math.max(RackScale.TRACK.min, (this.largest * 100) / whole));
-    const onScale = this.largest && this.ram ? (this.ram * track) / this.largest : 100;
-    this.track = RackScale.two(track);
-    this.shared = onScale <= 100 + 1e-9;
-    this.ramBar = this.shared ? RackScale.two(onScale) : 100;
-  }
-
-  static two(value) {
-    return Math.round(value * 100) / 100;
-  }
-
-  /** The share of the row a card's bar takes, in percent. */
-  cardBar(size) {
-    return Number(size) > 0 && this.largest ? RackScale.two((Number(size) * this.track) / this.largest) : this.track;
-  }
-}
+export { RackScale };
 
 // The adjacent label names the device for assistive technologies.
 export class LanePicture {
@@ -218,58 +190,6 @@ export class LaneRoom {
     }
     const gb = MachineMap.gb(Math.max(0, freeGb));
     return new LaneRoom(t("machineLaneFree", { gb }), t("machineLaneFreeTitle", { gb }));
-  }
-}
-
-/** Scope readings and their marks on the RAM lane. The marks are an overlay so they cannot claim any of the machine's RAM. */
-class RamLaneLimits {
-  constructor(memory) {
-    this.scope = CellMemory.scopeOf(memory);
-  }
-
-  words() {
-    const scope = this.scope;
-    if (!scope) return t("machineRamScopeUnknown");
-    return [
-      t("machineRamScopeCharge", { charge: CellMemory.gb(scope.charge) }),
-      this.limitWords("MemoryHigh", scope.soft, "machineRamScopeSoft"),
-      this.limitWords("MemoryMax", scope.hard, "machineRamScopeHard"),
-      scope.ceiling === null ? "" : t("machineRamScopeShared"),
-    ].filter(Boolean).join(" ");
-  }
-
-  limitWords(name, bytes, meaning) {
-    if (bytes === null) return t("machineRamScopeLimitUnknown", { name });
-    const delta = bytes - this.scope.charge;
-    const gb = CellMemory.gb(Math.abs(delta));
-    const room = delta < 0 ? t("machineRamScopeOver", { gb }) : t("machineRamScopeRoom", { gb });
-    return t(meaning, { gb: CellMemory.gb(bytes), room });
-  }
-
-  marks(start, totalBytes) {
-    const scope = this.scope;
-    if (!scope) return "";
-    const limits = [["soft", scope.soft], ["hard", scope.hard === scope.soft ? null : scope.hard]];
-    return limits.map(([kind, bytes]) => {
-      if (bytes === null) return "";
-      const from = start + Math.min(scope.charge, bytes) / totalBytes * 100;
-      const end = start + bytes / totalBytes * 100;
-      if (from > 100) return "";
-      const to = Math.min(100, end);
-      const offScale = end > 100 ? " is-off-scale" : "";
-      return `<span class="ui-lane-limit ui-lane-limit--${kind}${offScale}" style="--limit-from: ${RackScale.two(from)}%; --limit-to: ${RackScale.two(to)}%"></span>`;
-    }).join("");
-  }
-
-  static html(total, blocks) {
-    let start = 0;
-    const totalBytes = total * GIB;
-    // The same cut that positions the filled blocks also sets each scope's origin, including the system's share before it.
-    return (Meter.cut(total, blocks) || []).map(({ part, width }) => {
-      const marks = part.ramLimits?.marks(start, totalBytes) || "";
-      start += width;
-      return marks;
-    }).join("");
   }
 }
 
@@ -422,8 +342,7 @@ export class MachineRack {
   laid(lanes, ghost = null) {
     this.lanes = lanes.map((lane) => ({ ...lane, ram: lane.device === "ram", shelf: lane.device === "shelf",
                                         cardIndex: lane.device === "card" ? String(lane.cardIndex ?? "") : "" }));
-    const cards = this.lanes.filter((l) => l.device === "card");
-    const scale = new RackScale(cards.map((l) => (l.total || 0) / 1024), this.lanes.find((l) => l.ram)?.total);
+    const scale = new RackScale(this.lanes);
     const spread = MachineRack.spread(this.lanes);
     const slots = [...spread.values()].filter((where) => where.length > 1).length;
     // The drag in hand, whether it has laid a plan yet or not: the lane under the pointer says whether the cell would lie there, and every lane
@@ -448,7 +367,7 @@ export class MachineRack {
       return {
         ...lane,
         ...MachineRack.inHand(lane, drag, id),
-        rack: { bar: lane.ram ? scale.ramBar : scale.cardBar((lane.total || 0) / 1024), slots },
+        rack: { bar: scale.bar(lane), slots },
         blocks: lane.blocks.map(told),
         notes,
         links: this.links(i, spread, ghost),
@@ -611,8 +530,9 @@ export class MachineRack {
   holderRow({ note, gb, pieces, places }) {
     const map = this.map;
     const server = map.serverOf(note.cellId);
-    // With no measured pieces the drawer only knows the fit forecast (#733).
-    const figure = MachineRack.figure(gb, note.coming || (map.groups && note.cellId && !pieces.length));
+    // Nothing of it measured: what its runs held says a build that takes all its card has free (#653), the fit's forecast any other (#733).
+    const usage = pieces.length || server?.stopping ? null : BuildUsage.of(map.cells.get(note.cellId)?.fit, server?.peak);
+    const figure = usage ? usage.figure : MachineRack.figure(gb, note.coming || (map.groups && note.cellId && !pieces.length));
     const first = [note.name, figure].filter(Boolean).join(" · ");
     // The row of «Running» is where a squeezed assembly is read, and its column is too narrow for more than the figures:
     // the row's hover gives the limits and, while they squeeze the cell, what that does to the build (#204).
@@ -620,10 +540,10 @@ export class MachineRack {
       ?? (server?.memory && !note.coming ? new RamLaneLimits(server.memory) : null);
     const squeezed = CellMemory.squeezeMeans(limits?.scope);
     const title = [first, ...(pieces.length ? pieces.map(({ lane, note: piece }) => `${lane.label}: ${piece.words}`)
-                     : [note.fitSaid, note.doing]), squeezed, limits?.words()].filter(Boolean).join("\n");
+                     : [...(usage?.lines ?? []), note.fitSaid, note.doing]), squeezed, limits?.words()].filter(Boolean).join("\n");
     const tId = note.cellId || note.name;
     const where = MachineRack.whereWords(places) || (note.cellId ? t("machineLegendNoPlace") : "");
-    const row = { name: note.name, figure, where, doing: note.doing || "", owner: note.cellId, title, on: !!note.on, t: note.cellId ? "machine-map-legend" : "machine-map-legend-other", tId,
+    const row = { name: note.name, figure, where, doing: note.doing || "", owner: note.cellId, title, on: !!note.on, t: note.cellId ? "machine-map-legend" : "machine-map-legend-other", tId, usage: usage?.lines ?? [],
                   ...(note.coming || note.loading ? { kind: "estimate" } : note.cellId ? { series: note.series } : { kind: "other" }) };
     if (!note.cellId) return { ...row, attrs: `data-t="machine-map-legend-other" data-t-id="${escapeHtml(tId)}"` };
     const call = map.callOf(note.cellId);
@@ -642,7 +562,8 @@ export class MachineRack {
     return t(phase === "error" ? "machinePickFailed" : phase === "reserved" ? "machinePickReserved" : "stopped");
   }
 
-  /** The row of a cell that stands: how much it would take and where, by its dashes when they are drawn, else by its fit. The row names the
+  /** The row of a cell that stands: how much it would take and where, by its dashes when they are drawn, else by its fit — and of a build that
+   *  takes all its card has free, by what its runs held (BuildUsage, #653), chosen or not. The row names the
    *  model as it lies in storage — vendor/model · quant (issue #16, `fullNamed`) — the cellId staying the row's key and chip; a cell the library does
    *  not lay out keeps its shown name. A stopped assembly's row is this row with a name and key of its own (`configRow`), compact and opening
    *  nothing in the list (issue #69).
@@ -656,13 +577,13 @@ export class MachineRack {
     const id = escapeHtml(cellId);
     const dash = dashes.get(cellId);
     const place = map.fit(server);
-    const gb = dash ? dash.gb : Number(place?.needGb) || 0;
-    const figure = MachineRack.figure(gb, true);
+    const usage = BuildUsage.of(map.cells.get(cellId)?.fit, server.peak);
+    const figure = usage ? usage.figure : MachineRack.figure(dash ? dash.gb : Number(place?.needGb) || 0, true);
     const where = MachineRack.whereWords(dash ? dash.places : MachineRack.placesOf(place)) || "—";
     const name = map.fullNamed(cellId);
     const doing = as === "planned" || (as === "launch" && map.plan?.cellId === cellId) ? t("machineLegendPlanned") : as === "launch" ? "" : MachineRack.stateOf(server);
-    const title = [[map.fullNamed(cellId), figure].filter(Boolean).join(" · "), map.sizeWords(server), map.fitSaid(server, place)].filter(Boolean).join("\n");
-    const row = { key: `cell:${cellId}`, name, figure, where, doing, owner: cellId, title, on: map.chosen === cellId, t: "machine-map-legend", tId: cellId,
+    const title = [[map.fullNamed(cellId), figure].filter(Boolean).join(" · "), ...(usage?.lines ?? [map.sizeWords(server)]), map.fitSaid(server, place)].filter(Boolean).join("\n");
+    const row = { key: `cell:${cellId}`, name, figure, where, doing, owner: cellId, title, on: map.chosen === cellId, t: "machine-map-legend", tId: cellId, usage: usage?.lines ?? [],
                   pick: `data-machine-pick="${id}" data-t="machine-map-legend" data-t-id="${id}"`, mark: map.engineMark(cellId),
                   ...(as ? { kind: "estimate" } : { idle: true }), ...(as === "launch" ? {} : this.carryMarks(cellId)) };
     return as === "launch" ? row : { ...row, ...this.opened(server) };
@@ -1203,7 +1124,7 @@ export class MachineMap {
     // Laid on a card, a cell that keeps a share of its weights in RAM too, which nothing weighs before it runs, has no dashes here: the lane
     // says so (issue #100: the plan showed ≈31 GB on the card, and the cell held 31 + 41 with its RAM).
     const unweighed = p?.cards?.length && (this.ramUnweighed(ghost.cellId) || p.ramUnknown) ? t("machineGhostRamUnknown", { cell: this.fullNamed(ghost.cellId) }) : "";
-    const load = CardRoom.said(cpu.loadPct);
+    const load = new CpuLoad(this.node);
     const waits = MachineMap.waits(this.node);
     const free = CardRoom.said(ram.availableGb) ?? (total && used !== null ? Math.max(0, total - used) : null);
     const room = free !== null
@@ -1214,18 +1135,17 @@ export class MachineMap {
       freeBytes: free === null ? null : free * GIB,
       needBytes: this.claimsRoom(ghost) && !p.ramUnknown && p.ramGb != null ? p.ramGb * GIB : null,
       label: t("partPlaceRam"),
-      deviceName: load === null ? "" : `CPU ${RackFace.percent(load)}`,
-      side: [total ? RackGauge.size(total * GIB) : "", load === null ? "" : `CPU ${RackFace.percent(load)}`].filter(Boolean).join(" · "),
+      ...load.lane,
       free: room.words,
       freeTitle: room.title,
       total: total || null,
       blocks: parts,
-      overlay: RamLaneLimits.html(total, parts),
+      ...RamLaneLimits.layers(total, parts),
       foot: waits ? t("nodeComputeWaiting") : total ? [untold, unweighed].filter(Boolean).join(" · ") : t("machineMapNoRam"),
       pic: LanePicture.html("ram"),
       attrs: `data-t="machine-map-lane" data-t-id="ram"${waits ? ' data-t-state="waiting"' : ""}`,
       metrics: this.rowMetrics("ram", [
-        { column: "load", key: "cpu", word: RackFace.percent(load) },
+        { column: "load", key: "cpu", word: load.figure },
         { column: "memory", key: "ram", word: CardFigures.memory(used, total, RackFace.percent) },
         { column: "power", key: null },
       ]),
@@ -1986,16 +1906,6 @@ export class MachinePick {
     for (const line of root?.querySelectorAll?.("i[data-lane-owner]") || []) line.classList?.toggle?.("is-shown", this.chosen(line.dataset.laneOwner));
   }
 
-  /** One holder lit on every lane and in the list, its line drawn, the rest stepped back; "" lets go. It lives on the page and goes
-   *  with a drawing: the next move of the pointer lights it again. */
-  light(root, owner) {
-    const rack = root?.querySelector?.("[data-machine-head]");
-    if (!rack || (rack.dataset.laneLit || "") === owner) return;
-    rack.dataset.laneLit = owner;
-    rack.classList?.toggle?.("is-lighting", !!owner);
-    for (const el of rack.querySelectorAll?.("[data-lane-owner]") || []) el.classList?.toggle?.("is-lit", !!owner && el.dataset.laneOwner === owner);
-  }
-
   /** A like or a dislike pressed (issue #180): the model's number moves — 2 presses of the like, then 1 of the dislike, is a mark of 1.
    *  Shown at once on every row of the model and kept by the controller (`save`); refused, it goes back to what it was and the reason is
    *  said (`notify`). The press is sent by its KIND and the controller counts it, so a page that drew its buttons from a map a minute old
@@ -2066,7 +1976,7 @@ export class MachinePick {
     });
     // A scroll does not bubble: the list's is heard on its way down.
     doc.addEventListener("scroll", (e) => MachinePick.follow(e.target), true);
-    this.bindLight(doc);
+    LANE_LIGHT.bind(doc);
   }
 
   /** The list beside the rack scrolled (`list`; anything else is let be): a row's open part lies outside it, over the page, where the list's
@@ -2108,13 +2018,6 @@ export class MachinePick {
     e.preventDefault?.();
     this.pressed(doc, this.cellId, redraw);
     return true;
-  }
-
-  /** The pointer's listeners of the rack: not during a drag, whose pieces are a plan's. */
-  bindLight(doc) {
-    const light = (owner) => { if (!doc.documentElement?.classList?.contains?.("machine-dragging")) this.light(doc, owner); };
-    doc.addEventListener("mouseover", (e) => light(String(e.target?.closest?.("[data-lane-owner]")?.dataset?.laneOwner || "")));
-    doc.addEventListener("mouseout", (e) => { if (!e.relatedTarget) light(""); });
   }
 
   /** The chosen cell's row opened whole in sight, with its buttons: on a phone, or a window too low for the rack, it may fall under the edge of
@@ -2254,6 +2157,7 @@ export class MachineHeadLive {
         if (value) el.setAttribute?.(name, value);
         else el.removeAttribute?.(name);
       }
+      Lane.resize(el, lane.rack.bar);
       const facts = el.querySelector?.(".rack-facts");
       if (facts) {
         const words = lane.rack.facts;
@@ -2267,9 +2171,10 @@ export class MachineHeadLive {
         if (device.innerHTML !== lane.rack.side) device.innerHTML = lane.rack.side;
       } else MachineHeadLive.cut(el.querySelector?.(".ui-lane-side"), lane.side);
       el.classList?.toggle?.("rack-inspected", lane.blocks.some(part => part.inspected));
-      const overlay = el.querySelector?.(".ui-lane-overlay");
-      const overlayHtml = lane.overlay ?? "";
-      if (overlay && overlay.innerHTML !== overlayHtml) overlay.innerHTML = overlayHtml;
+      for (const name of ["overlay", "under"]) {
+        const layer = el.querySelector?.(`.ui-lane-${name}`), html = lane[name] ?? "";
+        if (layer && layer.innerHTML !== html) layer.innerHTML = html;
+      }
       const blocks = [...(el.querySelectorAll?.(".ui-lane-blk") || [])];
       (Meter.cut(lane.total, lane.blocks) || []).forEach(({ part, width, share }, j) => {
         const b = blocks[j];
@@ -2440,6 +2345,7 @@ export class MachineHeadLive {
       RackFlow.draw(map.querySelector?.(".machine-rack-lanes"));
       MACHINE_BUILD.mountTrain(root?.ownerDocument);
     }
+    LANE_LIGHT.show(root, true);
     for (const server of head.map.bench()) {
       const id = MachineMap.idOf(server).replace(/["\\]/g, "\\$&");
       // One fact in every place it is drawn (issue #50): the size in the row and in the Place node, the verdict in the node and a working cell's status in its row — each copy is written, so they never tell two stories.
@@ -2589,5 +2495,6 @@ export class MachinePanes {
     }
     MachineBuildsPanel.restore(root, builds);
     MachinePanes.resume(root, typing);
+    LANE_LIGHT.show(root, true);
   }
 }

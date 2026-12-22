@@ -3,13 +3,15 @@ import { HtmlText } from "./escape-html.js";
 // UI translation data. Six languages since 2026-11-01 (the owner: keep these, widen later if needed; the fourteen
 // cut then are in the git history, in the commit that cut them); strings missing from a language fall back to English
 // (see t() in i18n helpers).
+// `emoji` is the language's picture in the list the header opens, and nowhere else: the one exception to «SVG icons in place of emoji» (#693),
+// the owner's word of 2026-12-22, «Картинки вместо значка» (#700) — one icon stood on all six rows and told none of them apart.
 export const LANGS = [
-  { code: "en", label: "English" },
-  { code: "zh", label: "中文" },
-  { code: "es", label: "Español" },
-  { code: "de", label: "Deutsch" },
-  { code: "ru", label: "Русский" },
-  { code: "ar", label: "العربية" },
+  { code: "en", label: "English", emoji: "☕" },
+  { code: "zh", label: "中文", emoji: "🐼" },
+  { code: "es", label: "Español", emoji: "🥘" },
+  { code: "de", label: "Deutsch", emoji: "🥨" },
+  { code: "ru", label: "Русский", emoji: "🪆" },
+  { code: "ar", label: "العربية", emoji: "🕌" },
 ];
 
 // ── the tables themselves ────────────────────────────────────────────────────

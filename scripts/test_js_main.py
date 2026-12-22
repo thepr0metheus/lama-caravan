@@ -168,6 +168,27 @@ PINS = [
      'await (async () => { await bootBoard(); const el = E("boardServerCards"); return [Object.keys(el.listeners), el.dataset.serverOrderBound || ""]; })()',
      '[[],""]',
      "negative: на главной доске нет списка пулов — и ничего не вешается на его место (пулы в Маршрутизации, 2026-10-12)"),
+    # Issue #653: a row of the drawer «Builds» says what the build's runs held and the limit it will start under. A press of «Forget peak» and a limit
+    # asked under the pointer are no reading of the fleet, so the entry has the page write its rows again itself.
+    ("a_forgotten_peak_leaves_the_drawer_at_once",
+     'const box = { id: "box", servers: [{ cellId: "c8b5409a1", peak: { state: "measured", checked: false, warn: false, ram: { mib: 41141, at: 1 }, cards: null } }] }, drawn = [];',
+     'await (async () => { await bootBoard(); globalThis.__stubReturns["topology-render.machinePageNode"] = () => box;'
+     ' globalThis.__stubReturns["topology-render.patchMachinePage"] = () => { drawn.push([box.servers[0].peak.state, box.servers[0].peak.ram]); };'
+     ' const press = async (reply, cellId) => { globalThis.__fetchReply["/api/topology/server-cell/forget-peak"] = reply;'
+     '   docFire("click", { target: { closest: (sel) => (sel === "[data-machine-peak-forget]" ? { dataset: { machinePeakForget: cellId } } : null) }, preventDefault() {} }); await settle(); return drawn.length; };'
+     ' return [await press({ __status: 500, error: "busy" }, "c8b5409a1"), await press({ ok: true }, "c8b5409a1"), await press({ ok: true }, "cnowhere1"), drawn]; })()',
+     '[0,1,1,[["unmeasured",null]]]',
+     "«Forget peak» writes the rows of the drawer again at once, after the page's own record forgot the figure; negative: a refusal and a build the page does not hold write nothing"),
+    ("a_limit_is_asked_under_the_pointer_and_said_at_once", '',
+     'await (async () => { const od = await import(pathToFileURL(process.env.JS_ROOT + "/on-demand-view.js").href); od.ON_DEMAND._ceilings = null; await bootBoard();'
+     ' globalThis.__stubReturns["topology-render.machinePageNode"] = () => ({ id: "box", platform: "linux", servers: [{ cellId: "c8b5409a1", slotConfig: { MODEL_FILE: "z.gguf" } }] });'
+     ' globalThis.__stubReturns["topology-render.patchMachinePage"] = rec("patchMachinePage"); globalThis.__fetchReply["/api/cell-ram-plan"] = { ok: true, ram: null };'
+     ' const count = () => [calls().filter((path) => path.endsWith("/cell-ram-plan")).length, names().filter((name) => name === "patchMachinePage").length];'
+     ' const come = async (type) => { docFire(type, { target: { closest: (sel) => (sel === "[data-build-ask-limit]" ? { dataset: { buildId: "c8b5409a1" } } : null) } });'
+     '   for (let i = 0; i < 4; i++) { tick(500); await settle(); } return count(); };'
+     ' const before = count(); return [before, await come("mouseover"), await come("focusin")]; })()',
+     '[[0,0],[1,1],[1,1]]',
+     "the pointer over a build's row asks its RAM limit once, and the answer writes the page's rows again without a reading; the focus on the same row asks nothing more"),
     # 1.3.632: the machine's page chooses a cell on its map (machine-head.js, MachinePick): the entry binds the choice once, on the
     # document. Its flag is the module's, so the pin lets it bind again after the reset took the document's listeners.
     ("board_binds_the_map_choice", '',

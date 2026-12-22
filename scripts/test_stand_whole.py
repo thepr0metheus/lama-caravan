@@ -9,6 +9,8 @@ outside the tree. Until #585 it laid out none of vLLM, and no assembly of vLLM s
 then none started vLLM on it. Pinned here for each engine, by the programs' own answers:
 
 - the controller reads the version its package pins as installed whole on the stand's machine: `uses`, state `pin`, as /engines says;
+- the page gets the engine's own list of flags, whole, as the scout read it on that version (`GET /api/launch-sets`): vLLM's stands behind
+  `--help=all`, and its `--help` names the sections alone (#653);
 - the start of its assembly from the bench is not refused: 200 and `ok`;
 - its engine runs from the folder of that version, as the controller named it to the scout (`engineHome`), and not from what the stand
   keeps of before: llama.cpp's build (`llamaServerBin`), vLLM's venv (`~/vllm-venv`);
@@ -41,6 +43,8 @@ STAND = ROOT / "scripts" / "stand"
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(STAND)]
 sys.dont_write_bytecode = True
 
+from fake_llama import FakeServer  # noqa: E402
+from fake_vllm import FakeVllm  # noqa: E402
 from stand import Stand, StandControllerApi  # noqa: E402
 from test_rust_alone import Check, listening, until  # noqa: E402
 from test_rust_whole import left_running, programs  # noqa: E402
@@ -117,11 +121,11 @@ class StandRun:
 
 
 class Assembly:
-    """An assembly of the bench the run starts: its engine, by id and by name, the setting that names its model, the model, and the
-    program in a version of the engine's package that a start runs."""
+    """An assembly of the bench the run starts: its engine, by id and by name, the setting that names its model, the model, the program in
+    a version of the engine's package that a start runs, and the flags the stand's engine lists."""
 
-    def __init__(self, engine, name, key, model, program):
-        self.engine, self.name, self.key, self.model, self.program = engine, name, key, model, program
+    def __init__(self, engine, name, key, model, program, flags):
+        self.engine, self.name, self.key, self.model, self.program, self.flags = engine, name, key, model, program, flags
 
     def holds(self, cell):
         """Whether the bench's `cell` is this assembly: its runner, and its model by name — vLLM's setting names the checkpoint's folder."""
@@ -132,8 +136,8 @@ class Assembly:
 #: One assembly of each engine whose version the stand lays out: llama.cpp's server stands in its version's build, vLLM in its version's
 #: venv, where the scout and a start look for them.
 ASSEMBLIES = (
-    Assembly("llama-server", "llama.cpp", "MODEL_FILE", Stand.CELLS[0][0], "build/bin/llama-server"),
-    Assembly("vllm", "vLLM", "VLLM_MODEL", Stand.VLLM_CELLS[0][0], "venv/bin/vllm"),
+    Assembly("llama-server", "llama.cpp", "MODEL_FILE", Stand.CELLS[0][0], "build/bin/llama-server", FakeServer.HELP_FLAGS),
+    Assembly("vllm", "vLLM", "VLLM_MODEL", Stand.VLLM_CELLS[0][0], "venv/bin/vllm", FakeVllm.HELP_FLAGS),
 )
 
 
@@ -162,6 +166,16 @@ class StandWhole:
         found, installed = uses()
         self.check.that((found or {}).get("state") == "pin" and (found or {}).get("version"),
                         f"the controller reads no version of {self.assembly.name}'s package whole on the stand's machine: uses {found}, installed {installed}")
+
+    def flags_known(self):
+        """The list of flags the settings of a build are held to, as the page gets it: the engine's own, whole."""
+        def reading():
+            _, said = self.run.ask("GET", "/api/launch-sets")
+            return ((said.get("flags") or {}).get(Stand.HOST_ID) or {}).get(self.assembly.engine) or {}
+        until(lambda: reading().get("state") == "read", 60)
+        found = reading()
+        self.check.that(found.get("state") == "read" and set(found.get("flags") or []) - {"--help"} == set(self.assembly.flags),
+                        f"the page has no whole list of {self.assembly.name}'s flags: {found}, the engine lists {sorted(self.assembly.flags)}")
 
     def starts(self):
         """The start, as the board sends it: not refused (#424's 409), and its port leased."""
@@ -209,8 +223,8 @@ class StandWhole:
 
     def steps(self):
         """Each step in turn. A step that leaves the next nothing to act on ends the run: no cell to start, no start to follow."""
-        for step, needed in ((self.bench_cell, True), (self.version_whole, False), (self.starts, True), (self.runs_from_the_version, False),
-                             (self.stops, True)):
+        for step, needed in ((self.bench_cell, True), (self.version_whole, False), (self.flags_known, False), (self.starts, True),
+                             (self.runs_from_the_version, False), (self.stops, True)):
             before = len(self.check.failed)
             step()
             if needed and len(self.check.failed) > before:
@@ -253,8 +267,8 @@ def main():
                 print(run.logs())
     if check.failed:
         raise SystemExit(f"stand whole: {len(check.failed)} failed")
-    print("stand whole: ok, a fresh stand of this tree reads the versions of llama.cpp and vLLM whole, starts an assembly of each from the "
-          "bench on its version's server, and leaves nothing running")
+    print("stand whole: ok, a fresh stand of this tree reads the versions of llama.cpp and vLLM whole and the flags each lists, starts an "
+          "assembly of each from the bench on its version's server, and leaves nothing running")
     return 0
 
 

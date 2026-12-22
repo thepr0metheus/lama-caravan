@@ -1324,6 +1324,10 @@ BREAKAGES = {
         ([], "static/js/hf-tour.js",
          '       "Was ausgew\u00e4hlt ist, wohin es kommt, ob es passt und ob etwas \u00fcberschrieben w\u00fcrde \u2014 bevor Sie auf Download klicken. Laufende Downloads (mit Abbrechen) und unterbrochene (mit Fortsetzen) sind ebenfalls hier zu finden. Die Zeile eines Downloads hat dasselbe [[comment]]-Feld: Schreiben Sie \u00fcber das Modell, w\u00e4hrend es l\u00e4dt."],',
          '       "What is selected, where it lands, whether it fits and whether anything would be written over \u2014 before you press Download. Running downloads (with Cancel) and interrupted ones (with Resume) live here too. A download\'s row has the same [[comment]] box: write about the model while it downloads."],'),
+        # The /hf page's own list of languages with another picture, or with none (#700); two languages with one picture on every page.
+        ([], "static/js/hf-text.js", '["de", "Deutsch", "\U0001f968"]', '["de", "Deutsch", "\U0001f37a"]'),
+        ([], "static/js/hf-text.js", '["ru", "Русский", "\U0001fa86"]', '["ru", "Русский"]'),
+        ([], "static/js/i18n-data.js", 'label: "中文", emoji: "\U0001f43c"', 'label: "中文", emoji: "\U0001f958"'),
         # The sign-in page's own list drifting from the app's: a label, and a language left in its table.
         ([], "rust/crates/admin/src/web/page_shell.html", '["de","Deutsch"]', '["de","deutsch"]'),
         ([], "rust/crates/admin/src/web/page_shell.html", '    de:{langLabel:', '    nl:{langLabel:'),

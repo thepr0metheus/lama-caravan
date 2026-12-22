@@ -1,5 +1,6 @@
 //! The machines as the board's cards draw them.
 
+use super::card_names::CardNames;
 use crate::app::App;
 use crate::domain::before_inventory::VersionlessCells;
 use crate::domain::driver_outlook::DriverOutlook;
@@ -98,9 +99,10 @@ impl<'app> TopologyNodes<'app> {
         own.into_iter().chain(more).collect()
     }
 
-    /// Which server stands on which card, many to many; and, when the machine's figures are `measured`, what the fleet's cells and
-    /// everyone else hold on each card. A machine waiting for its first report since the controller started has no figure yet (issue
-    /// #105: the file keeps none): its cards say nothing of what they hold — absence named, not a 0 a page would draw as an empty card.
+    /// Which server stands on which card, many to many, and what the card is called; and, when the machine's figures are `measured`, what
+    /// the fleet's cells and everyone else hold on each card. A machine waiting for its first report since the controller started has no
+    /// figure yet (issue #105: the file keeps none): its cards say nothing of what they hold — absence named, not a 0 a page would draw
+    /// as an empty card.
     fn bind_servers(
         gpus: &mut [Value],
         compute_apps: Option<&Value>,
@@ -111,6 +113,7 @@ impl<'app> TopologyNodes<'app> {
         let holders = GpuHolders::read(gpus, compute_apps);
         let mut gpu_ports: BTreeMap<i64, BTreeSet<i64>> = BTreeMap::new();
         let mut fleet_pids = BTreeSet::new();
+        let names = CardNames::of(gpus);
         for server in servers.iter_mut() {
             let pids = Self::pids_of(server);
             fleet_pids.extend(pids.iter().copied());
@@ -121,6 +124,13 @@ impl<'app> TopologyNodes<'app> {
                     server.get("gpuIndexes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).collect();
             }
             let mem = if pids.is_empty() { Map::new() } else { holders.memory_of(&pids, &indexes) };
+            // A build at work is on the cards of its processes, and on none of them it works in the machine's memory (#653). Any other row
+            // keeps the card its start goes to: one on its way holds nothing yet, and a machine not heard says nothing of its cards.
+            let works = measured && server.get("phase").and_then(Value::as_str) == Some("running");
+            if works || !indexes.is_empty() {
+                let cards: Vec<u32> = indexes.iter().filter_map(|index| u32::try_from(*index).ok()).collect();
+                Coerce::put(server, "gpuName", json!(names.of_cards(&cards)));
+            }
             Coerce::put(server, "gpuIndexes", json!(indexes));
             Coerce::put(server, "gpuMem", Value::Object(mem));
             if let Some(port) = server.get("port").and_then(Value::as_i64) {

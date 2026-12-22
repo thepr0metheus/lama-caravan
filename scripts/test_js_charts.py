@@ -446,8 +446,9 @@ PINS = [
      ' try { st.ui.latestSystemMonitor = { hosts: { a: [{ t: 1, cpuPct: 10, ram: { usedGb: 8 }, gpus: [{ index: 0, utilPct: 5, memUsedMiB: 100, memTotalMiB: 24576, powerW: 30 }] }, { t: 2, cpuPct: 20, ram: { usedGb: 9 }, gpus: [{ index: 0, utilPct: 7, memUsedMiB: 200, memTotalMiB: 24576, powerW: 31 }] }] } };'
      ' st.setTopology({ nodes: [{ id: "a", cpu: { loadPct: 12.6, ram: { usedGb: 9, totalGb: 60.5 } }, gpus: [{ index: 0, memoryTotalMiB: 24576, memoryUsedMiB: 6349, utilizationGpuPct: 33.6, powerDrawW: 117.72 }] }, { id: "b", gpus: [{ index: 0, memoryTotalMiB: 8192 }] }] });'
      ' m.drawNodeTelemetry(); const read = (k) => labels[k].textContent; return { one: ["a:gpu:0", "a:mem:0", "a:power:0", "a:cpu", "a:ram"].map(read), blind: ["b:gpu:0", "b:mem:0", "b:power:0", "b:cpu", "b:ram"].map(read), sparks: ["a:gpu:0", "a:mem:0", "a:power:0", "a:cpu", "a:ram"].map((k) => sparks[k].innerHTML.includes("<polyline")), noSpark: sparks["b:cpu"].innerHTML }; } finally { document.querySelector = old; st.ui.latestSystemMonitor = null; } })()',
-     '{"one":["34%","26%","117.7 W","13%","15%"],"blind":["—","—","—","—","—"],"sparks":[true,true,true,true,true],"noSpark":""}',
-     "строка карты на стойке: тик монитора пишет её загрузку, память и мощность и у машины с одной картой; строка RAM: процессор и занятая память; negative: чего не сказали, то прочерк, график не рисуется"),
+     '{"one":["34%","26%","117.7 W","20.0%","15%"],"blind":["—","—","—","—","—"],"sparks":[true,true,true,true,true],"noSpark":""}',
+     "строка карты на стойке: тик монитора пишет её загрузку, память и мощность и у машины с одной картой; строка RAM: процессор — последний отсчёт графика (20), а не среднее за минуту из отчёта (12,6) (#653), — и занятая память; "
+     "negative: чего не сказали, то прочерк, график не рисуется"),
     # 2026-10-17, the owner: "the combined chart (like you did now) and a chart for each of the cards".
     ("node_telemetry_a_line_per_card", '',
      '(() => { const two = { id: "box-a", gpus: [{ index: 0, name: "NVIDIA GeForce RTX 3090" }, { index: 1, name: "NVIDIA GeForce RTX 5090" }], servers: [{ cellId: "c22011", port: 22011 }] };'

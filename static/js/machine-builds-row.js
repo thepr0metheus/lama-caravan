@@ -63,7 +63,10 @@ export class MachineBuildsRow {
     const saved = transition === "pending" ? t("buildMovePending") : transition === "stopping" ? t("buildMoveStopping") : "";
     row.phase = state;
     row.status = [t(state === "unknown" ? "pathPhaseUnknown" : this.states[run.state]), card].filter(Boolean).join(" · ");
-    row.title = [saved, row.status, run.error].filter(Boolean).join("\n");
+    // The row's own words of what it takes stay under the group's word of its process, and the limit under one that stands (#653). Of a process
+    // nobody can name the row says no figure, and so no words of one.
+    row.title = [saved, row.status, run.error, ...(state === "unknown" ? [] : row.usage), ["stopped", "failed"].includes(state) ? row.limit : ""]
+      .filter(Boolean).join("\n");
     if (state !== "stopped") row.build.date = row.build.extra = row.build.stop = "";
     if (state === "unknown") row.figure = "";
     row.fill = null;

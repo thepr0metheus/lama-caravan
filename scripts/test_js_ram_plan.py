@@ -27,8 +27,8 @@ import { pathToFileURL } from "node:url";
 const { RamPlan, RamPlanAsk } = await import(pathToFileURL(process.env.JS_ROOT + "/ram-plan.js").href);
 const pass = [];
 const pin = (cond, why) => { assert.ok(cond, why); pass.push(why); };
-// `ceilingWords()` says `text` and `title` (the form's RAM scale and the Settings step) and, since #479, `sized` and `whose` (the list of the
-// on-demand groups): the older pins hold the pair they were written for, the new ones hold the rest.
+// `ceilingWords()` says `text` and `title` (the form's RAM scale and the Settings step), `sized` and `whose` (the hover of a build that stands,
+// build-limit.js): the older pins hold the pair they were written for, the new ones hold the rest.
 const pair = (words) => ({ text: words.text, title: words.title });
 const eq = (got, want, why) => { assert.deepEqual(got, want, why + ` (got ${JSON.stringify(got)})`); pass.push(why); };
 
@@ -386,7 +386,7 @@ const STRATA = { ok: true, runner: "strata", ram: { reserveMiB: 52531, who: "Str
   pin(a === RamPlanAsk.of("tr-") && a !== b && a instanceof RamPlanAsk, "one asking per form: the cell form (tr-) and the main form () do not share a plan");
 }
 
-// ── the ceiling of a standing assembly, said in the list of the on-demand groups (issue #479) ──
+// ── the ceiling of a standing assembly (issue #479), whose hover in the drawer names it (issue #653) ──
 {
   const at = (ceiling, need = null) => RamPlan.from({ ram: { reserveMiB: 52531 }, headroomMiB: 2048, ceiling, need });
   const lifted = at({ highMiB: 54275, maxMiB: 57344, totalMiB: 65536, raised: true }).ceilingWords();
@@ -396,9 +396,9 @@ const STRATA = { ok: true, runner: "strata", ram: { reserveMiB: 52531, who: "Str
     { weightsMiB: 47104, kvMiB: 10240, buffersMiB: 1728, draftMiB: 0, totalMiB: 59072 }).ceilingWords();
   eq([lifted.whose, share.whose, named.whose, measured.whose], ["promise", "share", "named", "need"],
      "the words say whose the figure is — the machine's promise with room above it, its plain share, the operator's own, a sum of weighed parts: "
-     + "the list names it by this field and never reads the sentence back");
+     + "whoever draws it names it by this field and never reads the sentence back");
   pin([lifted, share, named, measured].every((words) => words.title.startsWith(words.sized)) && lifted.sized.startsWith("The machine will let its assembly hold 53.0 GB"),
-      "`sized` is the first sentence of the hover and nothing else: the list draws it as its line, and the whole hover stays the same one");
+      "`sized` is the first sentence of the hover and nothing else, and the whole hover stays the same one");
   pin(named.sized.startsWith("The ceiling is the 46.0 GB you set") && !named.sized.includes("The machine will let"),
       "negative: the operator's own figure is said as theirs — the machine's «will let» is not said over it (issue #192)");
 

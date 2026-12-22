@@ -240,11 +240,13 @@ def ended(process):
 
 
 def section_vllm_help(tmp):
-    """The scout reads vLLM's flags off `vllm serve --help` (build_flags.rs): a look at the build, not a start. Taken for one, the
+    """The scout reads vLLM's flags off `vllm serve --help=all` (build_flags.rs): a look at the build, not a start. Taken for one, the
     stand's vLLM held 0.9 of card 0 until the scout stopped waiting for it and killed it, and a start on that card meanwhile died of no
-    room (#570). `-h` is argparse's other word for the same page."""
-    print("vLLM стенда на пробу скаута `serve --help` (#570):")
-    for folder, word in (("w", "--help"), ("wh", "-h")):
+    room (#570). `--help` and `-h`, argparse's two words for one page, name the sections alone since 0.11, as here (#653)."""
+    print("vLLM стенда на пробу скаута `serve --help=all` и `serve --help` (#570, #653):")
+    listed = {"--help", "--host", "--port", "--served-model-name", "--max-model-len", "--gpu-memory-utilization", "--tensor-parallel-size",
+              "--cpu-offload-gb", "--max-num-seqs"}
+    for folder, word, flags in (("wa", "--help=all", listed), ("w", "--help", {"--help"}), ("wh", "-h", {"--help"})):
         root = tmp / folder
         env = {**os.environ, StandCards.ROOT_VAR: str(root), "PYTHONDONTWRITEBYTECODE": "1"}
         probe = subprocess.Popen([str(HERE / "bin" / "vllm"), "serve", word], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -258,11 +260,14 @@ def section_vllm_help(tmp):
         check(probe.returncode == 0, f"`serve {word}`: код 0, как у настоящего vLLM (получено {probe.returncode})")
         check(not list((root / "cards").glob("*.json")), f"`serve {word}`: учёт карт стенда пуст, проба не берёт карту")
         check(not (root / "launches").exists(), f"negative: `serve {word}` — не старт: записи запуска нет")
-        flags = {said_word for said_word in said.split() if said_word.startswith("--")}
-        check(flags == {"--help", "--host", "--port", "--served-model-name", "--max-model-len", "--gpu-memory-utilization",
-                        "--tensor-parallel-size", "--cpu-offload-gb"},
-              f"`serve {word}`: флаги — те, что подделка выполняет в строке сборок стенда; --kv-cache-dtype, --max-num-seqs и другие, которые"
-              f" она пропускает, не названы (получено {sorted(flags)})")
+        named = {said_word.split("=", 1)[0] for said_word in said.split() if said_word.startswith("--")}
+        check(named == flags,
+              f"`serve {word}`: полный список — флаги, что подделка выполняет в строке сборок стенда, и --max-num-seqs, который новая сборка"
+              f" пишет сама; --kv-cache-dtype и другие, которые она пропускает, не названы; короткая справка не называет ни одного, кроме"
+              f" своего (получено {sorted(named)})")
+        check(("  -h, --help" in said, "vllm serve --help=all" in said) == (flags is listed, flags is not listed),
+              f"`serve {word}`: строка самой справки стоит только в полном списке, а отсылка «vllm serve --help=all» — только в короткой,"
+              f" как у vLLM 0.30.0")
 
 
 def section_vllm_serve(tmp):
@@ -377,7 +382,7 @@ def section_stand(tmp):
     check(len(venvs) == 1, f"под HOME стенда одна версия vLLM, с venv: с пином пакета её сверяет контроллер, в test_stand_whole.py (получено {venvs})")
     if venvs:
         # As a start runs vLLM (vllm.rs): in a PATH a login shell rebuilt, the venv's folder first. Past it, this PATH holds no Python.
-        probe = subprocess.run(["/bin/sh", "-c", 'PATH="$1/bin:/nonexistent"; export PATH; exec vllm serve --help', "sh", str(venvs[0])],
+        probe = subprocess.run(["/bin/sh", "-c", 'PATH="$1/bin:/nonexistent"; export PATH; exec vllm serve --help=all', "sh", str(venvs[0])],
                                capture_output=True, text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         check(probe.returncode == 0 and "--max-model-len" in probe.stdout,
               f"vLLM версии идёт на Python стенда из своего venv: в PATH, который собрал login-shell, Python может и не быть"

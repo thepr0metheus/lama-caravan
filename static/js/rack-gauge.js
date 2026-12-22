@@ -61,7 +61,7 @@ export class RackGauge {
 
   static side(lane) {
     const capacity = lane.total > 0 ? RackFace.amount(lane.total * (lane.device === "card" ? 2 ** 20 : 2 ** 30), false) : "—";
-    return `<span class="ui-lane-side" title="${esc(lane.side)}">${esc(lane.deviceName)}</span>`
+    return `<span class="ui-lane-side"${lane.nameAttrs || ""} title="${esc(lane.side)}">${esc(lane.deviceName)}</span>`
       + `<span class="rack-capacity">${esc(capacity)}</span><small>${esc(lane.temperature || "")}</small>`;
   }
 
@@ -79,7 +79,7 @@ export class RackGauge {
       + `<span class="rack-missing" title="${esc(t("noData"))}">—</span>`
       + `<span class="rack-warning" data-status="${esc(lane.foot || lane.badge || "")}">${esc(left < 0 ? t("trainShort", {size:RackGauge.size(-left)}) : lane.foot || lane.badge || "")}</span>`
       + (lane.diskView?.legend() || "")
-      + `<div hidden class="rack-notes">${lane.diskView?.table() || ""}${words.map(word => `<p>${esc(word)}</p>`).join("")}</div>`;
+      + `<div hidden class="rack-notes">${lane.diskView?.table() || ""}${words.map(word => `<p${word === lane.side ? lane.noteAttrs || "" : ""}>${esc(word)}</p>`).join("")}</div>`;
   }
 
   constructor(detach = () => {}) {

@@ -33,6 +33,23 @@ export class CellMemory {
     return CellMemory.HOLDING.includes(String(phase || ""));
   }
 
+  /** Whether machine `node` keeps no memory limit of a build's own: the scout draws one with a Linux scope, and macOS has none. */
+  static unlimited(node) {
+    return node?.platform === "darwin";
+  }
+
+  /** The first scout that says what limits a build runs under (#183). */
+  static SCOPE_SCOUT = "2.50";
+
+  /** Why the report of machine `node` says no memory limit of a build, as the key of the words (#653): macOS gives a build none, whatever its
+   *  scout, a scout before `SCOPE_SCOUT` does not say it, and of any other machine it is only not known. The words used to blame an old scout
+   *  on every machine. Versions are compared by their numbers — 2.8 is before 2.50 —, and a machine that says none blames nobody. */
+  static limitWhy(node) {
+    if (CellMemory.unlimited(node)) return "cellMemLimitMac";
+    const scout = String(node?.scoutVersion || "").trim();
+    return scout && scout.localeCompare(CellMemory.SCOPE_SCOUT, "en", { numeric: true }) < 0 ? "cellMemLimitOldScout" : "cellMemLimitUnknown";
+  }
+
   /** The phases of a cell on its way, each with the words its window says it in where it would say it runs (issue #99: its Speed and RAM
    *  said "the cell is not running" beside "loading model · 46.0/105.4 GB"): its model copied, its start under way, its model read. A cell
    *  warming up holds memory already (HOLDING), and its speed is still to come. */
@@ -79,14 +96,15 @@ export class CellMemory {
   }
 
   /** What a cell's own processes hold now, read off its entry and its machine as the badges take it: the RSS its scout measured, the
-   *  video memory summed over its cards and split by card for the tip, the cards themselves, and whether the machine's cards were read
-   *  at all. The card's builder and the live patch both read the report here, so they cannot read it two ways. */
+   *  video memory summed over its cards and split by card for the tip, the cards themselves, whether the machine's cards were read
+   *  at all, and why it says no memory limit where it says none. The card's builder and the live patch both read the report here, so they cannot read it two ways. */
   static measured(server, node) {
     const cards = CellMemory.cards(server);
     return {
       gpuKnown: (node?.gpus || []).length > 0,
       ramBytes: server?.ramBytes,
       scope: server?.memory || null,
+      limitWhy: CellMemory.limitWhy(node),
       vramBytes: cards.reduce((sum, c) => sum + c.mib, 0) * 2 ** 20,
       split: cards.filter((c) => c.mib).map((c) => `GPU${c.i}: ${(c.mib / 1024).toFixed(1)} GiB`).join(" · "),
       cards,
@@ -227,6 +245,7 @@ export class CellMemory {
    *              change — the figure comes in as `freeBytes`, summed by `FreeVramEvery`.
    *   heldTitle  the tip of a badge that says what is held, where the cell's own words are not the machine's: an engine's cell says it is the
    *              engine that reports it
+   *   limitWhy   why its machine says no memory limit of it, as the key of the words (`limitWhy`); not known where nobody says
    *   phase      the cell's phase: one on its way (ON_ITS_WAY) and not `live` is `loading` where its process has a figure already, and where
    *              there is nothing to expect either; its estimate, where it has one, stays
    */
@@ -242,6 +261,7 @@ export class CellMemory {
     this.cards = (live || this.up) && Array.isArray(f.cards) ? f.cards : [];
     // What the cell's own scope says of the machine's memory, weighed once here for every place that shows it (#183).
     this.scope = CellMemory.scopeOf(f.scope);
+    this.limitWhy = f.limitWhy || "cellMemLimitUnknown";
     const number = CellMemory.bytes;
     const ram = number(f.ramBytes);
     const vram = number(f.vramBytes);
@@ -356,7 +376,7 @@ export class CellMemory {
    *  in a hover asks what to do next, and the hover is where he asks it (issue #204). */
   scopeTitle() {
     const s = this.scope;
-    if (!s) return t("cellMemLimitUnknown");
+    if (!s) return t(this.limitWhy);
     const said = [s.kind === "squeezed"
       // absent-ok: the hard ceiling is not said when the scout did not tell one.
       ? t("cellMemSqueezedTip", { charge: CellMemory.gb(s.charge), ceiling: CellMemory.gb(s.ceiling) })
@@ -387,13 +407,13 @@ export class CellMemory {
   }
 
   /** The words under that tile's figure: how near the ceiling is, that the cell is over it, that the cell stands, that its start
-   *  is on its way, or that the scout says nothing of its scope. */
+   *  is on its way, or why nothing is said of its scope. */
   scopeWords() {
     const s = this.scope;
     if (!s) {
       // A cell on its way has no process yet to hold a charge: its tile says the start, as its Speed and RAM tiles do (issue #99).
       if (this.way) return t(this.way);
-      return t(this.live || this.up ? "cellMemLimitUnknown" : "cwMemIdle");
+      return t(this.live || this.up ? this.limitWhy : "cwMemIdle");
     }
     // The ceiling's author is said with its figure: the same squeeze under a number the operator wrote is their own decision,
     // and the way out of it is the field they wrote (issue #192).

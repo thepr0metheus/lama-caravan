@@ -3,17 +3,13 @@ import { CaravanIcon } from "./caravan-icons.js";
 // Canvas chart rendering: metric charts, GPU/token history, chart modals.
 import { RackFace } from "./rack-face.js";
 import { CardFigures } from "./card-figures.js";
+import { CpuLoad } from "./cpu-load.js";
 import { CellSpeed } from "./cell-speed.js";
 import { lang, t } from "./i18n.js";
 import { Dating } from "./i18n-data.js";
 import { formatTps } from "./polling.js";
 import { state, topology, ui } from "./state.js";
-import {
-  sortedLaneCards,
-  topologyIncidentCause,
-  topologyIncidentForItem,
-  topologyIsQueuedItem,
-} from "./topology-activity.js";
+import { sortedLaneCards, topologyIncidentCause, topologyIncidentForItem, topologyIsQueuedItem } from "./topology-activity.js";
 import { ConsumerCards } from "./consumers.js";
 import { OutputCells } from "./output-cells.js";
 import { agentIsIdle, canvasBoardClients, feedsRouters, isEntryClient } from "./topology-proxies.js";
@@ -782,11 +778,13 @@ export function drawNodeTelemetry() {
         setSpark(`power:${index}`, own.map((x) => x.gpu.powerW), "rgba(45, 212, 191, 0.9)", Math.max(50, ...watts));
       });
     }
-    // The RAM's row on the machine's page: the processor's load and what is used, as the scout samples them second by second.
+    // The RAM's row on the machine's page: the processor's load (cpu-load.js) and what is used, as the scout samples them second by second.
     const host = ui.latestSystemMonitor?.hosts?.[id] || [];
     const said = NodeGpuTelemetry.number;
-    setVal("cpu", CardFigures.load(said(n.cpu?.loadPct)), "", RackFace.percent(said(n.cpu?.loadPct)));
-    setSpark("cpu", host.map((row) => said(row.cpuPct)).filter((v) => v != null), "rgba(105, 208, 144, 0.9)", 100);
+    const load = new CpuLoad(n, host);
+    load.write();
+    setVal("cpu", load.figure);
+    setSpark("cpu", load.samples, "rgba(105, 208, 144, 0.9)", 100);
     setVal("ram", present => CardFigures.memory(said(n.cpu?.ram?.usedGb), said(n.cpu?.ram?.totalGb), present));
     setSpark("ram", host.map((row) => said(row.ram?.usedGb)).filter((v) => v != null), "rgba(125, 211, 252, 0.9)", said(n.cpu?.ram?.totalGb) || 1);
     if (NodeTokenTelemetry.drawn(n)) {

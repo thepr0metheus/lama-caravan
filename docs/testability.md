@@ -1261,6 +1261,7 @@ themselves.
 - `machine-quant-card`
 - `machine-quant-chip`
 - `machine-quant-help`
+- `machine-ram-limit-words`
 - `machine-side`
 - `machine-side-activity`
 - `machine-side-disk`
@@ -1479,7 +1480,6 @@ themselves.
 - `on-demand-list-add`
 - `on-demand-list-add-refused`
 - `on-demand-list-cancel`
-- `on-demand-list-ceiling`
 - `on-demand-list-delete`
 - `on-demand-list-drop`
 - `on-demand-list-end`
@@ -2285,7 +2285,7 @@ measured and nothing is expected; the window's tiles then say what its start doe
 Since #183 a cell that runs wears a third chip beside them, `cell-mem-limit`: what its own memory scope holds against the ceilings that scope
 was given (`⇈ 38.0G/46.0G`), with `data-t-state` `room` (under the soft ceiling — the figures are shown before the slowdown, not after),
 `squeezed` (over it: the kernel takes the cell's pages back while it works, the amber of «look here now») or `unknown` (a scout before 2.50,
-or a cell in no scope of its own: a dash, never a silent absence). The same figures stand in a tile of the cell's window and in the machine's
+or a cell in no scope of its own, as on macOS: a dash, never a silent absence, and its tip says which of them, #653). The same figures stand in a tile of the cell's window and in the machine's
 warning line; the warning line says the whole of it — figures, what the squeeze does to the build, and the three moves that lift it — and the
 chip's hover says the same two sentences (issue #204). Every word of it is cell-memory's, said beside its figures; the places that show a squeeze
 show these and write none of their own. What a squeeze is is decided once, in cell-memory.js, and nothing else weighs them again. A cell that failed (its start

@@ -162,6 +162,32 @@ impl<'app> ConfigBackups<'app> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fleet::reports::FleetReads;
+    use crate::store::topology::Topology;
+    use crate::tests::{HandClock, TestApp, TestFolder};
+
+    /// Issue #653: a backup lies in the folder of the card its request names. `gpuName` of `/api/topology` says the card the build is on
+    /// since then, and the folders stay as they were: the page still names the machine's first card.
+    #[test]
+    fn a_backup_lies_in_the_folder_its_request_names() {
+        let folder = TestFolder::new("backup-folder");
+        let app = TestApp::with_clock(&folder.path, &[], HandClock::at(1000));
+        let config = json!({"MODEL_FILE": "a/b.gguf", "DEVICE": "CUDA1"});
+        let card = |index: i64, name: &str| json!({"index": index, "uuid": format!("GPU-{index}"), "name": name});
+        let gpus = [card(0, "NVIDIA GeForce RTX 3090"), card(1, "NVIDIA GeForce RTX 5090")];
+        app.admin.saving(|doc| Topology::of(doc).put_slot("c22001", json!({"hostId": "box", "config": config})));
+        FleetReads::of(&app)
+            .record(&json!({"host": {"id": "box", "name": "box"}, "gpus": gpus, "llamaNodes": []}), false)
+            .unwrap();
+        let backups = ConfigBackups::of(&app);
+        let saved = |gpu: &str| {
+            let body = json!({"hostId": "box", "name": "night", "gpuName": gpu, "config": config});
+            let file = Coerce::text(backups.save(&body).unwrap().get("filename"));
+            file.split_once('/').unwrap().0.to_string()
+        };
+        assert_eq!(saved("NVIDIA GeForce RTX 3090"), "NVIDIA-GeForce-RTX-3090", "the build is on the other card");
+        assert_eq!(saved(""), "GPU", "negative: a request that names no card is not given the build's");
+    }
 
     #[test]
     fn a_segment_is_a_plain_folder_name() {

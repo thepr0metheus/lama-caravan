@@ -22,10 +22,11 @@ export class HeaderLanguage {
     if (this.code) this.code.textContent = selected.code.toUpperCase();
     // A board refresh also applies the language. Leave a focused option in place while the language is unchanged.
     if (!this.menu || this.menu.dataset.renderedLang === selected.code) return;
-    this.menu.innerHTML = languages.map(({ code, label }) => {
+    // The picture tells the rows apart for the eye alone: a screen reader hears the language's name, once.
+    this.menu.innerHTML = languages.map(({ code, label, emoji }) => {
       const on = code === selected.code;
       return `<li class="lang-option${on ? " selected" : ""}" role="option" data-lang="${escapeHtml(code)}" aria-selected="${on}">`
-        + `${CaravanIcon.html("language")}<span class="lang-name">${escapeHtml(label)}</span></li>`;
+        + `<span class="lang-emoji" aria-hidden="true">${escapeHtml(emoji)}</span><span class="lang-name">${escapeHtml(label)}</span></li>`;
     }).join("");
     this.menu.dataset.renderedLang = selected.code;
   }

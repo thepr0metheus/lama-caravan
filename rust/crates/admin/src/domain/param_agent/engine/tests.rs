@@ -24,6 +24,36 @@ fn the_parameter_agent_reads_the_same_package_name_as_the_catalog() {
     assert!(identity.get("words").is_none());
 }
 
+/// #653: a build's flags are read to the end of the list the scout sends — vLLM's real one holds 385 —, a flag it lacks is said to be
+/// lacking, and a help that came as no list says nothing of any flag.
+#[test]
+fn every_flag_of_a_long_list_is_known_and_one_it_lacks_is_not() {
+    let registry = registry();
+    let pin = registry.plan("vllm").unwrap().version().to_string();
+    let package = json!({"path": format!("/home/u/engines/vllm/{pin}"), "version": pin, "commit": null, "finishedAt": 5});
+    let mut list: Vec<String> = (0..384).map(|at| format!("--a-flag-{at}")).collect();
+    list.push("--max-num-seqs".into());
+    let machine = |help: Value| {
+        let mut row = package.clone();
+        Coerce::put(&mut row, "engine", json!("vllm"));
+        Coerce::put(&mut row, "state", json!("installed"));
+        json!({"lastSeen": 5, "installedEngines": [row], "buildFlags": {"vllm": help}})
+    };
+    let host = machine(json!({"state": "read", "build": "b", "package": package, "flags": list}));
+    let row = json!({});
+    let vllm = ParamEngine { id: "vllm", row: &row, registry: &registry, host: Some(&host), chosen: None, now: 10, ttl: 100 };
+    assert_eq!(vllm.flags().count(), 385);
+    assert_eq!(vllm.evidence("--max-num-seqs")["status"], "observed", "{}", vllm.evidence("--max-num-seqs"));
+    assert_eq!(vllm.evidence("--not-a-flag")["reason"], "The selected build's help does not list this flag");
+    let unread =
+        machine(json!({"state": "failed", "error": "its help shows the way to the list of its flags, and is not the list"}));
+    let vllm = ParamEngine { host: Some(&unread), ..vllm };
+    assert_eq!(
+        (vllm.flags().count(), &vllm.evidence("--max-num-seqs")["reason"]),
+        (0, &json!("The scout has not read help for this engine"))
+    );
+}
+
 /// A start runs only on a version of its package in use on the machine (#424), and only the help of that version is the start's: not
 /// a help of the build of before, which names no package — on a machine with no version in use either, where no start goes —, nor one
 /// of another version, nor any for a chosen version the machine lost.

@@ -1206,7 +1206,7 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
     const caret = [];
     const pageBox = { matches: (s) => s === "[data-model-text-input]", dataset: { modelTextFor: "Zeta-GGUF", modelTextField: "comment" }, selectionStart: 2, selectionEnd: 3 };
     const restored = { dataset: { modelTextFor: "Zeta-GGUF", modelTextField: "comment" }, focus() { this.focused = true; }, setSelectionRange: (a, b) => caret.push(a, b) };
-    const page = { ownerDocument: { activeElement: pageBox }, innerHTML: "", querySelector: () => ({ focus() { throw new Error("took the keyboard"); }, scrollTop: 0 }), querySelectorAll: (sel) => (sel === "[data-model-text-input]" ? [restored] : []) };
+    const page = { ownerDocument: { activeElement: pageBox }, innerHTML: "", querySelector: (sel) => (sel === "[data-machine-head]" ? null : { focus() { throw new Error("took the keyboard"); }, scrollTop: 0 }), querySelectorAll: (sel) => (sel === "[data-model-text-input]" ? [restored] : []) };
     MachinePanes.replace(page, "<new>");
     eq([restored.focused, caret], [true, [2, 3]], "a page drawn whole keeps the box's caret as it keeps the search box's and a launch value's");
   }
@@ -1853,7 +1853,7 @@ const paneEl = { scrollTop: 40 };
 const root = { ownerDocument: { activeElement: box }, innerHTML: "", querySelector: (sel) => (sel === "[data-machine-models-find]" ? newBox : sel === ".machine-main" ? paneEl : null) };
 MachinePanes.replace(root, "<new>");
 eq([root.innerHTML, newBox.focused, caret, paneEl.scrollTop], ["<new>", true, [2, 3], 40], "typing survives a drawing: the box has the keyboard, the caret where it was");
-const elsewhere = { ownerDocument: { activeElement: { matches: () => false } }, innerHTML: "", querySelector: () => ({ focus() { throw new Error("took the keyboard"); }, scrollTop: 0 }) };
+const elsewhere = { ownerDocument: { activeElement: { matches: () => false } }, innerHTML: "", querySelector: (sel) => (sel === "[data-machine-head]" ? null : { focus() { throw new Error("took the keyboard"); }, scrollTop: 0 }) };
 MachinePanes.replace(elsewhere, "<new>");
 pass.push("the keyboard elsewhere stays there");
 const noDoc = { innerHTML: "", querySelector: () => null };

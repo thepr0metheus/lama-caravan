@@ -95,6 +95,7 @@ export class CellPlace {
     const engineTotal = Number.isFinite(Number(engineModel?.memBytes)) && engineModel?.memBytes != null ? Number(engineModel.memBytes) : null;
     const memory = engineRunner
       ? CellMemory.of({ live: engineLive, reserved: isReserved, gpuKnown: engineVram !== null, vramBytes: engineVram, heldTitle: t("cellEngineMemTitle", { engine: engineName }),
+                        limitWhy: _measured.limitWhy,
                         ramBytes: engineVram !== null && engineTotal !== null ? Math.max(0, engineTotal - engineVram) : null })
       : CellMemory.of({ live: CellMemory.holds(phase), phase, reserved: isReserved, cpu: isCpuCell, ..._measured,
                         plannedGb: plannedVramGb, plannedTitle: laid.words, ramReserveMiB: _runnerRow.ramPlan?.fixedMiB,

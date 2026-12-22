@@ -167,7 +167,7 @@ export class RamPlan {
     // nor the room above a promise has any part in it (issue #192 — a machine ran a year on a 46 GiB ceiling written by hand while
     // the form kept answering with its own near miss beside it).
     // `whose` names the branch the sentence came from, so a caller that draws it can say whose the figure is without reading the sentence back
-    // (#479): `named` is the operator's own, `need` the machine's sum of weighed parts, `promise` the promise with a room above it, `share` the
+    // (build-limit.js): `named` is the operator's own, `need` the machine's sum of weighed parts, `promise` the promise with a room above it, `share` the
     // machine's plain share. With only a cache budget there is no weight reservation. The scout limits
     // that process by memory available at launch (#316), which this estimate cannot predict.
     const atStart = !c.named && !c.measured && this.reserveMiB === null;
@@ -289,8 +289,8 @@ export class RamPlanAsk {
     return { ...(build?.values ? { values: build.values } : {}), ...(build?.engineId ? { engineId: build.engineId } : {}) };
   }
 
-  /** Whether this asking already holds the question — asked, on its way or answered — and so would not ask it again (#479: the list of the
-   *  on-demand groups asks once per assembly and must know it without asking). */
+  /** Whether this asking already holds the question — asked, on its way or answered — and so would not ask it again: a page that asks once per
+   *  assembly must know it without asking (on-demand-ceilings.js). */
   holds(config, hostId = "", cellId = "", build = {}) {
     return this.key === RamPlanAsk.keyOf(config, hostId, cellId, build);
   }
@@ -303,8 +303,8 @@ export class RamPlanAsk {
 
   /** What the asking says of the ceiling, every state by its own word and none of them a figure of nought (`state` names which): the question
    *  not answered yet (`asking`), a ceiling (`ceiling`, with `words` of `RamPlan.ceilingWords`), a promise with no ceiling because the machine
-   *  never reported its memory (`memory`), an answer that holds no plan (`none`), a question that did not come through (`failed`). One
-   *  mapping for the Settings step of the build path and for the list of the on-demand groups: each says the absence in these words. */
+   *  never reported its memory (`memory`), an answer that holds no plan (`none`), a question that did not come through (`failed`). The
+   *  Settings step of the build path says the absence in these words. */
   ceilingLine() {
     if (this.said === "plan") {
       const words = this.plan.ceilingWords();

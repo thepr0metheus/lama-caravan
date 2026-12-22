@@ -1,6 +1,7 @@
 // #733. The drawer lists the machine's saved assemblies. Model selection belongs to the builder.
 // Keep the rack's measurements, the group's ordering and the existing row actions.
 import { escapeHtml } from "./utils.js";
+import { BuildLimit } from "./build-limit.js";
 import { MachineBuildsRow } from "./machine-builds-row.js";
 import { CellMemory } from "./cell-memory.js";
 import { t } from "./i18n.js";
@@ -88,9 +89,15 @@ export class MachineBuildsList {
       row.figure = "≥" + row.figure;
       row.title += "\n" + t("buildsPartial");
     }
+    // A build that stands says the RAM limit it will start under; one that runs says the limits of its own scope (RamLaneLimits.words).
+    if (!holder && ["stopped", "error"].includes(phase)) {
+      const limit = new BuildLimit(server, map.node, map.groups.ceilings);
+      row.limit = limit.words();
+      if (limit.open && map.groups.admin) row.itemAttrs = [row.itemAttrs, BuildLimit.ASK].filter(Boolean).join(" ");
+    }
     row.phase = phase;
     row.status = row.fill == null ? words : words + " " + row.fill + "%";
-    row.title = [words, row.title].join("\n");
+    row.title = [words, row.title, row.limit].filter(Boolean).join("\n");
     row.when ??= { words, title: words };
     return MachineBuildsRow.of(server, map.cells.get(id) || {}, row, member, phase === "stopped" ? map.lastStopOf(server) : null, measured);
   }

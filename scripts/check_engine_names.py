@@ -169,7 +169,7 @@ class Why:
     PRISM_CRASH = ("a PrismML cell's crash is told from llama.cpp's, so that it does not mark a llama.cpp build suspect — it stays in "
                    "the scout with the suspect of a fresh build of before and PrismML's runtime of before, which stay by the owner's word "
                    "of 07.12.2026 (#425 closed as not needed)")
-    HELP = ("each engine's help, asked its own way (llama.cpp's --help, `vllm serve --help`, `run_strata.sh --engine-help`, PrismML's "
+    HELP = ("each engine's help, asked its own way (llama.cpp's --help, `vllm serve --help=all`, `run_strata.sh --engine-help`, PrismML's "
             "runtime): the format gets no field for how to ask an engine for its help (#380 closed as not needed 06.12.2026)")
     # The names of the model library equal to engines' ids are gone from the code: the tables of models the program read under the
     # engine's name in #437 (one table format of the packages, `models.table`, read by one rule), the old keys of those tables in the

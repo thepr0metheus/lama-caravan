@@ -3263,10 +3263,10 @@ PINS = [
      r"""await (async () => { const fs = await import("node:fs"); const read = (f) => fs.readFileSync(process.env.JS_ROOT + "/" + f, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l));
        const ui = read("ui-parts.js"), head = read("machine-head.js");
        const rounds = ui.filter((l) => /Math\.round\(/.test(l) && !/Math\.round\(\w+ \* 100\) \/ 100/.test(l));
-       const words = [...ui, ...head.filter((l) => /figure:/.test(l))].filter((l) => /\}%[`"']|\+ *"%"|toFixed\([^)]*\)\}?%/.test(l) && !/(?:width|--fill|--lane-\w+): ?\$\{/.test(l));
+       const words = [...ui, ...head.filter((l) => /figure:/.test(l))].filter((l) => /\}%[`"']|\+ *"%"|toFixed\([^)]*\)\}?%/.test(l) && !/(?:width|--fill|--lane-\w+): ?\$\{|\.setProperty\?\.\("--lane-\w+", /.test(l));
        return [ui.filter((l) => l.includes("CardFigures.share(")).length, rounds.length, words.length, head.filter((l) => /Lane\.(inner|hover)\(/.test(l)).every((l) => l.includes("share")), ui.some((l) => /^import \{ CardFigures \}/.test(l))]; })()""",
      '[1,0,0,true,true]',
-     'one source: доля блока полосы — один вызов CardFigures.share (в Meter.cut), его читают лицо блока, подсказка и живой патч; negative: в ui-parts.js нет второго округления (кроме двух знаков ширины), ни одного слова с «%», собранного вручную (ширина и заливка в CSS — не слова), в строках `figure` страницы машины тоже, а живой патч зовёт Lane.inner и Lane.hover с долей'),
+     'one source: доля блока полосы — один вызов CardFigures.share (в Meter.cut), его читают лицо блока, подсказка и живой патч; negative: в ui-parts.js нет второго округления (кроме двух знаков ширины), ни одного слова с «%», собранного вручную (ширина, длина полосы и заливка в CSS — не слова), в строках `figure` страницы машины тоже, а живой патч зовёт Lane.inner и Lane.hover с долей'),
 ]
 
 _fail = []

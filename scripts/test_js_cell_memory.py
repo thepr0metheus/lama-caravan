@@ -53,7 +53,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LANGS = sorted(p.stem for p in (ROOT / "static" / "js" / "i18n").glob("*.js"))
 KEYS = ["cellRamTitle", "cellMemUnknownTitle", "cellRamEstChipTitle", "cellMemIdleTitle", "cellMemLoadingTitle", "cwWayStarting", "cwWayCopying", "cwWayLoading",
         # #183: the words of the charge against its ceilings — the chip, the window's tile, the machine's warning line, the row of running cells.
-        "cwTileScope", "cellMemLimitUnknown", "cellMemLimitNone", "cellMemLimitTip", "cellMemSqueezedTip", "cellMemLimitHard", "cellMemLimitCrossings",
+        "cwTileScope", "cellMemLimitUnknown", "cellMemLimitOldScout", "cellMemLimitMac", "cellMemLimitNone", "cellMemLimitTip", "cellMemSqueezedTip", "cellMemLimitHard", "cellMemLimitCrossings",
         "cellMemLimitStall", "cwScopeRoom", "cwScopeSqueezed", "cwScopeRoomOperator", "cwScopeSqueezedOperator", "cwScopeSqueezedMeans", "cwScopeSqueezedFix",
         "cwScopeStallSeconds", "cwScopeStallMinutes", "cwScopeStallHours", "machineDoingSqueezed"]
 
@@ -202,7 +202,29 @@ eq(titles(of({ live: true, gpuKnown: false, ramBytes: null, heldTitle: "Memory O
   eq(scope(of({ live: true, gpuKnown: true, ...CellMemory.measured({ memory: { chargeBytes: "a lot", highBytes: 45 * GB } }, { gpus: [] }) }))[1], "unknown",
      "negative: garbage where the charge should be is not told, and does not squeeze — a word is not a gigabyte");
   eq(scope(of({ live: true, gpuKnown: true, ramBytes: GB })), ["mbadge mbadge-mem-limit", "unknown", en.cellMemLimitUnknown.replace(/'/g, "&#39;"), "⟦limit⟧ —/—"],
-     "a scout older than 2.50 says nothing of the scope: the chip is still drawn — a dash, never a silent absence, and the tip says why");
+     "nothing is said of the scope: the chip is still drawn — a dash, never a silent absence, and the tip says it is not known");
+  // #653: why the report says no limit is the machine's to tell. The words blamed «this machine's scout (before 2.50)» on every machine, so a
+  // Mac with today's scout, where a build runs with no limit of its own, was told to look at its scout.
+  const box = (scoutVersion, platform = "linux") => ({ platform, scoutVersion, gpus: [{ index: 0 }] });
+  const why = (node) => {
+    const memory = CellMemory.of({ live: true, ...CellMemory.measured({ ramBytes: GB, memory: null }, node) });
+    const [kind, tip] = scope(memory.html()).slice(1);
+    assert.deepEqual([kind, tip], ["unknown", esc(memory.scopeTile("").sub)], "the chip's tip and the window's tile say one sentence");
+    return memory.scopeWords();
+  };
+  const all = (words, n) => Array(n).fill(words);
+  eq(["2.8", "1.99.9", "2.35.2", "2.49.9"].map((scout) => why(box(scout))), all(en.cellMemLimitOldScout, 4),
+     "a scout before 2.50 is the cause, and the words say so; versions are compared by their numbers: 2.8 is before 2.50");
+  eq(["2.50", "2.50.0", "2.80.0", "3.0.0", "10.1.0"].map((scout) => why(box(scout))), all(en.cellMemLimitUnknown, 5),
+     "negative: a scout of 2.50 and later says what it knows — it is not blamed, and the limit is not known; 2.80 is after 2.50, and 10.1 too");
+  eq(["2.80.0", "2.8", ""].map((scout) => why(box(scout, "darwin"))), all(en.cellMemLimitMac, 3),
+     "on macOS a build has no limit of its own, whatever its scout: a newer one would bring none");
+  eq([box(""), box(undefined), {}, undefined].map((node) => why(node)), all(en.cellMemLimitUnknown, 4),
+     "negative: a machine that does not say the version of its scout blames nobody");
+  const starting = CellMemory.of({ phase: "starting", ...CellMemory.measured({ ramBytes: GB }, box("2.80.0", "darwin")) });
+  eq([starting.scopeWords(), scope(starting.html())[2], CellMemory.of({ phase: "stopped", ...CellMemory.measured({}, box("2.80.0", "darwin")) }).scopeWords()],
+     [en.cwWayStarting, esc(en.cellMemLimitMac), en.cwMemIdle],
+     "negative: a build on its way says its start in the window's tile, and one that stands that it stands: the reason is the chip's alone there");
   eq([scope(of({ gpuKnown: true, ramBytes: GB })), scope(of({ live: true, reserved: true, ramBytes: GB }))], [null, null],
      "negative: a cell that does not run holds nothing, and a port with no model has no scope — no chip on either");
   eq([CellMemory.scopeOf(undefined), CellMemory.scopeOf({ chargeBytes: "x" })], [null, null],
@@ -281,7 +303,7 @@ eq(CellMemory.cards({ gpuIndexes: [0, 1], gpuMem: { "0": 2434 } }), [{ i: 0, mib
 eq([CellMemory.cards({ gpuMem: { "0": 2434 } }), CellMemory.cards({ gpuIndexes: "0", gpuMem: { "0": 2434 } }), CellMemory.cards(null)], [[], [], []],
    "negative: a figure for a card the cell is not listed on is not its; a list that is no list, or no report, gives no cards — and does not throw on the card");
 eq(CellMemory.measured({ gpuIndexes: [0, 1], gpuMem: { "0": 2434, "1": 1024 }, ramBytes: 5860118528 }, { gpus: [{ index: 0 }, { index: 1 }] }),
-   { gpuKnown: true, ramBytes: 5860118528, scope: null, vramBytes: 3458 * 2 ** 20, split: "GPU0: 2.4 GiB · GPU1: 1.0 GiB", cards: [{ i: 0, mib: 2434 }, { i: 1, mib: 1024 }] },
+   { gpuKnown: true, ramBytes: 5860118528, scope: null, limitWhy: "cellMemLimitUnknown", vramBytes: 3458 * 2 ** 20, split: "GPU0: 2.4 GiB · GPU1: 1.0 GiB", cards: [{ i: 0, mib: 2434 }, { i: 1, mib: 1024 }] },
    "what a cell's processes hold, read off its report as the badges take it: the RSS, the video memory summed over its cards, the split for the tip, "
    + "the cards, and the scope's figures as the scout said them (#183) — none where the report says no scope");
 eq(CellMemory.measured({ memory: { chargeBytes: 46 * 2 ** 30, highBytes: null } }, { gpus: [] }).scope, { chargeBytes: 46 * 2 ** 30, highBytes: null },
@@ -413,6 +435,17 @@ eq(CellMemory.of({ fileBytes: 7.5 * GB }).tile("ram", "RAM"), { id: "ram", label
   }
   eq(lacking, [], `all ${keys.length} keys of the badges' and the chip's tips exist in every language`);
   eq(same, [], "no language is left with the English text");
+  // #653: the scout is named by the words about an old scout, and by no others.
+  const blames = {};
+  for (const lang of langs) {
+    const m = (await import(`../static/js/i18n/${lang}.js`)).default;
+    blames[lang] = ["cellMemLimitUnknown", "cellMemLimitMac", "cellMemLimitOldScout"].map((key) => /scout|скаут|2\.50/i.test(m[key]));
+  }
+  eq(blames, Object.fromEntries(langs.map((lang) => [lang, [false, false, true]])),
+     "only the words about a scout before 2.50 name the scout, in every language");
+  const ru = (await import("../static/js/i18n/ru.js")).default;
+  eq([ru.cellMemLimitMac, ru.cellMemLimitUnknown], ["На macOS у сборки нет своего предела памяти.", "Предел памяти этой сборки не известен."],
+     "the two new sentences, as the owner took them");
 }
 
 for (const why of pass) console.log("  ok  " + why);

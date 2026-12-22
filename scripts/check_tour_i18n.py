@@ -10,7 +10,8 @@ Sources of truth and the checks against them:
     with the nav labels and the same number of steps, anchored to the same
     elements, as `en`;
   - HF_LANGS in static/js/hf-text.js is an inline mirror of LANGS (the /hf page
-    stays independent of the big dictionary) — codes and order must match;
+    stays independent of the big dictionary) — codes, order, labels and the pictures of the
+    languages' list (#700) must match;
   - the sign-in page's list and its words in rust/crates/admin/src/web/page_shell.html are one more
     mirror (it runs before any module loads): codes, order and labels must match,
     and its table must hold exactly those languages. Its German emoji differed for
@@ -127,8 +128,11 @@ if not login_src:
     sys.exit("check_tour_i18n: LANGS not found in rust/crates/admin/src/web/page_shell.html")
 login = re.findall(r'\["(\w+)","([^"]+)"\]', login_src.group(1))
 wanted = re.findall(r'code: "(\w+)", label: "([^"]+)"', langs_src.group(1))
-if re.findall(r'\["(\w+)", "([^"]+)"\]', hf_langs_src.group(1)) != wanted:
-    fail("HF_LANGS labels do not mirror LANGS")
+pictured = re.findall(r'code: "(\w+)", label: "([^"]+)", emoji: "([^"]+)"', langs_src.group(1))
+if len({picture for *_, picture in pictured}) != len(LANGS):
+    fail(f"LANGS: every language has a picture of its own in the list of languages (#700), found {pictured}")
+if re.findall(r'\["(\w+)", "([^"]+)", "([^"]+)"\]', hf_langs_src.group(1)) != pictured:
+    fail("HF_LANGS labels and pictures do not mirror LANGS")
 if login != wanted:
     fail(f"the sign-in page's LANGS does not mirror LANGS:\n  LANGS   = {wanted}\n  sign-in = {login}")
 login_words = re.findall(r"^    (\w+):\{langLabel:", auth, re.M)

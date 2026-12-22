@@ -898,7 +898,7 @@ export class HfPage {
     if (!picker.trigger || !picker.menu) return;
     picker.trigger.setAttribute("aria-label", hfT("a11yInterfaceLanguage"));
     picker.menu.setAttribute("aria-label", hfT("a11yInterfaceLanguage"));
-    picker.render(HF_LANGS.map(([code, label]) => ({ code, label })), hfText.lang);
+    picker.render(HF_LANGS.map(([code, label, emoji]) => ({ code, label, emoji })), hfText.lang);
     picker.bind((code) => {
       this.storage.setItem(LANG_KEY, code);
       // A reload, not an in-place redraw: half-translating a live page is worse than a blink.

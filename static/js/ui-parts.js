@@ -304,10 +304,11 @@ export class Lane extends Part {
   static ROOM = { figure: 22, short: 12, word: 16, share: 40 };
 
   /**
-   * On a rack (the memory map of a machine: `rack` given, machine-head.js MachineRack) the lane is one thin row of a column of lanes on
-   * one scale: its name, how much is free, its bar, and the lines that sew one cell's pieces together. What lies on it is said once for
-   * the whole rack, by the list beside it (RackLegend), and block by block in the hover.
-   * @param rack {bar, slots}: the share of the row this bar takes, in percent; how many lines run down between the lanes
+   * On a rack (the memory map of a machine: `rack` given, machine-head.js MachineRack) the lane is one thin row of a column of lanes: its
+   * name, how much is free, its bar, and the lines that sew one cell's pieces together. What lies on it is said once for the whole rack,
+   * by the list beside it (RackLegend), and block by block in the hover.
+   * @param rack {bar, slots}: the share of the row this bar takes, in percent (rack-scale.js; `ui-lane--short` for one shorter than its
+   *   row); how many lines run down between the lanes
    * @param links [{slot, up, down, here, from, owner, shown, series|kind}]: the line of a cell whose pieces lie on several lanes: it comes from
    *   above and goes on below, and where it has a piece here it leaves the bar at `from` percent of it, where the bar's free part starts.
    *   Only the lines of what is planned, chosen (`shown`) or under the pointer are drawn: all of them at once were a thicket
@@ -319,16 +320,17 @@ export class Lane extends Part {
    * @param badge text of a badge under the device, or empty for none
    * @param freeTitle the hover of how much is free: its words whole where the room has them short (machine-head.js LaneRoom)
    * @param overlay HTML above the bar, with a live update anchor even while empty; null for lanes with no overlay
+   * @param under HTML under the bar, out of what the bar cuts off, with the same anchor; it takes no room of the lane; null for none
    * @param say {tone, words, title, star, drop, attrs} — one word over the lane's figures on a rack, which step back under it (machine-head.js
    *   MachineRack: whether a part of a model carried may lie on the lane, issue #504): `tone` "ok", "here" or "no", `star` where the caravan
    *   advises it, `attrs` the caller's own; null for none
    */
   constructor({ label = "", side = "", free = "", freeTitle = "", total = null, blocks = [], foot = "", attrs = "", rack = null, links = [], grips = [], metrics = [],
-                pic = "", overlay = null, labelSeries = null, badge = "", say = null } = {}) {
+                pic = "", overlay = null, under = null, labelSeries = null, badge = "", say = null } = {}) {
     super();
     if (!label) throw new Error("Lane: needs a label");
     Object.assign(this, { label: String(label), side: String(side || ""), free: String(free || ""), freeTitle: String(freeTitle || ""), total: Number(total), pic: String(pic || ""),
-                          blocks: Array.isArray(blocks) ? blocks : [], foot: String(foot || ""), attrs, rack, overlay,
+                          blocks: Array.isArray(blocks) ? blocks : [], foot: String(foot || ""), attrs, rack, overlay, under,
                           labelSeries, badge: String(badge || ""), say: say && say.words ? say : null,
                           links: Array.isArray(links) ? links : [], grips: Array.isArray(grips) ? grips : [], metrics: Array.isArray(metrics) ? metrics : [] });
   }
@@ -429,6 +431,12 @@ export class Lane extends Part {
     return `<div class="ui-lane-heads"><div class="ui-lane-metrics"><span class="ui-lane-metric ui-lane-metric--whole">${escapeHtml(word)}</span></div></div>`;
   }
 
+  /** A lane that stays on the page takes the length of its bar (`rack.bar`): `html` says the same of a lane drawn anew. */
+  static resize(el, bar) {
+    el.style?.setProperty?.("--lane-bar", `${bar}%`);
+    el.classList?.toggle?.("ui-lane--short", bar < 100);
+  }
+
   /** The caption's key for a live reader that keeps the lane while its blocks stay the same. */
   static captionKey({ labelSeries, badge }) {
     return labelSeries || badge ? JSON.stringify([labelSeries ?? null, badge || ""]) : "";
@@ -447,9 +455,10 @@ export class Lane extends Part {
     const foot = this.footHtml();
     if (!this.rack) return `<div class="ui-lane"${Part.extra(this.attrs)}>${head}${free}</div>${bar}${foot}</div>`;
     const leads = cut === null ? "" : this.links.filter((l) => l.here).map((l) => Lane.lead(l)).join("");
+    const under = this.under === null || cut === null ? "" : `<div class="ui-lane-under" aria-hidden="true">${this.under}</div>`;
     const style = `--lane-bar: ${share}%; --lane-slots: ${Number(this.rack.slots) || 0}`;
-    return `<div class="ui-lane ui-lane--rack${this.blocks.some(part => part.inspected) ? " rack-inspected" : ""}${this.say ? " has-say" : ""}" style="${style}"${Part.extra(this.attrs)}>${head}</div>${free}`
-      + `<div class="ui-lane-line">${bar}${leads}${cut === null ? "" : this.grips.map((g) => Lane.grip(g)).join("")}</div>${foot}`
+    return `<div class="ui-lane ui-lane--rack${share < 100 ? " ui-lane--short" : ""}${this.blocks.some(part => part.inspected) ? " rack-inspected" : ""}${this.say ? " has-say" : ""}" style="${style}"${Part.extra(this.attrs)}>${head}</div>${free}`
+      + `<div class="ui-lane-line">${bar}${under}${leads}${cut === null ? "" : this.grips.map((g) => Lane.grip(g)).join("")}</div>${foot}`
       + `<div class="ui-lane-spine">${this.links.map((l) => Lane.link(l)).join("")}</div>`
       + `${this.metrics.length ? `<div class="ui-lane-metrics">${this.metrics.map((m) => Lane.metric(m)).join("")}</div>` : ""}`
       + (this.rack.facts ? `<div class="rack-facts">${this.rack.facts}</div>` : "")
@@ -467,7 +476,7 @@ export class Lane extends Part {
 /**
  * The list beside a rack of lanes (the owner's choice П3, 2026-11-02: the names beside each lane read as a heap, and one model on four
  * cards was said four times): each holder once, what it holds in all and where. A row of a cell is a button that chooses it; `owner` ties
- * a row to its blocks and its line, so that a pointer on either lights the other (machine-head.js MachinePick.light).
+ * a row to its blocks and its line, so that a pointer on either lights the other (lane-light.js).
  *
  * A row may open (the owner's choice Б, 2026-11-08): `more` is what it says and does opened, drawn under it over the page — its item is the
  * place the open part stands in, so nothing under the list moves — shown while `open`, its button saying so (aria-expanded); a row that stands

@@ -1,59 +1,25 @@
 import { CardReserve, RamPlanAsk } from "./ram-plan.js";
 
-/** The memory ceilings of the assemblies that stand in the groups' sections, asked as their rows come to the list (issue #479). The question is
- *  `POST /api/cell-ram-plan` through `RamPlanAsk` and nothing else — the ceiling, its words and whether it fits are the controller's and
- *  `RamPlan`'s, this class only decides WHEN to ask and keeps the answers between two drawings of the page, which make a new list each time.
+/** What the controller says of the assemblies that stand, asked when a page needs it and kept between two drawings of the page, which make a new
+ *  list each time. The question is `POST /api/cell-ram-plan` through `RamPlanAsk` and nothing else — the figures and their words are the
+ *  controller's and `RamPlan`'s, this class only decides WHEN to ask.
  *
- *  One question per assembly and per config on its machine: a drawing of the same row on the next tick of the polling asks nothing, and a
- *  changed config is another question. At most `LIMIT` are on the wire at once, in the order the rows came, so a list of twenty standing
- *  assemblies is not twenty requests in one breath; a question whose row has left the page before its turn is not sent (the next drawing
- *  that shows the row asks it). An answer is written into its row in place (`OnDemandCeilings.paintCeiling`), since the list's live patch
- *  keeps an item whose key did not change. Kept by `OnDemandView`, one per page: a module-level table would outlive the tests and the page.
- *
- *  The same answer says what a start reserves on its card (`vram`) and in the machine's memory (`ram`): the machine's page lays a Qwen4 build
- *  by both (`reserve`, #574, #578), through this one queue and keeper, so an assembly is asked once for all of it. */
+ *  Two readers: the hover of a build in the drawer names its RAM limit (`line`, `said`; build-limit.js, issue #653), and the machine's page lays a
+ *  Qwen4 build by what its start reserves on its card and in memory (`reserve`, #574, #578). One question per assembly, its settings and its
+ *  machine: a drawing of the same row on the next tick of the polling asks nothing, and changed settings are another question. The two readers ask
+ *  different questions of a build on values — the limit's carries the values, as #712 asks — so each has an asking of its own, and neither takes
+ *  the other's answer away; where the question is the same, one answer serves both. At most `LIMIT` are on the wire at once, in the order they
+ *  came. Kept by `OnDemandView`, one per page: a module-level table would outlive the tests and the page. */
 export class OnDemandCeilings {
-  static ceilingText(line) {
-    return line.words ? line.words.sized : line.text;
-  }
-
-  /** The answer written into a line already on the page; true where something changed. */
-  static paintCeiling(el, line) {
-    let wrote = false;
-    const mark = (name, value) => {
-      if ((el.dataset[name] ?? "") === value) return;
-      if (value) el.dataset[name] = value;
-      else delete el.dataset[name];
-      wrote = true;
-    };
-    mark("tState", line.state);
-    mark("tWhose", line.words?.whose || "");
-    if ((el.getAttribute("title") || "") !== line.title) {
-      if (line.title) el.setAttribute("title", line.title);
-      else el.removeAttribute("title");
-      wrote = true;
-    }
-    const span = el.querySelector("[data-od-ceiling-words]");
-    const text = OnDemandCeilings.ceilingText(line);
-    if (span && span.textContent !== text) {
-      span.textContent = text;
-      wrote = true;
-    }
-    return wrote;
-  }
-
   static LIMIT = 2;
-  static MISSES = 4;
-  static RETRY_MS = 250;
 
-  /** `doc` — the page the rows are on; `timers` — where the next turn is scheduled; `asking` — makes the asking of one assembly;
-   *  `redraw` — draws the page again, for a reserve the page lays an assembly by. */
-  constructor({ doc = globalThis.document, timers = globalThis, asking = () => new RamPlanAsk(), redraw = () => {} } = {}) {
-    Object.assign(this, { doc, timers, asking, redraw });
-    this.laid = new Set();    // the ids the machine's page lays by the answer's reserve (`reserve`): asked with or without a row of a group
-    this.asks = new Map();    // an assembly's id on its machine → its asking
-    this.waiting = new Map(); // the same id → the question not sent yet, in the order its row came
-    this.onWire = new Set();  // the ids whose question is on its way
+  /** `timers` — where the next turn is scheduled; `asking` — makes the asking of one assembly; `redraw` — draws the page again, for a reserve the
+   *  page lays an assembly by. */
+  constructor({ timers = globalThis, asking = () => new RamPlanAsk(), redraw = () => {} } = {}) {
+    Object.assign(this, { timers, asking, redraw });
+    this.asks = new Map();    // a reader's key of an assembly on its machine → its asking
+    this.waiting = new Map(); // the same key → the question not sent yet, in the order it came
+    this.onWire = new Set();  // the keys whose question is on its way
     this.timer = null;
   }
 
@@ -61,17 +27,29 @@ export class OnDemandCeilings {
     return `${hostId}|${cellId}`;
   }
 
-  /** What the ceiling of assembly `cellId` on machine `hostId`, of the config it is saved with, says now (RamPlanAsk.ceilingLine): the question
-   *  is sent in its turn, and until it is answered — or while the answer held is of another config — the line says it is on its way. */
-  line(hostId, cellId, config) {
-    const id = OnDemandCeilings.idOf(hostId, cellId);
-    const ask = this.askOf(id);
-    if (ask.holds(config, hostId, cellId)) return ask.ceilingLine();
-    this.queue(id, { config, hostId, cellId });
-    // A row already on the page may still wear the answer to the config before this one (the list's live patch keeps an item whose key did not
-    // change): it says the new question is on its way, never the old figure under the new settings.
-    for (const el of this.rows(id)) OnDemandCeilings.paintCeiling(el, RamPlanAsk.askingLine());
-    return RamPlanAsk.askingLine();
+  /** The key of the limit's question about the same assembly. */
+  static limitOf(hostId, cellId) {
+    return `limit:${OnDemandCeilings.idOf(hostId, cellId)}`;
+  }
+
+  /** The RAM limit of assembly `cellId` on machine `hostId`, of the settings it is saved with (`config`, and `build`: its values and engine ID, where
+   *  it keeps them): the question is sent in its turn unless it was sent before, and `again()` is called when it came to an end. The pointer is on
+   *  one row at a time, so a question that still waits for its turn is not sent once another row asks: nobody looks at that row any more. */
+  line(hostId, cellId, config, build = {}, again = () => {}) {
+    const id = OnDemandCeilings.limitOf(hostId, cellId);
+    for (const key of this.waiting.keys()) if (key !== id && key.startsWith("limit:")) this.waiting.delete(key);
+    if (!this.holding(hostId, cellId, config, build)) this.queue(id, { config, hostId, cellId, build, landed: again });
+  }
+
+  /** The plan the answer to that question holds (RamPlan), null while nobody asked it or it brought none. Asks nothing. */
+  said(hostId, cellId, config, build = {}) {
+    return this.holding(hostId, cellId, config, build)?.plan ?? null;
+  }
+
+  /** The asking that holds this very question, whichever reader sent it; null where nobody did. */
+  holding(hostId, cellId, config, build) {
+    return [OnDemandCeilings.limitOf(hostId, cellId), OnDemandCeilings.idOf(hostId, cellId)].map((id) => this.asks.get(id))
+      .find((ask) => ask?.holds(config, hostId, cellId, build)) ?? null;
   }
 
   /** What the start of assembly `cellId` ("" — the launch being built) of this config reserves, `{ card, ram }`: on one of the cards `gpus`
@@ -81,10 +59,10 @@ export class OnDemandCeilings {
   reserve(hostId, cellId, config, gpus) {
     const id = OnDemandCeilings.idOf(hostId, cellId);
     const ask = this.askOf(id);
-    this.laid.add(id);
     if (ask.said === "failed" && !ask.refused) ask.forget();
     if (ask.holds(config, hostId, cellId)) return ask.answer ? { card: CardReserve.from(ask.answer, gpus), ram: ask.plan } : null;
-    this.queue(id, { config, hostId, cellId });
+    // A question that did not come through changes nothing the page lays, and a drawing made for it would ask it again at once, without end.
+    this.queue(id, { config, hostId, cellId, landed: () => { if (ask.said !== "failed") this.redraw(); } });
     return null;
   }
 
@@ -94,53 +72,30 @@ export class OnDemandCeilings {
   }
 
   queue(id, question) {
-    this.waiting.set(id, { ...question, missed: 0 });
+    this.waiting.set(id, question);
     this.wake();
   }
 
-  wake(delay = 0) {
+  wake() {
     if (this.timer !== null) return;
-    this.timer = this.timers.setTimeout(() => this.pump(), delay);
+    this.timer = this.timers.setTimeout(() => this.pump(), 0);
   }
 
-  /** Sends the next questions while there is room on the wire. A row is looked for on the page when its turn comes, not when it was drawn:
-   *  the page may not have put the drawing in yet, so a row not found is looked for again `MISSES` times, `RETRY_MS` apart, and then let be —
-   *  the next drawing that shows it makes the question again. */
+  /** Sends the next questions while there is room on the wire. */
   pump() {
     this.timer = null;
-    let retry = false;
     for (const [id, question] of this.waiting) {
       if (this.onWire.size >= OnDemandCeilings.LIMIT) break;
-      if (!this.shown(id)) {
-        question.missed += 1;
-        if (question.missed >= OnDemandCeilings.MISSES) this.waiting.delete(id);
-        else retry = true;
-        continue;
-      }
       this.waiting.delete(id);
       this.onWire.add(id);
-      this.asks.get(id).planFor(question.config, () => this.landed(id), question.hostId, question.cellId);
+      this.askOf(id).planFor(question.config, () => this.landed(id, question), question.hostId, question.cellId, question.build);
     }
-    if (retry) this.wake(OnDemandCeilings.RETRY_MS);
   }
 
-  /** Whether somebody waits for the answer on the page: a row of a group, or the page's own laying of the assembly. */
-  shown(id) {
-    return this.laid.has(id) || this.rows(id).length > 0;
-  }
-
-  rows(id) {
-    return [...(this.doc?.querySelectorAll?.("[data-od-ceiling]") || [])].filter((el) => el.dataset?.odCeiling === id);
-  }
-
-  /** An answer came, or the question came to an end: the rows of the assembly say it at once, and the next one goes. */
-  landed(id) {
+  /** An answer came, or the question came to an end: its reader is told at once, and the next one goes. */
+  landed(id, question) {
     this.onWire.delete(id);
-    const ask = this.asks.get(id);
-    const line = ask?.ceilingLine();
-    for (const el of this.rows(id)) OnDemandCeilings.paintCeiling(el, line);
-    // A question that did not come through changes nothing the page lays, and a drawing made for it would ask it again at once, without end.
-    if (this.laid.has(id) && ask?.said !== "failed") this.redraw();
+    question.landed();
     this.wake();
   }
 }

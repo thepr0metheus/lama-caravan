@@ -1217,6 +1217,8 @@ button {
   white-space: nowrap;
 }
 
+.lang-emoji { font-size: 16px; line-height: 1; }
+
 .lang-option:hover {
   background: var(--line);
 }

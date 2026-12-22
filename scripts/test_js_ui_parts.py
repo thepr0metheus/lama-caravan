@@ -547,9 +547,9 @@ def main():
           "negative: нет слов — нет и места, одной подсказки не рисуется; без подсказки — без пустого title")
     print("полоса на стойке:")
     rk = ln["rack"]
-    check(rk.startswith('<div class="ui-lane ui-lane--rack" style="--lane-bar: 75%; --lane-slots: 2"><div class="ui-lane-head"><span class="ui-lane-label">GPU 1</span>'
+    check(rk.startswith('<div class="ui-lane ui-lane--rack ui-lane--short" style="--lane-bar: 75%; --lane-slots: 2"><div class="ui-lane-head"><span class="ui-lane-label">GPU 1</span>'
                         '<span class="ui-lane-side" title="RTX 3090">RTX 3090</span></div><span class="ui-lane-free">6.2 free</span><div class="ui-lane-line"><div class="ui-lane-bar">'),
-          "на стойке полоса: имя с подсказкой, отдельно сколько свободно, отдельно брусок и его доля строки")
+          "на стойке полоса: имя с подсказкой, отдельно сколько свободно, отдельно брусок и его доля строки, а короткий помечен (#701)")
     check('style="width: 15%" aria-pressed="false" aria-label="t\n15%" title="t\n15%" data-lane-owner="1" data-a></button>' in rk,
           "boundary: блок уже 12% строки (15% бруска длиной 75%) не несёт ничего: скажет в подсказке и в списке")
     check('data-lane-owner="2" data-b><span>17</span></button>' in rk, "boundary: от 12% строки — только число")

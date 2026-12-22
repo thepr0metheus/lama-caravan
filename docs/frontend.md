@@ -193,8 +193,8 @@ Gemma-4 companion defaults of the classic form went in step 6.9.)
 
 ## i18n-data.js
 
-The translation payload: `LANGS` (the 20 most-spoken languages, each with a country-flavoured
-emoji glyph) and the `messages` dict. At 11.7k lines this is 44% of the old `app.js`, kept as one
+The translation payload: `LANGS` (the six languages: the code, the name and `emoji`, the picture of
+its row in the list the header opens) and the `messages` dict. At 11.7k lines this is 44% of the old `app.js`, kept as one
 module on purpose — it is data, and splitting it buys nothing. Strings missing from a language
 fall back to English via `t()`.
 
@@ -222,7 +222,10 @@ editor `scripts/check_cell_form_text.py` finds it.
 - Owns: `lang`, `theme`, the shared pages' response to a language change.
 - `header-preferences.js` supplies the theme preference and the language list to these pages and to /hf.
   The latter reads its own words and reloads on selection. The code and the user name have their own spans,
-  so writing them cannot erase their icons.
+  so writing them cannot erase their icons. A row of the list is the language's picture and its name (#700): the picture comes from
+  `LANGS` (`HF_LANGS` on /hf, held equal by `check_tour_i18n.py`) and is hidden from a screen reader, which hears the name once.
+  These six emoji are the owner's one exception to the SVG drawings below, for this list alone: the header's button, the
+  tour's language buttons and the sign-in page have none, and `test_interface_icons.py` lets through these six rows and no other.
 - `caravan-icons.js` holds the Caravan SVG paths by meaning (#693). Use `CaravanIcon.html(name)` for
   controls built by JS. Keep PATHS valid JSON for `scripts/gen_header.py` and rerun that script when a header
   drawing changes. The first paint includes only the drawings each page needs. Engine marks and user text stay separate.
@@ -485,23 +488,38 @@ The head of a machine's page — variant В «Карта памяти» of the s
   lanes: its figure is not said, and the words say that nothing was measured and that there is no place yet, so none that runs is
   missing from the map. A lane whose size the scout does not report draws no bar
   and says why.
-  `RamLaneLimits` reads the assembly's Linux scope through `CellMemory.scopeOf`. The RAM block and the assembly row explain the scope
+  `RamLaneLimits` (ram-lane-limits.js) reads the assembly's Linux scope through `CellMemory.scopeOf`. The RAM block and the assembly row explain the scope
   charge, each reported limit and the space to it or the amount above it. The bar draws a dashed upper mark for `MemoryHigh` and a solid
   lower mark for a distinct `MemoryMax`. It uses the block's start as the origin for both the charge and limits on the machine scale.
   A limit beyond the lane has no end mark. The overlay leaves the filled blocks, system hatching, free RAM and cell connectors in place.
+  The marks are drawn for one assembly at a time: the one under the pointer, on a block of any lane or on its row of the list, or the one the
+  keyboard stands on (`LaneLight`, below). Three running assemblies drew six marks in two places, and nobody could tell whose each was (#653).
+  Under the bar the same assembly's limits are said in words, each ending where its mark ends: «slows down past 44.0», «at most 48.4» (`Lane`
+  `under`, ui.css `.ui-lane-limit-words`). The words stand in the room between two bars, take no height and are hidden from a screen reader,
+  which hears the limits in the block's name.
   Other processes can use the available RAM. The scheduler checks its own promises when planning a start. The existing live patch
   updates the overlay and tooltips as the scout reports changes (#219).
 - The lanes stand as a rack (`MachineRack`, the owner's choice К1 of 2026-10-31: "which part of the cards is taken by which model, and by which
   part of it"; thin rows Д1 and the list П3 of 2026-11-02: 429 px of lanes for two cards, and the names beside them read as a heap). A lane is one row of
-  26 px: its name, how much is free, its bar, on one scale for every device (`RackScale`; a RAM that would not fit the row on that scale takes the row on its
-  own). The Assemblies drawer (#733, `MachineBuildsList`) lists the machine's saved assemblies once each by `cellId`, including stopped
+  26 px: its name, how much is free, its bar. The cards share one scale (`RackScale`, rack-scale.js, #701): the largest card on the page takes
+  the whole row, another one the share of it its size says (24.0 of 31.8 is 75.4%). The RAM and the disks take the whole row, each on a scale of
+  its own; a card whose size nobody reported has no bar and takes no part. What lies on a bar goes to that bar's end: the blocks, the lines, the
+  handles, the drops and the strip of a part's new place. The warning of a row whose bar is shorter (`ui-lane--short`) stands after the bar, in
+  two lines, over no word of it; where they hold less than it says, as on a phone, the row opened by a press says the rest. A card carried is
+  taken by the whole row. A lane that stays on the page takes its new length with the reading (`Lane.resize`). The Assemblies drawer (#733, `MachineBuildsList`) lists the machine's saved assemblies once each by `cellId`, including stopped
   assemblies of other models. The model chosen in the builder does not filter the drawer. On-demand groups come first in controller order.
   Outside groups lists the remaining assemblies, running first, then those starting or stopping, then the rest in machine order.
   If membership is missing or inconsistent, the drawer says so and disables moves. Reservations have no pick button. Other processes
   using at least 1 GiB on a card have a separate section with no actions and do not count as assemblies.
 - `MachineBuildsPanel` shows one detailed list (#738). `MachineBuildsRow` separates the name, quantization,
   author and status. The pick button’s accessible name and tooltip include the full status and number. Running rows show a green dot
-  and memory. Lookalikes carry their numbers. A measured figure, a lower bound (≥) and an estimate (≈) mean different things. Search matches the name, author, quantization or number locally. Group headings stay
+  and memory. Lookalikes carry their numbers. A measured figure, a lower bound (≥) and an estimate (≈) mean different things.
+  A build that takes all the memory its card has free (`fit.how` "free": Basalt, a Strata pack) says the most its runs held, the cards and
+  the RAM together (`BuildUsage`, build-usage.js, out of the row's `peak`), chosen or not; with no measurement it says no figure (#653). The
+  free room of its card is the forecast of a start this minute, and its places are the dashes on the lanes and the step «4 · Place». The hover of the
+  row names each place, the moment of the measurement and that the settings changed since, or says the figure will be known after the first
+  run. The hover of every build that stands ends with its RAM limit, the soft one (`BuildLimit`, build-limit.js): its own `MEMORY_CEILING_GB`, or the
+  controller's answer, asked when the pointer or the focus comes to the row. No answer, a viewer or macOS — no word of a limit. Search matches the name, author, quantization or number locally. Group headings stay
   available with counts of matches and totals. Updating the list keeps the query, folds, selection and scroll anchor.
   Picking a row by number opens that assembly in the builder, including a stopped copy of another model.
   A second press closes it. Escape dismisses an open drawer before it reaches `MachinePick.escaped`. A chosen cell that stands stays chosen while the page shows it somewhere besides its
@@ -515,12 +533,18 @@ The head of a machine's page — variant В «Карта памяти» of the s
   drawing leaves it with no model picked (`MachineBuild.reset`, `unchoose`, issue #171). The open parts are drawn with every row at the board's drawing and shown in place, since
   the board binds Start, Stop and ✎ only then; the live patch keeps the list's elements (`MachineHeadLive.relist`). A piece's own words — which part of the cell it is,
   which layers, the price of RAM — are in the hovers of its block and its row. A block says what share of its lane it is (issue #522, `Meter.cut` gives each part its `share`, the words of `CardFigures.share`, the page's one rounding): after its figure («42.0 GB · 34%») where it has `Lane.ROOM.share` of the row, and in its hover, on a line under its words, wide or narrow (`Lane.hover`). A lane whose whole is not said has no bar, so no block and no share — never «0%» or a dash. A line sews one cell's pieces together, passing a lane it has nothing on; only
-  the lines of what is to come, of the chosen cell and of the holder under the pointer are drawn (`MachinePick.light`, in the page, no drawing of the board).
+  the lines of what is to come, of the chosen cell and of the holder under the pointer are drawn. `LaneLight` (lane-light.js) keeps whose light is on, in the page, with no drawing of the board: the pointer and the
+  keyboard's focus (`:focus-visible`) both light a holder, and the one that moved last wins (rows that slide under a pointer that stands still are no move of it); a touch lights the holder it came to, and a touch elsewhere lets go. A
+  reading and a drawing write blocks, rows and marks anew, so each puts the light back in the same turn, and nothing blinks under a pointer that stands still (#653).
   Before a lane's name stands the picture of its device (`LanePicture`, the owner's choice «заливка» of 2026-11-02: a graphics card, a memory stick, filled, in the page's colours,
   `aria-hidden`, one box lower than the lane, so a rack of six cards is as thin as it was; where the row is short the words after it are cut, and whole in their hover).
   At the end of a lane's row are the device's own figures (the owner's choice Ш1 of 2026-11-02): load, memory and power, each a value and a little chart, written by the
   monitor's tick (`drawNodeTelemetry`, keys `gpu:<index>`, `mem:<index>`, `power:<index>`, `cpu`, `ram`) through one rule of words (`CardFigures`; the memory column reads as the share used, `68%`, `<1%` under one percent, `—` when the whole or the used is not said — the whole and the used stand in the lane's name and its free room, issue #521); all the cards together in the
-  page's head; a press opens the machine's chart. The figures are a size under the lane's words and their little charts 44×12, each column as wide as its
+  page's head; a press opens the machine's chart. The processor's load is one series and its last point (`CpuLoad`, cpu-load.js, #653): the scout's samples a second
+  apart (`cpuPct`) are the little chart, and where that chart ends is the number in the column, beside the lane's name («CPU 8,4%»), in that word's hover and in the
+  lane's opened details. A report draws them and the tick writes them (`write`, by the marks `data-cpu-name` and `data-cpu-note`), so the places never say two numbers.
+  A sample that read no load does not move the number; no sample at all is `—`; a silent machine keeps the last one heard, as its RAM's figure does. The load average
+  of the last minute (`cpu.loadPct`) is not on this lane: it is the Compute panel's of the main board (machine-cpu.js). The figures are a size under the lane's words and their little charts 44×12, each column as wide as its
   longest figure (2026-11-08). The list says how fast a model generates while it answers. Its frame
   (`.machine-rack-list`) fills the Assemblies panel. Rows scroll inside it and keep their place across drawings (`MachinePanes`).
   The map and launch builder share one full-width column, with no empty row below them on narrow screens.
@@ -766,7 +790,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   any other runner's card would be a guess until it has a size; a runner whose launcher takes the machine's free RAM at its start, the
   registry's `ramPlan` — InferSSD, issue #144 — lays that too, on top of its card: the free RAM less its reserve, `FreeRamStart`, "none"
   when that leaves its launcher no more than its floor, and its share "not known" — never 0 — where the machine does not say its RAM,
-  `CellFit.withRam`); "free" (a Strata Flash-Next pack: its card's free room less its reserve, while it has its floor — `FreeVramStart`; Strata · DeepSeek, whose registry plan says `everyCard`: the free room of every card, whatever a pin says — `FreeVramEvery`, "fits on the cards", since 2026-11-03; before, it read "fits on GPU 0" for a cell that filled both); "asks" (an engine
+  `CellFit.withRam`); "free" (a Strata Flash-Next pack: its card's free room less its reserve, while it has its floor — `FreeVramStart`; Strata · DeepSeek, whose registry plan says `everyCard`: the free room of every card, whatever a pin says — `FreeVramEvery`, "fits on the cards", since 2026-11-03; before, it read "fits on GPU 0" for a cell that filled both; the row of such a cell in the drawer says what its runs held, `BuildUsage`, #653); "asks" (an engine
   whose registry row says a share of each card, `vramPlan.share` — vLLM, and any engine linked so, issue #417: the share of each card it
   takes, worked out by the builder with the form's `CardShare.from`; `CellWay` gives that way and the family `share` by the row's rule,
   never by the id). A size, a card or a RAM
@@ -1874,7 +1898,9 @@ The charge against the ceilings (#183). The scout (2.50: `memory` on each cell o
 measured numbers — `chargeBytes`, `highBytes`, `maxBytes`, `highEvents`, `stallMicros` — and no verdict: what a squeeze is is decided once, in
 `scopeOf`, and every place that shows it reads that one answer. `scopeOf` weighs the charge against the soft ceiling and, where the scope has
 none, against the hard one; without a charge there is no weighing at all — a scout older than 2.50 and a cell that runs in no scope of its own
-are `unknown`, drawn "⇈ —/—", never a silent absence and never a made-up figure. The ceilings are shown while there is still room (`room`): an
+are `unknown`, drawn "⇈ —/—", never a silent absence and never a made-up figure. The chip's tip and the window's tile say why in one sentence
+of the machine's (`limitWhy`, #653): macOS gives a build no limit of its own; a scout before 2.50 does not say it, its version compared by
+numbers (2.8 is before 2.50); of any other machine the limit is only not known. The ceilings are shown while there is still room (`room`): an
 approach the operator can see before the slowdown, not only the trouble after it. Over the ceiling the chip is `squeezed` — amber and filled,
 like the other chips that say «look here now» — and it is the squeeze that goes to the places where only a problem belongs: the cell's window's
 «worth knowing» line (`squeezeChip`), the machine's warning lines, one per squeezed cell with its name and figures
@@ -3691,18 +3717,13 @@ controller one at a time (`listWrite`), their refusals stand under the head or t
 keyed them (`onDemandCardTaken`) —, and the reading is taken again and the page drawn again after each write. Words: `onDemandList*` and
 `onDemandCardTaken`, six languages (scripts/test_js_on_demand_list.py). Hooks: `on-demand-list-*` (docs/testability.md).
 
-A standing assembly says its memory ceiling in a second line under its name (issue #479, hook `on-demand-list-ceiling`, `data-t-state` and
-`data-t-whose`): what its machine will let it hold once it starts — `MemoryHigh`, said as `RamPlan.ceilingWords().sized` («The machine will
-let its assembly hold 8.33 GB of memory: …», or the operator's own `MEMORY_CEILING_GB` as theirs) — never what it holds now: it holds nothing,
-and a line of «from nought to the ceiling» beside the lanes was read as taken room (#478). No brackets are drawn on the machine's lane for it.
-The figure and the words are the Settings step's own: one question, `POST /api/cell-ram-plan`, through `RamPlanAsk` (`ceilingLine()` is
-the one mapping of its states, `none`, `memory` and `failed` among them, for this line and for the Settings step), of the config the assembly
-is saved with (`facts(cellId).slotConfig`). `OnDemandCeilings`, kept by `OnDemandView`, decides when: once per assembly, config and machine, so
-the next tick of the polling asks nothing; at most two on the wire, in the order the rows came; a row the page never showed is not asked. The
-same keeper answers what a start reserves on its card and in RAM (`reserve`, #574, #578): asked with or without a row, its answer draws the page again; a question that did
-not come through draws nothing and is asked again by the next drawing, a refused one (403) is not. The
-answer is written into its row in place (`OnDemandList.paintCeiling`). Whether it fits stays the controller's verdict, in the line's hover.
-An administrator's line only: the question is an administrator's.
+`OnDemandCeilings` (on-demand-ceilings.js), kept by `OnDemandView`, decides when the controller is asked about an assembly that stands. The
+question is `POST /api/cell-ram-plan` through `RamPlanAsk`, an administrator's: once per assembly, its settings and its machine, so the next tick of
+the polling asks nothing, and at most two are on the wire. It has two readers. `reserve` says what a start reserves on its card and in RAM (#574,
+#578): its answer draws the page again; a question that did not come through draws nothing and is asked again by the next drawing, a refused one (403)
+is not. `line` asks the RAM limit for the hover of a row of the Assemblies drawer (#653, `BuildLimit`), with the build's values where it stands on
+them (#712), when the pointer or the focus comes to the row; the question of a row the pointer left before it was sent is dropped, and `said` reads the
+answer. The line under a standing assembly's name that #479 meant for the limit was never drawn — the list was given no settings to ask by — and is gone.
 
 ## machine-build-targets.js / on-demand-drop.js / on-demand-move.js / on-demand-transfer.js
 

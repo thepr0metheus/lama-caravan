@@ -160,7 +160,7 @@ impl<'app> TopologyServer<'app> {
 
     /// The first half of a live cell's card: what it is and where it stands.
     pub(super) fn live_card(&self, row: &LiveRow<'_>, facts: &LiveFacts, reading: &ServerReading<'_>) -> Value {
-        let LiveRow { client, node, config, cell, port, ip, .. } = row;
+        let LiveRow { client, node, slot, config, cell, port, ip, .. } = row;
         let id = Coerce::str_of(client.get("id"));
         let name = {
             let said = Coerce::stripped(client.get("name"));
@@ -180,7 +180,9 @@ impl<'app> TopologyServer<'app> {
             "specDraft": Coerce::text(node.get("specPath")),
             "specType": Coerce::text(node.get("specType")),
             "status": Self::live_status(row, facts), "service": "", "gpuIndexes": [], "isRemote": true,
-            "clientId": id, "clientIp": ip, "gpuName": Self::gpu_name_of(client),
+            "clientId": id, "clientIp": ip,
+            // Where its start goes, until the machine's report finds it at work (`TopologyNodes::bind_servers`).
+            "gpuName": reading.starts.name(cell, *slot, client),
             "startedAt": node.get("startedAt"), "pid": node.get("pid"),
             "pids": node.get("pids").filter(|said| Coerce::truthy(Some(*said))).cloned().unwrap_or_else(|| json!([])),
             "ramBytes": node.get("ramBytes"), "phase": facts.effective,

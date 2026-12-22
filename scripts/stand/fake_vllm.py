@@ -3,8 +3,8 @@
 It stands where the caravan looks for vLLM, in its venv under the stand's HOME, and is started by the real shell line of a real
 command cell. vLLM reserves its share of a card up front (--gpu-memory-utilization of the card, the smallest card's when
 tensor-parallel), and dies at load when the weights leave it no room for the cache; --cpu-offload-gb takes that many GiB of the
-weights of each card off it and keeps them in RAM (vllm/config/offload.py, 0.30.0). Asked `vllm serve --help`, the scout's look at
-the build, it lists the flags it reads and ends, holding nothing.
+weights of each card off it and keeps them in RAM (vllm/config/offload.py, 0.30.0). Asked `vllm serve --help=all`, the scout's look at
+the build, it lists its flags and ends, holding nothing; `--help` names the sections alone, as 0.30.0 does.
 """
 import json
 import os
@@ -55,12 +55,34 @@ class VllmPlacement:
 
 
 class FakeVllm(FakeServer):
-    #: What its `vllm serve --help` lists: the flags it reads off a start line of the stand's assemblies, in argparse's form as vLLM
+    #: What its `vllm serve --help=all` lists: the flags it reads off a start line of the stand's assemblies, in argparse's form as vLLM
     #: prints them. The scout reads a build's flags off that page (rust/crates/scout/src/runtimes/build_flags.rs), and a start's settings
     #: are checked against them: a flag it takes and passes over stays unlisted, or the check would call known what the stand computes
     #: nothing of. --host it takes as every engine of the stand does: whatever it says, it listens on 127.0.0.1, the address a start gives.
+    #: --max-num-seqs it passes over and lists all the same: a new assembly of vLLM says it unasked, and a list without it warned of every
+    #: one of them, which is the lie of #653.
     HELP_FLAGS = ("--host", "--port", "--served-model-name", "--max-model-len", "--gpu-memory-utilization", "--tensor-parallel-size",
-                  "--cpu-offload-gb")
+                  "--cpu-offload-gb", "--max-num-seqs")
+    #: The two pages of 0.30.0, by the word asked: the list, whose own line of `-h, --help` tells it from the other, and the sections. The
+    #: way to the list heads both, as there.
+    HELP_HEAD = ("usage: vllm serve [model_tag] [options]\n\nThe caravan's stand: it takes the real line, computes nothing, and listens on 127.0.0.1"
+                 " whatever host the line names.\n\n"
+                 "Search by using: `--help=<ConfigGroup>` to explore options by section (e.g.,\n--help=ModelConfig, --help=Frontend)\n"
+                 "  Use `--help=all` to show all available flags at once.\n\n")
+    HELP_SECTIONS = ("Config Groups:\n  positional arguments\n  options\n  ModelConfig             Configuration for the model.\n\n"
+                     "For full list:            vllm serve --help=all\n"
+                     "For a section:            vllm serve --help=ModelConfig    (case-insensitive)")
+
+    @classmethod
+    def help_page(cls, argv):
+        """What `serve` says to a word of the help on its line — none, and it is a start."""
+        words = [word for word in argv if word == "-h" or word.split("=", 1)[0] == "--help"]
+        if not words:
+            return None
+        if words[0] != "--help=all":
+            return cls.HELP_HEAD + cls.HELP_SECTIONS
+        options = "\n".join(f"  {flag} {flag[2:].upper().replace('-', '_')}" for flag in cls.HELP_FLAGS)
+        return f"{cls.HELP_HEAD}options:\n  -h, --help            show this help message and exit\n{options}"
 
     def __init__(self, argv, env, cards):
         super().__init__(argv, env, cards)
@@ -122,12 +144,10 @@ class FakeVllm(FakeServer):
 
 def main():
     argv = sys.argv[1:]
-    if argv[:1] == ["serve"] and ("--help" in argv or "-h" in argv):
-        # The scout's look at the build, not a start: the flags, and an end. Taken for a start, it held 0.9 of card 0 until the scout
+    page = FakeVllm.help_page(argv[1:]) if argv[:1] == ["serve"] else None
+    if page is not None:
+        # The scout's look at the build, not a start: the page, and an end. Taken for a start, it held 0.9 of card 0 until the scout
         # stopped waiting for it and killed it, and a start on that card in the meantime died of no room (#570).
-        options = "\n".join(f"  {flag} {flag[2:].upper().replace('-', '_')}" for flag in FakeVllm.HELP_FLAGS)
-        print("usage: vllm serve [model_tag] [options]\n\nThe caravan's stand: it takes the real line and computes nothing. It follows the flags"
-              " below and passes over the rest, and listens on 127.0.0.1 whatever host the line names.\n\n"
-              f"options:\n  -h, --help            show this help message and exit\n{options}")
+        print(page)
         return
     sys.exit(FakeVllm(argv, os.environ, StandCards.from_env()).run(os.environ[StandCards.ROOT_VAR]))

@@ -13,9 +13,8 @@ import { OnDemandGroup, OnDemandMembership, OnDemandWaits } from "./on-demand.js
 import { Button, Menu, Meter, RackLegend, Switch } from "./ui-parts.js";
 import { errorWords, t } from "./i18n.js";
 import { OnDemandMember } from "./on-demand-member.js";
-import { OnDemandCeilings } from "./on-demand-ceilings.js";
 import { OnDemandNameClock } from "./on-demand-name-clock.js";
-export { OnDemandMember, OnDemandCeilings };
+export { OnDemandMember };
 import { escapeHtml } from "./utils.js";
 
 /** The groups of one machine in the list beside its lanes: the items the list draws after its own sections, and the members it leaves to them.
@@ -40,13 +39,13 @@ export class OnDemandList {
    * @param name names an assembly as the machine page names it
    * @param refusal the last refused drop, kept across redraws until dismissal or another transfer
    * @param carry the assembly the rack's drag carries and the place under the pointer (on-demand-drop.js OnDemandCarry); null while none is
-   * @param facts (cellId) → the assembly as the page holds it, with its saved `slotConfig`: the config the ceiling of a standing row is asked of
-   * @param ceilings the page's OnDemandCeilings: where the ceilings of the standing rows are asked and kept; none — no row says a ceiling
+   * @param ceilings the page's OnDemandCeilings: where the RAM limit of a build that stands is asked and kept (machine-builds-list.js); none —
+   *   only a limit written in the build's settings is said
    */
   constructor({ groups = [], said = null, node = null, admin = false, panels = new Set(), typed = new Map(), busy = new Set(), words = new Map(),
-                blocked = new Set(), openMenu = "", choice = null, name = null, carry = null, refusal = null, facts = null, ceilings = null } = {}) {
+                blocked = new Set(), openMenu = "", choice = null, name = null, carry = null, refusal = null, ceilings = null } = {}) {
     Object.assign(this, { groups: Array.isArray(groups) ? groups : [], said, node: node || {}, admin: !!admin, panels, typed, busy, words,
-                          blocked, openMenu, choice, name, carry, refusal, facts, ceilings });
+                          blocked, openMenu, choice, name, carry, refusal, ceilings });
     this.membership = new OnDemandMembership(this.groups, said?.answer);
     this.reports = new Map();
     for (const group of this.groups) {
@@ -321,8 +320,7 @@ export class OnDemandList {
     const callInName = look === "run" && base.call ? member : null;
     const words = gone ? { under: this.goneHtml(member) }
       : { nameHtml: look === "unlisted" ? OnDemandList.plainNameHtml(base.name)
-          : OnDemandList.nameHtml(member, base.name, callInName ? base.call : null, callInName ? base.callAttrs : ""),
-          ...(look === "stand" ? { under: this.ceilingHtml(member) } : {}) };
+          : OnDemandList.nameHtml(member, base.name, callInName ? base.call : null, callInName ? base.callAttrs : "") };
     return OnDemandList.itemOf(member.group, "in", { ...base, callInName, member,
       key: `od:${member.group.id}:${member.id}:${look}`, ...words });
   }
@@ -358,35 +356,6 @@ export class OnDemandList {
       + `<span class="on-demand-list-model">${escapeHtml(name || "")}</span>`
       + `<span class="${OnDemandList.wordsClass(member)}"${callAttrs ? ` ${callAttrs}` : ""}`
       + `${title ? ` title="${escapeHtml(title)}"` : ""} data-od-list-words>${escapeHtml(call?.on ? call.words : member.words)}</span></span>`;
-  }
-
-  /** The line below a standing assembly's name that says the memory ceiling its machine will hold it to once it starts (issue #479): what the
-   *  machine will LET it hold, not what it holds now — a standing assembly holds nothing, and a line of «from nought to the ceiling» beside
-   *  the lanes was read as taken room (#478). The words are the Settings step's own (`RamPlanAsk.ceilingLine`, `RamPlan.ceilingWords`), asked
-   *  once through the page's OnDemandCeilings; whether it fits stays the controller's verdict, said in the line's hover. Nothing where the
-   *  page cannot ask: a viewer (the question is an administrator's, `POST /api/cell-ram-plan`), no saved config held for the assembly, or no
-   *  asking given — never a line that would say «the machine did not answer» of a question nobody sent. */
-  ceilingHtml(member) {
-    const config = this.facts?.(member.id)?.slotConfig;
-    if (!this.admin || !this.ceilings || !config) return "";
-    const line = this.ceilings.line(String(this.node.id ?? ""), member.id, config);
-    const id = OnDemandCeilings.idOf(String(this.node.id ?? ""), member.id);
-    return `<div class="on-demand-list-why" data-od-ceiling="${escapeHtml(id)}" data-t="on-demand-list-ceiling" data-t-id="${escapeHtml(member.id)}"`
-      + `${OnDemandList.ceilingMarks(line)}><span data-od-ceiling-words>${escapeHtml(OnDemandList.ceilingText(line))}</span></div>`;
-  }
-
-  /** What the line says: the sentence of whose the ceiling is and what the machine lets the assembly hold (`ceilingWords().sized`), or the
-   *  state's own word where there is no ceiling. The short «memory ceiling 8.3 GB» would read as a figure of the lane. */
-  static ceilingText(line) {
-    return OnDemandCeilings.ceilingText(line);
-  }
-
-  /** The marks a ceiling line wears and rewrites with its answer: the state, whose the figure is (`data-t-whose`: named, need, promise or
-   *  share — the operator's own, the machine's sum of weighed parts, a promise with room above it, the machine's share) and the whole of its
-   *  words in the hover. */
-  static ceilingMarks(line) {
-    const whose = line.words?.whose;
-    return ` data-t-state="${escapeHtml(line.state)}"${whose ? ` data-t-whose="${escapeHtml(whose)}"` : ""}${line.title ? ` title="${escapeHtml(line.title)}"` : ""}`;
   }
 
   /** One the fleet no longer has keeps a line below its name: there is no assembly page with a press to take it out (issue #335). */

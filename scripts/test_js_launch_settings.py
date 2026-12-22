@@ -369,7 +369,7 @@ shelf.hover(null);
   const panelSource = readFileSync(new URL('../static/js/launch-settings.js', import.meta.url), 'utf8');
   const planSource = readFileSync(new URL('../static/js/ram-plan.js', import.meta.url), 'utf8');
   assert.ok(panelSource.includes('.ceilingLine()') && planSource.includes('this.plan.ceilingWords()') && !panelSource.includes('formatSizeGb'),
-    'issue #207, #479: the node\'s line is the asking\'s ceilingLine() (ceilingWords() inside it) — the list of the on-demand groups says its states through the same one; no second arithmetic of the ceiling lives in the page (it would be a second copy of the fact)');
+    'issue #207: the node\'s line is the asking\'s ceilingLine() (ceilingWords() inside it); no second arithmetic of the ceiling lives in the page (it would be a second copy of the fact)');
 }
 // A stored block is per model, shared with another machine, and cannot be bypassed by a direct pick or carry's put. The engine IDs are
 // the grid's cards (issue #720): the contract's four and one each for an engine of its own weights, one with no editor tab and one that
@@ -669,6 +669,22 @@ assert.equal(await editor.save(),true);assert.equal(saved,1);assert.equal(writte
   assert.ok(vllm.pick('engine','E2') && vllm.launchAliases()?.number==='E2' && vllm.launchAliases()?.fromCommands===true);
   assert.deepEqual([vllm.underValues(),vllm.defaultValues()],[{},{}],
     '#651 R2, negative: an engine outside llama.cpp\'s config, on an ID of values with the roles\' aliases, gets no default of the caravan and no window of 0');
+  // #653: the yellow line of a new assembly on vLLM with its usual settings, the window and the requests at once. The words are the ones a
+  // person reads: with the list of vLLM's flags read, none is said unknown; with a flag the list lacks, that flag alone; with a help that
+  // was no list (the scout says it failed) or none at all, the flags are not known, and nothing is said against any of them.
+  vllm.addParameters({context:32768,parallel:4});
+  const warned=(row)=>{
+    vllm.flags=row===undefined?{}:{box:{vllm:row}};
+    const said=vllm.panel.html().match(/<p class="launch-sub">([^<]*build[^<]*)<\/p>(?:<p class="launch-warning">([^<]*)<\/p>)?/);
+    return [said?.[1],said?.[2]];
+  };
+  const LIST=['--gpu-memory-utilization','--help','--max-model-len','--max-num-seqs'];
+  assert.deepEqual(warned({state:'read',flags:LIST}),[en.launchFlagsHost,undefined],'#653: vLLM knows its usual settings, and no yellow line says otherwise');
+  assert.deepEqual(warned({state:'read',flags:LIST.filter(flag=>flag!=='--max-num-seqs')}),
+    [en.launchFlagsHost,'The checked build does not know --max-num-seqs. The assembly may fail to start.'],
+    '#653: a flag the engine really lacks is named, as before, and it alone');
+  assert.deepEqual([warned({state:'failed',error:'its help shows the way to the list'}),warned({state:'absent'}),warned(undefined)],
+    Array(3).fill([en.launchFlagsUnread,undefined]),'#653, negative: where the list was not read, the flags are not known, and no yellow line stands');
   const llama=fresh();
   llama.html(line,'box',{runners:{rows,gate:()=>({ok:true})}});
   assert.ok(llama.pick('engine','E1'));

@@ -786,51 +786,14 @@ out.bind = { listeners: listeners.length, afterShown, afterHidden, afterFull, af
   chartListeners[0]({ preventDefault() {}, target: { closest: (sel) => (sel === "[data-machine-chart]" || sel === "[data-machine-pick]" ? { dataset: { machineChart: "node:h:gpu", machinePick: "c22020" } } : null) } });
   out.chartClick = [charts, cp.cellId];
 }
-// The pointer on a holder: its pieces lit on every lane, its line drawn, the rest stepped back.
 {
-  const lightEl = (owner) => { const e = { dataset: { laneOwner: owner }, on: new Set() }; e.classList = { toggle: (c, on) => (on ? e.on.add(c) : e.on.delete(c)) }; return e; };
-  const owned = ["c22020", "c22001", "c22020"].map(lightEl);
-  const rack = { dataset: {}, on: new Set(), querySelectorAll: () => owned };
-  rack.classList = { toggle: (c, on) => (on ? rack.on.add(c) : rack.on.delete(c)) };
-  const lightRoot = { querySelector: (sel) => (sel === "[data-machine-head]" ? rack : null) };
-  const lp = new M.MachinePick();
-  const state = () => [rack.dataset.laneLit, rack.on.has("is-lighting"), owned.map((e) => e.on.has("is-lit"))];
-  lp.light(lightRoot, "c22020");
-  const lit = state();
-  let touched = 0;
-  rack.querySelectorAll = () => { touched += 1; return owned; };
-  lp.light(lightRoot, "c22020");
-  const again = touched;
-  lp.light(lightRoot, "c22001");
-  const other = state();
-  lp.light(lightRoot, "");
-  const off = state();
-  lp.light({ querySelector: () => null }, "c22020");
-  // The listeners: a pointer on a holder and off it, and none during a drag.
-  const lightListeners = {};
-  const bodyCls = new Set();
-  const ldoc = { documentElement: { classList: { contains: (c) => bodyCls.has(c) } }, addEventListener: (type, fn) => { lightListeners[type] = fn; }, querySelector: lightRoot.querySelector };
-  const lb = new M.MachinePick();
-  lb.bindLight(ldoc);
-  const over = (owner) => lightListeners.mouseover({ target: { closest: () => (owner ? { dataset: { laneOwner: owner } } : null) } });
-  over("c22001");
-  const onOwner = rack.dataset.laneLit;
-  over("");
-  const offOwner = rack.dataset.laneLit;
-  over("c22001");
-  lightListeners.mouseout({ relatedTarget: {} });
-  const stays = rack.dataset.laneLit;
-  lightListeners.mouseout({ relatedTarget: null });
-  const leftPage = rack.dataset.laneLit;
-  bodyCls.add("machine-dragging");
-  over("c22020");
-  out.light = { lit, again, other, off, onOwner, offOwner, stays, leftPage, dragging: rack.dataset.laneLit };
+  const owned = (owner) => { const e = { dataset: { laneOwner: owner }, on: new Set() }; e.classList = { toggle: (c, on) => (on ? e.on.add(c) : e.on.delete(c)) }; return e; };
   // A chosen cell's line is drawn, without a drawing of the board.
-  const lines = ["c22020", "c22001"].map(lightEl);
+  const lines = ["c22020", "c22001"].map(owned);
   const sp = new M.MachinePick();
   sp.cellId = "c22001";
   sp.show({ querySelectorAll: (sel) => (sel === "i[data-lane-owner]" ? lines : []) });
-  out.light.shown = lines.map((e) => e.on.has("is-shown"));
+  out.shownLines = lines.map((e) => e.on.has("is-shown"));
 }
 // The chosen cell's row is brought into sight, by as little as it takes; letting the cell go brings nothing.
 {
@@ -1108,10 +1071,7 @@ const page3 = drawn(head);
 live2.patch({ querySelector: (sel) => (sel === "[data-machine-map]" ? page3 : null) }, measured);
 out.inPlace.reshaped = [page2.writes.map, page3.writes.map];
 
-// The rack: one scale for the lanes, words beside each bar, one line sewing a cell's pieces together.
-const scale = (cards, ram) => { const s = new M.RackScale(cards, ram); return [s.track, s.ramBar, s.shared, cards.map((c) => s.cardBar(c))]; };
-out.scale = { machine: scale([24, 31.8], 60.5), hugeRam: scale([24], 256), smallRam: scale([24], 16), noCards: scale([], 60.5), noRam: scale([24, 32], 0),
-              unknownCard: scale([0, 24], 60.5), equal: scale([32], 32), justOn: scale([24], 38.7) };
+// The rack: how long its bars are (every rule of it: test_js_rack_scale.py), words beside each bar, one line sewing a cell's pieces together.
 out.rack = { card0: { rack: lanes[0].rack, notes: lanes[0].notes, links: lanes[0].links },
              card1: { rack: lanes[1].rack, notes: lanes[1].notes, links: lanes[1].links },
              ram: { rack: lanes[2].rack, notes: lanes[2].notes, links: lanes[2].links },
@@ -2591,24 +2551,12 @@ def launch_of(html, cell_id):
 
 
 def section_rack(got):
-    print("стойка: одна шкала, подписи, линия:")
-    s = got["scale"]
-    check(s["machine"] == [52.56, 100, True, [39.67, 52.56]],
-          "3090, 5090 и 60,5 ГБ ОЗУ: самая большая карта 52,56% строки, 3090 короче 5090 в той же шкале, ОЗУ на всю строку — шкала общая")
-    check(s["hugeRam"] == [38, 100, False, [38]],
-          "boundary: ОЗУ 256 ГБ при карте 24 — карта не уже 38%, а ОЗУ в свою шкалу (и говорит об этом shared=false), а не брусок в палец")
-    check(s["smallRam"] == [62, 41.33, True, [62]],
-          "boundary: карта больше ОЗУ — карта не шире 62%, ОЗУ короче в той же шкале")
-    check(s["noCards"] == [100, 100, True, []], "negative: карт нет — ОЗУ на всю строку")
-    check(s["noRam"] == [62, 100, True, [46.5, 62]], "negative: ОЗУ не сказана — карты не шире 62%, её бруска всё равно нет")
-    check(s["unknownCard"] == [39.67, 100, True, [39.67, 39.67]], "negative: размер карты не сказан — в шкалу не идёт")
-    check(s["equal"] == [62, 62, True, [62]], "boundary: карта и ОЗУ равны — и брусок ОЗУ той же длины: шкала общая")
-    check(s["justOn"] == [62, 99.98, True, [62]], "boundary: ОЗУ на шкале ещё влезает в строку — шкала общая")
+    print("стойка: длина полос, подписи, линия:")
     r = got["rack"]
     # Two cells lie on the cards and on the RAM's lane (issue #175), so the rack has two lines to sew, one per cell that lies on several lanes.
-    check(r["card0"]["rack"] == {"bar": 39.67, "slots": 2} and r["card1"]["rack"] == {"bar": 52.63, "slots": 2},
-          f"карта: своя длина на общей шкале, линия каждой сборке, что лежит на нескольких полосах (получено {r['card0']['rack']})")
-    check(r["ram"]["rack"] == {"bar": 100, "slots": 2}, "ОЗУ: брусок на всю строку той же шкалы")
+    check(r["card0"]["rack"] == {"bar": 75.37, "slots": 2} and r["card1"]["rack"] == {"bar": 100, "slots": 2},
+          f"карта: длина по её объёму, линия каждой сборке, что лежит на нескольких полосах (получено {r['card0']['rack']})")
+    check(r["ram"]["rack"] == {"bar": 100, "slots": 2}, "ОЗУ: брусок на всю строку")
     n0 = r["card0"]["notes"]
     check([n["name"] for n in n0] == ["Xorg", "other processes", "gemma-4-12B-it", "Hermes-4-70B"],
           f"подпись у каждой ячейки на карте в порядке блоков, названа, как её называет доска, без порта, и чужой процесс от 1 ГБ (получено {[n['name'] for n in n0]})")
@@ -2738,8 +2686,9 @@ def section_rack(got):
           and m3[0]["valAttrs"] == 'data-node-metric-val="h1:gpu:3"' and m3[1]["sparkAttrs"] == 'data-node-metric-spark="h1:mem:3"' and m3[2]["valAttrs"] == 'data-node-metric-val="h1:power:3"',
           "у карты свои загрузка, память и мощность, с ключами монитора; нажатие открывает график машины")
     check([x["word"] for x in m4] == ["—", "—", "—"], "negative: что карта не сказала, то прочерк, а не ноль")
-    check([x.get("word") for x in mr] == ["12.6%", "13.2%", None] and mr[0]["valAttrs"] == 'data-node-metric-val="h1:cpu"' and mr[1]["valAttrs"] == 'data-node-metric-val="h1:ram"' and mr[2] == {} and "data-machine-chart" not in mr[0]["attrs"],
-          "у RAM загрузка процессора и занятая память; negative: мощности у неё нет, ячейка пустая")
+    check([x.get("word") for x in mr] == ["—", "13.2%", None] and mr[0]["valAttrs"] == 'data-node-metric-val="h1:cpu"' and mr[1]["valAttrs"] == 'data-node-metric-val="h1:ram"' and mr[2] == {} and "data-machine-chart" not in mr[0]["attrs"],
+          "у RAM загрузка процессора и занятая память; negative: монитор её не измерил — прочерк, а не среднее за минуту (#653, test_js_cpu_load.py); "
+          "мощности у неё нет, ячейка пустая")
     check('data-machine-chart="node:h1:vram" data-t="machine-map-total" data-t-id="vram"><span data-node-metric-val="h1:vram">—</span>' in r["totals"] and "All cards" in r["totals"], "итог по всем картам — в строке шапки страницы, с теми же ключами монитора, что и раньше")
     check(r["noTotals"] == "", "negative: карт нет — итога нет")
     check(r["speed"] == ["38", "", "", ""] and r["speedRow"] == "52", "скорость модели в её строке, только пока она отвечает; negative: удержанная скорость и не сказанная — пусто")
@@ -3484,8 +3433,8 @@ def main():
           and "ui-lane-bar" not in got["blindHtml"] and "&lt;b&gt;" in got["blindHtml"] and "<b>" not in got["blindHtml"],
           "negative: объём карты не сказан — полосы нет вовсе (пустая читалась бы как свободная карта), «свободно» нет, причина сказана; "
           "имя карты экранировано")
-    check(b[1]["total"] is None and b[1]["foot"] == "the scout does not report the RAM" and b[1]["side"] == "",
-          "negative: RAM не сказана — тоже без полосы и со словами почему; загрузки CPU нет — нет и подписи")
+    check(b[1]["total"] is None and b[1]["foot"] == "the scout does not report the RAM" and b[1]["side"] == "CPU —",
+          "negative: RAM не сказана — тоже без полосы и со словами почему; загрузки CPU никто не измерил — у имени прочерк, а не пусто")
     w = got["waitingLanes"]
     check([lane[0] for lane in w] == ["GPU 0", "RAM"] and all(lane[2] == got["en"]["computeWaiting"] for lane in w)
           and all(lane[3].endswith(' data-t-state="waiting"') for lane in w),
@@ -3499,7 +3448,7 @@ def main():
 
     print("полоса RAM:")
     r = got["ram"]
-    check(r["label"] == "RAM" and r["side"] == "60.5 GiB · CPU 1.2%" and r["free"] == "51.7 free" and r["total"] == 60.5,
+    check(r["label"] == "RAM" and r["side"] == "60.5 GiB · CPU —" and r["free"] == "51.7 free" and r["total"] == 60.5,
           "RAM: объём и загрузка процессора рядом, свободно справа")
     check(got["ramRoom"] == [{"total": "60.5", "free": "51.7"}, {"total": "60.5", "free": None}, {"total": None, "free": None}, {"total": "8.0", "free": "0.0"}],
           "issue #281: RAM машины целиком — всего и свободно, для строки объёма узла «Место»; negative: не сказанное занятое или объём — null "
@@ -3541,8 +3490,9 @@ def main():
           f"issue #98: подсказка её блока — имя страницы, сколько держит здесь и что делает запуск (получено {lm['blockTitle']!r})")
     check(lm["pair"] == [["other", 264, False, None, "other"], ["c9427d2e2", 31636, True, 2, None]],
           f"negative: незамеренная ячейка в пути не занимает цвет — замеренная за ней берёт следующий после работающих (получено {lm['pair']})")
-    check(lm["unmeasured"] == [False, ["c9427d2e2", "≈22.7 GiB", "GPU 0", "estimate"]] and lm["copying"] is False,
-          "negative (issue #98): незамеренная ячейка в пути — ни одного блока (нечего рисовать), строка — оценка, как прежде; копирующая модель — "
+    check(lm["unmeasured"] == [False, ["c9427d2e2", "", "GPU 0", "estimate"]] and lm["copying"] is False,
+          "negative (issue #98): незамеренная ячейка в пути — ни одного блока (нечего рисовать); её движок берёт всю свободную память карты, а замера "
+          "прошлых запусков нет — числа в строке нет (issue #653: раньше там стояло свободное место карты, ≈22.7); копирующая модель — "
           "процесса нет, цифры отчёта не её — блока нет")
     check(lm["llama"] == [[["other", 500, False, None, "other"], ["c22030", 600, True, 1, None]], [["other", 31900, False, None, "other"]],
                           [["other", 43.1, False, None, "other"], ["c22030", 9, True, 1, "service"]]],
@@ -3810,16 +3760,9 @@ def main():
           "элемент без кнопки обведён без aria-pressed, кнопка говорит «нажата»; negative (вариант Б, 2026-11-08): список моделей о выборе ячейки "
           "не слышит — выбор модели за ячейкой не ходит")
     bn = got["bind"]
-    check(bn["listeners"] == 5, "привязан дважды — слушает один раз: нажатие, Escape, два указателя и прокрутку списка у стойки")
+    check(bn["listeners"] == 9, "привязан дважды — слушает один раз: нажатие, Escape, прокрутку списка у стойки и шесть событий подсветки (lane-light.js)")
     check(got["chartClick"] == [["node:h:gpu"], ""], "нажатие на показатель открывает график, ячейку не выбирает: слушатель общий, полосы пишутся заново между перерисовками")
-    lt = got["light"]
-    check(lt["lit"] == ["c22020", True, [True, False, True]], "указатель на ячейке: её куски подсвечены на всех полосах, стойка знает, что идёт подсветка")
-    check(lt["again"] == 0, "negative: та же ячейка под указателем — страницу не трогаем на каждое движение")
-    check(lt["other"] == ["c22001", True, [False, True, False]], "другая ячейка: подсветка переходит")
-    check(lt["off"] == ["", False, [False, False, False]], "указатель ушёл: всё как было")
-    check([lt["onOwner"], lt["offOwner"], lt["stays"], lt["leftPage"]] == ["c22001", "", "c22001", ""], "слушатели: на ячейке, мимо, уход на другой элемент ничего не значит, уход со страницы снимает")
-    check(lt["dragging"] == "", "negative: во время перетаскивания подсветка молчит: на полосах план")
-    check(lt["shown"] == [False, True], "линия выбранной ячейки рисуется без перерисовки доски")
+    check(got["shownLines"] == [False, True], "линия выбранной ячейки рисуется без перерисовки доски")
     check(bn["afterShown"] == ["c22020", 0], "щелчок по блоку — выбор и показ на месте: окно ячейки в странице есть, доска не перерисована")
     check(bn["afterHidden"] == ["c22001", 1, ["machine-map-block:c22001"]],
           "окна выбранной в странице нет (список прячет её фильтром) — доска рисуется заново: выбранная ячейка тогда остаётся в списке; "

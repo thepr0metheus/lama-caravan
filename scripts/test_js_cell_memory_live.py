@@ -23,6 +23,9 @@ nothing on any more says the dash.
 topology-render.js and topology-nodes.js are loaded for real with cell-memory.js, cell-window.js, card-rows.js and i18n; the neighbours that
 draw no cell are stubs. The words the pins expect are read out of static/js/i18n/en.js.
 
+#653: where the report says no memory limit of the cell, every place of it says why by its machine — a scout before 2.50, macOS, or that nobody
+knows —, and the next report writes the words again.
+
 Run: python3 scripts/test_js_cell_memory_live.py
 """
 import json
@@ -162,6 +165,12 @@ const MEMORY = (html) => {
     cards: [...h.matchAll(/<span class="cw-mem-figure"[^>]*>([^<]*)<\/span>/g)].map((x) => unesc(x[1])),
   };
 };
+// Why the report says no memory limit of the cell (#653), wherever a drawing says it: the tip of each chip of the charge, then the words under
+// the figure of the window's tile.
+const LIMIT = (html) => [
+  ...[...String(html).matchAll(/data-t="cell-mem-limit"[^>]* title="([^"]*)"/g)].map((x) => unesc(x[1])),
+  ...[...String(html).matchAll(/data-t-id="[^"]*:scope"><span class="cw-tile-label">[^<]*<\/span><span class="cw-tile-value"[^>]*>[^<]*<\/span><span class="cw-tile-sub"[^>]*>([^<]*)<\/span>/g)].map((x) => unesc(x[1])),
+];
 const words = (badge) => unesc((badge.match(/>([^<]*)<\/span>$/) || [])[1] || "");
 const stateOf = (badge) => (badge.match(/data-t-state="(\w+)"/) || [])[1] || "";
 const titleOf = (badge) => unesc((badge.match(/ title="([^"]*)"/) || [])[1] || "");
@@ -178,6 +187,7 @@ const follow = (first, next, fold = true, node = NODE) => {
 GPU_TIP = en("vramChipTitle")
 HELD, UNKNOWN, NONE = en("cwMemHeld"), en("cwMemUnknown"), en("cwMemNone")
 RAM_TIP, UNKNOWN_TIP = en("cellRamTitle"), en("cellMemUnknownTitle")
+OLD_SCOUT, NOT_KNOWN, ON_MAC = en("cellMemLimitOldScout"), en("cellMemLimitUnknown"), en("cellMemLimitMac")
 
 PINS = [
     ("line_follows_the_report",
@@ -249,6 +259,32 @@ PINS = [
      '[follow(CELL({ phase: "stopped", modelSizeBytes: 7.5 * GIB, ...EARLY }), CELL({ phase: "stopped", modelSizeBytes: 7.5 * GIB, ...LATER })).writes]',
      "[0]",
      "negative: a parked cell's line and window are not written at all — its estimate is redrawn with the lane, when its phase changes"),
+    ("the_limit_says_why_it_is_not_known",
+     "",
+     '[["linux", "2.8.1"], ["linux", "2.80.0"], ["darwin", "2.80.0"]].map(([platform, scoutVersion]) => {'
+     ' const node = { ...NODE, platform, scoutVersion }, cell = CELL({ phase: "running", ...EARLY }), next = CELL({ phase: "running", ...LATER });'
+     ' const page = parse(draw(cell, true, node)); tick(page, next, node);'
+     ' const said = [LIMIT(draw(cell, true, node)), LIMIT(draw(cell, false, node)), LIMIT(page.html())];'
+     ' return [said.map((words) => words.length), [...new Set(said.flat())]]; })',
+     json.dumps([[[2, 1, 2], [OLD_SCOUT]], [[2, 1, 2], [NOT_KNOWN]], [[2, 1, 2], [ON_MAC]]], ensure_ascii=False),
+     "#653: the folded line's chip and its window's tile, the full card's chip, and both again after a report say one sentence — the scout's age "
+     "where its scout is before 2.50, that macOS gives no limit on a Mac, and else only that the limit is not known"),
+    ("a_new_scout_takes_the_blame_away",
+     "",
+     '(() => { const old = { ...NODE, platform: "linux", scoutVersion: "2.8.1" }, cell = CELL({ phase: "running", ...LATER });'
+     ' const page = parse(draw(cell, true, old)); const before = LIMIT(page.html()); tick(page, cell, { ...old, scoutVersion: "2.80.0" });'
+     ' return [before, LIMIT(page.html())]; })()',
+     json.dumps([[OLD_SCOUT] * 2, [NOT_KNOWN] * 2], ensure_ascii=False),
+     "the machine took a new scout while the page stood: the next report writes the chip's tip and the tile's words again"),
+    ("an_engine_cell_says_why_too",
+     'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "ollama", engineCell: true, labelKey: "engineOllama" }] });',
+     '(() => { const node = { ...NODE, platform: "darwin", scoutVersion: "2.80.0", engines: [{ kind: "ollama", label: "Ollama", port: 11434, listen: "network",'
+     ' state: "ok", version: "0.12.3", api: "", pids: [5100], ramBytes: 1288490189,'
+     ' models: [{ name: "qwen3:8b", loaded: true, memBytes: 5 * GIB, vramBytes: 4 * GIB, params: "8.2B", quant: "Q4_K_M" }] }] };'
+     ' const cell = CELL({ phase: "running", model: "", modelPath: "", slotConfig: { RUNNER: "ollama", ENGINE_MODEL: "qwen3:8b", ENGINE_PORT: "11434" } });'
+     ' return [...new Set(LIMIT(draw(cell, true, node)))]; })()',
+     json.dumps([ON_MAC], ensure_ascii=False),
+     "a cell in an engine takes the same words: its figures are the engine's, its machine is its own"),
     ("an_engine_cell_keeps_its_engines_figures",
      'st.setState({ ...st.state, runners: [{ id: "llama-server", tokenContext: true }, { id: "ollama", engineCell: true, labelKey: "engineOllama" }] });'
      ' globalThis.__eng = { ...NODE, engines: [{ kind: "ollama", label: "Ollama", port: 11434, listen: "network", state: "ok", version: "0.12.3", api: "",'

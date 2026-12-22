@@ -2,6 +2,7 @@
 
 pub mod assignments;
 pub mod board_proxy;
+mod card_names;
 pub mod changes;
 pub mod nodes;
 pub mod server;

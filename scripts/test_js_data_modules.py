@@ -45,8 +45,8 @@ const out = {};
 """
 
 PINS = [
-    ("langs_six_unique_english_first", '', '[D.LANGS.length, D.LANGS[0].code, new Set(D.LANGS.map((l) => l.code)).size, D.LANGS.every((l) => l.code && !("emoji" in l) && l.label), globalThis.__initialKeys]', '[6,"en",6,true,["en"]]',
-     "шесть языков без повторов, английский первым и единственный загруженный при импорте"),
+    ("langs_six_unique_english_first", '', '[D.LANGS.map((l) => `${l.code} ${l.emoji} ${l.label}`), globalThis.__initialKeys]', '[["en ☕ English","zh 🐼 中文","es 🥘 Español","de 🥨 Deutsch","ru 🪆 Русский","ar 🕌 العربية"],["en"]]',
+     "шесть языков без повторов, английский первым и единственный загруженный при импорте; у каждого своя картинка для списка языков (#700)"),
     ("load_unknown_or_empty_falls_back", '', 'await (async () => [await D.loadLanguage("zz"), await D.loadLanguage(""), await D.loadLanguage(null), "zz" in D.messages])()', '["en","en","en",false]', "negative: неизвестный, пустой и null — «en», ничего не загружено"),
     ("load_known_once", '', 'await (async () => { const a = await D.loadLanguage("de"); const t1 = D.messages.de; const b = await D.loadLanguage("de"); return [a, b, t1 === D.messages.de, typeof D.messages.de.saved, D.messages.de.saved !== D.messages.en.saved]; })()', '["de","de",true,"string",true]',
      "известный код: таблица загружена один раз (повтор отдаёт тот же объект), строки свои, не английские"),

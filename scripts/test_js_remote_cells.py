@@ -1523,6 +1523,16 @@ PINS = [
      ' const ok = await rc.CELL_FORM.save(); return [ok, heard, calls().map((c) => c.path)]; })()',
      json.dumps([True, [[False, "m/model.gguf"]], ["/api/topology/server-cell/save-config"]]),
      "the tab's Apply is the form's own save: it saves, answers true, and the save is heard with the config sent — which carries no PORT"),
+    # #653: the board's row says the card the build is on since then. The folder of a backup is still named by the machine's first card, as
+    # every folder kept before it is: the save sends that name, not the row's.
+    ('backup_save_names_the_machines_first_card',
+     KEPT_CELLS + ' const box = st.topology.hosts[0]; box.gpus = [{ index: 0, name: "RTX 3090" }, { index: 1, name: "RTX 5090" }];'
+     ' st.topology.nodes[0].servers[0].gpuName = "RTX 5090"; rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": { value: "m/model.gguf" } });'
+     ' globalThis.__stubReturns["dialogs.appPrompt"] = async () => "night"; globalThis.__fetchCalls.length = 0;',
+     'await (async () => { await rc.snapshotRemoteConfig("h1"); const sent = calls().find((c) => c.path.endsWith("/configs/save"));'
+     ' const { hostId, gpuName, name } = JSON.parse(sent.body); return [hostId, gpuName, name]; })()',
+     json.dumps(["h1", "RTX 3090", "night"]),
+     "сохранение настроек в резервную копию шлёт имя первой карты машины — имя папки прежнее, хотя строка доски называет карту сборки"),
     ('cellform_save_refused_or_declined_is_false',
      KEPT_CELLS + ' rc.CELL_FORM.fill("c22013"); F({ "tr-MODEL_FILE": { value: "m/model.gguf" } }); globalThis.__fetchCalls.length = 0;',
      'await (async () => { const heard = []; rc.CELL_FORM.on("saved", () => heard.push(1));'

@@ -367,6 +367,22 @@ button.ui-row-name:focus-visible { outline: 2px solid var(--ui-act-strong); outl
 .ui-lane-limit--hard { inset-block-end: 2px; }
 .ui-lane-limit--hard::after { inset-block-end: 0; }
 .ui-lane-limit.is-off-scale::after { content: none; }
+/* The words of the limits, each ending where its line ends, in the room between this bar and the next (#653): they take no height of the lane, and
+   the bar, which cuts off what passes its edge, does not hold them. A word longer than its line begins further left, never past the bar's end. */
+.ui-lane-under { position: absolute; inset-inline: 0; inset-block-start: 100%; z-index: 4; pointer-events: none; }
+.ui-lane-limit-words {
+  display: grid;
+  grid-template-columns: minmax(max-content, var(--limit-a));
+  column-gap: var(--ui-s3);
+  font: 500 var(--ui-fs-label)/1.2 var(--ui-font);
+  color: var(--ui-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ui-lane-limit-words:has(> :nth-child(2)) {
+  grid-template-columns: minmax(max-content, var(--limit-a)) minmax(max-content, calc(var(--limit-b) - var(--limit-a) - var(--ui-s3)));
+}
+.ui-lane-limit-words > span { justify-self: end; background: var(--ui-surface); }
 .ui-lane-blk {
   box-sizing: border-box;
   flex: none;
@@ -438,10 +454,10 @@ button.ui-lane-blk:focus-visible { outline: 2px solid var(--ui-act-strong); outl
    dashes — it is going, and it is still its own, never other processes, until its machine frees it. */
 .ui-lane-blk.is-freeing { opacity: .6; outline: 2px dashed var(--ui-text); outline-offset: -3px; }
 .ui-lane-foot { font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); color: var(--ui-muted); }
-/* A lane on a rack (machine-head.js MachineRack, the owner's choice Д1, 2026-11-02): one thin row — its name, how much is free, its bar on
-   the rack's one scale, and the lines that sew one cell's pieces together. A row of a set height keeps the bar's middle at --lane-mid,
-   where a cell's line meets its piece. Its columns are the rack's (`.ui-lanes` below); --lane-who and --lane-room are the rack's own
-   (machine.css). */
+/* A lane on a rack (machine-head.js MachineRack, the owner's choice Д1, 2026-11-02): one thin row — its name, how much is free, its bar, as
+   long as the lane says (`--lane-bar`, rack-scale.js), and the lines that sew one cell's pieces together. A row of a set height keeps the
+   bar's middle at --lane-mid, where a cell's line meets its piece. Its columns are the rack's (`.ui-lanes` below); --lane-who and
+   --lane-room are the rack's own (machine.css). */
 .ui-lane-c { --lane-c: var(--ui-series-1); }
 .ui-lane-c--s2 { --lane-c: var(--ui-series-2); }
 .ui-lane-c--s3 { --lane-c: var(--ui-series-3); }
@@ -561,6 +577,8 @@ button.ui-lane-blk:focus-visible { outline: 2px solid var(--ui-act-strong); outl
 .ui-lane-link.is-up.is-here::after { top: calc(var(--lane-mid) - 4px); }
 /* Of all the lines only what is planned, chosen or under the pointer: the colours and the list say the rest. */
 .ui-lane-link:not(.ui-lane-c--estimate, .is-shown, .is-lit), .ui-lane-lead:not(.ui-lane-c--estimate, .is-shown, .is-lit) { display: none; }
+/* The limits of the RAM belong to the pointer alone: three builds' lines lay on one another and said nobody's (#653). */
+.ui-lane-limit:not(.is-lit), .ui-lane-limit-words:not(.is-lit) { display: none; }
 /* A handle: how much of the planned model lies on this device. Filled where it holds a piece, hollow where it can be given one. */
 .ui-lane-grip {
   position: absolute;
@@ -707,7 +725,7 @@ button.ui-legend-cap:focus-visible { outline: 2px solid var(--ui-act-strong); ou
   font: 500 var(--ui-fs-fact)/1.4 var(--ui-font);
   white-space: normal;
 }
-/* A pointer on a holder, in the list or on a block: its pieces and its line stay, the rest step back (MachinePick.light). */
+/* A pointer on a holder, in the list or on a block: its pieces and its line stay, the rest step back (lane-light.js). */
 .is-lighting .ui-lane-blk:not(.is-lit), .is-lighting .ui-legend-row:not(.is-lit) { opacity: .35; }
 /* Narrower, the little charts go, the figures stay; the list goes under the lanes (machine.css); too narrow for a row, the bar under its
    name and the figures under the bar, on no lines. The little charts take 140 px of a row (176 until 2026-11-08), so they stay only where the

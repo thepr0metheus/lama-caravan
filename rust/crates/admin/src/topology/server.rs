@@ -1,5 +1,6 @@
 //! The fleet's cells as the board draws them.
 
+use super::card_names::StartCards;
 use crate::app::App;
 use crate::common::window::Windows;
 use crate::config::args::LlamaArgs;
@@ -101,7 +102,8 @@ impl<'app> TopologyServer<'app> {
             // absent-ok: a build that names no draft type shows none.
             "specType": BuildRoles::of(runner.row(), &config).word(AliasRole::DraftType).unwrap_or_default(),
             "status": {"phase": phase}, "service": "", "gpuIndexes": [], "isRemote": true, "isController": false, "isSlot": true,
-            "clientId": host_id, "clientIp": ip, "gpuName": Self::gpu_name_of(client), "modalities": null, "phase": phase,
+            "clientId": host_id, "clientIp": ip,
+            "gpuName": reading.starts.name(cell, Some(slot), client), "modalities": null, "phase": phase,
             "downloadedBytes": 0, "totalBytes": 0, "downloadingFile": "",
             "ctxMax": self.slot_ctx_max(&config, trained), "ctxServed": null, "ctxTrained": trained,
             "modelSizeBytes": Self::file_of(&model_path, reading.models_dir, reading.locations, self.app),
@@ -182,7 +184,7 @@ impl<'app> TopologyServer<'app> {
     /// line as the build window reads it (`ownLine`, `OwnLine::form`): whether its start is refused now and why, at every reading — the
     /// board withholds such a start and says why (the review of !1202, finding 4). The last refused start stays `startRefusal`, history.
     fn fleet_servers(&self, config: &BuildFields) -> Vec<Value> {
-        let (hosts, slots, lines) = self.app.admin.change(|doc| {
+        let (hosts, slots, lines, starts) = self.app.admin.change(|doc| {
             let (hosts, mut slots) = {
                 let mut topology = Topology::of(doc);
                 (topology.hosts().clone(), topology.slots().clone())
@@ -196,7 +198,7 @@ impl<'app> TopologyServer<'app> {
                     Coerce::put(slot, "config", Value::Object(EngineIds::slot_config(doc, &self.app.runners, slot).into_map()));
                 }
             }
-            (hosts, slots, lines)
+            (hosts, slots, lines, StartCards::read(self.app, doc))
         });
         let models_dir = self.app.models_dir_of(config);
         let locations = ModelList::locations(self.app, false);
@@ -207,6 +209,7 @@ impl<'app> TopologyServer<'app> {
             locations: &locations,
             fresh_report: &fresh_report,
             quant_words: &ModelCheckpoints::FORMAT_HINTS,
+            starts: &starts,
         };
         let mut servers = Vec::new();
         let mut live_cells: Vec<String> = Vec::new();
@@ -279,6 +282,8 @@ struct ServerReading<'read> {
     locations: &'read Locations,
     fresh_report: &'read Value,
     quant_words: &'read [&'read str],
+    /// Where each kept build's start goes.
+    starts: &'read StartCards<'read>,
 }
 
 #[cfg(test)]

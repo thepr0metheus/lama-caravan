@@ -139,7 +139,7 @@
 .machine-rack-list .ui-legend-more { top: auto; translate: 0 calc(-1 * var(--legend-scroll, 0px)); }
 /* Every phase one compact row (issue #69, the owner: «да, норм. И шрифт еще там можно по меньше чтобы помещалось»): the dot says the phase —
    green while it holds memory, amber on its way, hollow grey while it stands — not the cell's series colour; the name and the GB read smaller so
-   more rows fit. The lane blocks keep their series colours; a pointer still lights a row's blocks (MachinePick.light). A stopped assembly's row
+   more rows fit. The lane blocks keep their series colours; a pointer still lights a row's blocks (lane-light.js). A stopped assembly's row
    opens nothing here — a press opens the cell window, which carries its hash and let-go (issue #68). */
 .machine-rack-list .ui-legend-row { height: 18px; font-size: var(--ui-fs-label); --lane-c: var(--good); }
 .machine-rack-list .ui-legend-row .ui-legend-figure { font-size: var(--ui-fs-label); }
@@ -886,7 +886,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
   align-items: center; --lane-gap: 0px; --lane-mid: 20px; box-shadow: inset 0 -1px var(--ui-line); }
 .machine-rack-lanes .ui-lane-head { cursor: pointer; }
 .machine-rack-lanes .ui-lane-spine { height: 100%; }
-.machine-rack-lanes .ui-lane-line { --lane-bar: 100%; grid-column: 3; grid-row: 1; height: 25px; }
+.machine-rack-lanes .ui-lane-line { grid-column: 3; grid-row: 1; height: 25px; }
 .machine-rack-lanes :is(.ui-lane-free,.ui-lane-foot), .rack-facts > *, .machine-rack-lanes .ui-lane-metric, .train-caption { display: none; }
 .machine-rack-lanes .ui-lane-metrics, .machine-rack-lanes .ui-lane--rack > .ui-lane-say {
   grid-column: 5; grid-row: 1; grid-template-columns: minmax(0, 1fr); }
@@ -914,19 +914,24 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
 .rack-facts .rack-warning:not(:empty) { display: block; grid-column: 3; justify-self: end; max-width: 38%; padding: 2px var(--ui-s2);
   z-index: 3; color: var(--warn); background: var(--ui-ground); border-radius: var(--ui-r1); pointer-events: none; }
 .rack-facts .rack-warning[data-forecast]:not(:empty) { max-width: 100%; }
+/* A bar shorter than its row (#701) leaves room after its end: the warning stands there, in two lines, and covers no word of the bar. */
+.ui-lane--short { --beside: max(100% - var(--lane-bar), 70px); }
+.ui-lane--short .rack-facts .rack-warning:not(:empty) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  max-width: var(--beside); padding: 0 2px; background: var(--ui-surface); white-space: normal; text-wrap: balance; line-height: 1.1; }
 .rack-detail { position: absolute; inset: 0; z-index: 6; background: var(--ui-surface); padding: var(--ui-s3);
   overflow: auto; overflow-wrap: anywhere; font: 500 var(--ui-fs-fact)/1.4 var(--ui-font); }
 .rack-detail button { position: sticky; top: 0; }
 .rack-detail p { margin: var(--ui-s1) 0; }
-[data-train-strip] { grid-row: 1; grid-column: 3; min-width: 0; z-index: 2; pointer-events: none; }
-.train-length { position: relative; display: flex; height: 25px; overflow: hidden; border-radius: var(--ui-r2); background: var(--ui-well); }
+[data-train-strip] { position: relative; grid-row: 1; grid-column: 3; min-width: 0; z-index: 2; pointer-events: none; }
+.train-length { display: flex; width: var(--lane-bar); height: 25px; overflow: hidden; border-radius: var(--ui-r2); background: var(--ui-well); }
 .train-length:empty { display: none; }
 .train-length > span { flex: none; overflow: hidden; white-space: nowrap; text-align: center; line-height: 25px; font-weight: 600;
   background: color-mix(in srgb, var(--wagon) 32%, var(--ui-ground)); color: var(--ui-text); text-overflow: ellipsis;
   box-shadow: inset 3px 0 var(--wagon); }
-.train-length .train-caption { display: block; position: absolute; inset: 0; padding-inline: var(--ui-s2);
+.train-length .train-caption { display: block; position: absolute; inset: 0; inset-inline-end: calc(100% - var(--lane-bar)); padding-inline: var(--ui-s2);
   line-height: 25px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .ui-lane:has(.rack-warning:not(:empty)) .train-caption { inset-inline-end: 40%; }
+.ui-lane--short:has(.rack-warning:not(:empty)) .train-caption { inset-inline-end: var(--beside); }
 .machine-rack-lanes .ui-lane-heads .ui-lane-metric--whole { display: block; }
 .machine-rack-lanes .ui-lane-heads .ui-lane-metrics { width: 100%; }
 .machine-rack-lanes .has-say .rack-facts { display: none; }
@@ -956,6 +961,7 @@ html[data-board-view="machine"] { scrollbar-width: thin; }
   .machine-rack-lanes .ui-lane-blk > strong { display: none; }
 }
 .machine-rack-lanes .ui-lane:has(.train-length:not(:empty)) .ui-lane-bar,
+.machine-rack-lanes .ui-lane:has(.train-length:not(:empty)) .ui-lane-under,
 .machine-rack-lanes .ui-lane:has(.train-length:not(:empty)) .ui-lane-lead { visibility: hidden; }
 .is-forecast > .train-length, .train-wagon.is-changing { outline: 1px dashed var(--ui-act); }
 .ui-lane[data-train-target="ok"] .ui-lane-line, .train-wagon[aria-pressed="true"] { outline: 2px solid var(--ui-act); outline-offset: 1px; }

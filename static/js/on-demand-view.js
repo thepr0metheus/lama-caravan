@@ -1,7 +1,8 @@
 import { OnDemand } from "./on-demand.js";
 import { OnDemandCellRow, OnDemandRefusal } from "./on-demand-cell.js";
 import { OnDemandDrop } from "./on-demand-drop.js";
-import { OnDemandCeilings, OnDemandList, OnDemandMember } from "./on-demand-list.js";
+import { OnDemandCeilings } from "./on-demand-ceilings.js";
+import { OnDemandList, OnDemandMember } from "./on-demand-list.js";
 import { BOARD_VIEW } from "./board-view.js";
 import { ACTIVITY_SEEN } from "./topology-activity.js";
 import { appConfirm } from "./dialogs.js";
@@ -52,8 +53,9 @@ export class OnDemandView {
    *  before initialization" — the trap of issue #206 (machine-build.js `panel`). The late answer is the same object the early one would be. */
   get drop() { return this._drop ??= new OnDemandDrop(this); }
 
-  /** Where the ceilings of the standing rows are asked and kept (issue #479), made on first use for the same reason as `drop`: the ring of imports. */
-  get ceilings() { return this._ceilings ??= new OnDemandCeilings({ doc: this.doc, redraw: () => this.redraw() }); }
+  /** Where what the controller says of the assemblies that stand is asked and kept (their RAM limit, what their start reserves), made on first use
+   *  for the same reason as `drop`: the ring of imports. */
+  get ceilings() { return this._ceilings ??= new OnDemandCeilings({ redraw: () => this.redraw() }); }
 
   /** What the start of assembly `cellId` ("" — the launch being built) of `config` reserves on a card of machine `node` and in its memory,
    *  `{ card, ram }`, from the same asking (OnDemandCeilings.reserve, #574); null for an account that may not ask — the question is an
@@ -68,7 +70,7 @@ export class OnDemandView {
     const openMenu = this.doc.querySelector?.('[data-t="on-demand-list-menu"] > .ui-menu-list:not([hidden])')?.parentElement?.dataset?.tId;
     return new OnDemandList({ groups: node ? this.groups().forHost(node.id) : [], said: this.read(), node, admin: this.admin(),
                               panels: this.panels, typed: this.typed, busy: this.listBusy, words: this.listWords, carry: this.drop.carry, refusal: this.drop.refusal,
-                              blocked: this.listBlocked, openMenu, choice: this.listChoice, name: this.name, facts: this.facts, ceilings: this.ceilings });
+                              blocked: this.listBlocked, openMenu, choice: this.listChoice, name: this.name, ceilings: this.ceilings });
   }
 
   /** The line of each assembly of a group in the list, written in place on the monitor's beat (OnDemandList.paint): its slice counts down and its

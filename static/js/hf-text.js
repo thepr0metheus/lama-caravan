@@ -15,7 +15,7 @@ export const LANG_KEY = "llamacppAdminLang";
 // Mirrors LANGS in i18n-data.js (kept here so the page stays independent of the
 // big dictionary); scripts/check_tour_i18n.py enforces the mirror.
 export const HF_LANGS = [
-  ["en", "English"], ["zh", "中文"], ["es", "Español"], ["de", "Deutsch"], ["ru", "Русский"], ["ar", "العربية"],
+  ["en", "English", "☕"], ["zh", "中文", "🐼"], ["es", "Español", "🥘"], ["de", "Deutsch", "🥨"], ["ru", "Русский", "🪆"], ["ar", "العربية", "🕌"],
 ];
 
 const HFS = {

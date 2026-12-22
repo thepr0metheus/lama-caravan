@@ -923,8 +923,9 @@ PINS = [
         const ub = await fire($("userChipBtn"), "click"); const menuOpen = [$("userMenu").hidden, $("userChipBtn").attrs["aria-expanded"], ub.stopped];
         await fire(node(null, {}), "click"); const menuClosed = [$("userMenu").hidden, $("userChipBtn").attrs["aria-expanded"]];
         const lang = [$("langTriggerEmoji").textContent, $("langTriggerCode").textContent, $("langTrigger").attrs["aria-label"], ($("langMenu").innerHTML.match(/class="lang-option/g) || []).length,
-          $("langMenu").innerHTML.includes('<li class="lang-option selected" role="option" data-lang="ru" aria-selected="true"><svg class="caravan-icon" data-icon="language"') && $("langMenu").innerHTML.includes('<span class="lang-name">Русский</span></li>'),
-          $("langMenu").innerHTML.includes('<li class="lang-option" role="option" data-lang="de" aria-selected="false"><svg class="caravan-icon" data-icon="language"') && $("langMenu").innerHTML.includes('<span class="lang-name">Deutsch</span></li>')];
+          $("langMenu").innerHTML.includes('<li class="lang-option selected" role="option" data-lang="ru" aria-selected="true"><span class="lang-emoji" aria-hidden="true">🪆</span><span class="lang-name">Русский</span></li>'),
+          $("langMenu").innerHTML.includes('<li class="lang-option" role="option" data-lang="de" aria-selected="false"><span class="lang-emoji" aria-hidden="true">🥨</span><span class="lang-name">Deutsch</span></li>'),
+          $("langMenu").innerHTML.includes("<svg")];
         await fire($("langTrigger"), "click"); const langOpen = [$("langMenu").hidden, $("langTrigger").attrs["aria-expanded"]];
         const option = node($("langMenu"), { lang: "de" }); option.className = "lang-option"; await fire(node(option, {}), "click"); const picked = [localStorage.getItem("llamacppAdminLang"), reloads, $("langMenu").hidden];
         await fire(node(null, {}), "click"); const langClosed = $("langMenu").hidden;
@@ -932,7 +933,7 @@ PINS = [
         reset(); await boot({ "/api/auth/me": { enabled: true, authenticated: false } });
         return [version, user, menuOpen, menuClosed, lang, langOpen, picked, langClosed, loggedOut, doc.els.userChip.hidden]; })()""",
      J([["v1.3.350", "lama-caravan v1.3.350 @ abc1234"], [False, "operator · viewer"], [False, "true", True], [True, "false"],
-        ["", "RU", "Язык интерфейса", 6, True, True], [False, "true"], ["de", 1, True], True,
+        ["", "RU", "Язык интерфейса", 6, True, True, False], [False, "true"], ["de", 1, True], True,
         [[["POST", "/api/auth/logout", {}]], "/login"], True]),
      "шапка: версия и коммит; пользователь с ролью, меню открывается и закрывается кликом снаружи; выход — POST и на /login; язык: шесть вариантов, текущий выбран, выбор сохраняется для всего приложения и перезагружает страницу; без входа — чип скрыт"),
 
