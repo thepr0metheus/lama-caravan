@@ -580,9 +580,13 @@ The head of a machine's page — variant В «Карта памяти» of the s
   keeps a scrolled stage of the same node (`MachinePanes.PANES`), and another node starts at the top (`leave`).
   A saved assembly shown — its row pressed, a link `?cell=…&tab=…` (`CellDetailsControl.nodeOf` maps the old tabs to the nodes), the start that
   made it — has the same block (issue #104, stage 2; `MachineBuild.cellView`): no window stands under the block and no tab strip any more. Its
-  path says what it stands on — its model, its engine, its quant, its settings (`MachineModels.moreOf`), where it lies (`MachineMap.whereOf`, the
+  path says what it stands on — its model, its engine, its quant, its settings (`SettingsLine.of`, settings-line.js), where it lies (`MachineMap.whereOf`, the
   lanes its row names, else the map's verdict), whether it can be talked to — its state line is read off its power switch (`PathPhase.ofCell`,
   one table for every state `SwitchState.powerOfCell` gives). Running shows only the green lamp and heading above the steps (#738).
+  The settings it names are those it starts with — batch, temp, top_p, top_k, min_p (#737): the alias values where its engine ID starts from
+  alias commands, else its fields; only what that engine ID has a command for, the alias found by its role or by the flag its command writes,
+  never by its ID or name; the parallel requests are not named (the owner, 2026-12-22). With nothing to name the Settings step is its label
+  and tick, and the Place card's line of what the assembly stands on has no settings part.
   A model the library lacks (issue #149: `MachineModels.lack`, the Quant step's
   verdict of issue #136 — a file no row of the library is, or a split build of parts missing; nothing for a runner that takes no library
   file by name, a path outside the library or rows not read yet) is asked once a cell by the board's builder (topology-nodes.js, `lack` in

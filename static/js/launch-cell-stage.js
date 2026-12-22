@@ -118,7 +118,7 @@ export class CellStage {
    *  start line (`placeLineHtml`). */
   static placeHtml(view) {
     const key = escapeHtml(view.key);
-    const parts = [view.nodes.engine.words, view.nodes.quant.words, view.nodes.params.words].map((words) => `<span>${escapeHtml(words)}</span>`)
+    const parts = [view.nodes.engine.words, view.nodes.quant.words, view.nodes.params.words].filter(Boolean).map((words) => `<span>${escapeHtml(words)}</span>`)
       .join('<span aria-hidden="true"> · </span>');
     const cargo = `<button type="button" class="launch-cargo is-fixed${view.on ? " is-on" : ""}" data-machine-pick="${key}" aria-pressed="${!!view.on}"`
       + ` title="${escapeHtml(t("pathCellCargoHint"))}" data-t="machine-build-cargo" data-t-id="${key}"><span class="launch-cargo-grip" aria-hidden="true">${CaravanIcon.html("grip")}</span>`

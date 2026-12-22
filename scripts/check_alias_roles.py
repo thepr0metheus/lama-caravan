@@ -40,7 +40,8 @@ ROLE_HOMES = (
 HOMONYMS = {
     "rust/crates/admin/src/fleet/machine_measure.rs": {"threads"},  # disk speed measurement JSON field name
     "rust/crates/admin/src/monitoring/machine.rs": {"loop"},        # Linux /dev/loop* block device prefix
-    "static/js/machine-models.js": {"batch", "context", "parallel"},  # table column id and short display words
+    "static/js/machine-models.js": {"context"},                     # table column id
+    "static/js/settings-line.js": {"batch"},                        # short display word of the Settings line
     "static/js/server-line.js": {"context"},                        # board card tile id (the card was in topology-nodes.js, #687)
 }
 

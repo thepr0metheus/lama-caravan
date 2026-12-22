@@ -57,7 +57,7 @@ export class LaunchPath {
       + `${value.bad ? " is-bad" : ""}${value.dim ? " is-dim" : ""}" data-build-step="${node.step}" data-machine-own aria-pressed="${shown}"${shut ? " disabled" : ""}`
       + ` data-t="machine-build-step" data-t-id="${node.step}" data-t-state="${LaunchPath.stateOf(value)}" title="${escapeHtml([cap, value.words].filter(Boolean).join(" · "))}">`
       + `<i class="launch-path-dot" aria-hidden="true"></i><span class="launch-path-words"><small>${escapeHtml(cap)}</small>`
-      + `<strong>${escapeHtml(value.words || "")}</strong></span>`
+      + `${value.words ? `<strong>${escapeHtml(value.words)}</strong>` : ""}</span>`   // no words, no empty line under the label (#737)
       + `<b class="launch-path-mark" aria-hidden="true">${mark}</b></button>`;
   }
 

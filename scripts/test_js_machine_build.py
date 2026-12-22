@@ -213,7 +213,7 @@ const cardsOf = (html, kind) => [...html.matchAll(new RegExp(`data-build-card="$
 const words = (html, id) => [...html.matchAll(new RegExp(`data-t="machine-build-none" data-t-id="${id}(?:-\\d+)?">([^<]*)<`, "g"))].map((m) => m[1]);
 const unescape = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 // A step of the path: its kind, its mark, whether the stage shows it, its state, what it says.
-const steps = (html) => [...html.matchAll(/<button type="button" class="launch-path-node is-([a-z]+)[^"]*" data-build-step="[a-z]+" data-machine-own aria-pressed="(true|false)"( disabled)? data-t="machine-build-step" data-t-id="[a-z]+" data-t-state="([a-z]+)" title="[^"]*">[\s\S]*?<strong>([^<]*)<\/strong><\/span><b class="launch-path-mark" aria-hidden="true">([^<]*)<\/b>/g)]
+const steps = (html) => [...html.matchAll(/<button type="button" class="launch-path-node is-([a-z]+)[^"]*" data-build-step="[a-z]+" data-machine-own aria-pressed="(true|false)"( disabled)? data-t="machine-build-step" data-t-id="[a-z]+" data-t-state="([a-z]+)" title="[^"]*">[\s\S]*?<\/small>(?:<strong>([^<]*)<\/strong>)?<\/span><b class="launch-path-mark" aria-hidden="true">([^<]*)<\/b>/g)]
   .map((m) => [m[1], m[6], m[2] === "true", m[4], unescape(m[5])]);
 const shut = (html) => [...html.matchAll(/ disabled data-t="machine-build-step" data-t-id="([a-z]+)"/g)].map((m) => m[1]);
 const stageOf = (html) => (html.match(/data-t="machine-build-stage" data-t-id="([a-z]+)"/) || [])[1] || null;
@@ -1129,6 +1129,12 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
   out.cells.quant = [quant.includes('launch-quant-selrow-name">Q8_0<') && quant.includes('class="machine-quant-chip') && quant.includes('aria-current="true"'),
                      quant.includes('data-t="launch-quant-selrow"') && !quant.includes('data-quant-download'),
                      unsaid.includes('data-t="launch-quant-axis" data-t-state="none"') && !unsaid.includes('aria-current="true"')];
+  // #737 remark 7 (the owner, 2026-12-22): a saved assembly with no setting to name — its Settings step is the title and the tick alone, no
+  // «No set», no empty value; the Place card's line of what it stands on drops that part with its separator.
+  const bareButton = (at("params", insp("running", { facts: { sets: "" } })).match(/<button type="button" class="launch-path-node is-params[\s\S]*?<\/button>/) || [""])[0];
+  const bareParts = (at("place", insp("running", { facts: { sets: "" } })).match(/data-t="machine-build-place-parts">([\s\S]*?)<\/span><div class="launch-place-acts">/) || [])[1] ?? "";
+  out.cells.bare = [(bareButton.match(/title="([^"]*)"/) || [])[1], bareButton.includes("<strong"), bareButton.includes(en.machineBuildNoParams),
+                    (bareButton.match(/data-t-state="([a-z]+)"/) || [])[1], bareButton.includes("⟦done⟧"), bareParts.replace(/<[^>]*>/g, ""), bareParts.includes("<span></span>")];
   const params = at("params");
   out.cells.params = [panels(params), params.includes("<EDITOR>") && params.includes("<FOOT>"), params.includes('<details class="cell-details-command"><summary>'),
                       at("params", insp("running", { cell: { details: details({ command: true }) } })).includes('<details class="cell-details-command" open>')];
@@ -2529,6 +2535,9 @@ def section_cells(got):
           and c["shut"] == [] and c["nexts"] == [],
           f"узлы говорят, на чём она стоит: модель, движок, квант, настройки, где лежит, можно ли говорить; negative: ни один не закрыт, "
           f"следующего шага нет (получено {c['steps']})")
+    check(c["bare"] == ["3 · Settings", False, False, "done", True, "🦙 llama.cpp · Q8_0", False],
+          f"#737 замечание 7: настроек назвать нечего — в шаге «3 · Настройки» заголовок и галочка: без «Без набора», без пустого значения и без "
+          f"хвоста в подсказке; строка карточки «4 · Место» — без этой части и без её разделителя (получено {c['bare']})")
     ei = c["engineId"]
     check(ei["onE2"] == [["⟦done⟧", False, "done", "E2 · probe · 🦙 llama.cpp b12854"], "1 · Engine ID"],
           f"#650: шаг 1 сохранённой сборки — её айдишник движка, движок и версия этого айдишника, и назван «Айдишник движка» (получено {ei['onE2']})")

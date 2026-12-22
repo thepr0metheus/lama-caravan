@@ -18,6 +18,8 @@ import { ModelCopy } from "./model-copy.js";
 import { ModelFacts } from "./model-facts.js";
 import { LAUNCH_SAFETY_MOTION } from "./launch-safety.js";
 import { JOBS, JOB_LABELS, JOB_ICONS, JOB_MARKS, cellRunnerId } from "./model-jobs.js";
+import { BuildAliasValues } from "./build-values.js";
+import { SettingsLine } from "./settings-line.js";
 import { ModelRating } from "./model-rating.js";
 import { MachineModelsSort } from "./machine-models-sort.js";
 import { ModelSources } from "./model-sources.js";
@@ -526,9 +528,6 @@ export const MACHINE_MODELS = new MachineModelsChoice();
  * `map` is the page's MachineMap: what a cell says of itself and the buttons it acts with are its rules and the panel's own.
  */
 export class MachineModels {
-  /** What a launch sets, in the words of its flags: what tells two saved launches of one model apart at a glance. */
-  static MORE = [["PARALLEL", "parallel"], ["BATCH_SIZE", "batch"], ["TEMPERATURE", "temp"], ["TOP_P", "top_p"], ["TOP_K", "top_k"], ["MIN_P", "min_p"]];
-
   /** `build` is the launch builder under the map (machine-build.js), taken as a param for the reason `choice` is: a snapshot draws one without
    *  writing to the one the page holds. `runners` is what the board's builder told of the engines (the registry's rows and what each takes),
    *  for the builder; null draws no builder. `engineRows` are the registry rows the engines are drawn with, read with the texts from
@@ -662,12 +661,6 @@ export class MachineModels {
   static jobHtmlWord(job) { return JOB_MARKS[job] + " " + escapeHtml(MachineModels.jobWords(job)); }
   static jobWords(job) {
     return t(JOB_LABELS[job]);
-  }
-
-  /** What a launch sets of MORE, in order. */
-  static moreOf(config) {
-    return MachineModels.MORE.map(([field, word]) => [word, String(config?.[field] ?? "").trim()]).filter(([, value]) => value)
-      .map(([word, value]) => `${word} ${value}`).join(" · ");
   }
 
   /** The models to list, each with its cells here, in the order they were found: the list stands them in its own order (MachineModelsSort,
@@ -1048,7 +1041,7 @@ export class MachineModels {
     const code = cell?.code || null;
     // When it last stopped, as the controller heard it (issue #158): the path of a stopped one says it after its «Stopped».
     return { id, name, line, server, cell, holds, title: this.map.cellName(server),
-      facts: { quant: String(cell?.quant || ""), sets: MachineModels.moreOf(server.slotConfig),
+      facts: { quant: String(cell?.quant || ""), sets: SettingsLine.of(server, BuildAliasValues.onPage(String(server.engineId || ""), cellRunnerId(server.slotConfig), this.build?.aliasesRead?.()?.data)),
                verdict: (holds && this.map.whereOf(id)) || this.map.benchVerdict(server).words, bench: this.map.benchLineHtml(server),
                // Where it lies on the lanes now ("GPU 0 + GPU 1 + RAM") and the machine's RAM whole (issue #281): the Place node's volume line
                // says them beside the cell's own piece. `where` is "" for one that holds none; `ramRoom` names a figure nobody said as null.

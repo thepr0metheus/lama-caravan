@@ -124,7 +124,7 @@ const MM = await import("../static/js/machine-models.js");
 const { CellNote } = await import("../static/js/cell-note.js");
 const { CellStage } = await import("../static/js/launch-cell-stage.js");
 const partsOf = (map, server) => {
-  const sets = MM.MachineModels.moreOf(server.slotConfig);
+  const sets = server.slotConfig?.BATCH_SIZE ? `batch ${server.slotConfig.BATCH_SIZE}` : "";
   return map.identityLineHtml(server) + `<div class="machine-model-line"><span class="machine-model-set" title="${sets}">${sets}</span></div>`
     + map.benchLineHtml(server) + CellNote.lineHtml(server.cellId, map.cellName(server)) + map.choiceHtml(server);
 };
@@ -4423,13 +4423,13 @@ def main():
     print("раскрытая строка компактна (issue #50): настройки, заметка, вердикт и Start живут в окне ячейки:")
     dd = got["dedupe"]
     typeof_gone = lambda gone: gone == ["undefined", "undefined", "undefined"]
-    check('<span class="machine-model-set" title="parallel 1 · batch 1024">parallel 1 · batch 1024</span>' in dd["window"]
+    check('<span class="machine-model-set" title="batch 1024">batch 1024</span>' in dd["window"]
           and 'data-machine-bench-fit="c22060" data-t-state="card">fits on GPU 0</span>' in dd["window"]
           and 'data-t="machine-model-start"' not in dd["window"] and "data-node-cell-play" not in dd["window"]
           and "⟦note⟧ signed by the owner" in dd["window"]
           and "machine-config-hash" not in dd["window"] and 'data-t="machine-config-delete"' not in dd["window"]
           and typeof_gone(got["gone"]),
-          "узлы блока говорят о сборке всё: настройки (parallel/batch), вердикт размещения и заметку владельца; negative (issue #104): «×» "
+          "узлы блока говорят о сборке всё: настройки (batch), вердикт размещения и заметку владельца; negative (issue #104): «×» "
           "рядом с номером больше нет — «Удалить» в ⋯ пути; (issue #87, #110): ни Start среди них — питание только тумблером, ни хэша сборки")
     ids = got["ids"]
     check('<span class="machine-more-id" title="The assembly&#39;s own id: the caravan knows this assembly by it">assembly c22060</span>' in ids["window"]

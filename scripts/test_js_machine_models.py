@@ -451,8 +451,74 @@ eq([MachineModels.sizeWords([0]), MachineModels.sizeWords([null]), MachineModels
   pin(at !== -1 && !html.slice(at, next === -1 ? html.length : next).includes("?"),
       "issue #213: no «?» anywhere on the whole set's row — the operator does not re-download what lies whole");
 }
-eq(MachineModels.moreOf({ PARALLEL: "3", TEMPERATURE: "1.0", TOP_K: "", TOP_P: 0.95 }), "parallel 3 · temp 1.0 · top_p 0.95", "what a launch sets, an empty field left out");
-eq(MachineModels.moreOf(undefined), "", "a launch with no config says nothing");
+// The line of what a saved build launches with (#737 remark 7, #652 step 7): the values it starts from, by alias ID, and only the aliases its
+// engine ID has a command for; never «parallel» (the owner, 2026-12-22: «только тут вообще можно "папраллельность" не указывать») — the build's fields are read only where the engine ID starts from fields. Real contract, real engine IDs.
+{
+  const { SettingsLine } = await import("../static/js/settings-line.js");
+  const { BuildAliasValues } = await import("../static/js/build-values.js");
+  const BV = JSON.parse((await import("node:fs")).readFileSync(new URL("../contract/build_values.json", import.meta.url), "utf8"));
+  const data = (on) => ({ groups: BV.groups, aliases: BV.aliases, unread: 0, roles: BV.aliases.filter((a) => a.role).map((a) => ({ id: a.role, holder: a.id })),
+    engineIds: BV.engineIds.map((row) => ({ ...row, name: null, fromCommands: on.includes(row.engine) })) });
+  const on = (engine, number, ...values) => BuildAliasValues.onPage(number, engine, data(values));
+  const FIELDS = { PARALLEL: "1", BATCH_SIZE: "1024", TEMPERATURE: "1.0", TOP_K: "", TOP_P: 0.95 };
+  const basaltOnValues = on("basalt", "E3", "basalt");
+  const basalt = (values) => ({ cellId: "cac665ee3", engineId: "E3", slotConfig: FIELDS, slotValues: values });
+  // Basalt has a command for none of the line's settings but the one the line never says.
+  eq(SettingsLine.of(basalt({ parallel: "2" }), basaltOnValues), "", "a Basalt build of parallel 2 has nothing to name");
+  // Step 7 of #652: Basalt has no batch; a value or a field left over for it is not a setting of the build.
+  eq(SettingsLine.of(basalt({ parallel: "2", batch: "512" }), basaltOnValues), "", "a value of an alias Basalt has no command for is not said");
+  eq(SettingsLine.of(basalt({ parallel: "2", temperature: "0.6", "top-p": "0.9" }), basaltOnValues), "", "an alias with no command on Basalt's ID says nothing");
+  eq(SettingsLine.of(basalt(null), basaltOnValues), "", "a build of such an ID that keeps no values says no field: the page makes up no values");
+  // llama.cpp on fields keeps its fields — those its ID has a command for; an empty one is left out.
+  const llama = (over) => ({ cellId: "c1", engineId: "E1", slotConfig: { ...FIELDS, ...over }, slotValues: null });
+  eq(SettingsLine.of(llama({}), on("llama-server", "E1")), "batch 1024 · temp 1.0 · top_p 0.95", "llama.cpp on fields says its fields, an empty one left out");
+  eq(SettingsLine.of(llama({}), on("llama-server", "E1")).includes("batch"), true, "llama.cpp with BATCH_SIZE says batch");
+  eq(SettingsLine.of(llama({ BATCH_SIZE: "" }), on("llama-server", "E1")).includes("batch"), false, "negative: llama.cpp with no BATCH_SIZE says none");
+  // llama.cpp on values: the values, in order.
+  eq(SettingsLine.of({ ...llama({}), slotValues: { batch: "256", parallel: 4, temperature: "0.6" } }, on("llama-server", "E1", "llama-server")), "batch 256 · temp 0.6",
+     "llama.cpp on values says the values it starts from, not the old fields, in the line's order");
+  // A fields build of vLLM, which has no batch command either.
+  eq(SettingsLine.of({ cellId: "c2", engineId: "E2", slotConfig: FIELDS, slotValues: null }, on("vllm", "E2")), "", "vLLM on fields has a command for parallel alone: nothing to name");
+  eq(SettingsLine.of({ cellId: "c3", slotConfig: { RUNNER: "whisper", PARALLEL: "1", BATCH_SIZE: "1024" } }, on("whisper", "")), "",
+     "a speech engine on fields, with no engine ID, has neither: nothing to name");
+  // Absence is said: no aliases read is no empty line.
+  eq(SettingsLine.of(llama({}), null), (await import("../static/js/build-values.js")).AliasCatalogReader.PAGE.unreadWords(), "while the aliases are not read the line says so, and none of the fields");
+  eq(SettingsLine.of(undefined, on("llama-server", "E1")), "", "no build says nothing");
+  // The live caravan's aliases (#737 remark 7, the second round): every ID is the controller's «u-…» (#651 step 7), every name the owner's,
+  // the roles name those IDs. A meaning no role names is found by the flag its command writes on the build's engine ID.
+  const owned = BV.aliases.map((alias) => ({ ...alias, id: `u-${alias.id}`, name: `настройка ${alias.id}` }));
+  const liveData = (fromCommands, aliases = owned) => ({ ...data(fromCommands), aliases,
+    roles: aliases.filter((a) => a.role).map((a) => ({ id: a.role, holder: a.id })) });
+  const live = (engine, number, fromCommands, aliases) => BuildAliasValues.onPage(number, engine, liveData(fromCommands, aliases));
+  const onValues = (values) => ({ cellId: "c22007", engineId: "E1", slotConfig: FIELDS, slotValues: values });
+  const SIX = { "u-parallel": "3", "u-batch": "2048", "u-temperature": "1.0", "u-top-p": "0.95", "u-top-k": "64", "u-min-p": "0.05" };
+  const llamaLive = live("llama-server", "E1", ["llama-server"]);
+  eq(SettingsLine.of(onValues(SIX), llamaLive), "batch 2048 · temp 1.0 · top_p 0.95 · top_k 64 · min_p 0.05",
+     "a llama.cpp build on values says all five settings, whatever ID its aliases have");
+  eq(SettingsLine.of(onValues({ "u-parallel": "3", "u-batch": "2048", "u-temperature": "1.0", "u-top-p": "0.95", "u-top-k": "64" }), llamaLive),
+     "batch 2048 · temp 1.0 · top_p 0.95 · top_k 64", "the live build c22007");
+  const sixFields = { PARALLEL: "1", BATCH_SIZE: "1024", TEMPERATURE: "0.7", TOP_P: "0.8", TOP_K: "20", MIN_P: "0.01" };
+  eq(SettingsLine.of(llama(sixFields), live("llama-server", "E1", [])), "batch 1024 · temp 0.7 · top_p 0.8 · top_k 20 · min_p 0.01",
+     "and so does a llama.cpp build on fields");
+  eq(SettingsLine.of({ ...onValues(SIX), engineId: "E3" }, live("basalt", "E3", ["basalt"])), "",
+     "negative: a setting whose alias has no command on the build's engine ID is not said, its value kept");
+  const noTopK = owned.map((alias) => (alias.id === "u-top-k" ? { ...alias, commands: {} } : alias));
+  eq(SettingsLine.of(onValues(SIX), live("llama-server", "E1", ["llama-server"], noTopK)), "batch 2048 · temp 1.0 · top_p 0.95 · min_p 0.05",
+     "negative: top_k alone loses its command on llama.cpp's ID, and top_k alone is not said");
+  // The command's flag is the carrier: llama.cpp's other spelling of the temperature, a second alias of one flag that holds no value.
+  const spelled = owned.map((alias) => (alias.id === "u-temperature" ? { ...alias, commands: { E1: { words: ["--temperature", "{v}"] } } } : alias));
+  const twin = owned.map((alias) => (alias.id === "u-min-p" ? { ...alias, commands: { E1: { words: ["--temp", "{v}"] } } } : alias));
+  eq(SettingsLine.of(onValues({ "u-temperature": "0.6" }), live("llama-server", "E1", ["llama-server"], spelled)), "temp 0.6",
+     "--temperature is the temperature too");
+  eq(SettingsLine.of(onValues({ "u-min-p": "0.6" }), live("llama-server", "E1", ["llama-server"], twin)), "temp 0.6",
+     "of two aliases that write --temp, the one the build keeps a value of is said, once");
+  // No line of any build on any engine says «parallel», though each keeps it: by value and by field, by the contract's IDs and the live ones.
+  const lines = BV.engineIds.flatMap((row) => [[data, SIX, "parallel"], [liveData, SIX, "u-parallel"]].flatMap(([made, values, id]) => [[], [row.engine]].map((from) =>
+    SettingsLine.of({ cellId: "c9", engineId: row.number, slotConfig: sixFields, slotValues: from.length ? { ...values, [id]: "7" } : null },
+      BuildAliasValues.onPage(row.number, row.engine, made(from))))));
+  eq([lines.length, lines.filter((line) => line.includes("parallel"))], [BV.engineIds.length * 4, []], "negative: «parallel» is in no line");
+  pin(lines.some((line) => line.includes("batch")), "and the lines that were looked at are no empty ones: llama.cpp's say their batch");
+}
 
 // The box column is gone (issue #260, the owner: «удаляем столбец с коробками»): no 📦 in the list and no helper of it; the per-cell boxes
 // of old (issue #6) are gone too — no mark per cell, no +N, nothing of them kept.
@@ -1871,6 +1937,23 @@ const inspectingMap={...MAP,everyCell:()=>NODE.servers,benchLineHtml:s=>'<BENCH 
   lastStopOf:s=>({since:()=>'<SINCE '+s.cellId+'>'})};
 const inspecting=list({choice:inspectingChoice,build:inspectingBuild,map:inspectingMap});
 {
+  // Remark 7 of #737 as the operator reads it: the words of step "3 · Settings" of a Basalt build whose old field says parallel 1, batch 1024.
+  const { LaunchPath } = await import("../static/js/launch-path.js");
+  const BV = JSON.parse((await import("node:fs")).readFileSync(new URL("../contract/build_values.json", import.meta.url), "utf8"));
+  const data = { groups: BV.groups, aliases: BV.aliases, unread: 0, roles: BV.aliases.filter((a) => a.role).map((a) => ({ id: a.role, holder: a.id })),
+    engineIds: BV.engineIds.map((row) => ({ ...row, name: null, fromCommands: row.engine === "basalt" })) };
+  const basalt = { cellId: "c22030", port: null, phase: "stopped", engineId: "E3", slotConfig: { RUNNER: "basalt", PARALLEL: "1", BATCH_SIZE: "1024" }, slotValues: { parallel: "2" } };
+  const words = (server) => {
+    const view = list({ choice: inspectingChoice, build: { ...inspectingBuild, aliasesRead: () => ({ data }) }, map: { ...inspectingMap, everyCell: () => [server] } }).inspection();
+    return LaunchPath.nodeHtml(LaunchPath.NODES.find((node) => node.step === "params"), { nodes: { params: { words: view.facts.sets, done: true } }, shown: "params", open: true });
+  };
+  const said = words(basalt);
+  pin(!said.includes("<strong") && !said.includes("batch") && !said.includes("parallel") && said.includes(`title="3 · ${en.machineBuildParams}"`),
+      "#737 remark 7: step «3 · Settings» of a Basalt build is its title alone — no «parallel», no batch, no empty value and no tail in its hover");
+  pin(words({ ...basalt, engineId: "E1", slotConfig: { ...basalt.slotConfig, RUNNER: "llama-server" }, slotValues: null }).includes("<strong>batch 1024</strong>"),
+      "negative: a build of llama.cpp that stands on its fields says its batch");
+}
+{
   const { CellLabel } = await import("../static/js/cell-label.js");
   const previous = st.state;
   st.setState({runners:[]});
@@ -1887,7 +1970,7 @@ const inspected=inspecting.inspection();
 eq(inspected.name,'Zeta-GGUF','inspection names the cell model, independently of the builder model');
 eq([inspected.line.name,inspected.server.slotConfig.PARALLEL],['Zeta-GGUF','3'],'issue #49: inspection carries the cell\'s own model line and saved config — what a released lock reads into the draft');
 const { lastStop: inspectedStop, ...inspectedFacts } = inspected.facts;
-eq(inspectedFacts,{quant:'Q4',sets:MachineModels.moreOf(NODE.servers[0].slotConfig),verdict:'fits c22030',bench:'<BENCH c22030>',
+eq(inspectedFacts,{quant:'Q4',sets:(await import("../static/js/build-values.js")).AliasCatalogReader.PAGE.unreadWords(),verdict:'fits c22030',bench:'<BENCH c22030>',
    where:'GPU 9 c22030',ramRoom:{total:'60.5',free:'9.6'},kind:'LLM',fileSize:'17.6–20.9 GiB',parts:null,requests:'',
    lack:null,lackWords:'',lackShort:'',code:null,codeWords:''},
    'what its nodes say of it: its quant, its settings, the map\'s word on a stopped one, the map\'s line of what it weighs, where it lies and the '

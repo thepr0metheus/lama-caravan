@@ -1010,7 +1010,7 @@ export class MachineBuild {
         // hold; one that did not load last time (issue #155), dim, for a start of it may still be tried.
         quant: facts.lack && !held ? { words: [String(facts.quant || "") || unsaid, facts.lackShort].join(" · "), ...(LibraryLack.refuses(facts.lack) ? { bad: true } : { dim: true }) }
           : { words: String(facts.quant || "") || unsaid, done: !!facts.quant },
-        params: { words: String(facts.sets || "") || t("machineBuildNoParams"), done: true },
+        params: { words: String(facts.sets || ""), done: true },   // nothing to name is no words: a saved assembly has its set (#737)
         place: planned && !canStart ? { words: t("pathPlaceTooSmall", { where }), bad: true }
           : planned ? { words: `→ ${where}`, next: true } : { words: String(facts.verdict || "") || unsaid, done: held },
         talk: { words: t(!talkable ? "pathTalkNone" : !running ? "pathTalkWhen" : trial ? "pathTryChat" : "pathTalkNow"), done: talkable && running && !trial, dim: !talkable || !running },
