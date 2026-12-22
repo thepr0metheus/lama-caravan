@@ -178,8 +178,9 @@ export class ModelQueue {
   // the name the board shows a pool by: a request carries its pool's id, and an id like `gpt-6-1-sol` beside another model's queue
   // read as the model the request was for (the owner's strip, 2026-10-26). `why` says, in the page's words, why the requests of this
   // model wait at all — the controller says the reason of an assembly of an on-demand group (issue #304), and only the page has the
-  // six languages for it; "" — the model is none of the groups' and the queue says its own lengths.
-  html(rowOf = () => null, poolName = (id) => id, why = "") {
+  // six languages for it; "" — the model is none of the groups' and the queue says its own lengths. `swap` — the markup of the strip
+  // that counts down to the card coming to the model (on-demand.js, OnDemandSwap, issue #743): it stands in the place of `why`.
+  html(rowOf = () => null, poolName = (id) => id, why = "", swap = "") {
     const busy = { busy: String(this.running.length), slots: this.slotsText };
     const running = this.running.map((r) => `<div class="pb-queue-slot" data-t="pb-queue-slot">`
       + `<span class="pb-queue-who"><b>${escapeHtml(r.client)}</b>${r.pool ? ` · ${escapeHtml(poolName(r.pool))}` : ""}</span>`
@@ -189,7 +190,7 @@ export class ModelQueue {
     return `<div class="pb-queue" data-t="pb-queue" data-t-state="${state}">`
       + `<div class="pb-queue-head">${escapeHtml(t("pbQueueBusy", busy))}</div>${running}`
       + `<div class="pb-queue-head${this.waiting.length ? " waiting" : ""}">${escapeHtml(this.waitingHead())}</div>`
-      + `${why ? `<div class="pb-queue-why" data-t="pb-queue-why">${escapeHtml(why)}</div>` : ""}${waits}</div>`;
+      + `${swap || (why ? `<div class="pb-queue-why" data-t="pb-queue-why">${escapeHtml(why)}</div>` : "")}${waits}</div>`;
   }
 
   // How long a slot has been held, and how long its client still waits — "end unknown" while the proxy says no deadline.

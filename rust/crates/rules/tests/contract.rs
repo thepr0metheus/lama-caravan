@@ -1267,3 +1267,25 @@ fn alias_roles_table_and_enum_are_equal_and_match_code_bounds() {
         other => panic!("cache-ram must be an integer number role, got {other:?}"),
     }
 }
+
+/// When a resident of an on-demand group's card may give its place up (issues #743, #744): the controller decides by it, and Routing's
+/// strip counts down to the same moment (`scripts/test_js_on_demand.py` reads the same table).
+#[test]
+fn on_demand_stay() {
+    let data = table("on_demand_stay");
+    for row in rows(&data, "stay") {
+        let said = &row["resident"];
+        let resident = rules::on_demand::ShareFacts {
+            cell: "on".to_string(),
+            running: usize::try_from(said["running"].as_u64().unwrap()).unwrap(),
+            waiting_since: said["waitingSince"].as_f64(),
+            last_done: said["lastDone"].as_f64(),
+            card_mib: said["cardMiB"].as_f64(),
+            ram_mib: said["ramMiB"].as_f64(),
+        };
+        let stay = rules::on_demand::Stay { slice: row["slice"].as_f64().unwrap(), wait: row["wait"].as_f64().unwrap() };
+        let (since, now) = (row["since"].as_f64().unwrap(), row["now"].as_f64().unwrap());
+        assert_eq!(stay.free_at(&resident, since, now), row["freeAt"].as_f64(), "{}", row["case"]);
+        assert_eq!(Some(stay.over(&resident, since, now)), row["over"].as_bool(), "{}", row["case"]);
+    }
+}

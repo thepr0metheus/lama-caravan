@@ -819,6 +819,27 @@
 /* Why this model's requests wait at all, in one line under the head of those who wait (issue #304): the controller says the
    reason of an assembly of an on-demand group, the page has the words. The waiting head's own colour: same news, same line. */
 .pb-queue-why { color: var(--warn, #f59e0b); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+/* When the card comes to the model by a swap of its group (issue #743, variant «В» of its mock-ups), in the place of that line: one
+   line of words over one bar of fixed heights in every phase, the words cut rather than wrapped, so the strip keeps its place and
+   height when the load takes the place of the three parts, and the list under it does not move. The parts: the slice of the model on
+   the card (filled as it runs), its answer (stripes: its end is not known), the load of this one (filled as it loads). */
+.pb-swap { display: grid; gap: 4px; min-width: 0; padding: 5px 8px; border: 1px dashed color-mix(in srgb, var(--good, #22c55e) 55%, var(--line)); border-radius: 8px; }
+.pb-swap-head {
+  height: 14px; color: var(--good, #22c55e); font-size: 9.5px; font-weight: 700; letter-spacing: .08em; line-height: 14px;
+  text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pb-swap-bar { display: flex; gap: 3px; height: 18px; min-width: 0; }
+.pb-swap-part { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--line) 70%, var(--panel)); }
+.pb-swap-part > i { position: absolute; top: 0; bottom: 0; left: 0; background: color-mix(in srgb, var(--good, #22c55e) 45%, var(--panel)); }
+.pb-swap-part.answer {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 28%, var(--panel)) 0 6px, color-mix(in srgb, var(--muted) 10%, var(--panel)) 6px 12px);
+}
+.pb-swap-part.load { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.pb-swap-part.load > i { background: color-mix(in srgb, var(--accent) 45%, var(--panel)); }
+.pb-swap-part > em {
+  position: relative; display: block; padding: 0 6px; color: var(--text); font-size: 10.5px; font-style: normal; line-height: 18px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
 .pb-queue-slot {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: center; padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--good, #22c55e) 40%, var(--line)); border-radius: 8px;

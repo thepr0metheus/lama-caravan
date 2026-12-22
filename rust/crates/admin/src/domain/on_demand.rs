@@ -60,6 +60,11 @@ impl OnDemandGroup {
         &self.cards
     }
 
+    /// How long a resident of its card keeps its place while another of it waits: its slice and its agent's wait, in seconds (issue #744).
+    pub fn stay(&self) -> rules::on_demand::Stay {
+        rules::on_demand::Stay { slice: (self.slice_minutes * 60) as f64, wait: self.wait_seconds as f64 }
+    }
+
     /// A new group's id, made of four `random` bytes; `None` for fewer than four.
     pub fn fresh_id(random: &[u8]) -> Option<String> {
         CellId::fresh(random).and_then(|cell| cell.strip_prefix('c').map(|hex| format!("{}{hex}", Self::LEAD)))

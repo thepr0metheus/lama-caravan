@@ -762,13 +762,17 @@ fn a_resident_keeps_its_place_while_it_answers_and_drains_only_after() {
     stand.pass(1);
     stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 0, Some(1_085.0))]);
     stand.tick();
+    assert_eq!(stand.lane().phase, SwapPhase::Steady, "its answer ended 1 s ago: its agent's pause of 10 s runs (issue #744)");
+    stand.pass(9);
+    stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 0, Some(1_085.0))]);
+    stand.tick();
     assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON));
     stand.pass(1);
     stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 1, Some(1_085.0))]);
     stand.tick();
     assert!(stand.hands.done().is_empty(), "an answer started before the proxy read the hold can finish");
     stand.pass(1);
-    stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 0, Some(1_087.0))]);
+    stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 0, Some(1_097.0))]);
     stand.tick();
     assert_eq!(stand.hands.done(), [format!("stop {ON}")], "its answer done, the card goes");
 }
@@ -785,7 +789,52 @@ fn a_resident_with_a_queue_keeps_its_place_even_after_its_slice() {
     stand.pass(5);
     stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 0, Some(1_058.0))]);
     stand.tick();
+    assert_eq!(stand.lane().phase, SwapPhase::Steady, "its queue is gone, but its agent had its answer 7 s ago (issue #744)");
+    stand.pass(3);
+    stand.proxy(&[(NEXT, Some(990.0), 0, None), (ON, None, 0, Some(1_058.0))]);
+    stand.tick();
     assert!(matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON));
+}
+
+#[test]
+fn a_resident_gives_its_place_up_only_after_its_agent_s_pause() {
+    // Issue #744: the group waits its 10 s for the resident's agent after its last answer, its slice over or not.
+    let stand = Stand::measured_pair("agent-pause", 1_000.0);
+    stand.proxy(&[(NEXT, Some(995.0), 0, None)]);
+    stand.tick();
+    stand.pass(60);
+    let answered = stand.app.now() - 2.0;
+    stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 0, Some(answered))]);
+    stand.tick();
+    assert_eq!(stand.lane().phase, SwapPhase::Steady, "its slice is over, but its agent had its answer 2 s ago");
+    stand.pass(7);
+    stand.report_with_card(&[ON], 40.0, Some(1_000.0));
+    stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 0, Some(answered))]);
+    stand.tick();
+    assert_eq!(stand.lane().phase, SwapPhase::Steady, "9 s of quiet");
+    stand.pass(1);
+    stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 0, Some(answered))]);
+    stand.tick();
+    assert!(
+        matches!(stand.lane().phase, SwapPhase::Draining { ref from, ref to, .. } if from == ON && to == NEXT),
+        "10 s of quiet"
+    );
+}
+
+#[test]
+fn a_group_that_waits_for_nobody_gives_the_card_up_as_the_answer_ends() {
+    let stand = Stand::measured_pair("no-pause", 1_000.0);
+    OnDemandGroups::of(&stand.app).change(&json!({"groupId": stand.group(), "waitSeconds": 0})).unwrap();
+    stand.proxy(&[(NEXT, Some(995.0), 0, None)]);
+    stand.tick();
+    stand.pass(60);
+    stand.report_with_card(&[ON], 40.0, Some(1_000.0));
+    stand.proxy(&[(NEXT, Some(995.0), 0, None), (ON, None, 0, Some(stand.app.now()))]);
+    stand.tick();
+    assert!(
+        matches!(stand.lane().phase, SwapPhase::Draining { ref from, .. } if from == ON),
+        "negative of the pause: 0 waits for nothing"
+    );
 }
 
 #[test]
@@ -1924,6 +1973,33 @@ fn train_place_waiting_pair_leaves_one_free_and_rechecks_a_retry() {
     stand.tick();
     assert_eq!(stand.hands.done().len(), 1);
     assert!(stand.swap().lane_of(ON).is_none());
+}
+
+#[test]
+fn train_place_pair_takes_an_idle_resident_s_card_only_after_its_agent_s_pause() {
+    // Issue #744: the pair's own path (`release_for_pair`) waits the group's 10 s since the resident's last answer, as a single does.
+    let stand = train_queue("pair-pause");
+    let draining =
+        |stand: &Stand| {
+            stand.swap().lanes.values().any(
+                |lane| matches!(lane.phase, SwapPhase::Draining { ref from, ref to, .. } if from == cards::SMALL && to == ON),
+            )
+        };
+    cards::report(&stand, &[cards::SMALL], 10.);
+    stand.proxy(&[]);
+    stand.tick();
+    assert!(stand.swap().lane_of(cards::SMALL).is_some(), "the small assembly holds its card");
+    stand.pass(60);
+    let answered = stand.app.now() - 2.0;
+    for (pass, drains, words) in
+        [(0, false, "its agent had its answer 2 s ago"), (7, false, "9 s of quiet"), (1, true, "10 s of quiet")]
+    {
+        stand.pass(pass);
+        cards::report(&stand, &[cards::SMALL], 10.);
+        stand.proxy(&[(ON, Some(901.), 0, None), (cards::SMALL, None, 0, Some(answered))]);
+        stand.tick();
+        assert_eq!(draining(&stand), drains, "{words}");
+    }
 }
 
 #[test]

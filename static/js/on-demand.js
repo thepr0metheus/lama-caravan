@@ -11,6 +11,7 @@
 // can check the words without a wall clock (scripts/test_js_on_demand.py).
 import { t } from "./i18n.js";
 import { QueueTime } from "./model-queue.js";
+import { escapeHtml } from "./utils.js";
 
 /** One assembly's wait: the controller's figures → the page's keys for the words and their holes. */
 export class OnDemandWaits {
@@ -228,6 +229,138 @@ export class OnDemandGroup {
   }
 }
 
+/** When the card comes to an assembly whose requests wait for a card of its group (issue #743, variant «В» of its mock-ups): the strip in
+ *  the panel of its model on Routing. The page makes no rule of its own. It reads the controller's rule (`CardShare::step`,
+ *  rust/crates/rules/src/on_demand.rs, through `Stay::free_at`): a resident gives its place up only with no answer and no queue, not before
+ *  its slice (`sliceMinutes`) has run since it came onto the card (`switch.lanes[].holders[].since`), and not before its agent has been
+ *  quiet `waitSeconds` since its last answer (issue #744). So while the slice runs the strip counts down to that moment, «not sooner than»;
+ *  after it, the end of an answer is not known before it comes, and the strip names the resident and the pause with no countdown. A group of
+ *  two cards is weighed card by card, as the rule's pass goes over them, and the strip names the card that frees first.
+ *  Once the start is under way the strip is its load alone: the answer does not say whether another assembly left the card for it
+ *  (the coordinator's choice of 2026-12-22, recorded in the merge request). */
+export class OnDemandSwap {
+  // The parts' widths while the assembly waits: not times — the answer's end is not known — so the figures are said in words.
+  static GROW = { slice: 5, answer: 3, load: 2 };
+  // How long after a resident's moment its swap may still be on its way to the page, seconds: three readings of the groups (`ON_DEMAND_BEAT_MS`).
+  static LATE = 15;
+
+  constructor(fields) { Object.assign(this, fields); }
+
+  /** The strip of `cell`, an assembly of `group`; null — no swap to say: the group is off or its start failed, its wait is none of the
+   *  three, a figure is missing (the page's clock, the card, the slice, the pause, a resident's arrival or its answers), or no card that
+   *  takes it has a resident the rule moves for it. Then the line of why it waits stays as it was. */
+  static of(group, cell) {
+    const waits = cell?.waits;
+    const card = waits?.card;
+    if (group.now === null || group.on === false || !waits || group.failed(cell) || !Number.isInteger(card) || card < 0) return null;
+    if (waits.reason === "starting") return OnDemandSwap.loading(group, card, waits);
+    const slice = Number(group.raw.sliceMinutes) * 60;
+    if (!(slice > 0)) return null;
+    // The controller holds the card for it already: the pause is over, the resident finishes its answers, and then the start comes.
+    if (waits.reason === "draining") return new OnDemandSwap({ card, phase: "answer", slice, wait: 0, holder: group.name(waits.holder),
+      expect: OnDemandSwap.seconds(waits.expectSeconds) });
+    const wait = group.raw.waitSeconds;
+    if (waits.reason !== "no-room" || !Number.isFinite(wait)) return null;
+    // The resident the rule can move first, of all the cards it may clear for the assembly: none of them gives its place up sooner.
+    const first = OnDemandSwap.cards(group, cell).flatMap((one) => OnDemandSwap.movable(group, one, { slice, wait }))
+      .sort((a, b) => a.freeAt - b.freeAt || a.since - b.since || String(a.cellId).localeCompare(String(b.cellId)))[0];
+    if (!first) return null;
+    const held = Math.max(0, group.now - first.since);
+    const start = OnDemandGroup.start(cell);
+    return new OnDemandSwap({ card: first.card, phase: held < slice ? "slice" : "answer", slice, held, left: first.freeAt - group.now, wait,
+      holder: group.name(first.cellId), expect: start && !start.stale ? start.seconds : null });
+  }
+
+  /** The cards the rule may clear for `cell`, which has no room: those that take it (`cardFit.takes`; the one `waits` names where a controller of
+   *  before #356 does not say). `waits` names the first busy card, whichever frees first. The rule's pass (`shares`,
+   *  rust/crates/admin/src/fleet/on_demand/plan.rs) skips a card an assembly outside the group holds, and gives a card to the assembly that waits
+   *  for it longest: the one whose own `waits` says `no-room` or `draining` of that card. */
+  static cards(group, cell) {
+    const anothers = (card) => group.heldBy.some((holder) => holder.cards?.includes(card))
+      || group.cells.some((other) => other !== cell && other.waits?.card === card && ["no-room", "draining"].includes(other.waits.reason));
+    return (cell.cardFit?.takes ?? [cell.waits.card]).filter((card) => !anothers(card));
+  }
+
+  /** The residents of `card` the rule can move, each with the first moment it may (`freeAt`). None where the moment of one is `LATE` past and the
+   *  controller still says no room: the rule weighs only the resident quiet the longest, and where its memory is not enough for the assembly
+   *  that waits it moves nobody — a neighbour of it neither, whenever the neighbour's own moment comes. */
+  static movable(group, card, stay) {
+    const holders = group.lanes.find((lane) => lane.card === card)?.holders || [];
+    const residents = holders.filter((one) => Number(one.since) > 0)
+      .map(({ cellId, since }) => ({ card, cellId, since, freeAt: OnDemandSwap.freeAt(group.member(cellId), since, stay, group.now) }))
+      .filter((one) => one.freeAt !== null);
+    return residents.some((one) => group.now - one.freeAt > OnDemandSwap.LATE) ? [] : residents;
+  }
+
+  /** The first moment the rule lets `cell`, on the card since `since`, give its place up, by what is known at `now`: the controller's
+   *  `Stay::free_at`, and one table holds both to it (contract/on_demand_stay.json). While it answers or a request of it waits its pause
+   *  has not begun; where it answered nothing since it came, the pause counts from its arrival. null — the rule never moves it, or the
+   *  proxy says nothing of its answers. */
+  static freeAt(cell, since, { slice, wait }, now) {
+    const queue = cell?.queue;
+    if (!queue || !OnDemandSwap.weighed(cell)) return null;
+    const quiet = queue.running > 0 || queue.waiting > 0 ? now : Math.max(since, queue.lastDoneAt ?? since);
+    return Math.max(since + slice, quiet + wait);
+  }
+
+  /** The start under way: since when, and what its last measured start took (null — not measured; never a zero). */
+  static loading(group, card, waits) {
+    const since = Number(waits.since);
+    if (!(since > 0)) return null;
+    return new OnDemandSwap({ card, phase: "load", loaded: Math.max(0, group.now - since), expect: OnDemandSwap.seconds(waits.expectSeconds) });
+  }
+
+  static seconds(said) {
+    return Number(said) > 0 ? Number(said) : null;
+  }
+
+  /** Whether the rule moves `cell` off its card at all: its last run measured as it stands, with what it held of the machine or of one
+   *  card (`ShareFacts::measured` asks for `ram_mib` or `card_mib`: `CellView::start_need`, and `Mover` reads `vramMiB` of one row). */
+  static weighed(cell) {
+    const run = cell?.lastRun || {};
+    const rows = Array.isArray(run.vramMiB) ? run.vramMiB : [];
+    return run.state === "measured" && (Number.isFinite(run.ramMiB) || (rows.length === 1 && Number.isFinite(rows[0]?.mib)));
+  }
+
+  /** The words a reader sees over the parts, and the strip's name for a screen reader. */
+  get head() {
+    const card = this.card;
+    if (this.phase === "slice") return t("onDemandSwapNotBefore", { card, time: QueueTime.clock(Math.ceil(this.left)) });
+    if (this.phase === "answer") return this.wait > 0 ? t("onDemandSwapAfterPause", { card, name: this.holder, pause: QueueTime.left(this.wait) })
+      : t("onDemandSwapAfterAnswer", { card, name: this.holder });
+    const time = QueueTime.clock(this.loaded);
+    return this.expect ? t("onDemandSwapLoading", { card, time, expect: OnDemandWaits.approx(this.expect) })
+      : t("onDemandSwapLoadingNoTime", { card, time });
+  }
+
+  /** `[{look, grow, fill, words}]`: `fill` the share done, in per cent, null where its length is not known. */
+  get parts() {
+    const share = (done, whole) => Number(Math.min(100, done / whole * 100).toFixed(1));
+    const words = this.expect ? t("onDemandSwapLoadPart", { expect: OnDemandWaits.approx(this.expect) }) : t("onDemandSwapLoadPartNoTime");
+    if (this.phase === "load") return [{ look: "load", grow: 1, fill: this.expect ? share(this.loaded, this.expect) : null, words }];
+    const slice = QueueTime.clock(this.slice);
+    const first = this.phase === "slice"
+      ? { fill: share(this.held, this.slice), words: t("onDemandSwapSlicePart", { name: this.holder, time: QueueTime.clock(this.held), slice }) }
+      : { fill: 100, words: t("onDemandSwapSliceOver", { slice }) };
+    const { GROW } = OnDemandSwap;
+    return [{ look: "slice", grow: GROW.slice, ...first },
+      { look: "answer", grow: GROW.answer, fill: null, words: t("onDemandSwapAnswerPart", { name: this.holder }) },
+      { look: "load", grow: GROW.load, fill: null, words }];
+  }
+
+  /** One line of words over one bar in every phase: the strip keeps its place and height when the load takes the parts' place. The style
+   *  cuts the words a narrow panel has no room for, so each line says them whole in its hover. */
+  html() {
+    const parts = this.parts;
+    const head = escapeHtml(this.head);
+    const bar = parts.map((part) => `<span class="pb-swap-part ${part.look}" style="flex-grow: ${part.grow}" title="${escapeHtml(part.words)}">`
+      + `${part.fill === null ? "" : `<i style="width: ${part.fill}%"></i>`}<em>${escapeHtml(part.words)}</em></span>`).join("");
+    return `<div class="pb-swap" data-t="pb-swap" data-t-state="${this.phase}" role="group" aria-label="${head}">`
+      + `<div class="pb-swap-head" title="${head}">${head}</div>`
+      + `<div class="pb-swap-bar" role="img" aria-label="${escapeHtml(parts.map((part) => part.words).join(" · "))}">${bar}</div></div>`;
+  }
+}
+
 /** The groups read off the controller: the machine's ones, and the group behind a model of Routing. */
 export class OnDemand {
   /** `answer` — the body of `GET /api/on-demand/groups`; `now` — the page's clock in seconds. */
@@ -267,6 +400,12 @@ export class OnDemand {
     const found = this.byOutput(outputId);
     if (!found) return "";
     return found.group.on === false ? t("onDemandWhyOff") : found.group.whyWords(found.cell);
+  }
+
+  /** When the card comes to Routing's model (`OnDemandSwap`); null — the model is none of the groups', or no swap is to be said. */
+  swap(outputId) {
+    const found = this.byOutput(outputId);
+    return found ? OnDemandSwap.of(found.group, found.cell) : null;
   }
 
   static hostKey(hostId) {

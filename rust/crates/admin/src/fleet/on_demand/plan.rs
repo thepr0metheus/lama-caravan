@@ -120,7 +120,7 @@ impl OnDemandSwitch<'_> {
         queued: &[(&CellView, Vec<u32>)],
         now: f64,
     ) -> bool {
-        let slice = view.group.slice_minutes as f64 * 60.0;
+        let stay = view.group.stay();
         for &card in view.group.cards() {
             let Some(lane) = swap.sharing(view, card) else {
                 continue;
@@ -145,7 +145,7 @@ impl OnDemandSwitch<'_> {
             let standing: Vec<_> = residents.iter().map(|(facts, since)| (facts, *since)).collect();
             let waiting: Vec<_> = waiting.iter().collect();
             let room = swap.room_of(view, card, &[], beside);
-            match CardShare::step(&standing, &waiting, room, slice, now) {
+            match CardShare::step(&standing, &waiting, room, stay, now) {
                 ShareStep::Keep => continue,
                 ShareStep::Join(cell) => self.start_on(view, swap, card, &cell, StartWhy::Request, now),
                 ShareStep::MakeRoom { from, to } => {

@@ -1634,6 +1634,7 @@ themselves.
 - `pb-schedule-zone`
 - `pb-settings`
 - `pb-settings-panel`
+- `pb-swap`
 - `pb-turn`
 
 **pool**

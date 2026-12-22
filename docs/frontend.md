@@ -3513,6 +3513,24 @@ assembly page and Routing read the same answer from `GET /api/on-demand/groups`.
 `OnDemand.of(answer, now)` reads `{ok, groups}`. `forHost(hostId)` joins groups to a machine, with `"skynet"` and
 `"controller"` representing the same machine. `byOutput(outKey)` joins a Routing model to the assembly by its output id.
 `reason(outKey)` gives Routing's `pb-queue-why` line. An off group refuses requests at once.
+`swap(outKey)` gives Routing's `pb-swap` strip (`OnDemandSwap`, issue #743), which stands in the place of that line while the card
+comes to the model by a swap of its group. It repeats the controller's rule (`CardShare::step`, `Stay::free_at`) and makes no rule of
+its own: a resident gives its place up only with no answer and no queue, not before its slice (`sliceMinutes`) has run since it came
+onto the card (`switch.lanes[].holders[].since`), not before its agent has been quiet `waitSeconds` since its last answer (issue #744),
+and only a resident measured with its memory does. The first moment the rule allows is `OnDemandSwap.freeAt`; the controller and the
+page are held to one table of it, `contract/on_demand_stay.json`. While the slice runs the strip counts down to that moment, «not sooner
+than in M:SS»; after it, «after <model> answers and 10 s of quiet» with no countdown, and «after <model> answers» where the group waits
+0 s or the swap is decided already (`draining`); during the start, the load alone, by the last measured start.
+
+For `no-room` the strip weighs every card that takes the model (`cardFit.takes`), not the one `waits` names: that is the first busy card of
+the group, whichever frees first. It names the card with the earliest moment. A card the rule does not clear for this model is left out
+(`OnDemandSwap.cards`): one an assembly outside the group holds, one another assembly of the group waits for first. A card whose
+resident's moment passed more than 15 s ago (`OnDemandSwap.LATE`, three readings of the groups) while the controller still says no room is
+left out whole: the rule weighs only the resident quiet the longest, and where its memory is not enough nobody on the card moves. The
+moments are the controller's, so Routing reads them at the controller's clock (`BOARD_CLOCK`), not at the page's.
+
+No strip where no card is left with a resident the rule moves, for `behind`, `free` and `failed`, or for the model on the card: the line of
+why it waits stands there. The strip keeps one height, so a narrow panel cuts its words: each line says them whole in its hover.
 
 `OnDemandGroup.lanes` reads `switch.lanes`, or the first card's lane for older controller answers. `turnOf(lane)` provides the
 slice figures where the controller gave a holder, a start time and a slice, and the group is on. `queue` is null when the proxy

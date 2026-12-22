@@ -296,7 +296,8 @@ An on-demand group keeps its requested assemblies on one card while they fit.
 The group compares the waiting assembly's last measured startup cost with the card's available memory.
 To estimate how much video memory a stop would free, it uses the running copy's current process measurements on that card
 when available. Otherwise it keeps the earlier estimate. The two figures are never added together.
-When space runs out, an idle assembly can give up its place after its minimum stay.
+When space runs out, an idle assembly can give up its place after its minimum stay and the group's wait for its agent:
+the seconds an agent may take between an answer and its next request (issue #744).
 If the proxy has no recent answer for that assembly, idle time counts from its arrival on the card.
 The scout applies its normal checks when it receives the start request.
 The machine page shows the first assembly and the count in the card caption, and the

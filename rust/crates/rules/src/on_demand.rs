@@ -5,7 +5,8 @@
 //! up, and a new request waits in its queue instead of being refused; `failed` — its start failed, and the requests that wait for it
 //! hear why; `off` — its group is switched off (issue #333): a request hears why at once, for nothing comes onto the cards until an
 //! operator switches the group on. `CardShare` weighs one more assembly against the room left on the card and the machine (issue
-//! #468). If there is too little room, a resident can give up its place after its minimum stay, with no answers or requests waiting.
+//! #468). If there is too little room, a resident can give up its place after its minimum stay, with no answers or requests waiting,
+//! once its agent has been quiet the group's wait since its last answer (`Stay`, issue #744).
 
 use crate::coerce::Coerce;
 use serde_json::{Value, json};
@@ -147,11 +148,58 @@ pub struct ShareFacts {
 }
 
 impl ShareFacts {
-    /// Rank idle residents by their last answer, or arrival when the proxy has no recent answer for them.
-    fn idle_since(&self, since: f64, slice: f64, now: f64) -> Option<f64> {
-        let idle = self.running == 0 && self.waiting_since.is_none();
-        let measured = self.card_mib.is_some() || self.ram_mib.is_some();
-        (idle && measured && now - since >= slice).then_some(self.last_done.unwrap_or(since))
+    /// Rank the residents that may give their place up by their last answer, or arrival when the proxy has no recent answer for them.
+    fn idle_since(&self, since: f64, stay: Stay, now: f64) -> Option<f64> {
+        stay.over(self, since, now).then_some(self.last_done.unwrap_or(since))
+    }
+
+    /// It answers, or a request of it waits: its agent is not quiet.
+    fn busy(&self) -> bool {
+        self.running > 0 || self.waiting_since.is_some()
+    }
+
+    /// What its last run held is known: only then can a stop of it be weighed as room for another.
+    fn measured(&self) -> bool {
+        self.card_mib.is_some() || self.ram_mib.is_some()
+    }
+}
+
+/// How long a resident of a group's card keeps its place while another of the group waits for it (issues #468, #744): its slice — the
+/// least time on the card, the group's «Отрезок, мин» — and the pause of its agent after its last answer, the group's «Ждать своего
+/// агента, с»; both in seconds on the clock of `now`. A wait of 0 waits for nothing. The pause is measured on the assembly's answers: the
+/// proxy says when its last one ended, not whose agent it was.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stay {
+    /// The least time on the card, seconds.
+    pub slice: f64,
+    /// The pause its agent is given after its last answer, seconds.
+    pub wait: f64,
+}
+
+impl Stay {
+    /// The first moment `resident`, on the card since `since`, may give its place up by what is known at `now`: its slice run, and its
+    /// agent quiet `wait` seconds since its last answer — or since its arrival, where it gave none since. While it answers or a request
+    /// of it waits its pause has not begun, and ends `wait` after `now` at the soonest. None where the rule never moves it: what its last
+    /// run held is not measured. Routing counts down to this moment (`contract/on_demand_stay.json`).
+    pub fn free_at(self, resident: &ShareFacts, since: f64, now: f64) -> Option<f64> {
+        let quiet = if resident.busy() { now } else { Self::quiet_since(resident.last_done, since) };
+        resident.measured().then(|| (since + self.slice).max(quiet + self.wait))
+    }
+
+    /// Whether `resident` gives its place up at `now`: nothing runs or waits, it is measured, its slice and its agent's pause are over.
+    pub fn over(self, resident: &ShareFacts, since: f64, now: f64) -> bool {
+        !resident.busy() && self.free_at(resident, since, now).is_some_and(|at| at <= now)
+    }
+
+    /// Whether the agent of a resident with nothing running has been quiet its wait: the one rule of the pause where a path weighs no
+    /// room (a pair's cards, `release_for_pair`).
+    pub fn paused(self, last_done: Option<f64>, since: f64, now: f64) -> bool {
+        Self::quiet_since(last_done, since) + self.wait <= now
+    }
+
+    /// Since when its agent is quiet: the end of its last answer, or its arrival where it answered nothing since it came.
+    fn quiet_since(last_done: Option<f64>, since: f64) -> f64 {
+        last_done.map_or(since, |done| done.max(since))
     }
 }
 
@@ -176,15 +224,15 @@ pub struct CardShare;
 
 impl CardShare {
     /// Each standing assembly comes with its time of arrival. The waiting assemblies are ordered by oldest request first.
-    /// The slice is the minimum stay before displacement, in seconds on the same clock as `now` and the request times.
-    pub fn step(standing: &[(&ShareFacts, f64)], waiting: &[&ShareFacts], room: Room, slice: f64, now: f64) -> ShareStep {
+    /// `stay` is how long a resident keeps its place before displacement, on the same clock as `now` and the request times.
+    pub fn step(standing: &[(&ShareFacts, f64)], waiting: &[&ShareFacts], room: Room, stay: Stay, now: f64) -> ShareStep {
         let Some(next) = waiting.first() else {
             return ShareStep::Keep;
         };
         if room.takes(next.card_mib, next.ram_mib) != Some(false) {
             return ShareStep::Join(next.cell.clone());
         }
-        let victim = standing.iter().filter_map(|(on, since)| Some((*on, *since, on.idle_since(*since, slice, now)?))).min_by(
+        let victim = standing.iter().filter_map(|(on, since)| Some((*on, *since, on.idle_since(*since, stay, now)?))).min_by(
             |(a, a_since, a_done), (b, b_since, b_done)| {
                 a_done.total_cmp(b_done).then_with(|| a_since.total_cmp(b_since)).then_with(|| a.cell.cmp(&b.cell))
             },
@@ -203,6 +251,8 @@ mod tests {
     use super::*;
 
     const SLICE: f64 = 300.0;
+    /// The slice and the pause of the live groups: 5 min and 10 s (the owner's choice of 2026-11-29).
+    const STAY: Stay = Stay { slice: SLICE, wait: 10.0 };
     const NOW: f64 = 1_000.0;
     const OLD: f64 = 100.0;
     const TIGHT: Room = Room { card: Some(1_024.0), ram: None };
@@ -236,7 +286,7 @@ mod tests {
         let second = share("second", 0, Some(990.0), None, Some(1_024.0));
         let room = Room { card: Some(8_192.0), ram: None };
         assert_eq!(
-            CardShare::step(&[(&on, OLD)], &[&first, &second], room, SLICE, NOW),
+            CardShare::step(&[(&on, OLD)], &[&first, &second], room, STAY, NOW),
             ShareStep::Join(first.cell),
             "equal to the space left fits, and the oldest request goes first"
         );
@@ -245,20 +295,20 @@ mod tests {
     #[test]
     fn an_unmeasured_start_is_not_refused_a_place() {
         let next = share("next", 0, Some(980.0), None, None);
-        assert_eq!(CardShare::step(&[], &[&next], TIGHT, SLICE, NOW), ShareStep::Join(next.cell));
+        assert_eq!(CardShare::step(&[], &[&next], TIGHT, STAY, NOW), ShareStep::Join(next.cell));
     }
 
     #[test]
     fn no_said_room_is_no_refusal() {
         let next = waiting();
-        assert_eq!(CardShare::step(&[], &[&next], Room::default(), SLICE, NOW), ShareStep::Join(next.cell));
+        assert_eq!(CardShare::step(&[], &[&next], Room::default(), STAY, NOW), ShareStep::Join(next.cell));
     }
 
     #[test]
     fn the_one_that_answered_last_keeps_its_place() {
         let recent = resident("a", 900.0);
         let older = resident("c", 800.0);
-        assert_eq!(CardShare::step(&[(&recent, OLD), (&older, OLD)], &[&waiting()], TIGHT, SLICE, NOW), makes_room("c"));
+        assert_eq!(CardShare::step(&[(&recent, OLD), (&older, OLD)], &[&waiting()], TIGHT, STAY, NOW), makes_room("c"));
     }
 
     #[test]
@@ -266,14 +316,14 @@ mod tests {
         let next = waiting();
         let on = resident("on", 800.0);
         for busy in [ShareFacts { running: 1, ..on.clone() }, ShareFacts { waiting_since: Some(999.0), ..on }] {
-            assert_eq!(CardShare::step(&[(&busy, OLD)], &[&next], TIGHT, SLICE, NOW), ShareStep::Keep);
+            assert_eq!(CardShare::step(&[(&busy, OLD)], &[&next], TIGHT, STAY, NOW), ShareStep::Keep);
         }
     }
 
     #[test]
     fn a_start_younger_than_the_slice_keeps_its_place() {
         let on = resident("on", 800.0);
-        assert_eq!(CardShare::step(&[(&on, NOW - SLICE + 0.1)], &[&waiting()], TIGHT, SLICE, NOW), ShareStep::Keep);
+        assert_eq!(CardShare::step(&[(&on, NOW - SLICE + 0.1)], &[&waiting()], TIGHT, STAY, NOW), ShareStep::Keep);
     }
 
     #[test]
@@ -282,10 +332,10 @@ mod tests {
         let quiet = resident("on", 800.0);
         let next = waiting();
         for since in [NOW - SLICE, NOW - SLICE - 100.0] {
-            assert_eq!(CardShare::step(&[(&quiet, since)], &[&next], TIGHT, SLICE, NOW), makes_room("on"));
-            assert_eq!(CardShare::step(&[(&busy, since)], &[&next], TIGHT, SLICE, NOW), ShareStep::Keep);
+            assert_eq!(CardShare::step(&[(&quiet, since)], &[&next], TIGHT, STAY, NOW), makes_room("on"));
+            assert_eq!(CardShare::step(&[(&busy, since)], &[&next], TIGHT, STAY, NOW), ShareStep::Keep);
             assert_eq!(
-                CardShare::step(&[(&quiet, since)], &[&next], Room { card: Some(20_000.0), ram: None }, SLICE, NOW),
+                CardShare::step(&[(&quiet, since)], &[&next], Room { card: Some(20_000.0), ram: None }, STAY, NOW),
                 ShareStep::Join("next".to_string())
             );
         }
@@ -295,7 +345,7 @@ mod tests {
     fn an_unmeasured_assembly_is_never_the_victim() {
         for done in [None, Some(800.0)] {
             let unknown = share("on", 0, None, done, None);
-            assert_eq!(CardShare::step(&[(&unknown, OLD)], &[&waiting()], TIGHT, SLICE, NOW), ShareStep::Keep);
+            assert_eq!(CardShare::step(&[(&unknown, OLD)], &[&waiting()], TIGHT, STAY, NOW), ShareStep::Keep);
         }
     }
 
@@ -305,7 +355,7 @@ mod tests {
         let next = share("next", 0, Some(734.0), None, Some(21_342.0));
         let room = Room { card: Some(462.0), ram: None };
         let since = NOW - SLICE;
-        let step = |cell: &ShareFacts, now| CardShare::step(&[(cell, since)], &[&next], room, SLICE, now);
+        let step = |cell: &ShareFacts, now| CardShare::step(&[(cell, since)], &[&next], room, STAY, now);
         assert_eq!(step(&on, NOW - 0.1), ShareStep::Keep);
         assert_eq!(step(&ShareFacts { running: 1, ..on.clone() }, NOW), ShareStep::Keep);
         assert_eq!(step(&ShareFacts { waiting_since: Some(999.0), ..on.clone() }, NOW), ShareStep::Keep);
@@ -318,14 +368,14 @@ mod tests {
         let other = resident("other", 500.0);
         for (arrival, expected) in [(400.0, "quiet"), (600.0, "other")] {
             let standing = [(&quiet, arrival), (&other, OLD)];
-            assert_eq!(CardShare::step(&standing, &[&waiting()], TIGHT, SLICE, NOW), makes_room(expected));
+            assert_eq!(CardShare::step(&standing, &[&waiting()], TIGHT, STAY, NOW), makes_room(expected));
         }
     }
 
     #[test]
     fn freeing_the_place_must_be_enough() {
         let too_small = share("on", 0, None, Some(800.0), Some(1_024.0));
-        assert_eq!(CardShare::step(&[(&too_small, OLD)], &[&waiting()], TIGHT, SLICE, NOW), ShareStep::Keep);
+        assert_eq!(CardShare::step(&[(&too_small, OLD)], &[&waiting()], TIGHT, STAY, NOW), ShareStep::Keep);
     }
 
     #[test]
@@ -334,14 +384,64 @@ mod tests {
         let b = resident("b", 800.0);
         let next = waiting();
         for standing in [[(&d, OLD), (&b, OLD)], [(&b, OLD), (&d, OLD)]] {
-            assert_eq!(CardShare::step(&standing, &[&next], TIGHT, SLICE, NOW), makes_room("b"));
+            assert_eq!(CardShare::step(&standing, &[&next], TIGHT, STAY, NOW), makes_room("b"));
         }
-        assert_eq!(CardShare::step(&[(&b, OLD + 1.0), (&d, OLD)], &[&next], TIGHT, SLICE, NOW), makes_room("d"));
+        assert_eq!(CardShare::step(&[(&b, OLD + 1.0), (&d, OLD)], &[&next], TIGHT, STAY, NOW), makes_room("d"));
+    }
+
+    #[test]
+    fn a_resident_keeps_its_place_through_its_agent_s_pause() {
+        // Issue #744: the slice is over and nothing runs or waits, but its agent had its answer 2 s ago — its next request may come.
+        let quiet = |done: f64| resident("on", done);
+        let next = waiting();
+        assert_eq!(CardShare::step(&[(&quiet(NOW - 2.0), OLD)], &[&next], TIGHT, STAY, NOW), ShareStep::Keep);
+        assert_eq!(CardShare::step(&[(&quiet(NOW - 10.0), OLD)], &[&next], TIGHT, STAY, NOW), makes_room("on"), "10 s of quiet");
+        let none = Stay { wait: 0.0, ..STAY };
+        assert_eq!(
+            CardShare::step(&[(&quiet(NOW), OLD)], &[&next], TIGHT, none, NOW),
+            makes_room("on"),
+            "negative: 0 waits for nothing"
+        );
+    }
+
+    #[test]
+    fn the_pause_counts_from_the_arrival_when_it_answered_nothing_since() {
+        let stay = Stay { slice: 60.0, wait: 120.0 };
+        let next = waiting();
+        for done in [None, Some(NOW - 500.0)] {
+            let on = share("on", 0, None, done, Some(8_192.0));
+            assert_eq!(
+                CardShare::step(&[(&on, NOW - 100.0)], &[&next], TIGHT, stay, NOW),
+                ShareStep::Keep,
+                "{done:?}: 100 s on the card"
+            );
+            assert_eq!(CardShare::step(&[(&on, NOW - 120.0)], &[&next], TIGHT, stay, NOW), makes_room("on"), "{done:?}: 120 s");
+        }
+    }
+
+    #[test]
+    fn the_quietest_of_two_residents_gives_its_place_up_once_its_own_pause_is_over() {
+        let next = waiting();
+        let (long_ago, just_now) = (resident("a", 900.0), resident("b", NOW - 3.0));
+        assert_eq!(CardShare::step(&[(&just_now, OLD), (&long_ago, OLD)], &[&next], TIGHT, STAY, NOW), makes_room("a"));
+        assert_eq!(
+            CardShare::step(&[(&just_now, OLD)], &[&next], TIGHT, STAY, NOW),
+            ShareStep::Keep,
+            "negative: b's agent may come back"
+        );
+    }
+
+    #[test]
+    fn a_pair_s_path_waits_for_the_same_pause() {
+        assert!(!STAY.paused(Some(NOW - 2.0), OLD, NOW));
+        assert!(STAY.paused(Some(NOW - 10.0), OLD, NOW));
+        assert!(!STAY.paused(None, NOW - 5.0, NOW), "no answer since it came: from its arrival");
+        assert!(Stay { wait: 0.0, ..STAY }.paused(Some(NOW), OLD, NOW));
     }
 
     #[test]
     fn nobody_waits_nothing_changes() {
-        assert_eq!(CardShare::step(&[(&resident("on", 800.0), OLD)], &[], TIGHT, SLICE, NOW), ShareStep::Keep);
+        assert_eq!(CardShare::step(&[(&resident("on", 800.0), OLD)], &[], TIGHT, STAY, NOW), ShareStep::Keep);
     }
 
     #[test]
@@ -350,14 +450,14 @@ mod tests {
         let on = ShareFacts { ram_mib: Some(4_096.0), ..resident("on", 800.0) };
         let room = Room { card: Some(16_384.0), ram: Some(12_288.0) };
         assert_eq!(
-            CardShare::step(&[(&on, OLD)], &[&next], room, SLICE, NOW),
+            CardShare::step(&[(&on, OLD)], &[&next], room, STAY, NOW),
             ShareStep::Keep,
             "the card is large enough, but even with the resident gone the machine has only 16 GiB for a 20 GiB start"
         );
         let room = Room { ram: Some(16_384.0), ..room };
-        assert_eq!(CardShare::step(&[(&on, OLD)], &[&next], room, SLICE, NOW), makes_room("on"));
+        assert_eq!(CardShare::step(&[(&on, OLD)], &[&next], room, STAY, NOW), makes_room("on"));
         let room = Room { ram: None, ..room };
-        assert_eq!(CardShare::step(&[(&on, OLD)], &[&next], room, SLICE, NOW), ShareStep::Join(next.cell));
+        assert_eq!(CardShare::step(&[(&on, OLD)], &[&next], room, STAY, NOW), ShareStep::Join(next.cell));
     }
 
     #[test]

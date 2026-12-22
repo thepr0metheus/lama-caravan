@@ -31,6 +31,7 @@ import { CaravanIcon } from "./caravan-icons.js";
 // name. The board draws the word it is given (`top.reader.answer`, from `Reader::word()`) and works out no state of its own;
 // its row has an output dot and no input dot, and its cable — drawn at rest, because a wiring is what was named and not a
 // path a request has run through — goes to the model card the name resolves to. A click on that cable writes the absence back.
+import { BOARD_CLOCK } from "./board-clock.js";
 import { CableFlow } from "./cable-flow.js";
 import { ConsumerCards } from "./consumers.js";
 import { EntryClients } from "./entry-clients.js";
@@ -1561,10 +1562,9 @@ export class PoolBoard {
     return ModelQueue.keyOf(item, this.top?.pools);
   }
 
-  // The on-demand groups, read by the same clock the queues are read by (the queues take milliseconds, the groups' answer counts
-  // seconds, and both programs' moments are seconds of their own machines — model-queue.js compares them the same way).
+  // The on-demand groups, read at the controller's moment, seconds: their moments are its own, and the page's clock may be off (`BOARD_CLOCK`).
   onDemandGroups(now = this.now()) {
-    return OnDemand.of(this.onDemand()?.answer, Number(now) / 1000);
+    return OnDemand.of(this.onDemand()?.answer, Number(now) / 1000 + BOARD_CLOCK.offset);
   }
 
   // Why this model's requests wait, in the page's words (issue #304): the controller says the reason of an assembly of a group and
@@ -1591,12 +1591,12 @@ export class PoolBoard {
 
   // The queue of a model in its strip; a model whose queue is empty says that too (ModelQueue with nobody in it). Its slots are the
   // proxy's count for the model's queue, found by the name the controller gives its output (`slotGroup`) while no request names it.
-  // Under the head of those who wait stands, where the model is an assembly of an on-demand group, the one line of why they wait
-  // (`queueWhy`, issue #304) — the queue's lengths are its own, the reason is the controller's.
+  // Under the head of those who wait stands, for an assembly of an on-demand group, the one line of why they wait (`queueWhy`, issue
+  // #304), or the countdown to the card coming to it by a swap of its group in that line's place (`OnDemandSwap`, issue #743).
   queueLiveHtml(key, queues = this.queues(), groups = this.onDemandGroups()) {
-    const queue = queues.get(key) || new ModelQueue(key, this.now());
+    const queue = queues.get(key) || new ModelQueue(key, this.now()), swap = groups.swap(key);
     if (queue.slots === null) queue.slots = this.slotsOf(key);
-    return queue.html((request) => this.rowOf(request), (id) => this.poolName(id), this.queueWhy(key, groups));
+    return queue.html((request) => this.rowOf(request), (id) => this.poolName(id), swap ? "" : this.queueWhy(key, groups), swap?.html() || "");
   }
 
   // The name a pool is shown by — its id while it has none, as everywhere on the board. A model a client calls straight is a pool

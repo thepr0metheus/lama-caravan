@@ -1,0 +1,29 @@
+{
+ "about": "rules::on_demand::Stay (issues #743, #744): when a resident of an on-demand group's card may give its place up to an assembly that waits for it. Not before its slice (sliceMinutes x 60 s) has run since it came onto the card (`since`), and not before its agent has been quiet `wait` seconds (waitSeconds) since its last answer — or since its arrival where it gave none since; while it answers or a request of it waits, its pause has not begun. Only a resident measured with what it held (cardMiB or ramMiB) is ever moved. `freeAt` is the first moment the rule lets it go by what is known at `now` (null: never, it is not measured); `over` whether it lets it go at `now`. The controller decides by it (CardShare::step, release_for_pair), and Routing's strip counts down to `freeAt` (static/js/on-demand.js, OnDemandSwap). Times are seconds of one clock.",
+ "stay": [
+  {"case": "its slice runs: the slice binds", "resident": {"running": 0, "waitingSince": null, "lastDone": 950, "cardMiB": 8192, "ramMiB": null},
+   "since": 900, "slice": 300, "wait": 10, "now": 1000, "freeAt": 1200, "over": false},
+  {"case": "slice over, its agent answered 2 s ago: the pause binds", "resident": {"running": 0, "waitingSince": null, "lastDone": 998, "cardMiB": 8192, "ramMiB": null},
+   "since": 600, "slice": 300, "wait": 10, "now": 1000, "freeAt": 1008, "over": false},
+  {"case": "slice over, 10 s of quiet: it goes", "resident": {"running": 0, "waitingSince": null, "lastDone": 990, "cardMiB": 8192, "ramMiB": null},
+   "since": 600, "slice": 300, "wait": 10, "now": 1000, "freeAt": 1000, "over": true},
+  {"case": "the slice and the pause end at this very second", "resident": {"running": 0, "waitingSince": null, "lastDone": 990, "cardMiB": 8192, "ramMiB": null},
+   "since": 700, "slice": 300, "wait": 10, "now": 1000, "freeAt": 1000, "over": true},
+  {"case": "wait 0: no pause, it goes the second its answer ends", "resident": {"running": 0, "waitingSince": null, "lastDone": 1000, "cardMiB": 8192, "ramMiB": null},
+   "since": 600, "slice": 300, "wait": 0, "now": 1000, "freeAt": 1000, "over": true},
+  {"case": "it answers: its pause begins after the answer, 10 s from now at the soonest", "resident": {"running": 1, "waitingSince": null, "lastDone": 950, "cardMiB": 8192, "ramMiB": null},
+   "since": 600, "slice": 300, "wait": 10, "now": 1000, "freeAt": 1010, "over": false},
+  {"case": "a request of it waits: no pause either", "resident": {"running": 0, "waitingSince": 995, "lastDone": 950, "cardMiB": 8192, "ramMiB": null},
+   "since": 600, "slice": 300, "wait": 10, "now": 1000, "freeAt": 1010, "over": false},
+  {"case": "it answers, wait 0: still not while it answers", "resident": {"running": 1, "waitingSince": null, "lastDone": null, "cardMiB": 8192, "ramMiB": null},
+   "since": 600, "slice": 300, "wait": 0, "now": 1000, "freeAt": 1000, "over": false},
+  {"case": "no answer since it came: the pause counts from its arrival", "resident": {"running": 0, "waitingSince": null, "lastDone": null, "cardMiB": 8192, "ramMiB": null},
+   "since": 900, "slice": 60, "wait": 120, "now": 1000, "freeAt": 1020, "over": false},
+  {"case": "its last answer is older than its arrival (a run before): the pause counts from its arrival", "resident": {"running": 0, "waitingSince": null, "lastDone": 500, "cardMiB": 8192, "ramMiB": null},
+   "since": 900, "slice": 60, "wait": 120, "now": 1020, "freeAt": 1020, "over": true},
+  {"case": "the memory of the machine alone measured is enough to move it", "resident": {"running": 0, "waitingSince": null, "lastDone": 950, "cardMiB": null, "ramMiB": 4096},
+   "since": 600, "slice": 300, "wait": 10, "now": 1000, "freeAt": 960, "over": true},
+  {"case": "not measured: never moved", "resident": {"running": 0, "waitingSince": null, "lastDone": 950, "cardMiB": null, "ramMiB": null},
+   "since": 600, "slice": 300, "wait": 10, "now": 1000, "freeAt": null, "over": false}
+ ]
+}

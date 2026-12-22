@@ -2168,6 +2168,82 @@ PINS = [
      "модель, которая сборка группы по запросу, говорит под своими ждущими, почему они ждут (причина от контроллера, соединённая тем же id "
      "выхода, которым доска ключит модель); negative: сборке, которой нечего ждать (она сама держит карты), чужой модели и доске, которой ещё "
      "не читали групп, — строки нет"),
+    ("swap_strip_in_the_panel_of_the_waiting_model",
+     '',
+     r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
+       const said = (slice, since, waits = { reason: "no-room", card: 1 }, run = RUN) => ({ ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1],
+           sliceMinutes: slice, waitSeconds: 10, createdAt: 900, on: true,
+           cells: [{ cellId: "c1", output: "mm:coder", name: "Hermes", lastRun: run, mark: "open", queue: { waiting: 0, waitingSince: null, running: 1, lastDoneAt: 990 }, waits: null },
+                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 2, waitingSince: 990, running: 0, lastDoneAt: null }, waits }],
+           switch: { state: "steady", holders: [{ cellId: "c1", since }], next: null, since: null, history: [] } }] });
+       // What a reader sees of the strip and what a screen reader names it by, read off the markup the panel draws — not a hook of the code.
+       const seen = (answer, key = "out:mm:gemma") => { const [b] = board({ onDemand: () => ({ answer, at: 1000000 }) }); const html = b.modelDetailsHtml(key);
+         const from = html.indexOf('<div class="pb-swap"'); if (from < 0) return { strip: null, why: html.includes('data-t="pb-queue-why"') };
+         const to = html.indexOf("</div></div>", html.indexOf('class="pb-swap-bar"')) + 12; const part = html.slice(from, to);
+         return { text: part.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(), name: /^<div class="pb-swap"[^>]*\baria-label="([^"]*)"/.exec(part)?.[1] ?? null,
+           role: /^<div class="pb-swap"[^>]*\brole="([^"]*)"/.exec(part)?.[1] ?? null, bar: /class="pb-swap-bar" role="img" aria-label="([^"]*)"/.exec(part)?.[1] ?? null,
+           frame: [(part.match(/class="pb-swap-head"/g) || []).length, (part.match(/class="pb-swap-bar"/g) || []).length], why: html.includes('data-t="pb-queue-why"') }; };
+       const starting = { reason: "starting", card: 1, since: 993, expectSeconds: 23.7 };
+       // Hermes is quiet since 600 and its slice is over: the rule could move it for 90 s and has not, its memory is not enough.
+       const kept = said(2, 600); kept.groups[0].cells[0].queue = { waiting: 0, waitingSince: null, running: 0, lastDoneAt: 900 };
+       return { five: seen(said(5, 892)), two: seen(said(2, 892)), after: seen(said(2, 600)), load: seen(said(5, 892, starting)),
+         unmeasured: seen(said(5, 892, undefined, { state: "unmeasured" })), kept: seen(kept), holder: seen(said(5, 892), "out:mm:coder") }; })()""",
+     '''{"five": {"text": "Swap on GPU 1 · not sooner than in 3:12 Hermes on the card 1:48 of 5:00 Hermes answers loading ≈24 s",
+                "name": "Swap on GPU 1 · not sooner than in 3:12", "role": "group",
+                "bar": "Hermes on the card 1:48 of 5:00 · Hermes answers · loading ≈24 s", "frame": [1, 1], "why": false},
+        "two": {"text": "Swap on GPU 1 · not sooner than in 0:12 Hermes on the card 1:48 of 2:00 Hermes answers loading ≈24 s",
+                "name": "Swap on GPU 1 · not sooner than in 0:12", "role": "group",
+                "bar": "Hermes on the card 1:48 of 2:00 · Hermes answers · loading ≈24 s", "frame": [1, 1], "why": false},
+        "after": {"text": "Swap on GPU 1 · after Hermes answers and 10 s of quiet slice of 2:00 over Hermes answers loading ≈24 s",
+                  "name": "Swap on GPU 1 · after Hermes answers and 10 s of quiet", "role": "group",
+                  "bar": "slice of 2:00 over · Hermes answers · loading ≈24 s", "frame": [1, 1], "why": false},
+        "load": {"text": "Loading on GPU 1 · 0:07 of ≈24 s loading ≈24 s", "name": "Loading on GPU 1 · 0:07 of ≈24 s", "role": "group",
+                 "bar": "loading ≈24 s", "frame": [1, 1], "why": false},
+        "unmeasured": {"strip": null, "why": true}, "kept": {"strip": null, "why": true}, "holder": {"strip": null, "why": false}}''',
+     "#743, вариант «В»: в панели ждущей модели внизу «Маршрутизации» полоса стоит на месте строки «ждёт: на GPU 1 не осталось места». Видимый "
+     "текст и имя для экранного чтеца: отрезок 5 и 2 мин дают «через 3:12» и «через 0:12», отрезок прошёл — «после ответа Hermes и 10 с тишины» без отсчёта (#744), "
+     "загрузка — одна часть по прошлому старту. В каждом виде одна строка и одна полоса: место и высота те же. negative: модель на карте без "
+     "замера памяти карту не уступает — полосы нет, строка причины осталась; так же, когда срок Hermes прошёл 90 с назад, а перестановки всё нет "
+     "(ревью !1221, F2); в панели самой Hermes полосы нет"),
+    ("swap_strip_counts_on_between_readings",
+     '',
+     r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
+       const said = () => ({ ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1], sliceMinutes: 5, waitSeconds: 10, createdAt: 900, on: true,
+           cells: [{ cellId: "c1", output: "mm:coder", name: "Hermes", lastRun: RUN, mark: "open", queue: { waiting: 0, waitingSince: null, running: 1, lastDoneAt: 990 }, waits: null },
+                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 1, waitingSince: 990, running: 0, lastDoneAt: null }, waits: { reason: "no-room", card: 1 } }],
+           switch: { state: "steady", holders: [{ cellId: "c1", since: 892 }], next: null, since: null, history: [] } }] });
+       let now = 1000000, reading = { answer: said(), at: 1000000 };
+       const [b] = board({ onDemand: () => reading, now: () => now });
+       const live = { dataset: { pbQueueLive: "out:mm:gemma" }, innerHTML: "" };
+       b.root = { querySelectorAll: (sel) => (sel === "[data-pb-queue-live]" ? [live] : []) };
+       const head = () => /<div class="pb-swap-head"[^>]*>([^<]*)<\/div>/.exec(live.innerHTML)?.[1] ?? null;
+       const painted = [b.paintQueue()]; const seen = [head()];
+       painted.push(b.paintQueue()); seen.push(head());
+       now += 1000; painted.push(b.paintQueue()); seen.push(head());
+       now += 4000; reading = { answer: said(), at: now }; painted.push(b.paintQueue()); seen.push(head());
+       return { painted, seen }; })()""",
+     '''{"painted": [1, 0, 1, 1], "seen": ["Swap on GPU 1 · not sooner than in 3:12", "Swap on GPU 1 · not sooner than in 3:12",
+        "Swap on GPU 1 · not sooner than in 3:11", "Swap on GPU 1 · not sooner than in 3:07"]}''',
+     "#743: отсчёт идёт по часам страницы на каждом чтении монитора, без перезагрузки; новое чтение групп через 5 с с тем же приходом на карту "
+     "продолжает отсчёт (3:07), а не начинает его заново. То же чтение в ту же секунду полосу не перерисовывает"),
+    ("swap_strip_counts_by_the_controllers_clock",
+     '',
+     r"""(() => { const RUN = { state: "measured", at: 700, healthSeconds: 23.7, vramMiB: [{ card: 1, mib: 20480 }], ramMiB: 4096 };
+       const answer = { ok: true, groups: [{ id: "g1", hostId: "hotel", cards: [1], sliceMinutes: 5, waitSeconds: 10, createdAt: 900, on: true,
+           cells: [{ cellId: "c1", output: "mm:coder", name: "Hermes", lastRun: RUN, mark: "open", queue: { waiting: 0, waitingSince: null, running: 1, lastDoneAt: 990 }, waits: null },
+                   { cellId: "c2", output: "mm:gemma", name: "Gemma", lastRun: RUN, mark: "held", queue: { waiting: 1, waitingSince: 990, running: 0, lastDoneAt: null }, waits: { reason: "no-room", card: 1 } }],
+           switch: { state: "steady", holders: [{ cellId: "c1", since: 892 }], next: null, since: null, history: [] } }] };
+       // The controller's moment is 1000 s in each row; the page's own clock is off by `off` seconds, and the board has heard the controller's.
+       const head = (off, heard = true) => { BOARD_CLOCK.offset = heard ? -off : 0;
+         const [b] = board({ onDemand: () => ({ answer, at: 1000000 }), now: () => (1000 + off) * 1000 });
+         return /<div class="pb-swap-head"[^>]*>([^<]*)<\/div>/.exec(b.modelDetailsHtml("out:mm:gemma"))?.[1] ?? null; };
+       return { right: head(0), behind: head(-30), ahead: head(30), hourAhead: head(3600), notHeardYet: head(-30, false) }; })()""",
+     '''{"right": "Swap on GPU 1 · not sooner than in 3:12", "behind": "Swap on GPU 1 · not sooner than in 3:12",
+        "ahead": "Swap on GPU 1 · not sooner than in 3:12", "hourAhead": "Swap on GPU 1 · not sooner than in 3:12",
+        "notHeardYet": "Swap on GPU 1 · not sooner than in 3:42"}''',
+     "#743, ревью !1221 (M1): полоса считает по часам контроллера, а не компьютера человека: часы страницы отстают на 30 с, спешат на 30 с или на "
+     "час — «через 3:12», как по верным. Контроллер говорит своё время с каждой картиной доски (`BOARD_CLOCK`). negative: доска времени ещё не "
+     "слышала — счёт по часам страницы, 3:42"),
     ("pool_row_says_why_its_on_demand_assembly_failed",
      '',
      r"""(() => { const cell = { cellId: "c2", output: "mm:gemma", mark: "held", waits: { reason: "failed", error: "model file <missing>" } };

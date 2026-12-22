@@ -71,7 +71,7 @@ impl GroupSwap {
 }
 
 impl OnDemandSwitch<'_> {
-    /// A pair waits for both cards. Drain only one finished resident at a time, then plan afresh.
+    /// A pair waits for both cards. Drain only one finished resident at a time, once its agent's pause is over, then plan afresh.
     pub(super) fn release_for_pair(
         &self,
         view: &GroupView,
@@ -87,6 +87,7 @@ impl OnDemandSwitch<'_> {
         if !view.held_cards().is_empty() || swap.lanes.values().any(|l| l.phase != SwapPhase::Steady) {
             return true;
         }
+        let stay = view.group.stay();
         for lane in swap.lanes.values_mut() {
             for (holder, since) in &lane.holders {
                 let Some(resident) = view.cell(holder) else { continue };
@@ -94,7 +95,9 @@ impl OnDemandSwitch<'_> {
                     continue;
                 }
                 let said = demand.of_output(&resident.output);
-                if said.running > 0 || (said.waiting > 0 && now - *since < (view.group.slice_minutes * 60) as f64) {
+                // An idle resident's agent has its pause too (issue #744); one with a queue keeps its place for its slice.
+                let keeps = if said.waiting > 0 { now - *since < stay.slice } else { !stay.paused(said.last_done, *since, now) };
+                if said.running > 0 || keeps {
                     continue;
                 }
                 lane.phase =
