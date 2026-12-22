@@ -7,15 +7,17 @@ import { CaravanIcon } from "./caravan-icons.js";
 // (machine-build.js `MachineBuild.pathView`, launch-switch-state.js SwitchState, launch-path-state.js PathPhase); this draws them. The
 // old rail of three places and its shelf of cards are gone with it: the steps are nodes here, their cards a grid in the stage.
 import { t } from "./i18n.js";
+import { PathLine } from "./launch-path-line.js";
 import { LaunchSafety } from "./launch-safety.js";
 import { escapeHtml } from "./utils.js";
 
 export class LaunchPath {
   /** The nodes in their order: the steps a press shows in the stage (`step`), the switches between them (`switch`). A step's word is its
    *  label, its number the order an assembly is built in; the model and the talk have no number — they are no step of a build. The power
-   *  switch has a step of its own as well, shown by the ▸ at its end: what a start waits for, or what the running assembly does. */
+   *  switch has a step of its own as well, shown by the ▸ at its end: what a start waits for, or what the running assembly does. `line`: what
+   *  stands there is a name, kept on one line (launch-path-line.js); what another step says is a reason, read whole on two. */
   static NODES = [
-    { step: "model", word: "pathNodeModel" },
+    { step: "model", word: "pathNodeModel", line: true },
     { step: "engine", word: "bvEngineId", n: 1 },
     { step: "quant", word: "machineBuildQuant", n: 2 },
     { step: "params", word: "machineBuildParams", n: 3 },
@@ -43,8 +45,8 @@ export class LaunchPath {
 
   /** One step of the path: its dot of its category's colour, its number and label, what stands there, its mark. A press shows it in the
    *  stage; with no model picked nothing can stand anywhere, so every step is shut (`disabled`). A button of its own (`data-machine-own`):
-   *  the block is no cell to choose or carry. Its value wraps to two lines (launch-path.css) and is whole in the node's hover wherever the
-   *  pointer rests on it — a long model name (the live page, 2026-11-15: «Qwen3.8-Flash-Next-UD-I…»). */
+   *  the block is no cell to choose or carry. Its value wraps to two lines (launch-path.css), or stays on one (`line`, #747), and is whole in
+   *  the node's hover wherever the pointer rests on it — a long model name (the live page, 2026-11-15: «Qwen3.8-Flash-Next-UD-I…»). */
   static nodeHtml(node, view) {
     const value = view.nodes[node.step] || {};
     const shown = view.shown === node.step;
@@ -53,11 +55,11 @@ export class LaunchPath {
     const word = t(value.word || node.word);
     const cap = node.n ? `${node.n} · ${word}` : word;
     const mark = LaunchPath.mark(node, value);
+    const words = !value.words ? "" : node.line ? PathLine.html(value.words) : `<strong>${escapeHtml(value.words)}</strong>`;   // no words, no empty line under the label (#737)
     return `<button type="button" class="launch-path-node is-${node.step}${shown ? " is-shown" : ""}${value.next ? " is-next" : ""}${value.done ? " is-done" : ""}`
       + `${value.bad ? " is-bad" : ""}${value.dim ? " is-dim" : ""}" data-build-step="${node.step}" data-machine-own aria-pressed="${shown}"${shut ? " disabled" : ""}`
       + ` data-t="machine-build-step" data-t-id="${node.step}" data-t-state="${LaunchPath.stateOf(value)}" title="${escapeHtml([cap, value.words].filter(Boolean).join(" · "))}">`
-      + `<i class="launch-path-dot" aria-hidden="true"></i><span class="launch-path-words"><small>${escapeHtml(cap)}</small>`
-      + `${value.words ? `<strong>${escapeHtml(value.words)}</strong>` : ""}</span>`   // no words, no empty line under the label (#737)
+      + `<i class="launch-path-dot" aria-hidden="true"></i><span class="launch-path-words"><small>${escapeHtml(cap)}</small>${words}</span>`
       + `<b class="launch-path-mark" aria-hidden="true">${mark}</b></button>`;
   }
 
@@ -108,22 +110,33 @@ export class LaunchPath {
 
 /** The keyboard in the launch block, across a drawing that writes the block again (machine-head.js MachinePanes, machine-models.js
  *  `patchBuild`): on a node of the path it stays by the node's step; on the press that trusts a model's code (launch-stage.js `trustHtml`,
- *  issue #703) it stays while the press is offered, and goes to the node the stage shows when the press is made and gone with its warning. */
+ *  issue #703) it stays while the press is offered, and goes to the node the stage shows when the press is made and gone with its warning; on a
+ *  press or a link of the facts and the card (stage-parts.js, issue #747) it stays by its hook, and goes to the first press of its part when the
+ *  drawing has it no more or shut. */
 export class LaunchKeys {
   static TRUST = "[data-build-trust]";
   static NODE = "[data-build-nodes] [data-build-step]";
+  static PART = ".stage-part";
+  static PRESS = ":is(.stage-facts, .stage-card) :is(button, a, textarea)";
 
-  /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, or null: nothing of it. */
+  /** What of the block holds the keyboard now: `{trust}` — the press —, `{step}` — a node —, `{hook, id, part}` — a press of the facts or of the
+   *  card —, or null: nothing of it. The box of a text is not named here: it keeps its caret as well (launch-workspace.js `typedIn`). */
   static held(doc) {
     const el = doc?.activeElement;
     if (el?.matches?.(LaunchKeys.TRUST)) return { trust: true };
+    if (el?.matches?.(LaunchKeys.PRESS) && !el.matches("textarea")) return { hook: el.dataset.t, id: el.dataset.tId, part: el.closest(LaunchKeys.PART)?.dataset.tId };
     return el?.matches?.(LaunchKeys.NODE) ? { step: el.dataset.buildStep } : null;
+  }
+
+  static pressOf(root, { hook, id, part }) {
+    const open = [...root.querySelectorAll(LaunchKeys.PRESS)].filter((el) => !el.disabled);
+    return open.find((el) => el.dataset.t === hook && el.dataset.tId === id) || (part && open.find((el) => el.closest(LaunchKeys.PART)?.dataset.tId === part));
   }
 
   static resume(root, held) {
     if (!held) return;
     const node = (which) => root.querySelector(`${LaunchKeys.NODE}[${which}]`);
-    const el = held.trust ? root.querySelector(LaunchKeys.TRUST) || node('aria-pressed="true"') : node(`data-build-step="${held.step}"`);
+    const el = held.trust ? root.querySelector(LaunchKeys.TRUST) || node('aria-pressed="true"') : held.hook ? LaunchKeys.pressOf(root, held) : node(`data-build-step="${held.step}"`);
     // A node that takes the keyboard is brought into sight in the path's room (machine-build.js `bring`): right for a key, not for a drawing.
     const room = el?.closest?.("[data-build-nodes]"), top = room?.scrollTop;
     el?.focus({ preventScroll: true });

@@ -1,0 +1,66 @@
+/* The parts the steps of the launch block are drawn of (stage-parts.js, issue #747): the row of facts, and the card whose parts stand one under
+   another. Colours, font sizes and radii are the tokens of ui.css (scripts/check_ui_tokens.py). */
+
+/* The facts: a small caption, as the path's steps have theirs, and its value under it. A long value keeps to its line, cut by «…». */
+.stage-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s2) var(--ui-s5); }
+.stage-facts dl { display: flex; flex-wrap: wrap; gap: var(--ui-s2) var(--ui-s5); min-width: 0; margin: 0; }
+.stage-facts dl > div { min-width: 0; }
+.stage-facts dt { font: 700 var(--ui-fs-caption)/1.25 var(--ui-font); letter-spacing: .06em; text-transform: uppercase; color: var(--ui-muted); }
+.stage-facts dd { margin: 0; font: 600 var(--ui-fs-body)/1.35 var(--ui-font); font-variant-numeric: tabular-nums; color: var(--ui-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-facts [data-t-state]:not([data-t-state="known"]) > dd { font-weight: 500; color: var(--ui-muted); }
+/* The mark's buttons have a room of their own around the glyph: the glyph, not the room, stands a step after the facts. */
+.stage-facts > .model-mark-box { margin-inline-start: -6px; }
+.stage-facts > nav { display: flex; flex-wrap: wrap; gap: var(--ui-s1) var(--ui-s4); margin-inline-start: auto; }
+.stage-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-text-dim); font: 550 var(--ui-fs-fact)/1.4 var(--ui-font); text-decoration: none; }
+.stage-link > span { color: var(--ui-muted); }
+.stage-link:hover { color: var(--ui-act-strong); text-decoration: underline; text-underline-offset: 3px; }
+
+/* The card. Its own width decides what its parts give up on a narrow stage: there a body begins at the card's edge, not under its name. */
+.stage-card { container: stage-card / inline-size; border: 1px solid var(--ui-line); border-radius: var(--ui-r3); background: var(--ui-well); }
+.stage-part { padding: 10px var(--ui-s4) 13px; }
+.stage-part + .stage-part { border-top: 1px solid var(--ui-line); }
+.stage-part.is-line { padding-block: 9px; }
+.stage-part-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s2); min-height: 26px; color: var(--ui-muted); font-size: var(--ui-fs-fact); }
+.stage-part-head > b { font: 650 var(--ui-fs-body)/1.3 var(--ui-font); color: var(--ui-text); }
+.stage-part-mark { display: inline-grid; color: var(--ui-act-strong); }
+.stage-part.is-quiet b, .stage-part.is-quiet .stage-part-mark { color: var(--ui-muted); }
+.stage-part-head > [data-t-state="unread"] { color: var(--ui-busy); }
+.stage-part-body { padding: 2px 0 0 24px; }
+/* What is written there: a line is as long as an eye follows, not as the card is wide, and a word with no break in it stays inside. */
+.stage-part-body > p, .model-text-line { max-width: 92ch; margin: 0; font: 400 var(--ui-fs-body)/1.6 var(--ui-font); color: var(--ui-text-dim); white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+.stage-part-body > p + p { margin-top: var(--ui-s2); }
+.model-text-line + .model-text-line { margin-top: 7px; }
+.stage-text-link { color: var(--ui-act-strong); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ui-act-strong) 45%, transparent); text-underline-offset: 3px; }
+.stage-text-link:hover { text-decoration-color: currentColor; }
+@container stage-card (max-width: 560px) {
+  .stage-part-body { padding-inline-start: 0; }
+}
+
+/* A press inside the card: words with no frame, or a mark alone (`is-mark`), so that a part never reads as a row of buttons. */
+.stage-press { display: inline-flex; align-items: center; gap: 5px; min-height: 0; margin: 0; padding: 2px 6px; border: 0; border-radius: var(--ui-r1); background: transparent;
+  color: var(--ui-act-strong); font: 600 var(--ui-fs-fact)/1.5 var(--ui-font); cursor: pointer; }
+.stage-press:hover { background: color-mix(in srgb, var(--ui-act) 14%, transparent); }
+.stage-press.is-mark { justify-content: center; width: 26px; height: 26px; margin-inline-start: -4px; padding: 0; color: var(--ui-muted); }
+/* By the words of an empty part, a step from them. */
+.stage-part.is-line .stage-press { margin-inline-start: 6px; }
+.stage-press.is-mark:hover { background: color-mix(in srgb, var(--ui-text) 8%, transparent); color: var(--ui-text); }
+.stage-press:focus-visible, .stage-link:focus-visible, .stage-text-link:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
+
+/* A line of a model's parameters (model-text.js): its name, its explanation, its numbers with their names, the words of a program — and the command
+   it begins with, on the dark plate the page keeps for commands, over the press that copies it. */
+.model-text-line > b { margin-inline-end: 3px; font-weight: 650; color: var(--ui-text); }
+.model-text-line > i { margin-inline-end: 3px; font-style: normal; font-size: var(--ui-fs-fact); color: var(--ui-muted); }
+.model-text-number, .model-text-line > code { padding: 1px 5px; border-radius: var(--ui-r1); background: color-mix(in srgb, var(--ui-text) 7%, transparent); font: 400 var(--ui-fs-fact)/1.5 var(--ui-mono); color: var(--ui-text-dim); }
+.model-text-number { margin-inline-end: 1px; color: var(--ui-muted); }
+.model-text-number > b { font-weight: 600; color: var(--ui-text); }
+.model-text-number, .model-text-line > code.is-whole { white-space: nowrap; }
+.model-text-command { position: relative; margin-top: 5px; padding: 8px 40px 8px 11px; border-radius: var(--ui-r1); background: var(--code-bg); }
+.model-text-command > code { display: block; font: 400 var(--ui-fs-fact)/1.6 var(--ui-mono); color: var(--code-text); }
+/* A flag and its value stay together where the command goes on to the next line. */
+.model-text-command > code > span { display: inline-block; max-width: 100%; vertical-align: top; }
+.model-text-command.is-one > code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-text-command.is-one > code > span { display: inline; }
+.model-text-command > .stage-press { position: absolute; top: 5px; inset-inline-end: 6px; margin: 0; }
+/* At the edge of the lines: its room around the words goes out of them. */
+.model-text-more { margin: 4px -6px 0; }

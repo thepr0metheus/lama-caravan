@@ -20,6 +20,8 @@ import { MachineDrawer } from "./machine-drawer.js";
 import { CellFit, MACHINE_PICK, MachineMap } from "./machine-head.js";
 import { PeakMark } from "./peak-mark.js";
 import { QUANT_CARD } from "./quant-card.js";
+import { PATH_LINE } from "./launch-path-line.js";
+import { MODEL_TEXT } from "./model-text.js";
 import { QUANT_CAROUSEL } from "./quant-carousel.js";
 import { MACHINE_MODELS } from "./machine-models.js";
 import { ON_DEMAND } from "./on-demand-view.js";
@@ -431,6 +433,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   // The loaded quant's chip in a cell's window (quant-card.js, issue #73): a press opens its card, and the card stays open past the drawings.
   QUANT_CARD.bind(document);
+  // The path's Model step (issue #747): the model's name on its way while it is pointed at, and the presses of what is written of the model.
+  if (BOARD_VIEW.isMachine) PATH_LINE.bind(document);
+  if (BOARD_VIEW.isMachine) MODEL_TEXT.bind(document, { redraw: renderTopology, notify: toast, bring: MachineBuild.bring });
   // The quant step's line (quant-carousel.js, issue #268): its arrows, wheel and scroll memory, bound once on the document; the drawing
   // itself is the builder's, and the scroll is kept across its redraws (`QUANT_CAROUSEL.mounted`).
   QUANT_CAROUSEL.bind(document);

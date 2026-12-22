@@ -1153,6 +1153,7 @@ themselves.
 - `machine-build-engine-note-add`
 - `machine-build-engine-note-edit`
 - `machine-build-estimate`
+- `machine-build-fact`
 - `machine-build-how`
 - `machine-build-how-step`
 - `machine-build-locked`
@@ -1183,6 +1184,7 @@ themselves.
 - `machine-build-place-service`
 - `machine-build-place-volume`
 - `machine-build-quant-help`
+- `machine-build-rate`
 - `machine-build-setting`
 - `machine-build-settings`
 - `machine-build-show-power`
@@ -1197,8 +1199,12 @@ themselves.
 - `machine-build-text-add`
 - `machine-build-text-box`
 - `machine-build-text-cancel`
+- `machine-build-text-command`
+- `machine-build-text-copy`
 - `machine-build-text-edit`
 - `machine-build-text-input`
+- `machine-build-text-link`
+- `machine-build-text-more`
 - `machine-build-text-save`
 - `machine-build-texts`
 - `machine-build-trust-code`
@@ -2495,13 +2501,18 @@ name, issue #136; a quant whose last load on this machine failed with the engine
 taken all the same, no `aria-disabled`, issue #155); a
 step with none says why by `machine-build-none` (`data-t-id` = the step). Over the cards a step that holds something has its
 `machine-build-empty` («✕ Clear the pick», `data-t-id` = the step) while the assembly may be changed, and `machine-build-locked` once it
-is locked. A card is put by a press or carried by a mouse onto the path, and the stage goes on to the next step. The Model node is
-`machine-build-model` (its facts and its jump links) and `machine-build-texts` with a `machine-build-text` per text (`data-t-id` = `note`,
-`params` or `comment`, `data-t-state` = `said`, `empty`, `reading`, `unread`, and — for the comment, which is written here since issue #186 —
-`editing` with its box and `saving` while the words are on their way). Where the comment is empty its absence and the press `machine-build-text-add`
-stand together; where it has words, the press `machine-build-text-edit` (the ✎) stands under them; either opens `machine-build-text-box`
-(`data-t-state` = `editing` or `saving`) with `machine-build-text-input` (the field, as long as the controller said a comment may be) and its presses
-`machine-build-text-save` and `machine-build-text-cancel`. A box belongs to one model and one text — `data-model-text-for` and
+is locked. A card is put by a press or carried by a mouse onto the path, and the stage goes on to the next step. The Model node (issue #747) is
+`machine-build-model` — a `machine-build-fact` per fact (`data-t-id` = `author`, `job`, `context` or `size`, `data-t-state` = `known` or what the
+model's row of the list says of an unknown one; an author nobody knows is not there), the mark's two presses `machine-build-rate` (`data-t-id` =
+`<model>:like` or `:dislike`, `aria-pressed`; none where the row of the list has no mark) and the jump links — and `machine-build-texts` with a
+`machine-build-text` per text (`data-t-id` = `note`, `params` or `comment`, `data-t-state` = `said`, `empty`, `reading`, `unread`, `editing` with
+its box and `saving` while the words are on their way). Where a text is empty its absence and the press `machine-build-text-add`
+stand together; where it has words, the press `machine-build-text-edit` (the ✎) stands by its name; either opens `machine-build-text-box`
+(`data-t-state` = `editing` or `saving`) with `machine-build-text-input` (the field, as long as the controller said that text may be) and its presses
+`machine-build-text-save` and `machine-build-text-cancel`. In the parameters shown line by line `machine-build-text-command` is the command of a
+line on its plate — its text is the command as it is kept — and `machine-build-text-copy` the press that copies it (`data-t-id` of both = the
+line's number, from 1); `machine-build-text-more` (`data-t-id` = `params`, `aria-expanded`) shows a text of more than four lines whole or folds it;
+`machine-build-text-link` (`data-t-id` = the address) is an address in any of the three texts. A box belongs to one model and one text — `data-model-text-for` and
 `data-model-text-field` say which, and they are what the page's presses and its caret look for; in the Engine node the cards are the engine IDs a
 build can run by, in `fit-grid` (`data-t-id` = `build`; issue #720, the owner's variant Б): the search `fit-grid-search`, the filters
 `fit-grid-filter` (`data-t-id` = `all`, `fit` — the IDs the model is marked for — or `host` — the IDs whose version is on this machine;

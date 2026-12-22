@@ -19,6 +19,7 @@ form since the old strip went (issue #104). Pinned here, each claim with its neg
   * the quant step's scale of quality (issue #210): the five bands, worst first, the picked file's band marked, and
     both absences said — no file picked, and a file the one table of bits does not weigh; a saved assembly's step draws
     the same whole row and scale (issue #263), its own quant marked, the row read and not picked;
+  * the keyboard stays, across a drawing, on the node, the press of the trust, a link of the facts or a press of the card (issue #747) that held it;
   * a saved assembly (stage 2): its state line read off its power switch in every state that switch has — running, on its way in or out,
     failed, not answering, stopped, laid by a plan — with the switch's lamp, a stopped one that may start said stopped, not ready; its one
     number with what it is in its hover; its stage a node a drawing, a node nobody named its Power node.
@@ -290,7 +291,7 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
   assert.deepEqual(order, ["model", "engine", "quant", "params", "switch:fix", "place", "switch:power", "power", "talk"],
     "Model → 1 Engine → 2 Quant → 3 Settings → the lock → 4 Place → the power with its ⟦right⟧ → Talk");
   assert.deepEqual(LaunchPath.STEPS, ["model", "engine", "quant", "params", "place", "power", "talk"], "every node a press may show, the power's too");
-  const nodes = [...html.matchAll(/<button type="button" class="launch-path-node is-([a-z]+)([^"]*)" data-build-step="[a-z]+" data-machine-own aria-pressed="(true|false)"( disabled)? data-t="machine-build-step" data-t-id="[a-z]+" data-t-state="([a-z]+)" title="([^"]*)">[\s\S]*?<small>([^<]*)<\/small><strong>([^<]*)<\/strong><\/span><b class="launch-path-mark" aria-hidden="true">([^<]*)<\/b>/g)]
+  const nodes = [...html.matchAll(/<button type="button" class="launch-path-node is-([a-z]+)([^"]*)" data-build-step="[a-z]+" data-machine-own aria-pressed="(true|false)"( disabled)? data-t="machine-build-step" data-t-id="[a-z]+" data-t-state="([a-z]+)" title="([^"]*)">[\s\S]*?<small>([^<]*)<\/small><strong[^>]*>(?:<span>)?([^<]*)(?:<\/span>)?<\/strong><\/span><b class="launch-path-mark" aria-hidden="true">([^<]*)<\/b>/g)]
     .map((m) => [m[1], m[3] === "true", !!m[4], m[5], m[7], m[8], m[9], m[6]]);
   assert.deepEqual(nodes, [
     ["model", false, false, "done", "Model", "Zeta", "", "Model · Zeta"],
@@ -301,6 +302,11 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
     ["talk", false, false, "open", "Summary and talk", "when it runs", "", "Summary and talk · when it runs"],
   ], "each step says its number, its value and its mark, the whole of it in the node's hover (a long model name is cut on the path); the one "
      + "shown is pressed; the model and the talk wear no tick");
+  // #747: the model's name is a name, kept on one line; what the other steps say is a reason, and stays as it was.
+  assert.deepEqual([...html.matchAll(/<strong[^>]*>[\s\S]*?<\/strong>/g)].map((m) => m[0]).filter((one) => !one.includes("launch-safety")),
+    ['<strong class="launch-path-line"><span>Zeta</span></strong>', "<strong>🦙 llama.cpp</strong>", "<strong>Q4_K_M · 17.6 GiB</strong>", "<strong>No set</strong>",
+     "<strong>GPU 0 · too small</strong>", "<strong>when it runs</strong>"], "#747: the model's name alone is kept on one line");
+  assert.ok(LaunchPath.html(view({ nodes: { ...view().nodes, model: { words: 'a<b>"c', done: true } } })).includes("<span>a&lt;b&gt;&quot;c</span>"), "#747: the name is words, not markup");
   assert.ok(html.includes('class="launch-path-node is-talk is-dim"'), "the talk is dim until the assembly runs");
   assert.ok(html.includes('class="launch-path-node is-place is-bad"') && !html.includes("is-place is-done"), "negative: a place too small is no place done");
   // The next step is framed and marked; a step done is not the next one.
@@ -382,6 +388,37 @@ const view = (over = {}) => ({ open: true, shown: "engine", key: "new", fix, pow
   assert.deepEqual([carried(page(press, ...nodes), "[data-other]", page(press, ...nodes)), carried(page(press), "[data-build-trust]", page())], [[null, [], 40], [null, [], 40]],
     "negative: the keyboard elsewhere is not taken; with nothing to give it to, nothing is done");
   assert.equal(LaunchKeys.held(null), null);
+}
+
+// ── the keyboard on a press of the facts or of the card (issue #747), across a drawing ──
+{
+  // The room the card's presses stand in, as LaunchKeys asks it: every press of it, and the part each belongs to.
+  const card = (...all) => {
+    const doc = { activeElement: null, moved: [] };
+    const els = all.map(([hook, id, part, more = {}]) => {
+      const el = { dataset: { t: hook, tId: id }, disabled: false, ...more, matches: (sel) => (sel === "textarea" ? !!more.typed : sel === LaunchKeys.PRESS),
+        closest: (sel) => (sel === LaunchKeys.PART && part ? { dataset: { tId: part } } : null), focus: (how) => { doc.activeElement = el; doc.moved.push(how); } };
+      return el;
+    });
+    doc.querySelector = () => null;
+    doc.querySelectorAll = (sel) => (sel === LaunchKeys.PRESS ? els : []);
+    doc.hold = (hook, id) => { doc.activeElement = els.find((el) => el.dataset.t === hook && el.dataset.tId === id); return doc; };
+    return doc;
+  };
+  const link = ["machine-model-jump-hf", "Zeta"], pencil = (id) => ["machine-build-text-edit", id, id], add = (id) => ["machine-build-text-add", id, id];
+  const box = (id, saving = false) => [["machine-build-text-input", id, id, { typed: true }], ["machine-build-text-save", id, id, { disabled: saving }], ["machine-build-text-cancel", id, id]];
+  const carried = (before, hook, id, after) => { LaunchKeys.resume(after, LaunchKeys.held(before.hold(hook, id))); const at = after.activeElement?.dataset; return at ? [at.t, at.tId] : null; };
+  const three = [link, pencil("note"), pencil("params"), pencil("comment")];
+  assert.deepEqual([carried(card(...three), link[0], "Zeta", card(...three)), carried(card(...three), pencil("")[0], "params", card(...three))],
+    [["machine-model-jump-hf", "Zeta"], ["machine-build-text-edit", "params"]], "a link or a pencil written again keeps the keyboard, each by its own name");
+  assert.deepEqual(carried(card(link, ...box("note"), pencil("params")), "machine-build-text-save", "note", card(link, ...box("note", true), pencil("params"))), ["machine-build-text-input", "note"],
+    "Save pressed and shut while the words are on their way: the keyboard is in their box");
+  assert.deepEqual([carried(card(link, ...box("note"), pencil("params")), "machine-build-text-cancel", "note", card(link, pencil("note"), pencil("params"))),
+                    carried(card(add("comment")), "machine-build-text-add", "comment", card(pencil("comment")))],
+    [["machine-build-text-edit", "note"], ["machine-build-text-edit", "comment"]], "a press gone with its box or its absence: the part's own press has the keyboard, not another part's");
+  const lost = card(link, pencil("note"));
+  assert.deepEqual([carried(card(...three), pencil("")[0], "comment", lost), lost.moved], [null, []], "negative: a part the drawing has no more gives the keyboard to nobody else's press");
+  assert.equal(LaunchKeys.held(card(...box("note")).hold("machine-build-text-input", "note")), null, "negative: the box itself is not named here: launch-workspace.js keeps its caret as well");
 }
 
 // ── the stage ──
@@ -554,7 +591,7 @@ MEASURE_PROBE = r'''
 
 class PathWords:
     """The words of the path read whole (the live page, 2026-11-15: «put the assembly on a…», cut by an ellipsis): a switch's line and a node's
-    value wrap to two lines, never cut on one (launch-path.css), and two lines hold every one of them in the six languages — measured on the
+    value — the model's name apart (`ONE_LINE`) — wrap to two lines, never cut on one (launch-path.css), and two lines hold every one of them in the six languages — measured on the
     stand (Chrome at 1389 × 868, the owner's window) in the narrowest place each has: the power switch's line, 132 px beside its ⟦right⟧, and a node's
     value, 184 px — with a start's figures («starting… 44% · ~20 s»), a place's («ready to start · GPU 0 · GPU 1») and a watchdog's restart
     («restarting… · try 2», issue #162) and the copy a machine holds («Q8_0 · copy on the machine», issue #170). MEASURED holds, a language, the most lines a switch's line and a node's value took and a digest of the
@@ -581,6 +618,18 @@ class PathWords:
         table = {k: json.loads(v) for k, v in re.findall(r'^\s*([A-Za-z0-9_]+):\s*("(?:[^"\\]|\\.)*")', text, re.M)}
         return hashlib.sha256("\n".join(table.get(k, "") for k in cls.KEYS).encode("utf-8")).hexdigest()[:16]
 
+    #: The model's name is no reason to read but a name (issue #747; the owner, 2026-12-22: «еще не нравится что если название модели длинное - то
+    #: оно в несколько строк», and the choice of «Многоточие»): one line, cut by «…», the place of a mark given to it while no mark stands there. The
+    #: rules by their selectors, each with what it must say; test_js_model_card_chrome.py measures the same in Chrome.
+    ONE_LINE = ((".launch-path-words .launch-path-line", ("display: block", "white-space: nowrap")),
+                (".launch-path-line > span", ("overflow: hidden", "text-overflow: ellipsis")),
+                (".launch-path-words:has(> .launch-path-line) + .launch-path-mark:empty", ("display: none",)))
+
+    @classmethod
+    def one_line(cls, flat):
+        said = {sel: (re.search(r"(?:^|\})\s*" + re.escape(sel) + r"\s*\{([^}]*)\}", flat) or [None, ""])[1] for sel, _ in cls.ONE_LINE}
+        return [f"the model's name does not keep to one line: {sel} needs {one}" for sel, all_of in cls.ONE_LINE for one in all_of if one not in said[sel]]
+
     @classmethod
     def problems(cls, css):
         bad = []
@@ -589,6 +638,7 @@ class PathWords:
             body = (re.search(r"(?:^|\})\s*" + re.escape(sel) + r"\s*\{([^}]*)\}", flat) or [None, ""])[1]
             if "-webkit-line-clamp: 2" not in body or "line-clamp: 2" not in body or "nowrap" in body or "ellipsis" in body:
                 bad.append(f"{sel} is cut on one line: it needs a clamp of two lines and no nowrap or ellipsis")
+        bad += cls.one_line(flat)
         for lang, (state, node, digest) in cls.MEASURED.items():
             if state > 2 or node > 2:
                 bad.append(f"{lang}: a word took more than two lines on the stand — {state}, {node}")
@@ -619,6 +669,11 @@ class LaunchPathTest:
                                              "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;\n  font: 600", 1))
         line = PathWords.problems(css.replace("-webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-align: start; white-space: normal;",
                                               "overflow: hidden; text-align: start; white-space: nowrap; text-overflow: ellipsis;", 1))
+        # Each rule of the one-line name taken away must be seen (issue #747).
+        for sel, _ in PathWords.ONE_LINE:
+            if not PathWords.problems(css.replace(sel + " {", sel + "-gone {", 1)):
+                print(f"launch path words FAILED: the model's name without {sel} is not seen")
+                return 1
         # The saved Engine node keeps its own room (issue #279, variant 3: 202 px — the lock row with its two presses, the card, the note's
         # one line), not the Model node's 274. A guard that cannot go red is decoration: taking the rule away must be seen.
         def room_ok(sheet, node, px):
@@ -641,7 +696,8 @@ class LaunchPathTest:
             print("launch path words FAILED:", bad or ("a path value cut on one line is not seen" if not cut else "a switch's line cut on one line is not seen"))
             return 1
         print(f"launch path words OK: a switch's line and a node's value wrap to two lines and two lines hold them in the six languages "
-              f"(measured on the stand); negative: a value or a switch's line cut on one line is seen")
+              f"(measured on the stand), the model's name alone keeps to one (#747); negative: a value or a switch's line cut on one line is seen, and so is "
+              f"a name let onto two")
         return result.returncode
 
 

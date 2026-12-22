@@ -23,16 +23,8 @@
 .launch-workspace-how-step > strong { color: var(--ui-text); font: 600 var(--ui-fs-row)/1.3 var(--ui-font); }
 .launch-workspace-how-step > span:last-child { color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
 
-/* Jump links to the two pages that take ?q= (issue #18): quiet pill links under the selected model's name. */
-.launch-model-jumps { display: flex; flex: none; gap: var(--ui-s2); flex-wrap: wrap; }
-.launch-model-jump { display: inline-flex; align-items: center; gap: var(--ui-s1); padding: var(--ui-s1) var(--ui-s3); border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-surface); color: var(--ui-text); font: 600 var(--ui-fs-fact)/1.4 var(--ui-font); text-decoration: none; transition: border-color .12s ease, background .12s ease; }
-.launch-model-jump:hover { border-color: var(--ui-text); background: color-mix(in srgb, var(--ui-text) 8%, transparent); }
-.launch-model-jump:focus-visible { outline: 2px solid var(--ui-text); outline-offset: 1px; }
-
-.launch-description-status { margin: 0; color: var(--ui-muted); }
-.launch-description-status[data-t-state="unread"] { color: var(--ui-busy); }
-/* A text's prose — the model's three texts in the Model node (issue #12, the owner: "их надо все тут в этом состоянии выводить"), the engine's
-   note in the Engine node (launch-workspace.js): its paragraphs as they were written, a long word broken rather than run out of the column. */
+/* The engine's note in the Engine node (launch-workspace.js `enginePanel`): its paragraphs as they were written, a long word broken rather than
+   run out of the column. */
 .launch-text-prose { color: var(--ui-text-dim); }
 .launch-text-prose p { margin: 0 0 var(--ui-s3); overflow-wrap: anywhere; white-space: pre-wrap; }
 

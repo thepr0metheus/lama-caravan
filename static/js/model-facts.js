@@ -118,6 +118,13 @@ export class ModelFacts {
     return `<span class="mdl-c-job" data-t="${ModelFacts.HOOKS.jobs}" data-t-id="${escapeHtml(id)}">${chips}</span>`;
   }
 
+  /** What a model says of its jobs, in the vocabulary's words; with none of them known (issue #103) it says that — never blank, as if there was
+   *  nothing to say, and never guessed as a chat. {state, text, tip}. */
+  static jobsSaid(jobs) {
+    if (!jobs.length) return { state: "unknown", text: t("machineModelsJobUnknown"), tip: t("machineModelsJobUnknownTip") };
+    return { state: "known", text: jobs.map((job) => t(JOB_LABELS[job])).join(", "), tip: "" };
+  }
+
   /** What a branch says of its window, in `figure`'s figures: the window, a range when its models differ, "not known" for a model that takes one nobody
    *  stated, a dash for a job with no window in tokens, nothing with no model in it. {state, text, tip}. */
   static windowSaid(branch, figure = ModelFacts.number) {

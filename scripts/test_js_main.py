@@ -176,6 +176,17 @@ PINS = [
      ' const chosen = mh.MACHINE_PICK.cellId; mh.MACHINE_PICK.cellId = ""; return [chosen, mh.MACHINE_PICK.bound]; })()',
      '["c22001",true]',
      "вход доски привязывает выбор ячейки на карте страницы машины: щелчок по блоку выбирает её — по имени"),
+    # Issue #747: the Model step of a machine's page has presses of its own — a text shown whole, a command copied, a name that travels under the
+    # hand. The entry binds them on a machine's page and nowhere else: the main board has no such step.
+    ("machine_page_binds_the_model_step", '',
+     'await (async () => { const { BOARD_VIEW } = await import(pathToFileURL(process.env.JS_ROOT + "/board-view.js").href); const { MODEL_TEXT } = await import(pathToFileURL(process.env.JS_ROOT + "/model-text.js").href);'
+     ' const { PATH_LINE } = await import(pathToFileURL(process.env.JS_ROOT + "/launch-path-line.js").href); const none = { closest: () => null }, out = []; let met = 0; PATH_LINE.met = () => { met += 1; };'
+     ' const more = { closest: (sel) => (sel === "[data-model-text-more]" ? { dataset: { modelTextMore: "Zeta" } } : null) };'
+     ' for (const machine of ["box", null]) { reset(); BOARD_VIEW.machine = machine; MODEL_TEXT.whole.clear(); await bootBoard(); globalThis.__calls.length = met = 0;'
+     '   docFire("click", { target: more }); docFire("pointerover", { target: none }); out.push([[...MODEL_TEXT.whole], names().filter((x) => x === "renderTopology").length, met]); }'
+     ' MODEL_TEXT.whole.clear(); delete PATH_LINE.met; return out; })()',
+     '[[["Zeta"],1,1],[[],0,0]]',
+     "#747: страница машины слушает нажатия шага «Модель» — «Показать ещё» открывает текст и рисует страницу заново, имя узнаёт о мыши; на главной доске этого шага нет, и слушателей нет"),
     # Issue #152: a row of the list of models pressed takes the page to its model. The entry wires the list's `leave` to the launch block and the map:
     # the assembly the block showed is let go there, its choice on the rack with it, and a plan of it not carried out — a start under way keeps its plan.
     ("board_list_press_leaves_the_assembly", '',

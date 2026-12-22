@@ -559,7 +559,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   room alone scrolls, never the page). The same path keeps where the operator scrolled it across every drawing, carried by the
   page as the other panes are: a full one (`MachinePanes.PANES`), and the live patch's path written again or block written whole
   (`patchBuild`). So is the keyboard (launch-path.js `LaunchKeys`, issue #703): on a node of the path it stays by the node's step; on the
-  press that trusts a model's code it stays while the press is offered, and once the press is made, and gone, it stands on the node shown. A
+  press that trusts a model's code it stays while the press is offered, and once the press is made, and gone, it stands on the node shown; on a
+  press of the Model step it stays on that press, or, where that one is gone, on the first one of the same text (issue #747). A
   drawing that gives the keyboard back scrolls no room. On the live page a new draft's first step had stood hidden above a room left scrolled to its end by the draft before it,
   whose first step had the same name, so it was taken for the node already brought there. There is ONE
   navigation, the path: its state line (a lamp, a phase word, an optional sentence — `PathPhase`), then the nodes on a rail — Model → 1 Engine →
@@ -568,10 +569,7 @@ The head of a machine's page — variant В «Карта памяти» of the s
   `MachineBuild.step` is the node the stage shows (`LaunchPath.STEPS`); a node pressed shows it (`show`), a card put moves the stage on to the
   next step not done (`nextStep`), the lock moves it to the place. The stage draws a node a method (`LaunchStage.DRAW`; a node nobody named
   draws the how-to): with no model the three steps of a launch (`LaunchWorkspace.howHtml`, issue #86) and every step shut; the Model node the
-  model's facts — its repositories (`ModelSources`: one, or how many the folder has and who they are, issue #165; where the block shows a build,
-  that build's repository, `MachineBuild.shownRepo`), its work, its trained window, its size and the jump links — and its three texts as a list of
-  rows (`LaunchWorkspace.rows`, issue #276's variant 1; each naming its own absence: said, empty and dim, reading, unread; all three are written
-  here too — see `MachineModelsChoice` below, issue #186 for the comment, issue #276 for the other two); the Engine, Quant and Settings nodes their
+  model's facts in a row over the three texts kept on it, the parts of one card (issue #747, «The Model step» below); the Engine, Quant and Settings nodes their
   cards in a grid (`cardHtml`: an engine's reason under its name, a quant's chip and card of issue #73 — the chip on a row of the card's own,
   launch-path.css lays the card's rows out as a subgrid of its wrap, so a chip that wraps makes the card taller, issue #131), the axis of
   the model's quants with a dot per quant at its average, each wearing its band's colour (`QuantCarousel.axisHtml`, issue #268 — the bands,
@@ -853,11 +851,36 @@ The head of a machine's page — variant В «Карта памяти» of the s
   lock off and the drawing that leaves the block with no model picked give that choice back too — until then `MACHINE_PICK.cellId` stayed `"new"`
   on a page showing no model: nothing read it today, and the next rule that does would draw a choice nobody made.
 
+  The Model step (issue #747, the owner's choice of 2026-12-22, «2 · Одна карточка» and «Многоточие») is drawn of three parts that the steps after
+  it are to take as they are (#748, #749). The name at the left keeps to one line (launch-path-line.js `PathLine`; a step asks for it by `line` in
+  `LaunchPath.NODES`, every other step keeps its two lines): one that does not fit ends with «…», and while the mouse is over the step, or Tab on
+  it, the words travel to their last letter, stand there 0.8 s and come back, at 50 px a second whatever the name's length — measured when the
+  hand comes, not at every drawing; written again under the hand they go on from where they were. Nothing hovers after a finger: the step it
+  tapped is the one pointed at until it taps somewhere else (`PathLine.tap`). With less motion asked for the words stand still and the hover says
+  the name whole. The row of facts (stage-parts.js `StageParts.factsHtml`, `MachineModels.factsOf`): the author
+  (`ModelSources.said`: of the build the block shows, `MachineBuild.shownRepo`, or every author of the model's builds; none known — no such fact),
+  the work, the trained window, the size, each a caption with its value under it in the words the model's row of the list has; then the mark of the
+  list with its two presses, where the row has one — a press here moves the row and a press there moves this —, and the two links. The card
+  (`StageParts.cardHtml`, `LaunchWorkspace.rows`): the three texts one under another, a thin line between them; one with nothing written is a single
+  quiet line, its absence and its press by its name. No text scrolls by itself: the block does, whole, and its height is one whatever it holds.
+
+  What is written of a model is shown by model-text.js `ModelText`; the text kept and the field that writes it are not touched. In a line «name
+  (explanation): value» of the parameters the name is bold and the explanation quiet, the colon and the brackets are not drawn; a number stands
+  with its name on a plate where the text has it («temperature 0.7»), and so does a word of a program. The command a value begins with
+  (launch-command.js `LaunchCommand`) stands on the page's dark plate with a press that copies it letter for letter: it is known by how it begins —
+  a program and the word, the flag or the file it is run with, `… serve MODEL`, a name of several parts with a flag — and it ends at a bracket, at a
+  sign between sentences or at a word of another alphabet, never inside quotes. A command named inside a phrase stays a part of it, and a line no
+  rule knows stays plain words. More than four lines are the first three, a command cut to one line, and «Show N more lines»; which models are
+  shown whole is kept by the page (`MODEL_TEXT.whole`), so a drawing folds nothing. An address in any of the three texts is a link in a tab of its
+  own (`http` and `https` alone), short on the page and whole in its hover. A text is escaped piece by piece: nothing in it is markup. Pinned by
+  `test_js_model_text.py` (the rules, by value), `test_js_stage_parts.py`, `test_model_texts_css.py`, `test_model_links_css.py`, and in a real
+  Chrome by `test_js_model_card_chrome.py`.
+
   The model's three texts are written where they are looked at (issue #186 asked for the comment, issue #276 for all three: «Все три текста
   пишутся здесь, тем же полем, которое Comment уже открывает»). An empty place is its absence in words and the press `＋ Add` — one word for all
-  three rows, the row's head naming the text; a text that has words carries a ✎; either press opens a box — the words the controller keeps, a word
-  of what to write there (each field's own hint, as /models writes it with), «Save» and «Cancel» — and a box stands only where a press opened one,
-  for one model and one of its texts (`LaunchWorkspace.boxOpen`; the same states and the same words as /models). Which map of the choice keeps
+  three parts, the part's head naming the text; a text that has words carries a ✎ by its name; either press opens a box in the text's place — the
+  words the controller keeps, a word of what to write there (each field's own hint, as /models writes it with), «Save» and «Cancel» — and a box
+  stands only where a press opened one, for one model and one of its texts (`LaunchWorkspace.boxOpen`; the same states and the same words as /models). Which map of the choice keeps
   which text is one table (`MachineModelsChoice.TEXT_MAP`), so the box that opens and the answer that is kept read the same map. A text the page
   has not read offers nothing to write: a box over a text it never read would save over it (`hf-comments.js` states that rule for /hf). What is
   typed waits in `MachineModelsChoice.editing` and every drawing writes it out of there, so a beat of the board that rewrites the stage loses no
@@ -866,8 +889,8 @@ The head of a machine's page — variant В «Карта памяти» of the s
   typed once (a save on its way is drawn as itself, `data-t-state="saving"`, its press shut) and the page keeps what the controller answers, not
   what was typed (`POST /api/model-notes`, the one endpoint /models and /hf write the same texts with; one text of each kind for the model,
   whatever its quants); empty words take the text away, and the place is its words and its press again, never a field. A refusal leaves the box
-  with its words and says the controller's reason; Escape or «Cancel» lets the words go. Pinned by `test_js_machine_models.py`; the rows' look by
-  `test_model_texts_css.py`.
+  with its words and says the controller's reason; Escape or «Cancel» lets the words go. Saved or let go, the keyboard is back on the press that
+  opened the box. Pinned by `test_js_machine_models.py` and, in a real Chrome, by `test_js_model_card_chrome.py`.
 
   What is shown is one rule, `MachineModelsChoice.keeps`: the filters (all, with a cell here, 👍), the work and the words typed, all at once, in place,
   with no drawing; the word says when none is left. The head is one row in every language (issue #115, the owner: «это давай в одну строку, а не
@@ -948,7 +971,8 @@ port's with no model left as drawn), the band drawn whole only when its tone cha
 - Key exports: `MachineHead`, `MachineBand`, `MachineMap`, `LanePicture`, `LaneRoom`, `CellFit` (re-exported from cell-fit.js), `MachineSide`, `MachinePick`,
   `MACHINE_PICK`, `MachineHeadLive`, `MACHINE_HEAD_LIVE`; machine-models.js `MachineModels`, `MachineModelsChoice`, `MACHINE_MODELS`;
   machine-models-sort.js `MachineModelsSort` (its own module since #720: the list's file stays under its ceiling, #677; the choice makes it
-  on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`; launch-stage.js `LaunchStage`; launch-trust.js `LaunchTrust`; launch-cell-stage.js `CellStage`;
+  on its first use, `sort`); machine-build.js `MachineBuild`, `MACHINE_BUILD`; build-id-grid.js `BuildIdGrid`; launch-target.js `LaunchTarget`; launch-path.js `LaunchPath`, `LaunchKeys`; launch-path-line.js `PathLine`, `PATH_LINE`; launch-stage.js `LaunchStage`; stage-parts.js `StageParts`;
+  launch-workspace.js `LaunchWorkspace`; model-text.js `ModelText`, `MODEL_TEXT`; launch-command.js `LaunchCommand`; launch-trust.js `LaunchTrust`; launch-cell-stage.js `CellStage`;
   cell-details.js `CellDetails`; cell-details-control.js `CellDetailsControl`, `CELL_DETAILS`; launch-path-state.js `PathPhase`,
   `PowerChecks`, `PlaceEstimate`; runner-offer.js `RunnerOffer`.
 
@@ -1999,7 +2023,8 @@ library does not list. `words(sources)` is what stands under the model's name: o
 and "" where the model names no repository at all, so there is no line rather than a guessed author. `hf(sources, name)` is what the 🤗 opens:
 the repository where there is one; the model's name where there are several — the same question the models page's model branch asks /hf
 (`LibraryPath.hfQuery(name)`), which lists every author's build instead of choosing one of them and calling it the model's; and "" where neither
-is a name /hf can be asked by. `author(repo)` is the one part two builds of one model differ by. A build is the narrower question and has one
+is a name /hf can be asked by. `author(repo)` is the one part two builds of one model differ by, and `said(sources)` is the authors as the Model step of
+the launch block says them (issue #747): their names, whole ids in the hover, or null where nobody is known. A build is the narrower question and has one
 answer: the repository of its file, which is why the Model node names the build it shows (`MachineModels.shownLine`, `MachineBuild.shownRepo`)
 and a saved assembly names the file it runs (`MachineModels.inspection`). Pinned by `test_js_model_sources.py` and, on the row and the header,
 by `test_js_machine_models.py`.

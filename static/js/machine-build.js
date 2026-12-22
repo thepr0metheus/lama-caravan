@@ -956,7 +956,7 @@ export class MachineBuild {
    *  the map's plan line for it, `on` whether it is chosen on the map; `notes`, `engineRows` and `modelFacts` the model's texts, the engines'
    *  notes and the model's facts as the list reads them. */
   pathView({ choice = "", on = false, canStart = false, where = "", place = null, unweighed = false, gb = undefined, notes = null, engineRows = null,
-             modelFacts = "" } = {}) {
+             modelFacts = [] } = {}) {
     const line = this.drawn.line;
     const estimate = new PlaceEstimate(place, { unweighed, gb });
     const facts = this.draftFacts({ canStart, where, estimate: estimate.words() });
@@ -972,7 +972,7 @@ export class MachineBuild {
    *  settings is not said) — and its ⋯. `inspection` is the list's word on it (machine-models.js `inspection`): its cell's facts, its model's
    *  line, what the map says of it; `choice` its plan's line, `place` where a plan lays it, `on` whether it is chosen on the map. */
   cellView({ inspection, choice = "", on = false, canStart = false, where = "", place = null, unweighed = false, gb = undefined, notes = null,
-             engineRows = null, modelFacts = "" } = {}) {
+             engineRows = null, modelFacts = [] } = {}) {
     const { id, server } = inspection;
     const cell = inspection.cell || {};
     const details = cell.details || null;
@@ -1092,7 +1092,7 @@ export class MachineBuild {
    *  written under the operator for a word of the path. A saved assembly shown is drawn the same way, with its own path and stage
    *  (`cellView`, launch-cell-stage.js): its shell carries its live figures (`data-cell-details-live`), which the board's tick writes in place. */
   html(line, host, { cells = new Map(), choice = "", on = false, runners = null, canStart = false, inspection = null, where = "", place = null,
-                     unweighed = false, gb = undefined, notes = null, engineRows = null, modelFacts = "" } = {}) {
+                     unweighed = false, gb = undefined, notes = null, engineRows = null, modelFacts = [] } = {}) {
     // Drawn only where the board's builder told the engines: a builder that knew none would say that no engine runs the model.
     if (!runners) return "";
     // The inspection is kept as drawn, so a press on the cell's lock acts on the cell the drawing showed (`releaseInspected`).

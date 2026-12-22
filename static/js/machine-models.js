@@ -661,9 +661,7 @@ export class MachineModels {
 
   /** A work in words: its mark and its label, as a pill and a row say it. */
   static jobHtmlWord(job) { return JOB_MARKS[job] + " " + escapeHtml(MachineModels.jobWords(job)); }
-  static jobWords(job) {
-    return t(JOB_LABELS[job]);
-  }
+  static jobWords(job) { return t(JOB_LABELS[job]); }
 
   /** The models to list, each with its cells here, in the order they were found: the list stands them in its own order (MachineModelsSort,
    *  by name unless a head sorts them), so nothing here sorts — until issue #121 this put the models with a cell first, a second home of the
@@ -760,19 +758,20 @@ export class MachineModels {
     return `<span class="machine-model-title"><b class="machine-model-name">${escapeHtml(line.name)}</b>${MachineModels.repoHtml(line)}</span>`;
   }
 
-  /** A model's work. Each work a box of its own: the column wraps between two works, never inside one (issue #90: the second of two works was
-   *  cut to "spe…"); the whole in the hover. */
+  /** A model's work. Each work a box of its own: the column wraps between two works, never cuts one to "spe…" (issue #90); the whole in the hover. */
   static jobHtml(line) {
-    const jobs = line.shownJobs.map((j) => MachineModels.jobWords(j));
-    // Nothing says what the model does (issue #103): said in words, never left blank as if the column had nothing to say, and never
-    // guessed as a chat.
-    if (!jobs.length) return `<span class="machine-model-job is-unknown" title="${escapeHtml(t("machineModelsJobUnknownTip"))}">${escapeHtml(t("machineModelsJobUnknown"))}</span>`;
-    return `<span class="machine-model-job" title="${escapeHtml(jobs.join(", "))}">${jobs.map((words, i) => `<span class="machine-model-job-one">${JOB_MARKS[line.shownJobs[i]]} ${escapeHtml(words)}</span>`).join(", ")}</span>`;
+    const { state, text, tip } = ModelFacts.jobsSaid(line.shownJobs);
+    const works = line.shownJobs.map((job) => `<span class="machine-model-job-one">${MachineModels.jobHtmlWord(job)}</span>`).join(", ");
+    return `<span class="machine-model-job${state === "known" ? "" : " is-unknown"}" title="${escapeHtml(tip || text)}">${works || escapeHtml(text)}</span>`;
   }
 
   /** A model's size, and every build of it in the hover (issue #90). */
+  static sizeSaid(line) {
+    return { state: line.sizes.some((gb) => gb > 0) ? "known" : "unknown", text: MachineModels.sizeWords(line.sizes) ?? t("machineModelsNotHere"), tip: MachineModels.sizesTitle(line) };
+  }
   static sizesHtml(line) {
-    return `<span class="machine-model-sizes" title="${escapeHtml(MachineModels.sizesTitle(line))}">${escapeHtml(MachineModels.sizeWords(line.sizes) ?? t("machineModelsNotHere"))}</span>`;
+    const { text, tip } = MachineModels.sizeSaid(line);
+    return `<span class="machine-model-sizes" title="${escapeHtml(tip)}">${escapeHtml(text)}</span>`;
   }
 
   /** The columns of the list, in their order (issue #92, the owner's variant В: Model | Engines | Context | Size | Rating, with the work the
@@ -823,8 +822,8 @@ export class MachineModels {
   }
 
   /** A row of the list: a press on it picks the model the block shows, and nothing else — its cells and their buttons are in the block, so a row
-   *  here is no place to act but for its marks. A cell a column (COLUMNS); what the row says of the model is the helpers the block's Model node
-   *  says it with (`factsHtml`); the marks are the row's own, and a press on one keeps it and picks nothing (MachineModelsChoice.pressed).
+   *  here is no place to act but for its marks. A cell a column (COLUMNS); what the row says of the model is what the block's Model node says of
+   *  it (`factsOf`); the marks are the row's own, and a press on one keeps it and picks nothing (MachineModelsChoice.pressed).
    *  Every row wears one look (issue #121): its class says no state — no quieter name for a model with no assembly here, as until then — and
    *  the one row that stands out is the model picked, which its press says (`chooseHtml`, aria-pressed; machine.css). */
   rowHtml(line, job) {
@@ -913,7 +912,7 @@ export class MachineModels {
       choice: target ? this.map.choiceHtml(target, { start: !!inspection }) : "", canStart: !!planned && place.verdict !== "none",
       where: place ? this.map.planWhere(place) : "", on: !!target && this.map.chosen === MachineMap.idOf(target), runners: this.runners,
       place, unweighed: target ? this.map.ramUnweighed(MachineMap.idOf(target)) : false, gb: (value) => MachineMap.gb(value),
-      notes: this.notes(), engineRows: this.choice.engineRows, modelFacts: model ? MachineModels.factsHtml(model) : "" });
+      notes: this.notes(), engineRows: this.choice.engineRows, modelFacts: model ? MachineModels.factsOf(model) : [] });
   }
 
   /** The model as the block under the map shows it (issue #165): where the block shows a build, the model answers by that build's repository —
@@ -932,10 +931,11 @@ export class MachineModels {
              editing: this.choice.editing, limits: this.choice.limits };
   }
 
-  /** What the Model node says of the model beside its name: its repository, its work, the longest context it was trained for and its size —
-   *  the helpers its row in the list says them with, so the two cannot say two things about one model. */
-  static factsHtml(line) {
-    return MachineModels.repoHtml(line) + MachineModels.jobHtml(line) + MachineModels.contextHtml(line) + MachineModels.sizesHtml(line);
+  /** What the Model node says of the model over its texts (launch-stage.js `modelHtml`), in the words its row of the list says it with. */
+  static factsOf(line) {
+    const fact = (id, word, said) => said && { ...said, id, word: t(word) };
+    return [fact("author", "modelFactAuthor", ModelSources.said(line.sources)), fact("job", "modelFactJob", ModelFacts.jobsSaid(line.shownJobs)),
+            fact("context", "machineModelsColContext", ModelFacts.windowSaid(line.window, formatCtxTokens)), fact("size", "machineModelsColSize", MachineModels.sizeSaid(line))];
   }
 
   /** A placement or a cell phase changes the block without a drawing of the page. The block drawn as a path is written again a part at a

@@ -15,8 +15,8 @@ import { LibraryPath } from "./library-path.js";
  *
  * So the question is asked of the folder's files, and answered three ways: **one** repository — the model's own, and what the page writes;
  * **several** — the model is none of them, so the page says how many there are and who they are, and names none as «the» repository; **none** —
- * a model the library does not hold, a checkpoint of no author, a whisper size: nothing is invented, and the absence is what is said. The row and
- * the Model node's header write the same words (`MachineModels.repoHtml`), and the 🤗 opens what the answer allows: the repository where there is
+ * a model the library does not hold, a checkpoint of no author, a whisper size: nothing is invented, and the absence is what is said. The row
+ * writes these words (`MachineModels.repoHtml`), the Model node the authors alone (`said`), and the 🤗 opens what the answer allows: the repository where there is
  * one, the model's name where there are several — which is how /hf lists every author's build (`LibraryPath.hfQuery(name)`, the models page's
  * model branch) — and nothing where neither is a name.
  *
@@ -49,6 +49,13 @@ export class ModelSources {
     if (said.length === 1) return said[0];
     if (said.length < 2) return "";
     return t("machineModelsSources", { n: said.length, names: said.map((repo) => ModelSources.author(repo)).join(", ") });
+  }
+
+  /** Who made the model's files, as the Model node says it (issue #747): each author once, the whole names in the hover. A repository of no
+   *  author names nobody, and a model of such ones alone has no author to say: null. */
+  static said(sources) {
+    const authors = [...new Set((sources || []).filter((repo) => repo.includes("/")).map(ModelSources.author))];
+    return authors.length ? { text: authors.join(", "), tip: ModelSources.full(sources), state: "known" } : null;
   }
 
   /** The repositories in full, for the hover of those words: the small print names authors, and an operator who wants the whole id of each finds

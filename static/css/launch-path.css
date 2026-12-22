@@ -77,6 +77,16 @@
    of the node and of the switch has it whole. The nodes' room scrolls, so a taller node moves nothing outside the path. */
 .launch-path-words strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
   font: 600 var(--ui-fs-body)/1.25 var(--ui-font); color: var(--ui-text-dim); }
+/* A step whose words are a name keeps them on one line (#747, launch-path-line.js, which measures `--line-…`): cut by «…» at rest, on their way to
+   the last letter and back while the step is pointed at. A name takes the step's whole width: the place of a mark is kept only for a mark. */
+.launch-path-words .launch-path-line { display: block; white-space: nowrap; }
+.launch-path-line > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.launch-path-words:has(> .launch-path-line) + .launch-path-mark:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .launch-path-node:is(:hover, :focus-visible) .launch-path-line.is-long > span, .launch-path-line.is-long.is-tapped > span { width: max-content; overflow: visible;
+    animation: launch-path-line var(--line-time) var(--line-pace) var(--line-from) infinite alternate; }
+}
+@keyframes launch-path-line { to { transform: translateX(var(--line-way)); } }
 .launch-path-node.is-done strong { color: var(--ui-text); }
 .launch-path-node.is-bad strong { color: var(--ui-bad); }
 .launch-path-mark { flex: none; width: 14px; text-align: center; font: 700 var(--ui-fs-body)/1 var(--ui-font); color: var(--ui-act-strong); }
@@ -309,35 +319,21 @@ div.launch-quant-card { cursor: default; }
   .launch-quant-dot-label { display: none; }
 }
 
-/* The model: its facts in a row, its three texts a list of rows one under another (issue #276, the owner's variant 1 «Список вместо трёх
-   колонок»): each row its mark and word at the start, its text the width of the stage, its press at the end. An empty text is one line with
-   its press — dashed and quiet, never a card of 150 px saying nothing; a written one keeps the width it needs, not a third of the block. */
-.launch-stage-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-s1) var(--ui-s4); color: var(--ui-muted); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
-.launch-stage-facts .launch-model-jumps { margin-inline-start: auto; }
-.launch-texts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-s2); }
-.launch-text { display: grid; grid-template-columns: 168px minmax(0, 1fr) auto; align-items: start; gap: var(--ui-s1) var(--ui-s3); min-width: 0;
-  box-sizing: border-box; padding: var(--ui-s2) var(--ui-s3);
-  border: 1px solid var(--ui-line); border-radius: var(--ui-r2); background: var(--ui-well); }
-.launch-text.is-empty { border-style: dashed; }
-.launch-text-name { font: 650 var(--ui-fs-body)/1.3 var(--ui-font); color: var(--ui-text); }
-.launch-text.is-empty .launch-text-name { color: var(--ui-muted); }
-.launch-text .launch-text-prose { max-height: 260px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-/* A text the operator writes here (issue #186, all three since issue #276): the press that turns an absence into a box, the box, and the two
-   presses at its foot. An empty row is a word and the first of these presses — never a field of its own — so nothing here is drawn before the
-   press came. The pill is the stage's own shape (`.launch-stage-empty` above): a press inside a row must not read as a card. */
+/* A text the operator writes here (issue #186, all three of a model since issue #276, the engine's note since issue #279): the box, the two
+   presses at its foot, and the press of the engine's note that turns an absence into a box — a model's texts have theirs in the card
+   (stage-parts.css `.stage-press`). Nothing here is drawn before the press came. The pill is the stage's own shape (`.launch-stage-empty`
+   above): a press inside a row must not read as a card. */
 .launch-text-btn { justify-self: end; min-height: 0; padding: 2px 10px; border: 1px solid var(--ui-line-strong); border-radius: 999px;
   background: var(--ui-well); color: var(--ui-text-dim); font: 500 var(--ui-fs-fact)/1.3 var(--ui-font); cursor: pointer; }
 .launch-text-btn:hover { border-color: var(--ui-text-dim); color: var(--ui-text); }
 .launch-text-btn:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
 .launch-text-btn:disabled { opacity: 0.5; cursor: default; }
-/* The box stands under the row's head, over the text's own width and the press's column together: the field is as wide as the row allows. */
-.launch-text-box { display: grid; gap: var(--ui-s1); grid-column: 2 / -1; }
+/* The box stands in the place of the text, as wide as that place. */
+.launch-text-box { display: grid; gap: var(--ui-s1); }
 .launch-text-input { box-sizing: border-box; width: 100%; min-height: 76px; resize: vertical; padding: var(--ui-s2); border: 1px solid var(--ui-line-strong);
   border-radius: var(--ui-r2); background: var(--ui-well); color: var(--ui-text); font: 400 var(--ui-fs-fact)/1.4 var(--ui-font); }
 .launch-text-input:focus-visible { outline: 2px solid var(--ui-act-strong); outline-offset: 1px; }
 .launch-text-actions { display: flex; gap: var(--ui-s2); }
-/* A row that holds a box is being written, so it is not one that says nothing: a solid frame while the field has the keyboard. */
-.launch-text:has(.launch-text-box) { border-style: solid; }
 
 /* The settings: the panel mounted in its room (launch-settings.js), flat in the stage. */
 .launch-stage .launch-workspace-params { height: auto; }

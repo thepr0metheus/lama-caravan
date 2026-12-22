@@ -788,12 +788,23 @@ pin(!html.includes("machine-chosen") && !html.includes("machine-model-launch") &
 const picked = choice(); picked.pick("Zeta-GGUF");
 const pickedHtml = list({ choice: picked }).html();
 const zetaLine = list({ choice: picked }).lines().find((l) => l.name === "Zeta-GGUF");
-const factHelpers = [MachineModels.repoHtml, MachineModels.jobHtml, MachineModels.contextHtml, MachineModels.sizesHtml];
 const partHelpers = [MachineModels.titleHtml, MachineModels.jobHtml, MachineModels.contextHtml, MachineModels.sizesHtml];
-pin(factHelpers.map((part) => part(zetaLine)).join("") === MachineModels.factsHtml(zetaLine) && partHelpers.every((part) => row(pickedHtml, "Zeta-GGUF").includes(part(zetaLine)))
-    && row(pickedHtml, "Zeta-GGUF").indexOf("<ACTS") < 0,
-    "the row of the list says the model's parts with the helpers the Model node's facts are made of (issue #92: each in its own column); a row of the list is a press and no place to act");
-pin(typeof MachineModels.partsHtml === "undefined", "negative: no header of a block stands over the list any more — the Model node says the facts (issue #104)");
+pin(partHelpers.every((part) => row(pickedHtml, "Zeta-GGUF").includes(part(zetaLine))) && row(pickedHtml, "Zeta-GGUF").indexOf("<ACTS") < 0,
+    "the row of the list says the model's parts, each in its own column (issue #92); a row of the list is a press and no place to act");
+// Issue #747: the Model node says each fact under a caption of its own, in the words the row says it with — for every model of the list.
+{
+  const bare = (part) => part.replace(/<[^>]*>/g, "").replace(/⟦[^⟧]*⟧ ?/g, "").trim();
+  const said = list({ choice: picked }).lines().map((line) => [line, MachineModels.factsOf(line).filter((fact) => fact?.text)]);
+  pin(said.length > 5 && said.every(([line, facts]) => [["job", MachineModels.jobHtml], ["context", MachineModels.contextHtml], ["size", MachineModels.sizesHtml]]
+        .every(([id, part]) => escapeHtml(facts.find((fact) => fact.id === id)?.text ?? "") === bare(part(line)))),
+      "issue #747: a model's work, context and size in the block are the words of its row of the list");
+  eq(MachineModels.factsOf(zetaLine).map((fact) => [fact.id, fact.word, fact.state]), [["author", "Author", "known"], ["job", "Type", "known"], ["context", "Context", "known"], ["size", "Size", "known"]],
+     "issue #747: its author, type, context and size, in this order, each captioned");
+  const nobody = { ...zetaLine, sources: [], shownJobs: [], sizes: [] };
+  eq(MachineModels.factsOf(nobody).map((fact) => fact && [fact.id, fact.text, fact.state]), [null, ["job", en.machineModelsJobUnknown, "unknown"], ["context", "65.5k – 262k", "known"], ["size", en.machineModelsNotHere, "unknown"]],
+     "negative: a model of no author says none, and a work or a size nobody knows is said as such, in the list's words");
+}
+pin(typeof MachineModels.partsHtml === "undefined" && typeof MachineModels.factsHtml === "undefined", "negative: no header of a block stands over the list any more — the Model node says the facts (issue #104)");
 pin(row(pickedHtml, "Zeta-GGUF").includes('<button type="button" class="machine-model-choose" aria-pressed="true" data-machine-model-choose="Zeta-GGUF" data-t="machine-model-choose" data-t-id="Zeta-GGUF" title="picked — press again to clear the pick">'),
     "the row picked says it is pressed, and its hover says what its press does: it clears the pick (issue #151)");
 pin(row(pickedHtml, "Alpha-GGUF").includes('aria-pressed="false" data-machine-model-choose="Alpha-GGUF" data-t="machine-model-choose" data-t-id="Alpha-GGUF" title="pick a model">'),
@@ -890,7 +901,7 @@ const work = blockOf({ choice: read });
 const texts = [...work.matchAll(/data-t="machine-build-text" data-t-id="([a-z]+)" data-t-state="([a-z]+)"/g)].map((m) => [m[1], m[2]]);
 pin(work.includes('data-t="machine-build-stage" data-t-id="model"') && JSON.stringify(texts) === JSON.stringify([["note", "said"], ["params", "said"], ["comment", "reading"]])
     && work.includes('Description &lt;b&gt;'),
-    "issue #276: the chosen model's three texts stand as a list of rows in the Model node (issue #104's columns before it, issue #12's tabs before those), each in its own state, the prose escaped");
+    "issue #747: the chosen model's three texts are the parts of one card in the Model node (issue #276's rows before it, issue #104's columns before those), each in its own state, the prose escaped");
 pin(!work.includes('data-t="machine-build-workspace"'), "negative: the assembly being built has no room of its own under the block any more: its texts are the stage's");
 pin(!work.includes("Stated once by its makers.") && !work.includes("Recommended by its makers."), "no automatic recommendation banner or sampling summary in the description");
 // Jump links to /models and /hf (issue #18): the model pre-filled, absence gives no button to nowhere.
@@ -930,9 +941,9 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
 {
   const jumped = blockOf({ choice: read });
   const facts = jumped.slice(jumped.indexOf('data-t="machine-build-model"'), jumped.indexOf('data-t="machine-build-texts"'));
-  pin(facts.includes('class="launch-model-jumps"') && facts.includes('data-t="machine-model-jump-models"') && facts.includes('href="/models?q=Zeta-GGUF"'),
+  pin(/<nav aria-label="[^"]+"><a class="stage-link"/.test(facts) && facts.includes('data-t="machine-model-jump-models"') && facts.includes('href="/models?q=Zeta-GGUF"'),
       "the Model node draws the jump links");
-  pin(!jumped.slice(jumped.indexOf('data-t="machine-build-texts"')).includes('class="launch-model-jumps"'),
+  pin(!jumped.slice(jumped.indexOf('data-t="machine-build-texts"')).includes('class="stage-link"'),
       "the links stand in the facts' row of the Model node, not on a row of their own (issue #32)");
 }
 {
@@ -945,16 +956,17 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
   const head = () => { const out = railList.buildHtml(); const at = out.indexOf('data-t="machine-build-model"'); return out.slice(at, out.indexOf('data-t="machine-build-texts"')); };
   railList.buildHtml();   // the first drawing follows the model; the stage of the block opens on its first step with the second
   rail.step = "model";   // the Model node shown: its header is where the two names were read apart
-  pin(head().includes(">2 sources: unsloth, Qwen<") && head().includes('href="/hf?q=Trio-GGUF"'),
-      "issue #165: with no build picked the header says the model's two sources and its ⟦hf⟧ opens the search that lists every author's build");
+  const author = (names, whole) => head().includes(`title="${whole}"><dt>Author</dt><dd>${names}</dd>`);
+  pin(author("unsloth, Qwen", "unsloth/Trio-GGUF, Qwen/Trio-GGUF") && head().includes('href="/hf?q=Trio-GGUF"'),
+      "issue #165: with no build picked the header names the model's two authors, their repositories whole in the hover, and its ⟦hf⟧ opens the search that lists every author's build");
   rail.picked.quant = "Trio-GGUF/Qwen/Q4_K_M/trio-q5.gguf";
-  pin(head().includes(">Qwen/<wbr>Trio-GGUF</small>") && head().includes('href="/hf?q=Qwen%2FTrio-GGUF"') && !head().includes("2 sources"),
-      "issue #165: the quant picked is a build, and the header names the repository of that file — the folder's other author is not said, and the ⟦hf⟧ opens this repository");
+  pin(author("Qwen", "Qwen/Trio-GGUF") && head().includes('href="/hf?q=Qwen%2FTrio-GGUF"') && !head().includes("unsloth/Trio-GGUF"),
+      "issue #165: the quant picked is a build, and the header names the author of that file — the folder's other author is not said, and the ⟦hf⟧ opens this repository");
   rail.picked.quant = "Trio-GGUF/unsloth/Q4_K_XL/trio-q4.gguf";
-  pin(head().includes(">unsloth/<wbr>Trio-GGUF</small>") && !head().includes('href="/hf?q=Qwen'),
-      "the other build names its own repository: the header follows the build, not the order the files came in");
+  pin(author("unsloth", "unsloth/Trio-GGUF") && !head().includes('href="/hf?q=Qwen'),
+      "the other build names its own author: the header follows the build, not the order the files came in");
   rail.picked.quant = "Elsewhere/x/Q8/other.gguf";
-  pin(head().includes(">2 sources: unsloth, Qwen<"), "negative: a file no build of this model is shows no build — the model says its sources again");
+  pin(author("unsloth, Qwen", "unsloth/Trio-GGUF, Qwen/Trio-GGUF"), "negative: a file no build of this model is shows no build — the model says its authors again");
   rail.picked.quant = "";
   eq(rail.shownRepo(railList.lines().find((l) => l.name === "Trio-GGUF")), "", "and the block that shows no build asks nothing of no repository");
   // A saved assembly is a build too, and the block that shows it says so (issue #165 — the header in the owner's screenshot was one).
@@ -974,44 +986,45 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
 }
 {
   const column = work.indexOf('data-t="machine-build-text" data-t-id="params"');
-  pin(work.includes("top_k 20") && work.indexOf("top_k 20") > column && column > 0 && work.indexOf("Description &lt;b&gt;") < column,
+  const number = work.indexOf("top_k <b>20</b>");
+  pin(number > column && column > 0 && work.indexOf("Description &lt;b&gt;") > 0 && work.indexOf("Description &lt;b&gt;") < column,
       "the recommendation text stands in its own column, never in the description's place");
 }
 {
-  // The three texts a list of rows (issue #276, the owner's variant 1; issue #104's columns before it): each kind shows its own text in its
-  // own row, and a kind with nothing says so in its own words rather than borrowing another's text.
+  // The three texts the parts of one card (issue #747; issue #276's rows before it, issue #104's columns before those): each kind shows its own
+  // text in its own part, and a kind with nothing says so in its own words rather than borrowing another's text.
   const data = { texts: { "Zeta-GGUF": "the note" }, params: { "Zeta-GGUF": "top_k 20" }, comments: { "Zeta-GGUF": "my comment" }, unread: false };
-  const column = (html, id) => (html.match(new RegExp(`<section class="launch-text[^"]*" data-t="machine-build-text" data-t-id="${id}"[\\s\\S]*?</section>`)) || [""])[0];
+  const column = (html, id) => (html.match(new RegExp(`<section class="stage-part[^"]*" data-t="machine-build-text" data-t-id="${id}"[\\s\\S]*?</section>`)) || [""])[0];
   const all = LaunchWorkspace.rows("Zeta-GGUF", data);
-  pin(column(all, "note").includes("the note") && column(all, "params").includes("top_k 20") && column(all, "comment").includes("my comment"),
-      "each row shows its own kind: the note, the recommended parameters, the owner's comment");
-  pin(!column(all, "note").includes("top_k 20") && !column(all, "params").includes("my comment") && !column(all, "comment").includes("the note"),
-      "negative: no row borrows another's text");
+  pin(column(all, "note").includes("the note") && column(all, "params").includes("top_k <b>20</b>") && column(all, "comment").includes("my comment"),
+      "each part shows its own kind: the note, the recommended parameters, the owner's comment");
+  pin(!column(all, "note").includes("top_k") && !column(all, "params").includes("my comment") && !column(all, "comment").includes("the note"),
+      "negative: no part borrows another's text");
   pin(all.indexOf('data-t-id="note"') < all.indexOf('data-t-id="params"') && all.indexOf('data-t-id="params"') < all.indexOf('data-t-id="comment"')
-      && column(all, "note").includes(">⟦note⟧</span> Description") && column(all, "comment").includes(">⟦comment⟧</span> Comment"),
+      && column(all, "note").includes(">⟦note⟧</span><b>Description</b>") && column(all, "comment").includes(">⟦comment⟧</span><b>Comment</b>"),
       "in their order, each under the mark and the word the cell window's tabs say it by — one vocabulary");
   const partial = LaunchWorkspace.rows("Zeta-GGUF", { texts: { "Zeta-GGUF": "the note" }, params: {}, comments: {}, unread: false });
-  pin(column(partial, "params").startsWith('<section class="launch-text is-empty" data-t="machine-build-text" data-t-id="params" data-t-state="empty">')
-      && column(partial, "params").includes(en.launchParamsEmpty) && !column(partial, "note").includes("is-empty"),
+  pin(column(partial, "params").startsWith('<section class="stage-part is-line is-quiet" data-t="machine-build-text" data-t-id="params" data-t-state="empty">')
+      && column(partial, "params").includes(`>${en.launchParamsNone}<`) && !column(partial, "note").includes("is-quiet"),
       "a kind with nothing is dim and says so in its own words; negative: a kind that says something is not dimmed");
   pin(column(LaunchWorkspace.rows("Zeta-GGUF", { texts: null, params: null, comments: null, unread: false }), "note").includes('data-t-state="reading"')
       && column(LaunchWorkspace.rows("Zeta-GGUF", { texts: null, unread: true }), "comment").includes('data-t-state="unread"')
-      && !LaunchWorkspace.rows("Zeta-GGUF", { texts: null, params: null, comments: null, unread: false }).includes("is-empty"),
-      "reading and failed are said in every row, different from an empty kind and never dimmed as one");
+      && ![false, true].some((unread) => LaunchWorkspace.rows("Zeta-GGUF", { texts: null, params: null, comments: null, unread }).includes("is-quiet")),
+      "reading and failed are said in every part, different from an empty kind and never dimmed as one");
   pin(LaunchWorkspace.rows("Zeta-GGUF", null).includes('data-t-state="reading"'), "negative: notes nobody read are a reading, never empty texts");
 }
 {
   // A text of the model written where it is looked at (issue #186 asked for the comment, issue #276 for all three: «Все три текста пишутся
   // здесь, тем же полем, которое Comment уже открывает»). The absence is a word and the press that makes it a box; a text that has words
   // carries the press that opens them; the box — its field with its two presses — stands only where one of those presses came.
-  const column = (html, id) => (html.match(new RegExp(`<section class="launch-text[^"]*" data-t="machine-build-text" data-t-id="${id}"[\\s\\S]*?</section>`)) || [""])[0];
+  const column = (html, id) => (html.match(new RegExp(`<section class="stage-part[^"]*" data-t="machine-build-text" data-t-id="${id}"[\\s\\S]*?</section>`)) || [""])[0];
   const kept = { texts: { "Zeta-GGUF": "the note" }, params: { "Zeta-GGUF": "top_k 20" }, comments: { "Zeta-GGUF": "мой комментарий" }, unread: false, limits: { comment: 1000 } };
   const openBox = (draft = "мой комментарий", saving = false, model = "Zeta-GGUF", field = "comment") => ({ editing: { model, field, draft, saving } });
   const said = (over = {}) => column(LaunchWorkspace.rows("Zeta-GGUF", { ...kept, ...over }), "comment");
   const empty = (over = {}) => said({ ...over, comments: {} });
   pin(empty().includes('data-t-state="empty"') && empty().includes(en.launchTextAdd) && empty().includes('data-t="machine-build-text-add"'),
-      "issue #186: where a model has no comment its absence is said and beside it the press that adds one, in the one word every empty row adds with");
-  pin(said().includes("мой комментарий") && said().includes('data-t="machine-build-text-edit"') && said().includes(`title="${en.edit}"`)
+      "issue #186: where a model has no comment its absence is said and beside it the press that adds one, in the one word every empty part adds with");
+  pin(said().includes("мой комментарий") && said().includes('data-t="machine-build-text-edit"') && said().includes(`aria-label="Comment: ${en.edit}" title="Comment: ${en.edit}"`)
       && !said().includes(en.launchTextAdd),
       "a comment that has words shows them and the ⟦edit⟧ that opens them, under the page's own word for editing");
   pin(!said().includes("<textarea") && !said().includes("data-model-text-input") && !empty().includes("<textarea") && !empty().includes("data-model-text-input"),
@@ -1021,8 +1034,8 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
       && box.includes(en.mdlCommentPlaceholder) && box.includes('data-t="machine-build-text-save"') && box.includes(`>${en.save}<`)
       && box.includes('data-t="machine-build-text-cancel"') && box.includes(`>${en.cancel}<`),
       "the box: the words the controller keeps, a word of what to write there, and the two presses that save them or let them go");
-  pin(!box.includes('data-t-state="empty"') && !box.includes(en.launchCommentEmpty) && !box.includes('data-t="machine-build-text-edit"'),
-      "negative: while the box stands the column does not say the comment is missing, and offers no second press to open it");
+  pin(!box.includes('data-t-state="empty"') && !box.includes(en.launchCommentNone) && !box.includes('data-t="machine-build-text-edit"'),
+      "negative: while the box stands its part does not say the comment is missing, and offers no second press to open it");
   pin(box.includes('maxlength="1000"') && !said({ ...openBox(), limits: null }).includes("maxlength")
       && !said({ ...openBox(), limits: {} }).includes("maxlength"),
       "the field is as long as the controller said a comment may be; a page it did not tell puts no limit of its own");
@@ -1033,7 +1046,7 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
       "a save on its way is said as itself: the box stays with its words and its press is shut, so the same words are not sent twice");
   pin(!said(openBox("x", false, "Other")).includes("<textarea") && !said(openBox("x", false, "Zeta-GGUF", "note")).includes("<textarea")
       && empty(openBox("x", false, "Other")).includes('data-t="machine-build-text-add"'),
-      "negative: a box belongs to one model and one of its texts — another model's column and another text's column hold no field, and an empty place keeps its word and its press");
+      "negative: a box belongs to one model and one of its texts — another model's part and another text's part hold no field, and an empty place keeps its word and its press");
   const unreadBox = column(LaunchWorkspace.rows("Zeta-GGUF", { texts: null, params: null, comments: null, unread: true, ...openBox() }), "comment");
   const readingBox = column(LaunchWorkspace.rows("Zeta-GGUF", { texts: null, params: null, comments: null, unread: false, ...openBox() }), "comment");
   pin(!unreadBox.includes("<textarea") && !unreadBox.includes("data-model-text") && !readingBox.includes("<textarea") && !readingBox.includes("data-model-text"),
@@ -1042,7 +1055,7 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
   pin(column(other, "note").includes('data-t="machine-build-text-edit"') && column(other, "params").includes('data-t="machine-build-text-edit"')
       && !column(other, "note").includes("<textarea") && !column(other, "params").includes("<textarea"),
       "issue #276: the description and the parameters are written here too — each keeps its own ⟦edit⟧ while the comment's box stands, and no second box opens");
-  // The other two rows' own boxes (issue #276): the same field the comment opens, each with its own hint and the controller's own limit.
+  // The other two parts' own boxes (issue #276): the same field the comment opens, each with its own hint and the controller's own limit.
   const noteBox = column(LaunchWorkspace.rows("Zeta-GGUF", { ...kept, limits: { note: 1000, params: 4000 }, ...openBox("the note", false, "Zeta-GGUF", "note") }), "note");
   pin(noteBox.includes('data-t="machine-build-text-box" data-t-id="note" data-t-state="editing"') && noteBox.includes(en.mdlNotePlaceholder)
       && noteBox.includes('maxlength="1000"') && noteBox.includes("the note"),
@@ -1053,9 +1066,11 @@ pin(LaunchWorkspace.jumps({ name: "Zeta-GGUF", sources: ["author/Zeta-GGUF"] }).
       "the parameters' box: its own hint and the controller's limit of parameters, not the comment's");
   const emptyNote = column(LaunchWorkspace.rows("Zeta-GGUF", { ...kept, texts: {} }), "note");
   const emptyParams = column(LaunchWorkspace.rows("Zeta-GGUF", { ...kept, params: {} }), "params");
-  pin(emptyNote.includes(en.launchDescriptionEmpty) && emptyNote.includes(en.launchTextAdd) && emptyNote.includes('data-t="machine-build-text-add" data-t-id="note"')
-      && emptyParams.includes(en.launchParamsEmpty) && emptyParams.includes(en.launchTextAdd) && emptyParams.includes('data-t="machine-build-text-add" data-t-id="params"'),
+  pin(emptyNote.includes(`>${en.launchDescriptionNone}<`) && emptyNote.includes(en.launchTextAdd) && emptyNote.includes('data-t="machine-build-text-add" data-t-id="note"')
+      && emptyParams.includes(`>${en.launchParamsNone}<`) && emptyParams.includes(en.launchTextAdd) && emptyParams.includes('data-t="machine-build-text-add" data-t-id="params"')
+      && [emptyNote, emptyParams].every((part) => part.includes(" is-line ") && !part.includes("stage-part-body")),
       "issue #276: an empty description and empty parameters are each one line — their absence in words and the press that adds, never a card saying nothing");
+  pin(emptyNote.includes('aria-label="Description: Add"') && emptyParams.includes('aria-label="Parameters: Add"'), "issue #747: a screen reader hears which text each press adds");
   // The block as the page draws it, not only the helper: what the list hands the Model node is what a box needs.
   const drawn = choice();
   drawn.pick("Zeta-GGUF");
@@ -1234,7 +1249,7 @@ const cellOf = (details, node, notes, line, engineRows = null, phase = "stopped"
   const server = { cellId: details.key, phase, slotConfig: {} };
   const inspection = { id: details.key, name: line.name, line, server, cell: { details, runner: details.runner, quant: "Q4" }, title: details.title,
                        facts: { quant: "Q4", sets: "", verdict: "fits GPU 0", bench: "<BENCH>", requests: "" } };
-  return build.html(null, "hotel", { runners: { rows: [], takes: () => ({ ok: false }) }, inspection, notes, engineRows, modelFacts: MachineModels.factsHtml(line) });
+  return build.html(null, "hotel", { runners: { rows: [], takes: () => ({ ok: false }) }, inspection, notes, engineRows, modelFacts: MachineModels.factsOf(line) });
 };
 // Issue #41: the model's facts, its one pair of jump links and its three texts stand whether a model is only picked or a saved assembly of it
 // is shown — the Model node says them in both, so nothing the model-only state showed is lost when an assembly opens. The jump pair is one.
@@ -1243,16 +1258,16 @@ const cellOf = (details, node, notes, line, engineRows = null, phase = "stopped"
   const data = { texts: { "Zeta-GGUF": "the note" }, params: { "Zeta-GGUF": "top_k 20" }, comments: { "Zeta-GGUF": "my comment" }, unread: false };
   const line = list({ choice: read }).lines().find((l) => l.name === "Zeta-GGUF");
   const modelOnly = blockOf({ choice: read });
-  pin((modelOnly.match(/class="launch-model-jump"/g) || []).length === 2, "issue #41: the Model node draws exactly one jump pair (⟦models⟧ /models, ⟦hf⟧ /hf)");
+  pin((modelOnly.match(/class="stage-link"/g) || []).length === 2, "issue #41: the Model node draws exactly one jump pair (⟦models⟧ /models, ⟦hf⟧ /hf)");
   pin(modelOnly.includes('data-t="machine-model-jump-models"') && modelOnly.includes('data-t="machine-model-jump-hf"'), "issue #41: the pair keeps its hooks");
   pin(!modelOnly.includes('data-cell-window-panel='), "issue #41 negative: with no assembly shown there are no panels of one — absence, not a fake");
   const details = new CellDetails({ key: "c22030", name: "Zeta cell", overview: { tiles: [{ id: "gpu", label: "GPU", value: "22G" }] }, log: [], settings: {} });
   const cellState = cellOf(details, "model", data, line);
   pin(cellState.includes('data-t="machine-build" data-t-id="c22030" data-t-state="cell"') && cellState.includes('data-t="machine-build-stage" data-t-id="model"'),
       "issue #104: a saved assembly is drawn in the block itself, on its Model node");
-  pin((cellState.match(/class="launch-model-jump"/g) || []).length === 2, "issue #41: a saved assembly's Model node draws the SAME one jump pair, not a second");
-  pin(cellState.includes(MachineModels.factsHtml(line)), "issue #41: its model's facts stand, as the list says them");
-  pin(cellState.includes("the note") && cellState.includes("top_k 20") && cellState.includes("my comment"), "issue #41: the model's note, params and comment stay reachable with an assembly — nothing lost");
+  pin((cellState.match(/class="stage-link"/g) || []).length === 2, "issue #41: a saved assembly's Model node draws the SAME one jump pair, not a second");
+  pin(MachineModels.factsOf(line).every((fact) => cellState.includes(`<dt>${fact.word}</dt><dd>${fact.text}</dd>`)), "issue #41: its model's facts stand, as the list says them");
+  pin(cellState.includes("the note") && cellState.includes("top_k <b>20</b>") && cellState.includes("my comment"), "issue #41: the model's note, params and comment stay reachable with an assembly — nothing lost");
   pin(!cellState.includes("data-cell-window-tab=") && !cellState.includes("launch-text-tabs") && !cellState.includes("data-launch-workspace"),
       "negative (issue #104, stage 2): no tab strip, no window under the block — the path is the one navigation");
 }

@@ -3,12 +3,14 @@ import { CaravanIcon } from "./caravan-icons.js";
 // path shows (launch-path.js), in a room of one height whatever it holds, so the page under the block never jumps between states. A
 // node's content is drawn here, a node a method (`DRAW`), from what the builder decided (machine-build.js `MachineBuild.pathView`): the
 // cards of a step in a grid with «✕ Clear the pick» above them where the old shelf swiped them sideways under arrows, the model's three
-// texts as a list of rows where three columns held them (issue #276), the place with the card carried onto a lane, the plan and what it takes there, what a start
+// texts as one card (issue #747), the place with the card carried onto a lane, the plan and what it takes there, what a start
 // still waits for. Nothing is decided here; the absence of each fact is said in its own words (launch-workspace.js, the builder's
 // `noneWords` and `setsWords`), never drawn as an empty card.
 import { t } from "./i18n.js";
 import { LaunchWorkspace } from "./launch-workspace.js";
+import { ModelRating } from "./model-rating.js";
 import { QuantCarousel } from "./quant-carousel.js";
+import { StageParts } from "./stage-parts.js";
 import { Button } from "./ui-parts.js";
 import { escapeHtml } from "./utils.js";
 
@@ -69,11 +71,13 @@ export class LaunchStage {
     return `${LaunchWorkspace.howHtml()}<p class="launch-stage-note">${escapeHtml(t("pathHowSaved"))}</p>`;
   }
 
-  /** The model: its facts — its repository, its work, the window it was trained for, its size, and the pages it opens on — and its three
-   *  texts as a list of rows, each naming its own absence (launch-workspace.js `rows`). */
+  /** The model (issue #747): the row of its facts — its author, its work, the window it was trained for, its size (machine-models.js `factsOf`)
+   *  —, its mark, the same one its row of the list has, and the pages it opens on; under it the card of its three texts, each naming its own
+   *  absence (launch-workspace.js `rows`). */
   static modelHtml(view) {
     const line = view.line;
-    return `<div class="launch-stage-facts" data-t="machine-build-model" data-t-id="${escapeHtml(line.name)}">${view.modelFacts}${LaunchWorkspace.jumps(line)}</div>`
+    return StageParts.factsHtml(view.modelFacts, { attrs: `data-t="machine-build-model" data-t-id="${escapeHtml(line.name)}"`, end: LaunchWorkspace.jumps(line),
+      more: line.rated ? ModelRating.buttonsHtml(line.name, line.mark, t, { hook: 'data-t="machine-build-rate"' }) : "" })
       + LaunchWorkspace.rows(line.name, view.notes);
   }
 

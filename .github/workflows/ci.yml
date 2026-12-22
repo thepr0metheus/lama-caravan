@@ -155,6 +155,10 @@ jobs:
           python3 scripts/test_js_launch_safety.py
           # The launch path of the machine page and its stage (issue #104, the owner's form 2 «Путь сбоку»).
           python3 scripts/test_js_launch_path.py
+          # The parts the steps of the launch block are drawn of: a row of facts and one card (issue #747).
+          python3 scripts/test_js_stage_parts.py
+          # What a person wrote of a model, as the block shows it: a line's name, its numbers, its command, its addresses (issue #747).
+          python3 scripts/test_js_model_text.py
           python3 scripts/test_js_catalog_workspace.py
           # /params as a list and a card (issue #496): the search, the card, the form in the card, the flag checked, the sets applied to an assembly.
           python3 scripts/test_js_params_page.py

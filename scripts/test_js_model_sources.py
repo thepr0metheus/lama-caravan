@@ -21,7 +21,8 @@ Pinned by value, each claim with its negative:
     its own forms; none — "";
   * `hf`: one → that repository; several → the model's name, as the models page's branch asks /hf; none, or a name /hf cannot be
     asked by → "";
-  * `author`: the part two builds of one model differ by; an id of no author said whole; nothing named — nothing said.
+  * `author`: the part two builds of one model differ by; an id of no author said whole; nothing named — nothing said;
+  * `said` (issue #747): who made the files, as the launch block says it — each author once, the whole names in the hover; of no author — null.
 
 Run: python3 scripts/test_js_model_sources.py
 """
@@ -91,6 +92,7 @@ const said = {
        ModelSources.hf([], "Zeta-GGUF"), ModelSources.hf([], ""), ModelSources.hf(null, "Zeta-GGUF")],
   author: [ModelSources.author("unsloth/Qwen3-Coder-Next-GGUF"), ModelSources.author("Qwen3-Coder-Next-GGUF"),
            ModelSources.author("org.sub-group/model"), ModelSources.author(""), ModelSources.author(null), ModelSources.author(undefined)],
+  said: [["unsloth/Zeta-GGUF"], ["unsloth/Trio-GGUF", "Qwen/Trio-GGUF"], ["a/M-GGUF", "a/M-AWQ", "b/M"], ["gpt2"], ["gpt2", "a/M"], [], null].map((sources) => ModelSources.said(sources)),
 };
 ''' + emit("said")
 
@@ -170,6 +172,13 @@ def main():
           "ссылки нет, а не ссылка на пустой или бессмысленный поиск")
     check(got["author"] == ["unsloth", "Qwen3-Coder-Next-GGUF", "org.sub-group", "", "", ""],
           "автор — то, чем отличаются сборки одной модели; id без автора сказан целиком; названного нет — слова нет")
+
+    print("кто сделал модель — в блоке запуска (issue #747):")
+    known = lambda text, tip: {"text": text, "tip": tip, "state": "known"}  # noqa: E731
+    check(got["said"][:3] == [known("unsloth", "unsloth/Zeta-GGUF"), known("unsloth, Qwen", "unsloth/Trio-GGUF, Qwen/Trio-GGUF"), known("a, b", "a/M-GGUF, a/M-AWQ, b/M")],
+          "автор, а у модели нескольких авторов — все, каждый один раз; полные имена — в наведении")
+    check(got["said"][3:] == [None, known("a", "gpt2, a/M"), None, None],
+          "negative: репозиторий без автора никого не называет, и у модели без автора его нет — а не имя модели на его месте")
 
     print()
     if _fail:

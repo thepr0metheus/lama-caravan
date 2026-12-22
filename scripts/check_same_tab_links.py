@@ -44,6 +44,8 @@ class NewTabSites:
     ALLOWED = (
         ("static/js/launch-workspace.js", 'target="_blank" rel="noopener"', 1,
          "issue #32, the owner 2026-11-12: the On /models and On Hugging Face links of the selected model open a new tab, the machine's page stays"),
+        ("static/js/model-text.js", 'target="_blank" rel="noopener"', 1,
+         "issue #747, the owner's mockup of 2026-12-22 taken as it is, with the links of the owner's own texts to other sites made real: a new tab, the machine's page stays"),
         ("static/js/hf-downloads.js", 'target="_blank" rel="noopener"', 1,
          "issue #46, the owner: the 🤗 by a downloading model opens its repository on /hf in a new tab from other pages (rule #32); on /hf it opens in place, the strip stays"),
     )

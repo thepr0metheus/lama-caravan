@@ -213,7 +213,7 @@ const cardsOf = (html, kind) => [...html.matchAll(new RegExp(`data-build-card="$
 const words = (html, id) => [...html.matchAll(new RegExp(`data-t="machine-build-none" data-t-id="${id}(?:-\\d+)?">([^<]*)<`, "g"))].map((m) => m[1]);
 const unescape = (s) => String(s).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 // A step of the path: its kind, its mark, whether the stage shows it, its state, what it says.
-const steps = (html) => [...html.matchAll(/<button type="button" class="launch-path-node is-([a-z]+)[^"]*" data-build-step="[a-z]+" data-machine-own aria-pressed="(true|false)"( disabled)? data-t="machine-build-step" data-t-id="[a-z]+" data-t-state="([a-z]+)" title="[^"]*">[\s\S]*?<\/small>(?:<strong>([^<]*)<\/strong>)?<\/span><b class="launch-path-mark" aria-hidden="true">([^<]*)<\/b>/g)]
+const steps = (html) => [...html.matchAll(/<button type="button" class="launch-path-node is-([a-z]+)[^"]*" data-build-step="[a-z]+" data-machine-own aria-pressed="(true|false)"( disabled)? data-t="machine-build-step" data-t-id="[a-z]+" data-t-state="([a-z]+)" title="[^"]*">[\s\S]*?<\/small>(?:<strong[^>]*>(?:<span>)?([^<]*)(?:<\/span>)?<\/strong>)?<\/span><b class="launch-path-mark" aria-hidden="true">([^<]*)<\/b>/g)]
   .map((m) => [m[1], m[6], m[2] === "true", m[4], unescape(m[5])]);
 const shut = (html) => [...html.matchAll(/ disabled data-t="machine-build-step" data-t-id="([a-z]+)"/g)].map((m) => m[1]);
 const stageOf = (html) => (html.match(/data-t="machine-build-stage" data-t-id="([a-z]+)"/) || [])[1] || null;
@@ -1055,7 +1055,7 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
     cell: { quant: "Q8_0", runner: "🦙 llama.cpp", stop: `data-node-cell-stop="box" data-cell-id="${id}"`, launch: `data-node-cell-launch="box" data-cell-id="${id}"`,
             stopTitle: "Stop server", playTitle: "Start server", details: details({ key: id }), requests: "<REQ>", ...cell },
     facts: { quant: "Q8_0", sets: "parallel 2 · ctx 65536", verdict: phase === "running" ? "GPU 0" : "fits on GPU 0", bench: `<BENCH ${id}>`, requests: "<REQ>", ...facts } });
-  const drawCell = (inspection, extra = {}) => S.draw(LINE, { inspection, notes: NOTES, engineRows: ENGINES, modelFacts: "<FACTS>",
+  const drawCell = (inspection, extra = {}) => S.draw(LINE, { inspection, notes: NOTES, engineRows: ENGINES, modelFacts: [{ id: "author", word: "Author", text: "<acme>", tip: "acme/Zeta-GGUF", state: "known" }],
     choice: `<PLAN ${inspection.id}>`, place: { verdict: "card", cards: [{ index: "0", gb: 30.24 }], ramGb: 0, needGb: 30.24 }, gb: (v) => Number(v).toFixed(1), ...extra });
   for (const phase of ["stopped","running"]) {
     const own = drawCell(insp(phase,{server:{engineId:"E34",ownLine:{modelField:"MODEL_FILE"}},cell:{runner:"",runnerId:"external"}}));
@@ -1237,8 +1237,8 @@ const cargo = (html) => (html.match(/<button type="button" class="launch-cargo[^
                         ["model", "engine", "quant", "params", "place", "power"].map((node) => at(node).includes("data-g="))];
   S.b.groupRow = () => "";
   const model = at("model");
-  out.cells.model = [model.includes('data-t="machine-build-model" data-t-id="Zeta-GGUF"') && model.includes("<FACTS>"), model.includes("the note"),
-                     (model.match(/class="launch-model-jump"/g) || []).length];
+  out.cells.model = [model.includes('data-t="machine-build-model" data-t-id="Zeta-GGUF"') && model.includes('title="acme/Zeta-GGUF"><dt>Author</dt><dd>&lt;acme&gt;</dd>'), model.includes("the note"),
+                     (model.match(/class="stage-link"/g) || []).length];
   // Its life: on its way in or out, stopped, failed, not answering — the line read off its power switch.
   const life = (phase, over = {}) => { S.b.nodes.set("c22011", "power"); const h = drawCell(insp(phase, over)); return [phaseOf(h), sw(h, "power"), sw(h, "fix")]; };
   // Issue #158: the list's word on when it last stopped (machine-models.js `inspection`, MachineMap.lastStopOf) rides into its line.
